@@ -1,0 +1,457 @@
+/**
+ * Device-local JSON storage with schema validation, migration, debounced writes,
+ * raw corruption backup, quota-safe flush, import/export, and cross-tab conflict detection.
+ */
+
+export const STORAGE_KEY = 'st_pocket_arcade_v1';
+export const BACKUP_STORAGE_KEY = 'st_pocket_arcade_crash_backup_v1';
+export const SAVE_VERSION = 1;
+export const MAX_IMPORT_BYTES = 1024 * 1024; // 1 MiB safety limit
+
+export function createDefaultRoot() {
+  return {
+    version: SAVE_VERSION,
+    updatedAt: 0,
+    writerTabId: '',
+    prefs: {
+      fabVisible: true,
+      fabPos: null,
+      muted: false,
+      lastGameId: null,
+      leftHanded: false,
+      mahjongGuideDismissed: false,
+    },
+    games: {},
+  };
+}
+
+/**
+ * Verifies value is pure JSON without functions/undefined/non-finite/non-plain objects
+ * or circular references (shared DAG references are allowed).
+ */
+export function assertPureJson(value, label = 'state') {
+  const stack = new Set();
+  function walk(node, path) {
+    if (node === null) return;
+    const t = typeof node;
+    if (t === 'boolean' || t === 'string') return;
+    if (t === 'number') {
+      if (!Number.isFinite(node)) {
+        throw new Error(`${label} contains non-finite number at ${path}`);
+      }
+      return;
+    }
+    if (t === 'undefined' || t === 'function' || t === 'symbol' || t === 'bigint') {
+      throw new Error(`${label} contains disallowed type "${t}" at ${path}`);
+    }
+    if (t === 'object') {
+      if (stack.has(node)) {
+        throw new Error(`${label} contains circular reference at ${path}`);
+      }
+      stack.add(node);
+      try {
+        if (Array.isArray(node)) {
+          for (let i = 0; i < node.length; i += 1) {
+            walk(node[i], `${path}[${i}]`);
+          }
+          return;
+        }
+        const proto = Object.getPrototypeOf(node);
+        if (proto !== Object.prototype && proto !== null) {
+          throw new Error(`${label} contains non-plain object (${proto?.constructor?.name || 'unknown'}) at ${path}`);
+        }
+        for (const [k, v] of Object.entries(node)) {
+          walk(v, `${path}.${k}`);
+        }
+      } finally {
+        stack.delete(node);
+      }
+    }
+  }
+  walk(value, '$');
+  return true;
+}
+
+export function validateAndMigrateRoot(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new Error('存档格式无效：根节点必须是对象');
+  }
+  const version = Number(raw.version);
+  if (!Number.isInteger(version) || version < 1 || version > SAVE_VERSION) {
+    throw new Error(`不支持的存档版本：${String(raw.version)}`);
+  }
+
+  const base = createDefaultRoot();
+  const prefs = raw.prefs && typeof raw.prefs === 'object' && !Array.isArray(raw.prefs) ? raw.prefs : {};
+  base.updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : 0;
+  base.writerTabId = typeof raw.writerTabId === 'string' ? raw.writerTabId : '';
+  base.prefs = {
+    fabVisible: typeof prefs.fabVisible === 'boolean' ? prefs.fabVisible : true,
+    fabPos:
+      prefs.fabPos &&
+      typeof prefs.fabPos === 'object' &&
+      Number.isFinite(Number(prefs.fabPos.x)) &&
+      Number.isFinite(Number(prefs.fabPos.y))
+        ? { x: Number(prefs.fabPos.x), y: Number(prefs.fabPos.y) }
+        : null,
+    muted: typeof prefs.muted === 'boolean' ? prefs.muted : false,
+    lastGameId: typeof prefs.lastGameId === 'string' ? prefs.lastGameId : null,
+    leftHanded: typeof prefs.leftHanded === 'boolean' ? prefs.leftHanded : false,
+    mahjongGuideDismissed: typeof prefs.mahjongGuideDismissed === 'boolean' ? prefs.mahjongGuideDismissed : false,
+  };
+
+  if (raw.games !== undefined) {
+    if (!raw.games || typeof raw.games !== 'object' || Array.isArray(raw.games)) {
+      throw new Error('存档格式无效：games 字段必须是对象');
+    }
+    const cleanGames = {};
+    for (const [gameId, entry] of Object.entries(raw.games)) {
+      if (typeof gameId !== 'string' || !gameId) continue;
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+        throw new Error(`存档格式无效：游戏 ${gameId} 数据损坏`);
+      }
+      assertPureJson(entry, `games.${gameId}`);
+      cleanGames[gameId] = JSON.parse(JSON.stringify(entry));
+    }
+    base.games = cleanGames;
+  }
+
+  assertPureJson(base, 'root');
+  return base;
+}
+
+export function createMemoryStorage() {
+  const map = new Map();
+  return {
+    getItem(k) {
+      return map.has(k) ? map.get(k) : null;
+    },
+    setItem(k, v) {
+      map.set(k, String(v));
+    },
+    removeItem(k) {
+      map.delete(k);
+    },
+  };
+}
+
+export function createStorageManager({
+  backend = typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : createMemoryStorage(),
+  debounceMs = 800,
+  now = () => Date.now(),
+  tabId = `tab_${Math.random().toString(36).slice(2, 10)}`,
+  onConflict = null,
+  onError = null,
+  validateGameData = null,
+} = {}) {
+  let root = createDefaultRoot();
+  let dirty = false;
+  let conflictLocked = false;
+  let timer = null;
+  let lastError = null;
+
+  function assertValidGames(games, prefix = '导入失败') {
+    if (typeof validateGameData !== 'function' || !games || typeof games !== 'object') return;
+    for (const [gameId, entry] of Object.entries(games)) {
+      let valid = false;
+      try {
+        valid = Boolean(validateGameData(gameId, entry));
+      } catch (_) {
+        valid = false;
+      }
+      if (!valid) {
+        throw new Error(`${prefix}：游戏 ${gameId} 存档数据校验未通过`);
+      }
+    }
+  }
+
+  function safeWriteBackup(payload) {
+    try {
+      backend.setItem(BACKUP_STORAGE_KEY, JSON.stringify(payload));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function load() {
+    let rawText = null;
+    try {
+      rawText = backend.getItem(STORAGE_KEY);
+      if (!rawText) {
+        root = createDefaultRoot();
+        return root;
+      }
+      const parsed = JSON.parse(rawText);
+      root = validateAndMigrateRoot(parsed);
+      return root;
+    } catch (err) {
+      console.warn('[PocketArcade] 读取存档失败，已备份原始数据并重置默认存档:', err);
+      if (typeof rawText === 'string' && rawText.length > 0) {
+        safeWriteBackup({
+          backedUpAt: now(),
+          reason: `corrupted_load:${err?.message || err}`,
+          rawText,
+        });
+      }
+      root = createDefaultRoot();
+      return root;
+    }
+  }
+
+  function flush({ bypassConflictLock = false } = {}) {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (conflictLocked && !bypassConflictLock) {
+      return false;
+    }
+    if (!dirty) return false;
+    try {
+      const nextUpdatedAt = Math.max(now(), (root.updatedAt || 0) + 1);
+      const candidate = {
+        ...root,
+        updatedAt: nextUpdatedAt,
+        writerTabId: tabId,
+      };
+      assertPureJson(candidate, 'root');
+      backend.setItem(STORAGE_KEY, JSON.stringify(candidate));
+      root = candidate;
+      dirty = false;
+      lastError = null;
+      return true;
+    } catch (err) {
+      // Keep dirty=true and never throw out of flush so pause/cleanup cannot be broken
+      lastError = err;
+      console.warn('[PocketArcade] 写入存档失败（保留未落盘状态）:', err);
+      if (typeof onError === 'function') {
+        try {
+          onError(err);
+        } catch (_) {}
+      }
+      return false;
+    }
+  }
+
+  function scheduleWrite() {
+    dirty = true;
+    if (conflictLocked) {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      return;
+    }
+    if (timer) clearTimeout(timer);
+    if (debounceMs <= 0) {
+      flush();
+      return;
+    }
+    timer = setTimeout(() => {
+      timer = null;
+      flush();
+    }, debounceMs);
+  }
+
+  function getPrefs() {
+    return { ...root.prefs };
+  }
+
+  function updatePrefs(patch) {
+    root.prefs = { ...root.prefs, ...patch };
+    scheduleWrite();
+    return getPrefs();
+  }
+
+  function getGameData(gameId) {
+    const data = root.games[gameId];
+    return data ? JSON.parse(JSON.stringify(data)) : null;
+  }
+
+  function setGameData(gameId, data, { immediate = false } = {}) {
+    if (data === null || data === undefined) {
+      delete root.games[gameId];
+    } else {
+      assertPureJson(data, `games.${gameId}`);
+      root.games[gameId] = JSON.parse(JSON.stringify(data));
+    }
+    if (immediate) {
+      dirty = true;
+      flush();
+    } else {
+      scheduleWrite();
+    }
+  }
+
+  function hasGameSave(gameId) {
+    const data = root.games[gameId];
+    return Boolean(data && typeof data === 'object' && Object.keys(data).length > 0);
+  }
+
+  function backupCrashSnapshot(reason = 'error') {
+    return safeWriteBackup({
+      backedUpAt: now(),
+      reason: String(reason),
+      root: JSON.parse(JSON.stringify(root)),
+    });
+  }
+
+  function exportJson() {
+    flush();
+    const copy = JSON.parse(JSON.stringify(root));
+    copy.exportedAt = now();
+    return JSON.stringify(copy, null, 2);
+  }
+
+  function importJson(jsonText) {
+    if (typeof jsonText !== 'string') {
+      throw new Error('导入失败：内容不是文本');
+    }
+    const byteLen =
+      typeof TextEncoder !== 'undefined'
+        ? new TextEncoder().encode(jsonText).length
+        : jsonText.length;
+    if (byteLen > MAX_IMPORT_BYTES) {
+      throw new Error('导入失败：文件超过 1MB 上限');
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(jsonText);
+    } catch (_) {
+      throw new Error('导入失败：不是合法的 JSON 文件');
+    }
+    const validated = validateAndMigrateRoot(parsed);
+    assertValidGames(validated.games, '导入失败');
+    const prevRoot = root;
+    const prevDirty = dirty;
+    const prevLocked = conflictLocked;
+    root = validated;
+    dirty = true;
+    conflictLocked = false;
+    const ok = flush({ bypassConflictLock: true });
+    if (!ok) {
+      root = prevRoot;
+      dirty = prevDirty;
+      conflictLocked = prevLocked;
+      if (prevDirty && !prevLocked && debounceMs > 0) {
+        scheduleWrite();
+      }
+      throw new Error(`导入写入存储失败：${lastError?.message || '空间不足'}`);
+    }
+    return getSnapshot();
+  }
+
+  function getSnapshot() {
+    return JSON.parse(JSON.stringify(root));
+  }
+
+  function handleStorageEvent(event) {
+    if (!event || event.key !== STORAGE_KEY || typeof event.newValue !== 'string') return false;
+    try {
+      const incoming = validateAndMigrateRoot(JSON.parse(event.newValue));
+      if (!incoming.writerTabId || incoming.writerTabId === tabId) return false;
+
+      const incomingIsNewer = incoming.updatedAt > (root.updatedAt || 0);
+      // Ignore stale remote writes unless local has unsaved edits to reconcile
+      if (!incomingIsNewer && !dirty) return false;
+
+      // Freeze local backend writes while conflict is unresolved so newer remote save cannot be clobbered
+      conflictLocked = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+
+      if (typeof onConflict === 'function') {
+        onConflict({
+          incoming,
+          current: getSnapshot(),
+          incomingIsNewer,
+          localDirty: dirty,
+          acceptIncoming: () => {
+            assertValidGames(incoming.games, '同步存档失败');
+            if (timer) {
+              clearTimeout(timer);
+              timer = null;
+            }
+            const prevRoot = root;
+            const prevDirty = dirty;
+            const prevLocked = conflictLocked;
+            root = JSON.parse(JSON.stringify(incoming));
+            root.updatedAt = Math.max(now(), incoming.updatedAt || 0, (prevRoot.updatedAt || 0) + 1);
+            dirty = true;
+            conflictLocked = false;
+            const ok = flush({ bypassConflictLock: true });
+            if (!ok) {
+              root = prevRoot;
+              dirty = prevDirty;
+              conflictLocked = prevLocked;
+              return false;
+            }
+            return true;
+          },
+          keepCurrent: ({ force = false } = {}) => {
+            // Only overwrite a newer remote save when explicitly confirmed by caller
+            if (incomingIsNewer && !force) return false;
+            const prevUpdatedAt = root.updatedAt;
+            const prevDirty = dirty;
+            const prevLocked = conflictLocked;
+            root.updatedAt = Math.max(now(), (incoming.updatedAt || 0) + 1, (prevUpdatedAt || 0) + 1);
+            dirty = true;
+            conflictLocked = false;
+            const ok = flush({ bypassConflictLock: true });
+            if (!ok) {
+              root.updatedAt = prevUpdatedAt;
+              dirty = prevDirty;
+              conflictLocked = prevLocked;
+              return false;
+            }
+            return true;
+          },
+        });
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isDirty() {
+    return dirty;
+  }
+
+  function isConflictLocked() {
+    return conflictLocked;
+  }
+
+  function getLastError() {
+    return lastError;
+  }
+
+  function dispose() {
+    flush();
+  }
+
+  load();
+
+  return {
+    tabId,
+    load,
+    flush,
+    dispose,
+    isDirty,
+    isConflictLocked,
+    getLastError,
+    getPrefs,
+    updatePrefs,
+    getGameData,
+    setGameData,
+    hasGameSave,
+    backupCrashSnapshot,
+    exportJson,
+    importJson,
+    getSnapshot,
+    handleStorageEvent,
+  };
+}
