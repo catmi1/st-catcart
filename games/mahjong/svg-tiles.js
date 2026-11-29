@@ -222,11 +222,10 @@ function renderTileFaceContent(tileId) {
   // Honor tiles: 27..30 winds, 31 中, 32 发, 33 白
   const idx = tileId - 27;
   if (tileId === 33) {
-    // Classic blue double-bordered White Dragon (白板)
+    // Classic blue double-bordered White Dragon (白板) — clean blank center
     return (
       `<rect x="10" y="11" width="24" height="36" rx="3" fill="none" stroke="${C_BLUE}" stroke-width="2.2"/>` +
-      `<rect x="13.5" y="14.5" width="17" height="29" rx="1.5" fill="none" stroke="${C_BLUE}" stroke-width="1" stroke-dasharray="3 2"/>` +
-      `<text x="22" y="34" text-anchor="middle" font-size="11" font-weight="700" fill="${C_BLUE}" opacity="0.45" font-family="serif">白</text>`
+      `<rect x="13.5" y="14.5" width="17" height="29" rx="1.5" fill="none" stroke="${C_BLUE}" stroke-width="1" stroke-dasharray="3 2"/>`
     );
   }
 

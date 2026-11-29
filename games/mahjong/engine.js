@@ -734,6 +734,22 @@ export function dispatchMahjongCommand(state, command) {
       return { state: next, events };
     }
 
+    case 'RESTART_ROUND': {
+      const freshSeed = Number.isFinite(Number(command.seed))
+        ? Number(command.seed) >>> 0
+        : (next.seed + 7919) >>> 0;
+      const fresh = dealRound({
+        seed: freshSeed,
+        roundNo: next.roundNo,
+        dealer: next.dealer,
+        scores: next.scores,
+        stats: next.stats,
+        settings: next.settings,
+      });
+      events.push({ type: 'ROUND_RESTARTED', roundNo: fresh.roundNo, dealer: fresh.dealer });
+      return { state: fresh, events };
+    }
+
     case 'RESET_MATCH': {
       const fresh = createInitialMahjongState({
         seed: Number.isFinite(Number(command.seed)) ? Number(command.seed) : (next.seed + 131) >>> 0,

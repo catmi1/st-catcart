@@ -212,7 +212,7 @@ test('loadGameCatalog loads mahjong as ready and propagates hot-reload cache-bus
   assert.ok(mj.module.engineModuleUrl.includes('?v=phase1b-test'));
 });
 
-test('Mahjong UI enforces 2-tap anti-misclick discard, 7+7 hand rows, tenpai hint, and concealed gang privacy', () => {
+test('Mahjong UI enforces 2-tap anti-misclick discard, single-row hand layout, tenpai hint, and concealed gang privacy', () => {
   const env = createFakeDomEnv();
   const clock = createFakeClock();
   const scheduler = createScheduler({
@@ -241,9 +241,10 @@ test('Mahjong UI enforces 2-tap anti-misclick discard, 7+7 hand rows, tenpai hin
 
     // Left-handed class applied
     assert.equal(root.classList.contains('spa-mj-left-handed'), true);
-    // 7+7 rows rendered (2 rows, 14 hand tile buttons)
-    assert.equal((root.innerHTML.match(/class="spa-mj-hand-row"/g) || []).length, 2);
+    // Single-row layout rendered (1 row, 14 hand tile buttons, drawn tile placed last with gap)
+    assert.equal((root.innerHTML.match(/class="spa-mj-hand-row"/g) || []).length, 1);
     assert.equal((root.innerHTML.match(/data-act="tile-tap"/g) || []).length, 14);
+    assert.ok(root.innerHTML.includes('spa-mj-hand-drawn-gap'));
     // Opponent concealed gang renders 4 tile backs and NEVER leaks 白板
     assert.equal((root.innerHTML.match(/aria-label="暗牌"/g) || []).length, 4);
     assert.equal(root.innerHTML.includes('白板'), false, 'Opponent concealed gang must never leak tile name');

@@ -144,6 +144,26 @@
   display: none !important;
 }
 
+.spa-settings-btn {
+  position: relative;
+}
+
+.spa-update-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--spa-bad);
+  box-shadow: 0 0 0 2px var(--spa-surface-2);
+  pointer-events: none;
+}
+
+.spa-update-dot[hidden] {
+  display: none !important;
+}
+
 .spa-banner {
   flex: 0 0 auto;
   display: flex;
@@ -176,7 +196,7 @@
   overflow-y: auto;
   touch-action: pan-y;
   overscroll-behavior: contain;
-  padding: 12px;
+  padding: 10px 8px;
 }
 
 .spa-lobby {
@@ -361,6 +381,41 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.spa-update-box {
+  background: var(--spa-surface-2);
+  border: 1px solid var(--spa-border);
+  border-radius: 12px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spa-update-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.spa-update-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.spa-update-status {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.spa-btn[hidden] {
+  display: none !important;
 }
 
 .spa-drawer-note {
@@ -662,6 +717,12 @@
   color: var(--spa-good);
 }
 
+.spa-mj-mini-btn-warn {
+  border-color: rgba(240, 180, 75, 0.65);
+  background: rgba(240, 180, 75, 0.18);
+  color: var(--spa-warn);
+}
+
 .spa-mj-notice {
   font-size: 12px;
   color: var(--spa-text);
@@ -903,16 +964,16 @@
   cursor: pointer;
 }
 
-/* Player Hand Area (7+7 Portrait Grid) */
+/* Player Hand Area (Always Single-Row, Stable Height) */
 .spa-mj-player-area {
   margin-top: auto;
   background: var(--spa-surface);
   border: 1px solid var(--spa-border);
   border-radius: 12px;
-  padding: 8px 6px 10px;
+  padding: 7px 4px 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
 }
 
 .spa-mj-player-turn {
@@ -923,7 +984,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 2px;
+  padding: 0 3px;
   font-size: 12px;
 }
 
@@ -937,36 +998,48 @@
 .spa-mj-hand {
   display: flex;
   flex-direction: column;
-  gap: 6px;
   padding-top: 8px;
 }
 
 .spa-mj-hand-row {
   display: flex;
+  flex-wrap: nowrap;
   align-items: flex-end;
   justify-content: center;
-  gap: 3px;
+  gap: 1.5px;
+  min-height: 44px;
 }
 
 .spa-mj-hand-tile {
   position: relative;
-  flex: 0 1 calc((100% - 18px) / 7);
-  max-width: 48px;
+  flex: 0 0 calc((100% - 26px) / 14);
+  width: calc((100% - 26px) / 14);
+  max-width: 28px;
   min-width: 0;
-  padding: 0;
+  padding: 4px 0 1px;
   border: none;
-  border-radius: 7px;
+  border-radius: 5px;
   background: transparent;
   cursor: pointer;
   touch-action: manipulation;
   transition: transform 0.12s ease, filter 0.12s ease;
 }
 
+.spa-mj-hand-tile:active:not(.spa-mj-hand-selected) {
+  transform: translateY(-4px) scale(1.06);
+  z-index: 1;
+}
+
+.spa-mj-hand-drawn-gap {
+  margin-left: 5px;
+}
+
 .spa-mj-hand-selected {
-  transform: translateY(-10px);
+  transform: translateY(-9px) scale(1.1);
+  z-index: 2;
   filter: drop-shadow(0 6px 10px rgba(91, 140, 255, 0.55));
   outline: 2px solid var(--spa-accent);
-  outline-offset: 1px;
+  outline-offset: 0px;
 }
 
 .spa-mj-hand-drawn:not(.spa-mj-hand-selected) {
@@ -977,23 +1050,23 @@
 .spa-mj-badge-drawn,
 .spa-mj-badge-tenpai {
   position: absolute;
-  top: -7px;
-  font-size: 9px;
+  top: -5px;
+  font-size: 7px;
   line-height: 1;
   font-weight: 800;
-  padding: 2px 3px;
-  border-radius: 4px;
+  padding: 1px 1.5px;
+  border-radius: 3px;
   pointer-events: none;
 }
 
 .spa-mj-badge-drawn {
-  right: -1px;
+  right: 0;
   background: var(--spa-warn);
   color: var(--spa-badge-warn-fg);
 }
 
 .spa-mj-badge-tenpai {
-  left: -1px;
+  left: 0;
   background: var(--spa-good);
   color: var(--spa-badge-good-fg);
 }
@@ -1408,7 +1481,8 @@
   }
 
   .spa-mj-dealer,
-  .spa-mj-fan-mult {
+  .spa-mj-fan-mult,
+  .spa-mj-mini-btn-warn {
     background: rgba(146, 64, 14, 0.12);
     border-color: rgba(146, 64, 14, 0.36);
   }

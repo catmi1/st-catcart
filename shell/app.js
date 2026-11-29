@@ -5,11 +5,30 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.1.1';
 
+const REPO_SLUG = 'catmi1/st-pocket-arcade';
+const GITHUB_API_MANIFEST_URL = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=main`;
+const UPDATE_MANIFEST_URLS = [
+  `https://raw.githubusercontent.com/${REPO_SLUG}/main/manifest.json`,
+  `https://testingcf.jsdelivr.net/gh/${REPO_SLUG}@main/manifest.json`,
+];
 const ROOT_ID = 'spa-root';
 const SETTINGS_BLOCK_ID = 'spa-st-settings-block';
 const DRAG_THRESHOLD_PX = 8;
+
+export function compareSemver(a, b) {
+  const pa = String(a || '0').trim().replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const pb = String(b || '0').trim().replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
+  const len = Math.max(pa.length, pb.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const na = pa[i] || 0;
+    const nb = pb[i] || 0;
+    if (na > nb) return 1;
+    if (na < nb) return -1;
+  }
+  return 0;
+}
 
 const LOCK_LABELS = {
   st_generating: '酒馆正在生成回复',
@@ -35,7 +54,11 @@ export function mount(host) {
     createSoundEngine,
     GAME_CATALOG,
     getGameEntry,
+    folderName = 'st-pocket-arcade',
     localVersion = APP_VERSION,
+    hotReload,
+    fetchImpl,
+    autoCheckUpdate,
     storageBackend,
   } = host;
 
@@ -48,8 +71,19 @@ export function mount(host) {
   let pauseOrigin = null; // 'lock' | 'manual' | null
   let conflictPayload = null;
   let settingsMountTimer = null;
+  let bootCheckTimer = null;
   let toastTimer = null;
   let settingsRetries = 0;
+
+  let isUpdating = false;
+  let isCheckingUpdate = false;
+  let lastUpdateCheckAt = 0;
+  let updateState = {
+    hasUpdate: false,
+    latestRemoteVersion: null,
+    statusText: '',
+  };
+  const lifecycleAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
 
   /** External locks that survive game switches until explicitly cleared */
   const externalPauseLocks = new Set();
@@ -125,7 +159,7 @@ export function mount(host) {
           </div>
           <div class="spa-header-right">
             <button type="button" class="spa-icon-btn" data-shell-act="mute" aria-label="音效开关"></button>
-            <button type="button" class="spa-icon-btn" data-shell-act="data" aria-label="存档与设置">⚙</button>
+            <button type="button" class="spa-icon-btn spa-settings-btn" data-shell-act="data" aria-label="存档与设置">⚙<span class="spa-update-dot" hidden aria-hidden="true"></span></button>
             <button type="button" class="spa-icon-btn" data-shell-act="close" aria-label="收起返回聊天">✕</button>
           </div>
         </header>
@@ -144,6 +178,7 @@ export function mount(host) {
   const backdropEl = rootEl.querySelector('.spa-backdrop');
   const backBtn = rootEl.querySelector('[data-shell-act="back"]');
   const muteBtn = rootEl.querySelector('[data-shell-act="mute"]');
+  const updateDotEl = rootEl.querySelector('.spa-update-dot');
   const titleEl = rootEl.querySelector('.spa-title');
   const conflictEl = rootEl.querySelector('.spa-conflict-banner');
   const pauseBannerEl = rootEl.querySelector('.spa-pause-banner');
@@ -478,6 +513,11 @@ export function mount(host) {
   function renderDataDrawer() {
     const prefs = storage.getPrefs();
     drawerEl.hidden = false;
+    const updateBtnLabel = isUpdating
+      ? '更新中...'
+      : updateState.latestRemoteVersion
+        ? `立即更新 v${updateState.latestRemoteVersion}`
+        : '立即更新';
     drawerEl.innerHTML = `
       <div class="spa-drawer-card">
         <div class="spa-drawer-head">
@@ -492,6 +532,16 @@ export function mount(host) {
           <span>左手习惯布局</span>
           <input type="checkbox" data-pref="leftHanded" ${prefs.leftHanded ? 'checked' : ''} />
         </label>
+        <div class="spa-update-box" data-role="update-box">
+          <div class="spa-update-head">
+            <span>扩展版本 <strong>v${escapeHtml(localVersion)}</strong></span>
+            <div class="spa-update-btns">
+              <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="do-update" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>${escapeHtml(updateBtnLabel)}</button>
+              <button type="button" class="spa-btn spa-btn-sm" data-shell-act="check-update" ${isUpdating || isCheckingUpdate ? 'disabled' : ''}>${isCheckingUpdate ? '检查中...' : '检查更新'}</button>
+            </div>
+          </div>
+          <div class="spa-muted spa-update-status" data-role="drawer-update-status">${escapeHtml(updateState.statusText || '支持一键拉取最新代码并热更新（免刷新）')}</div>
+        </div>
         <div class="spa-drawer-actions">
           <button type="button" class="spa-btn spa-btn-primary" data-shell-act="export-save">导出存档 JSON</button>
           <button type="button" class="spa-btn" data-shell-act="import-save">导入存档 JSON</button>
@@ -666,6 +716,363 @@ export function mount(host) {
     }
   });
 
+  // --- Extension update check & zero-reload hot-update (aligned with ST/TauriTavern) ---
+  function getFetchFn() {
+    return typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch;
+  }
+
+  function clearHotRestoreFlag() {
+    if (globalThis.window && globalThis.window.__stPocketArcadeHotRestore !== undefined) {
+      try {
+        delete globalThis.window.__stPocketArcadeHotRestore;
+      } catch (_) {
+        globalThis.window.__stPocketArcadeHotRestore = undefined;
+      }
+    }
+  }
+
+  function fetchWithTimeout(url, options = {}, ms = 12000) {
+    const fn = getFetchFn();
+    if (typeof fn !== 'function') {
+      return Promise.reject(new Error('fetch unavailable'));
+    }
+    if (disposed || lifecycleAbort?.signal?.aborted) {
+      return Promise.reject(new Error('disposed'));
+    }
+    if (typeof AbortController !== 'undefined') {
+      const reqCtrl = new AbortController();
+      const onParentAbort = () => reqCtrl.abort();
+      lifecycleAbort?.signal?.addEventListener?.('abort', onParentAbort, { once: true });
+      const timer = setTimeout(() => reqCtrl.abort(), ms);
+      return Promise.resolve()
+        .then(() => fn(url, { ...options, signal: reqCtrl.signal }))
+        .finally(() => {
+          clearTimeout(timer);
+          lifecycleAbort?.signal?.removeEventListener?.('abort', onParentAbort);
+        });
+    }
+    return fn(url, options);
+  }
+
+  async function detectExtensionGlobalFlag() {
+    const ctx = getStContext();
+    try {
+      const discResp = await fetchWithTimeout(
+        '/api/extensions/discover',
+        { headers: ctx?.getRequestHeaders?.() || {} },
+        10000,
+      );
+      if (disposed) return false;
+      if (discResp.ok) {
+        const list = await discResp.json();
+        const match = Array.isArray(list)
+          ? list.find((x) => x && (x.name === `third-party/${folderName}` || x.name === folderName))
+          : null;
+        if (match && match.type === 'global') return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  async function fetchRemoteManifestNoCache() {
+    // 1. GitHub Contents API has zero CDN lag (unlike raw.githubusercontent.com's 5-min Fastly cache)
+    try {
+      const resp = await fetchWithTimeout(
+        GITHUB_API_MANIFEST_URL,
+        {
+          cache: 'no-store',
+          headers: { Accept: 'application/vnd.github.raw+json' },
+        },
+        10000,
+      );
+      if (disposed) throw new Error('disposed');
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.version) return data;
+      }
+    } catch (err) {
+      if (disposed) throw err;
+    }
+
+    // 2. Fallback to raw / jsDelivr
+    let lastErr = '';
+    for (const url of UPDATE_MANIFEST_URLS) {
+      if (disposed) throw new Error('disposed');
+      try {
+        const resp = await fetchWithTimeout(`${url}?t=${Date.now()}`, { cache: 'no-store' }, 10000);
+        if (disposed) throw new Error('disposed');
+        if (!resp.ok) {
+          lastErr = `HTTP ${resp.status}`;
+          continue;
+        }
+        const data = await resp.json();
+        if (data && data.version) return data;
+      } catch (err) {
+        if (disposed) throw err;
+        lastErr = err?.message || 'network error';
+      }
+    }
+    throw new Error(lastErr || 'network error');
+  }
+
+  function syncUpdateUi() {
+    if (disposed) return;
+    if (updateDotEl) {
+      updateDotEl.hidden = !updateState.hasUpdate;
+    }
+    if (!drawerEl.hidden) {
+      renderDataDrawer();
+    }
+    syncStSettingsPanel();
+  }
+
+  function flushAndVerifySafeForReload({ postGitPull = false } = {}) {
+    if (storage.isConflictLocked()) {
+      const msg = postGitPull
+        ? '代码已拉取成功，但检测到跨标签页存档冲突，请先解决冲突后再手动刷新页面'
+        : '检测到跨标签页存档冲突，请先在上方横幅处理冲突后再更新';
+      return { ok: false, msg };
+    }
+    if (activeInstance && typeof activeInstance.flush === 'function') {
+      try {
+        activeInstance.flush();
+      } catch (_) {}
+    }
+    storage.flush();
+    if (storage.isConflictLocked()) {
+      const msg = postGitPull
+        ? '代码已拉取成功，但检测到跨标签页存档冲突，请先解决冲突后再手动刷新页面'
+        : '检测到跨标签页存档冲突，请先在上方横幅处理冲突后再更新';
+      return { ok: false, msg };
+    }
+    if (storage.isDirty()) {
+      const msg = postGitPull
+        ? '代码已拉取成功，但本地存档未能落盘（可能存储空间不足），请先导出存档再刷新页面'
+        : '本地存档未能落盘（可能存储空间不足），已取消热更新以防进度丢失';
+      return { ok: false, msg };
+    }
+    return { ok: true, msg: '' };
+  }
+
+  async function performHotUpdate() {
+    if (isUpdating || disposed) return false;
+
+    // Pre-flight guard: never discard unsaved local progress or unresolved cross-tab conflict
+    const preCheck = flushAndVerifySafeForReload({ postGitPull: false });
+    if (!preCheck.ok) {
+      updateState = { ...updateState, statusText: preCheck.msg };
+      syncUpdateUi();
+      showToast(preCheck.msg, 'warning');
+      return false;
+    }
+
+    isUpdating = true;
+    updateState = {
+      ...updateState,
+      statusText: '正在拉取最新版本并热更新...',
+    };
+    syncUpdateUi();
+
+    const ctx = getStContext();
+    let gitUpdated = false;
+    let reloadedOk = false;
+
+    try {
+      const isGlobal = await detectExtensionGlobalFlag();
+      if (disposed) return false;
+
+      const headers = {
+        ...(ctx?.getRequestHeaders?.() || {}),
+        'Content-Type': 'application/json',
+      };
+      const resp = await fetchWithTimeout(
+        '/api/extensions/update',
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ extensionName: folderName, global: isGlobal }),
+        },
+        30000,
+      );
+      if (disposed) return false;
+
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => '');
+        if (disposed) return false;
+        throw new Error(errText || `HTTP ${resp.status}`);
+      }
+      gitUpdated = true;
+
+      // Re-verify storage safety right before hot-reload (user or another tab may have acted during network wait)
+      const postCheck = flushAndVerifySafeForReload({ postGitPull: true });
+      if (!postCheck.ok) {
+        updateState = { ...updateState, statusText: postCheck.msg };
+        showToast(postCheck.msg, 'warning');
+        return false;
+      }
+
+      const targetVer = updateState.latestRemoteVersion;
+      if (typeof hotReload === 'function') {
+        // Capture live UI & pause/lock snapshot right before hotReload()
+        const restoreSnapshot = {
+          wasOpen: isOpen,
+          activeGameId,
+          isPaused,
+          pauseReason,
+          pauseOrigin,
+          externalPauseLocks: [...externalPauseLocks],
+        };
+        if (globalThis.window) {
+          globalThis.window.__stPocketArcadeHotRestore = restoreSnapshot;
+        }
+        const res = await hotReload();
+        if (res !== true) {
+          throw new Error('热重载未执行（可能正在重载中）');
+        }
+        reloadedOk = true;
+        showToast(
+          targetVer
+            ? `已热更新到 v${targetVer}（如界面异常请刷新）`
+            : '热更新完成（如界面异常请刷新）',
+          'success',
+        );
+      } else {
+        reloadedOk = true;
+        updateState = {
+          hasUpdate: false,
+          latestRemoteVersion: null,
+          statusText: '更新完成，请刷新页面生效',
+        };
+        showToast('更新完成，请刷新页面生效', 'success');
+      }
+      return true;
+    } catch (err) {
+      if (disposed && !gitUpdated) return false;
+      const msg = gitUpdated
+        ? `代码已拉取成功，但热重载失败（${err?.message || '未知错误'}），请直接刷新页面生效`
+        : `一键更新失败（${err?.message || '未知错误'}），可前往「管理扩展」手动点更新`;
+      if (!disposed) {
+        updateState = {
+          ...updateState,
+          statusText: msg,
+        };
+      }
+      showToast(msg, 'error');
+      return false;
+    } finally {
+      if (!reloadedOk) {
+        clearHotRestoreFlag();
+      }
+      isUpdating = false;
+      if (!disposed) syncUpdateUi();
+    }
+  }
+
+  async function checkExtensionUpdate({ silent = false } = {}) {
+    if (isUpdating || isCheckingUpdate || disposed) return null;
+    isCheckingUpdate = true;
+    lastUpdateCheckAt = Date.now();
+    if (!silent) {
+      updateState = {
+        ...updateState,
+        statusText: '正在检查更新...',
+      };
+      syncUpdateUi();
+    }
+
+    const ctx = getStContext();
+    let gitOutdated = false;
+    let gitChecked = false;
+    try {
+      const isGlobal = await detectExtensionGlobalFlag();
+      if (disposed) {
+        isCheckingUpdate = false;
+        return null;
+      }
+      const vResp = await fetchWithTimeout(
+        '/api/extensions/version',
+        {
+          method: 'POST',
+          headers: {
+            ...(ctx?.getRequestHeaders?.() || {}),
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ extensionName: folderName, global: isGlobal }),
+        },
+        15000,
+      );
+      if (disposed) {
+        isCheckingUpdate = false;
+        return null;
+      }
+      if (vResp.ok) {
+        const vData = await vResp.json();
+        if (typeof vData?.isUpToDate === 'boolean') {
+          gitChecked = true;
+          gitOutdated = !vData.isUpToDate;
+        }
+      }
+    } catch (_) {}
+
+    if (disposed) {
+      isCheckingUpdate = false;
+      return null;
+    }
+
+    let remoteManifest = null;
+    let lastErr = '';
+    try {
+      remoteManifest = await fetchRemoteManifestNoCache();
+    } catch (err) {
+      lastErr = err?.message || 'network error';
+    }
+
+    isCheckingUpdate = false;
+    if (disposed || isUpdating) return null;
+
+    if (!gitChecked && !remoteManifest) {
+      if (!silent) {
+        const msg = `检查更新失败（${lastErr || '网络异常'}）`;
+        updateState = { ...updateState, statusText: msg };
+        syncUpdateUi();
+        showToast(msg, 'warning');
+      }
+      return { hasUpdate: false, error: lastErr || 'network error' };
+    }
+
+    const remoteVer = remoteManifest?.version ? String(remoteManifest.version).trim() : '';
+    const hasNewerSemver = Boolean(remoteVer && compareSemver(remoteVer, localVersion) > 0);
+    const hasUpdate = gitOutdated || hasNewerSemver;
+
+    if (hasUpdate) {
+      const latestVer = hasNewerSemver ? remoteVer : '';
+      const label = latestVer ? `v${latestVer}` : '新提交';
+      const msg = `发现更新（${label}，当前 v${localVersion}），点「立即更新」即可热更新`;
+      updateState = {
+        hasUpdate: true,
+        latestRemoteVersion: latestVer || null,
+        statusText: msg,
+      };
+      syncUpdateUi();
+      if (!silent) {
+        showToast(msg, 'info');
+      }
+      return { hasUpdate: true, latestRemoteVersion: latestVer || null };
+    }
+
+    const upToDateMsg = `已是最新版本（v${localVersion}）`;
+    updateState = {
+      hasUpdate: false,
+      latestRemoteVersion: null,
+      statusText: !silent || updateState.hasUpdate ? upToDateMsg : updateState.statusText,
+    };
+    syncUpdateUi();
+    if (!silent) {
+      showToast(upToDateMsg, 'success');
+    }
+    return { hasUpdate: false, latestRemoteVersion: null };
+  }
+
   // --- Shell delegated click, change & keyboard handlers ---
   onDom(backdropEl, 'click', (ev) => {
     if (ev.target === backdropEl) {
@@ -696,10 +1103,26 @@ export function mount(host) {
       if (!nextMuted) sound.play('tap');
     } else if (act === 'data') {
       sound.play('tap');
-      if (drawerEl.hidden) renderDataDrawer();
-      else drawerEl.hidden = true;
+      if (drawerEl.hidden) {
+        renderDataDrawer();
+        if (
+          autoCheckUpdate !== false &&
+          (getStContext() || autoCheckUpdate === true) &&
+          Date.now() - lastUpdateCheckAt > 60000
+        ) {
+          checkExtensionUpdate({ silent: true });
+        }
+      } else {
+        drawerEl.hidden = true;
+      }
     } else if (act === 'close-drawer') {
       drawerEl.hidden = true;
+    } else if (act === 'check-update') {
+      sound.play('tap');
+      checkExtensionUpdate({ silent: false });
+    } else if (act === 'do-update') {
+      sound.play('tap');
+      performHotUpdate();
     } else if (act === 'resume') {
       sound.play('tap');
       resumeRuntime({ force: true });
@@ -809,6 +1232,36 @@ export function mount(host) {
     if (!block) return;
     const cb = block.querySelector('#spa-st-fab-toggle');
     if (cb) cb.checked = storage.getPrefs().fabVisible;
+    const checkBtn = block.querySelector('#spa-st-check-update');
+    if (checkBtn) {
+      checkBtn.disabled = isUpdating || isCheckingUpdate;
+      checkBtn.textContent = isCheckingUpdate ? '检查中...' : '检查更新';
+    }
+    const doBtn = block.querySelector('#spa-st-do-update');
+    if (doBtn) {
+      doBtn.style.display = updateState.hasUpdate ? 'inline-block' : 'none';
+      doBtn.disabled = isUpdating;
+      doBtn.textContent = isUpdating
+        ? '更新中...'
+        : updateState.latestRemoteVersion
+          ? `立即更新 v${updateState.latestRemoteVersion}`
+          : '立即更新';
+    }
+    const statusEl = block.querySelector('#spa-st-update-status');
+    if (statusEl) {
+      statusEl.textContent = updateState.statusText || '';
+    }
+  }
+
+  function scheduleBootUpdateCheck() {
+    if (bootCheckTimer || disposed || autoCheckUpdate === false) return;
+    if (typeof getFetchFn() !== 'function') return;
+    bootCheckTimer = setTimeout(() => {
+      bootCheckTimer = null;
+      if (!disposed) {
+        checkExtensionUpdate({ silent: true });
+      }
+    }, 3000);
   }
 
   function mountStIntegration() {
@@ -844,7 +1297,7 @@ export function mount(host) {
       block.className = 'inline-drawer';
       block.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>✦ 口袋游乐厅 v${localVersion}</b>
+          <b>✦ 口袋游乐厅 v${escapeHtml(localVersion)}</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px;display:flex;flex-direction:column;gap:8px;">
@@ -853,12 +1306,19 @@ export function mount(host) {
             <span>显示悬浮入口球</span>
           </label>
           <button id="spa-st-open-btn" type="button" class="menu_button">打开口袋游乐厅</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button id="spa-st-do-update" type="button" class="menu_button" style="display:none;flex:1 1 auto;">立即更新</button>
+            <button id="spa-st-check-update" type="button" class="menu_button" style="flex:1 1 auto;">检查更新</button>
+          </div>
+          <div id="spa-st-update-status" style="font-size:12px;opacity:0.8;"></div>
         </div>
       `;
       panelHost.appendChild(block);
 
       const fabToggle = block.querySelector('#spa-st-fab-toggle');
       const openBtn = block.querySelector('#spa-st-open-btn');
+      const checkBtn = block.querySelector('#spa-st-check-update');
+      const doBtn = block.querySelector('#spa-st-do-update');
       if (fabToggle) {
         onDom(fabToggle, 'change', () => {
           storage.updatePrefs({ fabVisible: Boolean(fabToggle.checked) });
@@ -868,21 +1328,70 @@ export function mount(host) {
       if (openBtn) {
         onDom(openBtn, 'click', () => openArcade());
       }
+      if (checkBtn) {
+        onDom(checkBtn, 'click', () => checkExtensionUpdate({ silent: false }));
+      }
+      if (doBtn) {
+        onDom(doBtn, 'click', () => performHotUpdate());
+      }
+      syncStSettingsPanel();
     }
+
+    // Silent background update check 3s after ST integration boots
+    scheduleBootUpdateCheck();
   }
 
   updateMuteIcon();
   applyFabPosition();
   applyFabVisibility();
   mountStIntegration();
+  if (autoCheckUpdate === true) {
+    scheduleBootUpdateCheck();
+  }
+
+  // Restore open modal, active game, pause state & external locks seamlessly after in-place hotReload()
+  if (globalThis.window && globalThis.window.__stPocketArcadeHotRestore) {
+    const restore = globalThis.window.__stPocketArcadeHotRestore;
+    clearHotRestoreFlag();
+    if (Array.isArray(restore?.externalPauseLocks)) {
+      for (const lockKey of restore.externalPauseLocks) {
+        if (typeof lockKey === 'string' && lockKey !== 'storage_conflict') {
+          externalPauseLocks.add(lockKey);
+        }
+      }
+    }
+    if (restore?.wasOpen) {
+      openArcade();
+      if (restore.activeGameId && getGameEntry(restore.activeGameId)?.status === 'ready') {
+        launchGame(restore.activeGameId);
+      }
+    }
+    if (restore?.isPaused || externalPauseLocks.size > 0) {
+      const origin =
+        restore?.pauseOrigin === 'manual'
+          ? 'manual'
+          : externalPauseLocks.size > 0
+            ? 'lock'
+            : restore?.pauseOrigin || 'manual';
+      const reason = restore?.pauseReason || getActiveLockReason() || '已自动暂停';
+      pauseRuntime(reason, origin);
+    }
+  }
 
   // Exception-safe complete cleanup for hot-reload
   function cleanup() {
     disposed = true;
     try {
+      lifecycleAbort?.abort?.();
+    } catch (_) {}
+    try {
       if (settingsMountTimer) {
         clearTimeout(settingsMountTimer);
         settingsMountTimer = null;
+      }
+      if (bootCheckTimer) {
+        clearTimeout(bootCheckTimer);
+        bootCheckTimer = null;
       }
       if (toastTimer) {
         clearTimeout(toastTimer);
@@ -948,6 +1457,10 @@ export function mount(host) {
     getConflictBannerHtml: () => conflictEl.innerHTML,
     getActiveGameId: () => activeGameId,
     getExternalLocks: () => [...externalPauseLocks],
+    checkExtensionUpdate,
+    performHotUpdate,
+    getUpdateState: () => ({ ...updateState }),
+    isOpen: () => isOpen,
   };
 
   return cleanup;

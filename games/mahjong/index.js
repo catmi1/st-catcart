@@ -156,6 +156,7 @@ export const mahjongGame = {
     let gangPickerOpen = false;
     let guideOpen = false;
     let localGuideDismissed = Boolean(ctx.getPrefs?.()?.mahjongGuideDismissed);
+    let restartArmed = false;
     let resetArmed = false;
     let lastNotice = `第 ${state.roundNo} 局 · ${SEAT_NAMES[state.dealer]}坐庄`;
 
@@ -371,6 +372,10 @@ export const mahjongGame = {
             ctx.sound.play('tap');
             lastNotice = `第 ${ev.roundNo} 局 · ${SEAT_NAMES[ev.dealer]}坐庄`;
             break;
+          case 'ROUND_RESTARTED':
+            ctx.sound.play('tap');
+            lastNotice = `已重开第 ${ev.roundNo} 局 · ${SEAT_NAMES[ev.dealer]}坐庄`;
+            break;
           case 'MATCH_RESET':
             ctx.sound.play('tap');
             lastNotice = '战绩已重置，新局开始';
@@ -385,11 +390,20 @@ export const mahjongGame = {
       try {
         const { state: nextState, events } = dispatchMahjongCommand(state, cmd);
         state = nextState;
+        // Cancel stale turn/reaction timers before driving a newly dealt round
+        if (
+          cmd.type === 'RESTART_ROUND' ||
+          cmd.type === 'RESET_MATCH' ||
+          cmd.type === 'START_NEXT_ROUND'
+        ) {
+          clearAllTimers();
+        }
         // Clear stale transient selections whenever hand/phase advances
         if (cmd.type !== 'UPDATE_SETTINGS' && cmd.type !== 'UPDATE_REACTION_MS') {
           selectedTileIndex = null;
           chiPickerOpen = false;
           gangPickerOpen = false;
+          restartArmed = false;
           resetArmed = false;
         }
         applyEventEffects(events);
@@ -459,6 +473,7 @@ export const mahjongGame = {
           <div class="spa-mj-status-pills">
             <span class="spa-mj-chip">第${state.roundNo}局</span>
             <span class="spa-mj-chip">余墙 <strong>${state.wall.length}</strong></span>
+            <button type="button" class="spa-mj-mini-btn ${restartArmed ? 'spa-mj-mini-btn-warn' : ''}" data-act="restart-round" title="重新发本局牌（保留累计积分与战绩）">${restartArmed ? '确认重开?' : '重开'}</button>
             <button type="button" class="spa-mj-mini-btn ${guideOpen ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-guide" aria-expanded="${guideOpen ? 'true' : 'false'}" title="查看番型与算分规则">番型表</button>
             <button type="button" class="spa-mj-mini-btn" data-act="cycle-speed" title="切换电脑出牌速度">速度:${AI_SPEED_LABELS[state.settings.aiSpeed] || '中'}</button>
             <button type="button" class="spa-mj-mini-btn ${state.settings.showTenpaiHint ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-hint" title="开关听牌提示">听牌:${state.settings.showTenpaiHint ? '开' : '关'}</button>
@@ -873,40 +888,41 @@ export const mahjongGame = {
       const drawnIdx =
         isMyTurn && state.drawnTile !== null ? hand.lastIndexOf(state.drawnTile) : -1;
 
-      // Balanced 7+7 two-row layout for 360px portrait screens
-      const splitAt = hand.length > 7 ? Math.ceil(hand.length / 2) : hand.length;
-      const rows = hand.length > 7 ? [hand.slice(0, splitAt), hand.slice(splitAt)] : [hand];
+      // Always single-row hand layout (melds remain on their own row above).
+      // Place newly drawn tile on the far right with a classic separation gap.
+      const displayIndices = [];
+      for (let i = 0; i < hand.length; i += 1) {
+        if (i !== drawnIdx) displayIndices.push(i);
+      }
+      if (drawnIdx >= 0) {
+        displayIndices.push(drawnIdx);
+      }
 
-      let runningIndex = 0;
-      const handRowsHtml = rows
-        .map((row) => {
-          const btns = row
-            .map((tileId) => {
-              const idx = runningIndex;
-              runningIndex += 1;
-              const isSelected = selectedTileIndex === idx;
-              const isDrawn = idx === drawnIdx;
-              const isTenpaiDiscard = isMyTurn && state.settings.showTenpaiHint && discardHintsMap.has(tileId);
-              return `
-                <button
-                  type="button"
-                  class="spa-mj-hand-tile ${isSelected ? 'spa-mj-hand-selected' : ''} ${isDrawn ? 'spa-mj-hand-drawn' : ''}"
-                  data-act="tile-tap"
-                  data-tile-idx="${idx}"
-                  data-tile-id="${tileId}"
-                  aria-pressed="${isSelected ? 'true' : 'false'}"
-                  aria-label="${tileName(tileId)}${isDrawn ? '（刚摸入）' : ''}${isSelected ? '（已选中，再点打出）' : ''}"
-                >
-                  ${isDrawn ? '<span class="spa-mj-badge-drawn">摸</span>' : ''}
-                  ${isTenpaiDiscard ? '<span class="spa-mj-badge-tenpai">听</span>' : ''}
-                  ${renderTileSvg(tileId, { size: 'hand' })}
-                </button>
-              `;
-            })
-            .join('');
-          return `<div class="spa-mj-hand-row">${btns}</div>`;
+      const handBtnsHtml = displayIndices
+        .map((idx, pos) => {
+          const tileId = hand[idx];
+          const isSelected = selectedTileIndex === idx;
+          const isDrawn = idx === drawnIdx;
+          const hasDrawnGap = isDrawn && pos > 0;
+          const isTenpaiDiscard = isMyTurn && state.settings.showTenpaiHint && discardHintsMap.has(tileId);
+          return `
+            <button
+              type="button"
+              class="spa-mj-hand-tile ${isSelected ? 'spa-mj-hand-selected' : ''} ${isDrawn ? 'spa-mj-hand-drawn' : ''} ${hasDrawnGap ? 'spa-mj-hand-drawn-gap' : ''}"
+              data-act="tile-tap"
+              data-tile-idx="${idx}"
+              data-tile-id="${tileId}"
+              aria-pressed="${isSelected ? 'true' : 'false'}"
+              aria-label="${tileName(tileId)}${isDrawn ? '（刚摸入）' : ''}${isSelected ? '（已选中，再点打出）' : ''}"
+            >
+              ${isDrawn ? '<span class="spa-mj-badge-drawn">摸</span>' : ''}
+              ${isTenpaiDiscard ? '<span class="spa-mj-badge-tenpai">听</span>' : ''}
+              ${renderTileSvg(tileId, { size: 'hand' })}
+            </button>
+          `;
         })
         .join('');
+      const handRowsHtml = `<div class="spa-mj-hand-row">${handBtnsHtml}</div>`;
 
       const myMeldsHtml = state.melds[0]
         .map((m) => renderMeldGroupHtml(m, { hideConcealed: false }))
@@ -984,6 +1000,12 @@ export const mahjongGame = {
       const btn = ev.target.closest('button[data-act]');
       if (!btn || btn.disabled) return;
       const act = btn.dataset.act;
+      if (act !== 'restart-round' && restartArmed) {
+        restartArmed = false;
+      }
+      if (act !== 'reset-match' && resetArmed) {
+        resetArmed = false;
+      }
 
       if (act === 'toggle-guide') {
         guideOpen = !guideOpen;
@@ -1141,6 +1163,17 @@ export const mahjongGame = {
         return;
       }
 
+      if (act === 'restart-round') {
+        if (!restartArmed) {
+          restartArmed = true;
+          ctx.sound.play('tap');
+          render();
+          return;
+        }
+        runCommand({ type: 'RESTART_ROUND' });
+        return;
+      }
+
       if (act === 'next-round') {
         if (state.phase === 'round_over') {
           runCommand({ type: 'START_NEXT_ROUND' });
@@ -1180,8 +1213,9 @@ export const mahjongGame = {
         persist(true);
       },
       pause() {
-        if (resetArmed) {
+        if (resetArmed || restartArmed) {
           resetArmed = false;
+          restartArmed = false;
           render();
         }
         persist(true);
@@ -1190,6 +1224,8 @@ export const mahjongGame = {
         driveLoop();
       },
       onPrefsChange() {
+        restartArmed = false;
+        resetArmed = false;
         render();
       },
       unmount(opts) {
