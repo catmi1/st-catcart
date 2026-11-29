@@ -156,6 +156,7 @@ export const mahjongGame = {
     let gangPickerOpen = false;
     let guideOpen = false;
     let localGuideDismissed = Boolean(ctx.getPrefs?.()?.mahjongGuideDismissed);
+    let localLandscape = Boolean(ctx.getPrefs?.()?.mahjongLandscape);
     let restartArmed = false;
     let resetArmed = false;
     let lastNotice = `第 ${state.roundNo} 局 · ${SEAT_NAMES[state.dealer]}坐庄`;
@@ -165,6 +166,13 @@ export const mahjongGame = {
         return Boolean(ctx.getPrefs?.()?.mahjongGuideDismissed);
       }
       return localGuideDismissed || Boolean(ctx.getPrefs?.()?.mahjongGuideDismissed);
+    }
+
+    function isLandscapeMode() {
+      if (typeof ctx.storage?.updatePrefs === 'function') {
+        return Boolean(ctx.getPrefs?.()?.mahjongLandscape);
+      }
+      return localLandscape;
     }
 
     let aiTimerId = null;
@@ -420,39 +428,56 @@ export const mahjongGame = {
       }
     }
 
-    function renderOpponentsStrip() {
-      // Visual layout: Left (3) | Across (2) | Right (1)
-      const seats = [3, 2, 1];
+    function renderOpponentCard(seat) {
+      const isTurn = state.phase === 'playing' && state.currentTurn === seat;
+      const isDealer = state.dealer === seat;
+      const meldsHtml = state.melds[seat]
+        .map((m) => renderMeldGroupHtml(m, { hideConcealed: true }))
+        .join('');
       return `
-        <div class="spa-mj-opponents">
-          ${seats
-            .map((seat) => {
-              const isTurn = state.phase === 'playing' && state.currentTurn === seat;
-              const isDealer = state.dealer === seat;
-              const meldsHtml = state.melds[seat]
-                .map((m) => renderMeldGroupHtml(m, { hideConcealed: true }))
-                .join('');
-              return `
-                <div class="spa-mj-opp ${isTurn ? 'spa-mj-opp-active' : ''}" data-seat="${seat}">
-                  <div class="spa-mj-opp-head">
-                    <span class="spa-mj-dot spa-mj-seat-${seat}"></span>
-                    <span class="spa-mj-opp-name">${SEAT_NAMES[seat]}</span>
-                    <span class="spa-mj-wind ${isDealer ? 'spa-mj-dealer' : ''}">${isDealer ? '庄·' : ''}${seatWind(seat, state.dealer)}</span>
-                  </div>
-                  <div class="spa-mj-opp-meta">
-                    <span class="spa-mj-score">${state.scores[seat]}分</span>
-                    <span class="spa-mj-cnt">${state.hands[seat].length}张</span>
-                  </div>
-                  ${meldsHtml ? `<div class="spa-mj-opp-melds">${meldsHtml}</div>` : ''}
-                </div>
-              `;
-            })
-            .join('')}
+        <div class="spa-mj-opp ${isTurn ? 'spa-mj-opp-active' : ''}" data-seat="${seat}">
+          <div class="spa-mj-opp-head">
+            <span class="spa-mj-dot spa-mj-seat-${seat}"></span>
+            <span class="spa-mj-opp-name">${SEAT_NAMES[seat]}</span>
+            <span class="spa-mj-wind ${isDealer ? 'spa-mj-dealer' : ''}">${isDealer ? '庄·' : ''}${seatWind(seat, state.dealer)}</span>
+          </div>
+          <div class="spa-mj-opp-meta">
+            <span class="spa-mj-score">${state.scores[seat]}分</span>
+            <span class="spa-mj-cnt">${state.hands[seat].length}张</span>
+          </div>
+          ${meldsHtml ? `<div class="spa-mj-opp-melds">${meldsHtml}</div>` : ''}
         </div>
       `;
     }
 
-    function renderStatusAndRiver() {
+    function renderOpponentsStrip() {
+      // Visual layout: Left (3) | Across (2) | Right (1)
+      return `
+        <div class="spa-mj-opponents">
+          ${[3, 2, 1].map((seat) => renderOpponentCard(seat)).join('')}
+        </div>
+      `;
+    }
+
+    function renderStatusBarHtml(landscape) {
+      const canRestart = state.phase !== 'round_over';
+      return `
+        <div class="spa-mj-status-bar">
+          <div class="spa-mj-status-pills">
+            <span class="spa-mj-chip">第${state.roundNo}局</span>
+            <span class="spa-mj-chip">余墙 <strong>${state.wall.length}</strong></span>
+            ${canRestart ? `<button type="button" class="spa-mj-mini-btn ${restartArmed ? 'spa-mj-mini-btn-warn' : ''}" data-act="restart-round" title="重新发本局牌（保留累计积分与战绩）">${restartArmed ? '确认重开?' : '重开'}</button>` : ''}
+            <button type="button" class="spa-mj-mini-btn ${landscape ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-landscape" aria-pressed="${landscape ? 'true' : 'false'}" title="${landscape ? '切回竖屏布局' : '切换横屏大牌桌（单排14张大牌）'}">${landscape ? '竖屏' : '横屏'}</button>
+            <button type="button" class="spa-mj-mini-btn ${guideOpen ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-guide" aria-expanded="${guideOpen ? 'true' : 'false'}" title="查看番型与算分规则">番型表</button>
+            <button type="button" class="spa-mj-mini-btn" data-act="cycle-speed" title="切换电脑出牌速度">速度:${AI_SPEED_LABELS[state.settings.aiSpeed] || '中'}</button>
+            <button type="button" class="spa-mj-mini-btn ${state.settings.showTenpaiHint ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-hint" title="开关听牌提示">听牌:${state.settings.showTenpaiHint ? '开' : '关'}</button>
+          </div>
+          <div class="spa-mj-notice" data-role="notice">${escapeHtml(lastNotice)}</div>
+        </div>
+      `;
+    }
+
+    function renderRiverHtml() {
       const latestSeq = state.discards.length > 0 ? state.discards[state.discards.length - 1].seq : -1;
       const riverHtml = state.discards.length
         ? state.discards
@@ -469,21 +494,17 @@ export const mahjongGame = {
         : '<div class="spa-mj-river-empty">牌河空空，点击手牌选中后再点一次打出</div>';
 
       return `
-        <div class="spa-mj-status-bar">
-          <div class="spa-mj-status-pills">
-            <span class="spa-mj-chip">第${state.roundNo}局</span>
-            <span class="spa-mj-chip">余墙 <strong>${state.wall.length}</strong></span>
-            <button type="button" class="spa-mj-mini-btn ${restartArmed ? 'spa-mj-mini-btn-warn' : ''}" data-act="restart-round" title="重新发本局牌（保留累计积分与战绩）">${restartArmed ? '确认重开?' : '重开'}</button>
-            <button type="button" class="spa-mj-mini-btn ${guideOpen ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-guide" aria-expanded="${guideOpen ? 'true' : 'false'}" title="查看番型与算分规则">番型表</button>
-            <button type="button" class="spa-mj-mini-btn" data-act="cycle-speed" title="切换电脑出牌速度">速度:${AI_SPEED_LABELS[state.settings.aiSpeed] || '中'}</button>
-            <button type="button" class="spa-mj-mini-btn ${state.settings.showTenpaiHint ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-hint" title="开关听牌提示">听牌:${state.settings.showTenpaiHint ? '开' : '关'}</button>
-          </div>
-          <div class="spa-mj-notice" data-role="notice">${escapeHtml(lastNotice)}</div>
-        </div>
-        ${renderOnboardingBanner()}
         <div class="spa-mj-river" aria-label="共享牌河">
           ${riverHtml}
         </div>
+      `;
+    }
+
+    function renderStatusAndRiver(landscape) {
+      return `
+        ${renderStatusBarHtml(landscape)}
+        ${renderOnboardingBanner()}
+        ${renderRiverHtml()}
       `;
     }
 
@@ -880,7 +901,7 @@ export const mahjongGame = {
       `;
     }
 
-    function renderPlayerSection(discardHintsMap) {
+    function renderPlayerSection(discardHintsMap, landscape) {
       const hand = state.hands[0];
       const isMyTurn = state.phase === 'playing' && state.currentTurn === 0;
       const isDealer = state.dealer === 0;
@@ -888,8 +909,7 @@ export const mahjongGame = {
       const drawnIdx =
         isMyTurn && state.drawnTile !== null ? hand.lastIndexOf(state.drawnTile) : -1;
 
-      // Always single-row hand layout (melds remain on their own row above).
-      // Place newly drawn tile on the far right with a classic separation gap.
+      // Always place newly drawn tile at the very end (far right / bottom-right corner).
       const displayIndices = [];
       for (let i = 0; i < hand.length; i += 1) {
         if (i !== drawnIdx) displayIndices.push(i);
@@ -898,31 +918,45 @@ export const mahjongGame = {
         displayIndices.push(drawnIdx);
       }
 
-      const handBtnsHtml = displayIndices
-        .map((idx, pos) => {
-          const tileId = hand[idx];
-          const isSelected = selectedTileIndex === idx;
-          const isDrawn = idx === drawnIdx;
-          const hasDrawnGap = isDrawn && pos > 0;
-          const isTenpaiDiscard = isMyTurn && state.settings.showTenpaiHint && discardHintsMap.has(tileId);
-          return `
-            <button
-              type="button"
-              class="spa-mj-hand-tile ${isSelected ? 'spa-mj-hand-selected' : ''} ${isDrawn ? 'spa-mj-hand-drawn' : ''} ${hasDrawnGap ? 'spa-mj-hand-drawn-gap' : ''}"
-              data-act="tile-tap"
-              data-tile-idx="${idx}"
-              data-tile-id="${tileId}"
-              aria-pressed="${isSelected ? 'true' : 'false'}"
-              aria-label="${tileName(tileId)}${isDrawn ? '（刚摸入）' : ''}${isSelected ? '（已选中，再点打出）' : ''}"
-            >
-              ${isDrawn ? '<span class="spa-mj-badge-drawn">摸</span>' : ''}
-              ${isTenpaiDiscard ? '<span class="spa-mj-badge-tenpai">听</span>' : ''}
-              ${renderTileSvg(tileId, { size: 'hand' })}
-            </button>
-          `;
+      // Landscape: always 1 full single row (up to 14 large tiles).
+      // Portrait: anti-jump 8-tile threshold!
+      //   - 0 melds (13↔14) & 1 meld (10↔11): always 2 rows (bottom row anchored at 7 tiles + drawn tile at bottom-right).
+      //   - 2+ melds (7↔8, 4↔5, 1↔2): always 1 row (never jumps 1↔2 rows on draw/discard).
+      const rows =
+        landscape || displayIndices.length <= 8
+          ? [displayIndices]
+          : [displayIndices.slice(0, -7), displayIndices.slice(-7)];
+
+      const handRowsHtml = rows
+        .map((row) => {
+          const isRow8 = !landscape && rows.length === 1 && row.length === 8;
+          const btns = row
+            .map((idx, posInRow) => {
+              const tileId = hand[idx];
+              const isSelected = selectedTileIndex === idx;
+              const isDrawn = idx === drawnIdx;
+              const hasDrawnGap = isDrawn && posInRow > 0;
+              const isTenpaiDiscard = isMyTurn && state.settings.showTenpaiHint && discardHintsMap.has(tileId);
+              return `
+                <button
+                  type="button"
+                  class="spa-mj-hand-tile ${isSelected ? 'spa-mj-hand-selected' : ''} ${isDrawn ? 'spa-mj-hand-drawn' : ''} ${hasDrawnGap ? 'spa-mj-hand-drawn-gap' : ''}"
+                  data-act="tile-tap"
+                  data-tile-idx="${idx}"
+                  data-tile-id="${tileId}"
+                  aria-pressed="${isSelected ? 'true' : 'false'}"
+                  aria-label="${tileName(tileId)}${isDrawn ? '（刚摸入）' : ''}${isSelected ? '（已选中，再点打出）' : ''}"
+                >
+                  ${isDrawn ? '<span class="spa-mj-badge-drawn">摸</span>' : ''}
+                  ${isTenpaiDiscard ? '<span class="spa-mj-badge-tenpai">听</span>' : ''}
+                  ${renderTileSvg(tileId, { size: 'hand' })}
+                </button>
+              `;
+            })
+            .join('');
+          return `<div class="spa-mj-hand-row${isRow8 ? ' spa-mj-hand-row-8' : ''}">${btns}</div>`;
         })
         .join('');
-      const handRowsHtml = `<div class="spa-mj-hand-row">${handBtnsHtml}</div>`;
 
       const myMeldsHtml = state.melds[0]
         .map((m) => renderMeldGroupHtml(m, { hideConcealed: false }))
@@ -937,13 +971,14 @@ export const mahjongGame = {
               <span class="spa-mj-wind ${isDealer ? 'spa-mj-dealer' : ''}">${isDealer ? '庄·' : ''}${seatWind(0, state.dealer)}</span>
               ${menQing ? '<span class="spa-mj-menqing">门清</span>' : ''}
             </div>
+            ${landscape && myMeldsHtml ? `<div class="spa-mj-my-melds spa-mj-my-melds-inline">${myMeldsHtml}</div>` : ''}
             <div class="spa-mj-player-stats">
               <strong>${state.scores[0]}分</strong>
               <span class="spa-muted">胜${state.stats.playerWins}/${state.stats.played}</span>
             </div>
           </div>
-          ${myMeldsHtml ? `<div class="spa-mj-my-melds">${myMeldsHtml}</div>` : ''}
-          <div class="spa-mj-hand" data-role="player-hand">
+          ${!landscape && myMeldsHtml ? `<div class="spa-mj-my-melds">${myMeldsHtml}</div>` : ''}
+          <div class="spa-mj-hand ${rows.length === 2 ? 'spa-mj-hand-two-row' : 'spa-mj-hand-one-row'}" data-role="player-hand">
             ${handRowsHtml}
           </div>
         </div>
@@ -970,18 +1005,43 @@ export const mahjongGame = {
       }
 
       const leftHanded = Boolean(ctx.getPrefs?.()?.leftHanded);
+      const landscape = isLandscapeMode();
       if (leftHanded) root.classList?.add?.('spa-mj-left-handed');
       else root.classList?.remove?.('spa-mj-left-handed');
+      if (landscape) root.classList?.add?.('spa-mj-landscape');
+      else root.classList?.remove?.('spa-mj-landscape');
 
-      root.innerHTML = `
-        ${renderOpponentsStrip()}
-        ${renderStatusAndRiver()}
-        ${state.phase === 'round_over' ? renderSettlementCard() : ''}
-        ${renderTenpaiStrip(discardHintsMap, visibleCounts)}
-        ${renderActionBar(legalTurnActions)}
-        ${renderPlayerSection(discardHintsMap)}
-        ${renderPatternGuideModal()}
-      `;
+      if (landscape) {
+        root.innerHTML = `
+          <div class="spa-mj-ls-top">
+            ${renderOpponentCard(2)}
+            ${renderStatusBarHtml(true)}
+          </div>
+          <div class="spa-mj-ls-middle">
+            <div class="spa-mj-ls-side">${renderOpponentCard(3)}</div>
+            <div class="spa-mj-ls-center">
+              ${renderOnboardingBanner()}
+              ${renderRiverHtml()}
+              ${renderTenpaiStrip(discardHintsMap, visibleCounts)}
+              ${renderActionBar(legalTurnActions)}
+            </div>
+            <div class="spa-mj-ls-side">${renderOpponentCard(1)}</div>
+          </div>
+          ${renderPlayerSection(discardHintsMap, true)}
+          ${state.phase === 'round_over' ? `<div class="spa-mj-ls-modal">${renderSettlementCard()}</div>` : ''}
+          ${renderPatternGuideModal()}
+        `;
+      } else {
+        root.innerHTML = `
+          ${renderOpponentsStrip()}
+          ${renderStatusAndRiver(false)}
+          ${state.phase === 'round_over' ? renderSettlementCard() : ''}
+          ${renderTenpaiStrip(discardHintsMap, visibleCounts)}
+          ${renderActionBar(legalTurnActions)}
+          ${renderPlayerSection(discardHintsMap, false)}
+          ${renderPatternGuideModal()}
+        `;
+      }
 
       // Keep latest discard visible inside scrollable shared river
       const riverEl = root.querySelector('.spa-mj-river');
@@ -1005,6 +1065,23 @@ export const mahjongGame = {
       }
       if (act !== 'reset-match' && resetArmed) {
         resetArmed = false;
+      }
+
+      if (act === 'toggle-landscape') {
+        const nextVal = !isLandscapeMode();
+        localLandscape = nextVal;
+        if (typeof ctx.setLandscape === 'function') {
+          ctx.setLandscape(nextVal);
+        } else {
+          ctx.storage.updatePrefs?.({ mahjongLandscape: nextVal });
+        }
+        persist(true);
+        if (ctx.storage.isConflictLocked?.()) {
+          ctx.toast?.('跨标签页冲突未解决，横屏偏好将在解决冲突后保存', 'warning');
+        }
+        ctx.sound.play('tap');
+        render();
+        return;
       }
 
       if (act === 'toggle-guide') {
@@ -1164,6 +1241,7 @@ export const mahjongGame = {
       }
 
       if (act === 'restart-round') {
+        if (state.phase === 'round_over') return;
         if (!restartArmed) {
           restartArmed = true;
           ctx.sound.play('tap');
@@ -1226,6 +1304,7 @@ export const mahjongGame = {
       onPrefsChange() {
         restartArmed = false;
         resetArmed = false;
+        persist(true);
         render();
       },
       unmount(opts) {

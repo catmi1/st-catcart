@@ -735,6 +735,9 @@ export function dispatchMahjongCommand(state, command) {
     }
 
     case 'RESTART_ROUND': {
+      if (next.phase === 'round_over') {
+        throw new Error('Cannot restart a finished round; use START_NEXT_ROUND or RESET_MATCH');
+      }
       const freshSeed = Number.isFinite(Number(command.seed))
         ? Number(command.seed) >>> 0
         : (next.seed + 7919) >>> 0;

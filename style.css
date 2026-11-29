@@ -341,7 +341,7 @@
 .spa-drawer {
   position: absolute;
   inset: 0;
-  z-index: 10;
+  z-index: 20;
   background: rgba(8, 10, 16, 0.72);
   display: flex;
   align-items: flex-end;
@@ -426,6 +426,7 @@
   position: absolute;
   left: 50%;
   bottom: 16px;
+  z-index: 30;
   transform: translate(-50%, 10px);
   opacity: 0;
   pointer-events: none;
@@ -964,13 +965,13 @@
   cursor: pointer;
 }
 
-/* Player Hand Area (Always Single-Row, Stable Height) */
+/* Player Hand Area: Portrait anti-jump (<=8 single-row, >8 anchored 2-row); Landscape full 14-tile single-row */
 .spa-mj-player-area {
   margin-top: auto;
   background: var(--spa-surface);
   border: 1px solid var(--spa-border);
   border-radius: 12px;
-  padding: 7px 4px 8px;
+  padding: 7px 6px 9px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -984,7 +985,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 3px;
+  padding: 0 2px;
   font-size: 12px;
 }
 
@@ -998,7 +999,13 @@
 .spa-mj-hand {
   display: flex;
   flex-direction: column;
-  padding-top: 8px;
+  gap: 7px;
+  padding-top: 9px;
+}
+
+.spa-mj-hand-one-row {
+  min-height: 66px;
+  justify-content: flex-end;
 }
 
 .spa-mj-hand-row {
@@ -1006,27 +1013,36 @@
   flex-wrap: nowrap;
   align-items: flex-end;
   justify-content: center;
-  gap: 1.5px;
-  min-height: 44px;
+  gap: 3px;
+}
+
+.spa-mj-hand-row-8 {
+  gap: 2px;
 }
 
 .spa-mj-hand-tile {
   position: relative;
-  flex: 0 0 calc((100% - 26px) / 14);
-  width: calc((100% - 26px) / 14);
-  max-width: 28px;
+  flex: 0 1 calc((100% - 24px) / 7);
+  width: calc((100% - 24px) / 7);
+  max-width: 48px;
   min-width: 0;
-  padding: 4px 0 1px;
+  padding: 0;
   border: none;
-  border-radius: 5px;
+  border-radius: 7px;
   background: transparent;
   cursor: pointer;
   touch-action: manipulation;
   transition: transform 0.12s ease, filter 0.12s ease;
 }
 
+.spa-mj-hand-row-8 .spa-mj-hand-tile {
+  flex: 0 1 calc((100% - 20px) / 8);
+  width: calc((100% - 20px) / 8);
+  max-width: 44px;
+}
+
 .spa-mj-hand-tile:active:not(.spa-mj-hand-selected) {
-  transform: translateY(-4px) scale(1.06);
+  transform: translateY(-4px) scale(1.04);
   z-index: 1;
 }
 
@@ -1035,11 +1051,11 @@
 }
 
 .spa-mj-hand-selected {
-  transform: translateY(-9px) scale(1.1);
+  transform: translateY(-10px);
   z-index: 2;
   filter: drop-shadow(0 6px 10px rgba(91, 140, 255, 0.55));
   outline: 2px solid var(--spa-accent);
-  outline-offset: 0px;
+  outline-offset: 1px;
 }
 
 .spa-mj-hand-drawn:not(.spa-mj-hand-selected) {
@@ -1050,25 +1066,421 @@
 .spa-mj-badge-drawn,
 .spa-mj-badge-tenpai {
   position: absolute;
-  top: -5px;
-  font-size: 7px;
+  top: -7px;
+  font-size: 9px;
   line-height: 1;
   font-weight: 800;
-  padding: 1px 1.5px;
-  border-radius: 3px;
+  padding: 2px 3px;
+  border-radius: 4px;
   pointer-events: none;
 }
 
 .spa-mj-badge-drawn {
-  right: 0;
+  right: -1px;
   background: var(--spa-warn);
   color: var(--spa-badge-warn-fg);
 }
 
 .spa-mj-badge-tenpai {
-  left: 0;
+  left: -1px;
   background: var(--spa-good);
   color: var(--spa-badge-good-fg);
+}
+
+/* Landscape Big-Table Mode (auto-rotates 90deg on portrait phones; native wide on landscape screens) */
+@media (orientation: portrait) {
+  .spa-backdrop.spa-landscape-mode {
+    padding: 0;
+  }
+
+  .spa-shell.spa-shell-landscape {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: calc(100vh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    width: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    max-width: 920px;
+    height: calc(100vw - 12px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+    max-height: 460px;
+    transform: translate(-50%, -50%) rotate(90deg);
+    transform-origin: center center;
+    border-radius: 14px;
+  }
+}
+
+@media (orientation: landscape) {
+  .spa-backdrop.spa-landscape-mode {
+    padding: 6px 10px;
+  }
+
+  .spa-shell.spa-shell-landscape {
+    width: calc(100vw - 20px);
+    max-width: 920px;
+    height: calc(100vh - 12px);
+    height: calc(100dvh - 12px);
+    max-height: 520px;
+    transform: none;
+    border-radius: 14px;
+  }
+}
+
+.spa-shell-landscape .spa-header {
+  padding: 2px 8px;
+}
+
+.spa-shell-landscape .spa-title {
+  font-size: 13px;
+}
+
+.spa-shell-landscape .spa-icon-btn {
+  min-width: 28px;
+  height: 28px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+
+.spa-shell-landscape .spa-update-dot {
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+}
+
+.spa-shell-landscape .spa-body {
+  padding: 3px 6px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.spa-shell-landscape .spa-drawer {
+  align-items: center;
+  justify-content: center;
+}
+
+.spa-shell-landscape .spa-drawer-card {
+  max-width: 460px;
+  max-height: 94%;
+  overflow-y: auto;
+}
+
+.spa-mj-landscape {
+  flex: 1 1 0;
+  min-height: 0;
+  gap: 3px;
+  position: relative;
+  overflow: hidden;
+}
+
+.spa-mj-ls-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  max-height: 44px;
+  overflow: hidden;
+}
+
+.spa-mj-ls-top .spa-mj-opp {
+  flex: 0 0 210px;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 5px;
+  padding: 3px 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.spa-mj-ls-top .spa-mj-opp-head,
+.spa-mj-ls-top .spa-mj-opp-meta {
+  flex: 0 0 auto;
+  gap: 3px;
+}
+
+.spa-mj-ls-top .spa-mj-opp-melds {
+  flex: 1 1 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 2px;
+}
+
+.spa-mj-ls-top .spa-mj-opp-melds .spa-mj-tile-svg-meld {
+  width: 13px;
+  height: 18px;
+}
+
+.spa-mj-ls-top .spa-mj-status-bar {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 2px 6px;
+  gap: 1px;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.spa-mj-ls-top .spa-mj-status-pills {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 4px;
+}
+
+.spa-mj-ls-top .spa-mj-chip {
+  flex: 0 0 auto;
+  font-size: 10px;
+  padding: 1px 5px;
+}
+
+.spa-mj-ls-top .spa-mj-mini-btn {
+  flex: 0 0 auto;
+  min-height: 20px;
+  padding: 1px 6px;
+  font-size: 10px;
+}
+
+.spa-mj-ls-top .spa-mj-notice {
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.spa-mj-ls-middle {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 110px;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.spa-mj-ls-side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.spa-mj-ls-side .spa-mj-opp {
+  flex: 1 1 0;
+  min-height: 0;
+  justify-content: flex-start;
+  overflow-y: auto;
+  padding: 4px 5px;
+  gap: 3px;
+}
+
+.spa-mj-ls-side .spa-mj-opp-melds .spa-mj-tile-svg-meld {
+  width: 14px;
+  height: 19px;
+}
+
+.spa-mj-ls-center {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.spa-mj-ls-center .spa-mj-river {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  padding: 4px 5px;
+  gap: 3px 2px;
+}
+
+.spa-mj-ls-center .spa-mj-river .spa-mj-tile-svg-mini {
+  width: 21px;
+  height: 29px;
+}
+
+.spa-mj-ls-center .spa-mj-river-empty {
+  padding: 8px 4px;
+  font-size: 11px;
+}
+
+.spa-mj-ls-center .spa-mj-tenpai-bar {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  gap: 5px;
+}
+
+.spa-mj-ls-center .spa-mj-tenpai-label {
+  font-size: 10px;
+}
+
+.spa-mj-ls-center .spa-mj-tenpai-bar .spa-mj-tile-svg-mini {
+  width: 16px;
+  height: 22px;
+}
+
+.spa-mj-ls-center .spa-mj-wait-item {
+  font-size: 9px;
+  flex-direction: row;
+  gap: 2px;
+}
+
+.spa-mj-ls-center .spa-mj-action-wrap {
+  flex: 0 0 auto;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 3px 6px;
+  gap: 3px;
+  position: relative;
+  z-index: 3;
+}
+
+.spa-mj-ls-center .spa-mj-action-wait {
+  min-height: 28px;
+  font-size: 11px;
+}
+
+.spa-mj-ls-center .spa-mj-rx-head {
+  font-size: 11px;
+  gap: 4px;
+}
+
+.spa-mj-ls-center .spa-mj-rx-preview .spa-mj-tile-svg-mini {
+  width: 16px;
+  height: 22px;
+}
+
+.spa-mj-ls-center .spa-mj-rx-progress {
+  height: 3px;
+}
+
+.spa-mj-ls-center .spa-mj-action-row {
+  gap: 5px;
+}
+
+.spa-mj-ls-center .spa-btn {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 11px;
+  border-radius: 7px;
+}
+
+.spa-mj-ls-center .spa-mj-combo-btn {
+  min-height: 28px;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.spa-mj-ls-center .spa-mj-onboarding {
+  flex: 0 0 auto;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px;
+  gap: 6px;
+}
+
+.spa-mj-ls-center .spa-mj-onboarding-head {
+  flex: 0 0 auto;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.spa-mj-ls-center .spa-mj-onboarding-tips {
+  display: none;
+}
+
+.spa-mj-landscape .spa-mj-player-area {
+  flex: 0 0 auto;
+  margin-top: 0;
+  padding: 3px 6px 4px;
+  gap: 2px;
+}
+
+.spa-mj-landscape .spa-mj-player-head {
+  font-size: 11px;
+  min-height: 20px;
+}
+
+.spa-mj-landscape .spa-mj-my-melds-inline {
+  margin: 0 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  justify-content: center;
+}
+
+.spa-mj-landscape .spa-mj-my-melds-inline .spa-mj-tile-svg-meld {
+  width: 14px;
+  height: 19px;
+}
+
+.spa-mj-landscape .spa-mj-hand {
+  padding-top: 6px;
+  min-height: 0;
+  gap: 0;
+}
+
+.spa-mj-landscape .spa-mj-hand-row {
+  gap: 2px;
+}
+
+.spa-mj-landscape .spa-mj-hand-tile {
+  flex: 0 1 calc((100% - 40px) / 14);
+  width: calc((100% - 40px) / 14);
+  max-width: 38px;
+  border-radius: 5px;
+}
+
+.spa-mj-landscape .spa-mj-hand-drawn-gap {
+  margin-left: 8px;
+}
+
+.spa-mj-landscape .spa-mj-hand-selected {
+  transform: translateY(-6px);
+}
+
+.spa-mj-landscape .spa-mj-badge-drawn,
+.spa-mj-landscape .spa-mj-badge-tenpai {
+  top: -5px;
+  font-size: 8px;
+  padding: 1px 2px;
+}
+
+@media (orientation: portrait) and (min-width: 400px), (orientation: landscape) and (min-height: 400px) {
+  .spa-mj-landscape .spa-mj-hand-tile {
+    max-width: 46px;
+  }
+}
+
+.spa-mj-ls-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  background: rgba(8, 10, 16, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-radius: 10px;
+}
+
+.spa-mj-ls-modal .spa-mj-settlement {
+  width: 100%;
+  max-width: 560px;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+.spa-mj-landscape .spa-mj-guide-overlay {
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+}
+
+.spa-mj-landscape .spa-mj-guide-sheet {
+  max-width: 560px;
+  max-height: 96%;
+  padding: 8px 10px;
 }
 
 /* Settlement Card */

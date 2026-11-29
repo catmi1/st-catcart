@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.1.1';
+export const APP_VERSION = '0.1.2';
 
 const REPO_SLUG = 'catmi1/st-pocket-arcade';
 const GITHUB_API_MANIFEST_URL = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=main`;
@@ -176,6 +176,7 @@ export function mount(host) {
 
   const fabEl = rootEl.querySelector('.spa-fab');
   const backdropEl = rootEl.querySelector('.spa-backdrop');
+  const shellEl = rootEl.querySelector('.spa-shell');
   const backBtn = rootEl.querySelector('[data-shell-act="back"]');
   const muteBtn = rootEl.querySelector('[data-shell-act="mute"]');
   const updateDotEl = rootEl.querySelector('.spa-update-dot');
@@ -196,6 +197,21 @@ export function mount(host) {
   function applyFabVisibility() {
     const prefs = storage.getPrefs();
     fabEl.hidden = !prefs.fabVisible || isOpen;
+  }
+
+  function applyLandscapeMode() {
+    const want =
+      Boolean(isOpen) &&
+      activeGameId === 'mahjong' &&
+      Boolean(storage.getPrefs().mahjongLandscape);
+    if (want) {
+      backdropEl?.classList?.add?.('spa-landscape-mode');
+      shellEl?.classList?.add?.('spa-shell-landscape');
+    } else {
+      backdropEl?.classList?.remove?.('spa-landscape-mode');
+      shellEl?.classList?.remove?.('spa-shell-landscape');
+    }
+    return want;
   }
 
   function clampFabPosition(x, y) {
@@ -225,6 +241,7 @@ export function mount(host) {
     updateMuteIcon();
     applyFabPosition();
     applyFabVisibility();
+    applyLandscapeMode();
     syncStSettingsPanel();
     if (!drawerEl.hidden) {
       renderDataDrawer();
@@ -427,6 +444,7 @@ export function mount(host) {
       activeInstance = null;
     }
     activeGameId = null;
+    applyLandscapeMode();
     scheduler.cancelAll();
     // Respect external pause locks (e.g., ST generating) so switching games cannot bypass pause
     if (externalPauseLocks.size === 0) {
@@ -486,6 +504,7 @@ export function mount(host) {
     backBtn.hidden = false;
     drawerEl.hidden = true;
     storage.updatePrefs({ lastGameId: gameId });
+    applyLandscapeMode();
 
     try {
       activeInstance = entry.module.mount({
@@ -495,6 +514,10 @@ export function mount(host) {
         sound,
         toast: showToast,
         getPrefs: () => storage.getPrefs(),
+        setLandscape: (enabled) => {
+          storage.updatePrefs({ mahjongLandscape: Boolean(enabled) });
+          return applyLandscapeMode();
+        },
         onFatalError: (err) => {
           unmountActiveGame();
           renderErrorFallback(gameId, err);
@@ -532,6 +555,10 @@ export function mount(host) {
           <span>左手习惯布局</span>
           <input type="checkbox" data-pref="leftHanded" ${prefs.leftHanded ? 'checked' : ''} />
         </label>
+        <label class="spa-toggle-row">
+          <span>麻将横屏大牌桌</span>
+          <input type="checkbox" data-pref="mahjongLandscape" ${prefs.mahjongLandscape ? 'checked' : ''} />
+        </label>
         <div class="spa-update-box" data-role="update-box">
           <div class="spa-update-head">
             <span>扩展版本 <strong>v${escapeHtml(localVersion)}</strong></span>
@@ -564,6 +591,7 @@ export function mount(host) {
     isOpen = true;
     backdropEl.hidden = false;
     applyFabVisibility();
+    applyLandscapeMode();
     updateMuteIcon();
 
     if (!activeGameId) {
@@ -584,6 +612,7 @@ export function mount(host) {
     isOpen = false;
     backdropEl.hidden = true;
     applyFabVisibility();
+    applyLandscapeMode();
   }
 
   function exportSaveText() {
@@ -1164,6 +1193,9 @@ export function mount(host) {
       applyFabVisibility();
       syncStSettingsPanel();
     }
+    if (key === 'mahjongLandscape') {
+      applyLandscapeMode();
+    }
     if (activeInstance && typeof activeInstance.onPrefsChange === 'function') {
       try {
         activeInstance.onPrefsChange(storage.getPrefs());
@@ -1461,6 +1493,7 @@ export function mount(host) {
     performHotUpdate,
     getUpdateState: () => ({ ...updateState }),
     isOpen: () => isOpen,
+    isLandscapeMode: () => Boolean(shellEl?.classList?.contains?.('spa-shell-landscape')),
   };
 
   return cleanup;

@@ -315,7 +315,7 @@ test('White Dragon tile SVG (白板) renders clean double blue frame without tex
   assert.equal(svg.includes('<text'), false, 'White Dragon should not render text inside the blank frame');
 });
 
-test('Mahjong hand stays strictly single-row for 13/8/7/2 tiles and handles duplicate drawn tiles cleanly', () => {
+test('Mahjong portrait anti-jump rows (14/13/11/10 -> 2 rows bottom-7 anchored; 8/7/5/4/2/1 -> 1 row) & landscape 14-tile single-row mode', () => {
   const env = createFakeMjDom();
   const clock = createFakeClock();
   const scheduler = createScheduler({
@@ -325,7 +325,94 @@ test('Mahjong hand stays strictly single-row for 13/8/7/2 tiles and handles dupl
   });
 
   try {
-    // Duplicate tile test: player holds three 8W and just drew 8W (lastIndexOf = 4)
+    // 1. Portrait 14-tile hand -> 2 anchored rows (top 7 + bottom 7 with drawn tile last + gap), Landscape -> 1 single row of 14!
+    const tile9B = tilesFromCodes('9B')[0];
+    const state14 = makeCustomValidState({
+      hands: [
+        tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 2T 2T 5B 5B 9B'),
+        tilesFromCodes('1T 1T 3T 4T 5T 6T 7T 8T 9T 1B 2B 3B 东'),
+        tilesFromCodes('4B 6B 7B 8B 东 东 南 南 西 西 中 中 发'),
+        tilesFromCodes('1B 2B 3B 4B 6B 7B 8B 西 北 北 北 白 白'),
+      ],
+      drawnTile: tile9B,
+    });
+    let saved = JSON.parse(JSON.stringify(state14));
+    let prefs = { mahjongLandscape: false };
+    const landscapeCalls = [];
+    const ctx = {
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(saved)),
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+        updatePrefs: (patch) => { prefs = { ...prefs, ...patch }; },
+      },
+      toast() {},
+      getPrefs: () => prefs,
+      setLandscape: (val) => {
+        prefs = { ...prefs, mahjongLandscape: Boolean(val) };
+        landscapeCalls.push(Boolean(val));
+        return Boolean(val);
+      },
+    };
+
+    const getRowSizes = (html) =>
+      [...html.matchAll(/<div class="spa-mj-hand-row[^"]*">([\s\S]*?)<\/div>/g)].map(
+        (m) => (m[1].match(/data-act="tile-tap"/g) || []).length,
+      );
+
+    const inst14 = mahjongGame.mount(ctx);
+    const root14 = env.container.children[0];
+    assert.deepEqual(getRowSizes(root14.innerHTML), [7, 7], 'Portrait 14 tiles -> 7 + 7');
+    const btns14 = [...root14.innerHTML.matchAll(/data-tile-idx="(\d+)"\s+data-tile-id="(\d+)"/g)];
+    assert.equal(Number(btns14[btns14.length - 1][2]), tile9B, 'Drawn tile sits at bottom-right');
+    assert.ok(root14.innerHTML.includes('spa-mj-hand-drawn-gap'));
+    assert.equal(root14.classList.contains('spa-mj-landscape'), false);
+
+    // Discard 9B -> 13 tiles still 2 rows (6 + 7, bottom anchored at 7!)
+    root14.clickButton({ act: 'tile-tap', tileIdx: String(state14.hands[0].lastIndexOf(tile9B)) });
+    root14.clickButton({ act: 'tile-tap', tileIdx: String(state14.hands[0].lastIndexOf(tile9B)) });
+    assert.deepEqual(getRowSizes(root14.innerHTML), [6, 7], 'Portrait 13 tiles -> 6 + 7');
+
+    // Toggle landscape -> 13 tiles single row in 4-side table layout
+    root14.clickButton({ act: 'toggle-landscape' });
+    assert.deepEqual(landscapeCalls, [true]);
+    assert.equal(root14.classList.contains('spa-mj-landscape'), true);
+    assert.deepEqual(getRowSizes(root14.innerHTML), [13], 'Landscape stays 1 single row');
+    assert.ok(root14.innerHTML.includes('spa-mj-ls-middle'));
+    assert.ok(root14.innerHTML.includes('>竖屏</button>'));
+
+    // Toggle back to portrait
+    root14.clickButton({ act: 'toggle-landscape' });
+    assert.deepEqual(landscapeCalls, [true, false]);
+    assert.equal(root14.classList.contains('spa-mj-landscape'), false);
+    assert.deepEqual(getRowSizes(root14.innerHTML), [6, 7]);
+    inst14.unmount();
+
+    // 1b. Portrait 11 & 10 tiles (1 meld) -> anchored 2 rows (4+7 -> 3+7)
+    const tile6W = tilesFromCodes('6W')[0];
+    const state11 = makeCustomValidState({
+      melds: [[{ type: 'chi', tiles: tilesFromCodes('1W 2W 3W'), from: 3 }], [], [], []],
+      hands: [
+        tilesFromCodes('4W 5W 6W 7W 8W 9W 1T 2T 3T 4T 5T'),
+        tilesFromCodes('1B 2B 3B 4B 5B 6B 7B 8B 9B 东 东 南 南'),
+        tilesFromCodes('1T 2T 3T 6T 7T 8T 9T 西 西 北 北 中 中'),
+        tilesFromCodes('4W 5W 6W 7W 8W 9W 6T 7T 8T 9T 发 发 白'),
+      ],
+      drawnTile: tile6W,
+    });
+    saved = JSON.parse(JSON.stringify(state11));
+    const inst11 = mahjongGame.mount(ctx);
+    const root11 = env.container.children[0];
+    assert.deepEqual(getRowSizes(root11.innerHTML), [4, 7], 'Portrait 11 tiles -> 4 + 7');
+    const idx6W = state11.hands[0].lastIndexOf(tile6W);
+    root11.clickButton({ act: 'tile-tap', tileIdx: String(idx6W) });
+    root11.clickButton({ act: 'tile-tap', tileIdx: String(idx6W) });
+    assert.deepEqual(getRowSizes(root11.innerHTML), [3, 7], 'Portrait 10 tiles -> 3 + 7');
+    inst11.unmount();
+
+    // 2. Portrait 8-tile hand (2 melds) stays 1 single row (no 8<->7 row jump!) + duplicate drawn tile placed last
     const tile8W = tilesFromCodes('8W')[0];
     const state8 = makeCustomValidState({
       melds: [
@@ -346,24 +433,12 @@ test('Mahjong hand stays strictly single-row for 13/8/7/2 tiles and handles dupl
       drawnTile: tile8W,
     });
 
-    let saved = JSON.parse(JSON.stringify(state8));
-    const ctx = {
-      container: env.container,
-      scheduler,
-      sound: { play() {} },
-      storage: {
-        getGameData: () => JSON.parse(JSON.stringify(saved)),
-        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
-      },
-      toast() {},
-      getPrefs: () => ({}),
-    };
-
+    saved = JSON.parse(JSON.stringify(state8));
     const inst = mahjongGame.mount(ctx);
     const root = env.container.children[0];
 
-    // Exactly 1 hand row for 8 tiles!
-    assert.equal((root.innerHTML.match(/class="spa-mj-hand-row"/g) || []).length, 1);
+    assert.deepEqual(getRowSizes(root.innerHTML), [8], 'Portrait 8 tiles must stay 1 row');
+    assert.ok(root.innerHTML.includes('spa-mj-hand-row-8'));
     const tileBtns = [...root.innerHTML.matchAll(/data-tile-idx="(\d+)"\s+data-tile-id="(\d+)"/g)];
     assert.equal(tileBtns.length, 8);
     // Drawn tile (last 8W at real index 4) must appear LAST in visual order with gap
@@ -372,16 +447,46 @@ test('Mahjong hand stays strictly single-row for 13/8/7/2 tiles and handles dupl
     assert.equal(Number(lastBtn[1]), 4);
     assert.ok(root.innerHTML.includes('spa-mj-hand-drawn-gap'));
 
-    // Tapping twice on drawn tile's real index discards 8W, leaving 7 tiles still in 1 row
+    // Tapping twice on drawn tile's real index discards 8W, leaving 7 tiles STILL in 1 row!
     root.clickButton({ act: 'tile-tap', tileIdx: '4' });
     root.clickButton({ act: 'tile-tap', tileIdx: '4' });
     assert.equal(saved.discards.length, 1);
     assert.equal(saved.discards[0].tile, tile8W);
     assert.equal(saved.hands[0].length, 7);
-    assert.equal((root.innerHTML.match(/class="spa-mj-hand-row"/g) || []).length, 1);
+    assert.deepEqual(getRowSizes(root.innerHTML), [7], 'Portrait 7 tiles stays 1 row');
     inst.unmount();
 
-    // 2-tile endgame hand (4 melds + 2 hand tiles) still single row
+    // 3. 5->4 (3 melds) and 2->1 (4 melds) endgame hands all stay single row
+    const tile5T = tilesFromCodes('5T')[0];
+    const state5 = makeCustomValidState({
+      melds: [
+        [
+          { type: 'chi', tiles: tilesFromCodes('1W 2W 3W'), from: 3 },
+          { type: 'pong', tiles: tilesFromCodes('4W 4W 4W'), from: 2 },
+          { type: 'pong', tiles: tilesFromCodes('5W 5W 5W'), from: 1 },
+        ],
+        [],
+        [],
+        [],
+      ],
+      hands: [
+        tilesFromCodes('2T 3T 5T 中 发'),
+        tilesFromCodes('6W 7W 8W 9W 1T 4T 6T 7T 8T 9T 东 东 南'),
+        tilesFromCodes('1B 2B 3B 4B 5B 6B 7B 8B 9B 西 西 北 北'),
+        tilesFromCodes('6W 7W 8W 9W 1T 4T 6T 7T 8T 9T 白 白 白'),
+      ],
+      drawnTile: tile5T,
+    });
+    saved = JSON.parse(JSON.stringify(state5));
+    const inst5 = mahjongGame.mount(ctx);
+    const root5 = env.container.children[0];
+    assert.deepEqual(getRowSizes(root5.innerHTML), [5], 'Portrait 5 tiles -> 1 row');
+    root5.clickButton({ act: 'tile-tap', tileIdx: String(state5.hands[0].lastIndexOf(tile5T)) });
+    root5.clickButton({ act: 'tile-tap', tileIdx: String(state5.hands[0].lastIndexOf(tile5T)) });
+    assert.deepEqual(getRowSizes(root5.innerHTML), [4], 'Portrait 4 tiles -> 1 row');
+    inst5.unmount();
+
+    const tileFa = tilesFromCodes('发')[0];
     const state2 = makeCustomValidState({
       melds: [
         [
@@ -400,20 +505,22 @@ test('Mahjong hand stays strictly single-row for 13/8/7/2 tiles and handles dupl
         tilesFromCodes('1B 2B 3B 4B 5B 6B 7B 8B 9B 东 东 南 南'),
         tilesFromCodes('6W 7W 8W 9W 1T 2T 3T 4T 5T 6T 西 西 白'),
       ],
-      drawnTile: tilesFromCodes('发')[0],
+      drawnTile: tileFa,
     });
     saved = JSON.parse(JSON.stringify(state2));
     const inst2 = mahjongGame.mount(ctx);
     const root2 = env.container.children[0];
-    assert.equal((root2.innerHTML.match(/class="spa-mj-hand-row"/g) || []).length, 1);
-    assert.equal((root2.innerHTML.match(/data-act="tile-tap"/g) || []).length, 2);
+    assert.deepEqual(getRowSizes(root2.innerHTML), [2], 'Portrait 2 tiles -> 1 row');
+    root2.clickButton({ act: 'tile-tap', tileIdx: String(state2.hands[0].lastIndexOf(tileFa)) });
+    root2.clickButton({ act: 'tile-tap', tileIdx: String(state2.hands[0].lastIndexOf(tileFa)) });
+    assert.deepEqual(getRowSizes(root2.innerHTML), [1], 'Portrait 1 tile -> 1 row');
     inst2.unmount();
   } finally {
     env.restore();
   }
 });
 
-test('Mahjong RESTART_ROUND works across playing, awaiting_reaction, and round_over, clearing stale timers & disarming resetArmed', () => {
+test('Mahjong RESTART_ROUND works in playing/awaiting_reaction (clearing stale timers), and is rejected on round_over', () => {
   const env = createFakeMjDom();
   const clock = createFakeClock();
   const scheduler = createScheduler({
@@ -477,7 +584,7 @@ test('Mahjong RESTART_ROUND works across playing, awaiting_reaction, and round_o
     assertTileConservation(saved);
     inst.unmount();
 
-    // 2. round_over: reset-match & restart-round confirmation guards must be mutually exclusive
+    // 2. round_over: RESTART_ROUND is rejected by engine & hidden in UI to prevent double-scoring
     const winHand = makeCustomValidState({
       dealer: 0,
       currentTurn: 0,
@@ -492,23 +599,17 @@ test('Mahjong RESTART_ROUND works across playing, awaiting_reaction, and round_o
     });
     const overState = dispatchMahjongCommand(winHand, { type: 'SELF_HU', seat: 0 }).state;
     assert.equal(overState.phase, 'round_over');
+    assert.throws(() => dispatchMahjongCommand(overState, { type: 'RESTART_ROUND' }), /Cannot restart a finished round/);
     saved = JSON.parse(JSON.stringify(overState));
 
     const instOver = mahjongGame.mount(ctx);
     const rootOver = env.container.children[0];
-    // Arm reset-match, then click restart-round -> reset-match MUST disarm!
+    assert.equal(rootOver.innerHTML.includes('data-act="restart-round"'), false, 'Restart button hidden on settlement');
+    // Arm reset-match, then clicking toggle-guide disarms reset-match
     rootOver.clickButton({ act: 'reset-match' });
     assert.ok(rootOver.innerHTML.includes('再点确认重置'));
-    rootOver.clickButton({ act: 'restart-round' });
-    assert.ok(rootOver.innerHTML.includes('确认重开?'));
-    assert.equal(rootOver.innerHTML.includes('再点确认重置'), false, 'resetArmed must disarm when clicking restart-round');
-
-    // Confirm restart-round from round_over
-    rootOver.clickButton({ act: 'restart-round' });
-    assert.equal(saved.phase, 'playing');
-    assert.equal(saved.roundNo, 5);
-    assert.deepEqual(saved.scores, overState.scores);
-    assertTileConservation(saved);
+    rootOver.clickButton({ act: 'toggle-guide' });
+    assert.equal(rootOver.innerHTML.includes('再点确认重置'), false, 'resetArmed must disarm on other button clicks');
     instOver.unmount();
   } finally {
     env.restore();
@@ -804,6 +905,110 @@ test('Shell hot-update blocks on storage conflict & quota dirty failure, handles
     assert.equal(midFlightReloadCalled, false, 'disposed instance must never call hotReload()');
     assert.equal(globalThis.window.__stPocketArcadeHotRestore, undefined);
   } finally {
+    env.restore();
+  }
+});
+
+test('Shell landscape mode binds only to open Mahjong session, migrates legacy saves, exits on lobby/close, and persists across relaunch', () => {
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  // Seed legacy v0.1.1 save missing mahjongLandscape pref to test migration
+  storageBackend.setItem(
+    'st_pocket_arcade_v1',
+    JSON.stringify({
+      version: 1,
+      updatedAt: 1000,
+      writerTabId: 'legacy-tab',
+      prefs: {
+        fabVisible: true,
+        fabPos: null,
+        muted: false,
+        lastGameId: null,
+        leftHanded: false,
+        mahjongGuideDismissed: true,
+      },
+      games: {},
+    }),
+  );
+  let capturedCtx = null;
+  let prefsChangeCalls = 0;
+
+  const dummyCatalog = [
+    {
+      id: 'mahjong',
+      name: '大众麻将',
+      icon: '🀄',
+      status: 'ready',
+      subtitle: 'test',
+      module: {
+        mount(ctx) {
+          capturedCtx = ctx;
+          return {
+            flush() {},
+            pause() {},
+            resume() {},
+            onPrefsChange() { prefsChangeCalls += 1; },
+            unmount() {},
+          };
+        },
+      },
+    },
+  ];
+
+  const cleanup = mountShell({
+    createScheduler,
+    createStorageManager,
+    createSoundEngine,
+    GAME_CATALOG: dummyCatalog,
+    getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
+    folderName: 'st-pocket-arcade',
+    localVersion: '0.1.2',
+    autoCheckUpdate: false,
+    storageBackend,
+  });
+
+  try {
+    assert.equal(cleanup.__test.getPrefs().mahjongLandscape, false, 'Legacy save migrates missing mahjongLandscape to false');
+    assert.equal(cleanup.__test.getPrefs().mahjongGuideDismissed, true, 'Legacy prefs remain intact');
+    cleanup.__test.openArcade();
+    assert.equal(cleanup.__test.isLandscapeMode(), false, 'Lobby must never activate landscape mode');
+
+    cleanup.__test.launchGame('mahjong');
+    assert.equal(cleanup.__test.isLandscapeMode(), false);
+
+    // Enable landscape via game ctx
+    assert.equal(capturedCtx.setLandscape(true), true);
+    assert.equal(cleanup.__test.isLandscapeMode(), true);
+    assert.equal(cleanup.__test.getPrefs().mahjongLandscape, true);
+
+    // Returning to lobby disables landscape shell immediately
+    cleanup.__test.renderLobby();
+    assert.equal(cleanup.__test.isLandscapeMode(), false);
+
+    // Relaunching Mahjong restores landscape shell from prefs
+    cleanup.__test.launchGame('mahjong');
+    assert.equal(cleanup.__test.isLandscapeMode(), true);
+
+    // Closing modal exits landscape shell, reopening restores it
+    cleanup.__test.closeArcade();
+    assert.equal(cleanup.__test.isLandscapeMode(), false);
+    cleanup.__test.openArcade();
+    assert.equal(cleanup.__test.isLandscapeMode(), true);
+
+    // Drawer toggle via DOM change event toggles landscape mode & notifies active game
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const drawerEl = rootEl.querySelector('.spa-drawer');
+    const fakeInput = {
+      dataset: { pref: 'mahjongLandscape' },
+      checked: false,
+      closest: (sel) => (sel === 'input[data-pref]' ? fakeInput : null),
+    };
+    drawerEl.dispatch('change', { target: fakeInput });
+    assert.equal(cleanup.__test.getPrefs().mahjongLandscape, false);
+    assert.equal(cleanup.__test.isLandscapeMode(), false);
+    assert.equal(prefsChangeCalls, 1);
+  } finally {
+    cleanup();
     env.restore();
   }
 });
