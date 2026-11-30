@@ -17,20 +17,51 @@ let activeCleanup = null;
 let lastGoodMount = null;
 let reloadBusy = false;
 
-function reloadStylesheet(bust) {
+function ensureStylesheet(relPath, bust) {
   const links = document.querySelectorAll('link[rel="stylesheet"]');
-  const encodedFolder = encodeURIComponent(folderName);
+  const cleanTarget = relPath.replace(/^\.\//, '');
+  const targetUrl = new URL(relPath, baseUrl).href;
+  const pluginRootUrl = new URL('./', baseUrl).href;
+  let matched = null;
   for (const link of links) {
     const href = link.getAttribute('href') || '';
+    const cleanHref = href.split('?')[0];
+    let resolved = '';
+    try {
+      resolved = new URL(cleanHref, baseUrl).href;
+    } catch (_) {}
+    // Only accept fallback matches that resolve inside this plugin's folder;
+    // a host page stylesheet with a coincidentally similar path must not match.
+    const inPluginFolder = resolved.startsWith(pluginRootUrl);
     if (
-      href.includes(`${folderName}/style.css`) ||
-      href.includes(`${encodedFolder}/style.css`) ||
-      href.endsWith('/st-pocket-arcade/style.css')
+      resolved === targetUrl ||
+      (inPluginFolder && (cleanHref === relPath || cleanHref.endsWith(`/${cleanTarget}`)))
     ) {
-      const cleanHref = href.split('?')[0];
-      link.setAttribute('href', `${cleanHref}?v=${bust}`);
+      matched = link;
+      break;
     }
   }
+  const suffix = bust ? `?v=${bust}` : '';
+  if (matched) {
+    matched.setAttribute('href', `${matched.getAttribute('href').split('?')[0]}${suffix}`);
+    return;
+  }
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  // Resolve against the extension root, not the host page (relative ./ would
+  // otherwise point at SillyTavern's own folder when the link is first created).
+  link.setAttribute('href', `${new URL(relPath, baseUrl).href}${suffix}`);
+  document.head.appendChild(link);
+}
+
+/**
+ * Ensures both the shell stylesheet and the mahjong-specific stylesheet are
+ * present and cache-busted together. Keeping the mahjong rules in their own
+ * file lets hot reload refresh table CSS without re-parsing the whole shell.
+ */
+function reloadStylesheet(bust) {
+  ensureStylesheet('./style.css', bust);
+  ensureStylesheet('./games/mahjong/styles/mahjong.css', bust);
 }
 
 function teardownCurrent() {
@@ -57,7 +88,7 @@ async function mountVersion(bust) {
 
   const { GAME_CATALOG, getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.1.6';
+  let manifestVersion = appMod.APP_VERSION || '0.2.0';
   try {
     const resp = await fetch(new URL(`./manifest.json${suffix}`, baseUrl).href, { cache: 'no-store' });
     if (resp.ok) {
@@ -75,9 +106,8 @@ async function mountVersion(bust) {
 
   teardownCurrent();
 
-  if (bust) {
-    reloadStylesheet(bust);
-  }
+  // Always ensure both stylesheets exist; busted URLs are applied on hot reload.
+  reloadStylesheet(bust);
 
   const mountArgs = {
     createScheduler: schedulerMod.createScheduler,

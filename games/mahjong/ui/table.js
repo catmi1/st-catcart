@@ -1,0 +1,1193 @@
+/**
+ * Mahjong table renderer: status bar (with a compact mode capsule), three
+ * opponent columns/rivers, player's river, hand, action bar, tenpai bubble.
+ *
+ * Rendering reads the current state through `bridge` so the controller stays a
+ * thin glue layer. Hot-reload: propagate the importer's query string.
+ */
+
+const query = new URL(import.meta.url).search;
+const { tileName, countsFromTiles } = await import(
+  new URL(`../tiles.js${query}`, import.meta.url).href
+);
+const { isMenQingMelds, getTenpaiWaits, getDiscardTenpaiHints } = await import(
+  new URL(`../rules.js${query}`, import.meta.url).href
+);
+const { createRedactedView, chooseDingqueSuit } = await import(
+  new URL(`../ai.js${query}`, import.meta.url).href
+);
+const { renderTileSvg, renderTileBackSvg } = await import(
+  new URL(`../svg-tiles.js${query}`, import.meta.url).href
+);
+
+export const SEAT_NAMES = ['你', '右家', '对家', '左家'];
+export const WIND_LABELS = ['东', '南', '西', '北'];
+export const AI_SPEED_MS = { fast: 200, normal: 440, slow: 820 };
+export const AI_SPEED_ORDER = ['fast', 'normal', 'slow'];
+export const AI_SPEED_LABELS = { fast: '快', normal: '中', slow: '慢' };
+export const DINGQUE_LABELS = ['缺万', '缺条', '缺筒'];
+export const MELD_LABELS = {
+  chi: '吃',
+  pong: '碰',
+  ming_gang: '明杠',
+  bu_gang: '补杠',
+  an_gang: '暗杠',
+};
+
+/** Marks the first N occurrences of 5W/5T/5B as red fives for rendering. */
+export function makeRedFiveMarker(zone) {
+  const remaining = {};
+  for (const tile of [4, 13, 22]) remaining[tile] = zone?.[tile] || 0;
+  return (tile) => {
+    if (!Object.prototype.hasOwnProperty.call(remaining, tile)) return false;
+    if (remaining[tile] <= 0) return false;
+    remaining[tile] -= 1;
+    return true;
+  };
+}
+
+export function escapeHtml(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+export function seatWind(seat, dealer) {
+  return WIND_LABELS[(seat - dealer + 4) % 4];
+}
+
+export function renderFlowerBadgesHtml(state, seat, preset = null, { compact = false } = {}) {
+  const enabled = Boolean(preset?.deck?.withFlowers || preset?.deck?.hasFlowers);
+  if (!enabled) return '';
+  const flowers = state.flowers?.[seat] || [];
+  if (flowers.length === 0) return '';
+  const visible = compact ? flowers.slice(0, 2) : flowers;
+  const items = visible
+    .map(
+      (id) =>
+        `<span class="spa-mj-flower-badge" title="花牌：${escapeHtml(tileName(id))}">🌸${escapeHtml(tileName(id))}</span>`,
+    )
+    .join('');
+  const more = compact && flowers.length > visible.length
+    ? `<span class="spa-mj-flower-badge spa-mj-flower-more">+${flowers.length - visible.length}</span>`
+    : '';
+  const allNames = flowers.map((id) => tileName(id)).join('、');
+  return `<span class="spa-mj-flower-strip ${compact ? 'spa-mj-flower-strip-compact' : ''}" data-role="flower-strip" data-seat="${seat}" title="花牌：${escapeHtml(allNames)}" aria-label="${SEAT_NAMES[seat]}花牌">${items}${more}</span>`;
+}
+
+export function renderDingqueBadgeHtml(state, seat) {
+  const suit = state?.dingqueSuits?.[seat];
+  if (!Number.isInteger(suit) || suit < 0 || suit > 2) return '';
+  return `<span class="spa-mj-dingque-badge spa-mj-dingque-suit-${suit}" data-role="dingque-badge" data-seat="${seat}" title="${SEAT_NAMES[seat]}定缺：${DINGQUE_LABELS[suit]}">${DINGQUE_LABELS[suit]}</span>`;
+}
+
+export function renderWonBadgeHtml(state, seat) {
+  if (!state?.wonSeats?.[seat]) return '';
+  return `<span class="spa-mj-won-badge" data-role="won-badge" data-seat="${seat}" title="${SEAT_NAMES[seat]}已胡牌">已胡</span>`;
+}
+
+function recommendedDingque(state, seat) {
+  const rawView = createRedactedView(state, seat);
+  return chooseDingqueSuit(rawView);
+}
+
+export function getAiDelayMs(speed) {
+  return AI_SPEED_MS[speed] ?? AI_SPEED_MS.normal;
+}
+
+export function buildPlayerVisibleCounts(state) {
+  const view = createRedactedView(state, 0);
+  const visible = countsFromTiles(view.hand);
+  for (const d of view.discards) {
+    visible[d.tile] += 1;
+  }
+  for (let s = 0; s < 4; s += 1) {
+    for (const m of view.melds[s]) {
+      if (m.concealed) continue;
+      for (const t of m.tiles) visible[t] += 1;
+    }
+  }
+  return visible;
+}
+
+export function renderMeldGroupHtml(meld, { hideConcealed = false, redMarker = null } = {}) {
+  const tilesHtml = meld.tiles
+    .map((tileId, idx) => {
+      const isRed = redMarker ? redMarker(tileId) : false;
+      if (meld.type === 'an_gang') {
+        if (hideConcealed || idx === 0 || idx === 3) {
+          return renderTileBackSvg({ size: 'meld' });
+        }
+      }
+      return renderTileSvg(tileId, { size: 'meld', red: isRed });
+    })
+    .join('');
+  return `<span class="spa-mj-meld-group" title="${MELD_LABELS[meld.type] || ''}">${tilesHtml}</span>`;
+}
+
+export function formatSettlementTitle(kind) {
+  switch (kind) {
+    case 'self_draw':
+      return '🎉 自摸胡牌';
+    case 'multi_win':
+      return '⚡ 一炮多响';
+    case 'rob_gang':
+      return '🔥 抢杠胡';
+    case 'discard_win':
+      return '🎉 点炮胡牌';
+    case 'draw':
+      return '🌊 牌墙摸尽 · 荒庄流局';
+    case 'sichuan_win':
+      return '🌶️ 四川血战收官';
+    case 'sichuan_draw':
+      return '🌶️ 牌墙摸尽 · 查花猪/查叫';
+    default:
+      return '本局结算';
+  }
+}
+
+/**
+ * @param {{
+ *   getState: () => object,
+ *   getUi: () => object,
+ *   getPrefs: () => object,
+ *   getTurnLegalActions: (state: object) => object[],
+ *   getModeLabel: () => string,
+ *   isGuideDismissed: () => boolean,
+ * }} bridge
+ */
+export function createTableRenderer(bridge) {
+  function currentPreset() {
+    return bridge.getPreset ? bridge.getPreset() : null;
+  }
+
+  function isRiichiMode() {
+    return currentPreset()?.id === 'riichi';
+  }
+
+  function riichiStatusFor(seat = 0) {
+    const preset = currentPreset();
+    const state = bridge.getState();
+    if (!isRiichiMode() || !preset?.scoring?.getRiichiStatus) return null;
+    if (state.phase === 'round_over') return null;
+    return preset.scoring.getRiichiStatus(state, seat);
+  }
+
+  function renderRiichiBadge(state, seat) {
+    if (!state.riichiSeats?.[seat]) return '';
+    const double = state.doubleRiichiSeats?.[seat] ? '双立直' : '立直';
+    return `<span class="spa-mj-riichi-badge" data-role="riichi-badge" data-seat="${seat}" title="${SEAT_NAMES[seat]}已立直">${double}</span>`;
+  }
+
+  function renderRiichiDoraStrip(state) {
+    if (!isRiichiMode()) return '';
+    const revealed = Math.max(1, Math.min(5, state.doraRevealed || 1));
+    const indicators = (state.deadWall?.dora || []).slice(0, revealed);
+    const tilesHtml = indicators
+      .map((tile) => `<span class="spa-mj-dora-tile" data-tile-id="${tile}" title="宝牌指示牌：${tileName(tile)}">${renderTileSvg(tile, { size: 'mini' })}</span>`)
+      .join('');
+    const sticks = state.riichiSticks || 0;
+    const honba = state.matchProgress?.honba || 0;
+    return `
+      <div class="spa-mj-riichi-strip" data-role="riichi-strip" aria-label="宝牌指示牌与供托">
+        <span class="spa-mj-riichi-strip-label">宝</span>
+        <span class="spa-mj-dora-strip" data-role="dora-strip">${tilesHtml}</span>
+        ${state.redFives?.enabled ? '<span class="spa-mj-red-indicator" title="赤五开启">赤</span>' : ''}
+        <span class="spa-mj-riichi-pot" data-role="riichi-pot" title="立直供托 ${sticks} 根">立直棒×${sticks}</span>
+        <span class="spa-mj-riichi-honba" data-role="honba">${honba}本场</span>
+      </div>
+    `;
+  }
+
+  function renderRiichiNotice() {
+    const status = riichiStatusFor(0);
+    if (!status) return '';
+    if (status.furiten) {
+      const types = status.furitenTypes || [];
+      const labels = types
+        .map((t) => (t === 'discard' ? '舍牌振听' : t === 'temporary' ? '同巡振听' : t === 'riichi' ? '立直振听' : t))
+        .join('、');
+      return `
+        <div class="spa-mj-pop spa-mj-riichi-status-pop spa-mj-furiten-pop" data-role="riichi-furiten">
+          <span class="spa-mj-furiten-badge">振听(仅自摸)</span>
+          <span class="spa-mj-riichi-status-text">${escapeHtml(labels || '振听')}：不能点炮胡/抢杠胡，只能自摸；宝牌不算役。</span>
+        </div>
+      `;
+    }
+    if (status.noYaku && status.tenpai) {
+      return `
+        <div class="spa-mj-pop spa-mj-riichi-status-pop spa-mj-noyaku-pop" data-role="riichi-no-yaku">
+          <span class="spa-mj-no-yaku-badge">无役</span>
+          <span class="spa-mj-riichi-status-text">这副听牌没有真役，胡牌按钮不会亮！宝牌只加分不算役；改做立直/断幺九/役牌。</span>
+        </div>
+      `;
+    }
+    return '';
+  }
+
+  // F2: lightweight memoization. renderRoot() re-runs on every hand selection /
+  // popover toggle while the round state is unchanged; the full tenpai scan and
+  // the 81-fan diffan probe (20-30ms each) should not repeat for the same state.
+  const HINT_CACHE_LIMIT = 8;
+  const discardHintCache = new Map();
+  const diffanHintCache = new Map();
+
+  function memoizeHint(cache, key, compute) {
+    if (cache.has(key)) return cache.get(key);
+    const value = compute();
+    cache.set(key, value);
+    while (cache.size > HINT_CACHE_LIMIT) cache.delete(cache.keys().next().value);
+    return value;
+  }
+
+  function hintSignature(preset, state, visibleCounts, extra) {
+    const progress = state.matchProgress || {};
+    const melds = state.melds?.[0] || [];
+    const meldKey = melds.map((m) => `${m.type}:${(m.tiles || []).join(',')}`).join('|');
+    return [
+      preset?.id || '',
+      state.phase,
+      state.currentTurn,
+      state.dealer,
+      progress.windRound ?? 0,
+      progress.dealerIndex ?? 0,
+      progress.honba ?? 0,
+      progress.finished ? 1 : 0,
+      state.settings?.showTenpaiHint ? 1 : 0,
+      (state.hands?.[0] || []).join(','),
+      meldKey,
+      (state.flowers?.[0] || []).join(','),
+      visibleCounts ? visibleCounts.join(',') : '-',
+      extra,
+    ].join('~');
+  }
+
+  function cachedDiscardTenpaiHints(preset, state, visibleCounts, options, tag) {
+    const key = hintSignature(preset, state, visibleCounts, `tenpai:${tag}`);
+    return memoizeHint(discardHintCache, key, () =>
+      getDiscardTenpaiHints(state.hands[0], state.melds[0], visibleCounts, options),
+    );
+  }
+
+  function guobiaoWaitMaxFan(preset, state, handTiles, melds, winTile, visibleCounts) {
+    const scoreWin = preset?.scoring?.scoreWin;
+    if (typeof scoreWin !== 'function') return 0;
+    const base = {
+      handTiles,
+      melds,
+      winTile,
+      seat: 0,
+      dealer: state.dealer,
+      matchProgress: state.matchProgress,
+      flowers: state.flowers?.[0] || [],
+      visibleCounts,
+    };
+    const selfDraw = scoreWin({ ...base, isSelfDraw: true });
+    const discardWin = scoreWin({ ...base, isSelfDraw: false });
+    return Math.max(selfDraw?.mainFan || 0, discardWin?.mainFan || 0);
+  }
+
+  /**
+   * 国标专用「差番」探测：物理结构已听牌，但所有听口主番都 < 8。
+   * 只读计算，不改变既有 qualified waits / hints 结果。
+   */
+  function computeGuobiaoDiffanHint(preset, state, isMyTurn, qualifiedWaitCount, qualifiedDiscardCount, visibleCounts) {
+    if (preset?.id !== 'guobiao' || !state.settings.showTenpaiHint || state.phase === 'round_over') {
+      return null;
+    }
+    const key = hintSignature(
+      preset,
+      state,
+      visibleCounts,
+      `diffan:${isMyTurn ? 1 : 0}:${qualifiedWaitCount}:${qualifiedDiscardCount}`,
+    );
+    return memoizeHint(diffanHintCache, key, () =>
+      computeGuobiaoDiffanHintUncached(
+        preset,
+        state,
+        isMyTurn,
+        qualifiedWaitCount,
+        qualifiedDiscardCount,
+        visibleCounts,
+      ),
+    );
+  }
+
+  function computeGuobiaoDiffanHintUncached(preset, state, isMyTurn, qualifiedWaitCount, qualifiedDiscardCount, visibleCounts) {
+    const hand = state.hands[0];
+    const melds = state.melds[0];
+    const totalHeld = hand.length + melds.length * 3;
+
+    if (isMyTurn && totalHeld === 14 && qualifiedDiscardCount === 0) {
+      const physicalHints = cachedDiscardTenpaiHints(preset, state, visibleCounts, undefined, 'raw');
+      if (physicalHints.length === 0) return null;
+      const byDiscard = new Map();
+      let maxFan = 0;
+      for (const hint of physicalHints) {
+        const discardIdx = hand.indexOf(hint.discardTile);
+        if (discardIdx < 0) continue;
+        const nextHand = hand.slice();
+        nextHand.splice(discardIdx, 1);
+        let fan = 0;
+        for (const wait of hint.waits) {
+          const trial = [...nextHand, wait.tile];
+          fan = Math.max(fan, guobiaoWaitMaxFan(preset, state, trial, melds, wait.tile, visibleCounts));
+        }
+        byDiscard.set(hint.discardTile, fan);
+        maxFan = Math.max(maxFan, fan);
+      }
+      if (maxFan >= 8) return null;
+      return byDiscard.size > 0 ? { kind: 'discard', maxFan, byDiscard } : null;
+    }
+
+    if (totalHeld === 13 && qualifiedWaitCount === 0) {
+      const physicalWaits = getTenpaiWaits(hand, melds);
+      if (physicalWaits.length === 0) return null;
+      let maxFan = 0;
+      for (const tile of physicalWaits) {
+        const trial = [...hand, tile];
+        maxFan = Math.max(maxFan, guobiaoWaitMaxFan(preset, state, trial, melds, tile, visibleCounts));
+      }
+      if (maxFan >= 8) return null;
+      return { kind: 'ready', maxFan, waits: physicalWaits };
+    }
+
+    return null;
+  }
+
+  function getSeatDiscardInfo(seat) {
+    return { list: bridge.getState().discards.filter((d) => d.seat === seat) };
+  }
+
+  function renderSeatRiverTilesHtml(list, latestSeq, seat, selectedTileId = null, redMarker = null) {
+    if (!list.length) {
+      return '<span class="spa-mj-col-river-empty">未出</span>';
+    }
+    return list
+      .map((d) => {
+        const isLatest = d.seq === latestSeq;
+        const isMatch = selectedTileId !== null && d.tile === selectedTileId;
+        const isRed = redMarker ? redMarker(d.tile) : false;
+        return `
+            <span class="spa-mj-river-tile ${isLatest ? 'spa-mj-river-latest' : ''} ${isMatch ? 'spa-mj-river-match' : ''}" data-tile-id="${d.tile}" title="${SEAT_NAMES[seat]}：${tileName(d.tile)}${isRed ? '（赤五）' : ''}">
+              ${renderTileSvg(d.tile, { size: 'mini', red: isRed })}
+            </span>
+          `;
+      })
+      .join('');
+  }
+
+  function renderOpponentCard(
+    seat,
+    {
+      showRiver = false,
+      reserveMeldSlot = false,
+      isPortraitCol = false,
+      isLandscapeAcross = false,
+      selectedTileId = null,
+    } = {},
+  ) {
+    const state = bridge.getState();
+    const isTurn = state.phase === 'playing' && state.currentTurn === seat;
+    const isDealer = state.dealer === seat;
+    const meldMarker = makeRedFiveMarker(state.redFives?.melds?.[seat]);
+    const meldsHtml = state.melds[seat]
+      .map((m) => renderMeldGroupHtml(m, { hideConcealed: true, redMarker: meldMarker }))
+      .join('');
+    const latestSeq = state.discards.length > 0 ? state.discards[state.discards.length - 1].seq : -1;
+    const { list: seatDiscards } = showRiver ? getSeatDiscardInfo(seat) : { list: [] };
+    const riverRedMarker = makeRedFiveMarker(state.redFives?.rivers?.[seat]);
+
+    const meldsBlock = reserveMeldSlot
+      ? `<div class="spa-mj-opp-melds ${meldsHtml ? '' : 'spa-mj-opp-melds-empty'}">${meldsHtml || '<span class="spa-mj-meld-placeholder">吃碰杠区</span>'}</div>`
+      : meldsHtml
+        ? `<div class="spa-mj-opp-melds">${meldsHtml}</div>`
+        : '';
+
+    if (isLandscapeAcross) {
+      return `
+          <div class="spa-mj-opp spa-mj-opp-across ${isTurn ? 'spa-mj-opp-active' : ''}">
+            <div class="spa-mj-across-bar">
+              <div class="spa-mj-opp-head">
+                <span class="spa-mj-dot spa-mj-seat-${seat}"></span>
+                <span class="spa-mj-opp-name">${SEAT_NAMES[seat]}</span>
+                <span class="spa-mj-wind ${isDealer ? 'spa-mj-dealer' : ''}">${isDealer ? '庄·' : ''}${seatWind(seat, state.dealer)}</span>
+                ${renderDingqueBadgeHtml(state, seat)}
+                ${renderRiichiBadge(state, seat)}
+                ${renderWonBadgeHtml(state, seat)}
+              </div>
+              <div class="spa-mj-opp-meta">
+                <span class="spa-mj-score">${state.scores[seat]}分</span>
+                ${renderFlowerBadgesHtml(state, seat, currentPreset(), { compact: true })}
+              </div>
+              ${meldsBlock}
+              <span class="spa-mj-across-cnt">${seatDiscards.length}张</span>
+            </div>
+            <div class="spa-mj-river spa-mj-col-river" aria-label="${SEAT_NAMES[seat]}牌河">
+              ${renderSeatRiverTilesHtml(seatDiscards, latestSeq, seat, selectedTileId, riverRedMarker)}
+            </div>
+          </div>
+        `;
+    }
+
+    const riverBlock = showRiver
+      ? `
+          <div class="spa-mj-col-river-head">
+            <span>出牌</span>
+            <span>${seatDiscards.length}张</span>
+          </div>
+          <div class="spa-mj-river spa-mj-col-river" aria-label="${SEAT_NAMES[seat]}牌河">
+            ${renderSeatRiverTilesHtml(seatDiscards, latestSeq, seat, selectedTileId, riverRedMarker)}
+          </div>
+        `
+      : '';
+
+    return `
+        <div class="spa-mj-opp ${isPortraitCol ? 'spa-mj-opp-col' : ''} ${isTurn ? 'spa-mj-opp-active' : ''}">
+          <div class="spa-mj-opp-head">
+            <span class="spa-mj-dot spa-mj-seat-${seat}"></span>
+            <span class="spa-mj-opp-name">${SEAT_NAMES[seat]}</span>
+            <span class="spa-mj-wind ${isDealer ? 'spa-mj-dealer' : ''}">${isDealer ? '庄·' : ''}${seatWind(seat, state.dealer)}</span>
+            ${renderDingqueBadgeHtml(state, seat)}
+            ${renderRiichiBadge(state, seat)}
+            ${renderWonBadgeHtml(state, seat)}
+          </div>
+          <div class="spa-mj-opp-meta">
+            <span class="spa-mj-score">${state.scores[seat]}分</span>
+            ${renderFlowerBadgesHtml(state, seat, currentPreset(), { compact: true })}
+          </div>
+          ${meldsBlock}
+          ${riverBlock}
+        </div>
+      `;
+  }
+
+  function renderOpponentsColumns(selectedTileId = null) {
+    // Visual layout: Left (3) | Across (2) | Right (1)
+    return `
+        <div class="spa-mj-opponents spa-mj-opponents-cols">
+          ${[3, 2, 1]
+            .map((seat) =>
+              renderOpponentCard(seat, {
+                showRiver: true,
+                reserveMeldSlot: true,
+                isPortraitCol: true,
+                selectedTileId,
+              }),
+            )
+            .join('')}
+        </div>
+      `;
+  }
+
+  function renderStatusBarHtml(landscape) {
+    const state = bridge.getState();
+    const ui = bridge.getUi();
+    const canRestart = state.phase !== 'round_over';
+    const modeLabel = bridge.getModeLabel();
+    return `
+        <div class="spa-mj-status-bar">
+          <div class="spa-mj-status-pills">
+            <button type="button" class="spa-mj-mode-pill" data-act="open-mode-modal" data-role="mode-pill" aria-haspopup="dialog" title="切换玩法与局制">${escapeHtml(modeLabel)}</button>
+            <span class="spa-mj-chip">第${state.roundNo}局·余<strong>${state.wall.length}</strong></span>
+            ${canRestart ? `<button type="button" class="spa-mj-mini-btn ${ui.restartArmed ? 'spa-mj-mini-btn-warn' : ''}" data-act="restart-round" title="重新发本局牌（保留累计积分与战绩）">${ui.restartArmed ? '确认重开?' : '重开'}</button>` : ''}
+            <button type="button" class="spa-mj-mini-btn ${landscape ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-landscape" aria-pressed="${landscape ? 'true' : 'false'}" title="${landscape ? '切回竖屏布局' : '切换横屏大牌桌（单排14张大牌）'}">${landscape ? '竖屏' : '横屏'}</button>
+            <button type="button" class="spa-mj-mini-btn ${ui.guideOpen ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-guide" aria-expanded="${ui.guideOpen ? 'true' : 'false'}" title="查看番型与算分规则">番型</button>
+            <button type="button" class="spa-mj-mini-btn" data-act="cycle-speed" title="切换电脑出牌速度">速:${AI_SPEED_LABELS[state.settings.aiSpeed] || '中'}</button>
+            <button type="button" class="spa-mj-mini-btn ${state.settings.showTenpaiHint ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-hint" title="开关听牌提示">听:${state.settings.showTenpaiHint ? '开' : '关'}</button>
+          </div>
+          <span class="spa-sr-only" data-role="notice" aria-live="polite">${escapeHtml(ui.lastNotice)}</span>
+        </div>
+      `;
+  }
+
+  function renderYourRiverRowHtml(selectedTileId = null) {
+    const state = bridge.getState();
+    const latestSeq = state.discards.length > 0 ? state.discards[state.discards.length - 1].seq : -1;
+    const { list: myDiscards } = getSeatDiscardInfo(0);
+    const redMarker = makeRedFiveMarker(state.redFives?.rivers?.[0]);
+    const tilesHtml = myDiscards.length
+      ? myDiscards
+          .map((d) => {
+            const isLatest = d.seq === latestSeq;
+            const isMatch = selectedTileId !== null && d.tile === selectedTileId;
+            const isRed = redMarker(d.tile);
+            return `
+                <span class="spa-mj-river-tile ${isLatest ? 'spa-mj-river-latest' : ''} ${isMatch ? 'spa-mj-river-match' : ''}" data-tile-id="${d.tile}" title="你：${tileName(d.tile)}${isRed ? '（赤五）' : ''}">
+                  ${renderTileSvg(d.tile, { size: 'mini', red: isRed })}
+                </span>
+              `;
+          })
+          .join('')
+      : '<span class="spa-mj-river-empty-inline">牌河空空，点击手牌选中后再点一次打出</span>';
+
+    return `
+        <div class="spa-mj-river spa-mj-your-river" aria-label="你的牌河">
+          <div class="spa-mj-yr-tag">
+            <span class="spa-mj-yr-who"><span class="spa-mj-dot spa-mj-seat-0"></span>你</span>
+            <span class="spa-mj-yr-cnt">${myDiscards.length}张</span>
+          </div>
+          <div class="spa-mj-yr-tiles">
+            ${tilesHtml}
+          </div>
+        </div>
+      `;
+  }
+
+  function renderOnboardingBanner() {
+    const state = bridge.getState();
+    if (bridge.isGuideDismissed() || state.phase === 'round_over') return '';
+    const preset = currentPreset();
+    const isGuobiao = preset?.id === 'guobiao';
+    const isSichuan = preset?.id === 'sichuan';
+    const isRiichi = preset?.id === 'riichi';
+    const tips = isRiichi
+      ? [
+          '① 必须有役才让胡：宝牌/赤五/里宝只加分，永远不算役',
+          '② 三招保命：立直交1000点 / 全打2~8做断幺 / 碰中发白或门风场风',
+          '③ 振听只能自摸：舍牌振听、同巡振听、立直振听，点「番型 → 新手教程」看牌例',
+        ]
+      : isGuobiao
+      ? [
+          '① 8番起胡：主番 ≥ 8 才让胡，花牌自动补且 +1 分/张，但不算进 8 番',
+          '② 最稳两招：做一门混一色(6)+门清(2)，或碰碰胡(6)+中发白(2)',
+          '③ 点上方「番型 → 新手教程」看带牌图解，别再拿小屁胡硬凑',
+        ]
+      : isSichuan
+        ? [
+            '① 开局定缺：选张数最少的一门；缺门没打完前只能打缺门，不能胡/碰/杠',
+            '② 血战到底胡牌即退出，打到剩1家；血流成河胡后继续摸打，可再次胡牌',
+            '③ 5番封顶32分；杠分即时结算，流局还要查花猪(赔16)与查叫',
+          ]
+        : [
+            '① 连续点击同一张手牌两次打出，点选带「听」角的牌可在手牌上方预览听口',
+            '② 缺1门+1 / 缺2门+2 · 暗杠+2不破门清 · 门清自摸×4 · 庄家外+1',
+            '③ 随时点上方「番型表」查看全部牌型与算分公式',
+          ];
+    return `
+        <div class="spa-mj-onboarding ${isGuobiao ? 'spa-mj-onboarding-guobiao' : ''} ${isSichuan ? 'spa-mj-onboarding-sichuan' : ''} ${isRiichi ? 'spa-mj-onboarding-riichi' : ''}" data-role="onboarding-guide" data-preset-id="${escapeHtml(preset?.id || 'hometown')}" role="region" aria-label="新手操作引导">
+          <div class="spa-mj-onboarding-head">
+            <strong>${isRiichi ? '日麻新手速览' : isGuobiao ? '国标新手速览' : isSichuan ? '四川新手速览' : '新手速览'}</strong>
+            <span class="spa-mj-onboarding-actions">
+              ${isGuobiao || isSichuan || isRiichi ? '<button type="button" class="spa-btn spa-btn-sm spa-mj-onboarding-tutorial" data-act="switch-guide-tab" data-guide-tab="tutorial" data-tab="tutorial" aria-label="看上手教程：打开带牌图解的图文教程">📖 看图文教程</button>' : ''}
+              <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-act="dismiss-onboarding">知道了</button>
+            </span>
+          </div>
+          <div class="spa-mj-onboarding-tips">
+            ${tips.map((tip) => `<span>${escapeHtml(tip)}</span>`).join('')}
+          </div>
+        </div>
+      `;
+  }
+
+  function renderTenpaiPopover(discardHintsMap, readyWaits, visibleCounts, diffanHint = null) {
+    const state = bridge.getState();
+    const ui = bridge.getUi();
+    if (!state.settings.showTenpaiHint || state.phase === 'round_over') return '';
+
+    const diffanPopHtml = (prefix, maxFan) => `
+        <div class="spa-mj-pop spa-mj-tenpai-pop spa-mj-diffan-pop" data-role="tenpai-pop">
+          <span class="spa-mj-diffan-badge">差番</span>
+          <span class="spa-mj-diffan-text">${escapeHtml(prefix)}牌型已听但不足8番（最高${maxFan}/8番），建议做混一色/碰碰胡/清龙或留门清</span>
+          <button type="button" class="spa-mj-pop-close" data-act="close-tenpai-pop" aria-label="关闭差番提示">✕</button>
+        </div>
+      `;
+
+    const isMyTurn = state.phase === 'playing' && state.currentTurn === 0;
+    const selectedTile =
+      isMyTurn &&
+      ui.selectedTileIndex !== null &&
+      ui.selectedTileIndex >= 0 &&
+      ui.selectedTileIndex < state.hands[0].length
+        ? state.hands[0][ui.selectedTileIndex]
+        : null;
+    const selectedWaits = selectedTile !== null ? discardHintsMap.get(selectedTile) : null;
+
+    // 1. Selecting a tenpai-capable tile on your turn immediately pops a compact single-row preview bubble
+    if (!ui.tenpaiPopupOpen && selectedWaits && selectedWaits.length > 0) {
+      const items = selectedWaits
+        .map((w) => `<span class="spa-mj-wait-item">${renderTileSvg(w.tile, { size: 'mini' })}<span>余${w.remaining}</span></span>`)
+        .join('');
+      return `
+          <div class="spa-mj-pop spa-mj-tenpai-pop" data-role="tenpai-pop">
+            <span class="spa-mj-tenpai-label">打${tileName(selectedTile)}听</span>
+            <div class="spa-mj-wait-list">${items}</div>
+            <button type="button" class="spa-mj-pop-close" data-act="close-tenpai-pop" aria-label="关闭听牌提示">✕</button>
+          </div>
+        `;
+    }
+
+    // 2. Selecting a tile whose physical tenpai is still below the 8-fan gate.
+    const selectedDiffanFan =
+      selectedTile !== null && diffanHint?.byDiscard ? diffanHint.byDiscard.get(selectedTile) : undefined;
+    if (!ui.tenpaiPopupOpen && selectedDiffanFan !== undefined) {
+      return diffanPopHtml(`打${tileName(selectedTile)}后`, selectedDiffanFan);
+    }
+
+    if (!ui.tenpaiPopupOpen) return '';
+
+    // 4. Clicked the 差番 badge: the hand is physically tenpai, but every wait fails 8 fan.
+    if (diffanHint && readyWaits.length === 0 && discardHintsMap.size === 0) {
+      return diffanPopHtml(diffanHint.kind === 'discard' ? '当前' : '', diffanHint.maxFan);
+    }
+
+    // 5. Clicked the compact tenpai button while already tenpai (13 tiles)
+    if (readyWaits.length > 0) {
+      const items = readyWaits
+        .map((tile) => {
+          const rem = Math.max(0, 4 - (visibleCounts?.[tile] || 0));
+          return `<span class="spa-mj-wait-item">${renderTileSvg(tile, { size: 'mini' })}<span>余${rem}</span></span>`;
+        })
+        .join('');
+      return `
+          <div class="spa-mj-pop spa-mj-tenpai-pop" data-role="tenpai-pop">
+            <span class="spa-mj-tenpai-label">已听牌</span>
+            <div class="spa-mj-wait-list">${items}</div>
+            <button type="button" class="spa-mj-pop-close" data-act="close-tenpai-pop" aria-label="关闭听牌提示">✕</button>
+          </div>
+        `;
+    }
+
+    // 6. Clicked the compact tenpai button on a 14-tile tenpai-capable turn (single-row horizontal scroll, zero vertical overflow)
+    if (isMyTurn && discardHintsMap.size > 0) {
+      const optsHtml = [...discardHintsMap.entries()]
+        .map(([dTile, waits]) => {
+          const items = waits
+            .map((w) => `<span class="spa-mj-wait-item">${renderTileSvg(w.tile, { size: 'mini' })}<span>余${w.remaining}</span></span>`)
+            .join('');
+          return `
+              <span class="spa-mj-tenpai-opt">
+                <span class="spa-mj-tenpai-opt-cut">打${tileName(dTile)}听</span>
+                <span class="spa-mj-wait-list">${items}</span>
+              </span>
+            `;
+        })
+        .join('');
+      return `
+          <div class="spa-mj-pop spa-mj-tenpai-pop spa-mj-tenpai-pop-strip" data-role="tenpai-pop">
+            <div class="spa-mj-tenpai-opt-strip">${optsHtml}</div>
+            <button type="button" class="spa-mj-pop-close" data-act="close-tenpai-pop" aria-label="关闭听牌提示">✕</button>
+          </div>
+        `;
+    }
+
+    return '';
+  }
+
+  function renderActionBar(legalTurnActions) {
+    const state = bridge.getState();
+    const ui = bridge.getUi();
+    if (state.phase === 'round_over') return '';
+
+    if (state.phase === 'awaiting_dingque') {
+      const chosen = state.dingqueSuits?.[0];
+      if (Number.isInteger(chosen)) {
+        return `
+          <div class="spa-mj-action-wrap spa-mj-dingque-wait" data-role="dingque-bar">
+            <span class="spa-mj-dingque-wait-text">已定缺 <strong>${DINGQUE_LABELS[chosen]}</strong>，等待其他家…</span>
+          </div>
+        `;
+      }
+      const recommended = recommendedDingque(state, 0);
+      return `
+        <div class="spa-mj-action-wrap spa-mj-dingque-bar" data-role="dingque-bar" aria-label="开局定缺三选一">
+          <span class="spa-mj-dingque-title">定缺：选一门先打完</span>
+          <div class="spa-mj-dingque-choices">
+            ${DINGQUE_LABELS.map((label, suit) => `
+              <button
+                type="button"
+                class="spa-btn spa-mj-dingque-btn ${suit === recommended ? 'spa-mj-dingque-recommended' : ''}"
+                data-act="pick-dingque"
+                data-suit="${suit}"
+                title="${suit === recommended ? '推荐：这门张数最少' : label}"
+              >
+                ${label}${suit === recommended ? '<span class="spa-mj-dingque-rec">推荐</span>' : ''}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      `;
+    }
+
+    // Reaction window for seat 0 (no timeout limit, strictly single-row in-place over player-head)
+    if (state.phase === 'awaiting_reaction' && state.pendingReaction) {
+      const rx = state.pendingReaction;
+      const myOpts = rx.optionsBySeat[0];
+      if (myOpts && !rx.choicesBySeat[0]) {
+        if (ui.chiPickerOpen && myOpts.canChi && myOpts.chiCombos.length > 1) {
+          return `
+              <div class="spa-mj-action-wrap spa-mj-action-rx ${ui.pendingShake.rx ? 'spa-mj-shake' : ''}" data-role="reaction-bar">
+                <div class="spa-mj-subpicker" data-role="chi-picker">
+                  <button type="button" class="spa-mj-picker-back" data-act="close-picker" aria-label="返回吃碰杠胡">←</button>
+                  <span class="spa-mj-picker-lbl">选吃</span>
+                  <div class="spa-mj-picker-list">
+                    ${myOpts.chiCombos
+                      .map(
+                        (combo, idx) =>
+                          `<button type="button" class="spa-mj-combo-btn" data-act="rx-chi-combo" data-combo-idx="${idx}">${renderTileSvg(combo[0], { size: 'mini' })}${renderTileSvg(combo[1], { size: 'mini' })}</button>`,
+                      )
+                      .join('')}
+                  </div>
+                </div>
+              </div>
+            `;
+        }
+
+        return `
+            <div class="spa-mj-action-wrap spa-mj-action-rx ${ui.pendingShake.rx ? 'spa-mj-shake' : ''}" data-role="reaction-bar">
+              <div class="spa-mj-action-row">
+                <span class="spa-mj-rx-preview">
+                  ${renderTileSvg(rx.tile, { size: 'mini' })}
+                  <span class="spa-mj-rx-src">${SEAT_NAMES[rx.sourceSeat]}${rx.kind === 'rob_gang' ? '补杠' : ''}</span>
+                </span>
+                <button type="button" class="spa-btn spa-mj-btn-pass" data-act="rx-pass">过</button>
+                <div class="spa-mj-action-right">
+                  ${myOpts.canChi ? `<button type="button" class="spa-btn spa-mj-btn-call" data-act="rx-chi">吃</button>` : ''}
+                  ${myOpts.canPong ? `<button type="button" class="spa-btn spa-mj-btn-call" data-act="rx-pong">碰</button>` : ''}
+                  ${myOpts.canMingGang ? `<button type="button" class="spa-btn spa-mj-btn-gang" data-act="rx-ming-gang">杠</button>` : ''}
+                  ${myOpts.canHu ? `<button type="button" class="spa-btn spa-mj-btn-hu" data-act="rx-hu">${rx.kind === 'rob_gang' ? '抢杠胡' : '胡'}</button>` : ''}
+                </div>
+              </div>
+            </div>
+          `;
+      }
+    }
+
+    // Player's turn: single-row action buttons for 立直 / 杠 / 自摸 / 立直后过。
+    if (state.phase === 'playing' && state.currentTurn === 0) {
+      const canSelfHu = legalTurnActions.some((a) => a.type === 'SELF_HU');
+      const gangActions = legalTurnActions.filter((a) => a.type === 'AN_GANG' || a.type === 'BU_GANG');
+      const riichiAction = legalTurnActions.find((a) => a.type === 'RIICHI_DECLARE');
+      const riichiPlayer = Boolean(state.riichiSeats?.[0]);
+
+      if (ui.riichiPickMode && riichiAction) {
+        return `
+            <div class="spa-mj-action-wrap spa-mj-action-turn spa-mj-riichi-bar" data-role="turn-bar">
+              <div class="spa-mj-action-row">
+                <span class="spa-mj-riichi-hint">立直宣言：点一张带「立」的可听牌，打出并交 1000 点</span>
+                <button type="button" class="spa-btn spa-mj-btn-pass" data-act="cancel-riichi">取消</button>
+              </div>
+            </div>
+          `;
+      }
+
+      if (!canSelfHu && gangActions.length === 0 && !riichiAction) return '';
+
+      if (ui.gangPickerOpen && gangActions.length > 1) {
+        return `
+            <div class="spa-mj-action-wrap spa-mj-action-turn spa-mj-action-picker" data-role="turn-bar">
+              <div class="spa-mj-subpicker" data-role="gang-picker">
+                <button type="button" class="spa-mj-picker-back" data-act="close-picker" aria-label="返回杠胡按钮">←</button>
+                <span class="spa-mj-picker-lbl">选杠</span>
+                <div class="spa-mj-picker-list">
+                  ${gangActions
+                    .map(
+                      (g, idx) =>
+                        `<button type="button" class="spa-mj-combo-btn" data-act="turn-gang-pick" data-gang-idx="${idx}">${renderTileSvg(g.tile, { size: 'mini' })}<span>${g.type === 'AN_GANG' ? '暗' : '补'}</span></button>`,
+                    )
+                    .join('')}
+                </div>
+              </div>
+            </div>
+          `;
+      }
+
+      return `
+          <div class="spa-mj-action-wrap spa-mj-action-turn" data-role="turn-bar">
+            <div class="spa-mj-action-row">
+              <div class="spa-mj-action-right">
+                ${riichiAction ? `<button type="button" class="spa-btn spa-mj-btn-riichi" data-act="declare-riichi">立直</button>` : ''}
+                ${gangActions.length > 0 ? `<button type="button" class="spa-btn spa-mj-btn-gang" data-act="turn-gang">${gangActions.length === 1 ? (gangActions[0].type === 'AN_GANG' ? '暗杠' : '补杠') : '杠'}</button>` : ''}
+                ${canSelfHu ? `<button type="button" class="spa-btn spa-mj-btn-hu" data-act="self-hu">自摸胡</button>` : ''}
+                ${riichiPlayer && canSelfHu ? `<button type="button" class="spa-btn spa-mj-btn-pass" data-act="riichi-pass" title="放弃自摸并摸切（会从此永久振听）">过·摸切</button>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+    }
+
+    return '';
+  }
+
+  function renderWaitPopover() {
+    const state = bridge.getState();
+    const ui = bridge.getUi();
+    if (!ui.offTurnHintText || state.phase === 'round_over') return '';
+    return `
+        <div class="spa-mj-pop spa-mj-wait-pop ${ui.pendingShake.wait ? 'spa-mj-shake' : ''}" data-role="wait-bar">
+          <span class="spa-mj-wait-pop-text">${escapeHtml(ui.offTurnHintText)}</span>
+          <button type="button" class="spa-mj-pop-close" data-act="close-wait" aria-label="关闭提醒">✕</button>
+        </div>
+      `;
+  }
+
+  function renderTopOverlays() {
+    const activePop = renderWaitPopover();
+    const riichiNotice = renderRiichiNotice();
+    if (!activePop && !riichiNotice) return '';
+    return `
+        <div class="spa-mj-top-overlays" data-role="top-overlays">
+          ${riichiNotice}
+          ${activePop}
+        </div>
+      `;
+  }
+
+  function renderHeadOverlay(discardHintsMap, readyWaits, visibleCounts, legalTurnActions, diffanHint = null) {
+    const state = bridge.getState();
+    const ui = bridge.getUi();
+    if (state.phase === 'awaiting_dingque') {
+      return { overlayHtml: renderActionBar(legalTurnActions), coverFullHead: false };
+    }
+    const reactionHtml =
+      state.phase === 'awaiting_reaction' && state.pendingReaction
+        ? renderActionBar(legalTurnActions)
+        : '';
+    if (reactionHtml) {
+      return { overlayHtml: reactionHtml, coverFullHead: true };
+    }
+
+    const turnHtml =
+      state.phase === 'playing' && state.currentTurn === 0
+        ? renderActionBar(legalTurnActions)
+        : '';
+    const tenpaiHtml = renderTenpaiPopover(discardHintsMap, readyWaits, visibleCounts, diffanHint);
+
+    if (ui.gangPickerOpen && turnHtml) {
+      return { overlayHtml: turnHtml, coverFullHead: true };
+    }
+
+    if (tenpaiHtml && turnHtml) {
+      return {
+        overlayHtml: `<div class="spa-mj-head-combo" data-role="head-combo">${tenpaiHtml}${turnHtml}</div>`,
+        coverFullHead: true,
+      };
+    }
+
+    if (tenpaiHtml) {
+      return { overlayHtml: tenpaiHtml, coverFullHead: true };
+    }
+
+    if (turnHtml) {
+      return { overlayHtml: turnHtml, coverFullHead: false };
+    }
+
+    return { overlayHtml: '', coverFullHead: false };
+  }
+
+  function renderPlayerSection(discardHintsMap, readyWaits, landscape, headOverlay, diffanHint = null) {
+    const state = bridge.getState();
+    const ui = bridge.getUi();
+    const hand = state.hands[0];
+    const isMyTurn = state.phase === 'playing' && state.currentTurn === 0;
+    const isDealer = state.dealer === 0;
+    const menQing = isMenQingMelds(state.melds[0]);
+    const status = riichiStatusFor(0);
+    const dingqueSuit = state.dingqueSuits?.[0];
+    const hasDingqueInHand = Number.isInteger(dingqueSuit)
+      && hand.some((id) => id < 27 && id >= 0 && Math.floor(id / 9) === dingqueSuit);
+    const drawnIdx = isMyTurn && state.drawnTile !== null ? hand.lastIndexOf(state.drawnTile) : -1;
+
+    // Always place newly drawn tile at the very end (far right / bottom-right corner).
+    const displayIndices = [];
+    for (let i = 0; i < hand.length; i += 1) {
+      if (i !== drawnIdx) displayIndices.push(i);
+    }
+    if (drawnIdx >= 0) {
+      displayIndices.push(drawnIdx);
+    }
+
+    // Reserve a trailing drawn-tile slot ONLY when waiting for a draw ((hand+melds)%3 === 1),
+    // while keeping 8-tile hands (drawn, post-chi/pong, or settlement) single-row .spa-mj-hand-row-8.
+    const totalHeldCount = hand.length + state.melds[0].length * 3;
+    const waitingForDraw = state.phase !== 'round_over' && drawnIdx < 0 && totalHeldCount % 3 === 1;
+    const isPortraitRow8 =
+      !landscape && (displayIndices.length === 8 || (displayIndices.length === 7 && drawnIdx < 0));
+    const rows =
+      landscape || displayIndices.length <= 8
+        ? [displayIndices]
+        : [displayIndices.slice(0, 7), displayIndices.slice(7)];
+
+    const handRedMarker = makeRedFiveMarker(state.redFives?.hands?.[0]);
+    const riichiPickSet = ui.riichiPickMode && Array.isArray(ui.riichiDiscards)
+      ? new Set(ui.riichiDiscards)
+      : null;
+    const handRowsHtml = rows
+      .map((row, rowIdx) => {
+        const isLastRow = rowIdx === rows.length - 1;
+        const isRow8 = isLastRow && isPortraitRow8;
+        const btns = row
+          .map((idx, posInRow) => {
+            const tileId = hand[idx];
+            const isSelected = ui.selectedTileIndex === idx;
+            const isShaking = ui.pendingShake.tileIdx === idx;
+            const isDrawn = idx === drawnIdx;
+            const hasDrawnGap = isDrawn && posInRow > 0;
+            const isTenpaiDiscard = isMyTurn && state.settings.showTenpaiHint && discardHintsMap.has(tileId);
+            const isDingqueTile = Number.isInteger(dingqueSuit) && tileId < 27 && Math.floor(tileId / 9) === dingqueSuit;
+            const dingqueLocked = hasDingqueInHand && !isDingqueTile;
+            const isRed = handRedMarker(tileId);
+            const isRiichiPickable = Boolean(riichiPickSet && riichiPickSet.has(tileId));
+            const isRiichiDim = Boolean(riichiPickSet && !isRiichiPickable);
+            return `
+                <button
+                  type="button"
+                  class="spa-mj-hand-tile ${isSelected ? 'spa-mj-hand-selected' : ''} ${isDrawn ? 'spa-mj-hand-drawn' : ''} ${hasDrawnGap ? 'spa-mj-hand-drawn-gap' : ''} ${isShaking ? 'spa-mj-shake' : ''} ${dingqueLocked ? 'spa-mj-hand-dingque-locked' : ''} ${isRiichiPickable ? 'spa-mj-hand-riichi-pick' : ''} ${isRiichiDim ? 'spa-mj-hand-riichi-dim' : ''} ${isRed ? 'spa-mj-hand-red' : ''}"
+                  data-act="tile-tap"
+                  data-tile-idx="${idx}"
+                  data-tile-id="${tileId}"
+                  data-red="${isRed ? 'true' : 'false'}"
+                  aria-pressed="${isSelected ? 'true' : 'false'}"
+                  aria-label="${tileName(tileId)}${isDrawn ? '（刚摸入）' : ''}${isSelected ? '（已选中，再点打出）' : ''}${dingqueLocked ? '（缺门未清，请先打缺门）' : ''}"
+                >
+                  ${isDrawn ? '<span class="spa-mj-badge-drawn">摸</span>' : ''}
+                  ${isTenpaiDiscard ? '<span class="spa-mj-badge-tenpai">听</span>' : ''}
+                  ${isRiichiPickable ? '<span class="spa-mj-badge-riichi">立</span>' : ''}
+                  ${renderTileSvg(tileId, { size: 'hand', red: isRed })}
+                </button>
+              `;
+          })
+          .join('');
+        const slotHtml =
+          isLastRow && waitingForDraw
+            ? `<span class="spa-mj-hand-tile spa-mj-hand-slot${row.length > 0 ? ' spa-mj-hand-drawn-gap' : ''}" aria-hidden="true"></span>`
+            : '';
+        return `<div class="spa-mj-hand-row${isRow8 ? ' spa-mj-hand-row-8' : ''}">${btns}${slotHtml}</div>`;
+      })
+      .join('');
+
+    const myMeldMarker = makeRedFiveMarker(state.redFives?.melds?.[0]);
+    const myMeldsHtml = state.melds[0]
+      .map((m) => renderMeldGroupHtml(m, { hideConcealed: false, redMarker: myMeldMarker }))
+      .join('');
+
+    let tenpaiBtnHtml = '';
+    if (state.settings.showTenpaiHint && state.phase !== 'round_over') {
+      if (readyWaits.length > 0) {
+        tenpaiBtnHtml = `<button type="button" class="spa-mj-tenpai-btn ${ui.tenpaiPopupOpen ? 'spa-mj-tenpai-btn-on' : ''}" data-act="toggle-tenpai-pop" aria-expanded="${ui.tenpaiPopupOpen ? 'true' : 'false'}" title="查看听口">听·${readyWaits.length}口</button>`;
+      } else if (isMyTurn && discardHintsMap.size > 0) {
+        tenpaiBtnHtml = `<button type="button" class="spa-mj-tenpai-btn ${ui.tenpaiPopupOpen ? 'spa-mj-tenpai-btn-on' : ''}" data-act="toggle-tenpai-pop" aria-expanded="${ui.tenpaiPopupOpen ? 'true' : 'false'}" title="查看可听打法">听牌</button>`;
+      } else if (diffanHint) {
+        tenpaiBtnHtml = `<button type="button" class="spa-mj-tenpai-btn spa-mj-diffan-btn ${ui.tenpaiPopupOpen ? 'spa-mj-tenpai-btn-on' : ''}" data-act="toggle-tenpai-pop" aria-expanded="${ui.tenpaiPopupOpen ? 'true' : 'false'}" title="牌型已听但不足8番（最高${diffanHint.maxFan}/8番），点击查看">差番</button>`;
+      }
+    }
+
+    return `
+        <div class="spa-mj-player-area ${isMyTurn ? 'spa-mj-player-turn' : ''}">
+          <div class="spa-mj-player-head-wrap">
+            <div class="spa-mj-player-head ${headOverlay.coverFullHead ? 'spa-mj-player-head-dim' : ''}">
+              <div class="spa-mj-player-id">
+                <span class="spa-mj-dot spa-mj-seat-0"></span>
+                <strong>你</strong>
+                <span class="spa-mj-wind ${isDealer ? 'spa-mj-dealer' : ''}">${isDealer ? '庄·' : ''}${seatWind(0, state.dealer)}</span>
+                ${menQing ? '<span class="spa-mj-menqing">门清</span>' : ''}
+                ${renderDingqueBadgeHtml(state, 0)}
+                ${renderRiichiBadge(state, 0)}
+                ${status?.furiten ? '<span class="spa-mj-furiten-badge" data-role="player-furiten" title="振听：只能自摸，不能点炮/抢杠">振听(仅自摸)</span>' : ''}
+                ${!status?.furiten && status?.noYaku && status?.tenpai ? '<span class="spa-mj-no-yaku-badge" data-role="player-no-yaku" title="无役：宝牌只加分不算役">无役</span>' : ''}
+                ${renderWonBadgeHtml(state, 0)}
+                ${renderFlowerBadgesHtml(state, 0, currentPreset(), { compact: true })}
+                ${tenpaiBtnHtml}
+              </div>
+              ${landscape && myMeldsHtml ? `<div class="spa-mj-my-melds spa-mj-my-melds-inline">${myMeldsHtml}</div>` : ''}
+              <div class="spa-mj-player-stats">
+                <strong>${state.scores[0]}分</strong>
+                <span class="spa-muted">胜${state.stats.playerWins}/${state.stats.played}</span>
+              </div>
+            </div>
+            ${headOverlay.overlayHtml}
+          </div>
+          ${!landscape && myMeldsHtml ? `<div class="spa-mj-my-melds">${myMeldsHtml}</div>` : ''}
+          <div class="spa-mj-hand ${rows.length === 2 ? 'spa-mj-hand-two-row' : 'spa-mj-hand-one-row'}" data-role="player-hand">
+            ${handRowsHtml}
+          </div>
+        </div>
+      `;
+  }
+
+  /**
+   * Renders the complete table into `root`, preserving scroll positions and
+   * consuming one-shot shake cues. `extras` carries overlay markup from the
+   * modal modules so this file owns only the table itself.
+   */
+  function renderRoot(root, { settlementHtml = '', guideHtml = '', modeModalHtml = '' } = {}) {
+    const state = bridge.getState();
+    const ui = bridge.getUi();
+    const prefs = bridge.getPrefs() || {};
+    const landscape = Boolean(prefs.mahjongLandscape);
+    const leftHanded = Boolean(prefs.leftHanded);
+
+    if (leftHanded) root.classList?.add?.('spa-mj-left-handed');
+    else root.classList?.remove?.('spa-mj-left-handed');
+    if (landscape) root.classList?.add?.('spa-mj-landscape');
+    else root.classList?.remove?.('spa-mj-landscape');
+
+    // Guard selectedTileIndex against out-of-range after state changes
+    if (ui.selectedTileIndex !== null && (ui.selectedTileIndex < 0 || ui.selectedTileIndex >= state.hands[0].length)) {
+      ui.selectedTileIndex = null;
+    }
+    const selectedTileId =
+      state.phase !== 'round_over' && ui.selectedTileIndex !== null
+        ? state.hands[0][ui.selectedTileIndex]
+        : null;
+
+    const isMyTurn = state.phase === 'playing' && state.currentTurn === 0;
+    const legalTurnActions = isMyTurn ? bridge.getTurnLegalActions(state) : [];
+    const visibleCounts = state.settings.showTenpaiHint ? buildPlayerVisibleCounts(state) : null;
+    const discardHintsMap = new Map();
+    let readyWaits = [];
+    const preset = currentPreset();
+    const tenpaiOptions = {};
+    if (preset?.id === 'guobiao' && preset.canWin) {
+      tenpaiOptions.winFilter = (trial, meldList, tile) => {
+        const base = {
+          handTiles: trial,
+          melds: meldList,
+          winTile: tile,
+          seat: 0,
+          dealer: state.dealer,
+          matchProgress: state.matchProgress,
+          flowers: state.flowers?.[0] || [],
+          visibleCounts,
+        };
+        if (preset.canWin(trial, meldList, { ...base, isSelfDraw: true })) return true;
+        return preset.canWin(trial, meldList, { ...base, isSelfDraw: false });
+      };
+    }
+    if (state.settings.showTenpaiHint && state.phase !== 'round_over') {
+      if (isMyTurn) {
+        const hints = cachedDiscardTenpaiHints(
+          preset,
+          state,
+          visibleCounts,
+          tenpaiOptions,
+          tenpaiOptions.winFilter ? 'filtered' : 'plain',
+        );
+        for (const h of hints) {
+          discardHintsMap.set(h.discardTile, h.waits);
+        }
+      } else if (state.hands[0].length + state.melds[0].length * 3 === 13) {
+        readyWaits = getTenpaiWaits(state.hands[0], state.melds[0], tenpaiOptions);
+      }
+    }
+
+    const myDingqueSuit = state.dingqueSuits?.[0];
+    const myDingqueLocked = Number.isInteger(myDingqueSuit)
+      && state.hands[0].some((id) => id < 27 && id >= 0 && Math.floor(id / 9) === myDingqueSuit);
+    if (myDingqueLocked) {
+      discardHintsMap.clear();
+      readyWaits = [];
+    }
+
+    const guobiaoDiffanHint = computeGuobiaoDiffanHint(
+      preset,
+      state,
+      isMyTurn,
+      readyWaits.length,
+      discardHintsMap.size,
+      visibleCounts,
+    );
+
+    const bodyEl = root.parentNode;
+    const prevSettleEl =
+      state.phase === 'round_over' &&
+      typeof root.querySelector === 'function' &&
+      root.innerHTML?.includes?.('data-role="settlement"')
+        ? root.querySelector('[data-role="settlement"]')
+        : null;
+    const savedBodyScrollTop =
+      prevSettleEl && bodyEl && typeof bodyEl.scrollTop === 'number' ? bodyEl.scrollTop : null;
+    const savedSettleScrollTop =
+      prevSettleEl && typeof prevSettleEl.scrollTop === 'number' ? prevSettleEl.scrollTop : null;
+
+    const topOverlaysHtml = renderTopOverlays();
+    const headOverlay = renderHeadOverlay(discardHintsMap, readyWaits, visibleCounts, legalTurnActions, guobiaoDiffanHint);
+    const onboardingHtml = renderOnboardingBanner();
+
+    if (landscape) {
+      root.innerHTML = `
+          <div class="spa-mj-ls-top spa-mj-status-wrap">
+            ${renderStatusBarHtml(true)}
+            ${topOverlaysHtml}
+          </div>
+          <div class="spa-mj-ls-middle">
+            <div class="spa-mj-ls-side">${renderOpponentCard(3, { showRiver: true, reserveMeldSlot: true, selectedTileId })}</div>
+            <div class="spa-mj-ls-center">
+              ${renderRiichiDoraStrip(state)}
+              <div class="spa-mj-ls-rivers">
+                ${renderOpponentCard(2, { showRiver: true, reserveMeldSlot: false, isLandscapeAcross: true, selectedTileId })}
+                ${renderYourRiverRowHtml(selectedTileId)}
+              </div>
+              ${onboardingHtml}
+            </div>
+            <div class="spa-mj-ls-side">${renderOpponentCard(1, { showRiver: true, reserveMeldSlot: true, selectedTileId })}</div>
+          </div>
+          ${renderPlayerSection(discardHintsMap, readyWaits, true, headOverlay, guobiaoDiffanHint)}
+          ${settlementHtml ? `<div class="spa-mj-ls-modal">${settlementHtml}</div>` : ''}
+          ${guideHtml}
+          ${modeModalHtml}
+        `;
+    } else {
+      root.innerHTML = `
+          <div class="spa-mj-status-wrap">
+            ${renderStatusBarHtml(false)}
+            ${topOverlaysHtml}
+          </div>
+          ${renderRiichiDoraStrip(state)}
+          ${onboardingHtml}
+          ${renderOpponentsColumns(selectedTileId)}
+          ${renderYourRiverRowHtml(selectedTileId)}
+          ${settlementHtml}
+          ${renderPlayerSection(discardHintsMap, readyWaits, false, headOverlay, guobiaoDiffanHint)}
+          ${guideHtml}
+          ${modeModalHtml}
+        `;
+    }
+
+    if (savedBodyScrollTop !== null && bodyEl) {
+      bodyEl.scrollTop = savedBodyScrollTop;
+    }
+    if (savedSettleScrollTop !== null && typeof root.querySelector === 'function') {
+      const nextSettleEl = root.querySelector('[data-role="settlement"]');
+      if (nextSettleEl && typeof nextSettleEl.scrollTop === 'number') {
+        nextSettleEl.scrollTop = savedSettleScrollTop;
+      }
+    }
+
+    // Keep latest discard visible inside scrollable rivers only when genuinely overflowing
+    const riverEls =
+      typeof root.querySelectorAll === 'function'
+        ? [...root.querySelectorAll('.spa-mj-river, .spa-mj-yr-tiles')]
+        : [root.querySelector('.spa-mj-yr-tiles') || root.querySelector('.spa-mj-river')].filter(Boolean);
+    for (const riverEl of riverEls) {
+      if (
+        riverEl &&
+        typeof riverEl.scrollHeight === 'number' &&
+        riverEl.scrollHeight > (riverEl.clientHeight || 0) + 2
+      ) {
+        riverEl.scrollTop = riverEl.scrollHeight;
+      }
+    }
+
+    // Consume one-shot shake cues after mounting fresh DOM
+    ui.pendingShake = { rx: false, wait: false, tileIdx: null };
+  }
+
+  return {
+    renderRoot,
+    renderStatusBarHtml,
+    renderOpponentCard,
+    renderOpponentsColumns,
+    renderYourRiverRowHtml,
+    renderOnboardingBanner,
+    renderTenpaiPopover,
+    renderActionBar,
+    renderWaitPopover,
+    renderTopOverlays,
+    renderHeadOverlay,
+    renderPlayerSection,
+  };
+}

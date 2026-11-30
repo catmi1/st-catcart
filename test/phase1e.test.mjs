@@ -1175,7 +1175,10 @@ test('v0.1.3 UX: compact pill markup, single-row & right-aligned CSS rules, and 
   const mjEnv = createFakeMjDom();
 
   // 0. Assert style.css rules enforce single-row pills & same-side thumb action alignment
-  const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  const css =
+    fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8') +
+    '\n' +
+    fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
   assert.match(css, /\.spa-mj-status-pills\s*\{[^}]*flex-wrap:\s*nowrap/);
   assert.match(css, /\.spa-mj-action-row\s*\{[^}]*justify-content:\s*flex-end/);
   assert.doesNotMatch(css, /\.spa-mj-action-row\s*\{[^}]*justify-content:\s*space-between/);
@@ -1300,7 +1303,10 @@ test('v0.1.4 UX: compact ST settings buttons, REACTION_OPENED bar shake, and 2nd
       'All 3 ST panel buttons should use width:auto and margin:0',
     );
 
-    const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+    const css =
+    fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8') +
+    '\n' +
+    fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
     assert.match(css, /\.spa-mj-mini-btn\s*\{[^}]*min-height:\s*28px;[^}]*padding:\s*3px 6px/);
     assert.match(css, /@keyframes\s+spa-mj-shake-anim[\s\S]*\.spa-mj-shake\s*\{[^}]*animation:\s*spa-mj-shake-anim/);
     assert.match(css, /@media\s*\(prefers-color-scheme:\s*light\)[\s\S]*\.spa-mj-action-rx\s*\{[^}]*border-color:\s*rgba\(180,\s*83,\s*9,\s*0\.75\)/);
@@ -1905,7 +1911,10 @@ test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band
     instSettlePort.unmount();
 
     // 5. CSS rules rigorously enforce bounded overlays, single-row subpicker, 50/50 landscape split, and leftHanded reversal
-    const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+    const css =
+    fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8') +
+    '\n' +
+    fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
     assert.match(css, /--spa-river-tile-w:\s*21px/);
     assert.match(css, /--spa-seat-1:\s*#22c55e/);
     assert.match(css, /--spa-seat-3:\s*#ef4444/);

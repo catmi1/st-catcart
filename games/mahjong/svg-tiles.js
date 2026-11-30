@@ -6,9 +6,12 @@
 const query = new URL(import.meta.url).search;
 const {
   isValidTileId,
+  isFlowerTile,
+  isNumberTile,
   tileSuit,
   tileRank,
   tileName,
+  FLOWER_START,
   SUIT_WAN,
   SUIT_TIAO,
   SUIT_TONG,
@@ -264,6 +267,109 @@ function renderTongArt(rank) {
   return (layouts[rank] || []).map(([x, y, r, c]) => tongPip(x, y, r, c)).join('');
 }
 
+
+// ---------------------------------------------------------------------------
+// Flower tiles 34..41. The six suit renderers above are intentionally untouched;
+// these faces only exist for presets whose deck has flowers.
+// ---------------------------------------------------------------------------
+
+const FLOWER_PALETTES = [
+  { main: '#d94f8a', deep: '#9d1d5c', leaf: '#4d8b57', glow: '#f7c7dc', label: '春' },
+  { main: '#e05b3f', deep: '#9c2a19', leaf: '#5d8b45', glow: '#ffd0b8', label: '夏' },
+  { main: '#d7931d', deep: '#8c5806', leaf: '#7b7833', glow: '#ffe6a8', label: '秋' },
+  { main: '#4a7fb5', deep: '#224f80', leaf: '#6a8f9d', glow: '#cfe6f5', label: '冬' },
+  { main: '#b04b8f', deep: '#70285d', leaf: '#4b7a55', glow: '#f1c9e6', label: '梅' },
+  { main: '#668f3f', deep: '#3e6020', leaf: '#3f7d55', glow: '#dcecc3', label: '兰' },
+  { main: '#2d8f6f', deep: '#17624b', leaf: '#2d6d4f', glow: '#c5eadc', label: '竹' },
+  { main: '#c19a20', deep: '#82640b', leaf: '#6f7e39', glow: '#fff0ad', label: '菊' },
+];
+
+function flowerPetal(cx, cy, rx, ry, rotation, fill, opacity = 1) {
+  return `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="${fill}" opacity="${opacity}" transform="rotate(${rotation} ${cx} ${cy})"/>`;
+}
+
+function renderSeasonalFlower(idx, pal) {
+  const petals = 5 + (idx % 3);
+  let out = '';
+  for (let i = 0; i < petals; i += 1) {
+    const angle = (360 / petals) * i;
+    out += flowerPetal(22, 24, 2.4, 7.2, angle, i % 2 === 0 ? pal.main : pal.glow);
+  }
+  out += `<circle cx="22" cy="24" r="3.4" fill="${pal.deep}"/><circle cx="22" cy="24" r="1.3" fill="#fff7db"/>`;
+  return out;
+}
+
+function renderPlum(pal) {
+  // Angular branch + five-petal blossoms, with two buds.
+  let out = `<path d="M8 48 C15 36, 18 29, 26 22 C31 18, 34 15, 39 10" fill="none" stroke="#5b3a2e" stroke-width="2.2" stroke-linecap="round"/>`;
+  out += `<path d="M17 34 C22 35, 26 33, 29 29 M28 22 C24 20, 21 17, 19 13" fill="none" stroke="#5b3a2e" stroke-width="1.4" stroke-linecap="round"/>`;
+  const blossoms = [[13, 31], [25, 28], [31, 17], [33, 34]];
+  for (const [cx, cy] of blossoms) {
+    for (let i = 0; i < 5; i += 1) out += flowerPetal(cx, cy, 1.8, 4.6, i * 72, pal.main);
+    out += `<circle cx="${cx}" cy="${cy}" r="1.7" fill="${pal.deep}"/>`;
+  }
+  out += `<circle cx="36" cy="23" r="2.2" fill="${pal.glow}"/><circle cx="20" cy="38" r="1.9" fill="${pal.glow}"/>`;
+  return out;
+}
+
+function renderOrchid(pal) {
+  let out = `<path d="M10 49 C17 39, 18 28, 23 12 C28 28, 29 39, 36 49" fill="none" stroke="${pal.leaf}" stroke-width="1.8" stroke-linecap="round"/>`;
+  out += `<path d="M15 44 C8 39, 7 31, 12 24 C15 30, 18 35, 19 41 M30 44 C37 39, 38 30, 33 23 C30 30, 27 35, 26 41" fill="${pal.leaf}" opacity="0.9"/>`;
+  out += `<path d="M22 38 C17 33, 17 25, 22 19 C27 25, 27 33, 22 38 Z" fill="${pal.main}"/>`;
+  out += `<path d="M22 34 C19 30, 19 25, 22 21" fill="none" stroke="${pal.glow}" stroke-width="1.1"/>`;
+  out += `<circle cx="22" cy="30" r="2" fill="${pal.deep}"/>`;
+  return out;
+}
+
+function renderBamboo(pal) {
+  let out = '';
+  for (const [x, y, h, w] of [[14, 8, 25, 3.6], [22, 15, 29, 3.1], [30, 7, 25, 3.4]]) {
+    out += `<rect x="${x - w / 2}" y="${y}" width="${w}" height="${h}" rx="${w / 2}" fill="${pal.main}"/>`;
+    for (let k = 1; k <= 3; k += 1) {
+      const yy = y + (h / 4) * k;
+      out += `<line x1="${x - w / 2 - 0.6}" y1="${yy}" x2="${x + w / 2 + 0.6}" y2="${yy}" stroke="${pal.deep}" stroke-width="1.1"/>`;
+    }
+    out += `<path d="M${x} ${y + 3} C${x + 7} ${y - 2}, ${x + 11} ${y + 1}, ${x + 12} ${y + 6} C${x + 5} ${y + 6}, ${x + 2} ${y + 5}, ${x} ${y + 3} Z" fill="${pal.leaf}" opacity="0.85"/>`;
+  }
+  out += `<path d="M6 47 Q13 43 20 46 T36 44" fill="none" stroke="${pal.leaf}" stroke-width="1.3" stroke-linecap="round"/>`;
+  return out;
+}
+
+function renderChrysanthemum(pal) {
+  let out = '';
+  for (let ring = 0; ring < 3; ring += 1) {
+    const petals = 12 - ring * 2;
+    const radius = 10.5 - ring * 2.9;
+    for (let i = 0; i < petals; i += 1) {
+      const angle = (360 / petals) * i + ring * 8;
+      const rad = (angle * Math.PI) / 180;
+      const cx = 22 + Math.cos(rad) * radius;
+      const cy = 24 + Math.sin(rad) * radius;
+      out += flowerPetal(cx, cy, 1.6, ring === 0 ? 5.2 : 4.1, angle + 90, ring % 2 === 0 ? pal.main : pal.glow);
+    }
+  }
+  out += `<circle cx="22" cy="24" r="4.2" fill="${pal.deep}"/><circle cx="22" cy="24" r="1.7" fill="#fff7d6"/>`;
+  out += `<path d="M22 38 C20 42, 17 45, 13 48 M22 38 C24 42, 27 45, 31 48" fill="none" stroke="${pal.leaf}" stroke-width="1.4" stroke-linecap="round"/>`;
+  return out;
+}
+
+function renderFlowerFaceContent(tileId) {
+  const idx = tileId - FLOWER_START;
+  const pal = FLOWER_PALETTES[idx] || FLOWER_PALETTES[0];
+  let art = '';
+  if (idx <= 3) art = renderSeasonalFlower(idx, pal);
+  else if (idx === 4) art = renderPlum(pal);
+  else if (idx === 5) art = renderOrchid(pal);
+  else if (idx === 6) art = renderBamboo(pal);
+  else art = renderChrysanthemum(pal);
+  return (
+    `<circle cx="22" cy="24" r="19" fill="${pal.glow}" opacity="0.2"/>` +
+    art +
+    `<line x1="9" y1="49.5" x2="35" y2="49.5" stroke="${pal.deep}" stroke-width="0.9" opacity="0.55"/>` +
+    `<text x="22" y="57" text-anchor="middle" font-size="5.6" font-family="serif" font-weight="700" fill="${pal.deep}">${pal.label}</text>`
+  );
+}
+
 function renderTileFaceContent(tileId) {
   const suit = tileSuit(tileId);
   const rank = tileRank(tileId);
@@ -298,15 +404,29 @@ function renderTileFaceContent(tileId) {
   return renderBrushPath(char, 22.0, 28.25, 25.5, color, 1.1);
 }
 
-export function renderTileSvg(tileId, { size = 'hand', ariaLabel } = {}) {
-  const safeId = isValidTileId(tileId) ? tileId : 0;
-  const label = ariaLabel || tileName(safeId);
-  const cls = `spa-mj-tile-svg spa-mj-tile-svg-${size}`;
+export function renderTileSvg(tileId, { size = 'hand', ariaLabel, red = false } = {}) {
+  const flower = isFlowerTile(tileId);
+  const safeId = isValidTileId(tileId) || flower ? tileId : 0;
+  const isRedFive = Boolean(red) && isNumberTile(safeId) && tileRank(safeId) === 5;
+  const label = (ariaLabel || tileName(safeId)) + (isRedFive ? '（赤五）' : '');
+  const cls = `spa-mj-tile-svg spa-mj-tile-svg-${size}${flower ? ' spa-mj-tile-svg-flower' : ''}${isRedFive ? ' spa-mj-tile-svg-red' : ''}`;
+  // 赤五: keep the classic face, add a ruby gem so it reads instantly at 360px.
+  const redArt = isRedFive
+    ? `<g class="spa-mj-red-gem">` +
+      `<circle cx="35.2" cy="10.2" r="6.2" fill="url(#spa-mj-red-gem-grad)" stroke="#8e1020" stroke-width="0.8"/>` +
+      `<path d="M31.8 10.2 L33.6 8.4 L37 10.2 L33.6 12 Z" fill="#fff2f4" opacity="0.9"/>` +
+      `</g>`
+    : '';
+  const defs = isRedFive
+    ? `<defs><radialGradient id="spa-mj-red-gem-grad" cx="35%" cy="28%" r="78%"><stop offset="0" stop-color="#ff8a96"/><stop offset="0.55" stop-color="#dc2438"/><stop offset="1" stop-color="#8e1020"/></radialGradient></defs>`
+    : '';
   return (
     `<svg class="${cls}" viewBox="0 0 44 60" role="img" aria-label="${label}" focusable="false">` +
+    defs +
     `<rect x="1" y="1" width="42" height="58" rx="6" fill="#d9cfb8"/>` +
-    `<rect x="1.5" y="1.5" width="41" height="53.5" rx="5.5" fill="#fdfbf4" stroke="#cfc4ac" stroke-width="1"/>` +
-    renderTileFaceContent(safeId) +
+    `<rect x="1.5" y="1.5" width="41" height="53.5" rx="5.5" fill="#fdfbf4" stroke="${isRedFive ? '#e3a6ad' : '#cfc4ac'}" stroke-width="1"/>` +
+    (flower ? renderFlowerFaceContent(safeId) : renderTileFaceContent(safeId)) +
+    redArt +
     `</svg>`
   );
 }
