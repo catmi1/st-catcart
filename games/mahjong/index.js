@@ -158,6 +158,7 @@ export const mahjongGame = {
     let localLandscape = Boolean(ctx.getPrefs?.()?.mahjongLandscape);
     let restartArmed = false;
     let resetArmed = false;
+    let pendingShake = { rx: false, wait: false, tileIdx: null };
     let lastNotice = `第 ${state.roundNo} 局 · ${SEAT_NAMES[state.dealer]}坐庄`;
 
     function isGuideDismissed() {
@@ -288,6 +289,7 @@ export const mahjongGame = {
           case 'REACTION_OPENED':
             if (ev.seats.includes(0)) {
               ctx.sound.play('mj_alert');
+              pendingShake.rx = true;
               lastNotice = ev.kind === 'rob_gang'
                 ? `可抢杠胡 ${tileName(ev.tile)}！`
                 : `可对 ${tileName(ev.tile)} 进行操作`;
@@ -755,7 +757,7 @@ export const mahjongGame = {
               : '';
 
           return `
-            <div class="spa-mj-action-wrap spa-mj-action-rx" data-role="reaction-bar">
+            <div class="spa-mj-action-wrap spa-mj-action-rx ${pendingShake.rx ? 'spa-mj-shake' : ''}" data-role="reaction-bar">
               <div class="spa-mj-rx-head">
                 <span class="spa-mj-rx-preview">
                   ${renderTileSvg(rx.tile, { size: 'mini' })}
@@ -776,7 +778,7 @@ export const mahjongGame = {
           `;
         }
         return `
-          <div class="spa-mj-action-wrap spa-mj-action-wait">
+          <div class="spa-mj-action-wrap spa-mj-action-wait ${pendingShake.wait ? 'spa-mj-shake' : ''}" data-role="wait-bar">
             <span class="spa-muted">等待他家响应…</span>
           </div>
         `;
@@ -823,7 +825,7 @@ export const mahjongGame = {
       }
 
       return `
-        <div class="spa-mj-action-wrap spa-mj-action-wait">
+        <div class="spa-mj-action-wrap spa-mj-action-wait ${pendingShake.wait ? 'spa-mj-shake' : ''}" data-role="wait-bar">
           <span class="spa-muted">${SEAT_NAMES[state.currentTurn]} 思考中…</span>
         </div>
       `;
@@ -862,13 +864,14 @@ export const mahjongGame = {
             .map((idx, posInRow) => {
               const tileId = hand[idx];
               const isSelected = selectedTileIndex === idx;
+              const isShaking = pendingShake.tileIdx === idx;
               const isDrawn = idx === drawnIdx;
               const hasDrawnGap = isDrawn && posInRow > 0;
               const isTenpaiDiscard = isMyTurn && state.settings.showTenpaiHint && discardHintsMap.has(tileId);
               return `
                 <button
                   type="button"
-                  class="spa-mj-hand-tile ${isSelected ? 'spa-mj-hand-selected' : ''} ${isDrawn ? 'spa-mj-hand-drawn' : ''} ${hasDrawnGap ? 'spa-mj-hand-drawn-gap' : ''}"
+                  class="spa-mj-hand-tile ${isSelected ? 'spa-mj-hand-selected' : ''} ${isDrawn ? 'spa-mj-hand-drawn' : ''} ${hasDrawnGap ? 'spa-mj-hand-drawn-gap' : ''} ${isShaking ? 'spa-mj-shake' : ''}"
                   data-act="tile-tap"
                   data-tile-idx="${idx}"
                   data-tile-id="${tileId}"
@@ -976,6 +979,9 @@ export const mahjongGame = {
       if (riverEl && typeof riverEl.scrollHeight === 'number') {
         riverEl.scrollTop = riverEl.scrollHeight;
       }
+
+      // Consume one-shot shake cues after mounting fresh DOM
+      pendingShake = { rx: false, wait: false, tileIdx: null };
     }
 
     function onClick(ev) {
@@ -1087,7 +1093,24 @@ export const mahjongGame = {
             runCommand({ type: 'DISCARD', seat: 0, tile: state.hands[0][idx] });
           } else {
             selectedTileIndex = null;
-            ctx.sound.play('tap');
+            pendingShake.tileIdx = idx;
+            const hasPlayerRx =
+              state.phase === 'awaiting_reaction' &&
+              Boolean(state.pendingReaction?.optionsBySeat?.[0]) &&
+              !state.pendingReaction?.choicesBySeat?.[0];
+            if (hasPlayerRx) {
+              pendingShake.rx = true;
+              lastNotice = '请先选择 吃/碰/杠/胡 或点「过」';
+              ctx.sound.play('mj_alert');
+              ctx.toast?.('请先选择吃/碰/杠/胡，或点「过」', 'info');
+            } else {
+              pendingShake.wait = true;
+              lastNotice =
+                state.phase === 'awaiting_reaction'
+                  ? '等待他家响应…'
+                  : `还没轮到你出牌（${SEAT_NAMES[state.currentTurn]}思考中）`;
+              ctx.sound.play('tap');
+            }
             render();
           }
         } else {

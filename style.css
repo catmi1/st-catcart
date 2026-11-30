@@ -708,8 +708,8 @@
   flex: 0 0 auto;
   white-space: nowrap;
   margin-left: auto;
-  min-height: 26px;
-  padding: 2px 6px;
+  min-height: 28px;
+  padding: 3px 6px;
   border-radius: 999px;
   border: 1px solid var(--spa-border);
   background: var(--spa-surface-2);
@@ -860,14 +860,27 @@
 }
 
 .spa-mj-action-rx {
-  border-color: rgba(240, 180, 75, 0.55);
-  box-shadow: 0 0 0 1px rgba(240, 180, 75, 0.2);
+  background: linear-gradient(135deg, rgba(240, 180, 75, 0.14), rgba(240, 180, 75, 0.05));
+  border-color: rgba(240, 180, 75, 0.82);
+  box-shadow: 0 0 0 1px rgba(240, 180, 75, 0.28), 0 4px 14px rgba(240, 180, 75, 0.14);
 }
 
 .spa-mj-action-wait {
   align-items: center;
   justify-content: center;
   min-height: 44px;
+}
+
+@keyframes spa-mj-shake-anim {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(3px); }
+}
+
+.spa-mj-shake {
+  animation: spa-mj-shake-anim 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97);
 }
 
 .spa-mj-rx-head {
@@ -1908,6 +1921,12 @@
   .spa-mj-seat-1 { background: #b45309; }
   .spa-mj-seat-2 { background: #7e22ce; }
   .spa-mj-seat-3 { background: #be123c; }
+
+  .spa-mj-action-rx {
+    background: linear-gradient(135deg, rgba(180, 83, 9, 0.12), rgba(217, 119, 6, 0.05));
+    border-color: rgba(180, 83, 9, 0.75);
+    box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.22), 0 4px 12px rgba(180, 83, 9, 0.1);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1917,5 +1936,9 @@
   .spa-mj-hand-tile,
   .spa-mj-opp {
     transition: none !important;
+  }
+
+  .spa-mj-shake {
+    animation: none !important;
   }
 }

@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.1.3';
+export const APP_VERSION = '0.1.4';
 
 const REPO_SLUG = 'catmi1/st-pocket-arcade';
 const GITHUB_API_MANIFEST_URL = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=main`;
@@ -1350,10 +1350,10 @@ export function mount(host) {
             <input id="spa-st-fab-toggle" type="checkbox" ${storage.getPrefs().fabVisible ? 'checked' : ''} />
             <span>显示悬浮入口球</span>
           </label>
-          <button id="spa-st-open-btn" type="button" class="menu_button">打开口袋游乐厅</button>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <button id="spa-st-do-update" type="button" class="menu_button" style="display:none;flex:1 1 auto;">立即更新</button>
-            <button id="spa-st-check-update" type="button" class="menu_button" style="flex:1 1 auto;">检查更新</button>
+            <button id="spa-st-open-btn" type="button" class="menu_button" style="width:auto;margin:0;">打开口袋游乐厅</button>
+            <button id="spa-st-do-update" type="button" class="menu_button" style="display:none;width:auto;margin:0;">立即更新</button>
+            <button id="spa-st-check-update" type="button" class="menu_button" style="width:auto;margin:0;">检查更新</button>
           </div>
           <div id="spa-st-update-status" style="font-size:12px;opacity:0.8;"></div>
         </div>

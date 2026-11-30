@@ -236,7 +236,7 @@ test('Dice Probe engine rejects malformed saved states and preserves remainingMs
   assert.deepEqual(step2.state, JSON.parse(JSON.stringify(step2.state)));
 });
 
-test('Shell app preserves manual/blur pause across game switches, ignores ST generation, and cleans up on storage failure', () => {
+test('Shell app preserves manual/blur pause across states, ignores ST generation, and cleans up on storage failure', () => {
   // Minimal DOM & SillyTavern mock for headless lifecycle verification
   function makeEl(tag = 'div', selector = '') {
     const listeners = new Map();

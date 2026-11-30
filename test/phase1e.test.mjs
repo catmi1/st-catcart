@@ -826,6 +826,27 @@ test('Shell hot-update happy path, pause/lock restoration, live snapshot, and si
     rootElMig.querySelector('.spa-backdrop').dispatch('click', { target: fakeResumeBtn });
     assert.equal(activeCleanup.__test.isPaused(), false);
     assert.equal(activeCleanup.__test.getPauseBannerHidden(), true);
+
+    // 3) Snapshot with manual pause + stale '酒馆正在生成回复' reason sanitizes reason away and allows resume
+    activeCleanup();
+    globalThis.window.__stPocketArcadeHotRestore = {
+      wasOpen: true,
+      activeGameId: 'mahjong',
+      isPaused: true,
+      pauseReason: '酒馆正在生成回复',
+      pauseOrigin: 'manual',
+      externalPauseLocks: ['st_generating'],
+    };
+    activeCleanup = mountWithVersion('0.1.4');
+    assert.deepEqual(activeCleanup.__test.getExternalLocks(), []);
+    assert.equal(activeCleanup.__test.isPaused(), true);
+    const bannerSanitized = globalThis.document.getElementById('spa-root').querySelector('.spa-pause-banner');
+    assert.equal(bannerSanitized.innerHTML.includes('酒馆正在生成回复'), false, 'Legacy generation pause reason must be sanitized');
+    assert.ok(bannerSanitized.innerHTML.includes('已自动暂停'));
+    assert.ok(bannerSanitized.innerHTML.includes('data-shell-act="resume"'));
+    globalThis.document.getElementById('spa-root').querySelector('.spa-backdrop').dispatch('click', { target: fakeResumeBtn });
+    assert.equal(activeCleanup.__test.isPaused(), false);
+    assert.equal(activeCleanup.__test.getPauseBannerHidden(), true);
   } finally {
     if (activeCleanup) activeCleanup();
     env.restore();
@@ -1181,6 +1202,148 @@ test('v0.1.3 UX: compact pill markup, single-row & right-aligned CSS rules, and 
     assert.equal(pauseBannerEl.innerHTML.includes('仍要继续'), false);
   } finally {
     cleanup();
+    env.restore();
+  }
+});
+
+test('v0.1.4 UX: compact ST settings buttons, REACTION_OPENED bar shake, and 2nd-tap off-turn dual shake', () => {
+  const shellEnv = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  let shellCleanup = null;
+  try {
+    shellCleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: [],
+      getGameEntry: () => null,
+      folderName: 'st-pocket-arcade',
+      localVersion: '0.1.4',
+      autoCheckUpdate: false,
+      storageBackend,
+    });
+    const settingsBlock = globalThis.document.getElementById('spa-st-settings-block');
+    assert.ok(settingsBlock, 'ST settings panel block should mount');
+    const html = settingsBlock.innerHTML;
+    assert.ok(html.includes('id="spa-st-open-btn"'));
+    assert.ok(html.includes('id="spa-st-do-update"'));
+    assert.ok(html.includes('id="spa-st-check-update"'));
+    assert.equal(/flex:\s*1\s+1\s+auto/.test(html), false, 'Check-update button must not stretch full row');
+    assert.ok(
+      /<div[^>]*style="[^"]*display:\s*flex[^"]*flex-wrap:\s*wrap[^"]*"[^>]*>[\s\S]*id="spa-st-open-btn"[\s\S]*id="spa-st-do-update"[\s\S]*id="spa-st-check-update"[\s\S]*<\/div>/.test(html),
+      'All ST panel action buttons share one compact flex-wrap row',
+    );
+    const btnMatches = html.match(/<button\b[^>]*id="spa-st-(?:open-btn|do-update|check-update)"[^>]*>/g) || [];
+    assert.equal(btnMatches.length, 3);
+    assert.ok(
+      btnMatches.every((tag) => /width:\s*auto/.test(tag) && /margin:\s*0/.test(tag)),
+      'All 3 ST panel buttons should use width:auto and margin:0',
+    );
+
+    const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.spa-mj-mini-btn\s*\{[^}]*min-height:\s*28px;[^}]*padding:\s*3px 6px/);
+    assert.match(css, /@keyframes\s+spa-mj-shake-anim[\s\S]*\.spa-mj-shake\s*\{[^}]*animation:\s*spa-mj-shake-anim/);
+    assert.match(css, /@media\s*\(prefers-color-scheme:\s*light\)[\s\S]*\.spa-mj-action-rx\s*\{[^}]*border-color:\s*rgba\(180,\s*83,\s*9,\s*0\.75\)/);
+    assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*\.spa-mj-shake\s*\{[^}]*animation:\s*none\s*!important/);
+  } finally {
+    if (shellCleanup) shellCleanup();
+    shellEnv.restore();
+  }
+
+  const env = createFakeMjDom();
+  const clock = createFakeClock();
+  const scheduler = createScheduler({
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  const sounds = [];
+  const toasts = [];
+  let inst = null;
+  try {
+    const stateWait = makeCustomValidState({
+      dealer: 3,
+      currentTurn: 3,
+      drawnTile: tilesFromCodes('白')[0],
+      hands: [
+        tilesFromCodes('1W 2W 3W 7W 8W 4T 5T 6T 1B 2B 3B 白 白'),
+        tilesFromCodes('1W 2W 3W 4T 5T 6T 1B 2B 3B 东 东 南 南'),
+        tilesFromCodes('4W 5W 6W 7T 8T 9T 4B 5B 6B 9B 9B 西 西'),
+        tilesFromCodes('4W 5W 6W 1T 2T 3T 4B 5B 6B 7B 8B 西 西 白'),
+      ],
+    });
+    let saved = JSON.parse(JSON.stringify(stateWait));
+    inst = mahjongGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play: (name) => sounds.push(name) },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(saved)),
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+        updatePrefs() {},
+      },
+      toast: (msg, kind) => toasts.push({ msg, kind }),
+      getPrefs: () => ({ mahjongLandscape: false }),
+      setLandscape: () => false,
+    });
+    const root = env.container.children[0];
+
+    // 1. AI turn (playing, currentTurn=3): 1st tap selects without shake; 2nd tap shakes BOTH wait-bar & tile 0
+    root.clickButton({ act: 'tile-tap', tileIdx: '0' });
+    assert.equal(root.innerHTML.includes('spa-mj-shake'), false);
+    root.clickButton({ act: 'tile-tap', tileIdx: '0' });
+    assert.ok(
+      /<button[^>]*spa-mj-shake[^>]*data-tile-idx="0"|<button[^>]*data-tile-idx="0"[^>]*spa-mj-shake/.test(root.innerHTML),
+      '2nd tap off-turn should shake the tapped hand tile',
+    );
+    assert.ok(
+      /<div[^>]*spa-mj-action-wait[^>]*spa-mj-shake[^>]*data-role="wait-bar"/.test(root.innerHTML),
+      '2nd tap during AI turn should shake wait-bar',
+    );
+    assert.ok(root.innerHTML.includes('还没轮到你出牌'));
+
+    // Next render consumes one-shot shake classes
+    root.clickButton({ act: 'tile-tap', tileIdx: '1' });
+    assert.equal(root.innerHTML.includes('spa-mj-shake'), false);
+
+    // 2. Advance clock so seat 3 discards isolated 白 -> REACTION_OPENED for seat 0 shakes reaction-bar once
+    sounds.length = 0;
+    toasts.length = 0;
+    clock.advance(3000);
+    assert.equal(saved.phase, 'awaiting_reaction');
+    assert.ok(sounds.includes('mj_alert'));
+    assert.ok(
+      /<div[^>]*spa-mj-action-rx[^>]*spa-mj-shake[^>]*data-role="reaction-bar"/.test(root.innerHTML),
+      'REACTION_OPENED for player should highlight & shake reaction-bar',
+    );
+
+    // 1st tap selects tile without shaking; consumes initial REACTION_OPENED shake
+    root.clickButton({ act: 'tile-tap', tileIdx: '0' });
+    assert.equal(root.innerHTML.includes('spa-mj-shake'), false);
+
+    // 2nd tap during awaiting_reaction deselects AND shakes BOTH tile 0 and reaction-bar + alert + notice/toast
+    sounds.length = 0;
+    toasts.length = 0;
+    root.clickButton({ act: 'tile-tap', tileIdx: '0' });
+    assert.equal(saved.phase, 'awaiting_reaction', '2nd tap during reaction must NOT discard');
+    assert.ok(sounds.includes('mj_alert'));
+    assert.ok(root.innerHTML.includes('请先选择 吃/碰/杠/胡 或点「过」'));
+    assert.ok(toasts.some((t) => t.msg.includes('吃/碰/杠/胡')));
+    assert.ok(
+      /<button[^>]*spa-mj-shake[^>]*data-tile-idx="0"|<button[^>]*data-tile-idx="0"[^>]*spa-mj-shake/.test(root.innerHTML),
+      '2nd tap during reaction should shake the tapped hand tile',
+    );
+    assert.ok(
+      /<div[^>]*spa-mj-action-rx[^>]*spa-mj-shake[^>]*data-role="reaction-bar"/.test(root.innerHTML),
+      '2nd tap during reaction should shake reaction-bar',
+    );
+
+    // Next unrelated tap consumes one-shot shake
+    root.clickButton({ act: 'tile-tap', tileIdx: '1' });
+    assert.equal(root.innerHTML.includes('spa-mj-shake'), false);
+  } finally {
+    if (inst) inst.unmount();
+    scheduler.cancelAll();
     env.restore();
   }
 });
