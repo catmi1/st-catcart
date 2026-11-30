@@ -157,13 +157,22 @@ function createFakeMjDom() {
     };
     return el;
   }
+  const docListeners = new Map();
   globalThis.document = {
     createElement: (tag) => makeEl(tag),
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) { docListeners.get(type)?.delete(fn); },
   };
   return {
     container: makeEl('div'),
+    pressKey(key) {
+      for (const fn of [...(docListeners.get('keydown') || [])]) {
+        fn({ key, stopPropagation() {}, stopImmediatePropagation() {} });
+      }
+    },
     restore() { globalThis.document = origDoc; },
   };
 }
@@ -1264,8 +1273,8 @@ test('v0.1.4 UX: compact ST settings buttons, REACTION_OPENED bar shake, and 2nd
       '2nd tap off-turn should shake the tapped hand tile',
     );
     assert.ok(
-      /<div[^>]*spa-mj-action-wait[^>]*spa-mj-shake[^>]*data-role="wait-bar"/.test(root.innerHTML),
-      '2nd tap during AI turn should shake wait-bar',
+      /<div[^>]*spa-mj-wait-pop[^>]*spa-mj-shake[^>]*data-role="wait-bar"/.test(root.innerHTML),
+      '2nd tap during AI turn should pop & shake transient wait reminder',
     );
     assert.ok(root.innerHTML.includes('还没轮到你出牌'));
 
@@ -1467,14 +1476,84 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
       backdropEl.dispatch('click', { target: btn });
     };
 
-    // 1. Clean ST accordion title (no version suffix) & migrated 'auto' -> OS light
+    // 1. Clean ST accordion title (no version suffix) & migrated 'tavern' -> fallback to OS light when unstyled
     assert.ok(settingsBlock.innerHTML.includes('<b>✦ 口袋游乐厅</b>'));
     assert.equal(/口袋游乐厅\s*v\d/.test(settingsBlock.innerHTML), false, 'ST accordion header must omit version');
-    assert.equal(cleanup.__test.getPrefs().theme, 'auto');
+    assert.equal(cleanup.__test.getPrefs().theme, 'tavern');
     assert.equal(cleanup.__test.getThemeMode(), 'light');
     assert.equal(rootEl.dataset.theme, 'light');
     assert.equal(rootEl.classList.contains('spa-theme-light'), true);
     assert.equal(mqlListeners.size, 1);
+
+    // 1b. Host Tavern dark/light skin sampling (--SmartThemeBlurTintColor & --SmartThemeBodyColor)
+    let mockHostStyle = {
+      bg: 'rgba(27, 25, 38, 0.92)',
+      smartBg: 'rgba(27, 25, 38, 0.88)',
+      smartText: 'rgb(241, 239, 250)',
+      smartAccent: 'rgb(139, 92, 246)',
+      smartBorder: 'rgba(167, 139, 250, 0.25)',
+    };
+    globalThis.window.getComputedStyle = () => ({
+      backgroundColor: mockHostStyle.bg,
+      color: mockHostStyle.smartText,
+      getPropertyValue(prop) {
+        if (prop === '--SmartThemeBlurTintColor') return mockHostStyle.smartBg;
+        if (prop === '--SmartThemeBodyColor') return mockHostStyle.smartText;
+        if (prop === '--SmartThemeBorderColor') return mockHostStyle.smartBorder;
+        if (prop === '--SmartThemeQuoteColor') return mockHostStyle.smartAccent;
+        return '';
+      },
+    });
+    cleanup.__test.openArcade();
+    assert.equal(cleanup.__test.getThemeMode(), 'dark', 'Dark host skin overrides OS light in tavern mode');
+    assert.ok(rootEl.style['--spa-bg'] || rootEl.style.getPropertyValue?.('--spa-bg'), 'Tavern mode injects derived host CSS tokens');
+    mockHostStyle = {
+      bg: 'rgb(246, 240, 228)',
+      smartBg: 'rgb(246, 240, 228)',
+      smartText: 'rgb(58, 41, 26)',
+      smartAccent: 'rgb(180, 83, 9)',
+      smartBorder: 'rgba(120, 82, 48, 0.22)',
+    };
+    cleanup.__test.closeArcade();
+    cleanup.__test.openArcade();
+    assert.equal(cleanup.__test.getThemeMode(), 'light', 'Switching host skin updates resolved tavern theme on open');
+    const parseRgb = (s) => {
+      const m = String(s).match(/rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/);
+      return m ? { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]) } : null;
+    };
+    const wcagLum = (c) => {
+      const ch = (v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      };
+      return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+    };
+    const cr = (a, b) => {
+      const la = wcagLum(a);
+      const lb = wcagLum(b);
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    };
+    const lightMuted = parseRgb(rootEl.style['--spa-muted']);
+    const lightSurface2 = parseRgb(rootEl.style['--spa-surface-2']);
+    assert.ok(lightMuted && lightSurface2 && cr(lightMuted, lightSurface2) >= 4.5, 'Tavern light --spa-muted must meet 4.5:1 WCAG contrast on surface2');
+    assert.equal(rootEl.style['--spa-accent-fg'], 'rgb(255, 255, 255)', 'Dark accent uses white foreground');
+
+    // Bright amber host accent on light skin should switch --spa-accent-fg to dark text
+    mockHostStyle.smartAccent = 'rgb(245, 158, 11)';
+    cleanup.__test.closeArcade();
+    cleanup.__test.openArcade();
+    assert.equal(rootEl.style['--spa-accent'], 'rgb(245, 158, 11)');
+    assert.equal(rootEl.style['--spa-accent-fg'], 'rgb(22, 25, 34)', 'Bright accent uses dark foreground for legible contrast');
+
+    // Low-contrast accent vs light bg clears stale --spa-accent and --spa-accent-fg instead of keeping old values
+    mockHostStyle.smartAccent = 'rgb(250, 204, 21)';
+    cleanup.__test.closeArcade();
+    cleanup.__test.openArcade();
+    assert.equal(rootEl.style['--spa-accent'], undefined);
+    assert.equal(rootEl.style['--spa-accent-fg'], undefined);
+    delete globalThis.window.getComputedStyle;
+    cleanup.__test.closeArcade();
+    clickShellAct('set-theme', { themeVal: 'auto' });
 
     // 2. OS theme change updates resolved mode live while in 'auto'
     osLight = false;
@@ -1534,6 +1613,152 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
   } finally {
     cleanup();
     assert.equal(mqlListeners.size, 0, 'cleanup must detach matchMedia listener');
+    env.restore();
+  }
+});
+
+test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band + your river, inspect-seat, and zero-jump hand slots', () => {
+  const env = createFakeMjDom();
+  const clock = createFakeClock();
+  const scheduler = createScheduler({
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+
+  try {
+    const startState = makeCustomValidState({
+      dealer: 1,
+      currentTurn: 0,
+      drawnTile: tilesFromCodes('9B')[0],
+      melds: [
+        [],
+        [],
+        [],
+        [{ type: 'pong', tiles: tilesFromCodes('2W 2W 2W'), from: 2 }],
+      ],
+      hands: [
+        tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 2T 2T 5B 5B 9B'),
+        tilesFromCodes('1T 1T 3T 4T 5T 6T 7T 8T 9T 1B 2B 3B 东'),
+        tilesFromCodes('4B 6B 7B 8B 东 东 南 南 西 西 中 中 发'),
+        tilesFromCodes('1B 2B 3B 4B 6B 7B 8B 北 北 白'),
+      ],
+    });
+    // Populate distinct discards per seat and remove those tiles from wall so 136-tile conservation holds
+    const seededDiscards = [
+      { seq: 1, seat: 3, tile: tilesFromCodes('北')[0] },
+      { seq: 2, seat: 3, tile: tilesFromCodes('3T')[0] },
+      { seq: 3, seat: 2, tile: tilesFromCodes('西')[0] },
+      { seq: 4, seat: 1, tile: tilesFromCodes('东')[0] },
+      { seq: 5, seat: 0, tile: tilesFromCodes('中')[0] },
+    ];
+    for (const d of seededDiscards) {
+      const wi = startState.wall.indexOf(d.tile);
+      assert.ok(wi >= 0);
+      startState.wall.splice(wi, 1);
+    }
+    startState.discards = seededDiscards;
+    startState.discardSeq = 5;
+    assert.equal(isValidMahjongState(startState), true);
+
+    let saved = JSON.parse(JSON.stringify(startState));
+    let prefs = { mahjongLandscape: false };
+    const inst = mahjongGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(saved)),
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+        updatePrefs: (p) => { prefs = { ...prefs, ...p }; },
+      },
+      toast() {},
+      getPrefs: () => prefs,
+      setLandscape: (val) => {
+        prefs = { ...prefs, mahjongLandscape: Boolean(val) };
+        return Boolean(val);
+      },
+    });
+
+    const root = env.container.children[0];
+    const html = root.innerHTML;
+
+    // 1. Ordering: StatusBar -> 3 stretched columns -> Your horizontal river
+    const idxStatus = html.indexOf('spa-mj-status-bar');
+    const idxCols = html.indexOf('spa-mj-opponents-cols');
+    const idxYourRiver = html.indexOf('spa-mj-your-river');
+    assert.ok(idxStatus >= 0 && idxCols > idxStatus && idxYourRiver > idxCols, 'Portrait stacks StatusBar -> 3 Columns -> YourRiver');
+
+    // 2. All 3 opponent columns reserve .spa-mj-opp-melds slot symmetrically even when seats 2 & 1 have 0 melds
+    assert.equal((html.match(/class="spa-mj-opp-melds/g) || []).length, 3, 'All 3 opponent columns reserve meld band');
+    assert.equal((html.match(/class="spa-mj-opp-melds spa-mj-opp-melds-empty"/g) || []).length, 2);
+    assert.equal((html.match(/class="spa-mj-river spa-mj-col-river"/g) || []).length, 3, 'Each opponent column owns its river');
+    assert.equal(html.includes('spa-mj-river-dot'), false, 'No ambiguous small river dots');
+
+    // 3. No cluttered permanent banners; top-bar overlay is mutually exclusive & closable via X / Escape
+    assert.equal(root.innerHTML.includes('点三列可看弃牌统计'), false, 'No permanent inspect-seat instruction text');
+    assert.equal(root.innerHTML.includes('confirm-discard'), false, 'No permanent discard button bar');
+    assert.equal(root.innerHTML.includes('data-role="tenpai-pop"'), false, 'Tenpai popover hidden until requested');
+    assert.ok(root.innerHTML.includes('data-act="toggle-tenpai-pop"'), 'Compact tenpai trigger button shown when tenpai-capable');
+    root.clickButton({ act: 'toggle-tenpai-pop' });
+    assert.ok(root.innerHTML.includes('spa-mj-tenpai-opt-strip'), 'Multi-option tenpai uses single-row horizontal strip');
+    root.clickButton({ act: 'inspect-seat', seat: '3' });
+    assert.ok(root.innerHTML.includes('data-role="inspect-pop"') && root.innerHTML.includes('左家：万0 条1 筒0 字1'));
+    assert.equal(root.innerHTML.includes('data-role="tenpai-pop"'), false, 'Top overlay stays single-slot so it never stacks onto rivers');
+    env.pressKey('Escape');
+    assert.equal(root.innerHTML.includes('data-role="inspect-pop"'), false, 'Escape closes inspect popover');
+
+    // Selecting a tenpai-capable tile opens auto-preview with close button, closable via X and Escape
+    const idx9BPreview = saved.hands[0].lastIndexOf(tilesFromCodes('9B')[0]);
+    root.clickButton({ act: 'tile-tap', tileIdx: String(idx9BPreview) });
+    assert.ok(root.innerHTML.includes('data-role="tenpai-pop"') && root.innerHTML.includes('data-act="close-tenpai-pop"'));
+    root.clickButton({ act: 'close-tenpai-pop' });
+    assert.equal(root.innerHTML.includes('data-role="tenpai-pop"'), false, 'X button closes auto tenpai preview');
+    root.clickButton({ act: 'tile-tap', tileIdx: String(idx9BPreview) });
+    assert.ok(root.innerHTML.includes('data-role="tenpai-pop"'));
+    env.pressKey('Escape');
+    assert.equal(root.innerHTML.includes('data-role="tenpai-pop"'), false, 'Escape clears selection and closes auto tenpai preview');
+
+    // 4. Landscape reserves 14th slot on waiting 13-tile hand (0 horizontal jump), absent on 14-tile hand
+    root.clickButton({ act: 'toggle-landscape' });
+    assert.equal(root.innerHTML.includes('spa-mj-hand-slot'), false, '14 tiles fills slot 14 directly');
+    const idx9B = saved.hands[0].lastIndexOf(tilesFromCodes('9B')[0]);
+    root.clickButton({ act: 'tile-tap', tileIdx: String(idx9B) });
+    root.clickButton({ act: 'tile-tap', tileIdx: String(idx9B) });
+    assert.ok(root.innerHTML.includes('spa-mj-hand-slot'), '13 tiles reserves hidden slot 14 so 13 tiles never jump');
+    assert.equal((root.innerHTML.match(/class="spa-mj-river spa-mj-col-river"/g) || []).length, 3, 'Landscape also splits rivers per opponent');
+    const lsTopEnd = root.innerHTML.indexOf('<div class="spa-mj-ls-middle">');
+    const lsTopHtml = root.innerHTML.slice(0, lsTopEnd);
+    assert.ok(lsTopHtml.includes('spa-mj-status-bar') && !lsTopHtml.includes('spa-mj-opp'), 'Landscape top bar holds status/control buttons only without across opponent');
+    const lsRiversHtml = root.innerHTML.slice(root.innerHTML.indexOf('spa-mj-ls-rivers'));
+    assert.ok(lsRiversHtml.includes('spa-mj-opp-across') && lsRiversHtml.includes('spa-mj-your-river'), 'Landscape center splits rivers equally between across and player');
+
+    // Off-turn 2nd tap opens wait reminder with X button and closes cleanly on X or Escape
+    const aiTileIdx = 0;
+    root.clickButton({ act: 'tile-tap', tileIdx: String(aiTileIdx) });
+    root.clickButton({ act: 'tile-tap', tileIdx: String(aiTileIdx) });
+    assert.ok(root.innerHTML.includes('data-role="wait-bar"') && root.innerHTML.includes('data-act="close-wait"'));
+    env.pressKey('Escape');
+    assert.equal(root.innerHTML.includes('data-role="wait-bar"'), false, 'Escape dismisses off-turn wait reminder');
+
+    // 5. CSS rules rigorously enforce bounded overlays, single-row subpicker, 50/50 landscape split, and leftHanded reversal
+    const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(css, /--spa-river-tile-w:\s*21px/);
+    assert.match(css, /--spa-seat-1:\s*#22c55e/);
+    assert.match(css, /--spa-seat-3:\s*#ef4444/);
+    assert.match(css, /\.spa-mj-hand-row\s*\{[^}]*justify-content:\s*flex-start/);
+    assert.match(css, /\.spa-mj-top-overlays\s*\{[^}]*inset:\s*0/);
+    assert.match(css, /\.spa-mj-action-wrap\s*\{[^}]*inset:\s*-3px -2px;[^}]*overflow:\s*hidden/);
+    assert.match(css, /\.spa-mj-subpicker\s*\{[^}]*flex-wrap:\s*nowrap/);
+    assert.match(css, /\.spa-mj-picker-list\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto/);
+    assert.match(css, /\.spa-mj-ls-middle\s*\{[^}]*grid-template-columns:\s*clamp\(146px,\s*24%,\s*184px\)\s*minmax\(0,\s*1fr\)\s*clamp\(146px,\s*24%,\s*184px\)/);
+    assert.match(css, /\.spa-mj-ls-rivers\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)\s*minmax\(0,\s*1fr\)/);
+    assert.match(css, /\.spa-mj-left-handed\s+\.spa-mj-subpicker\s*\{[^}]*flex-direction:\s*row-reverse/);
+    const mjSrc = fs.readFileSync(new URL('../games/mahjong/index.js', import.meta.url), 'utf8');
+    assert.equal(mjSrc.includes('或点「打出」'), false, 'Onboarding guide must not reference removed discard button');
+    inst.unmount();
+  } finally {
+    scheduler.cancelAll();
     env.restore();
   }
 });

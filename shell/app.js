@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.1.5';
+export const APP_VERSION = '0.1.6';
 
 const REPO_SLUG = 'catmi1/st-pocket-arcade';
 const GITHUB_API_MANIFEST_URL = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=main`;
@@ -37,6 +37,193 @@ function escapeHtml(str) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
+}
+
+function parseCssColor(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s || s === 'transparent') return null;
+  const rgbMatch = s.match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
+  if (rgbMatch) {
+    const r = Math.min(255, Math.max(0, Math.round(Number(rgbMatch[1]))));
+    const g = Math.min(255, Math.max(0, Math.round(Number(rgbMatch[2]))));
+    const b = Math.min(255, Math.max(0, Math.round(Number(rgbMatch[3]))));
+    let a = 1;
+    if (rgbMatch[4] !== undefined) {
+      a = rgbMatch[4].endsWith('%') ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
+    }
+    if (!Number.isFinite(a) || a <= 0.02) return null;
+    return { r, g, b, a: Math.min(1, Math.max(0, a)) };
+  }
+  const hexMatch = s.match(/^#([0-9a-f]{3,8})$/i);
+  if (hexMatch) {
+    const h = hexMatch[1];
+    if (h.length === 3 || h.length === 4) {
+      const a = h.length === 4 ? parseInt(h[3] + h[3], 16) / 255 : 1;
+      if (a <= 0.02) return null;
+      return {
+        r: parseInt(h[0] + h[0], 16),
+        g: parseInt(h[1] + h[1], 16),
+        b: parseInt(h[2] + h[2], 16),
+        a,
+      };
+    }
+    if (h.length === 6 || h.length === 8) {
+      const a = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
+      if (a <= 0.02) return null;
+      return {
+        r: parseInt(h.slice(0, 2), 16),
+        g: parseInt(h.slice(2, 4), 16),
+        b: parseInt(h.slice(4, 6), 16),
+        a,
+      };
+    }
+  }
+  return null;
+}
+
+function mixRgb(a, b, ratio) {
+  const t = Math.min(1, Math.max(0, ratio));
+  return {
+    r: Math.round(a.r * (1 - t) + b.r * t),
+    g: Math.round(a.g * (1 - t) + b.g * t),
+    b: Math.round(a.b * (1 - t) + b.b * t),
+  };
+}
+
+function rgbStr(c, alpha = 1) {
+  return alpha >= 0.999 ? `rgb(${c.r}, ${c.g}, ${c.b})` : `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha})`;
+}
+
+function rgbLuminance(c) {
+  return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255;
+}
+
+function srgbChannelToLinear(v) {
+  const s = v / 255;
+  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
+function wcagLuminance(c) {
+  return (
+    0.2126 * srgbChannelToLinear(c.r) +
+    0.7152 * srgbChannelToLinear(c.g) +
+    0.0722 * srgbChannelToLinear(c.b)
+  );
+}
+
+function contrastRatio(a, b) {
+  const la = wcagLuminance(a);
+  const lb = wcagLuminance(b);
+  const hi = Math.max(la, lb);
+  const lo = Math.min(la, lb);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+const HOST_THEME_VAR_KEYS = [
+  '--spa-bg',
+  '--spa-surface',
+  '--spa-surface-2',
+  '--spa-border',
+  '--spa-text',
+  '--spa-muted',
+  '--spa-accent',
+  '--spa-accent-fg',
+  '--spa-fab-bg',
+];
+
+function readHostTavernTheme() {
+  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function' || typeof document === 'undefined') {
+    return null;
+  }
+  try {
+    const docStyle = document.documentElement ? window.getComputedStyle(document.documentElement) : null;
+    const bodyStyle = document.body ? window.getComputedStyle(document.body) : null;
+    const readVar = (name) =>
+      (bodyStyle?.getPropertyValue?.(name) || docStyle?.getPropertyValue?.(name) || '').trim();
+
+    const bodyBg = parseCssColor(bodyStyle?.backgroundColor) || parseCssColor(docStyle?.backgroundColor);
+    const smartBg = parseCssColor(readVar('--SmartThemeBlurTintColor'));
+    const bodyText = parseCssColor(readVar('--SmartThemeBodyColor')) || parseCssColor(bodyStyle?.color);
+    const smartBorder = parseCssColor(readVar('--SmartThemeBorderColor'));
+    const smartAccent = parseCssColor(readVar('--SmartThemeQuoteColor')) || parseCssColor(readVar('--SmartThemeEmColor'));
+
+    if (!bodyBg && !smartBg && !bodyText) return null;
+
+    let isLight = false;
+    if (bodyBg) {
+      isLight = rgbLuminance(bodyBg) > 0.52;
+    } else if (smartBg && smartBg.a >= 0.5) {
+      isLight = rgbLuminance(smartBg) > 0.52;
+    } else if (bodyText) {
+      isLight = rgbLuminance(bodyText) < 0.45;
+    }
+
+    const baseDark = { r: 22, g: 25, b: 34 };
+    const baseLight = { r: 244, g: 246, b: 251 };
+    const backdropBase = isLight ? baseLight : baseDark;
+
+    // Composite translucent SmartTheme tint onto solid base so the game modal stays legible
+    const rawBg = smartBg || bodyBg || backdropBase;
+    const solidBg = bodyBg && bodyBg.a >= 0.9 && !smartBg
+      ? bodyBg
+      : mixRgb(backdropBase, rawBg, Math.min(1, Math.max(0.65, rawBg.a ?? 1)));
+
+    const surfaceTarget = isLight ? { r: 255, g: 255, b: 255 } : { r: 255, g: 255, b: 255 };
+    const surface = isLight
+      ? mixRgb(solidBg, surfaceTarget, 0.58)
+      : mixRgb(solidBg, surfaceTarget, 0.06);
+    const surface2 = isLight
+      ? mixRgb(solidBg, { r: 215, g: 223, b: 238 }, 0.45)
+      : mixRgb(solidBg, surfaceTarget, 0.12);
+
+    const textColor =
+      bodyText && Math.abs(rgbLuminance(bodyText) - rgbLuminance(solidBg)) > 0.35
+        ? bodyText
+        : isLight
+          ? { r: 28, g: 34, b: 48 }
+          : { r: 238, g: 241, b: 247 };
+    const mutedBgs = [solidBg, surface, surface2];
+    let mutedColor = textColor;
+    const startRatio = isLight ? 0.28 : 0.36;
+    for (let t = startRatio; t >= 0; t -= 0.04) {
+      const candidate = mixRgb(textColor, solidBg, Math.max(0, t));
+      if (mutedBgs.every((bg) => contrastRatio(candidate, bg) >= 4.5)) {
+        mutedColor = candidate;
+        break;
+      }
+    }
+    const borderStr = smartBorder
+      ? rgbStr(smartBorder, Math.min(0.45, Math.max(0.18, smartBorder.a ?? 0.25)))
+      : isLight
+        ? 'rgba(20, 30, 55, 0.16)'
+        : 'rgba(255, 255, 255, 0.14)';
+
+    const vars = {
+      '--spa-bg': rgbStr(solidBg, 1),
+      '--spa-surface': rgbStr(surface, 1),
+      '--spa-surface-2': rgbStr(surface2, 1),
+      '--spa-border': borderStr,
+      '--spa-text': rgbStr(textColor, 1),
+      '--spa-muted': rgbStr(mutedColor, 1),
+      '--spa-fab-bg': rgbStr(surface, 0.94),
+    };
+    if (smartAccent && Math.abs(rgbLuminance(smartAccent) - rgbLuminance(solidBg)) > 0.18) {
+      const whiteFg = { r: 255, g: 255, b: 255 };
+      const darkFg = { r: 22, g: 25, b: 34 };
+      const accentFg = contrastRatio(smartAccent, whiteFg) >= contrastRatio(smartAccent, darkFg)
+        ? whiteFg
+        : darkFg;
+      vars['--spa-accent'] = rgbStr(smartAccent, 1);
+      vars['--spa-accent-fg'] = rgbStr(accentFg, 1);
+    }
+    return {
+      mode: isLight ? 'light' : 'dark',
+      vars,
+    };
+  } catch (_) {
+    return null;
+  }
 }
 
 export function mount(host) {
@@ -181,8 +368,7 @@ export function mount(host) {
     muteBtn.title = muted ? '已静音（点击开启）' : '音效已开（点击静音）';
   }
 
-  function resolveThemeMode(themePref = storage.getPrefs().theme) {
-    if (themePref === 'dark' || themePref === 'light') return themePref;
+  function resolveOsThemeMode() {
     try {
       if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
         return window.matchMedia('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark';
@@ -191,9 +377,61 @@ export function mount(host) {
     return 'dark';
   }
 
+  function removeHostThemeVar(key) {
+    if (!rootEl.style) return;
+    if (typeof rootEl.style.removeProperty === 'function') {
+      rootEl.style.removeProperty(key);
+    } else {
+      delete rootEl.style[key];
+    }
+  }
+
+  function clearHostThemeVars() {
+    if (!rootEl.style) return;
+    for (const key of HOST_THEME_VAR_KEYS) {
+      removeHostThemeVar(key);
+    }
+  }
+
+  function resolveThemeMode(themePref = storage.getPrefs().theme) {
+    if (themePref === 'dark' || themePref === 'light') return themePref;
+    if (themePref === 'tavern') {
+      const hostTheme = readHostTavernTheme();
+      if (hostTheme) return hostTheme.mode;
+    }
+    return resolveOsThemeMode();
+  }
+
   function applyThemeMode() {
-    const pref = storage.getPrefs().theme || 'auto';
-    const resolved = resolveThemeMode(pref);
+    const pref = storage.getPrefs().theme || 'tavern';
+    let resolved;
+    if (pref === 'tavern') {
+      const hostTheme = readHostTavernTheme();
+      if (hostTheme) {
+        resolved = hostTheme.mode;
+        if (rootEl.style) {
+          for (const key of HOST_THEME_VAR_KEYS) {
+            if (!(key in hostTheme.vars)) {
+              removeHostThemeVar(key);
+            }
+          }
+          for (const [k, v] of Object.entries(hostTheme.vars)) {
+            if (typeof rootEl.style.setProperty === 'function') {
+              rootEl.style.setProperty(k, v);
+            } else {
+              rootEl.style[k] = v;
+            }
+          }
+        }
+      } else {
+        clearHostThemeVars();
+        resolved = resolveOsThemeMode();
+      }
+    } else {
+      clearHostThemeVars();
+      resolved = resolveThemeMode(pref);
+    }
+
     if (rootEl.dataset) {
       rootEl.dataset.theme = resolved;
       rootEl.dataset.themePref = pref;
@@ -210,7 +448,10 @@ export function mount(host) {
   }
 
   function setThemePreference(nextTheme) {
-    const theme = nextTheme === 'dark' || nextTheme === 'light' || nextTheme === 'auto' ? nextTheme : 'auto';
+    const theme =
+      nextTheme === 'tavern' || nextTheme === 'dark' || nextTheme === 'light' || nextTheme === 'auto'
+        ? nextTheme
+        : 'tavern';
     const drawerWasOpen = !drawerEl.hidden;
     storage.updatePrefs({ theme });
     applyThemeMode();
@@ -515,7 +756,7 @@ export function mount(host) {
 
   function renderDataDrawer() {
     const prefs = storage.getPrefs();
-    const themePref = prefs.theme || 'auto';
+    const themePref = prefs.theme || 'tavern';
     drawerEl.hidden = false;
     const updateBtnLabel = isUpdating
       ? '更新中...'
@@ -531,6 +772,7 @@ export function mount(host) {
         <div class="spa-toggle-row spa-theme-row">
           <span>外观模式</span>
           <div class="spa-theme-pills" role="group" aria-label="外观模式">
+            <button type="button" class="spa-theme-pill ${themePref === 'tavern' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="tavern">酒馆</button>
             <button type="button" class="spa-theme-pill ${themePref === 'auto' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="auto">系统</button>
             <button type="button" class="spa-theme-pill ${themePref === 'dark' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="dark">黑夜</button>
             <button type="button" class="spa-theme-pill ${themePref === 'light' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="light">白天</button>
@@ -578,6 +820,7 @@ export function mount(host) {
     } catch (_) {}
 
     isOpen = true;
+    applyThemeMode();
     backdropEl.hidden = false;
     applyFabVisibility();
     applyLandscapeMode();
@@ -1257,7 +1500,7 @@ export function mount(host) {
     const cb = block.querySelector('#spa-st-fab-toggle');
     if (cb) cb.checked = storage.getPrefs().fabVisible;
     const themeSel = block.querySelector('#spa-st-theme-select');
-    if (themeSel) themeSel.value = storage.getPrefs().theme || 'auto';
+    if (themeSel) themeSel.value = storage.getPrefs().theme || 'tavern';
     const checkBtn = block.querySelector('#spa-st-check-update');
     if (checkBtn) {
       checkBtn.disabled = isUpdating || isCheckingUpdate;
@@ -1332,7 +1575,8 @@ export function mount(host) {
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span style="font-size:13px;">外观模式</span>
             <select id="spa-st-theme-select" class="text_pole" style="width:auto;margin:0;padding:3px 8px;">
-              <option value="auto" ${(storage.getPrefs().theme || 'auto') === 'auto' ? 'selected' : ''}>跟随系统</option>
+              <option value="tavern" ${(storage.getPrefs().theme || 'tavern') === 'tavern' ? 'selected' : ''}>跟随酒馆</option>
+              <option value="auto" ${storage.getPrefs().theme === 'auto' ? 'selected' : ''}>跟随系统</option>
               <option value="dark" ${storage.getPrefs().theme === 'dark' ? 'selected' : ''}>黑夜模式</option>
               <option value="light" ${storage.getPrefs().theme === 'light' ? 'selected' : ''}>白天模式</option>
             </select>
@@ -1389,12 +1633,30 @@ export function mount(host) {
     onDom(colorSchemeMql, 'change', () => {
       if (disposed) return;
       applyThemeMode();
-      if (!activeGameId && isOpen && (storage.getPrefs().theme || 'auto') === 'auto') {
+      const pref = storage.getPrefs().theme || 'tavern';
+      if (!activeGameId && isOpen && (pref === 'auto' || pref === 'tavern')) {
         const drawerWasOpen = !drawerEl.hidden;
         renderLobby();
         if (drawerWasOpen) renderDataDrawer();
       }
     });
+  }
+  let hostThemeObserver = null;
+  if (typeof MutationObserver === 'function' && typeof document !== 'undefined') {
+    try {
+      hostThemeObserver = new MutationObserver(() => {
+        if (disposed || (storage.getPrefs().theme || 'tavern') !== 'tavern') return;
+        applyThemeMode();
+      });
+      if (document.documentElement && typeof document.documentElement.setAttribute === 'function') {
+        hostThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+      }
+      if (document.body && typeof document.body.setAttribute === 'function') {
+        hostThemeObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+      }
+    } catch (_) {
+      hostThemeObserver = null;
+    }
   }
   applyFabPosition();
   applyFabVisibility();
@@ -1418,6 +1680,10 @@ export function mount(host) {
   // Exception-safe complete cleanup for hot-reload
   function cleanup() {
     disposed = true;
+    try {
+      hostThemeObserver?.disconnect?.();
+      hostThemeObserver = null;
+    } catch (_) {}
     try {
       lifecycleAbort?.abort?.();
     } catch (_) {}

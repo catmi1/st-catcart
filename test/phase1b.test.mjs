@@ -258,7 +258,7 @@ test('Mahjong UI enforces 2-tap anti-misclick discard, anchored portrait hand ro
     assert.equal(getSaved().discards.length, 0, 'First tap should not discard');
     assert.equal(getSaved().hands[0].length, 14, 'Hand still has 14 tiles after 1st tap');
     assert.ok(root.innerHTML.includes('打九筒听'));
-    assert.ok(root.innerHTML.includes('打出 九筒'));
+    assert.ok(root.innerHTML.includes('spa-mj-hand-selected'));
 
     // 2nd tap on same tile actually discards 9B
     root.clickButton({ act: 'tile-tap', tileIdx: String(idx9B) });
@@ -312,7 +312,12 @@ test('Reaction window supports multi-combo Chi picker, has no timeout limit, and
     assert.equal(rootA.innerHTML.includes('data-role="rx-bar"'), false, 'Reaction bar must not show countdown progress bar');
     assert.equal(rootA.innerHTML.includes('data-role="chi-picker"'), false);
 
-    // Click 吃 -> opens combo picker instead of blindly picking first combo
+    // Click 吃 -> opens combo picker; back button returns to reaction bar without acting
+    rootA.clickButton({ act: 'rx-chi' });
+    assert.ok(rootA.innerHTML.includes('data-role="chi-picker"'));
+    rootA.clickButton({ act: 'close-picker' });
+    assert.equal(rootA.innerHTML.includes('data-role="chi-picker"'), false);
+    assert.ok(rootA.innerHTML.includes('data-act="rx-chi"'));
     rootA.clickButton({ act: 'rx-chi' });
     assert.ok(rootA.innerHTML.includes('data-role="chi-picker"'));
 
@@ -386,9 +391,9 @@ test('Full playable round through settlement card to START_NEXT_ROUND with clean
         root.clickButton({ act: 'rx-hu' });
       } else if (root.innerHTML.includes('data-act="rx-pass"')) {
         root.clickButton({ act: 'rx-pass' });
-      } else if (root.innerHTML.includes('data-role="turn-bar"')) {
+      } else if (root.innerHTML.includes('spa-mj-player-turn')) {
         root.clickButton({ act: 'tile-tap', tileIdx: '0' });
-        root.clickButton({ act: 'confirm-discard' });
+        root.clickButton({ act: 'tile-tap', tileIdx: '0' });
       } else {
         clock.advance(500);
       }
