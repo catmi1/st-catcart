@@ -67,7 +67,7 @@ function makeCustomValidState({
   melds = [[], [], [], []],
   dealer = 0,
   currentTurn = 0,
-  drawnTile = null,
+  drawnTile = undefined,
   roundNo = 2,
   scores = [112, 96, 100, 92],
   stats = { played: 3, playerWins: 2, selfDraws: 1, multiWins: 0, draws: 0 },
@@ -99,7 +99,7 @@ function makeCustomValidState({
     discards: [],
     discardSeq: 0,
     currentTurn,
-    drawnTile: drawnTile !== null ? drawnTile : sortedHands[currentTurn][0],
+    drawnTile: drawnTile !== undefined ? drawnTile : sortedHands[currentTurn][0],
     turnFlags: { afterGang: false, lastDrawWasWallEmpty: wall.length === 0 },
     pendingReaction: null,
     lastSettlement: null,
@@ -124,13 +124,14 @@ function createFakeMjDom() {
       textContent: '',
       parentNode: null,
       children,
+      scrollTop: 0,
       _html: '',
       classList: {
         add(c) { classes.add(c); },
         remove(c) { classes.delete(c); },
         contains(c) { return classes.has(c); },
       },
-      set innerHTML(v) { this._html = String(v); },
+      set innerHTML(v) { this._html = String(v); this.children.length = 0; this._roles?.clear(); },
       get innerHTML() { return this._html; },
       appendChild(child) { child.parentNode = el; children.push(child); return child; },
       remove() {
@@ -328,7 +329,7 @@ test('White Dragon tile SVG (白板) renders clean double blue frame without tex
   assert.equal(svg.includes('<text'), false, 'White Dragon should not render text inside the blank frame');
 });
 
-test('Mahjong portrait anti-jump rows (14/13/11/10 -> 2 rows bottom-7 anchored; 8/7/5/4/2/1 -> 1 row) & landscape 14-tile single-row mode', () => {
+test('Mahjong portrait anti-jump rows (14/13/11/10 -> 2 rows top-7 anchored; 8/7/5/4/2/1 -> 1 row) & landscape 14-tile single-row mode', () => {
   const env = createFakeMjDom();
   const clock = createFakeClock();
   const scheduler = createScheduler({
@@ -378,15 +379,17 @@ test('Mahjong portrait anti-jump rows (14/13/11/10 -> 2 rows bottom-7 anchored; 
     const inst14 = mahjongGame.mount(ctx);
     const root14 = env.container.children[0];
     assert.deepEqual(getRowSizes(root14.innerHTML), [7, 7], 'Portrait 14 tiles -> 7 + 7');
+    assert.equal(root14.innerHTML.includes('spa-mj-hand-slot'), false, 'Portrait 14 tiles uses slot 14 directly');
     const btns14 = [...root14.innerHTML.matchAll(/data-tile-idx="(\d+)"\s+data-tile-id="(\d+)"/g)];
     assert.equal(Number(btns14[btns14.length - 1][2]), tile9B, 'Drawn tile sits at bottom-right');
     assert.ok(root14.innerHTML.includes('spa-mj-hand-drawn-gap'));
     assert.equal(root14.classList.contains('spa-mj-landscape'), false);
 
-    // Discard 9B -> 13 tiles still 2 rows (6 + 7, bottom anchored at 7!)
+    // Discard 9B -> 13 tiles keeps row 1 at 7 tiles and reserves hidden 14th slot in row 2 (zero standing tile shift!)
     root14.clickButton({ act: 'tile-tap', tileIdx: String(state14.hands[0].lastIndexOf(tile9B)) });
     root14.clickButton({ act: 'tile-tap', tileIdx: String(state14.hands[0].lastIndexOf(tile9B)) });
-    assert.deepEqual(getRowSizes(root14.innerHTML), [6, 7], 'Portrait 13 tiles -> 6 + 7');
+    assert.deepEqual(getRowSizes(root14.innerHTML), [7, 6], 'Portrait 13 tiles -> 7 + 6 (+ reserved 14th slot)');
+    assert.ok(root14.innerHTML.includes('spa-mj-hand-slot'), 'Portrait 13 tiles reserves hidden drawn slot');
 
     // Toggle landscape -> 13 tiles single row in 4-side table layout
     root14.clickButton({ act: 'toggle-landscape' });
@@ -400,10 +403,10 @@ test('Mahjong portrait anti-jump rows (14/13/11/10 -> 2 rows bottom-7 anchored; 
     root14.clickButton({ act: 'toggle-landscape' });
     assert.deepEqual(landscapeCalls, [true, false]);
     assert.equal(root14.classList.contains('spa-mj-landscape'), false);
-    assert.deepEqual(getRowSizes(root14.innerHTML), [6, 7]);
+    assert.deepEqual(getRowSizes(root14.innerHTML), [7, 6]);
     inst14.unmount();
 
-    // 1b. Portrait 11 & 10 tiles (1 meld) -> anchored 2 rows (4+7 -> 3+7)
+    // 1b. Portrait 11 & 10 tiles (1 meld) -> stable row 1 at 7 tiles + reserved drawn slot in row 2 (7+4 -> 7+3+slot)
     const tile6W = tilesFromCodes('6W')[0];
     const state11 = makeCustomValidState({
       melds: [[{ type: 'chi', tiles: tilesFromCodes('1W 2W 3W'), from: 3 }], [], [], []],
@@ -418,14 +421,15 @@ test('Mahjong portrait anti-jump rows (14/13/11/10 -> 2 rows bottom-7 anchored; 
     saved = JSON.parse(JSON.stringify(state11));
     const inst11 = mahjongGame.mount(ctx);
     const root11 = env.container.children[0];
-    assert.deepEqual(getRowSizes(root11.innerHTML), [4, 7], 'Portrait 11 tiles -> 4 + 7');
+    assert.deepEqual(getRowSizes(root11.innerHTML), [7, 4], 'Portrait 11 tiles -> 7 + 4');
     const idx6W = state11.hands[0].lastIndexOf(tile6W);
     root11.clickButton({ act: 'tile-tap', tileIdx: String(idx6W) });
     root11.clickButton({ act: 'tile-tap', tileIdx: String(idx6W) });
-    assert.deepEqual(getRowSizes(root11.innerHTML), [3, 7], 'Portrait 10 tiles -> 3 + 7');
+    assert.deepEqual(getRowSizes(root11.innerHTML), [7, 3], 'Portrait 10 tiles -> 7 + 3 (+ reserved drawn slot)');
+    assert.ok(root11.innerHTML.includes('spa-mj-hand-slot'));
     inst11.unmount();
 
-    // 2. Portrait 8-tile hand (2 melds) stays 1 single row (no 8<->7 row jump!) + duplicate drawn tile placed last
+    // 2. Portrait 8<->7 hand (2 melds) keeps spa-mj-hand-row-8 & reserved 8th slot so tiles never resize or jump
     const tile8W = tilesFromCodes('8W')[0];
     const state8 = makeCustomValidState({
       melds: [
@@ -460,16 +464,48 @@ test('Mahjong portrait anti-jump rows (14/13/11/10 -> 2 rows bottom-7 anchored; 
     assert.equal(Number(lastBtn[1]), 4);
     assert.ok(root.innerHTML.includes('spa-mj-hand-drawn-gap'));
 
-    // Tapping twice on drawn tile's real index discards 8W, leaving 7 tiles STILL in 1 row!
+    // Tapping twice on drawn tile's real index discards 8W, leaving 7 tiles in spa-mj-hand-row-8 + hidden 8th slot!
     root.clickButton({ act: 'tile-tap', tileIdx: '4' });
     root.clickButton({ act: 'tile-tap', tileIdx: '4' });
     assert.equal(saved.discards.length, 1);
     assert.equal(saved.discards[0].tile, tile8W);
     assert.equal(saved.hands[0].length, 7);
     assert.deepEqual(getRowSizes(root.innerHTML), [7], 'Portrait 7 tiles stays 1 row');
+    assert.ok(root.innerHTML.includes('spa-mj-hand-row-8') && root.innerHTML.includes('spa-mj-hand-slot'), 'Portrait 7 tiles preserves 8-tile sizing & slot');
     inst.unmount();
 
-    // 3. 5->4 (3 melds) and 2->1 (4 melds) endgame hands all stay single row
+    // 2b. Portrait 2-meld 8 tiles WITHOUT drawnTile (post-chi/pong) stays [8] row-8 with NO extra slot, then 7 + slot on discard
+    const state8NoDraw = makeCustomValidState({
+      melds: [
+        [
+          { type: 'chi', tiles: tilesFromCodes('3W 4W 5W'), from: 3 },
+          { type: 'pong', tiles: tilesFromCodes('北 北 北'), from: 2 },
+        ],
+        [],
+        [],
+        [],
+      ],
+      hands: [
+        tilesFromCodes('2W 5W 8W 8W 8W 7T 8T 9T'),
+        tilesFromCodes('1W 1W 1W 6W 7W 9W 1T 2T 3T 4T 5T 6T 东'),
+        tilesFromCodes('1B 2B 3B 4B 5B 6B 7B 8B 9B 南 南 西 西'),
+        tilesFromCodes('2W 3W 4W 6W 7W 9W 1B 2B 3B 4B 中 中 发'),
+      ],
+      drawnTile: null,
+    });
+    saved = JSON.parse(JSON.stringify(state8NoDraw));
+    const inst8NoDraw = mahjongGame.mount(ctx);
+    const root8NoDraw = env.container.children[0];
+    assert.deepEqual(getRowSizes(root8NoDraw.innerHTML), [8], 'Post-chi/pong 8 tiles stays single row (not 7+1)');
+    assert.ok(root8NoDraw.innerHTML.includes('spa-mj-hand-row-8'));
+    assert.equal(root8NoDraw.innerHTML.includes('spa-mj-hand-slot'), false, 'Post-chi/pong 8 tiles must not append overflowing 9th slot');
+    root8NoDraw.clickButton({ act: 'tile-tap', tileIdx: '0' });
+    root8NoDraw.clickButton({ act: 'tile-tap', tileIdx: '0' });
+    assert.deepEqual(getRowSizes(root8NoDraw.innerHTML), [7], 'After discard leaves 7 standing tiles in 1 row');
+    assert.ok(root8NoDraw.innerHTML.includes('spa-mj-hand-row-8') && root8NoDraw.innerHTML.includes('spa-mj-hand-slot'));
+    inst8NoDraw.unmount();
+
+    // 3. 5->4 (3 melds) and 2->1 (4 melds) endgame hands keep 1 row + reserved drawn slot
     const tile5T = tilesFromCodes('5T')[0];
     const state5 = makeCustomValidState({
       melds: [
@@ -497,6 +533,7 @@ test('Mahjong portrait anti-jump rows (14/13/11/10 -> 2 rows bottom-7 anchored; 
     root5.clickButton({ act: 'tile-tap', tileIdx: String(state5.hands[0].lastIndexOf(tile5T)) });
     root5.clickButton({ act: 'tile-tap', tileIdx: String(state5.hands[0].lastIndexOf(tile5T)) });
     assert.deepEqual(getRowSizes(root5.innerHTML), [4], 'Portrait 4 tiles -> 1 row');
+    assert.ok(root5.innerHTML.includes('spa-mj-hand-slot'));
     inst5.unmount();
 
     const tileFa = tilesFromCodes('发')[0];
@@ -527,7 +564,59 @@ test('Mahjong portrait anti-jump rows (14/13/11/10 -> 2 rows bottom-7 anchored; 
     root2.clickButton({ act: 'tile-tap', tileIdx: String(state2.hands[0].lastIndexOf(tileFa)) });
     root2.clickButton({ act: 'tile-tap', tileIdx: String(state2.hands[0].lastIndexOf(tileFa)) });
     assert.deepEqual(getRowSizes(root2.innerHTML), [1], 'Portrait 1 tile -> 1 row');
+    assert.ok(root2.innerHTML.includes('spa-mj-hand-slot'));
     inst2.unmount();
+
+    // 4. round_over settlement hands (14 tiles & 2-meld 8 tiles, drawnTile=null) keep [7,7] and [8] row-8 with ZERO extra slot
+    const win14 = dispatchMahjongCommand(
+      makeCustomValidState({
+        hands: [
+          tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 2T 2T 5B 5B 5B'),
+          tilesFromCodes('1T 1T 3T 4T 5T 6T 7T 8T 9T 1B 2B 3B 东'),
+          tilesFromCodes('4B 6B 7B 8B 东 东 南 南 西 西 中 中 发'),
+          tilesFromCodes('1B 2B 3B 4B 6B 7B 8B 北 北 白 发 白 中'),
+        ],
+        drawnTile: tilesFromCodes('5B')[0],
+      }),
+      { type: 'SELF_HU', seat: 0 },
+    ).state;
+    assert.equal(win14.phase, 'round_over');
+    saved = JSON.parse(JSON.stringify(win14));
+    const instWin14 = mahjongGame.mount(ctx);
+    const rootWin14 = env.container.children[0];
+    assert.deepEqual(getRowSizes(rootWin14.innerHTML), [7, 7]);
+    assert.equal(rootWin14.innerHTML.includes('spa-mj-hand-slot'), false, 'round_over 14 tiles must not overflow with 15th slot');
+    instWin14.unmount();
+
+    const win8 = dispatchMahjongCommand(
+      makeCustomValidState({
+        melds: [
+          [
+            { type: 'chi', tiles: tilesFromCodes('3W 4W 5W'), from: 3 },
+            { type: 'pong', tiles: tilesFromCodes('北 北 北'), from: 2 },
+          ],
+          [],
+          [],
+          [],
+        ],
+        hands: [
+          tilesFromCodes('2W 2W 2W 8W 8W 7T 8T 9T'),
+          tilesFromCodes('1W 1W 1W 6W 7W 9W 1T 2T 3T 4T 5T 6T 东'),
+          tilesFromCodes('1B 2B 3B 4B 5B 6B 7B 8B 9B 南 南 西 西'),
+          tilesFromCodes('2W 3W 4W 6W 7W 9W 1B 2B 3B 4B 中 中 发'),
+        ],
+        drawnTile: tilesFromCodes('8W')[0],
+      }),
+      { type: 'SELF_HU', seat: 0 },
+    ).state;
+    assert.equal(win8.phase, 'round_over');
+    saved = JSON.parse(JSON.stringify(win8));
+    const instWin8 = mahjongGame.mount(ctx);
+    const rootWin8 = env.container.children[0];
+    assert.deepEqual(getRowSizes(rootWin8.innerHTML), [8], 'round_over 2-meld 8 tiles stays single row [8]');
+    assert.ok(rootWin8.innerHTML.includes('spa-mj-hand-row-8'));
+    assert.equal(rootWin8.innerHTML.includes('spa-mj-hand-slot'), false, 'round_over 8 tiles must not append 9th slot');
+    instWin8.unmount();
   } finally {
     env.restore();
   }
@@ -1695,20 +1784,31 @@ test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band
     assert.equal((html.match(/class="spa-mj-river spa-mj-col-river"/g) || []).length, 3, 'Each opponent column owns its river');
     assert.equal(html.includes('spa-mj-river-dot'), false, 'No ambiguous small river dots');
 
-    // 3. No cluttered permanent banners; top-bar overlay is mutually exclusive & closable via X / Escape
+    // 3. No cluttered permanent banners; tenpai pops in player-head-wrap (same place as 吃碰杠胡), inspect pops in top bar independently
     assert.equal(root.innerHTML.includes('点三列可看弃牌统计'), false, 'No permanent inspect-seat instruction text');
     assert.equal(root.innerHTML.includes('confirm-discard'), false, 'No permanent discard button bar');
     assert.equal(root.innerHTML.includes('data-role="tenpai-pop"'), false, 'Tenpai popover hidden until requested');
     assert.ok(root.innerHTML.includes('data-act="toggle-tenpai-pop"'), 'Compact tenpai trigger button shown when tenpai-capable');
     root.clickButton({ act: 'toggle-tenpai-pop' });
     assert.ok(root.innerHTML.includes('spa-mj-tenpai-opt-strip'), 'Multi-option tenpai uses single-row horizontal strip');
+    const headWrapStart = root.innerHTML.indexOf('<div class="spa-mj-player-head-wrap">');
+    const handStart = root.innerHTML.indexOf('<div class="spa-mj-hand', headWrapStart);
+    assert.ok(headWrapStart >= 0 && handStart > headWrapStart);
+    const headWrapHtml = root.innerHTML.slice(headWrapStart, handStart);
+    assert.ok(headWrapHtml.includes('data-role="tenpai-pop"'), 'Tenpai popover renders directly inside .spa-mj-player-head-wrap (same slot as 吃碰杠胡)');
+
+    // Inspecting an opponent seat opens in top-overlays while tenpai stays visible above hand
     root.clickButton({ act: 'inspect-seat', seat: '3' });
     assert.ok(root.innerHTML.includes('data-role="inspect-pop"') && root.innerHTML.includes('左家：万0 条1 筒0 字1'));
-    assert.equal(root.innerHTML.includes('data-role="tenpai-pop"'), false, 'Top overlay stays single-slot so it never stacks onto rivers');
+    assert.ok(root.innerHTML.includes('data-role="tenpai-pop"'), 'Inspect in top bar and Tenpai above hand coexist cleanly');
+    root.clickButton({ act: 'close-inspect' });
+    assert.equal(root.innerHTML.includes('data-role="inspect-pop"'), false, 'X button closes inspect popover');
+    root.clickButton({ act: 'inspect-seat', seat: '3' });
     env.pressKey('Escape');
     assert.equal(root.innerHTML.includes('data-role="inspect-pop"'), false, 'Escape closes inspect popover');
+    assert.equal(root.innerHTML.includes('data-role="tenpai-pop"'), false, 'Escape also closes tenpai popover');
 
-    // Selecting a tenpai-capable tile opens auto-preview with close button, closable via X and Escape
+    // Selecting a tenpai-capable tile opens auto-preview in player-head-wrap, closable via X and Escape
     const idx9BPreview = saved.hands[0].lastIndexOf(tilesFromCodes('9B')[0]);
     root.clickButton({ act: 'tile-tap', tileIdx: String(idx9BPreview) });
     assert.ok(root.innerHTML.includes('data-role="tenpai-pop"') && root.innerHTML.includes('data-act="close-tenpai-pop"'));
@@ -1738,8 +1838,74 @@ test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band
     root.clickButton({ act: 'tile-tap', tileIdx: String(aiTileIdx) });
     root.clickButton({ act: 'tile-tap', tileIdx: String(aiTileIdx) });
     assert.ok(root.innerHTML.includes('data-role="wait-bar"') && root.innerHTML.includes('data-act="close-wait"'));
+    root.clickButton({ act: 'close-wait' });
+    assert.equal(root.innerHTML.includes('data-role="wait-bar"'), false, 'X button dismisses off-turn wait reminder');
+    root.clickButton({ act: 'tile-tap', tileIdx: String(aiTileIdx) });
+    root.clickButton({ act: 'tile-tap', tileIdx: String(aiTileIdx) });
+    assert.ok(root.innerHTML.includes('data-role="wait-bar"'));
     env.pressKey('Escape');
     assert.equal(root.innerHTML.includes('data-role="wait-bar"'), false, 'Escape dismisses off-turn wait reminder');
+
+    // 4b. Settlement 1st-tap reset-match preserves Landscape settlement scrollTop & Portrait body scrollTop
+    const settleState = makeCustomValidState({
+      hands: [
+        tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 2T 2T 5B 5B 5B'),
+        tilesFromCodes('1T 1T 3T 4T 5T 6T 7T 8T 9T 1B 2B 3B 东'),
+        tilesFromCodes('4B 6B 7B 8B 东 东 南 南 西 西 中 中 发'),
+        tilesFromCodes('1B 2B 3B 4B 6B 7B 8B 北 北 白 发 白 中'),
+      ],
+      drawnTile: tilesFromCodes('5B')[0],
+    });
+    const afterWin = dispatchMahjongCommand(settleState, { type: 'SELF_HU', seat: 0 }).state;
+    assert.equal(afterWin.phase, 'round_over');
+    inst.unmount();
+
+    // Landscape modal settlement scroll container preservation
+    prefs = { mahjongLandscape: true };
+    saved = JSON.parse(JSON.stringify(afterWin));
+    const instSettleLs = mahjongGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(saved)),
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+        updatePrefs: (p) => { prefs = { ...prefs, ...p }; },
+      },
+      toast() {},
+      getPrefs: () => prefs,
+      setLandscape: (val) => Boolean(val),
+    });
+    const rootSettleLs = env.container.children[0];
+    rootSettleLs.querySelector('[data-role="settlement"]').scrollTop = 180;
+    rootSettleLs.clickButton({ act: 'reset-match' });
+    assert.ok(rootSettleLs.innerHTML.includes('再点确认重置'));
+    assert.equal(rootSettleLs.querySelector('[data-role="settlement"]').scrollTop, 180, 'Landscape 1st tap reset-match must preserve settlement scrollTop');
+    instSettleLs.unmount();
+
+    // Portrait body (.spa-body / container) scroll container preservation
+    prefs = { mahjongLandscape: false };
+    saved = JSON.parse(JSON.stringify(afterWin));
+    env.container.scrollTop = 320;
+    const instSettlePort = mahjongGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(saved)),
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+        updatePrefs: (p) => { prefs = { ...prefs, ...p }; },
+      },
+      toast() {},
+      getPrefs: () => prefs,
+      setLandscape: (val) => Boolean(val),
+    });
+    const rootSettlePort = env.container.children[0];
+    env.container.scrollTop = 320;
+    rootSettlePort.clickButton({ act: 'reset-match' });
+    assert.ok(rootSettlePort.innerHTML.includes('再点确认重置'));
+    assert.equal(env.container.scrollTop, 320, 'Portrait 1st tap reset-match must preserve .spa-body scrollTop');
+    instSettlePort.unmount();
 
     // 5. CSS rules rigorously enforce bounded overlays, single-row subpicker, 50/50 landscape split, and leftHanded reversal
     const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
@@ -1748,6 +1914,9 @@ test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band
     assert.match(css, /--spa-seat-3:\s*#ef4444/);
     assert.match(css, /\.spa-mj-hand-row\s*\{[^}]*justify-content:\s*flex-start/);
     assert.match(css, /\.spa-mj-top-overlays\s*\{[^}]*inset:\s*0/);
+    assert.match(css, /\.spa-mj-player-head-wrap\s*>\s*\.spa-mj-tenpai-pop,\s*\.spa-mj-head-combo\s*\{[^}]*inset:\s*-3px -2px/);
+    assert.match(css, /\.spa-mj-player-head-wrap\s*>\s*\.spa-mj-tenpai-pop\s*\{[^}]*width:\s*auto;\s*height:\s*auto/);
+    assert.match(css, /\.spa-mj-left-handed\s+\.spa-mj-head-combo\s*\{[^}]*flex-direction:\s*row-reverse/);
     assert.match(css, /\.spa-mj-action-wrap\s*\{[^}]*inset:\s*-3px -2px;[^}]*overflow:\s*hidden/);
     assert.match(css, /\.spa-mj-subpicker\s*\{[^}]*flex-wrap:\s*nowrap/);
     assert.match(css, /\.spa-mj-picker-list\s*\{[^}]*flex-wrap:\s*nowrap;[^}]*overflow-x:\s*auto/);
@@ -1756,7 +1925,6 @@ test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band
     assert.match(css, /\.spa-mj-left-handed\s+\.spa-mj-subpicker\s*\{[^}]*flex-direction:\s*row-reverse/);
     const mjSrc = fs.readFileSync(new URL('../games/mahjong/index.js', import.meta.url), 'utf8');
     assert.equal(mjSrc.includes('或点「打出」'), false, 'Onboarding guide must not reference removed discard button');
-    inst.unmount();
   } finally {
     scheduler.cancelAll();
     env.restore();

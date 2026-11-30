@@ -553,7 +553,7 @@ export const mahjongGame = {
             <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-act="dismiss-onboarding">知道了</button>
           </div>
           <div class="spa-mj-onboarding-tips">
-            <span>① 连续点击同一张手牌两次打出，点选带「听」角的牌可在顶栏预览听口</span>
+            <span>① 连续点击同一张手牌两次打出，点选带「听」角的牌可在手牌上方预览听口</span>
             <span>② 缺1门+1 / 缺2门+2 · 暗杠+2不破门清 · 门清自摸×4 · 庄家外+1</span>
             <span>③ 随时点上方「番型表」查看全部牌型与算分公式</span>
           </div>
@@ -960,12 +960,9 @@ export const mahjongGame = {
       `;
     }
 
-    function renderTopOverlays(discardHintsMap, readyWaits, visibleCounts) {
-      // Single-slot mutually exclusive top-bar overlay: never stacks vertically or overflows into rivers
-      const activePop =
-        renderWaitPopover() ||
-        renderInspectPopover() ||
-        renderTenpaiPopover(discardHintsMap, readyWaits, visibleCounts);
+    function renderTopOverlays() {
+      // Single-slot top-bar overlay for off-turn reminder or opponent discard stats (zero river overlap)
+      const activePop = renderWaitPopover() || renderInspectPopover();
       if (!activePop) return '';
       return `
         <div class="spa-mj-top-overlays" data-role="top-overlays">
@@ -974,7 +971,44 @@ export const mahjongGame = {
       `;
     }
 
-    function renderPlayerSection(discardHintsMap, readyWaits, landscape, actionHtml) {
+    function renderHeadOverlay(discardHintsMap, readyWaits, visibleCounts, legalTurnActions) {
+      const reactionHtml =
+        state.phase === 'awaiting_reaction' && state.pendingReaction
+          ? renderActionBar(legalTurnActions)
+          : '';
+      if (reactionHtml) {
+        return { overlayHtml: reactionHtml, coverFullHead: true };
+      }
+
+      const turnHtml =
+        state.phase === 'playing' && state.currentTurn === 0
+          ? renderActionBar(legalTurnActions)
+          : '';
+      const tenpaiHtml = renderTenpaiPopover(discardHintsMap, readyWaits, visibleCounts);
+
+      if (gangPickerOpen && turnHtml) {
+        return { overlayHtml: turnHtml, coverFullHead: true };
+      }
+
+      if (tenpaiHtml && turnHtml) {
+        return {
+          overlayHtml: `<div class="spa-mj-head-combo" data-role="head-combo">${tenpaiHtml}${turnHtml}</div>`,
+          coverFullHead: true,
+        };
+      }
+
+      if (tenpaiHtml) {
+        return { overlayHtml: tenpaiHtml, coverFullHead: true };
+      }
+
+      if (turnHtml) {
+        return { overlayHtml: turnHtml, coverFullHead: false };
+      }
+
+      return { overlayHtml: '', coverFullHead: false };
+    }
+
+    function renderPlayerSection(discardHintsMap, readyWaits, landscape, headOverlay) {
       const hand = state.hands[0];
       const isMyTurn = state.phase === 'playing' && state.currentTurn === 0;
       const isDealer = state.dealer === 0;
@@ -991,18 +1025,21 @@ export const mahjongGame = {
         displayIndices.push(drawnIdx);
       }
 
-      // Landscape: always 1 full single row (up to 14 large tiles).
-      // Portrait: anti-jump 8-tile threshold!
-      //   - 0 melds (13↔14) & 1 meld (10↔11): always 2 rows (bottom row anchored at 7 tiles + drawn tile at bottom-right).
-      //   - 2+ melds (7↔8, 4↔5, 1↔2): always 1 row (never jumps 1↔2 rows on draw/discard).
+      // Reserve a trailing drawn-tile slot ONLY when waiting for a draw ((hand+melds)%3 === 1),
+      // while keeping 8-tile hands (drawn, post-chi/pong, or settlement) single-row .spa-mj-hand-row-8.
+      const totalHeldCount = hand.length + state.melds[0].length * 3;
+      const waitingForDraw = state.phase !== 'round_over' && drawnIdx < 0 && totalHeldCount % 3 === 1;
+      const isPortraitRow8 =
+        !landscape && (displayIndices.length === 8 || (displayIndices.length === 7 && drawnIdx < 0));
       const rows =
         landscape || displayIndices.length <= 8
           ? [displayIndices]
-          : [displayIndices.slice(0, -7), displayIndices.slice(-7)];
+          : [displayIndices.slice(0, 7), displayIndices.slice(7)];
 
       const handRowsHtml = rows
-        .map((row) => {
-          const isRow8 = !landscape && rows.length === 1 && row.length === 8;
+        .map((row, rowIdx) => {
+          const isLastRow = rowIdx === rows.length - 1;
+          const isRow8 = isLastRow && isPortraitRow8;
           const btns = row
             .map((idx, posInRow) => {
               const tileId = hand[idx];
@@ -1029,8 +1066,8 @@ export const mahjongGame = {
             })
             .join('');
           const slotHtml =
-            landscape && drawnIdx < 0
-              ? '<span class="spa-mj-hand-tile spa-mj-hand-slot spa-mj-hand-drawn-gap" aria-hidden="true"></span>'
+            isLastRow && waitingForDraw
+              ? `<span class="spa-mj-hand-tile spa-mj-hand-slot${row.length > 0 ? ' spa-mj-hand-drawn-gap' : ''}" aria-hidden="true"></span>`
               : '';
           return `<div class="spa-mj-hand-row${isRow8 ? ' spa-mj-hand-row-8' : ''}">${btns}${slotHtml}</div>`;
         })
@@ -1052,7 +1089,7 @@ export const mahjongGame = {
       return `
         <div class="spa-mj-player-area ${isMyTurn ? 'spa-mj-player-turn' : ''}">
           <div class="spa-mj-player-head-wrap">
-            <div class="spa-mj-player-head ${actionHtml ? 'spa-mj-player-head-dim' : ''}">
+            <div class="spa-mj-player-head ${headOverlay.coverFullHead ? 'spa-mj-player-head-dim' : ''}">
               <div class="spa-mj-player-id">
                 <span class="spa-mj-dot spa-mj-seat-0"></span>
                 <strong>你</strong>
@@ -1066,7 +1103,7 @@ export const mahjongGame = {
                 <span class="spa-muted">胜${state.stats.playerWins}/${state.stats.played}</span>
               </div>
             </div>
-            ${actionHtml}
+            ${headOverlay.overlayHtml}
           </div>
           ${!landscape && myMeldsHtml ? `<div class="spa-mj-my-melds">${myMeldsHtml}</div>` : ''}
           <div class="spa-mj-hand ${rows.length === 2 ? 'spa-mj-hand-two-row' : 'spa-mj-hand-one-row'}" data-role="player-hand">
@@ -1078,6 +1115,19 @@ export const mahjongGame = {
 
     function render() {
       if (disposed) return;
+
+      // Preserve settlement & container scroll positions across in-place re-renders (e.g. 2-tap reset-match)
+      const bodyEl = root.parentNode;
+      const prevSettleEl =
+        state.phase === 'round_over' &&
+        root.innerHTML?.includes?.('data-role="settlement"') &&
+        typeof root.querySelector === 'function'
+          ? root.querySelector('[data-role="settlement"]')
+          : null;
+      const savedBodyScrollTop =
+        prevSettleEl && bodyEl && typeof bodyEl.scrollTop === 'number' ? bodyEl.scrollTop : null;
+      const savedSettleScrollTop =
+        prevSettleEl && typeof prevSettleEl.scrollTop === 'number' ? prevSettleEl.scrollTop : null;
 
       const isMyTurn = state.phase === 'playing' && state.currentTurn === 0;
       const legalTurnActions = isMyTurn ? getTurnLegalActions(state) : [];
@@ -1107,8 +1157,8 @@ export const mahjongGame = {
       if (landscape) root.classList?.add?.('spa-mj-landscape');
       else root.classList?.remove?.('spa-mj-landscape');
 
-      const topOverlaysHtml = renderTopOverlays(discardHintsMap, readyWaits, visibleCounts);
-      const actionHtml = renderActionBar(legalTurnActions);
+      const topOverlaysHtml = renderTopOverlays();
+      const headOverlay = renderHeadOverlay(discardHintsMap, readyWaits, visibleCounts, legalTurnActions);
 
       if (landscape) {
         root.innerHTML = `
@@ -1127,7 +1177,7 @@ export const mahjongGame = {
             </div>
             <div class="spa-mj-ls-side">${renderOpponentCard(1, { showRiver: true, reserveMeldSlot: true })}</div>
           </div>
-          ${renderPlayerSection(discardHintsMap, readyWaits, true, actionHtml)}
+          ${renderPlayerSection(discardHintsMap, readyWaits, true, headOverlay)}
           ${state.phase === 'round_over' ? `<div class="spa-mj-ls-modal">${renderSettlementCard()}</div>` : ''}
           ${renderPatternGuideModal()}
         `;
@@ -1141,9 +1191,19 @@ export const mahjongGame = {
           ${renderOpponentsColumns()}
           ${renderYourRiverRowHtml()}
           ${state.phase === 'round_over' ? renderSettlementCard() : ''}
-          ${renderPlayerSection(discardHintsMap, readyWaits, false, actionHtml)}
+          ${renderPlayerSection(discardHintsMap, readyWaits, false, headOverlay)}
           ${renderPatternGuideModal()}
         `;
+      }
+
+      if (savedBodyScrollTop !== null && bodyEl) {
+        bodyEl.scrollTop = savedBodyScrollTop;
+      }
+      if (savedSettleScrollTop !== null && typeof root.querySelector === 'function') {
+        const nextSettleEl = root.querySelector('[data-role="settlement"]');
+        if (nextSettleEl && typeof nextSettleEl.scrollTop === 'number') {
+          nextSettleEl.scrollTop = savedSettleScrollTop;
+        }
       }
 
       // Keep latest discard visible inside per-player scrollable rivers
@@ -1176,7 +1236,6 @@ export const mahjongGame = {
         const seat = Number(btn.dataset.seat);
         if (Number.isInteger(seat) && seat >= 1 && seat <= 3) {
           inspectedSeat = inspectedSeat === seat ? null : seat;
-          tenpaiPopupOpen = false;
           offTurnHintText = '';
           ctx.sound.play('tap');
           render();
@@ -1192,7 +1251,6 @@ export const mahjongGame = {
       if (act === 'toggle-tenpai-pop') {
         tenpaiPopupOpen = !tenpaiPopupOpen;
         if (tenpaiPopupOpen) {
-          inspectedSeat = null;
           offTurnHintText = '';
         }
         ctx.sound.play('tap');
@@ -1346,7 +1404,6 @@ export const mahjongGame = {
           selectedTileIndex = idx;
           gangPickerOpen = false;
           tenpaiPopupOpen = false;
-          inspectedSeat = null;
           offTurnHintText = '';
           ctx.sound.play('tap');
           render();
