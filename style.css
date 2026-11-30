@@ -689,16 +689,11 @@
   flex-direction: column;
   gap: 3px;
   overflow: hidden;
-  cursor: pointer;
   transition: box-shadow 0.15s ease, background 0.15s ease;
 }
 
 .spa-mj-opp-active {
   box-shadow: 0 0 0 1px rgba(240, 180, 75, 0.45);
-}
-
-.spa-mj-opp-inspected {
-  box-shadow: 0 0 0 1.5px var(--spa-accent);
 }
 
 .spa-mj-opp-head {
@@ -888,30 +883,6 @@
   min-width: 0;
 }
 
-.spa-mj-inspect-hint {
-  flex: 0 0 auto;
-  font-size: 9.5px;
-  color: var(--spa-muted);
-  opacity: 0.72;
-  white-space: nowrap;
-}
-
-.spa-mj-inspect-pill {
-  flex: 0 0 auto;
-  font-size: 10px;
-  font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--spa-surface-2);
-  border: 1px solid var(--spa-border);
-  color: var(--spa-text);
-  white-space: nowrap;
-}
-
-.spa-mj-inspect-seat-3 { border-color: var(--spa-seat-3); color: var(--spa-seat-3); }
-.spa-mj-inspect-seat-2 { border-color: var(--spa-seat-2); color: var(--spa-seat-2); }
-.spa-mj-inspect-seat-1 { border-color: var(--spa-seat-1); color: var(--spa-seat-1); }
-
 .spa-mj-river {
   background: var(--spa-river-bg);
   border: none;
@@ -919,6 +890,12 @@
   border-radius: 8px;
   padding: 5px;
   overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.spa-mj-river::-webkit-scrollbar,
+.spa-mj-yr-tiles::-webkit-scrollbar {
+  display: none;
 }
 
 .spa-mj-col-river {
@@ -944,16 +921,18 @@
 .spa-mj-your-river {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 6px;
   overflow: hidden;
   box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.22);
-  min-height: 108px;
-  max-height: 146px;
+  height: 112px;
+  min-height: 112px;
+  max-height: 112px;
   padding: 6px 8px;
 }
 
 .spa-mj-yr-tag {
-  flex: 0 0 auto;
+  flex: 0 0 38px;
+  width: 38px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -979,19 +958,25 @@
   color: var(--spa-muted);
   font-weight: 600;
   padding-left: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .spa-mj-yr-tiles {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  align-content: flex-start;
+  height: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, var(--spa-river-tile-w));
+  justify-content: start;
+  align-content: start;
   gap: 3px;
 }
 
 .spa-mj-river-empty-inline {
+  grid-column: 1 / -1;
   font-size: 11px;
   color: var(--spa-muted);
   opacity: 0.7;
@@ -1004,6 +989,9 @@
 
 .spa-mj-river-tile {
   position: relative;
+  flex: 0 0 auto;
+  width: var(--spa-river-tile-w);
+  height: var(--spa-river-tile-h);
   display: inline-flex;
   border-radius: 3px;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.34));
@@ -1013,6 +1001,13 @@
   outline: 1.5px solid var(--spa-warn);
   outline-offset: 0px;
   box-shadow: 0 0 7px rgba(240, 180, 75, 0.5);
+}
+
+.spa-mj-river-tile.spa-mj-river-match {
+  outline: 2px solid var(--spa-accent);
+  outline-offset: 0px;
+  box-shadow: 0 0 0 1px var(--spa-accent), 0 0 6px var(--spa-accent-soft);
+  z-index: 1;
 }
 
 /* SVG tile sizing */
@@ -1041,7 +1036,7 @@
   height: 30px;
 }
 
-/* Top-bar Overlays (Inspect / Off-turn reminder: strictly bounded inside status-wrap, zero river overlap) */
+/* Top-bar Overlay (Off-turn reminder: strictly bounded inside status-wrap, zero river overlap) */
 .spa-mj-status-wrap {
   position: relative;
   flex: 0 0 auto;
@@ -1141,20 +1136,6 @@
   font-size: 10.5px;
   font-weight: 700;
   color: var(--spa-good);
-}
-
-.spa-mj-inspect-pop {
-  padding: 0 8px;
-  font-size: 11px;
-}
-
-.spa-mj-inspect-pop-text {
-  flex: 1 1 0;
-  min-width: 0;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .spa-mj-wait-pop {
@@ -1761,12 +1742,6 @@
   line-height: 1.2;
 }
 
-.spa-mj-ls-top .spa-mj-inspect-hint,
-.spa-mj-ls-top .spa-mj-inspect-pill {
-  font-size: 9.5px;
-  padding: 1px 6px;
-}
-
 .spa-mj-ls-middle {
   flex: 1 1 0;
   min-height: 0;
@@ -1938,6 +1913,8 @@
 }
 
 .spa-mj-ls-rivers .spa-mj-yr-tag {
+  flex: 0 0 auto;
+  width: auto;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -1955,6 +1932,7 @@
 .spa-mj-ls-rivers .spa-mj-yr-tiles {
   flex: 1 1 0;
   min-height: 0;
+  height: auto;
   background: var(--spa-river-bg);
   box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.22);
   border-radius: 7px;

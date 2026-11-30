@@ -1092,7 +1092,6 @@ test('Shell landscape mode binds only to open Mahjong session, migrates legacy s
     }),
   );
   let capturedCtx = null;
-  let prefsChangeCalls = 0;
 
   const dummyCatalog = [
     {
@@ -1108,7 +1107,7 @@ test('Shell landscape mode binds only to open Mahjong session, migrates legacy s
             flush() {},
             pause() {},
             resume() {},
-            onPrefsChange() { prefsChangeCalls += 1; },
+            onPrefsChange() {},
             unmount() {},
           };
         },
@@ -1156,18 +1155,14 @@ test('Shell landscape mode binds only to open Mahjong session, migrates legacy s
     cleanup.__test.openArcade();
     assert.equal(cleanup.__test.isLandscapeMode(), true);
 
-    // Drawer toggle via DOM change event toggles landscape mode & notifies active game
+    // Shared arcade settings drawer no longer exposes game-specific Mahjong landscape toggle (in-game pill controls it)
     const rootEl = globalThis.document.getElementById('spa-root');
     const drawerEl = rootEl.querySelector('.spa-drawer');
-    const fakeInput = {
-      dataset: { pref: 'mahjongLandscape' },
-      checked: false,
-      closest: (sel) => (sel === 'input[data-pref]' ? fakeInput : null),
-    };
-    drawerEl.dispatch('change', { target: fakeInput });
+    assert.equal(drawerEl.innerHTML.includes('mahjongLandscape'), false, 'Arcade settings drawer omits Mahjong-only landscape toggle');
+    assert.equal(drawerEl.innerHTML.includes('麻将横屏大牌桌'), false);
+    assert.equal(capturedCtx.setLandscape(false), false);
     assert.equal(cleanup.__test.getPrefs().mahjongLandscape, false);
     assert.equal(cleanup.__test.isLandscapeMode(), false);
-    assert.equal(prefsChangeCalls, 1);
   } finally {
     cleanup();
     env.restore();
@@ -1706,7 +1701,7 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
   }
 });
 
-test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band + your river, inspect-seat, and zero-jump hand slots', () => {
+test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band + your river, matching river highlights, and zero-jump hand slots', () => {
   const env = createFakeMjDom();
   const clock = createFakeClock();
   const scheduler = createScheduler({
@@ -1738,8 +1733,8 @@ test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band
       { seq: 1, seat: 3, tile: tilesFromCodes('北')[0] },
       { seq: 2, seat: 3, tile: tilesFromCodes('3T')[0] },
       { seq: 3, seat: 2, tile: tilesFromCodes('西')[0] },
-      { seq: 4, seat: 1, tile: tilesFromCodes('东')[0] },
-      { seq: 5, seat: 0, tile: tilesFromCodes('中')[0] },
+      { seq: 4, seat: 1, tile: tilesFromCodes('1W')[0] },
+      { seq: 5, seat: 0, tile: tilesFromCodes('1W')[0] },
     ];
     for (const d of seededDiscards) {
       const wi = startState.wall.indexOf(d.tile);
@@ -1778,16 +1773,27 @@ test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band
     const idxYourRiver = html.indexOf('spa-mj-your-river');
     assert.ok(idxStatus >= 0 && idxCols > idxStatus && idxYourRiver > idxCols, 'Portrait stacks StatusBar -> 3 Columns -> YourRiver');
 
-    // 2. All 3 opponent columns reserve .spa-mj-opp-melds slot symmetrically even when seats 2 & 1 have 0 melds
+    // 2. All 3 opponent columns reserve .spa-mj-opp-melds slot symmetrically without redundant AI hand count or inspect popover
     assert.equal((html.match(/class="spa-mj-opp-melds/g) || []).length, 3, 'All 3 opponent columns reserve meld band');
     assert.equal((html.match(/class="spa-mj-opp-melds spa-mj-opp-melds-empty"/g) || []).length, 2);
     assert.equal((html.match(/class="spa-mj-river spa-mj-col-river"/g) || []).length, 3, 'Each opponent column owns its river');
     assert.equal(html.includes('spa-mj-river-dot'), false, 'No ambiguous small river dots');
+    assert.equal(html.includes('spa-mj-cnt'), false, 'AI hand counts (12/13张) removed as redundant');
+    assert.equal(html.includes('data-act="inspect-seat"'), false, 'Opponent seat inspect-click removed as redundant');
 
-    // 3. No cluttered permanent banners; tenpai pops in player-head-wrap (same place as 吃碰杠胡), inspect pops in top bar independently
+    // 3. No cluttered permanent banners; selecting a hand tile highlights matching river tiles across all rivers without a count popup
     assert.equal(root.innerHTML.includes('点三列可看弃牌统计'), false, 'No permanent inspect-seat instruction text');
     assert.equal(root.innerHTML.includes('confirm-discard'), false, 'No permanent discard button bar');
     assert.equal(root.innerHTML.includes('data-role="tenpai-pop"'), false, 'Tenpai popover hidden until requested');
+    assert.equal(root.innerHTML.includes('spa-mj-river-match'), false, 'No river tile highlighted before selecting a hand tile');
+
+    // Selecting non-tenpai 1W highlights matching 1W in opponent + player rivers with zero popup
+    root.clickButton({ act: 'tile-tap', tileIdx: '0' });
+    assert.equal((root.innerHTML.match(/spa-mj-river-match/g) || []).length, 2, 'Selecting 1W highlights both discarded 1W tiles across rivers');
+    assert.equal(root.innerHTML.includes('data-role="tenpai-pop"'), false, 'Non-tenpai tile selection never opens count/remaining popup');
+    env.pressKey('Escape');
+    assert.equal(root.innerHTML.includes('spa-mj-river-match'), false, 'Escape clears river match highlight');
+
     assert.ok(root.innerHTML.includes('data-act="toggle-tenpai-pop"'), 'Compact tenpai trigger button shown when tenpai-capable');
     root.clickButton({ act: 'toggle-tenpai-pop' });
     assert.ok(root.innerHTML.includes('spa-mj-tenpai-opt-strip'), 'Multi-option tenpai uses single-row horizontal strip');
@@ -1796,17 +1802,8 @@ test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band
     assert.ok(headWrapStart >= 0 && handStart > headWrapStart);
     const headWrapHtml = root.innerHTML.slice(headWrapStart, handStart);
     assert.ok(headWrapHtml.includes('data-role="tenpai-pop"'), 'Tenpai popover renders directly inside .spa-mj-player-head-wrap (same slot as 吃碰杠胡)');
-
-    // Inspecting an opponent seat opens in top-overlays while tenpai stays visible above hand
-    root.clickButton({ act: 'inspect-seat', seat: '3' });
-    assert.ok(root.innerHTML.includes('data-role="inspect-pop"') && root.innerHTML.includes('左家：万0 条1 筒0 字1'));
-    assert.ok(root.innerHTML.includes('data-role="tenpai-pop"'), 'Inspect in top bar and Tenpai above hand coexist cleanly');
-    root.clickButton({ act: 'close-inspect' });
-    assert.equal(root.innerHTML.includes('data-role="inspect-pop"'), false, 'X button closes inspect popover');
-    root.clickButton({ act: 'inspect-seat', seat: '3' });
     env.pressKey('Escape');
-    assert.equal(root.innerHTML.includes('data-role="inspect-pop"'), false, 'Escape closes inspect popover');
-    assert.equal(root.innerHTML.includes('data-role="tenpai-pop"'), false, 'Escape also closes tenpai popover');
+    assert.equal(root.innerHTML.includes('data-role="tenpai-pop"'), false, 'Escape closes tenpai popover');
 
     // Selecting a tenpai-capable tile opens auto-preview in player-head-wrap, closable via X and Escape
     const idx9BPreview = saved.hands[0].lastIndexOf(tilesFromCodes('9B')[0]);
@@ -1923,6 +1920,9 @@ test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band
     assert.match(css, /\.spa-mj-ls-middle\s*\{[^}]*grid-template-columns:\s*clamp\(146px,\s*24%,\s*184px\)\s*minmax\(0,\s*1fr\)\s*clamp\(146px,\s*24%,\s*184px\)/);
     assert.match(css, /\.spa-mj-ls-rivers\s*\{[^}]*grid-template-rows:\s*minmax\(0,\s*1fr\)\s*minmax\(0,\s*1fr\)/);
     assert.match(css, /\.spa-mj-left-handed\s+\.spa-mj-subpicker\s*\{[^}]*flex-direction:\s*row-reverse/);
+    assert.match(css, /\.spa-mj-yr-tag\s*\{[^}]*flex:\s*0 0 38px;\s*width:\s*38px/);
+    assert.match(css, /\.spa-mj-yr-tiles\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(auto-fill,\s*var\(--spa-river-tile-w\)\)/);
+    assert.match(css, /\.spa-mj-river-tile\.spa-mj-river-match\s*\{[^}]*outline:\s*2px solid var\(--spa-accent\)/);
     const mjSrc = fs.readFileSync(new URL('../games/mahjong/index.js', import.meta.url), 'utf8');
     assert.equal(mjSrc.includes('或点「打出」'), false, 'Onboarding guide must not reference removed discard button');
   } finally {

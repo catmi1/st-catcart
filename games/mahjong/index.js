@@ -160,7 +160,6 @@ export const mahjongGame = {
     let localLandscape = Boolean(ctx.getPrefs?.()?.mahjongLandscape);
     let restartArmed = false;
     let resetArmed = false;
-    let inspectedSeat = null;
     let pendingShake = { rx: false, wait: false, tileIdx: null };
     let lastNotice = `第 ${state.roundNo} 局 · ${SEAT_NAMES[state.dealer]}坐庄`;
 
@@ -354,13 +353,6 @@ export const mahjongGame = {
           restartArmed = false;
           resetArmed = false;
         }
-        if (
-          cmd.type === 'RESTART_ROUND' ||
-          cmd.type === 'RESET_MATCH' ||
-          cmd.type === 'START_NEXT_ROUND'
-        ) {
-          inspectedSeat = null;
-        }
         applyEventEffects(events);
         render();
         driveLoop();
@@ -376,30 +368,19 @@ export const mahjongGame = {
     }
 
     function getSeatDiscardInfo(seat) {
-      const list = state.discards.filter((d) => d.seat === seat);
-      let w = 0;
-      let t = 0;
-      let b = 0;
-      let z = 0;
-      for (const d of list) {
-        if (d.tile <= 8) w += 1;
-        else if (d.tile <= 17) t += 1;
-        else if (d.tile <= 26) b += 1;
-        else z += 1;
-      }
-      const summary = list.length ? `万${w} 条${t} 筒${b} 字${z}` : '尚未出牌';
-      return { list, summary };
+      return { list: state.discards.filter((d) => d.seat === seat) };
     }
 
-    function renderSeatRiverTilesHtml(list, latestSeq, seat) {
+    function renderSeatRiverTilesHtml(list, latestSeq, seat, selectedTileId = null) {
       if (!list.length) {
         return '<span class="spa-mj-col-river-empty">未出</span>';
       }
       return list
         .map((d) => {
           const isLatest = d.seq === latestSeq;
+          const isMatch = selectedTileId !== null && d.tile === selectedTileId;
           return `
-            <span class="spa-mj-river-tile ${isLatest ? 'spa-mj-river-latest' : ''}" title="${SEAT_NAMES[seat]}：${tileName(d.tile)}">
+            <span class="spa-mj-river-tile ${isLatest ? 'spa-mj-river-latest' : ''} ${isMatch ? 'spa-mj-river-match' : ''}" data-tile-id="${d.tile}" title="${SEAT_NAMES[seat]}：${tileName(d.tile)}">
               ${renderTileSvg(d.tile, { size: 'mini' })}
             </span>
           `;
@@ -407,10 +388,9 @@ export const mahjongGame = {
         .join('');
     }
 
-    function renderOpponentCard(seat, { showRiver = false, reserveMeldSlot = false, isPortraitCol = false, isLandscapeAcross = false } = {}) {
+    function renderOpponentCard(seat, { showRiver = false, reserveMeldSlot = false, isPortraitCol = false, isLandscapeAcross = false, selectedTileId = null } = {}) {
       const isTurn = state.phase === 'playing' && state.currentTurn === seat;
       const isDealer = state.dealer === seat;
-      const isInspected = inspectedSeat === seat;
       const meldsHtml = state.melds[seat]
         .map((m) => renderMeldGroupHtml(m, { hideConcealed: true }))
         .join('');
@@ -425,14 +405,7 @@ export const mahjongGame = {
 
       if (isLandscapeAcross) {
         return `
-          <div
-            class="spa-mj-opp spa-mj-opp-across ${isTurn ? 'spa-mj-opp-active' : ''} ${isInspected ? 'spa-mj-opp-inspected' : ''}"
-            data-act="inspect-seat"
-            data-seat="${seat}"
-            role="button"
-            tabindex="0"
-            aria-pressed="${isInspected ? 'true' : 'false'}"
-          >
+          <div class="spa-mj-opp spa-mj-opp-across ${isTurn ? 'spa-mj-opp-active' : ''}">
             <div class="spa-mj-across-bar">
               <div class="spa-mj-opp-head">
                 <span class="spa-mj-dot spa-mj-seat-${seat}"></span>
@@ -441,13 +414,12 @@ export const mahjongGame = {
               </div>
               <div class="spa-mj-opp-meta">
                 <span class="spa-mj-score">${state.scores[seat]}分</span>
-                <span class="spa-mj-cnt">${state.hands[seat].length}张</span>
               </div>
               ${meldsBlock}
               <span class="spa-mj-across-cnt">${seatDiscards.length}张</span>
             </div>
             <div class="spa-mj-river spa-mj-col-river" aria-label="${SEAT_NAMES[seat]}牌河">
-              ${renderSeatRiverTilesHtml(seatDiscards, latestSeq, seat)}
+              ${renderSeatRiverTilesHtml(seatDiscards, latestSeq, seat, selectedTileId)}
             </div>
           </div>
         `;
@@ -460,20 +432,13 @@ export const mahjongGame = {
             <span>${seatDiscards.length}张</span>
           </div>
           <div class="spa-mj-river spa-mj-col-river" aria-label="${SEAT_NAMES[seat]}牌河">
-            ${renderSeatRiverTilesHtml(seatDiscards, latestSeq, seat)}
+            ${renderSeatRiverTilesHtml(seatDiscards, latestSeq, seat, selectedTileId)}
           </div>
         `
         : '';
 
       return `
-        <div
-          class="spa-mj-opp ${isPortraitCol ? 'spa-mj-opp-col' : ''} ${isTurn ? 'spa-mj-opp-active' : ''} ${isInspected ? 'spa-mj-opp-inspected' : ''}"
-          data-act="inspect-seat"
-          data-seat="${seat}"
-          role="button"
-          tabindex="0"
-          aria-pressed="${isInspected ? 'true' : 'false'}"
-        >
+        <div class="spa-mj-opp ${isPortraitCol ? 'spa-mj-opp-col' : ''} ${isTurn ? 'spa-mj-opp-active' : ''}">
           <div class="spa-mj-opp-head">
             <span class="spa-mj-dot spa-mj-seat-${seat}"></span>
             <span class="spa-mj-opp-name">${SEAT_NAMES[seat]}</span>
@@ -481,7 +446,6 @@ export const mahjongGame = {
           </div>
           <div class="spa-mj-opp-meta">
             <span class="spa-mj-score">${state.scores[seat]}分</span>
-            <span class="spa-mj-cnt">${state.hands[seat].length}张</span>
           </div>
           ${meldsBlock}
           ${riverBlock}
@@ -489,11 +453,11 @@ export const mahjongGame = {
       `;
     }
 
-    function renderOpponentsColumns() {
+    function renderOpponentsColumns(selectedTileId = null) {
       // Visual layout: Left (3) | Across (2) | Right (1)
       return `
         <div class="spa-mj-opponents spa-mj-opponents-cols">
-          ${[3, 2, 1].map((seat) => renderOpponentCard(seat, { showRiver: true, reserveMeldSlot: true, isPortraitCol: true })).join('')}
+          ${[3, 2, 1].map((seat) => renderOpponentCard(seat, { showRiver: true, reserveMeldSlot: true, isPortraitCol: true, selectedTileId })).join('')}
         </div>
       `;
     }
@@ -515,15 +479,16 @@ export const mahjongGame = {
       `;
     }
 
-    function renderYourRiverRowHtml() {
+    function renderYourRiverRowHtml(selectedTileId = null) {
       const latestSeq = state.discards.length > 0 ? state.discards[state.discards.length - 1].seq : -1;
       const { list: myDiscards } = getSeatDiscardInfo(0);
       const tilesHtml = myDiscards.length
         ? myDiscards
             .map((d) => {
               const isLatest = d.seq === latestSeq;
+              const isMatch = selectedTileId !== null && d.tile === selectedTileId;
               return `
-                <span class="spa-mj-river-tile ${isLatest ? 'spa-mj-river-latest' : ''}" title="你：${tileName(d.tile)}">
+                <span class="spa-mj-river-tile ${isLatest ? 'spa-mj-river-latest' : ''} ${isMatch ? 'spa-mj-river-match' : ''}" data-tile-id="${d.tile}" title="你：${tileName(d.tile)}">
                   ${renderTileSvg(d.tile, { size: 'mini' })}
                 </span>
               `;
@@ -851,18 +816,6 @@ export const mahjongGame = {
       return '';
     }
 
-    function renderInspectPopover() {
-      if (inspectedSeat === null || state.phase === 'round_over') return '';
-      const info = getSeatDiscardInfo(inspectedSeat);
-      return `
-        <div class="spa-mj-pop spa-mj-inspect-pop spa-mj-inspect-seat-${inspectedSeat}" data-role="inspect-pop">
-          <span class="spa-mj-dot spa-mj-seat-${inspectedSeat}"></span>
-          <span class="spa-mj-inspect-pop-text">${SEAT_NAMES[inspectedSeat]}：${info.summary}（共${info.list.length}张）</span>
-          <button type="button" class="spa-mj-pop-close" data-act="close-inspect" aria-label="关闭弃牌统计">✕</button>
-        </div>
-      `;
-    }
-
     function renderActionBar(legalTurnActions) {
       if (state.phase === 'round_over') return '';
 
@@ -961,8 +914,8 @@ export const mahjongGame = {
     }
 
     function renderTopOverlays() {
-      // Single-slot top-bar overlay for off-turn reminder or opponent discard stats (zero river overlap)
-      const activePop = renderWaitPopover() || renderInspectPopover();
+      // Single-slot top-bar overlay for off-turn reminder (zero river overlap)
+      const activePop = renderWaitPopover();
       if (!activePop) return '';
       return `
         <div class="spa-mj-top-overlays" data-role="top-overlays">
@@ -1149,6 +1102,10 @@ export const mahjongGame = {
       if (selectedTileIndex !== null && (selectedTileIndex < 0 || selectedTileIndex >= state.hands[0].length)) {
         selectedTileIndex = null;
       }
+      const selectedTileId =
+        state.phase !== 'round_over' && selectedTileIndex !== null
+          ? state.hands[0][selectedTileIndex]
+          : null;
 
       const leftHanded = Boolean(ctx.getPrefs?.()?.leftHanded);
       const landscape = isLandscapeMode();
@@ -1167,15 +1124,15 @@ export const mahjongGame = {
             ${topOverlaysHtml}
           </div>
           <div class="spa-mj-ls-middle">
-            <div class="spa-mj-ls-side">${renderOpponentCard(3, { showRiver: true, reserveMeldSlot: true })}</div>
+            <div class="spa-mj-ls-side">${renderOpponentCard(3, { showRiver: true, reserveMeldSlot: true, selectedTileId })}</div>
             <div class="spa-mj-ls-center">
               <div class="spa-mj-ls-rivers">
-                ${renderOpponentCard(2, { showRiver: true, reserveMeldSlot: false, isLandscapeAcross: true })}
-                ${renderYourRiverRowHtml()}
+                ${renderOpponentCard(2, { showRiver: true, reserveMeldSlot: false, isLandscapeAcross: true, selectedTileId })}
+                ${renderYourRiverRowHtml(selectedTileId)}
               </div>
               ${renderOnboardingBanner()}
             </div>
-            <div class="spa-mj-ls-side">${renderOpponentCard(1, { showRiver: true, reserveMeldSlot: true })}</div>
+            <div class="spa-mj-ls-side">${renderOpponentCard(1, { showRiver: true, reserveMeldSlot: true, selectedTileId })}</div>
           </div>
           ${renderPlayerSection(discardHintsMap, readyWaits, true, headOverlay)}
           ${state.phase === 'round_over' ? `<div class="spa-mj-ls-modal">${renderSettlementCard()}</div>` : ''}
@@ -1188,8 +1145,8 @@ export const mahjongGame = {
             ${topOverlaysHtml}
           </div>
           ${renderOnboardingBanner()}
-          ${renderOpponentsColumns()}
-          ${renderYourRiverRowHtml()}
+          ${renderOpponentsColumns(selectedTileId)}
+          ${renderYourRiverRowHtml(selectedTileId)}
           ${state.phase === 'round_over' ? renderSettlementCard() : ''}
           ${renderPlayerSection(discardHintsMap, readyWaits, false, headOverlay)}
           ${renderPatternGuideModal()}
@@ -1206,12 +1163,16 @@ export const mahjongGame = {
         }
       }
 
-      // Keep latest discard visible inside per-player scrollable rivers
+      // Keep latest discard visible inside scrollable rivers only when genuinely overflowing
       const riverEls = typeof root.querySelectorAll === 'function'
-        ? [...root.querySelectorAll('.spa-mj-river')]
-        : [root.querySelector('.spa-mj-river')].filter(Boolean);
+        ? [...root.querySelectorAll('.spa-mj-river, .spa-mj-yr-tiles')]
+        : [root.querySelector('.spa-mj-yr-tiles') || root.querySelector('.spa-mj-river')].filter(Boolean);
       for (const riverEl of riverEls) {
-        if (riverEl && typeof riverEl.scrollHeight === 'number') {
+        if (
+          riverEl &&
+          typeof riverEl.scrollHeight === 'number' &&
+          riverEl.scrollHeight > (riverEl.clientHeight || 0) + 2
+        ) {
           riverEl.scrollTop = riverEl.scrollHeight;
         }
       }
@@ -1227,27 +1188,9 @@ export const mahjongGame = {
         render();
         return;
       }
-      const btn =
-        ev.target.closest('button[data-act]') ||
-        ev.target.closest('[data-act="inspect-seat"]');
+      const btn = ev.target.closest('button[data-act]');
       if (!btn || btn.disabled) return;
       const act = btn.dataset.act;
-      if (act === 'inspect-seat') {
-        const seat = Number(btn.dataset.seat);
-        if (Number.isInteger(seat) && seat >= 1 && seat <= 3) {
-          inspectedSeat = inspectedSeat === seat ? null : seat;
-          offTurnHintText = '';
-          ctx.sound.play('tap');
-          render();
-        }
-        return;
-      }
-      if (act === 'close-inspect') {
-        inspectedSeat = null;
-        ctx.sound.play('tap');
-        render();
-        return;
-      }
       if (act === 'toggle-tenpai-pop') {
         tenpaiPopupOpen = !tenpaiPopupOpen;
         if (tenpaiPopupOpen) {
@@ -1521,7 +1464,6 @@ export const mahjongGame = {
         render();
       } else if (
         tenpaiPopupOpen ||
-        inspectedSeat !== null ||
         offTurnHintText ||
         chiPickerOpen ||
         gangPickerOpen ||
@@ -1530,7 +1472,6 @@ export const mahjongGame = {
         ev.stopImmediatePropagation?.();
         ev.stopPropagation?.();
         tenpaiPopupOpen = false;
-        inspectedSeat = null;
         offTurnHintText = '';
         chiPickerOpen = false;
         gangPickerOpen = false;

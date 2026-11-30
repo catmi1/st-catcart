@@ -786,10 +786,6 @@ export function mount(host) {
           <span>左手习惯布局</span>
           <input type="checkbox" data-pref="leftHanded" ${prefs.leftHanded ? 'checked' : ''} />
         </label>
-        <label class="spa-toggle-row">
-          <span>麻将横屏大牌桌</span>
-          <input type="checkbox" data-pref="mahjongLandscape" ${prefs.mahjongLandscape ? 'checked' : ''} />
-        </label>
         <div class="spa-update-box" data-role="update-box">
           <div class="spa-update-head">
             <span>扩展版本 <strong>v${escapeHtml(localVersion)}</strong></span>
@@ -1423,9 +1419,6 @@ export function mount(host) {
     if (key === 'fabVisible') {
       applyFabVisibility();
       syncStSettingsPanel();
-    }
-    if (key === 'mahjongLandscape') {
-      applyLandscapeMode();
     }
     if (activeInstance && typeof activeInstance.onPrefsChange === 'function') {
       try {
