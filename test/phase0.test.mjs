@@ -236,7 +236,7 @@ test('Dice Probe engine rejects malformed saved states and preserves remainingMs
   assert.deepEqual(step2.state, JSON.parse(JSON.stringify(step2.state)));
 });
 
-test('Shell app preserves manual/blur pause across states, ignores ST generation, and cleans up on storage failure', () => {
+test('Shell app removes pause UI, flushes on blur/CHAT_CHANGED, silently suspends on close/hide, and cleans up on storage failure', () => {
   // Minimal DOM & SillyTavern mock for headless lifecycle verification
   function makeEl(tag = 'div', selector = '') {
     const listeners = new Map();
@@ -428,46 +428,46 @@ test('Shell app preserves manual/blur pause across states, ignores ST generation
     assert.equal(lastLoadedN, 0);
     assert.equal(cleanup.__test.isPaused(), false);
 
-    // ST generation no longer interrupts or locks local single-player games
+    // Neither ST events nor window.blur show a pause banner or lock gameplay
+    const rootEl = globalThis.document.getElementById('spa-root');
+    assert.equal(rootEl.innerHTML.includes('spa-pause-banner'), false, 'Pause banner DOM must not exist');
+    assert.equal(rootEl.innerHTML.includes('data-shell-act="resume"'), false);
+
     fakeEventSource.emit('GENERATION_STARTED');
+    fakeEventSource.emit('CHAT_CHANGED');
+    winListeners.get('blur').forEach((fn) => fn());
     assert.equal(cleanup.__test.isPaused(), false);
     assert.equal(cleanup.__test.isSchedulerPaused(), false);
     assert.deepEqual(cleanup.__test.getExternalLocks(), []);
 
-    // CHAT_CHANGED pauses cleanly without any "仍要继续" override; blur stacks lock and restores "已切换聊天" on focus
-    fakeEventSource.emit('CHAT_CHANGED');
-    assert.equal(cleanup.__test.isPaused(), true);
+    // Closing modal silently holds modal_closed; reopening resumes immediately without any banner
+    cleanup.__test.closeArcade();
+    assert.deepEqual(cleanup.__test.getExternalLocks(), ['modal_closed']);
     assert.equal(cleanup.__test.isSchedulerPaused(), true);
-    const pauseBannerEl = globalThis.document.getElementById('spa-root').querySelector('.spa-pause-banner');
-    assert.ok(pauseBannerEl.innerHTML.includes('已切换聊天'));
-    assert.ok(pauseBannerEl.innerHTML.includes('data-shell-act="resume"'));
+    assert.equal(rootEl.innerHTML.includes('spa-pause-banner'), false);
 
-    winListeners.get('blur').forEach((fn) => fn());
-    assert.deepEqual(cleanup.__test.getExternalLocks(), ['window_blur']);
-    assert.ok(pauseBannerEl.innerHTML.includes('窗口失焦'));
-    assert.equal(pauseBannerEl.innerHTML.includes('data-shell-act="resume"'), false, 'Hide clickable resume while external lock is active');
-
-    winListeners.get('focus').forEach((fn) => fn());
+    cleanup.__test.openArcade();
     assert.deepEqual(cleanup.__test.getExternalLocks(), []);
-    assert.equal(cleanup.__test.isPaused(), true, 'Manual CHAT_CHANGED pause remains after blur clears');
-    assert.ok(pauseBannerEl.innerHTML.includes('已切换聊天'), 'Manual pause reason must not be overwritten by transient lock');
-    assert.ok(pauseBannerEl.innerHTML.includes('data-shell-act="resume"'));
+    assert.equal(cleanup.__test.isSchedulerPaused(), false);
+    assert.equal(rootEl.innerHTML.includes('spa-pause-banner'), false);
+
+    // Tab hidden silently suspends scheduler without UI; returning visible resumes automatically
+    globalThis.document.hidden = true;
+    docListeners.get('visibilitychange').forEach((fn) => fn());
+    assert.deepEqual(cleanup.__test.getExternalLocks(), ['page_hidden']);
+    assert.equal(cleanup.__test.isSchedulerPaused(), true);
+    assert.equal(rootEl.innerHTML.includes('spa-pause-banner'), false);
+
+    globalThis.document.hidden = false;
+    docListeners.get('visibilitychange').forEach((fn) => fn());
+    assert.deepEqual(cleanup.__test.getExternalLocks(), []);
+    assert.equal(cleanup.__test.isSchedulerPaused(), false);
+    assert.equal(rootEl.innerHTML.includes('spa-pause-banner'), false);
+
     cleanup.__test.renderLobby();
     assert.equal(cleanup.__test.isPaused(), false);
     cleanup.__test.launchGame('dummy');
     assert.equal(mountCount, 2);
-
-    // Pure lock blur->focus auto-resumes when not manually paused
-    winListeners.get('blur').forEach((fn) => fn());
-    assert.deepEqual(cleanup.__test.getExternalLocks(), ['window_blur']);
-    assert.equal(cleanup.__test.isPaused(), true);
-    assert.equal(cleanup.__test.isSchedulerPaused(), true);
-
-    winListeners.get('focus').forEach((fn) => fn());
-    assert.deepEqual(cleanup.__test.getExternalLocks(), []);
-    assert.equal(cleanup.__test.isPaused(), false);
-    assert.equal(cleanup.__test.isSchedulerPaused(), false);
-    assert.equal(cleanup.__test.getPauseBannerHidden(), true);
 
     // Import save while active game holds n=0 must NOT clobber imported n=88
     const importedRoot = {

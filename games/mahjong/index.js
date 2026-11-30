@@ -1078,8 +1078,8 @@ export const mahjongGame = {
         return;
       }
 
-      if (ctx.scheduler.isPaused()) {
-        ctx.toast?.('对局已暂停，请先点击上方「继续」', 'info');
+      if (ctx.storage?.isConflictLocked?.()) {
+        ctx.toast?.('请先在上方处理多标签页存档冲突', 'warning');
         return;
       }
 

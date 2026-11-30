@@ -17,7 +17,35 @@
   --spa-warn: #f0b44b;
   --spa-badge-warn-fg: #161922;
   --spa-badge-good-fg: #102018;
+  --spa-fab-bg: rgba(32, 37, 52, 0.88);
+  --spa-fab-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  --spa-banner-bg: rgba(91, 140, 255, 0.16);
+  --spa-conflict-bg: rgba(240, 180, 75, 0.2);
+  --spa-pill-ready-bg: rgba(52, 199, 133, 0.2);
+  --spa-meld-bg: rgba(0, 0, 0, 0.16);
+  --spa-river-bg: rgba(20, 66, 48, 0.28);
+  --spa-river-border: rgba(52, 199, 133, 0.18);
+  --spa-tenpai-bg: rgba(52, 199, 133, 0.14);
+  --spa-tenpai-border: rgba(52, 199, 133, 0.32);
+  --spa-warn-bg: rgba(240, 180, 75, 0.2);
+  --spa-warn-border: rgba(240, 180, 75, 0.55);
+  --spa-call-bg: rgba(91, 140, 255, 0.22);
+  --spa-call-border: rgba(91, 140, 255, 0.5);
+  --spa-gang-bg: rgba(52, 199, 133, 0.22);
+  --spa-gang-border: rgba(52, 199, 133, 0.55);
+  --spa-onboard-bg: rgba(91, 140, 255, 0.12);
+  --spa-onboard-border: rgba(91, 140, 255, 0.36);
+  --spa-rx-bg: linear-gradient(135deg, rgba(240, 180, 75, 0.14), rgba(240, 180, 75, 0.05));
+  --spa-rx-border: rgba(240, 180, 75, 0.82);
+  --spa-rx-shadow: 0 0 0 1px rgba(240, 180, 75, 0.28), 0 4px 14px rgba(240, 180, 75, 0.14);
+  --spa-seat-0: #5b8cff;
+  --spa-seat-1: #f59e0b;
+  --spa-seat-2: #a855f7;
+  --spa-seat-3: #f43f5e;
+  --spa-toast-bg: rgba(16, 20, 30, 0.94);
+  --spa-toast-fg: #ffffff;
   --spa-radius: 14px;
+  color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif;
   font-size: 14px;
   line-height: 1.45;
@@ -38,7 +66,7 @@
   height: 48px;
   border-radius: 999px;
   border: 1px solid var(--spa-border);
-  background: rgba(32, 37, 52, 0.88);
+  background: var(--spa-fab-bg);
   color: var(--spa-text);
   font-size: 22px;
   line-height: 1;
@@ -49,7 +77,7 @@
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--spa-fab-shadow);
   transition: transform 0.15s ease, opacity 0.15s ease;
 }
 
@@ -172,7 +200,7 @@
   gap: 8px;
   padding: 8px 12px;
   font-size: 12px;
-  background: rgba(91, 140, 255, 0.16);
+  background: var(--spa-banner-bg);
   border-bottom: 1px solid var(--spa-border);
 }
 
@@ -181,7 +209,7 @@
 }
 
 .spa-conflict-banner {
-  background: rgba(240, 180, 75, 0.2);
+  background: var(--spa-conflict-bg);
 }
 
 .spa-banner-btns {
@@ -205,11 +233,25 @@
   gap: 10px;
 }
 
+.spa-lobby-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 2px 0;
+}
+
 .spa-lobby-tip {
   font-size: 12px;
   color: var(--spa-muted);
-  text-align: center;
-  padding: 4px 0;
+  text-align: left;
+  padding: 2px 0;
+}
+
+.spa-lobby-theme-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .spa-game-list {
@@ -285,7 +327,7 @@
 }
 
 .spa-pill-ready {
-  background: rgba(52, 199, 133, 0.2);
+  background: var(--spa-pill-ready-bg);
   color: var(--spa-good);
 }
 
@@ -377,6 +419,35 @@
   cursor: pointer;
 }
 
+.spa-theme-row {
+  cursor: default;
+  gap: 8px;
+}
+
+.spa-theme-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spa-theme-pill {
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--spa-border);
+  background: var(--spa-surface-2);
+  color: var(--spa-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.spa-theme-pill.is-active {
+  background: var(--spa-accent);
+  border-color: transparent;
+  color: var(--spa-accent-fg);
+}
+
 .spa-drawer-actions {
   display: flex;
   flex-direction: column;
@@ -430,8 +501,8 @@
   transform: translate(-50%, 10px);
   opacity: 0;
   pointer-events: none;
-  background: rgba(16, 20, 30, 0.94);
-  color: #fff;
+  background: var(--spa-toast-bg);
+  color: var(--spa-toast-fg);
   padding: 8px 14px;
   border-radius: 999px;
   font-size: 12px;
@@ -568,10 +639,10 @@
   flex: 0 0 8px;
 }
 
-.spa-mj-seat-0 { background: #5b8cff; }
-.spa-mj-seat-1 { background: #f59e0b; }
-.spa-mj-seat-2 { background: #a855f7; }
-.spa-mj-seat-3 { background: #f43f5e; }
+.spa-mj-seat-0 { background: var(--spa-seat-0); }
+.spa-mj-seat-1 { background: var(--spa-seat-1); }
+.spa-mj-seat-2 { background: var(--spa-seat-2); }
+.spa-mj-seat-3 { background: var(--spa-seat-3); }
 
 /* Top 3 Opponents Strip */
 .spa-mj-opponents {
@@ -623,7 +694,7 @@
 }
 
 .spa-mj-dealer {
-  background: rgba(240, 180, 75, 0.24);
+  background: var(--spa-warn-bg);
   color: var(--spa-warn);
 }
 
@@ -663,7 +734,7 @@
   gap: 1px;
   padding: 1px 2px;
   border-radius: 4px;
-  background: rgba(0, 0, 0, 0.16);
+  background: var(--spa-meld-bg);
 }
 
 /* Status bar & shared discard river */
@@ -729,8 +800,8 @@
 }
 
 .spa-mj-mini-btn-warn {
-  border-color: rgba(240, 180, 75, 0.65);
-  background: rgba(240, 180, 75, 0.18);
+  border-color: var(--spa-warn-border);
+  background: var(--spa-warn-bg);
   color: var(--spa-warn);
 }
 
@@ -743,8 +814,8 @@
 }
 
 .spa-mj-river {
-  background: rgba(20, 66, 48, 0.28);
-  border: 1px solid rgba(52, 199, 133, 0.18);
+  background: var(--spa-river-bg);
+  border: 1px solid var(--spa-river-border);
   border-radius: 12px;
   padding: 7px;
   min-height: 76px;
@@ -819,8 +890,8 @@
   gap: 8px;
   padding: 6px 8px;
   border-radius: 10px;
-  background: rgba(52, 199, 133, 0.14);
-  border: 1px solid rgba(52, 199, 133, 0.32);
+  background: var(--spa-tenpai-bg);
+  border: 1px solid var(--spa-tenpai-border);
   overflow-x: auto;
 }
 
@@ -860,9 +931,9 @@
 }
 
 .spa-mj-action-rx {
-  background: linear-gradient(135deg, rgba(240, 180, 75, 0.14), rgba(240, 180, 75, 0.05));
-  border-color: rgba(240, 180, 75, 0.82);
-  box-shadow: 0 0 0 1px rgba(240, 180, 75, 0.28), 0 4px 14px rgba(240, 180, 75, 0.14);
+  background: var(--spa-rx-bg);
+  border-color: var(--spa-rx-border);
+  box-shadow: var(--spa-rx-shadow);
 }
 
 .spa-mj-action-wait {
@@ -926,15 +997,15 @@
 
 .spa-mj-btn-call {
   min-width: 52px;
-  background: rgba(91, 140, 255, 0.22);
-  border-color: rgba(91, 140, 255, 0.5);
+  background: var(--spa-call-bg);
+  border-color: var(--spa-call-border);
   color: var(--spa-text);
 }
 
 .spa-mj-btn-gang {
   min-width: 56px;
-  background: rgba(52, 199, 133, 0.22);
-  border-color: rgba(52, 199, 133, 0.55);
+  background: var(--spa-gang-bg);
+  border-color: var(--spa-gang-border);
   color: var(--spa-text);
 }
 
@@ -984,7 +1055,7 @@
 }
 
 .spa-mj-player-turn {
-  border-color: rgba(91, 140, 255, 0.65);
+  border-color: var(--spa-accent);
 }
 
 .spa-mj-player-head {
@@ -1065,7 +1136,7 @@
 }
 
 .spa-mj-hand-drawn:not(.spa-mj-hand-selected) {
-  outline: 1.5px solid rgba(240, 180, 75, 0.7);
+  outline: 1.5px solid var(--spa-warn);
   outline-offset: 0px;
 }
 
@@ -1490,7 +1561,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  border-color: rgba(240, 180, 75, 0.45);
+  border-color: var(--spa-warn-border);
 }
 
 .spa-mj-settle-title {
@@ -1654,8 +1725,8 @@
 }
 
 .spa-mj-fan-mult {
-  background: rgba(240, 180, 75, 0.2);
-  border-color: rgba(240, 180, 75, 0.5);
+  background: var(--spa-warn-bg);
+  border-color: var(--spa-warn-border);
   color: var(--spa-warn);
 }
 
@@ -1697,8 +1768,8 @@
 
 /* Phase 1d: Onboarding light guide & Pattern reference modal */
 .spa-mj-onboarding {
-  background: rgba(91, 140, 255, 0.12);
-  border: 1px solid rgba(91, 140, 255, 0.36);
+  background: var(--spa-onboard-bg);
+  border: 1px solid var(--spa-onboard-border);
   border-radius: 10px;
   padding: 7px 9px;
   display: flex;
@@ -1845,9 +1916,55 @@
   gap: 8px;
 }
 
-/* Light-mode overrides placed AFTER all base rules so cascade source order always wins */
+/* Light-mode tokens applied via explicit [data-theme="light"] OR OS prefers-color-scheme when not dark */
+.spa-root[data-theme="light"],
+.spa-root.spa-theme-light {
+  color-scheme: light;
+  --spa-bg: #f4f6fb;
+  --spa-surface: #ffffff;
+  --spa-surface-2: #eaeff8;
+  --spa-border: rgba(20, 30, 55, 0.14);
+  --spa-text: #1c2230;
+  --spa-muted: #515c73;
+  --spa-accent: #2558d9;
+  --spa-accent-fg: #ffffff;
+  --spa-good: #0e6b43;
+  --spa-bad: #b91c1c;
+  --spa-warn: #92400e;
+  --spa-badge-warn-fg: #ffffff;
+  --spa-badge-good-fg: #ffffff;
+  --spa-fab-bg: rgba(255, 255, 255, 0.94);
+  --spa-fab-shadow: 0 6px 18px rgba(20, 30, 55, 0.18);
+  --spa-banner-bg: rgba(37, 88, 217, 0.12);
+  --spa-conflict-bg: rgba(146, 64, 14, 0.14);
+  --spa-pill-ready-bg: rgba(14, 107, 67, 0.14);
+  --spa-meld-bg: rgba(20, 30, 55, 0.08);
+  --spa-river-bg: rgba(14, 107, 67, 0.1);
+  --spa-river-border: rgba(14, 107, 67, 0.28);
+  --spa-tenpai-bg: rgba(14, 107, 67, 0.1);
+  --spa-tenpai-border: rgba(14, 107, 67, 0.34);
+  --spa-warn-bg: rgba(146, 64, 14, 0.12);
+  --spa-warn-border: rgba(146, 64, 14, 0.58);
+  --spa-call-bg: rgba(37, 88, 217, 0.12);
+  --spa-call-border: rgba(37, 88, 217, 0.45);
+  --spa-gang-bg: rgba(14, 107, 67, 0.12);
+  --spa-gang-border: rgba(14, 107, 67, 0.45);
+  --spa-onboard-bg: rgba(37, 88, 217, 0.08);
+  --spa-onboard-border: rgba(37, 88, 217, 0.34);
+  --spa-rx-bg: linear-gradient(135deg, rgba(180, 83, 9, 0.12), rgba(217, 119, 6, 0.05));
+  --spa-rx-border: rgba(180, 83, 9, 0.75);
+  --spa-rx-shadow: 0 0 0 1px rgba(180, 83, 9, 0.22), 0 4px 12px rgba(180, 83, 9, 0.1);
+  --spa-seat-0: #1d4ed8;
+  --spa-seat-1: #b45309;
+  --spa-seat-2: #7e22ce;
+  --spa-seat-3: #be123c;
+  --spa-toast-bg: rgba(28, 34, 48, 0.94);
+  --spa-toast-fg: #ffffff;
+}
+
 @media (prefers-color-scheme: light) {
-  .spa-root {
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) {
+    color-scheme: light;
     --spa-bg: #f4f6fb;
     --spa-surface: #ffffff;
     --spa-surface-2: #eaeff8;
@@ -1861,68 +1978,36 @@
     --spa-warn: #92400e;
     --spa-badge-warn-fg: #ffffff;
     --spa-badge-good-fg: #ffffff;
+    --spa-fab-bg: rgba(255, 255, 255, 0.94);
+    --spa-fab-shadow: 0 6px 18px rgba(20, 30, 55, 0.18);
+    --spa-banner-bg: rgba(37, 88, 217, 0.12);
+    --spa-conflict-bg: rgba(146, 64, 14, 0.14);
+    --spa-pill-ready-bg: rgba(14, 107, 67, 0.14);
+    --spa-meld-bg: rgba(20, 30, 55, 0.08);
+    --spa-river-bg: rgba(14, 107, 67, 0.1);
+    --spa-river-border: rgba(14, 107, 67, 0.28);
+    --spa-tenpai-bg: rgba(14, 107, 67, 0.1);
+    --spa-tenpai-border: rgba(14, 107, 67, 0.34);
+    --spa-warn-bg: rgba(146, 64, 14, 0.12);
+    --spa-warn-border: rgba(146, 64, 14, 0.58);
+    --spa-call-bg: rgba(37, 88, 217, 0.12);
+    --spa-call-border: rgba(37, 88, 217, 0.45);
+    --spa-gang-bg: rgba(14, 107, 67, 0.12);
+    --spa-gang-border: rgba(14, 107, 67, 0.45);
+    --spa-onboard-bg: rgba(37, 88, 217, 0.08);
+    --spa-onboard-border: rgba(37, 88, 217, 0.34);
+    --spa-rx-bg: linear-gradient(135deg, rgba(180, 83, 9, 0.12), rgba(217, 119, 6, 0.05));
+    --spa-rx-border: rgba(180, 83, 9, 0.75);
+    --spa-rx-shadow: 0 0 0 1px rgba(180, 83, 9, 0.22), 0 4px 12px rgba(180, 83, 9, 0.1);
+    --spa-seat-0: #1d4ed8;
+    --spa-seat-1: #b45309;
+    --spa-seat-2: #7e22ce;
+    --spa-seat-3: #be123c;
+    --spa-toast-bg: rgba(28, 34, 48, 0.94);
+    --spa-toast-fg: #ffffff;
   }
 
-  .spa-fab {
-    background: rgba(255, 255, 255, 0.94);
-    box-shadow: 0 6px 18px rgba(20, 30, 55, 0.18);
-  }
-
-  .spa-banner {
-    background: rgba(37, 88, 217, 0.12);
-  }
-
-  .spa-conflict-banner {
-    background: rgba(146, 64, 14, 0.14);
-  }
-
-  .spa-pill-ready {
-    background: rgba(14, 107, 67, 0.14);
-  }
-
-  .spa-mj-meld-group {
-    background: rgba(20, 30, 55, 0.08);
-  }
-
-  .spa-mj-river {
-    background: rgba(14, 107, 67, 0.1);
-    border-color: rgba(14, 107, 67, 0.28);
-  }
-
-  .spa-mj-tenpai-bar {
-    background: rgba(14, 107, 67, 0.1);
-    border-color: rgba(14, 107, 67, 0.34);
-  }
-
-  .spa-mj-dealer,
-  .spa-mj-fan-mult,
-  .spa-mj-mini-btn-warn {
-    background: rgba(146, 64, 14, 0.12);
-    border-color: rgba(146, 64, 14, 0.36);
-  }
-
-  .spa-mj-btn-call {
-    background: rgba(37, 88, 217, 0.12);
-    border-color: rgba(37, 88, 217, 0.45);
-  }
-
-  .spa-mj-btn-gang {
-    background: rgba(14, 107, 67, 0.12);
-    border-color: rgba(14, 107, 67, 0.45);
-  }
-
-  .spa-mj-onboarding {
-    background: rgba(37, 88, 217, 0.08);
-    border-color: rgba(37, 88, 217, 0.34);
-  }
-
-  /* WCAG 1.4.11 >= 3:1 non-text contrast for seat dots on light surface/river */
-  .spa-mj-seat-0 { background: #1d4ed8; }
-  .spa-mj-seat-1 { background: #b45309; }
-  .spa-mj-seat-2 { background: #7e22ce; }
-  .spa-mj-seat-3 { background: #be123c; }
-
-  .spa-mj-action-rx {
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-action-rx {
     background: linear-gradient(135deg, rgba(180, 83, 9, 0.12), rgba(217, 119, 6, 0.05));
     border-color: rgba(180, 83, 9, 0.75);
     box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.22), 0 4px 12px rgba(180, 83, 9, 0.1);

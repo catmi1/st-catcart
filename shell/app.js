@@ -1,11 +1,11 @@
 /**
  * Pocket Arcade runtime shell for SillyTavern (and standalone preview).
  * Manages floating launcher, ST settings panel hook, lobby, module lifecycle,
- * pause/resume scheduler integration (with external pause locks), save import/export,
+ * silent scheduler suspension & conflict guards, save import/export,
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.1.4';
+export const APP_VERSION = '0.1.5';
 
 const REPO_SLUG = 'catmi1/st-pocket-arcade';
 const GITHUB_API_MANIFEST_URL = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=main`;
@@ -29,13 +29,6 @@ export function compareSemver(a, b) {
   }
   return 0;
 }
-
-const LOCK_LABELS = {
-  page_hidden: '页面在后台',
-  window_blur: '窗口失焦',
-  page_hide: '页面在后台',
-  storage_conflict: '检测到跨标签页存档冲突',
-};
 
 function escapeHtml(str) {
   return String(str)
@@ -65,10 +58,6 @@ export function mount(host) {
   let isOpen = false;
   let activeGameId = null;
   let activeInstance = null;
-  let isPaused = false;
-  let pauseReason = '';
-  let manualPauseReason = '';
-  let pauseOrigin = null; // 'lock' | 'manual' | null
   let conflictPayload = null;
   let settingsMountTimer = null;
   let bootCheckTimer = null;
@@ -85,8 +74,8 @@ export function mount(host) {
   };
   const lifecycleAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
 
-  /** External locks that survive game switches until explicitly cleared */
-  const externalPauseLocks = new Set();
+  /** Internal silent background holds (modal_closed, page_hidden, page_hide, storage_conflict); never shows pause UI */
+  const suspendLocks = new Set();
 
   const scheduler = createScheduler();
   const storage = createStorageManager({
@@ -101,7 +90,7 @@ export function mount(host) {
     },
     onConflict(payload) {
       conflictPayload = payload;
-      addExternalLock('storage_conflict');
+      addSuspendLock('storage_conflict');
       renderConflictBanner();
     },
     onError() {
@@ -159,12 +148,11 @@ export function mount(host) {
           </div>
           <div class="spa-header-right">
             <button type="button" class="spa-icon-btn" data-shell-act="mute" aria-label="音效开关"></button>
-            <button type="button" class="spa-icon-btn spa-settings-btn" data-shell-act="data" aria-label="存档与设置">⚙<span class="spa-update-dot" hidden aria-hidden="true"></span></button>
+            <button type="button" class="spa-icon-btn spa-settings-btn" data-shell-act="data" aria-label="存档与设置"><svg class="spa-gear-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.31-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg><span class="spa-update-dot" hidden aria-hidden="true"></span></button>
             <button type="button" class="spa-icon-btn" data-shell-act="close" aria-label="收起返回聊天">✕</button>
           </div>
         </header>
         <div class="spa-banner spa-conflict-banner" hidden></div>
-        <div class="spa-banner spa-pause-banner" hidden></div>
         <main class="spa-body"></main>
         <div class="spa-drawer" hidden></div>
         <div class="spa-toast" aria-live="polite"></div>
@@ -182,7 +170,6 @@ export function mount(host) {
   const updateDotEl = rootEl.querySelector('.spa-update-dot');
   const titleEl = rootEl.querySelector('.spa-title');
   const conflictEl = rootEl.querySelector('.spa-conflict-banner');
-  const pauseBannerEl = rootEl.querySelector('.spa-pause-banner');
   const bodyEl = rootEl.querySelector('.spa-body');
   const drawerEl = rootEl.querySelector('.spa-drawer');
   const toastEl = rootEl.querySelector('.spa-toast');
@@ -192,6 +179,48 @@ export function mount(host) {
     const muted = sound.getMuted();
     muteBtn.textContent = muted ? '🔇' : '🔊';
     muteBtn.title = muted ? '已静音（点击开启）' : '音效已开（点击静音）';
+  }
+
+  function resolveThemeMode(themePref = storage.getPrefs().theme) {
+    if (themePref === 'dark' || themePref === 'light') return themePref;
+    try {
+      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        return window.matchMedia('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark';
+      }
+    } catch (_) {}
+    return 'dark';
+  }
+
+  function applyThemeMode() {
+    const pref = storage.getPrefs().theme || 'auto';
+    const resolved = resolveThemeMode(pref);
+    if (rootEl.dataset) {
+      rootEl.dataset.theme = resolved;
+      rootEl.dataset.themePref = pref;
+    }
+    rootEl.setAttribute?.('data-theme', resolved);
+    if (resolved === 'light') {
+      rootEl.classList?.add?.('spa-theme-light');
+      rootEl.classList?.remove?.('spa-theme-dark');
+    } else {
+      rootEl.classList?.add?.('spa-theme-dark');
+      rootEl.classList?.remove?.('spa-theme-light');
+    }
+    return resolved;
+  }
+
+  function setThemePreference(nextTheme) {
+    const theme = nextTheme === 'dark' || nextTheme === 'light' || nextTheme === 'auto' ? nextTheme : 'auto';
+    const drawerWasOpen = !drawerEl.hidden;
+    storage.updatePrefs({ theme });
+    applyThemeMode();
+    if (!activeGameId && isOpen) {
+      renderLobby();
+    }
+    if (drawerWasOpen) {
+      renderDataDrawer();
+    }
+    syncStSettingsPanel();
   }
 
   function applyFabVisibility() {
@@ -239,6 +268,7 @@ export function mount(host) {
     const prefs = storage.getPrefs();
     sound.setMuted(prefs.muted);
     updateMuteIcon();
+    applyThemeMode();
     applyFabPosition();
     applyFabVisibility();
     applyLandscapeMode();
@@ -307,83 +337,29 @@ export function mount(host) {
     if (!disposed) applyFabPosition();
   });
 
-  // --- Pause & resume orchestration with external lock support ---
-  function getActiveLockReason() {
-    for (const key of externalPauseLocks) {
-      if (LOCK_LABELS[key]) return LOCK_LABELS[key];
-    }
-    return '';
-  }
-
-  function pauseRuntime(reason, origin = 'manual') {
-    if (origin === 'manual') {
-      pauseOrigin = 'manual';
-      manualPauseReason = reason || '已自动暂停';
-      pauseReason = manualPauseReason;
-    } else {
-      if (!isPaused) {
-        pauseOrigin = 'lock';
-      }
-      if (pauseOrigin !== 'manual') {
-        pauseReason = reason || getActiveLockReason() || '已自动暂停';
-      }
-    }
-    isPaused = true;
+  // --- Silent background suspension & storage conflict holds (no pause banner) ---
+  function suspendRuntime() {
+    const wasSuspended = scheduler.isPaused();
     scheduler.pause();
     sound.suspend();
-    if (activeInstance && typeof activeInstance.pause === 'function') {
+    if (!wasSuspended && activeInstance && typeof activeInstance.pause === 'function') {
       try {
         activeInstance.pause();
       } catch (err) {
-        console.warn('[PocketArcade] pause hook error:', err);
+        console.warn('[PocketArcade] suspend hook error:', err);
+      }
+    } else if (activeInstance && typeof activeInstance.flush === 'function') {
+      try {
+        activeInstance.flush();
+      } catch (err) {
+        console.warn('[PocketArcade] flush hook error:', err);
       }
     }
     storage.flush();
-    renderPauseBanner();
   }
 
-  function addExternalLock(lockKey) {
-    externalPauseLocks.add(lockKey);
-    pauseRuntime(LOCK_LABELS[lockKey] || '已自动暂停', 'lock');
-  }
-
-  function removeExternalLock(lockKey) {
-    externalPauseLocks.delete(lockKey);
-    if (externalPauseLocks.size === 0) {
-      if (isPaused && isOpen && pauseOrigin === 'lock') {
-        resumeRuntime();
-        return;
-      }
-      if (isPaused && pauseOrigin === 'manual') {
-        pauseReason = manualPauseReason || '已自动暂停';
-        renderPauseBanner();
-      } else if (isPaused) {
-        pauseReason = '已暂停（点击继续）';
-        renderPauseBanner();
-      }
-      return;
-    }
-    if (isPaused) {
-      if (pauseOrigin !== 'manual') {
-        pauseReason = getActiveLockReason() || pauseReason;
-      }
-      renderPauseBanner();
-    }
-  }
-
-  function resumeRuntime({ force = false } = {}) {
-    if (!isPaused) return;
-    if (!force && externalPauseLocks.size > 0) {
-      if (pauseOrigin !== 'manual') {
-        pauseReason = getActiveLockReason() || pauseReason;
-      }
-      renderPauseBanner();
-      return;
-    }
-    isPaused = false;
-    pauseReason = '';
-    manualPauseReason = '';
-    pauseOrigin = null;
+  function resumeRuntimeIfClear() {
+    if (suspendLocks.size > 0 || !scheduler.isPaused()) return;
     scheduler.resume();
     if (activeInstance && typeof activeInstance.resume === 'function') {
       try {
@@ -392,27 +368,16 @@ export function mount(host) {
         console.warn('[PocketArcade] resume hook error:', err);
       }
     }
-    renderPauseBanner();
   }
 
-  function renderPauseBanner() {
-    if (!isPaused || !activeGameId) {
-      pauseBannerEl.hidden = true;
-      pauseBannerEl.innerHTML = '';
-      return;
-    }
-    const lockedReason = getActiveLockReason();
-    const label = lockedReason || (pauseOrigin === 'manual' ? manualPauseReason : '') || pauseReason || '已自动暂停';
-    const hasConflictLock = externalPauseLocks.has('storage_conflict');
-    pauseBannerEl.hidden = false;
-    pauseBannerEl.innerHTML = hasConflictLock
-      ? `<span>⏸ ${label}，请先在上方处理</span>`
-      : lockedReason
-        ? `<span>⏸ ${label}（进度已存盘）</span>`
-        : `
-      <span>⏸ ${label}（进度已存盘）</span>
-      <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="resume">继续</button>
-    `;
+  function addSuspendLock(lockKey) {
+    suspendLocks.add(lockKey);
+    suspendRuntime();
+  }
+
+  function removeSuspendLock(lockKey) {
+    suspendLocks.delete(lockKey);
+    resumeRuntimeIfClear();
   }
 
   function renderConflictBanner() {
@@ -465,20 +430,11 @@ export function mount(host) {
     activeGameId = null;
     applyLandscapeMode();
     scheduler.cancelAll();
-    // Respect external pause locks so switching games cannot bypass active locks
-    manualPauseReason = '';
-    if (externalPauseLocks.size === 0) {
+    if (suspendLocks.size === 0) {
       scheduler.resume();
-      isPaused = false;
-      pauseReason = '';
-      pauseOrigin = null;
     } else {
       scheduler.pause();
-      isPaused = true;
-      pauseReason = getActiveLockReason();
-      pauseOrigin = 'lock';
     }
-    renderPauseBanner();
   }
 
   function renderLobby() {
@@ -504,9 +460,13 @@ export function mount(host) {
       `;
     }).join('');
 
+    const themeToggleLabel = resolveThemeMode() === 'light' ? '🌙 切黑夜' : '☀️ 切白天';
     bodyEl.innerHTML = `
       <div class="spa-lobby">
-        <div class="spa-lobby-tip">纯单机本地运行 · 切回聊天自动暂停并存盘</div>
+        <div class="spa-lobby-bar">
+          <div class="spa-lobby-tip">纯单机本地运行 · 随关随走，进度自动存盘</div>
+          <button type="button" class="spa-btn spa-btn-sm spa-lobby-theme-btn" data-shell-act="cycle-theme" aria-label="切换白天黑夜模式">${themeToggleLabel}</button>
+        </div>
         <div class="spa-game-list">${cards}</div>
       </div>
     `;
@@ -543,8 +503,8 @@ export function mount(host) {
           renderErrorFallback(gameId, err);
         },
       });
-      if (externalPauseLocks.size > 0) {
-        pauseRuntime(getActiveLockReason(), 'lock');
+      if (suspendLocks.size > 0) {
+        suspendRuntime();
       }
     } catch (err) {
       console.error('[PocketArcade] mount game failed:', err);
@@ -555,6 +515,7 @@ export function mount(host) {
 
   function renderDataDrawer() {
     const prefs = storage.getPrefs();
+    const themePref = prefs.theme || 'auto';
     drawerEl.hidden = false;
     const updateBtnLabel = isUpdating
       ? '更新中...'
@@ -566,6 +527,14 @@ export function mount(host) {
         <div class="spa-drawer-head">
           <strong>设置与本地存档</strong>
           <button type="button" class="spa-icon-btn" data-shell-act="close-drawer" aria-label="关闭设置">✕</button>
+        </div>
+        <div class="spa-toggle-row spa-theme-row">
+          <span>外观模式</span>
+          <div class="spa-theme-pills" role="group" aria-label="外观模式">
+            <button type="button" class="spa-theme-pill ${themePref === 'auto' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="auto">系统</button>
+            <button type="button" class="spa-theme-pill ${themePref === 'dark' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="dark">黑夜</button>
+            <button type="button" class="spa-theme-pill ${themePref === 'light' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="light">白天</button>
+          </div>
         </div>
         <label class="spa-toggle-row">
           <span>显示悬浮入口球</span>
@@ -613,18 +582,17 @@ export function mount(host) {
     applyFabVisibility();
     applyLandscapeMode();
     updateMuteIcon();
+    removeSuspendLock('modal_closed');
 
     if (!activeGameId) {
       renderLobby();
-    } else if (isPaused) {
-      renderPauseBanner();
     }
   }
 
   function closeArcade() {
     if (!isOpen) return;
     if (activeGameId) {
-      pauseRuntime('已收起到后台');
+      addSuspendLock('modal_closed');
     } else {
       storage.flush();
     }
@@ -684,8 +652,9 @@ export function mount(host) {
     }
     if (conflictPayload) {
       conflictPayload = null;
-      externalPauseLocks.delete('storage_conflict');
+      suspendLocks.delete('storage_conflict');
       renderConflictBanner();
+      resumeRuntimeIfClear();
     }
     syncUiFromPrefs();
     if (prevGameId) {
@@ -725,7 +694,7 @@ export function mount(host) {
     }
     conflictPayload = null;
     renderConflictBanner();
-    removeExternalLock('storage_conflict');
+    removeSuspendLock('storage_conflict');
     syncUiFromPrefs();
     if (prevGameId) {
       launchGame(prevGameId);
@@ -744,7 +713,7 @@ export function mount(host) {
     }
     conflictPayload = null;
     renderConflictBanner();
-    removeExternalLock('storage_conflict');
+    removeSuspendLock('storage_conflict');
     return true;
   }
 
@@ -962,14 +931,10 @@ export function mount(host) {
 
       const targetVer = updateState.latestRemoteVersion;
       if (typeof hotReload === 'function') {
-        // Capture live UI & pause/lock snapshot right before hotReload()
+        // Capture live UI snapshot right before hotReload()
         const restoreSnapshot = {
           wasOpen: isOpen,
           activeGameId,
-          isPaused,
-          pauseReason,
-          pauseOrigin,
-          externalPauseLocks: [...externalPauseLocks],
         };
         if (globalThis.window) {
           globalThis.window.__stPocketArcadeHotRestore = restoreSnapshot;
@@ -1166,15 +1131,18 @@ export function mount(host) {
       }
     } else if (act === 'close-drawer') {
       drawerEl.hidden = true;
+    } else if (act === 'set-theme') {
+      sound.play('tap');
+      setThemePreference(actBtn.dataset.themeVal);
+    } else if (act === 'cycle-theme') {
+      sound.play('tap');
+      setThemePreference(resolveThemeMode() === 'light' ? 'dark' : 'light');
     } else if (act === 'check-update') {
       sound.play('tap');
       checkExtensionUpdate({ silent: false });
     } else if (act === 'do-update') {
       sound.play('tap');
       performHotUpdate();
-    } else if (act === 'resume') {
-      sound.play('tap');
-      resumeRuntime();
     } else if (act === 'export-save') {
       exportSaveFile();
     } else if (act === 'import-save') {
@@ -1234,36 +1202,40 @@ export function mount(host) {
     }
   });
 
-  // --- Browser lifecycle & cross-tab sync ---
+  // --- Browser lifecycle & cross-tab sync (silent flush/background hold, no pause UI) ---
   onDom(document, 'visibilitychange', () => {
     if (document.hidden) {
-      addExternalLock('page_hidden');
+      addSuspendLock('page_hidden');
     } else {
-      if (typeof document.hasFocus === 'function' && document.hasFocus()) {
-        externalPauseLocks.delete('window_blur');
-      }
-      externalPauseLocks.delete('page_hide');
-      removeExternalLock('page_hidden');
+      suspendLocks.delete('page_hide');
+      removeSuspendLock('page_hidden');
     }
   });
 
   onDom(window, 'pagehide', () => {
-    if (activeGameId) addExternalLock('page_hide');
+    if (activeGameId) addSuspendLock('page_hide');
     else storage.flush();
   });
 
   onDom(window, 'pageshow', () => {
-    removeExternalLock('page_hide');
+    removeSuspendLock('page_hide');
   });
 
   onDom(window, 'blur', () => {
-    if (isOpen && activeGameId) {
-      addExternalLock('window_blur');
+    if (activeInstance && typeof activeInstance.flush === 'function') {
+      try {
+        activeInstance.flush();
+      } catch (_) {}
     }
+    storage.flush();
+    sound.suspend();
   });
 
   onDom(window, 'focus', () => {
-    removeExternalLock('window_blur');
+    if (!document.hidden) {
+      suspendLocks.delete('page_hidden');
+      removeSuspendLock('page_hide');
+    }
   });
 
   onDom(window, 'storage', (ev) => {
@@ -1284,6 +1256,8 @@ export function mount(host) {
     if (!block) return;
     const cb = block.querySelector('#spa-st-fab-toggle');
     if (cb) cb.checked = storage.getPrefs().fabVisible;
+    const themeSel = block.querySelector('#spa-st-theme-select');
+    if (themeSel) themeSel.value = storage.getPrefs().theme || 'auto';
     const checkBtn = block.querySelector('#spa-st-check-update');
     if (checkBtn) {
       checkBtn.disabled = isUpdating || isCheckingUpdate;
@@ -1329,7 +1303,12 @@ export function mount(host) {
     const { eventSource, eventTypes } = ctx;
     if (eventSource && eventTypes) {
       bindStEvent(eventSource, eventTypes.CHAT_CHANGED, () => {
-        if (activeGameId) pauseRuntime('已切换聊天');
+        if (activeInstance && typeof activeInstance.flush === 'function') {
+          try {
+            activeInstance.flush();
+          } catch (_) {}
+        }
+        storage.flush();
       });
     }
 
@@ -1342,7 +1321,7 @@ export function mount(host) {
       block.className = 'inline-drawer';
       block.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>✦ 口袋游乐厅 v${escapeHtml(localVersion)}</b>
+          <b>✦ 口袋游乐厅</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content" style="padding:8px 4px;display:flex;flex-direction:column;gap:8px;">
@@ -1350,6 +1329,14 @@ export function mount(host) {
             <input id="spa-st-fab-toggle" type="checkbox" ${storage.getPrefs().fabVisible ? 'checked' : ''} />
             <span>显示悬浮入口球</span>
           </label>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:13px;">外观模式</span>
+            <select id="spa-st-theme-select" class="text_pole" style="width:auto;margin:0;padding:3px 8px;">
+              <option value="auto" ${(storage.getPrefs().theme || 'auto') === 'auto' ? 'selected' : ''}>跟随系统</option>
+              <option value="dark" ${storage.getPrefs().theme === 'dark' ? 'selected' : ''}>黑夜模式</option>
+              <option value="light" ${storage.getPrefs().theme === 'light' ? 'selected' : ''}>白天模式</option>
+            </select>
+          </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             <button id="spa-st-open-btn" type="button" class="menu_button" style="width:auto;margin:0;">打开口袋游乐厅</button>
             <button id="spa-st-do-update" type="button" class="menu_button" style="display:none;width:auto;margin:0;">立即更新</button>
@@ -1361,6 +1348,7 @@ export function mount(host) {
       panelHost.appendChild(block);
 
       const fabToggle = block.querySelector('#spa-st-fab-toggle');
+      const themeSelect = block.querySelector('#spa-st-theme-select');
       const openBtn = block.querySelector('#spa-st-open-btn');
       const checkBtn = block.querySelector('#spa-st-check-update');
       const doBtn = block.querySelector('#spa-st-do-update');
@@ -1368,6 +1356,11 @@ export function mount(host) {
         onDom(fabToggle, 'change', () => {
           storage.updatePrefs({ fabVisible: Boolean(fabToggle.checked) });
           applyFabVisibility();
+        });
+      }
+      if (themeSelect) {
+        onDom(themeSelect, 'change', () => {
+          setThemePreference(themeSelect.value);
         });
       }
       if (openBtn) {
@@ -1387,6 +1380,22 @@ export function mount(host) {
   }
 
   updateMuteIcon();
+  applyThemeMode();
+  const colorSchemeMql =
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(prefers-color-scheme: light)')
+      : null;
+  if (colorSchemeMql && typeof colorSchemeMql.addEventListener === 'function') {
+    onDom(colorSchemeMql, 'change', () => {
+      if (disposed) return;
+      applyThemeMode();
+      if (!activeGameId && isOpen && (storage.getPrefs().theme || 'auto') === 'auto') {
+        const drawerWasOpen = !drawerEl.hidden;
+        renderLobby();
+        if (drawerWasOpen) renderDataDrawer();
+      }
+    });
+  }
   applyFabPosition();
   applyFabVisibility();
   mountStIntegration();
@@ -1394,36 +1403,15 @@ export function mount(host) {
     scheduleBootUpdateCheck();
   }
 
-  // Restore open modal, active game, pause state & known external locks seamlessly after in-place hotReload()
+  // Restore open modal & active game cleanly after hotReload() (intentionally ignore legacy pause fields)
   if (globalThis.window && globalThis.window.__stPocketArcadeHotRestore) {
     const restore = globalThis.window.__stPocketArcadeHotRestore;
     clearHotRestoreFlag();
-    if (Array.isArray(restore?.externalPauseLocks)) {
-      for (const lockKey of restore.externalPauseLocks) {
-        if (
-          typeof lockKey === 'string' &&
-          lockKey !== 'storage_conflict' &&
-          Object.prototype.hasOwnProperty.call(LOCK_LABELS, lockKey)
-        ) {
-          externalPauseLocks.add(lockKey);
-        }
-      }
-    }
     if (restore?.wasOpen) {
       openArcade();
       if (restore.activeGameId && getGameEntry(restore.activeGameId)?.status === 'ready') {
         launchGame(restore.activeGameId);
       }
-    }
-    const hasManualPause = Boolean(restore?.isPaused) && restore?.pauseOrigin === 'manual';
-    if (hasManualPause || externalPauseLocks.size > 0) {
-      const origin = hasManualPause ? 'manual' : 'lock';
-      const rawReason = restore?.pauseReason;
-      const reason =
-        hasManualPause && rawReason && rawReason !== '酒馆正在生成回复'
-          ? rawReason
-          : getActiveLockReason() || '已自动暂停';
-      pauseRuntime(reason, origin);
     }
   }
 
@@ -1499,13 +1487,13 @@ export function mount(host) {
     getPrefs: () => storage.getPrefs(),
     getStorageSnapshot: () => storage.getSnapshot(),
     isConflictLocked: () => storage.isConflictLocked(),
-    isPaused: () => isPaused,
+    isPaused: () => scheduler.isPaused(),
     isSchedulerPaused: () => scheduler.isPaused(),
-    getPauseBannerHidden: () => pauseBannerEl.hidden,
     getConflictBannerHidden: () => conflictEl.hidden,
     getConflictBannerHtml: () => conflictEl.innerHTML,
     getActiveGameId: () => activeGameId,
-    getExternalLocks: () => [...externalPauseLocks],
+    getExternalLocks: () => [...suspendLocks],
+    getThemeMode: () => rootEl.dataset?.theme || 'dark',
     checkExtensionUpdate,
     performHotUpdate,
     getUpdateState: () => ({ ...updateState }),

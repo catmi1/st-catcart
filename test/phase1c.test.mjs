@@ -409,7 +409,7 @@ function makePlayerReactionState() {
   return rxState;
 }
 
-test('Phase 1c E2E: Lobby -> Mahjong unlimited reaction, visibilitychange/CHAT_CHANGED pause, and uninterrupted ST generation', () => {
+test('Phase 1c E2E: Lobby -> Mahjong unlimited reaction, silent background suspend, and uninterrupted CHAT_CHANGED/ST generation', () => {
   const clock = createFakeClock(20_000);
   const backend = createMemoryStorage();
   const rxState = makePlayerReactionState();
@@ -436,10 +436,10 @@ test('Phase 1c E2E: Lobby -> Mahjong unlimited reaction, visibilitychange/CHAT_C
     assert.equal(h.cleanup.__test.getActiveGameId(), 'mahjong');
     assert.ok(h.getMahjongRoot().innerHTML.includes('data-role="reaction-bar"'));
 
-    // ST generation must NOT interrupt or show "仍要继续" while playing during chat generation
+    // ST generation must NOT interrupt or show any pause banner
     h.stEvents.emit('GENERATION_STARTED');
     assert.equal(h.cleanup.__test.isPaused(), false);
-    assert.equal(h.cleanup.__test.getPauseBannerHidden(), true);
+    assert.equal(h.rootEl.innerHTML.includes('spa-pause-banner'), false);
     assert.deepEqual(h.cleanup.__test.getExternalLocks(), []);
 
     // Even after 60s, player reaction window must NEVER auto-pass
@@ -447,7 +447,7 @@ test('Phase 1c E2E: Lobby -> Mahjong unlimited reaction, visibilitychange/CHAT_C
     assert.equal(h.cleanup.__test.getGameData('mahjong').phase, 'awaiting_reaction');
 
     // 1. Real browser background switch fires visibilitychange(hidden) + blur + pagehide together.
-    //    Must pause with lock origin & flush state to backend, and auto-resume upon return.
+    //    Must suspend scheduler & flush state to backend, and auto-resume upon return without banner.
     h.doc.hidden = true;
     h.doc._focused = false;
     h.doc.dispatch('visibilitychange');
@@ -458,14 +458,14 @@ test('Phase 1c E2E: Lobby -> Mahjong unlimited reaction, visibilitychange/CHAT_C
     const persisted = JSON.parse(backend.getItem(STORAGE_KEY));
     assert.equal(persisted.games.mahjong.phase, 'awaiting_reaction');
 
-    // Return to foreground (pageshow + visibilitychange(visible) + focus) -> must AUTO-RESUME cleanly (P1 #1 regression)
+    // Return to foreground (pageshow + visibilitychange(visible) + focus) -> must AUTO-RESUME cleanly
     h.win.dispatch('pageshow');
     h.doc.hidden = false;
     h.doc._focused = true;
     h.doc.dispatch('visibilitychange');
     h.win.dispatch('focus');
     assert.equal(h.cleanup.__test.isPaused(), false, 'Returning from hidden+blur+pagehide must auto-resume');
-    assert.equal(h.cleanup.__test.getPauseBannerHidden(), true);
+    assert.equal(h.rootEl.innerHTML.includes('spa-pause-banner'), false);
 
     // Player manually clicks Pass -> advances to seat 0 draw
     const mjRoot = h.getMahjongRoot();
@@ -476,7 +476,7 @@ test('Phase 1c E2E: Lobby -> Mahjong unlimited reaction, visibilitychange/CHAT_C
     assert.equal(afterPass.hands[0].length, 14);
     assertTileConservation(afterPass);
 
-    // 2. AI turn pause & resume via CHAT_CHANGED (no "仍要继续" button, clean "继续" button)
+    // 2. AI turn continues uninterrupted across CHAT_CHANGED, silently suspends on closeArcade, and auto-resumes on openArcade
     const southIdx = afterPass.hands[0].indexOf(tilesFromCodes('南')[0]);
     assert.ok(southIdx >= 0);
     mjRoot.clickButton({ act: 'tile-tap', tileIdx: String(southIdx) });
@@ -485,18 +485,21 @@ test('Phase 1c E2E: Lobby -> Mahjong unlimited reaction, visibilitychange/CHAT_C
     assert.equal(aiTurnState.phase, 'playing');
     assert.equal(aiTurnState.currentTurn, 1);
 
-    // Advance 120ms (of 200ms AI delay), then pause via CHAT_CHANGED
+    // Advance 120ms (of 200ms AI delay); CHAT_CHANGED must NOT pause or show banner
     clock.advance(120);
     h.stEvents.emit('CHAT_CHANGED');
-    assert.equal(h.cleanup.__test.isPaused(), true);
-    assert.equal(h.rootEl.querySelector('.spa-pause-banner').innerHTML.includes('仍要继续'), false);
+    assert.equal(h.cleanup.__test.isPaused(), false);
+    assert.equal(h.rootEl.innerHTML.includes('spa-pause-banner'), false);
+
+    // Closing modal suspends remaining 80ms AI turn cleanly; reopening resumes without a "继续" button
+    h.cleanup.__test.closeArcade();
+    assert.equal(h.cleanup.__test.isSchedulerPaused(), true);
     clock.advance(5000);
-    // AI must NOT have acted while paused
     assert.equal(h.cleanup.__test.getGameData('mahjong').currentTurn, 1);
 
-    // Click "继续" -> remaining 80ms fires AI turn
-    h.clickShellAct('resume');
-    assert.equal(h.cleanup.__test.isPaused(), false);
+    h.cleanup.__test.openArcade();
+    assert.equal(h.cleanup.__test.isSchedulerPaused(), false);
+    assert.equal(h.rootEl.innerHTML.includes('spa-pause-banner'), false);
     clock.advance(79);
     assert.equal(h.cleanup.__test.getGameData('mahjong').currentTurn, 1);
     clock.advance(1);

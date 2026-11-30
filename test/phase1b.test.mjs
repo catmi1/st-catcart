@@ -470,15 +470,13 @@ test('Turn action bar supports multi-gang picker, settings toggles, and 2-tap re
     root.clickButton({ act: 'self-hu' });
     assert.equal(fatalErrors.length, 0);
 
-    // While paused, game actions are blocked without mutating state
-    scheduler.pause();
-    inst.pause();
-    const beforePausedTap = getSaved();
+    // While cross-tab storage conflict is locked, game actions are blocked without mutating state
+    ctx.storage.isConflictLocked = () => true;
+    const beforeConflictTap = getSaved();
     root.clickButton({ act: 'tile-tap', tileIdx: '0' });
     root.clickButton({ act: 'tile-tap', tileIdx: '0' });
-    assert.equal(getSaved().discards.length, beforePausedTap.discards.length);
-    scheduler.resume();
-    inst.resume();
+    assert.equal(getSaved().discards.length, beforeConflictTap.discards.length);
+    delete ctx.storage.isConflictLocked;
 
     inst.unmount();
     assert.equal(scheduler.pendingCount(), 0);

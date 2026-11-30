@@ -652,7 +652,7 @@ test('compareSemver handles versions cleanly', () => {
   assert.equal(compareSemver('0.1.0', '0.1.1'), -1);
 });
 
-test('Shell hot-update happy path, pause/lock restoration, live snapshot, and silent up-to-date status reset', async () => {
+test('Shell hot-update happy path, legacy pause snapshot discard, live snapshot, and silent up-to-date status reset', async () => {
   const env = createFakeShellDom();
   const storageBackend = createMemoryStorage();
   const requests = [];
@@ -738,10 +738,10 @@ test('Shell hot-update happy path, pause/lock restoration, live snapshot, and si
     activeCleanup.__test.openArcade();
     activeCleanup.__test.launchGame('mahjong');
 
-    // Trigger window_blur external pause lock before hot update (Major 2 regression)
+    // window.blur must NOT pause or add external pause lock (Android rotation / popup safe)
     env.dispatchWin('blur');
-    assert.equal(activeCleanup.__test.isPaused(), true);
-    assert.deepEqual(activeCleanup.__test.getExternalLocks(), ['window_blur']);
+    assert.equal(activeCleanup.__test.isPaused(), false);
+    assert.deepEqual(activeCleanup.__test.getExternalLocks(), []);
 
     // Check update finds 0.2.0
     const checkRes = await activeCleanup.__test.checkExtensionUpdate({ silent: false });
@@ -770,8 +770,9 @@ test('Shell hot-update happy path, pause/lock restoration, live snapshot, and si
     assert.equal(activeCleanup.__test.isOpen(), true);
     assert.equal(activeCleanup.__test.getActiveGameId(), 'mahjong');
     assert.equal(mountedGameId, 'mahjong');
-    assert.equal(activeCleanup.__test.isPaused(), true, 'Hot reload must preserve pause state');
-    assert.deepEqual(activeCleanup.__test.getExternalLocks(), ['window_blur'], 'Hot reload must preserve external locks');
+    assert.equal(activeCleanup.__test.isPaused(), false);
+    assert.equal(globalThis.document.getElementById('spa-root').innerHTML.includes('spa-pause-banner'), false);
+    assert.deepEqual(activeCleanup.__test.getExternalLocks(), []);
     assert.equal(globalThis.window.__stPocketArcadeHotRestore, undefined);
     assert.ok(env.toasts.some((t) => t.kind === 'success' && t.m.includes('0.2.0')));
 
@@ -783,25 +784,25 @@ test('Shell hot-update happy path, pause/lock restoration, live snapshot, and si
     assert.equal(ok2, true);
     assert.equal(activeCleanup.__test.isOpen(), false, 'Snapshot taken right before hotReload must reflect closed modal');
 
-    // Legacy v0.1.2 hot-restore migration regression (P1):
-    // 1) Snapshot carrying deprecated ['st_generating'] + pauseOrigin:'lock' MUST NOT deadlock or restore pause
+    // Legacy v0.1.2~v0.1.4 hot-restore migration (v0.1.5):
+    // Any stale pauseReason/pauseOrigin/externalPauseLocks in old snapshots MUST be ignored with zero pause banner!
     activeCleanup();
     globalThis.window.__stPocketArcadeHotRestore = {
       wasOpen: true,
       activeGameId: 'mahjong',
       isPaused: true,
-      pauseReason: '酒馆正在生成回复',
-      pauseOrigin: 'lock',
-      externalPauseLocks: ['st_generating'],
+      pauseReason: '已收起到后台',
+      pauseOrigin: 'manual',
+      externalPauseLocks: ['st_generating', 'window_blur'],
     };
-    activeCleanup = mountWithVersion('0.1.3');
+    activeCleanup = mountWithVersion('0.1.5');
     assert.equal(activeCleanup.__test.isOpen(), true);
     assert.equal(activeCleanup.__test.getActiveGameId(), 'mahjong');
-    assert.deepEqual(activeCleanup.__test.getExternalLocks(), [], 'Deprecated st_generating lock must be dropped');
-    assert.equal(activeCleanup.__test.isPaused(), false, 'Lock-only deprecated pause must auto-unlock on hot reload');
-    assert.equal(activeCleanup.__test.getPauseBannerHidden(), true);
+    assert.deepEqual(activeCleanup.__test.getExternalLocks(), [], 'Legacy pause locks must be completely discarded');
+    assert.equal(activeCleanup.__test.isPaused(), false, 'Upgrading from paused v0.1.4 snapshot must resume directly');
+    assert.equal(globalThis.document.getElementById('spa-root').innerHTML.includes('spa-pause-banner'), false);
 
-    // 2) Snapshot with manual pause + deprecated st_generating lock keeps manual pause AND allows normal resume!
+    // Even a snapshot with only manual chat-switch pause must resume cleanly without a "继续" banner
     activeCleanup();
     globalThis.window.__stPocketArcadeHotRestore = {
       wasOpen: true,
@@ -811,42 +812,10 @@ test('Shell hot-update happy path, pause/lock restoration, live snapshot, and si
       pauseOrigin: 'manual',
       externalPauseLocks: ['st_generating'],
     };
-    activeCleanup = mountWithVersion('0.1.3');
+    activeCleanup = mountWithVersion('0.1.5');
     assert.deepEqual(activeCleanup.__test.getExternalLocks(), []);
-    assert.equal(activeCleanup.__test.isPaused(), true);
-    const rootElMig = globalThis.document.getElementById('spa-root');
-    const bannerMig = rootElMig.querySelector('.spa-pause-banner');
-    assert.ok(bannerMig.innerHTML.includes('已切换聊天'));
-    assert.ok(bannerMig.innerHTML.includes('data-shell-act="resume"'));
-    // Click resume -> must actually unpause without getting wedged!
-    const fakeResumeBtn = {
-      dataset: { shellAct: 'resume' },
-      closest: (sel) => (sel === '[data-shell-act]' ? fakeResumeBtn : null),
-    };
-    rootElMig.querySelector('.spa-backdrop').dispatch('click', { target: fakeResumeBtn });
     assert.equal(activeCleanup.__test.isPaused(), false);
-    assert.equal(activeCleanup.__test.getPauseBannerHidden(), true);
-
-    // 3) Snapshot with manual pause + stale '酒馆正在生成回复' reason sanitizes reason away and allows resume
-    activeCleanup();
-    globalThis.window.__stPocketArcadeHotRestore = {
-      wasOpen: true,
-      activeGameId: 'mahjong',
-      isPaused: true,
-      pauseReason: '酒馆正在生成回复',
-      pauseOrigin: 'manual',
-      externalPauseLocks: ['st_generating'],
-    };
-    activeCleanup = mountWithVersion('0.1.4');
-    assert.deepEqual(activeCleanup.__test.getExternalLocks(), []);
-    assert.equal(activeCleanup.__test.isPaused(), true);
-    const bannerSanitized = globalThis.document.getElementById('spa-root').querySelector('.spa-pause-banner');
-    assert.equal(bannerSanitized.innerHTML.includes('酒馆正在生成回复'), false, 'Legacy generation pause reason must be sanitized');
-    assert.ok(bannerSanitized.innerHTML.includes('已自动暂停'));
-    assert.ok(bannerSanitized.innerHTML.includes('data-shell-act="resume"'));
-    globalThis.document.getElementById('spa-root').querySelector('.spa-backdrop').dispatch('click', { target: fakeResumeBtn });
-    assert.equal(activeCleanup.__test.isPaused(), false);
-    assert.equal(activeCleanup.__test.getPauseBannerHidden(), true);
+    assert.equal(globalThis.document.getElementById('spa-root').innerHTML.includes('spa-pause-banner'), false);
   } finally {
     if (activeCleanup) activeCleanup();
     env.restore();
@@ -1107,7 +1076,7 @@ test('Shell landscape mode binds only to open Mahjong session, migrates legacy s
   }
 });
 
-test('v0.1.3 UX: compact pill markup, single-row & right-aligned CSS rules, and no "仍要继续" override', () => {
+test('v0.1.3 UX: compact pill markup, single-row & right-aligned CSS rules, and no pause banner or "继续" button', () => {
   const env = createFakeShellDom();
   const storageBackend = createMemoryStorage();
   const mjEnv = createFakeMjDom();
@@ -1181,13 +1150,10 @@ test('v0.1.3 UX: compact pill markup, single-row & right-aligned CSS rules, and 
     assert.equal(cleanup.__test.isPaused(), false, 'ST generation must never pause local game');
 
     env.eventSource.emit(env.eventTypes.CHAT_CHANGED);
-    assert.equal(cleanup.__test.isPaused(), true);
-    const rootEl = globalThis.document.getElementById('spa-root');
-    const pauseBannerEl = rootEl.querySelector('.spa-pause-banner');
-    assert.ok(pauseBannerEl.innerHTML.includes('>继续</button>'));
-    assert.equal(pauseBannerEl.innerHTML.includes('仍要继续'), false);
+    assert.equal(cleanup.__test.isPaused(), false, 'CHAT_CHANGED must not pause local game');
+    assert.equal(globalThis.document.getElementById('spa-root').innerHTML.includes('spa-pause-banner'), false);
 
-    // Conflict lock hides resume button completely so conflict cannot be force-bypassed
+    // Conflict lock still freezes scheduler & shows conflict resolution banner (no pause banner or 继续 button)
     const remoteSave = JSON.stringify({
       version: 1,
       updatedAt: Date.now() + 5000,
@@ -1198,8 +1164,9 @@ test('v0.1.3 UX: compact pill markup, single-row & right-aligned CSS rules, and 
     storageBackend.setItem('st_pocket_arcade_v1', remoteSave);
     cleanup.__test.handleStorageEvent({ key: 'st_pocket_arcade_v1', newValue: remoteSave });
     assert.equal(cleanup.__test.isConflictLocked(), true);
-    assert.equal(pauseBannerEl.innerHTML.includes('data-shell-act="resume"'), false);
-    assert.equal(pauseBannerEl.innerHTML.includes('仍要继续'), false);
+    assert.equal(cleanup.__test.isSchedulerPaused(), true);
+    assert.equal(globalThis.document.getElementById('spa-root').innerHTML.includes('spa-pause-banner'), false);
+    assert.equal(cleanup.__test.getConflictBannerHidden(), false);
   } finally {
     cleanup();
     env.restore();
@@ -1344,6 +1311,229 @@ test('v0.1.4 UX: compact ST settings buttons, REACTION_OPENED bar shake, and 2nd
   } finally {
     if (inst) inst.unmount();
     scheduler.cancelAll();
+    env.restore();
+  }
+});
+
+test('v0.1.5 UX: pause UI/locks removed, 8-Tiao W/M & traditional 發 tiles, SVG gear icon, and conflict safety', () => {
+  const shellSrc = fs.readFileSync(new URL('../shell/app.js', import.meta.url), 'utf8');
+  const mjSrc = fs.readFileSync(new URL('../games/mahjong/index.js', import.meta.url), 'utf8');
+  for (const forbidden of ['spa-pause-banner', '已收起到后台', '已切换聊天', '对局已暂停', '点击上方「继续」', 'data-shell-act="resume"', '⚙']) {
+    assert.equal(shellSrc.includes(forbidden), false, `shell/app.js must not contain "${forbidden}"`);
+    assert.equal(mjSrc.includes(forbidden), false, `mahjong/index.js must not contain "${forbidden}"`);
+  }
+  assert.ok(shellSrc.includes('class="spa-gear-icon"'), 'Settings header button must render inline SVG gear icon');
+
+  const svg8T = renderTileSvg(tilesFromCodes('8T')[0], { size: 'hand' });
+  assert.ok(svg8T.includes('aria-label="八条"'));
+  assert.equal((svg8T.match(/<g transform="rotate\(/g) || []).length, 8, '8-Tiao must draw 8 bamboo stalks in vertical-side W / inverted-W layout');
+
+  for (const code of ['3T', '5T', '7T', '9T']) {
+    assert.ok(renderTileSvg(tilesFromCodes(code)[0], { size: 'hand' }).includes('#d6333f'), `${code} must include red bamboo stalk`);
+  }
+
+  for (let id = 0; id < 34; id += 1) {
+    assert.equal(renderTileSvg(id, { size: 'hand' }).includes('<text'), false, `Tile ${id} must omit corner digits & system-font <text>`);
+  }
+
+  const svg5W = renderTileSvg(tilesFromCodes('5W')[0], { size: 'hand' });
+  const svg6W = renderTileSvg(tilesFromCodes('6W')[0], { size: 'hand' });
+  const svgEast = renderTileSvg(tilesFromCodes('东')[0], { size: 'hand' });
+  const svgFa = renderTileSvg(tilesFromCodes('发')[0], { size: 'hand' });
+  assert.equal((svg5W.match(/<path d="/g) || []).length, 2, 'Wan tiles render two KaiTi vector glyph paths');
+  assert.notEqual(svg5W, svg6W);
+  assert.ok(svgEast.includes('aria-label="东风"') && svgEast.includes('<path d="'));
+  assert.ok(svgFa.includes('aria-label="发财"') && svgFa.includes('<path d="') && svgFa.includes('#198754'));
+
+  const env = createFakeMjDom();
+  const clock = createFakeClock();
+  const scheduler = createScheduler({
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  const toasts = [];
+  let conflictLocked = false;
+  let inst = null;
+  try {
+    const startState = makeCustomValidState({
+      dealer: 0,
+      currentTurn: 0,
+      drawnTile: tilesFromCodes('9B')[0],
+      hands: [
+        tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 2T 2T 5B 5B 9B'),
+        tilesFromCodes('1T 1T 3T 4T 5T 6T 7T 8T 9T 1B 2B 3B 东'),
+        tilesFromCodes('4B 6B 7B 8B 东 东 南 南 西 西 中 中 发'),
+        tilesFromCodes('1B 2B 3B 4B 6B 7B 8B 西 北 北 北 白 白'),
+      ],
+    });
+    let saved = JSON.parse(JSON.stringify(startState));
+    inst = mahjongGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(saved)),
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+        isConflictLocked: () => conflictLocked,
+      },
+      toast: (msg, kind) => toasts.push({ msg, kind }),
+      getPrefs: () => ({}),
+    });
+    const root = env.container.children[0];
+
+    // Even if scheduler were suspended transiently without conflict, clicks never show a pause toast
+    scheduler.pause();
+    const idx9B = saved.hands[0].lastIndexOf(tilesFromCodes('9B')[0]);
+    root.clickButton({ act: 'tile-tap', tileIdx: String(idx9B) });
+    assert.equal(toasts.some((t) => t.msg.includes('暂停')), false);
+    scheduler.resume();
+
+    // Only unresolved storage conflict blocks interaction with explicit conflict warning
+    conflictLocked = true;
+    root.clickButton({ act: 'tile-tap', tileIdx: String(idx9B) });
+    assert.equal(saved.discards.length, 0);
+    assert.ok(toasts.some((t) => t.msg.includes('存档冲突')));
+  } finally {
+    if (inst) inst.unmount();
+    scheduler.cancelAll();
+    env.restore();
+  }
+});
+
+test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migration, and clean ST accordion title', () => {
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  const mqlListeners = new Set();
+  let osLight = true;
+  globalThis.window.matchMedia = (query) => ({
+    media: query,
+    get matches() { return osLight; },
+    addEventListener(type, fn) { if (type === 'change') mqlListeners.add(fn); },
+    removeEventListener(type, fn) { if (type === 'change') mqlListeners.delete(fn); },
+  });
+
+  // Legacy v0.1.4 storage payload without prefs.theme must migrate cleanly to 'auto'
+  storageBackend.setItem('st_pocket_arcade_v1', JSON.stringify({
+    version: 1,
+    updatedAt: Date.now() - 1000,
+    writerTabId: 'legacy-tab',
+    prefs: { muted: false, fabVisible: true, leftHanded: false, fabPos: null, lastGameId: 'mahjong', mahjongGuideDismissed: true },
+    games: {},
+  }));
+
+  let mountCount = 0;
+  let unmountCount = 0;
+  const dummyCatalog = [
+    {
+      id: 'mahjong',
+      name: '大众麻将',
+      icon: '🀄',
+      status: 'ready',
+      subtitle: 'test',
+      module: {
+        mount() {
+          mountCount += 1;
+          return { flush() {}, pause() {}, resume() {}, unmount() { unmountCount += 1; } };
+        },
+      },
+    },
+  ];
+
+  const cleanup = mountShell({
+    createScheduler,
+    createStorageManager,
+    createSoundEngine,
+    GAME_CATALOG: dummyCatalog,
+    getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
+    folderName: 'st-pocket-arcade',
+    localVersion: '0.1.5',
+    autoCheckUpdate: false,
+    storageBackend,
+  });
+
+  try {
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const backdropEl = rootEl.querySelector('.spa-backdrop');
+    const bodyEl = rootEl.querySelector('.spa-body');
+    const drawerEl = rootEl.querySelector('.spa-drawer');
+    const settingsBlock = globalThis.document.getElementById('spa-st-settings-block');
+    const themeSel = settingsBlock.querySelector('#spa-st-theme-select');
+    const clickShellAct = (act, dataset = {}) => {
+      const btn = {
+        dataset: { shellAct: act, ...dataset },
+        closest: (sel) => (sel === '[data-shell-act]' ? btn : null),
+      };
+      backdropEl.dispatch('click', { target: btn });
+    };
+
+    // 1. Clean ST accordion title (no version suffix) & migrated 'auto' -> OS light
+    assert.ok(settingsBlock.innerHTML.includes('<b>✦ 口袋游乐厅</b>'));
+    assert.equal(/口袋游乐厅\s*v\d/.test(settingsBlock.innerHTML), false, 'ST accordion header must omit version');
+    assert.equal(cleanup.__test.getPrefs().theme, 'auto');
+    assert.equal(cleanup.__test.getThemeMode(), 'light');
+    assert.equal(rootEl.dataset.theme, 'light');
+    assert.equal(rootEl.classList.contains('spa-theme-light'), true);
+    assert.equal(mqlListeners.size, 1);
+
+    // 2. OS theme change updates resolved mode live while in 'auto'
+    osLight = false;
+    for (const fn of [...mqlListeners]) fn({ matches: false });
+    assert.equal(cleanup.__test.getThemeMode(), 'dark');
+    assert.equal(rootEl.classList.contains('spa-theme-dark'), true);
+
+    // 3. Lobby quick toggle & Drawer open in lobby (must keep drawer open when changing theme)
+    cleanup.__test.openArcade();
+    assert.ok(bodyEl.innerHTML.includes('data-shell-act="cycle-theme"'));
+    assert.ok(bodyEl.innerHTML.includes('切白天'));
+    clickShellAct('cycle-theme');
+    assert.equal(cleanup.__test.getPrefs().theme, 'light');
+    assert.equal(cleanup.__test.getThemeMode(), 'light');
+    assert.ok(bodyEl.innerHTML.includes('切黑夜'));
+    assert.equal(themeSel.value, 'light');
+
+    clickShellAct('data');
+    assert.equal(drawerEl.hidden, false);
+    clickShellAct('set-theme', { themeVal: 'dark' });
+    assert.equal(drawerEl.hidden, false, 'Switching theme from Lobby drawer must keep drawer open');
+    assert.equal(cleanup.__test.getThemeMode(), 'dark');
+    assert.ok(bodyEl.innerHTML.includes('切白天'));
+    clickShellAct('set-theme', { themeVal: 'auto' });
+    osLight = true;
+    for (const fn of [...mqlListeners]) fn({ matches: true });
+    assert.equal(drawerEl.hidden, false, 'OS theme change in auto mode must keep Lobby drawer open');
+    assert.equal(cleanup.__test.getThemeMode(), 'light');
+    assert.ok(bodyEl.innerHTML.includes('切黑夜'));
+    clickShellAct('close-drawer');
+
+    // 4. Launch active game and switch theme via Drawer without unmounting game
+    cleanup.__test.launchGame('mahjong');
+    assert.equal(mountCount, 1);
+    assert.equal(unmountCount, 0);
+    osLight = true;
+    clickShellAct('data');
+    assert.equal(drawerEl.hidden, false);
+    assert.ok(drawerEl.innerHTML.includes('外观模式'));
+    clickShellAct('set-theme', { themeVal: 'dark' });
+    assert.equal(cleanup.__test.getPrefs().theme, 'dark');
+    assert.equal(cleanup.__test.getThemeMode(), 'dark');
+    assert.equal(rootEl.dataset.theme, 'dark');
+    assert.equal(unmountCount, 0, 'Theme switch must not unmount active game');
+    assert.equal(themeSel.value, 'dark');
+
+    // 5. ST Extensions dropdown syncs back to 'auto' (resolving to OS light)
+    themeSel.value = 'auto';
+    themeSel.dispatch('change', { target: themeSel });
+    assert.equal(cleanup.__test.getPrefs().theme, 'auto');
+    assert.equal(cleanup.__test.getThemeMode(), 'light');
+
+    // 6. CSS rules support explicit data-theme="light" and scope prefers-color-scheme away from explicit dark
+    const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.spa-root\[data-theme="light"\],\s*\.spa-root\.spa-theme-light\s*\{[^}]*--spa-bg:/);
+    assert.match(css, /@media\s*\(prefers-color-scheme:\s*light\)[\s\S]*\.spa-root:not\(\[data-theme="dark"\]\):not\(\.spa-theme-dark\)/);
+  } finally {
+    cleanup();
+    assert.equal(mqlListeners.size, 0, 'cleanup must detach matchMedia listener');
     env.restore();
   }
 });

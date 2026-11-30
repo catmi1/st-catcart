@@ -21,6 +21,7 @@ export function createDefaultRoot() {
       leftHanded: false,
       mahjongGuideDismissed: false,
       mahjongLandscape: false,
+      theme: 'auto',
     },
     games: {},
   };
@@ -100,6 +101,7 @@ export function validateAndMigrateRoot(raw) {
     leftHanded: typeof prefs.leftHanded === 'boolean' ? prefs.leftHanded : false,
     mahjongGuideDismissed: typeof prefs.mahjongGuideDismissed === 'boolean' ? prefs.mahjongGuideDismissed : false,
     mahjongLandscape: typeof prefs.mahjongLandscape === 'boolean' ? prefs.mahjongLandscape : false,
+    theme: prefs.theme === 'dark' || prefs.theme === 'light' || prefs.theme === 'auto' ? prefs.theme : 'auto',
   };
 
   if (raw.games !== undefined) {
