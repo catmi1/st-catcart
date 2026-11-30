@@ -680,13 +680,21 @@
 .spa-mj-status-pills {
   display: flex;
   align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
+  gap: 3px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.spa-mj-status-pills::-webkit-scrollbar {
+  display: none;
 }
 
 .spa-mj-chip {
-  font-size: 11px;
-  padding: 2px 7px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 10px;
+  padding: 2px 5px;
   border-radius: 999px;
   background: var(--spa-surface-2);
   color: var(--spa-muted);
@@ -697,14 +705,16 @@
 }
 
 .spa-mj-mini-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
   margin-left: auto;
-  min-height: 30px;
-  padding: 3px 8px;
+  min-height: 26px;
+  padding: 2px 6px;
   border-radius: 999px;
   border: 1px solid var(--spa-border);
   background: var(--spa-surface-2);
   color: var(--spa-muted);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -863,7 +873,7 @@
 .spa-mj-rx-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 8px;
   font-size: 12px;
 }
@@ -874,34 +884,17 @@
   gap: 6px;
 }
 
-.spa-mj-rx-timer {
-  font-weight: 700;
-  color: var(--spa-warn);
-  font-variant-numeric: tabular-nums;
-}
-
-.spa-mj-rx-progress {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--spa-surface-2);
-  overflow: hidden;
-}
-
-.spa-mj-rx-progress-fill {
-  height: 100%;
-  background: var(--spa-warn);
-  transition: width 0.18s linear;
-}
-
 .spa-mj-action-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .spa-mj-left-handed .spa-mj-action-row {
   flex-direction: row-reverse;
+  justify-content: flex-end;
 }
 
 .spa-mj-action-right {
@@ -1348,12 +1341,8 @@
   height: 22px;
 }
 
-.spa-mj-ls-center .spa-mj-rx-progress {
-  height: 3px;
-}
-
 .spa-mj-ls-center .spa-mj-action-row {
-  gap: 5px;
+  gap: 6px;
 }
 
 .spa-mj-ls-center .spa-btn {
@@ -1926,8 +1915,7 @@
   .spa-game-card,
   .spa-toast,
   .spa-mj-hand-tile,
-  .spa-mj-opp,
-  .spa-mj-rx-progress-fill {
+  .spa-mj-opp {
     transition: none !important;
   }
 }

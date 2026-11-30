@@ -620,12 +620,12 @@ test('Phase 1d UI: Pattern guide modal renders full PATTERN_TABLE with supersede
     root.clickButton({ act: 'close-guide' });
     assert.equal(root.innerHTML.includes('data-role="pattern-guide"'), false);
 
-    // Resume: reaction timer still has exact 6000ms left
+    // Resume: reaction window still awaits player action without timing out
     scheduler.resume();
     inst.resume();
-    clock.advance(5999);
+    clock.advance(30000);
     assert.equal(h.getSaved().phase, 'awaiting_reaction');
-    clock.advance(1);
+    root.clickButton({ act: 'rx-pass' });
     assert.equal(h.getSaved().phase, 'playing');
 
     inst.unmount();
@@ -814,7 +814,7 @@ test('Phase 1d E2E: First-time onboarding banner dismisses in 1 tap, persists ac
     assert.equal(s1.cleanup.__test.getPrefs().mahjongGuideDismissed, true);
     const persisted = JSON.parse(backend.getItem(STORAGE_KEY));
     assert.equal(persisted.prefs.mahjongGuideDismissed, true, 'Dismissal must flush immediately to storage backend');
-    assert.equal(persisted.games.mahjong.pendingReaction.remainingMs, 5500, 'Onboarding flush must sync live remainingMs');
+    assert.equal(persisted.games.mahjong.phase, 'awaiting_reaction', 'Reaction window persists cleanly without timing out');
     s1.cleanup();
 
     // Session 2 (simulated full reload): onboarding stays hidden!

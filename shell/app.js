@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.1.2';
+export const APP_VERSION = '0.1.3';
 
 const REPO_SLUG = 'catmi1/st-pocket-arcade';
 const GITHUB_API_MANIFEST_URL = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=main`;
@@ -31,7 +31,6 @@ export function compareSemver(a, b) {
 }
 
 const LOCK_LABELS = {
-  st_generating: '酒馆正在生成回复',
   page_hidden: '页面在后台',
   window_blur: '窗口失焦',
   page_hide: '页面在后台',
@@ -68,6 +67,7 @@ export function mount(host) {
   let activeInstance = null;
   let isPaused = false;
   let pauseReason = '';
+  let manualPauseReason = '';
   let pauseOrigin = null; // 'lock' | 'manual' | null
   let conflictPayload = null;
   let settingsMountTimer = null;
@@ -316,11 +316,19 @@ export function mount(host) {
   }
 
   function pauseRuntime(reason, origin = 'manual') {
-    if (!isPaused || origin === 'manual') {
-      pauseOrigin = origin;
+    if (origin === 'manual') {
+      pauseOrigin = 'manual';
+      manualPauseReason = reason || '已自动暂停';
+      pauseReason = manualPauseReason;
+    } else {
+      if (!isPaused) {
+        pauseOrigin = 'lock';
+      }
+      if (pauseOrigin !== 'manual') {
+        pauseReason = reason || getActiveLockReason() || '已自动暂停';
+      }
     }
     isPaused = true;
-    pauseReason = reason || getActiveLockReason() || '已自动暂停';
     scheduler.pause();
     sound.suspend();
     if (activeInstance && typeof activeInstance.pause === 'function') {
@@ -346,16 +354,19 @@ export function mount(host) {
         resumeRuntime();
         return;
       }
-      if (isPaused && pauseOrigin !== 'manual') {
-        pauseReason = '已暂停（点击继续）';
+      if (isPaused && pauseOrigin === 'manual') {
+        pauseReason = manualPauseReason || '已自动暂停';
         renderPauseBanner();
       } else if (isPaused) {
+        pauseReason = '已暂停（点击继续）';
         renderPauseBanner();
       }
       return;
     }
     if (isPaused) {
-      pauseReason = getActiveLockReason() || pauseReason;
+      if (pauseOrigin !== 'manual') {
+        pauseReason = getActiveLockReason() || pauseReason;
+      }
       renderPauseBanner();
     }
   }
@@ -363,12 +374,15 @@ export function mount(host) {
   function resumeRuntime({ force = false } = {}) {
     if (!isPaused) return;
     if (!force && externalPauseLocks.size > 0) {
-      pauseReason = getActiveLockReason() || pauseReason;
+      if (pauseOrigin !== 'manual') {
+        pauseReason = getActiveLockReason() || pauseReason;
+      }
       renderPauseBanner();
       return;
     }
     isPaused = false;
     pauseReason = '';
+    manualPauseReason = '';
     pauseOrigin = null;
     scheduler.resume();
     if (activeInstance && typeof activeInstance.resume === 'function') {
@@ -388,11 +402,16 @@ export function mount(host) {
       return;
     }
     const lockedReason = getActiveLockReason();
-    const label = lockedReason || pauseReason || '已自动暂停';
+    const label = lockedReason || (pauseOrigin === 'manual' ? manualPauseReason : '') || pauseReason || '已自动暂停';
+    const hasConflictLock = externalPauseLocks.has('storage_conflict');
     pauseBannerEl.hidden = false;
-    pauseBannerEl.innerHTML = `
+    pauseBannerEl.innerHTML = hasConflictLock
+      ? `<span>⏸ ${label}，请先在上方处理</span>`
+      : lockedReason
+        ? `<span>⏸ ${label}（进度已存盘）</span>`
+        : `
       <span>⏸ ${label}（进度已存盘）</span>
-      <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="resume">${lockedReason ? '仍要继续' : '继续'}</button>
+      <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="resume">继续</button>
     `;
   }
 
@@ -446,7 +465,8 @@ export function mount(host) {
     activeGameId = null;
     applyLandscapeMode();
     scheduler.cancelAll();
-    // Respect external pause locks (e.g., ST generating) so switching games cannot bypass pause
+    // Respect external pause locks so switching games cannot bypass active locks
+    manualPauseReason = '';
     if (externalPauseLocks.size === 0) {
       scheduler.resume();
       isPaused = false;
@@ -1154,7 +1174,7 @@ export function mount(host) {
       performHotUpdate();
     } else if (act === 'resume') {
       sound.play('tap');
-      resumeRuntime({ force: true });
+      resumeRuntime();
     } else if (act === 'export-save') {
       exportSaveFile();
     } else if (act === 'import-save') {
@@ -1308,13 +1328,6 @@ export function mount(host) {
 
     const { eventSource, eventTypes } = ctx;
     if (eventSource && eventTypes) {
-      bindStEvent(eventSource, eventTypes.GENERATION_STARTED, () => {
-        addExternalLock('st_generating');
-      });
-      const clearGenLock = () => removeExternalLock('st_generating');
-      bindStEvent(eventSource, eventTypes.GENERATION_ENDED, clearGenLock);
-      bindStEvent(eventSource, eventTypes.GENERATION_STOPPED, clearGenLock);
-      bindStEvent(eventSource, eventTypes.MESSAGE_RECEIVED, clearGenLock);
       bindStEvent(eventSource, eventTypes.CHAT_CHANGED, () => {
         if (activeGameId) pauseRuntime('已切换聊天');
       });
@@ -1381,13 +1394,17 @@ export function mount(host) {
     scheduleBootUpdateCheck();
   }
 
-  // Restore open modal, active game, pause state & external locks seamlessly after in-place hotReload()
+  // Restore open modal, active game, pause state & known external locks seamlessly after in-place hotReload()
   if (globalThis.window && globalThis.window.__stPocketArcadeHotRestore) {
     const restore = globalThis.window.__stPocketArcadeHotRestore;
     clearHotRestoreFlag();
     if (Array.isArray(restore?.externalPauseLocks)) {
       for (const lockKey of restore.externalPauseLocks) {
-        if (typeof lockKey === 'string' && lockKey !== 'storage_conflict') {
+        if (
+          typeof lockKey === 'string' &&
+          lockKey !== 'storage_conflict' &&
+          Object.prototype.hasOwnProperty.call(LOCK_LABELS, lockKey)
+        ) {
           externalPauseLocks.add(lockKey);
         }
       }
@@ -1398,14 +1415,14 @@ export function mount(host) {
         launchGame(restore.activeGameId);
       }
     }
-    if (restore?.isPaused || externalPauseLocks.size > 0) {
-      const origin =
-        restore?.pauseOrigin === 'manual'
-          ? 'manual'
-          : externalPauseLocks.size > 0
-            ? 'lock'
-            : restore?.pauseOrigin || 'manual';
-      const reason = restore?.pauseReason || getActiveLockReason() || '已自动暂停';
+    const hasManualPause = Boolean(restore?.isPaused) && restore?.pauseOrigin === 'manual';
+    if (hasManualPause || externalPauseLocks.size > 0) {
+      const origin = hasManualPause ? 'manual' : 'lock';
+      const rawReason = restore?.pauseReason;
+      const reason =
+        hasManualPause && rawReason && rawReason !== '酒馆正在生成回复'
+          ? rawReason
+          : getActiveLockReason() || '已自动暂停';
       pauseRuntime(reason, origin);
     }
   }

@@ -16,7 +16,6 @@ const {
   isMenQingMelds,
 } = await import(new URL(`./rules.js${query}`, import.meta.url).href);
 const {
-  REACTION_TIMEOUT_MS,
   createInitialMahjongState,
   getTurnLegalActions,
   dispatchMahjongCommand,
@@ -176,8 +175,6 @@ export const mahjongGame = {
     }
 
     let aiTimerId = null;
-    let reactionTimerId = null;
-    let countdownTickId = null;
     let disposed = false;
 
     const root = document.createElement('div');
@@ -185,15 +182,7 @@ export const mahjongGame = {
     ctx.container.innerHTML = '';
     ctx.container.appendChild(root);
 
-    function syncRemainingMsIntoState() {
-      if (reactionTimerId !== null && state.phase === 'awaiting_reaction' && state.pendingReaction) {
-        const rem = ctx.scheduler.getRemainingMs(reactionTimerId);
-        state = dispatchMahjongCommand(state, { type: 'UPDATE_REACTION_MS', remainingMs: rem }).state;
-      }
-    }
-
     function persist(immediate = false) {
-      syncRemainingMsIntoState();
       ctx.storage.setGameData('mahjong', state, { immediate });
     }
 
@@ -204,52 +193,8 @@ export const mahjongGame = {
       }
     }
 
-    function clearCountdownTick() {
-      if (countdownTickId !== null) {
-        ctx.scheduler.cancel(countdownTickId);
-        countdownTickId = null;
-      }
-    }
-
-    function clearReactionTimers() {
-      if (reactionTimerId !== null) {
-        ctx.scheduler.cancel(reactionTimerId);
-        reactionTimerId = null;
-      }
-      clearCountdownTick();
-    }
-
     function clearAllTimers() {
       clearAiTimer();
-      clearReactionTimers();
-    }
-
-    function updateCountdownDom() {
-      if (disposed || state.phase !== 'awaiting_reaction' || !state.pendingReaction) return;
-      const rem =
-        reactionTimerId !== null
-          ? ctx.scheduler.getRemainingMs(reactionTimerId)
-          : state.pendingReaction.remainingMs;
-      const pct = Math.max(0, Math.min(100, (rem / REACTION_TIMEOUT_MS) * 100));
-      const barEl = root.querySelector('[data-role="rx-bar"]');
-      const secEl = root.querySelector('[data-role="rx-sec"]');
-      if (barEl && barEl.style) {
-        barEl.style.width = `${pct.toFixed(1)}%`;
-      }
-      if (secEl) {
-        secEl.textContent = `${Math.ceil(rem / 1000)}s`;
-      }
-    }
-
-    function scheduleCountdownTick() {
-      clearCountdownTick();
-      if (disposed || reactionTimerId === null) return;
-      countdownTickId = ctx.scheduler.schedule(() => {
-        countdownTickId = null;
-        if (disposed || reactionTimerId === null) return;
-        updateCountdownDom();
-        scheduleCountdownTick();
-      }, 200, 'mj-rx-tick');
     }
 
     function driveLoop() {
@@ -261,7 +206,6 @@ export const mahjongGame = {
       }
 
       if (state.phase === 'playing') {
-        clearReactionTimers();
         if (state.currentTurn === 0) {
           clearAiTimer();
           return;
@@ -286,23 +230,12 @@ export const mahjongGame = {
         const playerPending = Boolean(rx.optionsBySeat[0]) && !rx.choicesBySeat[0];
 
         if (playerPending) {
+          // Player reaction window has NO time limit: wait indefinitely until player chooses Pass/Chi/Pong/Gang/Hu
           clearAiTimer();
-          if (reactionTimerId === null) {
-            const waitMs = Math.max(50, rx.remainingMs);
-            reactionTimerId = ctx.scheduler.schedule(() => {
-              reactionTimerId = null;
-              clearCountdownTick();
-              if (disposed || state.phase !== 'awaiting_reaction') return;
-              runCommand({ type: 'REACTION_TIMEOUT', seat: 0 });
-            }, waitMs, 'mj-rx-timeout');
-          }
-          updateCountdownDom();
-          scheduleCountdownTick();
           return;
         }
 
         // Player not involved or already reacted -> let undecided AI seats respond
-        clearReactionTimers();
         const pendingAiSeat = Object.keys(rx.optionsBySeat)
           .map(Number)
           .find((s) => s !== 0 && !rx.choicesBySeat[s]);
@@ -464,13 +397,12 @@ export const mahjongGame = {
       return `
         <div class="spa-mj-status-bar">
           <div class="spa-mj-status-pills">
-            <span class="spa-mj-chip">第${state.roundNo}局</span>
-            <span class="spa-mj-chip">余墙 <strong>${state.wall.length}</strong></span>
+            <span class="spa-mj-chip">第${state.roundNo}局·余<strong>${state.wall.length}</strong></span>
             ${canRestart ? `<button type="button" class="spa-mj-mini-btn ${restartArmed ? 'spa-mj-mini-btn-warn' : ''}" data-act="restart-round" title="重新发本局牌（保留累计积分与战绩）">${restartArmed ? '确认重开?' : '重开'}</button>` : ''}
             <button type="button" class="spa-mj-mini-btn ${landscape ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-landscape" aria-pressed="${landscape ? 'true' : 'false'}" title="${landscape ? '切回竖屏布局' : '切换横屏大牌桌（单排14张大牌）'}">${landscape ? '竖屏' : '横屏'}</button>
-            <button type="button" class="spa-mj-mini-btn ${guideOpen ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-guide" aria-expanded="${guideOpen ? 'true' : 'false'}" title="查看番型与算分规则">番型表</button>
-            <button type="button" class="spa-mj-mini-btn" data-act="cycle-speed" title="切换电脑出牌速度">速度:${AI_SPEED_LABELS[state.settings.aiSpeed] || '中'}</button>
-            <button type="button" class="spa-mj-mini-btn ${state.settings.showTenpaiHint ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-hint" title="开关听牌提示">听牌:${state.settings.showTenpaiHint ? '开' : '关'}</button>
+            <button type="button" class="spa-mj-mini-btn ${guideOpen ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-guide" aria-expanded="${guideOpen ? 'true' : 'false'}" title="查看番型与算分规则">番型</button>
+            <button type="button" class="spa-mj-mini-btn" data-act="cycle-speed" title="切换电脑出牌速度">速:${AI_SPEED_LABELS[state.settings.aiSpeed] || '中'}</button>
+            <button type="button" class="spa-mj-mini-btn ${state.settings.showTenpaiHint ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-hint" title="开关听牌提示">听:${state.settings.showTenpaiHint ? '开' : '关'}</button>
           </div>
           <div class="spa-mj-notice" data-role="notice">${escapeHtml(lastNotice)}</div>
         </div>
@@ -802,13 +734,11 @@ export const mahjongGame = {
     function renderActionBar(legalTurnActions) {
       if (state.phase === 'round_over') return '';
 
-      // Reaction window for seat 0
+      // Reaction window for seat 0 (no timeout limit)
       if (state.phase === 'awaiting_reaction' && state.pendingReaction) {
         const rx = state.pendingReaction;
         const myOpts = rx.optionsBySeat[0];
         if (myOpts && !rx.choicesBySeat[0]) {
-          const rem = reactionTimerId !== null ? ctx.scheduler.getRemainingMs(reactionTimerId) : rx.remainingMs;
-          const pct = Math.max(0, Math.min(100, (rem / REACTION_TIMEOUT_MS) * 100));
           const chiPickerHtml =
             chiPickerOpen && myOpts.canChi && myOpts.chiCombos.length > 1
               ? `
@@ -831,9 +761,7 @@ export const mahjongGame = {
                   ${renderTileSvg(rx.tile, { size: 'mini' })}
                   <span>${SEAT_NAMES[rx.sourceSeat]}${rx.kind === 'rob_gang' ? '补杠' : '打出'} <strong>${tileName(rx.tile)}</strong></span>
                 </span>
-                <span class="spa-mj-rx-timer" data-role="rx-sec">${Math.ceil(rem / 1000)}s</span>
               </div>
-              <div class="spa-mj-rx-progress"><div class="spa-mj-rx-progress-fill" data-role="rx-bar" style="width:${pct.toFixed(1)}%"></div></div>
               ${chiPickerHtml}
               <div class="spa-mj-action-row">
                 <button type="button" class="spa-btn spa-mj-btn-pass" data-act="rx-pass">过</button>

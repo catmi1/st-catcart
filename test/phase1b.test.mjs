@@ -277,7 +277,7 @@ test('Mahjong UI enforces 2-tap anti-misclick discard, anchored portrait hand ro
   }
 });
 
-test('Reaction window supports multi-combo Chi picker and preserves remainingMs across pause/resume timeout', () => {
+test('Reaction window supports multi-combo Chi picker, has no timeout limit, and pauses cleanly', () => {
   const env = createFakeDomEnv();
   const clock = createFakeClock();
   const scheduler = createScheduler({
@@ -302,12 +302,14 @@ test('Reaction window supports multi-combo Chi picker and preserves remainingMs 
     assert.equal(rxState.phase, 'awaiting_reaction');
     assert.equal(rxState.pendingReaction.optionsBySeat[0].chiCombos.length, 3);
 
-    // Subtest A: multi-combo chi picker
+    // Subtest A: multi-combo chi picker & no countdown timer DOM
     const harnessA = makeCtx(env.container, scheduler, rxState);
     const instA = mahjongGame.mount(harnessA.ctx);
     const rootA = env.container.children[0];
     assert.ok(rootA.innerHTML.includes('data-role="reaction-bar"'));
     assert.ok(rootA.innerHTML.includes('data-act="rx-chi"'));
+    assert.equal(rootA.innerHTML.includes('data-role="rx-sec"'), false, 'Reaction bar must not show countdown timer');
+    assert.equal(rootA.innerHTML.includes('data-role="rx-bar"'), false, 'Reaction bar must not show countdown progress bar');
     assert.equal(rootA.innerHTML.includes('data-role="chi-picker"'), false);
 
     // Click 吃 -> opens combo picker instead of blindly picking first combo
@@ -325,30 +327,29 @@ test('Reaction window supports multi-combo Chi picker and preserves remainingMs 
     instA.unmount();
     assert.equal(scheduler.pendingCount(), 0);
 
-    // Subtest B: pause/resume preserves remainingMs and times out cleanly
+    // Subtest B: reaction window has NO auto-timeout even after 60s and resolves only when player acts
     const harnessB = makeCtx(env.container, scheduler, rxState);
     const instB = mahjongGame.mount(harnessB.ctx);
+    const rootB = env.container.children[0];
 
-    clock.advance(3000);
+    clock.advance(60000);
+    assert.equal(harnessB.getSaved().phase, 'awaiting_reaction', 'Reaction window must stay open indefinitely');
+    assert.equal(scheduler.pendingCount(), 0, 'No countdown scheduler should be registered for player reaction');
+
     scheduler.pause();
     instB.pause();
-    assert.equal(harnessB.getSaved().pendingReaction.remainingMs, 5000);
-
-    // Advancing while paused must NOT trigger timeout
     clock.advance(10000);
     assert.equal(harnessB.getSaved().phase, 'awaiting_reaction');
 
     scheduler.resume();
     instB.resume();
-    clock.advance(4999);
-    assert.equal(harnessB.getSaved().phase, 'awaiting_reaction');
+    rootB.clickButton({ act: 'rx-pass' });
 
-    clock.advance(1);
-    const afterTimeout = harnessB.getSaved();
-    assert.equal(afterTimeout.phase, 'playing', 'Timeout auto-passes seat 0 and advances to seat 0 draw');
-    assert.equal(afterTimeout.currentTurn, 0);
-    assert.equal(afterTimeout.hands[0].length, 14);
-    assertTileConservation(afterTimeout);
+    const afterPass = harnessB.getSaved();
+    assert.equal(afterPass.phase, 'playing', 'Player manually clicking Pass advances to seat 0 draw');
+    assert.equal(afterPass.currentTurn, 0);
+    assert.equal(afterPass.hands[0].length, 14);
+    assertTileConservation(afterPass);
 
     instB.unmount();
     assert.equal(scheduler.pendingCount(), 0);

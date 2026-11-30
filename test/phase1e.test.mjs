@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -302,6 +303,9 @@ function createFakeShellDom() {
     extPanel,
     eventSource,
     eventTypes,
+    dispatchWin(type, ev = {}) {
+      for (const fn of [...(winListeners.get(type) || [])]) fn(ev);
+    },
     restore() {
       globalThis.document = origDoc;
       globalThis.window = origWin;
@@ -566,23 +570,48 @@ test('Mahjong RESTART_ROUND works in playing/awaiting_reaction (clearing stale t
 
     const inst = mahjongGame.mount(ctx);
     const root = env.container.children[0];
-    assert.ok(scheduler.pendingCount() > 0, 'Reaction timer must be scheduled');
+    // Unlimited reaction window has no countdown timer
+    assert.equal(scheduler.pendingCount(), 0);
+    assert.equal(root.innerHTML.includes('data-role="rx-sec"'), false);
 
     // 1st click only arms confirmation
     root.clickButton({ act: 'restart-round' });
     assert.ok(root.innerHTML.includes('确认重开?'));
     assert.equal(saved.phase, 'awaiting_reaction');
 
-    // 2nd click restarts round: dealer 0 draws, old reaction timers MUST be cleared!
+    // 2nd click restarts round: dealer 0 draws, roundNo/scores preserved
     root.clickButton({ act: 'restart-round' });
     assert.equal(saved.phase, 'playing');
     assert.equal(saved.currentTurn, 0);
     assert.equal(saved.roundNo, 4);
     assert.deepEqual(saved.scores, [120, 88, 96, 96]);
     assert.equal(saved.discards.length, 0);
-    assert.equal(scheduler.pendingCount(), 0, 'Stale reaction timers must be cleared on restart');
+    assert.equal(scheduler.pendingCount(), 0);
     assertTileConservation(saved);
     inst.unmount();
+
+    // 1b. AI turn -> RESTART_ROUND cancels pending AI timer cleanly (no stale AI discard)
+    const aiTurnState = makeCustomValidState({
+      dealer: 0,
+      currentTurn: 1,
+      roundNo: 4,
+      scores: [120, 88, 96, 96],
+      hands: [
+        tilesFromCodes('2W 3W 5W 6W 1T 2T 3T 7T 8T 9T 东 东 南'),
+        tilesFromCodes('1B 2B 3B 4B 5B 6B 7B 8B 9B 西 西 北 北 北'),
+        tilesFromCodes('1T 2T 3T 4T 5T 6T 7T 8T 9T 中 中 发 发'),
+        tilesFromCodes('4W 1W 1W 7W 8W 9W 1B 2B 3B 7B 8B 9B 白'),
+      ],
+    });
+    saved = JSON.parse(JSON.stringify(aiTurnState));
+    const instAi = mahjongGame.mount(ctx);
+    const rootAi = env.container.children[0];
+    assert.equal(scheduler.pendingCount(), 1, 'AI turn timer must be scheduled');
+    rootAi.clickButton({ act: 'restart-round' });
+    rootAi.clickButton({ act: 'restart-round' });
+    assert.equal(saved.currentTurn, 0);
+    assert.equal(scheduler.pendingCount(), 0, 'Stale AI timer must be cleared when restarting to player turn');
+    instAi.unmount();
 
     // 2. round_over: RESTART_ROUND is rejected by engine & hidden in UI to prevent double-scoring
     const winHand = makeCustomValidState({
@@ -709,10 +738,10 @@ test('Shell hot-update happy path, pause/lock restoration, live snapshot, and si
     activeCleanup.__test.openArcade();
     activeCleanup.__test.launchGame('mahjong');
 
-    // Trigger ST generation lock before hot update (Major 2 regression)
-    env.eventSource.emit(env.eventTypes.GENERATION_STARTED);
+    // Trigger window_blur external pause lock before hot update (Major 2 regression)
+    env.dispatchWin('blur');
     assert.equal(activeCleanup.__test.isPaused(), true);
-    assert.deepEqual(activeCleanup.__test.getExternalLocks(), ['st_generating']);
+    assert.deepEqual(activeCleanup.__test.getExternalLocks(), ['window_blur']);
 
     // Check update finds 0.2.0
     const checkRes = await activeCleanup.__test.checkExtensionUpdate({ silent: false });
@@ -742,7 +771,7 @@ test('Shell hot-update happy path, pause/lock restoration, live snapshot, and si
     assert.equal(activeCleanup.__test.getActiveGameId(), 'mahjong');
     assert.equal(mountedGameId, 'mahjong');
     assert.equal(activeCleanup.__test.isPaused(), true, 'Hot reload must preserve pause state');
-    assert.deepEqual(activeCleanup.__test.getExternalLocks(), ['st_generating'], 'Hot reload must preserve external locks');
+    assert.deepEqual(activeCleanup.__test.getExternalLocks(), ['window_blur'], 'Hot reload must preserve external locks');
     assert.equal(globalThis.window.__stPocketArcadeHotRestore, undefined);
     assert.ok(env.toasts.some((t) => t.kind === 'success' && t.m.includes('0.2.0')));
 
@@ -753,6 +782,50 @@ test('Shell hot-update happy path, pause/lock restoration, live snapshot, and si
     const ok2 = await activeCleanup.__test.performHotUpdate();
     assert.equal(ok2, true);
     assert.equal(activeCleanup.__test.isOpen(), false, 'Snapshot taken right before hotReload must reflect closed modal');
+
+    // Legacy v0.1.2 hot-restore migration regression (P1):
+    // 1) Snapshot carrying deprecated ['st_generating'] + pauseOrigin:'lock' MUST NOT deadlock or restore pause
+    activeCleanup();
+    globalThis.window.__stPocketArcadeHotRestore = {
+      wasOpen: true,
+      activeGameId: 'mahjong',
+      isPaused: true,
+      pauseReason: '酒馆正在生成回复',
+      pauseOrigin: 'lock',
+      externalPauseLocks: ['st_generating'],
+    };
+    activeCleanup = mountWithVersion('0.1.3');
+    assert.equal(activeCleanup.__test.isOpen(), true);
+    assert.equal(activeCleanup.__test.getActiveGameId(), 'mahjong');
+    assert.deepEqual(activeCleanup.__test.getExternalLocks(), [], 'Deprecated st_generating lock must be dropped');
+    assert.equal(activeCleanup.__test.isPaused(), false, 'Lock-only deprecated pause must auto-unlock on hot reload');
+    assert.equal(activeCleanup.__test.getPauseBannerHidden(), true);
+
+    // 2) Snapshot with manual pause + deprecated st_generating lock keeps manual pause AND allows normal resume!
+    activeCleanup();
+    globalThis.window.__stPocketArcadeHotRestore = {
+      wasOpen: true,
+      activeGameId: 'mahjong',
+      isPaused: true,
+      pauseReason: '已切换聊天',
+      pauseOrigin: 'manual',
+      externalPauseLocks: ['st_generating'],
+    };
+    activeCleanup = mountWithVersion('0.1.3');
+    assert.deepEqual(activeCleanup.__test.getExternalLocks(), []);
+    assert.equal(activeCleanup.__test.isPaused(), true);
+    const rootElMig = globalThis.document.getElementById('spa-root');
+    const bannerMig = rootElMig.querySelector('.spa-pause-banner');
+    assert.ok(bannerMig.innerHTML.includes('已切换聊天'));
+    assert.ok(bannerMig.innerHTML.includes('data-shell-act="resume"'));
+    // Click resume -> must actually unpause without getting wedged!
+    const fakeResumeBtn = {
+      dataset: { shellAct: 'resume' },
+      closest: (sel) => (sel === '[data-shell-act]' ? fakeResumeBtn : null),
+    };
+    rootElMig.querySelector('.spa-backdrop').dispatch('click', { target: fakeResumeBtn });
+    assert.equal(activeCleanup.__test.isPaused(), false);
+    assert.equal(activeCleanup.__test.getPauseBannerHidden(), true);
   } finally {
     if (activeCleanup) activeCleanup();
     env.restore();
@@ -1007,6 +1080,105 @@ test('Shell landscape mode binds only to open Mahjong session, migrates legacy s
     assert.equal(cleanup.__test.getPrefs().mahjongLandscape, false);
     assert.equal(cleanup.__test.isLandscapeMode(), false);
     assert.equal(prefsChangeCalls, 1);
+  } finally {
+    cleanup();
+    env.restore();
+  }
+});
+
+test('v0.1.3 UX: compact pill markup, single-row & right-aligned CSS rules, and no "仍要继续" override', () => {
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  const mjEnv = createFakeMjDom();
+
+  // 0. Assert style.css rules enforce single-row pills & same-side thumb action alignment
+  const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.spa-mj-status-pills\s*\{[^}]*flex-wrap:\s*nowrap/);
+  assert.match(css, /\.spa-mj-action-row\s*\{[^}]*justify-content:\s*flex-end/);
+  assert.doesNotMatch(css, /\.spa-mj-action-row\s*\{[^}]*justify-content:\s*space-between/);
+
+  // 1. Verify compact status pills in Mahjong UI
+  const state = makeCustomValidState({
+    roundNo: 12,
+    hands: [
+      tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 2T 2T 5B 5B 9B'),
+      tilesFromCodes('1T 1T 3T 4T 5T 6T 7T 8T 9T 1B 2B 3B 东'),
+      tilesFromCodes('4B 6B 7B 8B 东 东 南 南 西 西 中 中 发'),
+      tilesFromCodes('1B 2B 3B 4B 6B 7B 8B 西 北 北 北 白 白'),
+    ],
+  });
+  const mjClock = createFakeClock();
+  const mjInst = mahjongGame.mount({
+    container: mjEnv.container,
+    scheduler: createScheduler({ now: mjClock.now, setTimeoutFn: mjClock.setTimeoutFn, clearTimeoutFn: mjClock.clearTimeoutFn }),
+    sound: { play() {} },
+    storage: { getGameData: () => state, setGameData() {} },
+    toast() {},
+    getPrefs: () => ({}),
+  });
+  const mjRoot = mjEnv.container.children[0];
+  assert.ok(mjRoot.innerHTML.includes('第12局·余<strong>'));
+  assert.ok(mjRoot.innerHTML.includes('>番型</button>'));
+  assert.ok(mjRoot.innerHTML.includes('>速:快</button>'));
+  assert.ok(mjRoot.innerHTML.includes('>听:开</button>'));
+  assert.equal(mjRoot.innerHTML.includes('余墙 '), false);
+  mjInst.unmount();
+  mjEnv.restore();
+
+  // 2. Verify Shell removes GENERATION_STARTED pause lock and "仍要继续" button even during conflict/chat-change pause
+  const dummyCatalog = [
+    {
+      id: 'mahjong',
+      name: '大众麻将',
+      icon: '🀄',
+      status: 'ready',
+      subtitle: 'test',
+      module: {
+        mount() {
+          return { flush() {}, pause() {}, resume() {}, onPrefsChange() {}, unmount() {} };
+        },
+      },
+    },
+  ];
+  const cleanup = mountShell({
+    createScheduler,
+    createStorageManager,
+    createSoundEngine,
+    GAME_CATALOG: dummyCatalog,
+    getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
+    folderName: 'st-pocket-arcade',
+    localVersion: '0.1.3',
+    autoCheckUpdate: false,
+    storageBackend,
+  });
+
+  try {
+    cleanup.__test.openArcade();
+    cleanup.__test.launchGame('mahjong');
+
+    env.eventSource.emit(env.eventTypes.GENERATION_STARTED);
+    assert.equal(cleanup.__test.isPaused(), false, 'ST generation must never pause local game');
+
+    env.eventSource.emit(env.eventTypes.CHAT_CHANGED);
+    assert.equal(cleanup.__test.isPaused(), true);
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const pauseBannerEl = rootEl.querySelector('.spa-pause-banner');
+    assert.ok(pauseBannerEl.innerHTML.includes('>继续</button>'));
+    assert.equal(pauseBannerEl.innerHTML.includes('仍要继续'), false);
+
+    // Conflict lock hides resume button completely so conflict cannot be force-bypassed
+    const remoteSave = JSON.stringify({
+      version: 1,
+      updatedAt: Date.now() + 5000,
+      writerTabId: 'other-tab',
+      prefs: { muted: false, fabVisible: true, leftHanded: false, fabPos: null, lastGameId: 'mahjong', mahjongGuideDismissed: false, mahjongLandscape: false },
+      games: { mahjong: { v: 'remote' } },
+    });
+    storageBackend.setItem('st_pocket_arcade_v1', remoteSave);
+    cleanup.__test.handleStorageEvent({ key: 'st_pocket_arcade_v1', newValue: remoteSave });
+    assert.equal(cleanup.__test.isConflictLocked(), true);
+    assert.equal(pauseBannerEl.innerHTML.includes('data-shell-act="resume"'), false);
+    assert.equal(pauseBannerEl.innerHTML.includes('仍要继续'), false);
   } finally {
     cleanup();
     env.restore();

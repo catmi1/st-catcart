@@ -236,7 +236,7 @@ test('Dice Probe engine rejects malformed saved states and preserves remainingMs
   assert.deepEqual(step2.state, JSON.parse(JSON.stringify(step2.state)));
 });
 
-test('Shell app preserves ST generation pause lock across game switches and cleans up even on storage failure', () => {
+test('Shell app preserves manual/blur pause across game switches, ignores ST generation, and cleans up on storage failure', () => {
   // Minimal DOM & SillyTavern mock for headless lifecycle verification
   function makeEl(tag = 'div', selector = '') {
     const listeners = new Map();
@@ -417,6 +417,7 @@ test('Shell app preserves ST generation pause lock across game switches and clea
       localVersion: '0.1.0',
       storageBackend: backend,
     });
+    try {
 
     assert.equal(body.children.length, 1);
     assert.equal(stSettingsHost.children.length, 1);
@@ -427,21 +428,42 @@ test('Shell app preserves ST generation pause lock across game switches and clea
     assert.equal(lastLoadedN, 0);
     assert.equal(cleanup.__test.isPaused(), false);
 
-    // ST starts generating -> locks pause
+    // ST generation no longer interrupts or locks local single-player games
     fakeEventSource.emit('GENERATION_STARTED');
+    assert.equal(cleanup.__test.isPaused(), false);
+    assert.equal(cleanup.__test.isSchedulerPaused(), false);
+    assert.deepEqual(cleanup.__test.getExternalLocks(), []);
+
+    // CHAT_CHANGED pauses cleanly without any "仍要继续" override; blur stacks lock and restores "已切换聊天" on focus
+    fakeEventSource.emit('CHAT_CHANGED');
     assert.equal(cleanup.__test.isPaused(), true);
     assert.equal(cleanup.__test.isSchedulerPaused(), true);
+    const pauseBannerEl = globalThis.document.getElementById('spa-root').querySelector('.spa-pause-banner');
+    assert.ok(pauseBannerEl.innerHTML.includes('已切换聊天'));
+    assert.ok(pauseBannerEl.innerHTML.includes('data-shell-act="resume"'));
 
-    // Returning to lobby and launching a game while ST is still generating MUST stay paused
+    winListeners.get('blur').forEach((fn) => fn());
+    assert.deepEqual(cleanup.__test.getExternalLocks(), ['window_blur']);
+    assert.ok(pauseBannerEl.innerHTML.includes('窗口失焦'));
+    assert.equal(pauseBannerEl.innerHTML.includes('data-shell-act="resume"'), false, 'Hide clickable resume while external lock is active');
+
+    winListeners.get('focus').forEach((fn) => fn());
+    assert.deepEqual(cleanup.__test.getExternalLocks(), []);
+    assert.equal(cleanup.__test.isPaused(), true, 'Manual CHAT_CHANGED pause remains after blur clears');
+    assert.ok(pauseBannerEl.innerHTML.includes('已切换聊天'), 'Manual pause reason must not be overwritten by transient lock');
+    assert.ok(pauseBannerEl.innerHTML.includes('data-shell-act="resume"'));
     cleanup.__test.renderLobby();
-    assert.equal(cleanup.__test.isSchedulerPaused(), true);
+    assert.equal(cleanup.__test.isPaused(), false);
     cleanup.__test.launchGame('dummy');
     assert.equal(mountCount, 2);
+
+    // Pure lock blur->focus auto-resumes when not manually paused
+    winListeners.get('blur').forEach((fn) => fn());
+    assert.deepEqual(cleanup.__test.getExternalLocks(), ['window_blur']);
     assert.equal(cleanup.__test.isPaused(), true);
     assert.equal(cleanup.__test.isSchedulerPaused(), true);
 
-    // Generation ends -> lock clears AND game auto-resumes with pause banner hidden
-    fakeEventSource.emit('GENERATION_ENDED');
+    winListeners.get('focus').forEach((fn) => fn());
     assert.deepEqual(cleanup.__test.getExternalLocks(), []);
     assert.equal(cleanup.__test.isPaused(), false);
     assert.equal(cleanup.__test.isSchedulerPaused(), false);
@@ -488,6 +510,9 @@ test('Shell app preserves ST generation pause lock across game switches and clea
     assert.equal(fakeEventSource.count(), 0);
     for (const set of docListeners.values()) assert.equal(set.size, 0);
     for (const set of winListeners.values()) assert.equal(set.size, 0);
+    } finally {
+      try { cleanup(); } catch (_) {}
+    }
   } finally {
     globalThis.window = origWindow;
     globalThis.document = origDocument;

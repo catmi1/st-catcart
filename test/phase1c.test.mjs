@@ -409,7 +409,7 @@ function makePlayerReactionState() {
   return rxState;
 }
 
-test('Phase 1c E2E: Lobby -> Mahjong reaction & AI turn pause via visibilitychange + ST generation lock persists remainingMs', () => {
+test('Phase 1c E2E: Lobby -> Mahjong unlimited reaction, visibilitychange/CHAT_CHANGED pause, and uninterrupted ST generation', () => {
   const clock = createFakeClock(20_000);
   const backend = createMemoryStorage();
   const rxState = makePlayerReactionState();
@@ -436,11 +436,18 @@ test('Phase 1c E2E: Lobby -> Mahjong reaction & AI turn pause via visibilitychan
     assert.equal(h.cleanup.__test.getActiveGameId(), 'mahjong');
     assert.ok(h.getMahjongRoot().innerHTML.includes('data-role="reaction-bar"'));
 
-    // Advance 2500ms into 8000ms reaction window -> remainingMs should become 5500
-    clock.advance(2500);
+    // ST generation must NOT interrupt or show "仍要继续" while playing during chat generation
+    h.stEvents.emit('GENERATION_STARTED');
+    assert.equal(h.cleanup.__test.isPaused(), false);
+    assert.equal(h.cleanup.__test.getPauseBannerHidden(), true);
+    assert.deepEqual(h.cleanup.__test.getExternalLocks(), []);
+
+    // Even after 60s, player reaction window must NEVER auto-pass
+    clock.advance(60_000);
+    assert.equal(h.cleanup.__test.getGameData('mahjong').phase, 'awaiting_reaction');
 
     // 1. Real browser background switch fires visibilitychange(hidden) + blur + pagehide together.
-    //    Must pause with lock origin & flush remainingMs=5500 to backend, and auto-resume upon return.
+    //    Must pause with lock origin & flush state to backend, and auto-resume upon return.
     h.doc.hidden = true;
     h.doc._focused = false;
     h.doc.dispatch('visibilitychange');
@@ -449,7 +456,7 @@ test('Phase 1c E2E: Lobby -> Mahjong reaction & AI turn pause via visibilitychan
     assert.equal(h.cleanup.__test.isPaused(), true);
     assert.equal(h.cleanup.__test.isSchedulerPaused(), true);
     const persisted = JSON.parse(backend.getItem(STORAGE_KEY));
-    assert.equal(persisted.games.mahjong.pendingReaction.remainingMs, 5500);
+    assert.equal(persisted.games.mahjong.phase, 'awaiting_reaction');
 
     // Return to foreground (pageshow + visibilitychange(visible) + focus) -> must AUTO-RESUME cleanly (P1 #1 regression)
     h.win.dispatch('pageshow');
@@ -460,45 +467,17 @@ test('Phase 1c E2E: Lobby -> Mahjong reaction & AI turn pause via visibilitychan
     assert.equal(h.cleanup.__test.isPaused(), false, 'Returning from hidden+blur+pagehide must auto-resume');
     assert.equal(h.cleanup.__test.getPauseBannerHidden(), true);
 
-    // Also test WebView quirk: blur + hidden, then return fires visibilitychange(visible) with hasFocus()=true without focus event
-    clock.advance(500); // remainingMs now 5000
-    h.win.dispatch('blur');
-    h.doc.hidden = true;
-    h.doc._focused = false;
-    h.doc.dispatch('visibilitychange');
-    assert.equal(h.cleanup.__test.isPaused(), true);
-
-    // 2. Stack ST GENERATION_STARTED lock while hidden, then return page to foreground
-    h.stEvents.emit('GENERATION_STARTED');
-    h.doc.hidden = false;
-    h.doc._focused = true;
-    h.doc.dispatch('visibilitychange');
-    // Must STILL be paused because st_generating lock is active (page_hidden/window_blur already cleared)
-    assert.equal(h.cleanup.__test.isPaused(), true);
-    assert.deepEqual(h.cleanup.__test.getExternalLocks(), ['st_generating']);
-
-    // Advancing 15s while paused must NOT time out the reaction window
-    clock.advance(15_000);
-    assert.equal(h.cleanup.__test.getGameData('mahjong').phase, 'awaiting_reaction');
-
-    // 3. ST GENERATION_ENDED clears final lock -> auto-resumes with 5000ms left
-    h.stEvents.emit('GENERATION_ENDED');
-    assert.equal(h.cleanup.__test.isPaused(), false);
-    assert.equal(h.cleanup.__test.getPauseBannerHidden(), true);
-
-    clock.advance(4999);
-    assert.equal(h.cleanup.__test.getGameData('mahjong').phase, 'awaiting_reaction');
-    clock.advance(1);
-    const afterTimeout = h.cleanup.__test.getGameData('mahjong');
-    assert.equal(afterTimeout.phase, 'playing');
-    assert.equal(afterTimeout.currentTurn, 0);
-    assert.equal(afterTimeout.hands[0].length, 14);
-    assertTileConservation(afterTimeout);
-
-    // 4. AI turn pause & resume: player discards a tile that triggers no reaction -> AI seat 1 turn (200ms delay)
-    // Choose a tile seat 1..3 cannot hu/pong/chi: discard last tile 东/南 via 2-tap
+    // Player manually clicks Pass -> advances to seat 0 draw
     const mjRoot = h.getMahjongRoot();
-    const southIdx = afterTimeout.hands[0].indexOf(tilesFromCodes('南')[0]);
+    mjRoot.clickButton({ act: 'rx-pass' });
+    const afterPass = h.cleanup.__test.getGameData('mahjong');
+    assert.equal(afterPass.phase, 'playing');
+    assert.equal(afterPass.currentTurn, 0);
+    assert.equal(afterPass.hands[0].length, 14);
+    assertTileConservation(afterPass);
+
+    // 2. AI turn pause & resume via CHAT_CHANGED (no "仍要继续" button, clean "继续" button)
+    const southIdx = afterPass.hands[0].indexOf(tilesFromCodes('南')[0]);
     assert.ok(southIdx >= 0);
     mjRoot.clickButton({ act: 'tile-tap', tileIdx: String(southIdx) });
     mjRoot.clickButton({ act: 'tile-tap', tileIdx: String(southIdx) });
@@ -506,16 +485,18 @@ test('Phase 1c E2E: Lobby -> Mahjong reaction & AI turn pause via visibilitychan
     assert.equal(aiTurnState.phase, 'playing');
     assert.equal(aiTurnState.currentTurn, 1);
 
-    // Advance 120ms (of 200ms AI delay), then pause via ST generation lock
+    // Advance 120ms (of 200ms AI delay), then pause via CHAT_CHANGED
     clock.advance(120);
-    h.stEvents.emit('GENERATION_STARTED');
+    h.stEvents.emit('CHAT_CHANGED');
     assert.equal(h.cleanup.__test.isPaused(), true);
+    assert.equal(h.rootEl.querySelector('.spa-pause-banner').innerHTML.includes('仍要继续'), false);
     clock.advance(5000);
     // AI must NOT have acted while paused
     assert.equal(h.cleanup.__test.getGameData('mahjong').currentTurn, 1);
 
-    // Resume -> remaining 80ms fires AI turn
-    h.stEvents.emit('GENERATION_ENDED');
+    // Click "继续" -> remaining 80ms fires AI turn
+    h.clickShellAct('resume');
+    assert.equal(h.cleanup.__test.isPaused(), false);
     clock.advance(79);
     assert.equal(h.cleanup.__test.getGameData('mahjong').currentTurn, 1);
     clock.advance(1);
@@ -529,7 +510,7 @@ test('Phase 1c E2E: Lobby -> Mahjong reaction & AI turn pause via visibilitychan
   }
 });
 
-test('Phase 1c E2E: Export/Import JSON preserves live remainingMs, rejects corrupted saves with rollback, and recovers from bad local save', () => {
+test('Phase 1c E2E: Export/Import JSON preserves awaiting_reaction, rejects corrupted saves with rollback, and recovers from bad local save', () => {
   const clock = createFakeClock(30_000);
   const backend = createMemoryStorage();
   const rxState = makePlayerReactionState();
@@ -549,14 +530,14 @@ test('Phase 1c E2E: Export/Import JSON preserves live remainingMs, rejects corru
     h.cleanup.__test.openArcade();
     h.clickLobbyLaunch('mahjong');
 
-    // Advance 3200ms (without pausing) -> exportSaveText must flush live remainingMs=4800
+    // Advance 3200ms -> reaction window stays open, exportSaveText captures full awaiting_reaction state
     clock.advance(3200);
     const exportedText = h.cleanup.__test.exportSaveText();
     const exportedObj = JSON.parse(exportedText);
-    assert.equal(exportedObj.games.mahjong.pendingReaction.remainingMs, 4800);
+    assert.equal(exportedObj.games.mahjong.phase, 'awaiting_reaction');
 
-    // Let current game time out and move forward so live state diverges from export snapshot
-    clock.advance(4800);
+    // Player clicks Pass so live state diverges from export snapshot
+    h.getMahjongRoot().clickButton({ act: 'rx-pass' });
     const diverged = h.cleanup.__test.getGameData('mahjong');
     assert.equal(diverged.phase, 'playing');
     assert.equal(diverged.currentTurn, 0);
@@ -595,14 +576,13 @@ test('Phase 1c E2E: Export/Import JSON preserves live remainingMs, rejects corru
       JSON.stringify(JSON.parse(rawBeforeFailedImports).games),
     );
 
-    // 4. Valid exported JSON restores exact awaiting_reaction state with remainingMs=4800
+    // 4. Valid exported JSON restores exact awaiting_reaction state and never auto-times out
     h.cleanup.__test.applyImportSaveText(exportedText);
     const restored = h.cleanup.__test.getGameData('mahjong');
     assert.equal(restored.phase, 'awaiting_reaction');
-    assert.equal(restored.pendingReaction.remainingMs, 4800);
-    clock.advance(4799);
+    clock.advance(20_000);
     assert.equal(h.cleanup.__test.getGameData('mahjong').phase, 'awaiting_reaction');
-    clock.advance(1);
+    h.getMahjongRoot().clickButton({ act: 'rx-pass' });
     assert.equal(h.cleanup.__test.getGameData('mahjong').phase, 'playing');
 
     h.assertCleanTeardown();
@@ -800,10 +780,10 @@ test('Phase 1c E2E: Drawer leftHanded toggle via real DOM change event updates l
     assert.equal(h.cleanup.__test.getPrefs().leftHanded, false);
     assert.equal(h.getMahjongRoot().classList.contains('spa-mj-left-handed'), false);
 
-    // Reaction timer kept ticking continuously (3000 + 1000 = 4000ms elapsed, 4000ms left)
-    clock.advance(3999);
+    // Reaction window stays open without timeout; player clicking Pass resolves cleanly
+    clock.advance(12000);
     assert.equal(h.cleanup.__test.getGameData('mahjong').phase, 'awaiting_reaction');
-    clock.advance(1);
+    h.getMahjongRoot().clickButton({ act: 'rx-pass' });
     assert.equal(h.cleanup.__test.getGameData('mahjong').phase, 'playing');
 
     h.assertCleanTeardown();
