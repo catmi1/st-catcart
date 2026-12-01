@@ -8,30 +8,29 @@
 
 const SHELL_ICONS = {
   gamepad: `
-    <rect x="2.6" y="7" width="18.8" height="10" rx="5"/>
-    <path d="M7.6 10.1v3.8M5.7 12h3.8"/>
-    <circle cx="14.5" cy="12" r="1.05" fill="currentColor" stroke="none"/>
-    <circle cx="17.2" cy="12" r="1.05" fill="currentColor" stroke="none"/>
+    <rect x="2.5" y="6.5" width="19" height="11" rx="5.5"/>
+    <path d="M7.5 10v4M5.5 12h4"/>
+    <circle cx="15.6" cy="11" r="1" fill="currentColor" stroke="none"/>
+    <circle cx="17.8" cy="13" r="1" fill="currentColor" stroke="none"/>
   `,
   back: `
     <path d="M20 12H4.8"/>
     <path d="m11 18.2-6.2-6.2L11 5.8"/>
   `,
   soundOn: `
-    <path d="M4 9.2h3.1L11.5 5v14L7.1 14.8H4z"/>
-    <path d="M15 9.2a4 4 0 0 1 0 5.6"/>
-    <path d="M17.8 6.4a8 8 0 0 1 0 11.2"/>
+    <path d="M12.2 16.5V5.2l5.4 2.1"/>
+    <circle cx="9.3" cy="16.5" r="2.9" fill="currentColor" stroke="none"/>
   `,
   soundOff: `
-    <path d="M4 9.2h3.1L11.5 5v14L7.1 14.8H4z"/>
-    <path d="m15.4 9.4 5.2 5.2M20.6 9.4l-5.2 5.2"/>
+    <path d="M12.2 16.5V5.2l5.4 2.1"/>
+    <circle cx="9.3" cy="16.5" r="2.9" fill="currentColor" stroke="none"/>
+    <path d="M5 5l14 14"/>
   `,
   settings: `
-    <circle cx="12" cy="12" r="3.1"/>
-    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+    <path d="M4.5 7h15M4.5 12h15M4.5 17h15"/>
   `,
   close: `
-    <path d="m6 6 12 12M18 6 6 18"/>
+    <path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/>
   `,
   sun: `
     <circle cx="12" cy="12" r="4"/>
@@ -39,6 +38,13 @@ const SHELL_ICONS = {
   `,
   moon: `
     <path d="M20.6 14.2A8.6 8.6 0 0 1 9.8 3.4a8.6 8.6 0 1 0 10.8 10.8Z"/>
+  `,
+  paw: `
+    <circle cx="5.2" cy="11.2" r="2.1" fill="currentColor" stroke="none"/>
+    <circle cx="9.3" cy="7.4" r="2.15" fill="currentColor" stroke="none"/>
+    <circle cx="14.7" cy="7.4" r="2.15" fill="currentColor" stroke="none"/>
+    <circle cx="18.8" cy="11.2" r="2.1" fill="currentColor" stroke="none"/>
+    <path d="M12 11.8c-2.9 0-5.4 2.2-5.4 4.8 0 1.8 1.5 3.1 3.2 3.1 1 0 1.6-.4 2.2-.4s1.2.4 2.2.4c1.7 0 3.2-1.3 3.2-3.1 0-2.6-2.5-4.8-5.4-4.8Z" fill="currentColor" stroke="none"/>
   `,
   mine: `
     <circle cx="12" cy="12" r="5.2"/>

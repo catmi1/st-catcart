@@ -1614,6 +1614,7 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     const drawerEl = rootEl.querySelector('.spa-drawer');
     const settingsBlock = globalThis.document.getElementById('spa-st-settings-block');
     const themeSel = settingsBlock.querySelector('#spa-st-theme-select');
+    const headerThemeBtn = rootEl.querySelector('.spa-header-theme-btn');
     const clickShellAct = (act, dataset = {}) => {
       const btn = {
         dataset: { shellAct: act, ...dataset },
@@ -1622,15 +1623,17 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
       backdropEl.dispatch('click', { target: btn });
     };
     const assertThemeToggle = (label, iconRe) => {
-      const toggle = bodyEl.innerHTML.match(/<button[^>]*data-shell-act="cycle-theme"[\s\S]*?<\/button>/)?.[0] || '';
-      assert.ok(toggle, 'Lobby renders the theme toggle button');
-      assert.match(toggle, new RegExp(`aria-label="${label}"`));
-      assert.match(toggle, new RegExp(`title="${label}"`));
-      assert.match(toggle, /<span class="spa-lobby-theme-icon"><svg /);
-      assert.match(toggle, iconRe);
-      assert.equal(toggle.includes('切白天'), false, 'Theme toggle has no visible 切白天 text');
-      assert.equal(toggle.includes('切黑夜'), false, 'Theme toggle has no visible 切黑夜 text');
-      assert.equal(toggle.replace(/<[^>]*>/g, '').trim(), '', 'Theme toggle is icon-only');
+      const headerRight = rootEl.innerHTML.match(/<div class="spa-header-right">([\s\S]*?)<\/div>/)?.[1] || '';
+      assert.match(headerRight, /class="spa-icon-btn spa-header-theme-btn" data-shell-act="cycle-theme"/, 'Theme toggle lives in the header action cluster');
+      assert.match(headerRight, /aria-label="切换白天黑夜模式"/, 'Header theme button has a static fallback label');
+      assert.match(headerThemeBtn.innerHTML, /<svg /);
+      assert.match(headerThemeBtn.innerHTML, iconRe);
+      assert.equal(headerThemeBtn.title, label, 'Header theme button title follows the resolved mode');
+      assert.equal(headerThemeBtn.ariaLabel, label, 'Header theme button aria-label follows the resolved mode');
+      assert.equal(headerThemeBtn.innerHTML.replace(/<[^>]*>/g, '').trim(), '', 'Header theme toggle is icon-only');
+      assert.equal(bodyEl.innerHTML.includes('data-shell-act="cycle-theme"'), false, 'Lobby no longer owns a theme toggle');
+      assert.equal(bodyEl.innerHTML.includes('spa-lobby-bar'), false, 'Legacy lobby top bar is removed');
+      assert.ok(settingsBlock.innerHTML.includes('style="width:auto;min-width:112px;margin:0;padding:4px 28px 4px 10px;"'), 'ST theme select reserves 28px for its arrow');
     };
 
     // 1. Clean ST accordion title (no version suffix) & migrated 'tavern' -> fallback to OS light when unstyled
@@ -1642,7 +1645,7 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     assert.equal(rootEl.classList.contains('spa-theme-light'), true);
     assert.equal(mqlListeners.size, 1);
 
-    // 1b. Host Tavern dark/light skin sampling (--SmartThemeBlurTintColor & --SmartThemeBodyColor)
+    // 1b. Host Tavern dark/light skin + SmartTheme quote/border sampling
     let mockHostStyle = {
       bg: 'rgba(27, 25, 38, 0.92)',
       smartBg: 'rgba(27, 25, 38, 0.88)',
@@ -1661,22 +1664,10 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
         if (prop === '--SmartThemeBodyColor') return mockHostStyle.smartText;
         if (prop === '--SmartThemeBorderColor') return mockHostStyle.smartBorder;
         if (prop === '--SmartThemeQuoteColor') return mockHostStyle.smartAccent;
+        if (prop === '--SmartThemeEmColor') return mockHostStyle.smartEm || '';
         return '';
       },
     });
-    cleanup.__test.openArcade();
-    assert.equal(cleanup.__test.getThemeMode(), 'dark', 'Dark host skin overrides OS light in tavern mode');
-    assert.ok(rootEl.style['--spa-bg'] || rootEl.style.getPropertyValue?.('--spa-bg'), 'Tavern mode injects derived host CSS tokens');
-    mockHostStyle = {
-      bg: 'rgb(246, 240, 228)',
-      smartBg: 'rgb(246, 240, 228)',
-      smartText: 'rgb(58, 41, 26)',
-      smartAccent: 'rgb(180, 83, 9)',
-      smartBorder: 'rgba(120, 82, 48, 0.22)',
-    };
-    cleanup.__test.closeArcade();
-    cleanup.__test.openArcade();
-    assert.equal(cleanup.__test.getThemeMode(), 'light', 'Switching host skin updates resolved tavern theme on open');
     const parseRgb = (s) => {
       const m = String(s).match(/rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/);
       return m ? { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]) } : null;
@@ -1693,6 +1684,30 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
       const lb = wcagLum(b);
       return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
     };
+    const assertAccentContrast = (label) => {
+      const accentBg = parseRgb(rootEl.style['--spa-accent']);
+      const accentFg = parseRgb(rootEl.style['--spa-accent-fg']);
+      assert.ok(accentBg && accentFg, `${label} injects --spa-accent/--spa-accent-fg`);
+      assert.ok(cr(accentBg, accentFg) >= 4.5, `${label} accent text meets 4.5:1 WCAG contrast`);
+      return { accentBg, accentFg };
+    };
+
+    cleanup.__test.openArcade();
+    assert.equal(cleanup.__test.getThemeMode(), 'dark', 'Dark host skin overrides OS light in tavern mode');
+    assert.ok(rootEl.style['--spa-bg'] || rootEl.style.getPropertyValue?.('--spa-bg'), 'Tavern mode injects derived host CSS tokens');
+    const darkAccent = assertAccentContrast('Dark purple Tavern');
+    assert.ok(darkAccent.accentBg.b - darkAccent.accentBg.r >= 50, 'Dark Tavern accent comes from the violet SmartTheme quote colour');
+
+    mockHostStyle = {
+      bg: 'rgb(246, 240, 228)',
+      smartBg: 'rgb(246, 240, 228)',
+      smartText: 'rgb(58, 41, 26)',
+      smartAccent: 'rgb(180, 83, 9)',
+      smartBorder: 'rgba(120, 82, 48, 0.22)',
+    };
+    cleanup.__test.closeArcade();
+    cleanup.__test.openArcade();
+    assert.equal(cleanup.__test.getThemeMode(), 'light', 'Switching host skin updates resolved tavern theme on open');
     const lightMuted = parseRgb(rootEl.style['--spa-muted']);
     const lightSurface = parseRgb(rootEl.style['--spa-surface']);
     const lightSurface2 = parseRgb(rootEl.style['--spa-surface-2']);
@@ -1700,26 +1715,34 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     assert.ok(lightMuted && lightSurface2 && cr(lightMuted, lightSurface2) >= 4.5, 'Tavern light --spa-muted must meet 4.5:1 WCAG contrast on surface2');
     assert.ok(lightSurface && lightBg && lightSurface.r !== lightBg.r, 'Tavern light surface stays distinct from the shell');
     assert.match(rootEl.style['--spa-border'], /^rgb\(\d+, \d+, \d+\)$/, 'Tavern border is a clean solid cartridge edge, not a translucent host tint');
-    assert.equal(rootEl.style['--spa-accent'], undefined, 'Tavern follow must never copy the host quote colour onto the cartridge accent');
-    assert.equal(rootEl.style['--spa-accent-fg'], undefined, 'Tavern follow keeps the CSS-defined accent foreground');
+    const lightAccent = assertAccentContrast('Light amber Tavern');
+    assert.equal(lightAccent.accentFg.r, 255, 'Light amber accent uses white text when it wins on contrast');
 
-    // Even a bright amber host quote colour must never leak into the cartridge buttons.
+    // Even a bright amber host quote colour must drive the cartridge buttons.
     mockHostStyle.smartAccent = 'rgb(245, 158, 11)';
     cleanup.__test.closeArcade();
     cleanup.__test.openArcade();
-    assert.equal(rootEl.style['--spa-accent'], undefined);
-    assert.equal(rootEl.style['--spa-accent-fg'], undefined);
+    const brightAccent = assertAccentContrast('Bright amber Tavern');
+    assert.ok(brightAccent.accentFg.r < 80, 'Bright amber accent switches to the dark ink foreground');
 
-    // Low-contrast accents likewise leave no stale inline overrides behind.
+    // A near-yellow accent keeps the ink foreground and stays readable.
     mockHostStyle.smartAccent = 'rgb(250, 204, 21)';
     cleanup.__test.closeArcade();
     cleanup.__test.openArcade();
-    assert.equal(rootEl.style['--spa-accent'], undefined);
-    assert.equal(rootEl.style['--spa-accent-fg'], undefined);
+    const yellowAccent = assertAccentContrast('Yellow Tavern');
+    assert.ok(yellowAccent.accentFg.r < 80, 'Yellow accent is paired with dark ink, never white');
+
+    // When a skin omits --SmartThemeQuoteColor, --SmartThemeEmColor is the fallback accent.
+    mockHostStyle.smartAccent = '';
+    mockHostStyle.smartEm = 'rgb(14, 165, 233)';
+    cleanup.__test.closeArcade();
+    cleanup.__test.openArcade();
+    const emAccent = assertAccentContrast('Emphasis-colour Tavern');
+    assert.ok(emAccent.accentBg.b - emAccent.accentBg.r >= 30, 'Emphasis colour drives the accent when quote colour is absent');
 
     // 1c. Purple Tavern skin: the host tint must survive in --spa-bg instead of
-    // being washed back to the neutral cartridge black, while the host border
-    // becomes a real opaque cartridge edge and the quote colour stays ignored.
+    // being washed back to the neutral cartridge black, while the quote colour
+    // now drives the accent buttons and border tokens.
     mockHostStyle = {
       bg: 'rgb(19, 19, 22)',
       smartBg: 'rgba(38, 30, 62, 0.9)',
@@ -1745,6 +1768,7 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     assert.ok(purpleSurface && purpleSurface2, 'Purple Tavern injects both surface layers');
     assert.ok(purpleSurface.r !== purpleBg.r || purpleSurface.g !== purpleBg.g || purpleSurface.b !== purpleBg.b, 'Purple surface stays distinct from the shell');
     assert.ok(purpleSurface2.r !== purpleBg.r || purpleSurface2.g !== purpleBg.g || purpleSurface2.b !== purpleBg.b, 'Purple surface-2 stays distinct from the shell');
+    assert.ok(wcagLum(purpleSurface2) > wcagLum(purpleSurface) && wcagLum(purpleSurface) > wcagLum(purpleBg), 'Dark purple surface layers keep a clear brightness hierarchy');
     const purpleMuted = parseRgb(rootEl.style['--spa-muted']);
     assert.ok(purpleMuted && cr(purpleMuted, purpleSurface2) >= 4.5, 'Purple Tavern muted text keeps 4.5:1 WCAG contrast on surface-2');
     const purpleBorder = parseRgb(rootEl.style['--spa-border']);
@@ -1752,20 +1776,69 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     assert.ok(purpleBorder.b - purpleBorder.r >= 20, `--spa-border carries the violet host border hue (got ${rootEl.style['--spa-border']})`);
     assert.ok(cr(purpleBorder, purpleBg) >= 1.45, 'Purple Tavern border stays visible against the shell');
     assert.match(rootEl.style['--spa-border'], /^rgb\(\d+, \d+, \d+\)$/, 'Tavern purple border stays opaque');
+    const purpleAccent = assertAccentContrast('Purple Tavern');
+    assert.ok(purpleAccent.accentBg.b > purpleAccent.accentBg.r, 'Purple host quote colour drives --spa-accent');
+    assert.match(rootEl.style['--spa-accent-border'], /^rgb\(\d+, \d+, \d+\)$/, 'Tavern injects a solid accent border');
+    assert.match(rootEl.style['--spa-shadow-accent'], /^0 2px 0 rgb\(\d+, \d+, \d+\)$/, 'Tavern injects an accent button shadow');
+    assert.match(rootEl.style['--spa-call-bg'], /^rgba\(\d+, \d+, \d+, 0\.\d+\)$/, 'Tavern call background derives from the accent');
+    assert.match(rootEl.style['--spa-call-border'], /^rgba\(\d+, \d+, \d+, 0\.\d+\)$/, 'Tavern call border derives from the accent');
     assert.ok(rootEl.style['--spa-border-muted'], 'Tavern injects --spa-border-muted');
     assert.ok(rootEl.style['--spa-divider'], 'Tavern injects --spa-divider');
     assert.ok(rootEl.style['--spa-river-bg'], 'Tavern injects --spa-river-bg');
     assert.ok(rootEl.style['--spa-river-border'], 'Tavern injects --spa-river-border');
+    assert.ok(rootEl.style['--spa-gold'], 'Tavern injects an accent-derived --spa-gold');
+    assert.ok(cr(parseRgb(rootEl.style['--spa-gold']), purpleSurface2) >= 4.5, 'Tavern gold title colour stays readable on surface-2');
+    assert.ok(rootEl.style['--spa-fab-bg'], 'Tavern injects --spa-fab-bg');
     assert.ok(rootEl.style['--spa-fab-border'], 'Tavern injects --spa-fab-border');
-    assert.ok(rootEl.style['--spa-fab-ring'], 'Tavern injects --spa-fab-ring');
-    assert.equal(rootEl.style['--spa-accent'], undefined, 'Purple host quote colour still never leaks into --spa-accent');
-    assert.equal(rootEl.style['--spa-accent-fg'], undefined, 'Purple host quote colour still never leaks into --spa-accent-fg');
-    delete globalThis.window.getComputedStyle;
+    assert.ok(rootEl.style['--spa-fab-fg'], 'Tavern injects --spa-fab-fg');
+    assert.ok(cr(parseRgb(rootEl.style['--spa-fab-fg']), parseRgb(rootEl.style['--spa-fab-bg'])) >= 3, 'Tavern FAB icon keeps 3:1 contrast on its face');
+
+    // Low-saturation dark host pages still pick up the SmartTheme accent hue.
+    mockHostStyle = {
+      bg: 'rgb(40, 40, 44)',
+      smartBg: 'rgba(40, 40, 44, 0.92)',
+      smartText: 'rgb(236, 232, 246)',
+      smartAccent: 'rgb(155, 110, 255)',
+      smartBorder: 'rgba(126, 96, 196, 0.55)',
+    };
     cleanup.__test.closeArcade();
-    clickShellAct('set-theme', { themeVal: 'auto' });
-    for (const key of ['--spa-border-muted', '--spa-divider', '--spa-river-bg', '--spa-river-border', '--spa-fab-border', '--spa-fab-ring']) {
-      assert.equal(rootEl.style[key], undefined, `Leaving tavern mode clears ${key}`);
+    cleanup.__test.openArcade();
+    const lowSatBg = parseRgb(rootEl.style['--spa-bg']);
+    assert.ok(lowSatBg && lowSatBg.b - lowSatBg.r >= 8, 'Neutral dark host shell inherits a visible quote-colour cast');
+    assertAccentContrast('Low-saturation dark Tavern');
+
+    // Light violet host skins also retain the host hue in shell and border.
+    mockHostStyle = {
+      bg: 'rgb(246, 242, 252)',
+      smartBg: 'rgb(246, 242, 252)',
+      smartText: 'rgb(45, 38, 60)',
+      smartAccent: 'rgb(124, 58, 237)',
+      smartBorder: 'rgba(124, 58, 237, 0.30)',
+    };
+    cleanup.__test.closeArcade();
+    cleanup.__test.openArcade();
+    assert.equal(cleanup.__test.getThemeMode(), 'light', 'Light purple host remains a light cartridge shell');
+    const lightPurpleBg = parseRgb(rootEl.style['--spa-bg']);
+    const lightPurpleBorder = parseRgb(rootEl.style['--spa-border']);
+    assert.ok(lightPurpleBg && lightPurpleBg.b - lightPurpleBg.r >= 8, 'Light purple --spa-bg keeps its host hue');
+    assert.ok(lightPurpleBorder && lightPurpleBorder.b - lightPurpleBorder.r >= 20, 'Light purple --spa-border keeps its host hue');
+    assertAccentContrast('Light purple Tavern');
+
+    delete globalThis.window.getComputedStyle;
+    const tavernThemeKeys = [
+      '--spa-bg', '--spa-surface', '--spa-surface-2', '--spa-border', '--spa-border-muted',
+      '--spa-divider', '--spa-river-bg', '--spa-river-border', '--spa-text', '--spa-muted',
+      '--spa-accent', '--spa-accent-fg', '--spa-accent-border', '--spa-shadow-accent',
+      '--spa-gold', '--spa-call-bg', '--spa-call-border', '--spa-fab-bg', '--spa-fab-border',
+      '--spa-fab-fg',
+    ];
+    for (const themeVal of ['auto', 'dark', 'light']) {
+      clickShellAct('set-theme', { themeVal });
+      for (const key of tavernThemeKeys) {
+        assert.equal(rootEl.style[key], undefined, `Leaving tavern mode for ${themeVal} clears ${key}`);
+      }
     }
+    clickShellAct('set-theme', { themeVal: 'auto' });
 
     // 2. OS theme change updates resolved mode live while in 'auto'
     osLight = false;
@@ -1773,14 +1846,15 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     assert.equal(cleanup.__test.getThemeMode(), 'dark');
     assert.equal(rootEl.classList.contains('spa-theme-dark'), true);
 
-    // 3. Lobby quick toggle & Drawer open in lobby (must keep drawer open when changing theme)
+    // 3. Header quick toggle & Drawer open in lobby (must keep drawer open when changing theme)
     cleanup.__test.openArcade();
-    assert.ok(bodyEl.innerHTML.includes('data-shell-act="cycle-theme"'));
     assertThemeToggle('切换白天模式', /M12 2\.4v2\.2/);
+    const sunMarkup = headerThemeBtn.innerHTML;
     clickShellAct('cycle-theme');
     assert.equal(cleanup.__test.getPrefs().theme, 'light');
     assert.equal(cleanup.__test.getThemeMode(), 'light');
     assertThemeToggle('切换黑夜模式', /M20\.6 14\.2/);
+    assert.notEqual(headerThemeBtn.innerHTML, sunMarkup, 'Theme icon swaps from sun to moon after toggling');
     assert.equal(themeSel.value, 'light');
 
     clickShellAct('data');
@@ -2252,9 +2326,17 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
     });
 
     const rootEl = globalThis.document.getElementById('spa-root');
+    const headerThemeBtn = rootEl.querySelector('.spa-header-theme-btn');
     const muteBtn = rootEl.querySelector('[data-shell-act="mute"]');
     const titleEl = rootEl.querySelector('.spa-title');
-    assert.match(rootEl.innerHTML, /class="spa-fab"[^>]*><svg /, 'A1 FAB renders the gamepad SVG');
+    const paw24 = iconSvg('paw', { size: 24 });
+    assert.match(paw24, /^<svg [^>]*viewBox="0 0 24 24"/);
+    assert.equal((paw24.match(/<circle /g) || []).length, 4, 'Paw icon uses four round toe pads');
+    assert.match(paw24, /<path d="M12 11\.8c-2\.9 0-5\.4 2\.2-5\.4 4\.8[^"]*" fill="currentColor" stroke="none"\/>/, 'Paw keeps one broad three-lobed palm pad');
+    assert.equal(paw24.includes('<ellipse '), false, 'Paw pads are round, never elongated ellipses');
+    assert.match(rootEl.innerHTML, /class="spa-fab"[^>]*><svg [^>]*width="26" height="26"[^>]*stroke-width="2\.1"/, 'A1 FAB renders the gamepad SVG at 26px');
+    assert.match(rootEl.innerHTML, /data-shell-act="back"[^>]*><svg [^>]*width="15" height="15"[^>]*stroke-width="2\.1"/, 'Header back icon is a compact 15px glyph');
+    assert.match(rootEl.innerHTML, /data-shell-act="close"[^>]*><svg [^>]*width="15" height="15"[^>]*stroke-width="2\.2"/, 'Header close icon is a compact 15px glyph');
     assert.match(rootEl.innerHTML, /spa-title-led/);
     assert.equal(emojiRe.test(rootEl.innerHTML), false, 'Shell chrome markup is entirely emoji-free');
     assert.equal(rootEl.innerHTML.includes('⚙'), false);
@@ -2262,11 +2344,17 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
     assert.equal(rootEl.innerHTML.includes('←'), false);
     assert.match(rootEl.innerHTML, /data-shell-act="data"/);
     assert.match(rootEl.innerHTML, /spa-gear-icon/);
+    assert.match(rootEl.innerHTML, /data-shell-act="data"[^>]*><svg [^>]*width="15" height="15"[^>]*stroke-width="2\.2"/, 'Settings is a 15px triple-line glyph');
     assert.match(rootEl.innerHTML, /data-shell-act="close"[^>]*><svg /);
+    assert.match(rootEl.innerHTML, /class="spa-icon-btn spa-header-theme-btn" data-shell-act="cycle-theme" aria-label="切换白天黑夜模式"/);
+    assert.match(rootEl.innerHTML, /<div class="spa-header-right">\s*<button[^>]*data-shell-act="cycle-theme"[\s\S]*?data-shell-act="mute"[\s\S]*?data-shell-act="data"[\s\S]*?data-shell-act="close"/, 'Theme toggle sits leftmost in the header action cluster');
 
     cleanup.__test.openArcade();
     assert.match(muteBtn.innerHTML, /<svg /, 'Mute button is an SVG icon');
     assert.equal(muteBtn.innerHTML.includes('🔊'), false);
+    assert.match(headerThemeBtn.innerHTML, /M12 2\.4v2\.2/, 'Header theme button shows the sun in dark mode');
+    assert.equal(headerThemeBtn.title, '切换白天模式');
+    assert.equal(headerThemeBtn.ariaLabel, '切换白天模式');
 
     const bodyEl = rootEl.querySelector('.spa-body');
     for (const id of ['mahjong', '2048', 'minesweeper', 'freecell']) {
@@ -2276,15 +2364,18 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
       assert.equal(bodyEl.innerHTML.includes(emoji), false, `Lobby must not render ${emoji}`);
     }
     assert.match(bodyEl.innerHTML, /class="spa-game-badge-svg"/);
-    const themeToggle = bodyEl.innerHTML.match(/<button[^>]*data-shell-act="cycle-theme"[\s\S]*?<\/button>/)?.[0] || '';
-    assert.ok(themeToggle, 'Lobby renders the theme toggle button');
-    assert.match(themeToggle, /<span class="spa-lobby-theme-icon"><svg /);
-    assert.match(themeToggle, /aria-label="切换白天模式"/);
-    assert.match(themeToggle, /title="切换白天模式"/);
-    assert.match(themeToggle, /M12 2\.4v2\.2/, 'Dark theme shows a sun icon');
-    assert.equal(themeToggle.includes('切白天'), false, 'Theme toggle has no visible 切白天 text');
-    assert.equal(themeToggle.includes('切黑夜'), false, 'Theme toggle has no visible 切黑夜 text');
-    assert.equal(themeToggle.replace(/<[^>]*>/g, '').trim(), '', 'Theme toggle is icon-only');
+    assert.equal(bodyEl.innerHTML.includes('data-shell-act="cycle-theme"'), false, 'Lobby no longer owns a theme toggle');
+    assert.match(bodyEl.innerHTML, /class="spa-lobby-section-label"><svg [^>]*viewBox="0 0 24 24"[\s\S]*?<span>卡带库 · CATCART<\/span><span class="spa-lobby-count">4 款可插卡<\/span>/, 'Lobby title uses the paw icon and CATCART wordmark');
+    assert.ok(bodyEl.innerHTML.includes('data-launch-game="mahjong"'), 'Cartridge cards keep their launch data attributes');
+    assert.match(bodyEl.innerHTML, /data-launch-game="mahjong" data-game-badge="mahjong">\s*<span class="spa-cart-lip" aria-hidden="true">\s*<span class="spa-cart-grips"><span><\/span><span><\/span><span><\/span><\/span>\s*<span class="spa-cart-code">CAT-01<\/span>/, 'First cartridge card renders the lip, grips and catalogue code');
+    assert.match(bodyEl.innerHTML, /<span class="spa-cart-main">[\s\S]*?<span class="spa-cart-paw-wm" aria-hidden="true"><svg /, 'Cartridge body carries the embossed paw watermark');
+    assert.equal((bodyEl.innerHTML.match(/class="spa-cart-lip"/g) || []).length, 4, 'Every ready cartridge has a lip');
+    assert.equal((bodyEl.innerHTML.match(/class="spa-cart-code">CAT-0[1-4]<\/span>/g) || []).length, 4, 'Each ready cartridge is numbered CAT-01..04');
+    assert.equal(bodyEl.innerHTML.includes(iconSvg('paw', { size: 13 })), true, 'Lobby section title uses the 13px paw icon');
+    assert.equal(bodyEl.innerHTML.includes(iconSvg('paw', { size: 18 })), true, 'Cartridge watermark uses the 18px paw icon');
+    assert.match(bodyEl.innerHTML, /class="spa-lobby-footer">\s*<svg [^>]*viewBox="0 0 24 24"[\s\S]*?<span>纯单机本地运行 · 随关随走，进度自动存盘<\/span>/, 'Lobby footer is a paw-flanked retro plaque');
+    assert.equal(bodyEl.innerHTML.includes(iconSvg('paw', { size: 12 })), true, 'Footer uses the 12px paw mark');
+    assert.match(bodyEl.innerHTML, /<span>待上架空卡槽<\/span>/, 'Planned section is titled as empty cartridge slots');
     assert.match(bodyEl.innerHTML, /data-launch-game="monopoly" disabled/);
     assert.match(bodyEl.innerHTML, /class="spa-pill">规划中<\/span>/);
     assert.equal(bodyEl.innerHTML.includes('🎲'), false);
@@ -2295,12 +2386,31 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
 
     const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(css, /\.spa-fab\s*\{[^}]*border:\s*2px solid var\(--spa-fab-border\);[^}]*background:\s*var\(--spa-fab-bg\);[^}]*color:\s*var\(--spa-fab-fg\);[^}]*box-shadow:\s*var\(--spa-fab-shadow\)/);
-    assert.match(css, /\.spa-lobby-theme-btn\s*\{[^}]*width:\s*34px;[^}]*min-width:\s*34px;[^}]*height:\s*34px;[^}]*min-height:\s*34px;[^}]*padding:\s*0;[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*center/, 'Theme toggle is a compact square icon button');
-    assert.match(css, /\.spa-lobby-theme-icon\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*center/, 'Theme icon centers without text baseline offsets');
-    assert.match(css, /\.spa-lobby-theme-icon svg\s*\{\s*display:\s*block/, 'Theme icon SVG is block-level inside its flex wrapper');
+    assert.match(css, /\.spa-header\s*\{[^}]*margin:\s*0 10px;[^}]*padding:\s*9px 0 7px;[^}]*background:\s*var\(--spa-bg\);[^}]*border-bottom:\s*2px solid var\(--spa-divider\)/, 'Header melts into the cartridge body with a full-width divider');
+    assert.match(css, /\.spa-header-right\s*\{\s*gap:\s*5px;/, 'Header action cluster is tightly spaced');
+    assert.match(css, /\.spa-icon-btn\s*\{[^}]*min-width:\s*28px;[^}]*height:\s*26px;[^}]*padding:\s*0 5px;[^}]*border-radius:\s*6px;[^}]*border:\s*2px solid var\(--spa-border\);[^}]*background:\s*var\(--spa-surface-2\);[^}]*color:\s*var\(--spa-gold\);[^}]*box-shadow:\s*var\(--spa-shadow-card\)/, 'Header buttons are compact flat keycaps');
+    assert.equal(css.includes('.spa-header-theme-btn'), false, 'Theme keycap no longer needs a separate colour override');
+    assert.match(css, /\.spa-title-led\s*\{[^}]*box-shadow:\s*0 0 6px var\(--spa-gold\)/, 'Power LED glows softly in the dark shell');
+    assert.match(css, /\.spa-update-dot\s*\{[^}]*top:\s*3px;[^}]*right:\s*3px;[^}]*width:\s*7px;[^}]*height:\s*7px;/, 'Update dot hugs the keycap corner');
+    assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-icon-btn,\s*\.spa-root\.spa-theme-light \.spa-icon-btn\s*\{[^}]*background:\s*var\(--spa-surface\);[^}]*color:\s*var\(--spa-text\);/, 'Light keycaps use the pale cartridge face with ink glyphs');
+    assert.match(css, /\.spa-root:not\(\[data-theme="dark"\]\):not\(\.spa-theme-dark\) \.spa-icon-btn\s*\{[^}]*background:\s*var\(--spa-surface\);[^}]*color:\s*var\(--spa-text\);/, 'OS light fallback keycaps match the explicit light keys');
+    assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-lobby-section-label > svg,[\s\S]{0,420}?color:\s*var\(--spa-accent\)/, 'Light paw mark uses the cartridge theme red');
+    assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-cart-code,[\s\S]{0,420}?color:\s*var\(--spa-accent\)/, 'Light CAT-01 catalogue code uses the cartridge theme red');
+    assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-lobby-footer svg,[\s\S]{0,420}?color:\s*var\(--spa-accent\)/, 'Light footer paw mark uses the cartridge theme red');
+    assert.match(css, /\.spa-root:not\(\[data-theme="dark"\]\):not\(\.spa-theme-dark\) \.spa-cart-code,[\s\S]{0,420}?color:\s*var\(--spa-accent\)/, 'OS light fallback catalogue code is theme red');
+    assert.match(css, /\.spa-game-card\s*\{[^}]*flex-direction:\s*column;[^}]*align-items:\s*stretch;[^}]*padding:\s*0;[^}]*overflow:\s*hidden;/, 'Cartridge cards stack a lip over the cartridge body');
+    assert.match(css, /\.spa-cart-lip\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*space-between;/, 'Cartridge lip lays out grips and code');
+    assert.match(css, /\.spa-cart-grips\s*\{[^}]*display:\s*inline-flex;/, 'Cartridge lip includes grip ridges');
+    assert.match(css, /\.spa-cart-code\s*\{[^}]*color:\s*var\(--spa-gold\);/, 'Catalogue code is a gold detail');
+    assert.match(css, /\.spa-cart-main\s*\{[^}]*position:\s*relative;[^}]*display:\s*flex;/, 'Cartridge body anchors the embossed paw');
+    assert.match(css, /\.spa-cart-paw-wm\s*\{[^}]*position:\s*absolute;[^}]*opacity:\s*0\.24;/, 'Paw watermark is a subtle embossed stamp');
+    assert.match(css, /\.spa-plan-item\s*\{[^}]*border:\s*2px dashed var\(--spa-border-muted\);/, 'Planned slots use dashed empty-cartridge borders');
+    assert.match(css, /\.spa-lobby-footer\s*\{[^}]*display:\s*flex;[^}]*border:\s*1px solid var\(--spa-border-muted\);/, 'Lobby footer renders as a bordered retro plaque');
+    assert.equal(css.includes('.spa-lobby-bar'), false, 'Legacy lobby bar CSS is removed');
+    assert.equal(css.includes('.spa-lobby-tip'), false, 'Legacy lobby tip CSS is removed');
+    assert.equal(css.includes('.spa-lobby-theme'), false, 'Legacy lobby theme toggle CSS is removed');
     assert.match(css, /\.spa-shell\s*\{[^}]*background:\s*var\(--spa-bg\);[^}]*border:\s*2\.5px solid var\(--spa-border\);[^}]*border-radius:\s*14px;[^}]*box-shadow:\s*var\(--spa-shadow-shell\)/);
     assert.match(css, /\.spa-header\s*\{[^}]*border-bottom:\s*2px solid var\(--spa-divider\)/);
-    assert.match(css, /\.spa-icon-btn\s*\{[^}]*border-radius:\s*8px;[^}]*border:\s*2px solid var\(--spa-border\);[^}]*box-shadow:\s*var\(--spa-shadow-card\)/);
     assert.match(css, /\.spa-btn-primary\s*\{[^}]*background:\s*var\(--spa-accent\);[^}]*border:\s*2px solid var\(--spa-accent-border\);[^}]*box-shadow:\s*var\(--spa-shadow-accent\)/);
     assert.match(css, /\.spa-theme-pill\.is-active\s*\{[^}]*background:\s*var\(--spa-accent\);[^}]*border:\s*2px solid var\(--spa-accent-border\)/);
     assert.match(css, /\.spa-game-card\[data-game-badge="mahjong"\] \.spa-game-icon\s*\{[^}]*background:\s*#5b5e3c/);
@@ -2315,29 +2425,57 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
   }
 });
 
-test('v0.6.0 A1 FAB: double-ring chrome and a geometrically centered retro gamepad', () => {
+test('v0.6.2 A1 FAB: single-ring chrome and a diagonally offset retro gamepad', () => {
   const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
 
-  assert.match(
-    css,
-    /\.spa-fab::after\s*\{[^}]*content:\s*"";[^}]*position:\s*absolute;[^}]*inset:\s*3px;[^}]*border-radius:\s*999px;[^}]*border:\s*2px solid var\(--spa-fab-ring\);[^}]*pointer-events:\s*none/,
-    'FAB draws a concentric inner ring with the inset pseudo-element',
-  );
+  assert.equal(css.includes('.spa-fab::after'), false, 'A1 FAB drops the redundant inner ring pseudo-element');
+  assert.equal(css.includes('--spa-fab-ring'), false, 'A1 FAB no longer exposes a second ring token');
   assert.match(css, /\.spa-fab svg\s*\{[^}]*display:\s*block;[^}]*flex:\s*0 0 auto;[^}]*margin:\s*0/, 'FAB SVG opts out of flex shrinking and baseline margins');
-  assert.match(css, /--spa-fab-ring:\s*rgba\(229, 185, 92, 0\.34\)/, 'Dark theme exposes a translucent gold inner ring');
-  assert.match(css, /--spa-fab-ring:\s*#494b45/, 'Light theme exposes a solid graphite inner ring');
-  assert.ok((css.match(/--spa-fab-ring:\s*#494b45/g) || []).length >= 2, 'Light inner ring is shared by explicit + OS fallback');
+  assert.match(css, /--spa-fab-bg:\s*#1c1c20;[\s\S]*?--spa-fab-border:\s*#e5b95c;[\s\S]*?--spa-fab-fg:\s*#ebd08c;[\s\S]*?--spa-fab-shadow:\s*0 4px 12px rgba\(0, 0, 0, 0\.45\), 0 0 8px rgba\(229, 185, 92, 0\.22\)/, 'Dark FAB keeps the black-gold face with a soft gold halo');
+  assert.match(css, /--spa-fab-bg:\s*#ece9df;[\s\S]*?--spa-fab-border:\s*#494b45;[\s\S]*?--spa-fab-fg:\s*#b22e46;[\s\S]*?--spa-fab-shadow:\s*0 3px 10px rgba\(0, 0, 0, 0\.28\)/, 'Light FAB uses the pale DMG face with a red gamepad');
+  assert.ok((css.match(/--spa-fab-bg:\s*#ece9df/g) || []).length >= 2, 'Light FAB face is shared by explicit + OS fallback');
+  assert.ok((css.match(/--spa-fab-border:\s*#494b45/g) || []).length >= 2, 'Light FAB charcoal border is shared by explicit + OS fallback');
+  assert.ok((css.match(/--spa-fab-fg:\s*#b22e46/g) || []).length >= 2, 'Light FAB red gamepad is shared by explicit + OS fallback');
+  assert.ok((css.match(/--spa-fab-shadow:\s*0 3px 10px rgba\(0, 0, 0, 0\.28\)/g) || []).length >= 2, 'Light FAB shadow is shared by explicit + OS fallback');
 
-  const gamepad = iconSvg('gamepad', { size: 18 });
+  const gamepad = iconSvg('gamepad', { size: 26, strokeWidth: 2.1 });
   assert.match(gamepad, /viewBox="0 0 24 24"/);
-  const capsuleMatch = gamepad.match(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="5"\/>/);
+  assert.match(gamepad, /width="26" height="26"/, 'A1 FAB renders the gamepad at 26px');
+  assert.match(gamepad, /stroke-width="2\.1"/, 'A1 stroke weight is a confident 2.1px');
+  const capsuleMatch = gamepad.match(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="([\d.]+)"\/>/);
   assert.ok(capsuleMatch, 'Gamepad body is a horizontal capsule rect');
-  const [, x, y, width, height] = capsuleMatch.map(Number);
+  const [, x, y, width, height, rx] = capsuleMatch.map(Number);
   assert.equal(x + width / 2, 12, 'Capsule is horizontally centered on the 24 grid');
   assert.equal(y + height / 2, 12, 'Capsule is vertically centered on the 24 grid');
-  assert.match(gamepad, /<path d="M7\.6 10\.1v3\.8M5\.7 12h3\.8"\/>/, 'D-pad is centered on the capsule axis');
-  assert.match(gamepad, /<circle cx="14\.5" cy="12" r="1\.05" fill="currentColor" stroke="none"\/>/);
-  assert.match(gamepad, /<circle cx="17\.2" cy="12" r="1\.05" fill="currentColor" stroke="none"\/>/);
+  assert.equal(rx, 5.5, 'Capsule ends stay fully rounded');
+  assert.match(gamepad, /<path d="M7\.5 10v4M5\.5 12h4"\/>/, 'D-pad sits on the capsule centerline');
+  assert.match(gamepad, /<circle cx="15\.6" cy="11" r="1" fill="currentColor" stroke="none"\/>/);
+  assert.match(gamepad, /<circle cx="17\.8" cy="13" r="1" fill="currentColor" stroke="none"\/>/);
   const buttonYs = [...gamepad.matchAll(/<circle cx="[\d.]+" cy="([\d.]+)"/g)].map((m) => Number(m[1]));
-  assert.deepEqual(buttonYs, [12, 12], 'Both action buttons sit on the vertical centerline');
+  assert.deepEqual(buttonYs, [11, 13], 'Both action buttons step diagonally across the capsule');
+});
+
+test('v0.6.2 Mahjong settlement: Sichuan win events sit flush under the title without a nested frame', () => {
+  const mjCss = fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
+  const boxRule = mjCss.match(/\.spa-mj-settle-winner,[\s\S]*?\{[^}]*\}/)?.[0] || '';
+  assert.ok(boxRule, 'Settlement box rule still exists');
+  assert.equal(boxRule.includes('.spa-mj-sichuan-wins'), false, 'Sichuan win list is no longer wrapped in the settlement card frame');
+  assert.match(boxRule, /\.spa-mj-sichuan-wind-rain,[\s\S]*?\.spa-mj-sichuan-audit,[\s\S]*?\.spa-mj-riichi-audit\s*\{/, 'Wind-rain, audit and riichi blocks keep their framed cards');
+  assert.match(boxRule, /padding:\s*8px;/, 'Framed audit cards breathe away from their borders');
+  assert.match(mjCss, /\.spa-mj-sichuan-wins\s*\{\s*border:\s*none;\s*background:\s*transparent;\s*padding:\s*0;\s*\}/, 'Sichuan win events are borderless, transparent rows');
+});
+
+test('v0.6.2 version sync: manifest, package, shell and loader agree', () => {
+  const root = new URL('..', import.meta.url);
+  const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
+  const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
+  const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
+  const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
+  const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
+  assert.equal(manifest.version, '0.6.2');
+  assert.equal(pkg.version, '0.6.2');
+  assert.match(shellSrc, /APP_VERSION = '0\.6\.2'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.6\.2'/);
+  assert.match(progress, /`0\.6\.2`/);
+  assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });

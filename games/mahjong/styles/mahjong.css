@@ -1147,6 +1147,7 @@
 }
 
 .spa-shell-landscape .spa-header {
+  margin: 0;
   padding: 1px 8px;
 }
 
@@ -3788,13 +3789,19 @@ button.spa-mj-riichi-badge-btn:active {
 .spa-mj-settle-winner,
 .spa-mj-settle-transfers,
 .spa-mj-settle-stats,
-.spa-mj-sichuan-wins,
 .spa-mj-sichuan-wind-rain,
 .spa-mj-sichuan-audit,
 .spa-mj-riichi-audit {
   border: 1px solid var(--spa-border);
   border-radius: 5px;
   background: var(--spa-surface-2);
+  padding: 8px;
+}
+
+.spa-mj-sichuan-wins {
+  border: none;
+  background: transparent;
+  padding: 0;
 }
 
 .spa-mj-fan-pill,
