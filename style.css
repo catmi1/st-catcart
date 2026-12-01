@@ -60,6 +60,30 @@
   --spa-toast-bg: #1c1c20;
   --spa-toast-fg: #fdf6e9;
   --spa-radius: 8px;
+  /* Shared cartridge dock + micro-key system. Dark G3 follows design "方案 4
+   * · 浅古铜托槽压炭黑键": a lifted warm-grey tray lets the true 2.5px black
+   * key shadow read exactly like the classic light cartridge. */
+  --spa-dock-bg: #322f2c;
+  --spa-key-bg: #1e1d22;
+  --spa-key-border: #59524a;
+  --spa-key-border-top: #756c61;
+  --spa-key-fg: #f4efe4;
+  --spa-key-shadow: 0 2.5px 0 #0c0b0e;
+  --spa-key-on-bg: #b8293d;
+  --spa-key-on-border: #6e1421;
+  --spa-key-on-border-top: #e05c6f;
+  --spa-key-on-fg: #ffffff;
+  --spa-key-on-shadow: 0 2.5px 0 #1f0509;
+  --spa-key-soft-bg: #452028;
+  --spa-key-soft-border: #8f3e4d;
+  --spa-key-soft-border-top: #b85869;
+  --spa-key-soft-fg: #fdecef;
+  --spa-key-soft-shadow: 0 2.5px 0 #14070a;
+  --spa-key-warn-bg: #42341a;
+  --spa-key-warn-border: #a38040;
+  --spa-key-warn-border-top: #d4b068;
+  --spa-key-warn-fg: #f7e09e;
+  --spa-key-warn-shadow: 0 2.5px 0 #140f06;
   color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif;
   font-size: 14px;
@@ -905,6 +929,141 @@
   box-shadow: none;
 }
 
+/* ==========================================================================
+ * Shared Mahjong-style cartridge dock + micro keys
+ * Day mode keeps the classic flat grey cartridge exactly as it was; dark G3
+ * uses the "浅古铜托槽压炭黑键" solution with a real 2.5px black key shadow.
+ * Per-game styles only own placement/width; colours come from these tokens.
+ * ========================================================================== */
+.spa-dock {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 5px 5px;
+  border: 2px solid var(--spa-border);
+  border-radius: 8px;
+  background: var(--spa-dock-bg);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-dock-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.spa-dock-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.spa-root .spa-dock .spa-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--spa-key-border);
+  border-top-color: var(--spa-key-border-top);
+  border-radius: 5px;
+  background: var(--spa-key-bg);
+  color: var(--spa-key-fg);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--spa-key-shadow);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.06s ease, box-shadow 0.06s ease,
+    background-color 0.08s ease, color 0.08s ease;
+}
+
+.spa-root .spa-dock .spa-key:hover:not(:disabled) {
+  background: var(--spa-key-bg);
+  color: var(--spa-key-fg);
+  border-color: var(--spa-key-border);
+  border-top-color: var(--spa-key-border-top);
+  box-shadow: var(--spa-key-shadow);
+}
+
+.spa-root .spa-dock .spa-key:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.spa-root .spa-dock .spa-key:focus-visible {
+  outline: 2px solid var(--spa-gold);
+  outline-offset: 1px;
+}
+
+.spa-root .spa-dock .spa-key:disabled,
+.spa-root .spa-dock .spa-key[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.spa-root .spa-dock .spa-key.is-on,
+.spa-root .spa-dock .spa-key.is-active {
+  background: var(--spa-key-on-bg);
+  border-color: var(--spa-key-on-border);
+  border-top-color: var(--spa-key-on-border-top);
+  color: var(--spa-key-on-fg);
+  box-shadow: var(--spa-key-on-shadow);
+}
+
+.spa-root .spa-dock .spa-key.is-on:hover:not(:disabled),
+.spa-root .spa-dock .spa-key.is-active:hover:not(:disabled) {
+  background: var(--spa-key-on-bg);
+  border-color: var(--spa-key-on-border);
+  border-top-color: var(--spa-key-on-border-top);
+  color: var(--spa-key-on-fg);
+  box-shadow: var(--spa-key-on-shadow);
+}
+
+.spa-root .spa-dock .spa-key.is-soft {
+  background: var(--spa-key-soft-bg);
+  border-color: var(--spa-key-soft-border);
+  border-top-color: var(--spa-key-soft-border-top);
+  color: var(--spa-key-soft-fg);
+  box-shadow: var(--spa-key-soft-shadow);
+}
+
+.spa-root .spa-dock .spa-key.is-soft:hover:not(:disabled) {
+  background: var(--spa-key-soft-bg);
+  border-color: var(--spa-key-soft-border);
+  border-top-color: var(--spa-key-soft-border-top);
+  color: var(--spa-key-soft-fg);
+  box-shadow: var(--spa-key-soft-shadow);
+}
+
+.spa-root .spa-dock .spa-key.is-warn,
+.spa-root .spa-dock .spa-key.is-armed {
+  background: var(--spa-key-warn-bg);
+  border-color: var(--spa-key-warn-border);
+  border-top-color: var(--spa-key-warn-border-top);
+  color: var(--spa-key-warn-fg);
+  box-shadow: var(--spa-key-warn-shadow);
+}
+
+.spa-root .spa-dock .spa-key.is-warn:hover:not(:disabled),
+.spa-root .spa-dock .spa-key.is-armed:hover:not(:disabled) {
+  background: var(--spa-key-warn-bg);
+  border-color: var(--spa-key-warn-border);
+  border-top-color: var(--spa-key-warn-border-top);
+  color: var(--spa-key-warn-fg);
+  box-shadow: var(--spa-key-warn-shadow);
+}
+
 .spa-muted {
   color: var(--spa-muted);
   font-size: 12px;
@@ -1236,6 +1395,28 @@
   --spa-seat-3: #dc2626;
   --spa-toast-bg: #20231c;
   --spa-toast-fg: #f4efe4;
+  /* Classic day cartridge: flat grey keys on the warm grey tray, unchanged. */
+  --spa-dock-bg: var(--spa-surface);
+  --spa-key-bg: var(--spa-surface-2);
+  --spa-key-border: var(--spa-border-muted);
+  --spa-key-border-top: var(--spa-border-muted);
+  --spa-key-fg: var(--spa-text);
+  --spa-key-shadow: 0 1px 0 var(--spa-border-muted);
+  --spa-key-on-bg: var(--spa-accent);
+  --spa-key-on-border: var(--spa-accent-border);
+  --spa-key-on-border-top: var(--spa-accent-border);
+  --spa-key-on-fg: var(--spa-accent-fg);
+  --spa-key-on-shadow: var(--spa-shadow-accent);
+  --spa-key-soft-bg: var(--spa-call-bg);
+  --spa-key-soft-border: var(--spa-call-border);
+  --spa-key-soft-border-top: var(--spa-call-border);
+  --spa-key-soft-fg: var(--spa-text);
+  --spa-key-soft-shadow: 0 1px 0 var(--spa-call-border);
+  --spa-key-warn-bg: var(--spa-warn-bg);
+  --spa-key-warn-border: var(--spa-warn-border);
+  --spa-key-warn-border-top: var(--spa-warn-border);
+  --spa-key-warn-fg: var(--spa-warn);
+  --spa-key-warn-shadow: 0 1px 0 var(--spa-warn-border);
 }
 
 .spa-root[data-theme="light"] .spa-title,
@@ -1334,6 +1515,27 @@
     --spa-toast-bg: #20231c;
     --spa-toast-fg: #f4efe4;
     --spa-radius: 8px;
+    --spa-dock-bg: var(--spa-surface);
+    --spa-key-bg: var(--spa-surface-2);
+    --spa-key-border: var(--spa-border-muted);
+    --spa-key-border-top: var(--spa-border-muted);
+    --spa-key-fg: var(--spa-text);
+    --spa-key-shadow: 0 1px 0 var(--spa-border-muted);
+    --spa-key-on-bg: var(--spa-accent);
+    --spa-key-on-border: var(--spa-accent-border);
+    --spa-key-on-border-top: var(--spa-accent-border);
+    --spa-key-on-fg: var(--spa-accent-fg);
+    --spa-key-on-shadow: var(--spa-shadow-accent);
+    --spa-key-soft-bg: var(--spa-call-bg);
+    --spa-key-soft-border: var(--spa-call-border);
+    --spa-key-soft-border-top: var(--spa-call-border);
+    --spa-key-soft-fg: var(--spa-text);
+    --spa-key-soft-shadow: 0 1px 0 var(--spa-call-border);
+    --spa-key-warn-bg: var(--spa-warn-bg);
+    --spa-key-warn-border: var(--spa-warn-border);
+    --spa-key-warn-border-top: var(--spa-warn-border);
+    --spa-key-warn-fg: var(--spa-warn);
+    --spa-key-warn-shadow: 0 1px 0 var(--spa-warn-border);
   }
 
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-title {
@@ -1364,10 +1566,89 @@
   }
 }
 
+/* Tavern docks follow the live host palette. In tavern dark the tray is
+ * lifted with color-mix while keys sink to --spa-bg so the true black shadow
+ * still reads; tavern light reuses the classic grey mapping. */
+.spa-root[data-theme-pref="tavern"] {
+  --spa-dock-bg: color-mix(in srgb, var(--spa-surface) 74%, var(--spa-text) 26%);
+  --spa-key-bg: var(--spa-bg);
+  --spa-key-border: var(--spa-border-muted);
+  --spa-key-border-top: color-mix(in srgb, var(--spa-border-muted) 70%, var(--spa-text) 30%);
+  --spa-key-fg: var(--spa-text);
+  --spa-key-shadow: 0 2.5px 0 color-mix(in srgb, var(--spa-bg) 62%, #000 38%);
+  --spa-key-on-bg: var(--spa-accent);
+  --spa-key-on-border: var(--spa-accent-border);
+  --spa-key-on-border-top: color-mix(in srgb, var(--spa-accent) 62%, #fff 38%);
+  --spa-key-on-fg: var(--spa-accent-fg);
+  --spa-key-on-shadow: 0 2.5px 0 var(--spa-accent-border);
+  --spa-key-soft-bg: color-mix(in srgb, var(--spa-accent) 22%, var(--spa-surface) 78%);
+  --spa-key-soft-border: color-mix(in srgb, var(--spa-accent) 52%, var(--spa-border) 48%);
+  --spa-key-soft-border-top: color-mix(in srgb, var(--spa-accent) 40%, var(--spa-text) 60%);
+  --spa-key-soft-fg: var(--spa-text);
+  --spa-key-soft-shadow: 0 2.5px 0 color-mix(in srgb, var(--spa-bg) 58%, #000 42%);
+  --spa-key-warn-bg: var(--spa-warn-bg);
+  --spa-key-warn-border: var(--spa-warn-border);
+  --spa-key-warn-border-top: color-mix(in srgb, var(--spa-warn) 60%, #fff 40%);
+  --spa-key-warn-fg: var(--spa-warn);
+  --spa-key-warn-shadow: 0 2.5px 0 color-mix(in srgb, var(--spa-bg) 58%, #000 42%);
+}
+
+.spa-root[data-theme-pref="tavern"][data-theme="light"],
+.spa-root[data-theme-pref="tavern"].spa-theme-light {
+  --spa-dock-bg: var(--spa-surface);
+  --spa-key-bg: var(--spa-surface-2);
+  --spa-key-border: var(--spa-border-muted);
+  --spa-key-border-top: var(--spa-border-muted);
+  --spa-key-fg: var(--spa-text);
+  --spa-key-shadow: 0 1px 0 var(--spa-border-muted);
+  --spa-key-on-bg: var(--spa-accent);
+  --spa-key-on-border: var(--spa-accent-border);
+  --spa-key-on-border-top: var(--spa-accent-border);
+  --spa-key-on-fg: var(--spa-accent-fg);
+  --spa-key-on-shadow: var(--spa-shadow-accent);
+  --spa-key-soft-bg: var(--spa-call-bg);
+  --spa-key-soft-border: var(--spa-call-border);
+  --spa-key-soft-border-top: var(--spa-call-border);
+  --spa-key-soft-fg: var(--spa-text);
+  --spa-key-soft-shadow: 0 1px 0 var(--spa-call-border);
+  --spa-key-warn-bg: var(--spa-warn-bg);
+  --spa-key-warn-border: var(--spa-warn-border);
+  --spa-key-warn-border-top: var(--spa-warn-border);
+  --spa-key-warn-fg: var(--spa-warn);
+  --spa-key-warn-shadow: 0 1px 0 var(--spa-warn-border);
+}
+
+@media (prefers-color-scheme: light) {
+  .spa-root[data-theme-pref="tavern"]:not([data-theme="dark"]):not(.spa-theme-dark) {
+    --spa-dock-bg: var(--spa-surface);
+    --spa-key-bg: var(--spa-surface-2);
+    --spa-key-border: var(--spa-border-muted);
+    --spa-key-border-top: var(--spa-border-muted);
+    --spa-key-fg: var(--spa-text);
+    --spa-key-shadow: 0 1px 0 var(--spa-border-muted);
+    --spa-key-on-bg: var(--spa-accent);
+    --spa-key-on-border: var(--spa-accent-border);
+    --spa-key-on-border-top: var(--spa-accent-border);
+    --spa-key-on-fg: var(--spa-accent-fg);
+    --spa-key-on-shadow: var(--spa-shadow-accent);
+    --spa-key-soft-bg: var(--spa-call-bg);
+    --spa-key-soft-border: var(--spa-call-border);
+    --spa-key-soft-border-top: var(--spa-call-border);
+    --spa-key-soft-fg: var(--spa-text);
+    --spa-key-soft-shadow: 0 1px 0 var(--spa-call-border);
+    --spa-key-warn-bg: var(--spa-warn-bg);
+    --spa-key-warn-border: var(--spa-warn-border);
+    --spa-key-warn-border-top: var(--spa-warn-border);
+    --spa-key-warn-fg: var(--spa-warn);
+    --spa-key-warn-shadow: 0 1px 0 var(--spa-warn-border);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spa-fab,
   .spa-game-card,
-  .spa-toast {
+  .spa-toast,
+  .spa-key {
     transition: none !important;
   }
 }

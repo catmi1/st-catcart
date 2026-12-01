@@ -175,11 +175,11 @@ export function renderBoard(state, options = {}) {
 
 export function renderModeSwitch(state) {
   return `
-    <div class="spa-sp-modes" role="group" aria-label="花色难度">
+    <div class="spa-sp-modes spa-dock" role="group" aria-label="花色难度">
       ${[1, 2, 4]
         .map(
           (mode) =>
-            `<button type="button" class="spa-sp-mode${state.mode === mode ? ' is-active' : ''}" data-act="mode" data-sp-mode="${mode}" aria-label="${mode} 花色难度${state.mode === mode ? '，当前' : ''}" aria-pressed="${state.mode === mode ? 'true' : 'false'}"><span class="spa-sp-mode-num">${mode}</span><span class="spa-sp-mode-unit">花</span></button>`,
+            `<button type="button" class="spa-key spa-sp-mode${state.mode === mode ? ' is-active' : ''}" data-act="mode" data-sp-mode="${mode}" aria-label="${mode} 花色难度${state.mode === mode ? '，当前' : ''}" aria-pressed="${state.mode === mode ? 'true' : 'false'}">${mode}花</button>`,
         )
         .join('')}
     </div>
@@ -246,18 +246,15 @@ export function renderShelf(state, options = {}) {
 export function renderActions(state, options = {}) {
   const { replayArmed = false, newArmed = false, landscape = false } = options;
   const canUndo = state.undoStack.length > 0;
-  const modeIcon = iconSvg(state.interaction === 'smart' ? 'modeSmart' : 'modeTap', {
-    size: 13,
-    strokeWidth: 2,
-  });
   return `
-    <div class="spa-sp-actions">
-      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回上一步">${iconSvg('undo', { size: 13, strokeWidth: 2 })}<span>撤回</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn" data-act="hint" aria-label="提示最佳可走步">${iconSvg('sparkle', { size: 13, strokeWidth: 2 })}<span>提示</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn spa-sp-mode-btn" data-act="interaction" aria-label="切换智能或点选模式" aria-pressed="${state.interaction === 'smart' ? 'true' : 'false'}">${modeIcon}<span>${state.interaction === 'smart' ? '智能' : '点选'}</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn spa-sp-landscape-btn${landscape ? ' is-on' : ''}" data-act="landscape" aria-label="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}" aria-pressed="${landscape ? 'true' : 'false'}" title="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}">${iconSvg('landscape', { size: 13, strokeWidth: 2 })}<span>${landscape ? '竖屏' : '横屏'}</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn${replayArmed ? ' is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局">${iconSvg('replay', { size: 13, strokeWidth: 2 })}<span>${replayArmed ? '确认?' : '重玩'}</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn${newArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新牌局">${iconSvg('newGame', { size: 13, strokeWidth: 2 })}<span>${newArmed ? '确认?' : '新局'}</span></button>
+    <div class="spa-sp-actions spa-dock" role="group" aria-label="蜘蛛纸牌操作">
+      <button type="button" class="spa-key spa-sp-btn${newArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新牌局"><span>${newArmed ? '确认?' : '新局'}</span></button>
+      <button type="button" class="spa-key spa-sp-btn${replayArmed ? ' is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局"><span>${replayArmed ? '确认?' : '重玩'}</span></button>
+      <button type="button" class="spa-key spa-sp-btn spa-sp-landscape-btn${landscape ? ' is-on' : ''}" data-act="landscape" aria-label="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}" aria-pressed="${landscape ? 'true' : 'false'}" title="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}"><span>${landscape ? '竖屏' : '横屏'}</span></button>
+      <span class="spa-dock-spacer"></span>
+      <button type="button" class="spa-key spa-sp-btn spa-sp-mode-btn" data-act="interaction" aria-label="切换智能或点选模式" aria-pressed="${state.interaction === 'smart' ? 'true' : 'false'}"><span>${state.interaction === 'smart' ? '智能' : '点选'}</span></button>
+      <button type="button" class="spa-key spa-sp-btn" data-act="hint" aria-label="提示最佳可走步"><span>提示</span></button>
+      <button type="button" class="spa-key spa-sp-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回上一步"><span>撤回</span></button>
     </div>
   `;
 }

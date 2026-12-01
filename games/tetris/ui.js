@@ -160,13 +160,9 @@ export function renderTac(state) {
 export function renderSideButtons(state) {
   const paused = state.status === 'paused';
   return `
-    <div class="spa-tt-sys-row" role="group" aria-label="系统按键">
-      <button type="button" class="spa-tt-sys-btn" data-tt-act="pause" aria-label="${paused ? '继续游戏' : '暂停游戏'}">
-        ${paused ? PLAY_ICON : PAUSE_ICON}<span>${paused ? '继续' : '暂停'}</span>
-      </button>
-      <button type="button" class="spa-tt-sys-btn" data-tt-act="new" aria-label="重新开始">
-        ${iconSvg('replay', { size: 12, strokeWidth: 2.2 })}<span>重开</span>
-      </button>
+    <div class="spa-tt-sys-row spa-dock" role="group" aria-label="系统按键">
+      <button type="button" class="spa-key spa-tt-sys-btn" data-tt-act="pause" aria-label="${paused ? '继续游戏' : '暂停游戏'}"><span>${paused ? '继续' : '暂停'}</span></button>
+      <button type="button" class="spa-key spa-tt-sys-btn" data-tt-act="new" aria-label="重新开始"><span>重开</span></button>
     </div>
   `;
 }

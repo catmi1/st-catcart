@@ -49,9 +49,10 @@ export function renderHud(state, options = {}) {
         <span class="spa-2048-stat-value" data-role="moves">${state.moves}</span>
       </div>
     </div>
-    <div class="spa-2048-actions">
-      <button type="button" class="spa-btn spa-btn-sm spa-2048-undo" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步">${iconSvg('undo', { size: 14, strokeWidth: 2 })}<span>撤回</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-2048-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始">${resetArmed ? '再点确认' : `${iconSvg('replay', { size: 14, strokeWidth: 2 })}<span>重开</span>`}</button>
+    <div class="spa-2048-actions spa-dock" role="group" aria-label="2048 操作">
+      <button type="button" class="spa-key spa-2048-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始"><span>${resetArmed ? '再点确认' : '重开'}</span></button>
+      <span class="spa-dock-spacer"></span>
+      <button type="button" class="spa-key spa-2048-undo" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步"><span>撤回</span></button>
     </div>
   `;
 }

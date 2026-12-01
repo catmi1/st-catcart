@@ -115,7 +115,7 @@ export function renderDifficultyPills(state, options = {}) {
         const preset = DIFFICULTIES[id];
         const active = state.difficulty === id;
         const armed = difficultyArmed === id;
-        return `<button type="button" class="spa-ms-diff ${active ? 'is-active' : ''} ${armed ? 'is-armed' : ''}" data-act="difficulty" data-difficulty="${id}" aria-pressed="${active ? 'true' : 'false'}">${armed ? '再点确认' : preset.name}<span class="spa-ms-diff-label">${armed ? preset.name : preset.label}</span></button>`;
+        return `<button type="button" class="spa-key spa-ms-diff${active ? ' is-active' : ''}${armed ? ' is-armed' : ''}" data-act="difficulty" data-difficulty="${id}" aria-pressed="${active ? 'true' : 'false'}" aria-label="${preset.name}难度，${preset.label}">${armed ? '再点确认' : preset.name}</button>`;
       }).join('')}
     </div>
   `;
@@ -149,12 +149,13 @@ export function renderActions(state, options = {}) {
   const { resetArmed = false } = options;
   const canAct = state.status === 'ready' || state.status === 'playing';
   return `
-    <div class="spa-ms-actions">
+    <div class="spa-ms-actions spa-dock" role="group" aria-label="扫雷工具栏">
+      <button type="button" class="spa-key spa-ms-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始"><span>${resetArmed ? '再点确认' : '重开'}</span></button>
+      ${renderDifficultyPills(state, options)}
       <div class="spa-ms-mode" role="group" aria-label="挖雷或插旗模式">
-        <button type="button" class="spa-ms-mode-btn ${state.mode === 'dig' ? 'is-active' : ''}" data-act="mode" data-mode="dig" aria-pressed="${state.mode === 'dig' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>${iconSvg('pick', { size: 14, strokeWidth: 2 })}<span>挖雷</span></button>
-        <button type="button" class="spa-ms-mode-btn ${state.mode === 'flag' ? 'is-active' : ''}" data-act="mode" data-mode="flag" aria-pressed="${state.mode === 'flag' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>${iconSvg('flag', { size: 14, strokeWidth: 2 })}<span>插旗</span></button>
+        <button type="button" class="spa-key spa-ms-mode-btn ${state.mode === 'dig' ? 'is-active' : ''}" data-act="mode" data-mode="dig" aria-pressed="${state.mode === 'dig' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>挖雷</button>
+        <button type="button" class="spa-key spa-ms-mode-btn ${state.mode === 'flag' ? 'is-active' : ''}" data-act="mode" data-mode="flag" aria-pressed="${state.mode === 'flag' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>插旗</button>
       </div>
-      <button type="button" class="spa-btn spa-btn-sm spa-ms-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始">${resetArmed ? '再点确认' : `${iconSvg('replay', { size: 14, strokeWidth: 2 })}<span>重开</span>`}</button>
     </div>
   `;
 }
@@ -193,7 +194,6 @@ export function renderMarkup(state, options = {}) {
   return `
     <div class="spa-ms" data-mode="${state.mode}">
       <div class="spa-ms-top">
-        ${renderDifficultyPills(state, options)}
         ${renderHud(state)}
         ${renderActions(state, options)}
         ${renderBanner(state)}

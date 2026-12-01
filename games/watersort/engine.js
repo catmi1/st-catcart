@@ -28,26 +28,28 @@ export const MAX_UNDO_HISTORY = 80;
 export const MAX_LEVEL = 99999;
 
 /**
- * Fourteen deliberately-spaced liquid colours. `ink` is the symbol colour that
- * stays readable on top of each liquid; CSS mirrors these hex values in
- * `.spa-ws-c1` ... `.spa-ws-c14` so the game has no external assets.
+ * The final fourteen artisanal potion colours. Hue *and* luminance are split
+ * deliberately so adjacent bottles never read as one another; `top` is the
+ * luminous meniscus tint and `ink` is the symbol colour for that liquid.
+ * CSS mirrors these values in `.spa-ws-c1` ... `.spa-ws-c14`, so the game has
+ * no external assets and a save only stores the integer ids.
  */
 export const PALETTE = Object.freeze(
   [
-    { id: 1, key: 'red', name: '正红', symbol: 'A', hex: '#E11D2E', ink: '#FFF7F7' },
-    { id: 2, key: 'cobalt', name: '钴蓝', symbol: 'B', hex: '#2563EB', ink: '#F5F8FF' },
-    { id: 3, key: 'yellow', name: '明黄', symbol: 'C', hex: '#FACC15', ink: '#231A00' },
-    { id: 4, key: 'emerald', name: '翠绿', symbol: 'D', hex: '#15803D', ink: '#F2FFF7' },
-    { id: 5, key: 'purple', name: '亮紫', symbol: 'E', hex: '#9333EA', ink: '#FBF5FF' },
-    { id: 6, key: 'orange', name: '橘橙', symbol: 'F', hex: '#F97316', ink: '#2A1200' },
-    { id: 7, key: 'cyan', name: '湖青', symbol: 'G', hex: '#06B6D4', ink: '#062A30' },
-    { id: 8, key: 'pink', name: '玫粉', symbol: 'H', hex: '#EC4899', ink: '#3B0721' },
-    { id: 9, key: 'lime', name: '青柠', symbol: 'I', hex: '#A3E635', ink: '#1A2E05' },
-    { id: 10, key: 'indigo', name: '深靛', symbol: 'J', hex: '#312E81', ink: '#EEF2FF' },
-    { id: 11, key: 'brown', name: '焦糖棕', symbol: 'K', hex: '#92400E', ink: '#FFF7ED' },
-    { id: 12, key: 'coral', name: '珊瑚桃', symbol: 'L', hex: '#FF8A80', ink: '#3A0B06' },
-    { id: 13, key: 'mint', name: '薄荷绿', symbol: 'M', hex: '#6EE7B7', ink: '#052E23' },
-    { id: 14, key: 'silver', name: '银灰白', symbol: 'N', hex: '#E2E8F0', ink: '#1F2937' },
+    { id: 1, key: 'red', name: '正红', symbol: 'A', hex: '#D62839', top: '#FF7A87', ink: '#FFF7F7' },
+    { id: 2, key: 'sapphire', name: '宝蓝', symbol: 'B', hex: '#2E86F0', top: '#8AC2FF', ink: '#F5F9FF' },
+    { id: 3, key: 'yellow', name: '明黄', symbol: 'C', hex: '#F2CF35', top: '#FFF2A6', ink: '#2B2100' },
+    { id: 4, key: 'forest', name: '森林绿', symbol: 'D', hex: '#187A42', top: '#5FD18D', ink: '#F0FFF5' },
+    { id: 5, key: 'amethyst', name: '紫晶', symbol: 'E', hex: '#9647D9', top: '#D19EFF', ink: '#FBF5FF' },
+    { id: 6, key: 'orange', name: '橘橙', symbol: 'F', hex: '#F06C1F', top: '#FFB585', ink: '#2E1100' },
+    { id: 7, key: 'turquoise', name: '松石青', symbol: 'G', hex: '#18C4D1', top: '#8FF3FA', ink: '#04282B' },
+    { id: 8, key: 'rose', name: '玫粉', symbol: 'H', hex: '#E848A8', top: '#FFA6DC', ink: '#FFF5FB' },
+    { id: 9, key: 'lime', name: '青柠', symbol: 'I', hex: '#A6D929', top: '#DCF78B', ink: '#1C2B00' },
+    { id: 10, key: 'navy', name: '藏青', symbol: 'J', hex: '#22296E', top: '#6770C9', ink: '#EDF0FF' },
+    { id: 11, key: 'coffee', name: '咖啡棕', symbol: 'K', hex: '#6E3C1B', top: '#B87B52', ink: '#FFF6ED' },
+    { id: 12, key: 'peach', name: '蜜桃', symbol: 'L', hex: '#F7B2A8', top: '#FFE0DB', ink: '#471510' },
+    { id: 13, key: 'mint', name: '冰薄荷', symbol: 'M', hex: '#8FF0CF', top: '#D4FFEF', ink: '#073325' },
+    { id: 14, key: 'pearl', name: '珍珠白', symbol: 'N', hex: '#E2E8F0', top: '#FFFFFF', ink: '#1E293B' },
   ].map((colour) => Object.freeze(colour)),
 );
 

@@ -877,7 +877,13 @@ test('2048 UI markup renders HUD, 16 cells, floating delta, win overlay and game
   assert.match(html, /<span>撤回<\/span>/);
   assert.doesNotMatch(html, /撤回 \(/);
   assert.match(html, /重开/);
-  assert.match(html, /<svg /);
+  assert.match(html, /class="spa-2048-actions spa-dock"/);
+  assert.match(html, /class="spa-key spa-2048-reset/);
+  assert.match(html, /class="spa-key spa-2048-undo/);
+  assert.ok(
+    html.indexOf('data-act="reset"') < html.indexOf('data-act="undo"'),
+    'reset sits on the left and undo on the right',
+  );
   assert.match(html, /spa-2048-board/);
   assert.equal((html.match(/data-index=/g) || []).length, CELL_COUNT);
   assert.match(html, /spa-2048-tile-8/);
@@ -1242,7 +1248,7 @@ test('controller mount renders HUD/board, seeds a fresh save, and sets the heade
     assert.match(view.instance.__test.getHtml(), /分数/);
     assert.match(view.instance.__test.getHtml(), /<span>撤回<\/span>/);
     assert.doesNotMatch(view.instance.__test.getHtml(), /撤回 \(/);
-    assert.match(view.instance.__test.getHtml(), /<svg /);
+    assert.match(view.instance.__test.getHtml(), /class="spa-2048-actions spa-dock"/);
     assert.match(view.instance.__test.getHtml(), /disabled/);
     assert.match(view.instance.__test.getHtml(), /spa-2048-board/);
     view.instance.unmount();

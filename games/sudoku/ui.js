@@ -29,13 +29,6 @@ const PENCIL_ICON = `
   </svg>
 `;
 
-const ERASER_ICON = `
-  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-    <path d="m5.2 14.4 7.6-9.1a2 2 0 0 1 2.8-.2l3.5 3a2 2 0 0 1 .2 2.8l-6 7.2"/>
-    <path d="M5.2 14.4 9.7 20H20M8.2 11.8l6.7 5.7"/>
-  </svg>
-`;
-
 export function formatElapsed(ms) {
   const totalSeconds = Math.max(0, Math.floor(Number(ms) / 1000) || 0);
   const hours = Math.floor(totalSeconds / 3600);
@@ -150,12 +143,12 @@ export function renderBoard(state, options = {}) {
 export function renderDifficultyPills(state, options = {}) {
   const armedDifficulty = options.difficultyArmed || null;
   return `
-    <div class="spa-sd-difficulties" role="group" aria-label="难度">
+    <div class="spa-sd-difficulties spa-dock" role="group" aria-label="难度">
       ${DIFFICULTY_IDS.map((id) => {
         const preset = DIFFICULTIES[id];
         const active = state.difficulty === id;
         const armed = armedDifficulty === id;
-        return `<button type="button" class="spa-sd-diff${active ? ' is-active' : ''}${armed ? ' is-armed' : ''}" data-act="difficulty" data-difficulty="${id}" aria-pressed="${active ? 'true' : 'false'}" aria-label="${preset.name}难度，${preset.label}">${armed ? '再点确认' : preset.name}</button>`;
+        return `<button type="button" class="spa-key spa-sd-diff${active ? ' is-active' : ''}${armed ? ' is-armed' : ''}" data-act="difficulty" data-difficulty="${id}" aria-pressed="${active ? 'true' : 'false'}" aria-label="${preset.name}难度，${preset.label}">${armed ? '再点确认' : preset.name}</button>`;
       }).join('')}
     </div>
   `;
@@ -185,16 +178,22 @@ export function renderHud(state) {
   `;
 }
 
+/**
+ * Action rail order is fixed by the shared cartridge language:
+ * 新局 → 提示 → 笔记 → 擦除 on the left, 撤回 anchored to the far right.
+ */
 export function renderActions(state, options = {}) {
   const resetArmed = Boolean(options.resetArmed);
   const canUndo = state.undoStack.length > 0;
   const canEdit = state.status === 'playing';
   return `
-    <div class="spa-sd-actions" role="group" aria-label="数独操作">
-      <button type="button" class="spa-btn spa-btn-sm spa-sd-action" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步">${iconSvg('undo', { size: 13, strokeWidth: 2.1 })}<span>撤回</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sd-action spa-sd-note-btn${state.noteMode ? ' is-active' : ''}" data-act="note" aria-pressed="${state.noteMode ? 'true' : 'false'}" aria-label="${state.noteMode ? '笔记中，点击回到正常填写' : '开启笔记模式'}" ${canEdit ? '' : 'disabled'}>${PENCIL_ICON}<span>${state.noteMode ? '笔记中' : '笔记'}</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sd-action" data-act="hint" ${canEdit ? '' : 'disabled'} aria-label="智能提示">${iconSvg('sparkle', { size: 13, strokeWidth: 2.1 })}<span>提示</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sd-action${resetArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新局">${resetArmed ? '<span>再点确认</span>' : `${iconSvg('newGame', { size: 13, strokeWidth: 2.1 })}<span>新局</span>`}</button>
+    <div class="spa-sd-actions spa-dock" role="group" aria-label="数独操作">
+      <button type="button" class="spa-key spa-sd-action${resetArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新局"><span>${resetArmed ? '再点确认' : '新局'}</span></button>
+      <button type="button" class="spa-key spa-sd-action" data-act="hint" ${canEdit ? '' : 'disabled'} aria-label="智能提示"><span>提示</span></button>
+      <button type="button" class="spa-key spa-sd-action spa-sd-note-btn${state.noteMode ? ' is-active' : ''}" data-act="note" aria-pressed="${state.noteMode ? 'true' : 'false'}" aria-label="${state.noteMode ? '笔记中，点击回到正常填写' : '开启笔记模式'}" ${canEdit ? '' : 'disabled'}><span>${state.noteMode ? '笔记中' : '笔记'}</span></button>
+      <button type="button" class="spa-key spa-sd-action" data-act="erase" ${canEdit ? '' : 'disabled'} aria-label="擦除当前格"><span>擦除</span></button>
+      <span class="spa-dock-spacer"></span>
+      <button type="button" class="spa-key spa-sd-action" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步"><span>撤回</span></button>
     </div>
   `;
 }
@@ -211,11 +210,9 @@ export function renderNumberPad(state) {
     const isCurrent = selectedDigit === digit && !complete;
     return `<button type="button" class="spa-sd-key${complete ? ' is-complete' : ''}${isCurrent ? ' is-current' : ''}" data-act="digit" data-digit="${digit}" ${disabled ? 'disabled' : ''} aria-label="数字 ${digit}，还剩 ${remaining} 个未填" aria-disabled="${disabled ? 'true' : 'false'}"><span class="spa-sd-key-digit">${digit}</span><span class="spa-sd-key-left">${remaining}</span></button>`;
   }).join('');
-  const eraseKey = `<button type="button" class="spa-sd-key spa-sd-key-erase" data-act="erase" ${canPlay ? '' : 'disabled'} aria-label="擦除当前格">${ERASER_ICON}<span>擦除</span></button>`;
   return `
     <div class="spa-sd-keys" role="group" aria-label="数字键盘">
       ${digitKeys}
-      ${eraseKey}
     </div>
   `;
 }

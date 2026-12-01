@@ -1040,7 +1040,16 @@ test('UI markup renders compact meta, four actions, eight slots and eight cascad
   assert.match(html, /智能/);
   assert.match(html, /重玩/);
   assert.match(html, /新局/);
-  assert.equal((html.match(/<svg /g) || []).length >= 4, true);
+  assert.match(html, /class="spa-fc-actions spa-dock"/);
+  assert.match(html, /class="spa-key spa-fc-btn/);
+  assert.doesNotMatch(html, /spa-fc-actions[^>]*>[^]*?<svg /, 'the action rail is pure text');
+  const actionsHtml = html.match(/<div class="spa-fc-actions[\s\S]*?<\/div>/)?.[0] || '';
+  assert.ok(
+    actionsHtml.indexOf('data-act="new"') < actionsHtml.indexOf('data-act="replay"') &&
+      actionsHtml.indexOf('data-act="replay"') < actionsHtml.indexOf('data-act="mode"') &&
+      actionsHtml.indexOf('data-act="mode"') < actionsHtml.indexOf('data-act="undo"'),
+    'left new/replay, right mode/undo with undo anchored last',
+  );
   assert.match(html, /spa-fc-slots/);
   assert.equal((html.match(/data-fc-zone="freecell"/g) || []).length, 4);
   assert.equal((html.match(/data-fc-zone="foundation"/g) || []).length, 4);

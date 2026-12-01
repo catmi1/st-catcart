@@ -3925,3 +3925,85 @@ button.spa-mj-riichi-badge-btn:active {
     transition: none !important;
   }
 }
+
+/* ==========================================================================
+ * Dark G3 only: Mahjong status rail and mini keys join the shared "方案 4 ·
+ * 浅古铜托槽压炭黑键" cartridge hardware. Day, auto-light and Tavern skins
+ * are intentionally untouched, so the classic flat grey Mahjong look stays
+ * byte-for-byte the same in daylight.
+ * ========================================================================== */
+.spa-root[data-theme="dark"]:not([data-theme-pref="tavern"]) .spa-mj-status-bar,
+.spa-root.spa-theme-dark:not([data-theme-pref="tavern"]) .spa-mj-status-bar {
+  background: var(--spa-dock-bg);
+  border: 2px solid var(--spa-border);
+  border-radius: 8px;
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-root[data-theme="dark"]:not([data-theme-pref="tavern"]) .spa-mj-mini-btn,
+.spa-root.spa-theme-dark:not([data-theme-pref="tavern"]) .spa-mj-mini-btn {
+  border: 1px solid var(--spa-key-border);
+  border-top-color: var(--spa-key-border-top);
+  border-radius: 5px;
+  background: var(--spa-key-bg);
+  color: var(--spa-key-fg);
+  box-shadow: var(--spa-key-shadow);
+}
+
+.spa-root[data-theme="dark"]:not([data-theme-pref="tavern"]) .spa-mj-mini-btn:hover:not(:disabled):not(.spa-mj-mini-btn-on):not(.spa-mj-mini-btn-warn),
+.spa-root.spa-theme-dark:not([data-theme-pref="tavern"]) .spa-mj-mini-btn:hover:not(:disabled):not(.spa-mj-mini-btn-on):not(.spa-mj-mini-btn-warn) {
+  border-color: var(--spa-key-border);
+  border-top-color: var(--spa-key-border-top);
+  background: var(--spa-key-bg);
+  color: var(--spa-key-fg);
+  box-shadow: var(--spa-key-shadow);
+}
+
+.spa-root[data-theme="dark"]:not([data-theme-pref="tavern"]) .spa-mj-mini-btn:active,
+.spa-root.spa-theme-dark:not([data-theme-pref="tavern"]) .spa-mj-mini-btn:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.spa-root[data-theme="dark"]:not([data-theme-pref="tavern"]) .spa-mj-mini-btn-on,
+.spa-root.spa-theme-dark:not([data-theme-pref="tavern"]) .spa-mj-mini-btn-on {
+  background: var(--spa-key-on-bg);
+  border-color: var(--spa-key-on-border);
+  border-top-color: var(--spa-key-on-border-top);
+  color: var(--spa-key-on-fg);
+  box-shadow: var(--spa-key-on-shadow);
+}
+
+.spa-root[data-theme="dark"]:not([data-theme-pref="tavern"]) .spa-mj-mini-btn-warn,
+.spa-root.spa-theme-dark:not([data-theme-pref="tavern"]) .spa-mj-mini-btn-warn {
+  background: var(--spa-key-warn-bg);
+  border-color: var(--spa-key-warn-border);
+  border-top-color: var(--spa-key-warn-border-top);
+  color: var(--spa-key-warn-fg);
+  box-shadow: var(--spa-key-warn-shadow);
+}
+
+.spa-root[data-theme="dark"]:not([data-theme-pref="tavern"]) .spa-mj-mode-pill,
+.spa-root.spa-theme-dark:not([data-theme-pref="tavern"]) .spa-mj-mode-pill {
+  border: 1px solid var(--spa-key-soft-border);
+  border-top-color: var(--spa-key-soft-border-top);
+  border-radius: 5px;
+  background: var(--spa-key-soft-bg);
+  color: var(--spa-key-soft-fg);
+  box-shadow: var(--spa-key-soft-shadow);
+}
+
+.spa-root[data-theme="dark"]:not([data-theme-pref="tavern"]) .spa-mj-mode-pill:hover,
+.spa-root.spa-theme-dark:not([data-theme-pref="tavern"]) .spa-mj-mode-pill:hover {
+  background: var(--spa-key-soft-bg);
+  border-color: var(--spa-key-soft-border);
+  border-top-color: var(--spa-key-soft-border-top);
+  color: var(--spa-key-soft-fg);
+  box-shadow: var(--spa-key-soft-shadow);
+}
+
+.spa-root[data-theme="dark"]:not([data-theme-pref="tavern"]) .spa-mj-mode-pill:active,
+.spa-root.spa-theme-dark:not([data-theme-pref="tavern"]) .spa-mj-mode-pill:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}

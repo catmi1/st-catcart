@@ -66,50 +66,16 @@
 .spa-sp-modes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2px;
+  gap: 3px;
   align-items: stretch;
   min-width: 0;
-  min-height: 34px;
-  padding: 2px;
-  border: 2px solid var(--spa-border);
-  border-radius: var(--spa-radius, 8px);
-  background: var(--spa-surface);
-  box-shadow: var(--spa-shadow-card);
 }
 
-.spa-sp-mode {
-  display: flex;
-  align-items: baseline;
-  justify-content: center;
-  gap: 1px;
+.spa-root .spa-dock .spa-sp-mode {
   min-width: 0;
-  min-height: 26px;
-  padding: 2px 1px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--spa-muted);
-  font: inherit;
-  line-height: 1;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.spa-sp-mode.is-active {
-  background: var(--spa-accent);
-  color: var(--spa-accent-fg, #fdf6e9);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
-}
-
-.spa-sp-mode-num {
-  font-size: 13px;
-  font-weight: 800;
+  padding: 0 4px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
-}
-
-.spa-sp-mode-unit {
-  font-size: 8px;
-  font-weight: 700;
 }
 
 .spa-sp-stats {
@@ -347,82 +313,27 @@
   animation: spa-sp-stock-pulse 1.15s ease-in-out infinite;
 }
 
-/* Row 3: five upright retro keys, 13px glyph over a 10px Chinese label. */
+/* Row 3: six flat micro keys — left new/replay/landscape, right smart-mode,
+ * hint and undo — replacing the old 36px upright icon frames. */
 .spa-sp-actions {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 4px;
+  display: flex;
+  gap: 5px;
   width: 100%;
 }
 
 .spa-sp-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1px;
-  width: 100%;
-  min-width: 0;
-  height: 36px;
-  min-height: 36px;
-  padding: 2px 1px;
-  overflow: visible;
-  border: 2px solid var(--spa-border);
-  border-radius: 6px;
-  background: var(--spa-surface);
-  color: var(--spa-text);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-  white-space: nowrap;
-  box-shadow: var(--spa-shadow-card);
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.spa-sp-btn svg {
-  display: block;
   flex: 0 0 auto;
-  width: 13px;
-  height: 13px;
+  padding: 0 7px;
+  font-size: 10px;
 }
 
 .spa-sp-btn > span {
   min-width: 0;
-  overflow: visible;
+  overflow: hidden;
   font-size: 10px;
   line-height: 1;
   letter-spacing: 0.01em;
-  text-overflow: clip;
-}
-
-.spa-sp-btn:disabled {
-  opacity: 0.42;
-  cursor: default;
-}
-
-.spa-sp-mode-btn {
-  border-color: var(--sp-gold);
-  color: var(--sp-gold);
-  box-shadow: inset 0 0 0 1px var(--spa-accent), var(--spa-shadow-card);
-}
-
-.spa-sp-landscape-btn {
-  border-color: var(--sp-gold);
-  color: var(--sp-gold);
-}
-
-.spa-sp-landscape-btn.is-on {
-  background: var(--sp-gold);
-  color: var(--spa-badge-warn-fg, #22190a);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), var(--spa-shadow-card);
-}
-
-.spa-sp-btn.is-armed {
-  border-color: var(--spa-warn-border);
-  background: var(--spa-warn-bg);
-  color: var(--spa-warn);
-  box-shadow: var(--spa-shadow-card);
+  text-overflow: ellipsis;
 }
 
 /* ----------------------------------------------------------------- board */
@@ -813,7 +724,7 @@
     gap: 2px;
   }
 
-  .spa-sp-btn,
+  .spa-root .spa-dock .spa-sp-btn,
   .spa-sp-btn > span {
     font-size: 9.5px;
   }
@@ -847,9 +758,6 @@
     padding: 2px;
   }
 
-  .spa-sp-mode-num {
-    font-size: 12px;
-  }
 
   .spa-sp-shelf {
     gap: 4px;
@@ -859,6 +767,11 @@
   .spa-sp-stock {
     flex-basis: 82px;
     padding: 2px 4px;
+  }
+
+  .spa-root .spa-dock .spa-sp-mode {
+    padding: 0 2px;
+    font-size: 9.5px;
   }
 }
 
@@ -903,20 +816,12 @@
 }
 
 .spa-shell-landscape .spa-sp-modes {
-  min-height: 38px;
+  min-height: 28px;
 }
 
-.spa-shell-landscape .spa-sp-mode {
-  min-height: 30px;
-  padding: 2px 4px;
-}
-
-.spa-shell-landscape .spa-sp-mode-num {
-  font-size: 15px;
-}
-
-.spa-shell-landscape .spa-sp-mode-unit {
-  font-size: 9px;
+.spa-root .spa-shell-landscape .spa-dock .spa-sp-mode {
+  padding: 0 4px;
+  font-size: 10px;
 }
 
 .spa-shell-landscape .spa-sp-stat {
@@ -996,24 +901,17 @@
 
 .spa-shell-landscape .spa-sp-actions {
   align-self: stretch;
-  grid-template-columns: repeat(6, minmax(0, 38px));
-  gap: 3px;
+  gap: 4px;
   width: auto;
 }
 
 .spa-shell-landscape .spa-sp-btn {
-  height: 38px;
-  min-height: 38px;
-  font-size: 9.5px;
-}
-
-.spa-shell-landscape .spa-sp-btn svg {
-  width: 14px;
-  height: 14px;
+  padding: 0 7px;
+  font-size: 10px;
 }
 
 .spa-shell-landscape .spa-sp-btn > span {
-  font-size: 9.5px;
+  font-size: 10px;
 }
 
 .spa-shell-landscape .spa-sp-board {
@@ -1104,8 +1002,8 @@
   .spa-shell-landscape .spa-sp-actions {
     grid-column: 2;
     grid-row: 1;
-    grid-template-columns: repeat(6, minmax(0, 36px));
     gap: 2px;
+    width: auto;
   }
 
   .spa-shell-landscape .spa-sp-shelf {
@@ -1115,12 +1013,9 @@
     padding: 2px 5px;
   }
 
-  .spa-shell-landscape .spa-sp-mode {
-    padding: 2px 3px;
-  }
-
-  .spa-shell-landscape .spa-sp-mode-num {
-    font-size: 13px;
+  .spa-root .spa-shell-landscape .spa-dock .spa-sp-mode {
+    padding: 0 3px;
+    font-size: 9.5px;
   }
 
   .spa-shell-landscape .spa-sp-stat {
@@ -1134,16 +1029,15 @@
   }
 
   .spa-shell-landscape .spa-sp-modes {
-    min-height: 34px;
+    min-height: 28px;
   }
 
-  .spa-shell-landscape .spa-sp-btn {
-    height: 34px;
-    min-height: 34px;
+  .spa-root .spa-shell-landscape .spa-dock .spa-sp-btn {
+    font-size: 9.5px;
   }
 
   .spa-shell-landscape .spa-sp-btn > span {
-    font-size: 9px;
+    font-size: 9.5px;
   }
 
   .spa-shell-landscape .spa-sp-stock {

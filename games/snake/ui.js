@@ -99,9 +99,9 @@ export function renderModeBar(state, options = {}) {
   const statusClass = `is-${state.status}`;
   return `
     <div class="spa-sn-modebar" aria-label="边界模式">
-      <div class="spa-sn-modes" role="group" aria-label="边界模式切换">
-        <button type="button" class="spa-sn-mode${state.mode === 'classic' ? ' is-active' : ''}" data-mode="classic" aria-pressed="${state.mode === 'classic'}">${MODE_LABELS.classic}</button>
-        <button type="button" class="spa-sn-mode${state.mode === 'wrap' ? ' is-active' : ''}" data-mode="wrap" aria-pressed="${state.mode === 'wrap'}">${MODE_LABELS.wrap}</button>
+      <div class="spa-sn-modes spa-dock" role="group" aria-label="边界模式切换">
+        <button type="button" class="spa-key spa-sn-mode${state.mode === 'classic' ? ' is-active' : ''}" data-mode="classic" aria-pressed="${state.mode === 'classic'}">${MODE_LABELS.classic}</button>
+        <button type="button" class="spa-key spa-sn-mode${state.mode === 'wrap' ? ' is-active' : ''}" data-mode="wrap" aria-pressed="${state.mode === 'wrap'}">${MODE_LABELS.wrap}</button>
       </div>
       <div class="spa-sn-runstate ${statusClass}" data-role="status">
         <span>${statusLabel(state.status)}</span>

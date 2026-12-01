@@ -132,35 +132,12 @@
 
 .spa-sn-modes {
   display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--spa-radius, 8px);
-  background: var(--spa-surface-2);
-  border: 2px solid var(--spa-border);
-  box-shadow: var(--sn-shadow);
+  gap: 3px;
 }
 
 .spa-sn-mode {
-  min-height: 24px;
-  padding: 1px 7px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--spa-muted);
-  font: inherit;
+  padding: 0 8px;
   font-size: 10px;
-  line-height: 1;
-  font-weight: 700;
-  white-space: nowrap;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.spa-sn-mode.is-active {
-  background: var(--spa-accent);
-  border-color: var(--spa-accent-border);
-  color: var(--spa-accent-fg);
-  box-shadow: 0 1px 0 var(--spa-accent-border);
 }
 
 .spa-sn-mode:focus-visible {

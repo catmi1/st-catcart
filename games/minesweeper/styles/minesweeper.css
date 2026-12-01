@@ -50,70 +50,19 @@
 }
 
 /* -------------------------------------------------------- difficulty pills */
+/* Difficulty keys sit inside the shared dock: two compact rows of three. */
 .spa-ms-difficulties {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
-}
-
-.spa-ms-diff {
+  gap: 3px;
+  flex: 1 1 auto;
   min-width: 0;
-  min-height: 36px;
-  padding: 4px 3px;
-  border-radius: var(--spa-radius, 8px);
-  border: 2px solid var(--spa-border);
-  background: var(--spa-surface);
-  color: var(--spa-text);
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 1.1;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  overflow: hidden;
-  box-shadow: var(--spa-shadow-card);
-  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
-  white-space: nowrap;
 }
 
-.spa-ms-diff:hover {
-  background: var(--spa-surface-2);
-}
-
-.spa-ms-diff:active {
-  transform: translateY(1px);
-  box-shadow: none;
-}
-
-.spa-ms-diff-label {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 9.5px;
-  font-weight: 500;
-  color: var(--spa-muted);
-  letter-spacing: -0.01em;
-}
-
-.spa-ms-diff.is-active {
-  background: var(--spa-accent);
-  border-color: var(--spa-accent-border);
-  color: var(--spa-accent-fg);
-  box-shadow: var(--spa-shadow-accent);
-}
-
-.spa-ms-diff.is-active .spa-ms-diff-label {
-  color: var(--spa-accent-fg);
-  opacity: 1;
-}
-
-.spa-ms-diff.is-armed {
-  background: var(--spa-warn-bg);
-  border-color: var(--spa-warn-border);
-  color: var(--spa-warn);
+.spa-root .spa-dock .spa-ms-diff {
+  min-width: 0;
+  padding: 0 4px;
+  font-size: 10px;
 }
 
 /* ------------------------------------------------------------------- stats */
@@ -172,77 +121,32 @@
 .spa-ms-stat-best .spa-ms-stat-value { color: var(--spa-gold); }
 
 /* --------------------------------------------------------------- mode/reset */
+/* One mahjong dock: reset on the left, difficulty bank next, mode on the
+ * right so the high-frequency dig/flag switch sits under the thumb. */
 .spa-ms-actions {
   display: flex;
   align-items: stretch;
-  gap: 6px;
+  gap: 5px;
 }
 
 .spa-ms-mode {
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
-  padding: 3px;
-  border-radius: var(--spa-radius, 8px);
-  background: var(--spa-surface);
-  border: 2px solid var(--spa-border);
-  box-shadow: var(--spa-shadow-card);
 }
 
-.spa-ms-mode-btn {
-  min-height: 35px;
-  padding: 4px 6px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--spa-muted);
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
+.spa-root .spa-dock .spa-ms-mode-btn {
+  min-width: 44px;
+  padding: 0 6px;
+  font-size: 10px;
 }
 
-.spa-ms-mode-btn svg {
-  display: block;
+.spa-root .spa-dock .spa-ms-reset {
   flex: 0 0 auto;
-}
-
-.spa-ms-mode-btn.is-active {
-  background: var(--spa-surface-2);
-  border-color: var(--spa-border);
-  color: var(--spa-text);
-  box-shadow: 0 1px 0 var(--spa-border-muted);
-}
-
-.spa-ms-mode-btn[data-mode="flag"].is-active {
-  color: var(--spa-warn);
-  border-color: var(--spa-warn-border);
-}
-
-.spa-ms-reset {
-  flex: 0 0 auto;
-  min-width: 86px;
-  min-height: 41px;
-  font-size: 12.5px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-
-.spa-ms-reset svg { display: block; }
-
-.spa-ms-reset.is-armed {
-  border-color: var(--spa-warn-border);
-  background: var(--spa-warn-bg);
-  color: var(--spa-warn);
-  box-shadow: var(--spa-shadow-card);
+  padding: 0 8px;
+  font-size: 10px;
 }
 
 /* ------------------------------------------------------------------ banner */
@@ -570,16 +474,16 @@
 }
 
 @media (max-width: 370px) {
-  .spa-ms-difficulties {
+  .spa-ms-actions {
     gap: 4px;
   }
 
-  .spa-ms-diff {
-    font-size: 11.5px;
+  .spa-ms-difficulties {
+    gap: 2px;
   }
 
-  .spa-ms-diff-label {
-    font-size: 9px;
+  .spa-root .spa-dock .spa-ms-diff {
+    font-size: 9.5px;
   }
 }
 

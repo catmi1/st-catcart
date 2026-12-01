@@ -104,10 +104,14 @@
   appearance: none;
   -webkit-appearance: none;
   font: inherit;
-  color: inherit;
+  color: var(--spa-key-soft-fg);
+  background: var(--spa-key-soft-bg);
+  border-color: var(--spa-key-soft-border);
+  border-top-color: var(--spa-key-soft-border-top);
   text-align: center;
   cursor: pointer;
   touch-action: manipulation;
+  box-shadow: var(--spa-key-soft-shadow);
   transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
 }
 
@@ -118,8 +122,8 @@
 }
 
 .spa-fc-deal-btn:hover {
-  border-color: var(--spa-accent);
-  background: var(--spa-surface-2);
+  border-color: var(--spa-key-soft-border);
+  background: var(--spa-key-soft-bg);
 }
 
 .spa-fc-deal-btn:active {
@@ -137,30 +141,15 @@
 }
 
 /* ----------------------------------------------------------------- actions */
+/* Left new/replay, right mode/undo: high-frequency undo stays on the thumb. */
 .spa-fc-actions {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  display: flex;
+  gap: 5px;
 }
 
 .spa-fc-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  min-width: 0;
-  min-height: 34px;
-  padding: 4px 3px;
-  font-size: 11.5px;
-  line-height: 1.1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.spa-fc-btn svg {
-  display: block;
   flex: 0 0 auto;
+  font-size: 10px;
 }
 
 .spa-fc-btn > span {
@@ -169,18 +158,12 @@
   text-overflow: ellipsis;
 }
 
-.spa-fc-btn:disabled {
-  opacity: 0.45;
-}
-
-.spa-fc-mode-btn {
+.spa-root .spa-dock .spa-fc-mode-btn {
   color: var(--spa-accent);
 }
 
-.spa-fc-btn.is-armed {
-  border-color: var(--spa-warn-border);
-  background: var(--spa-warn-bg);
-  color: var(--spa-warn);
+.spa-root .spa-dock .spa-fc-mode-btn:hover:not(:disabled) {
+  color: var(--spa-accent);
 }
 
 /* ------------------------------------------------------------ auto / victory */
@@ -784,9 +767,5 @@
 
   .spa-fc-card-suit {
     font-size: 9.5px;
-  }
-
-  .spa-fc-btn {
-    font-size: 11px;
   }
 }

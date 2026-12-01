@@ -518,7 +518,7 @@
   background: currentColor;
 }
 
-/* ------------------------------------------------- pause / restart keys */
+/* --------------------------------------------- pause / restart micro keys */
 .spa-tt-sys-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -526,40 +526,10 @@
   min-width: 0;
 }
 
-.spa-tt-sys-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
+.spa-root .spa-dock .spa-tt-sys-btn {
   min-width: 0;
-  height: 36px;
-  padding: 2px 0;
-  border: 2px solid var(--spa-border, #8f7358);
-  border-radius: 7px;
-  background: var(--spa-surface, #1c1c20);
-  color: var(--spa-text, #f4efe4);
-  font: inherit;
-  font-size: 8.5px;
-  line-height: 1;
-  font-weight: 800;
-  cursor: pointer;
-  box-shadow: var(--spa-shadow-card, 0 2px 0 #09090b);
-  touch-action: manipulation;
-}
-
-.spa-tt-sys-btn svg {
-  display: block;
-}
-
-.spa-tt-sys-btn:active {
-  transform: translateY(2px);
-  box-shadow: none;
-}
-
-.spa-tt-sys-btn:focus-visible {
-  outline: 2px solid var(--spa-gold, #ebd08c);
-  outline-offset: 2px;
+  padding: 0 4px;
+  font-size: 9.5px;
 }
 
 /* ------------------------------------------ gold HOLD key, thumb-side bottom */
@@ -1086,9 +1056,6 @@
     height: 34px;
   }
 
-  .spa-tt-sys-btn {
-    height: 34px;
-  }
 
   .spa-tt-holdkey {
     padding: 5px 4px 4px;
@@ -1160,9 +1127,6 @@
     font-size: 17px;
   }
 
-  .spa-tt-sys-btn {
-    height: 32px;
-  }
 
   .spa-tt-stat-v {
     font-size: 11.5px;

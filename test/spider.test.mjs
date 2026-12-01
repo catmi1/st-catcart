@@ -1080,12 +1080,21 @@ test('UI renders the compact ten-column board, three-row HUD, run shelf and six 
   assert.match(html, /spa-sp-stock-title">发牌/);
   assert.match(html, /余 <strong>5<\/strong> 轮/);
 
-  // Row 3: all six actions survive the compact upright-key redesign.
-  assert.match(html, /class="spa-sp-actions"/);
+  // Row 3: six flat micro keys inside one shared dock.
+  assert.match(html, /class="spa-sp-actions spa-dock"/);
   assert.equal((html.match(/class="[^"]*spa-sp-btn[^"]*" data-act="/g) || []).length, 6);
   for (const act of ['undo', 'hint', 'interaction', 'landscape', 'replay', 'new']) {
     assert.match(html, new RegExp(`data-act="${act}"`), `action ${act} stays wired`);
   }
+  const actionsHtml = html.match(/<div class="spa-sp-actions[\s\S]*?<\/div>/)?.[0] || '';
+  assert.ok(
+    actionsHtml.indexOf('data-act="new"') < actionsHtml.indexOf('data-act="replay"') &&
+      actionsHtml.indexOf('data-act="replay"') < actionsHtml.indexOf('data-act="landscape"') &&
+      actionsHtml.indexOf('data-act="landscape"') < actionsHtml.indexOf('data-act="interaction"') &&
+      actionsHtml.indexOf('data-act="interaction"') < actionsHtml.indexOf('data-act="hint"') &&
+      actionsHtml.indexOf('data-act="hint"') < actionsHtml.indexOf('data-act="undo"'),
+    'left reset cluster then right high-frequency cluster with undo last',
+  );
   assert.match(html, /data-act="landscape" aria-label="切换横屏大牌桌" aria-pressed="false"/);
   assert.match(html, />横屏<\/span>/);
   assert.match(html, /<span>撤回<\/span>/);
@@ -1277,7 +1286,7 @@ test('spider stylesheet is scoped, self-contained and uses the FreeCell card lan
   assert.match(css, /spa-sp-card\.is-selected/);
   assert.match(css, /spa-sp-card\.is-hint-source/);
   assert.match(css, /spa-sp-column\.is-hint-target/);
-  assert.match(css, /--spa-accent-fg, #fdf6e9/);
+  assert.match(css, /\.spa-sp-actions\s*\{[^}]*display:\s*flex/);
   assert.doesNotMatch(css, /--spa-accent-foreground/);
   assert.doesNotMatch(css, /@import/);
   assert.doesNotMatch(css, /url\(\s*['"]?https?:/);
@@ -1298,12 +1307,11 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.match(css, /\.spa-sp-stock\s*\{[^}]*flex:\s*0 0 92px/);
   assert.match(css, /\.spa-sp-stock-visual\s*\{[^}]*width:\s*28px/);
 
-  // Row 3: six equal upright keys, 13px icon over a 10px label, 36px tall.
-  assert.match(css, /\.spa-sp-actions\s*\{[^}]*grid-template-columns:\s*repeat\(6/);
-  assert.match(css, /\.spa-sp-btn\s*\{[^}]*flex-direction:\s*column;[^}]*height:\s*36px;[^}]*min-height:\s*36px;[^}]*font-size:\s*10px/);
-  assert.match(css, /\.spa-sp-btn svg\s*\{[^}]*width:\s*13px;[^}]*height:\s*13px/);
+  // Row 3: six flat micro keys in the shared dock, no icon frames.
+  assert.match(css, /\.spa-sp-actions\s*\{[^}]*display:\s*flex/);
+  assert.match(css, /\.spa-sp-btn\s*\{[^}]*flex:\s*0 0 auto;[^}]*padding:\s*0 7px;[^}]*font-size:\s*10px/);
   assert.match(css, /\.spa-sp-btn > span\s*\{[^}]*font-size:\s*10px/);
-  assert.match(css, /\.spa-sp-mode-btn\s*\{[^}]*border-color:\s*var\(--sp-gold\);[^}]*color:\s*var\(--sp-gold\)/);
+  assert.doesNotMatch(css, /\.spa-sp-btn svg/);
 
   // B-style solid wine back: outer border + 1.5px dark gap + 2.5px gold frame.
   assert.match(css, /--sp-card-back:\s*#6a1b2b;/);
@@ -1383,8 +1391,8 @@ test('spider portrait shell shrink-wraps, keeps the drawer fallback and owns a t
   );
   assert.match(
     spiderCss,
-    /\.spa-sp-landscape-btn\.is-on\s*\{[^}]*color:\s*var\(--spa-badge-warn-fg/,
-    'active landscape button uses themed high-contrast foreground in light and dark modes',
+    /\.spa-sp-actions\s*\{[^}]*display:\s*flex/,
+    'landscape and portrait both use the shared flat micro-key dock',
   );
   assert.match(
     spiderCss,
@@ -1452,8 +1460,8 @@ test('spider landscape big-table CSS is a compact single rail over a full ten-co
   );
   assert.match(
     css,
-    /\.spa-shell-landscape \.spa-sp-actions\s*\{[^}]*grid-template-columns:\s*repeat\(6/,
-    'all six keys, including portrait return, stay on one row',
+    /\.spa-shell-landscape \.spa-sp-actions\s*\{[^}]*gap:\s*4px/,
+    'all six keys, including portrait return, stay on one compact dock row',
   );
 
   // Rendering with the landscape flag asks stackTops() for 80px cards, so the

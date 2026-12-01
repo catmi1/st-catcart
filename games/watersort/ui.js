@@ -2,10 +2,15 @@
  * Water Sort presentation layer. Pure string rendering only: the controller
  * owns selection, event handling, persistence and lifecycle.
  *
- * Every bottle is a real <button> so a 360px portrait tap target is generous
- * even with 16 bottles on screen. Liquid layers are rendered bottom -> top and
- * flipped by CSS, which keeps the markup readable while the glass fills from
- * the bottom.
+ * The cartridge follows the apothecary-cabinet language of the final design:
+ * a slim four-cell HUD, four retro keys, and tiers of slender rolled-lip glass
+ * vials standing on physical shelf ledges. Every bottle is a real <button>, so
+ * tap targets stay generous even with 17 vials on a 340px phone.
+ *
+ * Liquid layers are rendered bottom -> top and flipped by CSS, which keeps the
+ * markup readable while the glass fills from the bottom. Adjacent identical
+ * colours merge into one continuous body: a hairline seam is only emitted when
+ * the colour actually changes, and the topmost layer owns the meniscus sheen.
  */
 
 const query = new URL(import.meta.url).search;
@@ -19,7 +24,6 @@ const {
   countCompletedBottles,
   getLevelConfig,
   isBottleComplete,
-  isLevelSolved,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 
 function escapeHtml(value) {
@@ -36,15 +40,49 @@ export function colorClass(colorId) {
 }
 
 /**
- * Column count for the bottle grid. 5-6 bottles sit on one row; mid levels use
- * five columns; 11+ bottles switch to six so 16 bottles fit three tidy rows at
- * 360px without shrinking the tap target below ~48px.
+ * Balanced shelf tiers, capped at six vials per row so a 340px phone never
+ * squeezes a bottle. 7-12 bottles use two even tiers; 13-17 (the 14-colour
+ * ceiling plus the rescue bottle) use three.
+ */
+const SHELF_LAYOUTS = Object.freeze({
+  7: [4, 3],
+  8: [4, 4],
+  9: [5, 4],
+  10: [5, 5],
+  11: [6, 5],
+  12: [6, 6],
+  13: [5, 4, 4],
+  14: [5, 5, 4],
+  15: [6, 5, 4],
+  16: [6, 6, 4],
+  17: [6, 6, 5],
+});
+
+export function shelfLayoutForBottleCount(count) {
+  const safe = Math.max(1, Math.floor(Number(count) || 0));
+  if (safe <= 6) return [safe];
+  if (safe <= 12) {
+    const top = Math.ceil(safe / 2);
+    return [top, safe - top];
+  }
+  if (SHELF_LAYOUTS[safe]) return SHELF_LAYOUTS[safe].slice();
+  // Defensive fallback for counts above the engine's 17-bottle ceiling.
+  const rows = [];
+  let left = safe;
+  while (left > 0) {
+    const size = Math.min(6, Math.ceil(left / Math.ceil(left / 6)));
+    rows.push(size);
+    left -= size;
+  }
+  return rows;
+}
+
+/**
+ * Column count for the grid contract. With shelf tiers it is the widest tier,
+ * which keeps every vial in a level at one identical width.
  */
 export function columnsForBottleCount(count) {
-  const safe = Math.max(1, Math.floor(Number(count) || 0));
-  if (safe <= 6) return safe;
-  if (safe <= 10) return 5;
-  return 6;
+  return Math.max(...shelfLayoutForBottleCount(count));
 }
 
 function describeLayers(bottle) {
@@ -73,14 +111,16 @@ export function bottleAriaLabel(bottle, index) {
   }`;
 }
 
-export function renderLayer(colorId, depth) {
+export function renderLayer(colorId, depth, options = {}) {
   const info = colorInfo(colorId);
   const symbol = info ? info.symbol : '?';
   const name = info ? info.name : `颜色${colorId}`;
-  return `<span class="spa-ws-layer ${colorClass(colorId)}" data-ws-layer="${depth}" data-ws-color="${colorId}" title="${escapeHtml(`${name} ${symbol}`)}">` +
-    '<span class="spa-ws-layer-gloss" aria-hidden="true"></span>' +
-    `<span class="spa-ws-layer-label" aria-hidden="true">${symbol}</span>` +
-    '</span>';
+  const classes = ['spa-ws-layer', colorClass(colorId)];
+  if (options.isSurface) classes.push('is-surface');
+  if (options.hasSeam) classes.push('has-seam');
+  return `<span class="${classes.join(' ')}" data-ws-layer="${depth}" data-ws-color="${colorId}" data-ws-symbol="${symbol}" title="${escapeHtml(`${name} ${symbol}`)}">
+        <span class="spa-ws-layer-label" aria-hidden="true">${symbol}</span>
+      </span>`;
 }
 
 export function renderBottle(bottle, index, options = {}) {
@@ -88,71 +128,91 @@ export function renderBottle(bottle, index, options = {}) {
   const selected = options.selection === index;
   const invalid = options.invalidIndex === index;
   const complete = isBottleComplete(bottle, capacity);
+  const empty = !Array.isArray(bottle) || bottle.length === 0;
   const classes = ['spa-ws-bottle'];
   if (selected) classes.push('is-selected');
   if (complete) classes.push('is-complete');
+  if (empty) classes.push('is-empty');
   if (invalid) classes.push('is-invalid');
-  if (!Array.isArray(bottle) || bottle.length === 0) classes.push('is-empty');
 
-  const layers = (Array.isArray(bottle) ? bottle : [])
-    .map((colorId, depth) => renderLayer(colorId, depth))
+  const source = Array.isArray(bottle) ? bottle : [];
+  const layers = source
+    .map((colorId, depth) =>
+      renderLayer(colorId, depth, {
+        isSurface: depth === source.length - 1,
+        hasSeam: depth > 0 && source[depth - 1] !== colorId,
+      }),
+    )
     .join('');
 
-  return `<button type="button" class="${classes.join(' ')}" data-ws-bottle="${index}" data-ws-role="bottle" data-ws-height="${Array.isArray(bottle) ? bottle.length : 0}" data-ws-complete="${complete ? 'true' : 'false'}" aria-pressed="${selected ? 'true' : 'false'}" aria-label="${escapeHtml(bottleAriaLabel(bottle, index))}">
-    <span class="spa-ws-bottle-star" aria-hidden="true">★</span>
-    <span class="spa-ws-bottle-neck" aria-hidden="true"></span>
-    <span class="spa-ws-bottle-glass" aria-hidden="true">
-      <span class="spa-ws-liquid">${layers}</span>
-      <span class="spa-ws-glass-shine"></span>
-    </span>
-    <span class="spa-ws-bottle-num" aria-hidden="true">${index + 1}</span>
-  </button>`;
+  return `<button type="button" class="${classes.join(' ')}" data-ws-bottle="${index}" data-ws-role="bottle" data-ws-height="${source.length}" data-ws-complete="${complete ? 'true' : 'false'}" aria-pressed="${selected ? 'true' : 'false'}" aria-label="${escapeHtml(bottleAriaLabel(source, index))}">
+      <span class="spa-ws-bottle-caret" aria-hidden="true"></span>
+      ${complete ? '<span class="spa-ws-bottle-cork" aria-hidden="true"></span>' : ''}
+      <span class="spa-ws-bottle-neck" aria-hidden="true"></span>
+      <span class="spa-ws-bottle-glass" aria-hidden="true">
+        <span class="spa-ws-liquid">${layers}</span>
+        <span class="spa-ws-glass-shine" aria-hidden="true"></span>
+      </span>
+    </button>`;
 }
 
 export function renderHud(state) {
-  return `<div class="spa-ws-hud" role="group" aria-label="关卡信息">
-    <div class="spa-ws-stat"><span class="spa-ws-stat-label">关卡</span><span class="spa-ws-stat-value" data-role="level">${state.level}</span></div>
-    <div class="spa-ws-stat"><span class="spa-ws-stat-label">最高</span><span class="spa-ws-stat-value" data-role="best">${state.bestLevel}</span></div>
-    <div class="spa-ws-stat"><span class="spa-ws-stat-label">已通关</span><span class="spa-ws-stat-value" data-role="cleared">${state.clearedLevels}</span></div>
-    <div class="spa-ws-stat"><span class="spa-ws-stat-label">步数</span><span class="spa-ws-stat-value" data-role="moves">${state.moves}</span></div>
-  </div>`;
-}
-
-export function renderMeta(state) {
   const config = getLevelConfig(state.level);
   const completed = countCompletedBottles(state.bottles, state.capacity);
-  const extra = state.extraBottleUsed
-    ? '<span class="spa-ws-extra-badge">救场瓶已用</span>'
-    : `<span class="spa-ws-extra-badge is-ready">救场瓶 ×1</span>`;
-  return `<div class="spa-ws-meta">
-    <span class="spa-ws-meta-main">第 ${state.level} 关 · ${config.colors} 色 · ${state.bottles.length} 瓶 × ${state.capacity} 格</span>
-    <span class="spa-ws-meta-sub">完成 ${completed}/${config.colors}${extra}</span>
-  </div>`;
+  return `<div class="spa-ws-hud" role="group" aria-label="关卡信息">
+      <div class="spa-ws-stat is-level"><span class="spa-ws-stat-label">关卡</span><span class="spa-ws-stat-value" data-role="level">Lv ${state.level}</span></div>
+      <div class="spa-ws-stat is-progress"><span class="spa-ws-stat-label">归色</span><span class="spa-ws-stat-value" data-role="cleared">${completed}/${config.colors}</span></div>
+      <div class="spa-ws-stat"><span class="spa-ws-stat-label">步数</span><span class="spa-ws-stat-value" data-role="moves">${state.moves}</span></div>
+      <div class="spa-ws-stat"><span class="spa-ws-stat-label">最高</span><span class="spa-ws-stat-value" data-role="best">Lv ${state.bestLevel}</span></div>
+    </div>`;
 }
 
 export function renderToolbar(state) {
   const canUndo = Array.isArray(state.undoStack) && state.undoStack.length > 0;
-  return `<div class="spa-ws-actions" role="group" aria-label="倒水瓶工具栏">
-    <button type="button" class="spa-btn spa-btn-sm spa-ws-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步">${iconSvg('undo', { size: 14, strokeWidth: 2 })}<span>撤回</span></button>
-    <button type="button" class="spa-btn spa-btn-sm spa-ws-btn" data-act="restart" aria-label="重开本关">${iconSvg('replay', { size: 14, strokeWidth: 2 })}<span>重开</span></button>
-    <button type="button" class="spa-btn spa-btn-sm spa-ws-btn ${state.extraBottleUsed ? 'is-spent' : ''}" data-act="add-bottle" ${state.extraBottleUsed ? 'disabled' : ''} aria-label="加一个空瓶救场，本关限一次">${iconSvg('sparkle', { size: 14, strokeWidth: 2 })}<span>${state.extraBottleUsed ? '加瓶已用' : '加瓶 ×1'}</span></button>
-    <button type="button" class="spa-btn spa-btn-sm spa-ws-btn spa-ws-assist-btn ${state.assist ? 'is-on' : ''}" data-act="assist" aria-pressed="${state.assist ? 'true' : 'false'}" aria-label="切换色标辅助">${iconSvg('sparkle', { size: 13, strokeWidth: 2 })}<span>色标 ${state.assist ? '开' : '关'}</span></button>
-  </div>`;
+  return `<div class="spa-ws-actions spa-dock" role="group" aria-label="倒水瓶工具栏">
+      <button type="button" class="spa-key spa-ws-btn" data-act="restart" aria-label="重开本关"><span>重开</span></button>
+      <button type="button" class="spa-key spa-ws-btn spa-ws-assist-btn ${state.assist ? 'is-on' : ''}" data-act="assist" aria-pressed="${state.assist ? 'true' : 'false'}" aria-label="切换色标辅助"><span>色标 ${state.assist ? '开' : '关'}</span></button>
+      <button type="button" class="spa-key spa-ws-btn spa-ws-add-btn is-soft${state.extraBottleUsed ? ' is-spent' : ''}" data-act="add-bottle" ${state.extraBottleUsed ? 'disabled' : ''} aria-label="加一个空瓶救场，本关限一次"><span>${state.extraBottleUsed ? '加瓶已用' : '加瓶 ×1'}</span></button>
+      <button type="button" class="spa-key spa-ws-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步"><span>撤回</span></button>
+    </div>`;
+}
+
+export function renderShelves(state, selection, invalidIndex) {
+  const layout = shelfLayoutForBottleCount(state.bottles.length);
+  let cursor = 0;
+  return layout
+    .map((size, rowIndex) => {
+      const bottles = state.bottles
+        .slice(cursor, cursor + size)
+        .map((bottle, offset) =>
+          renderBottle(bottle, cursor + offset, {
+            capacity: state.capacity,
+            selection,
+            invalidIndex,
+          }),
+        )
+        .join('\n        ');
+      cursor += size;
+      return `<div class="spa-ws-shelf-row" data-ws-row="${rowIndex}" data-ws-row-size="${size}">
+        <div class="spa-ws-bottle-row">${bottles}</div>
+        <div class="spa-ws-shelf-ledge" aria-hidden="true"></div>
+      </div>`;
+    })
+    .join('\n      ');
 }
 
 export function renderOverlay(state) {
   if (state.status !== 'won') return '';
+  const config = getLevelConfig(state.level);
   const next = getLevelConfig(state.level + 1);
-  const solved = isLevelSolved(state.bottles, state.capacity);
   return `<div class="spa-ws-overlay spa-ws-overlay-win" data-overlay="win" role="dialog" aria-modal="true" aria-label="本关通关">
-    <div class="spa-ws-win-card">
-      <div class="spa-ws-win-emoji" aria-hidden="true">${iconSvg('trophy', { size: 34, strokeWidth: 1.8 })}</div>
-      <div class="spa-ws-win-title">第 ${state.level} 关 · 通关！</div>
-      <div class="spa-ws-win-sub">${state.moves} 步${solved ? ' · 全部水瓶已归色' : ''}</div>
-      <div class="spa-ws-win-stats">累计通关 <b>${state.clearedLevels}</b> 关 · 最高 <b>Lv ${state.bestLevel}</b></div>
-      <button type="button" class="spa-btn spa-btn-primary spa-ws-next" data-act="next-level">下一关 · ${next.colors} 色 ${next.bottles} 瓶</button>
-    </div>
-  </div>`;
+      <div class="spa-ws-win-card">
+        <div class="spa-ws-win-icon" aria-hidden="true">${iconSvg('trophy', { size: 30, strokeWidth: 1.9 })}</div>
+        <div class="spa-ws-win-title">第 ${state.level} 关 · 归色完成！</div>
+        <div class="spa-ws-win-sub">${state.moves} 步 · ${config.colors} 色全部封口</div>
+        <button type="button" class="spa-btn spa-btn-primary spa-ws-next" data-act="next-level" aria-label="进入下一关">下一关 · ${next.colors} 色 ${next.bottles} 瓶</button>
+      </div>
+    </div>`;
 }
 
 export function renderMarkup(state, options = {}) {
@@ -162,29 +222,20 @@ export function renderMarkup(state, options = {}) {
     ? options.invalidIndex
     : null;
   const columns = columnsForBottleCount(state.bottles.length);
-  const bottles = state.bottles
-    .map((bottle, index) =>
-      renderBottle(bottle, index, {
-        capacity: state.capacity,
-        selection,
-        invalidIndex,
-      }),
-    )
-    .join('');
+  const layout = shelfLayoutForBottleCount(state.bottles.length);
 
   return `<div class="spa-ws-panel${state.assist ? ' is-assist' : ''}" data-ws-level="${state.level}" data-ws-status="${state.status}">
     <div class="spa-ws-head">
       ${renderHud(state)}
-      ${renderMeta(state)}
       ${renderToolbar(state)}
     </div>
     <div class="spa-ws-stage">
-      <div class="spa-ws-grid" style="--ws-cols:${columns}" data-ws-bottles="${state.bottles.length}" data-ws-columns="${columns}">
-        ${bottles}
+      <div class="spa-ws-grid" style="--ws-cols:${columns}" data-ws-bottles="${state.bottles.length}" data-ws-columns="${columns}" data-ws-rows="${layout.length}" data-ws-row-sizes="${layout.join(',')}">
+      ${renderShelves(state, selection, invalidIndex)}
       </div>
       ${renderOverlay(state)}
     </div>
-    <div class="spa-ws-tip">先点一瓶，再点目标瓶 · 同色可叠 · 满 4 格同色即完成 · 色标辅助杜绝看串色</div>
+    <div class="spa-ws-tip">点瓶选起，再点同色顶层或空瓶倒入 · 满 4 格自动封口 · 色标开启可看 A–N</div>
   </div>`;
 }
 

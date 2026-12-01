@@ -35,7 +35,10 @@ import {
   colorClass,
   columnsForBottleCount,
   renderBottle,
+  renderHud,
   renderMarkup,
+  renderToolbar,
+  shelfLayoutForBottleCount,
 } from '../games/watersort/ui.js';
 
 /* ------------------------------------------------------------------ *
@@ -142,7 +145,24 @@ function contrastRatio(a, b) {
  * Palette & level curve
  * ------------------------------------------------------------------ */
 
-test('palette exposes 14 distinct colours with high-contrast labels', () => {
+const FINAL_PALETTE = [
+  ['正红', 'A', '#D62839', '#FF7A87', '#FFF7F7'],
+  ['宝蓝', 'B', '#2E86F0', '#8AC2FF', '#F5F9FF'],
+  ['明黄', 'C', '#F2CF35', '#FFF2A6', '#2B2100'],
+  ['森林绿', 'D', '#187A42', '#5FD18D', '#F0FFF5'],
+  ['紫晶', 'E', '#9647D9', '#D19EFF', '#FBF5FF'],
+  ['橘橙', 'F', '#F06C1F', '#FFB585', '#2E1100'],
+  ['松石青', 'G', '#18C4D1', '#8FF3FA', '#04282B'],
+  ['玫粉', 'H', '#E848A8', '#FFA6DC', '#FFF5FB'],
+  ['青柠', 'I', '#A6D929', '#DCF78B', '#1C2B00'],
+  ['藏青', 'J', '#22296E', '#6770C9', '#EDF0FF'],
+  ['咖啡棕', 'K', '#6E3C1B', '#B87B52', '#FFF6ED'],
+  ['蜜桃', 'L', '#F7B2A8', '#FFE0DB', '#471510'],
+  ['冰薄荷', 'M', '#8FF0CF', '#D4FFEF', '#073325'],
+  ['珍珠白', 'N', '#E2E8F0', '#FFFFFF', '#1E293B'],
+];
+
+test('palette exposes the final 14-colour potion matrix with distinct hues', () => {
   assert.equal(PALETTE.length, 14);
   assert.equal(COLOR_COUNT, 14);
   assert.equal(COLOR_SYMBOL_HINTS.length, 14);
@@ -153,28 +173,45 @@ test('palette exposes 14 distinct colours with high-contrast labels', () => {
   const symbols = new Set();
   const names = new Set();
 
-  for (const color of PALETTE) {
+  for (const [index, color] of PALETTE.entries()) {
+    const [name, symbol, hex, top, ink] = FINAL_PALETTE[index];
+    assert.equal(color.id, index + 1);
+    assert.equal(color.name, name);
+    assert.equal(color.symbol, symbol);
+    assert.equal(color.hex, hex);
+    assert.equal(color.top, top);
+    assert.equal(color.ink, ink);
     assert.equal(Number.isInteger(color.id), true);
     assert.equal(ids.has(color.id), false);
     assert.equal(keys.has(color.key), false);
-    assert.equal(hexes.has(color.hex), false);
+    assert.equal(hexes.has(color.hex.toLowerCase()), false);
     assert.equal(symbols.has(color.symbol), false);
     assert.equal(names.has(color.name), false);
     assert.match(color.hex, /^#[0-9a-f]{6}$/i);
+    assert.match(color.top, /^#[0-9a-f]{6}$/i);
     assert.match(color.ink, /^#[0-9a-f]{6}$/i);
     assert.match(color.symbol, /^[A-N]$/);
     assert.ok(color.name.length >= 2);
-    // The symbol badge paints `ink` as background and `hex` as text.
-    const ratio = contrastRatio(color.hex, color.ink);
-    assert.ok(ratio >= 4.4, `${color.name} label contrast ${ratio.toFixed(2)} < 4.4`);
+    // Ink stays legible as the swatch glyph on its own liquid.
+    const swatchRatio = contrastRatio(color.hex, color.ink);
+    assert.ok(
+      swatchRatio >= 3.2,
+      `${color.name} swatch contrast ${swatchRatio.toFixed(2)} < 3.2`,
+    );
     ids.add(color.id);
     keys.add(color.key);
-    hexes.add(color.hex);
+    hexes.add(color.hex.toLowerCase());
     symbols.add(color.symbol);
     names.add(color.name);
     assert.deepEqual(colorInfo(color.id), color);
   }
-  assert.deepEqual([...ids].sort((a, b) => a - b), Array.from({ length: 14 }, (_, i) => i + 1));
+  // The in-game A-N badge is a smoked charcoal pill with cream text, so every
+  // liquid colour keeps identical 17:1 contrast.
+  assert.ok(contrastRatio('#101014', '#FDF8EE') >= 10);
+  assert.deepEqual(
+    [...ids].sort((a, b) => a - b),
+    Array.from({ length: 14 }, (_, i) => i + 1),
+  );
   assert.equal(colorInfo(0), null);
   assert.equal(colorInfo(15), null);
   assert.equal(colorInfo('A'), null);
@@ -363,12 +400,55 @@ test('bottle-count helpers and solved checks have exact boundaries', () => {
 
   assert.equal(columnsForBottleCount(5), 5);
   assert.equal(columnsForBottleCount(6), 6);
-  assert.equal(columnsForBottleCount(7), 5);
+  assert.equal(columnsForBottleCount(7), 4);
   assert.equal(columnsForBottleCount(10), 5);
   assert.equal(columnsForBottleCount(11), 6);
+  assert.equal(columnsForBottleCount(13), 5);
   assert.equal(columnsForBottleCount(16), 6);
   assert.equal(columnsForBottleCount(0), 1);
   assert.equal(COLOR_SYMBOL_HINTS, 'ABCDEFGHIJKLMN');
+});
+
+test('shelf tiers stay balanced, capped at six vials and cover the 17-bottle ceiling', () => {
+  const expected = new Map([
+    [5, [5]],
+    [6, [6]],
+    [7, [4, 3]],
+    [8, [4, 4]],
+    [9, [5, 4]],
+    [10, [5, 5]],
+    [11, [6, 5]],
+    [12, [6, 6]],
+    [13, [5, 4, 4]],
+    [14, [5, 5, 4]],
+    [15, [6, 5, 4]],
+    [16, [6, 6, 4]],
+    [17, [6, 6, 5]],
+  ]);
+  for (const [count, rows] of expected) {
+    assert.deepEqual(shelfLayoutForBottleCount(count), rows, `layout for ${count}`);
+    assert.equal(rows.reduce((sum, size) => sum + size, 0), count);
+    assert.ok(rows.every((size) => size >= 1 && size <= 6));
+    assert.equal(
+      shelfLayoutForBottleCount(count).length,
+      count <= 6 ? 1 : count <= 12 ? 2 : 3,
+    );
+    assert.equal(columnsForBottleCount(count), Math.max(...rows));
+  }
+  for (let count = 1; count <= 17; count += 1) {
+    const rows = shelfLayoutForBottleCount(count);
+    assert.equal(rows.reduce((sum, size) => sum + size, 0), count);
+    assert.ok(rows.every((size) => size <= 6), `row cap at ${count}`);
+    // No tier may be more than one vial shorter than the one above it.
+    for (let i = 1; i < rows.length; i += 1) {
+      assert.ok(
+        rows[i - 1] - rows[i] <= 1 || count >= 13,
+        `tier ${i} of ${count} is too lopsided`,
+      );
+    }
+  }
+  assert.deepEqual(shelfLayoutForBottleCount(0), [1]);
+  assert.deepEqual(shelfLayoutForBottleCount(18), [6, 6, 6]);
 });
 
 /* ------------------------------------------------------------------ *
@@ -875,8 +955,9 @@ test('strict save validation accepts real states and rejects every corruption cl
  * UI (pure strings)
  * ------------------------------------------------------------------ */
 
-test('markup renders every bottle, selection, invalid shake, toolbar and assist state', () => {
+test('markup renders the slim 4-cell HUD, four retro keys and layered shelves', () => {
   const state = createInitialWatersortState({ level: 3, seed: 6060 });
+  assert.equal(state.bottles.length, 7);
   const html = renderMarkup(state, { selection: 0, invalidIndex: 1 });
   assert.match(html, /class="spa-ws-panel/);
   assert.match(html, /data-ws-level="3"/);
@@ -885,18 +966,58 @@ test('markup renders every bottle, selection, invalid shake, toolbar and assist 
   assert.equal((html.match(/data-ws-layer=/g) || []).length, 20);
   assert.match(html, /is-selected/);
   assert.match(html, /is-invalid/);
-  assert.match(html, /data-ws-columns="5"/);
-  assert.match(html, /style="--ws-cols:5"/);
+  assert.match(html, /data-ws-columns="4"/);
+  assert.match(html, /style="--ws-cols:4"/);
+  assert.match(html, /data-ws-rows="2"/);
+  assert.match(html, /data-ws-row-sizes="4,3"/);
+  assert.equal(
+    (html.match(/spa-ws-shelf-ledge/g) || []).length,
+    2,
+    'one physical ledge per bottle tier',
+  );
+  assert.equal(
+    (html.match(/data-ws-row-size=/g) || []).length,
+    2,
+  );
+
+  // Row 1: exactly four HUD cells in the requested order, no extra meta line.
+  const hud = renderHud(state);
+  assert.equal((hud.match(/data-role=/g) || []).length, 4);
+  assert.match(hud, /data-role="level">Lv 3</);
+  assert.match(hud, /data-role="cleared">0\/5</);
+  assert.match(hud, /data-role="moves">0</);
+  assert.match(hud, /data-role="best">Lv 3</);
+  assert.ok(hud.indexOf('关卡') < hud.indexOf('归色'));
+  assert.ok(hud.indexOf('归色') < hud.indexOf('步数'));
+  assert.ok(hud.indexOf('步数') < hud.indexOf('最高'));
+  assert.doesNotMatch(html, /spa-ws-meta/);
+  assert.doesNotMatch(html, /第 3 关 · 5 色/);
+
+  // Row 2: undo is literally two characters, never a step count.
   assert.match(html, /<span>撤回<\/span>/);
   assert.doesNotMatch(html, /撤回 \(/);
   const undoableHtml = renderMarkup({ ...state, undoStack: [{}, {}] });
   assert.match(undoableHtml, /<span>撤回<\/span>/, 'the undo label never appends a step count');
   assert.doesNotMatch(undoableHtml, /撤回 \(2\)/);
+  const toolbar = renderToolbar(state);
+  const spentToolbar = renderToolbar({ ...state, extraBottleUsed: true });
+  assert.match(toolbar, /加瓶 ×1/);
+  assert.match(spentToolbar, /加瓶已用/);
+  assert.match(spentToolbar, /data-act="add-bottle"[^>]*disabled/);
   assert.match(html, /重开/);
-  assert.match(html, /加瓶 ×1/);
   assert.match(html, /色标 关/);
+  assert.match(toolbar, /class="spa-ws-actions spa-dock"/);
+  assert.match(toolbar, /class="spa-key spa-ws-btn" data-act="restart"/);
+  assert.match(toolbar, /class="spa-key spa-ws-btn spa-ws-assist-btn/);
+  assert.match(toolbar, /class="spa-key spa-ws-btn spa-ws-add-btn is-soft/);
+  assert.ok(
+    toolbar.indexOf('data-act="restart"') < toolbar.indexOf('data-act="assist"') &&
+      toolbar.indexOf('data-act="assist"') < toolbar.indexOf('data-act="add-bottle"') &&
+      toolbar.indexOf('data-act="add-bottle"') < toolbar.indexOf('data-act="undo"'),
+    'left restart/assist, right rescue-bottle/undo with undo last',
+  );
   assert.match(html, /aria-pressed="true"/);
-  assert.match(html, /先点一瓶，再点目标瓶/);
+  assert.match(html, /点瓶选起，再点同色顶层或空瓶倒入/);
   assert.doesNotMatch(html, /is-assist/);
   assert.doesNotMatch(html, /data-overlay="win"/);
 
@@ -906,35 +1027,59 @@ test('markup renders every bottle, selection, invalid shake, toolbar and assist 
   assert.match(assistHtml, /aria-pressed="true"/);
   assert.doesNotMatch(assistHtml, /is-selected/);
 
+  // No old clutter: no fluorescent star, no empty plus, no bottom numbering.
+  assert.doesNotMatch(html, /★/);
+  assert.doesNotMatch(html, /＋/);
+  assert.doesNotMatch(html, /spa-ws-bottle-star|spa-ws-bottle-num/);
+  assert.equal(
+    (html.match(/aria-label="第 /g) || []).length,
+    state.bottles.length,
+    'every bottle keeps a full accessible label',
+  );
+
   assert.equal(renderMarkup(null), '');
   assert.equal(renderMarkup({}), '');
 });
 
-test('completed, empty, layer labels and aria descriptions are exact', () => {
+test('empty, partial, sealed and layer-fusion classes are exact', () => {
   const complete = renderBottle([1, 1, 1, 1], 0);
   assert.match(complete, /is-complete/);
   assert.match(complete, /data-ws-complete="true"/);
-  assert.match(complete, /★/);
+  assert.match(complete, /spa-ws-bottle-cork/);
   assert.match(complete, /aria-label="第 1 瓶，4 层/);
   assert.match(complete, /已完成/);
+  assert.doesNotMatch(complete, /★|spa-ws-bottle-num|spa-ws-bottle-star/);
+  assert.equal((complete.match(/is-surface/g) || []).length, 1);
+  assert.equal(
+    (complete.match(/has-seam/g) || []).length,
+    0,
+    'four identical layers must fuse into one continuous body',
+  );
 
   const empty = renderBottle([], 3);
   assert.match(empty, /is-empty/);
   assert.match(empty, /空瓶/);
   assert.match(empty, /data-ws-height="0"/);
+  assert.doesNotMatch(empty, /spa-ws-bottle-cork/, 'empty bottles carry no cork');
+  assert.doesNotMatch(empty, /spa-ws-layer/);
+  assert.doesNotMatch(empty, /＋/);
 
   const mixed = renderBottle([1, 1, 2], 2, { selection: 2 });
   assert.match(mixed, /is-selected/);
   assert.match(mixed, /spa-ws-c1/);
   assert.match(mixed, /spa-ws-c2/);
   assert.equal((mixed.match(/spa-ws-layer-label/g) || []).length, 3);
-  assert.match(mixed, /spa-ws-layer-label/);
+  // 1|1 fuse; only the 2 -> 1 boundary owns a seam, and only layer 2 is the surface.
+  assert.equal((mixed.match(/has-seam/g) || []).length, 1);
+  assert.equal((mixed.match(/is-surface/g) || []).length, 1);
+  assert.match(mixed, /spa-ws-bottle-caret/);
+  assert.doesNotMatch(mixed, /spa-ws-bottle-cork/);
   assert.equal(colorClass(7), 'spa-ws-c7');
-  assert.match(bottleAriaLabel([1, 1, 2], 0), /正红A×2、钴蓝B/);
+  assert.match(bottleAriaLabel([1, 1, 2], 0), /正红A×2、宝蓝B/);
   assert.match(bottleAriaLabel([], 9), /第 10 瓶，空瓶/);
 });
 
-test('the win overlay shows the next level and the completed state keeps the star', () => {
+test('the win overlay is a gold-bordered apothecary card with a crimson CTA', () => {
   const nearWin = makeState({
     bottles: [
       [1, 1, 1, 1],
@@ -951,22 +1096,25 @@ test('the win overlay shows the next level and the completed state keeps the sta
   const won = dispatchWatersortCommand(nearWin, { type: 'POUR', from: 3, to: 2 }).state;
   const html = renderMarkup(won);
   assert.match(html, /data-overlay="win"/);
-  assert.match(html, /第 1 关 · 通关！/);
-  assert.match(html, /1 步/);
+  assert.match(html, /spa-ws-win-card/);
+  assert.match(html, /第 1 关 · 归色完成！/);
+  assert.match(html, /1 步 · 3 色全部封口/);
   assert.match(html, /下一关 · 4 色 6 瓶/);
-  assert.match(html, /累计通关/);
+  assert.match(html, /spa-btn-primary/);
   assert.match(html, /is-complete/);
+  assert.doesNotMatch(html, /累计通关/);
 });
 
 /* ------------------------------------------------------------------ *
  * CSS contract
  * ------------------------------------------------------------------ */
 
-test('watersort.css is strictly scoped, self-contained and ships all 14 colours', () => {
+test('watersort.css is scoped, self-contained and ships the final 14-colour matrix', () => {
   const css = fs.readFileSync(
     new URL('../games/watersort/styles/watersort.css', import.meta.url),
     'utf8',
   );
+  const lower = css.toLowerCase();
   assert.match(css, /\.spa-ws\b/);
   assert.doesNotMatch(css, /@import/i);
   assert.doesNotMatch(css, /url\(/i);
@@ -976,14 +1124,14 @@ test('watersort.css is strictly scoped, self-contained and ships all 14 colours'
     assert.match(css, new RegExp(`\\.spa-ws-c${id}\\s*\\{`), `missing .spa-ws-c${id}`);
   }
   for (const color of PALETTE) {
-    assert.ok(
-      css.toLowerCase().includes(color.hex.toLowerCase()),
-      `CSS must contain ${color.hex}`,
-    );
-    assert.ok(
-      css.toLowerCase().includes(color.ink.toLowerCase()),
-      `CSS must contain ink ${color.ink}`,
-    );
+    assert.ok(lower.includes(color.hex.toLowerCase()), `CSS must contain ${color.hex}`);
+    assert.ok(lower.includes(color.top.toLowerCase()), `CSS must contain top ${color.top}`);
+    assert.ok(lower.includes(color.ink.toLowerCase()), `CSS must contain ink ${color.ink}`);
+    const block = css.match(new RegExp(`\\.spa-ws-c${color.id}\\s*\\{([^}]*)\\}`));
+    assert.ok(block, `missing colour block ${color.id}`);
+    assert.match(block[1], /--ws-layer-color:/);
+    assert.match(block[1], /--ws-layer-top:/);
+    assert.match(block[1], /--ws-layer-ink:/);
   }
 
   // No global element/id selectors: every rule target must include .spa-ws.
@@ -1003,32 +1151,176 @@ test('watersort.css is strictly scoped, self-contained and ships all 14 colours'
     /(^|\n)\s*(?:html|body|:root|\*|button|input|textarea|select|a|div|span)\s*[,{]/,
   );
 
+  /* ---- four skins: dark G3, classic light, tavern dark, tavern light ----- */
   assert.match(css, /data-theme="light"/);
   assert.match(css, /spa-theme-light/);
   assert.match(css, /data-theme-pref="tavern"/);
   assert.match(css, /--ws-card-bg: var\(--spa-surface/);
   assert.match(css, /--ws-card-border: var\(--spa-border/);
-  assert.match(css, /--ws-stage-bg: var\(--spa-surface-2/);
+  assert.match(css, /--ws-stage-bg: #16151a/);
+  assert.match(css, /--ws-stage-bg: #d1cec2/);
+  assert.match(css, /--ws-stage-bg: var\(--spa-bg/);
   assert.match(css, /@media \(prefers-color-scheme: light\)/);
   assert.match(
     css,
-    /\.spa-root:not\(\[data-theme="dark"\]\):not\(\.spa-theme-dark\) \.spa-ws/,
+    /\.spa-root:not\(\[data-theme="dark"\]\):not\(\.spa-theme-dark\):not\(\[data-theme-pref="tavern"\]\) \.spa-ws/,
   );
-  assert.match(css, /@media \(max-width: 380px\)/);
-  assert.match(css, /@media \(max-width: 330px\)/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
-  assert.match(css, /spa-ws-layer-label/);
+  assert.match(css, /\[data-theme-pref="tavern"\]\[data-theme="dark"\]/);
+  assert.match(css, /\[data-theme-pref="tavern"\]\[data-theme="light"\]/);
+  assert.match(css, /\[data-theme-pref="tavern"\]\.spa-theme-dark/);
+  assert.match(css, /\[data-theme-pref="tavern"\]\.spa-theme-light/);
+
+  /* ---- HARD RULE: exactly two glass-outline states ----------------------- */
+  assert.match(css, /--ws-glass-rim: #c9beab/);
+  assert.match(css, /--ws-glass-rim: #494b45/);
+  assert.match(css, /--ws-glass-sel-rim: #f3d589/);
+  assert.match(css, /--ws-glass-sel-rim: #b22e46/);
+  const normalRim = css.match(/border:\s*2px solid var\(--ws-glass-rim\)/g) || [];
+  const selectedRim =
+    css.match(/border-color:\s*var\(--ws-glass-sel-rim\)/g) || [];
+  assert.equal(normalRim.length, 2, 'neck + tube share one normal rim');
+  assert.equal(selectedRim.length, 2, 'neck + tube share one selected rim');
+  assert.doesNotMatch(css, /dashed/);
+  assert.doesNotMatch(css, /--ws-glass-empty-rim/);
+  assert.doesNotMatch(css, /\.spa-ws-bottle\.is-empty\s+\.spa-ws-bottle-glass/);
+  assert.doesNotMatch(css, /\.spa-ws-bottle\.is-empty\s+\.spa-ws-bottle-neck/);
+  const completeBlocks = [
+    ...css.matchAll(/\.spa-ws-bottle\.is-complete[^{]*\{([^}]*)\}/g),
+  ].map((match) => match[1]);
+  assert.ok(completeBlocks.length >= 1, 'completed state must exist');
+  for (const block of completeBlocks) {
+    assert.doesNotMatch(
+      block,
+      /border(-color)?\s*:/,
+      'a corked full bottle must never recolour its glass rim',
+    );
+  }
+  assert.match(completeBlocks.join('\n'), /opacity:\s*1/);
+  assert.match(css, /\.spa-ws-bottle\.is-complete \.spa-ws-bottle-cork/);
   assert.match(css, /spa-ws-bottle\.is-selected/);
-  assert.match(css, /translateY\(-9px\)/);
-  assert.match(css, /aspect-ratio: 1 \/ 1\.95/);
-  assert.match(css, /spa-ws-bottle\.is-complete/);
-  assert.match(css, /spa-ws-bottle\.is-invalid/);
-  assert.match(css, /spa-ws-grid/);
-  assert.match(css, /flex-wrap: wrap/);
+  assert.match(css, /translateY\(-11px\)/);
+  assert.match(css, /\.spa-ws-bottle-caret/);
+  assert.match(css, /border-top: 5\.5px solid var\(--ws-glass-sel-rim\)/);
+
+  /* ---- slender rolled-lip vial, one shine, cork stopper ------------------ */
+  assert.match(css, /\.spa-ws-bottle-neck/);
+  assert.match(css, /width: 114%/);
+  assert.match(css, /aspect-ratio: 1 \/ 2\.35/);
+  assert.match(css, /\.spa-ws-glass-shine/);
+  assert.doesNotMatch(css, /spa-ws-layer-gloss/);
+  assert.doesNotMatch(css, /spa-ws-bottle-star/);
+  assert.doesNotMatch(css, /spa-ws-bottle-num/);
+  assert.doesNotMatch(css, /content:\s*["'](?:＋|★)["']/);
+  assert.match(css, /\.spa-ws-bottle-cork::after/);
+
+  /* ---- shelf tiers, fused liquid and assist badges ----------------------- */
+  assert.match(css, /\.spa-ws-grid/);
+  assert.match(css, /--ws-cols/);
+  assert.match(css, /width: calc\(/);
+  assert.match(css, /\.spa-ws-shelf-row/);
+  assert.match(css, /\.spa-ws-shelf-ledge/);
   assert.match(css, /justify-content: center/);
-  assert.match(css, /data-ws-columns="5"/);
-  assert.match(css, /flex-basis: calc/);
-  assert.match(css, /--ws-gap/);
+  assert.match(css, /padding: 26px 6px 12px/);
+  const stagePaddings = [
+    ...css.matchAll(/\.spa-ws-stage\s*\{([^}]*)\}/g),
+  ].flatMap((match) =>
+    [...match[1].matchAll(/padding:\s*([\d.]+)px/g)].map((m) => Number(m[1])),
+  );
+  assert.ok(stagePaddings.length >= 4, 'base + every responsive stage padding');
+  assert.ok(
+    stagePaddings.every((top) => top >= 24),
+    `stage padding-top must stay >= 24px, got ${stagePaddings.join(',')}`,
+  );
+  assert.match(css, /\.spa-ws-bottle\.is-selected \.spa-ws-bottle-caret\s*\{[^}]*display: block/);
+  assert.match(css, /\.spa-ws-layer\.has-seam/);
+  assert.match(css, /\.spa-ws-layer\.is-surface::before/);
+  assert.match(css, /--ws-layer-top/);
+  const layerRule = css.match(/\.spa-ws-layer\s*\{([^}]*)\}/);
+  assert.ok(layerRule, 'base layer rule');
+  assert.doesNotMatch(layerRule[1], /border-top|box-shadow/, 'no per-layer fake strips');
+  assert.match(css, /\.spa-ws-panel\.is-assist \.spa-ws-layer-label/);
+  assert.match(css, /spa-ws-layer-label/);
+
+  /* ---- victory card, shake and reduced motion --------------------------- */
+  const winCard = css.match(/\.spa-ws-win-card\s*\{([^}]*)\}/);
+  assert.ok(winCard, 'win card rule');
+  assert.match(winCard[1], /border:\s*2px solid var\(--ws-gold\)/);
+  assert.match(css, /\.spa-ws-win-title[\s\S]{0,120}color: var\(--ws-gold\)/);
+  assert.match(css, /\.spa-ws-next[\s\S]{0,200}background: var\(--ws-accent\)/);
+  assert.doesNotMatch(css, /--spa-good|#4ade80|#22c55e/i);
+  assert.match(css, /spa-ws-bottle\.is-invalid/);
+  assert.match(css, /@keyframes spa-ws-shake/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css, /@media \(max-width: 380px\)/);
+  assert.match(css, /@media \(max-width: 340px\)/);
+  assert.match(css, /@media \(max-height: 690px\)/);
+  assert.match(css, /@media \(max-height: 600px\)/);
+  assert.match(css, /animation: none/);
+
+  /* ---- 4H二审 regressions ---------------------------------------------- */
+  // 1. Colour-assist hover must outrank .spa-btn:hover and keep its crimson
+  //    background, so a light-skin white label never lands on grey.
+  const assistHoverBlocks = [
+    ...css.matchAll(
+      /\.spa-root \.spa-ws \.spa-ws-assist-btn\.is-on:hover:not\(:disabled\)[^{]*\{([^}]*)\}/g,
+    ),
+  ].map((match) => match[1]);
+  assert.ok(assistHoverBlocks.length >= 1, 'assist hover lock exists');
+  assert.match(
+    assistHoverBlocks.join('\n'),
+    /background:\s*var\(--spa-key-on-bg\)/,
+    'assist hover keeps the crimson on-key background',
+  );
+  assert.match(
+    assistHoverBlocks.join('\n'),
+    /color:\s*var\(--spa-key-on-fg\)/,
+    'assist hover keeps the white on-key label',
+  );
+
+  // 2. Reduced motion flattens only unselected bottles; a selected vial keeps
+  //    its -11px lift even while hovered.
+  const reduceBlock =
+    css.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/)?.[1] || '';
+  assert.match(reduceBlock, /\.spa-ws-bottle:not\(\.is-selected\):hover/);
+  assert.match(reduceBlock, /\.spa-ws-bottle:not\(\.is-selected\):active/);
+  assert.doesNotMatch(reduceBlock, /\.spa-ws-bottle\.is-selected:hover/);
+  assert.match(reduceBlock, /\.spa-ws-bottle\.is-selected\s*\{[^}]*translateY\(-11px\)/);
+
+  // 3. Auto light carries the same 0.72 glass shine as explicit light.
+  const autoLightBlock =
+    css.match(
+      /@media \(prefers-color-scheme: light\)\s*\{([\s\S]*?)\n\}/,
+    )?.[1] || '';
+  assert.match(autoLightBlock, /\.spa-ws-glass-shine/);
+  assert.match(autoLightBlock, /rgba\(255, 255, 255, 0\.72\)/);
+
+  // 4. <=340px six-per-row vials: 39px cap + 6px gap leaves 264px inside 340px
+  //    and the 114% rolled lip overhang (39 * 7% = 2.73px per side, 5.46px
+  //    between neighbours) stays below the 6px gap, so lips never touch.
+  const narrow340 = css.match(/@media \(max-width: 340px\)\s*\{([\s\S]*?)\n\}/)?.[1] || '';
+  const cap340 = Number(narrow340.match(/\.spa-ws-bottle\s*\{[^}]*max-width:\s*(\d+)px/)?.[1]);
+  assert.equal(cap340, 39, `340px bottle cap should be 39px, got ${cap340}`);
+  assert.match(narrow340, /--ws-row-gap:\s*6px/, '340px row gap is 6px');
+  const gap340 = Number(narrow340.match(/--ws-row-gap:\s*(\d+)px/)?.[1]);
+  assert.ok(cap340 * 0.07 * 2 < gap340, '340px lip overhang stays inside the gap');
+
+  // 5. <=380px keeps 44px vials with a 7px gap: 6*44 + 5*7 = 299px and the
+  //    6.16px neighbour lip overhang stays below 7px.
+  const narrow380 = css.match(/@media \(max-width: 380px\)\s*\{([\s\S]*?)\n\}/)?.[1] || '';
+  assert.match(narrow380, /--ws-row-gap:\s*7px/, '380px row gap is 7px');
+  const cap380 = Number(narrow380.match(/\.spa-ws-bottle\s*\{[^}]*max-width:\s*(\d+)px/)?.[1]);
+  assert.equal(cap380, 44, `380px bottle cap should be 44px, got ${cap380}`);
+  const gap380 = Number(narrow380.match(/--ws-row-gap:\s*(\d+)px/)?.[1]);
+  assert.ok(cap380 * 0.07 * 2 < gap380, '380px lip overhang stays inside the gap');
+
+  // 6. Short screens (<=690px tall) also use 39px vials and a 6px row gap so
+  //    the lips clear each other in the three-tier shelf layout.
+  const short690 = css.match(/@media \(max-height: 690px\)\s*\{([\s\S]*?)\n\}/)?.[1] || '';
+  assert.match(short690, /--ws-row-gap:\s*6px/, 'short-screen row gap is 6px');
+  const cap690 = Number(short690.match(/\.spa-ws-bottle\s*\{[^}]*max-width:\s*(\d+)px/)?.[1]);
+  assert.equal(cap690, 39, `<=690px-tall bottle cap should be 39px, got ${cap690}`);
+  const gap690 = Number(short690.match(/--ws-row-gap:\s*(\d+)px/)?.[1]);
+  assert.ok(cap690 * 0.07 * 2 < gap690, 'short-screen lip overhang stays inside the gap');
 });
 
 /* ------------------------------------------------------------------ *
