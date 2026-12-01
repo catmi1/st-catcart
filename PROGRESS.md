@@ -1,8 +1,8 @@
 # 猫窝卡带 (CatCart) Progress
 
-- **Version**: `0.7.8`
+- **Version**: `0.7.9`
 - **Status**:
-  - **本版已发 v0.7.8**：2048 与扫雷宽度对齐；贪吃蛇棋盘滑动修复（正确识别 `TouchList` 与旋转坐标）；蜘蛛纸牌横屏布局与牌面细节打磨；4H 交叉复审 LGTM，已推送 GitHub `main`。
+  - **本版已发 v0.7.9**：新增 `README.md`（安装、热更新与自动检查说明）；移除设置中未全适配的「左手习惯布局」项；启动与打开大厅自动检查更新并一次提示（30 分钟节流）；4H 交叉复审 LGTM，已推送 GitHub `main`。
   - **下一步**：继续按需打磨细节与新品类。
-- **Verification**: 串行全量 `node --test --test-concurrency=1 test/*.test.mjs` 实测 `543/543` 通过、0 失败 0 跳过；`git diff --check` 干净；`PROGRESS.md` ≤ 35 行。
-- **Lesson**: 棋盘容器切勿复用交互控件 `data-*` 属性名，或忽略 `TouchList` 非数组与旋转坐标系差异，避免手势判定误伤真机交互。
+- **Verification**: 串行全量 `node --test --test-concurrency=1 test/*.test.mjs` 实测 `546/546` 通过、0 失败 0 跳过；`git diff --check` 干净；`PROGRESS.md` ≤ 35 行。
+- **Lesson**: 复用后台检查时需兼顾入口节流去重与明确提示态，避免用户误以为缺失自动检测。

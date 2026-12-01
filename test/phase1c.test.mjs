@@ -312,6 +312,12 @@ function createShellHarness({ clock = createFakeClock(), backend = createMemoryS
     getGameEntry: (id) => catalog.find((g) => g.id === id) || null,
     localVersion: '0.1.0',
     storageBackend: backend,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 404,
+      async json() { return null; },
+      async text() { return ''; },
+    }),
   });
 
   const rootEl = docObj.getElementById('spa-root');
@@ -746,7 +752,7 @@ test('Phase 1c E2E: Cross-tab storage conflict locks writes, pauses game, distin
   }
 });
 
-test('Phase 1c E2E: Drawer leftHanded toggle via real DOM change event updates live Mahjong table without resetting reaction timer', () => {
+test('Phase 1c E2E: Drawer omits leftHanded and a real DOM change on fabVisible updates live prefs without resetting the Mahjong reaction timer', () => {
   const clock = createFakeClock(80_000);
   const backend = createMemoryStorage();
   const rxState = makePlayerReactionState();
@@ -767,21 +773,24 @@ test('Phase 1c E2E: Drawer leftHanded toggle via real DOM change event updates l
     h.clickLobbyLaunch('mahjong');
     assert.equal(h.getMahjongRoot().classList.contains('spa-mj-left-handed'), false);
 
-    // Advance 3000ms into reaction window, open data drawer, toggle leftHanded via real change event
+    // Advance 3000ms into reaction window, then toggle a drawer switch via a real change event.
     clock.advance(3000);
     h.clickShellAct('data');
     assert.equal(h.drawerEl.hidden, false);
-    assert.ok(h.drawerEl.innerHTML.includes('data-pref="leftHanded"'));
+    assert.equal(h.drawerEl.innerHTML.includes('data-pref="leftHanded"'), false, 'Left-handed layout toggle must be gone from the settings drawer');
+    assert.equal(h.drawerEl.innerHTML.includes('左手习惯布局'), false);
+    assert.ok(h.drawerEl.innerHTML.includes('data-pref="autoCheckUpdate"'), 'Auto update switch replaces the old left-handed row');
+    assert.ok(h.drawerEl.innerHTML.includes('data-pref="fabVisible"'));
 
-    h.triggerDrawerPrefChange('leftHanded', true);
-    assert.equal(h.cleanup.__test.getPrefs().leftHanded, true);
-    assert.equal(h.getMahjongRoot().classList.contains('spa-mj-left-handed'), true);
+    h.triggerDrawerPrefChange('fabVisible', false);
+    assert.equal(h.cleanup.__test.getPrefs().fabVisible, false);
+    assert.equal(h.getMahjongRoot().classList.contains('spa-mj-left-handed'), false, 'Left-handed layout stays off after unrelated pref changes');
 
-    // Toggle back off via real change event
+    // Toggle back on via real change event
     clock.advance(1000);
-    h.triggerDrawerPrefChange('leftHanded', false);
-    assert.equal(h.cleanup.__test.getPrefs().leftHanded, false);
-    assert.equal(h.getMahjongRoot().classList.contains('spa-mj-left-handed'), false);
+    h.triggerDrawerPrefChange('fabVisible', true);
+    assert.equal(h.cleanup.__test.getPrefs().fabVisible, true);
+    assert.equal(h.cleanup.__test.getPrefs().leftHanded, false, 'Legacy leftHanded pref stays untouched but is no longer user-editable');
 
     // Reaction window stays open without timeout; player clicking Pass resolves cleanly
     clock.advance(12000);

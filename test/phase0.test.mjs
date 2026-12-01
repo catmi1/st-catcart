@@ -417,6 +417,12 @@ test('Shell app removes pause UI, flushes on blur/CHAT_CHANGED, silently suspend
       getGameEntry: (id) => catalog.find((g) => g.id === id) || null,
       localVersion: '0.1.0',
       storageBackend: backend,
+      fetchImpl: async () => ({
+        ok: false,
+        status: 404,
+        async json() { return null; },
+        async text() { return ''; },
+      }),
     });
     try {
 

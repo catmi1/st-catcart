@@ -63,6 +63,24 @@ function createMemoryStorage({ failWrites = false } = {}) {
   };
 }
 
+/** Route shell timers (boot check, debounce, toasts, fetch aborts) into the fake clock. */
+function useFakeGlobalTimers(clock) {
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  globalThis.setTimeout = (fn, ms = 0, ...args) => clock.setTimeoutFn(() => fn(...args), ms);
+  globalThis.clearTimeout = (id) => clock.clearTimeoutFn(id);
+  return () => {
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+  };
+}
+
+async function flushAsyncWork(rounds = 4) {
+  for (let i = 0; i < rounds; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
 function makeCustomValidState({
   hands,
   melds = [[], [], [], []],
@@ -779,8 +797,8 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1 witho
 
   assert.deepEqual(
     snapshot.prefs,
-    { ...legacySave.prefs, spiderLandscape: false, gameOrder: [] },
-    'Legacy prefs survive the key migration with Spider landscape off and an empty cartridge order',
+    { ...legacySave.prefs, autoCheckUpdate: true, spiderLandscape: false, gameOrder: [] },
+    'Legacy prefs survive the key migration with auto update on, Spider landscape off and an empty cartridge order',
   );
   assert.deepEqual(snapshot.games, legacySave.games, 'Legacy game data survives the key migration');
   assert.equal(snapshot.updatedAt, 1234, 'Migrated save keeps its original timestamp');
@@ -791,8 +809,8 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1 witho
   assert.ok(migratedRaw, 'Migrated save is written back to the new storage key');
   assert.deepEqual(
     JSON.parse(migratedRaw),
-    { ...legacySave, prefs: { ...legacySave.prefs, spiderLandscape: false, gameOrder: [] } },
-    'Write-back preserves legacy fields and adds Spider landscape + a clean gameOrder',
+    { ...legacySave, prefs: { ...legacySave.prefs, autoCheckUpdate: true, spiderLandscape: false, gameOrder: [] } },
+    'Write-back preserves legacy fields and adds auto update, Spider landscape + a clean gameOrder',
   );
   assert.equal(
     storageBackend.getItem('st_pocket_arcade_v1'),
@@ -806,6 +824,270 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1 witho
   const reloaded = createStorageManager({ backend: storageBackend, debounceMs: 0, now: () => 6000 });
   assert.equal(reloaded.getSnapshot().games.mahjong.roundNo, 9, 'New key takes precedence over the legacy key');
   assert.equal(reloaded.getSnapshot().updatedAt, 5000);
+});
+
+test('Auto update pref defaults on, toggles/persists in the drawer, and silences boot/openArcade checks when off', async () => {
+  const clock = createFakeClock();
+  const restoreTimers = useFakeGlobalTimers(clock);
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  const requests = [];
+  let cleanup = null;
+  try {
+    const fetchImpl = async (url) => {
+      requests.push(String(url));
+      return {
+        ok: false,
+        status: 404,
+        async json() { return null; },
+        async text() { return ''; },
+      };
+    };
+    cleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: [],
+      getGameEntry: () => null,
+      folderName: 'st-catcart',
+      localVersion: '0.1.1',
+      fetchImpl,
+      storageBackend,
+    });
+
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const backdropEl = rootEl.querySelector('.spa-backdrop');
+    const drawerEl = rootEl.querySelector('.spa-drawer');
+    const clickShellAct = (act) => {
+      const btn = { dataset: { shellAct: act }, closest: (sel) => (sel === '[data-shell-act]' ? btn : null) };
+      backdropEl.dispatch('click', { target: btn });
+    };
+    const changeDrawerPref = (pref, checked) => {
+      const input = {
+        dataset: { pref },
+        checked: Boolean(checked),
+        closest: (sel) => (sel === 'input[data-pref]' ? input : null),
+      };
+      drawerEl.dispatch('change', { target: input });
+    };
+
+    assert.equal(cleanup.__test.getPrefs().autoCheckUpdate, true, 'autoCheckUpdate defaults to true');
+
+    cleanup.__test.openArcade();
+    await flushAsyncWork();
+    assert.ok(requests.length > 0, 'Auto update enabled: openArcade starts a silent check');
+    clickShellAct('data');
+    await flushAsyncWork();
+    assert.match(drawerEl.innerHTML, /data-pref="autoCheckUpdate"\s+checked/);
+    assert.ok(drawerEl.innerHTML.includes('已开启自动检测；支持一键拉取最新代码并热更新（免刷新）'));
+    assert.equal(drawerEl.innerHTML.includes('data-pref="leftHanded"'), false);
+
+    // Turning auto update off cancels the still-pending 3s boot check.
+    changeDrawerPref('autoCheckUpdate', false);
+    assert.equal(cleanup.__test.getPrefs().autoCheckUpdate, false);
+    assert.equal(
+      drawerEl.querySelector('[data-role="drawer-update-status"]').textContent,
+      '已关闭自动检测，可随时手动检查或一键热更新',
+    );
+    const requestsAfterDisable = requests.length;
+    clock.advance(3000);
+    await flushAsyncWork();
+    assert.equal(requests.length, requestsAfterDisable, 'Cancelled bootCheckTimer must not fire a network request');
+
+    // Closed then reopened lobby must not auto-check while the preference is off.
+    cleanup.__test.closeArcade();
+    cleanup.__test.openArcade();
+    await flushAsyncWork();
+    assert.equal(requests.length, requestsAfterDisable, 'autoCheckUpdate=false gates openArcade background checks');
+
+    clickShellAct('data');
+    await flushAsyncWork();
+    changeDrawerPref('autoCheckUpdate', true);
+    assert.equal(cleanup.__test.getPrefs().autoCheckUpdate, true);
+    assert.equal(
+      drawerEl.querySelector('[data-role="drawer-update-status"]').textContent,
+      '已开启自动检测；支持一键拉取最新代码并热更新（免刷新）',
+    );
+    await flushAsyncWork();
+    assert.equal(requests.length, requestsAfterDisable, 'Re-enabling within 60s must respect the check throttle');
+
+    clock.advance(1000);
+    assert.equal(JSON.parse(storageBackend.getItem('st_catcart_v1')).prefs.autoCheckUpdate, true, 'Enabled state persists');
+    changeDrawerPref('autoCheckUpdate', false);
+    clock.advance(1000);
+    assert.equal(JSON.parse(storageBackend.getItem('st_catcart_v1')).prefs.autoCheckUpdate, false, 'Disabled state persists');
+
+    // A host that explicitly passes autoCheckUpdate:false must stay fully offline
+    // even when the persisted switch is flipped back on inside the drawer.
+    cleanup();
+    cleanup = null;
+    const forcedRequests = [];
+    const forcedCleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: [],
+      getGameEntry: () => null,
+      folderName: 'st-catcart',
+      localVersion: '0.1.1',
+      autoCheckUpdate: false,
+      fetchImpl: async (url) => {
+        forcedRequests.push(String(url));
+        return { ok: false, status: 404, async json() { return null; }, async text() { return ''; } };
+      },
+      storageBackend,
+    });
+    try {
+      const forcedRoot = globalThis.document.getElementById('spa-root');
+      const forcedBackdrop = forcedRoot.querySelector('.spa-backdrop');
+      const forcedDrawer = forcedRoot.querySelector('.spa-drawer');
+      forcedCleanup.__test.openArcade();
+      await flushAsyncWork();
+      const forcedBtn = { dataset: { shellAct: 'data' }, closest: (sel) => (sel === '[data-shell-act]' ? forcedBtn : null) };
+      forcedBackdrop.dispatch('click', { target: forcedBtn });
+      await flushAsyncWork();
+      const forcedInput = {
+        dataset: { pref: 'autoCheckUpdate' },
+        checked: true,
+        closest: (sel) => (sel === 'input[data-pref]' ? forcedInput : null),
+      };
+      forcedDrawer.dispatch('change', { target: forcedInput });
+      assert.equal(forcedCleanup.__test.getPrefs().autoCheckUpdate, true);
+      await flushAsyncWork();
+      assert.equal(forcedRequests.length, 0, 'Host autoCheckUpdate:false always disables automatic network checks');
+    } finally {
+      forcedCleanup();
+    }
+  } finally {
+    try {
+      cleanup?.();
+    } finally {
+      restoreTimers();
+      env.restore();
+    }
+  }
+});
+
+test('Auto update silent boot check while lobby is closed defers a single toast until openArcade and never repeats it', async () => {
+  const clock = createFakeClock();
+  const restoreTimers = useFakeGlobalTimers(clock);
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  let networkFail = false;
+  let cleanup = null;
+  try {
+    const fetchImpl = async (url) => {
+      if (networkFail) throw new Error('network down');
+      const u = String(url);
+      if (u === '/api/extensions/discover') {
+        return { ok: true, async json() { return [{ name: 'third-party/st-catcart', type: 'global' }]; } };
+      }
+      if (u === '/api/extensions/version') {
+        return { ok: true, async json() { return { isUpToDate: false }; } };
+      }
+      if (u.includes('api.github.com/repos/catmi1/st-catcart/contents/manifest.json')) {
+        return { ok: true, async json() { return { version: '0.2.0' }; } };
+      }
+      return { ok: false, status: 404, async text() { return ''; } };
+    };
+    cleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: [],
+      getGameEntry: () => null,
+      folderName: 'st-catcart',
+      localVersion: '0.1.1',
+      fetchImpl,
+      storageBackend,
+    });
+
+    const versionToasts = () => env.toasts.filter((t) => t.kind === 'info' && t.m.includes('发现新版本'));
+
+    clock.advance(3000);
+    await flushAsyncWork(8);
+    assert.equal(cleanup.__test.getUpdateState().hasUpdate, true, 'Boot silent check finds the newer manifest');
+    assert.equal(versionToasts().length, 0, 'Closed lobby must stay undisturbed by silent background checks');
+
+    cleanup.__test.openArcade();
+    await flushAsyncWork();
+    assert.equal(versionToasts().length, 1, 'Opening the lobby surfaces the discovered update exactly once');
+    assert.ok(versionToasts()[0].m.includes('v0.2.0'));
+    assert.ok(versionToasts()[0].m.includes('点右上角设置即可热更新'));
+
+    cleanup.__test.closeArcade();
+    cleanup.__test.openArcade();
+    await flushAsyncWork();
+    assert.equal(versionToasts().length, 1, 'Same remote version must not toast again on reopen');
+
+    const sameVersion = await cleanup.__test.checkExtensionUpdate({ silent: true });
+    assert.equal(sameVersion.hasUpdate, true);
+    assert.equal(versionToasts().length, 1, 'Repeated silent checks for the same version stay quiet');
+
+    networkFail = true;
+    const failed = await cleanup.__test.checkExtensionUpdate({ silent: true });
+    assert.equal(failed.hasUpdate, false);
+    assert.equal(versionToasts().length, 1, 'Failed silent network checks never nudge the player');
+    assert.equal(env.toasts.some((t) => t.kind === 'warning' || t.kind === 'error'), false);
+  } finally {
+    try {
+      cleanup?.();
+    } finally {
+      restoreTimers();
+      env.restore();
+    }
+  }
+});
+
+test('Auto update check while the lobby is already open toasts immediately, then boot re-check stays quiet', async () => {
+  const clock = createFakeClock();
+  const restoreTimers = useFakeGlobalTimers(clock);
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  let cleanup = null;
+  try {
+    const fetchImpl = async (url) => {
+      const u = String(url);
+      if (u === '/api/extensions/discover') {
+        return { ok: true, async json() { return [{ name: 'third-party/st-catcart', type: 'global' }]; } };
+      }
+      if (u === '/api/extensions/version') {
+        return { ok: true, async json() { return { isUpToDate: true }; } };
+      }
+      if (u.includes('api.github.com/repos/catmi1/st-catcart/contents/manifest.json')) {
+        return { ok: true, async json() { return { version: '0.2.0' }; } };
+      }
+      return { ok: false, status: 404, async text() { return ''; } };
+    };
+    cleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: [],
+      getGameEntry: () => null,
+      folderName: 'st-catcart',
+      localVersion: '0.1.1',
+      fetchImpl,
+      storageBackend,
+    });
+
+    const versionToasts = () => env.toasts.filter((t) => t.kind === 'info' && t.m.includes('发现新版本'));
+
+    cleanup.__test.openArcade();
+    await flushAsyncWork();
+    assert.equal(versionToasts().length, 1, 'Open lobby shows the new-version toast as soon as the check returns');
+
+    clock.advance(3000);
+    await flushAsyncWork(8);
+    assert.equal(versionToasts().length, 1, 'The later boot check must not duplicate the same version toast');
+  } finally {
+    try {
+      cleanup?.();
+    } finally {
+      restoreTimers();
+      env.restore();
+    }
+  }
 });
 
 test('Shell hot-update happy path, legacy pause snapshot discard, live snapshot, and silent up-to-date status reset', async () => {
@@ -1279,7 +1561,7 @@ test('Shell landscape mode is per cartridge: Spider persists spiderLandscape, ex
     GAME_CATALOG: dummyCatalog,
     getGameEntry: (id) => dummyCatalog.find((game) => game.id === id) || null,
     folderName: 'st-catcart',
-    localVersion: '0.7.8',
+    localVersion: '0.7.9',
     autoCheckUpdate: false,
     storageBackend,
   });
@@ -1605,6 +1887,7 @@ test('v0.1.5 UX: pause UI/locks removed, 8-Tiao W/M & traditional 發 tiles, SVG
     assert.equal(shellSrc.includes(forbidden), false, `shell/app.js must not contain "${forbidden}"`);
     assert.equal(mjSrc.includes(forbidden), false, `mahjong/index.js must not contain "${forbidden}"`);
   }
+  assert.ok(shellSrc.includes('点右上角设置即可热更新'), 'Update toast points at the settings button in plain words, never the gear glyph');
   assert.ok(shellSrc.includes("className: 'spa-gear-icon'"), 'Settings header button must render inline SVG gear icon');
   assert.ok(shellSrc.includes("iconSvg('settings'"), 'Settings header must use the shared SVG icon set');
 
@@ -2718,16 +3001,16 @@ test('v0.6.2 Mahjong settlement: Sichuan win events sit flush under the title wi
   assert.match(mjCss, /\.spa-mj-sichuan-wins\s*\{\s*border:\s*none;\s*background:\s*transparent;\s*padding:\s*0;\s*\}/, 'Sichuan win events are borderless, transparent rows');
 });
 
-test('v0.7.8 version sync: manifest, package, shell and loader agree', () => {
+test('v0.7.9 version sync: manifest, package, shell and loader agree', () => {
   const root = new URL('..', import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.7.8');
-  assert.equal(pkg.version, '0.7.8');
-  assert.match(shellSrc, /APP_VERSION = '0\.7\.8'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.8'/);
+  assert.equal(manifest.version, '0.7.9');
+  assert.equal(pkg.version, '0.7.9');
+  assert.match(shellSrc, /APP_VERSION = '0\.7\.9'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.9'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });

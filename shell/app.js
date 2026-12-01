@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.7.8';
+export const APP_VERSION = '0.7.9';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -89,6 +89,7 @@ export function mount(host) {
     latestRemoteVersion: null,
     statusText: '',
   };
+  let notifiedUpdateVersion = null;
   const lifecycleAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
 
   /** Internal silent background holds (modal_closed, page_hidden, page_hide, storage_conflict); never shows pause UI */
@@ -128,6 +129,12 @@ export function mount(host) {
 
   function getStContext() {
     return globalThis.window?.SillyTavern?.getContext?.() || null;
+  }
+
+  /** Host-callers (unit tests, embeds) can force-disable all auto network checks
+   * by passing autoCheckUpdate: false, regardless of the persisted preference. */
+  function isAutoUpdateEnabled() {
+    return autoCheckUpdate !== false && storage.getPrefs().autoCheckUpdate !== false;
   }
 
   function showToast(msg, kind = 'info') {
@@ -703,6 +710,10 @@ export function mount(host) {
       : updateState.latestRemoteVersion
         ? `立即更新 v${updateState.latestRemoteVersion}`
         : '立即更新';
+    const autoUpdateEnabled = prefs.autoCheckUpdate !== false;
+    const defaultUpdateStatus = autoUpdateEnabled
+      ? '已开启自动检测；支持一键拉取最新代码并热更新（免刷新）'
+      : '已关闭自动检测，可随时手动检查或一键热更新';
     drawerEl.innerHTML = `
       <div class="spa-drawer-card">
         <div class="spa-drawer-head">
@@ -723,8 +734,8 @@ export function mount(host) {
           <input type="checkbox" data-pref="fabVisible" ${prefs.fabVisible ? 'checked' : ''} />
         </label>
         <label class="spa-toggle-row">
-          <span>左手习惯布局</span>
-          <input type="checkbox" data-pref="leftHanded" ${prefs.leftHanded ? 'checked' : ''} />
+          <span>自动检查更新</span>
+          <input type="checkbox" data-pref="autoCheckUpdate" ${prefs.autoCheckUpdate !== false ? 'checked' : ''} />
         </label>
         <div class="spa-update-box" data-role="update-box">
           <div class="spa-update-head">
@@ -734,7 +745,7 @@ export function mount(host) {
               <button type="button" class="spa-btn spa-btn-sm" data-shell-act="check-update" ${isUpdating || isCheckingUpdate ? 'disabled' : ''}>${isCheckingUpdate ? '检查中...' : '检查更新'}</button>
             </div>
           </div>
-          <div class="spa-muted spa-update-status" data-role="drawer-update-status">${escapeHtml(updateState.statusText || '支持一键拉取最新代码并热更新（免刷新）')}</div>
+          <div class="spa-muted spa-update-status" data-role="drawer-update-status">${escapeHtml(updateState.statusText || defaultUpdateStatus)}</div>
         </div>
         <div class="spa-drawer-actions">
           <button type="button" class="spa-btn spa-btn-primary" data-shell-act="export-save">导出存档 JSON</button>
@@ -766,6 +777,17 @@ export function mount(host) {
 
     if (!activeGameId) {
       renderLobby();
+    }
+
+    if (updateState.hasUpdate) {
+      maybeToastAutoUpdate();
+    }
+    if (
+      isAutoUpdateEnabled() &&
+      (getStContext() || autoCheckUpdate === true) &&
+      (lastUpdateCheckAt === 0 || Date.now() - lastUpdateCheckAt > 30 * 60 * 1000)
+    ) {
+      checkExtensionUpdate({ silent: true });
     }
   }
 
@@ -1170,8 +1192,28 @@ export function mount(host) {
     }
   }
 
+  /** Silent checks only nudge the player once per discovered remote version,
+   * and only while the arcade lobby is actually open on screen. */
+  function maybeToastAutoUpdate() {
+    if (!updateState.hasUpdate || !isOpen) return false;
+    const versionKey = updateState.latestRemoteVersion || '__git__';
+    if (notifiedUpdateVersion === versionKey) return false;
+    notifiedUpdateVersion = versionKey;
+    const versionLabel = updateState.latestRemoteVersion
+      ? ` v${updateState.latestRemoteVersion}`
+      : '';
+    showToast(`发现新版本${versionLabel}，点右上角设置即可热更新`, 'info');
+    return true;
+  }
+
   async function checkExtensionUpdate({ silent = false } = {}) {
     if (isUpdating || isCheckingUpdate || disposed) return null;
+    // A check is actually starting: cancel the pending 3s boot timer so the
+    // lobby-open trigger cannot run a redundant second pass right behind it.
+    if (bootCheckTimer) {
+      clearTimeout(bootCheckTimer);
+      bootCheckTimer = null;
+    }
     isCheckingUpdate = true;
     lastUpdateCheckAt = Date.now();
     if (!silent) {
@@ -1256,7 +1298,9 @@ export function mount(host) {
         statusText: msg,
       };
       syncUpdateUi();
-      if (!silent) {
+      if (silent) {
+        maybeToastAutoUpdate();
+      } else {
         showToast(msg, 'info');
       }
       return { hasUpdate: true, latestRemoteVersion: latestVer || null };
@@ -1309,7 +1353,7 @@ export function mount(host) {
       if (drawerEl.hidden) {
         renderDataDrawer();
         if (
-          autoCheckUpdate !== false &&
+          isAutoUpdateEnabled() &&
           (getStContext() || autoCheckUpdate === true) &&
           Date.now() - lastUpdateCheckAt > 60000
         ) {
@@ -1370,6 +1414,29 @@ export function mount(host) {
     if (key === 'fabVisible') {
       applyFabVisibility();
       syncStSettingsPanel();
+    }
+    if (key === 'autoCheckUpdate') {
+      const autoEnabled = Boolean(input.checked);
+      if (!autoEnabled) {
+        if (bootCheckTimer) {
+          clearTimeout(bootCheckTimer);
+          bootCheckTimer = null;
+        }
+      } else if (
+        isAutoUpdateEnabled() &&
+        (getStContext() || autoCheckUpdate === true) &&
+        Date.now() - lastUpdateCheckAt > 60000
+      ) {
+        checkExtensionUpdate({ silent: true });
+      }
+      const statusEl = drawerEl.querySelector('[data-role="drawer-update-status"]');
+      if (statusEl) {
+        statusEl.textContent =
+          updateState.statusText ||
+          (autoEnabled
+            ? '已开启自动检测；支持一键拉取最新代码并热更新（免刷新）'
+            : '已关闭自动检测，可随时手动检查或一键热更新');
+      }
     }
     if (activeInstance && typeof activeInstance.onPrefsChange === 'function') {
       try {
@@ -1469,7 +1536,7 @@ export function mount(host) {
   }
 
   function scheduleBootUpdateCheck() {
-    if (bootCheckTimer || disposed || autoCheckUpdate === false) return;
+    if (bootCheckTimer || disposed || !isAutoUpdateEnabled()) return;
     if (typeof getFetchFn() !== 'function') return;
     bootCheckTimer = setTimeout(() => {
       bootCheckTimer = null;
