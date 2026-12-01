@@ -63,6 +63,7 @@ function reloadStylesheet(bust) {
   ensureStylesheet('./style.css', bust);
   ensureStylesheet('./games/mahjong/styles/mahjong.css', bust);
   ensureStylesheet('./games/2048/styles/2048.css', bust);
+  ensureStylesheet('./games/minesweeper/styles/minesweeper.css', bust);
 }
 
 function teardownCurrent() {
@@ -89,7 +90,7 @@ async function mountVersion(bust) {
 
   const { GAME_CATALOG, getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.3.0';
+  let manifestVersion = appMod.APP_VERSION || '0.4.0';
   try {
     const resp = await fetch(new URL(`./manifest.json${suffix}`, baseUrl).href, { cache: 'no-store' });
     if (resp.ok) {

@@ -87,6 +87,33 @@ export const SOUND_PRESETS = Object.freeze({
     { freq: 392, endFreq: 311.13, duration: 0.14, type: 'sine', gain: 0.11, delay: 0 },
     { freq: 233.08, endFreq: 174.61, duration: 0.22, type: 'sine', gain: 0.12, delay: 0.12 },
   ],
+  // Minesweeper: soft sandy dig pop
+  ms_reveal: [
+    { freq: 430, endFreq: 260, duration: 0.05, type: 'triangle', gain: 0.08, delay: 0 },
+    { freq: 760, endFreq: 520, duration: 0.025, type: 'sine', gain: 0.04, delay: 0.01 },
+  ],
+  // Minesweeper: compact flag peg tap
+  ms_flag: [
+    { freq: 640, endFreq: 420, duration: 0.045, type: 'square', gain: 0.055, delay: 0 },
+    { freq: 320, duration: 0.05, type: 'triangle', gain: 0.09, delay: 0.025 },
+  ],
+  // Minesweeper: two-note confirm when a chord opens neighbours
+  ms_chord: [
+    { freq: 523.25, duration: 0.06, type: 'triangle', gain: 0.1, delay: 0 },
+    { freq: 783.99, duration: 0.08, type: 'triangle', gain: 0.11, delay: 0.045 },
+  ],
+  // Minesweeper: bright clear-board arpeggio
+  ms_win: [
+    { freq: 523.25, duration: 0.09, type: 'triangle', gain: 0.13, delay: 0 },
+    { freq: 659.25, duration: 0.09, type: 'triangle', gain: 0.13, delay: 0.07 },
+    { freq: 783.99, duration: 0.1, type: 'triangle', gain: 0.14, delay: 0.14 },
+    { freq: 1046.5, duration: 0.2, type: 'triangle', gain: 0.16, delay: 0.21 },
+  ],
+  // Minesweeper: low noise-like boom for a mine
+  ms_boom: [
+    { freq: 150, endFreq: 42, duration: 0.28, type: 'sawtooth', gain: 0.18, delay: 0 },
+    { freq: 92, endFreq: 30, duration: 0.34, type: 'square', gain: 0.11, delay: 0.01 },
+  ],
   action: [
     { freq: 440, endFreq: 660, duration: 0.09, type: 'triangle', gain: 0.14, delay: 0 },
   ],

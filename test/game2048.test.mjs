@@ -871,6 +871,7 @@ test('registry lobby: 麻将全集, ready 2048 right after it, planned games mar
   assert.deepEqual(ids, [
     'mahjong',
     '2048',
+    'minesweeper',
     'monopoly',
     'freecell',
     'bubble',
@@ -902,6 +903,13 @@ test('registry lobby: 麻将全集, ready 2048 right after it, planned games mar
   assert.equal(typeof entry2048.module.validateState, 'function');
   assert.equal(entry2048.module.validateState(createInitial2048State({ seed: 1 })), true);
   assert.equal(entry2048.module.validateState({ v: 2 }), false);
+
+  const minesweeper = getGameEntry('minesweeper');
+  assert.equal(minesweeper.name, '扫雷');
+  assert.equal(minesweeper.icon, '💣');
+  assert.equal(minesweeper.status, 'ready');
+  assert.equal(minesweeper.phase, 'Phase 3');
+  assert.ok(minesweeper.module);
 
   const phases = {
     monopoly: ['大富翁', '规划中'],

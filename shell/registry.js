@@ -14,9 +14,10 @@ async function safeLoadModule(baseUrl, relPath, exportName, suffix) {
 }
 
 export async function loadGameCatalog(baseUrl, suffix = '') {
-  const [mahjongGame, game2048, diceProbeGame] = await Promise.all([
+  const [mahjongGame, game2048, minesweeperGame, diceProbeGame] = await Promise.all([
     safeLoadModule(baseUrl, './games/mahjong/index.js', 'mahjongGame', suffix),
     safeLoadModule(baseUrl, './games/2048/index.js', 'game2048', suffix),
+    safeLoadModule(baseUrl, './games/minesweeper/index.js', 'minesweeperGame', suffix),
     safeLoadModule(baseUrl, './games/dice-probe/index.js', 'diceProbeGame', suffix),
   ]);
 
@@ -39,6 +40,16 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       status: game2048 ? 'ready' : 'planned',
       phase: 'Phase 2',
       module: game2048 || null,
+    },
+    {
+      id: 'minesweeper',
+      name: minesweeperGame?.name || '扫雷',
+      icon: minesweeperGame?.icon || '💣',
+      subtitle:
+        minesweeperGame?.subtitle || '无猜版 · 四难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开',
+      status: minesweeperGame ? 'ready' : 'planned',
+      phase: 'Phase 3',
+      module: minesweeperGame || null,
     },
     {
       id: 'monopoly',

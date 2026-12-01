@@ -1,0 +1,439 @@
+/* ==========================================================================
+ * 无猜扫雷 · 360px portrait-first board UI
+ * Scoped to .spa-ms; no global selectors, no external assets.
+ * ========================================================================== */
+
+.spa-ms {
+  --ms-hidden-bg: #2d3549;
+  --ms-hidden-bg-2: #252c3d;
+  --ms-hidden-border: rgba(255, 255, 255, 0.11);
+  --ms-revealed-bg: #171c28;
+  --ms-revealed-border: rgba(255, 255, 255, 0.05);
+  --ms-flag-bg: #3a3048;
+  --ms-mine-bg: #4a2029;
+  --ms-boom-bg: #ff5a4f;
+  --ms-board-bg: #0f131d;
+  --ms-grid-line: rgba(255, 255, 255, 0.06);
+  --ms-num-1: #6fa8ff;
+  --ms-num-2: #46d18b;
+  --ms-num-3: #ff7b7b;
+  --ms-num-4: #b48cff;
+  --ms-num-5: #ffbd62;
+  --ms-num-6: #4fd6d6;
+  --ms-num-7: #f2a0dd;
+  --ms-num-8: #d6dcec;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  gap: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.spa-ms *,
+.spa-ms *::before,
+.spa-ms *::after {
+  box-sizing: border-box;
+}
+
+.spa-ms-top {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+/* -------------------------------------------------------- difficulty pills */
+.spa-ms-difficulties {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.spa-ms-diff {
+  min-width: 0;
+  min-height: 41px;
+  padding: 4px 3px;
+  border-radius: 9px;
+  border: 1px solid var(--spa-border);
+  background: var(--spa-surface);
+  color: var(--spa-muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.1;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+}
+
+.spa-ms-diff-label {
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--spa-muted);
+  letter-spacing: -0.01em;
+}
+
+.spa-ms-diff.is-active {
+  background: var(--spa-accent);
+  border-color: transparent;
+  color: var(--spa-accent-fg);
+}
+
+.spa-ms-diff.is-active .spa-ms-diff-label {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.spa-ms-diff.is-armed {
+  background: var(--spa-warn-bg);
+  border-color: var(--spa-warn-border);
+  color: var(--spa-warn);
+}
+
+/* ------------------------------------------------------------------- stats */
+.spa-ms-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.spa-ms-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 5px 4px;
+  border-radius: 10px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border);
+}
+
+.spa-ms-stat-label {
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--spa-muted);
+  white-space: nowrap;
+}
+
+.spa-ms-stat-value {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: clamp(15px, 4.8vw, 19px);
+  line-height: 1.18;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--spa-text);
+  white-space: nowrap;
+}
+
+.spa-ms-stat:nth-child(1) .spa-ms-stat-value {
+  color: var(--spa-warn);
+}
+
+.spa-ms-stat:nth-child(2) .spa-ms-stat-value {
+  color: var(--spa-accent);
+}
+
+/* --------------------------------------------------------------- mode/reset */
+.spa-ms-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.spa-ms-mode {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border);
+}
+
+.spa-ms-mode-btn {
+  min-height: 35px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--spa-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.spa-ms-mode-btn.is-active {
+  background: var(--spa-surface-2);
+  border-color: var(--spa-border);
+  color: var(--spa-text);
+}
+
+.spa-ms-mode-btn[data-mode="flag"].is-active {
+  color: var(--spa-warn);
+}
+
+.spa-ms-reset {
+  flex: 0 0 auto;
+  min-width: 86px;
+  min-height: 41px;
+  font-size: 12.5px;
+}
+
+.spa-ms-reset.is-armed {
+  border-color: var(--spa-warn-border);
+  background: var(--spa-warn-bg);
+  color: var(--spa-warn);
+}
+
+/* ------------------------------------------------------------------ banner */
+.spa-ms-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.25;
+  border: 1px solid var(--spa-border);
+  background: var(--spa-surface);
+}
+
+.spa-ms-banner strong {
+  font-size: 12.5px;
+}
+
+.spa-ms-banner.is-win {
+  background: rgba(52, 199, 133, 0.14);
+  border-color: rgba(52, 199, 133, 0.42);
+  color: var(--spa-good);
+}
+
+.spa-ms-banner.is-lose {
+  background: rgba(240, 101, 101, 0.14);
+  border-color: rgba(240, 101, 101, 0.42);
+  color: var(--spa-bad);
+}
+
+/* ------------------------------------------------------------------- board */
+.spa-ms-viewport {
+  width: 100%;
+  max-width: 344px;
+  margin: 0 auto;
+  display: flex;
+  justify-content: center;
+  overscroll-behavior: contain;
+}
+
+.spa-ms-viewport.is-scroll {
+  display: block;
+  overflow: auto;
+  touch-action: pan-x pan-y;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
+}
+
+.spa-ms-board {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--ms-board-bg);
+  border: 1px solid var(--spa-border);
+  touch-action: pan-x pan-y;
+  overscroll-behavior: contain;
+}
+
+.spa-ms-board.is-cols-9 {
+  width: 100%;
+  max-width: 344px;
+  grid-template-columns: repeat(var(--ms-cols), minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
+  aspect-ratio: var(--ms-cols) / var(--ms-rows);
+}
+
+.spa-ms-board.is-cols-16 {
+  flex: 0 0 auto;
+  width: max-content;
+  grid-template-columns: repeat(var(--ms-cols), 30px);
+  grid-auto-rows: 30px;
+}
+
+.spa-ms-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid var(--ms-hidden-border);
+  background: linear-gradient(145deg, var(--ms-hidden-bg), var(--ms-hidden-bg-2));
+  color: var(--spa-text);
+  font-size: clamp(13px, 5.6vw, 20px);
+  line-height: 1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  overflow: hidden;
+  appearance: none;
+  -webkit-appearance: none;
+  font-family: inherit;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.spa-ms-board.is-cols-16 .spa-ms-cell {
+  font-size: 15px;
+}
+
+.spa-ms-cell.is-hidden:active {
+  filter: brightness(1.18);
+}
+
+.spa-ms-cell.is-revealed {
+  background: var(--ms-revealed-bg);
+  border-color: var(--ms-revealed-border);
+  box-shadow: none;
+  cursor: default;
+}
+
+.spa-ms-cell.is-revealed:not([data-adj="0"]):not(.is-mine) {
+  cursor: pointer;
+}
+
+.spa-ms-cell.is-flagged {
+  background: linear-gradient(145deg, var(--ms-flag-bg), var(--ms-hidden-bg-2));
+  color: var(--spa-warn);
+  font-size: clamp(12px, 5vw, 18px);
+}
+
+.spa-ms-cell.is-mine {
+  background: var(--ms-mine-bg);
+  border-color: rgba(240, 101, 101, 0.4);
+}
+
+.spa-ms-cell.is-exploded {
+  background: var(--ms-boom-bg);
+  border-color: #ffd0ca;
+  box-shadow: 0 0 0 2px rgba(255, 90, 79, 0.55), 0 0 16px rgba(255, 90, 79, 0.5);
+  animation: spa-ms-boom 0.34s ease-out;
+}
+
+.spa-ms-cell.is-wrong-flag {
+  background: rgba(240, 101, 101, 0.18);
+  color: var(--spa-bad);
+}
+
+.spa-ms-cell.is-pressing {
+  filter: brightness(1.22);
+  transform: scale(0.96);
+}
+
+.spa-ms-cell.is-num-1 { color: var(--ms-num-1); }
+.spa-ms-cell.is-num-2 { color: var(--ms-num-2); }
+.spa-ms-cell.is-num-3 { color: var(--ms-num-3); }
+.spa-ms-cell.is-num-4 { color: var(--ms-num-4); }
+.spa-ms-cell.is-num-5 { color: var(--ms-num-5); }
+.spa-ms-cell.is-num-6 { color: var(--ms-num-6); }
+.spa-ms-cell.is-num-7 { color: var(--ms-num-7); }
+.spa-ms-cell.is-num-8 { color: var(--ms-num-8); }
+
+.spa-ms-tip {
+  padding: 0 2px 2px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--spa-muted);
+}
+
+/* -------------------------------------------------------- light theme hooks */
+.spa-root[data-theme="light"] .spa-ms,
+.spa-root.spa-theme-light .spa-ms {
+  --ms-hidden-bg: #c8d1e2;
+  --ms-hidden-bg-2: #b8c3d7;
+  --ms-hidden-border: rgba(20, 30, 55, 0.16);
+  --ms-revealed-bg: #eef2f9;
+  --ms-revealed-border: rgba(20, 30, 55, 0.1);
+  --ms-flag-bg: #f3e7d2;
+  --ms-mine-bg: #f7d6d6;
+  --ms-board-bg: #dde5f1;
+  --ms-grid-line: rgba(20, 30, 55, 0.08);
+  --ms-num-1: #1d4ed8;
+  --ms-num-2: #087f4c;
+  --ms-num-3: #c02626;
+  --ms-num-4: #6d28d9;
+  --ms-num-5: #a15c00;
+  --ms-num-6: #0f766e;
+  --ms-num-7: #a21caf;
+  --ms-num-8: #334155;
+}
+
+.spa-root[data-theme="light"] .spa-ms-cell.is-hidden,
+.spa-root.spa-theme-light .spa-ms-cell.is-hidden {
+  color: transparent;
+}
+
+@keyframes spa-ms-boom {
+  0% { transform: scale(0.8); filter: brightness(1.7); }
+  65% { transform: scale(1.08); }
+  100% { transform: scale(1); filter: brightness(1); }
+}
+
+@media (prefers-color-scheme: light) {
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-ms {
+    --ms-hidden-bg: #c8d1e2;
+    --ms-hidden-bg-2: #b8c3d7;
+    --ms-hidden-border: rgba(20, 30, 55, 0.16);
+    --ms-revealed-bg: #eef2f9;
+    --ms-revealed-border: rgba(20, 30, 55, 0.1);
+    --ms-flag-bg: #f3e7d2;
+    --ms-mine-bg: #f7d6d6;
+    --ms-board-bg: #dde5f1;
+    --ms-grid-line: rgba(20, 30, 55, 0.08);
+    --ms-num-1: #1d4ed8;
+    --ms-num-2: #087f4c;
+    --ms-num-3: #c02626;
+    --ms-num-4: #6d28d9;
+    --ms-num-5: #a15c00;
+    --ms-num-6: #0f766e;
+    --ms-num-7: #a21caf;
+    --ms-num-8: #334155;
+  }
+}
+
+@media (max-width: 370px) {
+  .spa-ms-difficulties {
+    gap: 4px;
+  }
+
+  .spa-ms-diff {
+    font-size: 11.5px;
+  }
+
+  .spa-ms-diff-label {
+    font-size: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spa-ms-cell,
+  .spa-ms-diff {
+    transition: none !important;
+  }
+
+  .spa-ms-cell.is-exploded {
+    animation: none !important;
+  }
+}
