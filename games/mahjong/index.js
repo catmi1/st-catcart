@@ -42,13 +42,11 @@ const {
   getAiDelayMs,
 } = tableMod;
 
-const defaultPreset = registry.getLoadedPreset(registry.DEFAULT_PRESET_ID);
-
 export const mahjongGame = {
   id: 'mahjong',
-  name: defaultPreset.name,
-  icon: defaultPreset.icon,
-  subtitle: defaultPreset.subtitle,
+  name: '麻将全集',
+  icon: '🀄',
+  subtitle: '大众 · 国标81番 · 四川血战血流 · 日本立直 · 多局制',
   engineModuleUrl: new URL(`./engine.js${query}`, import.meta.url).href,
   validateState: isValidMahjongState,
 

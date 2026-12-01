@@ -14,20 +14,31 @@ async function safeLoadModule(baseUrl, relPath, exportName, suffix) {
 }
 
 export async function loadGameCatalog(baseUrl, suffix = '') {
-  const [mahjongGame, diceProbeGame] = await Promise.all([
+  const [mahjongGame, game2048, diceProbeGame] = await Promise.all([
     safeLoadModule(baseUrl, './games/mahjong/index.js', 'mahjongGame', suffix),
+    safeLoadModule(baseUrl, './games/2048/index.js', 'game2048', suffix),
     safeLoadModule(baseUrl, './games/dice-probe/index.js', 'diceProbeGame', suffix),
   ]);
 
   const catalog = [
     {
       id: 'mahjong',
-      name: mahjongGame?.name || '大众麻将',
+      name: mahjongGame?.name || '麻将全集',
       icon: mahjongGame?.icon || '🀄',
-      subtitle: mahjongGame?.subtitle || '136张 · 缺门/暗杠/门清自摸4倍/一炮多响',
+      subtitle:
+        mahjongGame?.subtitle || '大众 · 国标81番 · 四川血战血流 · 日本立直 · 多局制',
       status: mahjongGame ? 'ready' : 'planned',
-      phase: mahjongGame ? 'Phase 1b' : 'Phase 1',
+      phase: 'Phase 1',
       module: mahjongGame || null,
+    },
+    {
+      id: '2048',
+      name: game2048?.name || '2048',
+      icon: game2048?.icon || '🔢',
+      subtitle: game2048?.subtitle || '滑块合成 · 支持多步撤回 · 无尽冲击高分',
+      status: game2048 ? 'ready' : 'planned',
+      phase: 'Phase 2',
+      module: game2048 || null,
     },
     {
       id: 'monopoly',
@@ -35,7 +46,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       icon: '🎲',
       subtitle: '买地盖楼 · 机会命运卡 · 单机3电脑',
       status: 'planned',
-      phase: 'Phase 2',
+      phase: '规划中',
       module: null,
     },
     {
@@ -44,7 +55,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       icon: '🃏',
       subtitle: '单点智能移牌 · 一键自动收牌',
       status: 'planned',
-      phase: 'Phase 3',
+      phase: '规划中',
       module: null,
     },
     {
@@ -53,7 +64,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       icon: '🫧',
       subtitle: '单指瞄准反弹 · 整片掉落解压',
       status: 'planned',
-      phase: 'Phase 4',
+      phase: '规划中',
       module: null,
     },
     {
@@ -62,7 +73,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       icon: '🧱',
       subtitle: '分裂球/火球/激光道具加强版',
       status: 'planned',
-      phase: 'Phase 5',
+      phase: '规划中',
       module: null,
     },
   ];

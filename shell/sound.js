@@ -61,6 +61,32 @@ export const SOUND_PRESETS = Object.freeze({
     { freq: 349.23, endFreq: 329.63, duration: 0.12, type: 'sine', gain: 0.1, delay: 0 },
     { freq: 261.63, duration: 0.18, type: 'sine', gain: 0.09, delay: 0.11 },
   ],
+  // 2048: soft finger-slide swoosh
+  g2048_slide: [
+    { freq: 320, endFreq: 540, duration: 0.055, type: 'sine', gain: 0.06, delay: 0 },
+  ],
+  // 2048: bright two-tone merge confirmation
+  g2048_merge: [
+    { freq: 523.25, endFreq: 659.25, duration: 0.06, type: 'triangle', gain: 0.1, delay: 0 },
+    { freq: 783.99, duration: 0.07, type: 'triangle', gain: 0.11, delay: 0.045 },
+  ],
+  // 2048: quick descending undo blip
+  g2048_undo: [
+    { freq: 540, endFreq: 360, duration: 0.07, type: 'sine', gain: 0.09, delay: 0 },
+    { freq: 300, duration: 0.05, type: 'sine', gain: 0.07, delay: 0.06 },
+  ],
+  // 2048: festive ascending arpeggio when 2048 first appears
+  g2048_win: [
+    { freq: 523.25, duration: 0.09, type: 'triangle', gain: 0.14, delay: 0 },
+    { freq: 659.25, duration: 0.09, type: 'triangle', gain: 0.14, delay: 0.07 },
+    { freq: 783.99, duration: 0.1, type: 'triangle', gain: 0.15, delay: 0.14 },
+    { freq: 1046.5, duration: 0.2, type: 'triangle', gain: 0.16, delay: 0.21 },
+  ],
+  // 2048: low descending cadence for a dead board
+  g2048_lose: [
+    { freq: 392, endFreq: 311.13, duration: 0.14, type: 'sine', gain: 0.11, delay: 0 },
+    { freq: 233.08, endFreq: 174.61, duration: 0.22, type: 'sine', gain: 0.12, delay: 0.12 },
+  ],
   action: [
     { freq: 440, endFreq: 660, duration: 0.09, type: 'triangle', gain: 0.14, delay: 0 },
   ],

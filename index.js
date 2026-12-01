@@ -55,13 +55,14 @@ function ensureStylesheet(relPath, bust) {
 }
 
 /**
- * Ensures both the shell stylesheet and the mahjong-specific stylesheet are
- * present and cache-busted together. Keeping the mahjong rules in their own
- * file lets hot reload refresh table CSS without re-parsing the whole shell.
+ * Ensures the shell stylesheet plus every per-game stylesheet are present and
+ * cache-busted together. Keeping game rules in their own files lets hot reload
+ * refresh table/board CSS without re-parsing the whole shell.
  */
 function reloadStylesheet(bust) {
   ensureStylesheet('./style.css', bust);
   ensureStylesheet('./games/mahjong/styles/mahjong.css', bust);
+  ensureStylesheet('./games/2048/styles/2048.css', bust);
 }
 
 function teardownCurrent() {
@@ -88,7 +89,7 @@ async function mountVersion(bust) {
 
   const { GAME_CATALOG, getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.2.0';
+  let manifestVersion = appMod.APP_VERSION || '0.3.0';
   try {
     const resp = await fetch(new URL(`./manifest.json${suffix}`, baseUrl).href, { cache: 'no-store' });
     if (resp.ok) {
