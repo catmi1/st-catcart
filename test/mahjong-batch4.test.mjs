@@ -41,6 +41,9 @@ import {
   preset as riichiPreset,
   RIICHI_PATTERN_TABLE,
 } from '../games/mahjong/presets/riichi.js';
+import { preset as guobiaoPreset } from '../games/mahjong/presets/guobiao.js';
+import { preset as sichuanPreset } from '../games/mahjong/presets/sichuan.js';
+import { preset as hometownPreset } from '../games/mahjong/presets/hometown.js';
 import {
   createRedactedView,
   chooseTurnAction,
@@ -762,6 +765,149 @@ test('Batch4 UI: dora strip, riichi badge, red five, no-yaku and furiten badges 
   assert.ok(redSvg.includes('赤五'));
   assert.ok(renderTileSvg(13, { red: true }).includes('spa-mj-tile-svg-red'));
   assert.equal(renderTileSvg(4, { red: false }).includes('spa-mj-tile-svg-red'), false);
+});
+
+const DORA_DEMO_HAND = '1W 2W 3W 4W 6W 7T 8T 9T 1B 2B 3B 3T 5T 东';
+
+function renderUiHtml(state, preset = riichiPreset) {
+  const bridge = {
+    getState: () => state,
+    getUi: () => ({
+      selectedTileIndex: null,
+      tenpaiPopupOpen: false,
+      pendingShake: {},
+      lastNotice: '',
+      guideOpen: false,
+    }),
+    getPrefs: () => ({}),
+    getTurnLegalActions: () => [],
+    getModeLabel: () => '日麻·东1',
+    getPreset: () => preset,
+    isGuideDismissed: () => true,
+  };
+  const root = {
+    innerHTML: '',
+    classList: { add() {}, remove() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    parentNode: null,
+  };
+  createTableRenderer(bridge).renderRoot(root, {});
+  return root.innerHTML;
+}
+
+function handTileButtonHtml(html, tileId) {
+  const match = html.match(
+    new RegExp(`<button[^>]*data-act="tile-tap"[^>]*data-tile-id="${tileId}"[^>]*>[\\s\\S]*?</button>`),
+  );
+  return match ? match[0] : '';
+}
+
+test('Batch4 UI: dora strip renders the actual dora next to its indicator (2T → 3T)', () => {
+  const st = makeRiichiState({
+    hands: [
+      tilesFromCodes(DORA_DEMO_HAND),
+      tilesFromCodes(SAFE_13),
+      tilesFromCodes(SAFE_13_B),
+      tilesFromCodes(NOTEN_HANDS.a),
+    ],
+    deadWall: { dora: [10] }, // 2T indicator
+    doraRevealed: 1,
+    currentTurn: 0,
+    skipValidate: true,
+  });
+  const html = renderUiHtml(st);
+
+  // Legacy contract: the indicator strip still owns data-role="dora-strip".
+  assert.ok(html.includes('data-role="riichi-strip"'));
+  assert.ok(html.includes('data-role="dora-strip"'));
+  const indicatorStart = html.indexOf('data-role="dora-strip"');
+  const actualStart = html.indexOf('data-role="actual-dora-strip"');
+  assert.ok(indicatorStart >= 0 && actualStart > indicatorStart);
+  const indicatorBlock = html.slice(indicatorStart, actualStart);
+  assert.match(indicatorBlock, /data-tile-id="10"/, 'dora-strip must hold the 2T indicator');
+
+  // Actual dora must be the tile that scores: 3T = id 11, never the indicator.
+  const stripEnd = html.indexOf('</div>', actualStart);
+  const actualBlock = html.slice(actualStart, stripEnd);
+  assert.match(actualBlock, /data-tile-id="11"/);
+  assert.equal(actualBlock.includes('data-tile-id="10"'), false);
+  assert.ok(html.includes('指示'));
+  assert.ok(html.includes('宝牌'));
+  assert.ok(html.includes('→'));
+});
+
+test('Batch4 UI: hand dora and red-five badges render 宝 / 赤宝 / 宝×2 with gold frames', () => {
+  const baseHands = () => [
+    tilesFromCodes(DORA_DEMO_HAND),
+    tilesFromCodes(NOTEN_HANDS.b),
+    tilesFromCodes(SAFE_13_B),
+    tilesFromCodes(NOTEN_HANDS.a),
+  ];
+  const rounds = [
+    // 2T indicator -> 3T dora; hand also holds red 5T (13).
+    { indicator: 10, expectedDoraBadge: '宝', expectedRedBadge: '赤宝', combined: false },
+    // 4T indicator -> 5T dora; the same red 5T is both dora and red => 宝×2.
+    { indicator: 12, expectedDoraBadge: null, expectedRedBadge: '宝×2', combined: true },
+  ];
+
+  for (const round of rounds) {
+    const st = makeRiichiState({
+      hands: baseHands(),
+      melds: [[{ type: 'pong', tiles: [11, 11, 11] }], [], [], []],
+      deadWall: { dora: [round.indicator] },
+      doraRevealed: 1,
+      currentTurn: 0,
+      redPlacement: [{ tile: 13, zone: 'hand', seat: 0 }],
+      skipValidate: true,
+    });
+    const html = renderUiHtml(st);
+
+    const doraTile = handTileButtonHtml(html, 11); // 3T
+    const redTile = handTileButtonHtml(html, 13); // 5T (red)
+    if (round.combined) {
+      // 5T is both the indicator dora and the red five; plain 3T stays unmarked.
+      assert.equal(doraTile.includes('spa-mj-hand-dora'), false);
+      assert.equal(doraTile.includes('spa-mj-badge-dora'), false);
+      assert.match(redTile, /class="[^"]*spa-mj-hand-dora/);
+      assert.match(redTile, /<span class="spa-mj-badge-dora"[^>]*>宝×2<\/span>/);
+      assert.equal(html.includes('spa-mj-meld-dora'), false);
+    } else {
+      assert.match(doraTile, /class="[^"]*spa-mj-hand-dora/);
+      assert.match(doraTile, new RegExp(`<span class="spa-mj-badge-dora"[^>]*>${round.expectedDoraBadge}</span>`));
+      assert.match(redTile, /class="[^"]*spa-mj-hand-dora/);
+      assert.match(redTile, new RegExp(`<span class="spa-mj-badge-dora"[^>]*>${round.expectedRedBadge}</span>`));
+      // Exposed own meld with 3T gets the subtle gold frame.
+      assert.match(html, /class="spa-mj-meld-group spa-mj-meld-dora"/);
+    }
+  }
+});
+
+test('Batch4 UI: non-riichi modes never render dora badges or the riichi strip', () => {
+  for (const preset of [hometownPreset, guobiaoPreset, sichuanPreset]) {
+    const st = makeRiichiState({
+      hands: [
+        tilesFromCodes(DORA_DEMO_HAND),
+        tilesFromCodes(NOTEN_HANDS.b),
+        tilesFromCodes(SAFE_13_B),
+        tilesFromCodes(NOTEN_HANDS.a),
+      ],
+      melds: [[{ type: 'pong', tiles: [11, 11, 11] }], [], [], []],
+      deadWall: { dora: [10] },
+      doraRevealed: 1,
+      currentTurn: 0,
+      redPlacement: [{ tile: 13, zone: 'hand', seat: 0 }],
+      skipValidate: true,
+    });
+    st.presetId = preset.id;
+    st.settings.showTenpaiHint = false;
+    const html = renderUiHtml(st, preset);
+    assert.equal(html.includes('spa-mj-badge-dora'), false, `${preset.id} must not show 宝角标`);
+    assert.equal(html.includes('data-role="riichi-strip"'), false, `${preset.id} must not show riichi strip`);
+    assert.equal(html.includes('data-role="actual-dora-strip"'), false);
+    assert.equal(html.includes('spa-mj-hand-dora'), false);
+    assert.equal(html.includes('spa-mj-meld-dora'), false);
+  }
 });
 
 test('Batch4 UI: riichi red-five mode modal and the beginner tutorial with 3 real SVG formulas', () => {

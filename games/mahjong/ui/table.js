@@ -19,6 +19,9 @@ const { createRedactedView, chooseDingqueSuit } = await import(
 const { renderTileSvg, renderTileBackSvg } = await import(
   new URL(`../svg-tiles.js${query}`, import.meta.url).href
 );
+const { doraTilesFromIndicators } = await import(
+  new URL(`../core/riichi.js${query}`, import.meta.url).href
+);
 
 export const SEAT_NAMES = ['你', '右家', '对家', '左家'];
 export const WIND_LABELS = ['东', '南', '西', '北'];
@@ -133,19 +136,23 @@ export function buildPublicVisibleCounts(state) {
   return visible;
 }
 
-export function renderMeldGroupHtml(meld, { hideConcealed = false, redMarker = null } = {}) {
+export function renderMeldGroupHtml(
+  meld,
+  { hideConcealed = false, redMarker = null, doraSet = null } = {},
+) {
+  let hasDora = false;
   const tilesHtml = meld.tiles
     .map((tileId, idx) => {
       const isRed = redMarker ? redMarker(tileId) : false;
-      if (meld.type === 'an_gang') {
-        if (hideConcealed || idx === 0 || idx === 3) {
-          return renderTileBackSvg({ size: 'meld' });
-        }
+      const isBack = meld.type === 'an_gang' && (hideConcealed || idx === 0 || idx === 3);
+      if (!isBack && doraSet && (doraSet.has(tileId) || isRed)) hasDora = true;
+      if (isBack) {
+        return renderTileBackSvg({ size: 'meld' });
       }
       return renderTileSvg(tileId, { size: 'meld', red: isRed });
     })
     .join('');
-  return `<span class="spa-mj-meld-group" title="${MELD_LABELS[meld.type] || ''}">${tilesHtml}</span>`;
+  return `<span class="spa-mj-meld-group${hasDora ? ' spa-mj-meld-dora' : ''}" title="${MELD_LABELS[meld.type] || ''}">${tilesHtml}</span>`;
 }
 
 export function formatSettlementTitle(kind) {
@@ -188,6 +195,25 @@ export function createTableRenderer(bridge) {
     return currentPreset()?.id === 'riichi';
   }
 
+  /** Revealed dora indicators, keeping the strip's legacy "at least one" rule. */
+  function riichiDoraIndicators(state) {
+    if (!isRiichiMode()) return [];
+    const revealed = Math.max(1, Math.min(5, state.doraRevealed || 1));
+    return (state.deadWall?.dora || []).slice(0, revealed);
+  }
+
+  /**
+   * tileId -> number of revealed indicators turning it into dora. Duplicates are
+   * preserved so two identical indicators correctly mean 宝×2.
+   */
+  function riichiDoraCounts(state) {
+    const counts = new Map();
+    for (const tile of doraTilesFromIndicators(riichiDoraIndicators(state))) {
+      counts.set(tile, (counts.get(tile) || 0) + 1);
+    }
+    return counts;
+  }
+
   function riichiStatusFor(seat = 0) {
     const preset = currentPreset();
     const state = bridge.getState();
@@ -204,17 +230,24 @@ export function createTableRenderer(bridge) {
 
   function renderRiichiDoraStrip(state) {
     if (!isRiichiMode()) return '';
-    const revealed = Math.max(1, Math.min(5, state.doraRevealed || 1));
-    const indicators = (state.deadWall?.dora || []).slice(0, revealed);
-    const tilesHtml = indicators
+    const indicators = riichiDoraIndicators(state);
+    const actualDora = doraTilesFromIndicators(indicators);
+    const indicatorsHtml = indicators
       .map((tile) => `<span class="spa-mj-dora-tile" data-tile-id="${tile}" title="宝牌指示牌：${tileName(tile)}">${renderTileSvg(tile, { size: 'mini' })}</span>`)
+      .join('');
+    const actualNames = actualDora.map((tile) => tileName(tile)).join('、');
+    const actualHtml = actualDora
+      .map((tile) => `<span class="spa-mj-dora-tile spa-mj-dora-actual-tile" data-tile-id="${tile}" title="真正宝牌：${tileName(tile)}">${renderTileSvg(tile, { size: 'mini' })}</span>`)
       .join('');
     const sticks = state.riichiSticks || 0;
     const honba = state.matchProgress?.honba || 0;
     return `
-      <div class="spa-mj-riichi-strip" data-role="riichi-strip" aria-label="宝牌指示牌与供托">
-        <span class="spa-mj-riichi-strip-label">宝</span>
-        <span class="spa-mj-dora-strip" data-role="dora-strip">${tilesHtml}</span>
+      <div class="spa-mj-riichi-strip" data-role="riichi-strip" aria-label="宝牌指示牌、真正宝牌与供托">
+        <span class="spa-mj-riichi-strip-label spa-mj-dora-indicator-label">指示</span>
+        <span class="spa-mj-dora-strip" data-role="dora-strip">${indicatorsHtml}</span>
+        <span class="spa-mj-dora-arrow" aria-hidden="true">→</span>
+        <span class="spa-mj-riichi-strip-label spa-mj-dora-actual-label">宝牌</span>
+        <span class="spa-mj-dora-actual" data-role="actual-dora-strip" title="真正宝牌：${escapeHtml(actualNames)}">${actualHtml}</span>
         ${state.redFives?.enabled ? '<span class="spa-mj-red-indicator" title="赤五开启">赤</span>' : ''}
         <span class="spa-mj-riichi-pot" data-role="riichi-pot" title="立直供托 ${sticks} 根">立直棒×${sticks}</span>
         <span class="spa-mj-riichi-honba" data-role="honba">${honba}本场</span>
@@ -423,8 +456,9 @@ export function createTableRenderer(bridge) {
     const isTurn = state.phase === 'playing' && state.currentTurn === seat;
     const isDealer = state.dealer === seat;
     const meldMarker = makeRedFiveMarker(state.redFives?.melds?.[seat]);
+    const doraSet = isRiichiMode() ? new Set(riichiDoraCounts(state).keys()) : null;
     const meldsHtml = state.melds[seat]
-      .map((m) => renderMeldGroupHtml(m, { hideConcealed: true, redMarker: meldMarker }))
+      .map((m) => renderMeldGroupHtml(m, { hideConcealed: true, redMarker: meldMarker, doraSet }))
       .join('');
     const latestSeq = state.discards.length > 0 ? state.discards[state.discards.length - 1].seq : -1;
     const { list: seatDiscards } = showRiver ? getSeatDiscardInfo(seat) : { list: [] };
@@ -988,6 +1022,11 @@ export function createTableRenderer(bridge) {
     const riichiPickSet = ui.riichiPickMode && Array.isArray(ui.riichiDiscards)
       ? new Set(ui.riichiDiscards)
       : null;
+    // In riichi only: revealed indicators -> actual dora set, used by both the
+    // hand highlight/角标 and exposed meld frames.
+    const riichiMode = isRiichiMode();
+    const doraCounts = riichiMode ? riichiDoraCounts(state) : new Map();
+    const doraSet = riichiMode ? new Set(doraCounts.keys()) : null;
     const handRowsHtml = rows
       .map((row, rowIdx) => {
         const isLastRow = rowIdx === rows.length - 1;
@@ -1003,23 +1042,34 @@ export function createTableRenderer(bridge) {
             const isDingqueTile = Number.isInteger(dingqueSuit) && tileId < 27 && Math.floor(tileId / 9) === dingqueSuit;
             const dingqueLocked = hasDingqueInHand && !isDingqueTile;
             const isRed = Boolean(handRedFlags[idx]);
+            const doraCount = doraCounts.get(tileId) || 0;
+            const doraHits = riichiMode ? doraCount + (isRed ? 1 : 0) : 0;
+            const isDora = riichiMode && doraHits > 0;
+            const doraBadge = !isDora
+              ? ''
+              : doraHits >= 2
+                ? `宝×${doraHits}`
+                : doraCount > 0
+                  ? '宝'
+                  : '赤宝';
             const isRiichiPickable = Boolean(riichiPickSet && riichiPickSet.has(tileId));
             const isRiichiDim = Boolean(riichiPickSet && !isRiichiPickable);
             return `
                 <button
                   type="button"
-                  class="spa-mj-hand-tile ${isSelected ? 'spa-mj-hand-selected' : ''} ${isDrawn ? 'spa-mj-hand-drawn' : ''} ${hasDrawnGap ? 'spa-mj-hand-drawn-gap' : ''} ${isShaking ? 'spa-mj-shake' : ''} ${dingqueLocked ? 'spa-mj-hand-dingque-locked' : ''} ${isRiichiPickable ? 'spa-mj-hand-riichi-pick' : ''} ${isRiichiDim ? 'spa-mj-hand-riichi-dim' : ''} ${isRed ? 'spa-mj-hand-red' : ''}"
+                  class="spa-mj-hand-tile ${isSelected ? 'spa-mj-hand-selected' : ''} ${isDrawn ? 'spa-mj-hand-drawn' : ''} ${hasDrawnGap ? 'spa-mj-hand-drawn-gap' : ''} ${isShaking ? 'spa-mj-shake' : ''} ${dingqueLocked ? 'spa-mj-hand-dingque-locked' : ''} ${isRiichiPickable ? 'spa-mj-hand-riichi-pick' : ''} ${isRiichiDim ? 'spa-mj-hand-riichi-dim' : ''} ${isRed ? 'spa-mj-hand-red' : ''} ${isDora ? 'spa-mj-hand-dora' : ''}"
                   data-act="tile-tap"
                   data-tile-idx="${idx}"
                   data-tile-id="${tileId}"
                   data-red="${isRed ? 'true' : 'false'}"
                   aria-pressed="${isSelected ? 'true' : 'false'}"
-                  aria-label="${tileName(tileId)}${isDrawn ? '（刚摸入）' : ''}${isSelected ? '（已选中，再点打出）' : ''}${dingqueLocked ? '（缺门未清，请先打缺门）' : ''}"
+                  aria-label="${tileName(tileId)}${isDrawn ? '（刚摸入）' : ''}${isSelected ? '（已选中，再点打出）' : ''}${dingqueLocked ? '（缺门未清，请先打缺门）' : ''}${isDora ? `（宝牌，加${doraHits}番）` : ''}"
                 >
                   ${isDrawn ? '<span class="spa-mj-badge-drawn">摸</span>' : ''}
                   ${isTenpaiDiscard ? '<span class="spa-mj-badge-tenpai">听</span>' : ''}
                   ${isRiichiPickable ? '<span class="spa-mj-badge-riichi">立</span>' : ''}
                   ${renderTileSvg(tileId, { size: 'hand', red: isRed })}
+                  ${doraBadge ? `<span class="spa-mj-badge-dora" data-role="dora-badge" data-dora="${doraHits}" title="宝牌：${tileName(tileId)}（加${doraHits}番）">${doraBadge}</span>` : ''}
                 </button>
               `;
           })
@@ -1034,7 +1084,7 @@ export function createTableRenderer(bridge) {
 
     const myMeldMarker = makeRedFiveMarker(state.redFives?.melds?.[0]);
     const myMeldsHtml = state.melds[0]
-      .map((m) => renderMeldGroupHtml(m, { hideConcealed: false, redMarker: myMeldMarker }))
+      .map((m) => renderMeldGroupHtml(m, { hideConcealed: false, redMarker: myMeldMarker, doraSet }))
       .join('');
 
     const sichuanWonOut = state.presetId === 'sichuan'

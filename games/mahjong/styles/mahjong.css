@@ -1621,6 +1621,17 @@
   font-size: 8px;
   padding: 1px 2px;
 }
+.spa-mj-landscape .spa-mj-badge-dora {
+  left: 0;
+  bottom: 0;
+  font-size: 7px;
+  padding: 0 2px;
+  border-radius: 2.5px;
+}
+.spa-mj-landscape .spa-mj-dora-actual {
+  padding: 0 2px;
+  border-width: 1px;
+}
 
 @media (orientation: landscape) and (min-height: 430px) {
   .spa-mj-landscape .spa-mj-hand-tile {
@@ -2908,7 +2919,17 @@
   min-height: 32px;
   padding: 2px 6px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--spa-text, #fff) 5%, transparent);
+  border: 1px solid #d9a520;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in srgb, #f0b429 11%, transparent),
+      color-mix(in srgb, #f0b429 4%, transparent)
+    ),
+    color-mix(in srgb, var(--spa-text, #fff) 4%, transparent);
+  box-shadow:
+    0 0 0 1px rgba(255, 218, 112, 0.18) inset,
+    0 0 7px rgba(240, 180, 41, 0.16);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -2919,7 +2940,15 @@
   font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.08em;
-  color: #d6333f;
+  color: #f5c542;
+  text-shadow: 0 0 4px rgba(240, 180, 41, 0.35);
+}
+.spa-mj-dora-arrow {
+  flex: 0 0 auto;
+  line-height: 1;
+  font-size: 12px;
+  font-weight: 900;
+  color: #f0b429;
 }
 .spa-mj-dora-strip {
   display: flex;
@@ -2932,6 +2961,25 @@
   line-height: 0;
 }
 .spa-mj-dora-tile .spa-mj-tile-svg-mini {
+  width: 20px;
+  height: 27px;
+}
+/* The *actual* dora the indicators point at — bright gold frame so beginners
+ * never need to mentally add +1 to the indicator. */
+.spa-mj-dora-actual {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  padding: 1px 3px;
+  border-radius: 5px;
+  border: 1.5px solid #f5c542;
+  background: linear-gradient(180deg, rgba(255, 218, 112, 0.24), rgba(240, 180, 41, 0.1));
+  box-shadow:
+    0 0 7px rgba(240, 180, 41, 0.42),
+    0 0 0 1px rgba(255, 240, 180, 0.3) inset;
+}
+.spa-mj-dora-actual .spa-mj-tile-svg-mini {
   width: 20px;
   height: 27px;
 }
@@ -3027,6 +3075,47 @@ button.spa-mj-riichi-badge-btn:active {
   pointer-events: none;
 }
 .spa-mj-hand-red .spa-mj-tile-svg { filter: drop-shadow(0 0 2px rgba(214, 51, 63, 0.35)); }
+
+/* Batch 4: dora recognition — warm gold ring/glow on hand dora + tiny 宝角标.
+ * Gold uses box-shadow (never outline/transform) so the purple selected frame
+ * and its translateY(-10px) lift stay untouched. */
+.spa-mj-hand-tile.spa-mj-hand-dora {
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 1.5px #f5c542,
+    0 0 8px rgba(240, 180, 41, 0.5);
+}
+.spa-mj-hand-tile.spa-mj-hand-selected.spa-mj-hand-dora {
+  box-shadow:
+    0 0 0 1.5px #f5c542,
+    0 0 8px rgba(240, 180, 41, 0.5);
+}
+/* Bottom-left corner: avoids 摸 (top-right) and 听/立 (top-left) badges. */
+.spa-mj-badge-dora {
+  position: absolute;
+  left: 1px;
+  bottom: 1px;
+  z-index: 3;
+  padding: 1px 2px;
+  border-radius: 3px;
+  font-size: 8px;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  color: #3a2600;
+  background: linear-gradient(180deg, #ffe9a3, #f0b429);
+  box-shadow:
+    0 0 0 1px rgba(122, 82, 0, 0.5),
+    0 1px 2px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+.spa-mj-meld-dora {
+  background: color-mix(in srgb, #f0b429 12%, transparent);
+  box-shadow:
+    0 0 0 1px rgba(240, 180, 41, 0.8),
+    0 0 5px rgba(240, 180, 41, 0.3);
+}
 .spa-mj-action-wrap.spa-mj-riichi-bar {
   left: -2px;
   right: -2px;
@@ -3053,6 +3142,44 @@ button.spa-mj-riichi-badge-btn:active {
 .spa-root.spa-theme-light .spa-mj-riichi-bar .spa-mj-riichi-hint {
   color: #991b1b;
 }
+
+/* Gold dora surfaces stay high-contrast on daylight backgrounds. */
+.spa-root[data-theme="light"] .spa-mj-riichi-strip,
+.spa-root.spa-theme-light .spa-mj-riichi-strip {
+  border-color: #b8860b;
+  background:
+    linear-gradient(180deg, rgba(240, 180, 41, 0.16), rgba(240, 180, 41, 0.05)),
+    #fffdf4;
+  box-shadow: 0 0 0 1px rgba(184, 134, 11, 0.14) inset;
+}
+.spa-root[data-theme="light"] .spa-mj-riichi-strip-label,
+.spa-root.spa-theme-light .spa-mj-riichi-strip-label {
+  color: #8a5a00;
+  text-shadow: none;
+}
+.spa-root[data-theme="light"] .spa-mj-dora-arrow,
+.spa-root.spa-theme-light .spa-mj-dora-arrow {
+  color: #a06b00;
+}
+.spa-root[data-theme="light"] .spa-mj-dora-actual,
+.spa-root.spa-theme-light .spa-mj-dora-actual {
+  border-color: #b8860b;
+  background: linear-gradient(180deg, #fff5cc, #ffe9a3);
+  box-shadow: 0 0 0 1px rgba(184, 134, 11, 0.2) inset;
+}
+.spa-root[data-theme="light"] .spa-mj-meld-dora,
+.spa-root.spa-theme-light .spa-mj-meld-dora {
+  background: rgba(240, 180, 41, 0.16);
+  box-shadow: 0 0 0 1px #b8860b, 0 0 4px rgba(184, 134, 11, 0.25);
+}
+.spa-root[data-theme="light"] .spa-mj-hand-tile.spa-mj-hand-dora,
+.spa-root.spa-theme-light .spa-mj-hand-tile.spa-mj-hand-dora {
+  box-shadow: 0 0 0 1.5px #b8860b inset, 0 0 6px rgba(184, 134, 11, 0.28);
+}
+.spa-root[data-theme="light"] .spa-mj-hand-tile.spa-mj-hand-selected.spa-mj-hand-dora,
+.spa-root.spa-theme-light .spa-mj-hand-tile.spa-mj-hand-selected.spa-mj-hand-dora {
+  box-shadow: 0 0 0 1.5px #b8860b inset, 0 6px 14px rgba(184, 134, 11, 0.3);
+}
 @media (prefers-color-scheme: light) {
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-riichi-pot {
     color: #991b1b;
@@ -3060,6 +3187,33 @@ button.spa-mj-riichi-badge-btn:active {
   }
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-riichi-bar .spa-mj-riichi-hint {
     color: #991b1b;
+  }
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-riichi-strip {
+    border-color: #b8860b;
+    background:
+      linear-gradient(180deg, rgba(240, 180, 41, 0.16), rgba(240, 180, 41, 0.05)),
+      #fffdf4;
+  }
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-riichi-strip-label {
+    color: #8a5a00;
+    text-shadow: none;
+  }
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-dora-arrow {
+    color: #a06b00;
+  }
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-dora-actual {
+    border-color: #b8860b;
+    background: linear-gradient(180deg, #fff5cc, #ffe9a3);
+  }
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-meld-dora {
+    background: rgba(240, 180, 41, 0.16);
+    box-shadow: 0 0 0 1px #b8860b, 0 0 4px rgba(184, 134, 11, 0.25);
+  }
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-hand-tile.spa-mj-hand-dora {
+    box-shadow: 0 0 0 1.5px #b8860b inset, 0 0 6px rgba(184, 134, 11, 0.28);
+  }
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-hand-tile.spa-mj-hand-selected.spa-mj-hand-dora {
+    box-shadow: 0 0 0 1.5px #b8860b inset, 0 6px 14px rgba(184, 134, 11, 0.3);
   }
 }
 .spa-mj-btn-riichi {
@@ -3093,6 +3247,9 @@ button.spa-mj-riichi-badge-btn:active {
 @media (max-width: 380px) {
   .spa-mj-riichi-strip { min-height: 29px; padding: 1px 4px; gap: 3px; }
   .spa-mj-dora-tile .spa-mj-tile-svg-mini { width: 18px; height: 24px; }
+  .spa-mj-dora-actual { padding: 0 2px; border-width: 1px; }
+  .spa-mj-dora-actual .spa-mj-tile-svg-mini { width: 18px; height: 24px; }
+  .spa-mj-badge-dora { font-size: 7px; padding: 0 1.5px; }
   .spa-mj-riichi-pot, .spa-mj-riichi-honba { font-size: 9px; padding: 0 4px; }
   .spa-mj-riichi-status-pop { font-size: 10px; padding: 3px 6px; }
 }
