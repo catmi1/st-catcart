@@ -133,7 +133,7 @@ export function renderMeta(state) {
 export function renderToolbar(state) {
   const canUndo = Array.isArray(state.undoStack) && state.undoStack.length > 0;
   return `<div class="spa-ws-actions" role="group" aria-label="倒水瓶工具栏">
-    <button type="button" class="spa-btn spa-btn-sm spa-ws-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步">${iconSvg('undo', { size: 14, strokeWidth: 2 })}<span>撤回${canUndo ? ` (${state.undoStack.length})` : ''}</span></button>
+    <button type="button" class="spa-btn spa-btn-sm spa-ws-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步">${iconSvg('undo', { size: 14, strokeWidth: 2 })}<span>撤回</span></button>
     <button type="button" class="spa-btn spa-btn-sm spa-ws-btn" data-act="restart" aria-label="重开本关">${iconSvg('replay', { size: 14, strokeWidth: 2 })}<span>重开</span></button>
     <button type="button" class="spa-btn spa-btn-sm spa-ws-btn ${state.extraBottleUsed ? 'is-spent' : ''}" data-act="add-bottle" ${state.extraBottleUsed ? 'disabled' : ''} aria-label="加一个空瓶救场，本关限一次">${iconSvg('sparkle', { size: 14, strokeWidth: 2 })}<span>${state.extraBottleUsed ? '加瓶已用' : '加瓶 ×1'}</span></button>
     <button type="button" class="spa-btn spa-btn-sm spa-ws-btn spa-ws-assist-btn ${state.assist ? 'is-on' : ''}" data-act="assist" aria-pressed="${state.assist ? 'true' : 'false'}" aria-label="切换色标辅助">${iconSvg('sparkle', { size: 13, strokeWidth: 2 })}<span>色标 ${state.assist ? '开' : '关'}</span></button>

@@ -271,8 +271,8 @@
 
 .spa-ms-banner.is-win {
   background: var(--spa-surface-2);
-  border-color: var(--spa-good);
-  color: var(--spa-good);
+  border-color: var(--spa-gold);
+  color: var(--spa-gold);
 }
 
 .spa-ms-banner.is-lose {

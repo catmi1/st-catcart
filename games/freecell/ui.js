@@ -154,7 +154,7 @@ export function renderActions(state, options = {}) {
   const modeIcon = iconSvg(state.mode === 'smart' ? 'modeSmart' : 'modeTap', { size: 14, strokeWidth: 2 });
   return `
     <div class="spa-fc-actions">
-      <button type="button" class="spa-btn spa-btn-sm spa-fc-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回">${iconSvg('undo', { size: 14, strokeWidth: 2 })}<span>撤回 (${state.undoStack.length})</span></button>
+      <button type="button" class="spa-btn spa-btn-sm spa-fc-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回">${iconSvg('undo', { size: 14, strokeWidth: 2 })}<span>撤回</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-fc-btn spa-fc-mode-btn" data-act="mode" aria-label="切换智能或点选模式" aria-pressed="${state.mode === 'smart' ? 'true' : 'false'}">${modeIcon}<span>${state.mode === 'smart' ? '智能' : '点选'}</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-fc-btn ${resetArmed ? 'is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局">${resetArmed ? '再点确认' : `${iconSvg('replay', { size: 14, strokeWidth: 2 })}<span>重玩</span>`}</button>
       <button type="button" class="spa-btn spa-btn-sm spa-fc-btn ${newArmed ? 'is-armed' : ''}" data-act="new" aria-label="开始新牌局">${newArmed ? '再点确认' : `${iconSvg('newGame', { size: 14, strokeWidth: 2 })}<span>新局</span>`}</button>

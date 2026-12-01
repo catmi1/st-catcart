@@ -10,7 +10,6 @@
 const query = new URL(import.meta.url).search;
 const {
   createInitialWatersortState,
-  describePourError,
   dispatchWatersortCommand,
   isValidWatersortState,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
@@ -165,37 +164,29 @@ export const watersortGame = {
           break;
         case 'WON':
           playSound('ws_win');
-          toast(`第 ${ev.level} 关通关！点「下一关」继续`, 'success');
           break;
         case 'INVALID_POUR':
           playSound('ws_invalid');
-          toast(describePourError(ev.reason), 'info');
           break;
         case 'UNDONE':
           playSound('ws_undo');
           break;
         case 'UNDO_EMPTY':
-          toast('没有可撤回的步骤', 'info');
           break;
         case 'EXTRA_BOTTLE_ADDED':
           playSound('ws_select');
-          toast('已加入一个空瓶 · 本关限用一次', 'success');
           break;
         case 'EXTRA_BOTTLE_ALREADY_USED':
           playSound('ws_invalid');
-          toast('本关的救场空瓶已经用过了', 'info');
           break;
         case 'ADD_BOTTLE_BLOCKED':
           playSound('ws_invalid');
-          toast('本关已通关，点「下一关」继续', 'info');
           break;
         case 'LEVEL_RESTARTED':
           playSound('tap');
-          toast(`已重开第 ${ev.level} 关`, 'info');
           break;
         case 'LEVEL_STARTED':
           playSound('tap');
-          toast(`第 ${ev.level} 关开始 · ${ev.colors} 色 ${ev.bottleCount} 瓶`, 'success');
           break;
         case 'NEXT_BLOCKED':
           toast(
@@ -259,10 +250,7 @@ export const watersortGame = {
       if (!Number.isInteger(index) || index < 0 || index >= state.bottles.length) {
         return;
       }
-      if (state.status !== 'playing') {
-        toast('本关已通关，点「下一关」继续', 'info');
-        return;
-      }
+      if (state.status !== 'playing') return;
 
       if (selection === null) {
         if (state.bottles[index].length === 0) {
@@ -291,10 +279,7 @@ export const watersortGame = {
 
     function requestUndo() {
       if (disposed || paused) return;
-      if (!Array.isArray(state.undoStack) || state.undoStack.length === 0) {
-        toast('没有可撤回的步骤', 'info');
-        return;
-      }
+      if (!Array.isArray(state.undoStack) || state.undoStack.length === 0) return;
       runCommand({ type: 'UNDO' });
     }
 

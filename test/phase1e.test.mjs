@@ -1279,7 +1279,7 @@ test('Shell landscape mode is per cartridge: Spider persists spiderLandscape, ex
     GAME_CATALOG: dummyCatalog,
     getGameEntry: (id) => dummyCatalog.find((game) => game.id === id) || null,
     folderName: 'st-catcart',
-    localVersion: '0.7.3',
+    localVersion: '0.7.4',
     autoCheckUpdate: false,
     storageBackend,
   });
@@ -1982,31 +1982,35 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     cleanup.__test.openArcade();
     assertThemeToggle('auto', '跟随系统', /M12 3\.6a8\.4/);
     const systemMarkup = headerThemeBtn.innerHTML;
+    let themeToastFloor = env.toasts.length;
     clickShellAct('cycle-theme');
     assert.equal(cleanup.__test.getPrefs().theme, 'dark');
     assert.equal(cleanup.__test.getThemeMode(), 'dark');
     assertThemeToggle('dark', '黑夜模式', /M20\.6 14\.2/);
     assert.equal(themeSel.value, 'dark');
-    assert.ok(env.toasts.some((t) => t.m === '外观已切换：黑夜模式'), 'Cycle from system to dark announces the dark mode toast');
+    assert.equal(env.toasts.length, themeToastFloor, 'cycle-theme changes the icon silently');
 
+    themeToastFloor = env.toasts.length;
     clickShellAct('cycle-theme');
     assert.equal(cleanup.__test.getPrefs().theme, 'light');
     assert.equal(cleanup.__test.getThemeMode(), 'light');
     assertThemeToggle('light', '白天模式', /M12 2\.4v2\.2/);
     assert.equal(themeSel.value, 'light');
-    assert.ok(env.toasts.some((t) => t.m === '外观已切换：白天模式'), 'Cycle from dark to light announces the light mode toast');
+    assert.equal(env.toasts.length, themeToastFloor, 'cycling to light stays silent');
 
+    themeToastFloor = env.toasts.length;
     clickShellAct('cycle-theme');
     assert.equal(cleanup.__test.getPrefs().theme, 'tavern');
     assertThemeToggle('tavern', '跟随酒馆', /M6\.1 3\.8h11\.8/);
     assert.equal(themeSel.value, 'tavern');
-    assert.ok(env.toasts.some((t) => t.m === '外观已切换：跟随酒馆'), 'Cycle from light wraps back to Tavern');
+    assert.equal(env.toasts.length, themeToastFloor, 'wrapping back to Tavern stays silent');
 
+    themeToastFloor = env.toasts.length;
     clickShellAct('cycle-theme');
     assert.equal(cleanup.__test.getPrefs().theme, 'auto');
     assertThemeToggle('auto', '跟随系统', /M12 3\.6a8\.4/);
     assert.equal(themeSel.value, 'auto');
-    assert.ok(env.toasts.some((t) => t.m === '外观已切换：跟随系统'), 'Cycle from Tavern advances to system');
+    assert.equal(env.toasts.length, themeToastFloor, 'advancing to system stays silent');
     assert.equal(headerThemeBtn.innerHTML, systemMarkup, 'Full four-state cycle returns to the system icon');
 
     clickShellAct('data');
@@ -2590,6 +2594,43 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
 
     assert.match(css, /\.spa-shell\[data-game="2048"\]\.spa-shell-drawer-open\s*\{\s*height:\s*100%;/, '2048 regains full height through the class fallback for WebViews without :has()');
     assert.match(css, /\.spa-shell\[data-game="2048"\]:has\(\.spa-drawer:not\(\[hidden\]\)\)\s*\{\s*height:\s*100%;/, '2048 also regains full height from the :has() rule');
+
+    // The remaining fixed-content portrait cartridges (FreeCell, Minesweeper,
+    // Sudoku, Water Sort, Snake) share the same shrink-wrap, so an empty
+    // cartridge panel never hides the tavern underneath it.
+    const shrinkWrappedPortraitGames = ['freecell', 'minesweeper', 'sudoku', 'watersort', 'snake'];
+    const ruleCss = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const id of shrinkWrappedPortraitGames) {
+      assert.match(
+        ruleCss,
+        new RegExp(`\\.spa-shell\\[data-game="${id}"\\][^{}]*\\{[^}]*height:\\s*auto;`),
+        `${id} shell hugs its board instead of stretching an empty panel to the bottom`,
+      );
+    }
+
+    // Both drawer fallbacks must stay in their own rules: a browser without
+    // :has() drops an entire selector list that contains it, so the class
+    // fallback must never be merged with the :has() one.
+    const classFallbackRules = [...ruleCss.matchAll(/([^{}]*\.spa-shell-drawer-open[^{}]*)\{([^{}]*)\}/g)];
+    const hasFallbackRules = [...ruleCss.matchAll(/([^{}]*:has\([^{}]*)\{([^{}]*)\}/g)];
+    for (const id of shrinkWrappedPortraitGames) {
+      const marker = `[data-game="${id}"]`;
+      const classRule = classFallbackRules.find((rule) => rule[1].includes(marker) && /height:\s*100%/.test(rule[2]));
+      assert.ok(classRule, `${id} regains full height through the standalone class fallback`);
+      assert.equal(classRule[1].includes(':has('), false, `${id} class fallback never relies on :has()`);
+      const hasRule = hasFallbackRules.find((rule) => rule[1].includes(marker) && /height:\s*100%/.test(rule[2]));
+      assert.ok(hasRule, `${id} regains full height through the standalone :has() fallback`);
+      assert.equal(hasRule[1].includes('.spa-shell-drawer-open'), false, `${id} :has() fallback stands on its own`);
+    }
+
+    const baseShellRule = ruleCss.match(/\.spa-shell\s*\{([^}]*)\}/)?.[1] || '';
+    assert.match(baseShellRule, /height:\s*100%;/, 'Lobby shell keeps the full cartridge height');
+    assert.equal(
+      /\.spa-shell\[data-game="mahjong"\][^{}]*\{[^}]*height:\s*auto;/.test(ruleCss),
+      false,
+      'Mahjong stays full height instead of being shrink-wrapped',
+    );
+
     assert.match(css, /\.spa-drawer\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/, 'drawer scrolls vertically instead of clipping a tall card');
     assert.equal(/\.spa-drawer\s*\{[^}]*align-items:\s*flex-end/.test(css), false, 'drawer no longer pins the card to the bottom with align-items:flex-end');
     assert.match(css, /\.spa-drawer-card\s*\{[^}]*margin-top:\s*auto;[^}]*flex-shrink:\s*0;/, 'drawer card hugs the bottom only when there is spare room');
@@ -2677,16 +2718,16 @@ test('v0.6.2 Mahjong settlement: Sichuan win events sit flush under the title wi
   assert.match(mjCss, /\.spa-mj-sichuan-wins\s*\{\s*border:\s*none;\s*background:\s*transparent;\s*padding:\s*0;\s*\}/, 'Sichuan win events are borderless, transparent rows');
 });
 
-test('v0.7.3 version sync: manifest, package, shell and loader agree', () => {
+test('v0.7.4 version sync: manifest, package, shell and loader agree', () => {
   const root = new URL('..', import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.7.3');
-  assert.equal(pkg.version, '0.7.3');
-  assert.match(shellSrc, /APP_VERSION = '0\.7\.3'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.3'/);
+  assert.equal(manifest.version, '0.7.4');
+  assert.equal(pkg.version, '0.7.4');
+  assert.match(shellSrc, /APP_VERSION = '0\.7\.4'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.4'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });

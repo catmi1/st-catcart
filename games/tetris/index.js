@@ -131,12 +131,6 @@ export const tetrisGame = {
       } catch (_) {}
     }
 
-    function toast(message, kind = 'info') {
-      try {
-        ctx.toast?.(message, kind);
-      } catch (_) {}
-    }
-
     function persist(immediate = false) {
       try {
         ctx.storage.setGameData('tetris', state, { immediate });
@@ -295,13 +289,11 @@ export const tetrisGame = {
             break;
           case 'GAMEOVER':
             playSound('tt_gameover');
-            toast('方块堆满了，再来一局吧', 'warning');
             break;
           case 'HOLD':
             playSound('tt_hold');
             break;
           case 'HOLD_BLOCKED':
-            toast('本块已经暂存过了，落地后才能再次暂存', 'info');
             break;
           case 'PAUSED':
           case 'RESUMED':

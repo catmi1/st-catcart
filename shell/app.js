@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.7.3';
+export const APP_VERSION = '0.7.4';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -316,12 +316,10 @@ export function mount(host) {
   }
 
   /** Header quick-switch: Tavern → system → dark → light → Tavern. */
-  function cycleThemePreference({ announce = true } = {}) {
+  function cycleThemePreference() {
     const current = storage.getPrefs().theme || 'tavern';
     const next = nextThemePreference(current);
     setThemePreference(next);
-    const meta = getThemeModeMeta(next);
-    if (announce) showToast(meta.toast, 'info');
     return next;
   }
 

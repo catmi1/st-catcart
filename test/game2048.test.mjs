@@ -874,7 +874,8 @@ test('2048 UI markup renders HUD, 16 cells, floating delta, win overlay and game
   assert.match(html, /最高分/);
   assert.match(html, /步数/);
   assert.match(html, /\+16/);
-  assert.match(html, /撤回 \(0\)/);
+  assert.match(html, /<span>撤回<\/span>/);
+  assert.doesNotMatch(html, /撤回 \(/);
   assert.match(html, /重开/);
   assert.match(html, /<svg /);
   assert.match(html, /spa-2048-board/);
@@ -907,6 +908,8 @@ test('2048 UI markup renders HUD, 16 cells, floating delta, win overlay and game
   const lostHtml = renderMarkup(lost);
   assert.match(lostHtml, /游戏结束/);
   assert.match(lostHtml, /撤回救命/);
+  assert.match(lostHtml, /<span>撤回<\/span>/, 'the HUD undo label stays count-free with history');
+  assert.doesNotMatch(lostHtml, /撤回 \(1\)/);
   assert.match(lostHtml, /再来一局/);
 
   const noUndoLost = customState(boardWith({ 0: 2 }), { status: 'lost' });
@@ -1237,7 +1240,8 @@ test('controller mount renders HUD/board, seeds a fresh save, and sets the heade
     assert.deepEqual(view.titles, ['2048']);
     assert.equal(view.writes.length, 0, 'valid save should not be rewritten on mount');
     assert.match(view.instance.__test.getHtml(), /分数/);
-    assert.match(view.instance.__test.getHtml(), /撤回 \(0\)/);
+    assert.match(view.instance.__test.getHtml(), /<span>撤回<\/span>/);
+    assert.doesNotMatch(view.instance.__test.getHtml(), /撤回 \(/);
     assert.match(view.instance.__test.getHtml(), /<svg /);
     assert.match(view.instance.__test.getHtml(), /disabled/);
     assert.match(view.instance.__test.getHtml(), /spa-2048-board/);
@@ -1431,6 +1435,11 @@ test('controller undo button, win overlay and lost overlay actions work end-to-e
     view.click('undo');
     assert.equal(view.instance.__test.getState().moves, 0);
     assert.equal(view.instance.__test.getState().undoCount, 1);
+
+    // An empty undo stack must stay silent instead of toasting.
+    const toastsBeforeEmptyUndo = view.toasts.length;
+    view.instance.__test.undo();
+    assert.equal(view.toasts.length, toastsBeforeEmptyUndo, 'empty undo never toasts');
 
     // Disabled undo target must be a no-op.
     view.click('undo', { disabled: true });

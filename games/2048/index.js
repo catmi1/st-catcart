@@ -181,7 +181,6 @@ export const game2048 = {
           mergedIndices = [];
           break;
         case 'UNDO_EMPTY':
-          ctx.toast?.('没有可撤回的步骤', 'info');
           break;
         case 'MOVE_BLOCKED':
         case 'MOVE_INVALID':
@@ -204,10 +203,7 @@ export const game2048 = {
     }
 
     function requestUndo() {
-      if (state.undoStack.length === 0) {
-        ctx.toast?.('没有可撤回的步骤', 'info');
-        return;
-      }
+      if (state.undoStack.length === 0) return;
       runCommand({ type: 'UNDO' });
     }
 

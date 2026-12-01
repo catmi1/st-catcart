@@ -24,7 +24,7 @@
   --fc-watermark: #6c675d;
   --fc-autobar-border: var(--spa-gold);
   --fc-victory-bg: var(--spa-surface-2);
-  --fc-victory-border: var(--spa-good);
+  --fc-victory-border: var(--spa-gold);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -243,7 +243,7 @@
   gap: 5px;
   font-size: 16px;
   font-weight: 800;
-  color: var(--spa-good);
+  color: var(--spa-gold);
 }
 
 .spa-fc-victory-title svg { display: block; }
@@ -737,7 +737,7 @@
   --fc-watermark: #a3a197;
   --fc-autobar-border: var(--spa-gold);
   --fc-victory-bg: var(--spa-surface-2);
-  --fc-victory-border: var(--spa-good);
+  --fc-victory-border: var(--spa-gold);
 }
 
 @media (prefers-color-scheme: light) {
@@ -756,7 +756,7 @@
     --fc-watermark: #a3a197;
     --fc-autobar-border: var(--spa-gold);
     --fc-victory-bg: var(--spa-surface-2);
-    --fc-victory-border: var(--spa-good);
+    --fc-victory-border: var(--spa-gold);
   }
 }
 

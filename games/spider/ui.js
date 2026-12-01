@@ -25,12 +25,12 @@ const {
 
 const SUIT_GLYPHS = ['♠', '♥', '♣', '♦'];
 const CARD_HEIGHT = 46;
-const LANDSCAPE_CARD_HEIGHT = 64;
+const LANDSCAPE_CARD_HEIGHT = 80;
 /* Vertical budgets mirror the board's usable height: portrait tops out around
- * 420px so a long run still reads clearly, while the landscape big table gives
- * each column more room and a taller card face. */
+ * 420px so a long run still reads clearly, while the taller 80px landscape
+ * cards get a matching 640px compression target. */
 const PORTRAIT_STACK_BUDGET = 420;
-const LANDSCAPE_STACK_BUDGET = 600;
+const LANDSCAPE_STACK_BUDGET = 640;
 
 export function formatElapsed(ms) {
   const totalSeconds = Math.max(0, Math.floor(Number(ms) / 1000) || 0);
@@ -71,7 +71,7 @@ function hintedSourceAt(hint, column, cardPos) {
 /**
  * Tops for absolutely positioned cards; compresses deep columns in place.
  * Both the vertical budget and the physical card height are injectable so the
- * portrait board and the landscape 64px-card table share one layout formula.
+ * portrait board and the landscape big-table cards share one layout formula.
  */
 export function stackTops(length, faceUp, options = {}) {
   const opts = typeof options === 'number' ? { budget: options } : (options || {});
@@ -86,7 +86,8 @@ export function stackTops(length, faceUp, options = {}) {
   if (length <= 0) return { tops: [], height: cardHeight + 8 };
   const visible = Math.max(0, Math.min(length, faceUp));
   const hidden = length - visible;
-  // 18px in portrait, 26px on the roomier landscape table.
+  // Proportional 18px portrait / 32px landscape step; deep piles compress to
+  // the budget so the illustrated frame still ends on the last card's edge.
   const comfortableStep = Math.max(12, Math.round(cardHeight * 0.4));
   let step = comfortableStep;
   if (length > 7) {
@@ -251,7 +252,7 @@ export function renderActions(state, options = {}) {
   });
   return `
     <div class="spa-sp-actions">
-      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回上一步">${iconSvg('undo', { size: 13, strokeWidth: 2 })}<span>撤回 (${state.undoStack.length})</span></button>
+      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回上一步">${iconSvg('undo', { size: 13, strokeWidth: 2 })}<span>撤回</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sp-btn" data-act="hint" aria-label="提示最佳可走步">${iconSvg('sparkle', { size: 13, strokeWidth: 2 })}<span>提示</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sp-btn spa-sp-mode-btn" data-act="interaction" aria-label="切换智能或点选模式" aria-pressed="${state.interaction === 'smart' ? 'true' : 'false'}">${modeIcon}<span>${state.interaction === 'smart' ? '智能' : '点选'}</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sp-btn spa-sp-landscape-btn${landscape ? ' is-on' : ''}" data-act="landscape" aria-label="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}" aria-pressed="${landscape ? 'true' : 'false'}" title="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}">${iconSvg('landscape', { size: 13, strokeWidth: 2 })}<span>${landscape ? '竖屏' : '横屏'}</span></button>
@@ -259,11 +260,6 @@ export function renderActions(state, options = {}) {
       <button type="button" class="spa-btn spa-btn-sm spa-sp-btn${newArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新牌局">${iconSvg('newGame', { size: 13, strokeWidth: 2 })}<span>${newArmed ? '确认?' : '新局'}</span></button>
     </div>
   `;
-}
-
-export function renderSelectionHint(selection) {
-  if (!selection) return '';
-  return `<div class="spa-sp-select-hint" data-role="selection-hint">已选 ${selection.count} 张 · 点目标牌列放下</div>`;
 }
 
 export function renderVictory(state) {
@@ -284,18 +280,13 @@ export function renderVictory(state) {
 }
 
 /**
- * The single fixed hint bar below the board. It is always present in the DOM:
- * the normal state carries the shortcut help, the selection state only swaps
- * the copy and adds the high-contrast chip class. No node is inserted or
- * removed, so selecting/unselecting can never shift the table.
+ * The single fixed hint bar below the board. It keeps the same calm shortcut
+ * copy in every state: the crimson card ring already marks the selection, so
+ * the rail never swaps text or changes colour while the player is tapping.
  */
-export function renderTip(state, selection = null) {
-  const selected = Boolean(selection);
-  const className = selected ? 'spa-sp-tip spa-sp-select-hint' : 'spa-sp-tip';
-  const text = selected
-    ? `已选 ${selection.count} 张 · 点目标牌列放下`
-    : `${state.interaction === 'smart' ? '智能模式点牌自动择优落位' : '点选模式先点牌，再点目标列'} · H 提示 · Z 撤回 · M 模式 · D 发牌 · N 新局`;
-  return `<div class="${className}" data-role="selection-hint" role="status" aria-live="polite">${text}</div>`;
+export function renderTip(state) {
+  const text = `${state.interaction === 'smart' ? '智能模式点牌自动择优落位' : '点选模式先点牌，再点目标列'} · H 提示 · Z 撤回 · M 模式 · D 发牌 · N 新局`;
+  return `<div class="spa-sp-tip" data-role="tip" role="status" aria-live="polite">${text}</div>`;
 }
 
 export function renderMarkup(state, options = {}) {
@@ -317,7 +308,7 @@ export function renderMarkup(state, options = {}) {
         ${renderActions(state, { replayArmed, newArmed, landscape })}
       </div>
       ${renderBoard(state, { selection, hint, landscape })}
-      ${renderTip(state, selection)}
+      ${renderTip(state)}
       ${renderVictory(state)}
     </div>
   `;

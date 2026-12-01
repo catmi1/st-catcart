@@ -278,7 +278,6 @@ export const snakeGame = {
             break;
           case 'WON':
             playSound('sn_win');
-            toast(`完美通关！吃满全盘 ${state.score} 分`, 'success');
             break;
           case 'NEW_GAME':
             clearModeArm();
@@ -400,7 +399,6 @@ export const snakeGame = {
       if (state.status === 'playing' || state.status === 'paused') {
         if (state.mode === mode) {
           clearModeArm();
-          toast(`当前已经是「${ui.modeLabel(mode)}」`, 'info');
           render();
           return;
         }
@@ -412,17 +410,12 @@ export const snakeGame = {
         }
         clearModeArm();
         restartGame(mode);
-        toast(`已切换到「${ui.modeLabel(mode)}」，新的一局开始`, 'info');
         return;
       }
 
-      if (state.mode === mode && state.status === 'ready') {
-        toast(`当前已经是「${ui.modeLabel(mode)}」`, 'info');
-        return;
-      }
+      if (state.mode === mode && state.status === 'ready') return;
       clearModeArm();
       restartGame(mode);
-      toast(`已切换到「${ui.modeLabel(mode)}」`, 'info');
     }
 
     function toggleDpad() {

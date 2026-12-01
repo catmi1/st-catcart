@@ -13,6 +13,7 @@ const {
   dispatchSpiderCommand,
   getMovableRun,
   isValidSpiderState,
+  validateMove,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 
@@ -241,14 +242,12 @@ export const spiderGame = {
           break;
         case 'RUN_COMPLETED':
           playSound('sp_complete');
-          ctx.toast?.(`收下一组！已完成 ${ev.completedRuns}/8`, 'info');
           break;
         case 'UNDONE':
           playSound('sp_undo');
           break;
         case 'WON':
           playSound('sp_win');
-          ctx.toast?.('八组收齐，蜘蛛纸牌通关！', 'info');
           break;
         case 'HINT_SHOWN':
           hint = ev.hint;
@@ -268,23 +267,13 @@ export const spiderGame = {
           ctx.toast?.('请先填补空列后再发牌', 'warning');
           break;
         case 'NO_STOCK':
-          playSound('sp_invalid');
-          ctx.toast?.('库存已经发完', 'info');
-          break;
         case 'INVALID_TAP':
         case 'INVALID_MOVE':
-          playSound('sp_invalid');
-          ctx.toast?.(ev.reason || '这里不能放牌', 'info');
-          break;
         case 'NO_LEGAL_MOVE':
           playSound('sp_invalid');
-          ctx.toast?.('这叠牌没有可放的位置', 'info');
           break;
         case 'UNDO_EMPTY':
-          ctx.toast?.('没有可撤回的步骤', 'info');
-          break;
         case 'GAME_ENDED':
-          ctx.toast?.('本局已结束，点「新局」再来一局', 'info');
           break;
         case 'GAME_RESET':
         case 'DEAL_REPLAYED':
@@ -362,7 +351,6 @@ export const spiderGame = {
       }
       clearArms();
       runCommand({ type: 'REPLAY_DEAL' });
-      ctx.toast?.('已重玩本局', 'info');
     }
 
     function requestNewGame() {
@@ -375,7 +363,6 @@ export const spiderGame = {
       clearArms();
       const nextSeed = (Date.now() ^ ((state.dealSeed + 0x9e3779b9) >>> 0)) >>> 0;
       runCommand({ type: 'NEW_GAME', seed: nextSeed });
-      ctx.toast?.('已开始新牌局', 'info');
     }
 
     function requestMode(mode) {
@@ -394,7 +381,6 @@ export const spiderGame = {
       selection = null;
       hint = null;
       runCommand({ type: 'SET_MODE', mode: nextMode });
-      ctx.toast?.(`已切换到 ${nextMode} 花色模式`, 'info');
     }
 
     function requestInteraction() {
@@ -402,10 +388,6 @@ export const spiderGame = {
         type: 'SET_INTERACTION',
         interaction: state.interaction === 'smart' ? 'manual' : 'smart',
       });
-      ctx.toast?.(
-        state.interaction === 'smart' ? '已切换到智能单点移牌' : '已切换到点选移牌',
-        'info',
-      );
     }
 
     function requestLandscape() {
@@ -420,15 +402,11 @@ export const spiderGame = {
       }
       render();
       playSound('tap');
-      ctx.toast?.(next ? '已进入横屏大桌模式' : '已切回竖屏布局', 'info');
     }
 
     function handleColumnTap(column, cardPos) {
       if (disposed || paused) return;
-      if (state.status === 'won') {
-        ctx.toast?.('本局已结束，点「新局」再来一局', 'info');
-        return;
-      }
+      if (state.status === 'won') return;
       if (state.interaction === 'smart') {
         if (cardPos === undefined) return;
         runCommand({ type: 'SMART_TAP', column, cardPos });
@@ -441,24 +419,40 @@ export const spiderGame = {
           render();
           return;
         }
-        runCommand({
-          type: 'MOVE',
-          from: { column: selection.column, cardPos: selection.cardPos },
-          to: { column },
-        });
+        const check = validateMove(
+          state,
+          { column: selection.column, cardPos: selection.cardPos },
+          { column },
+        );
+        if (check.ok) {
+          runCommand({
+            type: 'MOVE',
+            from: { column: selection.column, cardPos: selection.cardPos },
+            to: { column },
+          });
+          return;
+        }
+        // The drop was illegal. A different movable face-up run under the finger
+        // becomes the new selection in one tap, instead of forcing the player to
+        // first clear the old ring. Hidden cards, broken runs and empty columns
+        // simply clear the selection with no interrupting toast.
+        const run = cardPos !== undefined ? getMovableRun(state, column, cardPos) : null;
+        if (run) {
+          hint = null;
+          selection = { column, cardPos, count: run.cards.length };
+          playSound('tap');
+          render();
+          return;
+        }
+        selection = null;
+        render();
         return;
       }
 
-      if (cardPos === undefined) {
-        if (state.cascades[column]?.length === 0) {
-          ctx.toast?.('空列不能作为牌源', 'info');
-        }
-        return;
-      }
+      if (cardPos === undefined) return;
       const run = getMovableRun(state, column, cardPos);
       if (!run) {
         playSound('sp_invalid');
-        ctx.toast?.('只能选择同花色的连续降序牌段', 'info');
         return;
       }
       hint = null;

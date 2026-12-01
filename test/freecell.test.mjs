@@ -999,6 +999,10 @@ test('FreeCell CSS lives in its own file and is wired for 360px portrait + hot r
   assert.match(css, /prefers-color-scheme: light/);
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-fc/);
+  // Victory banner uses the cartridge gold frame, not the neon --spa-good.
+  assert.match(css, /--fc-victory-border:\s*var\(--spa-gold\)/);
+  assert.doesNotMatch(css, /--fc-victory-border:\s*var\(--spa-good\)/);
+  assert.match(css, /\.spa-fc-victory-title\s*\{[^}]*color:\s*var\(--spa-gold\)/);
   assert.match(preview, /<link rel="stylesheet" href="\.\/games\/freecell\/styles\/freecell\.css" \/>/);
   assert.match(indexSrc, /ensureStylesheet\('\.\/games\/freecell\/styles\/freecell\.css', bust\)/);
   for (const preset of ['fc_move', 'fc_foundation', 'fc_undo', 'fc_win', 'fc_invalid']) {
@@ -1028,7 +1032,11 @@ test('UI markup renders compact meta, four actions, eight slots and eight cascad
   assert.match(html, /步数/);
   assert.match(html, /用时/);
   assert.match(html, /胜局/);
-  assert.match(html, /撤回 \(0\)/);
+  assert.match(html, /<span>撤回<\/span>/);
+  assert.doesNotMatch(html, /撤回 \(/);
+  const undoableHtml = renderMarkup({ ...state, undoStack: [{}, {}, {}] });
+  assert.match(undoableHtml, /<span>撤回<\/span>/, 'undo label never prints the step count');
+  assert.doesNotMatch(undoableHtml, /撤回 \(3\)/);
   assert.match(html, /智能/);
   assert.match(html, /重玩/);
   assert.match(html, /新局/);
@@ -1686,7 +1694,7 @@ test('controller keeps a manual selection after an invalid target and clears it 
     assert.equal(view.instance.__test.getState().moves, 0);
     assert.deepEqual(view.instance.__test.getSelection(), selection, 'invalid target keeps the selected run');
     assert.ok(view.sounds.includes('fc_invalid'));
-    assert.ok(view.toasts.length > toastsBefore);
+    assert.equal(view.toasts.length, toastsBefore, 'an invalid drop is silent');
     assert.match(view.instance.__test.getHtml(), /已选 1 张/);
 
     view.tap({ zone: 'cascade', index: 1 });

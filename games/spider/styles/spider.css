@@ -22,7 +22,6 @@
   --sp-select-ring: #e03b52;
   --sp-hint: #4ecb8f;
   --sp-hint-glow: rgba(78, 203, 143, 0.45);
-  --sp-select-hint-fg: #ebd08c;
   --sp-slot-border: #4a453e;
   --sp-slot-bg: #19191d;
   --sp-slot-done-bg: #f8f4ea;
@@ -631,14 +630,6 @@
   text-overflow: ellipsis;
 }
 
-/* High-contrast ink on the translucent call tint; only colours/weight change. */
-.spa-sp-select-hint {
-  border-color: var(--spa-call-border, #6a552a);
-  background: var(--spa-call-bg, #332b1d);
-  color: var(--sp-select-hint-fg, var(--spa-text));
-  font-weight: 700;
-}
-
 /* --------------------------------------------------------------- victory */
 .spa-sp-victory-backdrop {
   position: absolute;
@@ -656,7 +647,7 @@
   width: 100%;
   max-width: 264px;
   padding: 16px 14px;
-  border: 2px solid var(--spa-good, #4ecb8f);
+  border: 2px solid var(--spa-gold);
   border-radius: var(--spa-radius, 8px);
   background: var(--spa-surface);
   box-shadow: var(--spa-shadow-shell);
@@ -678,7 +669,7 @@
   font-size: 18px;
   line-height: 1.2;
   font-weight: 800;
-  color: var(--spa-good, #4ecb8f);
+  color: var(--spa-gold);
 }
 
 .spa-sp-victory-sub {
@@ -738,7 +729,6 @@
   --sp-select-ring: #b22e46;
   --sp-hint: #1e7e48;
   --sp-hint-glow: rgba(30, 126, 72, 0.35);
-  --sp-select-hint-fg: #6b1424;
   --sp-slot-border: #7a7c72;
   --sp-slot-bg: #c6c3b7;
   --sp-slot-done-bg: #f8f4ea;
@@ -762,7 +752,6 @@
     --sp-select-ring: #b22e46;
     --sp-hint: #1e7e48;
     --sp-hint-glow: rgba(30, 126, 72, 0.35);
-    --sp-select-hint-fg: #6b1424;
     --sp-slot-border: #7a7c72;
     --sp-slot-bg: #c6c3b7;
     --sp-slot-done-bg: #f8f4ea;
@@ -786,7 +775,6 @@
   --sp-select-ring: #e03b52;
   --sp-hint: var(--spa-good);
   --sp-hint-glow: rgba(78, 203, 143, 0.45);
-  --sp-select-hint-fg: var(--spa-text);
 }
 
 .spa-root[data-theme-pref="tavern"][data-theme="light"] .spa-sp,
@@ -798,7 +786,6 @@
   --sp-select-ring: #b22e46;
   --sp-hint: #1e7e48;
   --sp-hint-glow: rgba(30, 126, 72, 0.35);
-  --sp-select-hint-fg: var(--spa-text);
   --sp-slot-bg: var(--spa-surface-2);
 }
 
@@ -1036,7 +1023,12 @@
   max-width: none;
   margin: 0;
   padding: 4px;
-  gap: 3px;
+  /* Cap each card at 60px and centre the ten columns: a full-width 1fr grid
+   * made ~80x64px squat cards. Fixed 60px columns plus the 80px face below
+   * restore the classic ~5:7 portrait poker-card silhouette. */
+  grid-template-columns: repeat(10, minmax(0, 60px));
+  justify-content: center;
+  gap: 8px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1049,39 +1041,39 @@
 }
 
 .spa-shell-landscape .spa-sp-column.is-empty {
-  min-height: 64px;
+  min-height: 80px;
 }
 
 .spa-shell-landscape .spa-sp-card {
-  height: 64px;
-  min-height: 64px;
-  padding: 2px 3px 3px;
+  height: 80px;
+  min-height: 80px;
+  padding: 3px 4px 4px;
   border-radius: 4px;
 }
 
 .spa-shell-landscape .spa-sp-card-corner {
-  height: 25px;
-  min-height: 25px;
+  height: 31px;
+  min-height: 31px;
   padding: 0 1px;
 }
 
 .spa-shell-landscape .spa-sp-card-rank,
 .spa-shell-landscape .spa-sp-card.is-covered .spa-sp-card-rank {
-  font-size: 14px;
+  font-size: 17px;
 }
 
 .spa-shell-landscape .spa-sp-card-suit {
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .spa-shell-landscape .spa-sp-card-center {
-  font-size: 26px;
+  font-size: 32px;
 }
 
 .spa-shell-landscape .spa-sp-empty {
-  height: 64px;
-  min-height: 64px;
-  font-size: 22px;
+  height: 80px;
+  min-height: 80px;
+  font-size: 24px;
 }
 
 .spa-shell-landscape .spa-sp-tip {
@@ -1157,5 +1149,9 @@
   .spa-shell-landscape .spa-sp-stock {
     flex: 0 0 84px;
     min-height: 32px;
+  }
+
+  .spa-shell-landscape .spa-sp-board {
+    gap: 4px;
   }
 }

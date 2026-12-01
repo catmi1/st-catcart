@@ -28,8 +28,8 @@
   --sd-key-bg: var(--spa-surface-2, #242329);
   --sd-key-border: var(--spa-border, #8f7358);
   --sd-key-left: var(--spa-muted, #a69f91);
-  --sd-banner-bg: var(--spa-tenpai-bg, rgba(74, 222, 128, 0.1));
-  --sd-banner-border: var(--spa-good, #4ade80);
+  --sd-banner-bg: color-mix(in srgb, var(--spa-gold) 12%, transparent);
+  --sd-banner-border: var(--spa-gold, #ebd08c);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -575,8 +575,8 @@
   --sd-key-bg: #ece9df;
   --sd-key-border: #494b45;
   --sd-key-left: #4b4e45;
-  --sd-banner-bg: rgba(37, 111, 61, 0.1);
-  --sd-banner-border: #256f3d;
+  --sd-banner-bg: color-mix(in srgb, var(--spa-gold) 12%, transparent);
+  --sd-banner-border: var(--spa-gold);
 }
 
 .spa-root[data-theme="light"] .spa-sd-note-btn.is-active,
@@ -617,8 +617,8 @@
     --sd-key-bg: #ece9df;
     --sd-key-border: #494b45;
     --sd-key-left: #4b4e45;
-    --sd-banner-bg: rgba(37, 111, 61, 0.1);
-    --sd-banner-border: #256f3d;
+    --sd-banner-bg: color-mix(in srgb, var(--spa-gold) 12%, transparent);
+    --sd-banner-border: var(--spa-gold);
   }
 
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark):not([data-theme-pref="tavern"]) .spa-sd-note-btn.is-active {

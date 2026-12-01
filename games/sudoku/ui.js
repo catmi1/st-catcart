@@ -191,7 +191,7 @@ export function renderActions(state, options = {}) {
   const canEdit = state.status === 'playing';
   return `
     <div class="spa-sd-actions" role="group" aria-label="数独操作">
-      <button type="button" class="spa-btn spa-btn-sm spa-sd-action" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步">${iconSvg('undo', { size: 13, strokeWidth: 2.1 })}<span>撤回${canUndo ? ` (${state.undoStack.length})` : ''}</span></button>
+      <button type="button" class="spa-btn spa-btn-sm spa-sd-action" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步">${iconSvg('undo', { size: 13, strokeWidth: 2.1 })}<span>撤回</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sd-action spa-sd-note-btn${state.noteMode ? ' is-active' : ''}" data-act="note" aria-pressed="${state.noteMode ? 'true' : 'false'}" aria-label="${state.noteMode ? '笔记中，点击回到正常填写' : '开启笔记模式'}" ${canEdit ? '' : 'disabled'}>${PENCIL_ICON}<span>${state.noteMode ? '笔记中' : '笔记'}</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sd-action" data-act="hint" ${canEdit ? '' : 'disabled'} aria-label="智能提示">${iconSvg('sparkle', { size: 13, strokeWidth: 2.1 })}<span>提示</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sd-action${resetArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新局">${resetArmed ? '<span>再点确认</span>' : `${iconSvg('newGame', { size: 13, strokeWidth: 2.1 })}<span>新局</span>`}</button>

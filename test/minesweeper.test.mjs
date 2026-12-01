@@ -808,6 +808,8 @@ test('minesweeper CSS lives in its own file and is wired for 360px portrait + ho
   assert.match(css, /\.spa-ms\[data-mode="flag"\] \.spa-ms-board\s*\{[^}]*border-color:\s*var\(--spa-warn-border\)/);
   assert.match(css, /\.spa-ms-diff\s*\{[^}]*overflow:\s*hidden/);
   assert.match(css, /\.spa-ms-diff-label\s*\{[^}]*text-overflow:\s*ellipsis/);
+  // A won round gets the cartridge gold banner; only a loss stays red.
+  assert.match(css, /\.spa-ms-banner\.is-win\s*\{[^}]*border-color:\s*var\(--spa-gold\);[^}]*color:\s*var\(--spa-gold\)/);
   assert.match(preview, /<link rel="stylesheet" href="\.\/games\/minesweeper\/styles\/minesweeper\.css" \/>/);
   assert.match(indexSrc, /ensureStylesheet\('\.\/games\/minesweeper\/styles\/minesweeper\.css', bust\)/);
   for (const preset of ['ms_reveal', 'ms_flag', 'ms_chord', 'ms_win', 'ms_boom']) {

@@ -1,7 +1,14 @@
 /**
  * Tetris presentation layer. Pure string rendering only; no DOM globals are
  * touched at module scope, so the whole file imports cleanly under Node.
+ *
+ * The approved CAT-07 layout is a single CatCart cartridge face:
+ *   4-cell HUD strip -> big 10x20 well + one unified right rail -> twin thumb
+ *   pods -> shortcut tip. There is deliberately no second handheld bezel:
+ *   the shell already owns the cartridge border and shadow.
  */
+
+import { iconSvg } from '../../shell/icons.js';
 
 const query = new URL(import.meta.url).search;
 const {
@@ -35,6 +42,9 @@ export const PIECE_GLYPHS = Object.freeze({
   Z: '▪▪·|·▪▪',
 });
 
+const PAUSE_ICON = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M8 5v14M16 5v14"/></svg>`;
+const PLAY_ICON = `<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d="M8 5.2v13.6L18.6 12 8 5.2Z" fill="currentColor" stroke="none"/></svg>`;
+
 function escapeHtml(value) {
   return String(value)
     .replace(/&/g, '&amp;')
@@ -48,116 +58,144 @@ export function pieceClass(type) {
   return type ? `is-${String(type).toLowerCase()}` : '';
 }
 
+/**
+ * Normalised mini-piece coordinates. The preview grid is sized to the shape
+ * itself (4x1 for I, 3x2 for J/L/S/T/Z, 2x2 for O) and CSS `place-content:
+ * center` centres the track group, so every preview sits dead-centre in the
+ * fixed-height preview window instead of drifting with the spawn rotation.
+ */
 export function miniCells(type) {
   if (!type || !SHAPES[type]) return [];
   const cells = SHAPES[type][0];
-  const maxX = Math.max(...cells.map((cell) => cell[0]));
-  const maxY = Math.max(...cells.map((cell) => cell[1]));
-  const width = maxX + 1;
-  const height = maxY + 1;
-  const offsetX = Math.floor((4 - width) / 2);
-  const offsetY = Math.floor((4 - height) / 2);
-  return cells.map(([x, y]) => [x + offsetX, y + offsetY]);
+  const minX = Math.min(...cells.map((cell) => cell[0]));
+  const minY = Math.min(...cells.map((cell) => cell[1]));
+  return cells.map(([x, y]) => [x - minX, y - minY]);
 }
 
 /**
- * Renders a 4x4 mini piece for HOLD / NEXT. Empty cells keep the grid stable
- * so three previews always line up and do not jump around between pieces.
+ * Renders a compact piece preview for NEXT / HOLD. Filled cells keep the
+ * shared `.spa-tt-mini-cell.is-on` contract used by the tests, with four lit
+ * cells per piece and no overflow outside the 38px / 32px preview window.
  */
-export function renderMiniPiece(type, { label = '', empty = false } = {}) {
+export function renderMiniPiece(type, { label = '', empty = false, compact = false } = {}) {
+  const compactClass = compact ? ' is-compact' : '';
   if (empty || !type) {
-    return `<div class="spa-tt-mini is-empty" role="img" aria-label="${escapeHtml(label || '空')}"><span class="spa-tt-mini-dot" aria-hidden="true">·</span></div>`;
+    return `<div class="spa-tt-mini is-empty${compactClass}" role="img" aria-label="${escapeHtml(label || '空')}"><span class="spa-tt-mini-dot" aria-hidden="true">·</span></div>`;
   }
-  const filled = new Set(miniCells(type).map(([x, y]) => `${x},${y}`));
-  let cells = '';
-  for (let y = 0; y < 4; y += 1) {
-    for (let x = 0; x < 4; x += 1) {
+  const cells = miniCells(type);
+  const width = Math.max(...cells.map(([x]) => x)) + 1;
+  const height = Math.max(...cells.map(([, y]) => y)) + 1;
+  const filled = new Set(cells.map(([x, y]) => `${x},${y}`));
+  let html = '';
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
       const on = filled.has(`${x},${y}`);
-      cells += `<span class="spa-tt-mini-cell${on ? ` is-on ${pieceClass(type)}` : ''}"></span>`;
+      html += `<span class="spa-tt-mini-cell${on ? ` is-on ${pieceClass(type)}` : ''}"></span>`;
     }
   }
-  return `<div class="spa-tt-mini ${pieceClass(type)}" role="img" aria-label="${escapeHtml(label || PIECE_NAMES[type] || type)}">${cells}</div>`;
+  return `<div class="spa-tt-mini ${pieceClass(type)}${compactClass}" style="--tt-mini-w:${width};--tt-mini-h:${height}" role="img" aria-label="${escapeHtml(label || PIECE_NAMES[type] || type)}">${html}</div>`;
 }
 
-export function renderHold(state) {
+export function renderStats(state) {
   return `
-    <section class="spa-tt-panel spa-tt-hold" aria-label="暂存区">
-      <div class="spa-tt-panel-title">HOLD</div>
-      ${renderMiniPiece(state.hold, {
-        empty: state.hold === null,
-        label: state.hold ? `暂存 ${PIECE_NAMES[state.hold]}` : '暂存区为空',
-      })}
-      <div class="spa-tt-hold-state ${state.canHold ? 'is-ready' : 'is-used'}">
-        ${state.canHold ? '可暂存' : '本块已用'}
+    <section class="spa-tt-hud" aria-label="对局数据">
+      <div class="spa-tt-stat is-score">
+        <span class="spa-tt-stat-k">分数</span>
+        <strong class="spa-tt-stat-v" data-role="score">${state.score}</strong>
+      </div>
+      <div class="spa-tt-stat is-best">
+        <span class="spa-tt-stat-k">最高</span>
+        <strong class="spa-tt-stat-v" data-role="best">${state.bestScore}</strong>
+      </div>
+      <div class="spa-tt-stat">
+        <span class="spa-tt-stat-k">等级</span>
+        <strong class="spa-tt-stat-v" data-role="level">${state.level}</strong>
+      </div>
+      <div class="spa-tt-stat">
+        <span class="spa-tt-stat-k">消行</span>
+        <strong class="spa-tt-stat-v" data-role="lines">${state.lines}</strong>
       </div>
     </section>
   `;
 }
 
 export function renderNext(state) {
+  const next = Array.isArray(state.next) ? state.next : [];
+  const slots = next
+    .map(
+      (type, index) => `
+        <div class="spa-tt-next-slot${index === 0 ? ' is-first' : ' is-sub'}">
+          ${renderMiniPiece(type, {
+            compact: index > 0,
+            label: `第 ${index + 1} 个预览 ${PIECE_NAMES[type] || type}`,
+          })}
+        </div>
+      `,
+    )
+    .join('');
   return `
     <section class="spa-tt-panel spa-tt-next" aria-label="预览队列">
-      <div class="spa-tt-panel-title">NEXT</div>
-      ${state.next
-        .map((type, index) =>
-          `<div class="spa-tt-next-slot${index === 0 ? ' is-first' : ''}">${renderMiniPiece(type, {
-            label: `第 ${index + 1} 个预览 ${PIECE_NAMES[type] || type}`,
-          })}</div>`,
-        )
-        .join('')}
+      <div class="spa-tt-box-head"><span class="spa-tt-box-title">下一个</span></div>
+      <div class="spa-tt-next-list">${slots}</div>
     </section>
   `;
 }
 
-export function renderStats(state) {
+export function renderTac(state) {
+  const combo = Number(state.combo) || 0;
   return `
-    <section class="spa-tt-panel spa-tt-stats" aria-label="得分数据">
-      <div class="spa-tt-stat">
-        <span class="spa-tt-stat-label">SCORE</span>
-        <strong class="spa-tt-stat-value" data-role="score">${state.score}</strong>
+    <div class="spa-tt-tac" role="group" aria-label="连击与背靠背状态">
+      <div class="spa-tt-tac-cell">
+        <span class="spa-tt-tac-k">COMBO</span>
+        <strong class="spa-tt-tac-v" data-role="combo">${combo >= 2 ? `×${combo}` : '—'}</strong>
       </div>
-      <div class="spa-tt-stat">
-        <span class="spa-tt-stat-label">LV</span>
-        <strong class="spa-tt-stat-value" data-role="level">${state.level}</strong>
+      <div class="spa-tt-tac-b2b${state.b2b ? ' is-on' : ''}" title="Back-to-Back">
+        <span class="spa-tt-b2b-dot" aria-hidden="true"></span>
+        <span>B2B</span>
       </div>
-      <div class="spa-tt-stat">
-        <span class="spa-tt-stat-label">LINES</span>
-        <strong class="spa-tt-stat-value" data-role="lines">${state.lines}</strong>
-      </div>
-    </section>
+    </div>
   `;
 }
 
 export function renderSideButtons(state) {
   const paused = state.status === 'paused';
   return `
-    <div class="spa-tt-side-actions">
-      <button type="button" class="spa-tt-side-btn" data-tt-act="pause" aria-label="${paused ? '继续游戏' : '暂停游戏'}">
-        ${paused ? '▶' : 'Ⅱ'}
+    <div class="spa-tt-sys-row" role="group" aria-label="系统按键">
+      <button type="button" class="spa-tt-sys-btn" data-tt-act="pause" aria-label="${paused ? '继续游戏' : '暂停游戏'}">
+        ${paused ? PLAY_ICON : PAUSE_ICON}<span>${paused ? '继续' : '暂停'}</span>
       </button>
-      <button type="button" class="spa-tt-side-btn" data-tt-act="new" aria-label="重新开始">↻</button>
+      <button type="button" class="spa-tt-sys-btn" data-tt-act="new" aria-label="重新开始">
+        ${iconSvg('replay', { size: 12, strokeWidth: 2.2 })}<span>重开</span>
+      </button>
     </div>
   `;
 }
 
-export function renderRightPanel(state) {
-  const combo = state.combo;
+export function renderHold(state) {
+  const used = !state.canHold || state.status !== 'playing';
+  const preview = state.hold
+    ? renderMiniPiece(state.hold, { label: `暂存 ${PIECE_NAMES[state.hold] || state.hold}` })
+    : renderMiniPiece(null, { empty: true, label: '暂存区为空' });
   return `
-    ${renderNext(state)}
-    <section class="spa-tt-panel spa-tt-meta" aria-label="最高分与连击">
-      <div class="spa-tt-meta-row">
-        <span class="spa-tt-meta-label">BEST</span>
-        <strong class="spa-tt-meta-value" data-role="best">${state.bestScore}</strong>
-      </div>
-      <div class="spa-tt-meta-row ${combo >= 2 ? 'is-hot' : ''}">
-        <span class="spa-tt-meta-label">COMBO</span>
-        <strong class="spa-tt-meta-value" data-role="combo">${combo >= 2 ? `×${combo}` : '—'}</strong>
-      </div>
-      <div class="spa-tt-b2b ${state.b2b ? 'is-on' : ''}" title="Back-to-Back">
-        <span class="spa-tt-b2b-led" aria-hidden="true"></span>
-        <span>B2B</span>
-      </div>
-    </section>
+    <button type="button" class="spa-tt-holdkey${used ? ' is-used' : ''}" data-tt-act="hold" aria-label="暂存当前方块"${used ? ' aria-disabled="true"' : ''}>
+      <span class="spa-tt-hold-head">
+        <span class="spa-tt-hold-title">暂存</span>
+        <span class="spa-tt-hold-led${used ? ' is-off' : ''}" aria-hidden="true"></span>
+      </span>
+      ${preview}
+      <span class="spa-tt-hold-cta">${state.canHold ? '⇄ 切换暂存' : '本块已用'}</span>
+    </button>
+  `;
+}
+
+export function renderRightPanel(state) {
+  return `
+    <aside class="spa-tt-rail" aria-label="预览、连击与暂存栏">
+      ${renderNext(state)}
+      ${renderTac(state)}
+      ${renderSideButtons(state)}
+      ${renderHold(state)}
+    </aside>
   `;
 }
 
@@ -257,33 +295,39 @@ export function renderOverlay(state) {
   return '';
 }
 
-export function renderControls(state) {
-  const holdDisabled = !state.canHold || state.status !== 'playing';
+export function renderControls() {
   return `
     <div class="spa-tt-deck" aria-label="掌机按键区">
-      <div class="spa-tt-pad is-left">
-        <button type="button" class="spa-tt-key spa-tt-holdkey ${holdDisabled ? 'is-used' : ''}" data-tt-act="hold" aria-label="暂存当前方块" ${holdDisabled ? 'aria-disabled="true"' : ''}>
-          <span class="spa-tt-key-glyph">⇄</span><span class="spa-tt-key-text">HOLD</span>
-        </button>
-        <div class="spa-tt-dpad" role="group" aria-label="移动方向键">
-          <button type="button" class="spa-tt-key spa-tt-dir is-left" data-tt-act="left" aria-label="左移"><span>←</span></button>
-          <button type="button" class="spa-tt-key spa-tt-dir is-down" data-tt-act="soft" aria-label="软降"><span>↓</span></button>
-          <button type="button" class="spa-tt-key spa-tt-dir is-right" data-tt-act="right" aria-label="右移"><span>→</span></button>
+      <div class="spa-tt-pad is-left" role="group" aria-label="移动方向键">
+        <div class="spa-tt-key-row">
+          <button type="button" class="spa-tt-key is-main is-dir" data-tt-act="left" aria-label="左移">
+            <span class="spa-tt-dir-glyph">←</span>
+          </button>
+          <button type="button" class="spa-tt-key is-main is-dir" data-tt-act="right" aria-label="右移">
+            <span class="spa-tt-dir-glyph">→</span>
+          </button>
         </div>
+        <button type="button" class="spa-tt-key is-wide is-soft" data-tt-act="soft" aria-label="软降">
+          <span class="spa-tt-key-glyph">↓</span><span class="spa-tt-key-text">软降</span>
+        </button>
       </div>
       <div class="spa-tt-pad is-right" role="group" aria-label="旋转与硬降功能键">
-        <button type="button" class="spa-tt-key spa-tt-fn is-ccw" data-tt-act="ccw" aria-label="逆时针旋转">
-          <span class="spa-tt-key-glyph">↺</span><span class="spa-tt-key-text">左旋</span>
-        </button>
-        <button type="button" class="spa-tt-key spa-tt-fn is-cw" data-tt-act="cw" aria-label="顺时针旋转">
-          <span class="spa-tt-key-glyph">↻</span><span class="spa-tt-key-text">右旋</span>
-        </button>
-        <button type="button" class="spa-tt-key spa-tt-fn is-flip" data-tt-act="flip" aria-label="一百八十度旋转">
-          <span class="spa-tt-key-glyph">⟳</span><span class="spa-tt-key-text">180°</span>
-        </button>
-        <button type="button" class="spa-tt-key spa-tt-fn is-hard" data-tt-act="hard" aria-label="硬降">
-          <span class="spa-tt-key-glyph">⤓</span><span class="spa-tt-key-text">硬降</span>
-        </button>
+        <div class="spa-tt-key-row">
+          <button type="button" class="spa-tt-key is-main is-fn is-col" data-tt-act="ccw" aria-label="逆时针旋转">
+            <span class="spa-tt-key-glyph">↺</span><span class="spa-tt-key-text">左旋</span>
+          </button>
+          <button type="button" class="spa-tt-key is-main is-fn is-col" data-tt-act="cw" aria-label="顺时针旋转">
+            <span class="spa-tt-key-glyph">↻</span><span class="spa-tt-key-text">右旋</span>
+          </button>
+        </div>
+        <div class="spa-tt-key-row is-right-bot">
+          <button type="button" class="spa-tt-key is-sub is-fn is-col" data-tt-act="flip" aria-label="一百八十度旋转">
+            <span class="spa-tt-key-glyph">⟳</span><span class="spa-tt-key-text">180°</span>
+          </button>
+          <button type="button" class="spa-tt-key is-sub is-hard" data-tt-act="hard" aria-label="硬降">
+            <span class="spa-tt-key-glyph">⤓</span><span class="spa-tt-key-text">硬降</span>
+          </button>
+        </div>
       </div>
     </div>
   `;
@@ -291,37 +335,16 @@ export function renderControls(state) {
 
 export function renderMarkup(state, options = {}) {
   const { flash = null, clearingRows = [] } = options;
-  const statusText =
-    state.status === 'paused' ? 'PAUSED' : state.status === 'gameover' ? 'OVER' : 'PLAY';
   return `
     <div class="spa-tt is-${state.status}" data-status="${state.status}">
-      <div class="spa-tt-bezel">
-        <span class="spa-tt-screw is-tl" aria-hidden="true"></span>
-        <span class="spa-tt-screw is-tr" aria-hidden="true"></span>
-        <span class="spa-tt-screw is-bl" aria-hidden="true"></span>
-        <span class="spa-tt-screw is-br" aria-hidden="true"></span>
-        <div class="spa-tt-screen">
-          <div class="spa-tt-brandbar">
-            <span class="spa-tt-brand">TETRIS<span class="spa-tt-brand-dot">·</span>POCKET</span>
-            <span class="spa-tt-power"><span class="spa-tt-power-led"></span>${statusText}</span>
-          </div>
-          <div class="spa-tt-layout">
-            <aside class="spa-tt-col is-left">
-              ${renderHold(state)}
-              ${renderStats(state)}
-              ${renderSideButtons(state)}
-            </aside>
-            <div class="spa-tt-stage">
-              ${renderBoard(state, { clearingRows })}
-              ${formatFlash(flash)}
-              ${renderOverlay(state)}
-              <div class="spa-tt-scanlines" aria-hidden="true"></div>
-            </div>
-            <aside class="spa-tt-col is-right">
-              ${renderRightPanel(state)}
-            </aside>
-          </div>
+      ${renderStats(state)}
+      <div class="spa-tt-stage-row">
+        <div class="spa-tt-stage">
+          ${renderBoard(state, { clearingRows })}
+          ${formatFlash(flash)}
+          ${renderOverlay(state)}
         </div>
+        ${renderRightPanel(state)}
       </div>
       ${renderControls(state)}
       <div class="spa-tt-tip">← → 移动 · ↓ 软降 · Space 硬降 · Z/X 旋转 · A 180° · C 暂存 · P 暂停</div>

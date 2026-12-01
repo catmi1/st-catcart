@@ -1908,9 +1908,29 @@ test('mode switch from the ready card is immediate and same-mode clicks are a no
     assert.equal(view.instance.__test.getState().mode, 'wrap');
     assert.equal(view.instance.__test.getState().status, 'ready');
     const writeCount = view.writes.length;
+    const toastCount = view.toasts.length;
     view.click({ mode: 'wrap' });
     assert.equal(view.writes.length, writeCount, 'same mode should not write a new run');
-    assert.match(view.toasts.at(-1).message, /已经/);
+    assert.equal(view.toasts.length, toastCount, 'same-mode taps stay silent');
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller perfect win sounds the win cue and leaves the overlay to speak', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSnake(env, fullBoardState());
+    assert.equal(view.instance.__test.getState().snake.length, CELL_COUNT - 1);
+    view.instance.__test.resumeGame();
+    view.scheduler.runNext();
+    const won = view.instance.__test.getState();
+    assert.equal(won.status, 'won');
+    assert.equal(won.snake.length, CELL_COUNT);
+    assert.ok(view.sounds.includes('sn_win'));
+    assert.match(view.instance.__test.getHtml(), /data-overlay="won"/);
+    assert.deepEqual(view.toasts, [], 'the victory overlay replaces the redundant win toast');
     view.instance.unmount();
   } finally {
     env.restore();

@@ -553,6 +553,10 @@ test('all UI selectors are scoped and no external assets are referenced', () => 
   assert.match(css, /\.spa-sd\b/);
   assert.match(css, /\.spa-root\[data-theme="light"\]\s+\.spa-sd/);
   assert.match(css, /@media\s*\(max-width:\s*380px\)/);
+  // Victory banner follows the champagne-gold cartridge palette, never neon green.
+  assert.match(css, /--sd-banner-border:\s*var\(--spa-gold\)/);
+  assert.doesNotMatch(css, /--sd-banner-border:\s*(var\(--spa-good|#256f3d)/);
+  assert.match(css, /--sd-banner-bg:\s*color-mix\(in srgb,\s*var\(--spa-gold\)/);
 });
 
 /* ------------------------------------------------------------------ *
@@ -567,6 +571,11 @@ test('UI renders board, notes grid, selection/peer/same-number/conflict classes'
   state = addNote(state, target, 7);
   const html = renderMarkup(state);
   assert.match(html, /class="spa-sd"/);
+  assert.match(html, /<span>撤回<\/span>/);
+  assert.doesNotMatch(html, /撤回 \(/);
+  const undoableHtml = renderMarkup({ ...state, undoStack: [{}, {}, {}] });
+  assert.match(undoableHtml, /<span>撤回<\/span>/, 'the undo label never appends a step count');
+  assert.doesNotMatch(undoableHtml, /撤回 \(3\)/);
   assert.match(html, /data-role="board"/);
   assert.match(html, /spa-sd-notes/);
   assert.match(html, /data-notes="3 7"/);
@@ -969,6 +978,24 @@ test('controller click, keys, notes, erase, undo and hint drive complete state c
     assert.equal(view.instance.__test.getState().board[target], 0);
     assert.ok(beforeKeys.hints > 0);
 
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller keeps given locks and empty undo silent', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSudoku(env);
+    const state = view.instance.__test.getState();
+    const given = state.givens.findIndex((value) => value !== 0);
+    view.clickCell(given);
+    view.clickAction('digit', { digit: '1' });
+    assert.equal(view.toasts.length, 0, 'locking a given cell never toasts');
+
+    view.instance.__test.undo();
+    assert.equal(view.toasts.length, 0, 'an empty undo stack never toasts');
     view.instance.unmount();
   } finally {
     env.restore();

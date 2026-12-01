@@ -887,7 +887,11 @@ test('markup renders every bottle, selection, invalid shake, toolbar and assist 
   assert.match(html, /is-invalid/);
   assert.match(html, /data-ws-columns="5"/);
   assert.match(html, /style="--ws-cols:5"/);
-  assert.match(html, /撤回/);
+  assert.match(html, /<span>撤回<\/span>/);
+  assert.doesNotMatch(html, /撤回 \(/);
+  const undoableHtml = renderMarkup({ ...state, undoStack: [{}, {}] });
+  assert.match(undoableHtml, /<span>撤回<\/span>/, 'the undo label never appends a step count');
+  assert.doesNotMatch(undoableHtml, /撤回 \(2\)/);
   assert.match(html, /重开/);
   assert.match(html, /加瓶 ×1/);
   assert.match(html, /色标 关/);
@@ -1360,8 +1364,7 @@ test('controller selects, lifts, pours, rejects invalid targets and undoes', () 
     assert.equal(view.instance.__test.getInvalidIndex(), 1);
     assert.match(view.instance.__test.getHtml(), /is-invalid/);
     assert.ok(view.sounds.includes('ws_invalid'));
-    const mismatch = view.toasts.at(-1);
-    assert.match(mismatch.message, /相同颜色/);
+    assert.deepEqual(view.toasts, [], 'a failed pour is silent and relies on the shake');
     state = view.instance.__test.getState();
     assert.equal(state.moves, 0);
 
@@ -1413,7 +1416,7 @@ test('controller wins, shows the banner, sounds complete/win and starts the next
     assert.ok(view.sounds.includes('ws_win'));
     assert.match(view.instance.__test.getHtml(), /data-overlay="win"/);
     assert.match(view.instance.__test.getHtml(), /下一关/);
-    assert.match(view.toasts.at(-1).message, /通关/);
+    assert.deepEqual(view.toasts, [], 'the win overlay replaces the completion toast');
     assert.equal(view.getStored().status, 'won');
 
     view.click('next-level');
@@ -1425,7 +1428,7 @@ test('controller wins, shows the banner, sounds complete/win and starts the next
     assert.equal(next.clearedLevels, 1);
     assert.equal(next.bestLevel, 2);
     assert.doesNotMatch(view.instance.__test.getHtml(), /data-overlay="win"/);
-    assert.match(view.toasts.at(-1).message, /第 2 关开始/);
+    assert.deepEqual(view.toasts, [], 'starting the next level stays quiet');
     assert.equal(view.getStored().level, 2);
 
     view.instance.unmount();
@@ -1484,12 +1487,12 @@ test('controller toolbar toggles assist, adds one rescue bottle, restarts and wa
     assert.deepEqual(state.bottles[7], []);
     assert.match(view.instance.__test.getHtml(), /加瓶已用/);
     assert.ok(view.sounds.includes('ws_select'));
-    assert.match(view.toasts.at(-1).message, /空瓶/);
+    assert.deepEqual(view.toasts, [], 'adding the rescue bottle is announced by the toolbar');
 
     view.click('add-bottle');
     state = view.instance.__test.getState();
     assert.equal(state.bottles.length, 8);
-    assert.match(view.toasts.at(-1).message, /已经用过/);
+    assert.deepEqual(view.toasts, [], 'a second rescue bottle is disabled without a toast');
     assert.ok(view.sounds.includes('ws_invalid'));
 
     view.click('undo');
@@ -1499,7 +1502,7 @@ test('controller toolbar toggles assist, adds one rescue bottle, restarts and wa
     assert.equal(state.assist, true);
 
     view.click('undo');
-    assert.match(view.toasts.at(-1).message, /没有可撤回/);
+    assert.deepEqual(view.toasts, [], 'an empty undo stack is silent');
     assert.equal(view.instance.__test.getState().moves, 0);
 
     const solution = generateWatersortLevel(3, 9090).solution;
@@ -1514,7 +1517,7 @@ test('controller toolbar toggles assist, adds one rescue bottle, restarts and wa
     assert.equal(state.assist, true);
     assert.deepEqual(state.bottles, initial.bottles);
     assert.deepEqual(state.undoStack, []);
-    assert.match(view.toasts.at(-1).message, /重开/);
+    assert.deepEqual(view.toasts, [], 'restarting the level is silent');
     assert.match(view.instance.__test.getHtml(), /加瓶 ×1/);
 
     view.instance.unmount();
@@ -1684,8 +1687,9 @@ test('controller soft command boundaries and JSON-only persistence', () => {
 
     view.instance.__test.dispatch({ type: 'ADD_BOTTLE' });
     assert.equal(view.instance.__test.getState().bottles.length, 6);
+    const toastsAfterNextBlocked = view.toasts.length;
     view.instance.__test.dispatch({ type: 'ADD_BOTTLE' });
-    assert.match(view.toasts.at(-1).message, /已经用过/);
+    assert.equal(view.toasts.length, toastsAfterNextBlocked, 'reusing the rescue bottle stays silent');
 
     view.tap(0);
     view.tap(0);

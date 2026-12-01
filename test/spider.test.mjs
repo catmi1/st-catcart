@@ -1088,11 +1088,16 @@ test('UI renders the compact ten-column board, three-row HUD, run shelf and six 
   }
   assert.match(html, /data-act="landscape" aria-label="切换横屏大牌桌" aria-pressed="false"/);
   assert.match(html, />横屏<\/span>/);
+  assert.match(html, /<span>撤回<\/span>/);
+  assert.doesNotMatch(html, /撤回 \(/);
 
   assert.match(html, /spa-sp-tip/);
   assert.equal((html.match(/data-sp-card="covered"/g) || []).length, 44);
   assert.doesNotMatch(html, /spa-sp-back-frame/, 'B-style backs need no extra frame element');
   assert.doesNotMatch(html, /<img|url\(|<link/i);
+  const undoable = renderMarkup({ ...state, undoStack: [{}, {}, {}] });
+  assert.match(undoable, /<span>撤回<\/span>/, 'the undo label never prints the step count');
+  assert.doesNotMatch(undoable, /撤回 \(3\)/);
   assert.equal(formatElapsed(0), '00:00');
   assert.equal(formatElapsed(61_000), '01:01');
   assert.equal(formatElapsed(3_661_000), '1:01:01');
@@ -1120,7 +1125,8 @@ test('UI highlights a manual selection, hint source/target and stock hint', () =
   assert.match(selected, /is-selected/);
   assert.match(selected, /is-hint-source/);
   assert.match(selected, /is-hint-target/);
-  assert.match(selected, /data-role="selection-hint"/);
+  assert.match(selected, /data-role="tip"/);
+  assert.doesNotMatch(selected, /data-role="selection-hint"|spa-sp-select-hint|已选 \d+ 张/);
 
   const stockState = hintStockState();
   const stockHint = findHint(stockState);
@@ -1165,7 +1171,7 @@ test('selection ring stays on the face-up run and never wraps hidden backs', () 
   }
 });
 
-test('selection hint swaps in place on one fixed rail below the board (zero layout insertion)', () => {
+test('selection never swaps the fixed rail copy or inserts a count hint', () => {
   const state = createInitialSpiderState({ seed: 424242, mode: 2 });
   const normal = renderMarkup(state);
   const selected = renderMarkup(state, {
@@ -1179,35 +1185,26 @@ test('selection hint swaps in place on one fixed rail below the board (zero layo
     'selecting never inserts/removes anything in the top rail',
   );
 
-  assert.equal((normal.match(/data-role="selection-hint"/g) || []).length, 1, 'the rail always exists');
-  assert.equal((selected.match(/data-role="selection-hint"/g) || []).length, 1, 'still exactly one rail');
+  assert.equal((normal.match(/data-role="tip"/g) || []).length, 1, 'the rail always exists');
+  assert.equal((selected.match(/data-role="tip"/g) || []).length, 1, 'still exactly one rail');
   const boardAt = selected.indexOf('<div class="spa-sp-board"');
-  const hintAt = selected.indexOf('data-role="selection-hint"');
+  const hintAt = selected.indexOf('data-role="tip"');
   assert.ok(hintAt > boardAt, 'the fixed rail sits below the board, not above it');
-  assert.doesNotMatch(beforeBoard(selected), /selection-hint|spa-sp-select-hint/);
+  assert.doesNotMatch(selected, /selection-hint|spa-sp-select-hint|已选 \d+ 张/);
 
-  assert.match(normal, /class="spa-sp-tip" data-role="selection-hint"/, 'normal state shows the shortcut help');
+  const tipText = (html) => html.match(/<div class="spa-sp-tip"[^>]*>([\s\S]*?)<\/div>/)?.[1] || '';
+  assert.equal(tipText(selected), tipText(normal), 'the calm shortcut copy never changes on selection');
   assert.match(normal, /H 提示 · Z 撤回/);
-  assert.match(
-    selected,
-    /class="spa-sp-tip spa-sp-select-hint" data-role="selection-hint"/,
-    'selection state reuses the same node with a highlight class',
-  );
-  assert.match(selected, /已选 1 张 · 点目标牌列放下/);
 
-  // The chip class may change colour/weight only: the box must stay identical.
+  // The rail is one fixed box: selection cannot move the board by a pixel.
   const css = fs.readFileSync(path.join(ROOT, 'games/spider/styles/spider.css'), 'utf8');
   const tipRule = css.match(/\.spa-sp-tip\s*\{[^}]*\}/)?.[0] || '';
-  assert.match(tipRule, /height:\s*24px/, 'normal bar has a fixed height');
+  assert.match(tipRule, /height:\s*24px/, 'the bar has a fixed height');
   assert.match(tipRule, /min-height:\s*24px/);
-  assert.match(tipRule, /padding:\s*2px 8px/, 'padding is present in the normal state');
-  assert.match(tipRule, /border:\s*2px solid transparent/, 'the border is painted transparent, never removed');
-  const chipRule = css.match(/\.spa-sp-select-hint\s*\{[^}]*\}/)?.[0] || '';
-  assert.doesNotMatch(
-    chipRule,
-    /\b(?:height|min-height|padding|margin|font-size|line-height)\s*:/,
-    'the selected chip changes colours only, so the board cannot shift',
-  );
+  assert.match(tipRule, /padding:\s*2px 8px/);
+  assert.match(tipRule, /border:\s*2px solid transparent/);
+  assert.equal(css.includes('.spa-sp-select-hint'), false, 'the selection chip class is gone');
+  assert.equal(css.includes('--sp-select-hint-fg'), false, 'the selection-only hint ink token is gone');
 });
 
 test('UI renders the eight-run victory overlay with replay/new actions', () => {
@@ -1235,13 +1232,13 @@ test('stack layout keeps ten columns inside 344px and compresses deep piles vert
     assert.ok(deepVisible.tops[i] > deepVisible.tops[i - 1]);
   }
   assert.equal(stackTops(0, 0).height, 54);
-  // Landscape gets a taller 64px card and a 600px budget, so the same deep
-  // column breathes instead of being compressed to the portrait floor.
-  const landscapeDeep = stackTops(24, 24, { budget: 600, cardHeight: 64 });
+  // Landscape gets a taller 80px card and a matching 640px budget, so the same
+  // deep column breathes instead of being compressed to the portrait floor.
+  const landscapeDeep = stackTops(24, 24, { budget: 640, cardHeight: 80 });
   assert.equal(landscapeDeep.tops.length, 24);
-  assert.ok(landscapeDeep.height > 520 && landscapeDeep.height <= 600, `deep landscape column height ${landscapeDeep.height}`);
+  assert.ok(landscapeDeep.height > 560 && landscapeDeep.height <= 640, `deep landscape column height ${landscapeDeep.height}`);
   assert.ok(landscapeDeep.height > deepVisible.height);
-  assert.equal(stackTops(0, 0, { budget: 600, cardHeight: 64 }).height, 72);
+  assert.equal(stackTops(0, 0, { budget: 640, cardHeight: 80 }).height, 88);
   assert.equal(cardAriaLabel(cardFor(4, 1, 12)), 'Q♥，红色');
   assert.equal(cardAriaLabel(cardFor(4, 0, 1)), 'A♠，黑色');
 
@@ -1333,19 +1330,15 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.match(css, /\.spa-sp-card\.is-selected\s*\{[^}]*background:\s*var\(--sp-select-bg\);[^}]*border-color:\s*var\(--sp-select-ring\);[^}]*outline:\s*2px solid var\(--sp-select-ring\);[^}]*outline-offset:\s*-2px/);
   assert.equal(css.includes('.spa-sp-column.has-selection'), false, 'the whole column never gets a selection frame that could wrap hidden backs');
 
-  // The selection hint chip used to paint accent red on a dark call tint
-  // (~2:1). It now uses a per-theme high-contrast ink.
-  assert.match(css, /\.spa-sp-select-hint\s*\{[^}]*color:\s*var\(--sp-select-hint-fg,\s*var\(--spa-text\)\)/, 'hint chip uses the high-contrast ink token, never the accent red');
-  assert.equal(/\.spa-sp-select-hint\s*\{[^}]*color:\s*var\(--spa-accent\)/.test(css), false, 'hint text never falls back to the low-contrast accent');
-  assert.match(css, /--sp-select-hint-fg:\s*#ebd08c;/, 'dark hint ink is a warm gold');
-  assert.equal((css.match(/--sp-select-hint-fg:\s*#6b1424;/g) || []).length, 2, 'explicit and OS-fallback light shells share the deep red hint ink');
+  // The selection count chip is gone: selection is carried by the card ring
+  // alone, so no selection-only ink token or chip rule remains.
+  assert.equal(css.includes('.spa-sp-select-hint'), false, 'no selection chip class');
+  assert.equal(css.includes('--sp-select-hint-fg'), false, 'no selection-only hint ink token');
   const tavernRule = css.match(/\.spa-root\[data-theme-pref="tavern"\] \.spa-sp\s*\{[^}]*\}/)?.[0] || '';
-  assert.match(tavernRule, /--sp-select-hint-fg:\s*var\(--spa-text\)/, 'Tavern hint ink follows the host body text');
   assert.match(tavernRule, /--sp-select-ring:\s*#e03b52;/, 'Tavern dark selection ring stays fixed crimson');
   assert.doesNotMatch(tavernRule, /--sp-select-ring:\s*var\(--spa-accent\)/, 'a green host skin must not repaint the selection ring green');
   const tavernLightRule = css.match(/\.spa-root\[data-theme-pref="tavern"\]\[data-theme="light"\] \.spa-sp,[\s\S]*?\{[^}]*\}/)?.[0] || '';
   assert.match(tavernLightRule, /--sp-select-ring:\s*#b22e46;/, 'Tavern light selection ring stays fixed deep crimson');
-  assert.match(tavernLightRule, /--sp-select-hint-fg:\s*var\(--spa-text\)/, 'Tavern light hint ink follows the host body text');
   assert.match(css, /\.spa-sp-card\.is-hint-source\s*\{[^}]*outline:\s*2px solid var\(--sp-hint\)/);
 
   // Tavern compatibility: OS-light fallback excludes tavern, explicit rules exist.
@@ -1353,6 +1346,10 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.match(css, /\.spa-root\[data-theme-pref="tavern"\] \.spa-sp\s*\{/);
   assert.match(css, /\.spa-root\[data-theme-pref="tavern"\]\[data-theme="light"\] \.spa-sp/);
   assert.match(css, /max-width:\s*344px/);
+
+  // Victory dialog rides the champagne-gold cartridge frame, never neon green.
+  assert.match(css, /\.spa-sp-victory\s*\{[^}]*border:\s*2px solid var\(--spa-gold\)/);
+  assert.match(css, /\.spa-sp-victory-title\s*\{[^}]*color:\s*var\(--spa-gold\)/);
 });
 
 test('spider portrait shell shrink-wraps, keeps the drawer fallback and owns a taller board', () => {
@@ -1425,23 +1422,33 @@ test('spider landscape big-table CSS is a compact single rail over a full ten-co
   );
   assert.match(
     css,
-    /\.spa-shell-landscape \.spa-sp-board\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*0;[^}]*max-width:\s*none;[^}]*overflow-y:\s*auto;/,
-    'the board owns all remaining height and scrolls overflowing runs',
+    /\.spa-shell-landscape \.spa-sp-board\s*\{[^}]*flex:\s*1 1 0;[^}]*grid-template-columns:\s*repeat\(10,\s*minmax\(0,\s*60px\)\);[^}]*justify-content:\s*center;[^}]*gap:\s*8px;[^}]*overflow-y:\s*auto;/,
+    'the board centres ten capped 60px columns and scrolls overflowing runs',
   );
   assert.match(
     css,
-    /\.spa-shell-landscape \.spa-sp-card\s*\{[^}]*height:\s*64px;[^}]*min-height:\s*64px/,
-    'landscape cards get the taller 64px face used by stackTops()',
+    /\.spa-shell-landscape \.spa-sp-card\s*\{[^}]*height:\s*80px;[^}]*min-height:\s*80px/,
+    'landscape cards get the taller 80px face used by stackTops()',
   );
   assert.match(
     css,
-    /\.spa-shell-landscape \.spa-sp-card-rank,[\s\S]*?\.spa-shell-landscape \.spa-sp-card\.is-covered \.spa-sp-card-rank\s*\{[^}]*font-size:\s*14px/,
-    'the corner rank grows for readable wide cards',
+    /\.spa-shell-landscape \.spa-sp-card-rank,[\s\S]*?\.spa-shell-landscape \.spa-sp-card\.is-covered \.spa-sp-card-rank\s*\{[^}]*font-size:\s*17px/,
+    'the corner rank grows for readable 5:7 cards',
   );
   assert.match(
     css,
-    /\.spa-shell-landscape \.spa-sp-card-center\s*\{[^}]*font-size:\s*26px/,
+    /\.spa-shell-landscape \.spa-sp-card-center\s*\{[^}]*font-size:\s*32px/,
     'the centre suit glyph grows with the card',
+  );
+  assert.match(
+    css,
+    /\.spa-shell-landscape \.spa-sp-empty\s*\{[^}]*height:\s*80px;[^}]*min-height:\s*80px/,
+    'empty slots match the 80px card face',
+  );
+  assert.match(
+    css,
+    /\.spa-shell-landscape \.spa-sp-column\.is-empty\s*\{[^}]*min-height:\s*80px/,
+    'empty column frames match the 80px card face',
   );
   assert.match(
     css,
@@ -1449,7 +1456,7 @@ test('spider landscape big-table CSS is a compact single rail over a full ten-co
     'all six keys, including portrait return, stay on one row',
   );
 
-  // Rendering with the landscape flag asks stackTops() for 64px cards, so the
+  // Rendering with the landscape flag asks stackTops() for 80px cards, so the
   // card CSS and the inline top offsets cannot drift apart.
   const state = createInitialSpiderState({ seed: 777, mode: 1 });
   const portrait = renderMarkup(state);
@@ -1745,14 +1752,14 @@ test('controller toggles landscape through ctx.setLandscape and persists the pre
     assert.match(view.root.innerHTML, /data-act="landscape"[^>]*aria-pressed="true"/);
     assert.match(view.root.innerHTML, /spa-sp-landscape-btn is-on/);
     assert.match(view.root.innerHTML, />竖屏<\/span>/);
-    assert.ok(view.toasts.some((toast) => toast.msg.includes('横屏')), 'entering landscape gives a toast');
+    assert.equal(view.toasts.length, 0, 'entering landscape is silent');
 
     view.click('landscape');
     assert.deepEqual(view.getLandscapeCalls(), [true, false]);
     assert.equal(view.getPrefs().spiderLandscape, false);
     assert.match(view.root.innerHTML, /data-act="landscape"[^>]*aria-pressed="false"/);
     assert.match(view.root.innerHTML, />横屏<\/span>/);
-    assert.ok(view.toasts.some((toast) => toast.msg.includes('竖屏')), 'returning to portrait gives a toast');
+    assert.equal(view.toasts.length, 0, 'returning to portrait is silent');
 
     // Relaunch picks up the persisted preference for the first render.
     view.instance.unmount({ skipPersist: true });
@@ -1808,6 +1815,48 @@ test('controller smart tap moves a card and manual tap selects then drops', () =
     assert.equal(manual.instance.__test.getSelection(), null);
     assert.deepEqual(state.cascades[1].slice(-1), [cardFor(4, 1, 6, 0)]);
     manual.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('manual selection switches to a different movable run when the drop is illegal', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSpider(env, sameSuitRunState());
+    view.tap(0, 2);
+    assert.deepEqual(view.instance.__test.getSelection(), { column: 0, cardPos: 2, count: 1 });
+
+    // Column 1 tops with a 10 that cannot receive the 7; the tapped 10 itself is
+    // a legal movable run, so the ring moves straight to it with a light tap.
+    const soundsBefore = view.sounds.length;
+    view.tap(1, 0);
+    assert.equal(view.instance.__test.getState().moves, 0, 'the illegal drop never moves');
+    assert.deepEqual(view.instance.__test.getSelection(), { column: 1, cardPos: 0, count: 1 });
+    assert.ok(view.sounds.slice(soundsBefore).includes('tap'), 'switching selection plays the light tap cue');
+    assert.deepEqual(view.toasts, [], 'switching selection never toasts');
+    assert.match(view.instance.__test.getHtml(), /spa-sp-card is-up is-red is-top is-selected/);
+
+    // A hidden back is not a movable run: the tap clears the selection silently.
+    const hidden = mountSpider(env, hiddenFlipState());
+    hidden.tap(1, 0);
+    assert.ok(hidden.instance.__test.getSelection());
+    const hiddenSounds = hidden.sounds.length;
+    hidden.tap(0, 0);
+    assert.equal(hidden.instance.__test.getSelection(), null);
+    assert.equal(hidden.instance.__test.getState().moves, 0);
+    assert.deepEqual(hidden.toasts, [], 'tapping a hidden card clears silently');
+    assert.equal(hidden.sounds.slice(hiddenSounds).includes('sp_invalid'), false);
+
+    // An empty column with no selection is ignored without a toast either.
+    const empty = mountSpider(env, stateWithEmptyColumn());
+    empty.tap(0);
+    assert.equal(empty.instance.__test.getSelection(), null);
+    assert.deepEqual(empty.toasts, []);
+
+    view.instance.unmount({ skipPersist: true });
+    hidden.instance.unmount({ skipPersist: true });
+    empty.instance.unmount({ skipPersist: true });
   } finally {
     env.restore();
   }
@@ -1953,7 +2002,7 @@ test('mode switch on a progressed deal needs a second tap and expires cleanly', 
     assert.equal(switched.mode, 2);
     assert.equal(switched.moves, 0);
     assert.equal(view.instance.__test.isModeArmed(), null);
-    assert.equal(view.toasts.at(-1).msg, '已切换到 2 花色模式');
+    assert.equal(view.toasts.some((toast) => /已切换到/.test(toast.msg)), false, 'a completed switch stays silent');
     view.instance.unmount();
   } finally {
     env.restore();
@@ -2029,7 +2078,7 @@ test('controller announces a win and renders the victory overlay', () => {
     assert.equal(won.wins, 1);
     assert.ok(view.sounds.includes('sp_win'));
     assert.match(view.instance.__test.getHtml(), /spa-sp-victory-backdrop/);
-    assert.equal(view.toasts.some((toast) => /通关/.test(toast.msg)), true);
+    assert.equal(view.toasts.some((toast) => /通关/.test(toast.msg)), false, 'the victory overlay replaces the toast');
     view.instance.unmount();
   } finally {
     env.restore();

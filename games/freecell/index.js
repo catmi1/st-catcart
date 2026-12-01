@@ -248,18 +248,13 @@ export const freecellGame = {
           playSound('fc_foundation');
           break;
         case 'UNDO_EMPTY':
-          ctx.toast?.('没有可撤回的步骤', 'info');
-          break;
         case 'GAME_ENDED':
-          ctx.toast?.('本局已结束，点「新局」再来一局', 'info');
           break;
         case 'INVALID_TAP':
         case 'INVALID_MOVE':
         case 'NO_LEGAL_MOVE':
         case 'AUTO_COMPLETE_UNAVAILABLE':
           playSound('fc_invalid');
-          if (ev.type !== 'NO_LEGAL_MOVE') ctx.toast?.(ev.reason || '这里不能放牌', 'info');
-          else ctx.toast?.('没有可放的位置，试试点选模式', 'info');
           break;
         case 'ELAPSED_TICK':
         default:
@@ -355,10 +350,7 @@ export const freecellGame = {
     }
 
     function requestUndo() {
-      if (state.status === 'won') {
-        ctx.toast?.('本局已结束，点「新局」再来一局', 'info');
-        return;
-      }
+      if (state.status === 'won') return;
       runCommand({ type: 'UNDO' });
     }
 
@@ -402,10 +394,7 @@ export const freecellGame = {
 
     function handleLocationTap(location) {
       if (disposed || paused || !location) return;
-      if (state.status === 'won') {
-        ctx.toast?.('本局已结束，点「新局」再来一局', 'info');
-        return;
-      }
+      if (state.status === 'won') return;
 
       if (state.mode === 'smart' && !selection) {
         // Smart taps on an empty foundation/freecell/cascade have no legal
@@ -442,10 +431,7 @@ export const freecellGame = {
         }
 
         const source = getMovableTail(state, location);
-        if (!source) {
-          ctx.toast?.('这叠牌不是可移动的连续尾段', 'info');
-          return;
-        }
+        if (!source) return;
         selection = {
           zone: location.zone,
           index: location.index,

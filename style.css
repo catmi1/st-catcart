@@ -241,6 +241,57 @@
   height: 100%;
 }
 
+/* CAT-07 Tetris is a fixed-height cartridge face too: HUD + 10x20 well +
+ * twin thumb pods. Shrink-wrap it so the backdrop centres the whole console
+ * instead of stretching an empty panel to the bottom of the screen. */
+.spa-shell[data-game="tetris"] {
+  height: auto;
+}
+
+/* Same standalone two-rule drawer fallback as 2048 and Spider, so WebViews
+ * without :has() still grow the shell while the settings drawer is open. */
+.spa-shell[data-game="tetris"].spa-shell-drawer-open {
+  height: 100%;
+}
+
+.spa-shell[data-game="tetris"]:has(.spa-drawer:not([hidden])) {
+  height: 100%;
+}
+
+/* The remaining fixed-content portrait cartridges (FreeCell, Minesweeper,
+ * Sudoku, Water Sort and Snake) take the same shrink-wrap treatment: the
+ * shell hugs its board and controls so the tavern backdrop can centre it and
+ * show through above and below, instead of stretching an empty panel down to
+ * the bottom of the screen. Lobby and Mahjong keep the full 100% height. */
+.spa-shell[data-game="freecell"],
+.spa-shell[data-game="minesweeper"],
+.spa-shell[data-game="sudoku"],
+.spa-shell[data-game="watersort"],
+.spa-shell[data-game="snake"] {
+  height: auto;
+}
+
+/* Standalone class fallback for WebViews without :has(): opening the
+ * settings drawer grows the shrink-wrapped shell back to full height.
+ * This rule must never be merged with the :has() rule below, because a
+ * browser that does not understand :has() drops an entire selector list. */
+.spa-shell[data-game="freecell"].spa-shell-drawer-open,
+.spa-shell[data-game="minesweeper"].spa-shell-drawer-open,
+.spa-shell[data-game="sudoku"].spa-shell-drawer-open,
+.spa-shell[data-game="watersort"].spa-shell-drawer-open,
+.spa-shell[data-game="snake"].spa-shell-drawer-open {
+  height: 100%;
+}
+
+/* Modern :has() fallback, kept as its own rule for the same reason. */
+.spa-shell[data-game="freecell"]:has(.spa-drawer:not([hidden])),
+.spa-shell[data-game="minesweeper"]:has(.spa-drawer:not([hidden])),
+.spa-shell[data-game="sudoku"]:has(.spa-drawer:not([hidden])),
+.spa-shell[data-game="watersort"]:has(.spa-drawer:not([hidden])),
+.spa-shell[data-game="snake"]:has(.spa-drawer:not([hidden])) {
+  height: 100%;
+}
+
 /* Landscape Big-Table Mode (shared by Mahjong and Spider). In portrait the
  * whole shell rotates 90deg around its centre so a phone held upright still
  * gets a wide table; on a native landscape screen it grows to the viewport. */

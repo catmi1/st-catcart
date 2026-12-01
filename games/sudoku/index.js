@@ -241,13 +241,9 @@ export const sudokuGame = {
           break;
         case 'GIVEN_LOCKED':
           playSound('sd_error');
-          ctx.toast?.('题面数字只能选中高亮，不能修改或写笔记', 'info');
           break;
         case 'NO_SELECTION':
-          ctx.toast?.('先点选一个空格再填写', 'info');
-          break;
         case 'UNDO_EMPTY':
-          ctx.toast?.('没有可撤回的步骤', 'info');
           break;
         case 'HINT_NOOP':
           ctx.toast?.('没有可提示的空格了', 'info');
@@ -303,10 +299,7 @@ export const sudokuGame = {
       if (state.status !== 'playing') return;
       if (state.selectedIndex === null) {
         const index = firstEmptyCell();
-        if (index === null) {
-          ctx.toast?.('棋盘已经填满，试试撤回或新局', 'info');
-          return;
-        }
+        if (index === null) return;
         runCommand({ type: 'SELECT_CELL', index });
       }
       runCommand({ type: 'PLACE_DIGIT', digit: Number(digit) });

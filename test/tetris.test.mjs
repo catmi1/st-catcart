@@ -918,7 +918,7 @@ test('state is pure JSON and validation rejects corrupt snapshots', () => {
  * UI / styles
  * ------------------------------------------------------------------ */
 
-test('markup renders the full 200-cell board, HUD, hold and three next slots', () => {
+test('markup renders the final HUD, big board, unified rail and twin thumb pods', () => {
   const state = createInitialTetrisState({ seed: 20 });
   const html = renderMarkup(state, {
     flash: { action: 'tspin_double', label: 'T-SPIN DOUBLE!', points: 1200, b2b: true, combo: 3 },
@@ -926,22 +926,60 @@ test('markup renders the full 200-cell board, HUD, hold and three next slots', (
   assert.match(html, /class="spa-tt/);
   assert.equal((html.match(/<div class="spa-tt-cell/g) || []).length, 200);
   assert.match(html, /data-role="board"/);
-  assert.match(html, /HOLD/);
-  assert.match(html, /NEXT/);
+
+  // The old handheld bezel, fake screws, repeated brandbar and CRT scanlines
+  // must be completely gone: the CatCart shell owns the cartridge chrome.
+  assert.doesNotMatch(html, /spa-tt-(?:bezel|screw|brandbar|scanlines)/);
+
+  // Top 4-cell information strip, in the approved order.
+  for (const [label, role] of [
+    ['分数', 'score'],
+    ['最高', 'best'],
+    ['等级', 'level'],
+    ['消行', 'lines'],
+  ]) {
+    assert.match(html, new RegExp(`<span class="spa-tt-stat-k">${label}</span>`));
+    assert.match(html, new RegExp(`data-role="${role}"`));
+  }
+  assert.match(html, /class="spa-tt-stat is-score"/);
+  assert.match(html, /class="spa-tt-stat is-best"/);
+
+  // Chinese rail copy stays, but COMBO / B2B remain English by design.
+  assert.match(html, /下一个/);
+  assert.match(html, /暂存/);
   assert.match(html, /COMBO/);
   assert.match(html, /B2B/);
-  assert.match(html, /data-role="score"/);
-  assert.match(html, /data-role="level"/);
-  assert.match(html, /data-role="lines"/);
-  assert.match(html, /data-role="best"/);
+  assert.equal((html.match(/class="spa-tt-next-slot/g) || []).length, 3);
+  assert.equal((html.match(/spa-tt-next-slot is-first/g) || []).length, 1);
+  assert.equal((html.match(/spa-tt-next-slot is-sub/g) || []).length, 2);
   assert.match(html, /T-SPIN DOUBLE!/);
   assert.match(html, /COMBO ×3/);
-  assert.equal((html.match(/class="spa-tt-next-slot/g) || []).length, 3);
+
+  // Rotation + hard drop actions, plus the pure movement pad.
   assert.equal((html.match(/data-tt-act="(?:ccw|cw|flip|hard)"/g) || []).length, 4);
   assert.match(html, /data-tt-act="left"/);
   assert.match(html, /data-tt-act="soft"/);
   assert.match(html, /data-tt-act="right"/);
   assert.match(html, /data-tt-act="hold"/);
+
+  // The gold HOLD key is its own right-rail button, never inside the deck.
+  const deckStart = html.indexOf('class="spa-tt-deck"');
+  const holdAt = html.indexOf('data-tt-act="hold"');
+  assert.ok(deckStart > 0, 'deck exists');
+  assert.ok(holdAt > 0 && holdAt < deckStart, 'HOLD lives in the rail above the deck');
+  assert.match(html, /class="spa-tt-holdkey[^"]*" data-tt-act="hold"/);
+
+  const controls = renderControls(state);
+  assert.match(controls, /aria-label="掌机按键区"/);
+  assert.equal((controls.match(/class="spa-tt-pad/g) || []).length, 2);
+  assert.doesNotMatch(controls, /data-tt-act="hold"/);
+  assert.match(controls, /class="spa-tt-pad is-left"/);
+  assert.match(controls, /class="spa-tt-pad is-right"/);
+  assert.match(controls, /data-tt-act="left"[\s\S]*?←/);
+  assert.match(controls, /data-tt-act="right"[\s\S]*?→/);
+  assert.match(controls, /data-tt-act="soft"[\s\S]*?软降/);
+  assert.match(controls, /data-tt-act="hard"[\s\S]*?硬降/);
+  assert.match(controls, /class="spa-tt-key is-sub is-hard"/);
 
   const boardHtml = renderBoard(state);
   assert.equal((boardHtml.match(/class="spa-tt-cell/g) || []).length, 200);
@@ -950,19 +988,38 @@ test('markup renders the full 200-cell board, HUD, hold and three next slots', (
   const paused = renderMarkup({ ...state, status: 'paused' });
   assert.match(paused, /data-overlay="paused"/);
   assert.match(paused, /已暂停/);
+  assert.match(paused, /data-tt-act="pause"[\s\S]*?继续/);
+  assert.match(paused, /data-tt-act="new"[\s\S]*?重开/);
+  assert.match(paused, /class="spa-tt-holdkey is-used"[\s\S]*?aria-disabled="true"/);
+
   const over = renderMarkup({ ...state, status: 'gameover' });
   assert.match(over, /data-overlay="gameover"/);
   assert.match(over, /GAME OVER/);
+  assert.match(over, /class="spa-tt-holdkey is-used"/);
 });
 
-test('mini previews and helper formatters cover every piece and empty state', () => {
+test('mini previews stay centred, compact and exactly four cells lit', () => {
   for (const type of PIECES) {
     const html = renderMiniPiece(type);
     assert.match(html, new RegExp(`is-${type.toLowerCase()}`));
     assert.equal((html.match(/spa-tt-mini-cell is-on/g) || []).length, 4);
+    const cells = miniCells(type);
+    assert.equal(cells.length, 4);
+    assert.ok(cells.every(([x, y]) => x >= 0 && x <= 3 && y >= 0 && y <= 1));
+    const width = Math.max(...cells.map(([x]) => x)) + 1;
+    const height = Math.max(...cells.map(([, y]) => y)) + 1;
+    assert.equal((html.match(/class="spa-tt-mini-cell/g) || []).length, width * height);
+    assert.match(html, new RegExp(`--tt-mini-w:${width};--tt-mini-h:${height}`));
     assert.ok(PIECE_NAMES[type].length > 0);
-    assert.equal(miniCells(type).length, 4);
   }
+
+  // I is a single row, O is a tight 2x2, and the rest are 3x2: all centred by
+  // CSS `place-content: center` rather than by spawn-rotation offsets.
+  assert.match(renderMiniPiece('I'), /--tt-mini-w:4;--tt-mini-h:1/);
+  assert.match(renderMiniPiece('O'), /--tt-mini-w:2;--tt-mini-h:2/);
+  assert.match(renderMiniPiece('T'), /--tt-mini-w:3;--tt-mini-h:2/);
+  assert.match(renderMiniPiece('O', { compact: true }), /is-compact/);
+
   assert.match(renderMiniPiece(null, { empty: true, label: '空' }), /is-empty/);
   assert.match(renderMiniPiece(null, { empty: true, label: '空' }), /aria-label="空"/);
 
@@ -976,41 +1033,122 @@ test('mini previews and helper formatters cover every piece and empty state', ()
   assert.match(renderControls(createInitialTetrisState()), /掌机按键区/);
 });
 
-test('tetris.css is fully scoped, theme-aware, and has no external assets', () => {
+test('tetris.css carries the v3-B Famicom bricks, themes and short-screen fit', () => {
   const css = fs.readFileSync(
     new URL('../games/tetris/styles/tetris.css', import.meta.url),
     'utf8',
   );
   assert.match(css, /\.spa-tt \{/);
+  assert.match(css, /\.spa-tt-hud \{[\s\S]*?grid-template-columns: 1\.28fr 1\.22fr 0\.72fr 0\.78fr/);
+  assert.match(css, /\.spa-tt-stage-row \{[\s\S]*?minmax\(0, 1fr\) 92px[\s\S]*?gap: 8px/);
   assert.match(css, /\.spa-tt-cell/);
   assert.match(css, /\.spa-tt-key/);
   assert.match(css, /\.spa-tt-flash/);
   assert.match(css, /@keyframes spaTtFlash/);
+  assert.match(css, /@keyframes spaTtClear/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(css, /@media \(max-width: 380px\)/);
+  assert.match(css, /@media \(max-width: 340px\)/);
   assert.match(css, /@media \(max-height: 730px\)/);
+  assert.match(css, /@media \(max-height: 670px\)/);
+  assert.match(css, /@media \(max-height: 600px\)/);
   assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-tt/);
   assert.match(css, /data-theme-pref="tavern"/);
-  assert.match(css, /--tt-piece-a/);
-  assert.match(css, /--tt-key-face-b:\s*#1c1c21/);
-  assert.match(css, /--tt-key-face-b:\s*#d4cdbc/);
-  assert.match(css, /\.spa-tt-key \{[\s\S]*?var\(--tt-key-face-b\)/);
-  assert.match(css, /var\(--spa-accent-fg, #fdf6e9\)/);
-  assert.doesNotMatch(css, /--spa-font/);
+  assert.doesNotMatch(css, /spa-tt-(?:bezel|screw|brandbar|scanlines)/);
+  assert.doesNotMatch(css, /--tt-piece-[ab]/);
+  assert.doesNotMatch(css, /@import/);
+  assert.doesNotMatch(css, /url\(/);
+  assert.doesNotMatch(css, /(^|\n)\s*(body|html|div|button|canvas)\s*\{/);
 
-  const lightStart = css.indexOf('@media (prefers-color-scheme: light)');
-  const lightEnd = css.indexOf('/* ---------------------------------------------------------- tavern themes */');
+  // Exact enamel palette from the approved final design.
+  const palette = {
+    i: ['#48a4a6', '#296b6e'],
+    o: ['#e0b44c', '#99731f'],
+    t: ['#8f63b0', '#573473'],
+    s: ['#58a165', '#2e6639'],
+    z: ['#c74252', '#7a1f2b'],
+    j: ['#4c75b8', '#28477d'],
+    l: ['#d97c3e', '#8c4619'],
+  };
+  for (const [type, [face, lip]] of Object.entries(palette)) {
+    assert.match(
+      css,
+      new RegExp(`\\.is-${type} \\{[^}]*--tt-pc:\\s*${face};[^}]*--tt-pc-lo:\\s*${lip}`),
+      `${type.toUpperCase()} keeps the final enamel palette`,
+    );
+  }
+
+  const brickStart = css.indexOf('.spa-tt-cell.is-filled {');
+  const brickEnd = css.indexOf('.spa-tt-cell.is-active {');
+  assert.ok(brickStart > 0 && brickEnd > brickStart);
+  const brick = css.slice(brickStart, brickEnd);
+  assert.match(brick, /background: var\(--tt-pc\)/);
+  assert.match(brick, /border: 1\.5px solid var\(--tt-brick-ink\)/);
+  assert.match(brick, /border-radius: 1\.5px/);
+  assert.match(brick, /box-shadow: inset -2px -2px 0 var\(--tt-pc-lo\)/);
+  assert.match(css, /\.spa-tt-cell\.is-filled::before \{[\s\S]*?width: 3px;[\s\S]*?height: 3px;/);
+  assert.match(css, /background: #fbf5e6/);
+  assert.match(
+    css,
+    /box-shadow: 3px 0 0 rgba\(251, 245, 230, 0\.65\), 0 3px 0 rgba\(251, 245, 230, 0\.65\)/,
+  );
+
+  const ghostStart = css.indexOf('.spa-tt-cell.is-ghost {');
+  const ghostEnd = css.indexOf('.spa-tt-cell.is-clearing {');
+  assert.ok(ghostStart > 0 && ghostEnd > ghostStart);
+  const ghost = css.slice(ghostStart, ghostEnd);
+  assert.match(ghost, /border: 1\.5px dashed var\(--tt-pc\)/);
+  assert.match(ghost, /color-mix\(in srgb, var\(--tt-pc\) 16%, var\(--tt-cell-bg\)\)/);
+
+  const miniStart = css.indexOf('.spa-tt-mini-cell.is-on {');
+  const miniEnd = css.indexOf('.spa-tt-mini-cell.is-on::before');
+  assert.ok(miniStart > 0 && miniEnd > miniStart);
+  const mini = css.slice(miniStart, miniEnd);
+  assert.match(mini, /background: var\(--tt-pc\)/);
+  assert.match(mini, /border: 1px solid var\(--tt-brick-ink\)/);
+  assert.match(mini, /box-shadow: inset -1\.5px -1\.5px 0 var\(--tt-pc-lo\)/);
+  assert.match(css, /\.spa-tt-mini-cell\.is-on::before \{[\s\S]*?width: 2px;[\s\S]*?height: 2px;/);
+  assert.match(css, /\.spa-tt-mini \{[\s\S]*?place-content: center/);
+  assert.match(css, /grid-template-columns: repeat\(var\(--tt-mini-w, 4\), var\(--tt-mini-px\)\)/);
+  assert.match(css, /grid-template-rows: repeat\(var\(--tt-mini-h, 2\), var\(--tt-mini-px\)\)/);
+
+  // Twin framed thumb pods and the rail-bottom HOLD key.
+  const deckStart = css.indexOf('.spa-tt-deck {');
+  const padStart = css.indexOf('.spa-tt-pad {');
+  assert.ok(deckStart > 0 && padStart > deckStart);
+  const deck = css.slice(deckStart, padStart);
+  assert.match(deck, /grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\)/);
+  assert.match(deck, /column-gap: 14px/);
+  const pad = css.slice(padStart, css.indexOf('.spa-tt-key-row {'));
+  assert.match(pad, /gap: 11px/);
+  assert.match(pad, /border: 2px solid var\(--spa-border/);
+  assert.match(pad, /background: var\(--spa-surface-2/);
+  assert.match(pad, /box-shadow: var\(--spa-shadow-card/);
+  assert.match(css, /\.spa-tt-holdkey \{[\s\S]*?margin-top: auto/);
+
+  // Light shell must keep dark text on grey keys and readable action keys.
+  const lightStart = css.indexOf('.spa-root[data-theme="light"] .spa-tt,');
+  const lightEnd = css.indexOf('/* Auto light mode.');
   assert.ok(lightStart > 0 && lightEnd > lightStart);
   const lightCss = css.slice(lightStart, lightEnd);
   for (const cls of [
-    'spa-tt-key',
     'spa-tt-holdkey',
-    'spa-tt-side-btn',
-    'spa-tt-overlay-btn',
-    'spa-tt-flash',
+    'spa-tt-hold-title',
+    'spa-tt-hold-cta',
+    'spa-tt-tac-b2b.is-on',
+    'spa-tt-key.is-hard',
   ]) {
-    assert.match(lightCss, new RegExp(`\\.${cls}\\b`), `${cls} needs a light override`);
+    assert.match(lightCss, new RegExp(`\\.${cls.replace('.', '\\.')}\\b`), `${cls} needs a light override`);
   }
+  assert.match(lightCss, /--tt-score-fg: #b22e46/);
+  assert.match(lightCss, /--tt-hold-fg: #6b4200/);
+  assert.match(lightCss, /--tt-b2b-fg: #871a2d/);
+
+  // Auto light must explicitly exclude both dark and the Tavern host skins.
+  assert.match(
+    css,
+    /\.spa-root:not\(\[data-theme="dark"\]\):not\(\.spa-theme-dark\):not\(\[data-theme-pref="tavern"\]\) \.spa-tt/,
+  );
 
   const tavernStart = css.indexOf('data-theme-pref="tavern"');
   const tavernCss = css.slice(tavernStart);
@@ -1024,17 +1162,29 @@ test('tetris.css is fully scoped, theme-aware, and has no external assets', () =
     '--spa-accent',
     '--spa-accent-fg',
     '--spa-gold',
+    '--spa-danger',
   ]) {
     assert.match(tavernCss, new RegExp(`var\\(${shellVar}\\b`), `${shellVar} must be mapped in Tavern`);
   }
-  for (const type of PIECES) {
-    assert.match(css, new RegExp(`\\.is-${type.toLowerCase()} \\{`));
-  }
-  assert.doesNotMatch(css, /@import/);
-  assert.doesNotMatch(css, /url\(/);
-  assert.doesNotMatch(css, /(^|\n)\s*(body|html|div|button|canvas)\s*\{/);
 });
 
+test('style.css shrink-wraps Tetris and keeps two independent drawer fallbacks', () => {
+  const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.spa-shell\[data-game="tetris"\]\s*\{\s*height: auto;\s*\}/);
+
+  const drawerRule = css.match(
+    /\.spa-shell\[data-game="tetris"\]\.spa-shell-drawer-open\s*\{[^}]*height: 100%;/,
+  );
+  const hasRule = css.match(
+    /\.spa-shell\[data-game="tetris"\]:has\(\.spa-drawer:not\(\[hidden\]\)\)\s*\{[^}]*height: 100%;/,
+  );
+  assert.ok(drawerRule, 'class fallback must be its own rule');
+  assert.ok(hasRule, ':has() fallback must be its own rule');
+  assert.ok(
+    drawerRule.index !== undefined && hasRule.index !== undefined && drawerRule.index < hasRule.index,
+    'drawer fallbacks stay as two separate rules for old WebViews',
+  );
+});
 /* ------------------------------------------------------------------ *
  * Headless controller harness
  * ------------------------------------------------------------------ */
@@ -1442,6 +1592,9 @@ test('pointer controls trigger immediately and DAS stops on pointerup', () => {
     assert.equal(afterHold.canHold, false);
     assert.ok(view.sounds.includes('tt_hold'));
 
+    view.pointerDown('hold');
+    assert.equal(view.toasts.length, 0, 'a second hold is blocked without a toast');
+
     view.pointerDown('hard');
     assert.ok(view.sounds.includes('tt_drop'));
     assert.equal(view.instance.__test.isRepeatArmed(), false);
@@ -1589,6 +1742,7 @@ test('controller maps tetris and gameover engine events to their sounds', () => 
     overView.pointerDown('hard');
     assert.equal(overView.instance.__test.getState().status, 'gameover');
     assert.ok(overView.sounds.includes('tt_gameover'));
+    assert.deepEqual(overView.toasts, [], 'the game-over overlay replaces the toast');
     overView.instance.unmount();
   } finally {
     env.restore();
