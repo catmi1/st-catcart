@@ -2,9 +2,10 @@
  * Sudoku presentation layer. Pure string rendering only: the controller owns
  * selection, timers, persistence, sounds and lifecycle.
  *
- * The page stays inside one 360px portrait viewport: four compact difficulty
- * pills, a stat strip, a square 9x9 board, a five-button action bar and a
- * nine-key number pad. All selectors in styles/sudoku.css live under .spa-sd.
+ * Designed in CatCart's G3 black-gold-crimson & DMG classic-grey cartridge
+ * language: uniform base cells (zero visual clutter), crisp 3x3 dividers,
+ * unmistakable row/col/box crosshair, gold same-number lock and 5x2 thumb pad.
+ * All selectors in styles/sudoku.css live under .spa-sd.
  */
 
 const query = new URL(import.meta.url).search;
@@ -77,7 +78,6 @@ export function cellClass(state, index, options = {}) {
   const conflicts = conflictSetFor(state, options);
   const value = state.board[index] || 0;
   const selectedValue = Number.isInteger(selectedIndex) ? state.board[selectedIndex] || 0 : 0;
-  const selectedNotes = Number.isInteger(selectedIndex) ? state.notes[selectedIndex] || [] : [];
   const classes = ['spa-sd-cell'];
 
   if (state.givens[index] !== 0) classes.push('is-given');
@@ -89,24 +89,6 @@ export function cellClass(state, index, options = {}) {
     classes.push('is-same-number');
   }
   if (conflicts.has(index)) classes.push('is-conflict');
-  if (
-    index !== selectedIndex &&
-    selectedValue !== 0 &&
-    value === 0 &&
-    Array.isArray(state.notes[index]) &&
-    state.notes[index].includes(selectedValue)
-  ) {
-    classes.push('is-note-match');
-  }
-  if (
-    index !== selectedIndex &&
-    selectedValue === 0 &&
-    selectedNotes.length > 0 &&
-    Array.isArray(state.notes[index]) &&
-    state.notes[index].some((digit) => selectedNotes.includes(digit))
-  ) {
-    classes.push('is-note-match');
-  }
   return classes.join(' ');
 }
 
@@ -121,11 +103,17 @@ export function cellAriaLabel(state, index) {
   return `第 ${row} 行第 ${col} 列，空格`;
 }
 
-function renderNotes(notes) {
-  return `<span class="spa-sd-notes" aria-hidden="true">${NOTE_DIGITS.map(
-    (digit) =>
-      `<span class="spa-sd-note${notes.includes(digit) ? ' is-on' : ''}" data-note-digit="${digit}">${notes.includes(digit) ? digit : ''}</span>`,
-  ).join('')}</span>`;
+function renderNotes(notes, matchDigits = []) {
+  const matchSet = Array.isArray(matchDigits)
+    ? new Set(matchDigits)
+    : matchDigits
+      ? new Set([matchDigits])
+      : new Set();
+  return `<span class="spa-sd-notes" aria-hidden="true">${NOTE_DIGITS.map((digit) => {
+    const on = notes.includes(digit);
+    const match = on && matchSet.has(digit);
+    return `<span class="spa-sd-note${on ? ' is-on' : ''}${match ? ' is-match' : ''}" data-note-digit="${digit}">${on ? digit : ''}</span>`;
+  }).join('')}</span>`;
 }
 
 export function renderCell(state, index, options = {}) {
@@ -133,6 +121,9 @@ export function renderCell(state, index, options = {}) {
   const selectedIndex = Number.isInteger(options.selectedIndex)
     ? options.selectedIndex
     : state.selectedIndex;
+  const selectedValue = Number.isInteger(selectedIndex) ? state.board[selectedIndex] || 0 : 0;
+  const selectedNotes = Number.isInteger(selectedIndex) ? state.notes[selectedIndex] || [] : [];
+  const matchDigits = selectedValue !== 0 ? [selectedValue] : selectedNotes;
   const showEmptyNotesGrid =
     value === 0 &&
     state.noteMode &&
@@ -143,7 +134,7 @@ export function renderCell(state, index, options = {}) {
   if (value !== 0) {
     content = `<span class="spa-sd-value">${value}</span>`;
   } else if (notes.length > 0 || showEmptyNotesGrid) {
-    content = renderNotes(notes);
+    content = renderNotes(notes, index === selectedIndex ? [] : matchDigits);
   }
   return `<button type="button" class="${cellClass(state, index, options)}" data-cell="${index}" data-value="${value}" data-given="${state.givens[index] !== 0 ? '1' : '0'}" data-notes="${notes.join(' ')}" role="gridcell" aria-label="${cellAriaLabel(state, index)}">${content}</button>`;
 }
@@ -175,19 +166,19 @@ export function renderHud(state) {
   return `
     <div class="spa-sd-stats" aria-label="数独状态">
       <div class="spa-sd-stat">
-        <span class="spa-sd-stat-label">${iconSvg('clock', { size: 12, strokeWidth: 2 })}<span>用时</span></span>
+        <span class="spa-sd-stat-label">用时</span>
         <span class="spa-sd-stat-value" data-role="elapsed">${formatElapsed(state.elapsedMs)}</span>
       </div>
       <div class="spa-sd-stat">
-        <span class="spa-sd-stat-label">${iconSvg('trophy', { size: 12, strokeWidth: 2 })}<span>最佳</span></span>
+        <span class="spa-sd-stat-label">最佳</span>
         <span class="spa-sd-stat-value" data-role="best">${formatBest(best)}</span>
       </div>
       <div class="spa-sd-stat">
-        <span class="spa-sd-stat-label">${iconSvg('sparkle', { size: 12, strokeWidth: 2 })}<span>提示</span></span>
+        <span class="spa-sd-stat-label">提示</span>
         <span class="spa-sd-stat-value" data-role="hints">${state.hints}</span>
       </div>
       <div class="spa-sd-stat">
-        <span class="spa-sd-stat-label"><span aria-hidden="true">!</span><span>失误</span></span>
+        <span class="spa-sd-stat-label">失误</span>
         <span class="spa-sd-stat-value" data-role="mistakes">${state.mistakes}</span>
       </div>
     </div>
@@ -200,25 +191,31 @@ export function renderActions(state, options = {}) {
   const canEdit = state.status === 'playing';
   return `
     <div class="spa-sd-actions" role="group" aria-label="数独操作">
-      <button type="button" class="spa-btn spa-btn-sm spa-sd-action" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步">${iconSvg('undo', { size: 14, strokeWidth: 2 })}<span>撤回${canUndo ? ` (${state.undoStack.length})` : ''}</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sd-action" data-act="erase" ${canEdit ? '' : 'disabled'} aria-label="擦除当前格">${ERASER_ICON}<span>擦除</span></button>
+      <button type="button" class="spa-btn spa-btn-sm spa-sd-action" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步">${iconSvg('undo', { size: 13, strokeWidth: 2.1 })}<span>撤回${canUndo ? ` (${state.undoStack.length})` : ''}</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sd-action spa-sd-note-btn${state.noteMode ? ' is-active' : ''}" data-act="note" aria-pressed="${state.noteMode ? 'true' : 'false'}" aria-label="${state.noteMode ? '笔记中，点击回到正常填写' : '开启笔记模式'}" ${canEdit ? '' : 'disabled'}>${PENCIL_ICON}<span>${state.noteMode ? '笔记中' : '笔记'}</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sd-action" data-act="hint" ${canEdit ? '' : 'disabled'} aria-label="智能提示">${iconSvg('sparkle', { size: 14, strokeWidth: 2 })}<span>提示</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sd-action${resetArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新局">${resetArmed ? '<span>再点确认</span>' : `${iconSvg('newGame', { size: 14, strokeWidth: 2 })}<span>新局</span>`}</button>
+      <button type="button" class="spa-btn spa-btn-sm spa-sd-action" data-act="hint" ${canEdit ? '' : 'disabled'} aria-label="智能提示">${iconSvg('sparkle', { size: 13, strokeWidth: 2.1 })}<span>提示</span></button>
+      <button type="button" class="spa-btn spa-btn-sm spa-sd-action${resetArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新局">${resetArmed ? '<span>再点确认</span>' : `${iconSvg('newGame', { size: 13, strokeWidth: 2.1 })}<span>新局</span>`}</button>
     </div>
   `;
 }
 
 export function renderNumberPad(state) {
   const canPlay = state.status === 'playing';
+  const selectedDigit = Number.isInteger(state.selectedIndex)
+    ? state.board[state.selectedIndex] || 0
+    : 0;
+  const digitKeys = NOTE_DIGITS.map((digit) => {
+    const remaining = remainingForDigit(state.board, digit);
+    const complete = remaining <= 0;
+    const disabled = !canPlay || complete;
+    const isCurrent = selectedDigit === digit && !complete;
+    return `<button type="button" class="spa-sd-key${complete ? ' is-complete' : ''}${isCurrent ? ' is-current' : ''}" data-act="digit" data-digit="${digit}" ${disabled ? 'disabled' : ''} aria-label="数字 ${digit}，还剩 ${remaining} 个未填" aria-disabled="${disabled ? 'true' : 'false'}"><span class="spa-sd-key-digit">${digit}</span><span class="spa-sd-key-left">${remaining}</span></button>`;
+  }).join('');
+  const eraseKey = `<button type="button" class="spa-sd-key spa-sd-key-erase" data-act="erase" ${canPlay ? '' : 'disabled'} aria-label="擦除当前格">${ERASER_ICON}<span>擦除</span></button>`;
   return `
     <div class="spa-sd-keys" role="group" aria-label="数字键盘">
-      ${NOTE_DIGITS.map((digit) => {
-        const remaining = remainingForDigit(state.board, digit);
-        const complete = remaining <= 0;
-        const disabled = !canPlay || complete;
-        return `<button type="button" class="spa-sd-key${complete ? ' is-complete' : ''}" data-act="digit" data-digit="${digit}" ${disabled ? 'disabled' : ''} aria-label="数字 ${digit}，还剩 ${remaining} 个未填" aria-disabled="${disabled ? 'true' : 'false'}"><span class="spa-sd-key-digit">${digit}</span><span class="spa-sd-key-left">${remaining}</span></button>`;
-      }).join('')}
+      ${digitKeys}
+      ${eraseKey}
     </div>
   `;
 }
@@ -243,14 +240,16 @@ export function renderMarkup(state, options = {}) {
       <div class="spa-sd-top">
         ${renderDifficultyPills(state, { difficultyArmed })}
         ${renderHud(state)}
-        ${renderActions(state, { resetArmed })}
         ${renderBanner(state)}
       </div>
       <div class="spa-sd-stage">
         ${renderBoard(state)}
       </div>
-      ${renderNumberPad(state)}
-      <div class="spa-sd-tip">点格选中 · 数字键 1-9 填写 · N 笔记 · Z 撤回 · 方向键移动</div>
+      <div class="spa-sd-controls">
+        ${renderActions(state, { resetArmed })}
+        ${renderNumberPad(state)}
+      </div>
+      <div class="spa-sd-tip">点格选中高亮十字与九宫 · 同数亮金提示 · N 笔记 · Z 撤回 · 方向键移动</div>
     </div>
   `;
 }
