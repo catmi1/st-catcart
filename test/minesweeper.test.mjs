@@ -574,7 +574,7 @@ test('registry lists ready Minesweeper right after 2048 and preserves 麻将全�
   const { GAME_CATALOG, getGameEntry } = await loadGameCatalog(baseUrl, '?v=mshot');
   assert.deepEqual(
     GAME_CATALOG.map((entry) => entry.id),
-    ['mahjong', '2048', 'minesweeper', 'monopoly', 'freecell', 'bubble', 'breakout', 'dice-probe'],
+    ['mahjong', '2048', 'minesweeper', 'freecell', 'monopoly', 'bubble', 'breakout', 'dice-probe'],
   );
 
   const mahjong = getGameEntry('mahjong');
@@ -594,7 +594,14 @@ test('registry lists ready Minesweeper right after 2048 and preserves 麻将全�
   assert.equal(typeof entry.module.validateState, 'function');
   assert.equal(entry.module.validateState(createInitialMinesweeperState({ seed: 1 })), true);
 
-  for (const id of ['monopoly', 'freecell', 'bubble', 'breakout']) {
+  const freecell = getGameEntry('freecell');
+  assert.equal(freecell.name, '空当接龙');
+  assert.equal(freecell.icon, '🃏');
+  assert.equal(freecell.status, 'ready');
+  assert.equal(freecell.phase, 'Phase 4');
+  assert.ok(freecell.module);
+
+  for (const id of ['monopoly', 'bubble', 'breakout']) {
     const planned = getGameEntry(id);
     assert.equal(planned.status, 'planned');
     assert.equal(planned.phase, '规划中');

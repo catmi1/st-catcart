@@ -14,10 +14,11 @@ async function safeLoadModule(baseUrl, relPath, exportName, suffix) {
 }
 
 export async function loadGameCatalog(baseUrl, suffix = '') {
-  const [mahjongGame, game2048, minesweeperGame, diceProbeGame] = await Promise.all([
+  const [mahjongGame, game2048, minesweeperGame, freecellGame, diceProbeGame] = await Promise.all([
     safeLoadModule(baseUrl, './games/mahjong/index.js', 'mahjongGame', suffix),
     safeLoadModule(baseUrl, './games/2048/index.js', 'game2048', suffix),
     safeLoadModule(baseUrl, './games/minesweeper/index.js', 'minesweeperGame', suffix),
+    safeLoadModule(baseUrl, './games/freecell/index.js', 'freecellGame', suffix),
     safeLoadModule(baseUrl, './games/dice-probe/index.js', 'diceProbeGame', suffix),
   ]);
 
@@ -52,19 +53,20 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       module: minesweeperGame || null,
     },
     {
+      id: 'freecell',
+      name: freecellGame?.name || '空当接龙',
+      icon: freecellGame?.icon || '🃏',
+      subtitle:
+        freecellGame?.subtitle || '单点智能移牌 · 一键自动收牌 · 支持撤回与重玩',
+      status: freecellGame ? 'ready' : 'planned',
+      phase: 'Phase 4',
+      module: freecellGame || null,
+    },
+    {
       id: 'monopoly',
       name: '大富翁',
       icon: '🎲',
       subtitle: '买地盖楼 · 机会命运卡 · 单机3电脑',
-      status: 'planned',
-      phase: '规划中',
-      module: null,
-    },
-    {
-      id: 'freecell',
-      name: '空当接龙',
-      icon: '🃏',
-      subtitle: '单点智能移牌 · 一键自动收牌',
       status: 'planned',
       phase: '规划中',
       module: null,

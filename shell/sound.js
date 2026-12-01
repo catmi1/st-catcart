@@ -114,6 +114,33 @@ export const SOUND_PRESETS = Object.freeze({
     { freq: 150, endFreq: 42, duration: 0.28, type: 'sawtooth', gain: 0.18, delay: 0 },
     { freq: 92, endFreq: 30, duration: 0.34, type: 'square', gain: 0.11, delay: 0.01 },
   ],
+  // FreeCell: light card flick as a run lands
+  fc_move: [
+    { freq: 460, endFreq: 280, duration: 0.042, type: 'triangle', gain: 0.075, delay: 0 },
+    { freq: 930, endFreq: 600, duration: 0.02, type: 'sine', gain: 0.035, delay: 0.012 },
+  ],
+  // FreeCell: bright two-note confirmation for foundation pickup
+  fc_foundation: [
+    { freq: 659.25, endFreq: 783.99, duration: 0.055, type: 'triangle', gain: 0.1, delay: 0 },
+    { freq: 987.77, duration: 0.08, type: 'triangle', gain: 0.11, delay: 0.045 },
+  ],
+  // FreeCell: quick descending undo blip
+  fc_undo: [
+    { freq: 560, endFreq: 360, duration: 0.07, type: 'sine', gain: 0.09, delay: 0 },
+    { freq: 280, duration: 0.05, type: 'sine', gain: 0.06, delay: 0.06 },
+  ],
+  // FreeCell: celebratory clear-the-table arpeggio
+  fc_win: [
+    { freq: 523.25, duration: 0.09, type: 'triangle', gain: 0.14, delay: 0 },
+    { freq: 659.25, duration: 0.09, type: 'triangle', gain: 0.14, delay: 0.07 },
+    { freq: 783.99, duration: 0.1, type: 'triangle', gain: 0.15, delay: 0.14 },
+    { freq: 1046.5, duration: 0.2, type: 'triangle', gain: 0.16, delay: 0.21 },
+  ],
+  // FreeCell: soft low buzz for an illegal tap or manual move
+  fc_invalid: [
+    { freq: 196, endFreq: 155, duration: 0.075, type: 'square', gain: 0.055, delay: 0 },
+    { freq: 146, endFreq: 118, duration: 0.09, type: 'triangle', gain: 0.075, delay: 0.055 },
+  ],
   action: [
     { freq: 440, endFreq: 660, duration: 0.09, type: 'triangle', gain: 0.14, delay: 0 },
   ],

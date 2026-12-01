@@ -1,0 +1,523 @@
+/* ==========================================================================
+ * 空当接龙 · 360px portrait-first FreeCell UI
+ * Scoped to .spa-fc; no global selectors, no external assets.
+ * ========================================================================== */
+
+.spa-fc-host {
+  display: block;
+  width: 100%;
+}
+
+.spa-fc {
+  --fc-board-bg: #10141f;
+  --fc-column-bg: rgba(255, 255, 255, 0.035);
+  --fc-column-border: rgba(255, 255, 255, 0.07);
+  --fc-card-bg: #f8f4ea;
+  --fc-card-bg-2: #efe7d8;
+  --fc-card-border: rgba(37, 31, 22, 0.28);
+  --fc-black: #1b2432;
+  --fc-red: #bd2c38;
+  --fc-slot-bg: rgba(255, 255, 255, 0.045);
+  --fc-slot-border: rgba(255, 255, 255, 0.13);
+  --fc-empty-fg: rgba(255, 255, 255, 0.25);
+  --fc-watermark: rgba(255, 255, 255, 0.16);
+  --fc-autobar-bg: linear-gradient(135deg, rgba(91, 140, 255, 0.3), rgba(52, 199, 133, 0.2));
+  --fc-autobar-border: rgba(120, 164, 255, 0.65);
+  --fc-victory-bg: rgba(52, 199, 133, 0.14);
+  --fc-victory-border: rgba(52, 199, 133, 0.45);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  min-height: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.spa-fc *,
+.spa-fc *::before,
+.spa-fc *::after {
+  box-sizing: border-box;
+}
+
+.spa-fc-top {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 344px;
+  margin: 0 auto;
+}
+
+/* ------------------------------------------------------------- compact meta */
+.spa-fc-meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.spa-fc-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 4px 3px;
+  border-radius: 9px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border);
+}
+
+.spa-fc-stat-label {
+  font-size: 9.5px;
+  line-height: 1.15;
+  color: var(--spa-muted);
+  white-space: nowrap;
+}
+
+.spa-fc-stat-value {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.2;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--spa-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spa-fc-stat-deal .spa-fc-stat-value {
+  font-size: 10.5px;
+  letter-spacing: 0.01em;
+  color: var(--spa-accent);
+}
+
+.spa-fc-stat:nth-child(3) .spa-fc-stat-value {
+  color: var(--spa-warn);
+}
+
+/* ----------------------------------------------------------------- actions */
+.spa-fc-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.spa-fc-btn {
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 3px;
+  font-size: 11.5px;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spa-fc-btn:disabled {
+  opacity: 0.45;
+}
+
+.spa-fc-mode-btn {
+  color: var(--spa-accent);
+}
+
+.spa-fc-btn.is-armed {
+  border-color: var(--spa-warn-border);
+  background: var(--spa-warn-bg);
+  color: var(--spa-warn);
+}
+
+/* ------------------------------------------------------------ auto / victory */
+.spa-fc-autobar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 100%;
+  min-height: 47px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--fc-autobar-border);
+  background: var(--fc-autobar-bg);
+  color: var(--spa-text);
+  cursor: pointer;
+  animation: spa-fc-glow 1.8s ease-in-out infinite;
+  touch-action: manipulation;
+}
+
+.spa-fc-autobar:active {
+  transform: scale(0.985);
+}
+
+.spa-fc-autobar-main {
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.spa-fc-autobar-sub {
+  font-size: 10.5px;
+  color: var(--spa-muted);
+}
+
+.spa-fc-victory {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--fc-victory-border);
+  background: var(--fc-victory-bg);
+  text-align: center;
+}
+
+.spa-fc-victory-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--spa-good);
+}
+
+.spa-fc-victory-sub {
+  font-size: 11.5px;
+  color: var(--spa-muted);
+}
+
+.spa-fc-victory-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.spa-fc-victory-actions .spa-btn {
+  min-height: 34px;
+  font-size: 12px;
+}
+
+/* --------------------------------------------------- freecells & foundations */
+.spa-fc-slots {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+  width: 100%;
+  max-width: 344px;
+  margin: 0 auto;
+}
+
+.spa-fc-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  min-width: 0;
+  height: 50px;
+  padding: 1px;
+  overflow: hidden;
+  border-radius: 7px;
+  border: 1px solid var(--fc-slot-border);
+  background: var(--fc-slot-bg);
+  color: var(--spa-text);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-fc-slot.is-empty {
+  border-style: dashed;
+}
+
+.spa-fc-slot.is-filled {
+  border-style: solid;
+  background: var(--fc-card-bg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+.spa-fc-slot.is-red {
+  color: var(--fc-red);
+}
+
+.spa-fc-slot.is-black {
+  color: var(--fc-black);
+}
+
+.spa-fc-slot.is-selected {
+  outline: 2px solid var(--spa-accent);
+  outline-offset: 1px;
+  z-index: 4;
+}
+
+.spa-fc-slot-mark {
+  font-size: 16px;
+  color: var(--fc-empty-fg);
+}
+
+.spa-fc-slot-watermark {
+  font-size: 20px;
+  line-height: 1;
+  color: var(--fc-watermark);
+}
+
+.spa-fc-slot-rank {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.spa-fc-slot-suit {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.spa-fc-foundation.is-filled::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border-radius: 5px;
+  border: 1px solid currentColor;
+  opacity: 0.14;
+  pointer-events: none;
+}
+
+/* -------------------------------------------------------------- selection */
+.spa-fc-selection-hint {
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--spa-call-border);
+  background: var(--spa-call-bg);
+  color: var(--spa-accent);
+  font-size: 11px;
+  line-height: 1.25;
+  text-align: center;
+}
+
+/* ---------------------------------------------------------------- cascades */
+.spa-fc-cascades {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+  width: 100%;
+  max-width: 344px;
+  margin: 0 auto;
+  padding: 4px;
+  border-radius: 11px;
+  border: 1px solid var(--spa-border);
+  background: var(--fc-board-bg);
+  touch-action: manipulation;
+  overscroll-behavior: contain;
+}
+
+.spa-fc-cascade {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  min-height: 56px;
+  border-radius: 7px;
+  border: 1px solid var(--fc-column-border);
+  background: var(--fc-column-bg);
+  overflow: visible;
+}
+
+.spa-fc-cascade.is-empty {
+  border-style: dashed;
+}
+
+.spa-fc-cascade.is-selected {
+  border-color: var(--spa-call-border);
+  background: var(--spa-call-bg);
+}
+
+.spa-fc-empty-cascade {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fc-empty-fg);
+  font-size: 17px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* ------------------------------------------------------------------- cards */
+.spa-fc-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  height: 58px;
+  min-height: 58px;
+  padding: 1px 2px 2px;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid var(--fc-card-border);
+  background: linear-gradient(160deg, var(--fc-card-bg), var(--fc-card-bg-2));
+  color: var(--fc-black);
+  font: inherit;
+  line-height: 1;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+  touch-action: manipulation;
+}
+
+.spa-fc-card + .spa-fc-card {
+  /* Keep ~26px header strip of every covered card visible for 360px touch taps. */
+  margin-top: -32px;
+}
+
+.spa-fc-card.is-red {
+  color: var(--fc-red);
+}
+
+.spa-fc-card.is-black {
+  color: var(--fc-black);
+}
+
+.spa-fc-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 1px;
+  white-space: nowrap;
+}
+
+.spa-fc-card-rank {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-fc-card-suit {
+  font-size: 10px;
+  line-height: 1;
+}
+
+.spa-fc-card-center {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  line-height: 1;
+  opacity: 0.9;
+}
+
+.spa-fc-card.is-selected {
+  outline: 2px solid var(--spa-accent);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 2px var(--spa-call-bg), 0 2px 7px rgba(0, 0, 0, 0.35);
+  z-index: 5;
+}
+
+.spa-fc-card:focus-visible,
+.spa-fc-slot:focus-visible,
+.spa-fc-empty-cascade:focus-visible,
+.spa-fc-autobar:focus-visible,
+.spa-fc-btn:focus-visible {
+  outline: 2px solid var(--spa-accent);
+  outline-offset: 1px;
+}
+
+/* --------------------------------------------------------------------- tip */
+.spa-fc-tip {
+  padding: 0 2px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  text-align: center;
+  color: var(--spa-muted);
+}
+
+/* ------------------------------------------------------------- light theme */
+.spa-root[data-theme="light"] .spa-fc,
+.spa-root.spa-theme-light .spa-fc {
+  --fc-board-bg: #dde3ef;
+  --fc-column-bg: rgba(20, 30, 55, 0.045);
+  --fc-column-border: rgba(20, 30, 55, 0.13);
+  --fc-card-bg: #fffdf7;
+  --fc-card-bg-2: #f3ecdd;
+  --fc-card-border: rgba(20, 30, 55, 0.26);
+  --fc-black: #151d2b;
+  --fc-red: #a91f2b;
+  --fc-slot-bg: rgba(20, 30, 55, 0.04);
+  --fc-slot-border: rgba(20, 30, 55, 0.18);
+  --fc-empty-fg: rgba(20, 30, 55, 0.28);
+  --fc-watermark: rgba(20, 30, 55, 0.2);
+  --fc-autobar-bg: linear-gradient(135deg, rgba(37, 88, 217, 0.16), rgba(14, 107, 67, 0.12));
+  --fc-autobar-border: rgba(37, 88, 217, 0.45);
+  --fc-victory-bg: rgba(14, 107, 67, 0.1);
+  --fc-victory-border: rgba(14, 107, 67, 0.38);
+}
+
+@media (prefers-color-scheme: light) {
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-fc {
+    --fc-board-bg: #dde3ef;
+    --fc-column-bg: rgba(20, 30, 55, 0.045);
+    --fc-column-border: rgba(20, 30, 55, 0.13);
+    --fc-card-bg: #fffdf7;
+    --fc-card-bg-2: #f3ecdd;
+    --fc-card-border: rgba(20, 30, 55, 0.26);
+    --fc-black: #151d2b;
+    --fc-red: #a91f2b;
+    --fc-slot-bg: rgba(20, 30, 55, 0.04);
+    --fc-slot-border: rgba(20, 30, 55, 0.18);
+    --fc-empty-fg: rgba(20, 30, 55, 0.28);
+    --fc-watermark: rgba(20, 30, 55, 0.2);
+    --fc-autobar-bg: linear-gradient(135deg, rgba(37, 88, 217, 0.16), rgba(14, 107, 67, 0.12));
+    --fc-autobar-border: rgba(37, 88, 217, 0.45);
+    --fc-victory-bg: rgba(14, 107, 67, 0.1);
+    --fc-victory-border: rgba(14, 107, 67, 0.38);
+  }
+}
+
+@keyframes spa-fc-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(91, 140, 255, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 2px rgba(91, 140, 255, 0.18);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spa-fc-autobar {
+    animation: none !important;
+  }
+
+  .spa-fc-autobar:active {
+    transform: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .spa-fc-card-rank {
+    font-size: 10.5px;
+  }
+
+  .spa-fc-card-suit {
+    font-size: 9.5px;
+  }
+
+  .spa-fc-btn {
+    font-size: 11px;
+  }
+}

@@ -872,8 +872,8 @@ test('registry lobby: 麻将全集, ready 2048 right after it, planned games mar
     'mahjong',
     '2048',
     'minesweeper',
-    'monopoly',
     'freecell',
+    'monopoly',
     'bubble',
     'breakout',
     'dice-probe',
@@ -911,9 +911,14 @@ test('registry lobby: 麻将全集, ready 2048 right after it, planned games mar
   assert.equal(minesweeper.phase, 'Phase 3');
   assert.ok(minesweeper.module);
 
+  const freecell = getGameEntry('freecell');
+  assert.equal(freecell.name, '空当接龙');
+  assert.equal(freecell.phase, 'Phase 4');
+  assert.equal(freecell.status, 'ready');
+  assert.ok(freecell.module);
+
   const phases = {
     monopoly: ['大富翁', '规划中'],
-    freecell: ['空当接龙', '规划中'],
     bubble: ['泡泡龙', '规划中'],
     breakout: ['打砖块', '规划中'],
     'dice-probe': ['骰子验机', 'Phase 0 验机'],
@@ -1278,12 +1283,19 @@ test('controller 2-tap reset arms first, resets second, and resets immediately w
     assert.equal(after.bestScore, 77);
     assert.equal(after.undoStack.length, 0);
 
-    // A move cancels an armed reset.
-    view.key('ArrowRight');
+    // A move cancels an armed reset (pick a direction that actually moves).
+    for (const dir of ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown']) {
+      view.key(dir);
+      if (view.instance.__test.getState().moves > 0) break;
+    }
     const movesAfterMove = view.instance.__test.getState().moves;
+    assert.equal(movesAfterMove, 1);
     view.click('reset');
     assert.equal(view.instance.__test.isResetArmed(), true);
-    view.key('ArrowLeft');
+    for (const dir of ['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp']) {
+      view.key(dir);
+      if (view.instance.__test.getState().moves > movesAfterMove) break;
+    }
     assert.equal(view.instance.__test.getState().moves, movesAfterMove + 1);
     assert.equal(view.instance.__test.isResetArmed(), false);
 
