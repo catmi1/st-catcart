@@ -340,6 +340,8 @@ function dealRound({
   let redFives = null;
   let deadWall = null;
   let liveWallStart = null;
+  let dealerDrawn = null;
+  let dealerDrawnIsRed = false;
 
   if (isRiichiPreset) {
     redFives = riichiCore.createRedFives(normalizedPresetOptions?.redFives !== false);
@@ -351,6 +353,9 @@ function dealRound({
       }
     }
     const dealerTile = wall.pop();
+    // Red token in the wall belongs to this exact physical tile (one red per id).
+    dealerDrawn = dealerTile;
+    dealerDrawnIsRed = Boolean(redFives?.wall?.[dealerTile]);
     hands[dealer].push(dealerTile);
     riichiCore.moveRed(redFives.wall, redFives.hands[dealer], dealerTile);
     // The 14-tile dead wall lives at the far end of the shuffled wall: five
@@ -365,7 +370,6 @@ function dealRound({
     };
     // The dealer's opening 14th tile is part of the 70-tile live-wall reserve.
     liveWallStart = wall.length + 1;
-    hands[dealer].sort((a, b) => a - b);
   } else {
     // Deal 13 tiles to each seat, then the dealer's 14th starting tile.
     for (let r = 0; r < 13; r += 1) {
@@ -373,9 +377,10 @@ function dealRound({
         hands[s].push(wall.pop());
       }
     }
-    hands[dealer].push(wall.pop());
+    const openingTile = wall.pop();
+    hands[dealer].push(openingTile);
+    dealerDrawn = openingTile;
   }
-  let dealerDrawn = hands[dealer][hands[dealer].length - 1];
 
   // Opening flower replacement, counter-clockwise from the dealer. Every hand
   // flower is exposed and replaced one-for-one until no hand holds a flower.
@@ -436,6 +441,7 @@ function dealRound({
     discardSeq: 0,
     currentTurn: dealer,
     drawnTile: dealerDrawn,
+    drawnTileIsRed: Boolean(dealerDrawnIsRed),
     turnFlags: {
       afterGang: false,
       afterFlower: false,
@@ -781,12 +787,15 @@ function enterRiichiDraw(state, seat, events, { afterGang = false } = {}) {
 
   let tile = null;
   let fromRinshan = false;
+  let drawnRed = false;
   if (afterGang && state.deadWall.rinshan.length > 0) {
     tile = state.deadWall.rinshan.pop();
     fromRinshan = true;
+    drawnRed = Boolean(state.redFives?.deadWall?.[tile]);
     riichiCore.moveRed(state.redFives.deadWall, state.redFives.hands[seat], tile);
   } else if (state.wall.length > 0) {
     tile = state.wall.pop();
+    drawnRed = Boolean(state.redFives?.wall?.[tile]);
     riichiCore.moveRed(state.redFives.wall, state.redFives.hands[seat], tile);
   }
   if (tile === null || tile === undefined) {
@@ -795,6 +804,7 @@ function enterRiichiDraw(state, seat, events, { afterGang = false } = {}) {
   }
   state.hands[seat] = sortTiles([...state.hands[seat], tile]);
   state.drawnTile = tile;
+  state.drawnTileIsRed = drawnRed;
   state.turnFlags = {
     afterGang: Boolean(afterGang),
     afterFlower: false,
@@ -1025,7 +1035,7 @@ function finishSichuanRound(state, events, reason = 'wall_exhausted') {
   const scoreDeltas = state.scores.map((score, s) => score - (state.sichuanRoundStartScores?.[s] ?? score));
 
   state.phase = 'round_over';
-  state.drawnTile = null;
+  clearDrawnTile(state);
   state.pendingReaction = null;
   state.lastDiscardWasAfterGang = false;
   state.turnFlags = {
@@ -1081,7 +1091,7 @@ function settleDrawRound(state, events) {
     return;
   }
   state.phase = 'round_over';
-  state.drawnTile = null;
+  clearDrawnTile(state);
   state.pendingReaction = null;
   state.turnFlags = {
     afterGang: false,
@@ -1121,7 +1131,7 @@ function continueSichuanAfterWin(state, events, sourceSeat) {
   }
   state.phase = 'playing';
   state.pendingReaction = null;
-  state.drawnTile = null;
+  clearDrawnTile(state);
   state.turnFlags = { afterGang: false, afterFlower: false, lastDrawWasWallEmpty: false };
   const next = nextActiveSeat(state, sourceSeat);
   enterDraw(state, next, events, { afterGang: false });
@@ -1180,7 +1190,7 @@ function settleSichuanSelfDrawWin(state, winnerSeat, events) {
   // Hand conservation: archive the freshly drawn winning tile, return to 13.
   state.hands[winnerSeat] = removeTilesOnce(state.hands[winnerSeat], [winTile]);
   state.sichuanArchivedTiles.push(winTile);
-  state.drawnTile = null;
+  clearDrawnTile(state);
   state.wonSeats[winnerSeat] = true;
   state.stats.selfDraws += 1;
   if (winnerSeat === 0) state.stats.playerWins += 1;
@@ -1318,7 +1328,7 @@ function settleSichuanDiscardOrRobWin(state, loserSeat, tile, winnerSeats, { isR
   if (orderedWinners.length > 1) state.stats.multiWins += 1;
 
   state.pendingReaction = null;
-  state.drawnTile = null;
+  clearDrawnTile(state);
   events.push({
     type: 'SICHUAN_WIN',
     kind: isRobGang ? 'rob_gang' : (orderedWinners.length > 1 ? 'multi_win' : 'discard_win'),
@@ -1384,7 +1394,7 @@ function settleRiichiSelfDrawWin(state, winnerSeat, events) {
     .reduce((sum, t) => sum + t.amount, 0) + pot;
 
   state.phase = 'round_over';
-  state.drawnTile = null;
+  clearDrawnTile(state);
   state.pendingReaction = null;
   state.pendingRiichi = null;
   state.stats.played += 1;
@@ -1490,7 +1500,7 @@ function settleRiichiDiscardOrRobWin(state, loserSeat, tile, winnerSeats, { isRo
   const dealerWon = orderedWinners.includes(state.dealer);
   const nextDealer = dealerWon ? state.dealer : nextSeat(state.dealer);
   state.phase = 'round_over';
-  state.drawnTile = null;
+  clearDrawnTile(state);
   state.pendingReaction = null;
   state.pendingRiichi = null;
   state.stats.played += 1;
@@ -1557,7 +1567,7 @@ function settleRiichiDraw(state, events) {
   const dealerTenpai = tenpai.some((r) => r.seat === state.dealer);
   const nextDealer = dealerTenpai ? state.dealer : nextSeat(state.dealer);
   state.phase = 'round_over';
-  state.drawnTile = null;
+  clearDrawnTile(state);
   state.pendingReaction = null;
   state.pendingRiichi = null;
   state.turnFlags = { afterGang: false, afterFlower: false, lastDrawWasWallEmpty: false };
@@ -1658,7 +1668,7 @@ function settleSelfDrawWin(state, winnerSeat, events) {
 
   const nextDealer = isWinnerDealer ? state.dealer : nextSeat(state.dealer);
   state.phase = 'round_over';
-  state.drawnTile = null;
+  clearDrawnTile(state);
   state.pendingReaction = null;
   state.stats.played += 1;
   state.stats.selfDraws += 1;
@@ -1771,7 +1781,7 @@ function settleDiscardOrRobWin(state, loserSeat, tile, winnerSeats, { isRobGang 
   const nextDealer = dealerWon ? state.dealer : nextSeat(state.dealer);
 
   state.phase = 'round_over';
-  state.drawnTile = null;
+  clearDrawnTile(state);
   state.pendingReaction = null;
   state.stats.played += 1;
   if (orderedWinners.length > 1) state.stats.multiWins += 1;
@@ -1957,7 +1967,7 @@ function finalizeReactionWindow(state, events) {
       from: rx.sourceSeat,
     });
     state.currentTurn = pongSeat;
-    state.drawnTile = null;
+    clearDrawnTile(state);
     state.phase = 'playing';
     state.pendingReaction = null;
     state.turnFlags = { afterGang: false, afterFlower: false, lastDrawWasWallEmpty: false };
@@ -1984,7 +1994,7 @@ function finalizeReactionWindow(state, events) {
       from: rx.sourceSeat,
     });
     state.currentTurn = chiSeat;
-    state.drawnTile = null;
+    clearDrawnTile(state);
     state.phase = 'playing';
     state.pendingReaction = null;
     state.turnFlags = { afterGang: false, afterFlower: false, lastDrawWasWallEmpty: false };
@@ -2008,6 +2018,11 @@ function riichiRedCountForWin(state, seat, { isSelfDraw = false, sourceSeat = nu
     }
   }
   return Math.max(0, Math.min(3, count));
+}
+
+function clearDrawnTile(state) {
+  state.drawnTile = null;
+  state.drawnTileIsRed = false;
 }
 
 function performDiscard(state, seat, tile, options, events) {
@@ -2039,6 +2054,12 @@ function performDiscard(state, seat, tile, options, events) {
       if (!riichiCore.getRiichiDiscardCandidates(state.hands[seat], state.melds[seat]).includes(tile)) {
         throw new Error(`打 ${tile} 后不能听牌，不能立直`);
       }
+    }
+    // 摸切 / 刚摸入牌：red-fives share the same tile id, so the caller cannot
+    // tell red from normal by id. Default to the exact drawn token's redness so
+    // a normal drawn 5 never silently throws the real red 5 into the river.
+    if (options.red === undefined && state.drawnTile !== null && state.drawnTile === tile) {
+      options.red = Boolean(state.drawnTileIsRed);
     }
     if (options.red === false) {
       const redInHand = state.redFives.hands[seat][tile] || 0;
@@ -2076,7 +2097,7 @@ function performDiscard(state, seat, tile, options, events) {
       state.ippatsuEligible[seat] = false;
     }
   }
-  state.drawnTile = null;
+  clearDrawnTile(state);
   state.lastDiscardWasAfterGang = wasAfterGang;
   state.turnFlags = { afterGang: false, afterFlower: false, lastDrawWasWallEmpty: false };
   events.push({ type: 'TILE_DISCARDED', seat, tile, riichi: Boolean(options.riichi) });
@@ -2267,7 +2288,7 @@ export function dispatchMahjongCommand(state, command) {
       }
       // Remove 4th tile from hand; held either in pendingReaction (if robbable) or upgraded immediately
       next.hands[command.seat] = removeTilesOnce(next.hands[command.seat], [tile]);
-      next.drawnTile = null;
+      clearDrawnTile(next);
       if (isRiichi(next)) riichiCore.moveRed(next.redFives.hands[command.seat], next.redFives.archived, tile);
 
       const robOpts = computeRobGangReactionOptions(next, command.seat, tile);
@@ -2833,6 +2854,8 @@ function validateRiichiStateFields(raw) {
   }
   if (!Number.isInteger(raw.doraRevealed) || raw.doraRevealed < 1 || raw.doraRevealed > 5) return false;
   if (!Number.isInteger(raw.riichiSticks) || raw.riichiSticks < 0) return false;
+  // Legacy saves predate the flag: absent is valid, present must be boolean.
+  if (raw.drawnTileIsRed !== undefined && typeof raw.drawnTileIsRed !== 'boolean') return false;
   if (raw.pendingRiichi !== null && raw.pendingRiichi !== undefined) {
     if (!isPlainObj(raw.pendingRiichi)) return false;
     if (!Number.isInteger(raw.pendingRiichi.seat) || raw.pendingRiichi.seat < 0 || raw.pendingRiichi.seat > 3) return false;

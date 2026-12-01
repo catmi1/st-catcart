@@ -463,6 +463,12 @@ export function createModalsRenderer(bridge) {
             <span class="spa-mj-sichuan-audit-tag">荒牌</span>
             <span>听牌 ${draws.tenpai.map((r) => SEAT_NAMES[r.seat]).join('、') || '无'}；不听 ${draws.noten.map((s) => SEAT_NAMES[s]).join('、') || '无'} · 罚符合计 3000 点</span>
           </div>
+          ${st.riichiSticks > 0 ? `
+          <div class="spa-mj-riichi-audit-row" data-role="riichi-draw-sticks">
+            <span class="spa-mj-sichuan-audit-tag">立直棒</span>
+            <span>当前场上留存立直棒 ${st.riichiSticks} 根（${st.riichiSticks * 1000} 点，延至下局）</span>
+          </div>
+          ` : ''}
         ` : ''}
         <div class="spa-mj-riichi-audit-row">
           <span class="spa-mj-sichuan-audit-tag">本场</span>

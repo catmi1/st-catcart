@@ -738,7 +738,8 @@
   }
 
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-action-rx {
-    background: linear-gradient(135deg, rgba(180, 83, 9, 0.12), rgba(217, 119, 6, 0.05));
+    background: var(--spa-surface);
+    background-image: var(--spa-rx-bg);
     border-color: rgba(180, 83, 9, 0.75);
     box-shadow: 0 0 0 1px rgba(180, 83, 9, 0.22), 0 4px 12px rgba(180, 83, 9, 0.1);
   }

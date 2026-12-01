@@ -185,7 +185,7 @@ test('Batch1 match: endless never finishes, East 1-4 rotation, honba on dealer r
   east = advanceMatchProgress(east, { matchFormat: 'east', dealerStays: true, scores: [] });
   assert.equal(east.dealerIndex, 0);
   assert.equal(east.honba, 1);
-  assert.equal(formatMatchBadge('大众', 'east', east), '大众·东1(1本场)');
+  assert.equal(formatMatchBadge('大众', 'east', east), '大众·东1·1本');
 
   east = advanceMatchProgress(east, { matchFormat: 'east', dealerStays: true, scores: [] });
   assert.equal(east.honba, 2);
@@ -557,30 +557,59 @@ test('Batch1 UI: mode capsule opens a two-block modal; Escape closes, coming-soo
       assert.ok(root.innerHTML.includes(`data-format="${fmt}"`), `format ${fmt} must be listed`);
     }
 
-    // All four presets are ready; riichi exposes the red-five option and stays
-    // on the modal until a format is picked.
+    // All four presets are ready; every pick is a DRAFT that only re-renders.
     root.clickButton({ act: 'pick-preset', presetId: 'riichi' });
     assert.equal(toasts.some((msg) => msg.includes('即将上线')), false);
-    assert.equal(saved.activeKey, 'hometown:endless');
-    assert.ok(root.innerHTML.includes('data-role="mode-modal"'));
+    assert.equal(saved.activeKey, 'hometown:endless', 'preset pick must not switch immediately');
+    assert.ok(root.innerHTML.includes('data-role="mode-modal"'), 'preset pick must not close the modal');
     assert.ok(root.innerHTML.includes('data-role="mode-riichi-red-section"'));
     assert.ok(root.innerHTML.includes('data-act="pick-riichi-red"'));
-    root.clickButton({ act: 'pick-preset', presetId: 'hometown' });
+    assert.ok(root.innerHTML.includes('data-act="apply-mode-modal"'));
 
-    // Escape closes the modal.
+    // Red-five pick is also draft-only and highlights the chosen card.
+    root.clickButton({ act: 'pick-riichi-red', red: 'false' });
+    assert.equal(saved.activeKey, 'hometown:endless');
+    assert.ok(root.innerHTML.includes('data-role="mode-modal"'));
+    assert.match(
+      root.innerHTML,
+      /class="[^"]*spa-mj-format-card-active"[^>]*data-red="false"/,
+      'draft red-five card must be highlighted without committing',
+    );
+
+    // Only 「完成」 commits the draft.
+    root.clickButton({ act: 'apply-mode-modal' });
+    assert.equal(root.innerHTML.includes('data-role="mode-modal"'), false);
+    assert.equal(saved.activeKey, 'riichi:endless');
+    assert.equal(saved.slots['riichi:endless'].presetOptions.redFives, false);
+    assert.ok(root.innerHTML.includes('日麻·无尽'));
+
+    // Escape discards an unsaved draft (hometown) and keeps riichi live.
+    root.clickButton({ act: 'open-mode-modal' });
+    root.clickButton({ act: 'pick-preset', presetId: 'hometown' });
+    assert.equal(saved.activeKey, 'riichi:endless');
     globalThis.document.keydown('Escape');
     assert.equal(root.innerHTML.includes('data-role="mode-modal"'), false);
+    assert.equal(saved.activeKey, 'riichi:endless', 'Escape must discard the draft');
 
-    // Backdrop tap also closes it.
+    // Backdrop tap also closes (and discards) the draft.
     root.clickButton({ act: 'open-mode-modal' });
     assert.ok(root.innerHTML.includes('data-role="mode-modal"'));
     root.clickOverlay('mode-modal');
     assert.equal(root.innerHTML.includes('data-role="mode-modal"'), false);
+    assert.equal(saved.activeKey, 'riichi:endless');
 
-    // Switch to East via the format block: creates/loads the independent east slot.
+    // Draft format + preset commit together to the independent 大众:east slot.
     root.clickButton({ act: 'open-mode-modal' });
+    root.clickButton({ act: 'pick-preset', presetId: 'hometown' });
     root.clickButton({ act: 'pick-format', format: 'east' });
-    assert.equal(root.innerHTML.includes('data-role="mode-modal"'), false);
+    assert.equal(root.innerHTML.includes('data-role="mode-modal"'), true, 'format pick is draft-only');
+    assert.equal(saved.activeKey, 'riichi:endless', 'format pick must not switch immediately');
+    assert.match(
+      root.innerHTML,
+      /class="[^"]*spa-mj-format-card-active"[^>]*data-format="east"/,
+      'draft format card must be highlighted',
+    );
+    root.clickButton({ act: 'apply-mode-modal' });
     assert.equal(saved.v, 2);
     assert.equal(saved.activeKey, 'hometown:east');
     assert.ok(saved.slots['hometown:east']);
@@ -591,6 +620,8 @@ test('Batch1 UI: mode capsule opens a two-block modal; Escape closes, coming-soo
     // Switch back to endless restores the prior endless slot rather than resetting it.
     root.clickButton({ act: 'open-mode-modal' });
     root.clickButton({ act: 'pick-format', format: 'endless' });
+    assert.equal(saved.activeKey, 'hometown:east');
+    root.clickButton({ act: 'apply-mode-modal' });
     assert.equal(saved.activeKey, 'hometown:endless');
     assert.equal(saved.slots['hometown:endless'].roundNo, 4);
     assert.ok(root.innerHTML.includes('大众·无尽'));

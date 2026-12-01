@@ -375,7 +375,7 @@
 .spa-mj-river-tile.spa-mj-river-match {
   outline: 2px solid var(--spa-accent);
   outline-offset: 0px;
-  box-shadow: 0 0 0 1px var(--spa-accent), 0 0 6px var(--spa-accent-soft);
+  box-shadow: 0 0 0 1px var(--spa-accent), 0 0 6px color-mix(in srgb, var(--spa-accent) 22%, transparent);
   z-index: 1;
 }
 
@@ -632,45 +632,113 @@
   pointer-events: none;
 }
 
+/* Head bubbles are anchored to bottom:0 and grow UP with natural height, so a
+   32~36px two-line 无役/振听/差番 card is never cut into one 24px line. */
 .spa-mj-player-head-wrap > .spa-mj-tenpai-pop,
+.spa-mj-player-head-wrap > .spa-mj-diffan-pop,
+.spa-mj-player-head-wrap > .spa-mj-riichi-status-pop {
+  position: absolute;
+  top: auto;
+  bottom: 0;
+  left: -2px;
+  right: -2px;
+  z-index: 6;
+  width: auto;
+  min-height: 100%;
+  height: auto;
+  padding: 5px 8px;
+  border-radius: 9px;
+  overflow: visible;
+}
+
 .spa-mj-head-combo {
   position: absolute;
-  inset: -3px -2px;
+  top: auto;
+  bottom: 0;
+  left: -2px;
+  right: -2px;
   z-index: 6;
-}
-
-.spa-mj-player-head-wrap > .spa-mj-tenpai-pop {
-  width: auto;
-  height: auto;
-  padding: 2px 6px;
-  border-radius: 9px;
-}
-
-.spa-mj-head-combo {
   display: flex;
   align-items: stretch;
   gap: 4px;
-  overflow: hidden;
+  min-height: 100%;
+  height: auto;
+  overflow: visible;
 }
 
 .spa-mj-left-handed .spa-mj-head-combo {
   flex-direction: row-reverse;
 }
 
-.spa-mj-head-combo > .spa-mj-tenpai-pop {
+.spa-mj-head-combo > .spa-mj-tenpai-pop,
+.spa-mj-head-combo > .spa-mj-diffan-pop,
+.spa-mj-head-combo > .spa-mj-riichi-status-pop {
+  position: static;
+  inset: auto;
   flex: 1 1 0;
   min-width: 0;
   width: auto;
-  height: 100%;
-  padding: 2px 6px;
+  min-height: 100%;
+  height: auto;
+  padding: 5px 8px;
   border-radius: 9px;
+  overflow: visible;
 }
 
 .spa-mj-head-combo > .spa-mj-action-wrap {
   position: static;
   inset: auto;
   flex: 0 0 auto;
-  height: 100%;
+  height: auto;
+}
+
+/* 差番 body text wraps naturally; never slice the second line off. */
+.spa-mj-head-combo .spa-mj-diffan-text,
+.spa-mj-player-head-wrap > .spa-mj-diffan-pop .spa-mj-diffan-text {
+  overflow: visible;
+}
+
+/* Turn-only row: the bar sits in flow beside the head, never on top of 你 庄·东
+   or the 听/无役/振听/差番 badges (works in both left- and right-hand modes). */
+.spa-mj-head-wrap-turn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+}
+.spa-mj-head-wrap-turn > .spa-mj-player-head {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.spa-mj-head-wrap-turn > .spa-mj-head-combo-turn {
+  position: static;
+  inset: auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  justify-content: flex-end;
+  overflow: visible;
+}
+.spa-mj-head-wrap-turn > .spa-mj-head-combo-turn > .spa-mj-action-wrap {
+  position: static;
+  inset: auto;
+  flex: 0 0 auto;
+  height: auto;
+}
+.spa-mj-left-handed .spa-mj-head-wrap-turn {
+  flex-direction: row-reverse;
+}
+
+/* Multi-badge head: allow wrapping so a turn bar cannot crush the id. */
+.spa-mj-player-id {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.spa-mj-player-stats {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .spa-mj-action-wrap {
@@ -1385,12 +1453,17 @@
 
 .spa-mj-landscape .spa-mj-player-head-wrap > .spa-mj-tenpai-pop,
 .spa-mj-landscape .spa-mj-head-combo {
-  inset: -2px -3px;
+  top: auto;
+  bottom: 0;
+  left: -3px;
+  right: -3px;
+  min-height: 100%;
+  height: auto;
 }
 
 .spa-mj-landscape .spa-mj-player-head-wrap > .spa-mj-tenpai-pop,
 .spa-mj-landscape .spa-mj-head-combo > .spa-mj-tenpai-pop {
-  padding: 1px 6px;
+  padding: 5px 8px;
   border-radius: 8px;
 }
 
@@ -1399,9 +1472,37 @@
   padding: 1px 5px;
 }
 
+/* Landscape 定缺 keeps its extra vertical room so all three buttons stay visible. */
+.spa-mj-landscape .spa-mj-dingque-bar {
+  inset: -5px -3px;
+  padding: 1px 5px;
+}
+.spa-mj-landscape .spa-mj-dingque-btn {
+  min-height: 26px;
+  font-size: 10.5px;
+}
+.spa-mj-landscape .spa-mj-dingque-title {
+  font-size: 10.5px;
+}
+.spa-mj-landscape .spa-mj-player-head-wrap > .spa-mj-riichi-status-pop {
+  top: auto;
+  bottom: 0;
+  left: -3px;
+  right: -3px;
+  min-height: 100%;
+  height: auto;
+  padding: 5px 8px;
+}
+
 .spa-mj-landscape .spa-mj-action-turn {
   left: auto;
   right: -2px;
+}
+
+/* Riichi pick bar must span the full row even in landscape / left-handed. */
+.spa-mj-landscape .spa-mj-action-wrap.spa-mj-riichi-bar {
+  left: -3px;
+  right: -3px;
 }
 
 .spa-mj-landscape .spa-mj-left-handed .spa-mj-action-turn {
@@ -1553,7 +1654,7 @@
 }
 
 .spa-mj-landscape .spa-mj-guide-sheet {
-  max-width: 560px;
+  max-width: 420px;
   max-height: 96%;
   padding: 8px 10px;
 }
@@ -1797,17 +1898,19 @@
 }
 
 .spa-mj-guide-overlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 9;
+  z-index: 3020;
   background: rgba(8, 10, 16, 0.72);
   display: flex;
-  align-items: flex-end;
-  padding: 10px;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
 }
 
 .spa-mj-guide-sheet {
   width: 100%;
+  max-width: 420px;
   max-height: 86%;
   background: var(--spa-surface);
   border: 1px solid var(--spa-border);
@@ -2045,7 +2148,7 @@
   justify-content: center;
   border-radius: 999px;
   background: var(--spa-accent);
-  color: #fff;
+  color: var(--spa-accent-fg, #fff);
   font-size: 10px;
   font-weight: 800;
 }
@@ -2223,20 +2326,19 @@
 }
 
 .spa-mj-mode-overlay {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  z-index: 14;
+  z-index: 3020;
   background: rgba(8, 10, 16, 0.74);
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  padding: 10px;
-  border-radius: inherit;
+  padding: 12px;
 }
 
 .spa-mj-mode-sheet {
   width: 100%;
-  max-width: 460px;
+  max-width: 420px;
   max-height: 88%;
   background: var(--spa-surface);
   border: 1px solid var(--spa-border);
@@ -2410,7 +2512,7 @@
 }
 
 .spa-mj-landscape .spa-mj-mode-sheet {
-  max-width: 620px;
+  max-width: 420px;
   max-height: 96%;
   padding: 8px 10px;
 }
@@ -2561,8 +2663,9 @@
 
 .spa-mj-flower-strip-compact {
   gap: 1px;
-  max-width: 52px;
+  max-width: 84px;
   margin-left: auto;
+  overflow: visible;
 }
 
 .spa-mj-flower-strip-compact .spa-mj-flower-badge {
@@ -2581,7 +2684,11 @@
   border: 1px solid var(--spa-border, rgba(120, 100, 80, 0.18));
   border-radius: 7px;
   overflow: hidden;
-  background: rgba(255, 250, 240, 0.35);
+  background: var(--spa-surface-2);
+}
+[data-theme="light"] .spa-mj-fan-group,
+.spa-theme-light .spa-mj-fan-group {
+  background: color-mix(in srgb, #fffaf0 68%, var(--spa-surface));
 }
 
 .spa-mj-fan-group > summary {
@@ -2618,36 +2725,49 @@
    -------------------------------------------------------------------------- */
 .spa-mj-dingque-bar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 6px 8px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--spa-accent, #c2410c) 14%, transparent);
-  border: 1px solid color-mix(in srgb, var(--spa-accent, #c2410c) 38%, transparent);
+  justify-content: space-between;
+  gap: 4px;
+  inset: -5px -2px;
+  min-height: 30px;
+  height: auto;
+  padding: 2px 6px;
+  border-radius: 9px;
+  /* 100% opaque: never lets 你 庄·东 show through the 定缺 buttons. */
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border);
+  border-left: 3px solid var(--spa-accent, #c2410c);
+  overflow: hidden;
 }
 .spa-mj-dingque-title {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--spa-fg);
-  margin-right: auto;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--spa-text);
+  white-space: nowrap;
 }
 .spa-mj-dingque-choices {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
   gap: 4px;
-  flex: 1 1 100%;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 .spa-mj-dingque-btn {
   flex: 1 1 0;
   min-width: 0;
-  min-height: 34px;
-  padding: 3px 6px;
-  font-size: 12px;
+  max-width: 76px;
+  min-height: 28px;
+  padding: 1px 4px;
+  font-size: 11.5px;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
 }
 .spa-mj-dingque-btn.spa-mj-dingque-recommended {
   border-color: var(--spa-accent, #c2410c);
@@ -2656,17 +2776,18 @@
 .spa-mj-dingque-rec {
   font-size: 9px;
   line-height: 1;
-  padding: 2px 3px;
-  border-radius: 5px;
-  background: var(--spa-accent, #c2410c);
-  color: #fff;
+  color: var(--spa-accent, #c2410c);
 }
 .spa-mj-dingque-wait {
   display: flex;
+  align-items: center;
   justify-content: center;
-  padding: 5px 8px;
-  font-size: 12px;
-  color: var(--spa-muted-fg, #9ca3af);
+  min-height: 30px;
+  height: auto;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  color: var(--spa-muted);
 }
 .spa-mj-dingque-badge,
 .spa-mj-won-badge {
@@ -2690,6 +2811,12 @@
 .spa-mj-dingque-suit-0 { color: #b45309; border-color: #b4530966; }
 .spa-mj-dingque-suit-1 { color: #15803d; border-color: #15803d66; }
 .spa-mj-dingque-suit-2 { color: #1d4ed8; border-color: #1d4ed866; }
+[data-theme="dark"] .spa-mj-dingque-suit-0,
+.spa-theme-dark .spa-mj-dingque-suit-0 { color: #fbbf24; border-color: #fbbf2466; }
+[data-theme="dark"] .spa-mj-dingque-suit-1,
+.spa-theme-dark .spa-mj-dingque-suit-1 { color: #4ade80; border-color: #4ade8066; }
+[data-theme="dark"] .spa-mj-dingque-suit-2,
+.spa-theme-dark .spa-mj-dingque-suit-2 { color: #60a5fa; border-color: #60a5fa66; }
 .spa-mj-won-badge {
   background: color-mix(in srgb, var(--spa-success, #16a34a) 18%, transparent);
   border: 1px solid color-mix(in srgb, var(--spa-success, #16a34a) 48%, transparent);
@@ -2718,13 +2845,13 @@
 .spa-mj-sichuan-block-title {
   font-size: 12px;
   font-weight: 800;
-  color: var(--spa-fg);
+  color: var(--spa-text);
   padding-bottom: 3px;
   border-bottom: 1px solid var(--spa-border, #ffffff1a);
 }
 .spa-mj-sichuan-win-meta {
   font-size: 10px;
-  color: var(--spa-muted-fg, #9ca3af);
+  color: var(--spa-muted, #9ca3af);
   padding: 1px 0 3px;
 }
 .spa-mj-sichuan-log,
@@ -2735,7 +2862,7 @@
   align-items: center;
   padding: 4px 6px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--spa-fg, #fff) 4%, transparent);
+  background: color-mix(in srgb, var(--spa-text, #fff) 4%, transparent);
   font-size: 11px;
 }
 .spa-mj-sichuan-log-head {
@@ -2750,7 +2877,7 @@
   gap: 3px 8px;
   width: 100%;
   font-size: 10px;
-  color: var(--spa-muted-fg, #9ca3af);
+  color: var(--spa-muted, #9ca3af);
 }
 .spa-mj-sichuan-audit-tag {
   flex: 0 0 auto;
@@ -2781,7 +2908,7 @@
   min-height: 32px;
   padding: 2px 6px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--spa-fg, #fff) 5%, transparent);
+  background: color-mix(in srgb, var(--spa-text, #fff) 5%, transparent);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -2816,12 +2943,12 @@
   font-size: 10px;
   font-weight: 700;
   white-space: nowrap;
-  background: color-mix(in srgb, #d6333f 16%, transparent);
-  color: #ffd9dd;
+  background: color-mix(in srgb, #d6333f 18%, var(--spa-surface));
+  color: #fecdd3;
 }
 .spa-mj-riichi-honba {
-  background: color-mix(in srgb, var(--spa-fg, #fff) 8%, transparent);
-  color: var(--spa-muted-fg, #cbd5e1);
+  background: color-mix(in srgb, var(--spa-text, #fff) 8%, var(--spa-surface));
+  color: var(--spa-muted);
 }
 .spa-mj-riichi-badge {
   flex: 0 0 auto;
@@ -2843,6 +2970,15 @@
   font-weight: 800;
   white-space: nowrap;
 }
+button.spa-mj-riichi-badge-btn {
+  border: none;
+  font-family: inherit;
+  cursor: pointer;
+  line-height: 1.35;
+}
+button.spa-mj-riichi-badge-btn:active {
+  filter: brightness(0.92);
+}
 .spa-mj-no-yaku-badge {
   color: #4a2500;
   background: #ffcf66;
@@ -2860,11 +2996,18 @@
   border-radius: 8px;
   font-size: 10.5px;
   line-height: 1.35;
-  background: color-mix(in srgb, var(--spa-fg, #fff) 6%, transparent);
+  /* Every status bubble is a fully opaque card over the dimmed head. */
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border);
+  color: var(--spa-text);
+  overflow: hidden;
 }
 .spa-mj-noyaku-pop { border-left: 3px solid #f0b429; }
 .spa-mj-furiten-pop { border-left: 3px solid #ef4444; }
-.spa-mj-riichi-status-text { color: var(--spa-muted-fg, #cbd5e1); }
+.spa-mj-riichi-status-text {
+  min-width: 0;
+  color: var(--spa-text);
+}
 .spa-mj-hand-riichi-pick {
   box-shadow: 0 0 0 2px #e04353, 0 0 8px rgba(224, 67, 83, 0.4);
   border-radius: 6px;
@@ -2884,11 +3027,40 @@
   pointer-events: none;
 }
 .spa-mj-hand-red .spa-mj-tile-svg { filter: drop-shadow(0 0 2px rgba(214, 51, 63, 0.35)); }
+.spa-mj-action-wrap.spa-mj-riichi-bar {
+  left: -2px;
+  right: -2px;
+  padding: 2px 6px;
+}
 .spa-mj-riichi-bar .spa-mj-riichi-hint {
   flex: 1 1 auto;
+  min-width: 0;
   font-size: 10.5px;
   font-weight: 700;
-  color: #ffd7db;
+  color: #fecdd3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Daylight theme: dark red on opaque chips (no pale-on-white ghost text). */
+.spa-root[data-theme="light"] .spa-mj-riichi-pot,
+.spa-root.spa-theme-light .spa-mj-riichi-pot {
+  color: #991b1b;
+  background: color-mix(in srgb, #dc2626 12%, #fff);
+}
+.spa-root[data-theme="light"] .spa-mj-riichi-bar .spa-mj-riichi-hint,
+.spa-root.spa-theme-light .spa-mj-riichi-bar .spa-mj-riichi-hint {
+  color: #991b1b;
+}
+@media (prefers-color-scheme: light) {
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-riichi-pot {
+    color: #991b1b;
+    background: color-mix(in srgb, #dc2626 12%, #fff);
+  }
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-riichi-bar .spa-mj-riichi-hint {
+    color: #991b1b;
+  }
 }
 .spa-mj-btn-riichi {
   background: linear-gradient(180deg, #e04353, #a91324);
@@ -2901,7 +3073,7 @@
   gap: 4px;
   padding: 4px 6px;
   border-radius: 8px;
-  background: color-mix(in srgb, var(--spa-fg, #fff) 4%, transparent);
+  background: color-mix(in srgb, var(--spa-text, #fff) 4%, transparent);
   font-size: 11px;
 }
 .spa-mj-riichi-audit-row {
@@ -2918,7 +3090,6 @@
 }
 .spa-mj-riichi-dora-item { display: inline-flex; line-height: 0; }
 .spa-mj-riichi-dora-item .spa-mj-tile-svg-mini { width: 18px; height: 24px; }
-.spa-mj-red-gem { pointer-events: none; }
 @media (max-width: 380px) {
   .spa-mj-riichi-strip { min-height: 29px; padding: 1px 4px; gap: 3px; }
   .spa-mj-dora-tile .spa-mj-tile-svg-mini { width: 18px; height: 24px; }
@@ -2933,4 +3104,47 @@
   font-weight: 800;
   color: #fff;
   background: #c81e33;
+}
+
+
+/* 360px portrait: keep the right-most 听 toggle fully visible, never clipped. */
+@media (max-width: 380px) {
+  .spa-mj-status-bar {
+    padding: 3px 4px;
+    gap: 2px;
+  }
+  .spa-mj-status-pills {
+    gap: 2px;
+  }
+  .spa-mj-mode-pill {
+    min-height: 24px;
+    padding: 1px 2px;
+    font-size: 8px;
+  }
+  .spa-mj-chip {
+    font-size: 8px;
+    padding: 1px 0;
+  }
+  .spa-mj-mini-btn {
+    min-height: 24px;
+    margin-left: 0;
+    padding: 1px 2px;
+    font-size: 8px;
+  }
+  /* Narrow head row: let the combo stack instead of slicing text. */
+  .spa-mj-head-combo {
+    flex-wrap: wrap;
+  }
+  .spa-mj-head-combo > .spa-mj-tenpai-pop,
+  .spa-mj-head-combo > .spa-mj-diffan-pop,
+  .spa-mj-head-combo > .spa-mj-riichi-status-pop {
+    flex: 1 1 100%;
+  }
+  .spa-mj-head-combo > .spa-mj-action-wrap {
+    margin-left: auto;
+  }
+  .spa-mj-head-wrap-turn .spa-mj-action-wrap {
+    font-size: 10px;
+    padding: 1px 4px;
+  }
 }

@@ -12,4 +12,6 @@ export const {
   chooseTurnAction,
   chooseReactionAction,
   chooseDingqueSuit,
+  guobiaoPotential,
+  computeFanBonus,
 } = core;

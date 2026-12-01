@@ -114,8 +114,19 @@ export const mahjongGame = {
 
     let currentPreset = registry.getLoadedPreset(state.presetId || registry.DEFAULT_PRESET_ID);
     let pendingPresetId = state.presetId || registry.DEFAULT_PRESET_ID;
+    let pendingFormat = state.matchFormat || match.DEFAULT_MATCH_FORMAT;
     let pendingVariant = state.presetOptions?.variant === 'xuezhou' ? 'xuezhou' : 'xuezhan';
     let pendingRiichiRed = state.presetOptions?.redFives !== false;
+
+    // Keep the shell's top title in sync with the active ruleset (not always 大众麻将).
+    function syncHeaderTitle() {
+      try {
+        ctx.setHeaderTitle?.(`${currentPreset.icon} ${currentPreset.name}`);
+      } catch {
+        /* optional shell capability */
+      }
+    }
+    syncHeaderTitle();
     let localGuideDismissed = Boolean(ctx.getPrefs?.()?.mahjongGuideDismissed);
     let localLandscape = Boolean(ctx.getPrefs?.()?.mahjongLandscape);
     let aiTimerId = null;
@@ -135,6 +146,7 @@ export const mahjongGame = {
       restartArmed: false,
       resetArmed: false,
       modeModalOpen: false,
+      riichiPopOpen: false,
       pendingShake: { rx: false, wait: false, tileIdx: null },
       lastNotice: `第 ${state.roundNo} 局 · ${SEAT_NAMES[state.dealer]}坐庄`,
     };
@@ -173,14 +185,15 @@ export const mahjongGame = {
       getPrefs: currentPrefs,
       getTurnLegalActions,
       getModeLabel: () => {
-        const base = match.formatMatchBadge(
+        const variant = state.presetId === 'sichuan'
+          ? (state.presetOptions?.variant === 'xuezhou' ? 'xuezhou' : 'xuezhan')
+          : null;
+        return match.formatMatchBadge(
           currentPreset.shortName,
           state.matchFormat || match.DEFAULT_MATCH_FORMAT,
           state.matchProgress,
+          { variant },
         );
-        if (state.presetId !== 'sichuan') return base;
-        const variantLabel = (state.presetOptions?.variant === 'xuezhou' ? '血流成河' : '血战到底');
-        return base.replace(currentPreset.shortName, `${currentPreset.shortName}·${variantLabel}`);
       },
       getPreset: () => currentPreset,
       isGuideDismissed,
@@ -244,6 +257,7 @@ export const mahjongGame = {
             }
             if (aiTimerId === null) {
               const tile = state.drawnTile;
+              const tileIsRed = Boolean(state.drawnTileIsRed);
               aiTimerId = ctx.scheduler.schedule(() => {
                 aiTimerId = null;
                 if (disposed || state.phase !== 'playing' || state.currentTurn !== 0) return;
@@ -251,7 +265,7 @@ export const mahjongGame = {
                 const actions = getTurnLegalActions(state);
                 if (actions.some((a) => a.type === 'SELF_HU' || a.type === 'AN_GANG' || a.type === 'BU_GANG')) return;
                 const auto = actions.find((a) => a.type === 'DISCARD' && a.tile === tile);
-                if (auto) runCommand(auto);
+                if (auto) runCommand({ type: 'DISCARD', seat: 0, tile, red: tileIsRed });
               }, 300, 'mj-riichi-auto-discard');
             }
             return;
@@ -445,6 +459,7 @@ export const mahjongGame = {
       ui.offTurnHintText = '';
       ui.restartArmed = false;
       ui.resetArmed = false;
+      ui.riichiPopOpen = false;
     }
 
     function runCommand(cmd) {
@@ -452,6 +467,7 @@ export const mahjongGame = {
         const { state: nextState, events } = dispatchMahjongCommand(state, cmd);
         state = nextState;
         currentPreset = registry.getLoadedPreset(state.presetId || registry.DEFAULT_PRESET_ID);
+        syncHeaderTitle();
         if (
           cmd.type === 'RESTART_ROUND' ||
           cmd.type === 'RESET_MATCH' ||
@@ -465,7 +481,9 @@ export const mahjongGame = {
           if (cmd.type === 'SWITCH_MODE') {
             ui.modeModalOpen = false;
             pendingPresetId = state.presetId || registry.DEFAULT_PRESET_ID;
+            pendingFormat = state.matchFormat || match.DEFAULT_MATCH_FORMAT;
             pendingVariant = state.presetOptions?.variant === 'xuezhou' ? 'xuezhou' : 'xuezhan';
+            pendingRiichiRed = state.presetOptions?.redFives !== false;
           }
         }
         applyEventEffects(events);
@@ -489,7 +507,7 @@ export const mahjongGame = {
       const modeModalHtml = modeModalMod.renderModeModal({
         open: ui.modeModalOpen,
         presetId: pendingPresetId,
-        matchFormat: state.matchFormat || match.DEFAULT_MATCH_FORMAT,
+        matchFormat: pendingFormat,
         presets: registry.listPresets(),
         presetOptions: pendingPresetId === 'riichi'
           ? { redFives: pendingRiichiRed }
@@ -501,10 +519,14 @@ export const mahjongGame = {
     }
 
     function openModeModal() {
+      // Snapshot the live mode into a draft. Only 「完成」 commits it.
       pendingPresetId = state.presetId || registry.DEFAULT_PRESET_ID;
+      pendingFormat = state.matchFormat || match.DEFAULT_MATCH_FORMAT;
       pendingVariant = state.presetOptions?.variant === 'xuezhou' ? 'xuezhou' : 'xuezhan';
       pendingRiichiRed = state.presetOptions?.redFives !== false;
       ui.modeModalOpen = true;
+      ui.riichiPopOpen = false;
+      ui.tenpaiPopupOpen = false;
       ui.guideOpen = false;
       ctx.sound.play('tap');
       render();
@@ -512,7 +534,12 @@ export const mahjongGame = {
     }
 
     function closeModeModal() {
+      // 取消 / ✕ / 遮罩 / Esc: throw the draft away and snap back to the live mode.
       ui.modeModalOpen = false;
+      pendingPresetId = state.presetId || registry.DEFAULT_PRESET_ID;
+      pendingFormat = state.matchFormat || match.DEFAULT_MATCH_FORMAT;
+      pendingVariant = state.presetOptions?.variant === 'xuezhou' ? 'xuezhou' : 'xuezhan';
+      pendingRiichiRed = state.presetOptions?.redFives !== false;
       ctx.sound.play('tap');
       render();
     }
@@ -561,7 +588,9 @@ export const mahjongGame = {
       if (target && !redOptionChanged && target.v === 1 && isValidMahjongState(target)) {
         state = JSON.parse(JSON.stringify(target));
         currentPreset = registry.getLoadedPreset(state.presetId || registry.DEFAULT_PRESET_ID);
+        syncHeaderTitle();
         pendingPresetId = presetId;
+        pendingFormat = matchFormat;
         pendingVariant = state.presetOptions?.variant === 'xuezhou' ? 'xuezhou' : 'xuezhan';
         pendingRiichiRed = state.presetOptions?.redFives !== false;
         ui.modeModalOpen = false;
@@ -574,6 +603,7 @@ export const mahjongGame = {
         return;
       }
       pendingVariant = variant || pendingVariant;
+      pendingFormat = matchFormat;
       if (presetId === 'riichi') pendingRiichiRed = redFives;
       ui.modeModalOpen = false;
       runCommand({ type: 'SWITCH_MODE', presetId, matchFormat, presetOptions: options });
@@ -595,6 +625,7 @@ export const mahjongGame = {
       const act = btn.dataset.act;
       if (act === 'toggle-tenpai-pop') {
         ui.tenpaiPopupOpen = !ui.tenpaiPopupOpen;
+        ui.riichiPopOpen = false;
         ui.riichiPickMode = false;
         ui.riichiDiscards = [];
         if (ui.tenpaiPopupOpen) {
@@ -627,6 +658,10 @@ export const mahjongGame = {
         return;
       }
       if (act === 'declare-riichi') {
+        if (ctx.storage?.isConflictLocked?.()) {
+          ctx.toast?.('请先在上方处理多标签页存档冲突', 'warning');
+          return;
+        }
         if (state.phase !== 'playing' || state.currentTurn !== 0 || state.presetId !== 'riichi') return;
         const action = getTurnLegalActions(state).find((a) => a.type === 'RIICHI_DECLARE');
         if (!action) return;
@@ -647,9 +682,18 @@ export const mahjongGame = {
         return;
       }
       if (act === 'riichi-pass') {
+        if (ctx.storage?.isConflictLocked?.()) {
+          ctx.toast?.('请先在上方处理多标签页存档冲突', 'warning');
+          return;
+        }
         if (state.phase !== 'playing' || state.currentTurn !== 0 || state.presetId !== 'riichi') return;
         if (!state.riichiSeats?.[0] || state.drawnTile === null) return;
-        runCommand({ type: 'DISCARD', seat: 0, tile: state.drawnTile });
+        runCommand({
+          type: 'DISCARD',
+          seat: 0,
+          tile: state.drawnTile,
+          red: Boolean(state.drawnTileIsRed),
+        });
         return;
       }
       if (act !== 'restart-round' && ui.restartArmed) {
@@ -680,6 +724,7 @@ export const mahjongGame = {
         return;
       }
 
+      // Draft-only picks: highlight + re-render, never switch/close immediately.
       if (act === 'pick-preset') {
         const presetId = btn.dataset.presetId;
         const meta = registry.getPresetMeta(presetId);
@@ -690,43 +735,66 @@ export const mahjongGame = {
           return;
         }
         pendingPresetId = presetId;
-        if (presetId === 'sichuan') {
-          pendingVariant = state.presetId === 'sichuan'
-            ? (state.presetOptions?.variant === 'xuezhou' ? 'xuezhou' : 'xuezhan')
-            : 'xuezhan';
-        }
-        if (presetId === 'riichi') {
-          pendingRiichiRed = state.presetId === 'riichi' ? state.presetOptions?.redFives !== false : true;
-        }
         ctx.sound.play('tap');
         render();
         return;
       }
 
       if (act === 'pick-sichuan-variant') {
-        const variant = btn.dataset.variant === 'xuezhou' ? 'xuezhou' : 'xuezhan';
-        pendingVariant = variant;
+        pendingVariant = btn.dataset.variant === 'xuezhou' ? 'xuezhou' : 'xuezhan';
         pendingPresetId = 'sichuan';
-        switchMatchMode('sichuan', state.matchFormat || match.DEFAULT_MATCH_FORMAT, { variant });
+        ctx.sound.play('tap');
+        render();
         return;
       }
 
       if (act === 'pick-riichi-red') {
         pendingRiichiRed = btn.dataset.red !== 'false';
         pendingPresetId = 'riichi';
-        switchMatchMode('riichi', state.matchFormat || match.DEFAULT_MATCH_FORMAT, {
-          redFives: pendingRiichiRed,
-        });
+        ctx.sound.play('tap');
+        render();
         return;
       }
 
       if (act === 'pick-format') {
         const format = btn.dataset.format;
         if (!match.isValidMatchFormat(format)) return;
+        pendingFormat = format;
+        ctx.sound.play('tap');
+        render();
+        return;
+      }
+
+      if (act === 'apply-mode-modal') {
+        if (ctx.storage?.isConflictLocked?.()) {
+          ctx.toast?.('请先在上方处理多标签页存档冲突', 'warning');
+          return;
+        }
+        const presetId = pendingPresetId || state.presetId || registry.DEFAULT_PRESET_ID;
+        const format = match.isValidMatchFormat(pendingFormat)
+          ? pendingFormat
+          : (state.matchFormat || match.DEFAULT_MATCH_FORMAT);
         let options = null;
-        if (pendingPresetId === 'sichuan') options = { variant: pendingVariant };
-        else if (pendingPresetId === 'riichi') options = { redFives: pendingRiichiRed };
-        switchMatchMode(pendingPresetId || state.presetId, format, options);
+        if (presetId === 'sichuan') options = { variant: pendingVariant };
+        else if (presetId === 'riichi') options = { redFives: pendingRiichiRed };
+        switchMatchMode(presetId, format, options);
+        return;
+      }
+
+      if (act === 'toggle-riichi-pop') {
+        const canShow = state.presetId === 'riichi' && state.phase !== 'round_over';
+        if (!canShow) return;
+        ui.riichiPopOpen = !ui.riichiPopOpen;
+        ui.tenpaiPopupOpen = false;
+        ctx.sound.play('tap');
+        render();
+        return;
+      }
+
+      if (act === 'close-riichi-pop') {
+        ui.riichiPopOpen = false;
+        ctx.sound.play('tap');
+        render();
         return;
       }
 
@@ -819,7 +887,36 @@ export const mahjongGame = {
         if (state.phase === 'round_over') return;
         const idx = Number(btn.dataset.tileIdx);
         if (!Number.isInteger(idx) || idx < 0 || idx >= state.hands[0].length) return;
+        // Picking a tile dismisses the riichi status bubble.
+        ui.riichiPopOpen = false;
         const isMyTurn = state.phase === 'playing' && state.currentTurn === 0;
+        // 血战已胡家退出：手牌只是展示，不再能动作；点它给出明确提示。
+        if (state.presetId === 'sichuan'
+          && state.presetOptions?.variant !== 'xuezhou'
+          && state.wonSeats?.[0]) {
+          ui.selectedTileIndex = null;
+          ui.tenpaiPopupOpen = false;
+          ui.lastNotice = '你已胡牌退出本局，等待其余家结束';
+          ctx.toast?.('你已胡牌退出本局，等待其余家结束', 'info');
+          render();
+          return;
+        }
+        // CRITICAL-1: 立直后只能摸切刚摸入的那张牌。Hand ids cannot tell red
+        // from normal 5, so guard before the engine throws on an illegal DISCARD.
+        if (isMyTurn
+          && state.presetId === 'riichi'
+          && state.riichiSeats?.[0]
+          && (state.hands[0][idx] !== state.drawnTile
+            || (btn.dataset.red !== undefined && (btn.dataset.red === 'true') !== Boolean(state.drawnTileIsRed)))) {
+          ui.selectedTileIndex = null;
+          ui.tenpaiPopupOpen = false;
+          ui.pendingShake.tileIdx = idx;
+          ui.lastNotice = '立直后只能摸切刚摸入的牌';
+          ctx.sound.play('mj_alert');
+          ctx.toast?.('立直后只能摸切刚摸入的牌', 'info');
+          render();
+          return;
+        }
         if (ui.riichiPickMode) {
           const tile = state.hands[0][idx];
           if (!isMyTurn || !ui.riichiDiscards.includes(tile)) {
@@ -914,6 +1011,11 @@ export const mahjongGame = {
         if (state.phase !== 'playing' || state.currentTurn !== 0 || ui.selectedTileIndex === null) return;
         const tile = state.hands[0][ui.selectedTileIndex];
         if (tile !== undefined) {
+          if (state.presetId === 'riichi' && state.riichiSeats?.[0]) {
+            if (tile !== state.drawnTile) return;
+            runCommand({ type: 'DISCARD', seat: 0, tile, red: Boolean(state.drawnTileIsRed) });
+            return;
+          }
           runCommand({ type: 'DISCARD', seat: 0, tile });
         }
         return;
@@ -1017,6 +1119,8 @@ export const mahjongGame = {
 
     function onKeyDown(ev) {
       if (ev?.key !== 'Escape') return;
+      // Shell settings drawer owns Escape while open; never swallow it here.
+      if (globalThis.document?.querySelector?.('.spa-drawer:not([hidden])')) return;
       if (ui.modeModalOpen) {
         ev.stopImmediatePropagation?.();
         ev.stopPropagation?.();
@@ -1025,6 +1129,12 @@ export const mahjongGame = {
         ev.stopImmediatePropagation?.();
         ev.stopPropagation?.();
         ui.guideOpen = false;
+        ctx.sound.play('tap');
+        render();
+      } else if (ui.riichiPopOpen) {
+        ev.stopImmediatePropagation?.();
+        ev.stopPropagation?.();
+        ui.riichiPopOpen = false;
         ctx.sound.play('tap');
         render();
       } else if (
@@ -1043,6 +1153,7 @@ export const mahjongGame = {
         ui.gangPickerOpen = false;
         ui.riichiPickMode = false;
         ui.riichiDiscards = [];
+        ui.riichiPopOpen = false;
         ui.selectedTileIndex = null;
         ctx.sound.play('tap');
         render();

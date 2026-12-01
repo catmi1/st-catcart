@@ -216,11 +216,24 @@ function nowMs() {
 }
 
 /**
+ * Discard fan bonus: the potential LEFT AFTER the discard minus the potential
+ * before it. Higher remaining potential is always better (positive delta).
+ * This applies to both 四川 and 国标; the old guobiao branch had the sign
+ * reversed and actively preferred discards that destroyed fan shape.
+ */
+export function computeFanBonus(presetId, afterCounts, myMelds, basePotential) {
+  const after = presetId === 'sichuan'
+    ? sichuanPotential(afterCounts, myMelds)
+    : guobiaoPotential(afterCounts, myMelds);
+  return after - basePotential;
+}
+
+/**
  * Cheap (sub-millisecond) guobiao potential score. It does not attempt a full
  * fan calculation: it only nudges the AI toward keeping one-suit, triplet,
  * seven-pair, dragon/wind and all-simple structures under the 20ms cap.
  */
-function guobiaoPotential(counts, myMelds) {
+export function guobiaoPotential(counts, myMelds) {
   let score = 0;
   const suitTotals = [0, 0, 0];
   let honors = 0;
@@ -436,9 +449,7 @@ export function chooseTurnAction(
     const sh = shantenFor(preset, handCounts, openCount);
     const suitBonus = preset.aiPolicy?.missingSuitBonus ? suitDistributionBonus(handCounts, myMelds) : 0;
     const fanBonus = fanAware
-      ? (preset.id === 'sichuan'
-        ? potentialFor(handCounts) - basePotential
-        : basePotential - guobiaoPotential(handCounts, myMelds))
+      ? computeFanBonus(preset.id, handCounts, myMelds, basePotential)
       : 0;
     handCounts[act.tile] += 1;
     candidates.push({

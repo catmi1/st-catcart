@@ -735,6 +735,11 @@ export function mount(host) {
         sound,
         toast: showToast,
         getPrefs: () => storage.getPrefs(),
+        setHeaderTitle: (text) => {
+          if (activeGameId === gameId && typeof text === 'string' && text.trim()) {
+            titleEl.textContent = text;
+          }
+        },
         setLandscape: (enabled) => {
           storage.updatePrefs({ mahjongLandscape: Boolean(enabled) });
           return applyLandscapeMode();

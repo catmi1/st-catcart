@@ -71,7 +71,7 @@ export function getRoundLabel(progress) {
 }
 
 export function getHonbaLabel(honba) {
-  return honba > 0 ? `${honba}本场` : '';
+  return honba > 0 ? `${honba}本` : '';
 }
 
 export function getMatchFormatLabel(matchFormat) {
@@ -86,13 +86,17 @@ export function getMatchRestartLabel(matchFormat) {
 
 /**
  * Compact mode capsule text: `大众·无尽`, `大众·东2(1本场)`, `大众·南4`.
+ * Sichuan collapses into a 3-character prefix so 360px portrait keeps the
+ * right-most 听 toggle visible: 川血战 / 川血流.
  */
-export function formatMatchBadge(shortName, matchFormat, progress) {
-  const name = shortName || '大众';
+export function formatMatchBadge(shortName, matchFormat, progress, { variant = null } = {}) {
+  let name = shortName || '大众';
+  if (name === '四川') name = variant === 'xuezhou' ? '川血流' : '川血战';
   if (matchFormat === 'endless') return `${name}·无尽`;
   const p = progress || createMatchProgress({ matchFormat });
   const honba = getHonbaLabel(p.honba);
-  return `${name}·${getRoundLabel(p)}${honba ? `(${honba})` : ''}`;
+  // Honba is abbreviated (1本, not 1本场) so the 360px top bar keeps 听:开 visible.
+  return `${name}·${getRoundLabel(p)}${honba ? `·${honba}` : ''}`;
 }
 
 /**

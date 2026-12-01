@@ -54,8 +54,13 @@ const C_GREEN = '#198754';
 const C_RED = '#d6333f';
 const C_BLUE = '#1d4ed8';
 const C_INK = '#1e2433';
+// Real Japanese red-five lacquer: whole face printed in vermilion, with a soft
+// warm border. No sticker gem in the corner.
+const C_RED_FIVE = '#dc2626';
+const C_RED_FIVE_BORDER = '#e5989b';
+const C_RED_FIVE_DETAIL = '#fecdd3';
 
-function bambooStick(x, y, h, color, w = 5.4) {
+function bambooStick(x, y, h, color, w = 5.4, detail = '#fdfbf4') {
   const hw = w / 2;
   const nw = hw * 0.62;
   const y1 = y + h * 0.16;
@@ -80,13 +85,13 @@ function bambooStick(x, y, h, color, w = 5.4) {
     `C${(x - hw).toFixed(1)} ${(y + h * 0.07).toFixed(1)} ${(x - hw * 0.8).toFixed(1)} ${y.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}Z`;
   return (
     `<path d="${d}" fill="${color}"/>` +
-    `<line x1="${x.toFixed(1)}" y1="${(y + 2).toFixed(1)}" x2="${x.toFixed(1)}" y2="${(y6 - 2).toFixed(1)}" stroke="#fdfbf4" stroke-width="${w >= 5.8 ? 1.1 : 0.95}" stroke-linecap="round"/>` +
-    `<line x1="${(x - nw * 0.72).toFixed(1)}" y1="${y2.toFixed(1)}" x2="${(x + nw * 0.72).toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#fdfbf4" stroke-width="0.65" opacity="0.65"/>` +
-    `<line x1="${(x - nw * 0.72).toFixed(1)}" y1="${y4.toFixed(1)}" x2="${(x + nw * 0.72).toFixed(1)}" y2="${y4.toFixed(1)}" stroke="#fdfbf4" stroke-width="0.65" opacity="0.65"/>`
+    `<line x1="${x.toFixed(1)}" y1="${(y + 2).toFixed(1)}" x2="${x.toFixed(1)}" y2="${(y6 - 2).toFixed(1)}" stroke="${detail}" stroke-width="${w >= 5.8 ? 1.1 : 0.95}" stroke-linecap="round"/>` +
+    `<line x1="${(x - nw * 0.72).toFixed(1)}" y1="${y2.toFixed(1)}" x2="${(x + nw * 0.72).toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${detail}" stroke-width="0.65" opacity="0.65"/>` +
+    `<line x1="${(x - nw * 0.72).toFixed(1)}" y1="${y4.toFixed(1)}" x2="${(x + nw * 0.72).toFixed(1)}" y2="${y4.toFixed(1)}" stroke="${detail}" stroke-width="0.65" opacity="0.65"/>`
   );
 }
 
-function bambooChain(points, color, w = 4.3) {
+function bambooChain(points, color, w = 4.3, detail = '#fdfbf4') {
   let out = '';
   for (let i = 0; i < points.length - 1; i += 1) {
     const [x1, y1] = points[i];
@@ -97,12 +102,12 @@ function bambooChain(points, color, w = 4.3) {
     const mx = (x1 + x2) / 2;
     const my = (y1 + y2) / 2;
     const deg = (Math.atan2(dy, dx) * 180) / Math.PI - 90;
-    out += `<g transform="rotate(${deg.toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)})">${bambooStick(mx, my - len / 2, len, color, w)}</g>`;
+    out += `<g transform="rotate(${deg.toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)})">${bambooStick(mx, my - len / 2, len, color, w, detail)}</g>`;
   }
   return out;
 }
 
-function renderTiaoArt(rank) {
+function renderTiaoArt(rank, isRedFive = false) {
   if (rank === 1) {
     // Perched traditional Yaoji bird emblem for 1-Tiao (幺鸡)
     return (
@@ -120,13 +125,15 @@ function renderTiaoArt(rank) {
   }
   if (rank === 8) {
     // Classic 8-Tiao silhouette: vertical outer bamboo stalks + angled inner W / inverted W
+    const c = isRedFive ? C_RED_FIVE : C_GREEN;
+    const detail = isRedFive ? C_RED_FIVE_DETAIL : '#fdfbf4';
     return (
-      bambooChain([[13.1, 11.6], [13.1, 25.4]], C_GREEN, 4.4) +
-      bambooChain([[13.6, 24.1], [22.0, 14.0], [30.4, 24.1]], C_GREEN, 4.2) +
-      bambooChain([[30.9, 11.6], [30.9, 25.4]], C_GREEN, 4.4) +
-      bambooChain([[13.1, 31.4], [13.1, 45.2]], C_GREEN, 4.4) +
-      bambooChain([[13.6, 32.7], [22.0, 42.8], [30.4, 32.7]], C_GREEN, 4.2) +
-      bambooChain([[30.9, 31.4], [30.9, 45.2]], C_GREEN, 4.4)
+      bambooChain([[13.1, 11.6], [13.1, 25.4]], c, 4.4, detail) +
+      bambooChain([[13.6, 24.1], [22.0, 14.0], [30.4, 24.1]], c, 4.2, detail) +
+      bambooChain([[30.9, 11.6], [30.9, 25.4]], c, 4.4, detail) +
+      bambooChain([[13.1, 31.4], [13.1, 45.2]], c, 4.4, detail) +
+      bambooChain([[13.6, 32.7], [22.0, 42.8], [30.4, 32.7]], c, 4.2, detail) +
+      bambooChain([[30.9, 31.4], [30.9, 45.2]], c, 4.4, detail)
     );
   }
   const layouts = {
@@ -181,7 +188,11 @@ function renderTiaoArt(rank) {
       [31.0, 36.0, 11.4, C_GREEN, 4.9],
     ],
   };
-  return (layouts[rank] || []).map(([x, y, h, c, w]) => bambooStick(x, y, h, c, w)).join('');
+  return (layouts[rank] || [])
+    .map(([x, y, h, c, w]) =>
+      bambooStick(x, y, h, isRedFive ? C_RED_FIVE : c, w, isRedFive ? C_RED_FIVE_DETAIL : '#fdfbf4'),
+    )
+    .join('');
 }
 
 function tongPip(cx, cy, r, color) {
@@ -192,7 +203,7 @@ function tongPip(cx, cy, r, color) {
   );
 }
 
-function renderTongArt(rank) {
+function renderTongArt(rank, isRedFive = false) {
   if (rank === 1) {
     // Classic multi-ring flower 1-Tong (大饼)
     return (
@@ -264,7 +275,9 @@ function renderTongArt(rank) {
       [31, 42.5, 4.2, C_GREEN],
     ],
   };
-  return (layouts[rank] || []).map(([x, y, r, c]) => tongPip(x, y, r, c)).join('');
+  return (layouts[rank] || [])
+    .map(([x, y, r, c]) => tongPip(x, y, r, isRedFive ? C_RED_FIVE : c))
+    .join('');
 }
 
 
@@ -370,23 +383,24 @@ function renderFlowerFaceContent(tileId) {
   );
 }
 
-function renderTileFaceContent(tileId) {
+function renderTileFaceContent(tileId, isRedFive = false) {
   const suit = tileSuit(tileId);
   const rank = tileRank(tileId);
 
   if (suit === SUIT_WAN) {
+    // Red 5W: both 五 and 萬 brush strokes turn vermilion.
     return (
-      renderBrushPath(CN_NUM[rank], 22.0, rank === 1 ? 22.0 : 19.4, 17.5, C_INK, 1.3) +
-      renderBrushPath('萬', 22.0, 36.8, 19.2, C_RED, 1.2)
+      renderBrushPath(CN_NUM[rank], 22.0, rank === 1 ? 22.0 : 19.4, 17.5, isRedFive ? C_RED_FIVE : C_INK, 1.3) +
+      renderBrushPath('萬', 22.0, 36.8, 19.2, isRedFive ? C_RED_FIVE : C_RED, 1.2)
     );
   }
 
   if (suit === SUIT_TIAO) {
-    return renderTiaoArt(rank);
+    return renderTiaoArt(rank, isRedFive);
   }
 
   if (suit === SUIT_TONG) {
-    return renderTongArt(rank);
+    return renderTongArt(rank, isRedFive);
   }
 
   // Honor tiles: 27..30 winds, 31 中, 32 发, 33 白
@@ -410,23 +424,11 @@ export function renderTileSvg(tileId, { size = 'hand', ariaLabel, red = false } 
   const isRedFive = Boolean(red) && isNumberTile(safeId) && tileRank(safeId) === 5;
   const label = (ariaLabel || tileName(safeId)) + (isRedFive ? '（赤五）' : '');
   const cls = `spa-mj-tile-svg spa-mj-tile-svg-${size}${flower ? ' spa-mj-tile-svg-flower' : ''}${isRedFive ? ' spa-mj-tile-svg-red' : ''}`;
-  // 赤五: keep the classic face, add a ruby gem so it reads instantly at 360px.
-  const redArt = isRedFive
-    ? `<g class="spa-mj-red-gem">` +
-      `<circle cx="35.2" cy="10.2" r="6.2" fill="url(#spa-mj-red-gem-grad)" stroke="#8e1020" stroke-width="0.8"/>` +
-      `<path d="M31.8 10.2 L33.6 8.4 L37 10.2 L33.6 12 Z" fill="#fff2f4" opacity="0.9"/>` +
-      `</g>`
-    : '';
-  const defs = isRedFive
-    ? `<defs><radialGradient id="spa-mj-red-gem-grad" cx="35%" cy="28%" r="78%"><stop offset="0" stop-color="#ff8a96"/><stop offset="0.55" stop-color="#dc2438"/><stop offset="1" stop-color="#8e1020"/></radialGradient></defs>`
-    : '';
   return (
     `<svg class="${cls}" viewBox="0 0 44 60" role="img" aria-label="${label}" focusable="false">` +
-    defs +
     `<rect x="1" y="1" width="42" height="58" rx="6" fill="#d9cfb8"/>` +
-    `<rect x="1.5" y="1.5" width="41" height="53.5" rx="5.5" fill="#fdfbf4" stroke="${isRedFive ? '#e3a6ad' : '#cfc4ac'}" stroke-width="1"/>` +
-    (flower ? renderFlowerFaceContent(safeId) : renderTileFaceContent(safeId)) +
-    redArt +
+    `<rect x="1.5" y="1.5" width="41" height="53.5" rx="5.5" fill="#fdfbf4" stroke="${isRedFive ? C_RED_FIVE_BORDER : '#cfc4ac'}" stroke-width="1"/>` +
+    (flower ? renderFlowerFaceContent(safeId) : renderTileFaceContent(safeId, isRedFive)) +
     `</svg>`
   );
 }

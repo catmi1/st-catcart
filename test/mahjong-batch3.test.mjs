@@ -28,7 +28,7 @@ import {
   normalizeMahjongSave,
   isValidMahjongSave,
 } from '../games/mahjong/core/engine.js';
-import { createMatchProgress } from '../games/mahjong/core/match.js';
+import { createMatchProgress, formatMatchBadge } from '../games/mahjong/core/match.js';
 import {
   preset,
   scoreWin,
@@ -969,6 +969,7 @@ test('Batch3 mode modal: Sichuan exposes both variants; table renders dingque/wo
     presetOptions: { variant: 'xuezhan' },
   });
   assert.ok(html.includes('data-role="mode-variant-section"'));
+  assert.ok(html.includes('data-act="apply-mode-modal"'), '完成 must commit the draft');
   assert.ok(html.includes('data-variant="xuezhan"'));
   assert.ok(html.includes('data-variant="xuezhou"'));
   assert.ok(html.includes('血战到底'));
@@ -981,6 +982,20 @@ test('Batch3 mode modal: Sichuan exposes both variants; table renders dingque/wo
     false,
   );
   assert.deepEqual(SICHUAN_VARIANT_OPTIONS.map((v) => v.id), ['xuezhan', 'xuezhou']);
+  assert.equal(formatMatchBadge('四川', 'endless', null, { variant: 'xuezhan' }), '川血战·无尽');
+  assert.equal(formatMatchBadge('四川', 'endless', null, { variant: 'xuezhou' }), '川血流·无尽');
+  const eastBadge = createMatchProgress({ matchFormat: 'east', dealer: 0 });
+  assert.equal(formatMatchBadge('四川', 'east', eastBadge, { variant: 'xuezhan' }), '川血战·东1');
+  const honbaBadge = { ...eastBadge, honba: 1 };
+  assert.equal(
+    formatMatchBadge('四川', 'east', honbaBadge, { variant: 'xuezhou' }),
+    '川血流·东1·1本',
+    '360px badge uses the 1本 shorthand, not 1本场',
+  );
+  assert.ok(
+    formatMatchBadge('四川', 'east', honbaBadge, { variant: 'xuezhou' }).length <= 9,
+    'widest mode capsule stays within the 9-character header budget',
+  );
 
   const initial = createInitialMahjongState({ seed: 11, presetId: 'sichuan' });
   const bridge = {
@@ -998,6 +1013,24 @@ test('Batch3 mode modal: Sichuan exposes both variants; table renders dingque/wo
   assert.ok(root.innerHTML.includes('data-role="dingque-bar"'));
   assert.equal((root.innerHTML.match(/data-act="pick-dingque"/g) || []).length, 3);
   assert.ok(root.innerHTML.includes('spa-mj-dingque-recommended'));
+
+  // 定缺 is a full-width head overlay: never dim-and-render 你 庄·东 underneath,
+  // never wrap/crop the 缺万/缺条/缺筒 row at 360px.
+  const dingqueHead = table.renderHeadOverlay(new Map(), [], null, [], null);
+  assert.equal(dingqueHead.coverFullHead, true);
+  assert.ok(dingqueHead.overlayHtml.includes('data-role="dingque-bar"'));
+  for (const label of ['缺万', '缺条', '缺筒']) {
+    assert.ok(dingqueHead.overlayHtml.includes(label), `missing ${label} button`);
+  }
+  const mjCss = fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
+  const dingqueRule = mjCss.match(/^\.spa-mj-dingque-bar\s*\{[^}]*\}/m)?.[0] || '';
+  assert.match(dingqueRule, /background:\s*var\(--spa-surface\)/);
+  assert.match(dingqueRule, /flex-wrap:\s*nowrap/);
+  assert.equal(dingqueRule.includes('transparent'), false, '定缺 bar must be 100% opaque');
+  assert.equal(dingqueRule.includes('color-mix'), false, '定缺 bar must not use a translucent wash');
+  assert.match(mjCss, /\.spa-mj-dingque-choices\s*\{[^}]*flex-wrap:\s*nowrap/);
+  assert.match(mjCss, /\.spa-mj-landscape \.spa-mj-dingque-bar\s*\{[^}]*inset:\s*-5px -3px/);
+  assert.match(mjCss, /\.spa-mj-landscape \.spa-mj-dingque-btn\s*\{[^}]*min-height:\s*26px/);
 
   const lockedState = makeSichuanState({
     hands: [
@@ -1054,6 +1087,7 @@ test('Batch3 controller: mount dingque choice, switch to 血流成河 slot, and 
     const start = createInitialMahjongState({ seed: 9, presetId: 'sichuan' });
     let saved = createMahjongSaveContainer(start);
     const toasts = [];
+    const headerTitles = [];
     const ctx = {
       container: env.container,
       scheduler,
@@ -1064,9 +1098,12 @@ test('Batch3 controller: mount dingque choice, switch to 血流成河 slot, and 
       },
       toast: (msg) => toasts.push(msg),
       getPrefs: () => ({}),
+      setHeaderTitle: (text) => headerTitles.push(text),
     };
     const inst = mahjongGame.mount(ctx);
     const root = env.container.children[0];
+    assert.equal(headerTitles.at(-1), '🌶️ 四川麻将', 'shell title follows the active preset');
+    assert.ok(root.innerHTML.includes('川血战·无尽'));
     assert.ok(root.innerHTML.includes('data-role="dingque-bar"'));
     root.clickButton({ act: 'pick-dingque', suit: 1 });
     assert.equal(saved.slots['sichuan:xuezhan:endless'].dingqueSuits[0], 1);
@@ -1077,9 +1114,17 @@ test('Batch3 controller: mount dingque choice, switch to 血流成河 slot, and 
     root.clickButton({ act: 'open-mode-modal' });
     root.clickButton({ act: 'pick-preset', presetId: 'sichuan' });
     root.clickButton({ act: 'pick-sichuan-variant', variant: 'xuezhou' });
+    assert.equal(saved.activeKey, 'sichuan:xuezhan:endless', 'variant pick must only edit the draft');
+    assert.ok(root.innerHTML.includes('data-role="mode-modal"'));
+    assert.match(
+      root.innerHTML,
+      /class="[^"]*spa-mj-format-card-active"[^>]*data-variant="xuezhou"/,
+    );
+    root.clickButton({ act: 'apply-mode-modal' });
     assert.equal(saved.activeKey, 'sichuan:xuezhou:endless');
     assert.equal(saved.slots['sichuan:xuezhou:endless'].presetOptions.variant, 'xuezhou');
-    assert.ok(root.innerHTML.includes('血流成河'));
+    assert.ok(root.innerHTML.includes('川血流·无尽'));
+    assert.equal(headerTitles.at(-1), '🌶️ 四川麻将');
 
     inst.unmount();
     assert.equal(scheduler.pendingCount(), 0);
@@ -1165,4 +1210,58 @@ test('Batch3 局序: 川麻东风战首胡跨座只推进一位，不跳局也�
   assert.equal(nextRound.dealer, 2, '实际下局庄家仍是首胡者');
   assert.equal(nextRound.matchProgress.dealerIndex, 1, '局序不被 START_NEXT_ROUND 二次改写');
   assert.equal(isValidMahjongState(nextRound), true);
+});
+
+test('Batch3 MEDIUM-4: a 血战 winner who already left no longer shows 听口 and gets an exit notice', () => {
+  const prior = makeSyntheticWinRecord(0, { winTile: 0, totalWon: 2 });
+  const st = makeSichuanState({
+    hands: [tilesFromCodes(TENPAI_5B), null, null, null],
+    dingqueSuits: [0, 0, 0, 0],
+    currentTurn: 1,
+    wonSeats: [true, false, false, false],
+    records: [prior],
+    archived: [0],
+  });
+  assert.equal(isValidMahjongState(st), true, 'winner-left fixture must be a valid 血战 state');
+
+  const env = createFakeMjDom();
+  const clock = createFakeClock();
+  const scheduler = createScheduler({
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  try {
+    let saved = createMahjongSaveContainer(st);
+    const toasts = [];
+    const ctx = {
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(saved)),
+        setGameData: (_id, data) => { saved = JSON.parse(JSON.stringify(data)); },
+      },
+      toast: (msg) => toasts.push(String(msg)),
+      getPrefs: () => ({}),
+    };
+    const inst = mahjongGame.mount(ctx);
+    const root = env.container.children[0];
+    assert.equal(root.innerHTML.includes('听·'), false, 'a left winner must not advertise 听·N口');
+    assert.equal(root.innerHTML.includes('data-act="toggle-tenpai-pop"'), false);
+    assert.ok(root.innerHTML.includes('data-role="won-badge"'), '已胡 badge stays visible');
+
+    const before = saved.slots[saved.activeKey].discardSeq;
+    root.clickButton({ act: 'tile-tap', tileIdx: '0', tileId: String(st.hands[0][0]) });
+    assert.equal(saved.slots[saved.activeKey].discardSeq, before, 'tapping a hand tile writes nothing');
+    assert.ok(
+      toasts.some((t) => t.includes('你已胡牌退出本局，等待其余家结束')),
+      'player gets the correct waiting-for-others notice',
+    );
+    assert.ok(root.innerHTML.includes('你已胡牌退出本局，等待其余家结束'));
+    inst.unmount();
+    assert.equal(scheduler.pendingCount(), 0);
+  } finally {
+    env.restore();
+  }
 });

@@ -1920,8 +1920,8 @@ test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band
     assert.match(css, /--spa-seat-3:\s*#ef4444/);
     assert.match(css, /\.spa-mj-hand-row\s*\{[^}]*justify-content:\s*flex-start/);
     assert.match(css, /\.spa-mj-top-overlays\s*\{[^}]*inset:\s*0/);
-    assert.match(css, /\.spa-mj-player-head-wrap\s*>\s*\.spa-mj-tenpai-pop,\s*\.spa-mj-head-combo\s*\{[^}]*inset:\s*-3px -2px/);
-    assert.match(css, /\.spa-mj-player-head-wrap\s*>\s*\.spa-mj-tenpai-pop\s*\{[^}]*width:\s*auto;\s*height:\s*auto/);
+    assert.match(css, /\.spa-mj-player-head-wrap\s*>\s*\.spa-mj-tenpai-pop,[\s\S]*?\.spa-mj-player-head-wrap\s*>\s*\.spa-mj-riichi-status-pop\s*\{[^}]*bottom:\s*0;[^}]*min-height:\s*100%;[^}]*height:\s*auto/);
+    assert.match(css, /\.spa-mj-head-combo\s*\{[^}]*bottom:\s*0;[^}]*min-height:\s*100%;[^}]*height:\s*auto/);
     assert.match(css, /\.spa-mj-left-handed\s+\.spa-mj-head-combo\s*\{[^}]*flex-direction:\s*row-reverse/);
     assert.match(css, /\.spa-mj-action-wrap\s*\{[^}]*inset:\s*-3px -2px;[^}]*overflow:\s*hidden/);
     assert.match(css, /\.spa-mj-subpicker\s*\{[^}]*flex-wrap:\s*nowrap/);

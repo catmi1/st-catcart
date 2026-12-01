@@ -56,11 +56,17 @@ import {
   isPresetReady,
 } from '../games/mahjong/presets/registry.js';
 import { renderTileSvg } from '../games/mahjong/svg-tiles.js';
-import { createTableRenderer } from '../games/mahjong/ui/table.js';
+import { createTableRenderer, buildPublicVisibleCounts, buildPlayerVisibleCounts } from '../games/mahjong/ui/table.js';
 import { createModalsRenderer } from '../games/mahjong/ui/modals.js';
 import { mahjongGame } from '../games/mahjong/index.js';
 import { createScheduler } from '../shell/scheduler.js';
-import { createRedactedView, chooseTurnAction, chooseReactionAction } from '../games/mahjong/ai.js';
+import {
+  createRedactedView,
+  chooseTurnAction,
+  chooseReactionAction,
+  guobiaoPotential,
+  computeFanBonus,
+} from '../games/mahjong/ai.js';
 
 // ---------------------------------------------------------------------------
 // Fixtures / helpers
@@ -1050,6 +1056,7 @@ test('Batch2 UI: mode switch to 国标·东风战, flower badges, 81-fan grouped
     root.clickButton({ act: 'open-mode-modal' });
     root.clickButton({ act: 'pick-preset', presetId: 'guobiao' });
     root.clickButton({ act: 'pick-format', format: 'east' });
+    root.clickButton({ act: 'apply-mode-modal' });
 
     assert.equal(saved.activeKey, 'guobiao:east');
     assert.deepEqual(saved.slots['guobiao:east'].scores, [200, 200, 200, 200]);
@@ -1166,6 +1173,7 @@ test('Batch2 guide tutorial: dual 番型速查/新手教程 tabs, guobiao SVG ex
     root.clickButton({ act: 'open-mode-modal' });
     root.clickButton({ act: 'pick-preset', presetId: 'guobiao' });
     root.clickButton({ act: 'pick-format', format: 'east' });
+    root.clickButton({ act: 'apply-mode-modal' });
     root.clickButton({ act: 'toggle-guide' });
 
     assert.ok(root.innerHTML.includes('data-role="pattern-guide"'));
@@ -1290,6 +1298,7 @@ test('Batch2 onboarding: switching to guobiao shows its own 8-fan quick tips and
     root.clickButton({ act: 'open-mode-modal' });
     root.clickButton({ act: 'pick-preset', presetId: 'guobiao' });
     root.clickButton({ act: 'pick-format', format: 'east' });
+    root.clickButton({ act: 'apply-mode-modal' });
 
     assert.ok(root.innerHTML.includes('data-role="onboarding-guide"'));
     assert.ok(root.innerHTML.includes('data-preset-id="guobiao"'));
@@ -1632,4 +1641,73 @@ test('Batch2 C: supersedes cascades suppress 断幺/无字/大于五/小于五/�
   });
   assert.ok(openAll);
   assert.ok(ids(openAll).includes('quanqiuren'));
+});
+
+test('Batch2 MEDIUM-2/LOW-3: 和绝张 sees only public tiles, and guobiao fanBonus keeps remaining potential', () => {
+  const st = createInitialMahjongState({ seed: 42, presetId: 'guobiao' });
+  // 13-tile tenpai on 5B, holding THREE concealed 5W. Those three copies must
+  // never be treated as visible table tiles when scoring 和绝张.
+  st.hands[0] = tilesFromCodes('1W 2W 3W 5W 5W 5W 7W 8W 9W 1T 2T 3T 5B');
+  st.currentTurn = 1;
+  st.drawnTile = null;
+  st.discards = [];
+  st.melds = [[], [], [], []];
+  st.flowers = [[], [], [], []];
+
+  const publicCounts = buildPublicVisibleCounts(st);
+  const playerCounts = buildPlayerVisibleCounts(st);
+  assert.equal(publicCounts[4] || 0, 0, 'own three 5W are not publicly visible');
+  assert.equal(playerCounts[4], 3, '余N still counts the player hand from their own view');
+
+  const seen = [];
+  const spyPreset = {
+    ...preset,
+    canWin(hand, melds, ctx) {
+      seen.push(ctx?.visibleCounts);
+      return preset.canWin(hand, melds, ctx);
+    },
+  };
+  const ui = {
+    selectedTileIndex: null,
+    chiPickerOpen: false,
+    gangPickerOpen: false,
+    guideOpen: false,
+    tenpaiPopupOpen: false,
+    offTurnHintText: '',
+    restartArmed: false,
+    resetArmed: false,
+    pendingShake: { rx: false, wait: false, tileIdx: null },
+    lastNotice: '',
+  };
+  const root = {
+    _html: '',
+    parentNode: null,
+    classList: { add() {}, remove() {} },
+    set innerHTML(v) { this._html = String(v); },
+    get innerHTML() { return this._html; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+  };
+  createTableRenderer({
+    getState: () => st,
+    getUi: () => ui,
+    getPrefs: () => ({}),
+    getTurnLegalActions: () => [],
+    getModeLabel: () => '国标·无尽',
+    getPreset: () => spyPreset,
+    isGuideDismissed: () => true,
+  }).renderRoot(root, {});
+  assert.ok(seen.length > 0, 'guobiao canWin must be probed for waits');
+  assert.ok(
+    seen.every((counts) => (counts?.[4] || 0) === 0),
+    'canWin must receive public visible counts, never hands[0]',
+  );
+
+  const baseCounts = countsFromTiles(tilesFromCodes('2W 3W 4W 5W 6W 7W 8W 东'));
+  const afterCounts = countsFromTiles(tilesFromCodes('2W 3W 4W 5W 6W 7W 8W'));
+  const basePotential = guobiaoPotential(baseCounts, []);
+  const delta = computeFanBonus('guobiao', afterCounts, [], basePotential);
+  assert.equal(basePotential, 0);
+  assert.equal(delta, 2, 'discarding the lone honor unlocks 无字/断幺 potential');
+  assert.ok(delta > 0, 'fanBonus is remaining potential minus base (positive is better)');
 });

@@ -1,7 +1,8 @@
 /**
- * Mode picker modal: preset (玩法) and match format (局制) in two independent
- * blocks. Placeholder presets are shown with a "开发中" badge and never crash;
- * tapping one surfaces a friendly "即将上线" toast.
+ * Mode picker modal: preset (玩法), variant / red-five options and match format
+ * (局制) as a DRAFT. Every pick only changes the highlighted draft and re-renders;
+ * nothing is committed until the player taps 「完成」(apply-mode-modal). The
+ * backdrop / ✕ / 取消 / Escape discard the draft and close the sheet.
  */
 
 export const MATCH_FORMAT_OPTIONS = [
@@ -179,12 +180,12 @@ export function renderModeModal({
           <section class="spa-mj-mode-section" data-role="mode-format-section" aria-label="局制选择">
             <div class="spa-mj-mode-sec-title">局制选择</div>
             <div class="spa-mj-mode-grid spa-mj-mode-grid-format">${formatCards}</div>
-            <div class="spa-mj-mode-hint">切换玩法/局制会读取该组合的独立存档；首次进入从东1开赛。</div>
+            <div class="spa-mj-mode-hint">先选好玩法/局制，点「完成」才生效并读取该组合的独立存档；首次进入从东1开赛。</div>
           </section>
         </div>
         <div class="spa-mj-mode-foot">
           <button type="button" class="spa-btn spa-btn-sm" data-act="close-mode-modal">取消</button>
-          <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-act="close-mode-modal">完成</button>
+          <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-act="apply-mode-modal">完成</button>
         </div>
       </div>
     </div>

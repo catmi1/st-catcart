@@ -98,6 +98,10 @@ export function getAiDelayMs(speed) {
   return AI_SPEED_MS[speed] ?? AI_SPEED_MS.normal;
 }
 
+/**
+ * Remaining-wait counter for the player: includes the player's own hand so
+ * `余N` reflects what is still unseen to the player.
+ */
 export function buildPlayerVisibleCounts(state) {
   const view = createRedactedView(state, 0);
   const visible = countsFromTiles(view.hand);
@@ -107,6 +111,22 @@ export function buildPlayerVisibleCounts(state) {
   for (let s = 0; s < 4; s += 1) {
     for (const m of view.melds[s]) {
       if (m.concealed) continue;
+      for (const t of m.tiles) visible[t] += 1;
+    }
+  }
+  return visible;
+}
+
+/**
+ * Publicly visible tiles only: all discards + every exposed meld. The player's
+ * concealed hand is deliberately excluded so 国标「和绝张」 never counts the
+ * player's own three copies as table-visible when scoring a win on the 4th.
+ */
+export function buildPublicVisibleCounts(state) {
+  const visible = countsFromTiles((state.discards || []).map((d) => d.tile));
+  for (let s = 0; s < 4; s += 1) {
+    for (const m of state.melds?.[s] || []) {
+      if (m.type === 'an_gang' || m.concealed) continue;
       for (const t of m.tiles) visible[t] += 1;
     }
   }
@@ -202,9 +222,16 @@ export function createTableRenderer(bridge) {
     `;
   }
 
-  function renderRiichiNotice() {
+  /**
+   * Riichi status bubble. It is NOT part of the top bar: the caller mounts it
+   * inside `.spa-mj-player-head-wrap`, always with a solid surface and a ✕ so
+   * the status never blocks 重开/横屏/番型/速/听 again.
+   */
+  function renderRiichiPopover() {
     const status = riichiStatusFor(0);
     if (!status) return '';
+    const closeBtn =
+      '<button type="button" class="spa-mj-pop-close" data-act="close-riichi-pop" aria-label="关闭日麻状态提示">✕</button>';
     if (status.furiten) {
       const types = status.furitenTypes || [];
       const labels = types
@@ -214,6 +241,7 @@ export function createTableRenderer(bridge) {
         <div class="spa-mj-pop spa-mj-riichi-status-pop spa-mj-furiten-pop" data-role="riichi-furiten">
           <span class="spa-mj-furiten-badge">振听(仅自摸)</span>
           <span class="spa-mj-riichi-status-text">${escapeHtml(labels || '振听')}：不能点炮胡/抢杠胡，只能自摸；宝牌不算役。</span>
+          ${closeBtn}
         </div>
       `;
     }
@@ -222,6 +250,7 @@ export function createTableRenderer(bridge) {
         <div class="spa-mj-pop spa-mj-riichi-status-pop spa-mj-noyaku-pop" data-role="riichi-no-yaku">
           <span class="spa-mj-no-yaku-badge">无役</span>
           <span class="spa-mj-riichi-status-text">这副听牌没有真役，胡牌按钮不会亮！宝牌只加分不算役；改做立直/断幺九/役牌。</span>
+          ${closeBtn}
         </div>
       `;
     }
@@ -694,7 +723,7 @@ export function createTableRenderer(bridge) {
       const recommended = recommendedDingque(state, 0);
       return `
         <div class="spa-mj-action-wrap spa-mj-dingque-bar" data-role="dingque-bar" aria-label="开局定缺三选一">
-          <span class="spa-mj-dingque-title">定缺：选一门先打完</span>
+          <span class="spa-mj-dingque-title">定缺</span>
           <div class="spa-mj-dingque-choices">
             ${DINGQUE_LABELS.map((label, suit) => `
               <button
@@ -702,9 +731,10 @@ export function createTableRenderer(bridge) {
                 class="spa-btn spa-mj-dingque-btn ${suit === recommended ? 'spa-mj-dingque-recommended' : ''}"
                 data-act="pick-dingque"
                 data-suit="${suit}"
+                aria-label="${label}${suit === recommended ? '（推荐）' : ''}"
                 title="${suit === recommended ? '推荐：这门张数最少' : label}"
               >
-                ${label}${suit === recommended ? '<span class="spa-mj-dingque-rec">推荐</span>' : ''}
+                <span>${label}</span>${suit === recommended ? '<span class="spa-mj-dingque-rec" aria-hidden="true">★</span>' : ''}
               </button>
             `).join('')}
           </div>
@@ -767,7 +797,7 @@ export function createTableRenderer(bridge) {
         return `
             <div class="spa-mj-action-wrap spa-mj-action-turn spa-mj-riichi-bar" data-role="turn-bar">
               <div class="spa-mj-action-row">
-                <span class="spa-mj-riichi-hint">立直宣言：点一张带「立」的可听牌，打出并交 1000 点</span>
+                <span class="spa-mj-riichi-hint">点带「立」的牌打出立直 (-1000)</span>
                 <button type="button" class="spa-btn spa-mj-btn-pass" data-act="cancel-riichi">取消</button>
               </div>
             </div>
@@ -825,12 +855,12 @@ export function createTableRenderer(bridge) {
   }
 
   function renderTopOverlays() {
+    // The top bar is reserved for the transient off-turn reminder only.
+    // Riichi 无役/振听 status never lives here (it used to cover the whole bar).
     const activePop = renderWaitPopover();
-    const riichiNotice = renderRiichiNotice();
-    if (!activePop && !riichiNotice) return '';
+    if (!activePop) return '';
     return `
         <div class="spa-mj-top-overlays" data-role="top-overlays">
-          ${riichiNotice}
           ${activePop}
         </div>
       `;
@@ -839,8 +869,10 @@ export function createTableRenderer(bridge) {
   function renderHeadOverlay(discardHintsMap, readyWaits, visibleCounts, legalTurnActions, diffanHint = null) {
     const state = bridge.getState();
     const ui = bridge.getUi();
+    // 定缺条 is a full-width solid bar: always hide the underlying player head so
+    // 定缺/推荐/缺万条筒 can never overlap 你 庄·东 (the old transparent-cropped bar).
     if (state.phase === 'awaiting_dingque') {
-      return { overlayHtml: renderActionBar(legalTurnActions), coverFullHead: false };
+      return { overlayHtml: renderActionBar(legalTurnActions), coverFullHead: true };
     }
     const reactionHtml =
       state.phase === 'awaiting_reaction' && state.pendingReaction
@@ -855,9 +887,25 @@ export function createTableRenderer(bridge) {
         ? renderActionBar(legalTurnActions)
         : '';
     const tenpaiHtml = renderTenpaiPopover(discardHintsMap, readyWaits, visibleCounts, diffanHint);
+    const riichiPopHtml =
+      ui.riichiPopOpen && state.presetId === 'riichi' ? renderRiichiPopover() : '';
 
     if (ui.gangPickerOpen && turnHtml) {
       return { overlayHtml: turnHtml, coverFullHead: true };
+    }
+
+    // 立直选牌条 spans the whole row: never overlay the dimmed 你 庄·东 text.
+    if (ui.riichiPickMode && turnHtml) {
+      return { overlayHtml: turnHtml, coverFullHead: true };
+    }
+
+    if (riichiPopHtml) {
+      return {
+        overlayHtml: turnHtml
+          ? `<div class="spa-mj-head-combo" data-role="head-combo">${riichiPopHtml}${turnHtml}</div>`
+          : riichiPopHtml,
+        coverFullHead: true,
+      };
     }
 
     if (tenpaiHtml && turnHtml) {
@@ -872,7 +920,13 @@ export function createTableRenderer(bridge) {
     }
 
     if (turnHtml) {
-      return { overlayHtml: turnHtml, coverFullHead: false };
+      // Keep 你 庄·东 + status badges in the flow beside the turn bar instead of
+      // letting the absolutely-positioned bar cover them.
+      return {
+        overlayHtml: `<div class="spa-mj-head-combo spa-mj-head-combo-turn" data-role="head-combo">${turnHtml}</div>`,
+        coverFullHead: false,
+        turnOnly: true,
+      };
     }
 
     return { overlayHtml: '', coverFullHead: false };
@@ -911,7 +965,26 @@ export function createTableRenderer(bridge) {
         ? [displayIndices]
         : [displayIndices.slice(0, 7), displayIndices.slice(7)];
 
-    const handRedMarker = makeRedFiveMarker(state.redFives?.hands?.[0]);
+    const handRedZone = state.redFives?.hands?.[0];
+    const redRemaining = {
+      4: handRedZone?.[4] || 0,
+      13: handRedZone?.[13] || 0,
+      22: handRedZone?.[22] || 0,
+    };
+    const handRedFlags = [];
+    if (drawnIdx >= 0 && state.drawnTileIsRed && Object.prototype.hasOwnProperty.call(redRemaining, hand[drawnIdx])) {
+      handRedFlags[drawnIdx] = true;
+      if (redRemaining[hand[drawnIdx]] > 0) redRemaining[hand[drawnIdx]] -= 1;
+    }
+    for (const idx of displayIndices) {
+      const tileId = hand[idx];
+      if (!Object.prototype.hasOwnProperty.call(redRemaining, tileId)) continue;
+      if (idx === drawnIdx) continue;
+      if (redRemaining[tileId] > 0) {
+        handRedFlags[idx] = true;
+        redRemaining[tileId] -= 1;
+      }
+    }
     const riichiPickSet = ui.riichiPickMode && Array.isArray(ui.riichiDiscards)
       ? new Set(ui.riichiDiscards)
       : null;
@@ -929,7 +1002,7 @@ export function createTableRenderer(bridge) {
             const isTenpaiDiscard = isMyTurn && state.settings.showTenpaiHint && discardHintsMap.has(tileId);
             const isDingqueTile = Number.isInteger(dingqueSuit) && tileId < 27 && Math.floor(tileId / 9) === dingqueSuit;
             const dingqueLocked = hasDingqueInHand && !isDingqueTile;
-            const isRed = handRedMarker(tileId);
+            const isRed = Boolean(handRedFlags[idx]);
             const isRiichiPickable = Boolean(riichiPickSet && riichiPickSet.has(tileId));
             const isRiichiDim = Boolean(riichiPickSet && !isRiichiPickable);
             return `
@@ -964,8 +1037,11 @@ export function createTableRenderer(bridge) {
       .map((m) => renderMeldGroupHtml(m, { hideConcealed: false, redMarker: myMeldMarker }))
       .join('');
 
+    const sichuanWonOut = state.presetId === 'sichuan'
+      && state.presetOptions?.variant !== 'xuezhou'
+      && Boolean(state.wonSeats?.[0]);
     let tenpaiBtnHtml = '';
-    if (state.settings.showTenpaiHint && state.phase !== 'round_over') {
+    if (!sichuanWonOut && state.settings.showTenpaiHint && state.phase !== 'round_over') {
       if (readyWaits.length > 0) {
         tenpaiBtnHtml = `<button type="button" class="spa-mj-tenpai-btn ${ui.tenpaiPopupOpen ? 'spa-mj-tenpai-btn-on' : ''}" data-act="toggle-tenpai-pop" aria-expanded="${ui.tenpaiPopupOpen ? 'true' : 'false'}" title="查看听口">听·${readyWaits.length}口</button>`;
       } else if (isMyTurn && discardHintsMap.size > 0) {
@@ -977,7 +1053,7 @@ export function createTableRenderer(bridge) {
 
     return `
         <div class="spa-mj-player-area ${isMyTurn ? 'spa-mj-player-turn' : ''}">
-          <div class="spa-mj-player-head-wrap">
+          <div class="spa-mj-player-head-wrap${headOverlay.turnOnly ? ' spa-mj-head-wrap-turn' : ''}">
             <div class="spa-mj-player-head ${headOverlay.coverFullHead ? 'spa-mj-player-head-dim' : ''}">
               <div class="spa-mj-player-id">
                 <span class="spa-mj-dot spa-mj-seat-0"></span>
@@ -986,8 +1062,8 @@ export function createTableRenderer(bridge) {
                 ${menQing ? '<span class="spa-mj-menqing">门清</span>' : ''}
                 ${renderDingqueBadgeHtml(state, 0)}
                 ${renderRiichiBadge(state, 0)}
-                ${status?.furiten ? '<span class="spa-mj-furiten-badge" data-role="player-furiten" title="振听：只能自摸，不能点炮/抢杠">振听(仅自摸)</span>' : ''}
-                ${!status?.furiten && status?.noYaku && status?.tenpai ? '<span class="spa-mj-no-yaku-badge" data-role="player-no-yaku" title="无役：宝牌只加分不算役">无役</span>' : ''}
+                ${status?.furiten ? `<button type="button" class="spa-mj-furiten-badge spa-mj-riichi-badge-btn" data-act="toggle-riichi-pop" data-role="player-furiten" aria-expanded="${ui.riichiPopOpen ? 'true' : 'false'}" title="振听：只能自摸，点开查看详情">振听(仅自摸)</button>` : ''}
+                ${!status?.furiten && status?.noYaku && status?.tenpai ? `<button type="button" class="spa-mj-no-yaku-badge spa-mj-riichi-badge-btn" data-act="toggle-riichi-pop" data-role="player-no-yaku" aria-expanded="${ui.riichiPopOpen ? 'true' : 'false'}" title="无役：宝牌只加分不算役，点开查看详情">无役</button>` : ''}
                 ${renderWonBadgeHtml(state, 0)}
                 ${renderFlowerBadgesHtml(state, 0, currentPreset(), { compact: true })}
                 ${tenpaiBtnHtml}
@@ -1036,10 +1112,15 @@ export function createTableRenderer(bridge) {
 
     const isMyTurn = state.phase === 'playing' && state.currentTurn === 0;
     const legalTurnActions = isMyTurn ? bridge.getTurnLegalActions(state) : [];
-    const visibleCounts = state.settings.showTenpaiHint ? buildPlayerVisibleCounts(state) : null;
+    const hintsEnabled = Boolean(state.settings.showTenpaiHint);
+    const playerVisibleCounts = hintsEnabled ? buildPlayerVisibleCounts(state) : null;
+    const publicVisibleCounts = hintsEnabled ? buildPublicVisibleCounts(state) : null;
     const discardHintsMap = new Map();
     let readyWaits = [];
     const preset = currentPreset();
+    const sichuanWonOut = preset?.id === 'sichuan'
+      && state.presetOptions?.variant !== 'xuezhou'
+      && Boolean(state.wonSeats?.[0]);
     const tenpaiOptions = {};
     if (preset?.id === 'guobiao' && preset.canWin) {
       tenpaiOptions.winFilter = (trial, meldList, tile) => {
@@ -1051,18 +1132,18 @@ export function createTableRenderer(bridge) {
           dealer: state.dealer,
           matchProgress: state.matchProgress,
           flowers: state.flowers?.[0] || [],
-          visibleCounts,
+          visibleCounts: publicVisibleCounts,
         };
         if (preset.canWin(trial, meldList, { ...base, isSelfDraw: true })) return true;
         return preset.canWin(trial, meldList, { ...base, isSelfDraw: false });
       };
     }
-    if (state.settings.showTenpaiHint && state.phase !== 'round_over') {
+    if (hintsEnabled && !sichuanWonOut && state.phase !== 'round_over') {
       if (isMyTurn) {
         const hints = cachedDiscardTenpaiHints(
           preset,
           state,
-          visibleCounts,
+          playerVisibleCounts,
           tenpaiOptions,
           tenpaiOptions.winFilter ? 'filtered' : 'plain',
         );
@@ -1072,6 +1153,10 @@ export function createTableRenderer(bridge) {
       } else if (state.hands[0].length + state.melds[0].length * 3 === 13) {
         readyWaits = getTenpaiWaits(state.hands[0], state.melds[0], tenpaiOptions);
       }
+    }
+    if (sichuanWonOut) {
+      discardHintsMap.clear();
+      readyWaits = [];
     }
 
     const myDingqueSuit = state.dingqueSuits?.[0];
@@ -1088,7 +1173,7 @@ export function createTableRenderer(bridge) {
       isMyTurn,
       readyWaits.length,
       discardHintsMap.size,
-      visibleCounts,
+      publicVisibleCounts,
     );
 
     const bodyEl = root.parentNode;
@@ -1104,7 +1189,7 @@ export function createTableRenderer(bridge) {
       prevSettleEl && typeof prevSettleEl.scrollTop === 'number' ? prevSettleEl.scrollTop : null;
 
     const topOverlaysHtml = renderTopOverlays();
-    const headOverlay = renderHeadOverlay(discardHintsMap, readyWaits, visibleCounts, legalTurnActions, guobiaoDiffanHint);
+    const headOverlay = renderHeadOverlay(discardHintsMap, readyWaits, playerVisibleCounts, legalTurnActions, guobiaoDiffanHint);
     const onboardingHtml = renderOnboardingBanner();
 
     if (landscape) {
@@ -1188,6 +1273,7 @@ export function createTableRenderer(bridge) {
     renderWaitPopover,
     renderTopOverlays,
     renderHeadOverlay,
+    renderRiichiPopover,
     renderPlayerSection,
   };
 }

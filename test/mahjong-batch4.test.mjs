@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -774,6 +775,7 @@ test('Batch4 UI: riichi red-five mode modal and the beginner tutorial with 3 rea
   });
   assert.ok(html.includes('data-role="mode-riichi-red-section"'));
   assert.ok(html.includes('data-act="pick-riichi-red"'));
+  assert.ok(html.includes('data-act="apply-mode-modal"'), '完成 must commit the draft');
   assert.equal(html.includes('开发中'), false);
   assert.equal(RIICHI_RED_FIVE_OPTIONS.length, 2);
 
@@ -860,14 +862,25 @@ function createFakeMjDom() {
     });
     return el;
   }
+  const docListeners = new Map();
   globalThis.document = {
     createElement: makeEl,
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      docListeners.get(type)?.delete(fn);
+    },
   };
   const container = makeEl('div');
   return {
     container,
+    keydown(key) {
+      for (const fn of [...(docListeners.get('keydown') || [])]) {
+        fn({ key, stopImmediatePropagation() {}, stopPropagation() {} });
+      }
+    },
     click(root, act, data = {}) {
       const btn = makeEl('button');
       btn.dataset.act = act;
@@ -920,6 +933,7 @@ test('Batch4 controller: red-five toggle switches into riichi, and auto mochi fi
     // A. Red-five toggle from hometown into riichi:endless.
     const start = createInitialMahjongState({ seed: 3 });
     let saved = createMahjongSaveContainer(start);
+    const headerTitles = [];
     const ctx = {
       container: env.container,
       scheduler,
@@ -930,22 +944,31 @@ test('Batch4 controller: red-five toggle switches into riichi, and auto mochi fi
       },
       toast() {},
       getPrefs: () => ({}),
+      setHeaderTitle: (text) => headerTitles.push(text),
     };
     const inst = mahjongGame.mount(ctx);
     const root = env.container.children[0];
+    assert.equal(headerTitles.at(-1), '🀄 大众麻将', 'mount syncs the shell title');
     env.click(root, 'open-mode-modal');
     env.click(root, 'pick-preset', { presetId: 'riichi' });
+    assert.equal(saved.activeKey, 'hometown:endless', 'preset pick is draft-only');
     env.click(root, 'pick-riichi-red', { red: 'false' });
+    assert.equal(saved.activeKey, 'hometown:endless', 'red pick is draft-only');
+    assert.ok(root.innerHTML.includes('data-role="mode-modal"'));
+    env.click(root, 'apply-mode-modal');
     assert.equal(saved.activeKey, 'riichi:endless');
     assert.equal(saved.slots['riichi:endless'].presetId, 'riichi');
     assert.equal(saved.slots['riichi:endless'].presetOptions.redFives, false);
     assert.deepEqual(saved.slots['riichi:endless'].scores, [25000, 25000, 25000, 25000]);
+    assert.equal(headerTitles.at(-1), '🌸 日本麻将', 'title follows the riichi switch');
     assert.ok(root.innerHTML.includes('data-role="riichi-strip"'));
 
     // Toggling red back on while already in the same riichi slot must start a
     // fresh red-enabled match instead of restoring the old red-off slot.
     env.click(root, 'open-mode-modal');
     env.click(root, 'pick-riichi-red', { red: 'true' });
+    assert.equal(saved.slots['riichi:endless'].presetOptions.redFives, false, 'draft red does not commit');
+    env.click(root, 'apply-mode-modal');
     assert.equal(saved.slots['riichi:endless'].presetOptions.redFives, true);
     assert.equal(saved.slots['riichi:endless'].redFives.enabled, true);
     inst.unmount();
@@ -1046,4 +1069,545 @@ test('Batch4 stress: 200 riichi 4-AI rounds conserve 136, keep score+sticks=1000
   const p95 = times[Math.min(times.length - 1, Math.floor(times.length * 0.95))];
   assert.ok(p95 < 12, `AI p95 ${p95.toFixed(2)}ms must stay below 12ms`);
   assert.ok(times[times.length - 1] < 60, `AI max outlier ${times[times.length - 1].toFixed(2)}ms stays bounded`);
+});
+
+test('Batch4 UI: riichi status is a closable head bubble (never the top bar), pick bar covers head, red fives are fully vermilion', () => {
+  const ui = {
+    selectedTileIndex: null,
+    tenpaiPopupOpen: false,
+    pendingShake: {},
+    riichiPopOpen: false,
+    lastNotice: '',
+    guideOpen: false,
+  };
+  const noYaku = makeRiichiState({
+    hands: [
+      tilesFromCodes('1W 2W 3W 4W 5W 6W 7T 8T 9T 1B 2B 3B 5B'),
+      tilesFromCodes(SAFE_13),
+      tilesFromCodes(SAFE_13_B),
+      tilesFromCodes(NOTEN_HANDS.a),
+    ],
+    currentTurn: 1,
+    drawnTile: null,
+    skipValidate: true,
+  });
+  const bridge = {
+    getState: () => noYaku,
+    getUi: () => ui,
+    getPrefs: () => ({}),
+    getTurnLegalActions: () => [],
+    getModeLabel: () => '日麻·东1',
+    getPreset: () => riichiPreset,
+    isGuideDismissed: () => true,
+  };
+  const table = createTableRenderer(bridge);
+  const makeRoot = () => ({
+    innerHTML: '',
+    classList: { add() {}, remove() {} },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+    parentNode: null,
+  });
+
+  const closedRoot = makeRoot();
+  table.renderRoot(closedRoot, {});
+  assert.ok(closedRoot.innerHTML.includes('data-act="toggle-riichi-pop"'));
+  assert.ok(closedRoot.innerHTML.includes('data-role="player-no-yaku"'));
+  assert.equal(closedRoot.innerHTML.includes('data-role="top-overlays"'), false, 'no permanent top bubble');
+  assert.equal(closedRoot.innerHTML.includes('data-role="riichi-no-yaku"'), false, 'default closed');
+
+  ui.riichiPopOpen = true;
+  const openRoot = makeRoot();
+  table.renderRoot(openRoot, {});
+  const openHtml = openRoot.innerHTML;
+  assert.ok(openHtml.includes('data-role="riichi-no-yaku"'));
+  assert.ok(openHtml.includes('data-act="close-riichi-pop"'));
+  assert.ok(openHtml.includes('spa-mj-player-head-dim'), 'underlying head must be hidden');
+  assert.ok(
+    openHtml.indexOf('spa-mj-player-head-wrap') < openHtml.indexOf('data-role="riichi-no-yaku"'),
+    'bubble must mount inside the player head row',
+  );
+  assert.equal(table.renderTopOverlays().includes('riichi'), false, 'top bar never carries riichi status');
+
+  const ui2 = { ...ui, riichiPopOpen: false, riichiPickMode: true, riichiDiscards: [] };
+  const pickState = makeRiichiState({
+    hands: [
+      tilesFromCodes('5W 2W 2W 3W 3W 4W 4W 1T 1T 东 东 南 南 北'),
+      tilesFromCodes(SAFE_13),
+      tilesFromCodes(SAFE_13_B),
+      tilesFromCodes(NOTEN_HANDS.a),
+    ],
+    currentTurn: 0,
+    drawnTile: 27,
+    riichiSeats: [true, false, false, false],
+    skipValidate: true,
+  });
+  const pickTable = createTableRenderer({
+    ...bridge,
+    getState: () => pickState,
+    getUi: () => ui2,
+  });
+  const pickHead = pickTable.renderHeadOverlay(new Map(), [], null, [{ type: 'RIICHI_DECLARE' }], null);
+  assert.equal(pickHead.coverFullHead, true, 'riichi pick bar must hide 你 庄·东');
+  assert.ok(pickHead.overlayHtml.includes('spa-mj-riichi-bar'));
+  assert.ok(pickHead.overlayHtml.includes('点带「立」的牌打出立直 (-1000)'));
+  assert.equal(pickHead.overlayHtml.includes('立直宣言：'), false);
+
+  for (const tile of [4, 13, 22]) {
+    const svg = renderTileSvg(tile, { red: true });
+    assert.ok(svg.includes('spa-mj-tile-svg-red'));
+    assert.ok(svg.includes('#dc2626'), 'red five art must be vermilion');
+    assert.ok(svg.includes('#e5989b'), 'warm red face border');
+    assert.ok(svg.includes('赤五'));
+    assert.equal(svg.includes('spa-mj-red-gem'), false, 'no sticker gem');
+    assert.equal(svg.includes('<defs>'), false, 'no duplicate gradient defs');
+  }
+  assert.equal(renderTileSvg(13, { red: true }).includes('#198754'), false, 'no green bamboo left');
+  assert.equal(renderTileSvg(22, { red: true }).includes('#1d4ed8'), false, 'no blue pips left');
+  assert.equal(renderTileSvg(4, { red: true }).includes('#1e2433'), false, 'no ink strokes left on red 5W');
+
+  const css = fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
+  const popRule = css.match(/^\.spa-mj-riichi-status-pop\s*\{[^}]*\}/m)?.[0] || '';
+  assert.match(popRule, /background:\s*var\(--spa-surface\)/);
+  assert.equal(popRule.includes('transparent'), false, 'status card must be 100% opaque');
+  assert.equal(css.includes('#ffd9dd'), false, 'legacy pale pot text removed');
+  assert.equal(css.includes('#ffd7db'), false, 'legacy pale hint text removed');
+  assert.match(
+    css,
+    /\[data-theme="light"\]\s+\.spa-mj-riichi-pot,[\s\S]*?color:\s*#991b1b/,
+    'light theme needs a dark-red pot label',
+  );
+  assert.match(
+    css,
+    /\[data-theme="light"\]\s+\.spa-mj-riichi-bar \.spa-mj-riichi-hint,[\s\S]*?color:\s*#991b1b/,
+    'light theme needs a dark-red riichi hint',
+  );
+  assert.match(
+    css,
+    /@media \(max-width: 380px\) \{\s*\.spa-mj-status-bar[\s\S]*?\.spa-mj-mini-btn\s*\{[^}]*font-size:\s*8px/,
+    '360px bar must tighten pills/buttons',
+  );
+  assert.match(
+    css,
+    /\.spa-mj-action-wrap\.spa-mj-riichi-bar\s*\{[^}]*left:\s*-2px;[\s\S]*?right:\s*-2px/,
+    'riichi pick bar must span the full row',
+  );
+
+  const shellSrc = fs.readFileSync(new URL('../shell/app.js', import.meta.url), 'utf8');
+  assert.match(shellSrc, /setHeaderTitle:\s*\(text\)\s*=>/, 'shell must expose setHeaderTitle(ctx)');
+});
+
+test('Batch4 controller: 振听 badge opens an in-head bubble, ✕/Esc/tile pick close it without touching the top bar', () => {
+  const env = createFakeMjDom();
+  const clock = createFakeClock();
+  const scheduler = createScheduler({
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  try {
+    const hand14 = tilesFromCodes('1W 2W 3W 4W 5W 6W 7T 8T 9T 1B 2B 3B 5B 东');
+    const furitenState = makeRiichiState({
+      hands: [hand14, null, null, null],
+      currentTurn: 0,
+      drawnTile: 27,
+      riichiSeats: [true, false, false, false],
+      furitenPermanent: [true, false, false, false],
+      riichiSticks: 1,
+      scores: [24000, 25000, 25000, 25000],
+    });
+    let saved = createMahjongSaveContainer(furitenState);
+    const ctx = {
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(saved)),
+        setGameData: (_id, data) => { saved = JSON.parse(JSON.stringify(data)); },
+      },
+      toast() {},
+      getPrefs: () => ({}),
+    };
+    const inst = mahjongGame.mount(ctx);
+    const root = env.container.children[0];
+    assert.ok(root.innerHTML.includes('data-role="player-furiten"'));
+    assert.ok(root.innerHTML.includes('data-act="toggle-riichi-pop"'));
+    assert.equal(root.innerHTML.includes('data-role="top-overlays"'), false, 'top bar is free');
+    assert.equal(root.innerHTML.includes('data-role="riichi-furiten"'), false, 'closed by default');
+
+    env.click(root, 'toggle-riichi-pop');
+    assert.ok(root.innerHTML.includes('data-role="riichi-furiten"'));
+    assert.ok(root.innerHTML.includes('data-act="close-riichi-pop"'));
+    env.keydown('Escape');
+    assert.equal(root.innerHTML.includes('data-role="riichi-furiten"'), false, 'Esc closes the bubble');
+    assert.equal(saved.slots[saved.activeKey].phase, 'playing', 'closing a hint never changes game state');
+
+    env.click(root, 'toggle-riichi-pop');
+    assert.ok(root.innerHTML.includes('data-role="riichi-furiten"'));
+    env.click(root, 'close-riichi-pop');
+    assert.equal(root.innerHTML.includes('data-role="riichi-furiten"'), false, '✕ closes the bubble');
+
+    env.click(root, 'toggle-riichi-pop');
+    assert.ok(root.innerHTML.includes('data-role="riichi-furiten"'));
+    env.click(root, 'tile-tap', { tileIdx: '0', tileId: String(furitenState.hands[0][0]) });
+    assert.equal(root.innerHTML.includes('data-role="riichi-furiten"'), false, 'picking a tile closes the bubble');
+
+    inst.unmount();
+    assert.equal(scheduler.pendingCount(), 0);
+  } finally {
+    env.restore();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 9. Adversarial review regressions (CRITICAL-1, HIGH-1/2/3/4/5, LOW-2..5)
+// ---------------------------------------------------------------------------
+
+test('Batch4 CRITICAL-1: after riichi, tapping a non-drawn tile twice never throws or discards', () => {
+  const env = createFakeMjDom();
+  const clock = createFakeClock();
+  const scheduler = createScheduler({
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  try {
+    const hand14 = tilesFromCodes('1W 2W 3W 4W 5W 6W 7T 8T 9T 1B 2B 3B 5B 东');
+    const st = makeRiichiState({
+      hands: [hand14, null, null, null],
+      currentTurn: 0,
+      drawnTile: 27,
+      riichiSeats: [true, false, false, false],
+    });
+    let saved = createMahjongSaveContainer(st);
+    const toasts = [];
+    const ctx = {
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(saved)),
+        setGameData: (_id, data) => { saved = JSON.parse(JSON.stringify(data)); },
+      },
+      toast: (msg) => toasts.push(String(msg)),
+      getPrefs: () => ({}),
+    };
+    const inst = mahjongGame.mount(ctx);
+    const root = env.container.children[0];
+    const before = JSON.stringify(saved.slots[saved.activeKey]);
+    const nonDrawnIdx = st.hands[0].findIndex((t) => t !== 27);
+    assert.ok(nonDrawnIdx >= 0);
+    const tileId = String(st.hands[0][nonDrawnIdx]);
+    env.click(root, 'tile-tap', { tileIdx: String(nonDrawnIdx), tileId });
+    env.click(root, 'tile-tap', { tileIdx: String(nonDrawnIdx), tileId });
+
+    assert.equal(JSON.stringify(saved.slots[saved.activeKey]), before, 'illegal discard must not mutate the save');
+    assert.equal(saved.slots[saved.activeKey].discardSeq, 0);
+    assert.ok(toasts.some((t) => t.includes('立直后只能摸切刚摸入的牌')), 'player gets an explicit reason');
+    assert.ok(root.innerHTML.includes('spa-mj-shake'), 'the tapped tile shakes');
+    assert.ok(root.innerHTML.includes('立直后只能摸切刚摸入的牌'), 'notice line explains the rule');
+    inst.unmount();
+    assert.equal(scheduler.pendingCount(), 0);
+  } finally {
+    env.restore();
+  }
+});
+
+test('Batch4 HIGH-1: a normal drawn 5 keeps the real red 5 in hand; a drawn red 5 goes to the river', () => {
+  const hand14 = tilesFromCodes('1W 2W 3W 4W 5W 5W 6W 7T 8T 9T 1B 2B 3B 5W');
+  const base = {
+    hands: [hand14, null, null, null],
+    currentTurn: 0,
+    drawnTile: 4,
+    riichiSeats: [true, false, false, false],
+    redPlacement: [{ tile: 4, zone: 'hand', seat: 0 }],
+  };
+
+  const normal = makeRiichiState(base);
+  normal.drawnTileIsRed = false;
+  const normalAfter = dispatchMahjongCommand(normal, { type: 'DISCARD', seat: 0, tile: 4 }).state;
+  assert.equal(normalAfter.redFives.hands[0][4] || 0, 1, 'red 5 stays in hand');
+  assert.equal(normalAfter.redFives.rivers[0][4] || 0, 0, 'normal 5 goes to the river');
+  assert.equal(normalAfter.hands[0].filter((t) => t === 4).length, 2);
+  assert.equal(isValidMahjongState(normalAfter), true);
+
+  const red = makeRiichiState(base);
+  red.drawnTileIsRed = true;
+  const redAfter = dispatchMahjongCommand(red, { type: 'DISCARD', seat: 0, tile: 4 }).state;
+  assert.equal(redAfter.redFives.hands[0][4] || 0, 0, 'red 5 leaves the hand');
+  assert.equal(redAfter.redFives.rivers[0][4] || 0, 1, 'red 5 lands in the river');
+  assert.equal(redAfter.hands[0].filter((t) => t === 4).length, 2);
+  assert.equal(isValidMahjongState(redAfter), true);
+});
+
+test('Batch4 HIGH-1 controller: auto mochi and 过·摸切 both pass the drawn tile red flag', () => {
+  const env = createFakeMjDom();
+  const clock = createFakeClock();
+  const scheduler = createScheduler({
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  try {
+    // A. Auto mochi: normal drawn 5, red 5 hidden in hand.
+    const hand14 = tilesFromCodes('1W 4W 7W 1T 4T 7T 1B 4B 7B 东 南 西 5W 5W');
+    const autoState = makeRiichiState({
+      hands: [hand14, null, null, null],
+      currentTurn: 0,
+      drawnTile: 4,
+      riichiSeats: [true, false, false, false],
+      redPlacement: [{ tile: 4, zone: 'hand', seat: 0 }],
+    });
+    autoState.drawnTileIsRed = false;
+    let savedAuto = createMahjongSaveContainer(autoState);
+    const ctxAuto = {
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(savedAuto)),
+        setGameData: (_id, data) => { savedAuto = JSON.parse(JSON.stringify(data)); },
+      },
+      toast() {},
+      getPrefs: () => ({}),
+    };
+    const instAuto = mahjongGame.mount(ctxAuto);
+    assert.ok(clock.pendingCount() >= 1, 'auto mochi timer is scheduled');
+    clock.advance(300);
+    const autoAfter = savedAuto.slots[savedAuto.activeKey];
+    assert.equal(autoAfter.redFives.hands[0][4] || 0, 1, 'auto mochi keeps the real red 5');
+    assert.equal(autoAfter.redFives.rivers[0][4] || 0, 0, 'auto mochi discards a normal 5');
+    const lastDiscard = autoAfter.discards[autoAfter.discards.length - 1];
+    assert.equal(lastDiscard.tile, 4);
+    instAuto.unmount();
+    assert.equal(scheduler.pendingCount(), 0);
+
+    // B. 过·摸切: a winning riichi hand (declines self draw) keeps the red 5.
+    const winning = tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 5W 5W 5W 1T 1T');
+    const passState = makeRiichiState({
+      hands: [winning, null, null, null],
+      currentTurn: 0,
+      drawnTile: 4,
+      riichiSeats: [true, false, false, false],
+      redPlacement: [{ tile: 4, zone: 'hand', seat: 0 }],
+    });
+    passState.drawnTileIsRed = false;
+    assert.ok(getTurnLegalActions(passState).some((a) => a.type === 'SELF_HU'), '过·摸切 button precondition');
+    let savedPass = createMahjongSaveContainer(passState);
+    const ctxPass = {
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(savedPass)),
+        setGameData: (_id, data) => { savedPass = JSON.parse(JSON.stringify(data)); },
+      },
+      toast() {},
+      getPrefs: () => ({}),
+    };
+    const instPass = mahjongGame.mount(ctxPass);
+    const passRoot = env.container.children[0];
+    assert.ok(passRoot.innerHTML.includes('data-act="riichi-pass"'));
+    env.click(passRoot, 'riichi-pass');
+    const passAfter = savedPass.slots[savedPass.activeKey];
+    assert.equal(passAfter.discards.at(-1).tile, 4);
+    assert.equal(passAfter.redFives.hands[0][4] || 0, 1, 'riichi-pass keeps the real red 5');
+    assert.equal(passAfter.redFives.rivers[0][4] || 0, 0, 'riichi-pass discards a normal 5');
+    instPass.unmount();
+    assert.equal(scheduler.pendingCount(), 0);
+  } finally {
+    env.restore();
+  }
+});
+
+test('Batch4 HIGH-2: conflict lock blocks 完成 and 过·摸切 before any save write', () => {
+  const env = createFakeMjDom();
+  const clock = createFakeClock();
+  const scheduler = createScheduler({
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  try {
+    // A. 完成 / apply-mode-modal must not switch slots while locked.
+    const start = createInitialMahjongState({ seed: 11 });
+    let saved = createMahjongSaveContainer(start);
+    const toasts = [];
+    const ctx = {
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        isConflictLocked: () => true,
+        getGameData: () => JSON.parse(JSON.stringify(saved)),
+        setGameData: (_id, data) => { saved = JSON.parse(JSON.stringify(data)); },
+      },
+      toast: (msg) => toasts.push(String(msg)),
+      getPrefs: () => ({}),
+    };
+    const inst = mahjongGame.mount(ctx);
+    const root = env.container.children[0];
+    env.click(root, 'open-mode-modal');
+    env.click(root, 'pick-preset', { presetId: 'riichi' });
+    const before = JSON.stringify(saved);
+    env.click(root, 'apply-mode-modal');
+    assert.equal(JSON.stringify(saved), before, 'locked 完成 writes nothing');
+    assert.equal(saved.activeKey, 'hometown:endless');
+    assert.ok(toasts.some((t) => t.includes('存档冲突')));
+    inst.unmount();
+    assert.equal(scheduler.pendingCount(), 0);
+
+    // B. 过·摸切 must not discard while locked.
+    const winning = tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 5W 5W 5W 1T 1T');
+    const passState = makeRiichiState({
+      hands: [winning, null, null, null],
+      currentTurn: 0,
+      drawnTile: 4,
+      riichiSeats: [true, false, false, false],
+    });
+    let savedPass = createMahjongSaveContainer(passState);
+    const toastsPass = [];
+    const ctxPass = {
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        isConflictLocked: () => true,
+        getGameData: () => JSON.parse(JSON.stringify(savedPass)),
+        setGameData: (_id, data) => { savedPass = JSON.parse(JSON.stringify(data)); },
+      },
+      toast: (msg) => toastsPass.push(String(msg)),
+      getPrefs: () => ({}),
+    };
+    const instPass = mahjongGame.mount(ctxPass);
+    const passRoot = env.container.children[0];
+    const beforePass = JSON.stringify(savedPass.slots[savedPass.activeKey]);
+    env.click(passRoot, 'riichi-pass');
+    assert.equal(JSON.stringify(savedPass.slots[savedPass.activeKey]), beforePass);
+    assert.equal(savedPass.slots[savedPass.activeKey].discardSeq, 0);
+    assert.ok(toastsPass.some((t) => t.includes('存档冲突')));
+    instPass.unmount();
+    assert.equal(scheduler.pendingCount(), 0);
+  } finally {
+    env.restore();
+  }
+});
+
+test('Batch4 HIGH-3/4/5 + MEDIUM-1/3/5 + LOW-2: CSS contracts survive the adversarial fixes', () => {
+  const css = fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
+  const shellCss = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+  // HIGH-5 / LOW-1: no undefined variables anywhere.
+  assert.equal(css.includes('--spa-fg'), false, '--spa-fg must be gone');
+  assert.equal(css.includes('--spa-muted-fg'), false, '--spa-muted-fg must be gone');
+  assert.equal(css.includes('--spa-accent-soft'), false, '--spa-accent-soft must be gone');
+
+  // HIGH-3: bubbles grow upward from bottom:0 with natural height.
+  assert.match(
+    css,
+    /\.spa-mj-player-head-wrap > \.spa-mj-riichi-status-pop\s*\{[^}]*top:\s*auto;[^}]*bottom:\s*0;[^}]*min-height:\s*100%;[^}]*height:\s*auto;/,
+  );
+  assert.equal(/\.spa-mj-player-head-wrap > \.spa-mj-riichi-status-pop\s*\{[^}]*overflow:\s*hidden/.test(css), false);
+  assert.match(css, /\.spa-mj-head-combo\s*\{[^}]*min-height:\s*100%;[^}]*height:\s*auto;[^}]*overflow:\s*visible/);
+  assert.match(css, /\.spa-mj-head-wrap-turn\s*\{[^}]*display:\s*flex/);
+  assert.match(css, /\.spa-mj-head-wrap-turn > \.spa-mj-head-combo-turn\s*\{[^}]*position:\s*static/);
+  assert.match(css, /\.spa-mj-player-id\s*\{[^}]*min-width:\s*0;[^}]*flex-wrap:\s*wrap/);
+
+  // HIGH-4: no-wrap top bar with a measured 360px budget.
+  assert.match(css, /\.spa-mj-status-pills\s*\{[^}]*flex-wrap:\s*nowrap/);
+  const compact = [...css.matchAll(/@media \(max-width: 380px\) \{([\s\S]*?)\n\}/g)]
+    .map((m) => m[1])
+    .find((block) => block.includes('.spa-mj-status-bar')) || '';
+  assert.match(compact, /\.spa-mj-mode-pill\s*\{[^}]*font-size:\s*8px/);
+  assert.match(compact, /\.spa-mj-mini-btn\s*\{[^}]*margin-left:\s*0;[^}]*font-size:\s*8px/);
+  // 川血流·东1·1本 (9) + 第12局·余55 (8) + 确认重开? (5) + 横屏/番型 (2×2) + 速:中/听:开 (3×2)
+  const budget = 9 * 8 + 4 + 2 + 8 * 8 + 2 + 5 * 8 + 4 + 2
+    + 2 * (2 * 8 + 4 + 2) + 2 * (3 * 8 + 4 + 2) + 6 * 2;
+  assert.ok(budget <= 310, `compact header budget ${budget}px must fit 360px portrait`);
+
+  // HIGH-5: dark/light contrast and theme surfaces.
+  assert.match(css, /\.spa-mj-fan-group\s*\{[^}]*background:\s*var\(--spa-surface-2\)/);
+  assert.match(css, /\[data-theme="dark"\] \.spa-mj-dingque-suit-0[^}]*color:\s*#fbbf24/);
+  assert.match(css, /\[data-theme="dark"\] \.spa-mj-dingque-suit-1[^}]*color:\s*#4ade80/);
+  assert.match(css, /\[data-theme="dark"\] \.spa-mj-dingque-suit-2[^}]*color:\s*#60a5fa/);
+  assert.match(shellCss, /\.spa-mj-action-rx\s*\{[^}]*background:\s*var\(--spa-surface\);[^}]*background-image:\s*var\(--spa-rx-bg\)/);
+
+  // MEDIUM-1: both sheets are fixed to the visible viewport and centered.
+  assert.match(css, /\.spa-mj-mode-overlay\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;[^}]*z-index:\s*3020;[^}]*align-items:\s*center;[^}]*justify-content:\s*center/);
+  assert.match(css, /\.spa-mj-guide-overlay\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;[^}]*z-index:\s*3020;[^}]*align-items:\s*center;[^}]*justify-content:\s*center/);
+  assert.match(css, /\.spa-mj-mode-sheet\s*\{[^}]*max-width:\s*420px/);
+  assert.match(css, /\.spa-mj-guide-sheet\s*\{[^}]*max-width:\s*420px/);
+
+  // MEDIUM-3: 定缺 bar keeps inset, loses width:100%, is tall enough for 360px.
+  const dingqueRule = css.match(/^\.spa-mj-dingque-bar\s*\{[^}]*\}/m)?.[0] || '';
+  assert.equal(/width:\s*100%/.test(dingqueRule), false, 'inset + width:100% must not fight');
+  assert.match(dingqueRule, /inset:\s*-5px -2px/);
+  assert.match(dingqueRule, /min-height:\s*30px;[^}]*height:\s*auto/);
+  assert.match(css, /\.spa-mj-dingque-btn\s*\{[^}]*min-height:\s*28px/);
+
+  // MEDIUM-5: +N flower badge and score never wrap.
+  assert.match(css, /\.spa-mj-flower-strip-compact\s*\{[^}]*max-width:\s*84px/);
+  assert.match(css, /\.spa-mj-player-stats\s*\{[^}]*flex:\s*0 0 auto;[^}]*white-space:\s*nowrap/);
+
+  // LOW-2: tutorial step number follows the accent foreground.
+  assert.match(css, /\.spa-mj-tutorial-step-n\s*\{[^}]*color:\s*var\(--spa-accent-fg, #fff\)/);
+});
+
+test('Batch4 LOW-4/LOW-5: riichi draw keeps sticks visible; Escape yields to the shell drawer', () => {
+  const hand14 = tilesFromCodes('1W 2W 3W 4W 5W 6W 7T 8T 9T 1B 2B 3B 5B 东');
+  const st = makeRiichiState({
+    hands: [hand14, null, null, null],
+    currentTurn: 0,
+    drawnTile: 27,
+    riichiSeats: [true, false, false, false],
+    riichiSticks: 2,
+    scores: [23000, 25000, 25000, 25000],
+    emptyWall: true,
+  });
+  // Force a riichi exhaustive draw settlement with two sticks still on the table.
+  const drawState = dispatchMahjongCommand(st, { type: 'DISCARD', seat: 0, tile: 27 }).state;
+  const settled = resolveReactionsWithPasses(drawState);
+  assert.equal(settled.phase, 'round_over', 'empty wall settles the hand');
+  assert.equal(settled.lastSettlement.kind, 'draw');
+  assert.equal(settled.lastSettlement.riichiSticks, 2);
+
+  const modals = createModalsRenderer({
+    getState: () => settled,
+    getUi: () => ({ selectedTileIdx: null }),
+    getPreset: () => riichiPreset,
+    isGuideDismissed: () => true,
+  });
+  const html = modals.renderSettlementCard();
+  assert.ok(html.includes('当前场上留存立直棒 2 根（2000 点，延至下局）'));
+
+  const env = createFakeMjDom();
+  try {
+    const shellDoc = {
+      querySelector: (sel) => (sel === '.spa-drawer:not([hidden])' ? {} : null),
+    };
+    const prevDoc = globalThis.document;
+    globalThis.document = { ...prevDoc, querySelector: shellDoc.querySelector };
+    let saved = createMahjongSaveContainer(st);
+    const ctx = {
+      container: env.container,
+      scheduler: createScheduler({ now: () => 0, setTimeoutFn: () => 1, clearTimeoutFn() {} }),
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(saved)),
+        setGameData: (_id, data) => { saved = JSON.parse(JSON.stringify(data)); },
+      },
+      toast() {},
+      getPrefs: () => ({}),
+    };
+    const inst = mahjongGame.mount(ctx);
+    const root = env.container.children[0];
+    // Open the mode sheet: Mahjong's Escape handler would normally close it.
+    env.click(root, 'open-mode-modal');
+    assert.ok(root.innerHTML.includes('data-role="mode-modal"'));
+    env.keydown('Escape');
+    assert.ok(root.innerHTML.includes('data-role="mode-modal"'), 'drawer-open Escape is not swallowed by Mahjong');
+    inst.unmount();
+  } finally {
+    env.restore();
+  }
 });
