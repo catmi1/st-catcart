@@ -1,3 +1,8 @@
+const query = new URL(import.meta.url).search;
+const { iconSvg } = await import(
+  new URL(`../../shell/icons.js${query}`, import.meta.url).href
+);
+
 /**
  * 2048 presentation layer (pure string renderers, no DOM side effects).
  * Keeping markup here lets the controller stay focused on commands,
@@ -45,8 +50,8 @@ export function renderHud(state, options = {}) {
       </div>
     </div>
     <div class="spa-2048-actions">
-      <button type="button" class="spa-btn spa-btn-sm spa-2048-undo" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步">↩ 撤回 (${state.undoStack.length})</button>
-      <button type="button" class="spa-btn spa-btn-sm spa-2048-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始">${resetArmed ? '再点确认' : '🔄 重开'}</button>
+      <button type="button" class="spa-btn spa-btn-sm spa-2048-undo" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步">${iconSvg('undo', { size: 14, strokeWidth: 2 })}<span>撤回 (${state.undoStack.length})</span></button>
+      <button type="button" class="spa-btn spa-btn-sm spa-2048-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始">${resetArmed ? '再点确认' : `${iconSvg('replay', { size: 14, strokeWidth: 2 })}<span>重开</span>`}</button>
     </div>
   `;
 }
@@ -74,10 +79,10 @@ export function renderOverlay(state) {
           <div class="spa-2048-overlay-btns">
             ${
               canUndo
-                ? '<button type="button" class="spa-btn" data-act="overlay-undo">↩ 撤回救命</button>'
+                ? `<button type="button" class="spa-btn" data-act="overlay-undo">${iconSvg('undo', { size: 15, strokeWidth: 2 })}<span>撤回救命</span></button>`
                 : ''
             }
-            <button type="button" class="spa-btn spa-btn-primary" data-act="overlay-new">再来一局</button>
+            <button type="button" class="spa-btn spa-btn-primary" data-act="overlay-new">${iconSvg('newGame', { size: 15, strokeWidth: 2 })}<span>再来一局</span></button>
           </div>
         </div>
       </div>
@@ -88,13 +93,13 @@ export function renderOverlay(state) {
     return `
       <div class="spa-2048-overlay spa-2048-overlay-win" data-overlay="win" role="dialog" aria-modal="true" aria-label="合成 2048">
         <div class="spa-2048-overlay-card">
-          <div class="spa-2048-overlay-emoji" aria-hidden="true">🎉</div>
-          <div class="spa-2048-overlay-title">🎉 合成 2048！</div>
+          <div class="spa-2048-overlay-emoji" aria-hidden="true">${iconSvg('trophy', { size: 32, strokeWidth: 1.9 })}</div>
+          <div class="spa-2048-overlay-title">合成 2048！</div>
           <div class="spa-2048-overlay-sub">本局 ${state.score} 分 · ${state.moves} 步</div>
           <div class="spa-2048-overlay-btns">
             <button type="button" class="spa-btn spa-btn-primary" data-act="continue">继续挑战</button>
-            <button type="button" class="spa-btn" data-act="overlay-undo" ${canUndo ? '' : 'disabled'}>撤回一步</button>
-            <button type="button" class="spa-btn" data-act="overlay-new">新开一局</button>
+            <button type="button" class="spa-btn" data-act="overlay-undo" ${canUndo ? '' : 'disabled'}>${iconSvg('undo', { size: 15, strokeWidth: 2 })}<span>撤回一步</span></button>
+            <button type="button" class="spa-btn" data-act="overlay-new">${iconSvg('newGame', { size: 15, strokeWidth: 2 })}<span>新开一局</span></button>
           </div>
         </div>
       </div>

@@ -140,7 +140,7 @@ export const minesweeperGame = {
     ctx.container.appendChild(root);
 
     try {
-      ctx.setHeaderTitle?.('💣 扫雷');
+      ctx.setHeaderTitle?.('扫雷');
     } catch (_) {
       /* optional shell capability */
     }

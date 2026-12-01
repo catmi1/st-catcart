@@ -13,6 +13,7 @@ import {
 import { createSoundEngine } from '../shell/sound.js';
 import { loadGameCatalog } from '../shell/registry.js';
 import { mount as mountApp } from '../shell/app.js';
+import { ICON_NAMES, GAME_BADGE_IDS, iconSvg, renderGameBadgeSvg } from '../shell/icons.js';
 import {
   AI_THINK_MS,
   createInitialDiceState,
@@ -734,4 +735,23 @@ test('renderLobby renders only visible catalog entries while hidden dice-probe s
     globalThis.document = origDocument;
     globalThis.window = origWindow;
   }
+});
+
+test('v0.6.0 shell icon contract: zero-dependency SVG chrome and game badges', () => {
+  const emojiRe = /\p{Extended_Pictographic}/u;
+  const requiredChrome = ['gamepad', 'back', 'soundOn', 'soundOff', 'settings', 'close', 'sun', 'moon'];
+  const requiredActions = ['mine', 'boom', 'flag', 'pick', 'undo', 'replay', 'newGame', 'sparkle', 'copy', 'modeSmart', 'modeTap', 'clock', 'trophy'];
+  const requiredBadges = ['mahjong', '2048', 'minesweeper', 'freecell', 'monopoly', 'bubble', 'breakout'];
+
+  for (const name of requiredChrome) {
+    assert.ok(ICON_NAMES.includes(name));
+    assert.match(iconSvg(name, { size: 24 }), /^<svg [^>]*viewBox="0 0 24 24"/);
+  }
+  for (const name of requiredActions) assert.ok(ICON_NAMES.includes(name), `${name} action icon missing`);
+  for (const id of requiredBadges) {
+    assert.ok(GAME_BADGE_IDS.includes(id));
+    assert.equal(emojiRe.test(renderGameBadgeSvg(id)), false);
+  }
+  assert.match(renderGameBadgeSvg('minesweeper'), /<circle /);
+  assert.equal(renderGameBadgeSvg('minesweeper').includes('polygon'), false, 'Mine is circular, never a star');
 });

@@ -129,7 +129,7 @@ export const freecellGame = {
     ctx.container.appendChild(root);
 
     try {
-      ctx.setHeaderTitle?.('🃏 空当接龙');
+      ctx.setHeaderTitle?.('空当接龙');
     } catch (_) {
       /* optional shell capability */
     }

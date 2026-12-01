@@ -1026,10 +1026,11 @@ test('UI markup renders compact meta, four actions, eight slots and eight cascad
   assert.match(html, /步数/);
   assert.match(html, /用时/);
   assert.match(html, /胜局/);
-  assert.match(html, /↩ 撤回 \(0\)/);
-  assert.match(html, /⚡ 智能/);
-  assert.match(html, /🔁 重玩/);
-  assert.match(html, /🆕 新局/);
+  assert.match(html, /撤回 \(0\)/);
+  assert.match(html, /智能/);
+  assert.match(html, /重玩/);
+  assert.match(html, /新局/);
+  assert.equal((html.match(/<svg /g) || []).length >= 4, true);
   assert.match(html, /spa-fc-slots/);
   assert.equal((html.match(/data-fc-zone="freecell"/g) || []).length, 4);
   assert.equal((html.match(/data-fc-zone="foundation"/g) || []).length, 4);
@@ -1056,16 +1057,18 @@ test('UI banner is prominent only when trivially winnable and victory shows stat
     wins: 2,
   });
   const html = renderMarkup(trivial);
-  assert.match(html, /✨ 一键自动收牌/);
+  assert.match(html, /一键自动收牌/);
+  assert.match(html, /<svg /);
   assert.match(html, /data-act="auto"/);
 
   const won = dispatchFreecellCommand(trivial, { type: 'AUTO_COMPLETE' }).state;
   const wonHtml = renderMarkup(won);
-  assert.match(wonHtml, /🎉 清空牌桌！/);
+  assert.match(wonHtml, /清空牌桌！/);
+  assert.match(wonHtml, /<svg /);
   assert.match(wonHtml, /31 步/);
   assert.match(wonHtml, /累计胜局 3/);
-  assert.match(wonHtml, /🆕 再来一局/);
-  assert.doesNotMatch(wonHtml, /✨ 一键自动收牌/);
+  assert.match(wonHtml, /再来一局/);
+  assert.doesNotMatch(wonHtml, /一键自动收牌/);
 });
 
 test('UI selection highlight and hint mark a run and format helpers stay stable', () => {
@@ -1364,7 +1367,7 @@ test('controller mounts a fresh save, sets the header title and starts the timer
   const env = createFakeDomEnv();
   try {
     const view = mountFreecell(env);
-    assert.deepEqual(view.titles, ['🃏 空当接龙']);
+    assert.deepEqual(view.titles, ['空当接龙']);
     assert.equal(view.writes.length, 1);
     assert.equal(view.writes[0].immediate, false);
     assert.equal(isValidFreecellState(view.getStored()), true);

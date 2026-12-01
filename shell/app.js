@@ -5,7 +5,11 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.5.3';
+export const APP_VERSION = '0.6.0';
+
+// Keep the icon module on the same hot-reload cache-busting cycle as app.js.
+const shellQuery = new URL(import.meta.url).search;
+const { iconSvg, renderGameBadgeSvg } = await import(new URL(`./icons.js${shellQuery}`, import.meta.url).href);
 
 const REPO_SLUG = 'catmi1/st-pocket-arcade';
 const GITHUB_API_MANIFEST_URL = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=main`;
@@ -130,11 +134,18 @@ const HOST_THEME_VAR_KEYS = [
   '--spa-border',
   '--spa-text',
   '--spa-muted',
+  '--spa-fab-bg',
+  // Legacy inline accent overrides must always be cleared so the cartridge
+  // accent/border tokens from style.css win inside Tavern-follow mode.
   '--spa-accent',
   '--spa-accent-fg',
-  '--spa-fab-bg',
 ];
 
+/**
+ * Derive a clean, solid cartridge palette from the host Tavern skin.
+ * Only host background/text luminance is sampled: quote/accent colours are
+ * deliberately ignored so the red cartridge buttons never turn neon purple.
+ */
 function readHostTavernTheme() {
   if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function' || typeof document === 'undefined') {
     return null;
@@ -148,8 +159,6 @@ function readHostTavernTheme() {
     const bodyBg = parseCssColor(bodyStyle?.backgroundColor) || parseCssColor(docStyle?.backgroundColor);
     const smartBg = parseCssColor(readVar('--SmartThemeBlurTintColor'));
     const bodyText = parseCssColor(readVar('--SmartThemeBodyColor')) || parseCssColor(bodyStyle?.color);
-    const smartBorder = parseCssColor(readVar('--SmartThemeBorderColor'));
-    const smartAccent = parseCssColor(readVar('--SmartThemeQuoteColor')) || parseCssColor(readVar('--SmartThemeEmColor'));
 
     if (!bodyBg && !smartBg && !bodyText) return null;
 
@@ -162,67 +171,60 @@ function readHostTavernTheme() {
       isLight = rgbLuminance(bodyText) < 0.45;
     }
 
-    const baseDark = { r: 22, g: 25, b: 34 };
-    const baseLight = { r: 244, g: 246, b: 251 };
+    const baseDark = { r: 19, g: 19, b: 22 };
+    const baseLight = { r: 220, g: 217, b: 206 };
+    const white = { r: 255, g: 255, b: 255 };
+    const inkLight = { r: 32, g: 35, b: 28 };
+    const inkDark = { r: 244, g: 239, b: 228 };
     const backdropBase = isLight ? baseLight : baseDark;
 
-    // Composite translucent SmartTheme tint onto solid base so the game modal stays legible
+    // Composite translucent SmartTheme tint onto a solid base, then gently
+    // pull it toward the theme's neutral cartridge shell.
     const rawBg = smartBg || bodyBg || backdropBase;
-    const solidBg = bodyBg && bodyBg.a >= 0.9 && !smartBg
+    const solidBgBase = bodyBg && bodyBg.a >= 0.9 && !smartBg
       ? bodyBg
       : mixRgb(backdropBase, rawBg, Math.min(1, Math.max(0.65, rawBg.a ?? 1)));
+    const solidBg = mixRgb(solidBgBase, isLight ? baseLight : baseDark, 0.22);
 
-    const surfaceTarget = isLight ? { r: 255, g: 255, b: 255 } : { r: 255, g: 255, b: 255 };
+    // Light: surface is brighter, surface-2 is darker. Dark: both surfaces are
+    // marginally lighter than the shell so hard 2px borders and drop shadows
+    // retain a readable edge.
     const surface = isLight
-      ? mixRgb(solidBg, surfaceTarget, 0.58)
-      : mixRgb(solidBg, surfaceTarget, 0.06);
+      ? mixRgb(solidBg, white, 0.40)
+      : mixRgb(solidBg, white, 0.07);
     const surface2 = isLight
-      ? mixRgb(solidBg, { r: 215, g: 223, b: 238 }, 0.45)
-      : mixRgb(solidBg, surfaceTarget, 0.12);
+      ? mixRgb(solidBg, { r: 73, g: 75, b: 69 }, 0.14)
+      : mixRgb(solidBg, white, 0.145);
 
-    const textColor =
-      bodyText && Math.abs(rgbLuminance(bodyText) - rgbLuminance(solidBg)) > 0.35
-        ? bodyText
-        : isLight
-          ? { r: 28, g: 34, b: 48 }
-          : { r: 238, g: 241, b: 247 };
+    const paletteText = isLight ? inkLight : inkDark;
+    let textColor = paletteText;
+    if (bodyText && contrastRatio(bodyText, solidBg) >= 4.5 && contrastRatio(bodyText, surface2) >= 4.5) {
+      textColor = bodyText;
+    }
+
     const mutedBgs = [solidBg, surface, surface2];
     let mutedColor = textColor;
-    const startRatio = isLight ? 0.28 : 0.36;
-    for (let t = startRatio; t >= 0; t -= 0.04) {
-      const candidate = mixRgb(textColor, solidBg, Math.max(0, t));
+    for (let t = isLight ? 0.32 : 0.38; t >= 0; t -= 0.03) {
+      const candidate = mixRgb(textColor, solidBg, t);
       if (mutedBgs.every((bg) => contrastRatio(candidate, bg) >= 4.5)) {
         mutedColor = candidate;
         break;
       }
     }
-    const borderStr = smartBorder
-      ? rgbStr(smartBorder, Math.min(0.45, Math.max(0.18, smartBorder.a ?? 0.25)))
-      : isLight
-        ? 'rgba(20, 30, 55, 0.16)'
-        : 'rgba(255, 255, 255, 0.14)';
 
-    const vars = {
-      '--spa-bg': rgbStr(solidBg, 1),
-      '--spa-surface': rgbStr(surface, 1),
-      '--spa-surface-2': rgbStr(surface2, 1),
-      '--spa-border': borderStr,
-      '--spa-text': rgbStr(textColor, 1),
-      '--spa-muted': rgbStr(mutedColor, 1),
-      '--spa-fab-bg': rgbStr(surface, 0.94),
-    };
-    if (smartAccent && Math.abs(rgbLuminance(smartAccent) - rgbLuminance(solidBg)) > 0.18) {
-      const whiteFg = { r: 255, g: 255, b: 255 };
-      const darkFg = { r: 22, g: 25, b: 34 };
-      const accentFg = contrastRatio(smartAccent, whiteFg) >= contrastRatio(smartAccent, darkFg)
-        ? whiteFg
-        : darkFg;
-      vars['--spa-accent'] = rgbStr(smartAccent, 1);
-      vars['--spa-accent-fg'] = rgbStr(accentFg, 1);
-    }
+    const borderColor = mixRgb(textColor, solidBg, isLight ? 0.28 : 0.70);
+
     return {
       mode: isLight ? 'light' : 'dark',
-      vars,
+      vars: {
+        '--spa-bg': rgbStr(solidBg, 1),
+        '--spa-surface': rgbStr(surface, 1),
+        '--spa-surface-2': rgbStr(surface2, 1),
+        '--spa-border': rgbStr(borderColor, 1),
+        '--spa-text': rgbStr(textColor, 1),
+        '--spa-muted': rgbStr(mutedColor, 1),
+        '--spa-fab-bg': rgbStr(surface, 1),
+      },
     };
   } catch (_) {
     return null;
@@ -328,19 +330,19 @@ export function mount(host) {
   rootEl.id = ROOT_ID;
   rootEl.className = 'spa-root';
   rootEl.innerHTML = `
-    <button type="button" class="spa-fab" aria-label="打开口袋游乐厅" title="口袋游乐厅">🎮</button>
+    <button type="button" class="spa-fab" aria-label="打开口袋游乐厅" title="口袋游乐厅">${iconSvg('gamepad', { size: 22 })}</button>
     <div class="spa-backdrop" hidden>
       <div class="spa-shell" role="dialog" aria-modal="true" aria-label="口袋游乐厅">
         <header class="spa-header">
           <div class="spa-header-left">
-            <button type="button" class="spa-icon-btn" data-shell-act="back" hidden aria-label="返回大厅">←</button>
-            <span class="spa-title">口袋游乐厅</span>
+            <button type="button" class="spa-icon-btn" data-shell-act="back" hidden aria-label="返回大厅">${iconSvg('back', { size: 18 })}</button>
+            <span class="spa-title-wrap"><span class="spa-title-led" aria-hidden="true"></span><span class="spa-title">口袋游乐厅</span></span>
             <span class="spa-ver">v${localVersion}</span>
           </div>
           <div class="spa-header-right">
             <button type="button" class="spa-icon-btn" data-shell-act="mute" aria-label="音效开关"></button>
-            <button type="button" class="spa-icon-btn spa-settings-btn" data-shell-act="data" aria-label="存档与设置"><svg class="spa-gear-icon" viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M19.14 12.94c.04-.31.06-.63.06-.94 0-.31-.02-.63-.06-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg><span class="spa-update-dot" hidden aria-hidden="true"></span></button>
-            <button type="button" class="spa-icon-btn" data-shell-act="close" aria-label="收起返回聊天">✕</button>
+            <button type="button" class="spa-icon-btn spa-settings-btn" data-shell-act="data" aria-label="存档与设置">${iconSvg('settings', { size: 19, className: 'spa-gear-icon' })}<span class="spa-update-dot" hidden aria-hidden="true"></span></button>
+            <button type="button" class="spa-icon-btn" data-shell-act="close" aria-label="收起返回聊天">${iconSvg('close', { size: 18 })}</button>
           </div>
         </header>
         <div class="spa-banner spa-conflict-banner" hidden></div>
@@ -368,7 +370,7 @@ export function mount(host) {
 
   function updateMuteIcon() {
     const muted = sound.getMuted();
-    muteBtn.textContent = muted ? '🔇' : '🔊';
+    muteBtn.innerHTML = iconSvg(muted ? 'soundOff' : 'soundOn', { size: 18 });
     muteBtn.title = muted ? '已静音（点击开启）' : '音效已开（点击静音）';
   }
 
@@ -770,31 +772,52 @@ export function mount(host) {
     backBtn.hidden = true;
     drawerEl.hidden = true;
 
-    const cards = GAME_CATALOG.filter((item) => !item.hidden).map((item) => {
+    const visibleGames = GAME_CATALOG.filter((item) => !item.hidden);
+    const readyGames = visibleGames.filter((item) => item.status === 'ready' && item.module);
+    const plannedGames = visibleGames.filter((item) => !(item.status === 'ready' && item.module));
+
+    const cards = readyGames.map((item) => {
       const hasSave = storage.hasGameSave(item.id);
-      const isReady = item.status === 'ready' && item.module;
       return `
-        <button type="button" class="spa-game-card ${isReady ? 'spa-game-ready' : 'spa-game-planned'}" data-launch-game="${escapeHtml(item.id)}" ${isReady ? '' : 'disabled'}>
-          <div class="spa-game-icon">${escapeHtml(item.icon)}</div>
-          <div class="spa-game-meta">
-            <div class="spa-game-name">
+        <button type="button" class="spa-game-card spa-game-ready" data-launch-game="${escapeHtml(item.id)}" data-game-badge="${escapeHtml(item.id)}">
+          <span class="spa-game-icon" aria-hidden="true">${renderGameBadgeSvg(item.id, { size: 30 })}</span>
+          <span class="spa-game-meta">
+            <span class="spa-game-name">
               <span>${escapeHtml(item.name)}</span>
-              <span class="spa-pill ${isReady ? 'spa-pill-ready' : ''}">${isReady ? (hasSave ? '继续游玩' : '可玩') : escapeHtml(item.phase)}</span>
-            </div>
-            <div class="spa-game-sub">${escapeHtml(item.subtitle)}</div>
-          </div>
+              <span class="spa-pill spa-pill-ready">${hasSave ? '继续游玩' : '可玩'}</span>
+            </span>
+            <span class="spa-game-sub">${escapeHtml(item.subtitle)}</span>
+          </span>
         </button>
       `;
     }).join('');
 
-    const themeToggleLabel = resolveThemeMode() === 'light' ? '🌙 切黑夜' : '☀️ 切白天';
+    const plannedCards = plannedGames.map((item) => `
+      <button type="button" class="spa-plan-item" data-launch-game="${escapeHtml(item.id)}" disabled>
+        <span class="spa-plan-name">${escapeHtml(item.name)}</span>
+        <span class="spa-pill">${escapeHtml(item.phase)}</span>
+      </button>
+    `).join('');
+
+    const isLight = resolveThemeMode() === 'light';
+    const themeToggleLabel = isLight ? '切黑夜' : '切白天';
+    const themeToggleIcon = isLight ? iconSvg('moon', { size: 15 }) : iconSvg('sun', { size: 15 });
     bodyEl.innerHTML = `
       <div class="spa-lobby">
         <div class="spa-lobby-bar">
           <div class="spa-lobby-tip">纯单机本地运行 · 随关随走，进度自动存盘</div>
-          <button type="button" class="spa-btn spa-btn-sm spa-lobby-theme-btn" data-shell-act="cycle-theme" aria-label="切换白天黑夜模式">${themeToggleLabel}</button>
+          <button type="button" class="spa-btn spa-btn-sm spa-lobby-theme-btn" data-shell-act="cycle-theme" aria-label="切换白天黑夜模式"><span class="spa-lobby-theme-icon">${themeToggleIcon}</span><span>${themeToggleLabel}</span></button>
         </div>
-        <div class="spa-game-list">${cards}</div>
+        <div class="spa-lobby-section">
+          <div class="spa-lobby-section-label"><span>卡带库</span><span class="spa-lobby-count">${readyGames.length} 款可玩</span></div>
+          <div class="spa-game-list">${cards}</div>
+        </div>
+        ${plannedGames.length ? `
+          <div class="spa-planned-section">
+            <div class="spa-lobby-section-label"><span>未发售卡带</span><span class="spa-lobby-count">${plannedGames.length} 款规划中</span></div>
+            <div class="spa-planned-list">${plannedCards}</div>
+          </div>
+        ` : ''}
       </div>
     `;
   }
@@ -807,7 +830,7 @@ export function mount(host) {
     }
     unmountActiveGame();
     activeGameId = gameId;
-    titleEl.textContent = `${entry.icon} ${entry.name}`;
+    titleEl.textContent = entry.name;
     backBtn.hidden = false;
     drawerEl.hidden = true;
     storage.updatePrefs({ lastGameId: gameId });
@@ -858,7 +881,7 @@ export function mount(host) {
       <div class="spa-drawer-card">
         <div class="spa-drawer-head">
           <strong>设置与本地存档</strong>
-          <button type="button" class="spa-icon-btn" data-shell-act="close-drawer" aria-label="关闭设置">✕</button>
+          <button type="button" class="spa-icon-btn" data-shell-act="close-drawer" aria-label="关闭设置">${iconSvg('close', { size: 17 })}</button>
         </div>
         <div class="spa-toggle-row spa-theme-row">
           <span>外观模式</span>

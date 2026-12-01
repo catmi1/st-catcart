@@ -4,6 +4,9 @@
  */
 
 const query = new URL(import.meta.url).search;
+const { iconSvg } = await import(
+  new URL(`../../shell/icons.js${query}`, import.meta.url).href
+);
 const {
   CELL_FLAGGED,
   CELL_REVEALED,
@@ -54,12 +57,18 @@ export function cellClass(state, index) {
 export function cellContent(state, index) {
   const cell = state.cellState[index];
   if (state.status === 'lost' && cell === CELL_FLAGGED && state.mineMask[index] !== 1) {
-    return '❌';
+    return iconSvg('close', { size: 15, strokeWidth: 2.2, className: 'spa-ms-cell-svg' });
   }
-  if (cell === CELL_FLAGGED) return '🚩';
+  if (cell === CELL_FLAGGED) {
+    return iconSvg('flag', { size: 16, strokeWidth: 2, className: 'spa-ms-cell-svg' });
+  }
   if (cell === CELL_REVEALED) {
     if (state.mineMask[index] === 1) {
-      return index === state.explodedIndex ? '💥' : '💣';
+      return iconSvg(index === state.explodedIndex ? 'boom' : 'mine', {
+        size: 17,
+        strokeWidth: 2,
+        className: 'spa-ms-cell-svg',
+      });
     }
     return state.adj[index] > 0 ? String(state.adj[index]) : '';
   }
@@ -120,16 +129,16 @@ export function renderHud(state) {
   const best = state.bestTimes?.[state.difficulty];
   return `
     <div class="spa-ms-stats" aria-label="扫雷状态">
-      <div class="spa-ms-stat">
-        <span class="spa-ms-stat-label">💣 剩余</span>
+      <div class="spa-ms-stat spa-ms-stat-mines">
+        <span class="spa-ms-stat-label">${iconSvg('mine', { size: 13, strokeWidth: 2 })}<span>剩余</span></span>
         <span class="spa-ms-stat-value" data-role="remaining">${remaining}</span>
       </div>
-      <div class="spa-ms-stat">
-        <span class="spa-ms-stat-label">⏱️ 用时</span>
+      <div class="spa-ms-stat spa-ms-stat-time">
+        <span class="spa-ms-stat-label">${iconSvg('clock', { size: 13, strokeWidth: 2 })}<span>用时</span></span>
         <span class="spa-ms-stat-value" data-role="elapsed">${formatElapsed(state.elapsedMs)}</span>
       </div>
-      <div class="spa-ms-stat">
-        <span class="spa-ms-stat-label">🏆 最佳</span>
+      <div class="spa-ms-stat spa-ms-stat-best">
+        <span class="spa-ms-stat-label">${iconSvg('trophy', { size: 13, strokeWidth: 2 })}<span>最佳</span></span>
         <span class="spa-ms-stat-value" data-role="best">${formatBest(best)}</span>
       </div>
     </div>
@@ -142,10 +151,10 @@ export function renderActions(state, options = {}) {
   return `
     <div class="spa-ms-actions">
       <div class="spa-ms-mode" role="group" aria-label="挖雷或插旗模式">
-        <button type="button" class="spa-ms-mode-btn ${state.mode === 'dig' ? 'is-active' : ''}" data-act="mode" data-mode="dig" aria-pressed="${state.mode === 'dig' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>⛏️ 挖雷</button>
-        <button type="button" class="spa-ms-mode-btn ${state.mode === 'flag' ? 'is-active' : ''}" data-act="mode" data-mode="flag" aria-pressed="${state.mode === 'flag' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>🚩 插旗</button>
+        <button type="button" class="spa-ms-mode-btn ${state.mode === 'dig' ? 'is-active' : ''}" data-act="mode" data-mode="dig" aria-pressed="${state.mode === 'dig' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>${iconSvg('pick', { size: 14, strokeWidth: 2 })}<span>挖雷</span></button>
+        <button type="button" class="spa-ms-mode-btn ${state.mode === 'flag' ? 'is-active' : ''}" data-act="mode" data-mode="flag" aria-pressed="${state.mode === 'flag' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>${iconSvg('flag', { size: 14, strokeWidth: 2 })}<span>插旗</span></button>
       </div>
-      <button type="button" class="spa-btn spa-btn-sm spa-ms-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始">${resetArmed ? '再点确认' : '🔄 重开'}</button>
+      <button type="button" class="spa-btn spa-btn-sm spa-ms-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始">${resetArmed ? '再点确认' : `${iconSvg('replay', { size: 14, strokeWidth: 2 })}<span>重开</span>`}</button>
     </div>
   `;
 }
@@ -155,7 +164,7 @@ export function renderBanner(state) {
     const best = state.bestTimes?.[state.difficulty];
     return `
       <div class="spa-ms-banner is-win" data-role="banner" role="status">
-        <strong>🎉 无猜通关！</strong>
+        <strong>${iconSvg('trophy', { size: 16, strokeWidth: 2 })}<span>无猜通关！</span></strong>
         <span>用时 ${formatElapsed(state.elapsedMs)}${Number.isInteger(best) ? ` · 最佳 ${formatBest(best)}` : ''}</span>
       </div>
     `;
@@ -168,7 +177,7 @@ export function renderBanner(state) {
     );
     return `
       <div class="spa-ms-banner is-lose" data-role="banner" role="status">
-        <strong>💥 踩雷了</strong>
+        <strong>${iconSvg('boom', { size: 16, strokeWidth: 2 })}<span>踩雷了</span></strong>
         <span>${wrongFlags > 0 ? `${wrongFlags} 面旗插错 · ` : ''}点「重开」再来一局</span>
       </div>
     `;

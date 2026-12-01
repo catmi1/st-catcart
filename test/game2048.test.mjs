@@ -874,8 +874,9 @@ test('2048 UI markup renders HUD, 16 cells, floating delta, win overlay and game
   assert.match(html, /最高分/);
   assert.match(html, /步数/);
   assert.match(html, /\+16/);
-  assert.match(html, /↩ 撤回 \(0\)/);
-  assert.match(html, /🔄 重开/);
+  assert.match(html, /撤回 \(0\)/);
+  assert.match(html, /重开/);
+  assert.match(html, /<svg /);
   assert.match(html, /spa-2048-board/);
   assert.equal((html.match(/data-index=/g) || []).length, CELL_COUNT);
   assert.match(html, /spa-2048-tile-8/);
@@ -890,7 +891,8 @@ test('2048 UI markup renders HUD, 16 cells, floating delta, win overlay and game
     wonAcknowledged: false,
   });
   const winHtml = renderMarkup(win);
-  assert.match(winHtml, /🎉 合成 2048！/);
+  assert.match(winHtml, /合成 2048！/);
+  assert.match(winHtml, /<svg /);
   assert.match(winHtml, /继续挑战/);
   assert.match(winHtml, /撤回一步/);
   assert.match(winHtml, /新开一局/);
@@ -904,7 +906,7 @@ test('2048 UI markup renders HUD, 16 cells, floating delta, win overlay and game
   });
   const lostHtml = renderMarkup(lost);
   assert.match(lostHtml, /游戏结束/);
-  assert.match(lostHtml, /↩ 撤回救命/);
+  assert.match(lostHtml, /撤回救命/);
   assert.match(lostHtml, /再来一局/);
 
   const noUndoLost = customState(boardWith({ 0: 2 }), { status: 'lost' });
@@ -1227,10 +1229,11 @@ test('controller mount renders HUD/board, seeds a fresh save, and sets the heade
 
     assert.deepEqual(state, initial);
     assert.equal(isValid2048State(state), true);
-    assert.deepEqual(view.titles, ['🔢 2048']);
+    assert.deepEqual(view.titles, ['2048']);
     assert.equal(view.writes.length, 0, 'valid save should not be rewritten on mount');
     assert.match(view.instance.__test.getHtml(), /分数/);
-    assert.match(view.instance.__test.getHtml(), /↩ 撤回 \(0\)/);
+    assert.match(view.instance.__test.getHtml(), /撤回 \(0\)/);
+    assert.match(view.instance.__test.getHtml(), /<svg /);
     assert.match(view.instance.__test.getHtml(), /disabled/);
     assert.match(view.instance.__test.getHtml(), /spa-2048-board/);
     view.instance.unmount();
@@ -1440,10 +1443,11 @@ test('controller undo button, win overlay and lost overlay actions work end-to-e
     });
     assert.equal(isValid2048State(winState), true);
     const winView = mount2048(env, winState);
-    assert.match(winView.instance.__test.getHtml(), /🎉 合成 2048！/);
+    assert.match(winView.instance.__test.getHtml(), /合成 2048！/);
+    assert.match(winView.instance.__test.getHtml(), /<svg /);
     winView.click('continue');
     assert.equal(winView.instance.__test.getState().wonAcknowledged, true);
-    assert.doesNotMatch(winView.instance.__test.getHtml(), /🎉 合成 2048！/);
+    assert.doesNotMatch(winView.instance.__test.getHtml(), /合成 2048！/);
     winView.click('overlay-new');
     assert.equal(winView.instance.__test.getState().moves, 0);
     assert.equal(winView.instance.__test.getState().bestScore, 3000);
@@ -1469,7 +1473,7 @@ test('controller undo button, win overlay and lost overlay actions work end-to-e
     });
     const lostView = mount2048(env, rescueState);
     assert.match(lostView.instance.__test.getHtml(), /游戏结束/);
-    assert.match(lostView.instance.__test.getHtml(), /↩ 撤回救命/);
+    assert.match(lostView.instance.__test.getHtml(), /撤回救命/);
     lostView.click('overlay-undo');
     assert.equal(lostView.instance.__test.getState().status, 'playing');
     assert.equal(lostView.instance.__test.getState().moves, 3);

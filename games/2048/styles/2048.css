@@ -1,12 +1,13 @@
 /* ==========================================================================
- * 2048 · 360px portrait-first board UI
+ * 2048 · Classic Grey Cartridge (light) / G3 black-gold-red (dark)
  * Scoped to .spa-2048; no global selectors, no external assets.
  * ========================================================================== */
 
 .spa-2048 {
-  --s2048-board-bg: #262d3f;
-  --s2048-cell-bg: rgba(255, 255, 255, 0.055);
-  --s2048-cell-border: rgba(255, 255, 255, 0.03);
+  /* Dark G3 cartridge defaults. Tile colours stay canonical 2..4096. */
+  --s2048-board-bg: #242329;
+  --s2048-cell-bg: #1c1c20;
+  --s2048-cell-border: #4a453e;
   --s2048-tile-2-bg: #eee4da;
   --s2048-tile-2-fg: #5a5248;
   --s2048-tile-4-bg: #ede0c8;
@@ -35,13 +36,20 @@
   --s2048-tile-8192-fg: #ffffff;
   --s2048-tile-super-bg: #4c2fbf;
   --s2048-tile-super-fg: #ffffff;
-  --s2048-overlay-bg: rgba(12, 16, 26, 0.82);
+  --s2048-overlay-bg: rgba(19, 19, 22, 0.82);
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 100%;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.spa-2048,
+.spa-2048 *,
+.spa-2048 *::before,
+.spa-2048 *::after {
+  box-sizing: border-box;
 }
 
 .spa-2048-top {
@@ -65,9 +73,10 @@
   gap: 1px;
   min-width: 0;
   padding: 6px 4px;
-  border-radius: 11px;
+  border-radius: var(--spa-radius, 8px);
   background: var(--spa-surface);
-  border: 1px solid var(--spa-border);
+  border: 2px solid var(--spa-border);
+  box-shadow: var(--spa-shadow-card);
 }
 
 .spa-2048-stat-label {
@@ -91,6 +100,10 @@
 
 .spa-2048-stat-score .spa-2048-stat-value {
   color: var(--spa-accent);
+}
+
+.spa-2048-stat:nth-child(2) .spa-2048-stat-value {
+  color: var(--spa-gold);
 }
 
 .spa-2048-delta {
@@ -117,10 +130,19 @@
   min-height: 34px;
   font-size: 12.5px;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.spa-2048-actions .spa-btn svg {
+  display: block;
+  flex: 0 0 auto;
 }
 
 .spa-2048-reset.is-armed {
-  border-color: var(--spa-warn);
+  border-color: var(--spa-warn-border);
   background: var(--spa-warn-bg);
   color: var(--spa-warn);
 }
@@ -143,9 +165,10 @@
   aspect-ratio: 1 / 1;
   margin: 0 auto;
   padding: 6px;
-  border-radius: 14px;
+  border-radius: var(--spa-radius, 8px);
   background: var(--s2048-board-bg);
-  border: 1px solid var(--spa-border);
+  border: 2px solid var(--spa-border);
+  box-shadow: var(--spa-shadow-card);
   touch-action: none;
   overscroll-behavior: contain;
 }
@@ -156,9 +179,9 @@
   justify-content: center;
   min-width: 0;
   min-height: 0;
-  border-radius: 8px;
+  border-radius: 5px;
   background: var(--s2048-cell-bg);
-  border: 1px solid var(--s2048-cell-border);
+  border: 2px solid var(--s2048-cell-border);
   font-size: clamp(15px, 6.5vw, 28px);
   line-height: 1;
   font-weight: 800;
@@ -169,7 +192,8 @@
 }
 
 .spa-2048-tile-filled {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 2px 6px rgba(0, 0, 0, 0.16);
+  border-color: rgba(32, 35, 28, 0.28);
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
 }
 
 .spa-2048-tile-empty {
@@ -178,10 +202,10 @@
 
 .spa-2048-tile-2 { background: var(--s2048-tile-2-bg); color: var(--s2048-tile-2-fg); }
 .spa-2048-tile-4 { background: var(--s2048-tile-4-bg); color: var(--s2048-tile-4-fg); }
-.spa-2048-tile-8 { background: var(--s2048-tile-8-bg); color: var(--s2048-tile-8-fg); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.22); }
-.spa-2048-tile-16 { background: var(--s2048-tile-16-bg); color: var(--s2048-tile-16-fg); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.22); }
-.spa-2048-tile-32 { background: var(--s2048-tile-32-bg); color: var(--s2048-tile-32-fg); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.22); }
-.spa-2048-tile-64 { background: var(--s2048-tile-64-bg); color: var(--s2048-tile-64-fg); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.22); }
+.spa-2048-tile-8 { background: var(--s2048-tile-8-bg); color: var(--s2048-tile-8-fg); }
+.spa-2048-tile-16 { background: var(--s2048-tile-16-bg); color: var(--s2048-tile-16-fg); }
+.spa-2048-tile-32 { background: var(--s2048-tile-32-bg); color: var(--s2048-tile-32-fg); }
+.spa-2048-tile-64 { background: var(--s2048-tile-64-bg); color: var(--s2048-tile-64-fg); }
 .spa-2048-tile-128 { background: var(--s2048-tile-128-bg); color: var(--s2048-tile-128-fg); }
 .spa-2048-tile-256 { background: var(--s2048-tile-256-bg); color: var(--s2048-tile-256-fg); }
 .spa-2048-tile-512 { background: var(--s2048-tile-512-bg); color: var(--s2048-tile-512-fg); }
@@ -220,10 +244,8 @@
   align-items: center;
   justify-content: center;
   padding: 10px;
-  border-radius: 14px;
+  border-radius: var(--spa-radius, 8px);
   background: var(--s2048-overlay-bg);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
 }
 
 .spa-2048-overlay-card {
@@ -232,17 +254,26 @@
   max-height: 100%;
   overflow-y: auto;
   padding: 16px 14px;
-  border-radius: 14px;
+  border-radius: var(--spa-radius, 8px);
   background: var(--spa-surface);
-  border: 1px solid var(--spa-border);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4);
+  border: 2px solid var(--spa-border);
+  box-shadow: var(--spa-shadow-shell);
   text-align: center;
   animation: spa2048-card-in 0.18s ease-out;
 }
 
 .spa-2048-overlay-emoji {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 2px;
+  color: var(--spa-gold);
   font-size: 28px;
   line-height: 1.1;
+}
+
+.spa-2048-overlay-emoji svg {
+  display: block;
 }
 
 .spa-2048-overlay-title {
@@ -268,11 +299,21 @@
 .spa-2048-overlay-btns .spa-btn {
   width: 100%;
   min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
 }
 
+.spa-2048-overlay-btns .spa-btn svg { display: block; }
+
 .spa-2048-overlay-win .spa-2048-overlay-card {
-  border-color: rgba(240, 180, 75, 0.55);
-  box-shadow: 0 0 0 1px rgba(240, 180, 75, 0.22), 0 14px 34px rgba(0, 0, 0, 0.4);
+  border-color: var(--spa-gold);
+  box-shadow: var(--spa-shadow-shell);
+}
+
+.spa-2048-overlay-lost .spa-2048-overlay-card {
+  border-color: var(--spa-bad);
 }
 
 @keyframes spa2048-pop {
@@ -282,9 +323,9 @@
 }
 
 @keyframes spa2048-pulse {
-  0% { transform: scale(1); filter: brightness(1); }
-  45% { transform: scale(1.14); filter: brightness(1.28); }
-  100% { transform: scale(1); filter: brightness(1); }
+  0% { transform: scale(1); }
+  45% { transform: scale(1.12); }
+  100% { transform: scale(1); }
 }
 
 @keyframes spa2048-float {
@@ -299,42 +340,45 @@
 }
 
 /* -------------------------------------------------------- light themes */
+/* Classic Grey Cartridge: warm neutral grey, no green screen tint. */
 .spa-root[data-theme="light"] .spa-2048,
 .spa-root.spa-theme-light .spa-2048 {
-  --s2048-board-bg: #d8d0c2;
-  --s2048-cell-bg: rgba(255, 255, 255, 0.38);
-  --s2048-cell-border: rgba(90, 82, 72, 0.06);
+  --s2048-board-bg: #cbc8bc;
+  --s2048-cell-bg: #d5d1c5;
+  --s2048-cell-border: #b5b2a6;
   --s2048-tile-2-bg: #efe6da;
   --s2048-tile-2-fg: #4f473d;
   --s2048-tile-4-bg: #e9dcc4;
   --s2048-tile-4-fg: #4f473d;
-  --s2048-overlay-bg: rgba(244, 246, 251, 0.84);
+  --s2048-overlay-bg: rgba(220, 217, 206, 0.84);
 }
 
 .spa-root[data-theme="light"] .spa-2048-tile-filled,
 .spa-root.spa-theme-light .spa-2048-tile-filled {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 1px 3px rgba(60, 50, 40, 0.18);
+  border-color: rgba(32, 35, 28, 0.3);
+  box-shadow: 0 2px 0 rgba(73, 75, 69, 0.36);
 }
 
 .spa-root[data-theme="light"] .spa-2048-overlay-card,
 .spa-root.spa-theme-light .spa-2048-overlay-card {
-  box-shadow: 0 14px 30px rgba(40, 48, 66, 0.22);
+  box-shadow: var(--spa-shadow-shell);
 }
 
 @media (prefers-color-scheme: light) {
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-2048 {
-    --s2048-board-bg: #d8d0c2;
-    --s2048-cell-bg: rgba(255, 255, 255, 0.38);
-    --s2048-cell-border: rgba(90, 82, 72, 0.06);
+    --s2048-board-bg: #cbc8bc;
+    --s2048-cell-bg: #d5d1c5;
+    --s2048-cell-border: #b5b2a6;
     --s2048-tile-2-bg: #efe6da;
     --s2048-tile-2-fg: #4f473d;
     --s2048-tile-4-bg: #e9dcc4;
     --s2048-tile-4-fg: #4f473d;
-    --s2048-overlay-bg: rgba(244, 246, 251, 0.84);
+    --s2048-overlay-bg: rgba(220, 217, 206, 0.84);
   }
 
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-2048-tile-filled {
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 1px 3px rgba(60, 50, 40, 0.18);
+    border-color: rgba(32, 35, 28, 0.3);
+    box-shadow: 0 2px 0 rgba(73, 75, 69, 0.36);
   }
 }
 

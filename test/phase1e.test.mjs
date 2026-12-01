@@ -14,6 +14,7 @@ import { createStorageManager } from '../shell/storage.js';
 import { createSoundEngine } from '../shell/sound.js';
 import { mount as mountShell, compareSemver } from '../shell/app.js';
 import { mahjongGame } from '../games/mahjong/index.js';
+import { ICON_NAMES, GAME_BADGE_IDS, iconSvg, renderGameBadgeSvg } from '../shell/icons.js';
 
 function createFakeClock() {
   let now = 1000;
@@ -1312,7 +1313,7 @@ test('v0.1.4 UX: compact ST settings buttons, REACTION_OPENED bar shake, and 2nd
     fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
     assert.match(css, /\.spa-mj-mini-btn\s*\{[^}]*min-height:\s*28px;[^}]*padding:\s*3px 6px/);
     assert.match(css, /@keyframes\s+spa-mj-shake-anim[\s\S]*\.spa-mj-shake\s*\{[^}]*animation:\s*spa-mj-shake-anim/);
-    assert.match(css, /@media\s*\(prefers-color-scheme:\s*light\)[\s\S]*\.spa-mj-action-rx\s*\{[^}]*border-color:\s*rgba\(180,\s*83,\s*9,\s*0\.75\)/);
+    assert.match(css, /@media\s*\(prefers-color-scheme:\s*light\)[\s\S]*\.spa-mj-action-rx\s*\{[^}]*border-color:\s*var\(--spa-rx-border\)/);
     assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*\.spa-mj-shake\s*\{[^}]*animation:\s*none\s*!important/);
   } finally {
     if (shellCleanup) shellCleanup();
@@ -1424,7 +1425,8 @@ test('v0.1.5 UX: pause UI/locks removed, 8-Tiao W/M & traditional 發 tiles, SVG
     assert.equal(shellSrc.includes(forbidden), false, `shell/app.js must not contain "${forbidden}"`);
     assert.equal(mjSrc.includes(forbidden), false, `mahjong/index.js must not contain "${forbidden}"`);
   }
-  assert.ok(shellSrc.includes('class="spa-gear-icon"'), 'Settings header button must render inline SVG gear icon');
+  assert.ok(shellSrc.includes("className: 'spa-gear-icon'"), 'Settings header button must render inline SVG gear icon');
+  assert.ok(shellSrc.includes("iconSvg('settings'"), 'Settings header must use the shared SVG icon set');
 
   const svg8T = renderTileSvg(tilesFromCodes('8T')[0], { size: 'hand' });
   assert.ok(svg8T.includes('aria-label="八条"'));
@@ -1627,18 +1629,23 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
       return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
     };
     const lightMuted = parseRgb(rootEl.style['--spa-muted']);
+    const lightSurface = parseRgb(rootEl.style['--spa-surface']);
     const lightSurface2 = parseRgb(rootEl.style['--spa-surface-2']);
+    const lightBg = parseRgb(rootEl.style['--spa-bg']);
     assert.ok(lightMuted && lightSurface2 && cr(lightMuted, lightSurface2) >= 4.5, 'Tavern light --spa-muted must meet 4.5:1 WCAG contrast on surface2');
-    assert.equal(rootEl.style['--spa-accent-fg'], 'rgb(255, 255, 255)', 'Dark accent uses white foreground');
+    assert.ok(lightSurface && lightBg && lightSurface.r !== lightBg.r, 'Tavern light surface stays distinct from the shell');
+    assert.match(rootEl.style['--spa-border'], /^rgb\(\d+, \d+, \d+\)$/, 'Tavern border is a clean solid cartridge edge, not a translucent host tint');
+    assert.equal(rootEl.style['--spa-accent'], undefined, 'Tavern follow must never copy the host quote colour onto the cartridge accent');
+    assert.equal(rootEl.style['--spa-accent-fg'], undefined, 'Tavern follow keeps the CSS-defined accent foreground');
 
-    // Bright amber host accent on light skin should switch --spa-accent-fg to dark text
+    // Even a bright amber host quote colour must never leak into the cartridge buttons.
     mockHostStyle.smartAccent = 'rgb(245, 158, 11)';
     cleanup.__test.closeArcade();
     cleanup.__test.openArcade();
-    assert.equal(rootEl.style['--spa-accent'], 'rgb(245, 158, 11)');
-    assert.equal(rootEl.style['--spa-accent-fg'], 'rgb(22, 25, 34)', 'Bright accent uses dark foreground for legible contrast');
+    assert.equal(rootEl.style['--spa-accent'], undefined);
+    assert.equal(rootEl.style['--spa-accent-fg'], undefined);
 
-    // Low-contrast accent vs light bg clears stale --spa-accent and --spa-accent-fg instead of keeping old values
+    // Low-contrast accents likewise leave no stale inline overrides behind.
     mockHostStyle.smartAccent = 'rgb(250, 204, 21)';
     cleanup.__test.closeArcade();
     cleanup.__test.openArcade();
@@ -1701,7 +1708,8 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
 
     // 6. CSS rules support explicit data-theme="light" and scope prefers-color-scheme away from explicit dark
     const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
-    assert.match(css, /\.spa-root\[data-theme="light"\],\s*\.spa-root\.spa-theme-light\s*\{[^}]*--spa-bg:/);
+    assert.match(css, /\.spa-root\[data-theme="light"\],\s*\.spa-root\.spa-theme-light\s*\{[^}]*--spa-bg:\s*#dcd9ce/);
+    assert.match(css, /\.spa-root\[data-theme="light"\],\s*\.spa-root\.spa-theme-light\s*\{[^}]*--spa-accent:\s*#b22e46/);
     assert.match(css, /@media\s*\(prefers-color-scheme:\s*light\)[\s\S]*\.spa-root:not\(\[data-theme="dark"\]\):not\(\.spa-theme-dark\)/);
   } finally {
     cleanup();
@@ -2064,13 +2072,123 @@ test('v0.5.3 shell UX: ST drawer stays closed, FAB floats/cancels/fades, Escape 
     assert.match(css, /\.spa-fab\.spa-fab-edge-left\s*\{[^}]*translateX\(-32%\)/);
     assert.match(css, /\.spa-fab\.spa-fab-edge-right\s*\{[^}]*translateX\(32%\)/);
     assert.match(css, /\.spa-fab-dragging[^}]*opacity:\s*0\.96/);
-    assert.equal((css.match(/--spa-danger:\s*#f06565/g) || []).length, 1);
-    assert.equal((css.match(/--spa-danger:\s*#b91c1c/g) || []).length, 2);
-    assert.match(css, /--spa-danger-bg:\s*rgba\(240,\s*101,\s*101,\s*0\.14\)/);
-    assert.match(css, /--spa-danger-border:\s*rgba\(185,\s*28,\s*28,\s*0\.55\)/);
+    assert.equal((css.match(/--spa-danger:\s*#ff7a8a/g) || []).length, 1);
+    assert.equal((css.match(/--spa-danger:\s*#b22e46/g) || []).length, 2);
+    assert.match(css, /--spa-danger-bg:\s*rgba\(255,\s*122,\s*138,\s*0\.14\)/);
+    assert.match(css, /--spa-danger-border:\s*rgba\(255,\s*122,\s*138,\s*0\.55\)/);
   } finally {
     if (cleanup) cleanup();
     t.mock.timers.reset();
+    env.restore();
+  }
+});
+
+test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell chrome/lobby', () => {
+  const emojiRe = /\p{Extended_Pictographic}/u;
+  const chromeIcons = ['gamepad', 'back', 'soundOn', 'soundOff', 'settings', 'close', 'sun', 'moon'];
+  const actionIcons = [
+    'mine', 'boom', 'flag', 'pick', 'undo', 'replay', 'newGame',
+    'sparkle', 'copy', 'modeSmart', 'modeTap', 'clock', 'trophy',
+  ];
+  const badgeIds = ['mahjong', '2048', 'minesweeper', 'freecell', 'monopoly', 'bubble', 'breakout'];
+
+  for (const name of [...chromeIcons, ...actionIcons]) {
+    assert.ok(ICON_NAMES.includes(name), `${name} must be exported by icons.js`);
+    const svg = iconSvg(name, { size: 18 });
+    assert.match(svg, /^<svg /);
+    assert.match(svg, /viewBox="0 0 24 24"/);
+    assert.match(svg, /aria-hidden="true"/);
+    assert.equal(emojiRe.test(svg), false, `${name} icon must not use emoji glyphs`);
+  }
+
+  for (const id of badgeIds) {
+    assert.ok(GAME_BADGE_IDS.includes(id), `${id} must expose a bespoke lobby badge`);
+    const svg = renderGameBadgeSvg(id, { size: 30 });
+    assert.match(svg, /viewBox="0 0 40 40"/);
+    assert.equal(emojiRe.test(svg), false, `${id} badge must not use emoji glyphs`);
+  }
+  const mineBadge = renderGameBadgeSvg('minesweeper');
+  assert.match(mineBadge, /<circle /, 'Minesweeper badge is anchored by a circular mine body');
+  assert.equal(mineBadge.includes('<polygon'), false, 'Minesweeper badge must never be a star polygon');
+  assert.equal(mineBadge.includes('★'), false, 'Minesweeper badge must never be a star glyph');
+  assert.match(renderGameBadgeSvg('not-a-game'), /spa-game-badge-svg/);
+
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  const moduleStub = { mount: () => ({ unmount() {}, flush() {}, pause() {}, resume() {} }) };
+  const catalog = [
+    { id: 'mahjong', name: '麻将全集', icon: '🀄', status: 'ready', subtitle: '国标 · 四川 · 日本', module: moduleStub },
+    { id: '2048', name: '2048', icon: '🔢', status: 'ready', subtitle: '滑块合成', module: moduleStub },
+    { id: 'minesweeper', name: '扫雷', icon: '💣', status: 'ready', subtitle: '无猜版', module: moduleStub },
+    { id: 'freecell', name: '空当接龙', icon: '🃏', status: 'ready', subtitle: '智能移牌', module: moduleStub },
+    { id: 'monopoly', name: '大富翁', icon: '🎲', status: 'planned', phase: '规划中', subtitle: '买地盖楼', module: null },
+    { id: 'bubble', name: '泡泡龙', icon: '🫧', status: 'planned', phase: '规划中', subtitle: '反弹消除', module: null },
+    { id: 'breakout', name: '打砖块', icon: '🧱', status: 'planned', phase: '规划中', subtitle: '道具加强', module: null },
+  ];
+  let cleanup = null;
+  try {
+    cleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: catalog,
+      getGameEntry: (id) => catalog.find((g) => g.id === id) || null,
+      folderName: 'st-pocket-arcade',
+      localVersion: '0.6.0',
+      autoCheckUpdate: false,
+      storageBackend,
+    });
+
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const muteBtn = rootEl.querySelector('[data-shell-act="mute"]');
+    const titleEl = rootEl.querySelector('.spa-title');
+    assert.match(rootEl.innerHTML, /class="spa-fab"[^>]*><svg /, 'A1 FAB renders the gamepad SVG');
+    assert.match(rootEl.innerHTML, /spa-title-led/);
+    assert.equal(emojiRe.test(rootEl.innerHTML), false, 'Shell chrome markup is entirely emoji-free');
+    assert.equal(rootEl.innerHTML.includes('⚙'), false);
+    assert.equal(rootEl.innerHTML.includes('✕'), false);
+    assert.equal(rootEl.innerHTML.includes('←'), false);
+    assert.match(rootEl.innerHTML, /data-shell-act="data"/);
+    assert.match(rootEl.innerHTML, /spa-gear-icon/);
+    assert.match(rootEl.innerHTML, /data-shell-act="close"[^>]*><svg /);
+
+    cleanup.__test.openArcade();
+    assert.match(muteBtn.innerHTML, /<svg /, 'Mute button is an SVG icon');
+    assert.equal(muteBtn.innerHTML.includes('🔊'), false);
+
+    const bodyEl = rootEl.querySelector('.spa-body');
+    for (const id of ['mahjong', '2048', 'minesweeper', 'freecell']) {
+      assert.ok(bodyEl.innerHTML.includes(`data-game-badge="${id}"`), `${id} renders a cartridge badge card`);
+    }
+    for (const emoji of ['🀄', '🔢', '💣', '🃏']) {
+      assert.equal(bodyEl.innerHTML.includes(emoji), false, `Lobby must not render ${emoji}`);
+    }
+    assert.match(bodyEl.innerHTML, /class="spa-game-badge-svg"/);
+    assert.match(bodyEl.innerHTML, /data-shell-act="cycle-theme"[^>]*><span class="spa-lobby-theme-icon"><svg /);
+    assert.ok(bodyEl.innerHTML.includes('切白天'));
+    assert.match(bodyEl.innerHTML, /data-launch-game="monopoly" disabled/);
+    assert.match(bodyEl.innerHTML, /class="spa-pill">规划中<\/span>/);
+    assert.equal(bodyEl.innerHTML.includes('🎲'), false);
+
+    cleanup.__test.launchGame('mahjong');
+    assert.equal(titleEl.textContent, '麻将全集', 'Launch title drops the emoji and uses the cartridge name');
+    assert.equal(emojiRe.test(titleEl.textContent), false);
+
+    const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.spa-fab\s*\{[^}]*border:\s*2px solid var\(--spa-fab-border\);[^}]*background:\s*var\(--spa-fab-bg\);[^}]*color:\s*var\(--spa-fab-fg\);[^}]*box-shadow:\s*var\(--spa-fab-shadow\)/);
+    assert.match(css, /\.spa-shell\s*\{[^}]*background:\s*var\(--spa-bg\);[^}]*border:\s*2\.5px solid var\(--spa-border\);[^}]*border-radius:\s*14px;[^}]*box-shadow:\s*var\(--spa-shadow-shell\)/);
+    assert.match(css, /\.spa-header\s*\{[^}]*border-bottom:\s*2px solid var\(--spa-divider\)/);
+    assert.match(css, /\.spa-icon-btn\s*\{[^}]*border-radius:\s*8px;[^}]*border:\s*2px solid var\(--spa-border\);[^}]*box-shadow:\s*var\(--spa-shadow-card\)/);
+    assert.match(css, /\.spa-btn-primary\s*\{[^}]*background:\s*var\(--spa-accent\);[^}]*border:\s*2px solid var\(--spa-accent-border\);[^}]*box-shadow:\s*var\(--spa-shadow-accent\)/);
+    assert.match(css, /\.spa-theme-pill\.is-active\s*\{[^}]*background:\s*var\(--spa-accent\);[^}]*border:\s*2px solid var\(--spa-accent-border\)/);
+    assert.match(css, /\.spa-game-card\[data-game-badge="mahjong"\] \.spa-game-icon\s*\{[^}]*background:\s*#5b5e3c/);
+    assert.ok((css.match(/--spa-bg:\s*#dcd9ce/g) || []).length >= 2, 'Light cartridge palette is shared by explicit + OS fallback');
+    assert.match(css, /--spa-bg:\s*#131316/);
+    assert.equal(css.includes('#f4f6fb'), false, 'Old cool-blue light palette is fully removed');
+    assert.equal(css.includes('#2558d9'), false, 'Old blue accent is fully removed');
+    assert.equal(css.includes('linear-gradient'), false, 'Shell styling uses flat solid fills, never glossy gradients');
+  } finally {
+    if (cleanup) cleanup();
     env.restore();
   }
 });

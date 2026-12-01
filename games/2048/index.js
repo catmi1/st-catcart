@@ -93,7 +93,7 @@ export const game2048 = {
     ctx.container.appendChild(root);
 
     try {
-      ctx.setHeaderTitle?.('🔢 2048');
+      ctx.setHeaderTitle?.('2048');
     } catch (_) {
       /* optional shell capability */
     }

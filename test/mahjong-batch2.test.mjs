@@ -1179,7 +1179,7 @@ test('Batch2 guide tutorial: dual 番型速查/新手教程 tabs, guobiao SVG ex
     assert.ok(root.innerHTML.includes('data-role="pattern-guide"'));
     assert.equal((root.innerHTML.match(/data-act="switch-guide-tab"/g) || []).length, 2);
     assert.ok(root.innerHTML.includes('>番型速查</button>'));
-    assert.ok(root.innerHTML.includes('>📖 新手教程</button>'));
+    assert.ok(root.innerHTML.includes('>新手教程</button>'));
     assert.ok(root.innerHTML.includes('data-guide-tab-body="patterns"'));
     assert.equal((root.innerHTML.match(/data-pattern-id=/g) || []).length, 81);
 

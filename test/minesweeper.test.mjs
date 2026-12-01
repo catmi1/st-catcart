@@ -631,11 +631,13 @@ test('UI markup renders difficulty pills, stats, segmented mode, reset and every
   assert.match(html, /高级/);
   assert.match(html, /大师/);
   assert.match(html, /地狱/);
-  assert.match(html, /💣 剩余/);
-  assert.match(html, /⏱️ 用时/);
-  assert.match(html, /🏆 最佳/);
-  assert.match(html, /⛏️ 挖雷/);
-  assert.match(html, /🚩 插旗/);
+  assert.match(html, /剩余/);
+  assert.match(html, /用时/);
+  assert.match(html, /最佳/);
+  assert.match(html, /挖雷/);
+  assert.match(html, /插旗/);
+  assert.match(html, /<svg /);
+  assert.equal((html.match(/<svg /g) || []).length >= 5, true);
   assert.match(html, /再点确认/);
   assert.match(html, /spa-ms-board is-cols-16/);
   assert.equal((html.match(/data-index=/g) || []).length, 480);
@@ -675,13 +677,13 @@ test('result banner keeps the board inspectable with mine, explosion and wrong-f
     index: 0,
   }).state;
   const lostHtml = renderMarkup(lost);
-  assert.match(lostHtml, /💥 踩雷了/);
+  assert.match(lostHtml, /踩雷了/);
   assert.match(lostHtml, /spa-ms-banner is-lose/);
-  assert.match(lostHtml, /❌/);
-  assert.match(lostHtml, /💥/);
-  assert.match(lostHtml, /💣/);
-  assert.equal(cellContent(lost, 9), '❌');
-  assert.equal(cellContent(lost, 10), '💥');
+  assert.match(lostHtml, /is-wrong-flag/);
+  assert.match(lostHtml, /is-exploded/);
+  assert.match(lostHtml, /is-mine/);
+  assert.match(cellContent(lost, 9), /<svg /);
+  assert.match(cellContent(lost, 10), /<svg /);
   assert.equal(
     lostHtml.match(/data-role="remaining">(\d+)/)?.[1],
     '0',
@@ -690,7 +692,8 @@ test('result banner keeps the board inspectable with mine, explosion and wrong-f
 
   const won = dispatchMinesweeperCommand(wonState(), { type: 'TAP_CELL', index: 80 }).state;
   const wonHtml = renderMarkup(won);
-  assert.match(wonHtml, /🎉 无猜通关！/);
+  assert.match(wonHtml, /无猜通关！/);
+  assert.match(wonHtml, /<svg /);
   assert.match(wonHtml, /spa-ms-banner is-win/);
   assert.match(formatElapsed(125000), /02:05/);
   assert.equal(formatBest(null), '--');
@@ -761,7 +764,8 @@ test('minesweeper CSS lives in its own file and is wired for 360px portrait + ho
     /\.spa-ms-board\.is-cols-16,\s*\.spa-ms-board\.is-cols-18,\s*\.spa-ms-board\.is-cols-20\s*\{[^}]*grid-template-columns:\s*repeat\(var\(--ms-cols\),\s*32px\)/,
   );
   assert.match(css, /@media\s*\(max-width:\s*330px\)[\s\S]*minmax\(30px,\s*1fr\)/);
-  assert.match(css, /data-theme="dark"[^}]*\.spa-ms-diff\.is-active[^}]*background:\s*#2558d9/);
+  assert.doesNotMatch(css, /#2558d9/);
+  assert.match(css, /\.spa-ms-diff\.is-active\s*\{[^}]*background:\s*var\(--spa-accent\)/);
   assert.match(css, /\.spa-ms-diff\.is-active \.spa-ms-diff-label\s*\{[^}]*opacity:\s*1/);
   assert.match(css, /touch-action:\s*pan-x pan-y/);
   assert.match(css, /\.spa-ms-board\.is-cols-9\s*\{[^}]*touch-action:\s*pan-y/);
@@ -1060,11 +1064,12 @@ test('controller mounts, seeds a fresh save, sets the header title and renders 8
   const env = createFakeDomEnv();
   try {
     const view = mountMinesweeper(env);
-    assert.deepEqual(view.titles, ['💣 扫雷']);
+    assert.deepEqual(view.titles, ['扫雷']);
     assert.equal(view.writes.length, 1);
     assert.equal(view.writes[0].immediate, false);
     assert.equal(isValidMinesweeperState(view.getStored()), true);
-    assert.match(view.instance.__test.getHtml(), /💣 剩余/);
+    assert.match(view.instance.__test.getHtml(), /剩余/);
+    assert.match(view.instance.__test.getHtml(), /<svg /);
     assert.equal((view.instance.__test.getHtml().match(/data-index=/g) || []).length, 81);
     assert.equal(view.instance.__test.isTimerArmed(), false);
     view.instance.unmount();

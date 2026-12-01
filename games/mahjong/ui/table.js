@@ -7,6 +7,9 @@
  */
 
 const query = new URL(import.meta.url).search;
+const { iconSvg } = await import(
+  new URL(`../../../shell/icons.js${query}`, import.meta.url).href
+);
 const { tileName, countsFromTiles } = await import(
   new URL(`../tiles.js${query}`, import.meta.url).href
 );
@@ -71,7 +74,7 @@ export function renderFlowerBadgesHtml(state, seat, preset = null, { compact = f
   const items = visible
     .map(
       (id) =>
-        `<span class="spa-mj-flower-badge" title="花牌：${escapeHtml(tileName(id))}">🌸${escapeHtml(tileName(id))}</span>`,
+        `<span class="spa-mj-flower-badge" title="花牌：${escapeHtml(tileName(id))}"><span class="spa-mj-flower-mark" aria-hidden="true">花</span>${escapeHtml(tileName(id))}</span>`,
     )
     .join('');
   const more = compact && flowers.length > visible.length
@@ -158,19 +161,19 @@ export function renderMeldGroupHtml(
 export function formatSettlementTitle(kind) {
   switch (kind) {
     case 'self_draw':
-      return '🎉 自摸胡牌';
+      return '自摸胡牌';
     case 'multi_win':
-      return '⚡ 一炮多响';
+      return '一炮多响';
     case 'rob_gang':
-      return '🔥 抢杠胡';
+      return '抢杠胡';
     case 'discard_win':
-      return '🎉 点炮胡牌';
+      return '点炮胡牌';
     case 'draw':
-      return '🌊 牌墙摸尽 · 荒庄流局';
+      return '牌墙摸尽 · 荒庄流局';
     case 'sichuan_win':
-      return '🌶️ 四川血战收官';
+      return '四川血战收官';
     case 'sichuan_draw':
-      return '🌶️ 牌墙摸尽 · 查花猪/查叫';
+      return '牌墙摸尽 · 查花猪/查叫';
     default:
       return '本局结算';
   }
@@ -264,7 +267,7 @@ export function createTableRenderer(bridge) {
     const status = riichiStatusFor(0);
     if (!status) return '';
     const closeBtn =
-      '<button type="button" class="spa-mj-pop-close" data-act="close-riichi-pop" aria-label="关闭日麻状态提示">✕</button>';
+      `<button type="button" class="spa-mj-pop-close" data-act="close-riichi-pop" aria-label="关闭日麻状态提示">${iconSvg('close', { size: 13, strokeWidth: 2.2 })}</button>`;
     if (status.furiten) {
       const types = status.furitenTypes || [];
       const labels = types
@@ -635,7 +638,7 @@ export function createTableRenderer(bridge) {
           <div class="spa-mj-onboarding-head">
             <strong>${isRiichi ? '日麻新手速览' : isGuobiao ? '国标新手速览' : isSichuan ? '四川新手速览' : '新手速览'}</strong>
             <span class="spa-mj-onboarding-actions">
-              ${isGuobiao || isSichuan || isRiichi ? '<button type="button" class="spa-btn spa-btn-sm spa-mj-onboarding-tutorial" data-act="switch-guide-tab" data-guide-tab="tutorial" data-tab="tutorial" aria-label="看上手教程：打开带牌图解的图文教程">📖 看图文教程</button>' : ''}
+              ${isGuobiao || isSichuan || isRiichi ? '<button type="button" class="spa-btn spa-btn-sm spa-mj-onboarding-tutorial" data-act="switch-guide-tab" data-guide-tab="tutorial" data-tab="tutorial" aria-label="看上手教程：打开带牌图解的图文教程">看图文教程</button>' : ''}
               <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-act="dismiss-onboarding">知道了</button>
             </span>
           </div>
@@ -655,7 +658,7 @@ export function createTableRenderer(bridge) {
         <div class="spa-mj-pop spa-mj-tenpai-pop spa-mj-diffan-pop" data-role="tenpai-pop">
           <span class="spa-mj-diffan-badge">差番</span>
           <span class="spa-mj-diffan-text">${escapeHtml(prefix)}牌型已听但不足8番（最高${maxFan}/8番），建议做混一色/碰碰胡/清龙或留门清</span>
-          <button type="button" class="spa-mj-pop-close" data-act="close-tenpai-pop" aria-label="关闭差番提示">✕</button>
+          <button type="button" class="spa-mj-pop-close" data-act="close-tenpai-pop" aria-label="关闭差番提示">${iconSvg('close', { size: 13, strokeWidth: 2.2 })}</button>
         </div>
       `;
 
@@ -678,7 +681,7 @@ export function createTableRenderer(bridge) {
           <div class="spa-mj-pop spa-mj-tenpai-pop" data-role="tenpai-pop">
             <span class="spa-mj-tenpai-label">打${tileName(selectedTile)}听</span>
             <div class="spa-mj-wait-list">${items}</div>
-            <button type="button" class="spa-mj-pop-close" data-act="close-tenpai-pop" aria-label="关闭听牌提示">✕</button>
+            <button type="button" class="spa-mj-pop-close" data-act="close-tenpai-pop" aria-label="关闭听牌提示">${iconSvg('close', { size: 13, strokeWidth: 2.2 })}</button>
           </div>
         `;
     }
@@ -709,7 +712,7 @@ export function createTableRenderer(bridge) {
           <div class="spa-mj-pop spa-mj-tenpai-pop" data-role="tenpai-pop">
             <span class="spa-mj-tenpai-label">已听牌</span>
             <div class="spa-mj-wait-list">${items}</div>
-            <button type="button" class="spa-mj-pop-close" data-act="close-tenpai-pop" aria-label="关闭听牌提示">✕</button>
+            <button type="button" class="spa-mj-pop-close" data-act="close-tenpai-pop" aria-label="关闭听牌提示">${iconSvg('close', { size: 13, strokeWidth: 2.2 })}</button>
           </div>
         `;
     }
@@ -732,7 +735,7 @@ export function createTableRenderer(bridge) {
       return `
           <div class="spa-mj-pop spa-mj-tenpai-pop spa-mj-tenpai-pop-strip" data-role="tenpai-pop">
             <div class="spa-mj-tenpai-opt-strip">${optsHtml}</div>
-            <button type="button" class="spa-mj-pop-close" data-act="close-tenpai-pop" aria-label="关闭听牌提示">✕</button>
+            <button type="button" class="spa-mj-pop-close" data-act="close-tenpai-pop" aria-label="关闭听牌提示">${iconSvg('close', { size: 13, strokeWidth: 2.2 })}</button>
           </div>
         `;
     }
@@ -785,7 +788,7 @@ export function createTableRenderer(bridge) {
           return `
               <div class="spa-mj-action-wrap spa-mj-action-rx ${ui.pendingShake.rx ? 'spa-mj-shake' : ''}" data-role="reaction-bar">
                 <div class="spa-mj-subpicker" data-role="chi-picker">
-                  <button type="button" class="spa-mj-picker-back" data-act="close-picker" aria-label="返回吃碰杠胡">←</button>
+                  <button type="button" class="spa-mj-picker-back" data-act="close-picker" aria-label="返回吃碰杠胡">${iconSvg('back', { size: 14, strokeWidth: 2.2 })}</button>
                   <span class="spa-mj-picker-lbl">选吃</span>
                   <div class="spa-mj-picker-list">
                     ${myOpts.chiCombos
@@ -844,7 +847,7 @@ export function createTableRenderer(bridge) {
         return `
             <div class="spa-mj-action-wrap spa-mj-action-turn spa-mj-action-picker" data-role="turn-bar">
               <div class="spa-mj-subpicker" data-role="gang-picker">
-                <button type="button" class="spa-mj-picker-back" data-act="close-picker" aria-label="返回杠胡按钮">←</button>
+                <button type="button" class="spa-mj-picker-back" data-act="close-picker" aria-label="返回杠胡按钮">${iconSvg('back', { size: 14, strokeWidth: 2.2 })}</button>
                 <span class="spa-mj-picker-lbl">选杠</span>
                 <div class="spa-mj-picker-list">
                   ${gangActions
@@ -883,7 +886,7 @@ export function createTableRenderer(bridge) {
     return `
         <div class="spa-mj-pop spa-mj-wait-pop ${ui.pendingShake.wait ? 'spa-mj-shake' : ''}" data-role="wait-bar">
           <span class="spa-mj-wait-pop-text">${escapeHtml(ui.offTurnHintText)}</span>
-          <button type="button" class="spa-mj-pop-close" data-act="close-wait" aria-label="关闭提醒">✕</button>
+          <button type="button" class="spa-mj-pop-close" data-act="close-wait" aria-label="关闭提醒">${iconSvg('close', { size: 13, strokeWidth: 2.2 })}</button>
         </div>
       `;
   }
@@ -1261,6 +1264,67 @@ export function createTableRenderer(bridge) {
     const savedSettleScrollTop =
       prevSettleEl && typeof prevSettleEl.scrollTop === 'number' ? prevSettleEl.scrollTop : null;
 
+    // Dialog bodies scroll independently; keep their position across the
+    // full innerHTML rebuild (picking a draft option re-renders the sheet).
+    const savedModeBodyScrollTop =
+      typeof root.querySelector === 'function'
+        ? (root.querySelector('.spa-mj-mode-body')?.scrollTop ?? null)
+        : null;
+    const savedGuideBodyScrollTop =
+      typeof root.querySelector === 'function'
+        ? (root.querySelector('.spa-mj-guide-body')?.scrollTop ?? null)
+        : null;
+
+    // Remember which dialog button held focus so keyboard/AT users do not get
+    // dropped back to the document body after every draft re-render.
+    let savedModalFocus = null;
+    const activeDoc = root.ownerDocument || globalThis.document;
+    const activeEl = activeDoc?.activeElement;
+    const activeModal =
+      activeEl && typeof activeEl.closest === 'function'
+        ? activeEl.closest('[data-role="mode-modal"], [data-role="pattern-guide"]')
+        : null;
+    if (
+      activeModal &&
+      (typeof root.contains !== 'function' || root.contains(activeEl))
+    ) {
+      const role = activeModal.dataset?.role;
+      if (role === 'mode-modal' || role === 'pattern-guide') {
+        let selector = null;
+        const act = activeEl.dataset?.act;
+        if (act) {
+          const identity = [
+            ['presetId', 'data-preset-id'],
+            ['format', 'data-format'],
+            ['variant', 'data-variant'],
+            ['red', 'data-red'],
+            ['guideTab', 'data-guide-tab'],
+            ['tab', 'data-tab'],
+          ]
+            .map(([prop, attr]) => {
+              const value = activeEl.dataset?.[prop];
+              return value === undefined ? '' : `[${attr}="${String(value).replace(/"/g, '\\"')}"]`;
+            })
+            .join('');
+          selector = `[data-act="${String(act).replace(/"/g, '\\"')}"]${identity}`;
+        }
+        savedModalFocus = { role, selector };
+      }
+    }
+
+    // Rivers are scrollable. Snapshot whether each was pinned to the newest
+    // discard before the DOM is rebuilt, so a manual scroll-up is not stolen.
+    const savedRiverEls =
+      typeof root.querySelectorAll === 'function'
+        ? [...root.querySelectorAll('.spa-mj-river, .spa-mj-yr-tiles')]
+        : [root.querySelector?.('.spa-mj-yr-tiles') || root.querySelector?.('.spa-mj-river')].filter(Boolean);
+    const savedRiverScrolls = savedRiverEls.map((el) => ({
+      scrollTop: el.scrollTop || 0,
+      atBottom:
+        typeof el.scrollHeight !== 'number' ||
+        el.scrollHeight - (el.scrollTop || 0) - (el.clientHeight || 0) <= 6,
+    }));
+
     const topOverlaysHtml = renderTopOverlays();
     const headOverlay = renderHeadOverlay(discardHintsMap, readyWaits, playerVisibleCounts, legalTurnActions, guobiaoDiffanHint);
     const onboardingHtml = renderOnboardingBanner();
@@ -1314,21 +1378,55 @@ export function createTableRenderer(bridge) {
         nextSettleEl.scrollTop = savedSettleScrollTop;
       }
     }
+    if (savedModeBodyScrollTop !== null && typeof root.querySelector === 'function') {
+      const nextModeBody = root.querySelector('.spa-mj-mode-body');
+      if (nextModeBody && typeof nextModeBody.scrollTop === 'number') {
+        nextModeBody.scrollTop = savedModeBodyScrollTop;
+      }
+    }
+    if (savedGuideBodyScrollTop !== null && typeof root.querySelector === 'function') {
+      const nextGuideBody = root.querySelector('.spa-mj-guide-body');
+      if (nextGuideBody && typeof nextGuideBody.scrollTop === 'number') {
+        nextGuideBody.scrollTop = savedGuideBodyScrollTop;
+      }
+    }
+    if (savedModalFocus && typeof root.querySelector === 'function') {
+      const modalEl = root.querySelector(`[data-role="${savedModalFocus.role}"]`);
+      let focusTarget = null;
+      if (modalEl && savedModalFocus.selector) {
+        focusTarget =
+          modalEl.querySelector?.(savedModalFocus.selector) ||
+          root.querySelector(`[data-role="${savedModalFocus.role}"] ${savedModalFocus.selector}`);
+      } else if (modalEl) {
+        focusTarget = modalEl;
+      }
+      focusTarget?.focus?.({ preventScroll: true });
+    }
 
-    // Keep latest discard visible inside scrollable rivers only when genuinely overflowing
+    // Rivers only follow the newest discard when they overflow; otherwise keep
+    // the player's manual scroll offset.
     const riverEls =
       typeof root.querySelectorAll === 'function'
         ? [...root.querySelectorAll('.spa-mj-river, .spa-mj-yr-tiles')]
         : [root.querySelector('.spa-mj-yr-tiles') || root.querySelector('.spa-mj-river')].filter(Boolean);
-    for (const riverEl of riverEls) {
+    riverEls.forEach((riverEl, idx) => {
       if (
-        riverEl &&
-        typeof riverEl.scrollHeight === 'number' &&
-        riverEl.scrollHeight > (riverEl.clientHeight || 0) + 2
+        !riverEl ||
+        typeof riverEl.scrollHeight !== 'number' ||
+        riverEl.scrollHeight <= (riverEl.clientHeight || 0) + 2
       ) {
-        riverEl.scrollTop = riverEl.scrollHeight;
+        return;
       }
-    }
+      const prev = savedRiverScrolls[idx];
+      if (!prev || prev.atBottom) {
+        riverEl.scrollTop = riverEl.scrollHeight;
+      } else {
+        riverEl.scrollTop = Math.min(
+          prev.scrollTop || 0,
+          Math.max(0, riverEl.scrollHeight - (riverEl.clientHeight || 0)),
+        );
+      }
+    });
 
     // Consume one-shot shake cues after mounting fresh DOM
     ui.pendingShake = { rx: false, wait: false, tileIdx: null };

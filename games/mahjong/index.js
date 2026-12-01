@@ -119,7 +119,7 @@ export const mahjongGame = {
     // Keep the shell's top title in sync with the active ruleset (not always 大众麻将).
     function syncHeaderTitle() {
       try {
-        ctx.setHeaderTitle?.(`${currentPreset.icon} ${currentPreset.name}`);
+        ctx.setHeaderTitle?.(currentPreset.name);
       } catch {
         /* optional shell capability */
       }
@@ -219,6 +219,12 @@ export const mahjongGame = {
       if (disposed) return;
 
       if (state.phase === 'round_over') {
+        clearAllTimers();
+        return;
+      }
+
+      // Dialogs pause the table: no AI / auto-mochi timer may fire underneath.
+      if (ui.modeModalOpen || ui.guideOpen) {
         clearAllTimers();
         return;
       }
@@ -462,6 +468,9 @@ export const mahjongGame = {
 
     function runCommand(cmd) {
       try {
+        // A manual command supersedes any pending 300ms auto-mochi. Cancelling
+        // here keeps aiTimerId null so driveLoop() can schedule the next seat.
+        clearAiTimer();
         const { state: nextState, events } = dispatchMahjongCommand(state, cmd);
         state = nextState;
         currentPreset = registry.getLoadedPreset(state.presetId || registry.DEFAULT_PRESET_ID);
@@ -528,6 +537,7 @@ export const mahjongGame = {
       ui.guideOpen = false;
       ctx.sound.play('tap');
       render();
+      driveLoop();
       root.querySelector('[data-role="mode-modal"]')?.focus?.();
     }
 
@@ -540,6 +550,7 @@ export const mahjongGame = {
       pendingRiichiRed = state.presetOptions?.redFives !== false;
       ctx.sound.play('tap');
       render();
+      driveLoop();
     }
 
     /**
@@ -616,6 +627,7 @@ export const mahjongGame = {
         ui.guideOpen = false;
         ctx.sound.play('tap');
         render();
+        driveLoop();
         return;
       }
       const btn = ev.target.closest('button[data-act]');
@@ -709,6 +721,7 @@ export const mahjongGame = {
         ui.offTurnHintText = '';
         ctx.sound.play('tap');
         render();
+        driveLoop();
         root.querySelector('[data-role="pattern-guide"]')?.focus?.();
         return;
       }
@@ -819,6 +832,7 @@ export const mahjongGame = {
         ui.modeModalOpen = false;
         ctx.sound.play('tap');
         render();
+        driveLoop();
         if (ui.guideOpen) {
           root.querySelector('[data-role="pattern-guide"]')?.focus?.();
         }
@@ -830,6 +844,7 @@ export const mahjongGame = {
           ui.guideOpen = false;
           ctx.sound.play('tap');
           render();
+          driveLoop();
         }
         return;
       }
@@ -858,6 +873,7 @@ export const mahjongGame = {
         }
         ctx.sound.play('tap');
         render();
+        driveLoop();
         return;
       }
 
@@ -1129,6 +1145,7 @@ export const mahjongGame = {
         ui.guideOpen = false;
         ctx.sound.play('tap');
         render();
+        driveLoop();
       } else if (ui.riichiPopOpen) {
         ev.stopImmediatePropagation?.();
         ev.stopPropagation?.();

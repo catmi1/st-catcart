@@ -1094,7 +1094,7 @@ test('Batch4 controller: red-five toggle switches into riichi, and auto mochi fi
     };
     const inst = mahjongGame.mount(ctx);
     const root = env.container.children[0];
-    assert.equal(headerTitles.at(-1), '🀄 大众麻将', 'mount syncs the shell title');
+    assert.equal(headerTitles.at(-1), '大众麻将', 'mount syncs the shell title');
     env.click(root, 'open-mode-modal');
     env.click(root, 'pick-preset', { presetId: 'riichi' });
     assert.equal(saved.activeKey, 'hometown:endless', 'preset pick is draft-only');
@@ -1106,7 +1106,7 @@ test('Batch4 controller: red-five toggle switches into riichi, and auto mochi fi
     assert.equal(saved.slots['riichi:endless'].presetId, 'riichi');
     assert.equal(saved.slots['riichi:endless'].presetOptions.redFives, false);
     assert.deepEqual(saved.slots['riichi:endless'].scores, [25000, 25000, 25000, 25000]);
-    assert.equal(headerTitles.at(-1), '🌸 日本麻将', 'title follows the riichi switch');
+    assert.equal(headerTitles.at(-1), '日本麻将', 'title follows the riichi switch');
     assert.ok(root.innerHTML.includes('data-role="riichi-strip"'));
 
     // Toggling red back on while already in the same riichi slot must start a
@@ -1756,4 +1756,265 @@ test('Batch4 LOW-4/LOW-5: riichi draw keeps sticks visible; Escape yields to the
   } finally {
     env.restore();
   }
+});
+
+// ---------------------------------------------------------------------------
+// 9. Batch4 P1/P2 regressions: stale auto-mochi, dialog timers/scroll, rivers,
+//    riichi draw copy, 已胡 badge contrast
+// ---------------------------------------------------------------------------
+
+test('Batch4 P1: manual discard cancels the stale auto-mochi, dialogs pause timers, AI resumes', () => {
+  const env = createFakeMjDom();
+  const clock = createFakeClock();
+  const scheduler = createScheduler({
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  try {
+    const hand14 = tilesFromCodes('1W 2W 3W 4W 5W 6W 7T 8T 9T 1B 2B 3B 5B 东');
+    const autoState = makeRiichiState({
+      hands: [hand14, null, null, null],
+      currentTurn: 0,
+      drawnTile: 27,
+      riichiSeats: [true, false, false, false],
+      scores: [25000, 25000, 25000, 25000],
+    });
+    autoState.settings.aiSpeed = 'fast';
+    let saved = createMahjongSaveContainer(autoState);
+    const ctx = {
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(saved)),
+        setGameData: (_id, data) => { saved = JSON.parse(JSON.stringify(data)); },
+      },
+      toast() {},
+      getPrefs: () => ({}),
+    };
+    const inst = mahjongGame.mount(ctx);
+    const root = env.container.children[0];
+    assert.equal(clock.pendingCount(), 1, 'auto mochi is armed');
+
+    // Opening a dialog clears the pending timer; closing it re-arms cleanly.
+    env.click(root, 'open-mode-modal');
+    assert.equal(clock.pendingCount(), 0, 'mode dialog pauses table timers');
+    env.click(root, 'close-mode-modal');
+    assert.equal(clock.pendingCount(), 1, 'closing the dialog resumes auto mochi');
+
+    const drawnIdx = autoState.hands[0].indexOf(27);
+    env.click(root, 'tile-tap', { tileIdx: String(drawnIdx) });
+    env.click(root, 'tile-tap', { tileIdx: String(drawnIdx) });
+    const slot = saved.slots[saved.activeKey];
+    assert.equal(slot.discardSeq, 1, 'double tap discards the drawn tile manually');
+    assert.equal(slot.currentTurn, 1, 'turn passes to the next seat');
+    assert.equal(clock.pendingCount() >= 1, true, 'next AI seat is scheduled despite the old auto timer');
+
+    for (let i = 0; i < 20 && saved.slots[saved.activeKey].discardSeq <= 1; i += 1) {
+      clock.advance(300);
+    }
+    assert.equal(saved.slots[saved.activeKey].discardSeq > 1, true, 'AI keeps playing after the manual discard');
+    inst.unmount();
+    assert.equal(scheduler.pendingCount(), 0);
+  } finally {
+    env.restore();
+  }
+});
+
+test('Batch4 P2: riichi exhaustive draw matches its own transfers (no hard-coded 3000)', () => {
+  const state = makeRiichiState({
+    hands: [
+      tilesFromCodes('1W 2W 3W 4W 5W 6W 7T 8T 9T 1B 2B 3B 5B'),
+      null,
+      null,
+      null,
+    ],
+    phase: 'round_over',
+    currentTurn: 0,
+    drawnTile: null,
+    skipValidate: true,
+  });
+  state.lastSettlement = {
+    kind: 'draw',
+    variant: 'riichi',
+    roundNo: 1,
+    roundWind: 0,
+    dealer: 0,
+    nextDealer: 1,
+    winTile: null,
+    robbedTile: null,
+    loserSeat: null,
+    winners: [],
+    transfers: [],
+    potPaid: 0,
+    potSeat: null,
+    scoreDeltas: [0, 0, 0, 0],
+    scoresAfter: state.scores.slice(),
+    riichiDraw: { tenpai: [], noten: [0, 1, 2, 3] },
+    riichiSticks: 0,
+    honba: 1,
+  };
+  const modals = createModalsRenderer({
+    getState: () => state,
+    getUi: () => ({ resetArmed: false }),
+    getPreset: () => riichiPreset,
+    isGuideDismissed: () => true,
+  });
+  let html = modals.renderSettlementCard();
+  assert.ok(html.includes('荒牌流局，按听牌/不听结算罚符（庄家轮换）'));
+  assert.equal(html.includes('本局不计分'), false, 'riichi draw must not claim no scoring');
+  assert.ok(html.includes('无罚符'));
+  assert.equal(html.includes('罚符合计 3000 点'), false);
+
+  state.lastSettlement.transfers = [
+    { from: 0, to: 1, amount: 1500 },
+    { from: 3, to: 2, amount: 500 },
+  ];
+  state.lastSettlement.riichiDraw = { tenpai: [{ seat: 1 }, { seat: 2 }], noten: [0, 3] };
+  html = modals.renderSettlementCard();
+  assert.ok(html.includes('罚符合计 2000 点'), 'penalty label must equal the actual transfer total');
+});
+
+test('Batch4 P2: modal scroll and focused control survive a draft re-render', () => {
+  const state = makeRiichiState({
+    hands: [
+      tilesFromCodes('1W 2W 3W 4W 5W 6W 7T 8T 9T 1B 2B 3B 5B'),
+      null,
+      null,
+      null,
+    ],
+    phase: 'playing',
+    currentTurn: 0,
+    drawnTile: null,
+    skipValidate: true,
+  });
+  const bridge = {
+    getState: () => state,
+    getUi: () => ({
+      selectedTileIndex: null,
+      tenpaiPopupOpen: false,
+      pendingShake: {},
+      riichiPopOpen: false,
+      lastNotice: '',
+      guideOpen: true,
+    }),
+    getPrefs: () => ({}),
+    getTurnLegalActions: () => [],
+    getModeLabel: () => '日麻·东1',
+    getPreset: () => riichiPreset,
+    isGuideDismissed: () => true,
+  };
+
+  const oldModeBody = { scrollTop: 120 };
+  const oldGuideBody = { scrollTop: 45 };
+  const newModeBody = { scrollTop: 0 };
+  const newGuideBody = { scrollTop: 0 };
+  const oldModal = { dataset: { role: 'mode-modal' } };
+  const newFocusBtn = {
+    dataset: { act: 'pick-preset', presetId: 'riichi' },
+    focus(opts) { this.focusOpts = opts; },
+  };
+  const newModal = {
+    dataset: { role: 'mode-modal' },
+    querySelector(sel) {
+      return sel === '[data-act="pick-preset"][data-preset-id="riichi"]' ? newFocusBtn : null;
+    },
+  };
+  const oldFocusBtn = {
+    dataset: { act: 'pick-preset', presetId: 'riichi' },
+    closest(sel) { return sel.includes('mode-modal') ? oldModal : null; },
+  };
+  let rendered = false;
+  const root = {
+    parentNode: null,
+    classList: { add() {}, remove() {} },
+    ownerDocument: { activeElement: oldFocusBtn },
+    contains(el) { return el === oldFocusBtn; },
+    querySelector(sel) {
+      if (sel === '.spa-mj-mode-body') return rendered ? newModeBody : oldModeBody;
+      if (sel === '.spa-mj-guide-body') return rendered ? newGuideBody : oldGuideBody;
+      if (sel === '[data-role="mode-modal"]') return rendered ? newModal : oldModal;
+      return null;
+    },
+    querySelectorAll() { return []; },
+    _html: '',
+    get innerHTML() { return this._html; },
+    set innerHTML(v) { this._html = String(v); rendered = true; },
+  };
+
+  createTableRenderer(bridge).renderRoot(root, {
+    modeModalHtml: '<div class="spa-mj-mode-overlay" data-role="mode-modal"></div>',
+    guideHtml: '<div class="spa-mj-guide-overlay" data-role="pattern-guide"></div>',
+  });
+  assert.equal(newModeBody.scrollTop, 120, 'mode dialog body keeps its scroll offset');
+  assert.equal(newGuideBody.scrollTop, 45, 'guide body keeps its scroll offset');
+  assert.deepEqual(newFocusBtn.focusOpts, { preventScroll: true });
+});
+
+test('Batch4 P2: rivers keep a manual scroll-up instead of snapping to the newest tile', () => {
+  const state = makeRiichiState({
+    hands: [
+      tilesFromCodes('1W 2W 3W 4W 5W 6W 7T 8T 9T 1B 2B 3B 5B'),
+      null,
+      null,
+      null,
+    ],
+    phase: 'playing',
+    currentTurn: 0,
+    drawnTile: null,
+    skipValidate: true,
+  });
+  const bridge = {
+    getState: () => state,
+    getUi: () => ({
+      selectedTileIndex: null,
+      tenpaiPopupOpen: false,
+      pendingShake: {},
+      riichiPopOpen: false,
+      lastNotice: '',
+      guideOpen: false,
+    }),
+    getPrefs: () => ({}),
+    getTurnLegalActions: () => [],
+    getModeLabel: () => '日麻·东1',
+    getPreset: () => riichiPreset,
+    isGuideDismissed: () => true,
+  };
+  const oldRivers = [
+    { scrollHeight: 200, clientHeight: 100, scrollTop: 40 },
+    { scrollHeight: 200, clientHeight: 100, scrollTop: 100 },
+    { scrollHeight: 80, clientHeight: 100, scrollTop: 0 },
+  ];
+  const newRivers = [
+    { scrollHeight: 200, clientHeight: 100, scrollTop: 0 },
+    { scrollHeight: 200, clientHeight: 100, scrollTop: 0 },
+    { scrollHeight: 80, clientHeight: 100, scrollTop: 0 },
+  ];
+  let rendered = false;
+  const root = {
+    parentNode: null,
+    classList: { add() {}, remove() {} },
+    querySelector() { return null; },
+    querySelectorAll() { return rendered ? newRivers : oldRivers; },
+    _html: '',
+    get innerHTML() { return this._html; },
+    set innerHTML(v) { this._html = String(v); rendered = true; },
+  };
+  createTableRenderer(bridge).renderRoot(root, {});
+  assert.equal(newRivers[0].scrollTop, 40, 'scrolled-up river keeps its offset');
+  assert.equal(newRivers[1].scrollTop, 200, 'river pinned to the bottom follows the newest discard');
+  assert.equal(newRivers[2].scrollTop, 0, 'non-overflowing river is untouched');
+});
+
+test('Batch4 P2: 已胡 badge uses --spa-good for readable contrast', () => {
+  const css = fs.readFileSync(
+    new URL('../games/mahjong/styles/mahjong.css', import.meta.url),
+    'utf8',
+  );
+  const rules = [...css.matchAll(/\.spa-mj-won-badge\s*\{[^}]*\}/g)].map((m) => m[0]);
+  const rule = rules.find((r) => r.includes('color:')) || '';
+  assert.ok(rule, 'won-badge color rule must exist');
+  assert.match(rule, /var\(--spa-good\)/);
+  assert.equal(rule.includes('--spa-success'), false);
 });

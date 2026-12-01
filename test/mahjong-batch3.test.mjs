@@ -1197,7 +1197,7 @@ test('Batch3 controller: mount dingque choice, switch to 血流成河 slot, and 
     };
     const inst = mahjongGame.mount(ctx);
     const root = env.container.children[0];
-    assert.equal(headerTitles.at(-1), '🌶️ 四川麻将', 'shell title follows the active preset');
+    assert.equal(headerTitles.at(-1), '四川麻将', 'shell title follows the active preset');
     assert.ok(root.innerHTML.includes('川血战·无尽'));
     assert.ok(root.innerHTML.includes('data-role="dingque-bar"'));
     root.clickButton({ act: 'pick-dingque', suit: 1 });
@@ -1219,7 +1219,7 @@ test('Batch3 controller: mount dingque choice, switch to 血流成河 slot, and 
     assert.equal(saved.activeKey, 'sichuan:xuezhou:endless');
     assert.equal(saved.slots['sichuan:xuezhou:endless'].presetOptions.variant, 'xuezhou');
     assert.ok(root.innerHTML.includes('川血流·无尽'));
-    assert.equal(headerTitles.at(-1), '🌶️ 四川麻将');
+    assert.equal(headerTitles.at(-1), '四川麻将');
 
     inst.unmount();
     assert.equal(scheduler.pendingCount(), 0);
@@ -1365,4 +1365,178 @@ test('Batch3 MEDIUM-4: a 血战 winner who already left no longer shows 听口 a
   } finally {
     env.restore();
   }
+});
+
+// ---------------------------------------------------------------------------
+// 10. Batch3 P1/P2 regressions: 你胜 / dingque draw / audit / rob-gang label
+// ---------------------------------------------------------------------------
+
+function settlementBridge(state) {
+  return {
+    getState: () => state,
+    getUi: () => ({ resetArmed: false }),
+    getPreset: () => preset,
+    getModeLabel: () => '四川·血战到底·无尽',
+  };
+}
+
+test('Batch3 P1: 血战 playerWins never increments mid-round, only when the round settles', () => {
+  let st = makeSichuanState({
+    hands: [tilesFromCodes(WIN_T), null, null, null],
+    dingqueSuits: [0, 0, 0, 0],
+    variant: 'xuezhan',
+    currentTurn: 0,
+  });
+  st = dispatchMahjongCommand(st, { type: 'SELF_HU', seat: 0 }).state;
+  assert.equal(st.phase, 'playing', '血战 keeps playing after the first winner');
+  assert.equal(st.stats.played, 0);
+  assert.equal(st.stats.playerWins, 0, 'mid-round win must not inflate 你胜 before 已打 settles');
+  assert.equal(st.lastSettlement, null);
+
+  const prior1 = makeSyntheticWinRecord(1, { winTile: 0, totalWon: 0 });
+  const prior2 = makeSyntheticWinRecord(2, { winTile: 1, totalWon: 0 });
+  let final = makeSichuanState({
+    hands: [tilesFromCodes(WIN_T), null, null, null],
+    dingqueSuits: [0, 0, 0, 0],
+    wonSeats: [false, true, true, false],
+    records: [prior1, prior2],
+    archived: [0, 1],
+    currentTurn: 0,
+  });
+  final = dispatchMahjongCommand(final, { type: 'SELF_HU', seat: 0 }).state;
+  assert.equal(final.phase, 'round_over');
+  assert.equal(final.lastSettlement.reason, 'last_survivor');
+  assert.equal(final.stats.played, 1);
+  assert.equal(final.stats.playerWins, 1, 'the seat-0 win is counted exactly once at settle');
+});
+
+test('Batch3 P2: SELECT_DINGQUE preserves the dealer opening 摸 tile instead of overwriting it', () => {
+  let st = makeSichuanState({
+    hands: [
+      tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 1T 2T 3T 4T 5T'),
+      null,
+      null,
+      null,
+    ],
+    dingqueSuits: [null, null, null, null],
+    phase: 'awaiting_dingque',
+    dealer: 0,
+    currentTurn: 0,
+  });
+  const openingDrawn = st.hands[0][2];
+  assert.notEqual(openingDrawn, st.hands[0].at(-1), 'fixture must not put the drawn tile last');
+  st.drawnTile = openingDrawn;
+  assert.equal(isValidMahjongState(st), true);
+  for (const seat of [0, 1, 2, 3]) {
+    st = dispatchMahjongCommand(st, { type: 'SELECT_DINGQUE', seat, suit: 0 }).state;
+  }
+  assert.equal(st.phase, 'playing');
+  assert.equal(st.drawnTile, openingDrawn, 'opening 摸 tile must survive dingque completion');
+  assert.equal(st.hands[0].length, 14);
+  assert.equal(isValidMahjongState(st), true);
+
+  let fallback = makeSichuanState({
+    hands: [
+      tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 1T 2T 3T 4T 5T'),
+      null,
+      null,
+      null,
+    ],
+    dingqueSuits: [null, null, null, null],
+    phase: 'awaiting_dingque',
+    dealer: 0,
+    currentTurn: 0,
+    drawnTile: null,
+  });
+  for (const seat of [0, 1, 2, 3]) {
+    fallback = dispatchMahjongCommand(fallback, { type: 'SELECT_DINGQUE', seat, suit: 0 }).state;
+  }
+  assert.equal(fallback.drawnTile, fallback.hands[0].at(-1), 'without a prior 摸 tile the last hand tile is used');
+  assert.equal(isValidMahjongState(fallback), true);
+});
+
+test('Batch3 P2: last_survivor hides the 流局 audit; wall_exhausted still shows it', () => {
+  const prior1 = makeSyntheticWinRecord(1, { winTile: 0, totalWon: 0 });
+  const prior2 = makeSyntheticWinRecord(2, { winTile: 1, totalWon: 0 });
+  let survivor = makeSichuanState({
+    hands: [tilesFromCodes(WIN_T), null, null, null],
+    dingqueSuits: [0, 0, 0, 0],
+    wonSeats: [false, true, true, false],
+    records: [prior1, prior2],
+    archived: [0, 1],
+  });
+  survivor = dispatchMahjongCommand(survivor, { type: 'SELF_HU', seat: 0 }).state;
+  assert.equal(survivor.lastSettlement.reason, 'last_survivor');
+  const survivorHtml = createModalsRenderer(settlementBridge(survivor)).renderSettlementCard();
+  assert.equal(survivorHtml.includes('data-role="sichuan-audit"'), false);
+  assert.equal(survivorHtml.includes('流局查花猪'), false);
+
+  const drawFixture = makeSichuanState({
+    hands: [
+      tilesFromCodes('1T 4T 7T 2B 5B 8B 3T 6T 9T 1B 4B 7B 2T 9B'),
+      tilesFromCodes('1W 1W 2T 2T 3T 3T 4T 4T 5B 5B 6B 6B 7B'),
+      tilesFromCodes(TENPAI_5B),
+      tilesFromCodes('1T 1T 7T 7T 2B 2B 8B 8B 3B 6B 9B 6T 5T'),
+    ],
+    dingqueSuits: [0, 0, 0, 0],
+    currentTurn: 0,
+    emptyWall: true,
+  });
+  let draw = dispatchMahjongCommand(drawFixture, { type: 'DISCARD', seat: 0, tile: 26 }).state;
+  draw = passAllReactions(draw);
+  assert.equal(draw.phase, 'round_over');
+  assert.equal(draw.lastSettlement.kind, 'sichuan_draw');
+  assert.equal(draw.lastSettlement.reason, 'wall_exhausted');
+  const drawHtml = createModalsRenderer(settlementBridge(draw)).renderSettlementCard();
+  assert.ok(drawHtml.includes('data-role="sichuan-audit"'));
+  assert.ok(drawHtml.includes('流局查花猪'));
+  assert.ok(drawHtml.includes('查叫'));
+});
+
+test('Batch3 P2: Sichuan 抢杠胡 settlement labels the loser 被抢杠, not 点炮', () => {
+  const robState = makeSichuanState({
+    hands: [
+      tilesFromCodes('1T 2T 3T 4T 5T 6T 7T 8T 9T 1B 5B'),
+      tilesFromCodes('1T 2T 3T 4T 5T 6T 7T 8T 9T 3B 4B 1B 1B'),
+      null,
+      null,
+    ],
+    melds: [[{ type: 'pong', tiles: [22, 22, 22], from: 1 }], [], [], []],
+    drawnTile: 22,
+    dingqueSuits: [0, 0, 0, 0],
+  });
+  let rob = dispatchMahjongCommand(robState, { type: 'BU_GANG', seat: 0, tile: 22 }).state;
+  rob = dispatchMahjongCommand(rob, { type: 'REACT', seat: 1, action: 'hu' }).state;
+  const record = rob.sichuanWinRecords[0];
+  assert.equal(record.isRobGang, true);
+
+  const settled = {
+    ...rob,
+    phase: 'round_over',
+    lastSettlement: {
+      kind: 'sichuan_win',
+      reason: 'wall_exhausted',
+      roundNo: rob.roundNo,
+      roundWind: 0,
+      dealer: rob.dealer,
+      nextDealer: record.winnerSeat,
+      winTile: record.winTile,
+      robbedTile: null,
+      loserSeat: record.loserSeat,
+      winners: [record],
+      wins: [record],
+      transfers: record.transfers,
+      scoreDeltas: [0, 0, 0, 0],
+      scoresAfter: rob.scores.slice(),
+      windRainLogs: [],
+      audit: null,
+      auditLogs: [],
+      variant: rob.presetOptions.variant,
+      archivedTiles: rob.sichuanArchivedTiles.slice(),
+      firstWinner: record.seat,
+    },
+  };
+  const html = createModalsRenderer(settlementBridge(settled)).renderSettlementCard();
+  assert.ok(html.includes('（你被抢杠）'));
+  assert.equal(html.includes('（你点炮）'), false);
 });

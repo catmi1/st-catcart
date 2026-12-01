@@ -7,6 +7,9 @@
  */
 
 const query = new URL(import.meta.url).search;
+const { iconSvg } = await import(
+  new URL(`../../../shell/icons.js${query}`, import.meta.url).href
+);
 const { tileName } = await import(new URL(`../tiles.js${query}`, import.meta.url).href);
 const { SCORE_CAP, PATTERN_TABLE } = await import(
   new URL(`../rules.js${query}`, import.meta.url).href
@@ -93,7 +96,7 @@ export function renderMatchRankings(state) {
     .join('');
   return `
     <div class="spa-mj-final" data-role="match-final">
-      <div class="spa-mj-final-title">🏁 ${escapeHtml(formatLabel)}终局总榜</div>
+      <div class="spa-mj-final-title">${iconSvg('trophy', { size: 16, strokeWidth: 2 })}<span>${escapeHtml(formatLabel)}终局总榜</span></div>
       <div class="spa-mj-final-sub">${escapeHtml(formatLabel)}结束 · 按累计筹码排名</div>
       <div class="spa-mj-final-list">${rows}</div>
     </div>
@@ -298,12 +301,12 @@ export function createModalsRenderer(bridge) {
       <div class="spa-mj-guide-overlay" data-role="pattern-guide" role="dialog" aria-modal="true" aria-label="${activeTab === 'tutorial' ? '麻将新手教程' : '麻将番型速查表'}" tabindex="-1">
         <div class="spa-mj-guide-sheet">
           <div class="spa-mj-guide-head">
-            <strong>${activeTab === 'tutorial' ? '📖' : '🀄'} ${escapeHtml(headTitle)}</strong>
-            <button type="button" class="spa-icon-btn" data-act="close-guide" aria-label="关闭番型表">✕</button>
+            <strong>${escapeHtml(headTitle)}</strong>
+            <button type="button" class="spa-icon-btn" data-act="close-guide" aria-label="关闭番型表">${iconSvg('close', { size: 16, strokeWidth: 2 })}</button>
           </div>
           <div class="spa-mj-guide-tabs" role="tablist" aria-label="番型速查与新手教程">
             <button type="button" role="tab" class="spa-mj-guide-tab ${activeTab === 'patterns' ? 'spa-mj-guide-tab-on' : ''}" data-act="switch-guide-tab" data-guide-tab="patterns" data-tab="patterns" aria-selected="${activeTab === 'patterns' ? 'true' : 'false'}">番型速查</button>
-            <button type="button" role="tab" class="spa-mj-guide-tab ${activeTab === 'tutorial' ? 'spa-mj-guide-tab-on' : ''}" data-act="switch-guide-tab" data-guide-tab="tutorial" data-tab="tutorial" aria-selected="${activeTab === 'tutorial' ? 'true' : 'false'}">📖 新手教程</button>
+            <button type="button" role="tab" class="spa-mj-guide-tab ${activeTab === 'tutorial' ? 'spa-mj-guide-tab-on' : ''}" data-act="switch-guide-tab" data-guide-tab="tutorial" data-tab="tutorial" aria-selected="${activeTab === 'tutorial' ? 'true' : 'false'}">新手教程</button>
           </div>
           <div class="spa-mj-guide-body" data-guide-tab-body="${activeTab}">
             ${activeTab === 'tutorial' ? tutorialTabHtml : patternsTabHtml}
@@ -391,7 +394,7 @@ export function createModalsRenderer(bridge) {
 
   function renderSichuanAuditHtml(st) {
     const audit = st.audit;
-    if (!audit) return '';
+    if (!audit || (st.reason && st.reason !== 'wall_exhausted')) return '';
     const flowerPigs = Array.isArray(audit.flowerPigs) ? audit.flowerPigs : [];
     const tenpai = Array.isArray(audit.tenpai) ? audit.tenpai : [];
     const notTenpai = Array.isArray(audit.notTenpai) ? audit.notTenpai : [];
@@ -442,6 +445,10 @@ export function createModalsRenderer(bridge) {
     const doraWinners = winners.filter((w) => w.breakdown?.doraIndicators?.length);
     const draws = st.riichiDraw;
     const pot = st.potPaid || 0;
+    const notenPenalty = Array.isArray(st.transfers)
+      ? st.transfers.reduce((sum, tr) => sum + (Number(tr?.amount) || 0), 0)
+      : 0;
+    const penaltyLabel = notenPenalty > 0 ? `罚符合计 ${notenPenalty} 点` : '无罚符';
     return `
       <div class="spa-mj-riichi-audit" data-role="riichi-audit">
         <div class="spa-mj-sichuan-block-title">日麻番符 / 供托</div>
@@ -461,7 +468,7 @@ export function createModalsRenderer(bridge) {
         ${draws ? `
           <div class="spa-mj-riichi-audit-row">
             <span class="spa-mj-sichuan-audit-tag">荒牌</span>
-            <span>听牌 ${draws.tenpai.map((r) => SEAT_NAMES[r.seat]).join('、') || '无'}；不听 ${draws.noten.map((s) => SEAT_NAMES[s]).join('、') || '无'} · 罚符合计 3000 点</span>
+            <span>听牌 ${draws.tenpai.map((r) => SEAT_NAMES[r.seat]).join('、') || '无'}；不听 ${draws.noten.map((s) => SEAT_NAMES[s]).join('、') || '无'} · ${penaltyLabel}</span>
           </div>
           ${st.riichiSticks > 0 ? `
           <div class="spa-mj-riichi-audit-row" data-role="riichi-draw-sticks">
@@ -492,6 +499,8 @@ export function createModalsRenderer(bridge) {
       || st.kind === 'sichuan_draw'
       || Array.isArray(st.wins);
     const isRiichi = bridge.getPreset()?.id === 'riichi' || st.variant === 'riichi';
+    const lastSichuanWin = Array.isArray(st.wins) && st.wins.length ? st.wins[st.wins.length - 1] : null;
+    const isRobGang = st.kind === 'rob_gang' || Boolean(lastSichuanWin?.isRobGang);
 
     const winnersHtml = isSichuan
       ? renderSichuanWinsHtml(st)
@@ -534,7 +543,9 @@ export function createModalsRenderer(bridge) {
               `;
             })
             .join('')
-        : '<div class="spa-muted" style="text-align:center;padding:6px 0;">无人胡牌，本局不计分，原庄家连庄。</div>';
+        : isRiichi
+          ? '<div class="spa-muted" style="text-align:center;padding:6px 0;">荒牌流局，按听牌/不听结算罚符（' + (st.nextDealer === st.dealer ? '原庄家连庄' : '庄家轮换') + '）。</div>'
+          : '<div class="spa-muted" style="text-align:center;padding:6px 0;">无人胡牌，本局不计分，原庄家连庄。</div>';
 
     const transfersHtml = isSichuan
       ? renderSichuanTransfersHtml(st)
@@ -621,7 +632,9 @@ export function createModalsRenderer(bridge) {
 
     const formatLabel = match.getMatchFormatLabel(state.matchFormat);
     const restartLabel = match.getMatchRestartLabel(state.matchFormat);
-    const settleTitle = finished ? `🏁 ${formatLabel}终局` : formatSettlementTitle(st.kind);
+    const settleTitle = finished
+      ? `${iconSvg('trophy', { size: 16, strokeWidth: 2 })} ${formatLabel}终局`
+      : formatSettlementTitle(st.kind);
     const subline = finished
       ? `${formatLabel}已结束 · 按累计筹码结算终局总榜`
       : isSichuan
@@ -643,7 +656,7 @@ export function createModalsRenderer(bridge) {
       <div class="spa-card spa-mj-settlement" data-role="settlement">
         <div class="spa-mj-settle-title">${settleTitle}</div>
         <div class="spa-mj-settle-sub">${subline}</div>
-        ${st.winTile !== null ? `<div class="spa-mj-settle-wintile">和牌：${renderTileSvg(st.winTile, { size: 'mini' })} <span>${tileName(st.winTile)}</span>${st.loserSeat !== null ? `（${SEAT_NAMES[st.loserSeat]}${st.kind === 'rob_gang' ? '被抢杠' : '点炮'}）` : ''}</div>` : ''}
+        ${st.winTile !== null ? `<div class="spa-mj-settle-wintile">和牌：${renderTileSvg(st.winTile, { size: 'mini' })} <span>${tileName(st.winTile)}</span>${st.loserSeat !== null ? `（${SEAT_NAMES[st.loserSeat]}${isRobGang ? '被抢杠' : '点炮'}）` : ''}</div>` : ''}
         ${finished ? renderMatchRankings(state) : ''}
         ${winnersHtml}
         ${isRiichi ? renderRiichiSettlementHtml(st) : ''}

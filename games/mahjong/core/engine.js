@@ -1045,6 +1045,7 @@ function finishSichuanRound(state, events, reason = 'wall_exhausted') {
     openingFlowShortage: Boolean(state.turnFlags?.openingFlowShortage),
   };
   state.stats.played += 1;
+  if (wins.some((r) => (r.winnerSeat ?? r.seat) === 0)) state.stats.playerWins += 1;
   if (wins.length === 0) state.stats.draws += 1;
 
   const lastWin = wins[wins.length - 1] || null;
@@ -1193,7 +1194,6 @@ function settleSichuanSelfDrawWin(state, winnerSeat, events) {
   clearDrawnTile(state);
   state.wonSeats[winnerSeat] = true;
   state.stats.selfDraws += 1;
-  if (winnerSeat === 0) state.stats.playerWins += 1;
 
   const record = {
     type: 'self_draw',
@@ -1323,7 +1323,6 @@ function settleSichuanDiscardOrRobWin(state, loserSeat, tile, winnerSeats, { isR
     };
     state.sichuanWinRecords.push(record);
     state.wonSeats[report.seat] = true;
-    if (report.seat === 0) state.stats.playerWins += 1;
   }
   if (orderedWinners.length > 1) state.stats.multiWins += 1;
 
@@ -2168,7 +2167,15 @@ export function dispatchMahjongCommand(state, command) {
         next.phase = 'playing';
         next.currentTurn = next.dealer;
         const dealerHand = next.hands[next.dealer];
-        next.drawnTile = dealerHand.length === 14 ? dealerHand[dealerHand.length - 1] : null;
+        const keptDrawn =
+          next.drawnTile !== null &&
+          next.drawnTile !== undefined &&
+          dealerHand.includes(next.drawnTile)
+            ? next.drawnTile
+            : null;
+        next.drawnTile = keptDrawn !== null
+          ? keptDrawn
+          : (dealerHand.length === 14 ? dealerHand[dealerHand.length - 1] : null);
         next.turnFlags = {
           afterGang: false,
           afterFlower: false,

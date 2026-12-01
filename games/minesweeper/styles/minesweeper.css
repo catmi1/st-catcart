@@ -1,27 +1,30 @@
 /* ==========================================================================
- * 无猜扫雷 · 360px portrait-first board UI
+ * 无猜扫雷 · Classic Grey Cartridge (light) / G3 black-gold-red (dark)
  * Scoped to .spa-ms; no global selectors, no external assets.
  * ========================================================================== */
 
 .spa-ms {
-  --ms-hidden-bg: #2d3549;
-  --ms-hidden-bg-2: #252c3d;
-  --ms-hidden-border: rgba(255, 255, 255, 0.11);
-  --ms-revealed-bg: #171c28;
-  --ms-revealed-border: rgba(255, 255, 255, 0.05);
+  /* Dark G3 cartridge defaults: raised #4a453e cells over a #242329 well. */
+  --ms-hidden-bg: #4a453e;
+  --ms-hidden-bg-2: #242329;
+  --ms-hidden-border: #6f675b;
+  --ms-bevel-hi: #615a4f;
+  --ms-bevel-lo: #242329;
+  --ms-revealed-bg: #242329;
+  --ms-revealed-border: #3c3a44;
   --ms-flag-bg: #3a3048;
   --ms-mine-bg: #4a2029;
-  --ms-boom-bg: #ff5a4f;
-  --ms-board-bg: #0f131d;
-  --ms-grid-line: rgba(255, 255, 255, 0.06);
-  --ms-num-1: #6fa8ff;
-  --ms-num-2: #46d18b;
-  --ms-num-3: #ff7b7b;
-  --ms-num-4: #b48cff;
-  --ms-num-5: #ffbd62;
-  --ms-num-6: #4fd6d6;
-  --ms-num-7: #f2a0dd;
-  --ms-num-8: #d6dcec;
+  --ms-boom-bg: #b8293d;
+  --ms-board-bg: #18181c;
+  --ms-grid-line: #3c3a44;
+  --ms-num-1: #8ab4ff;
+  --ms-num-2: #4ade80;
+  --ms-num-3: #ff8a95;
+  --ms-num-4: #c4a2ff;
+  --ms-num-5: #ffc46b;
+  --ms-num-6: #5eead4;
+  --ms-num-7: #f0a6e0;
+  --ms-num-8: #f4efe4;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -55,10 +58,10 @@
   min-width: 0;
   min-height: 36px;
   padding: 4px 3px;
-  border-radius: 9px;
-  border: 1px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  border: 2px solid var(--spa-border);
   background: var(--spa-surface);
-  color: var(--spa-muted);
+  color: var(--spa-text);
   font-size: 12px;
   font-weight: 700;
   line-height: 1.1;
@@ -69,8 +72,18 @@
   justify-content: center;
   gap: 2px;
   overflow: hidden;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  box-shadow: var(--spa-shadow-card);
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
   white-space: nowrap;
+}
+
+.spa-ms-diff:hover {
+  background: var(--spa-surface-2);
+}
+
+.spa-ms-diff:active {
+  transform: translateY(1px);
+  box-shadow: none;
 }
 
 .spa-ms-diff-label {
@@ -85,26 +98,13 @@
 
 .spa-ms-diff.is-active {
   background: var(--spa-accent);
-  border-color: transparent;
+  border-color: var(--spa-accent-border);
   color: var(--spa-accent-fg);
+  box-shadow: var(--spa-shadow-accent);
 }
 
 .spa-ms-diff.is-active .spa-ms-diff-label {
   color: var(--spa-accent-fg);
-  opacity: 1;
-}
-
-/* Explicit high-contrast active pill in dark themes, independent of host accent. */
-.spa-root[data-theme="dark"] .spa-ms-diff.is-active,
-.spa-root.spa-theme-dark .spa-ms-diff.is-active {
-  background: #2558d9;
-  border-color: transparent;
-  color: #ffffff;
-}
-
-.spa-root[data-theme="dark"] .spa-ms-diff.is-active .spa-ms-diff-label,
-.spa-root.spa-theme-dark .spa-ms-diff.is-active .spa-ms-diff-label {
-  color: #ffffff;
   opacity: 1;
 }
 
@@ -127,18 +127,32 @@
   align-items: center;
   gap: 1px;
   min-width: 0;
-  padding: 5px 4px;
-  border-radius: 10px;
+  padding: 5px 4px 4px;
+  border-radius: var(--spa-radius, 8px);
   background: var(--spa-surface);
-  border: 1px solid var(--spa-border);
+  border: 2px solid var(--spa-border);
+  box-shadow: var(--spa-shadow-card);
 }
 
 .spa-ms-stat-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
   font-size: 10.5px;
   line-height: 1.2;
   color: var(--spa-muted);
   white-space: nowrap;
 }
+
+.spa-ms-stat-label svg {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.spa-ms-stat-mines .spa-ms-stat-label svg { color: var(--spa-warn); }
+.spa-ms-stat-time .spa-ms-stat-label svg { color: var(--spa-accent); }
+.spa-ms-stat-best .spa-ms-stat-label svg { color: var(--spa-gold); }
 
 .spa-ms-stat-value {
   max-width: 100%;
@@ -151,13 +165,9 @@
   white-space: nowrap;
 }
 
-.spa-ms-stat:nth-child(1) .spa-ms-stat-value {
-  color: var(--spa-warn);
-}
-
-.spa-ms-stat:nth-child(2) .spa-ms-stat-value {
-  color: var(--spa-accent);
-}
+.spa-ms-stat-mines .spa-ms-stat-value { color: var(--spa-warn); }
+.spa-ms-stat-time .spa-ms-stat-value { color: var(--spa-accent); }
+.spa-ms-stat-best .spa-ms-stat-value { color: var(--spa-gold); }
 
 /* --------------------------------------------------------------- mode/reset */
 .spa-ms-actions {
@@ -171,34 +181,46 @@
   min-width: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 2px;
+  gap: 3px;
   padding: 3px;
-  border-radius: 11px;
+  border-radius: var(--spa-radius, 8px);
   background: var(--spa-surface);
-  border: 1px solid var(--spa-border);
+  border: 2px solid var(--spa-border);
+  box-shadow: var(--spa-shadow-card);
 }
 
 .spa-ms-mode-btn {
   min-height: 35px;
   padding: 4px 6px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 5px;
   background: transparent;
   color: var(--spa-muted);
   font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.spa-ms-mode-btn svg {
+  display: block;
+  flex: 0 0 auto;
 }
 
 .spa-ms-mode-btn.is-active {
   background: var(--spa-surface-2);
   border-color: var(--spa-border);
   color: var(--spa-text);
+  box-shadow: 0 1px 0 var(--spa-border-muted);
 }
 
 .spa-ms-mode-btn[data-mode="flag"].is-active {
   color: var(--spa-warn);
+  border-color: var(--spa-warn-border);
 }
 
 .spa-ms-reset {
@@ -206,12 +228,19 @@
   min-width: 86px;
   min-height: 41px;
   font-size: 12.5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
 }
+
+.spa-ms-reset svg { display: block; }
 
 .spa-ms-reset.is-armed {
   border-color: var(--spa-warn-border);
   background: var(--spa-warn-bg);
   color: var(--spa-warn);
+  box-shadow: var(--spa-shadow-card);
 }
 
 /* ------------------------------------------------------------------ banner */
@@ -221,26 +250,32 @@
   justify-content: space-between;
   gap: 8px;
   padding: 7px 10px;
-  border-radius: 10px;
+  border-radius: var(--spa-radius, 8px);
   font-size: 12px;
   line-height: 1.25;
-  border: 1px solid var(--spa-border);
+  border: 2px solid var(--spa-border);
   background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-card);
 }
 
 .spa-ms-banner strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   font-size: 12.5px;
 }
 
+.spa-ms-banner strong svg { display: block; flex: 0 0 auto; }
+
 .spa-ms-banner.is-win {
-  background: rgba(52, 199, 133, 0.14);
-  border-color: rgba(52, 199, 133, 0.42);
+  background: var(--spa-surface-2);
+  border-color: var(--spa-good);
   color: var(--spa-good);
 }
 
 .spa-ms-banner.is-lose {
-  background: rgba(240, 101, 101, 0.14);
-  border-color: rgba(240, 101, 101, 0.42);
+  background: var(--spa-surface-2);
+  border-color: var(--spa-bad);
   color: var(--spa-bad);
 }
 
@@ -269,15 +304,16 @@
   display: grid;
   gap: 2px;
   padding: 4px;
-  border-radius: 12px;
+  border-radius: var(--spa-radius, 8px);
   background: var(--ms-board-bg);
-  border: 1px solid var(--spa-border);
+  border: 2px solid var(--spa-border);
+  box-shadow: var(--spa-shadow-card);
   touch-action: pan-x pan-y;
 }
 
 .spa-ms[data-mode="flag"] .spa-ms-board {
   border-color: var(--spa-warn-border);
-  box-shadow: 0 0 0 1px var(--spa-warn-bg);
+  box-shadow: var(--spa-shadow-card), 0 0 0 2px var(--spa-warn);
 }
 
 .spa-ms-board.is-cols-9 {
@@ -308,9 +344,9 @@
   min-width: 0;
   min-height: 0;
   padding: 0;
-  border-radius: 5px;
+  border-radius: 3px;
   border: 1px solid var(--ms-hidden-border);
-  background: linear-gradient(145deg, var(--ms-hidden-bg), var(--ms-hidden-bg-2));
+  background: var(--ms-hidden-bg);
   color: var(--spa-text);
   font-size: clamp(13px, 5.6vw, 20px);
   line-height: 1;
@@ -325,7 +361,11 @@
   -webkit-appearance: none;
   font-family: inherit;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.spa-ms-cell.is-hidden {
+  /* Two-tone flat bevel: a crisp 1px highlight above a 1px shadow, no gloss. */
+  box-shadow: inset 1px 1px 0 var(--ms-bevel-hi), inset -1px -1px 0 var(--ms-bevel-lo);
 }
 
 .spa-ms-board.is-cols-16 .spa-ms-cell,
@@ -335,7 +375,8 @@
 }
 
 .spa-ms-cell.is-hidden:active {
-  filter: brightness(1.18);
+  background: var(--ms-hidden-bg-2);
+  transform: translateY(1px);
 }
 
 .spa-ms-cell.is-revealed {
@@ -350,31 +391,38 @@
 }
 
 .spa-ms-cell.is-flagged {
-  background: linear-gradient(145deg, var(--ms-flag-bg), var(--ms-hidden-bg-2));
+  background: var(--ms-flag-bg);
+  border-color: var(--ms-hidden-border);
   color: var(--spa-warn);
-  font-size: clamp(12px, 5vw, 18px);
 }
 
 .spa-ms-cell.is-mine {
   background: var(--ms-mine-bg);
-  border-color: rgba(240, 101, 101, 0.4);
+  border-color: var(--spa-bad);
+  color: var(--spa-bad);
 }
 
 .spa-ms-cell.is-exploded {
   background: var(--ms-boom-bg);
-  border-color: #ffd0ca;
-  box-shadow: 0 0 0 2px rgba(255, 90, 79, 0.55), 0 0 16px rgba(255, 90, 79, 0.5);
-  animation: spa-ms-boom 0.34s ease-out;
+  border-color: var(--spa-accent-border);
+  color: #fffdf7;
+  animation: spa-ms-boom 0.28s ease-out;
 }
 
 .spa-ms-cell.is-wrong-flag {
-  background: rgba(240, 101, 101, 0.18);
+  background: var(--spa-danger-bg);
+  border-color: var(--spa-danger-border);
   color: var(--spa-bad);
 }
 
 .spa-ms-cell.is-pressing {
-  filter: brightness(1.22);
-  transform: scale(0.96);
+  background: var(--ms-hidden-bg-2);
+  transform: scale(0.94);
+}
+
+.spa-ms-cell svg {
+  display: block;
+  pointer-events: none;
 }
 
 .spa-ms-cell.is-num-1 { color: var(--ms-num-1); }
@@ -395,25 +443,29 @@
 }
 
 /* -------------------------------------------------------- light theme hooks */
+/* Classic Grey Cartridge: warm neutral DMG grey, explicitly no green tint. */
 .spa-root[data-theme="light"] .spa-ms,
 .spa-root.spa-theme-light .spa-ms {
-  --ms-hidden-bg: #c8d1e2;
-  --ms-hidden-bg-2: #b8c3d7;
-  --ms-hidden-border: rgba(20, 30, 55, 0.16);
-  --ms-revealed-bg: #eef2f9;
-  --ms-revealed-border: rgba(20, 30, 55, 0.1);
+  --ms-hidden-bg: #ece9df;
+  --ms-hidden-bg-2: #cbc8bc;
+  --ms-hidden-border: #8a8678;
+  --ms-bevel-hi: #fffdf7;
+  --ms-bevel-lo: #cbc8bc;
+  --ms-revealed-bg: #d5d1c5;
+  --ms-revealed-border: #b5b2a6;
   --ms-flag-bg: #f3e7d2;
-  --ms-mine-bg: #f7d6d6;
-  --ms-board-bg: #dde5f1;
-  --ms-grid-line: rgba(20, 30, 55, 0.08);
+  --ms-mine-bg: #f2d4d8;
+  --ms-boom-bg: #b22e46;
+  --ms-board-bg: #cbc8bc;
+  --ms-grid-line: #b5b2a6;
   --ms-num-1: #1d4ed8;
   --ms-num-2: #087f4c;
-  --ms-num-3: #c02626;
+  --ms-num-3: #b22e46;
   --ms-num-4: #6d28d9;
-  --ms-num-5: #a15c00;
+  --ms-num-5: #8a4b00;
   --ms-num-6: #0f766e;
   --ms-num-7: #a21caf;
-  --ms-num-8: #334155;
+  --ms-num-8: #20231c;
 }
 
 .spa-root[data-theme="light"] .spa-ms-cell.is-hidden,
@@ -422,30 +474,37 @@
 }
 
 @keyframes spa-ms-boom {
-  0% { transform: scale(0.8); filter: brightness(1.7); }
-  65% { transform: scale(1.08); }
-  100% { transform: scale(1); filter: brightness(1); }
+  0% { transform: scale(0.82); }
+  65% { transform: scale(1.06); }
+  100% { transform: scale(1); }
 }
 
 @media (prefers-color-scheme: light) {
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-ms {
-    --ms-hidden-bg: #c8d1e2;
-    --ms-hidden-bg-2: #b8c3d7;
-    --ms-hidden-border: rgba(20, 30, 55, 0.16);
-    --ms-revealed-bg: #eef2f9;
-    --ms-revealed-border: rgba(20, 30, 55, 0.1);
+    --ms-hidden-bg: #ece9df;
+    --ms-hidden-bg-2: #cbc8bc;
+    --ms-hidden-border: #8a8678;
+    --ms-bevel-hi: #fffdf7;
+    --ms-bevel-lo: #cbc8bc;
+    --ms-revealed-bg: #d5d1c5;
+    --ms-revealed-border: #b5b2a6;
     --ms-flag-bg: #f3e7d2;
-    --ms-mine-bg: #f7d6d6;
-    --ms-board-bg: #dde5f1;
-    --ms-grid-line: rgba(20, 30, 55, 0.08);
+    --ms-mine-bg: #f2d4d8;
+    --ms-boom-bg: #b22e46;
+    --ms-board-bg: #cbc8bc;
+    --ms-grid-line: #b5b2a6;
     --ms-num-1: #1d4ed8;
     --ms-num-2: #087f4c;
-    --ms-num-3: #c02626;
+    --ms-num-3: #b22e46;
     --ms-num-4: #6d28d9;
-    --ms-num-5: #a15c00;
+    --ms-num-5: #8a4b00;
     --ms-num-6: #0f766e;
     --ms-num-7: #a21caf;
-    --ms-num-8: #334155;
+    --ms-num-8: #20231c;
+  }
+
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-ms-cell.is-hidden {
+    color: transparent;
   }
 }
 

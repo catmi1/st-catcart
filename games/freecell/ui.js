@@ -7,6 +7,9 @@
  */
 
 const query = new URL(import.meta.url).search;
+const { iconSvg } = await import(
+  new URL(`../../shell/icons.js${query}`, import.meta.url).href
+);
 const {
   CASCADE_COUNT,
   FREECELL_COUNT,
@@ -144,13 +147,13 @@ export function renderMeta(state) {
 export function renderActions(state, options = {}) {
   const { resetArmed = false, newArmed = false } = options;
   const canUndo = state.status === 'playing' && state.undoStack.length > 0;
-  const modeLabel = state.mode === 'smart' ? '⚡ 智能' : '👆 点选';
+  const modeIcon = iconSvg(state.mode === 'smart' ? 'modeSmart' : 'modeTap', { size: 14, strokeWidth: 2 });
   return `
     <div class="spa-fc-actions">
-      <button type="button" class="spa-btn spa-btn-sm spa-fc-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回">↩ 撤回 (${state.undoStack.length})</button>
-      <button type="button" class="spa-btn spa-btn-sm spa-fc-btn spa-fc-mode-btn" data-act="mode" aria-label="切换智能或点选模式" aria-pressed="${state.mode === 'smart' ? 'true' : 'false'}">${modeLabel}</button>
-      <button type="button" class="spa-btn spa-btn-sm spa-fc-btn ${resetArmed ? 'is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局">${resetArmed ? '再点确认' : '🔁 重玩'}</button>
-      <button type="button" class="spa-btn spa-btn-sm spa-fc-btn ${newArmed ? 'is-armed' : ''}" data-act="new" aria-label="开始新牌局">${newArmed ? '再点确认' : '🆕 新局'}</button>
+      <button type="button" class="spa-btn spa-btn-sm spa-fc-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回">${iconSvg('undo', { size: 14, strokeWidth: 2 })}<span>撤回 (${state.undoStack.length})</span></button>
+      <button type="button" class="spa-btn spa-btn-sm spa-fc-btn spa-fc-mode-btn" data-act="mode" aria-label="切换智能或点选模式" aria-pressed="${state.mode === 'smart' ? 'true' : 'false'}">${modeIcon}<span>${state.mode === 'smart' ? '智能' : '点选'}</span></button>
+      <button type="button" class="spa-btn spa-btn-sm spa-fc-btn ${resetArmed ? 'is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局">${resetArmed ? '再点确认' : `${iconSvg('replay', { size: 14, strokeWidth: 2 })}<span>重玩</span>`}</button>
+      <button type="button" class="spa-btn spa-btn-sm spa-fc-btn ${newArmed ? 'is-armed' : ''}" data-act="new" aria-label="开始新牌局">${newArmed ? '再点确认' : `${iconSvg('newGame', { size: 14, strokeWidth: 2 })}<span>新局</span>`}</button>
     </div>
   `;
 }
@@ -159,7 +162,7 @@ export function renderAutoBanner(state) {
   if (state.status !== 'playing' || !isTriviallyWinnable(state)) return '';
   return `
     <button type="button" class="spa-fc-autobar" data-act="auto" aria-label="一键自动收牌">
-      <span class="spa-fc-autobar-main">✨ 一键自动收牌</span>
+      <span class="spa-fc-autobar-main">${iconSvg('sparkle', { size: 16, strokeWidth: 2 })}<span>一键自动收牌</span></span>
       <span class="spa-fc-autobar-sub">牌列已排好，直接清空牌桌</span>
     </button>
   `;
@@ -169,11 +172,11 @@ export function renderVictory(state) {
   if (state.status !== 'won') return '';
   return `
     <div class="spa-fc-victory" data-role="victory" role="status">
-      <div class="spa-fc-victory-title">🎉 清空牌桌！</div>
+      <div class="spa-fc-victory-title">${iconSvg('trophy', { size: 18, strokeWidth: 2 })}<span>清空牌桌！</span></div>
       <div class="spa-fc-victory-sub">${state.moves} 步 · ${formatElapsed(state.elapsedMs)} · 累计胜局 ${state.wins}</div>
       <div class="spa-fc-victory-actions">
-        <button type="button" class="spa-btn spa-btn-primary spa-btn-sm" data-act="overlay-new">🆕 再来一局</button>
-        <button type="button" class="spa-btn spa-btn-sm" data-act="replay">🔁 重玩本局</button>
+        <button type="button" class="spa-btn spa-btn-primary spa-btn-sm" data-act="overlay-new">${iconSvg('newGame', { size: 14, strokeWidth: 2 })}<span>再来一局</span></button>
+        <button type="button" class="spa-btn spa-btn-sm" data-act="replay">${iconSvg('replay', { size: 14, strokeWidth: 2 })}<span>重玩本局</span></button>
       </div>
     </div>
   `;
@@ -219,11 +222,11 @@ function renderDealModal(state, { dealModalOpen = false, dealInput = '', dealErr
       <section class="spa-fc-modal" role="dialog" aria-modal="true" aria-labelledby="spa-fc-deal-title">
         <div class="spa-fc-modal-head">
           <h2 class="spa-fc-modal-title" id="spa-fc-deal-title">指定牌局 / 跳局</h2>
-          <button type="button" class="spa-fc-modal-x" data-act="deal-cancel" aria-label="关闭跳局窗口">✕</button>
+          <button type="button" class="spa-fc-modal-x" data-act="deal-cancel" aria-label="关闭跳局窗口">${iconSvg('close', { size: 16, strokeWidth: 2 })}</button>
         </div>
         <div class="spa-fc-modal-current">
           <span>当前：<strong data-role="current-deal">${current}</strong></span>
-          <button type="button" class="spa-btn spa-btn-sm spa-fc-copy-btn" data-act="deal-copy">📋 复制</button>
+          <button type="button" class="spa-btn spa-btn-sm spa-fc-copy-btn" data-act="deal-copy">${iconSvg('copy', { size: 14, strokeWidth: 2 })}<span>复制</span></button>
         </div>
         <form class="spa-fc-deal-form" data-role="deal-form">
           <label class="spa-fc-deal-label" for="spa-fc-deal-input">牌局号</label>

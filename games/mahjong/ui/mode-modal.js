@@ -2,8 +2,13 @@
  * Mode picker modal: preset (玩法), variant / red-five options and match format
  * (局制) as a DRAFT. Every pick only changes the highlighted draft and re-renders;
  * nothing is committed until the player taps 「完成」(apply-mode-modal). The
- * backdrop / ✕ / 取消 / Escape discard the draft and close the sheet.
+ * backdrop / close / 取消 / Escape discard the draft and close the sheet.
  */
+
+const query = new URL(import.meta.url).search;
+const { iconSvg } = await import(
+  new URL(`../../../shell/icons.js${query}`, import.meta.url).href
+);
 
 export const MATCH_FORMAT_OPTIONS = [
   { id: 'endless', name: '无尽模式', desc: '无限对局 · 随便打', icon: '∞' },
@@ -21,14 +26,14 @@ export const SICHUAN_VARIANT_OPTIONS = [
     name: '血战到底',
     desc: '一胡退出，打到剩1家',
     detail: '一家胡牌后立即退出，其余未胡家继续摸打，直到只剩 1 家或牌墙摸尽。',
-    icon: '⚔️',
+    icon: '血',
   },
   {
     id: 'xuezhou',
     name: '血流成河',
     desc: '胡后继续摸打，可连胡',
     detail: '胡牌后不退出，继续摸牌/碰杠/再次胡牌，直到牌墙摸尽。',
-    icon: '🌊',
+    icon: '流',
   },
 ];
 export const SICHUAN_VARIANT_LABELS = Object.fromEntries(
@@ -41,19 +46,30 @@ export const RIICHI_RED_FIVE_OPTIONS = [
     name: '赤五开',
     desc: '5W/5T/5B 各 1 枚 · 每枚 +1 番',
     detail: '牌面会带红宝石标记；赤五仍然算 5，只是额外加 1 番，不影响听牌与鸣牌。',
-    icon: '🔴',
+    icon: '赤',
   },
   {
     id: 'off',
     name: '赤五关',
     desc: '使用普通 5，无赤宝牌',
     detail: '关闭后 5W/5T/5B 全部按普通牌计算，不额外加番；适合纯标准规则练习。',
-    icon: '⚪',
+    icon: '白',
   },
 ];
 export const RIICHI_RED_FIVE_LABELS = Object.fromEntries(
   RIICHI_RED_FIVE_OPTIONS.map((v) => [v.id, v.name]),
 );
+
+const PRESET_MARKS = {
+  hometown: '众',
+  guobiao: '国',
+  sichuan: '川',
+  riichi: '日',
+};
+
+function presetMark(preset) {
+  return PRESET_MARKS[preset?.id] || String(preset?.name || '麻').slice(0, 1);
+}
 
 export function renderModeModal({
   open = false,
@@ -79,7 +95,7 @@ export function renderModeModal({
           data-ready="${ready ? 'true' : 'false'}"
           aria-pressed="${active ? 'true' : 'false'}"
         >
-          <span class="spa-mj-mode-card-icon">${p.icon || '🀄'}</span>
+          <span class="spa-mj-mode-card-icon" aria-hidden="true">${presetMark(p)}</span>
           <span class="spa-mj-mode-card-main">
             <span class="spa-mj-mode-card-name">${p.name}${ready ? '' : '<span class="spa-mj-mode-soon">开发中</span>'}</span>
             <span class="spa-mj-mode-card-sub">${p.subtitle || ''}</span>
@@ -168,7 +184,7 @@ export function renderModeModal({
       <div class="spa-mj-mode-sheet">
         <div class="spa-mj-mode-head">
           <strong>玩法与局制</strong>
-          <button type="button" class="spa-icon-btn" data-act="close-mode-modal" aria-label="关闭玩法与局制">✕</button>
+          <button type="button" class="spa-icon-btn" data-act="close-mode-modal" aria-label="关闭玩法与局制">${iconSvg('close', { size: 16, strokeWidth: 2 })}</button>
         </div>
         <div class="spa-mj-mode-body">
           <section class="spa-mj-mode-section" data-role="mode-preset-section" aria-label="玩法选择">

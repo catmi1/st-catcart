@@ -62,7 +62,8 @@
 }
 
 .spa-mj-opp-active {
-  box-shadow: 0 0 0 1px rgba(240, 180, 75, 0.45);
+  border-color: var(--spa-accent);
+  box-shadow: var(--spa-shadow-accent);
 }
 
 .spa-mj-opp-head {
@@ -255,7 +256,7 @@
 .spa-mj-river {
   background: var(--spa-river-bg);
   border: none;
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.22);
+  box-shadow: none;
   border-radius: 8px;
   padding: 5px;
   overflow-y: auto;
@@ -292,7 +293,7 @@
   align-items: flex-start;
   gap: 6px;
   overflow: hidden;
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.22);
+  box-shadow: none;
   height: 112px;
   min-height: 112px;
   max-height: 112px;
@@ -363,19 +364,19 @@
   height: var(--spa-river-tile-h);
   display: inline-flex;
   border-radius: 3px;
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.34));
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.45));
 }
 
 .spa-mj-river-latest {
-  outline: 1.5px solid var(--spa-warn);
+  outline: 2px solid var(--spa-warn);
   outline-offset: 0px;
-  box-shadow: 0 0 7px rgba(240, 180, 75, 0.5);
+  box-shadow: none;
 }
 
 .spa-mj-river-tile.spa-mj-river-match {
   outline: 2px solid var(--spa-accent);
   outline-offset: 0px;
-  box-shadow: 0 0 0 1px var(--spa-accent), 0 0 6px color-mix(in srgb, var(--spa-accent) 22%, transparent);
+  box-shadow: 0 1px 0 var(--spa-accent-border);
   z-index: 1;
 }
 
@@ -438,7 +439,7 @@
   border-radius: 10px;
   background: var(--spa-surface);
   border: 1px solid var(--spa-border);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
+  box-shadow: var(--spa-shadow-card);
   font-size: 11px;
   color: var(--spa-text);
   overflow: hidden;
@@ -749,7 +750,7 @@
   border: 1px solid var(--spa-border);
   border-radius: 9px;
   padding: 2px 6px;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+  box-shadow: var(--spa-shadow-card);
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -775,7 +776,7 @@
   background: var(--spa-surface);
   background-image: var(--spa-rx-bg);
   border-color: var(--spa-rx-border);
-  box-shadow: var(--spa-rx-shadow), 0 4px 14px rgba(0, 0, 0, 0.38);
+  box-shadow: var(--spa-rx-shadow);
 }
 
 @keyframes spa-mj-shake-anim {
@@ -867,9 +868,9 @@
 
 .spa-mj-btn-hu {
   min-width: 44px;
-  background: linear-gradient(135deg, #c92a2a, #c2410c);
-  border-color: transparent;
-  color: #ffffff;
+  background: var(--spa-accent);
+  border-color: var(--spa-accent-border);
+  color: var(--spa-accent-fg);
   font-weight: 800;
 }
 
@@ -963,7 +964,7 @@
 }
 
 .spa-mj-player-turn {
-  box-shadow: 0 0 0 1px rgba(91, 140, 255, 0.22);
+  box-shadow: 0 0 0 2px var(--spa-accent);
 }
 
 .spa-mj-player-head {
@@ -1020,7 +1021,7 @@
   background: transparent;
   cursor: pointer;
   touch-action: manipulation;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.32));
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.4));
   transition: transform 0.12s ease, filter 0.12s ease;
 }
 
@@ -1046,12 +1047,10 @@
 
 /* 血战已胡：补回已归档的第 14 张胡牌，金/翠双色描边提示只读。 */
 .spa-mj-hand-won-tile {
-  outline: 1.5px solid rgba(245, 196, 81, 0.95);
+  outline: 2px solid var(--spa-gold);
   outline-offset: 1px;
   border-radius: 8px;
-  box-shadow:
-    0 0 0 3px rgba(52, 199, 133, 0.2),
-    0 0 12px rgba(245, 196, 81, 0.28);
+  box-shadow: 0 0 0 1px var(--spa-good);
 }
 
 .spa-mj-badge-win {
@@ -1061,19 +1060,20 @@
   z-index: 2;
   padding: 2px 4px;
   border-radius: 4px;
-  background: linear-gradient(135deg, #f7cd63, #e8a020);
+  background: #f0b429;
   color: #3a2400;
   font-size: 9px;
   font-weight: 800;
   line-height: 1;
   pointer-events: none;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  border: 1px solid #7a5200;
+  box-shadow: none;
 }
 
 .spa-mj-hand-selected {
   transform: translateY(-10px);
   z-index: 2;
-  filter: drop-shadow(0 6px 10px rgba(91, 140, 255, 0.55));
+  filter: drop-shadow(0 2px 0 var(--spa-accent-border));
   outline: 2px solid var(--spa-accent);
   outline-offset: 1px;
 }
@@ -1437,7 +1437,7 @@
   min-height: 0;
   height: auto;
   background: var(--spa-river-bg);
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.22);
+  box-shadow: none;
   border-radius: 7px;
   padding: 4px 5px;
   align-items: flex-start;
@@ -2089,7 +2089,7 @@
 .spa-mj-guide-tab-on {
   background: var(--spa-surface);
   color: var(--spa-text);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+  box-shadow: none;
 }
 
 .spa-mj-tutorial-lead {
@@ -2684,9 +2684,9 @@
   justify-content: center;
   padding: 0 3px;
   border-radius: 4px;
-  border: 1px solid rgba(190, 70, 120, 0.32);
-  background: linear-gradient(180deg, #fff7fb, #fde8f1);
-  color: #8c2c56;
+  border: 1px solid var(--spa-border-muted);
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
   font-size: 9px;
   line-height: 13px;
   font-weight: 700;
@@ -2694,9 +2694,9 @@
 }
 
 [data-theme="dark"] .spa-mj-flower-badge {
-  border-color: rgba(244, 164, 196, 0.38);
-  background: linear-gradient(180deg, #3a2330, #2c1a24);
-  color: #f3b8d0;
+  border-color: var(--spa-border-muted);
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
 }
 
 .spa-mj-flower-strip-compact {
@@ -2856,9 +2856,9 @@
 [data-theme="dark"] .spa-mj-dingque-suit-2,
 .spa-theme-dark .spa-mj-dingque-suit-2 { color: #60a5fa; border-color: #60a5fa66; }
 .spa-mj-won-badge {
-  background: color-mix(in srgb, var(--spa-success, #16a34a) 18%, transparent);
-  border: 1px solid color-mix(in srgb, var(--spa-success, #16a34a) 48%, transparent);
-  color: var(--spa-success, #16a34a);
+  background: color-mix(in srgb, var(--spa-good) 18%, transparent);
+  border: 1px solid color-mix(in srgb, var(--spa-good) 48%, transparent);
+  color: var(--spa-good);
 }
 .spa-mj-hand-tile.spa-mj-hand-dingque-locked {
   opacity: 0.55;
@@ -2946,17 +2946,9 @@
   min-height: 32px;
   padding: 2px 6px;
   border-radius: 8px;
-  border: 1px solid #d9a520;
-  background:
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, #f0b429 11%, transparent),
-      color-mix(in srgb, #f0b429 4%, transparent)
-    ),
-    color-mix(in srgb, var(--spa-text, #fff) 4%, transparent);
-  box-shadow:
-    0 0 0 1px rgba(255, 218, 112, 0.18) inset,
-    0 0 7px rgba(240, 180, 41, 0.16);
+  border: 2px solid var(--spa-gold);
+  background: var(--spa-surface-2);
+  box-shadow: var(--spa-shadow-card);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -2968,7 +2960,7 @@
   font-weight: 800;
   letter-spacing: 0.08em;
   color: #f5c542;
-  text-shadow: 0 0 4px rgba(240, 180, 41, 0.35);
+  text-shadow: none;
 }
 .spa-mj-dora-arrow {
   flex: 0 0 auto;
@@ -3000,11 +2992,9 @@
   flex: 0 0 auto;
   padding: 1px 3px;
   border-radius: 5px;
-  border: 1.5px solid #f5c542;
-  background: linear-gradient(180deg, rgba(255, 218, 112, 0.24), rgba(240, 180, 41, 0.1));
-  box-shadow:
-    0 0 7px rgba(240, 180, 41, 0.42),
-    0 0 0 1px rgba(255, 240, 180, 0.3) inset;
+  border: 2px solid var(--spa-gold);
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-card);
 }
 .spa-mj-dora-actual .spa-mj-tile-svg-mini {
   width: 20px;
@@ -3032,9 +3022,10 @@
   font-size: 8.5px;
   font-weight: 800;
   letter-spacing: 0.04em;
-  color: #fff6f7;
-  background: linear-gradient(180deg, #e04353, #a91324);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15) inset;
+  color: var(--spa-accent-fg);
+  background: var(--spa-accent);
+  border: 1px solid var(--spa-accent-border);
+  box-shadow: none;
 }
 .spa-mj-no-yaku-badge,
 .spa-mj-furiten-badge {
@@ -3084,7 +3075,7 @@ button.spa-mj-riichi-badge-btn:active {
   color: var(--spa-text);
 }
 .spa-mj-hand-riichi-pick {
-  box-shadow: 0 0 0 2px #e04353, 0 0 8px rgba(224, 67, 83, 0.4);
+  box-shadow: 0 0 0 2px var(--spa-accent), 0 2px 0 var(--spa-accent-border);
   border-radius: 6px;
 }
 .spa-mj-hand-riichi-dim { opacity: 0.45; }
@@ -3101,7 +3092,7 @@ button.spa-mj-riichi-badge-btn:active {
   background: #b91c1c;
   pointer-events: none;
 }
-.spa-mj-hand-red .spa-mj-tile-svg { filter: drop-shadow(0 0 2px rgba(214, 51, 63, 0.35)); }
+.spa-mj-hand-red .spa-mj-tile-svg { filter: none; }
 
 /* Batch 4: dora recognition — warm gold ring/glow on hand dora + tiny 宝角标.
  * Gold uses box-shadow (never outline/transform) so the purple selected frame
@@ -3109,13 +3100,13 @@ button.spa-mj-riichi-badge-btn:active {
 .spa-mj-hand-tile.spa-mj-hand-dora {
   border-radius: 6px;
   box-shadow:
-    0 0 0 1.5px #f5c542,
-    0 0 8px rgba(240, 180, 41, 0.5);
+    0 0 0 2px var(--spa-gold),
+    0 2px 0 var(--spa-accent-border);
 }
 .spa-mj-hand-tile.spa-mj-hand-selected.spa-mj-hand-dora {
   box-shadow:
-    0 0 0 1.5px #f5c542,
-    0 0 8px rgba(240, 180, 41, 0.5);
+    0 0 0 2px var(--spa-gold),
+    0 2px 0 var(--spa-accent-border);
 }
 /* Bottom-left corner: avoids 摸 (top-right) and 听/立 (top-left) badges. */
 .spa-mj-badge-dora {
@@ -3131,17 +3122,14 @@ button.spa-mj-riichi-badge-btn:active {
   letter-spacing: 0.01em;
   white-space: nowrap;
   color: #3a2600;
-  background: linear-gradient(180deg, #ffe9a3, #f0b429);
-  box-shadow:
-    0 0 0 1px rgba(122, 82, 0, 0.5),
-    0 1px 2px rgba(0, 0, 0, 0.25);
+  background: #f0b429;
+  border: 1px solid #7a5200;
+  box-shadow: none;
   pointer-events: none;
 }
 .spa-mj-meld-dora {
-  background: color-mix(in srgb, #f0b429 12%, transparent);
-  box-shadow:
-    0 0 0 1px rgba(240, 180, 41, 0.8),
-    0 0 5px rgba(240, 180, 41, 0.3);
+  background: transparent;
+  box-shadow: 0 0 0 2px var(--spa-gold);
 }
 .spa-mj-action-wrap.spa-mj-riichi-bar {
   left: -2px;
@@ -3173,11 +3161,9 @@ button.spa-mj-riichi-badge-btn:active {
 /* Gold dora surfaces stay high-contrast on daylight backgrounds. */
 .spa-root[data-theme="light"] .spa-mj-riichi-strip,
 .spa-root.spa-theme-light .spa-mj-riichi-strip {
-  border-color: #b8860b;
-  background:
-    linear-gradient(180deg, rgba(240, 180, 41, 0.16), rgba(240, 180, 41, 0.05)),
-    #fffdf4;
-  box-shadow: 0 0 0 1px rgba(184, 134, 11, 0.14) inset;
+  border-color: var(--spa-gold);
+  background: var(--spa-surface-2);
+  box-shadow: var(--spa-shadow-card);
 }
 .spa-root[data-theme="light"] .spa-mj-riichi-strip-label,
 .spa-root.spa-theme-light .spa-mj-riichi-strip-label {
@@ -3190,22 +3176,22 @@ button.spa-mj-riichi-badge-btn:active {
 }
 .spa-root[data-theme="light"] .spa-mj-dora-actual,
 .spa-root.spa-theme-light .spa-mj-dora-actual {
-  border-color: #b8860b;
-  background: linear-gradient(180deg, #fff5cc, #ffe9a3);
-  box-shadow: 0 0 0 1px rgba(184, 134, 11, 0.2) inset;
+  border-color: var(--spa-gold);
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-card);
 }
 .spa-root[data-theme="light"] .spa-mj-meld-dora,
 .spa-root.spa-theme-light .spa-mj-meld-dora {
-  background: rgba(240, 180, 41, 0.16);
-  box-shadow: 0 0 0 1px #b8860b, 0 0 4px rgba(184, 134, 11, 0.25);
+  background: transparent;
+  box-shadow: 0 0 0 2px var(--spa-gold);
 }
 .spa-root[data-theme="light"] .spa-mj-hand-tile.spa-mj-hand-dora,
 .spa-root.spa-theme-light .spa-mj-hand-tile.spa-mj-hand-dora {
-  box-shadow: 0 0 0 1.5px #b8860b inset, 0 0 6px rgba(184, 134, 11, 0.28);
+  box-shadow: 0 0 0 2px var(--spa-gold), 0 2px 0 var(--spa-accent-border);
 }
 .spa-root[data-theme="light"] .spa-mj-hand-tile.spa-mj-hand-selected.spa-mj-hand-dora,
 .spa-root.spa-theme-light .spa-mj-hand-tile.spa-mj-hand-selected.spa-mj-hand-dora {
-  box-shadow: 0 0 0 1.5px #b8860b inset, 0 6px 14px rgba(184, 134, 11, 0.3);
+  box-shadow: 0 0 0 2px var(--spa-gold), 0 2px 0 var(--spa-accent-border);
 }
 @media (prefers-color-scheme: light) {
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-riichi-pot {
@@ -3216,10 +3202,8 @@ button.spa-mj-riichi-badge-btn:active {
     color: #991b1b;
   }
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-riichi-strip {
-    border-color: #b8860b;
-    background:
-      linear-gradient(180deg, rgba(240, 180, 41, 0.16), rgba(240, 180, 41, 0.05)),
-      #fffdf4;
+    border-color: var(--spa-gold);
+    background: var(--spa-surface-2);
   }
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-riichi-strip-label {
     color: #8a5a00;
@@ -3229,24 +3213,24 @@ button.spa-mj-riichi-badge-btn:active {
     color: #a06b00;
   }
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-dora-actual {
-    border-color: #b8860b;
-    background: linear-gradient(180deg, #fff5cc, #ffe9a3);
+    border-color: var(--spa-gold);
+    background: var(--spa-surface);
   }
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-meld-dora {
-    background: rgba(240, 180, 41, 0.16);
-    box-shadow: 0 0 0 1px #b8860b, 0 0 4px rgba(184, 134, 11, 0.25);
+    background: transparent;
+    box-shadow: 0 0 0 2px var(--spa-gold);
   }
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-hand-tile.spa-mj-hand-dora {
-    box-shadow: 0 0 0 1.5px #b8860b inset, 0 0 6px rgba(184, 134, 11, 0.28);
+    box-shadow: 0 0 0 2px var(--spa-gold), 0 2px 0 var(--spa-accent-border);
   }
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-hand-tile.spa-mj-hand-selected.spa-mj-hand-dora {
-    box-shadow: 0 0 0 1.5px #b8860b inset, 0 6px 14px rgba(184, 134, 11, 0.3);
+    box-shadow: 0 0 0 2px var(--spa-gold), 0 2px 0 var(--spa-accent-border);
   }
 }
 .spa-mj-btn-riichi {
-  background: linear-gradient(180deg, #e04353, #a91324);
-  border-color: #7f1020;
-  color: #fff;
+  background: var(--spa-accent);
+  border-color: var(--spa-accent-border);
+  color: var(--spa-accent-fg);
 }
 .spa-mj-riichi-audit {
   display: flex;
@@ -3330,5 +3314,633 @@ button.spa-mj-riichi-badge-btn:active {
   .spa-mj-head-wrap-turn .spa-mj-action-wrap {
     font-size: 10px;
     padding: 1px 4px;
+  }
+}
+
+/* ==========================================================================
+ * v0.6.0 Batch 2 — cartridge hardware chrome
+ * Classic Grey Cartridge (light) / G3 black-gold-red Famicom SP (dark).
+ * Flat surfaces, crisp 2px frames and hard press-down shadows only.
+ * Tile SVGs, river tiles and hand sizes are deliberately untouched.
+ * ========================================================================== */
+
+/* Panels, opponents and rivers keep their dimensions but gain hardware frames.
+   The 1px padding trim offsets the 2px frames so the 4x21px river grid still
+   fits a 360px portrait shell without clipping. */
+.spa-mj-opp {
+  padding: 4px;
+  background: var(--spa-surface);
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  box-shadow: var(--spa-shadow-card);
+  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.spa-mj-opp-active {
+  border-color: var(--spa-accent);
+  box-shadow: var(--spa-shadow-accent);
+}
+
+.spa-mj-status-bar {
+  background: var(--spa-surface);
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-mj-mode-pill {
+  min-height: 28px;
+  border: 2px solid var(--spa-call-border);
+  border-radius: 5px;
+  background: var(--spa-call-bg);
+  color: var(--spa-text);
+  box-shadow: 0 1px 0 var(--spa-border-muted);
+}
+
+.spa-mj-mode-pill:hover {
+  background: var(--spa-surface-2);
+  border-color: var(--spa-accent);
+}
+
+.spa-mj-mode-pill:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.spa-mj-mini-btn {
+  border: 1px solid var(--spa-border-muted);
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  color: var(--spa-muted);
+  box-shadow: 0 1px 0 var(--spa-border-muted);
+}
+
+.spa-mj-mini-btn:hover {
+  border-color: var(--spa-accent);
+  color: var(--spa-text);
+}
+
+.spa-mj-mini-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.spa-mj-mini-btn-on {
+  background: var(--spa-accent);
+  border-color: var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+  box-shadow: var(--spa-shadow-accent);
+}
+
+.spa-mj-mini-btn-warn {
+  background: var(--spa-warn-bg);
+  border-color: var(--spa-warn-border);
+  color: var(--spa-warn);
+}
+
+.spa-mj-river {
+  background: var(--spa-river-bg);
+  border: 2px solid var(--spa-river-border);
+  border-radius: var(--spa-radius, 8px);
+  box-shadow: none;
+}
+
+.spa-mj-col-river {
+  padding: 2px;
+}
+
+.spa-mj-your-river {
+  box-shadow: none;
+}
+
+.spa-mj-col-river-empty,
+.spa-mj-river-empty-inline {
+  color: var(--spa-muted);
+}
+
+.spa-mj-river-latest {
+  outline: 2px solid var(--spa-warn);
+  box-shadow: none;
+}
+
+.spa-mj-river-tile.spa-mj-river-match {
+  outline: 2px solid var(--spa-accent);
+  box-shadow: 0 1px 0 var(--spa-accent-border);
+}
+
+.spa-mj-player-turn {
+  box-shadow: 0 0 0 2px var(--spa-accent);
+}
+
+/* Popovers and the in-head action bar. */
+.spa-mj-pop {
+  background: var(--spa-surface);
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-mj-pop-close {
+  width: 24px;
+  height: 24px;
+  border: 2px solid var(--spa-border);
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+  box-shadow: none;
+}
+
+.spa-mj-pop-close svg {
+  display: block;
+}
+
+.spa-mj-pop-close:active {
+  transform: translateY(1px);
+}
+
+.spa-mj-tenpai-btn {
+  border: 1px solid var(--spa-good);
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  color: var(--spa-good);
+  box-shadow: 0 1px 0 var(--spa-border-muted);
+}
+
+.spa-mj-tenpai-btn-on {
+  background: var(--spa-good);
+  border-color: var(--spa-good);
+  color: var(--spa-badge-good-fg);
+  box-shadow: none;
+}
+
+.spa-mj-diffan-btn {
+  border-color: var(--spa-warn-border);
+  background: var(--spa-warn-bg);
+  color: var(--spa-warn);
+}
+
+.spa-mj-diffan-btn.spa-mj-tenpai-btn-on {
+  background: var(--spa-warn);
+  border-color: var(--spa-warn-border);
+  color: var(--spa-badge-warn-fg);
+}
+
+.spa-mj-diffan-badge {
+  border: 1px solid var(--spa-warn-border);
+  border-radius: 4px;
+  background: var(--spa-warn-bg);
+  color: var(--spa-warn);
+}
+
+.spa-mj-action-wrap {
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-mj-action-rx {
+  background: var(--spa-surface);
+  background-image: none;
+  border-color: var(--spa-rx-border);
+  box-shadow: var(--spa-rx-shadow);
+}
+
+.spa-mj-action-wrap .spa-btn {
+  border-radius: 5px;
+  box-shadow: 0 1px 0 var(--spa-border-muted);
+}
+
+.spa-mj-action-wrap .spa-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.spa-mj-btn-pass {
+  background: var(--spa-surface-2);
+  border-color: var(--spa-border-muted);
+  color: var(--spa-muted);
+}
+
+.spa-mj-btn-call {
+  background: var(--spa-call-bg);
+  border-color: var(--spa-call-border);
+  color: var(--spa-text);
+}
+
+.spa-mj-btn-gang {
+  background: var(--spa-gang-bg);
+  border-color: var(--spa-gang-border);
+  color: var(--spa-text);
+}
+
+.spa-mj-btn-hu,
+.spa-mj-btn-riichi {
+  background: var(--spa-accent);
+  border-color: var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+  box-shadow: var(--spa-shadow-accent);
+}
+
+.spa-mj-btn-hu:active,
+.spa-mj-btn-riichi:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.spa-mj-picker-back {
+  width: 26px;
+  height: 26px;
+  border: 2px solid var(--spa-border);
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+  box-shadow: 0 1px 0 var(--spa-border-muted);
+}
+
+.spa-mj-picker-back svg {
+  display: block;
+}
+
+.spa-mj-dingque-bar {
+  border: 2px solid var(--spa-border);
+  border-left: 3px solid var(--spa-accent);
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-mj-dingque-btn {
+  border-radius: 5px;
+  box-shadow: none;
+}
+
+.spa-mj-dingque-btn.spa-mj-dingque-recommended {
+  border-color: var(--spa-accent);
+  box-shadow: 0 1px 0 var(--spa-accent-border);
+}
+
+.spa-mj-dingque-rec {
+  color: var(--spa-accent);
+}
+
+.spa-mj-dingque-badge,
+.spa-mj-won-badge,
+.spa-mj-menqing,
+.spa-mj-riichi-badge,
+.spa-mj-furiten-badge,
+.spa-mj-no-yaku-badge {
+  border-radius: 3px;
+  box-shadow: none;
+}
+
+.spa-mj-onboarding {
+  border: 2px solid var(--spa-onboard-border);
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-surface-2);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-mj-riichi-strip {
+  border: 2px solid var(--spa-gold);
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-surface-2);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-mj-riichi-strip-label {
+  text-shadow: none;
+}
+
+.spa-mj-dora-actual {
+  border: 2px solid var(--spa-gold);
+  border-radius: 5px;
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-mj-riichi-pot,
+.spa-mj-riichi-honba {
+  border-radius: 5px;
+  border: 1px solid var(--spa-border);
+}
+
+.spa-mj-flower-badge {
+  border-radius: 3px;
+  border: 1px solid var(--spa-border-muted);
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+  box-shadow: none;
+}
+
+.spa-mj-flower-mark {
+  margin-right: 1px;
+  color: var(--spa-gold);
+  font-weight: 900;
+}
+
+/* Modals: guide, mode picker and settlement hardware shells. */
+.spa-mj-guide-overlay,
+.spa-mj-mode-overlay {
+  background: rgba(19, 19, 22, 0.78);
+}
+
+.spa-mj-guide-sheet,
+.spa-mj-mode-sheet {
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-shell);
+}
+
+.spa-mj-guide-box,
+.spa-mj-mode-section,
+.spa-mj-tutorial-lead,
+.spa-mj-tutorial-compare {
+  border: 1px solid var(--spa-border-muted);
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+}
+
+.spa-mj-guide-tabs {
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-surface-2);
+}
+
+.spa-mj-guide-tab {
+  border-radius: 4px;
+  color: var(--spa-muted);
+}
+
+.spa-mj-guide-tab-on {
+  background: var(--spa-accent);
+  border: 1px solid var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+  box-shadow: var(--spa-shadow-accent);
+}
+
+.spa-mj-mode-card,
+.spa-mj-format-card {
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-card);
+  transition: transform 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+}
+
+.spa-mj-mode-card:hover,
+.spa-mj-format-card:hover {
+  background: var(--spa-surface-2);
+}
+
+.spa-mj-mode-card:active,
+.spa-mj-format-card:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.spa-mj-mode-card-active,
+.spa-mj-format-card-active {
+  border-color: var(--spa-accent);
+  background: var(--spa-call-bg);
+  box-shadow: var(--spa-shadow-accent);
+}
+
+.spa-mj-mode-card-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--spa-border);
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  color: var(--spa-accent);
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.spa-mj-format-icon {
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 3px;
+  border: 1px solid var(--spa-border-muted);
+  border-radius: 4px;
+  background: var(--spa-surface-2);
+  color: var(--spa-gold);
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.spa-mj-mode-check {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--spa-accent);
+  color: var(--spa-accent-fg);
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.spa-mj-final {
+  border: 2px solid var(--spa-warn-border);
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-surface-2);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-mj-final-title,
+.spa-mj-settle-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.spa-mj-final-title svg,
+.spa-mj-settle-title svg {
+  display: block;
+  flex: 0 0 auto;
+  color: var(--spa-gold);
+}
+
+.spa-mj-final-rank {
+  border: 1px solid var(--spa-border-muted);
+  border-radius: 4px;
+  background: var(--spa-surface);
+  color: var(--spa-warn);
+}
+
+.spa-mj-settlement {
+  border: 2px solid var(--spa-warn-border);
+  border-radius: var(--spa-radius, 8px);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-mj-settle-winner,
+.spa-mj-settle-transfers,
+.spa-mj-settle-stats,
+.spa-mj-sichuan-wins,
+.spa-mj-sichuan-wind-rain,
+.spa-mj-sichuan-audit,
+.spa-mj-riichi-audit {
+  border: 1px solid var(--spa-border);
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+}
+
+.spa-mj-fan-pill,
+.spa-mj-transfer-tag,
+.spa-mj-sichuan-audit-tag {
+  border-radius: 3px;
+  box-shadow: none;
+}
+
+.spa-mj-settle-actions .spa-btn {
+  border-radius: var(--spa-radius, 8px);
+}
+
+/* Gold marks stay flat and legible on tiles, with no blurred halo. */
+.spa-mj-hand-tile.spa-mj-hand-dora,
+.spa-mj-hand-tile.spa-mj-hand-selected.spa-mj-hand-dora {
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 2px var(--spa-gold),
+    0 2px 0 var(--spa-accent-border);
+}
+
+.spa-mj-hand-won-tile {
+  outline: 2px solid var(--spa-gold);
+  box-shadow: 0 0 0 1px var(--spa-good);
+}
+
+.spa-mj-hand-selected {
+  filter: drop-shadow(0 2px 0 var(--spa-accent-border));
+}
+
+.spa-mj-hand-riichi-pick {
+  box-shadow: 0 0 0 2px var(--spa-accent), 0 2px 0 var(--spa-accent-border);
+}
+
+.spa-mj-hand-red .spa-mj-tile-svg {
+  filter: none;
+}
+
+.spa-mj-badge-dora,
+.spa-mj-badge-win {
+  border: 1px solid #7a5200;
+  border-radius: 3px;
+  background: #f0b429;
+  color: #3a2600;
+  box-shadow: none;
+}
+
+.spa-mj-meld-dora {
+  background: transparent;
+  box-shadow: 0 0 0 2px var(--spa-gold);
+}
+
+/* Light cartridge overrides keep the same crisp edges, never a green wash. */
+.spa-root[data-theme="light"] .spa-mj,
+.spa-root.spa-theme-light .spa-mj {
+  color-scheme: light;
+}
+
+.spa-root[data-theme="light"] .spa-mj-river,
+.spa-root.spa-theme-light .spa-mj-river,
+.spa-root[data-theme="light"] .spa-mj-your-river,
+.spa-root.spa-theme-light .spa-mj-your-river,
+.spa-root[data-theme="light"] .spa-mj-ls-rivers .spa-mj-yr-tiles,
+.spa-root.spa-theme-light .spa-mj-ls-rivers .spa-mj-yr-tiles {
+  box-shadow: none;
+}
+
+.spa-root[data-theme="light"] .spa-mj-action-rx,
+.spa-root.spa-theme-light .spa-mj-action-rx {
+  background: var(--spa-surface);
+  background-image: none;
+  border-color: var(--spa-rx-border);
+  box-shadow: var(--spa-rx-shadow);
+}
+
+.spa-root[data-theme="light"] .spa-mj-riichi-strip,
+.spa-root.spa-theme-light .spa-mj-riichi-strip {
+  border-color: var(--spa-gold);
+  background: var(--spa-surface-2);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-root[data-theme="light"] .spa-mj-dora-actual,
+.spa-root.spa-theme-light .spa-mj-dora-actual {
+  border-color: var(--spa-gold);
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-root[data-theme="light"] .spa-mj-meld-dora,
+.spa-root.spa-theme-light .spa-mj-meld-dora {
+  background: transparent;
+  box-shadow: 0 0 0 2px var(--spa-gold);
+}
+
+.spa-root[data-theme="light"] .spa-mj-hand-tile.spa-mj-hand-dora,
+.spa-root.spa-theme-light .spa-mj-hand-tile.spa-mj-hand-dora,
+.spa-root[data-theme="light"] .spa-mj-hand-tile.spa-mj-hand-selected.spa-mj-hand-dora,
+.spa-root.spa-theme-light .spa-mj-hand-tile.spa-mj-hand-selected.spa-mj-hand-dora {
+  box-shadow:
+    0 0 0 2px var(--spa-gold),
+    0 2px 0 var(--spa-accent-border);
+}
+
+@media (prefers-color-scheme: light) {
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-river,
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-your-river,
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-ls-rivers .spa-mj-yr-tiles {
+    box-shadow: none;
+  }
+
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-action-rx {
+    background: var(--spa-surface);
+    background-image: none;
+    border-color: var(--spa-rx-border);
+    box-shadow: var(--spa-rx-shadow);
+  }
+
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-riichi-strip {
+    border-color: var(--spa-gold);
+    background: var(--spa-surface-2);
+    box-shadow: var(--spa-shadow-card);
+  }
+
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-dora-actual {
+    border-color: var(--spa-gold);
+    background: var(--spa-surface);
+    box-shadow: var(--spa-shadow-card);
+  }
+
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-meld-dora {
+    background: transparent;
+    box-shadow: 0 0 0 2px var(--spa-gold);
+  }
+
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-hand-tile.spa-mj-hand-dora,
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-mj-hand-tile.spa-mj-hand-selected.spa-mj-hand-dora {
+    box-shadow:
+      0 0 0 2px var(--spa-gold),
+      0 2px 0 var(--spa-accent-border);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spa-mj-mode-card,
+  .spa-mj-format-card,
+  .spa-mj-opp {
+    transition: none !important;
   }
 }
