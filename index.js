@@ -91,7 +91,7 @@ async function mountVersion(bust) {
 
   const { GAME_CATALOG, getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.5.0';
+  let manifestVersion = appMod.APP_VERSION || '0.5.1';
   try {
     const resp = await fetch(new URL(`./manifest.json${suffix}`, baseUrl).href, { cache: 'no-store' });
     if (resp.ok) {

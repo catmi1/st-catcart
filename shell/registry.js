@@ -13,6 +13,99 @@ async function safeLoadModule(baseUrl, relPath, exportName, suffix) {
   }
 }
 
+function waitForLinkReady(link) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let timer = null;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (timer !== null) clearTimeout(timer);
+      try {
+        link.removeEventListener?.('load', finish);
+        link.removeEventListener?.('error', finish);
+      } catch (_) {}
+      resolve();
+    };
+    timer = setTimeout(finish, 1500);
+    try {
+      link.addEventListener('load', finish, { once: true });
+      link.addEventListener('error', finish, { once: true });
+    } catch (_) {
+      finish();
+    }
+  });
+}
+
+/**
+ * Ensures the shell stylesheet plus every catalog game stylesheet exist and
+ * carry the hot-reload cache-bust suffix. This lives in registry.js because
+ * registry.js is re-imported on every hot reload (unlike index.js), so newly
+ * added games get their CSS injected before app.mount() renders them.
+ */
+export async function ensureCatalogStylesheets(baseUrl, catalog, suffix = '') {
+  if (
+    typeof document === 'undefined' ||
+    !document.head ||
+    typeof document.querySelectorAll !== 'function' ||
+    typeof document.createElement !== 'function'
+  ) {
+    return;
+  }
+
+  const pluginRootUrl = new URL('./', baseUrl).href;
+  const paths = ['./style.css', ...(Array.isArray(catalog) ? catalog : []).map((g) => g.stylesheet).filter(Boolean)];
+  const waiters = [];
+
+  for (const relPath of paths) {
+    const targetUrl = new URL(relPath, baseUrl).href;
+    const nextHref = `${targetUrl}${suffix}`;
+    const cleanTarget = relPath.replace(/^\.\//, '');
+    let matched = null;
+
+    const links = document.querySelectorAll('link[rel="stylesheet"]');
+    for (const link of links) {
+      const href = link.getAttribute?.('href') || '';
+      const cleanHref = href.split('?')[0];
+      let resolved = '';
+      try {
+        resolved = new URL(cleanHref, baseUrl).href;
+      } catch (_) {}
+      // Only accept fallback matches that resolve inside this plugin's folder;
+      // a host page stylesheet with a coincidentally similar path must not match.
+      const inPluginFolder = resolved.startsWith(pluginRootUrl);
+      if (
+        resolved === targetUrl ||
+        (inPluginFolder && (cleanHref === relPath || cleanHref.endsWith(`/${cleanTarget}`)))
+      ) {
+        matched = link;
+        break;
+      }
+    }
+
+    if (matched) {
+      const prevHref = matched.getAttribute?.('href') || '';
+      if (prevHref !== nextHref) {
+        matched.setAttribute?.('href', nextHref);
+        if (typeof matched.addEventListener === 'function') {
+          waiters.push(waitForLinkReady(matched));
+        }
+      }
+      continue;
+    }
+
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.setAttribute?.('href', nextHref);
+    document.head.appendChild(link);
+    if (typeof link.addEventListener === 'function') {
+      waiters.push(waitForLinkReady(link));
+    }
+  }
+
+  await Promise.all(waiters);
+}
+
 export async function loadGameCatalog(baseUrl, suffix = '') {
   const [mahjongGame, game2048, minesweeperGame, freecellGame, diceProbeGame] = await Promise.all([
     safeLoadModule(baseUrl, './games/mahjong/index.js', 'mahjongGame', suffix),
@@ -31,6 +124,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
         mahjongGame?.subtitle || '大众 · 国标81番 · 四川血战血流 · 日本立直 · 多局制',
       status: mahjongGame ? 'ready' : 'planned',
       phase: 'Phase 1',
+      stylesheet: './games/mahjong/styles/mahjong.css',
       module: mahjongGame || null,
     },
     {
@@ -40,6 +134,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       subtitle: game2048?.subtitle || '滑块合成 · 支持多步撤回 · 无尽冲击高分',
       status: game2048 ? 'ready' : 'planned',
       phase: 'Phase 2',
+      stylesheet: './games/2048/styles/2048.css',
       module: game2048 || null,
     },
     {
@@ -50,6 +145,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
         minesweeperGame?.subtitle || '无猜版 · 四难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开',
       status: minesweeperGame ? 'ready' : 'planned',
       phase: 'Phase 3',
+      stylesheet: './games/minesweeper/styles/minesweeper.css',
       module: minesweeperGame || null,
     },
     {
@@ -60,6 +156,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
         freecellGame?.subtitle || '单点智能移牌 · 一键自动收牌 · 支持撤回与重玩',
       status: freecellGame ? 'ready' : 'planned',
       phase: 'Phase 4',
+      stylesheet: './games/freecell/styles/freecell.css',
       module: freecellGame || null,
     },
     {
@@ -99,9 +196,12 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       subtitle: diceProbeGame.subtitle,
       status: 'ready',
       phase: 'Phase 0 验机',
+      hidden: true,
       module: diceProbeGame,
     });
   }
+
+  await ensureCatalogStylesheets(baseUrl, catalog, suffix);
 
   return {
     GAME_CATALOG: catalog,

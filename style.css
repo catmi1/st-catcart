@@ -514,9 +514,13 @@
   background: var(--spa-toast-bg);
   color: var(--spa-toast-fg);
   padding: 8px 14px;
+  max-width: calc(100% - 24px);
+  width: max-content;
+  text-align: center;
   border-radius: 999px;
   font-size: 12px;
   border: 1px solid var(--spa-border);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
 

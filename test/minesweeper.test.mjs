@@ -542,6 +542,19 @@ test('UI markup renders difficulty pills, stats, segmented mode, reset and every
   assert.match(intermediate, /is-cols-16/);
 });
 
+test('armed difficulty pill replaces its label cleanly instead of overflowing', () => {
+  const state = createInitialMinesweeperState({ difficulty: 'expert', seed: 1 });
+  const html = renderMarkup(state, { difficultyArmed: 'expert' });
+  assert.match(html, /再点确认/);
+  assert.doesNotMatch(html, /16×30 · 99雷 · 再点确认/);
+  assert.doesNotMatch(html, /spa-ms-diff-label">[^<]*再点确认/);
+  assert.match(html, /data-mode="dig"/);
+  assert.match(html, /长按\/右键插旗 · 点数字快开（挖雷\/插旗模式都支持）/);
+
+  const flag = renderMarkup(createInitialMinesweeperState({ difficulty: 'beginner', mode: 'flag' }));
+  assert.match(flag, /data-mode="flag"/);
+});
+
 test('result banner keeps the board inspectable with mine, explosion and wrong-flag glyphs', () => {
   const lost = dispatchMinesweeperCommand(chordState('dig', true), {
     type: 'TAP_CELL',
@@ -628,6 +641,10 @@ test('minesweeper CSS lives in its own file and is wired for 360px portrait + ho
   assert.match(css, /prefers-color-scheme: light/);
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-ms/);
+  assert.match(css, /\.spa-ms-cell\s*\{[^}]*-webkit-touch-callout:\s*none/);
+  assert.match(css, /\.spa-ms\[data-mode="flag"\] \.spa-ms-board\s*\{[^}]*border-color:\s*var\(--spa-warn-border\)/);
+  assert.match(css, /\.spa-ms-diff\s*\{[^}]*overflow:\s*hidden/);
+  assert.match(css, /\.spa-ms-diff-label\s*\{[^}]*text-overflow:\s*ellipsis/);
   assert.match(preview, /<link rel="stylesheet" href="\.\/games\/minesweeper\/styles\/minesweeper\.css" \/>/);
   assert.match(indexSrc, /ensureStylesheet\('\.\/games\/minesweeper\/styles\/minesweeper\.css', bust\)/);
   for (const preset of ['ms_reveal', 'ms_flag', 'ms_chord', 'ms_win', 'ms_boom']) {
@@ -948,6 +965,60 @@ test('controller movement >8px cancels long-press and the trailing tap', () => {
     assert.equal(state.cellState[40], CELL_HIDDEN);
     assert.equal(state.status, 'ready');
     assert.equal(state.flagCount, 0);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('Android contextmenu right after long-press never double-toggles the flag', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountMinesweeper(env, createInitialMinesweeperState({ seed: 19 }));
+    let prevented = 0;
+    view.pressStart(40);
+    view.instance.__test.advanceLongPress();
+    let state = view.instance.__test.getState();
+    assert.equal(state.cellState[40], CELL_FLAGGED);
+    assert.equal(state.flagCount, 1);
+
+    // Android WebView fires contextmenu while the finger is still down, right
+    // after our 380ms long-press has already toggled the flag once.
+    view.root.dispatch('contextmenu', {
+      target: cellTarget(40),
+      preventDefault: () => {
+        prevented += 1;
+      },
+    });
+    assert.equal(prevented, 1, 'native menu must always be suppressed');
+    state = view.instance.__test.getState();
+    assert.equal(state.cellState[40], CELL_FLAGGED, 'contextmenu must not clear the flag');
+    assert.equal(state.flagCount, 1);
+
+    // A delayed contextmenu arriving after pointerup is still suppressed.
+    const delayed = mountMinesweeper(env, createInitialMinesweeperState({ seed: 20 }));
+    delayed.pressStart(40);
+    delayed.instance.__test.advanceLongPress();
+    delayed.pressEnd();
+    delayed.root.dispatch('contextmenu', {
+      target: cellTarget(40),
+      preventDefault: () => {},
+    });
+    const delayedState = delayed.instance.__test.getState();
+    assert.equal(delayedState.cellState[40], CELL_FLAGGED);
+    assert.equal(delayedState.flagCount, 1);
+    delayed.instance.unmount();
+
+    // A standalone right-click (no long press) still toggles normally.
+    const desktop = mountMinesweeper(env, createInitialMinesweeperState({ seed: 21 }));
+    desktop.root.dispatch('contextmenu', {
+      target: cellTarget(41),
+      preventDefault: () => {},
+    });
+    const desktopState = desktop.instance.__test.getState();
+    assert.equal(desktopState.cellState[41], CELL_FLAGGED);
+    assert.equal(desktopState.flagCount, 1);
+    desktop.instance.unmount();
     view.instance.unmount();
   } finally {
     env.restore();

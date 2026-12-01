@@ -526,3 +526,197 @@ test('loadGameCatalog propagates hot-reload cache-bust suffix down to game engin
   assert.ok(entry?.module);
   assert.match(entry.module.engineModuleUrl, /engine\.js\?v=777$/);
 });
+
+test('loadGameCatalog injects and hot-updates every catalog stylesheet including newly added games', async () => {
+  const baseUrl = new URL('../', import.meta.url);
+  const freecellUrl = new URL('./games/freecell/styles/freecell.css', baseUrl).href;
+  const head = {
+    children: [
+      {
+        tagName: 'LINK',
+        rel: 'stylesheet',
+        attrs: { href: `${freecellUrl}?v=old` },
+        getAttribute(name) {
+          return this.attrs[name] ?? null;
+        },
+        setAttribute(name, value) {
+          this.attrs[name] = value;
+        },
+      },
+    ],
+    appendChild(link) {
+      head.children.push(link);
+    },
+  };
+  const origDocument = globalThis.document;
+  globalThis.document = {
+    head,
+    querySelectorAll(selector) {
+      return selector === 'link[rel="stylesheet"]' ? head.children : [];
+    },
+    createElement(tag) {
+      return {
+        tagName: String(tag).toUpperCase(),
+        rel: '',
+        attrs: {},
+        getAttribute(name) {
+          return this.attrs[name] ?? null;
+        },
+        setAttribute(name, value) {
+          this.attrs[name] = value;
+        },
+      };
+    },
+  };
+
+  try {
+    const { GAME_CATALOG, getGameEntry } = await loadGameCatalog(baseUrl, '?v=csshot');
+    const expected = [
+      './style.css',
+      './games/mahjong/styles/mahjong.css',
+      './games/2048/styles/2048.css',
+      './games/minesweeper/styles/minesweeper.css',
+      './games/freecell/styles/freecell.css',
+    ];
+    const hrefs = head.children.map((link) => link.getAttribute('href'));
+    assert.equal(hrefs.length, expected.length, 'one link per stylesheet, no duplicates');
+    for (const relPath of expected) {
+      assert.ok(
+        hrefs.includes(`${new URL(relPath, baseUrl).href}?v=csshot`),
+        `${relPath} must be injected with the hot-reload suffix`,
+      );
+    }
+    const freecellLinks = head.children.filter((link) =>
+      (link.getAttribute('href') || '').startsWith(freecellUrl),
+    );
+    assert.equal(freecellLinks.length, 1, 'existing FreeCell link is updated, not duplicated');
+    assert.equal(freecellLinks[0].getAttribute('href'), `${freecellUrl}?v=csshot`);
+
+    assert.equal(getGameEntry('dice-probe')?.hidden, true, 'dice-probe must be hidden from the lobby');
+    assert.equal(getGameEntry('dice-probe')?.name, '骰子验机');
+    assert.ok(GAME_CATALOG.find((entry) => entry.id === 'freecell')?.stylesheet);
+  } finally {
+    globalThis.document = origDocument;
+  }
+});
+
+test('renderLobby renders only visible catalog entries while hidden dice-probe stays launchable by id', async () => {
+  const baseUrl = new URL('../', import.meta.url);
+
+  function makeEl(tag = 'div') {
+    const listeners = new Map();
+    const classSet = new Set();
+    const children = [];
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      id: '',
+      className: '',
+      hidden: false,
+      style: {},
+      dataset: {},
+      checked: false,
+      textContent: '',
+      value: '',
+      parentNode: null,
+      children,
+      _bySelector: new Map(),
+      classList: {
+        add(...names) {
+          for (const name of names) classSet.add(name);
+        },
+        remove(...names) {
+          for (const name of names) classSet.delete(name);
+        },
+        contains(name) {
+          return classSet.has(name);
+        },
+      },
+      set innerHTML(value) {
+        el._html = String(value);
+        for (const child of children) child.parentNode = null;
+        children.length = 0;
+      },
+      get innerHTML() {
+        return el._html || '';
+      },
+      appendChild(child) {
+        child.parentNode = el;
+        children.push(child);
+        return child;
+      },
+      remove() {
+        const index = el.parentNode?.children?.indexOf(el) ?? -1;
+        if (index >= 0) el.parentNode.children.splice(index, 1);
+        el.parentNode = null;
+      },
+      querySelector(selector) {
+        if (!el._bySelector.has(selector)) el._bySelector.set(selector, makeEl());
+        return el._bySelector.get(selector);
+      },
+      getBoundingClientRect: () => ({ left: 10, top: 10, width: 48, height: 48 }),
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, new Set());
+        listeners.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        listeners.get(type)?.delete(fn);
+      },
+      listenerCount() {
+        let total = 0;
+        for (const set of listeners.values()) total += set.size;
+        return total;
+      },
+    };
+    return el;
+  }
+
+  const body = makeEl('body');
+  const origDocument = globalThis.document;
+  const origWindow = globalThis.window;
+  globalThis.document = {
+    hidden: false,
+    body,
+    activeElement: { blur() {} },
+    createElement: (tag) => makeEl(tag),
+    getElementById(id) {
+      if (id === 'spa-root') return body.children.find((child) => child.id === 'spa-root') || null;
+      return null;
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  globalThis.window = {
+    innerWidth: 360,
+    innerHeight: 740,
+    addEventListener() {},
+    removeEventListener() {},
+  };
+
+  let cleanup = null;
+  try {
+    const { GAME_CATALOG, getGameEntry } = await loadGameCatalog(baseUrl, '?v=lobby');
+    cleanup = mountApp({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG,
+      getGameEntry,
+      localVersion: '0.5.1',
+      storageBackend: createMemoryStorage(),
+    });
+    cleanup.__test.openArcade();
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const html = rootEl.querySelector('.spa-body').innerHTML;
+    assert.doesNotMatch(html, /骰子验机/, 'hidden dice-probe must never appear in the lobby');
+    assert.doesNotMatch(html, /data-launch-game="dice-probe"/);
+    assert.match(html, /data-launch-game="minesweeper"/);
+    assert.match(html, /data-launch-game="freecell"/);
+    assert.equal(getGameEntry('dice-probe').status, 'ready');
+  } finally {
+    try {
+      cleanup?.();
+    } catch (_) {}
+    globalThis.document = origDocument;
+    globalThis.window = origWindow;
+  }
+});

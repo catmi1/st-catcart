@@ -320,7 +320,7 @@
   flex-direction: column;
   align-items: stretch;
   min-width: 0;
-  min-height: 56px;
+  min-height: 58px;
   border-radius: 7px;
   border: 1px solid var(--fc-column-border);
   background: var(--fc-column-bg);
@@ -341,7 +341,7 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  min-height: 56px;
+  min-height: 58px;
   padding: 0;
   border: 0;
   border-radius: 6px;

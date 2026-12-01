@@ -312,6 +312,40 @@ test('SMART_TAP rejects a middle card that is not part of an ordered tail run', 
   assert.equal(result.state, state);
 });
 
+test('SMART_TAP refuses an empty-to-empty hop for a base run but still moves a cardPos > 0 run', () => {
+  const baseRun = [card(3, 8), card(2, 7), card(1, 6)];
+  const hiddenBlackNines = [card(0, 9), card(2, 9), card(1, 2)];
+
+  const atBase = makeState({
+    cascades: [baseRun, hiddenBlackNines, [], [], [], [], [], []],
+    fillColumns: [2, 3, 4, 5, 6],
+    autoSafe: false,
+  });
+  assert.equal(atBase.cascades[7].length, 0, 'one empty destination cascade remains');
+  const refused = dispatchFreecellCommand(atBase, {
+    type: 'SMART_TAP',
+    location: { zone: 'cascade', index: 0, cardPos: 0 },
+  });
+  assert.deepEqual(refused.events.map((event) => event.type), ['NO_LEGAL_MOVE']);
+  assert.equal(refused.state, atBase, 'base run must not hop to an equally empty column');
+
+  const uncovering = makeState({
+    cascades: [[card(2, 13), ...baseRun], hiddenBlackNines, [], [], [], [], [], []],
+    fillColumns: [2, 3, 4, 5, 6],
+    autoSafe: false,
+  });
+  assert.equal(uncovering.cascades[7].length, 0, 'one empty destination cascade remains');
+  const moved = dispatchFreecellCommand(uncovering, {
+    type: 'SMART_TAP',
+    location: { zone: 'cascade', index: 0, cardPos: 1 },
+  });
+  const moveEvent = moved.events.find((event) => event.type === 'MOVED');
+  assert.ok(moveEvent, 'cardPos > 0 run may uncover cards into the empty cascade');
+  assert.deepEqual(moveEvent.to, { zone: 'cascade', index: 7 });
+  assert.deepEqual(moved.state.cascades[7], baseRun);
+  assert.deepEqual(moved.state.cascades[0], [card(2, 13)]);
+});
+
 test('SMART_TAP moves a valid alternating-color run with a matching destination', () => {
   const state = makeState({
     cascades: [
@@ -950,7 +984,8 @@ test('FreeCell CSS lives in its own file and is wired for 360px portrait + hot r
   assert.match(css, /max-width:\s*344px/);
   assert.match(css, /grid-template-columns:\s*repeat\(8,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(css, /gap:\s*3px/);
-  assert.match(css, /height:\s*56px/);
+  assert.match(css, /height:\s*58px/);
+  assert.match(css, /min-height:\s*58px/);
   assert.match(css, /margin-top:\s*-32px/);
   assert.match(css, /\.spa-fc-autobar/);
   assert.match(css, /--fc-card-bg/);

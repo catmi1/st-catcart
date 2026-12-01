@@ -106,7 +106,7 @@ export function renderDifficultyPills(state, options = {}) {
         const preset = DIFFICULTIES[id];
         const active = state.difficulty === id;
         const armed = difficultyArmed === id;
-        return `<button type="button" class="spa-ms-diff ${active ? 'is-active' : ''} ${armed ? 'is-armed' : ''}" data-act="difficulty" data-difficulty="${id}" aria-pressed="${active ? 'true' : 'false'}">${preset.name}<span class="spa-ms-diff-label">${preset.label}${armed ? ' · 再点确认' : ''}</span></button>`;
+        return `<button type="button" class="spa-ms-diff ${active ? 'is-active' : ''} ${armed ? 'is-armed' : ''}" data-act="difficulty" data-difficulty="${id}" aria-pressed="${active ? 'true' : 'false'}">${armed ? '再点确认' : preset.name}<span class="spa-ms-diff-label">${armed ? preset.name : preset.label}</span></button>`;
       }).join('')}
     </div>
   `;
@@ -175,7 +175,7 @@ export function renderBanner(state) {
 
 export function renderMarkup(state, options = {}) {
   return `
-    <div class="spa-ms">
+    <div class="spa-ms" data-mode="${state.mode}">
       <div class="spa-ms-top">
         ${renderDifficultyPills(state, options)}
         ${renderHud(state)}
@@ -183,7 +183,7 @@ export function renderMarkup(state, options = {}) {
         ${renderBanner(state)}
       </div>
       ${renderBoard(state)}
-      <div class="spa-ms-tip">长按/右键插旗 · 点数字快开（两种模式都行） · F 切换模式 · R 重开</div>
+      <div class="spa-ms-tip">长按/右键插旗 · 点数字快开（挖雷/插旗模式都支持）</div>
     </div>
   `;
 }

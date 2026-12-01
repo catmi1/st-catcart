@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.5.0';
+export const APP_VERSION = '0.5.1';
 
 const REPO_SLUG = 'catmi1/st-pocket-arcade';
 const GITHUB_API_MANIFEST_URL = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=main`;
@@ -684,7 +684,7 @@ export function mount(host) {
     backBtn.hidden = true;
     drawerEl.hidden = true;
 
-    const cards = GAME_CATALOG.map((item) => {
+    const cards = GAME_CATALOG.filter((item) => !item.hidden).map((item) => {
       const hasSave = storage.hasGameSave(item.id);
       const isReady = item.status === 'ready' && item.module;
       return `
@@ -1175,11 +1175,20 @@ export function mount(host) {
 
       const targetVer = updateState.latestRemoteVersion;
       if (typeof hotReload === 'function') {
+        const toastText = targetVer
+          ? `已热更新到 v${targetVer}（如界面异常请刷新）`
+          : '热更新完成（如界面异常请刷新）';
         // Capture live UI snapshot right before hotReload()
         const restoreSnapshot = {
           wasOpen: isOpen,
           activeGameId,
         };
+        // Without ST toastr the old toastEl is destroyed by the reload, so the
+        // newly mounted app.js must show the toast on its own live toastEl.
+        if (!globalThis.window?.toastr) {
+          restoreSnapshot.toastText = toastText;
+          restoreSnapshot.toastKind = 'success';
+        }
         if (globalThis.window) {
           globalThis.window.__stPocketArcadeHotRestore = restoreSnapshot;
         }
@@ -1188,12 +1197,9 @@ export function mount(host) {
           throw new Error('热重载未执行（可能正在重载中）');
         }
         reloadedOk = true;
-        showToast(
-          targetVer
-            ? `已热更新到 v${targetVer}（如界面异常请刷新）`
-            : '热更新完成（如界面异常请刷新）',
-          'success',
-        );
+        if (globalThis.window?.toastr) {
+          showToast(toastText, 'success');
+        }
       } else {
         reloadedOk = true;
         updateState = {
@@ -1672,6 +1678,9 @@ export function mount(host) {
       if (restore.activeGameId && getGameEntry(restore.activeGameId)?.status === 'ready') {
         launchGame(restore.activeGameId);
       }
+    }
+    if (restore?.toastText && !globalThis.window?.toastr) {
+      showToast(restore.toastText, restore.toastKind || 'success');
     }
   }
 

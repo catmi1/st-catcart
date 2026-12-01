@@ -68,11 +68,15 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
+  overflow: hidden;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   white-space: nowrap;
 }
 
 .spa-ms-diff-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 9.5px;
   font-weight: 500;
   color: var(--spa-muted);
@@ -254,6 +258,11 @@
   overscroll-behavior: contain;
 }
 
+.spa-ms[data-mode="flag"] .spa-ms-board {
+  border-color: var(--spa-warn-border);
+  box-shadow: 0 0 0 1px var(--spa-warn-bg);
+}
+
 .spa-ms-board.is-cols-9 {
   width: 100%;
   max-width: 344px;
@@ -287,6 +296,9 @@
   font-variant-numeric: tabular-nums;
   cursor: pointer;
   overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   appearance: none;
   -webkit-appearance: none;
   font-family: inherit;

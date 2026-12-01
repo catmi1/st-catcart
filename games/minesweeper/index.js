@@ -117,6 +117,8 @@ export const minesweeperGame = {
     let pressTimer = null;
     let suppressClickUntil = 0;
     let suppressClickIndex = null;
+    let suppressContextUntil = 0;
+    let suppressContextIndex = null;
 
     const root = document.createElement('div');
     root.className = 'spa-ms';
@@ -342,6 +344,21 @@ export const minesweeperGame = {
       }
     }
 
+    function triggerLongPress() {
+      if (!press || disposed || paused || press.moved) return false;
+      if (state.status === 'won' || state.status === 'lost') return false;
+      press.longFired = true;
+      press.suppressTrailingTap = true;
+      suppressClickIndex = press.index;
+      suppressClickUntil = Date.now() + 2500;
+      // Android WebView fires contextmenu ~100ms after a long press. Remember
+      // the cell so that native menu cannot toggle the flag a second time.
+      suppressContextIndex = press.index;
+      suppressContextUntil = Date.now() + 1500;
+      toggleFlag(press.index);
+      return true;
+    }
+
     function beginPress(ev) {
       if (disposed || paused) return;
       if (ev?.pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
@@ -349,6 +366,7 @@ export const minesweeperGame = {
       if (pickAction(target)) return;
       const index = pickDataIndex(target);
       if (index === null) return;
+      if (index !== suppressClickIndex) suppressClickUntil = 0;
       if (state.cellState[index] === 1) return; // revealed cells never long-press
       const cellEl =
         typeof target?.closest === 'function'
@@ -360,13 +378,7 @@ export const minesweeperGame = {
       clearPressTimer();
       pressTimer = setTimeout(() => {
         pressTimer = null;
-        if (!press || disposed || paused || press.moved) return;
-        if (state.status === 'won' || state.status === 'lost') return;
-        press.longFired = true;
-        press.suppressTrailingTap = true;
-        suppressClickUntil = Date.now() + 2500;
-        suppressClickIndex = press.index;
-        toggleFlag(press.index);
+        triggerLongPress();
       }, LONG_PRESS_MS);
     }
 
@@ -442,6 +454,21 @@ export const minesweeperGame = {
           Boolean(target.closest('.spa-ms-board') || target.closest('[data-role="board"]')));
       if (!onBoard) return;
       ev?.preventDefault?.();
+      // Android fires contextmenu right after our long-press flag; do not
+      // toggle it back off (or a delayed one for the same cell).
+      if (press?.longFired) {
+        suppressContextUntil = 0;
+        suppressContextIndex = null;
+        return;
+      }
+      if (
+        Date.now() < suppressContextUntil &&
+        (suppressContextIndex === null || suppressContextIndex === index)
+      ) {
+        suppressContextUntil = 0;
+        suppressContextIndex = null;
+        return;
+      }
       if (index === null) return;
       if (state.status === 'won' || state.status === 'lost') return;
       if (state.cellState[index] === 1) return;
@@ -577,13 +604,7 @@ export const minesweeperGame = {
           if (pressTimer !== null) {
             clearTimeout(pressTimer);
             pressTimer = null;
-            if (!press || disposed || paused || press.moved) return;
-            if (state.status === 'won' || state.status === 'lost') return;
-            press.longFired = true;
-            press.suppressTrailingTap = true;
-            suppressClickUntil = Date.now() + 700;
-            suppressClickIndex = press.index;
-            toggleFlag(press.index);
+            triggerLongPress();
           }
         },
         handleKey: (key, opts = {}) =>

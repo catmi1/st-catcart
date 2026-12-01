@@ -607,7 +607,10 @@ function chooseSmartDestination(state, source) {
       }
     }
   }
-  if (len <= maxMovableCards(emptyFree, emptyCascades, true)) {
+  // A run already sitting at the base of a column gains nothing from hopping
+  // to another empty column; only a run that uncovers cards may do so.
+  const sourceAtBase = source.from.zone === 'cascade' && source.from.cardPos === 0;
+  if (!sourceAtBase && len <= maxMovableCards(emptyFree, emptyCascades, true)) {
     for (let i = 0; i < CASCADE_COUNT; i += 1) {
       if (state.cascades[i].length === 0) return { zone: 'cascade', index: i };
     }
