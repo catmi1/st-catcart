@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.7.2';
+export const APP_VERSION = '0.7.3';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -330,11 +330,17 @@ export function mount(host) {
     fabEl.hidden = !prefs.fabVisible || isOpen;
   }
 
+  /** Each cartridge owns its own landscape preference, so leaving one game
+   * for another never leaks a rotated shell into an unrelated table. */
+  function landscapePrefKey(gameId = activeGameId) {
+    if (gameId === 'mahjong') return 'mahjongLandscape';
+    if (gameId === 'spider') return 'spiderLandscape';
+    return null;
+  }
+
   function applyLandscapeMode() {
-    const want =
-      Boolean(isOpen) &&
-      activeGameId === 'mahjong' &&
-      Boolean(storage.getPrefs().mahjongLandscape);
+    const key = landscapePrefKey();
+    const want = Boolean(isOpen) && Boolean(key) && Boolean(storage.getPrefs()[key]);
     if (want) {
       backdropEl?.classList?.add?.('spa-landscape-mode');
       shellEl?.classList?.add?.('spa-shell-landscape');
@@ -670,7 +676,9 @@ export function mount(host) {
           }
         },
         setLandscape: (enabled) => {
-          storage.updatePrefs({ mahjongLandscape: Boolean(enabled) });
+          const prefKey = landscapePrefKey();
+          if (!prefKey) return false;
+          storage.updatePrefs({ [prefKey]: Boolean(enabled) });
           return applyLandscapeMode();
         },
         onFatalError: (err) => {

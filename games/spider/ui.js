@@ -25,6 +25,12 @@ const {
 
 const SUIT_GLYPHS = ['♠', '♥', '♣', '♦'];
 const CARD_HEIGHT = 46;
+const LANDSCAPE_CARD_HEIGHT = 64;
+/* Vertical budgets mirror the board's usable height: portrait tops out around
+ * 420px so a long run still reads clearly, while the landscape big table gives
+ * each column more room and a taller card face. */
+const PORTRAIT_STACK_BUDGET = 420;
+const LANDSCAPE_STACK_BUDGET = 600;
 
 export function formatElapsed(ms) {
   const totalSeconds = Math.max(0, Math.floor(Number(ms) / 1000) || 0);
@@ -62,14 +68,29 @@ function hintedSourceAt(hint, column, cardPos) {
     && cardPos >= hint.from.cardPos;
 }
 
-/** Tops for absolutely positioned cards; compresses deep columns in place. */
-export function stackTops(length, faceUp) {
-  if (length <= 0) return { tops: [], height: 54 };
+/**
+ * Tops for absolutely positioned cards; compresses deep columns in place.
+ * Both the vertical budget and the physical card height are injectable so the
+ * portrait board and the landscape 64px-card table share one layout formula.
+ */
+export function stackTops(length, faceUp, options = {}) {
+  const opts = typeof options === 'number' ? { budget: options } : (options || {});
+  const cardHeight =
+    Number.isFinite(Number(opts.cardHeight)) && Number(opts.cardHeight) > 0
+      ? Number(opts.cardHeight)
+      : CARD_HEIGHT;
+  const budget =
+    Number.isFinite(Number(opts.budget)) && Number(opts.budget) > cardHeight
+      ? Number(opts.budget)
+      : PORTRAIT_STACK_BUDGET;
+  if (length <= 0) return { tops: [], height: cardHeight + 8 };
   const visible = Math.max(0, Math.min(length, faceUp));
   const hidden = length - visible;
-  let step = 18;
+  // 18px in portrait, 26px on the roomier landscape table.
+  const comfortableStep = Math.max(12, Math.round(cardHeight * 0.4));
+  let step = comfortableStep;
   if (length > 7) {
-    step = Math.max(8, Math.min(18, Math.floor((300 - CARD_HEIGHT) / (length - 1))));
+    step = Math.max(8, Math.min(comfortableStep, Math.floor((budget - cardHeight) / (length - 1))));
   }
   const downStep = Math.max(5, Math.min(9, step - 4));
   const tops = [];
@@ -80,22 +101,34 @@ export function stackTops(length, faceUp) {
       y += cardPos < hidden ? downStep : step;
     }
   }
-  return { tops, height: tops[tops.length - 1] + CARD_HEIGHT };
+  return { tops, height: tops[tops.length - 1] + cardHeight };
+}
+
+function layoutOptions(landscape) {
+  return landscape
+    ? { budget: LANDSCAPE_STACK_BUDGET, cardHeight: LANDSCAPE_CARD_HEIGHT }
+    : { budget: PORTRAIT_STACK_BUDGET, cardHeight: CARD_HEIGHT };
 }
 
 export function renderCard(state, column, cardPos, options = {}) {
-  const { selection = null, hint = null } = options;
+  const { selection = null, hint = null, landscape = false } = options;
   const card = state.cascades[column][cardPos];
   const covered = cardPos < state.cascades[column].length - 1;
   const up = isFaceUp(state, column, cardPos);
   const color = cardColor(card);
-  const layout = stackTops(state.cascades[column].length, state.faceUp[column]);
+  const layout = stackTops(
+    state.cascades[column].length,
+    state.faceUp[column],
+    layoutOptions(landscape),
+  );
   const classes = ['spa-sp-card', up ? 'is-up' : 'is-down'];
   if (up) classes.push(`is-${color}`);
   if (covered) classes.push('is-covered');
   if (!covered) classes.push('is-top');
-  if (selectedAt(selection, column, cardPos)) classes.push('is-selected');
-  if (hintedSourceAt(hint, column, cardPos)) classes.push('is-hint-source');
+  // Only face-up cards may ever receive the crimson selection ring: hidden
+  // backs above the run stay visually untouched.
+  if (up && selectedAt(selection, column, cardPos)) classes.push('is-selected');
+  if (up && hintedSourceAt(hint, column, cardPos)) classes.push('is-hint-source');
 
   const top = layout.tops[cardPos] ?? 0;
   const style = ` style="top:${top}px;z-index:${cardPos + 2}"`;
@@ -113,17 +146,16 @@ export function renderCard(state, column, cardPos, options = {}) {
 }
 
 export function renderColumn(state, column, options = {}) {
-  const { selection = null, hint = null } = options;
+  const { selection = null, hint = null, landscape = false } = options;
   const cascade = state.cascades[column];
   const up = state.faceUp[column];
-  const layout = stackTops(cascade.length, up);
+  const layout = stackTops(cascade.length, up, layoutOptions(landscape));
   const hintedTarget = Boolean(hint && hint.to && hint.to.column === column);
   const classes = ['spa-sp-column'];
   if (cascade.length === 0) classes.push('is-empty');
-  if (selection && selection.column === column) classes.push('has-selection');
   if (hintedTarget) classes.push('is-hint-target');
   const cards = cascade
-    .map((_, cardPos) => renderCard(state, column, cardPos, { selection, hint }))
+    .map((_, cardPos) => renderCard(state, column, cardPos, { selection, hint, landscape }))
     .join('');
   const empty = cascade.length === 0
     ? `<button type="button" class="spa-sp-empty" data-sp-col="${column}" aria-label="第 ${column + 1} 列，空列">＋</button>`
@@ -211,7 +243,7 @@ export function renderShelf(state, options = {}) {
 }
 
 export function renderActions(state, options = {}) {
-  const { replayArmed = false, newArmed = false } = options;
+  const { replayArmed = false, newArmed = false, landscape = false } = options;
   const canUndo = state.undoStack.length > 0;
   const modeIcon = iconSvg(state.interaction === 'smart' ? 'modeSmart' : 'modeTap', {
     size: 13,
@@ -222,6 +254,7 @@ export function renderActions(state, options = {}) {
       <button type="button" class="spa-btn spa-btn-sm spa-sp-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回上一步">${iconSvg('undo', { size: 13, strokeWidth: 2 })}<span>撤回 (${state.undoStack.length})</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sp-btn" data-act="hint" aria-label="提示最佳可走步">${iconSvg('sparkle', { size: 13, strokeWidth: 2 })}<span>提示</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sp-btn spa-sp-mode-btn" data-act="interaction" aria-label="切换智能或点选模式" aria-pressed="${state.interaction === 'smart' ? 'true' : 'false'}">${modeIcon}<span>${state.interaction === 'smart' ? '智能' : '点选'}</span></button>
+      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn spa-sp-landscape-btn${landscape ? ' is-on' : ''}" data-act="landscape" aria-label="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}" aria-pressed="${landscape ? 'true' : 'false'}" title="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}">${iconSvg('landscape', { size: 13, strokeWidth: 2 })}<span>${landscape ? '竖屏' : '横屏'}</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sp-btn${replayArmed ? ' is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局">${iconSvg('replay', { size: 13, strokeWidth: 2 })}<span>${replayArmed ? '确认?' : '重玩'}</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sp-btn${newArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新牌局">${iconSvg('newGame', { size: 13, strokeWidth: 2 })}<span>${newArmed ? '确认?' : '新局'}</span></button>
     </div>
@@ -250,8 +283,19 @@ export function renderVictory(state) {
   `;
 }
 
-export function renderTip(state) {
-  return `<div class="spa-sp-tip">${state.interaction === 'smart' ? '智能模式点牌自动择优落位' : '点选模式先点牌，再点目标列'} · H 提示 · Z 撤回 · M 模式 · D 发牌 · N 新局</div>`;
+/**
+ * The single fixed hint bar below the board. It is always present in the DOM:
+ * the normal state carries the shortcut help, the selection state only swaps
+ * the copy and adds the high-contrast chip class. No node is inserted or
+ * removed, so selecting/unselecting can never shift the table.
+ */
+export function renderTip(state, selection = null) {
+  const selected = Boolean(selection);
+  const className = selected ? 'spa-sp-tip spa-sp-select-hint' : 'spa-sp-tip';
+  const text = selected
+    ? `已选 ${selection.count} 张 · 点目标牌列放下`
+    : `${state.interaction === 'smart' ? '智能模式点牌自动择优落位' : '点选模式先点牌，再点目标列'} · H 提示 · Z 撤回 · M 模式 · D 发牌 · N 新局`;
+  return `<div class="${className}" data-role="selection-hint" role="status" aria-live="polite">${text}</div>`;
 }
 
 export function renderMarkup(state, options = {}) {
@@ -260,6 +304,7 @@ export function renderMarkup(state, options = {}) {
     hint = null,
     replayArmed = false,
     newArmed = false,
+    landscape = false,
   } = options;
   return `
     <div class="spa-sp">
@@ -269,11 +314,10 @@ export function renderMarkup(state, options = {}) {
           ${renderStatus(state)}
         </div>
         ${renderShelf(state, { hint })}
-        ${renderActions(state, { replayArmed, newArmed })}
-        ${renderSelectionHint(selection)}
+        ${renderActions(state, { replayArmed, newArmed, landscape })}
       </div>
-      ${renderBoard(state, { selection, hint })}
-      ${renderTip(state)}
+      ${renderBoard(state, { selection, hint, landscape })}
+      ${renderTip(state, selection)}
       ${renderVictory(state)}
     </div>
   `;

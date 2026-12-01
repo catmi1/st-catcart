@@ -121,6 +121,7 @@ export const spiderGame = {
     let newArmed = false;
     let modeArmed = null;
     let armTimeout = null;
+    let landscape = Boolean(ctx.getPrefs?.()?.spiderLandscape);
 
     const root = document.createElement('div');
     root.className = 'spa-sp-host';
@@ -143,6 +144,13 @@ export const spiderGame = {
       try {
         ctx.storage.setGameData('spider', state, { immediate });
       } catch (_) {}
+    }
+
+    function isLandscapeMode() {
+      if (typeof ctx.setLandscape === 'function') {
+        return Boolean(ctx.getPrefs?.()?.spiderLandscape);
+      }
+      return landscape;
     }
 
     function clearTimer() {
@@ -214,6 +222,7 @@ export const spiderGame = {
         hint,
         replayArmed,
         newArmed,
+        landscape,
       });
     }
 
@@ -399,6 +408,21 @@ export const spiderGame = {
       );
     }
 
+    function requestLandscape() {
+      const next = !isLandscapeMode();
+      landscape = next;
+      if (typeof ctx.setLandscape === 'function') {
+        ctx.setLandscape(next);
+      } else {
+        try {
+          ctx.storage.updatePrefs?.({ spiderLandscape: next });
+        } catch (_) {}
+      }
+      render();
+      playSound('tap');
+      ctx.toast?.(next ? '已进入横屏大桌模式' : '已切回竖屏布局', 'info');
+    }
+
     function handleColumnTap(column, cardPos) {
       if (disposed || paused) return;
       if (state.status === 'won') {
@@ -453,6 +477,7 @@ export const spiderGame = {
         else if (act === 'hint') requestHint();
         else if (act === 'deal') requestDeal();
         else if (act === 'interaction') requestInteraction();
+        else if (act === 'landscape') requestLandscape();
         else if (act === 'replay') requestReplay();
         else if (act === 'new' || act === 'overlay-new') requestNewGame();
         else if (act === 'mode') requestMode(Number(action.dataset?.spMode));
@@ -581,12 +606,34 @@ export const spiderGame = {
       resume() {
         if (disposed) return;
         paused = false;
+        const nextLandscape = Boolean(ctx.getPrefs?.()?.spiderLandscape);
+        if (nextLandscape !== landscape) {
+          landscape = nextLandscape;
+          render();
+        }
         armTimer();
       },
       onResume() {
         if (disposed) return;
         paused = false;
+        const nextLandscape = Boolean(ctx.getPrefs?.()?.spiderLandscape);
+        if (nextLandscape !== landscape) {
+          landscape = nextLandscape;
+          render();
+        }
         armTimer();
+      },
+      onPrefsChange(nextPrefs) {
+        if (disposed) return;
+        const hasFlag =
+          nextPrefs && typeof nextPrefs === 'object' && 'spiderLandscape' in nextPrefs;
+        const nextLandscape = Boolean(
+          hasFlag ? nextPrefs.spiderLandscape : ctx.getPrefs?.()?.spiderLandscape,
+        );
+        if (nextLandscape !== landscape) {
+          landscape = nextLandscape;
+          render();
+        }
       },
       unmount(options) {
         teardown(options);
@@ -620,6 +667,8 @@ export const spiderGame = {
         replay: requestReplay,
         newGame: requestNewGame,
         toggleInteraction: requestInteraction,
+        toggleLandscape: requestLandscape,
+        isLandscape: isLandscapeMode,
         setMode: requestMode,
         isReplayArmed: () => replayArmed,
         isNewArmed: () => newArmed,

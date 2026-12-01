@@ -1109,42 +1109,8 @@
   color: var(--spa-badge-good-fg);
 }
 
-/* Landscape Big-Table Mode (auto-rotates 90deg on portrait phones; native wide on landscape screens) */
-@media (orientation: portrait) {
-  .spa-backdrop.spa-landscape-mode {
-    padding: 0;
-  }
-
-  .spa-shell.spa-shell-landscape {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    width: calc(100vh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
-    width: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
-    max-width: 920px;
-    height: calc(100vw - 12px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
-    max-height: 460px;
-    transform: translate(-50%, -50%) rotate(90deg);
-    transform-origin: center center;
-    border-radius: 14px;
-  }
-}
-
-@media (orientation: landscape) {
-  .spa-backdrop.spa-landscape-mode {
-    padding: 6px 10px;
-  }
-
-  .spa-shell.spa-shell-landscape {
-    width: calc(100vw - 20px);
-    max-width: 920px;
-    height: calc(100vh - 12px);
-    height: calc(100dvh - 12px);
-    max-height: 520px;
-    transform: none;
-    border-radius: 14px;
-  }
-}
+/* Landscape shell rotation/width/height moved to style.css so every cartridge
+ * shares the same big-table contract. The chrome rules below stay here. */
 
 .spa-shell-landscape .spa-header {
   margin: 0;

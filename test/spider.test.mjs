@@ -1052,7 +1052,7 @@ test('replay and new game keep statistics but reset the tableau and undo history
  * UI rendering
  * ------------------------------------------------------------------ */
 
-test('UI renders the compact ten-column board, three-row HUD, run shelf and five upright keys', () => {
+test('UI renders the compact ten-column board, three-row HUD, run shelf and six upright keys', () => {
   const state = createInitialSpiderState({ seed: 31337, mode: 1 });
   const html = renderMarkup(state);
   assert.match(html, /class="spa-sp"/);
@@ -1080,12 +1080,14 @@ test('UI renders the compact ten-column board, three-row HUD, run shelf and five
   assert.match(html, /spa-sp-stock-title">发牌/);
   assert.match(html, /余 <strong>5<\/strong> 轮/);
 
-  // Row 3: all five actions survive the compact upright-key redesign.
+  // Row 3: all six actions survive the compact upright-key redesign.
   assert.match(html, /class="spa-sp-actions"/);
-  assert.equal((html.match(/class="[^"]*spa-sp-btn[^"]*" data-act="/g) || []).length, 5);
-  for (const act of ['undo', 'hint', 'interaction', 'replay', 'new']) {
+  assert.equal((html.match(/class="[^"]*spa-sp-btn[^"]*" data-act="/g) || []).length, 6);
+  for (const act of ['undo', 'hint', 'interaction', 'landscape', 'replay', 'new']) {
     assert.match(html, new RegExp(`data-act="${act}"`), `action ${act} stays wired`);
   }
+  assert.match(html, /data-act="landscape" aria-label="切换横屏大牌桌" aria-pressed="false"/);
+  assert.match(html, />横屏<\/span>/);
 
   assert.match(html, /spa-sp-tip/);
   assert.equal((html.match(/data-sp-card="covered"/g) || []).length, 44);
@@ -1126,6 +1128,88 @@ test('UI highlights a manual selection, hint source/target and stock hint', () =
   assert.match(stockHtml, /is-hint-stock/);
 });
 
+test('selection ring stays on the face-up run and never wraps hidden backs', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'games/spider/styles/spider.css'), 'utf8');
+  assert.equal(
+    css.includes('.spa-sp-column.has-selection'),
+    false,
+    'no whole-column frame: it would wrap every hidden card above the run',
+  );
+  assert.match(
+    css,
+    /\.spa-sp-card\.is-selected\s*\{[^}]*border-color:\s*var\(--sp-select-ring\)[^}]*outline:\s*2px solid var\(--sp-select-ring\)/,
+    'the selected ring is owned by the face-up card itself',
+  );
+
+  // 51 hidden filler cards sit above a legal three-card K-Q-J run.
+  const columns = Array.from({ length: 10 }, () => []);
+  columns[0] = [cardFor(4, 0, 13), cardFor(4, 0, 12), cardFor(4, 0, 11)];
+  const state = makeState({
+    columns,
+    faceUp: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  });
+  const start = state.cascades[0].length - 3;
+  const html = renderMarkup(state, {
+    selection: { column: 0, cardPos: start, count: 3 },
+  });
+
+  assert.equal(html.includes('has-selection'), false, 'markup never adds a column selection frame');
+  const selectedTags = html.match(/<button[^>]*class="[^"]*is-selected[^"]*"[^>]*>/g) || [];
+  assert.equal(selectedTags.length, 3, 'exactly the three face-up run cards are highlighted');
+  for (const tag of selectedTags) assert.match(tag, /is-up/, 'every highlighted card is face up');
+
+  const coveredTags = html.match(/<button[^>]*data-sp-card="covered"[^>]*>/g) || [];
+  assert.ok(coveredTags.length > 0, 'the fixture keeps hidden backs above the run');
+  for (const tag of coveredTags) {
+    assert.doesNotMatch(tag, /is-selected/, 'a dark back can never receive the crimson ring');
+  }
+});
+
+test('selection hint swaps in place on one fixed rail below the board (zero layout insertion)', () => {
+  const state = createInitialSpiderState({ seed: 424242, mode: 2 });
+  const normal = renderMarkup(state);
+  const selected = renderMarkup(state, {
+    selection: { column: 0, cardPos: 5, count: 1 },
+  });
+
+  const beforeBoard = (html) => html.slice(0, html.indexOf('<div class="spa-sp-board"'));
+  assert.equal(
+    beforeBoard(selected),
+    beforeBoard(normal),
+    'selecting never inserts/removes anything in the top rail',
+  );
+
+  assert.equal((normal.match(/data-role="selection-hint"/g) || []).length, 1, 'the rail always exists');
+  assert.equal((selected.match(/data-role="selection-hint"/g) || []).length, 1, 'still exactly one rail');
+  const boardAt = selected.indexOf('<div class="spa-sp-board"');
+  const hintAt = selected.indexOf('data-role="selection-hint"');
+  assert.ok(hintAt > boardAt, 'the fixed rail sits below the board, not above it');
+  assert.doesNotMatch(beforeBoard(selected), /selection-hint|spa-sp-select-hint/);
+
+  assert.match(normal, /class="spa-sp-tip" data-role="selection-hint"/, 'normal state shows the shortcut help');
+  assert.match(normal, /H 提示 · Z 撤回/);
+  assert.match(
+    selected,
+    /class="spa-sp-tip spa-sp-select-hint" data-role="selection-hint"/,
+    'selection state reuses the same node with a highlight class',
+  );
+  assert.match(selected, /已选 1 张 · 点目标牌列放下/);
+
+  // The chip class may change colour/weight only: the box must stay identical.
+  const css = fs.readFileSync(path.join(ROOT, 'games/spider/styles/spider.css'), 'utf8');
+  const tipRule = css.match(/\.spa-sp-tip\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(tipRule, /height:\s*24px/, 'normal bar has a fixed height');
+  assert.match(tipRule, /min-height:\s*24px/);
+  assert.match(tipRule, /padding:\s*2px 8px/, 'padding is present in the normal state');
+  assert.match(tipRule, /border:\s*2px solid transparent/, 'the border is painted transparent, never removed');
+  const chipRule = css.match(/\.spa-sp-select-hint\s*\{[^}]*\}/)?.[0] || '';
+  assert.doesNotMatch(
+    chipRule,
+    /\b(?:height|min-height|padding|margin|font-size|line-height)\s*:/,
+    'the selected chip changes colours only, so the board cannot shift',
+  );
+});
+
 test('UI renders the eight-run victory overlay with replay/new actions', () => {
   const won = allEightRunsState();
   assert.equal(won.status, 'won');
@@ -1143,11 +1227,21 @@ test('stack layout keeps ten columns inside 344px and compresses deep piles vert
   assert.ok(tops.height > 46 && tops.height < 160);
   const deep = stackTops(24, 12);
   assert.equal(deep.tops.length, 24);
-  assert.ok(deep.height < 360, `deep column height ${deep.height}`);
-  for (let i = 1; i < deep.tops.length; i += 1) {
-    assert.ok(deep.tops[i] > deep.tops[i - 1]);
+  assert.ok(deep.height < 360, `deep hidden column height ${deep.height}`);
+  const deepVisible = stackTops(24, 24);
+  assert.equal(deepVisible.tops.length, 24);
+  assert.ok(deepVisible.height > 380 && deepVisible.height < 440, `deep portrait column height ${deepVisible.height}`);
+  for (let i = 1; i < deepVisible.tops.length; i += 1) {
+    assert.ok(deepVisible.tops[i] > deepVisible.tops[i - 1]);
   }
   assert.equal(stackTops(0, 0).height, 54);
+  // Landscape gets a taller 64px card and a 600px budget, so the same deep
+  // column breathes instead of being compressed to the portrait floor.
+  const landscapeDeep = stackTops(24, 24, { budget: 600, cardHeight: 64 });
+  assert.equal(landscapeDeep.tops.length, 24);
+  assert.ok(landscapeDeep.height > 520 && landscapeDeep.height <= 600, `deep landscape column height ${landscapeDeep.height}`);
+  assert.ok(landscapeDeep.height > deepVisible.height);
+  assert.equal(stackTops(0, 0, { budget: 600, cardHeight: 64 }).height, 72);
   assert.equal(cardAriaLabel(cardFor(4, 1, 12)), 'Q♥，红色');
   assert.equal(cardAriaLabel(cardFor(4, 0, 1)), 'A♠，黑色');
 
@@ -1207,8 +1301,8 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.match(css, /\.spa-sp-stock\s*\{[^}]*flex:\s*0 0 92px/);
   assert.match(css, /\.spa-sp-stock-visual\s*\{[^}]*width:\s*28px/);
 
-  // Row 3: five equal upright keys, 13px icon over 10px label, 36px tall.
-  assert.match(css, /\.spa-sp-actions\s*\{[^}]*grid-template-columns:\s*repeat\(5/);
+  // Row 3: six equal upright keys, 13px icon over a 10px label, 36px tall.
+  assert.match(css, /\.spa-sp-actions\s*\{[^}]*grid-template-columns:\s*repeat\(6/);
   assert.match(css, /\.spa-sp-btn\s*\{[^}]*flex-direction:\s*column;[^}]*height:\s*36px;[^}]*min-height:\s*36px;[^}]*font-size:\s*10px/);
   assert.match(css, /\.spa-sp-btn svg\s*\{[^}]*width:\s*13px;[^}]*height:\s*13px/);
   assert.match(css, /\.spa-sp-btn > span\s*\{[^}]*font-size:\s*10px/);
@@ -1232,11 +1326,12 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.match(css, /--sp-hint:\s*#4ecb8f;/);
   assert.match(css, /--sp-hint:\s*#1e7e48;/);
 
-  // Selected: warm gold face + dark card edge + G3 crimson ring.
+  // Selected: warm gold face + G3 crimson edge, painted on the card only.
   assert.match(css, /--sp-select-bg:\s*#fff0ba;/);
   assert.match(css, /--sp-select-ring:\s*#e03b52;/);
   assert.match(css, /--sp-select-ring:\s*#b22e46;/);
-  assert.match(css, /\.spa-sp-card\.is-selected\s*\{[^}]*background:\s*var\(--sp-select-bg\);[^}]*border-color:\s*var\(--sp-card-border\);[^}]*outline:\s*2px solid var\(--sp-select-ring\)/);
+  assert.match(css, /\.spa-sp-card\.is-selected\s*\{[^}]*background:\s*var\(--sp-select-bg\);[^}]*border-color:\s*var\(--sp-select-ring\);[^}]*outline:\s*2px solid var\(--sp-select-ring\);[^}]*outline-offset:\s*-2px/);
+  assert.equal(css.includes('.spa-sp-column.has-selection'), false, 'the whole column never gets a selection frame that could wrap hidden backs');
 
   // The selection hint chip used to paint accent red on a dark call tint
   // (~2:1). It now uses a per-theme high-contrast ink.
@@ -1258,6 +1353,112 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.match(css, /\.spa-root\[data-theme-pref="tavern"\] \.spa-sp\s*\{/);
   assert.match(css, /\.spa-root\[data-theme-pref="tavern"\]\[data-theme="light"\] \.spa-sp/);
   assert.match(css, /max-width:\s*344px/);
+});
+
+test('spider portrait shell shrink-wraps, keeps the drawer fallback and owns a taller board', () => {
+  const shellCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  const spiderCss = fs.readFileSync(path.join(ROOT, 'games/spider/styles/spider.css'), 'utf8');
+
+  assert.match(
+    shellCss,
+    /\.spa-shell\[data-game="spider"\]\s*\{\s*height:\s*auto;/,
+    'portrait spider shrink-wraps exactly like 2048 so the backdrop can centre it',
+  );
+  assert.match(
+    shellCss,
+    /\.spa-shell\[data-game="spider"\]\.spa-shell-drawer-open\s*\{\s*height:\s*100%;/,
+    'the class fallback restores full height for WebViews without :has()',
+  );
+  assert.match(
+    shellCss,
+    /\.spa-shell\[data-game="spider"\]:has\(\.spa-drawer:not\(\[hidden\]\)\)\s*\{\s*height:\s*100%;/,
+    'the :has() fallback stays an independent rule',
+  );
+  assert.match(
+    shellCss,
+    /\.spa-shell\[data-game="spider"\]\.spa-shell-landscape,\s*\.spa-shell\[data-game="spider"\]\.spa-shell-landscape\.spa-shell-drawer-open\s*\{\s*height:\s*var\(--spa-spider-landscape-h\);/,
+    'landscape height and class drawer fallback share a :has()-free rule for old WebViews',
+  );
+  assert.match(
+    shellCss,
+    /\.spa-shell\[data-game="spider"\]\.spa-shell-landscape:has\(\.spa-drawer:not\(\[hidden\]\)\)\s*\{\s*height:\s*var\(--spa-spider-landscape-h\);/,
+    'landscape :has() drawer rule stands alone so old WebViews never drop the base rule',
+  );
+  assert.match(
+    spiderCss,
+    /\.spa-sp-landscape-btn\.is-on\s*\{[^}]*color:\s*var\(--spa-badge-warn-fg/,
+    'active landscape button uses themed high-contrast foreground in light and dark modes',
+  );
+  assert.match(
+    spiderCss,
+    /@media \(orientation: portrait\) and \(max-height: 700px\),\s*\(orientation: landscape\) and \(max-width: 700px\)[\s\S]*?\.spa-shell-landscape \.spa-sp-top\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto[\s\S]*?\.spa-shell-landscape \.spa-sp-shelf\s*\{[^}]*grid-column:\s*1\s*\/\s*-1;[^}]*grid-row:\s*2/,
+    'short rotated phones reflow the 8-slot collection rack onto its own full-width row',
+  );
+  assert.match(
+    shellCss,
+    /@media \(orientation: portrait\)\s*\{[\s\S]*?\.spa-shell\.spa-shell-landscape\s*\{[\s\S]*?rotate\(90deg\)/,
+    'the shared landscape contract now lives in style.css',
+  );
+
+  assert.match(
+    spiderCss,
+    /\.spa-sp-board\s*\{[^}]*min-height:\s*320px/,
+    'portrait board reserves a real table area',
+  );
+  assert.match(spiderCss, /@media \(max-height: 700px\)[\s\S]*?\.spa-sp-board\s*\{[^}]*min-height:\s*280px/);
+  assert.match(spiderCss, /@media \(max-height: 620px\)[\s\S]*?\.spa-sp-board\s*\{[^}]*min-height:\s*220px/);
+  assert.match(spiderCss, /@media \(max-height: 540px\)[\s\S]*?\.spa-sp-board\s*\{[^}]*min-height:\s*180px/);
+});
+
+test('spider landscape big-table CSS is a compact single rail over a full ten-column board', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'games/spider/styles/spider.css'), 'utf8');
+
+  assert.match(
+    css,
+    /\.spa-shell-landscape \.spa-sp-top\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*auto minmax\(0,\s*1fr\) auto/,
+    'the top rail collapses to one row: hud + shelf + actions',
+  );
+  assert.match(
+    css,
+    /\.spa-shell-landscape \.spa-sp-hud\s*\{[^}]*grid-template-columns:\s*auto auto/,
+    'difficulty and stats share one auto-width HUD cell',
+  );
+  assert.match(
+    css,
+    /\.spa-shell-landscape \.spa-sp-board\s*\{[^}]*flex:\s*1 1 0;[^}]*min-height:\s*0;[^}]*max-width:\s*none;[^}]*overflow-y:\s*auto;/,
+    'the board owns all remaining height and scrolls overflowing runs',
+  );
+  assert.match(
+    css,
+    /\.spa-shell-landscape \.spa-sp-card\s*\{[^}]*height:\s*64px;[^}]*min-height:\s*64px/,
+    'landscape cards get the taller 64px face used by stackTops()',
+  );
+  assert.match(
+    css,
+    /\.spa-shell-landscape \.spa-sp-card-rank,[\s\S]*?\.spa-shell-landscape \.spa-sp-card\.is-covered \.spa-sp-card-rank\s*\{[^}]*font-size:\s*14px/,
+    'the corner rank grows for readable wide cards',
+  );
+  assert.match(
+    css,
+    /\.spa-shell-landscape \.spa-sp-card-center\s*\{[^}]*font-size:\s*26px/,
+    'the centre suit glyph grows with the card',
+  );
+  assert.match(
+    css,
+    /\.spa-shell-landscape \.spa-sp-actions\s*\{[^}]*grid-template-columns:\s*repeat\(6/,
+    'all six keys, including portrait return, stay on one row',
+  );
+
+  // Rendering with the landscape flag asks stackTops() for 64px cards, so the
+  // card CSS and the inline top offsets cannot drift apart.
+  const state = createInitialSpiderState({ seed: 777, mode: 1 });
+  const portrait = renderMarkup(state);
+  const landscape = renderMarkup(state, { landscape: true });
+  assert.match(landscape, /data-act="landscape" aria-label="切回竖屏布局" aria-pressed="true"/);
+  assert.match(landscape, />竖屏<\/span>/);
+  assert.notEqual(landscape, portrait);
+  assert.match(landscape, /spa-sp-board/);
+  assert.equal((landscape.match(/class="spa-sp-column/g) || []).length, 10);
 });
 
 /* ------------------------------------------------------------------ *
@@ -1398,8 +1599,10 @@ function columnTarget(column, cardPos) {
   return target;
 }
 
-function mountSpider(env, initialSave = null) {
+function mountSpider(env, initialSave = null, options = {}) {
   let stored = initialSave === null ? null : clone(initialSave);
+  let prefs = { ...(options.prefs || {}) };
+  const landscapeCalls = [];
   const writes = [];
   const toasts = [];
   const sounds = [];
@@ -1433,6 +1636,10 @@ function mountSpider(env, initialSave = null) {
       backups.push(reason);
       return true;
     },
+    updatePrefs: (patch) => {
+      prefs = { ...prefs, ...(patch || {}) };
+      return { ...prefs };
+    },
   };
 
   const ctx = {
@@ -1442,8 +1649,16 @@ function mountSpider(env, initialSave = null) {
     sound: { play: (kind) => sounds.push(kind) },
     toast: (msg, kind = 'info') => toasts.push({ msg, kind }),
     setHeaderTitle: (title) => titles.push(title),
-    getPrefs: () => ({}),
+    getPrefs: () => ({ ...prefs }),
   };
+  if (options.withSetLandscape) {
+    ctx.setLandscape = (enabled) => {
+      const next = Boolean(enabled);
+      prefs = { ...prefs, spiderLandscape: next };
+      landscapeCalls.push(next);
+      return next;
+    };
+  }
 
   const instance = spiderGame.mount(ctx);
   const root = env.container.children[0];
@@ -1478,6 +1693,8 @@ function mountSpider(env, initialSave = null) {
     sounds,
     backups,
     titles,
+    getPrefs: () => ({ ...prefs }),
+    getLandscapeCalls: () => landscapeCalls.slice(),
     click,
     tap,
     key,
@@ -1509,6 +1726,44 @@ test('controller mounts a fresh save, sets the title, renders and arms the timer
     view.instance.unmount();
     assert.equal(env.container.children.length, 0);
     assert.equal(view.scheduled.size, 0);
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller toggles landscape through ctx.setLandscape and persists the preference', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSpider(env, null, { withSetLandscape: true });
+    assert.match(view.root.innerHTML, /data-act="landscape"/);
+    assert.match(view.root.innerHTML, /aria-pressed="false"/);
+    assert.match(view.root.innerHTML, />横屏<\/span>/);
+
+    view.click('landscape');
+    assert.deepEqual(view.getLandscapeCalls(), [true]);
+    assert.equal(view.getPrefs().spiderLandscape, true);
+    assert.match(view.root.innerHTML, /data-act="landscape"[^>]*aria-pressed="true"/);
+    assert.match(view.root.innerHTML, /spa-sp-landscape-btn is-on/);
+    assert.match(view.root.innerHTML, />竖屏<\/span>/);
+    assert.ok(view.toasts.some((toast) => toast.msg.includes('横屏')), 'entering landscape gives a toast');
+
+    view.click('landscape');
+    assert.deepEqual(view.getLandscapeCalls(), [true, false]);
+    assert.equal(view.getPrefs().spiderLandscape, false);
+    assert.match(view.root.innerHTML, /data-act="landscape"[^>]*aria-pressed="false"/);
+    assert.match(view.root.innerHTML, />横屏<\/span>/);
+    assert.ok(view.toasts.some((toast) => toast.msg.includes('竖屏')), 'returning to portrait gives a toast');
+
+    // Relaunch picks up the persisted preference for the first render.
+    view.instance.unmount({ skipPersist: true });
+    const prefOn = mountSpider(env, null, {
+      withSetLandscape: true,
+      prefs: { spiderLandscape: true },
+    });
+    assert.match(prefOn.root.innerHTML, /aria-pressed="true"/);
+    assert.match(prefOn.root.innerHTML, />竖屏<\/span>/);
+    assert.equal(prefOn.instance.__test.isLandscape(), true);
+    prefOn.instance.unmount({ skipPersist: true });
   } finally {
     env.restore();
   }
@@ -1775,6 +2030,23 @@ test('controller announces a win and renders the victory overlay', () => {
     assert.ok(view.sounds.includes('sp_win'));
     assert.match(view.instance.__test.getHtml(), /spa-sp-victory-backdrop/);
     assert.equal(view.toasts.some((toast) => /通关/.test(toast.msg)), true);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller onPrefsChange re-renders immediately when spiderLandscape changes', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSpider(env, hiddenFlipState());
+    assert.doesNotMatch(view.instance.__test.getHtml(), /spa-sp-landscape-btn is-on/);
+    view.instance.onPrefsChange({ spiderLandscape: true });
+    assert.match(view.instance.__test.getHtml(), /spa-sp-landscape-btn is-on/);
+    assert.match(view.instance.__test.getHtml(), />竖屏</);
+    view.instance.onPrefsChange({ spiderLandscape: false });
+    assert.doesNotMatch(view.instance.__test.getHtml(), /spa-sp-landscape-btn is-on/);
+    assert.match(view.instance.__test.getHtml(), />横屏</);
     view.instance.unmount();
   } finally {
     env.restore();

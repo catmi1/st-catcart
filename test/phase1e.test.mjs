@@ -779,8 +779,8 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1 witho
 
   assert.deepEqual(
     snapshot.prefs,
-    { ...legacySave.prefs, gameOrder: [] },
-    'Legacy prefs survive the key migration with the new empty cartridge order',
+    { ...legacySave.prefs, spiderLandscape: false, gameOrder: [] },
+    'Legacy prefs survive the key migration with Spider landscape off and an empty cartridge order',
   );
   assert.deepEqual(snapshot.games, legacySave.games, 'Legacy game data survives the key migration');
   assert.equal(snapshot.updatedAt, 1234, 'Migrated save keeps its original timestamp');
@@ -791,8 +791,8 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1 witho
   assert.ok(migratedRaw, 'Migrated save is written back to the new storage key');
   assert.deepEqual(
     JSON.parse(migratedRaw),
-    { ...legacySave, prefs: { ...legacySave.prefs, gameOrder: [] } },
-    'Write-back preserves legacy fields and adds a clean gameOrder',
+    { ...legacySave, prefs: { ...legacySave.prefs, spiderLandscape: false, gameOrder: [] } },
+    'Write-back preserves legacy fields and adds Spider landscape + a clean gameOrder',
   );
   assert.equal(
     storageBackend.getItem('st_pocket_arcade_v1'),
@@ -1221,6 +1221,127 @@ test('Shell landscape mode binds only to open Mahjong session, migrates legacy s
     assert.equal(capturedCtx.setLandscape(false), false);
     assert.equal(cleanup.__test.getPrefs().mahjongLandscape, false);
     assert.equal(cleanup.__test.isLandscapeMode(), false);
+  } finally {
+    cleanup();
+    env.restore();
+  }
+});
+
+test('Shell landscape mode is per cartridge: Spider persists spiderLandscape, exits for other tables and the lobby', () => {
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  storageBackend.setItem(
+    'st_catcart_v1',
+    JSON.stringify({
+      version: 1,
+      updatedAt: 1000,
+      writerTabId: 'legacy-spider-tab',
+      prefs: {
+        fabVisible: true,
+        fabPos: null,
+        muted: false,
+        lastGameId: null,
+        leftHanded: false,
+        mahjongGuideDismissed: true,
+      },
+      games: {},
+    }),
+  );
+  const contexts = {};
+  const makeEntry = (id, name) => ({
+    id,
+    name,
+    icon: '🕷️',
+    status: 'ready',
+    subtitle: 'test',
+    module: {
+      mount(ctx) {
+        contexts[id] = ctx;
+        return {
+          flush() {},
+          pause() {},
+          resume() {},
+          onPrefsChange() {},
+          unmount() {},
+        };
+      },
+    },
+  });
+  const dummyCatalog = [
+    makeEntry('mahjong', '大众麻将'),
+    makeEntry('spider', '蜘蛛纸牌'),
+    makeEntry('puzzle', '其他游戏'),
+  ];
+  const cleanup = mountShell({
+    createScheduler,
+    createStorageManager,
+    createSoundEngine,
+    GAME_CATALOG: dummyCatalog,
+    getGameEntry: (id) => dummyCatalog.find((game) => game.id === id) || null,
+    folderName: 'st-catcart',
+    localVersion: '0.7.3',
+    autoCheckUpdate: false,
+    storageBackend,
+  });
+
+  try {
+    assert.equal(
+      cleanup.__test.getPrefs().spiderLandscape,
+      false,
+      'Legacy saves migrate a missing spiderLandscape pref to false',
+    );
+    cleanup.__test.openArcade();
+    assert.equal(cleanup.__test.isLandscapeMode(), false, 'The lobby never rotates the shell');
+
+    cleanup.__test.launchGame('spider');
+    assert.equal(cleanup.__test.isLandscapeMode(), false);
+    assert.equal(contexts.spider.setLandscape(true), true);
+    assert.equal(cleanup.__test.isLandscapeMode(), true);
+    assert.equal(cleanup.__test.getPrefs().spiderLandscape, true);
+    assert.equal(
+      cleanup.__test.getPrefs().mahjongLandscape,
+      false,
+      'Toggling Spider never writes the Mahjong preference',
+    );
+
+    // Leaving the table and coming back restores only Spider's own pref.
+    cleanup.__test.renderLobby();
+    assert.equal(cleanup.__test.isLandscapeMode(), false, 'Returning to the lobby exits landscape');
+    cleanup.__test.launchGame('spider');
+    assert.equal(cleanup.__test.isLandscapeMode(), true, 'Relaunching Spider restores its landscape pref');
+
+    // A different cartridge without the pref must exit landscape immediately.
+    cleanup.__test.launchGame('mahjong');
+    assert.equal(cleanup.__test.isLandscapeMode(), false, 'Mahjong has its own landscape pref');
+    assert.equal(contexts.mahjong.setLandscape(true), true);
+    assert.equal(cleanup.__test.getPrefs().mahjongLandscape, true);
+    assert.equal(cleanup.__test.getPrefs().spiderLandscape, true);
+
+    cleanup.__test.launchGame('spider');
+    assert.equal(cleanup.__test.isLandscapeMode(), true, 'Spider keeps its own setting while Mahjong keeps its own');
+    cleanup.__test.launchGame('puzzle');
+    assert.equal(cleanup.__test.isLandscapeMode(), false, 'A cartridge that does not support landscape exits the mode');
+    assert.equal(contexts.puzzle.setLandscape(true), false, 'Unsupported cartridges cannot enable landscape');
+    assert.equal(cleanup.__test.getPrefs().spiderLandscape, true);
+
+    // The shared settings drawer still owns no game-specific landscape switch.
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const drawerEl = rootEl.querySelector('.spa-drawer');
+    assert.equal(drawerEl.innerHTML.includes('spiderLandscape'), false);
+    assert.equal(drawerEl.innerHTML.includes('蜘蛛横屏'), false);
+    assert.equal(drawerEl.innerHTML.includes('mahjongLandscape'), false);
+
+    // Closing the modal exits; reopening restores Spider's saved preference.
+    cleanup.__test.launchGame('spider');
+    assert.equal(cleanup.__test.isLandscapeMode(), true);
+    cleanup.__test.closeArcade();
+    assert.equal(cleanup.__test.isLandscapeMode(), false);
+    cleanup.__test.openArcade();
+    assert.equal(cleanup.__test.isLandscapeMode(), true);
+    assert.equal(contexts.spider.setLandscape(false), false);
+    assert.equal(cleanup.__test.getPrefs().spiderLandscape, false);
+    assert.equal(cleanup.__test.isLandscapeMode(), false);
+    assert.equal(cleanup.__test.getPrefs().mahjongLandscape, true, 'Spider toggling off leaves Mahjong untouched');
   } finally {
     cleanup();
     env.restore();
@@ -2556,16 +2677,16 @@ test('v0.6.2 Mahjong settlement: Sichuan win events sit flush under the title wi
   assert.match(mjCss, /\.spa-mj-sichuan-wins\s*\{\s*border:\s*none;\s*background:\s*transparent;\s*padding:\s*0;\s*\}/, 'Sichuan win events are borderless, transparent rows');
 });
 
-test('v0.7.2 version sync: manifest, package, shell and loader agree', () => {
+test('v0.7.3 version sync: manifest, package, shell and loader agree', () => {
   const root = new URL('..', import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.7.2');
-  assert.equal(pkg.version, '0.7.2');
-  assert.match(shellSrc, /APP_VERSION = '0\.7\.2'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.2'/);
+  assert.equal(manifest.version, '0.7.3');
+  assert.equal(pkg.version, '0.7.3');
+  assert.match(shellSrc, /APP_VERSION = '0\.7\.3'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.3'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });

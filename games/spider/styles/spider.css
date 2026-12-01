@@ -351,7 +351,7 @@
 /* Row 3: five upright retro keys, 13px glyph over a 10px Chinese label. */
 .spa-sp-actions {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
   width: 100%;
 }
@@ -408,24 +408,22 @@
   box-shadow: inset 0 0 0 1px var(--spa-accent), var(--spa-shadow-card);
 }
 
+.spa-sp-landscape-btn {
+  border-color: var(--sp-gold);
+  color: var(--sp-gold);
+}
+
+.spa-sp-landscape-btn.is-on {
+  background: var(--sp-gold);
+  color: var(--spa-badge-warn-fg, #22190a);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.24), var(--spa-shadow-card);
+}
+
 .spa-sp-btn.is-armed {
   border-color: var(--spa-warn-border);
   background: var(--spa-warn-bg);
   color: var(--spa-warn);
   box-shadow: var(--spa-shadow-card);
-}
-
-.spa-sp-select-hint {
-  padding: 4px 8px;
-  border: 2px solid var(--spa-call-border, #6a552a);
-  border-radius: 5px;
-  background: var(--spa-call-bg, #332b1d);
-  /* High-contrast ink on the translucent call tint: the old accent red sank
-   * to ~2:1 in dark and Tavern skins. */
-  color: var(--sp-select-hint-fg, var(--spa-text));
-  font-size: 10.5px;
-  line-height: 1.25;
-  text-align: center;
 }
 
 /* ----------------------------------------------------------------- board */
@@ -436,6 +434,9 @@
   gap: 2px;
   width: 100%;
   max-width: 344px;
+  /* Portrait keeps a real table under the cards so the cartridge floats with
+   * tavern showing above/below instead of ending in a large empty black box. */
+  min-height: 320px;
   margin: 0 auto;
   padding: 3px;
   border: 2px solid var(--spa-border);
@@ -471,10 +472,8 @@
   background: var(--sp-column-bg);
 }
 
-.spa-sp-column.has-selection {
-  border-color: var(--sp-select-ring);
-  box-shadow: 0 0 0 1px var(--sp-select-ring);
-}
+/* Selection is painted per face-up card only. The column frame never takes a
+ * ring: that would wrap every hidden back above the chosen run. */
 
 .spa-sp-column.is-hint-target {
   border-color: var(--sp-hint);
@@ -584,13 +583,17 @@
     0 2px 0 rgba(0, 0, 0, 0.34);
 }
 
-/* Selected: warm ivory-gold face, dark ink edge, G3 crimson ring. */
+/* Selected: only the face-up run gets the warm ivory face and a hard crimson
+ * edge. The inset outline keeps every selected card's four borders visible
+ * even when successive cards overlap, and never touches the hidden backs. */
 .spa-sp-card.is-selected {
   background: var(--sp-select-bg);
-  border-color: var(--sp-card-border);
+  border-color: var(--sp-select-ring);
   outline: 2px solid var(--sp-select-ring);
-  outline-offset: 0;
-  box-shadow: 0 0 0 1px var(--sp-select-ring), 0 2px 3px rgba(0, 0, 0, 0.32);
+  outline-offset: -2px;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.38),
+    0 2px 3px rgba(0, 0, 0, 0.34);
 }
 
 /* Hint family: emerald only, never confusable with the crimson selection. */
@@ -603,12 +606,37 @@
 }
 
 /* ------------------------------------------------------------------- tip */
+/* One fixed-height bar under the board. The normal state carries shortcut
+ * help; the selected state only swaps the copy and chip colours. Border,
+ * padding, height and font-size stay identical, so selecting/unselecting can
+ * never move the table by a single pixel. */
 .spa-sp-tip {
-  padding: 0 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 344px;
+  height: 24px;
+  min-height: 24px;
+  margin: 0 auto;
+  padding: 2px 8px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 5px;
   font-size: 9.5px;
-  line-height: 1.35;
+  line-height: 1.25;
   text-align: center;
   color: var(--spa-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* High-contrast ink on the translucent call tint; only colours/weight change. */
+.spa-sp-select-hint {
+  border-color: var(--spa-call-border, #6a552a);
+  background: var(--spa-call-bg, #332b1d);
+  color: var(--sp-select-hint-fg, var(--spa-text));
+  font-weight: 700;
 }
 
 /* --------------------------------------------------------------- victory */
@@ -808,6 +836,24 @@
   }
 }
 
+@media (max-height: 700px) {
+  .spa-sp-board {
+    min-height: 280px;
+  }
+}
+
+@media (max-height: 620px) {
+  .spa-sp-board {
+    min-height: 220px;
+  }
+}
+
+@media (max-height: 540px) {
+  .spa-sp-board {
+    min-height: 180px;
+  }
+}
+
 @media (max-width: 340px) {
   .spa-sp-board {
     gap: 1px;
@@ -826,5 +872,290 @@
   .spa-sp-stock {
     flex-basis: 82px;
     padding: 2px 4px;
+  }
+}
+
+/* ==========================================================================
+ * Landscape Big-Table Mode
+ * The shell rotates the whole cartridge (style.css), so this layout sees a
+ * ~700px-wide canvas. Everything above the board collapses to one compact
+ * rail; the 10 columns take every remaining pixel and scroll smoothly.
+ * ========================================================================== */
+.spa-shell-landscape .spa-sp-host {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  width: 100%;
+}
+
+.spa-shell-landscape .spa-sp {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  gap: 3px;
+}
+
+.spa-shell-landscape .spa-sp-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: stretch;
+  flex: 0 0 auto;
+  gap: 4px;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+.spa-shell-landscape .spa-sp-hud {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 4px;
+  width: auto;
+  min-width: 0;
+}
+
+.spa-shell-landscape .spa-sp-modes {
+  min-height: 38px;
+}
+
+.spa-shell-landscape .spa-sp-mode {
+  min-height: 30px;
+  padding: 2px 4px;
+}
+
+.spa-shell-landscape .spa-sp-mode-num {
+  font-size: 15px;
+}
+
+.spa-shell-landscape .spa-sp-mode-unit {
+  font-size: 9px;
+}
+
+.spa-shell-landscape .spa-sp-stat {
+  min-width: 46px;
+  min-height: 38px;
+  padding: 1px 3px;
+}
+
+.spa-shell-landscape .spa-sp-stat-label {
+  font-size: 8.5px;
+}
+
+.spa-shell-landscape .spa-sp-stat-value {
+  font-size: 13px;
+}
+
+.spa-shell-landscape .spa-sp-shelf {
+  align-self: stretch;
+  gap: 5px;
+  min-height: 44px;
+  padding: 3px 5px;
+}
+
+.spa-shell-landscape .spa-sp-shelf-runs {
+  gap: 3px;
+}
+
+.spa-shell-landscape .spa-sp-shelf-head {
+  align-items: center;
+}
+
+.spa-shell-landscape .spa-sp-shelf-title {
+  font-size: 8.5px;
+}
+
+.spa-shell-landscape .spa-sp-shelf-count {
+  font-size: 10px;
+}
+
+.spa-shell-landscape .spa-sp-shelf-count strong {
+  font-size: 12px;
+}
+
+.spa-shell-landscape .spa-sp-shelf-slots {
+  gap: 2px;
+}
+
+.spa-shell-landscape .spa-sp-slot {
+  height: 20px;
+}
+
+.spa-shell-landscape .spa-sp-slot-suit {
+  font-size: 13px;
+}
+
+.spa-shell-landscape .spa-sp-stock {
+  flex: 0 0 88px;
+  min-height: 36px;
+  padding: 2px 4px;
+}
+
+.spa-shell-landscape .spa-sp-stock-text {
+  gap: 0;
+}
+
+.spa-shell-landscape .spa-sp-stock-title {
+  font-size: 10px;
+}
+
+.spa-shell-landscape .spa-sp-stock-sub {
+  font-size: 8px;
+}
+
+.spa-shell-landscape .spa-sp-stock-sub strong {
+  font-size: 9.5px;
+}
+
+.spa-shell-landscape .spa-sp-actions {
+  align-self: stretch;
+  grid-template-columns: repeat(6, minmax(0, 38px));
+  gap: 3px;
+  width: auto;
+}
+
+.spa-shell-landscape .spa-sp-btn {
+  height: 38px;
+  min-height: 38px;
+  font-size: 9.5px;
+}
+
+.spa-shell-landscape .spa-sp-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.spa-shell-landscape .spa-sp-btn > span {
+  font-size: 9.5px;
+}
+
+.spa-shell-landscape .spa-sp-board {
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 4px;
+  gap: 3px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
+.spa-shell-landscape .spa-sp-column {
+  border-radius: 4px;
+}
+
+.spa-shell-landscape .spa-sp-column.is-empty {
+  min-height: 64px;
+}
+
+.spa-shell-landscape .spa-sp-card {
+  height: 64px;
+  min-height: 64px;
+  padding: 2px 3px 3px;
+  border-radius: 4px;
+}
+
+.spa-shell-landscape .spa-sp-card-corner {
+  height: 25px;
+  min-height: 25px;
+  padding: 0 1px;
+}
+
+.spa-shell-landscape .spa-sp-card-rank,
+.spa-shell-landscape .spa-sp-card.is-covered .spa-sp-card-rank {
+  font-size: 14px;
+}
+
+.spa-shell-landscape .spa-sp-card-suit {
+  font-size: 11px;
+}
+
+.spa-shell-landscape .spa-sp-card-center {
+  font-size: 26px;
+}
+
+.spa-shell-landscape .spa-sp-empty {
+  height: 64px;
+  min-height: 64px;
+  font-size: 22px;
+}
+
+.spa-shell-landscape .spa-sp-tip {
+  flex: 0 0 auto;
+  max-width: none;
+  height: 22px;
+  min-height: 22px;
+  margin: 0;
+  font-size: 10px;
+}
+
+/* Reflow the landscape top rail into two compact rows on short rotated phones
+ * (<=700px tall in portrait) or narrow native landscape screens (<=700px wide)
+ * so the 8-slot collection rack keeps its full width instead of being crushed. */
+@media (orientation: portrait) and (max-height: 700px),
+  (orientation: landscape) and (max-width: 700px) {
+  .spa-shell-landscape .spa-sp-top {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 3px 4px;
+  }
+
+  .spa-shell-landscape .spa-sp-hud {
+    grid-column: 1;
+    grid-row: 1;
+    gap: 3px;
+  }
+
+  .spa-shell-landscape .spa-sp-actions {
+    grid-column: 2;
+    grid-row: 1;
+    grid-template-columns: repeat(6, minmax(0, 36px));
+    gap: 2px;
+  }
+
+  .spa-shell-landscape .spa-sp-shelf {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    min-height: 36px;
+    padding: 2px 5px;
+  }
+
+  .spa-shell-landscape .spa-sp-mode {
+    padding: 2px 3px;
+  }
+
+  .spa-shell-landscape .spa-sp-mode-num {
+    font-size: 13px;
+  }
+
+  .spa-shell-landscape .spa-sp-stat {
+    min-width: 40px;
+    min-height: 34px;
+    padding: 1px 2px;
+  }
+
+  .spa-shell-landscape .spa-sp-stat-value {
+    font-size: 12px;
+  }
+
+  .spa-shell-landscape .spa-sp-modes {
+    min-height: 34px;
+  }
+
+  .spa-shell-landscape .spa-sp-btn {
+    height: 34px;
+    min-height: 34px;
+  }
+
+  .spa-shell-landscape .spa-sp-btn > span {
+    font-size: 9px;
+  }
+
+  .spa-shell-landscape .spa-sp-stock {
+    flex: 0 0 84px;
+    min-height: 32px;
   }
 }
