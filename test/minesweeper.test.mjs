@@ -410,6 +410,26 @@ test('flag mode toggles flags, dig mode protects flags, and TOGGLE_FLAG works wh
   assert.equal(isValidMinesweeperState(result.state), true);
 });
 
+test('REVEAL_CELL bypasses flag mode for hidden cells but never digs through a flag', () => {
+  const hidden = customState({ mines: BEGINNER_MINES, mode: 'flag' });
+  const revealed = dispatchMinesweeperCommand(hidden, { type: 'REVEAL_CELL', index: 40 });
+  assert.equal(revealed.state.mode, 'flag', 'the shortcut must not switch modes');
+  assert.equal(revealed.state.status, 'playing');
+  assert.equal(revealed.state.cellState[40], CELL_REVEALED);
+  assert.ok(revealed.events.some((event) => event.type === 'REVEALED' && event.index === 40));
+  assert.equal(isValidMinesweeperState(revealed.state), true);
+
+  const guarded = customState({ mines: BEGINNER_MINES, mode: 'flag', flagged: [40] });
+  const protectedResult = dispatchMinesweeperCommand(guarded, {
+    type: 'REVEAL_CELL',
+    index: 40,
+  });
+  assert.deepEqual(protectedResult.events, [{ type: 'FLAGGED_PROTECTED', index: 40 }]);
+  assert.equal(protectedResult.state, guarded, 'a flag must stay a safe no-op reference');
+  assert.equal(protectedResult.state.cellState[40], CELL_FLAGGED);
+  assert.equal(protectedResult.state.status, 'playing');
+});
+
 test('chording works in dig mode without guessing and opens hidden neighbours', () => {
   const state = chordState('dig');
   assert.equal(isValidMinesweeperState(state), true);
@@ -665,10 +685,13 @@ test('armed difficulty pill replaces its label cleanly instead of overflowing', 
   assert.doesNotMatch(html, /16×30 · 99雷 · 再点确认/);
   assert.doesNotMatch(html, /spa-ms-diff-label">[^<]*再点确认/);
   assert.match(html, /data-mode="dig"/);
-  assert.match(html, /长按\/右键插旗 · 点数字快开（挖雷\/插旗模式都支持）/);
+  assert.match(html, /短按挖雷 · 长按插旗 · 右键插旗 · 点数字快开/);
+  assert.doesNotMatch(html, /短按插旗 · 长按挖雷/);
 
   const flag = renderMarkup(createInitialMinesweeperState({ difficulty: 'beginner', mode: 'flag' }));
   assert.match(flag, /data-mode="flag"/);
+  assert.match(flag, /短按插旗 · 长按挖雷 · 右键插旗 · 点数字快开/);
+  assert.doesNotMatch(flag, /短按挖雷 · 长按插旗/);
 });
 
 test('result banner keeps the board inspectable with mine, explosion and wrong-flag glyphs', () => {
@@ -709,7 +732,7 @@ test('registry lists ready Minesweeper right after 2048 and preserves 麻将全�
   const { GAME_CATALOG, getGameEntry } = await loadGameCatalog(baseUrl, '?v=mshot');
   assert.deepEqual(
     GAME_CATALOG.map((entry) => entry.id),
-    ['mahjong', '2048', 'minesweeper', 'freecell', 'monopoly', 'bubble', 'breakout', 'dice-probe'],
+    ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake', 'monopoly', 'bubble', 'breakout', 'dice-probe'],
   );
 
   const mahjong = getGameEntry('mahjong');
@@ -720,7 +743,7 @@ test('registry lists ready Minesweeper right after 2048 and preserves 麻将全�
   const entry = getGameEntry('minesweeper');
   assert.equal(entry.name, '扫雷');
   assert.equal(entry.icon, '💣');
-  assert.equal(entry.subtitle, '无猜版 · 六难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开');
+  assert.equal(entry.subtitle, '无猜版 · 六难度 · 挖雷/插旗切换 · 长按反向快捷操作 · 点数字快开');
   assert.equal(entry.status, 'ready');
   assert.equal(entry.phase, 'Phase 3');
   assert.ok(entry.module);
@@ -799,13 +822,55 @@ test('minesweeper CSS lives in its own file and is wired for 360px portrait + ho
   }
 });
 
+test('minesweeper dark palette and scrollbars isolate SillyTavern purple', () => {
+  const css = fs.readFileSync(
+    new URL('../games/minesweeper/styles/minesweeper.css', import.meta.url),
+    'utf8',
+  );
+
+  assert.match(
+    css,
+    /\.spa-ms\s*\{[^}]*--ms-hidden-bg:\s*#34343b;[^}]*--ms-hidden-bg-2:\s*#26262c;[^}]*--ms-hidden-border:\s*#4b4b56;[^}]*--ms-bevel-hi:\s*#4a4a54;[^}]*--ms-bevel-lo:\s*#18181d;[^}]*--ms-revealed-bg:\s*#1d1d22;[^}]*--ms-revealed-border:\s*#2e2e36;[^}]*--ms-flag-bg:\s*#36212a;[^}]*--ms-board-bg:\s*#141418;[^}]*--ms-grid-line:\s*#2a2a32;/,
+  );
+  assert.doesNotMatch(css, /#4a453e|#6f675b|#615a4f|#242329/);
+  assert.match(css, /--ms-scroll-thumb:\s*#4b4b56;[\s\S]*--ms-scroll-track:\s*#16161b;/);
+
+  assert.match(
+    css,
+    /\.spa-ms-viewport,\s*\.spa-ms-viewport\.is-scroll\s*\{[^}]*scrollbar-width:\s*thin;[^}]*scrollbar-color:\s*var\(--ms-scroll-thumb\)\s+var\(--ms-scroll-track\)/,
+  );
+  assert.match(
+    css,
+    /\.spa-ms-viewport::-webkit-scrollbar,\s*\.spa-ms-viewport\.is-scroll::-webkit-scrollbar\s*\{[^}]*width:\s*6px;[^}]*height:\s*6px/,
+  );
+  assert.match(
+    css,
+    /\.spa-ms-viewport::-webkit-scrollbar-track,\s*\.spa-ms-viewport\.is-scroll::-webkit-scrollbar-track\s*\{[^}]*background:\s*var\(--ms-scroll-track\)/,
+  );
+  assert.match(
+    css,
+    /\.spa-ms-viewport::-webkit-scrollbar-thumb,\s*\.spa-ms-viewport\.is-scroll::-webkit-scrollbar-thumb\s*\{[^}]*background:\s*var\(--ms-scroll-thumb\);[^}]*border-radius:\s*999px/,
+  );
+  assert.match(
+    css,
+    /\.spa-ms-viewport::-webkit-scrollbar-corner,\s*\.spa-ms-viewport\.is-scroll::-webkit-scrollbar-corner\s*\{[^}]*background:\s*var\(--ms-scroll-track\)/,
+  );
+
+  assert.equal((css.match(/--ms-scroll-thumb:\s*#9a9688/g) || []).length, 2);
+  assert.equal((css.match(/--ms-scroll-track:\s*#d5d1c5/g) || []).length, 2);
+  assert.match(
+    css,
+    /\.spa-root\[data-theme-pref="tavern"\]\[data-theme\] \.spa-ms\s*\{[^}]*--ms-scroll-thumb:\s*var\(--spa-border\);[^}]*--ms-scroll-track:\s*var\(--spa-bg\)/,
+  );
+});
+
 test('minesweeperGame metadata exposes a cache-busted engine URL and validator', () => {
   assert.equal(minesweeperGame.id, 'minesweeper');
   assert.equal(minesweeperGame.name, '扫雷');
   assert.equal(minesweeperGame.icon, '💣');
   assert.equal(
     minesweeperGame.subtitle,
-    '无猜版 · 六难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开',
+    '无猜版 · 六难度 · 挖雷/插旗切换 · 长按反向快捷操作 · 点数字快开',
   );
   assert.equal(typeof minesweeperGame.mount, 'function');
   assert.equal(minesweeperGame.validateState, isValidMinesweeperState);
@@ -1078,21 +1143,58 @@ test('controller mounts, seeds a fresh save, sets the header title and renders 8
   }
 });
 
-test('controller long-press flags and suppresses the trailing tap in flag mode', () => {
+test('controller long-press in dig mode flags and suppresses the trailing tap', () => {
   const env = createFakeDomEnv();
   try {
     const view = mountMinesweeper(env, createInitialMinesweeperState({ seed: 7 }));
-    view.instance.__test.setMode('flag');
     view.pressStart(40);
     view.instance.__test.advanceLongPress();
     view.pressEnd();
     view.tap(40);
     const state = view.instance.__test.getState();
+    assert.equal(state.mode, 'dig');
     assert.equal(state.cellState[40], CELL_FLAGGED);
     assert.equal(state.flagCount, 1);
     assert.ok(view.sounds.includes('ms_flag'));
     assert.ok(LONG_PRESS_MS > 300 && LONG_PRESS_MS < 500);
     view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller long-press in flag mode digs hidden cells and protects flagged cells', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountMinesweeper(
+      env,
+      customState({ mines: BEGINNER_MINES, mode: 'flag' }),
+    );
+    view.pressStart(40);
+    view.instance.__test.advanceLongPress();
+    view.pressEnd();
+    view.tap(40);
+    let state = view.instance.__test.getState();
+    assert.equal(state.mode, 'flag', 'the shortcut must not switch modes');
+    assert.equal(state.status, 'playing');
+    assert.equal(state.cellState[40], CELL_REVEALED);
+    assert.equal(state.flagCount, 0);
+    assert.ok(view.sounds.includes('ms_reveal'));
+    view.instance.unmount();
+
+    const guarded = mountMinesweeper(
+      env,
+      customState({ mines: BEGINNER_MINES, mode: 'flag', flagged: [40] }),
+    );
+    guarded.pressStart(40);
+    guarded.instance.__test.advanceLongPress();
+    guarded.pressEnd();
+    guarded.tap(40);
+    state = guarded.instance.__test.getState();
+    assert.equal(state.status, 'playing', 'holding a flagged safe cell must not explode');
+    assert.equal(state.cellState[40], CELL_FLAGGED, 'a flagged cell stays flagged');
+    assert.equal(state.flagCount, 1);
+    guarded.instance.unmount();
   } finally {
     env.restore();
   }

@@ -1,0 +1,803 @@
+/* ==========================================================================
+ * 倒水瓶 · Water Sort Puzzle
+ * Scoped strictly to .spa-ws; no global selectors, no external assets.
+ * Dark G3 cartridge by default, neutral DMG light overrides, and a warm
+ * tavern tint that follows the shell's resolved theme.
+ * ========================================================================== */
+
+.spa-ws {
+  /* Surfaces inherit the shell tokens so a resolved tavern/dark palette
+     (including custom theme overrides) reaches the cartridge untouched. */
+  --ws-card-bg: var(--spa-surface, #1c1c20);
+  --ws-card-border: var(--spa-border, #4a453e);
+  --ws-stage-bg: var(--spa-surface-2, #242329);
+  --ws-stage-border: var(--spa-border-muted, #3c3a44);
+  --ws-stage-glow: rgba(235, 208, 140, 0.07);
+  --ws-glass-bg: rgba(255, 255, 255, 0.055);
+  --ws-glass-border: #7d8492;
+  --ws-glass-muted: #5a616d;
+  --ws-glass-highlight: rgba(255, 255, 255, 0.34);
+  --ws-bottle-shadow: rgba(0, 0, 0, 0.55);
+  --ws-layer-border: rgba(0, 0, 0, 0.38);
+  --ws-layer-seam: rgba(255, 255, 255, 0.24);
+  --ws-label-ring: rgba(0, 0, 0, 0.55);
+  --ws-text: var(--spa-text);
+  --ws-muted: var(--spa-muted);
+  --ws-gold: var(--spa-gold);
+  --ws-good: var(--spa-good);
+  --ws-bad: var(--spa-bad);
+  --ws-accent: var(--spa-accent);
+  --ws-overlay-bg: rgba(9, 10, 14, 0.8);
+  --ws-win-bg: var(--spa-surface);
+  --ws-win-border: var(--spa-gold);
+  position: relative;
+  display: block;
+  width: 100%;
+  color: var(--ws-text);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.spa-ws,
+.spa-ws *,
+.spa-ws *::before,
+.spa-ws *::after {
+  box-sizing: border-box;
+}
+
+/* ----------------------------------------------------------------- panel */
+.spa-ws-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 100%;
+  max-width: 360px;
+  margin: 0 auto;
+}
+
+.spa-ws-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ------------------------------------------------------------------- hud */
+.spa-ws-hud {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.spa-ws-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  padding: 4px 2px;
+  border-radius: var(--spa-radius, 8px);
+  background: var(--ws-card-bg);
+  border: 2px solid var(--ws-card-border);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-ws-stat-label {
+  font-size: 9.5px;
+  line-height: 1.15;
+  color: var(--ws-muted);
+  white-space: nowrap;
+}
+
+.spa-ws-stat-value {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.2;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--ws-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spa-ws-stat:nth-child(2) .spa-ws-stat-value {
+  color: var(--ws-gold);
+}
+
+.spa-ws-stat:nth-child(3) .spa-ws-stat-value {
+  color: var(--ws-good);
+}
+
+/* ------------------------------------------------------------------ meta */
+.spa-ws-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 2px;
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--ws-muted);
+}
+
+.spa-ws-meta-main {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spa-ws-meta-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-ws-extra-badge {
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1px solid var(--spa-border-muted, #3c3a44);
+  font-size: 9px;
+  color: var(--ws-muted);
+  white-space: nowrap;
+}
+
+.spa-ws-extra-badge.is-ready {
+  border-color: var(--ws-gold);
+  color: var(--ws-gold);
+}
+
+/* --------------------------------------------------------------- actions */
+.spa-ws-actions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.spa-ws-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 2px;
+  font-size: 11px;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.spa-ws-btn svg {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.spa-ws-btn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spa-ws-btn:disabled {
+  opacity: 0.45;
+}
+
+.spa-ws-btn.is-spent {
+  opacity: 0.5;
+}
+
+.spa-ws-assist-btn.is-on {
+  border-color: var(--ws-gold);
+  background: rgba(235, 208, 140, 0.14);
+  color: var(--ws-gold);
+}
+
+.spa-ws-assist-btn.is-on svg {
+  color: var(--ws-gold);
+}
+
+/* ----------------------------------------------------------------- stage */
+.spa-ws-stage {
+  position: relative;
+  width: 100%;
+  min-height: 210px;
+  padding: 18px 3px 10px;
+  border-radius: 12px;
+  border: 2px solid var(--ws-stage-border);
+  background-color: var(--ws-stage-bg);
+  background-image: radial-gradient(
+    circle at 50% 0%,
+    var(--ws-stage-glow),
+    transparent 68%
+  );
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.22),
+    var(--spa-shadow-card);
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------------ grid */
+.spa-ws-grid {
+  --ws-gap: 5px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 18px var(--ws-gap);
+  width: 100%;
+  max-width: 336px;
+  margin: 0 auto;
+  padding: 2px 1px 4px;
+}
+
+/* ---------------------------------------------------------------- bottle */
+.spa-ws-bottle {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  flex: 0 0 calc(16.6667% - var(--ws-gap, 5px));
+  width: auto;
+  max-width: 68px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+
+/* Five-column levels get a slightly wider base; six-column levels keep the
+ * default. %-based bases keep the last (incomplete) row centred without
+ * relying on CSS multiplication or division by a custom property. */
+.spa-ws-grid[data-ws-columns="5"] .spa-ws-bottle {
+  flex-basis: calc(20% - var(--ws-gap, 5px));
+}
+
+.spa-ws-bottle:hover {
+  transform: translateY(-2px);
+}
+
+.spa-ws-bottle:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.spa-ws-bottle:focus-visible {
+  outline: 2px solid var(--ws-accent);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+.spa-ws-bottle.is-selected {
+  transform: translateY(-9px);
+  z-index: 3;
+}
+
+.spa-ws-bottle.is-selected:hover {
+  transform: translateY(-10px);
+}
+
+.spa-ws-bottle.is-selected .spa-ws-bottle-glass {
+  border-color: var(--ws-gold);
+  box-shadow:
+    inset 0 0 0 1px var(--ws-gold),
+    0 0 10px rgba(235, 208, 140, 0.45),
+    0 3px 0 var(--ws-bottle-shadow);
+}
+
+.spa-ws-bottle.is-complete .spa-ws-bottle-glass {
+  border-color: var(--ws-gold);
+  box-shadow:
+    inset 0 0 0 1px rgba(235, 208, 140, 0.55),
+    0 0 8px rgba(235, 208, 140, 0.32),
+    0 3px 0 var(--ws-bottle-shadow);
+}
+
+.spa-ws-bottle.is-invalid {
+  animation: spa-ws-shake 0.34s ease;
+}
+
+/* ------------------------------------------------------------------ neck */
+.spa-ws-bottle-neck {
+  width: 56%;
+  height: 7px;
+  border: 2px solid var(--ws-glass-border);
+  border-bottom: 0;
+  border-radius: 5px 5px 1px 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.18),
+    var(--ws-glass-bg) 42%,
+    rgba(255, 255, 255, 0.05)
+  );
+  box-shadow: inset 0 1px 0 var(--ws-glass-highlight);
+}
+
+/* ----------------------------------------------------------------- glass */
+.spa-ws-bottle-glass {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1.95;
+  overflow: hidden;
+  border: 2.5px solid var(--ws-glass-border);
+  border-radius: 5px 5px 14px 14px;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.12) 0%,
+      var(--ws-glass-bg) 18%,
+      var(--ws-glass-bg) 76%,
+      rgba(255, 255, 255, 0.1) 100%
+    );
+  box-shadow:
+    inset 0 0 0 1px var(--ws-glass-highlight),
+    inset -3px 0 5px rgba(0, 0, 0, 0.18),
+    0 3px 0 var(--ws-bottle-shadow);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.spa-ws-bottle.is-empty .spa-ws-bottle-glass {
+  border-style: dashed;
+  border-color: var(--ws-glass-muted);
+}
+
+.spa-ws-bottle.is-empty .spa-ws-bottle-glass::after {
+  content: "＋";
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ws-muted);
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- liquid */
+.spa-ws-liquid {
+  position: absolute;
+  inset: 3px 3px 4px;
+  display: flex;
+  flex-direction: column-reverse;
+  overflow: hidden;
+  border-radius: 2px 2px 9px 9px;
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.spa-ws-layer {
+  position: relative;
+  flex: 0 0 25%;
+  min-height: 0;
+  background: var(--ws-layer-color, #888);
+  border-top: 1px solid var(--ws-layer-border);
+  box-shadow:
+    inset 0 2px 0 var(--ws-layer-seam),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.24);
+}
+
+.spa-ws-layer-gloss {
+  position: absolute;
+  top: 8%;
+  left: 7%;
+  width: 17%;
+  height: 72%;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.62),
+    rgba(255, 255, 255, 0.04)
+  );
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.spa-ws-layer-label {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 2px;
+  border-radius: 4px;
+  background: var(--ws-layer-ink, #fff);
+  color: var(--ws-layer-color, #111);
+  box-shadow: 0 0 0 1px var(--ws-label-ring);
+  font-size: 9.5px;
+  line-height: 14px;
+  font-weight: 900;
+  text-align: center;
+  letter-spacing: 0;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.14s ease;
+  pointer-events: none;
+}
+
+.spa-ws-panel.is-assist .spa-ws-layer-label {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* --------------------------------------------------------- glass shine */
+.spa-ws-glass-shine {
+  position: absolute;
+  top: 4%;
+  left: 10%;
+  width: 11%;
+  height: 88%;
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.68),
+    rgba(255, 255, 255, 0.05) 55%,
+    transparent
+  );
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------- bottle bottom */
+.spa-ws-bottle-star {
+  position: absolute;
+  top: -11px;
+  right: 0;
+  z-index: 4;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--ws-gold);
+  text-shadow: 0 0 6px rgba(235, 208, 140, 0.8);
+  opacity: 0;
+  transform: scale(0.6);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
+}
+
+.spa-ws-bottle.is-complete .spa-ws-bottle-star {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.spa-ws-bottle-num {
+  margin-top: 3px;
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ws-muted);
+  opacity: 0.8;
+}
+
+.spa-ws-bottle.is-selected .spa-ws-bottle-num {
+  color: var(--ws-gold);
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------- overlay */
+.spa-ws-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px 10px;
+  border-radius: 10px;
+  background: var(--ws-overlay-bg);
+  animation: spa-ws-fade-in 0.2s ease;
+}
+
+.spa-ws-win-card {
+  width: 100%;
+  max-width: 280px;
+  padding: 16px 14px 14px;
+  border-radius: 12px;
+  border: 2px solid var(--ws-win-border);
+  background: var(--ws-win-bg);
+  text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.spa-ws-win-emoji {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ws-gold);
+  margin-bottom: 2px;
+}
+
+.spa-ws-win-title {
+  font-size: 17px;
+  line-height: 1.25;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: var(--ws-text);
+}
+
+.spa-ws-win-sub {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ws-muted);
+}
+
+.spa-ws-win-stats {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ws-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-ws-win-stats b {
+  color: var(--ws-gold);
+}
+
+.spa-ws-next {
+  width: 100%;
+  min-height: 42px;
+  margin-top: 11px;
+  font-size: 13.5px;
+}
+
+/* ------------------------------------------------------------------- tip */
+.spa-ws-tip {
+  padding: 2px 3px;
+  text-align: center;
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--ws-muted);
+}
+
+/* ----------------------------------------------------------- 14 colours */
+/* Deliberately spaced hues; the symbol badge uses the ink colour as its
+ * background so every label keeps a high contrast ratio on any liquid. */
+.spa-ws-c1 {
+  --ws-layer-color: #e11d2e;
+  --ws-layer-ink: #fff7f7;
+}
+
+.spa-ws-c2 {
+  --ws-layer-color: #2563eb;
+  --ws-layer-ink: #f5f8ff;
+}
+
+.spa-ws-c3 {
+  --ws-layer-color: #facc15;
+  --ws-layer-ink: #231a00;
+}
+
+.spa-ws-c4 {
+  --ws-layer-color: #15803d;
+  --ws-layer-ink: #f2fff7;
+}
+
+.spa-ws-c5 {
+  --ws-layer-color: #9333ea;
+  --ws-layer-ink: #fbf5ff;
+}
+
+.spa-ws-c6 {
+  --ws-layer-color: #f97316;
+  --ws-layer-ink: #2a1200;
+}
+
+.spa-ws-c7 {
+  --ws-layer-color: #06b6d4;
+  --ws-layer-ink: #062a30;
+}
+
+.spa-ws-c8 {
+  --ws-layer-color: #ec4899;
+  --ws-layer-ink: #3b0721;
+}
+
+.spa-ws-c9 {
+  --ws-layer-color: #a3e635;
+  --ws-layer-ink: #1a2e05;
+}
+
+.spa-ws-c10 {
+  --ws-layer-color: #312e81;
+  --ws-layer-ink: #eef2ff;
+}
+
+.spa-ws-c11 {
+  --ws-layer-color: #92400e;
+  --ws-layer-ink: #fff7ed;
+}
+
+.spa-ws-c12 {
+  --ws-layer-color: #ff8a80;
+  --ws-layer-ink: #3a0b06;
+}
+
+.spa-ws-c13 {
+  --ws-layer-color: #6ee7b7;
+  --ws-layer-ink: #052e23;
+}
+
+.spa-ws-c14 {
+  --ws-layer-color: #e2e8f0;
+  --ws-layer-ink: #1f2937;
+}
+
+/* ------------------------------------------------------------- keyframes */
+@keyframes spa-ws-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-4px);
+  }
+  40% {
+    transform: translateX(4px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
+@keyframes spa-ws-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ---------------------------------------------------------- light theme */
+.spa-root[data-theme="light"] .spa-ws,
+.spa-root.spa-theme-light .spa-ws {
+  --ws-card-bg: #ece9df;
+  --ws-card-border: #494b45;
+  --ws-stage-bg: #e2ded1;
+  --ws-stage-border: #b5b2a6;
+  --ws-stage-glow: rgba(154, 91, 0, 0.06);
+  --ws-glass-bg: rgba(255, 255, 255, 0.52);
+  --ws-glass-border: #5d6258;
+  --ws-glass-muted: #8b8f83;
+  --ws-glass-highlight: rgba(255, 255, 255, 0.8);
+  --ws-bottle-shadow: rgba(73, 75, 69, 0.3);
+  --ws-layer-border: rgba(0, 0, 0, 0.3);
+  --ws-layer-seam: rgba(255, 255, 255, 0.38);
+  --ws-label-ring: rgba(0, 0, 0, 0.65);
+  --ws-overlay-bg: rgba(236, 233, 223, 0.84);
+  --ws-win-bg: #f4f1e8;
+  --ws-win-border: #9a5b00;
+  --ws-gold: #9a5b00;
+}
+
+.spa-root[data-theme="light"] .spa-ws-assist-btn.is-on,
+.spa-root.spa-theme-light .spa-ws-assist-btn.is-on {
+  background: rgba(154, 91, 0, 0.12);
+}
+
+/* Tavern/auto themes that resolve light through prefers-color-scheme. */
+@media (prefers-color-scheme: light) {
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-ws {
+    --ws-card-bg: #ece9df;
+    --ws-card-border: #494b45;
+    --ws-stage-bg: #e2ded1;
+    --ws-stage-border: #b5b2a6;
+    --ws-stage-glow: rgba(154, 91, 0, 0.06);
+    --ws-glass-bg: rgba(255, 255, 255, 0.52);
+    --ws-glass-border: #5d6258;
+    --ws-glass-muted: #8b8f83;
+    --ws-glass-highlight: rgba(255, 255, 255, 0.8);
+    --ws-bottle-shadow: rgba(73, 75, 69, 0.3);
+    --ws-layer-border: rgba(0, 0, 0, 0.3);
+    --ws-layer-seam: rgba(255, 255, 255, 0.38);
+    --ws-label-ring: rgba(0, 0, 0, 0.65);
+    --ws-overlay-bg: rgba(236, 233, 223, 0.84);
+    --ws-win-bg: #f4f1e8;
+    --ws-win-border: #9a5b00;
+    --ws-gold: #9a5b00;
+  }
+}
+
+/* --------------------------------------------------------- tavern flavour */
+.spa-root[data-theme-pref="tavern"] .spa-ws {
+  --ws-stage-glow: rgba(235, 208, 140, 0.1);
+}
+
+.spa-root[data-theme-pref="tavern"] .spa-ws-stage {
+  box-shadow:
+    inset 0 2px 10px rgba(0, 0, 0, 0.24),
+    0 0 0 1px rgba(235, 208, 140, 0.08),
+    var(--spa-shadow-card);
+}
+
+/* --------------------------------------------------------- narrow screens */
+@media (max-width: 380px) {
+  .spa-ws-panel {
+    gap: 6px;
+  }
+
+  .spa-ws-grid {
+    --ws-gap: 4px;
+    gap: 16px var(--ws-gap);
+    max-width: 100%;
+  }
+
+  .spa-ws-stage {
+    padding: 16px 2px 8px;
+  }
+
+  .spa-ws-stat-label {
+    font-size: 9px;
+  }
+
+  .spa-ws-stat-value {
+    font-size: 12px;
+  }
+
+  .spa-ws-btn {
+    min-height: 34px;
+    font-size: 10.5px;
+  }
+
+  .spa-ws-tip {
+    font-size: 9.5px;
+  }
+}
+
+@media (max-width: 330px) {
+  .spa-ws-grid {
+    --ws-gap: 3px;
+    gap: 14px var(--ws-gap);
+  }
+
+  .spa-ws-bottle {
+    max-width: 56px;
+  }
+
+  .spa-ws-btn {
+    font-size: 10px;
+  }
+
+  .spa-ws-actions {
+    gap: 3px;
+  }
+}
+
+/* ------------------------------------------------------------- a11y/motion */
+@media (prefers-reduced-motion: reduce) {
+  .spa-ws-bottle,
+  .spa-ws-bottle-star,
+  .spa-ws-layer-label,
+  .spa-ws-overlay,
+  .spa-ws-panel {
+    transition: none;
+    animation: none;
+  }
+
+  .spa-ws-bottle:hover,
+  .spa-ws-bottle:active,
+  .spa-ws-bottle.is-selected,
+  .spa-ws-bottle.is-selected:hover {
+    transform: none;
+  }
+}

@@ -25,6 +25,7 @@ export function createDefaultRoot() {
       mahjongGuideDismissed: false,
       mahjongLandscape: false,
       theme: 'tavern',
+      gameOrder: [],
     },
     games: {},
   };
@@ -77,6 +78,21 @@ export function assertPureJson(value, label = 'state') {
   return true;
 }
 
+/** Keep only non-empty string ids, trim them and drop duplicates in stable order. */
+export function sanitizeGameOrder(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const order = [];
+  for (const value of raw) {
+    if (typeof value !== 'string') continue;
+    const id = value.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    order.push(id);
+  }
+  return order;
+}
+
 export function validateAndMigrateRoot(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new Error('存档格式无效：根节点必须是对象');
@@ -108,6 +124,7 @@ export function validateAndMigrateRoot(raw) {
       prefs.theme === 'tavern' || prefs.theme === 'dark' || prefs.theme === 'light' || prefs.theme === 'auto'
         ? prefs.theme
         : 'tavern',
+    gameOrder: sanitizeGameOrder(prefs.gameOrder),
   };
 
   if (raw.games !== undefined) {
@@ -286,7 +303,11 @@ export function createStorageManager({
   }
 
   function updatePrefs(patch) {
-    root.prefs = { ...root.prefs, ...patch };
+    const next = { ...(patch || {}) };
+    if (Object.prototype.hasOwnProperty.call(next, 'gameOrder')) {
+      next.gameOrder = sanitizeGameOrder(next.gameOrder);
+    }
+    root.prefs = { ...root.prefs, ...next };
     scheduleWrite();
     return getPrefs();
   }

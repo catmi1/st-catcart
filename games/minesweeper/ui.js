@@ -186,6 +186,10 @@ export function renderBanner(state) {
 }
 
 export function renderMarkup(state, options = {}) {
+  const tip =
+    state.mode === 'flag'
+      ? '短按插旗 · 长按挖雷 · 右键插旗 · 点数字快开'
+      : '短按挖雷 · 长按插旗 · 右键插旗 · 点数字快开';
   return `
     <div class="spa-ms" data-mode="${state.mode}">
       <div class="spa-ms-top">
@@ -195,7 +199,7 @@ export function renderMarkup(state, options = {}) {
         ${renderBanner(state)}
       </div>
       ${renderBoard(state)}
-      <div class="spa-ms-tip">长按/右键插旗 · 点数字快开（挖雷/插旗模式都支持）</div>
+      <div class="spa-ms-tip">${tip}</div>
     </div>
   `;
 }

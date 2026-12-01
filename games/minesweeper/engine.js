@@ -300,7 +300,7 @@ function finishCommand(next, events) {
   return { state: next, events };
 }
 
-function dispatchTap(state, command) {
+function dispatchTap(state, command, { forceReveal = false } = {}) {
   const index = command.index;
   if (!Number.isInteger(index) || index < 0 || index >= state.cellState.length) {
     return { state, events: [{ type: 'INVALID_INDEX', index }] };
@@ -360,7 +360,7 @@ function dispatchTap(state, command) {
     return finishCommand(next, events);
   }
 
-  if (state.mode === 'flag') {
+  if (state.mode === 'flag' && !forceReveal) {
     return dispatchToggleFlag(state, index);
   }
 
@@ -437,6 +437,12 @@ export function dispatchMinesweeperCommand(state, command) {
   switch (command.type) {
     case 'TAP_CELL':
       return dispatchTap(state, command);
+
+    // Long-press in flag mode is the inverse shortcut: reveal the hidden cell
+    // even though a short tap in this mode toggles a flag. Flagged cells stay
+    // protected, so an accidental hold can never detonate a flagged mine.
+    case 'REVEAL_CELL':
+      return dispatchTap(state, command, { forceReveal: true });
 
     case 'TOGGLE_FLAG':
       return dispatchToggleFlag(state, command.index);

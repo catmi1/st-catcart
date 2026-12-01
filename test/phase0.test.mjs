@@ -592,6 +592,11 @@ test('loadGameCatalog injects and hot-updates every catalog stylesheet including
       './games/2048/styles/2048.css',
       './games/minesweeper/styles/minesweeper.css',
       './games/freecell/styles/freecell.css',
+      './games/sudoku/styles/sudoku.css',
+      './games/spider/styles/spider.css',
+      './games/tetris/styles/tetris.css',
+      './games/watersort/styles/watersort.css',
+      './games/snake/styles/snake.css',
     ];
     const hrefs = head.children.map((link) => link.getAttribute('href'));
     assert.equal(hostLink.getAttribute('href'), 'style.css', 'host SillyTavern style.css must NEVER be modified');
@@ -607,6 +612,19 @@ test('loadGameCatalog injects and hot-updates every catalog stylesheet including
     );
     assert.equal(freecellLinks.length, 1, 'existing FreeCell link is updated, not duplicated');
     assert.equal(freecellLinks[0].getAttribute('href'), `${freecellUrl}?v=csshot`);
+
+    const readyIds = GAME_CATALOG.filter((entry) => entry.status === 'ready' && !entry.hidden).map(
+      (entry) => entry.id,
+    );
+    assert.deepEqual(
+      readyIds,
+      ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake'],
+      'v0.7 registers nine ready cartridges in lobby order',
+    );
+    for (const id of readyIds) {
+      assert.ok(getGameEntry(id)?.module, `${id} module must load independently`);
+      assert.ok(getGameEntry(id)?.stylesheet, `${id} must own a stylesheet for hot reload`);
+    }
 
     assert.equal(getGameEntry('dice-probe')?.hidden, true, 'dice-probe must be hidden from the lobby');
     assert.equal(getGameEntry('dice-probe')?.name, '骰子验机');
@@ -739,9 +757,13 @@ test('renderLobby renders only visible catalog entries while hidden dice-probe s
 
 test('v0.6.0 shell icon contract: zero-dependency SVG chrome and game badges', () => {
   const emojiRe = /\p{Extended_Pictographic}/u;
-  const requiredChrome = ['gamepad', 'back', 'soundOn', 'soundOff', 'settings', 'close', 'sun', 'moon'];
+  const requiredChrome = ['gamepad', 'back', 'soundOn', 'soundOff', 'settings', 'close', 'sun', 'moon', 'tavern', 'system'];
   const requiredActions = ['mine', 'boom', 'flag', 'pick', 'undo', 'replay', 'newGame', 'sparkle', 'copy', 'modeSmart', 'modeTap', 'clock', 'trophy'];
-  const requiredBadges = ['mahjong', '2048', 'minesweeper', 'freecell', 'monopoly', 'bubble', 'breakout'];
+  const requiredBadges = [
+    'mahjong', '2048', 'minesweeper', 'freecell',
+    'sudoku', 'spider', 'tetris', 'watersort', 'snake',
+    'monopoly', 'bubble', 'breakout',
+  ];
 
   for (const name of requiredChrome) {
     assert.ok(ICON_NAMES.includes(name));

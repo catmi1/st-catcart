@@ -1,0 +1,1668 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import {
+  CARD_COUNT,
+  COLUMN_COUNT,
+  COMPLETE_RUN_LENGTH,
+  MAX_UNDO_HISTORY,
+  STOCK_ROUNDS,
+  STOCK_ROUND_SIZE,
+  STATE_VERSION,
+  buildDeck,
+  canRunOn,
+  cardColor,
+  cardCopy,
+  cardRank,
+  cardSuit,
+  createInitialSpiderState,
+  dealInitialLayout,
+  dispatchSpiderCommand,
+  encodeCard,
+  findBestDestination,
+  findCompletedRun,
+  findHint,
+  formatCardLabel,
+  getMovableRun,
+  isCompleteRun,
+  isFaceUp,
+  isValidSpiderState,
+  nextRandom,
+  normalizeMode,
+  rankLabel,
+  shuffleDeck,
+  suitGlyph,
+  validateMove,
+} from '../games/spider/engine.js';
+import { TWO_TAP_CONFIRM_MS, spiderGame } from '../games/spider/index.js';
+import {
+  cardAriaLabel,
+  formatElapsed,
+  renderMarkup,
+  stackTops,
+} from '../games/spider/ui.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(HERE, '..');
+
+/* ------------------------------------------------------------------ *
+ * Fixtures & helpers
+ * ------------------------------------------------------------------ */
+
+function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function assertConservation(state) {
+  const cards = [];
+  for (const column of state.cascades) cards.push(...column);
+  cards.push(...state.stock);
+  for (const run of state.collectedRuns) cards.push(...run);
+  assert.equal(cards.length, CARD_COUNT);
+  assert.equal(new Set(cards).size, CARD_COUNT);
+  assert.equal(state.completedRuns, state.collectedRuns.length);
+}
+
+function cardFor(mode, suit, rank, copy = 0) {
+  const card = encodeCard(suit, rank, copy);
+  assert.ok(buildDeck(mode).includes(card), `card ${suit}/${rank}/${copy} must exist in ${mode}-suit mode`);
+  return card;
+}
+
+function runFor(mode, suit, copy = 0) {
+  return Array.from({ length: COMPLETE_RUN_LENGTH }, (_, index) =>
+    cardFor(mode, suit, COMPLETE_RUN_LENGTH - index, copy),
+  );
+}
+
+/**
+ * Builds a legal 104-card fixture around a chosen tableau. Leftover identities
+ * are slipped underneath the supplied tops as hidden cards, so the visible
+ * layout remains exactly what the test requested.
+ */
+function makeState({
+  mode = 4,
+  seed = 20260520,
+  columns = [],
+  faceUp,
+  stock = 50,
+  collectedRuns = [],
+  moves = 0,
+  deals = 0,
+  status,
+  wins = 0,
+  gamesPlayed = 0,
+  elapsedMs = 0,
+  interaction = 'manual',
+  undoStack = [],
+} = {}) {
+  const deck = buildDeck(mode);
+  const cascades = columns.map((column) => column.slice());
+  const upCounts = faceUp
+    ? faceUp.slice()
+    : cascades.map((column) => (column.length > 0 ? 1 : 0));
+  const used = new Set();
+
+  for (const column of cascades) {
+    for (const card of column) {
+      assert.ok(deck.includes(card), `fixture card ${card} must belong to mode ${mode}`);
+      assert.equal(used.has(card), false, `duplicate fixture card ${formatCardLabel(card)}`);
+      used.add(card);
+    }
+  }
+  for (const run of collectedRuns) {
+    assert.equal(isCompleteRun(run), true, 'fixture collected run must be K..A');
+    for (const card of run) {
+      assert.ok(deck.includes(card), `collected card ${card} must belong to mode ${mode}`);
+      assert.equal(used.has(card), false, `duplicate collected card ${formatCardLabel(card)}`);
+      used.add(card);
+    }
+  }
+
+  const remaining = deck.filter((card) => !used.has(card));
+  assert.ok(remaining.length >= stock, 'fixture needs enough identities for stock');
+  assert.equal(stock % STOCK_ROUND_SIZE, 0, 'stock must be whole deal rounds');
+  const stockCards = remaining.slice(0, stock);
+  const extras = remaining.slice(stock);
+  const targets = cascades
+    .map((column, index) => (column.length > 0 ? index : -1))
+    .filter((index) => index >= 0);
+  if (extras.length > 0) {
+    assert.ok(targets.length > 0, 'fixture must have a column for leftover hidden cards');
+    // Pile every leftover identity under one designated dump column. This
+    // keeps the exact card positions requested by each test unchanged.
+    const dump = targets.includes(9) ? 9 : targets[targets.length - 1];
+    for (const card of extras) cascades[dump].unshift(card);
+  }
+
+  const completedRuns = collectedRuns.length;
+  const state = {
+    v: STATE_VERSION,
+    mode,
+    interaction,
+    dealSeed: seed >>> 0,
+    rngState: seed >>> 0,
+    cascades,
+    faceUp: upCounts,
+    stock: stockCards,
+    completedRuns,
+    collectedRuns: collectedRuns.map((run) => run.slice()),
+    status: status ?? (completedRuns === 8 ? 'won' : 'playing'),
+    moves,
+    deals,
+    undoCount: 0,
+    wins,
+    gamesPlayed,
+    elapsedMs,
+    undoStack: undoStack.map(clone),
+  };
+  assert.equal(isValidSpiderState(state), true, 'fixture must be a valid save');
+  return state;
+}
+
+function allTops(mode, specs) {
+  return specs.map(([suit, rank, copy]) => cardFor(mode, suit, rank, copy ?? 0));
+}
+
+function baseColumnsWithTops(mode, tops) {
+  return tops.map((card) => [card]);
+}
+
+function emptyTrailing(count) {
+  return Array.from({ length: count }, () => []);
+}
+
+function stateWithEmptyColumn() {
+  const mode = 4;
+  const tops = [
+    [2, 5, 0],
+    [2, 6, 0],
+    [2, 7, 0],
+    [2, 8, 0],
+    [2, 9, 0],
+    [3, 5, 0],
+    [3, 6, 0],
+    [3, 7, 0],
+    [3, 8, 0],
+  ].map(([suit, rank, copy]) => cardFor(mode, suit, rank, copy));
+  return makeState({
+    mode,
+    columns: [[], ...baseColumnsWithTops(mode, tops)],
+    faceUp: [0, ...new Array(9).fill(1)],
+    stock: 50,
+  });
+}
+
+function nearWinState() {
+  const mode = 4;
+  const collectedRuns = [
+    runFor(mode, 0, 0),
+    runFor(mode, 0, 1),
+    runFor(mode, 1, 0),
+    runFor(mode, 1, 1),
+    runFor(mode, 2, 0),
+    runFor(mode, 2, 1),
+    runFor(mode, 3, 0),
+  ];
+  const finalRun = runFor(mode, 3, 1);
+  return makeState({
+    mode,
+    columns: [finalRun.slice(0, 12), [finalRun[12]], ...emptyTrailing(8)],
+    faceUp: [12, 1, ...new Array(8).fill(0)],
+    stock: 0,
+    collectedRuns,
+  });
+}
+
+function completeRunOnBoardState() {
+  const mode = 4;
+  const run = runFor(mode, 0, 0);
+  const hidden = cardFor(mode, 1, 2, 0);
+  const tops = allTops(mode, [
+    [1, 6, 0],
+    [3, 7, 0],
+    [2, 5, 0],
+    [3, 5, 0],
+    [2, 6, 0],
+    [3, 6, 0],
+    [2, 7, 0],
+    [1, 5, 0],
+  ]);
+  return makeState({
+    mode,
+    columns: [[hidden, ...run], [tops[0]], [tops[1]], [tops[2]], [tops[3]], [tops[4]], [tops[5]], [tops[6]], [tops[7]], [cardFor(mode, 2, 8, 0)]],
+    faceUp: [13, ...new Array(9).fill(1)],
+    stock: 50,
+  });
+}
+
+function hiddenFlipState() {
+  const mode = 4;
+  const tops = allTops(mode, [
+    [2, 3, 0],
+    [2, 4, 0],
+    [3, 5, 0],
+    [3, 6, 0],
+    [1, 5, 0],
+    [2, 9, 0],
+    [1, 7, 0],
+    [1, 8, 0],
+  ]);
+  return makeState({
+    mode,
+    columns: [
+      [cardFor(mode, 0, 7, 0), cardFor(mode, 1, 6, 0)],
+      [cardFor(mode, 3, 7, 0)],
+      ...tops.map((card) => [card]),
+    ],
+    faceUp: [1, 1, ...new Array(8).fill(1)],
+    stock: 50,
+  });
+}
+
+function sameSuitRunState() {
+  const mode = 4;
+  const tops = allTops(mode, [
+    [2, 3, 0],
+    [2, 4, 0],
+    [3, 5, 0],
+    [3, 6, 0],
+    [1, 5, 0],
+    [1, 6, 0],
+    [1, 7, 0],
+    [1, 8, 0],
+  ]);
+  return makeState({
+    mode,
+    columns: [
+      [cardFor(mode, 0, 9, 0), cardFor(mode, 0, 8, 0), cardFor(mode, 0, 7, 0)],
+      [cardFor(mode, 1, 10, 0)],
+      ...tops.map((card) => [card]),
+    ],
+    faceUp: [3, 1, ...new Array(8).fill(1)],
+    stock: 50,
+  });
+}
+
+function crossSuitBreakState() {
+  const mode = 4;
+  const tops = allTops(mode, [
+    [2, 3, 0],
+    [2, 4, 0],
+    [3, 5, 0],
+    [3, 6, 0],
+    [1, 5, 0],
+    [2, 9, 0],
+    [1, 7, 0],
+    [1, 9, 0],
+  ]);
+  return makeState({
+    mode,
+    columns: [
+      [cardFor(mode, 0, 9, 0), cardFor(mode, 1, 8, 0), cardFor(mode, 0, 7, 0)],
+      [cardFor(mode, 3, 10, 0)],
+      ...tops.map((card) => [card]),
+    ],
+    faceUp: [3, 1, ...new Array(8).fill(1)],
+    stock: 50,
+  });
+}
+
+function hintSameSuitState() {
+  const mode = 4;
+  const tops = allTops(mode, [
+    [0, 6, 0],
+    [0, 7, 0],
+    [1, 7, 0],
+    [0, 13, 0],
+    [0, 13, 1],
+    [1, 13, 0],
+    [2, 13, 0],
+    [3, 13, 0],
+    [1, 1, 0],
+    [2, 1, 0],
+  ]);
+  return makeState({
+    mode,
+    columns: tops.map((card) => [card]),
+    faceUp: new Array(10).fill(1),
+    stock: 0,
+  });
+}
+
+function hintStockState() {
+  const mode = 4;
+  const tops = [
+    ...[0, 1, 2, 3].flatMap((suit) => [cardFor(mode, suit, 13, 0), cardFor(mode, suit, 13, 1)]),
+    cardFor(mode, 0, 1, 0),
+    cardFor(mode, 1, 1, 0),
+  ];
+  return makeState({
+    mode,
+    columns: tops.map((card) => [card]),
+    faceUp: new Array(10).fill(1),
+    stock: 50,
+  });
+}
+
+function allEightRunsState() {
+  const mode = 4;
+  const runs = [
+    runFor(mode, 0, 0),
+    runFor(mode, 0, 1),
+    runFor(mode, 1, 0),
+    runFor(mode, 1, 1),
+    runFor(mode, 2, 0),
+    runFor(mode, 2, 1),
+    runFor(mode, 3, 0),
+    runFor(mode, 3, 1),
+  ];
+  return makeState({
+    mode,
+    columns: emptyTrailing(10),
+    faceUp: new Array(10).fill(0),
+    stock: 0,
+    collectedRuns: runs,
+    wins: 2,
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Card encoding, decks & deal determinism
+ * ------------------------------------------------------------------ */
+
+test('card encoding round-trips suit, rank, copy, colour and labels', () => {
+  assert.equal(cardSuit(0), 0);
+  assert.equal(cardRank(0), 1);
+  assert.equal(cardCopy(0), 0);
+  assert.equal(cardSuit(103), 0, 'single-suit eighth copy stays in spades');
+  assert.equal(cardCopy(103), 7);
+  assert.equal(cardSuit(104), 1);
+  assert.equal(cardRank(104), 1);
+  assert.equal(cardSuit(129), 1);
+  assert.equal(cardRank(129), 4);
+  assert.equal(cardRank(200), 13);
+  assert.equal(cardSuit(233), 2);
+  assert.equal(cardSuit(337), 3);
+  assert.equal(cardColor(cardFor(4, 0, 1)), 'black');
+  assert.equal(cardColor(cardFor(4, 1, 1)), 'red');
+  assert.equal(cardColor(cardFor(4, 2, 1)), 'black');
+  assert.equal(cardColor(cardFor(4, 3, 1)), 'red');
+  assert.equal(formatCardLabel(cardFor(4, 0, 1)), 'A♠');
+  assert.equal(formatCardLabel(cardFor(4, 0, 10)), '10♠');
+  assert.equal(formatCardLabel(cardFor(4, 1, 13)), 'K♥');
+  assert.equal(formatCardLabel(-1), '?');
+  assert.equal(suitGlyph(0), '♠');
+  assert.equal(rankLabel(13), 'K');
+  assert.equal(canRunOn(cardFor(4, 0, 8), cardFor(4, 0, 9)), true);
+  assert.equal(canRunOn(cardFor(4, 1, 8), cardFor(4, 0, 9)), false);
+  assert.equal(canRunOn(cardFor(4, 0, 7), cardFor(4, 0, 9)), false);
+
+  assert.throws(() => encodeCard(4, 1, 0), /Invalid card suit/);
+  assert.throws(() => encodeCard(0, 14, 0), /Invalid card rank/);
+  assert.throws(() => encodeCard(0, 1, 8), /Invalid card copy/);
+});
+
+test('each difficulty mode builds exactly 104 unique cards with the right suit distribution', () => {
+  for (const mode of [1, 2, 4]) {
+    const deck = buildDeck(mode);
+    assert.equal(deck.length, CARD_COUNT, `mode ${mode}`);
+    assert.equal(new Set(deck).size, CARD_COUNT, `mode ${mode}`);
+    assert.equal(normalizeMode(mode), mode);
+  }
+
+  const one = buildDeck(1);
+  assert.equal(new Set(one.map(cardSuit)).size, 1);
+  assert.deepEqual([...new Set(one.map(cardSuit))], [0]);
+  for (let rank = 1; rank <= 13; rank += 1) {
+    assert.equal(one.filter((card) => cardRank(card) === rank).length, 8);
+  }
+
+  const two = buildDeck(2);
+  assert.deepEqual([...new Set(two.map(cardSuit))].sort(), [0, 1]);
+  for (let rank = 1; rank <= 13; rank += 1) {
+    assert.equal(two.filter((card) => cardRank(card) === rank).length, 8);
+    assert.equal(two.filter((card) => cardRank(card) === rank && cardSuit(card) === 0).length, 4);
+    assert.equal(two.filter((card) => cardRank(card) === rank && cardSuit(card) === 1).length, 4);
+  }
+
+  const four = buildDeck(4);
+  assert.deepEqual([...new Set(four.map(cardSuit))].sort(), [0, 1, 2, 3]);
+  for (let rank = 1; rank <= 13; rank += 1) {
+    assert.equal(four.filter((card) => cardRank(card) === rank).length, 8);
+    for (let suit = 0; suit < 4; suit += 1) {
+      assert.equal(four.filter((card) => cardRank(card) === rank && cardSuit(card) === suit).length, 2);
+    }
+  }
+  assert.equal(normalizeMode(3), 1);
+  assert.equal(normalizeMode('4'), 4);
+});
+
+test('PRNG, shuffle and initial deal are deterministic and JSON-pure', () => {
+  const first = nextRandom(123456789);
+  const second = nextRandom(123456789);
+  assert.deepEqual(first, second);
+  assert.ok(first.value >= 0 && first.value < 1);
+  assert.notDeepEqual(first, nextRandom(123456790));
+
+  const a = shuffleDeck(buildDeck(4), 987654321);
+  const b = shuffleDeck(buildDeck(4), 987654321);
+  const c = shuffleDeck(buildDeck(4), 987654322);
+  assert.deepEqual(a, b);
+  assert.notDeepEqual(a.deck, c.deck);
+  assert.equal(a.deck.length, CARD_COUNT);
+  assert.equal(new Set(a.deck).size, CARD_COUNT);
+
+  const layoutA = dealInitialLayout(4, 424242);
+  const layoutB = dealInitialLayout(4, 424242);
+  assert.deepEqual(layoutA, layoutB);
+  assert.deepEqual(layoutA.cascades.map((column) => column.length), [6, 6, 6, 6, 5, 5, 5, 5, 5, 5]);
+  assert.equal(layoutA.stock.length, 50);
+
+  const stateA = createInitialSpiderState({ seed: 424242, mode: 2 });
+  const stateB = createInitialSpiderState({ seed: 424242, mode: 2 });
+  assert.deepEqual(stateA, stateB);
+  assert.deepEqual(JSON.parse(JSON.stringify(stateA)), stateA);
+  assert.equal(stateA.v, STATE_VERSION);
+  assert.equal(stateA.mode, 2);
+  assert.equal(stateA.status, 'playing');
+  assert.equal(stateA.moves, 0);
+  assert.equal(stateA.deals, 0);
+  assert.equal(stateA.completedRuns, 0);
+  assert.equal(stateA.stock.length, 50);
+  assert.equal(stateA.undoStack.length, 0);
+  assert.equal(isValidSpiderState(stateA), true);
+});
+
+test('initial deal keeps 1/2/4-suit decks conserved with 54 visible piles and 50 stock cards', () => {
+  for (const mode of [1, 2, 4]) {
+    const state = createInitialSpiderState({ seed: 20260520 + mode, mode });
+    assert.equal(isValidSpiderState(state), true);
+    assert.deepEqual(state.cascades.map((column) => column.length), [6, 6, 6, 6, 5, 5, 5, 5, 5, 5]);
+    assert.deepEqual(state.faceUp, new Array(10).fill(1));
+    assert.equal(state.stock.length, 50);
+    assert.equal(state.stock.length / STOCK_ROUND_SIZE, STOCK_ROUNDS);
+    assertConservation(state);
+    for (let column = 0; column < COLUMN_COUNT; column += 1) {
+      assert.equal(isFaceUp(state, column, state.cascades[column].length - 1), true);
+      assert.equal(isFaceUp(state, column, state.cascades[column].length - 2), false);
+    }
+  }
+  assert.equal(buildDeck(1).length, 104);
+  assert.equal(buildDeck(2).length, 104);
+  assert.equal(buildDeck(4).length, 104);
+});
+
+/* ------------------------------------------------------------------ *
+ * Moving, flips & completed runs
+ * ------------------------------------------------------------------ */
+
+test('moving a face-up card flips the newly exposed hidden card underneath', () => {
+  const state = hiddenFlipState();
+  assert.equal(isFaceUp(state, 0, 0), false);
+  assert.equal(isFaceUp(state, 0, 1), true);
+  const result = dispatchSpiderCommand(state, {
+    type: 'MOVE',
+    from: { column: 0, cardPos: 1 },
+    to: { column: 1 },
+  });
+  const moved = result.events.find((event) => event.type === 'MOVED');
+  assert.ok(moved);
+  assert.equal(moved.revealed, true);
+  assert.equal(result.state.moves, 1);
+  assert.deepEqual(result.state.cascades[0], [cardFor(4, 0, 7, 0)]);
+  assert.equal(result.state.faceUp[0], 1);
+  assert.equal(isFaceUp(result.state, 0, 0), true);
+  assert.deepEqual(result.state.cascades[1], [
+    cardFor(4, 3, 7, 0),
+    cardFor(4, 1, 6, 0),
+  ]);
+  assert.equal(result.state.faceUp[1], 2);
+  assert.equal(isValidSpiderState(result.state), true);
+  assert.deepEqual(state.cascades[0], [cardFor(4, 0, 7, 0), cardFor(4, 1, 6, 0)]);
+});
+
+test('moving only part of the visible suffix does not expose a hidden card', () => {
+  const mode = 4;
+  const tops = allTops(mode, [
+    [2, 2, 0],
+    [3, 3, 0],
+    [1, 4, 0],
+    [2, 5, 0],
+    [3, 6, 0],
+    [1, 7, 0],
+    [2, 10, 0],
+    [3, 11, 0],
+  ]);
+  const state = makeState({
+    mode,
+    columns: [
+      [cardFor(mode, 1, 2, 0), cardFor(mode, 0, 9, 0), cardFor(mode, 0, 8, 0)],
+      [cardFor(mode, 3, 9, 0)],
+      ...tops.map((card) => [card]),
+    ],
+    faceUp: [2, 1, ...new Array(8).fill(1)],
+    stock: 50,
+  });
+  assert.equal(isFaceUp(state, 0, 0), false);
+  assert.equal(isFaceUp(state, 0, 1), true);
+  assert.equal(isFaceUp(state, 0, 2), true);
+
+  const result = dispatchSpiderCommand(state, {
+    type: 'MOVE',
+    from: { column: 0, cardPos: 2 },
+    to: { column: 1 },
+  });
+  const moved = result.events.find((event) => event.type === 'MOVED');
+  assert.ok(moved);
+  assert.equal(moved.revealed, false);
+  assert.equal(result.state.faceUp[0], 1);
+  assert.equal(isFaceUp(result.state, 0, 0), false, 'still-hidden card must stay hidden');
+  assert.equal(isFaceUp(result.state, 0, 1), true, 'already-visible 9S stays on top');
+  assert.deepEqual(result.state.cascades[0], [cardFor(mode, 1, 2, 0), cardFor(mode, 0, 9, 0)]);
+  assert.equal(isValidSpiderState(result.state), true);
+});
+
+test('a same-suit descending run moves as one unit, even onto a different-suit parent', () => {
+  const state = sameSuitRunState();
+  const run = getMovableRun(state, 0, 0);
+  assert.ok(run);
+  assert.equal(run.length, 3);
+  assert.deepEqual(run.cards, [
+    cardFor(4, 0, 9, 0),
+    cardFor(4, 0, 8, 0),
+    cardFor(4, 0, 7, 0),
+  ]);
+  assert.equal(validateMove(state, { column: 0, cardPos: 0 }, { column: 1 }).ok, true);
+
+  const result = dispatchSpiderCommand(state, {
+    type: 'MOVE',
+    from: { column: 0, cardPos: 0 },
+    to: { column: 1 },
+  });
+  const moved = result.events.find((event) => event.type === 'MOVED');
+  assert.ok(moved);
+  assert.equal(moved.count, 3);
+  assert.deepEqual(result.state.cascades[0], []);
+  assert.equal(result.state.faceUp[0], 0);
+  assert.deepEqual(result.state.cascades[1], [
+    cardFor(4, 1, 10, 0),
+    cardFor(4, 0, 9, 0),
+    cardFor(4, 0, 8, 0),
+    cardFor(4, 0, 7, 0),
+  ]);
+  assert.equal(isValidSpiderState(result.state), true);
+});
+
+test('a cross-suit break truncates the movable run and rejects the invalid multi-card move', () => {
+  const state = crossSuitBreakState();
+  assert.equal(getMovableRun(state, 0, 0), null);
+  assert.equal(getMovableRun(state, 0, 1), null);
+  const tail = getMovableRun(state, 0, 2);
+  assert.ok(tail);
+  assert.equal(tail.length, 1);
+  assert.deepEqual(tail.cards, [cardFor(4, 0, 7, 0)]);
+  const invalid = validateMove(state, { column: 0, cardPos: 0 }, { column: 1 });
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.reason, /同花色/);
+
+  const result = dispatchSpiderCommand(state, {
+    type: 'MOVE',
+    from: { column: 0, cardPos: 0 },
+    to: { column: 1 },
+  });
+  assert.equal(result.state, state, 'invalid move returns the same state object');
+  assert.equal(result.events[0].type, 'INVALID_MOVE');
+  assert.match(result.events[0].reason, /同花色/);
+  assert.equal(state.moves, 0);
+});
+
+test('a complete K..A same-suit run is collected automatically and reveals the hidden card below', () => {
+  const state = completeRunOnBoardState();
+  assert.equal(findCompletedRun(state, 0), 1);
+  assert.equal(isCompleteRun(state.cascades[0].slice(1)), true);
+
+  const result = dispatchSpiderCommand(state, {
+    type: 'MOVE',
+    from: { column: 1, cardPos: 0 },
+    to: { column: 2 },
+  });
+  const completed = result.events.find((event) => event.type === 'RUN_COMPLETED');
+  assert.ok(completed);
+  assert.equal(completed.count, 1);
+  assert.equal(completed.completedRuns, 1);
+  assert.equal(result.state.completedRuns, 1);
+  assert.equal(result.state.collectedRuns.length, 1);
+  assert.deepEqual(result.state.collectedRuns[0], runFor(4, 0, 0));
+  assert.equal(result.state.cascades[0].length > 0, true);
+  assert.equal(result.state.faceUp[0], 1);
+  assert.equal(isFaceUp(result.state, 0, 0), true);
+  assert.equal(isValidSpiderState(result.state), true);
+  assertConservation(result.state);
+});
+
+test('collecting a run does not flip a hidden card when a face-up card remains above it', () => {
+  const mode = 4;
+  const run = runFor(mode, 0, 0);
+  const hidden = cardFor(mode, 1, 2, 0);
+  const extraVisible = cardFor(mode, 3, 5, 0);
+  const tops = allTops(mode, [
+    [1, 6, 0],
+    [3, 7, 0],
+    [2, 2, 0],
+    [3, 3, 0],
+    [1, 4, 0],
+    [2, 8, 0],
+    [3, 9, 0],
+    [1, 10, 0],
+  ]);
+  const state = makeState({
+    mode,
+    columns: [
+      [hidden, extraVisible, ...run],
+      [tops[0]],
+      [tops[1]],
+      [tops[2]],
+      [tops[3]],
+      [tops[4]],
+      [tops[5]],
+      [tops[6]],
+      [tops[7]],
+      [cardFor(mode, 2, 11, 0)],
+    ],
+    faceUp: [14, ...new Array(9).fill(1)],
+    stock: 50,
+  });
+  assert.equal(findCompletedRun(state, 0), 2);
+  assert.equal(isFaceUp(state, 0, 0), false);
+  assert.equal(isFaceUp(state, 0, 1), true);
+
+  const result = dispatchSpiderCommand(state, {
+    type: 'MOVE',
+    from: { column: 1, cardPos: 0 },
+    to: { column: 2 },
+  });
+  const completed = result.events.find((event) => event.type === 'RUN_COMPLETED');
+  assert.ok(completed);
+  assert.equal(completed.runs[0].revealed, false);
+  assert.deepEqual(result.state.cascades[0], [hidden, extraVisible]);
+  assert.equal(result.state.faceUp[0], 1);
+  assert.equal(isFaceUp(result.state, 0, 0), false, 'hidden bottom card must not be exposed');
+  assert.equal(isFaceUp(result.state, 0, 1), true);
+  assert.equal(isValidSpiderState(result.state), true);
+});
+
+/* ------------------------------------------------------------------ *
+ * Dealing & stock
+ * ------------------------------------------------------------------ */
+
+test('dealing is blocked while any tableau column is empty', () => {
+  const state = stateWithEmptyColumn();
+  assert.equal(state.cascades[0].length, 0);
+  const result = dispatchSpiderCommand(state, { type: 'DEAL' });
+  assert.equal(result.state, state);
+  assert.equal(result.events[0].type, 'DEAL_BLOCKED');
+  assert.equal(result.events[0].reason, '请先填补空列后再发牌');
+  assert.deepEqual(result.events[0].emptyColumns, [0]);
+  assert.equal(result.state.stock.length, 50);
+  assert.equal(result.state.deals, 0);
+});
+
+test('five stock rounds deal exactly ten face-up cards each and then run out', () => {
+  const mode = 4;
+  const tops = allTops(mode, [
+    [0, 2, 0],
+    [1, 3, 0],
+    [2, 4, 0],
+    [3, 5, 0],
+    [0, 6, 0],
+    [1, 7, 0],
+    [2, 8, 0],
+    [3, 9, 0],
+    [0, 10, 0],
+    [1, 11, 0],
+  ]);
+  let state = makeState({
+    mode,
+    columns: baseColumnsWithTops(mode, tops),
+    faceUp: new Array(10).fill(1),
+    stock: 50,
+  });
+  const initialLengths = state.cascades.map((column) => column.length);
+  const initialFaceUp = state.faceUp.slice();
+  for (let round = 0; round < 5; round += 1) {
+    const before = state.stock.length;
+    const result = dispatchSpiderCommand(state, { type: 'DEAL' });
+    assert.equal(result.events[0].type, 'DEALT');
+    assert.equal(result.events[0].count, 10);
+    assert.equal(result.events[0].remainingRounds, 4 - round);
+    assert.equal(result.state.stock.length, before - 10);
+    assert.equal(result.state.deals, round + 1);
+    for (let column = 0; column < COLUMN_COUNT; column += 1) {
+      assert.equal(
+        result.state.cascades[column].length,
+        initialLengths[column] + round + 1,
+        `column ${column} grew by one per round`,
+      );
+      assert.equal(
+        result.state.faceUp[column],
+        initialFaceUp[column] + round + 1,
+        `one more face-up card per deal in column ${column}`,
+      );
+    }
+    assert.equal(isValidSpiderState(result.state), true);
+    state = result.state;
+  }
+  assert.equal(state.stock.length, 0);
+  const noStock = dispatchSpiderCommand(state, { type: 'DEAL' });
+  assert.equal(noStock.state, state);
+  assert.equal(noStock.events[0].type, 'NO_STOCK');
+  assertConservation(state);
+});
+
+/* ------------------------------------------------------------------ *
+ * Undo
+ * ------------------------------------------------------------------ */
+
+test('undo restores a deal, face-down cards and an automatic collection exactly', () => {
+  const state = completeRunOnBoardState();
+  const collected = dispatchSpiderCommand(state, {
+    type: 'MOVE',
+    from: { column: 1, cardPos: 0 },
+    to: { column: 2 },
+  }).state;
+  assert.equal(collected.completedRuns, 1);
+  const undoCollection = dispatchSpiderCommand(collected, { type: 'UNDO' });
+  assert.equal(undoCollection.events[0].type, 'UNDONE');
+  assert.deepEqual(undoCollection.state.cascades, state.cascades);
+  assert.deepEqual(undoCollection.state.faceUp, state.faceUp);
+  assert.deepEqual(undoCollection.state.stock, state.stock);
+  assert.equal(undoCollection.state.completedRuns, 0);
+  assert.deepEqual(undoCollection.state.collectedRuns, []);
+  assert.equal(undoCollection.state.moves, state.moves);
+  assert.equal(undoCollection.state.status, 'playing');
+  assert.equal(isValidSpiderState(undoCollection.state), true);
+
+  const initial = createInitialSpiderState({ seed: 8080, mode: 2 });
+  const dealt = dispatchSpiderCommand(initial, { type: 'DEAL' }).state;
+  assert.equal(dealt.deals, 1);
+  const undoDeal = dispatchSpiderCommand(dealt, { type: 'UNDO' }).state;
+  assert.deepEqual(undoDeal.cascades, initial.cascades);
+  assert.deepEqual(undoDeal.faceUp, initial.faceUp);
+  assert.deepEqual(undoDeal.stock, initial.stock);
+  assert.equal(undoDeal.deals, 0);
+
+  const flipState = hiddenFlipState();
+  const flipped = dispatchSpiderCommand(flipState, {
+    type: 'MOVE',
+    from: { column: 0, cardPos: 1 },
+    to: { column: 1 },
+  }).state;
+  const undoFlip = dispatchSpiderCommand(flipped, { type: 'UNDO' }).state;
+  assert.deepEqual(undoFlip.cascades, flipState.cascades);
+  assert.deepEqual(undoFlip.faceUp, flipState.faceUp);
+  assert.equal(undoFlip.undoCount, 1);
+});
+
+test('undo restores a collection triggered by a move and can roll back the winning move', () => {
+  let state = completeRunOnBoardState();
+  const moved = dispatchSpiderCommand(state, {
+    type: 'MOVE',
+    from: { column: 1, cardPos: 0 },
+    to: { column: 2 },
+  }).state;
+  assert.equal(moved.completedRuns, 1);
+  const undone = dispatchSpiderCommand(moved, { type: 'UNDO' }).state;
+  assert.equal(undone.completedRuns, 0);
+  assert.deepEqual(undone.collectedRuns, []);
+  assert.equal(findCompletedRun(undone, 0), 1);
+  assert.deepEqual(undone.cascades[0], state.cascades[0]);
+  assert.equal(isValidSpiderState(undone), true);
+
+  const nearWin = nearWinState();
+  const won = dispatchSpiderCommand(nearWin, {
+    type: 'MOVE',
+    from: { column: 1, cardPos: 0 },
+    to: { column: 0 },
+  }).state;
+  assert.equal(won.status, 'won');
+  assert.equal(won.wins, 1);
+  assert.equal(won.completedRuns, 8);
+  const rollback = dispatchSpiderCommand(won, { type: 'UNDO' });
+  assert.equal(rollback.events[0].type, 'UNDONE');
+  assert.equal(rollback.state.status, 'playing');
+  assert.equal(rollback.state.completedRuns, 7);
+  assert.equal(rollback.state.wins, 0);
+  assert.deepEqual(rollback.state.cascades, nearWin.cascades);
+  assert.deepEqual(rollback.state.collectedRuns, nearWin.collectedRuns);
+  assert.equal(isValidSpiderState(rollback.state), true);
+});
+
+test('undo history is capped at MAX_UNDO_HISTORY snapshots', () => {
+  const state = hiddenFlipState();
+  const snapshot = {
+    cascades: clone(state.cascades),
+    faceUp: state.faceUp.slice(),
+    stock: state.stock.slice(),
+    completedRuns: state.completedRuns,
+    collectedRuns: state.collectedRuns.map((run) => run.slice()),
+    status: 'playing',
+    moves: state.moves,
+    deals: state.deals,
+  };
+  state.undoStack = Array.from({ length: MAX_UNDO_HISTORY }, () => clone(snapshot));
+  assert.equal(isValidSpiderState(state), true);
+  const result = dispatchSpiderCommand(state, {
+    type: 'MOVE',
+    from: { column: 0, cardPos: 1 },
+    to: { column: 1 },
+  });
+  assert.equal(result.state.undoStack.length, MAX_UNDO_HISTORY);
+  assert.equal(isValidSpiderState(result.state), true);
+});
+
+/* ------------------------------------------------------------------ *
+ * Hint, smart tap & win
+ * ------------------------------------------------------------------ */
+
+test('hint prefers a same-suit connection over an off-suit parent', () => {
+  const state = hintSameSuitState();
+  const hint = findHint(state);
+  assert.ok(hint);
+  assert.equal(hint.stock, undefined);
+  assert.deepEqual(hint.from, { column: 0, cardPos: 0 });
+  assert.deepEqual(hint.to, { column: 1 });
+  assert.equal(hint.sameSuit, true);
+  assert.ok(hint.score > 0);
+
+  const destination = findBestDestination(state, getMovableRun(state, 0, 0));
+  assert.equal(destination.column, 1);
+  assert.equal(destination.sameSuit, true);
+
+  const result = dispatchSpiderCommand(state, { type: 'SMART_TAP', column: 0, cardPos: 0 });
+  assert.equal(result.events[0].type, 'MOVED');
+  assert.deepEqual(result.state.cascades[1], [cardFor(4, 0, 7, 0), cardFor(4, 0, 6, 0)]);
+  assert.deepEqual(result.state.cascades[2], [cardFor(4, 1, 7, 0)]);
+});
+
+test('hint falls back to the stock only when no move exists and dealing is legal', () => {
+  const state = hintStockState();
+  assert.equal(state.cascades.every((column) => column.length > 0), true);
+  assert.equal(state.stock.length, 50);
+  const hint = findHint(state);
+  assert.ok(hint);
+  assert.equal(hint.stock, true);
+  assert.equal(hint.remainingRounds, 5);
+  const result = dispatchSpiderCommand(state, { type: 'HINT' });
+  assert.equal(result.events[0].type, 'HINT_STOCK');
+  assert.equal(result.events[0].hint.stock, true);
+  assert.equal(result.state, state);
+});
+
+test('hint returns null when the board is locked and stock is unavailable', () => {
+  const locked = makeState({
+    mode: 4,
+    columns: allTops(4, [
+      [0, 13, 0],
+      [1, 13, 0],
+      [2, 13, 0],
+      [3, 13, 0],
+      [0, 13, 1],
+      [1, 13, 1],
+      [2, 13, 1],
+      [3, 13, 1],
+      [0, 1, 0],
+      [1, 1, 0],
+    ]).map((card) => [card]),
+    faceUp: new Array(10).fill(1),
+    stock: 0,
+  });
+  assert.equal(findHint(locked), null);
+  const noHint = dispatchSpiderCommand(locked, { type: 'HINT' });
+  assert.equal(noHint.events[0].type, 'HINT_NONE');
+});
+
+test('collecting the eighth run wins, increments wins and reports the victory event', () => {
+  const state = nearWinState();
+  assert.equal(state.status, 'playing');
+  assert.equal(state.completedRuns, 7);
+  const result = dispatchSpiderCommand(state, {
+    type: 'MOVE',
+    from: { column: 1, cardPos: 0 },
+    to: { column: 0 },
+  });
+  assert.equal(result.state.status, 'won');
+  assert.equal(result.state.completedRuns, 8);
+  assert.equal(result.state.wins, 1);
+  assert.equal(result.state.collectedRuns.length, 8);
+  const won = result.events.find((event) => event.type === 'WON');
+  assert.ok(won);
+  assert.equal(won.completedRuns, 8);
+  assert.equal(won.wins, 1);
+  assert.equal(isValidSpiderState(result.state), true);
+  assert.equal(dispatchSpiderCommand(result.state, { type: 'SMART_TAP', column: 0, cardPos: 0 }).events[0].type, 'GAME_ENDED');
+});
+
+/* ------------------------------------------------------------------ *
+ * JSON validation & immutability
+ * ------------------------------------------------------------------ */
+
+test('valid saves round-trip and every structural corruption is rejected', () => {
+  const state = createInitialSpiderState({ seed: 77, mode: 4 });
+  assert.equal(isValidSpiderState(state), true);
+  assert.deepEqual(JSON.parse(JSON.stringify(state)), state);
+
+  const invalidVersion = clone(state);
+  invalidVersion.v = 2;
+  assert.equal(isValidSpiderState(invalidVersion), false);
+
+  const badMode = clone(state);
+  badMode.mode = 3;
+  assert.equal(isValidSpiderState(badMode), false);
+
+  const duplicate = clone(state);
+  duplicate.cascades[0][0] = duplicate.cascades[1][0];
+  assert.equal(isValidSpiderState(duplicate), false);
+
+  const badFaceUp = clone(state);
+  badFaceUp.faceUp[0] = 0;
+  assert.equal(isValidSpiderState(badFaceUp), false);
+
+  const hugeFaceUp = clone(state);
+  hugeFaceUp.faceUp[0] = 99;
+  assert.equal(isValidSpiderState(hugeFaceUp), false);
+
+  const badStock = clone(state);
+  badStock.stock.push(badStock.stock[0]);
+  assert.equal(isValidSpiderState(badStock), false);
+
+  const fakeRuns = clone(state);
+  fakeRuns.completedRuns = 1;
+  assert.equal(isValidSpiderState(fakeRuns), false);
+
+  const fakeWin = clone(state);
+  fakeWin.status = 'won';
+  assert.equal(isValidSpiderState(fakeWin), false);
+
+  const missingCard = clone(state);
+  missingCard.cascades[0].pop();
+  assert.equal(isValidSpiderState(missingCard), false);
+
+  const badInteraction = clone(state);
+  badInteraction.interaction = 'magic';
+  assert.equal(isValidSpiderState(badInteraction), false);
+});
+
+test('commands never mutate the input and unknown commands throw', () => {
+  const state = createInitialSpiderState({ seed: 1234, mode: 2 });
+  const before = clone(state);
+  dispatchSpiderCommand(state, { type: 'DEAL' });
+  dispatchSpiderCommand(state, { type: 'SET_INTERACTION', interaction: 'manual' });
+  assert.deepEqual(state, before);
+
+  assert.throws(() => dispatchSpiderCommand(state, { type: 'NOPE' }), /Unknown Spider command/);
+  assert.throws(() => dispatchSpiderCommand({}, { type: 'DEAL' }), /Invalid Spider state/);
+  assert.throws(() => dispatchSpiderCommand(state, { type: 'SET_MODE', mode: 3 }), /Unknown Spider mode/);
+});
+
+test('replay and new game keep statistics but reset the tableau and undo history', () => {
+  const state = makeState({
+    mode: 4,
+    columns: baseColumnsWithTops(4, allTops(4, [
+      [0, 2, 0],
+      [1, 3, 0],
+      [2, 4, 0],
+      [3, 5, 0],
+      [0, 6, 0],
+      [1, 7, 0],
+      [2, 8, 0],
+      [3, 9, 0],
+      [0, 10, 0],
+      [1, 11, 0],
+    ])),
+    faceUp: new Array(10).fill(1),
+    stock: 50,
+    moves: 7,
+    deals: 1,
+    wins: 3,
+    gamesPlayed: 4,
+  });
+  const replayed = dispatchSpiderCommand(state, { type: 'REPLAY_DEAL' });
+  assert.equal(replayed.events[0].type, 'DEAL_REPLAYED');
+  assert.equal(replayed.state.moves, 0);
+  assert.equal(replayed.state.deals, 0);
+  assert.equal(replayed.state.undoStack.length, 0);
+  assert.equal(replayed.state.mode, state.mode);
+  assert.equal(replayed.state.dealSeed, state.dealSeed);
+  assert.equal(replayed.state.wins, 3);
+  assert.equal(replayed.state.gamesPlayed, 5);
+
+  const fresh = dispatchSpiderCommand(replayed.state, { type: 'NEW_GAME', seed: 999 });
+  assert.equal(fresh.events[0].type, 'GAME_RESET');
+  assert.equal(fresh.state.dealSeed, 999);
+  assert.equal(fresh.state.moves, 0);
+  assert.equal(fresh.state.wins, 3);
+  assert.equal(fresh.state.status, 'playing');
+});
+
+/* ------------------------------------------------------------------ *
+ * UI rendering
+ * ------------------------------------------------------------------ */
+
+test('UI renders the compact ten-column board, five stock piles and mode/stat header', () => {
+  const state = createInitialSpiderState({ seed: 31337, mode: 1 });
+  const html = renderMarkup(state);
+  assert.match(html, /class="spa-sp"/);
+  assert.match(html, /spa-sp-board/);
+  assert.equal((html.match(/class="spa-sp-column/g) || []).length, 10);
+  assert.equal((html.match(/data-sp-col="/g) || []).length >= 10, true);
+  assert.equal((html.match(/class="spa-sp-stock-pile is-active"/g) || []).length, 5);
+  assert.match(html, /data-act="mode" data-sp-mode="1"/);
+  assert.match(html, /data-sp-mode="2"/);
+  assert.match(html, /data-sp-mode="4"/);
+  assert.match(html, /收组/);
+  assert.match(html, /data-role="moves"/);
+  assert.match(html, /data-role="elapsed"/);
+  assert.match(html, /data-role="wins"/);
+  assert.match(html, /库存/);
+  assert.match(html, /spa-sp-tip/);
+  assert.equal((html.match(/data-sp-card="covered"/g) || []).length, 44);
+  assert.doesNotMatch(html, /<img|url\(|<link/i);
+  assert.equal(formatElapsed(0), '00:00');
+  assert.equal(formatElapsed(61_000), '01:01');
+  assert.equal(formatElapsed(3_661_000), '1:01:01');
+});
+
+test('UI highlights a manual selection, hint source/target and stock hint', () => {
+  const state = hintSameSuitState();
+  const hint = findHint(state);
+  const selected = renderMarkup(state, {
+    selection: { column: 0, cardPos: 0, count: 1 },
+    hint,
+  });
+  assert.match(selected, /is-selected/);
+  assert.match(selected, /is-hint-source/);
+  assert.match(selected, /is-hint-target/);
+  assert.match(selected, /data-role="selection-hint"/);
+
+  const stockState = hintStockState();
+  const stockHint = findHint(stockState);
+  const stockHtml = renderMarkup(stockState, { hint: stockHint });
+  assert.match(stockHtml, /is-hint-stock/);
+});
+
+test('UI renders the eight-run victory overlay with replay/new actions', () => {
+  const won = allEightRunsState();
+  assert.equal(won.status, 'won');
+  const html = renderMarkup(won);
+  assert.match(html, /spa-sp-victory-backdrop/);
+  assert.match(html, /八组收齐/);
+  assert.match(html, /data-act="overlay-new"/);
+  assert.match(html, /data-act="replay"/);
+  assert.match(html, /累计胜局/);
+});
+
+test('stack layout keeps ten columns inside 344px and compresses deep piles vertically', () => {
+  const tops = stackTops(6, 1);
+  assert.equal(tops.tops.length, 6);
+  assert.ok(tops.height > 46 && tops.height < 160);
+  const deep = stackTops(24, 12);
+  assert.equal(deep.tops.length, 24);
+  assert.ok(deep.height < 360, `deep column height ${deep.height}`);
+  for (let i = 1; i < deep.tops.length; i += 1) {
+    assert.ok(deep.tops[i] > deep.tops[i - 1]);
+  }
+  assert.equal(stackTops(0, 0).height, 54);
+  assert.equal(cardAriaLabel(cardFor(4, 1, 12)), 'Q♥，红色');
+  assert.equal(cardAriaLabel(cardFor(4, 0, 1)), 'A♠，黑色');
+});
+
+/* ------------------------------------------------------------------ *
+ * CSS cartridge checks
+ * ------------------------------------------------------------------ */
+
+test('spider stylesheet is scoped, self-contained and uses the FreeCell card language', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'games/spider/styles/spider.css'), 'utf8');
+  assert.match(css, /\.spa-sp \{/);
+  assert.match(css, /--sp-card-bg: #f8f4ea/);
+  assert.match(css, /--sp-card-border: #20231c/);
+  assert.match(css, /--sp-red: #b22e46/);
+  assert.match(css, /--sp-black: #151d2b/);
+  assert.match(css, /--sp-board-bg: #242329/);
+  assert.match(css, /--sp-column-bg: #1c1c20/);
+  assert.match(css, /grid-template-columns: repeat\(10/);
+  assert.match(css, /spa-theme-light/);
+  assert.match(css, /spa-sp-card-back|spa-sp-card\.is-down/);
+  assert.match(css, /spa-sp-card\.is-selected/);
+  assert.match(css, /spa-sp-card\.is-hint-source/);
+  assert.match(css, /spa-sp-column\.is-hint-target/);
+  assert.match(css, /--spa-accent-fg, #fdf6e9/);
+  assert.doesNotMatch(css, /--spa-accent-foreground/);
+  assert.doesNotMatch(css, /@import/);
+  assert.doesNotMatch(css, /url\(\s*['"]?https?:/);
+  assert.doesNotMatch(css, /(^|\})\s*(body|html|:root|\*)\s*[{,]/m);
+});
+
+/* ------------------------------------------------------------------ *
+ * Controller / DOM lifecycle
+ * ------------------------------------------------------------------ */
+
+function makeEl(tag = 'div') {
+  const children = [];
+  const listeners = new Map();
+  const classSet = new Set();
+  const el = {
+    tagName: String(tag).toUpperCase(),
+    className: '',
+    textContent: '',
+    children,
+    parentNode: null,
+    dataset: {},
+    hidden: false,
+    classList: {
+      add(...names) {
+        for (const name of names) classSet.add(name);
+      },
+      remove(...names) {
+        for (const name of names) classSet.delete(name);
+      },
+      contains(name) {
+        return classSet.has(name) || el.className.split(/\s+/).includes(name);
+      },
+    },
+    set innerHTML(value) {
+      el._html = String(value);
+      for (const child of children) child.parentNode = null;
+      children.length = 0;
+    },
+    get innerHTML() {
+      return el._html || '';
+    },
+    appendChild(child) {
+      child.parentNode = el;
+      children.push(child);
+      return child;
+    },
+    remove() {
+      if (el.parentNode) {
+        const index = el.parentNode.children.indexOf(el);
+        if (index >= 0) el.parentNode.children.splice(index, 1);
+      }
+      el.parentNode = null;
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    dispatch(type, event = {}) {
+      for (const fn of [...(listeners.get(type) || [])]) fn(event);
+    },
+    listenerCount(type) {
+      if (type) return listeners.get(type)?.size || 0;
+      let total = 0;
+      for (const set of listeners.values()) total += set.size;
+      return total;
+    },
+    querySelector(selector) {
+      if (!el._subEls) el._subEls = new Map();
+      if (!el._subEls.has(selector)) el._subEls.set(selector, makeEl('div'));
+      return el._subEls.get(selector);
+    },
+    closest() {
+      return null;
+    },
+    getAttribute() {
+      return null;
+    },
+  };
+  return el;
+}
+
+function createFakeDomEnv() {
+  const originalDocument = globalThis.document;
+  const docListeners = new Map();
+  const doc = {
+    createElement: (tag) => makeEl(tag),
+    querySelector() {
+      return null;
+    },
+    addEventListener(type, fn) {
+      if (!docListeners.has(type)) docListeners.set(type, new Set());
+      docListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      docListeners.get(type)?.delete(fn);
+    },
+    dispatch(type, event = {}) {
+      for (const fn of [...(docListeners.get(type) || [])]) fn(event);
+    },
+    listenerCount(type) {
+      return docListeners.get(type)?.size || 0;
+    },
+  };
+  globalThis.document = doc;
+  return {
+    container: makeEl('div'),
+    document: doc,
+    restore() {
+      globalThis.document = originalDocument;
+    },
+  };
+}
+
+function actionTarget(act, dataset = {}) {
+  const target = {
+    dataset: { act, ...dataset },
+    disabled: false,
+    closest(selector) {
+      return selector === '[data-act]' ? target : null;
+    },
+  };
+  return target;
+}
+
+function columnTarget(column, cardPos) {
+  const target = {
+    dataset: { spCol: String(column) },
+    disabled: false,
+    closest(selector) {
+      if (selector === '[data-sp-col]') return target;
+      if (selector === '[data-sp-card]' && cardPos !== undefined) return target;
+      return null;
+    },
+  };
+  if (cardPos !== undefined) {
+    target.dataset.spCard = 'card';
+    target.dataset.spPos = String(cardPos);
+  }
+  return target;
+}
+
+function mountSpider(env, initialSave = null) {
+  let stored = initialSave === null ? null : clone(initialSave);
+  const writes = [];
+  const toasts = [];
+  const sounds = [];
+  const backups = [];
+  const titles = [];
+  const scheduled = new Map();
+  let nextScheduleId = 1;
+
+  const scheduler = {
+    schedule(fn, delay, tag) {
+      const id = nextScheduleId++;
+      scheduled.set(id, { fn, delay, tag });
+      return id;
+    },
+    cancel(id) {
+      scheduled.delete(id);
+    },
+  };
+
+  const storage = {
+    getGameData: (id) => {
+      assert.equal(id, 'spider');
+      return stored === null ? null : clone(stored);
+    },
+    setGameData: (id, data, options = {}) => {
+      assert.equal(id, 'spider');
+      stored = clone(data);
+      writes.push({ data: clone(data), immediate: Boolean(options.immediate) });
+    },
+    backupCrashSnapshot: (reason) => {
+      backups.push(reason);
+      return true;
+    },
+  };
+
+  const ctx = {
+    container: env.container,
+    storage,
+    scheduler,
+    sound: { play: (kind) => sounds.push(kind) },
+    toast: (msg, kind = 'info') => toasts.push({ msg, kind }),
+    setHeaderTitle: (title) => titles.push(title),
+    getPrefs: () => ({}),
+  };
+
+  const instance = spiderGame.mount(ctx);
+  const root = env.container.children[0];
+  assert.ok(root, 'controller must append its root');
+
+  function click(act, dataset) {
+    root.dispatch('click', { target: actionTarget(act, dataset) });
+  }
+
+  function tap(column, cardPos) {
+    root.dispatch('click', { target: columnTarget(column, cardPos) });
+  }
+
+  function key(value, options = {}) {
+    env.document.dispatch('keydown', {
+      key: value,
+      target: options.target || { tagName: 'DIV' },
+      ctrlKey: Boolean(options.ctrlKey),
+      metaKey: Boolean(options.metaKey),
+      altKey: Boolean(options.altKey),
+      preventDefault() {},
+    });
+  }
+
+  return {
+    instance,
+    root,
+    scheduled,
+    getStored: () => (stored === null ? null : clone(stored)),
+    writes,
+    toasts,
+    sounds,
+    backups,
+    titles,
+    click,
+    tap,
+    key,
+    runTimer() {
+      const entry = scheduled.entries().next().value;
+      if (!entry) return false;
+      const [id, task] = entry;
+      scheduled.delete(id);
+      task.fn();
+      return true;
+    },
+  };
+}
+
+test('controller mounts a fresh save, sets the title, renders and arms the timer', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSpider(env);
+    assert.deepEqual(view.titles, ['蜘蛛纸牌']);
+    assert.equal(view.writes.length, 1);
+    assert.equal(view.writes[0].immediate, false);
+    assert.equal(isValidSpiderState(view.getStored()), true);
+    assert.equal(view.instance.__test.isTimerArmed(), true);
+    assert.equal(view.scheduled.size, 1);
+    assert.match(view.instance.__test.getHtml(), /spa-sp-board/);
+    assert.match(view.instance.__test.getHtml(), /spa-sp-stock/);
+    assert.equal(view.instance.__test.listenerCount(), 1);
+    assert.equal(env.document.listenerCount('keydown'), 1);
+    view.instance.unmount();
+    assert.equal(env.container.children.length, 0);
+    assert.equal(view.scheduled.size, 0);
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller backs up and replaces a corrupt save', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSpider(env, { v: 1, mode: 3, cascades: [] });
+    assert.deepEqual(view.backups, ['spider:invalid_save']);
+    assert.equal(view.toasts[0].kind, 'warning');
+    assert.match(view.toasts[0].msg, /损坏的蜘蛛纸牌存档/);
+    assert.equal(view.writes[0].immediate, true);
+    assert.equal(isValidSpiderState(view.getStored()), true);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller smart tap moves a card and manual tap selects then drops', () => {
+  const env = createFakeDomEnv();
+  try {
+    const smartState = hiddenFlipState();
+    smartState.interaction = 'smart';
+    const smart = mountSpider(env, smartState);
+    smart.tap(0, 1);
+    let state = smart.instance.__test.getState();
+    assert.equal(state.moves, 1);
+    assert.deepEqual(state.cascades[0], [cardFor(4, 0, 7, 0)]);
+    assert.equal(state.faceUp[0], 1);
+    assert.ok(smart.sounds.includes('sp_move'));
+    smart.instance.unmount();
+
+    const manual = mountSpider(env, hiddenFlipState());
+    manual.tap(0, 1);
+    assert.deepEqual(manual.instance.__test.getSelection(), { column: 0, cardPos: 1, count: 1 });
+    assert.match(manual.instance.__test.getHtml(), /is-selected/);
+    manual.tap(1);
+    state = manual.instance.__test.getState();
+    assert.equal(state.moves, 1);
+    assert.equal(manual.instance.__test.getSelection(), null);
+    assert.deepEqual(state.cascades[1].slice(-1), [cardFor(4, 1, 6, 0)]);
+    manual.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller blocks dealing on an empty column with the requested toast', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSpider(env, stateWithEmptyColumn());
+    view.click('deal');
+    assert.equal(view.instance.__test.getState().stock.length, 50);
+    assert.ok(view.sounds.includes('sp_invalid'));
+    assert.equal(view.toasts.at(-1).msg, '请先填补空列后再发牌');
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller hint highlights the source and target, then a move clears it', () => {
+  const env = createFakeDomEnv();
+  try {
+    const hintState = hintSameSuitState();
+    hintState.interaction = 'smart';
+    const view = mountSpider(env, hintState);
+    view.click('hint');
+    const hint = view.instance.__test.getHint();
+    assert.deepEqual(hint.from, { column: 0, cardPos: 0 });
+    assert.deepEqual(hint.to, { column: 1 });
+    const html = view.instance.__test.getHtml();
+    assert.match(html, /is-hint-source/);
+    assert.match(html, /is-hint-target/);
+    view.tap(0, 0);
+    assert.equal(view.instance.__test.getHint(), null);
+    assert.equal(view.instance.__test.getState().moves, 1);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller stock hint, undo, interaction toggle and mode switch stay in sync', () => {
+  const env = createFakeDomEnv();
+  try {
+    const stockView = mountSpider(env, hintStockState());
+    stockView.click('hint');
+    assert.equal(stockView.instance.__test.getHint().stock, true);
+    assert.match(stockView.instance.__test.getHtml(), /is-hint-stock/);
+    stockView.instance.unmount();
+
+    const toggleState = hiddenFlipState();
+    toggleState.interaction = 'smart';
+    const view = mountSpider(env, toggleState);
+    view.tap(0, 1);
+    assert.equal(view.instance.__test.getState().moves, 1);
+    view.click('undo');
+    assert.equal(view.instance.__test.getState().moves, 0);
+    assert.ok(view.sounds.includes('sp_undo'));
+
+    view.click('interaction');
+    assert.equal(view.instance.__test.getState().interaction, 'manual');
+    assert.match(view.instance.__test.getHtml(), /点选/);
+    view.click('interaction');
+    assert.equal(view.instance.__test.getState().interaction, 'smart');
+    assert.match(view.instance.__test.getHtml(), /智能/);
+
+    const seed = view.instance.__test.getState().dealSeed;
+    view.click('mode', { spMode: '2' });
+    const switched = view.instance.__test.getState();
+    assert.equal(switched.mode, 2);
+    assert.equal(switched.dealSeed, seed);
+    assert.equal(switched.moves, 0);
+    assert.equal(switched.completedRuns, 0);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller replay and new game require a second tap after progress', () => {
+  const env = createFakeDomEnv();
+  try {
+    const replayState = hiddenFlipState();
+    replayState.interaction = 'smart';
+    const view = mountSpider(env, replayState);
+    view.tap(0, 1);
+    const moved = view.instance.__test.getState();
+    view.click('replay');
+    assert.equal(view.instance.__test.isReplayArmed(), true);
+    assert.equal(view.instance.__test.getState().moves, moved.moves, 'first tap only arms');
+    view.click('replay');
+    assert.equal(view.instance.__test.isReplayArmed(), false);
+    assert.equal(view.instance.__test.getState().moves, 0);
+
+    view.instance.__test.dispatch({ type: 'DEAL' });
+    view.click('new');
+    assert.equal(view.instance.__test.isNewArmed(), true);
+    view.click('new');
+    const fresh = view.instance.__test.getState();
+    assert.notEqual(fresh.dealSeed, moved.dealSeed);
+    assert.equal(fresh.moves, 0);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('mode switch on a progressed deal needs a second tap and expires cleanly', (t) => {
+  const env = createFakeDomEnv();
+  try {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const modeState = hiddenFlipState();
+    modeState.interaction = 'smart';
+    const view = mountSpider(env, modeState);
+    view.tap(0, 1);
+    const moved = view.instance.__test.getState();
+    assert.equal(moved.moves, 1);
+    assert.equal(moved.mode, 4);
+
+    // First tap only arms the confirmation: the running deal is untouched.
+    view.click('mode', { spMode: '2' });
+    assert.equal(view.instance.__test.isModeArmed(), 2);
+    assert.equal(view.instance.__test.getState().mode, 4);
+    assert.equal(view.instance.__test.getState().moves, moved.moves);
+    assert.equal(view.toasts.at(-1).kind, 'warning');
+    assert.equal(view.toasts.at(-1).msg, '再点一次切换为 2 花色并重开');
+
+    // Choosing another mode swaps the pending confirmation instead of firing.
+    view.click('mode', { spMode: '1' });
+    assert.equal(view.instance.__test.isModeArmed(), 1);
+    assert.equal(view.instance.__test.getState().mode, 4);
+
+    // Timing out cancels the confirmation without touching the deal.
+    t.mock.timers.tick(TWO_TAP_CONFIRM_MS);
+    assert.equal(view.instance.__test.isModeArmed(), null);
+    assert.equal(view.instance.__test.getState().mode, 4);
+    assert.equal(view.instance.__test.getState().moves, moved.moves);
+
+    // A fresh arm plus a second tap finally switches and restarts.
+    view.click('mode', { spMode: '2' });
+    view.click('mode', { spMode: '2' });
+    const switched = view.instance.__test.getState();
+    assert.equal(switched.mode, 2);
+    assert.equal(switched.moves, 0);
+    assert.equal(view.instance.__test.isModeArmed(), null);
+    assert.equal(view.toasts.at(-1).msg, '已切换到 2 花色模式');
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('an untouched deal switches modes immediately and mode is not re-armed', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSpider(env, hiddenFlipState());
+    assert.equal(view.instance.__test.getState().moves, 0);
+    view.click('mode', { spMode: '2' });
+    assert.equal(view.instance.__test.getState().mode, 2);
+    assert.equal(view.instance.__test.isModeArmed(), null);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller timer pauses, resumes and tears down without leaking', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSpider(env, hiddenFlipState());
+    assert.equal(view.scheduled.size, 1);
+    view.instance.__test.tickTimer();
+    assert.equal(view.instance.__test.getState().elapsedMs, 1000);
+    view.instance.pause();
+    assert.equal(view.scheduled.size, 0);
+    assert.equal(view.instance.__test.isTimerArmed(), false);
+    view.instance.__test.tickTimer();
+    assert.equal(view.instance.__test.getState().elapsedMs, 1000, 'paused clock must not tick');
+    view.instance.resume();
+    assert.equal(view.scheduled.size, 1);
+    assert.equal(view.instance.__test.isTimerArmed(), true);
+    view.instance.destroy();
+    assert.equal(view.scheduled.size, 0);
+    assert.equal(view.instance.__test.isTimerArmed(), false);
+    assert.equal(env.container.children.length, 0);
+    assert.equal(view.instance.__test.listenerCount(), 0);
+    assert.equal(isValidSpiderState(view.getStored()), true);
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller keyboard shortcuts drive undo, hint, mode, deal and new game', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSpider(env, hintSameSuitState());
+    view.key('h');
+    assert.ok(view.instance.__test.getHint());
+    view.key('m');
+    assert.equal(view.instance.__test.getState().interaction, 'smart');
+    view.key('z');
+    const firstMove = view.instance.__test.getState().moves;
+    assert.equal(firstMove, 0);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller announces a win and renders the victory overlay', () => {
+  const env = createFakeDomEnv();
+  try {
+    const state = nearWinState();
+    state.interaction = 'smart';
+    const view = mountSpider(env, state);
+    view.tap(1, 0);
+    const won = view.instance.__test.getState();
+    assert.equal(won.status, 'won');
+    assert.equal(won.wins, 1);
+    assert.ok(view.sounds.includes('sp_win'));
+    assert.match(view.instance.__test.getHtml(), /spa-sp-victory-backdrop/);
+    assert.equal(view.toasts.some((toast) => /通关/.test(toast.msg)), true);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});

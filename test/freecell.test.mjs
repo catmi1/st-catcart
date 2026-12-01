@@ -936,7 +936,7 @@ test('registry moves ready FreeCell right after Minesweeper and keeps planned ga
   const { GAME_CATALOG, getGameEntry } = await loadGameCatalog(baseUrl, '?v=fcshot');
   assert.deepEqual(
     GAME_CATALOG.map((entry) => entry.id),
-    ['mahjong', '2048', 'minesweeper', 'freecell', 'monopoly', 'bubble', 'breakout', 'dice-probe'],
+    ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake', 'monopoly', 'bubble', 'breakout', 'dice-probe'],
   );
 
   const entry = getGameEntry('freecell');

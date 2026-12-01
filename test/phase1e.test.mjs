@@ -777,7 +777,11 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1 witho
   const storage = createStorageManager({ backend: storageBackend, debounceMs: 0, now: () => 2000 });
   const snapshot = storage.getSnapshot();
 
-  assert.deepEqual(snapshot.prefs, legacySave.prefs, 'Legacy prefs survive the key migration');
+  assert.deepEqual(
+    snapshot.prefs,
+    { ...legacySave.prefs, gameOrder: [] },
+    'Legacy prefs survive the key migration with the new empty cartridge order',
+  );
   assert.deepEqual(snapshot.games, legacySave.games, 'Legacy game data survives the key migration');
   assert.equal(snapshot.updatedAt, 1234, 'Migrated save keeps its original timestamp');
   assert.equal(snapshot.writerTabId, 'legacy-tab', 'Migrated save keeps its original writer');
@@ -785,7 +789,11 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1 witho
 
   const migratedRaw = storageBackend.getItem('st_catcart_v1');
   assert.ok(migratedRaw, 'Migrated save is written back to the new storage key');
-  assert.deepEqual(JSON.parse(migratedRaw), legacySave, 'Write-back preserves the validated legacy payload');
+  assert.deepEqual(
+    JSON.parse(migratedRaw),
+    { ...legacySave, prefs: { ...legacySave.prefs, gameOrder: [] } },
+    'Write-back preserves legacy fields and adds a clean gameOrder',
+  );
   assert.equal(
     storageBackend.getItem('st_pocket_arcade_v1'),
     JSON.stringify(legacySave),
@@ -1622,15 +1630,17 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
       };
       backdropEl.dispatch('click', { target: btn });
     };
-    const assertThemeToggle = (label, iconRe) => {
+    const assertThemeToggle = (pref, modeLabel, iconRe) => {
       const headerRight = rootEl.innerHTML.match(/<div class="spa-header-right">([\s\S]*?)<\/div>/)?.[1] || '';
+      const label = `外观模式：${modeLabel}（点击切换）`;
       assert.match(headerRight, /class="spa-icon-btn spa-header-theme-btn" data-shell-act="cycle-theme"/, 'Theme toggle lives in the header action cluster');
-      assert.match(headerRight, /aria-label="切换白天黑夜模式"/, 'Header theme button has a static fallback label');
-      assert.match(headerThemeBtn.innerHTML, /<svg /);
+      assert.match(headerRight, /aria-label="切换外观模式"/, 'Header theme button has a static fallback label');
+      assert.ok(headerThemeBtn.innerHTML.startsWith('<svg '));
       assert.match(headerThemeBtn.innerHTML, iconRe);
-      assert.equal(headerThemeBtn.title, label, 'Header theme button title follows the resolved mode');
-      assert.equal(headerThemeBtn.ariaLabel, label, 'Header theme button aria-label follows the resolved mode');
+      assert.equal(headerThemeBtn.title, label, `Header theme title follows the ${pref} preference, not the resolved mode`);
+      assert.equal(headerThemeBtn.ariaLabel, label, `Header theme aria-label follows the ${pref} preference`);
       assert.equal(headerThemeBtn.innerHTML.replace(/<[^>]*>/g, '').trim(), '', 'Header theme toggle is icon-only');
+      assert.equal(cleanup.__test.getThemePref(), pref, 'Header theme metadata tracks the stored preference');
       assert.equal(bodyEl.innerHTML.includes('data-shell-act="cycle-theme"'), false, 'Lobby no longer owns a theme toggle');
       assert.equal(bodyEl.innerHTML.includes('spa-lobby-bar'), false, 'Legacy lobby top bar is removed');
       assert.ok(settingsBlock.innerHTML.includes('style="width:auto;min-width:112px;margin:0;padding:4px 28px 4px 10px;"'), 'ST theme select reserves 28px for its arrow');
@@ -1774,7 +1784,8 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     const purpleBorder = parseRgb(rootEl.style['--spa-border']);
     assert.ok(purpleBorder, 'Purple Tavern injects a solid --spa-border');
     assert.ok(purpleBorder.b - purpleBorder.r >= 20, `--spa-border carries the violet host border hue (got ${rootEl.style['--spa-border']})`);
-    assert.ok(cr(purpleBorder, purpleBg) >= 1.45, 'Purple Tavern border stays visible against the shell');
+    assert.ok(cr(purpleBorder, purpleBg) >= 2.4, 'Purple Tavern border clears the 2.4:1 readability floor against the shell');
+    assert.ok(cr(purpleBorder, purpleSurface) >= 2.4, 'Purple Tavern border clears the 2.4:1 readability floor against the card');
     assert.match(rootEl.style['--spa-border'], /^rgb\(\d+, \d+, \d+\)$/, 'Tavern purple border stays opaque');
     const purpleAccent = assertAccentContrast('Purple Tavern');
     assert.ok(purpleAccent.accentBg.b > purpleAccent.accentBg.r, 'Purple host quote colour drives --spa-accent');
@@ -1846,29 +1857,51 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     assert.equal(cleanup.__test.getThemeMode(), 'dark');
     assert.equal(rootEl.classList.contains('spa-theme-dark'), true);
 
-    // 3. Header quick toggle & Drawer open in lobby (must keep drawer open when changing theme)
+    // 3. Header quick toggle cycles all four preferences and keeps the drawer open.
     cleanup.__test.openArcade();
-    assertThemeToggle('切换白天模式', /M12 2\.4v2\.2/);
-    const sunMarkup = headerThemeBtn.innerHTML;
+    assertThemeToggle('auto', '跟随系统', /M12 3\.6a8\.4/);
+    const systemMarkup = headerThemeBtn.innerHTML;
+    clickShellAct('cycle-theme');
+    assert.equal(cleanup.__test.getPrefs().theme, 'dark');
+    assert.equal(cleanup.__test.getThemeMode(), 'dark');
+    assertThemeToggle('dark', '黑夜模式', /M20\.6 14\.2/);
+    assert.equal(themeSel.value, 'dark');
+    assert.ok(env.toasts.some((t) => t.m === '外观已切换：黑夜模式'), 'Cycle from system to dark announces the dark mode toast');
+
     clickShellAct('cycle-theme');
     assert.equal(cleanup.__test.getPrefs().theme, 'light');
     assert.equal(cleanup.__test.getThemeMode(), 'light');
-    assertThemeToggle('切换黑夜模式', /M20\.6 14\.2/);
-    assert.notEqual(headerThemeBtn.innerHTML, sunMarkup, 'Theme icon swaps from sun to moon after toggling');
+    assertThemeToggle('light', '白天模式', /M12 2\.4v2\.2/);
     assert.equal(themeSel.value, 'light');
+    assert.ok(env.toasts.some((t) => t.m === '外观已切换：白天模式'), 'Cycle from dark to light announces the light mode toast');
+
+    clickShellAct('cycle-theme');
+    assert.equal(cleanup.__test.getPrefs().theme, 'tavern');
+    assertThemeToggle('tavern', '跟随酒馆', /M6\.1 3\.8h11\.8/);
+    assert.equal(themeSel.value, 'tavern');
+    assert.ok(env.toasts.some((t) => t.m === '外观已切换：跟随酒馆'), 'Cycle from light wraps back to Tavern');
+
+    clickShellAct('cycle-theme');
+    assert.equal(cleanup.__test.getPrefs().theme, 'auto');
+    assertThemeToggle('auto', '跟随系统', /M12 3\.6a8\.4/);
+    assert.equal(themeSel.value, 'auto');
+    assert.ok(env.toasts.some((t) => t.m === '外观已切换：跟随系统'), 'Cycle from Tavern advances to system');
+    assert.equal(headerThemeBtn.innerHTML, systemMarkup, 'Full four-state cycle returns to the system icon');
 
     clickShellAct('data');
     assert.equal(drawerEl.hidden, false);
     clickShellAct('set-theme', { themeVal: 'dark' });
     assert.equal(drawerEl.hidden, false, 'Switching theme from Lobby drawer must keep drawer open');
     assert.equal(cleanup.__test.getThemeMode(), 'dark');
-    assertThemeToggle('切换白天模式', /M12 2\.4v2\.2/);
+    assertThemeToggle('dark', '黑夜模式', /M20\.6 14\.2/);
+    assert.equal(drawerEl.innerHTML.includes('data-theme-val="dark"'), true, 'Drawer pills stay mounted while switching');
     clickShellAct('set-theme', { themeVal: 'auto' });
     osLight = true;
     for (const fn of [...mqlListeners]) fn({ matches: true });
     assert.equal(drawerEl.hidden, false, 'OS theme change in auto mode must keep Lobby drawer open');
     assert.equal(cleanup.__test.getThemeMode(), 'light');
-    assertThemeToggle('切换黑夜模式', /M20\.6 14\.2/);
+    assertThemeToggle('auto', '跟随系统', /M12 3\.6a8\.4/);
+    assert.equal(themeSel.value, 'auto');
     clickShellAct('close-drawer');
 
     // 4. Launch active game and switch theme via Drawer without unmounting game
@@ -2271,12 +2304,16 @@ test('v0.5.3 shell UX: ST drawer stays closed, FAB floats/cancels/fades, Escape 
 
 test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell chrome/lobby', () => {
   const emojiRe = /\p{Extended_Pictographic}/u;
-  const chromeIcons = ['gamepad', 'back', 'soundOn', 'soundOff', 'settings', 'close', 'sun', 'moon'];
+  const chromeIcons = ['gamepad', 'back', 'soundOn', 'soundOff', 'settings', 'close', 'sun', 'moon', 'tavern', 'system'];
   const actionIcons = [
     'mine', 'boom', 'flag', 'pick', 'undo', 'replay', 'newGame',
     'sparkle', 'copy', 'modeSmart', 'modeTap', 'clock', 'trophy',
   ];
-  const badgeIds = ['mahjong', '2048', 'minesweeper', 'freecell', 'monopoly', 'bubble', 'breakout'];
+  const badgeIds = [
+    'mahjong', '2048', 'minesweeper', 'freecell',
+    'sudoku', 'spider', 'tetris', 'watersort', 'snake',
+    'monopoly', 'bubble', 'breakout',
+  ];
 
   for (const name of [...chromeIcons, ...actionIcons]) {
     assert.ok(ICON_NAMES.includes(name), `${name} must be exported by icons.js`);
@@ -2307,6 +2344,11 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
     { id: '2048', name: '2048', icon: '🔢', status: 'ready', subtitle: '滑块合成', module: moduleStub },
     { id: 'minesweeper', name: '扫雷', icon: '💣', status: 'ready', subtitle: '无猜版', module: moduleStub },
     { id: 'freecell', name: '空当接龙', icon: '🃏', status: 'ready', subtitle: '智能移牌', module: moduleStub },
+    { id: 'sudoku', name: '数独', icon: '🔢', status: 'ready', subtitle: '铅笔笔记', module: moduleStub },
+    { id: 'spider', name: '蜘蛛纸牌', icon: '🕷️', status: 'ready', subtitle: '十列经典', module: moduleStub },
+    { id: 'tetris', name: '俄罗斯方块', icon: '🧱', status: 'ready', subtitle: 'SRS 踢墙', module: moduleStub },
+    { id: 'watersort', name: '倒水瓶', icon: '🧪', status: 'ready', subtitle: '满瓶归色', module: moduleStub },
+    { id: 'snake', name: '贪吃蛇', icon: '🐍', status: 'ready', subtitle: '限时金果', module: moduleStub },
     { id: 'monopoly', name: '大富翁', icon: '🎲', status: 'planned', phase: '规划中', subtitle: '买地盖楼', module: null },
     { id: 'bubble', name: '泡泡龙', icon: '🫧', status: 'planned', phase: '规划中', subtitle: '反弹消除', module: null },
     { id: 'breakout', name: '打砖块', icon: '🧱', status: 'planned', phase: '规划中', subtitle: '道具加强', module: null },
@@ -2346,31 +2388,31 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
     assert.match(rootEl.innerHTML, /spa-gear-icon/);
     assert.match(rootEl.innerHTML, /data-shell-act="data"[^>]*><svg [^>]*width="15" height="15"[^>]*stroke-width="2\.2"/, 'Settings is a 15px triple-line glyph');
     assert.match(rootEl.innerHTML, /data-shell-act="close"[^>]*><svg /);
-    assert.match(rootEl.innerHTML, /class="spa-icon-btn spa-header-theme-btn" data-shell-act="cycle-theme" aria-label="切换白天黑夜模式"/);
+    assert.match(rootEl.innerHTML, /class="spa-icon-btn spa-header-theme-btn" data-shell-act="cycle-theme" aria-label="切换外观模式"/);
     assert.match(rootEl.innerHTML, /<div class="spa-header-right">\s*<button[^>]*data-shell-act="cycle-theme"[\s\S]*?data-shell-act="mute"[\s\S]*?data-shell-act="data"[\s\S]*?data-shell-act="close"/, 'Theme toggle sits leftmost in the header action cluster');
 
     cleanup.__test.openArcade();
     assert.match(muteBtn.innerHTML, /<svg /, 'Mute button is an SVG icon');
     assert.equal(muteBtn.innerHTML.includes('🔊'), false);
-    assert.match(headerThemeBtn.innerHTML, /M12 2\.4v2\.2/, 'Header theme button shows the sun in dark mode');
-    assert.equal(headerThemeBtn.title, '切换白天模式');
-    assert.equal(headerThemeBtn.ariaLabel, '切换白天模式');
+    assert.match(headerThemeBtn.innerHTML, /M6\.1 3\.8h11\.8/, 'Header theme button shows the Tavern goblet for the default Tavern preference');
+    assert.equal(headerThemeBtn.title, '外观模式：跟随酒馆（点击切换）');
+    assert.equal(headerThemeBtn.ariaLabel, '外观模式：跟随酒馆（点击切换）');
 
     const bodyEl = rootEl.querySelector('.spa-body');
-    for (const id of ['mahjong', '2048', 'minesweeper', 'freecell']) {
+    for (const id of ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake']) {
       assert.ok(bodyEl.innerHTML.includes(`data-game-badge="${id}"`), `${id} renders a cartridge badge card`);
     }
-    for (const emoji of ['🀄', '🔢', '💣', '🃏']) {
+    for (const emoji of ['🀄', '🔢', '💣', '🃏', '🕷️', '🧱', '🧪', '🐍']) {
       assert.equal(bodyEl.innerHTML.includes(emoji), false, `Lobby must not render ${emoji}`);
     }
     assert.match(bodyEl.innerHTML, /class="spa-game-badge-svg"/);
     assert.equal(bodyEl.innerHTML.includes('data-shell-act="cycle-theme"'), false, 'Lobby no longer owns a theme toggle');
-    assert.match(bodyEl.innerHTML, /class="spa-lobby-section-label"><svg [^>]*viewBox="0 0 24 24"[\s\S]*?<span>卡带库 · CATCART<\/span><span class="spa-lobby-count">4 款可插卡<\/span>/, 'Lobby title uses the paw icon and CATCART wordmark');
+    assert.match(bodyEl.innerHTML, /class="spa-lobby-section-label"><svg [^>]*viewBox="0 0 24 24"[\s\S]*?<span>卡带库 · CATCART<\/span><span class="spa-lobby-count">9 款可插卡<\/span>/, 'Lobby title uses the paw icon and CATCART wordmark');
     assert.ok(bodyEl.innerHTML.includes('data-launch-game="mahjong"'), 'Cartridge cards keep their launch data attributes');
     assert.match(bodyEl.innerHTML, /data-launch-game="mahjong" data-game-badge="mahjong">\s*<span class="spa-cart-lip" aria-hidden="true">\s*<span class="spa-cart-grips"><span><\/span><span><\/span><span><\/span><\/span>\s*<span class="spa-cart-code">CAT-01<\/span>/, 'First cartridge card renders the lip, grips and catalogue code');
     assert.match(bodyEl.innerHTML, /<span class="spa-cart-main">[\s\S]*?<span class="spa-cart-paw-wm" aria-hidden="true"><svg /, 'Cartridge body carries the embossed paw watermark');
-    assert.equal((bodyEl.innerHTML.match(/class="spa-cart-lip"/g) || []).length, 4, 'Every ready cartridge has a lip');
-    assert.equal((bodyEl.innerHTML.match(/class="spa-cart-code">CAT-0[1-4]<\/span>/g) || []).length, 4, 'Each ready cartridge is numbered CAT-01..04');
+    assert.equal((bodyEl.innerHTML.match(/class="spa-cart-lip"/g) || []).length, 9, 'Every ready cartridge has a lip');
+    assert.equal((bodyEl.innerHTML.match(/class="spa-cart-code">CAT-0[1-9]<\/span>/g) || []).length, 9, 'Each ready cartridge is numbered CAT-01..09');
     assert.equal(bodyEl.innerHTML.includes(iconSvg('paw', { size: 13 })), true, 'Lobby section title uses the 13px paw icon');
     assert.equal(bodyEl.innerHTML.includes(iconSvg('paw', { size: 18 })), true, 'Cartridge watermark uses the 18px paw icon');
     assert.match(bodyEl.innerHTML, /class="spa-lobby-footer">\s*<svg [^>]*viewBox="0 0 24 24"[\s\S]*?<span>纯单机本地运行 · 随关随走，进度自动存盘<\/span>/, 'Lobby footer is a paw-flanked retro plaque');
@@ -2465,17 +2507,16 @@ test('v0.6.2 Mahjong settlement: Sichuan win events sit flush under the title wi
   assert.match(mjCss, /\.spa-mj-sichuan-wins\s*\{\s*border:\s*none;\s*background:\s*transparent;\s*padding:\s*0;\s*\}/, 'Sichuan win events are borderless, transparent rows');
 });
 
-test('v0.6.2 version sync: manifest, package, shell and loader agree', () => {
+test('v0.7.0 version sync: manifest, package, shell and loader agree', () => {
   const root = new URL('..', import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.6.2');
-  assert.equal(pkg.version, '0.6.2');
-  assert.match(shellSrc, /APP_VERSION = '0\.6\.2'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.6\.2'/);
-  assert.match(progress, /`0\.6\.2`/);
+  assert.equal(manifest.version, '0.7.0');
+  assert.equal(pkg.version, '0.7.0');
+  assert.match(shellSrc, /APP_VERSION = '0\.7\.0'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.0'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });

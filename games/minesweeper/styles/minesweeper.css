@@ -1,22 +1,24 @@
 /* ==========================================================================
- * 无猜扫雷 · Classic Grey Cartridge (light) / G3 black-gold-red (dark)
+ * 无猜扫雷 · Classic Grey Cartridge (light) / obsidian charcoal (dark)
  * Scoped to .spa-ms; no global selectors, no external assets.
  * ========================================================================== */
 
 .spa-ms {
-  /* Dark G3 cartridge defaults: raised #4a453e cells over a #242329 well. */
-  --ms-hidden-bg: #4a453e;
-  --ms-hidden-bg-2: #242329;
-  --ms-hidden-border: #6f675b;
-  --ms-bevel-hi: #615a4f;
-  --ms-bevel-lo: #242329;
-  --ms-revealed-bg: #242329;
-  --ms-revealed-border: #3c3a44;
-  --ms-flag-bg: #3a3048;
+  /* Dark defaults: neutral obsidian charcoal cells matching G3 black-gold-red. */
+  --ms-hidden-bg: #34343b;
+  --ms-hidden-bg-2: #26262c;
+  --ms-hidden-border: #4b4b56;
+  --ms-bevel-hi: #4a4a54;
+  --ms-bevel-lo: #18181d;
+  --ms-revealed-bg: #1d1d22;
+  --ms-revealed-border: #2e2e36;
+  --ms-flag-bg: #36212a;
   --ms-mine-bg: #4a2029;
   --ms-boom-bg: #b8293d;
-  --ms-board-bg: #18181c;
-  --ms-grid-line: #3c3a44;
+  --ms-board-bg: #141418;
+  --ms-grid-line: #2a2a32;
+  --ms-scroll-thumb: #4b4b56;
+  --ms-scroll-track: #16161b;
   --ms-num-1: #8ab4ff;
   --ms-num-2: #4ade80;
   --ms-num-3: #ff8a95;
@@ -300,6 +302,43 @@
   padding-bottom: 2px;
 }
 
+/* Fully re-skin this scroller: SillyTavern's global `::-webkit-scrollbar`
+   rules otherwise leak purple into 大师/地狱 boards in non-tavern themes. */
+.spa-ms-viewport,
+.spa-ms-viewport.is-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ms-scroll-thumb) var(--ms-scroll-track);
+}
+
+.spa-ms-viewport::-webkit-scrollbar,
+.spa-ms-viewport.is-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.spa-ms-viewport::-webkit-scrollbar-track,
+.spa-ms-viewport.is-scroll::-webkit-scrollbar-track {
+  background: var(--ms-scroll-track);
+}
+
+.spa-ms-viewport::-webkit-scrollbar-thumb,
+.spa-ms-viewport.is-scroll::-webkit-scrollbar-thumb {
+  background: var(--ms-scroll-thumb);
+  border-radius: 999px;
+}
+
+.spa-ms-viewport::-webkit-scrollbar-corner,
+.spa-ms-viewport.is-scroll::-webkit-scrollbar-corner {
+  background: var(--ms-scroll-track);
+}
+
+.spa-ms-viewport::-webkit-scrollbar-button,
+.spa-ms-viewport.is-scroll::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 .spa-ms-board {
   display: grid;
   gap: 2px;
@@ -458,6 +497,8 @@
   --ms-boom-bg: #b22e46;
   --ms-board-bg: #cbc8bc;
   --ms-grid-line: #b5b2a6;
+  --ms-scroll-thumb: #9a9688;
+  --ms-scroll-track: #d5d1c5;
   --ms-num-1: #1d4ed8;
   --ms-num-2: #087f4c;
   --ms-num-3: #b22e46;
@@ -493,6 +534,8 @@
     --ms-boom-bg: #b22e46;
     --ms-board-bg: #cbc8bc;
     --ms-grid-line: #b5b2a6;
+    --ms-scroll-thumb: #9a9688;
+    --ms-scroll-track: #d5d1c5;
     --ms-num-1: #1d4ed8;
     --ms-num-2: #087f4c;
     --ms-num-3: #b22e46;
@@ -506,6 +549,14 @@
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-ms-cell.is-hidden {
     color: transparent;
   }
+}
+
+/* Only the explicit Tavern preference follows host colours. The dark and
+   light presets above stay fully isolated from SillyTavern's purple palette. */
+.spa-root[data-theme-pref="tavern"] .spa-ms,
+.spa-root[data-theme-pref="tavern"][data-theme] .spa-ms {
+  --ms-scroll-thumb: var(--spa-border);
+  --ms-scroll-track: var(--spa-bg);
 }
 
 @media (max-width: 330px) {

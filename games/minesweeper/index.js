@@ -1,6 +1,7 @@
 /**
  * 无猜扫雷 controller: persistence, no-guess first click, pointer/touch
- * long-press flags, chording, timer lifecycle and keyboard shortcuts.
+ * inverse long-press shortcuts, chording, timer lifecycle and keyboard
+ * shortcuts.
  *
  * The import.meta.url query string is propagated to engine/ui so hot reload
  * cache-busts all three files together.
@@ -71,7 +72,7 @@ export const minesweeperGame = {
   id: 'minesweeper',
   name: '扫雷',
   icon: '💣',
-  subtitle: '无猜版 · 六难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开',
+  subtitle: '无猜版 · 六难度 · 挖雷/插旗切换 · 长按反向快捷操作 · 点数字快开',
   engineModuleUrl: new URL(`./engine.js${query}`, import.meta.url).href,
   validateState: isValidMinesweeperState,
 
@@ -381,7 +382,7 @@ export const minesweeperGame = {
       tapCell(index);
     }
 
-    /* ---------------------------------------------------- long-press flags */
+    /* ------------------------------------------- inverse long-press actions */
     function clearPressVisual() {
       if (press?.el?.classList?.remove) {
         press.el.classList.remove('is-pressing');
@@ -391,15 +392,24 @@ export const minesweeperGame = {
     function triggerLongPress() {
       if (!press || disposed || paused || press.moved) return false;
       if (state.status === 'won' || state.status === 'lost') return false;
+      const index = press.index;
       press.longFired = true;
       press.suppressTrailingTap = true;
-      suppressClickIndex = press.index;
+      suppressClickIndex = index;
       suppressClickUntil = Date.now() + 2500;
       // Android WebView fires contextmenu ~100ms after a long press. Remember
-      // the cell so that native menu cannot toggle the flag a second time.
-      suppressContextIndex = press.index;
+      // the cell so that native menu cannot run the short-tap action again.
+      suppressContextIndex = index;
       suppressContextUntil = Date.now() + 1500;
-      toggleFlag(press.index);
+      if (state.mode === 'flag') {
+        // A flagged cell stays untouched: an accidental hold must never dig
+        // through a flag and detonate the mine underneath.
+        if (state.cellState[index] === 2) return true;
+        clearArms();
+        runCommand({ type: 'REVEAL_CELL', index });
+      } else {
+        toggleFlag(index);
+      }
       return true;
     }
 
@@ -498,8 +508,8 @@ export const minesweeperGame = {
           Boolean(target.closest('.spa-ms-board') || target.closest('[data-role="board"]')));
       if (!onBoard) return;
       ev?.preventDefault?.();
-      // Android fires contextmenu right after our long-press flag; do not
-      // toggle it back off (or a delayed one for the same cell).
+      // Android fires contextmenu right after our long-press shortcut; do not
+      // apply the right-click flag action a second time.
       if (press?.longFired) {
         suppressContextUntil = 0;
         suppressContextIndex = null;

@@ -8,8 +8,8 @@
   --spa-bg: #131316;
   --spa-surface: #1c1c20;
   --spa-surface-2: #242329;
-  --spa-border: #4a453e;
-  --spa-border-muted: #3c3a44;
+  --spa-border: #8f7358;
+  --spa-border-muted: #7d6445;
   --spa-divider: #8c2334;
   --spa-text: #f4efe4;
   --spa-muted: #a69f91;
@@ -72,6 +72,44 @@
 .spa-root *::before,
 .spa-root *::after {
   box-sizing: border-box;
+}
+
+/* Scrollbar isolation: SillyTavern paints the host scrollbar purple, so every
+ * scrollable node inside CatCart re-declares its own themed scrollbar. These
+ * rules only consume shell tokens: dark stays charcoal-gold, light stays DMG
+ * grey, and Tavern mode follows the derived host palette. */
+.spa-root,
+.spa-root * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--spa-border) var(--spa-bg);
+}
+
+.spa-root::-webkit-scrollbar,
+.spa-root *::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.spa-root::-webkit-scrollbar-track,
+.spa-root *::-webkit-scrollbar-track {
+  background: var(--spa-bg);
+}
+
+.spa-root::-webkit-scrollbar-thumb,
+.spa-root *::-webkit-scrollbar-thumb {
+  background: var(--spa-border);
+  border: 2px solid var(--spa-bg);
+  border-radius: 8px;
+}
+
+.spa-root::-webkit-scrollbar-thumb:hover,
+.spa-root *::-webkit-scrollbar-thumb:hover {
+  background: var(--spa-border-muted);
+}
+
+.spa-root::-webkit-scrollbar-corner,
+.spa-root *::-webkit-scrollbar-corner {
+  background: var(--spa-surface);
 }
 
 .spa-fab {
@@ -383,8 +421,34 @@
   color: var(--spa-text);
   cursor: pointer;
   overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   box-shadow: var(--spa-shadow-card);
   transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.spa-lobby .spa-game-card.is-dragging {
+  z-index: 4;
+  cursor: grabbing;
+  border-color: var(--spa-accent);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.38), 0 0 0 2px var(--spa-accent);
+  transform: translateY(-2px) scale(1.015);
+}
+
+.spa-body.spa-lobby-dragging {
+  cursor: grabbing;
+}
+
+.spa-lobby .spa-game-card.spa-drop-before {
+  border-color: var(--spa-accent);
+  box-shadow: inset 0 3px 0 var(--spa-accent), 0 0 0 2px var(--spa-accent), var(--spa-shadow-card);
+}
+
+.spa-lobby .spa-game-card.spa-drop-after {
+  border-color: var(--spa-accent);
+  box-shadow: inset 0 -3px 0 var(--spa-accent), 0 0 0 2px var(--spa-accent), var(--spa-shadow-card);
 }
 
 .spa-cart-lip {
@@ -459,8 +523,8 @@
   height: 52px;
   flex: 0 0 52px;
   border-radius: 8px;
-  border: 2px solid var(--spa-border);
-  background: var(--spa-surface-2);
+  border: 2px solid var(--spa-badge-border, var(--spa-border));
+  background: var(--spa-badge-bg, var(--spa-surface-2));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -473,23 +537,39 @@
 }
 
 .spa-game-card[data-game-badge="mahjong"] .spa-game-icon {
+  --spa-badge-bg: #5b5e3c;
+  --spa-badge-border: #2e3020;
   background: #5b5e3c;
+  background: var(--spa-badge-bg, #5b5e3c);
   border-color: #2e3020;
+  border-color: var(--spa-badge-border, #2e3020);
 }
 
 .spa-game-card[data-game-badge="2048"] .spa-game-icon {
+  --spa-badge-bg: #b5792a;
+  --spa-badge-border: #5e3b0d;
   background: #b5792a;
+  background: var(--spa-badge-bg, #b5792a);
   border-color: #5e3b0d;
+  border-color: var(--spa-badge-border, #5e3b0d);
 }
 
 .spa-game-card[data-game-badge="minesweeper"] .spa-game-icon {
+  --spa-badge-bg: #3e5567;
+  --spa-badge-border: #22313c;
   background: #3e5567;
+  background: var(--spa-badge-bg, #3e5567);
   border-color: #22313c;
+  border-color: var(--spa-badge-border, #22313c);
 }
 
 .spa-game-card[data-game-badge="freecell"] .spa-game-icon {
+  --spa-badge-bg: #6d1728;
+  --spa-badge-border: #3d0b15;
   background: #6d1728;
+  background: var(--spa-badge-bg, #6d1728);
   border-color: #3d0b15;
+  border-color: var(--spa-badge-border, #3d0b15);
 }
 
 .spa-game-meta {

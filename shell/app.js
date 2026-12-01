@@ -5,11 +5,20 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.6.2';
+export const APP_VERSION = '0.7.0';
 
-// Keep the icon module on the same hot-reload cache-busting cycle as app.js.
+// Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
 const { iconSvg, renderGameBadgeSvg } = await import(new URL(`./icons.js${shellQuery}`, import.meta.url).href);
+const {
+  HOST_THEME_VAR_KEYS,
+  getThemeModeMeta,
+  nextThemePreference,
+  readHostTavernTheme,
+  resolveOsThemeMode,
+  themeButtonLabel,
+} = await import(new URL(`./theme.js${shellQuery}`, import.meta.url).href);
+const { createLobbyController } = await import(new URL(`./lobby.js${shellQuery}`, import.meta.url).href);
 
 const REPO_SLUG = 'catmi1/st-catcart';
 const GITHUB_API_MANIFEST_URL = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=main`;
@@ -44,382 +53,6 @@ function escapeHtml(str) {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&#39;');
-}
-
-function parseCssColor(raw) {
-  if (!raw || typeof raw !== 'string') return null;
-  const s = raw.trim();
-  if (!s || s === 'transparent') return null;
-  const rgbMatch = s.match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
-  if (rgbMatch) {
-    const r = Math.min(255, Math.max(0, Math.round(Number(rgbMatch[1]))));
-    const g = Math.min(255, Math.max(0, Math.round(Number(rgbMatch[2]))));
-    const b = Math.min(255, Math.max(0, Math.round(Number(rgbMatch[3]))));
-    let a = 1;
-    if (rgbMatch[4] !== undefined) {
-      a = rgbMatch[4].endsWith('%') ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
-    }
-    if (!Number.isFinite(a) || a <= 0.02) return null;
-    return { r, g, b, a: Math.min(1, Math.max(0, a)) };
-  }
-  const hexMatch = s.match(/^#([0-9a-f]{3,8})$/i);
-  if (hexMatch) {
-    const h = hexMatch[1];
-    if (h.length === 3 || h.length === 4) {
-      const a = h.length === 4 ? parseInt(h[3] + h[3], 16) / 255 : 1;
-      if (a <= 0.02) return null;
-      return {
-        r: parseInt(h[0] + h[0], 16),
-        g: parseInt(h[1] + h[1], 16),
-        b: parseInt(h[2] + h[2], 16),
-        a,
-      };
-    }
-    if (h.length === 6 || h.length === 8) {
-      const a = h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1;
-      if (a <= 0.02) return null;
-      return {
-        r: parseInt(h.slice(0, 2), 16),
-        g: parseInt(h.slice(2, 4), 16),
-        b: parseInt(h.slice(4, 6), 16),
-        a,
-      };
-    }
-  }
-  return null;
-}
-
-function mixRgb(a, b, ratio) {
-  const t = Math.min(1, Math.max(0, ratio));
-  return {
-    r: Math.round(a.r * (1 - t) + b.r * t),
-    g: Math.round(a.g * (1 - t) + b.g * t),
-    b: Math.round(a.b * (1 - t) + b.b * t),
-  };
-}
-
-function rgbStr(c, alpha = 1) {
-  return alpha >= 0.999 ? `rgb(${c.r}, ${c.g}, ${c.b})` : `rgba(${c.r}, ${c.g}, ${c.b}, ${alpha})`;
-}
-
-function rgbLuminance(c) {
-  return (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 255;
-}
-
-function srgbChannelToLinear(v) {
-  const s = v / 255;
-  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-}
-
-function wcagLuminance(c) {
-  return (
-    0.2126 * srgbChannelToLinear(c.r) +
-    0.7152 * srgbChannelToLinear(c.g) +
-    0.0722 * srgbChannelToLinear(c.b)
-  );
-}
-
-function contrastRatio(a, b) {
-  const la = wcagLuminance(a);
-  const lb = wcagLuminance(b);
-  const hi = Math.max(la, lb);
-  const lo = Math.min(la, lb);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-const ACCENT_WHITE = { r: 255, g: 255, b: 255 };
-const ACCENT_INK = { r: 19, g: 19, b: 22 };
-const ACCENT_BLACK = { r: 0, g: 0, b: 0 };
-
-/** Pick the WCAG-safest text colour for a host-derived accent background. */
-function pickReadableAccent(base) {
-  const whiteContrast = contrastRatio(ACCENT_WHITE, base);
-  const inkContrast = contrastRatio(ACCENT_INK, base);
-  const useWhite = whiteContrast >= inkContrast;
-  const fg = useWhite ? ACCENT_WHITE : ACCENT_INK;
-  const shiftToward = useWhite ? ACCENT_BLACK : ACCENT_WHITE;
-  let bg = base;
-  if (contrastRatio(fg, bg) < 4.5) {
-    for (let t = 0.03; t <= 0.93; t += 0.03) {
-      bg = mixRgb(base, shiftToward, t);
-      if (contrastRatio(fg, bg) >= 4.5) break;
-    }
-  }
-  return { bg, fg };
-}
-
-/** Nudge a tint toward white (dark shells) or ink (light shells) until readable. */
-function shiftColorUntilContrast(color, bg, direction, minRatio) {
-  let candidate = color;
-  if (contrastRatio(candidate, bg) >= minRatio) return candidate;
-  for (let t = 0.06; t <= 0.94; t += 0.06) {
-    candidate = mixRgb(color, direction, t);
-    if (contrastRatio(candidate, bg) >= minRatio) return candidate;
-  }
-  return candidate;
-}
-
-const HOST_THEME_VAR_KEYS = [
-  '--spa-bg',
-  '--spa-surface',
-  '--spa-surface-2',
-  '--spa-border',
-  '--spa-border-muted',
-  '--spa-divider',
-  '--spa-river-bg',
-  '--spa-river-border',
-  '--spa-text',
-  '--spa-muted',
-  '--spa-accent',
-  '--spa-accent-fg',
-  '--spa-accent-border',
-  '--spa-shadow-accent',
-  '--spa-gold',
-  '--spa-call-bg',
-  '--spa-call-border',
-  '--spa-fab-bg',
-  '--spa-fab-border',
-  '--spa-fab-fg',
-];
-
-/**
- * Derive a clean, solid cartridge palette from the host Tavern skin.
- * Background/message tints and the SmartTheme quote/emphasis/border colours
- * are sampled together so Tavern-follow mode carries the host's real palette
- * into the shell, its buttons and the floating launcher.
- */
-function readHostTavernTheme() {
-  if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function' || typeof document === 'undefined') {
-    return null;
-  }
-  try {
-    const docStyle = document.documentElement ? window.getComputedStyle(document.documentElement) : null;
-    const bodyStyle = document.body ? window.getComputedStyle(document.body) : null;
-    const readVar = (name) =>
-      (bodyStyle?.getPropertyValue?.(name) || docStyle?.getPropertyValue?.(name) || '').trim();
-
-    const bodyBg = parseCssColor(bodyStyle?.backgroundColor) || parseCssColor(docStyle?.backgroundColor);
-    const smartBg = parseCssColor(readVar('--SmartThemeBlurTintColor'));
-    const chatBg = parseCssColor(readVar('--SmartThemeChatTintColor'));
-    const botMesBg = parseCssColor(readVar('--SmartThemeBotMesBlurTintColor'));
-    const userMesBg = parseCssColor(readVar('--SmartThemeUserMesBlurTintColor'));
-    const mesBg = botMesBg || userMesBg;
-    const smartBorder = parseCssColor(readVar('--SmartThemeBorderColor'));
-    const quoteColor = parseCssColor(readVar('--SmartThemeQuoteColor'));
-    const emColor = parseCssColor(readVar('--SmartThemeEmColor'));
-    // The quote/accent colour is the strongest host identity cue. Fall back to
-    // emphasis, then to the SmartTheme border when the skin omits quote colour.
-    const hostTint = quoteColor || emColor || smartBorder;
-    const bodyText = parseCssColor(readVar('--SmartThemeBodyColor')) || parseCssColor(bodyStyle?.color);
-
-    if (!bodyBg && !smartBg && !chatBg && !bodyText && !hostTint) return null;
-
-    const baseDark = { r: 19, g: 19, b: 22 };
-    const baseLight = { r: 220, g: 217, b: 206 };
-    const white = { r: 255, g: 255, b: 255 };
-    const inkLight = { r: 32, g: 35, b: 28 };
-    const inkDark = { r: 244, g: 239, b: 228 };
-    const gold = { r: 229, g: 185, b: 92 };
-
-    let isLight = false;
-    if (bodyBg) {
-      isLight = rgbLuminance(bodyBg) > 0.52;
-    } else if (smartBg && smartBg.a >= 0.5) {
-      isLight = rgbLuminance(smartBg) > 0.52;
-    } else if (chatBg && chatBg.a >= 0.5) {
-      isLight = rgbLuminance(chatBg) > 0.52;
-    } else if (bodyText) {
-      isLight = rgbLuminance(bodyText) < 0.45;
-    }
-
-    // Resolve the real page backdrop first: a translucent body colour is
-    // composited onto the neutral cartridge base but keeps its own hue.
-    const opaqueBodyBg = bodyBg
-      ? (bodyBg.a >= 0.999
-        ? bodyBg
-        : mixRgb(isLight ? baseLight : baseDark, bodyBg, Math.min(1, Math.max(0.8, bodyBg.a))))
-      : null;
-
-    // Keep the Tavern tint instead of diluting it toward black/grey: composite
-    // the tint onto the real body backdrop with a high visual weight, so the
-    // host's purple/blue/warm cast survives in --spa-bg.
-    const rawBg = smartBg || chatBg;
-    let solidBg;
-    if (rawBg) {
-      solidBg = mixRgb(opaqueBodyBg || (isLight ? baseLight : baseDark), rawBg, Math.min(1, Math.max(0.84, rawBg.a ?? 1)));
-    } else if (opaqueBodyBg) {
-      solidBg = opaqueBodyBg;
-    } else {
-      solidBg = isLight ? baseLight : baseDark;
-    }
-
-    // A strong host tint can flip the effective mode even when the page body
-    // colour is still the neutral default.
-    isLight = rgbLuminance(solidBg) > 0.52;
-
-    const midTint = mesBg || chatBg;
-    let surface;
-    if (midTint) {
-      surface = mixRgb(solidBg, midTint, Math.min(0.85, Math.max(0.3, midTint.a ?? 1)));
-    } else {
-      surface = isLight ? mixRgb(solidBg, white, 0.40) : mixRgb(solidBg, white, 0.075);
-    }
-    if (surface.r === solidBg.r && surface.g === solidBg.g && surface.b === solidBg.b) {
-      surface = isLight ? mixRgb(solidBg, white, 0.40) : mixRgb(solidBg, white, 0.10);
-    }
-
-    // Light: surface is brighter, surface-2 is darker. Dark: both surfaces are
-    // marginally lighter than the shell so hard 2px borders and drop shadows
-    // retain a readable edge.
-    let surface2 = isLight
-      ? mixRgb(surface, { r: 73, g: 75, b: 69 }, 0.14)
-      : mixRgb(surface, white, 0.115);
-
-    // Even a low-saturation host backdrop (e.g. #28282c) should pick up the
-    // Tavern identity from the quote/border tint. Keep the shell calm and let
-    // cards/buttons carry progressively more of the accent.
-    if (hostTint) {
-      solidBg = mixRgb(solidBg, hostTint, 0.10);
-      surface = mixRgb(surface, hostTint, 0.18);
-      surface2 = mixRgb(surface2, hostTint, 0.24);
-    }
-    isLight = rgbLuminance(solidBg) > 0.52;
-
-    // Guarantee three visually separable layers after tinting: the shell stays
-    // darkest (dark) / lightest (light), cards step up, nested cards step up
-    // once more in dark mode and down once in light mode.
-    const liftTo = (color, target, direction) => {
-      let candidate = color;
-      if (rgbLuminance(candidate) >= target) return candidate;
-      for (let i = 0; i < 24; i += 1) {
-        candidate = mixRgb(candidate, direction, 0.08);
-        if (rgbLuminance(candidate) >= target) break;
-      }
-      return candidate;
-    };
-    const lowerTo = (color, target, direction) => {
-      let candidate = color;
-      if (rgbLuminance(candidate) <= target) return candidate;
-      for (let i = 0; i < 24; i += 1) {
-        candidate = mixRgb(candidate, direction, 0.08);
-        if (rgbLuminance(candidate) <= target) break;
-      }
-      return candidate;
-    };
-    if (isLight) {
-      surface = liftTo(surface, rgbLuminance(solidBg) + 0.035, white);
-      surface2 = lowerTo(surface2, rgbLuminance(surface) - 0.035, { r: 73, g: 75, b: 69 });
-    } else {
-      surface = liftTo(surface, rgbLuminance(solidBg) + 0.028, white);
-      surface2 = liftTo(surface2, rgbLuminance(surface) + 0.028, white);
-    }
-
-    const paletteText = isLight ? inkLight : inkDark;
-    let textColor = paletteText;
-    if (bodyText && contrastRatio(bodyText, solidBg) >= 4.5 && contrastRatio(bodyText, surface2) >= 4.5) {
-      textColor = bodyText;
-    }
-
-    const mutedBgs = [solidBg, surface, surface2];
-    let mutedColor = textColor;
-    for (let t = isLight ? 0.32 : 0.38; t >= 0; t -= 0.03) {
-      const candidate = mixRgb(textColor, solidBg, t);
-      if (mutedBgs.every((bg) => contrastRatio(candidate, bg) >= 4.5)) {
-        mutedColor = candidate;
-        break;
-      }
-    }
-
-    // The host border colour is the real Tavern edge: composite it at high
-    // weight into an opaque cartridge border, then only nudge it toward the
-    // text colour when it is nearly invisible against the shell.
-    let borderColor;
-    if (smartBorder) {
-      borderColor = mixRgb(solidBg, smartBorder, Math.min(1, Math.max(0.8, smartBorder.a ?? 1)));
-      if (contrastRatio(borderColor, solidBg) < 1.45) {
-        for (let t = 0.12; t <= 1; t += 0.04) {
-          const candidate = mixRgb(borderColor, textColor, t);
-          if (contrastRatio(candidate, solidBg) >= 1.45) {
-            borderColor = candidate;
-            break;
-          }
-        }
-      }
-    } else {
-      borderColor = mixRgb(textColor, solidBg, isLight ? 0.28 : 0.70);
-    }
-
-    // Host quote/emphasis/border drives the cartridge button colour itself.
-    // Choose the text side with the better WCAG contrast, then gently adjust
-    // the accent background if it still misses the 4.5:1 target.
-    let accentPalette = null;
-    if (hostTint) {
-      const accentBase = hostTint.a >= 0.999
-        ? hostTint
-        : mixRgb(solidBg, hostTint, Math.min(1, Math.max(0.85, hostTint.a)));
-      accentPalette = pickReadableAccent(accentBase);
-    }
-
-    const borderMuted = mixRgb(borderColor, solidBg, 0.42);
-    const dividerBase = accentPalette
-      ? mixRgb(borderColor, accentPalette.bg, isLight ? 0.36 : 0.48)
-      : mixRgb(borderColor, solidBg, isLight ? 0.18 : 0.22);
-    const riverBg = mixRgb(solidBg, surface, 0.35);
-    const riverBorder = mixRgb(borderColor, solidBg, 0.35);
-
-    let goldColor = gold;
-    let fabBorder = isLight ? surface : mixRgb(gold, borderColor, 0.35);
-    let fabFg = isLight ? borderColor : goldColor;
-    if (hostTint) {
-      // Contrast must be measured against the actually painted tint; a
-      // translucent host colour would otherwise overstate its readability.
-      const solidTint = hostTint.a < 1 ? mixRgb(solidBg, hostTint, hostTint.a) : hostTint;
-      const readableGold = shiftColorUntilContrast(
-        solidTint,
-        surface2,
-        isLight ? ACCENT_INK : ACCENT_WHITE,
-        4.5,
-      );
-      goldColor = readableGold;
-      fabBorder = isLight ? mixRgb(hostTint, ACCENT_BLACK, 0.22) : hostTint;
-      fabFg = shiftColorUntilContrast(
-        accentPalette?.bg || solidTint,
-        surface,
-        isLight ? ACCENT_INK : ACCENT_WHITE,
-        3,
-      );
-    }
-
-    const vars = {
-      '--spa-bg': rgbStr(solidBg, 1),
-      '--spa-surface': rgbStr(surface, 1),
-      '--spa-surface-2': rgbStr(surface2, 1),
-      '--spa-border': rgbStr(borderColor, 1),
-      '--spa-border-muted': rgbStr(borderMuted, 1),
-      '--spa-divider': rgbStr(dividerBase, 1),
-      '--spa-river-bg': rgbStr(riverBg, 1),
-      '--spa-river-border': rgbStr(riverBorder, 1),
-      '--spa-text': rgbStr(textColor, 1),
-      '--spa-muted': rgbStr(mutedColor, 1),
-      '--spa-gold': rgbStr(goldColor, 1),
-      '--spa-fab-bg': rgbStr(surface, 1),
-      '--spa-fab-border': rgbStr(fabBorder, 1),
-      '--spa-fab-fg': rgbStr(fabFg, 1),
-    };
-    if (accentPalette) {
-      const accentBorder = mixRgb(accentPalette.bg, ACCENT_BLACK, 0.46);
-      vars['--spa-accent'] = rgbStr(accentPalette.bg, 1);
-      vars['--spa-accent-fg'] = rgbStr(accentPalette.fg, 1);
-      vars['--spa-accent-border'] = rgbStr(accentBorder, 1);
-      vars['--spa-shadow-accent'] = `0 2px 0 ${rgbStr(mixRgb(accentPalette.bg, ACCENT_BLACK, 0.55), 1)}`;
-      vars['--spa-call-bg'] = rgbStr(accentPalette.bg, isLight ? 0.12 : 0.22);
-      vars['--spa-call-border'] = rgbStr(accentPalette.bg, isLight ? 0.50 : 0.62);
-    }
-
-    return { mode: isLight ? 'light' : 'dark', vars };
-  } catch (_) {
-    return null;
-  }
 }
 
 export function mount(host) {
@@ -531,7 +164,7 @@ export function mount(host) {
             <span class="spa-ver">v${localVersion}</span>
           </div>
           <div class="spa-header-right">
-            <button type="button" class="spa-icon-btn spa-header-theme-btn" data-shell-act="cycle-theme" aria-label="切换白天黑夜模式"></button>
+            <button type="button" class="spa-icon-btn spa-header-theme-btn" data-shell-act="cycle-theme" aria-label="切换外观模式" title="切换外观模式"></button>
             <button type="button" class="spa-icon-btn" data-shell-act="mute" aria-label="音效开关"></button>
             <button type="button" class="spa-icon-btn spa-settings-btn" data-shell-act="data" aria-label="存档与设置">${iconSvg('settings', { size: 15, strokeWidth: 2.2, className: 'spa-gear-icon' })}<span class="spa-update-dot" hidden aria-hidden="true"></span></button>
             <button type="button" class="spa-icon-btn" data-shell-act="close" aria-label="收起返回聊天">${iconSvg('close', { size: 15, strokeWidth: 2.2 })}</button>
@@ -569,22 +202,14 @@ export function mount(host) {
 
   function updateThemeIcon() {
     if (!themeBtn) return;
-    const isLight = resolveThemeMode() === 'light';
-    const label = isLight ? '切换黑夜模式' : '切换白天模式';
-    themeBtn.innerHTML = iconSvg(isLight ? 'moon' : 'sun', { size: 15, strokeWidth: 2.1 });
+    const pref = storage.getPrefs().theme || 'tavern';
+    const meta = getThemeModeMeta(pref);
+    const label = themeButtonLabel(pref);
+    themeBtn.innerHTML = iconSvg(meta.icon, { size: 15, strokeWidth: 2.1 });
     themeBtn.title = label;
     themeBtn.ariaLabel = label;
     themeBtn.setAttribute?.('aria-label', label);
     themeBtn.setAttribute?.('title', label);
-  }
-
-  function resolveOsThemeMode() {
-    try {
-      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-        return window.matchMedia('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark';
-      }
-    } catch (_) {}
-    return 'dark';
   }
 
   function removeHostThemeVar(key) {
@@ -673,6 +298,17 @@ export function mount(host) {
       renderDataDrawer();
     }
     syncStSettingsPanel();
+    return theme;
+  }
+
+  /** Header quick-switch: Tavern → system → dark → light → Tavern. */
+  function cycleThemePreference({ announce = true } = {}) {
+    const current = storage.getPrefs().theme || 'tavern';
+    const next = nextThemePreference(current);
+    setThemePreference(next);
+    const meta = getThemeModeMeta(next);
+    if (announce) showToast(meta.toast, 'info');
+    return next;
   }
 
   function applyFabVisibility() {
@@ -766,7 +402,6 @@ export function mount(host) {
     sound.setMuted(prefs.muted);
     updateMuteIcon();
     applyThemeMode();
-    updateThemeIcon();
     applyFabPosition();
     applyFabVisibility();
     applyLandscapeMode();
@@ -972,68 +607,26 @@ export function mount(host) {
     }
   }
 
+  const lobbyController = createLobbyController({
+    bodyEl,
+    catalog: GAME_CATALOG,
+    storage,
+    renderBadgeSvg: renderGameBadgeSvg,
+    iconSvg,
+    escapeHtml,
+    showToast,
+  });
+
   function renderLobby() {
     unmountActiveGame();
     titleEl.textContent = '猫窝卡带';
     backBtn.hidden = true;
     drawerEl.hidden = true;
-
-    const visibleGames = GAME_CATALOG.filter((item) => !item.hidden);
-    const readyGames = visibleGames.filter((item) => item.status === 'ready' && item.module);
-    const plannedGames = visibleGames.filter((item) => !(item.status === 'ready' && item.module));
-
-    const cards = readyGames.map((item, idx) => {
-      const hasSave = storage.hasGameSave(item.id);
-      return `
-        <button type="button" class="spa-game-card spa-game-ready" data-launch-game="${escapeHtml(item.id)}" data-game-badge="${escapeHtml(item.id)}">
-          <span class="spa-cart-lip" aria-hidden="true">
-            <span class="spa-cart-grips"><span></span><span></span><span></span></span>
-            <span class="spa-cart-code">CAT-0${idx + 1}</span>
-          </span>
-          <span class="spa-cart-main">
-            <span class="spa-game-icon" aria-hidden="true">${renderGameBadgeSvg(item.id, { size: 30 })}</span>
-            <span class="spa-game-meta">
-              <span class="spa-game-name">
-                <span>${escapeHtml(item.name)}</span>
-                <span class="spa-pill spa-pill-ready">${hasSave ? '继续游玩' : '可玩'}</span>
-              </span>
-              <span class="spa-game-sub">${escapeHtml(item.subtitle)}</span>
-            </span>
-            <span class="spa-cart-paw-wm" aria-hidden="true">${iconSvg('paw', { size: 18 })}</span>
-          </span>
-        </button>
-      `;
-    }).join('');
-
-    const plannedCards = plannedGames.map((item) => `
-      <button type="button" class="spa-plan-item" data-launch-game="${escapeHtml(item.id)}" disabled>
-        <span class="spa-plan-name">${escapeHtml(item.name)}</span>
-        <span class="spa-pill">${escapeHtml(item.phase)}</span>
-      </button>
-    `).join('');
-
-    bodyEl.innerHTML = `
-      <div class="spa-lobby">
-        <div class="spa-lobby-section">
-          <div class="spa-lobby-section-label">${iconSvg('paw', { size: 13 })}<span>卡带库 · CATCART</span><span class="spa-lobby-count">${readyGames.length} 款可插卡</span></div>
-          <div class="spa-game-list">${cards}</div>
-        </div>
-        ${plannedGames.length ? `
-          <div class="spa-planned-section">
-            <div class="spa-lobby-section-label"><span>待上架空卡槽</span><span class="spa-lobby-count">${plannedGames.length} 款规划中</span></div>
-            <div class="spa-planned-list">${plannedCards}</div>
-          </div>
-        ` : ''}
-        <div class="spa-lobby-footer">
-          ${iconSvg('paw', { size: 12 })}
-          <span>纯单机本地运行 · 随关随走，进度自动存盘</span>
-          ${iconSvg('paw', { size: 12 })}
-        </div>
-      </div>
-    `;
+    lobbyController.render();
   }
 
   function launchGame(gameId) {
+    lobbyController.cancelDrag();
     const entry = getGameEntry(gameId);
     if (!entry || !entry.module) {
       showToast('该游戏将在后续阶段接入', 'info');
@@ -1156,6 +749,7 @@ export function mount(host) {
 
   function closeArcade() {
     if (!isOpen) return;
+    lobbyController.cancelDrag();
     if (activeGameId) {
       addSuspendLock('modal_closed');
     } else {
@@ -1688,6 +1282,7 @@ export function mount(host) {
       updateMuteIcon();
       if (!nextMuted) sound.play('tap');
     } else if (act === 'data') {
+      lobbyController.cancelDrag();
       sound.play('tap');
       if (drawerEl.hidden) {
         renderDataDrawer();
@@ -1708,7 +1303,7 @@ export function mount(host) {
       setThemePreference(actBtn.dataset.themeVal);
     } else if (act === 'cycle-theme') {
       sound.play('tap');
-      setThemePreference(resolveThemeMode() === 'light' ? 'dark' : 'light');
+      cycleThemePreference();
     } else if (act === 'check-update') {
       sound.play('tap');
       checkExtensionUpdate({ silent: false });
@@ -1793,6 +1388,7 @@ export function mount(host) {
   });
 
   onDom(window, 'blur', () => {
+    lobbyController.cancelDrag();
     if (activeInstance && typeof activeInstance.flush === 'function') {
       try {
         activeInstance.flush();
@@ -1955,7 +1551,6 @@ export function mount(host) {
 
   updateMuteIcon();
   applyThemeMode();
-  updateThemeIcon();
   const colorSchemeMql =
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(prefers-color-scheme: light)')
@@ -2036,6 +1631,9 @@ export function mount(host) {
       }
       clearFabIdleTimer();
       try {
+        lobbyController.destroy();
+      } catch (_) {}
+      try {
         unmountActiveGame();
       } catch (_) {}
       try {
@@ -2095,6 +1693,10 @@ export function mount(host) {
     getActiveGameId: () => activeGameId,
     getExternalLocks: () => [...suspendLocks],
     getThemeMode: () => rootEl.dataset?.theme || 'dark',
+    getThemePref: () => storage.getPrefs().theme || 'tavern',
+    setThemePreference,
+    cycleThemePreference,
+    getLobbyDragState: () => lobbyController.getDragState(),
     checkExtensionUpdate,
     performHotUpdate,
     getUpdateState: () => ({ ...updateState }),

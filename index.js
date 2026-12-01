@@ -74,6 +74,11 @@ function reloadStylesheet(bust) {
   ensureStylesheet('./games/2048/styles/2048.css', bust);
   ensureStylesheet('./games/minesweeper/styles/minesweeper.css', bust);
   ensureStylesheet('./games/freecell/styles/freecell.css', bust);
+  ensureStylesheet('./games/sudoku/styles/sudoku.css', bust);
+  ensureStylesheet('./games/spider/styles/spider.css', bust);
+  ensureStylesheet('./games/tetris/styles/tetris.css', bust);
+  ensureStylesheet('./games/watersort/styles/watersort.css', bust);
+  ensureStylesheet('./games/snake/styles/snake.css', bust);
 }
 
 function teardownCurrent() {
@@ -100,7 +105,7 @@ async function mountVersion(bust) {
 
   const { GAME_CATALOG, getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.6.2';
+  let manifestVersion = appMod.APP_VERSION || '0.7.0';
   try {
     const resp = await fetch(new URL(`./manifest.json${suffix}`, baseUrl).href, { cache: 'no-store' });
     if (resp.ok) {

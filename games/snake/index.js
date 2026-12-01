@@ -1,0 +1,889 @@
+/**
+ * Snake controller: persistence, direction queue input, continuous swipe
+ * gestures, foldable thumb D-pad, auto-pause lifecycle and sound mapping.
+ *
+ * The import.meta.url query string is propagated to engine/ui so hot reload
+ * busts all three Snake files together.
+ */
+
+const query = new URL(import.meta.url).search;
+const {
+  createInitialSnakeState,
+  dispatchSnakeCommand,
+  isValidSnakeState,
+} = await import(new URL(`./engine.js${query}`, import.meta.url).href);
+const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
+
+export const SWIPE_THRESHOLD_PX = 18;
+export const MODE_CONFIRM_MS = 3000;
+export const SCORE_FLASH_MS = 620;
+export const DPAD_CLICK_DEDUPE_MS = 600;
+
+function isEditableTarget(target) {
+  if (!target) return false;
+  const tag = String(target.tagName || '').toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (target.isContentEditable === true) return true;
+  if (typeof target.getAttribute === 'function') {
+    const attr = target.getAttribute('contenteditable');
+    if (attr === '' || attr === 'true' || attr === 'plaintext-only') return true;
+  }
+  return false;
+}
+
+function isButtonTarget(target) {
+  if (!target) return false;
+  const tag = String(target.tagName || '').toUpperCase();
+  return tag === 'BUTTON' || tag === 'A' || tag === 'INPUT';
+}
+
+function closestFrom(target, selector) {
+  if (!target) return null;
+  if (typeof target.closest === 'function') {
+    const found = target.closest(selector);
+    if (found) return found;
+  }
+  if (target.dataset) {
+    if (selector === '[data-act]' && target.dataset.act !== undefined) return target;
+    if (selector === '[data-mode]' && target.dataset.mode !== undefined) return target;
+    if (selector === '[data-dir]' && target.dataset.dir !== undefined) return target;
+  }
+  return null;
+}
+
+export function resolveSwipeDirection(dx, dy, threshold = SWIPE_THRESHOLD_PX) {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
+  if (dx === 0 && dy === 0) return null;
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < threshold) return null;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? 'right' : 'left';
+  return dy > 0 ? 'down' : 'up';
+}
+
+function cloneState(state) {
+  return JSON.parse(JSON.stringify(state));
+}
+
+export const snakeGame = {
+  id: 'snake',
+  name: '贪吃蛇',
+  icon: '🐍',
+  subtitle: '拐点缓冲防反杀 · 经典撞墙/穿墙双模式 · 限时金果',
+  engineModuleUrl: new URL(`./engine.js${query}`, import.meta.url).href,
+  validateState: isValidSnakeState,
+
+  mount(ctx) {
+    let saved = null;
+    try {
+      saved = ctx.storage.getGameData('snake');
+    } catch (_) {
+      saved = null;
+    }
+
+    let state;
+    let rewroteLoadedSave = false;
+    if (saved !== null && saved !== undefined) {
+      if (isValidSnakeState(saved)) {
+        state = saved;
+        // Leaving a run active across a tab/game switch must not resume behind
+        // the player's back. Rehydrate as paused and let them continue.
+        if (state.status === 'playing') {
+          const paused = dispatchSnakeCommand(state, { type: 'PAUSE' });
+          if (paused.state.status === 'paused') {
+            state = paused.state;
+            rewroteLoadedSave = true;
+          }
+        }
+      } else {
+        let backedUp = false;
+        try {
+          backedUp = Boolean(ctx.storage.backupCrashSnapshot?.('snake:invalid_save'));
+        } catch (_) {
+          backedUp = false;
+        }
+        ctx.toast?.(
+          backedUp
+            ? '检测到损坏的贪吃蛇存档，已自动备份并开启新局'
+            : '检测到损坏的贪吃蛇存档，已开启新局（备份失败）',
+          'warning',
+        );
+        state = createInitialSnakeState({ seed: Date.now() });
+        try {
+          ctx.storage.setGameData('snake', state, { immediate: true });
+        } catch (_) {}
+      }
+    } else {
+      state = createInitialSnakeState();
+      try {
+        ctx.storage.setGameData('snake', state);
+      } catch (_) {}
+    }
+
+    let disposed = false;
+    let tickTimer = null;
+    let gesture = null;
+    let modeArmed = null;
+    let scoreFlash = null;
+    let lastDpadPointerAt = 0;
+    const uiTimeouts = new Set();
+    const bound = [];
+
+    const root = document.createElement('div');
+    root.className = 'spa-sn';
+    ctx.container.innerHTML = '';
+    ctx.container.appendChild(root);
+
+    try {
+      ctx.setHeaderTitle?.('贪吃蛇');
+    } catch (_) {
+      /* optional shell capability */
+    }
+
+    function playSound(kind) {
+      try {
+        ctx.sound?.play?.(kind);
+      } catch (_) {}
+    }
+
+    function toast(message, kind = 'info') {
+      try {
+        ctx.toast?.(message, kind);
+      } catch (_) {}
+    }
+
+    function persist(immediate = false) {
+      try {
+        ctx.storage.setGameData('snake', state, { immediate });
+      } catch (_) {}
+    }
+
+    function later(fn, delay) {
+      const id = setTimeout(() => {
+        uiTimeouts.delete(id);
+        if (!disposed) fn();
+      }, delay);
+      uiTimeouts.add(id);
+      return id;
+    }
+
+    function clearLater(id) {
+      if (id === null || id === undefined) return;
+      clearTimeout(id);
+      uiTimeouts.delete(id);
+    }
+
+    /* ---------------------------------------------------------- timers */
+    function cancelScheduled(handle) {
+      if (!handle) return;
+      try {
+        if (handle.kind === 'scheduler') {
+          ctx.scheduler?.cancel?.(handle.id);
+        } else {
+          clearTimeout(handle.id);
+        }
+      } catch (_) {}
+    }
+
+    function clearTick() {
+      if (tickTimer !== null) {
+        cancelScheduled(tickTimer);
+        tickTimer = null;
+      }
+    }
+
+    function scheduleTick() {
+      clearTick();
+      if (disposed || state.status !== 'playing') return;
+      const delay = Math.max(16, Math.round(Number(state.tickMs) || 185));
+      const run = () => {
+        tickTimer = null;
+        if (disposed || state.status !== 'playing') return;
+        const result = dispatchSnakeCommand(state, { type: 'TICK' });
+        state = result.state;
+        handleEvents(result.events);
+        const terminal = state.status === 'lost' || state.status === 'won';
+        const scored = result.events.some((event) => event.type === 'ATE_FOOD');
+        // Lock in new high scores immediately; ordinary steps stay debounced.
+        persist(terminal || scored);
+        render();
+        if (state.status === 'playing') scheduleTick();
+      };
+      if (ctx.scheduler && typeof ctx.scheduler.schedule === 'function') {
+        tickTimer = {
+          kind: 'scheduler',
+          id: ctx.scheduler.schedule(run, delay, 'snake-tick'),
+        };
+      } else {
+        tickTimer = { kind: 'timeout', id: setTimeout(run, delay) };
+      }
+    }
+
+    /* ----------------------------------------------------------- flash */
+    let scoreFlashTimer = null;
+
+    function clearScoreFlashTimer() {
+      if (scoreFlashTimer !== null) {
+        clearLater(scoreFlashTimer);
+        scoreFlashTimer = null;
+      }
+    }
+
+    function flashScore(value, kind) {
+      scoreFlash = { value, kind };
+      clearScoreFlashTimer();
+      scoreFlashTimer = later(() => {
+        scoreFlashTimer = null;
+        scoreFlash = null;
+        render();
+      }, SCORE_FLASH_MS);
+    }
+
+    /* ------------------------------------------------------ mode confirm */
+    let modeTimer = null;
+    function clearModeArm() {
+      modeArmed = null;
+      if (modeTimer !== null) {
+        clearLater(modeTimer);
+        modeTimer = null;
+      }
+    }
+
+    function armMode(mode) {
+      clearModeArm();
+      modeArmed = mode;
+      modeTimer = later(() => {
+        modeTimer = null;
+        modeArmed = null;
+        render();
+      }, MODE_CONFIRM_MS);
+    }
+
+    /* ------------------------------------------------------------ events */
+    function handleEvents(events) {
+      let turnSoundPlayed = false;
+      for (const event of events) {
+        switch (event.type) {
+          case 'TURN_QUEUED':
+          case 'STARTED':
+            if (!turnSoundPlayed) {
+              playSound('sn_turn');
+              turnSoundPlayed = true;
+            }
+            break;
+          case 'ATE_FOOD':
+            playSound(event.kind === 'bonus' ? 'sn_bonus' : 'sn_eat');
+            flashScore(event.value, event.kind);
+            break;
+          case 'GAME_OVER':
+            playSound('sn_gameover');
+            break;
+          case 'WON':
+            playSound('sn_win');
+            toast(`完美通关！吃满全盘 ${state.score} 分`, 'success');
+            break;
+          case 'NEW_GAME':
+            clearModeArm();
+            break;
+          default:
+            break;
+        }
+      }
+    }
+
+    /* ----------------------------------------------------------- render */
+    function render() {
+      root.innerHTML = ui.renderMarkup(state, { scoreFlash, modeArmed });
+    }
+
+    function runCommand(command, { persistMode = 'debounced', renderNow = true } = {}) {
+      const result = dispatchSnakeCommand(state, command);
+      state = result.state;
+      handleEvents(result.events);
+      if (persistMode === 'immediate') persist(true);
+      else if (persistMode === 'debounced') persist(false);
+      if (renderNow) render();
+      return result;
+    }
+
+    /* --------------------------------------------------------- controls */
+    function clearModeForInput() {
+      if (modeArmed !== null) {
+        clearModeArm();
+      }
+    }
+
+    function startGame() {
+      if (disposed) return;
+      if (state.status === 'paused') {
+        resumeGame();
+        return;
+      }
+      if (state.status !== 'ready') return;
+      clearModeForInput();
+      runCommand({ type: 'START' }, { persistMode: 'debounced' });
+      scheduleTick();
+    }
+
+    function resumeGame() {
+      if (disposed) return;
+      if (state.status === 'ready') {
+        startGame();
+        return;
+      }
+      if (state.status !== 'paused') return;
+      clearModeForInput();
+      runCommand({ type: 'RESUME' }, { persistMode: 'debounced' });
+      scheduleTick();
+    }
+
+    function pauseGame() {
+      if (disposed) return;
+      if (state.status !== 'playing') {
+        persist(true);
+        render();
+        return;
+      }
+      clearTick();
+      runCommand({ type: 'PAUSE' }, { persistMode: 'immediate' });
+    }
+
+    function togglePause() {
+      if (disposed) return;
+      if (state.status === 'ready') {
+        startGame();
+      } else if (state.status === 'playing') {
+        pauseGame();
+      } else if (state.status === 'paused') {
+        resumeGame();
+      } else {
+        restartGame();
+      }
+    }
+
+    function restartGame(mode = state.mode) {
+      if (disposed) return;
+      clearTick();
+      clearModeArm();
+      clearScoreFlashTimer();
+      scoreFlash = null;
+      runCommand(
+        { type: 'NEW_GAME', mode },
+        { persistMode: 'immediate' },
+      );
+    }
+
+    function turn(direction) {
+      if (disposed || !direction) return;
+      if (state.status === 'lost' || state.status === 'won') return;
+      clearModeForInput();
+
+      let next = state;
+      if (next.status === 'paused') {
+        const resumed = dispatchSnakeCommand(next, { type: 'RESUME' });
+        if (resumed.state.status === 'playing') {
+          next = resumed.state;
+          handleEvents(resumed.events);
+        }
+      }
+      if (next.status === 'ready' || next.status === 'playing') {
+        const result = dispatchSnakeCommand(next, { type: 'TURN', direction });
+        next = result.state;
+        handleEvents(result.events);
+      }
+      state = next;
+      persist(false);
+      render();
+      if (state.status === 'playing' && tickTimer === null) scheduleTick();
+    }
+
+    function requestMode(mode) {
+      if (disposed || !ui.MODE_LABELS[mode]) return;
+      if (state.status === 'playing' || state.status === 'paused') {
+        if (state.mode === mode) {
+          clearModeArm();
+          toast(`当前已经是「${ui.modeLabel(mode)}」`, 'info');
+          render();
+          return;
+        }
+        if (modeArmed !== mode) {
+          armMode(mode);
+          toast(`再点一次「${ui.modeLabel(mode)}」确认切换并新开一局`, 'info');
+          render();
+          return;
+        }
+        clearModeArm();
+        restartGame(mode);
+        toast(`已切换到「${ui.modeLabel(mode)}」，新的一局开始`, 'info');
+        return;
+      }
+
+      if (state.mode === mode && state.status === 'ready') {
+        toast(`当前已经是「${ui.modeLabel(mode)}」`, 'info');
+        return;
+      }
+      clearModeArm();
+      restartGame(mode);
+      toast(`已切换到「${ui.modeLabel(mode)}」`, 'info');
+    }
+
+    function toggleDpad() {
+      runCommand({ type: 'TOGGLE_DPAD' }, { persistMode: 'debounced' });
+    }
+
+    function tapStart() {
+      if (state.status === 'ready') startGame();
+      else if (state.status === 'paused') resumeGame();
+    }
+
+    function pauseInternal() {
+      if (disposed) return;
+      clearTick();
+      clearModeArm();
+      if (gesture) {
+        releaseCapture(gesture.pointerId);
+        gesture = null;
+      }
+      if (state.status === 'playing') {
+        const paused = dispatchSnakeCommand(state, { type: 'PAUSE' });
+        state = paused.state;
+        handleEvents(paused.events);
+      }
+      persist(true);
+      render();
+    }
+
+    /* ------------------------------------------------------------ clicks */
+    function onClick(ev) {
+      if (disposed) return;
+      const target = ev?.target;
+      if (target?.disabled) return;
+
+      const dirBtn = closestFrom(target, '[data-dir]');
+      if (dirBtn) {
+        // Pointer/touch already handled the press. Only keyboard-generated
+        // clicks (detail === 0) use the click path.
+        if (ev?.detail === 0) turn(dirBtn.dataset.dir);
+        return;
+      }
+
+      const modeBtn = closestFrom(target, '[data-mode]');
+      if (modeBtn) {
+        requestMode(modeBtn.dataset.mode);
+        return;
+      }
+
+      const actBtn = closestFrom(target, '[data-act]');
+      if (!actBtn) return;
+      const act = actBtn.dataset.act;
+      // D-pad presses act on pointerdown and the browser then dispatches a
+      // synthetic click. A render in between can rewrite the button's
+      // data-act (start -> pause), so dedupe by the D-pad + time window
+      // instead of comparing act names. Keyboard clicks (detail === 0) and
+      // clicks without a preceding pointerdown still run normally.
+      if (
+        ev?.detail !== 0 &&
+        isDpadActionTarget(actBtn) &&
+        Date.now() - lastDpadPointerAt < DPAD_CLICK_DEDUPE_MS
+      ) {
+        return;
+      }
+      performAction(act);
+    }
+
+    function performAction(act) {
+      switch (act) {
+        case 'start':
+          startGame();
+          break;
+        case 'resume':
+          resumeGame();
+          break;
+        case 'pause':
+          pauseGame();
+          break;
+        case 'restart':
+          restartGame();
+          break;
+        case 'toggle-dpad':
+          toggleDpad();
+          break;
+        default:
+          break;
+      }
+    }
+
+    function isDpadActionTarget(element) {
+      if (!element) return false;
+      if (element.classList?.contains?.('is-center')) return true;
+      if (element.closest?.('.spa-sn-dpad')) return true;
+      return false;
+    }
+
+    /* ----------------------------------------------------------- pointer */
+    function targetStartsBoardGesture(target) {
+      if (!target) return true;
+      if (target === root) return true;
+      if (
+        closestFrom(target, 'button') ||
+        closestFrom(target, '[data-act]') ||
+        closestFrom(target, '[data-mode]') ||
+        closestFrom(target, '[data-dir]')
+      ) {
+        return false;
+      }
+      if (typeof target.closest === 'function') {
+        if (target.closest('.spa-sn-board')) return true;
+        if (target.closest('.spa-sn-stage')) return true;
+        return false;
+      }
+      if (target.classList?.contains?.('spa-sn-board')) return true;
+      if (target.classList?.contains?.('spa-sn-stage')) return true;
+      return false;
+    }
+
+    function pointFromEvent(ev, touchList) {
+      const touch = touchList?.[0] || ev?.changedTouches?.[0] || ev?.touches?.[0] || {};
+      const pick = (axis) => {
+        if (Number.isFinite(touch[`client${axis}`])) return touch[`client${axis}`];
+        if (Number.isFinite(ev?.[`client${axis}`])) return ev[`client${axis}`];
+        return Number(ev?.[`page${axis}`]) || 0;
+      };
+      return { x: pick('X'), y: pick('Y') };
+    }
+
+    function beginGesture(x, y, pointerId = null) {
+      gesture = {
+        pointerId,
+        startX: x,
+        startY: y,
+        anchorX: x,
+        anchorY: y,
+        moved: false,
+      };
+    }
+
+    function processGesturePoint(x, y) {
+      if (!gesture) return false;
+      const direction = resolveSwipeDirection(x - gesture.anchorX, y - gesture.anchorY);
+      if (!direction) return false;
+      gesture.anchorX = x;
+      gesture.anchorY = y;
+      gesture.moved = true;
+      turn(direction);
+      return true;
+    }
+
+    function releaseCapture(pointerId) {
+      if (pointerId === null || pointerId === undefined) return;
+      try {
+        root.releasePointerCapture?.(pointerId);
+      } catch (_) {}
+    }
+
+    function onPointerDown(ev) {
+      if (disposed) return;
+      if (ev?.pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
+      const dirBtn = closestFrom(ev?.target, '[data-dir]');
+      if (dirBtn) {
+        ev?.preventDefault?.();
+        turn(dirBtn.dataset.dir);
+        return;
+      }
+      const dpadAct = closestFrom(ev?.target, '[data-act]');
+      if (isDpadActionTarget(dpadAct)) {
+        ev?.preventDefault?.();
+        lastDpadPointerAt = Date.now();
+        performAction(dpadAct.dataset.act);
+        return;
+      }
+      if (!targetStartsBoardGesture(ev?.target)) return;
+      const point = pointFromEvent(ev);
+      beginGesture(point.x, point.y, ev?.pointerId ?? null);
+      try {
+        if (ev?.pointerId !== undefined) root.setPointerCapture?.(ev.pointerId);
+      } catch (_) {}
+      ev?.preventDefault?.();
+    }
+
+    function onPointerMove(ev) {
+      if (!gesture) return;
+      if (
+        gesture.pointerId !== null &&
+        ev?.pointerId !== undefined &&
+        ev.pointerId !== gesture.pointerId
+      ) {
+        return;
+      }
+      ev?.preventDefault?.();
+      const point = pointFromEvent(ev);
+      processGesturePoint(point.x, point.y);
+    }
+
+    function finishPointerGesture(ev) {
+      if (!gesture) return;
+      const pointerId = gesture.pointerId;
+      const wasMoved = gesture.moved;
+      const point = pointFromEvent(ev);
+      const movedAtEnd = processGesturePoint(point.x, point.y);
+      const tapped = !wasMoved && !movedAtEnd;
+      gesture = null;
+      releaseCapture(pointerId);
+      if (tapped) tapStart();
+    }
+
+    function onPointerUp(ev) {
+      finishPointerGesture(ev);
+    }
+
+    function onPointerCancel(ev) {
+      if (!gesture) return;
+      releaseCapture(gesture.pointerId);
+      gesture = null;
+    }
+
+    function onTouchStart(ev) {
+      if (disposed) return;
+      const target = ev?.target;
+      const dirBtn = closestFrom(target, '[data-dir]');
+      if (dirBtn) {
+        ev?.preventDefault?.();
+        turn(dirBtn.dataset.dir);
+        return;
+      }
+      const dpadAct = closestFrom(target, '[data-act]');
+      if (isDpadActionTarget(dpadAct)) {
+        ev?.preventDefault?.();
+        lastDpadPointerAt = Date.now();
+        performAction(dpadAct.dataset.act);
+        return;
+      }
+      if (!targetStartsBoardGesture(target)) return;
+      const point = pointFromEvent(ev, ev?.touches);
+      beginGesture(point.x, point.y, null);
+    }
+
+    function onTouchMove(ev) {
+      if (!gesture) return;
+      ev?.preventDefault?.();
+      const point = pointFromEvent(ev, ev?.touches);
+      processGesturePoint(point.x, point.y);
+    }
+
+    function onTouchEnd(ev) {
+      if (!gesture) return;
+      const wasMoved = gesture.moved;
+      const point = pointFromEvent(ev, ev?.changedTouches);
+      const movedAtEnd = processGesturePoint(point.x, point.y);
+      gesture = null;
+      if (!wasMoved && !movedAtEnd) tapStart();
+    }
+
+    function onTouchCancel() {
+      gesture = null;
+    }
+
+    /* ---------------------------------------------------------- keyboard */
+    function onKeyDown(ev) {
+      if (!ev || disposed) return;
+      if (globalThis.document?.querySelector?.('.spa-drawer:not([hidden])')) return;
+      if (root.closest?.('.spa-backdrop[hidden]')) return;
+      if (isEditableTarget(ev.target)) return;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+
+      const key = typeof ev.key === 'string' ? ev.key : '';
+      const lower = key.toLowerCase();
+      const repeat = Boolean(ev.repeat);
+
+      if (
+        isButtonTarget(ev.target) &&
+        (lower === ' ' || lower === 'space' || lower === 'spacebar' || lower === 'enter')
+      ) {
+        // Let the focused button activate itself.
+        return;
+      }
+
+      switch (lower) {
+        case 'arrowup':
+        case 'w':
+          ev.preventDefault?.();
+          turn('up');
+          break;
+        case 'arrowdown':
+        case 's':
+          ev.preventDefault?.();
+          turn('down');
+          break;
+        case 'arrowleft':
+        case 'a':
+          ev.preventDefault?.();
+          turn('left');
+          break;
+        case 'arrowright':
+        case 'd':
+          ev.preventDefault?.();
+          turn('right');
+          break;
+        case ' ':
+        case 'space':
+        case 'spacebar':
+        case 'p':
+          if (repeat) return;
+          ev.preventDefault?.();
+          togglePause();
+          break;
+        case 'r':
+          if (repeat) return;
+          ev.preventDefault?.();
+          restartGame();
+          break;
+        case 'escape':
+          if (repeat) return;
+          if (state.status === 'playing') {
+            ev.preventDefault?.();
+            pauseGame();
+          }
+          break;
+        default:
+          break;
+      }
+    }
+
+    /* ------------------------------------------------------ wire & boot */
+    function bind(target, type, fn, opts) {
+      if (!target || typeof target.addEventListener !== 'function') return;
+      target.addEventListener(type, fn, opts);
+      bound.push([target, type, fn, opts]);
+    }
+
+    bind(root, 'click', onClick);
+    bind(root, 'pointerdown', onPointerDown);
+    bind(root, 'pointermove', onPointerMove);
+    bind(root, 'pointerup', onPointerUp);
+    bind(root, 'pointercancel', onPointerCancel);
+    if (typeof globalThis.PointerEvent === 'undefined') {
+      bind(root, 'touchstart', onTouchStart, { passive: false });
+      bind(root, 'touchmove', onTouchMove, { passive: false });
+      bind(root, 'touchend', onTouchEnd);
+      bind(root, 'touchcancel', onTouchCancel);
+    }
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      bind(document, 'keydown', onKeyDown, { capture: true });
+    }
+
+    if (rewroteLoadedSave) persist(true);
+    render();
+    if (state.status === 'playing') scheduleTick();
+
+    function teardown(opts = {}) {
+      if (disposed) return;
+      if (!opts?.skipPersist) {
+        if (state.status === 'playing') {
+          state = dispatchSnakeCommand(state, { type: 'PAUSE' }).state;
+        }
+        persist(true);
+      }
+      disposed = true;
+      clearTick();
+      clearModeArm();
+      clearScoreFlashTimer();
+      scoreFlash = null;
+      if (gesture) {
+        releaseCapture(gesture.pointerId);
+        gesture = null;
+      }
+      for (const [target, type, fn, listenerOpts] of bound) {
+        try {
+          target.removeEventListener(type, fn, listenerOpts);
+        } catch (_) {}
+      }
+      bound.length = 0;
+      root.remove();
+    }
+
+    return {
+      flush() {
+        persist(true);
+      },
+      pause() {
+        pauseInternal();
+      },
+      onPause() {
+        pauseInternal();
+      },
+      resume() {
+        if (disposed) return;
+        // Shell resume must not auto-run the game: keep the paused state and
+        // let the player press continue / swipe / D-pad.
+        render();
+      },
+      onResume() {
+        if (disposed) return;
+        render();
+      },
+      unmount(opts = {}) {
+        teardown(opts);
+      },
+      destroy(opts = {}) {
+        teardown(opts);
+      },
+      __test: {
+        getState: () => cloneState(state),
+        getHtml: () => root.innerHTML,
+        getRoot: () => root,
+        dispatch(command) {
+          const result = runCommand(command, { persistMode: 'debounced' });
+          if (state.status !== 'playing') clearTick();
+          if (state.status === 'playing' && tickTimer === null) scheduleTick();
+          return cloneState(result.state);
+        },
+        turn,
+        startGame,
+        resumeGame,
+        pauseGame,
+        togglePause,
+        restartGame,
+        requestMode,
+        toggleDpad,
+        resolveSwipeDirection,
+        isModeArmed: () => modeArmed,
+        isTickScheduled: () => tickTimer !== null,
+        pendingUiTimers: () => uiTimeouts.size,
+        listenerCount: () => {
+          let total = 0;
+          for (const [target] of bound) {
+            if (typeof target.listenerCount === 'function') total += target.listenerCount();
+          }
+          return total;
+        },
+        handleKey: (key, opts = {}) =>
+          onKeyDown({ key, target: opts.target, ...opts }),
+        pointerDown: (x, y, opts = {}) =>
+          onPointerDown({
+            pointerId: 1,
+            clientX: x,
+            clientY: y,
+            target: opts.target ?? null,
+            preventDefault() {},
+            ...opts,
+          }),
+        pointerMove: (x, y, opts = {}) =>
+          onPointerMove({
+            pointerId: 1,
+            clientX: x,
+            clientY: y,
+            target: opts.target ?? null,
+            preventDefault() {},
+            ...opts,
+          }),
+        pointerUp: (x, y, opts = {}) =>
+          onPointerUp({
+            pointerId: 1,
+            clientX: x,
+            clientY: y,
+            target: opts.target ?? null,
+            ...opts,
+          }),
+        pointerCancel: () => onPointerCancel(),
+      },
+    };
+  },
+};
