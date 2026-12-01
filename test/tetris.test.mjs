@@ -1053,6 +1053,11 @@ test('tetris.css carries the v3-B Famicom bricks, themes and short-screen fit', 
   assert.match(css, /@media \(max-height: 730px\)/);
   assert.match(css, /@media \(max-height: 670px\)/);
   assert.match(css, /@media \(max-height: 600px\)/);
+  assert.match(
+    css,
+    /@media \(orientation: landscape\) and \(max-height: 560px\)\s*\{[\s\S]*?\.spa-tt\s*\{[^}]*max-width:\s*310px/,
+    'short landscape phones keep a readable 10-column board instead of a height-derived needle',
+  );
   assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-tt/);
   assert.match(css, /data-theme-pref="tavern"/);
   assert.doesNotMatch(css, /spa-tt-(?:bezel|screw|brandbar|scanlines)/);
@@ -1669,6 +1674,46 @@ test('a second thumb tapping rotate or hard drop does not cancel DAS', () => {
     const settled = view.instance.__test.getState();
     view.click('left');
     assert.deepEqual(view.instance.__test.getState().current, settled.current);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('held direction keys repeat, while rotations stay one-shot and buttons own Space', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountTetris(env);
+    const initial = view.instance.__test.getState();
+
+    view.key('ArrowLeft', { repeat: true });
+    assert.equal(view.instance.__test.getState().current.x, initial.current.x - 1);
+    view.key('ArrowLeft', { repeat: true });
+    assert.equal(view.instance.__test.getState().current.x, initial.current.x - 2);
+
+    view.key('ArrowRight', { repeat: true });
+    assert.equal(view.instance.__test.getState().current.x, initial.current.x - 1);
+
+    const beforeSoft = view.instance.__test.getState();
+    view.key('ArrowDown', { repeat: true });
+    const afterSoft = view.instance.__test.getState();
+    assert.equal(afterSoft.current.y, beforeSoft.current.y + 1, 'held Down keeps soft dropping');
+    assert.equal(afterSoft.score, beforeSoft.score + 1);
+
+    const beforeRotate = view.instance.__test.getState();
+    view.key('z', { repeat: true });
+    view.key('x', { repeat: true });
+    assert.equal(view.instance.__test.getState().current.rotation, beforeRotate.current.rotation);
+
+    const beforeSpace = view.instance.__test.getState();
+    view.key(' ', { target: { tagName: 'BUTTON' } });
+    assert.equal(view.instance.__test.getState().current.y, beforeSpace.current.y, 'Space on a focused button never hard-drops');
+    assert.equal(view.instance.__test.getState().score, beforeSpace.score);
+    view.key('Enter', { target: { tagName: 'button' } });
+    assert.equal(view.instance.__test.getState().current.y, beforeSpace.current.y, 'Enter on a focused button is left alone');
+
+    view.key(' ');
+    assert.ok(view.sounds.includes('tt_drop'), 'Space on the page still hard-drops');
     view.instance.unmount();
   } finally {
     env.restore();

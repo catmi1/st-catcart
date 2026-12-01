@@ -188,9 +188,9 @@ function createFakeMjDom() {
   };
   return {
     container: makeEl('div'),
-    pressKey(key) {
+    pressKey(key, overrides = {}) {
       for (const fn of [...(docListeners.get('keydown') || [])]) {
-        fn({ key, stopPropagation() {}, stopImmediatePropagation() {} });
+        fn({ key, stopPropagation() {}, stopImmediatePropagation() {}, ...overrides });
       }
     },
     restore() { globalThis.document = origDoc; },
@@ -760,6 +760,98 @@ test('Mahjong RESTART_ROUND works in playing/awaiting_reaction (clearing stale t
     rootOver.clickButton({ act: 'toggle-guide' });
     assert.equal(rootOver.innerHTML.includes('再点确认重置'), false, 'resetArmed must disarm on other button clicks');
     instOver.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('Mahjong armed restart/reset auto-disarm after 3s and a hidden backdrop never eats Escape', () => {
+  const env = createFakeMjDom();
+  const clock = createFakeClock();
+  const scheduler = createScheduler({
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  const makeCtx = (getSaved, setSaved) => ({
+    container: env.container,
+    scheduler,
+    sound: { play() {} },
+    storage: {
+      getGameData: () => JSON.parse(JSON.stringify(getSaved())),
+      setGameData: (_id, data) => setSaved(JSON.parse(JSON.stringify(data))),
+    },
+    toast() {},
+    getPrefs: () => ({}),
+  });
+
+  try {
+    // 1. restart-round arm expires after exactly 3000ms.
+    let saved = JSON.parse(JSON.stringify(makeCustomValidState({
+      dealer: 0,
+      currentTurn: 0,
+      hands: [
+        tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 1T 2T 3T 5B 5B'),
+        tilesFromCodes('1T 1T 3T 4T 5T 6T 7T 8T 9T 1B 2B 3B 东'),
+        tilesFromCodes('4B 6B 7B 8B 东 东 南 南 西 西 中 中 发'),
+        tilesFromCodes('1B 2B 3B 4B 6B 7B 8B 西 北 北 北 白 白'),
+      ],
+    })));
+    const inst = mahjongGame.mount(makeCtx(() => saved, (data) => { saved = data; }));
+    const root = env.container.children[0];
+    root.clickButton({ act: 'restart-round' });
+    assert.match(root.innerHTML, /确认重开/);
+    clock.advance(2999);
+    assert.match(root.innerHTML, /确认重开/, 'the confirmation is still armed before 3s');
+    clock.advance(1);
+    assert.doesNotMatch(root.innerHTML, /确认重开/, 'restartArmed clears itself after 3s');
+
+    // 2. Hidden shell backdrop: don't swallow the global Escape (e.g. after
+    // closing the arcade the game stays mounted inside [hidden]).
+    root.clickButton({ act: 'tile-tap', tileIdx: '0' });
+    assert.match(root.innerHTML, /spa-mj-hand-selected/);
+    root.closest = (selector) => (selector === '.spa-backdrop[hidden]' ? { hidden: true } : null);
+    let stopped = false;
+    env.pressKey('Escape', {
+      stopPropagation() { stopped = true; },
+      stopImmediatePropagation() { stopped = true; },
+    });
+    assert.equal(stopped, false, 'a hidden game must let Escape reach the shell');
+    assert.match(root.innerHTML, /spa-mj-hand-selected/, 'hidden game must not consume the key either');
+
+    root.closest = () => null;
+    let visibleStopped = false;
+    env.pressKey('Escape', {
+      stopPropagation() { visibleStopped = true; },
+      stopImmediatePropagation() { visibleStopped = true; },
+    });
+    assert.equal(visibleStopped, true, 'a visible game still owns Escape for its open selection');
+    inst.unmount();
+
+    // 3. reset-match arm on a finished round also expires after 3s.
+    saved = JSON.parse(JSON.stringify(makeCustomValidState({
+      dealer: 0,
+      currentTurn: 0,
+      roundNo: 5,
+      hands: [
+        tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 2T 2T 2T 5B 5B'),
+        tilesFromCodes('1T 1T 3T 4T 5T 6T 7T 8T 9T 1B 2B 3B 东'),
+        tilesFromCodes('4B 6B 7B 8B 东 东 南 南 西 西 中 中 发'),
+        tilesFromCodes('1B 2B 3B 4B 6B 7B 8B 西 北 北 北 白 白'),
+      ],
+      drawnTile: tilesFromCodes('5B')[0],
+    })));
+    saved = JSON.parse(JSON.stringify(dispatchMahjongCommand(saved, { type: 'SELF_HU', seat: 0 }).state));
+    assert.equal(saved.phase, 'round_over');
+    const over = mahjongGame.mount(makeCtx(() => saved, (data) => { saved = data; }));
+    const overRoot = env.container.children[0];
+    overRoot.clickButton({ act: 'reset-match' });
+    assert.match(overRoot.innerHTML, /再点确认重置/);
+    clock.advance(2999);
+    assert.match(overRoot.innerHTML, /再点确认重置/);
+    clock.advance(1);
+    assert.doesNotMatch(overRoot.innerHTML, /再点确认重置/, 'resetArmed clears itself after 3s');
+    over.unmount();
   } finally {
     env.restore();
   }
@@ -1561,7 +1653,7 @@ test('Shell landscape mode is per cartridge: Spider persists spiderLandscape, ex
     GAME_CATALOG: dummyCatalog,
     getGameEntry: (id) => dummyCatalog.find((game) => game.id === id) || null,
     folderName: 'st-catcart',
-    localVersion: '0.7.9',
+    localVersion: '0.7.10',
     autoCheckUpdate: false,
     storageBackend,
   });
@@ -2710,6 +2802,89 @@ test('v0.5.3 shell UX: ST drawer stays closed, FAB floats/cancels/fades, Escape 
   }
 });
 
+test('v0.7.10 shell polish: drawer pause, body scroll lock, FAB keyboard/right dock and escaped version', () => {
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  let cleanup = null;
+  try {
+    cleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: [],
+      getGameEntry: () => null,
+      folderName: 'st-catcart',
+      localVersion: '0.7.10<b>x</b>',
+      autoCheckUpdate: false,
+      storageBackend,
+    });
+
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const backdropEl = rootEl.querySelector('.spa-backdrop');
+    const fab = rootEl.querySelector('.spa-fab');
+    const clickShellAct = (act) => {
+      const btn = { dataset: { shellAct: act }, closest: (sel) => (sel === '[data-shell-act]' ? btn : null) };
+      backdropEl.dispatch('click', { target: btn });
+    };
+
+    // Version text is escaped before it enters the header HTML.
+    assert.match(rootEl.innerHTML, /class="spa-ver">v0\.7\.10&lt;b&gt;x&lt;\/b&gt;</);
+    assert.equal(rootEl.innerHTML.includes('v0.7.10<b>x</b>'), false, 'localVersion must never inject markup');
+
+    // Opening the arcade locks the host body scroll; closing restores it.
+    cleanup.__test.openArcade();
+    assert.equal(globalThis.document.body.style.overflow, 'hidden');
+    assert.equal(cleanup.__test.isOpen(), true);
+
+    // Opening settings pauses the scheduler through a named drawer lock.
+    assert.equal(cleanup.__test.isPaused(), false);
+    clickShellAct('data');
+    assert.equal(cleanup.__test.getExternalLocks().includes('drawer_open'), true);
+    assert.equal(cleanup.__test.isPaused(), true, 'an open settings drawer pauses gameplay');
+    clickShellAct('data');
+    assert.equal(cleanup.__test.getExternalLocks().includes('drawer_open'), false);
+    assert.equal(cleanup.__test.isPaused(), false, 'closing the drawer releases only its lock');
+
+    cleanup.__test.closeArcade();
+    assert.notEqual(globalThis.document.body.style.overflow, 'hidden');
+    assert.equal(cleanup.__test.isOpen(), false);
+
+    // Keyboard activation (native click without pointerup) opens the lobby.
+    fab.dispatch('click', {});
+    assert.equal(cleanup.__test.isOpen(), true, 'Tab + Enter/Space click opens the arcade');
+    cleanup.__test.closeArcade();
+
+    // Dragging to the right edge persists the side, and a wider viewport keeps
+    // the launcher right-attached instead of replaying the phone x coordinate.
+    fab.dispatch('pointerdown', { pointerId: 41, pointerType: 'touch', button: 0, clientX: 100, clientY: 100 });
+    fab.dispatch('pointermove', { pointerId: 41, clientX: 350, clientY: 100 });
+    fab.dispatch('pointerup', { pointerId: 41 });
+    let fabPos = cleanup.__test.getPrefs().fabPos;
+    assert.equal(fabPos.side, 'right');
+    assert.equal(fabPos.x, 312);
+    assert.equal(fab.classList.contains('spa-fab-edge-right'), true);
+    // The synthetic click after pointerup must not reopen the arcade.
+    fab.dispatch('click', {});
+    assert.equal(cleanup.__test.isOpen(), false, 'the post-drag click is suppressed');
+
+    globalThis.window.innerWidth = 900;
+    env.dispatchWin('resize');
+    assert.equal(parseFloat(fab.style.left), 900 - 48, 'right dock follows a desktop resize');
+    assert.equal(fab.classList.contains('spa-fab-edge-right'), true);
+    globalThis.window.innerWidth = 360;
+
+    // Cleanup also restores a body left locked by an open arcade.
+    cleanup.__test.openArcade();
+    assert.equal(globalThis.document.body.style.overflow, 'hidden');
+    cleanup();
+    cleanup = null;
+    assert.notEqual(globalThis.document.body.style.overflow, 'hidden');
+  } finally {
+    if (cleanup) cleanup();
+    env.restore();
+  }
+});
+
 test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell chrome/lobby', () => {
   const emojiRe = /\p{Extended_Pictographic}/u;
   const chromeIcons = ['gamepad', 'back', 'soundOn', 'soundOff', 'settings', 'close', 'sun', 'moon', 'tavern', 'system'];
@@ -3001,16 +3176,16 @@ test('v0.6.2 Mahjong settlement: Sichuan win events sit flush under the title wi
   assert.match(mjCss, /\.spa-mj-sichuan-wins\s*\{\s*border:\s*none;\s*background:\s*transparent;\s*padding:\s*0;\s*\}/, 'Sichuan win events are borderless, transparent rows');
 });
 
-test('v0.7.9 version sync: manifest, package, shell and loader agree', () => {
+test('v0.7.10 version sync: manifest, package, shell and loader agree', () => {
   const root = new URL('..', import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.7.9');
-  assert.equal(pkg.version, '0.7.9');
-  assert.match(shellSrc, /APP_VERSION = '0\.7\.9'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.9'/);
+  assert.equal(manifest.version, '0.7.10');
+  assert.equal(pkg.version, '0.7.10');
+  assert.match(shellSrc, /APP_VERSION = '0\.7\.10'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.10'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });

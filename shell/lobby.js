@@ -189,6 +189,7 @@ export function createLobbyController({
   clearTimeoutFn = (handle) => clearTimeout(handle),
   showToast = null,
   win = typeof window !== 'undefined' ? window : null,
+  doc = typeof document !== 'undefined' ? document : null,
 } = {}) {
   let pending = null;
   let dragState = null;
@@ -275,6 +276,7 @@ export function createLobbyController({
     stopAutoScroll();
     if (!pending) {
       dragState = null;
+      if (suppress) suppressLaunchUntil = now() + 700;
       return;
     }
     clearTimer(pending);
@@ -283,8 +285,10 @@ export function createLobbyController({
       try {
         pending.card?.releasePointerCapture?.(pending.pointerId);
       } catch (_) {}
-      if (suppress) suppressLaunchUntil = now() + 700;
     }
+    // A quick scroll can cancel a hold before it lifts; that must still eat
+    // the trailing click instead of launching whichever card was pressed.
+    if (suppress) suppressLaunchUntil = now() + 700;
     pending = null;
     dragState = null;
   }
@@ -398,6 +402,7 @@ export function createLobbyController({
       card,
       gameId: card.dataset.launchGame,
       pointerId: ev.pointerId,
+      pointerType: ev.pointerType || 'mouse',
       startX: Number(ev.clientX) || 0,
       startY: Number(ev.clientY) || 0,
       lastX: Number(ev.clientX) || 0,
@@ -422,8 +427,16 @@ export function createLobbyController({
     pending.lastY = y;
     if (!pending.dragging) {
       if (Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) {
-        pending.moved = true;
-        cancelPending();
+        if (pending.pointerType === 'mouse') {
+          // Desktops drag with the left button directly: no 320ms hold.
+          clearTimer(pending);
+          startDrag(pending);
+        } else {
+          // Touch swipes belong to scrolling: cancel the hold and eat the
+          // release click so the lobby does not launch the pressed game.
+          pending.moved = true;
+          cancelPending({ suppress: true });
+        }
       }
       return;
     }
@@ -474,7 +487,7 @@ export function createLobbyController({
       const dy = Number(touch.clientY) - pending.startY;
       if (Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) {
         pending.moved = true;
-        cancelPending();
+        cancelPending({ suppress: true });
       }
       return;
     }
@@ -496,6 +509,10 @@ export function createLobbyController({
   bind(bodyEl, 'pointermove', onPointerMove);
   bind(bodyEl, 'pointerup', finishPointer);
   bind(bodyEl, 'pointercancel', onPointerCancel);
+  // Releasing outside .spa-body (title bar, page gutter) must still finish a
+  // desktop drag and must never leave a stale pointer capture behind.
+  bind(doc, 'pointerup', finishPointer);
+  bind(doc, 'pointercancel', onPointerCancel);
   bind(bodyEl, 'scroll', onScroll, { passive: true });
   bind(bodyEl, 'touchmove', onTouchMove, { passive: false });
   bind(bodyEl, 'contextmenu', onContextMenu);

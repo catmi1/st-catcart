@@ -104,6 +104,15 @@
   box-sizing: border-box;
 }
 
+/* Form controls are isolated from the host chat's button/input font stack.
+ * Scoped to the plugin root so SillyTavern itself is never touched. */
+.spa-root button,
+.spa-root input,
+.spa-root select,
+.spa-root textarea {
+  font-family: inherit;
+}
+
 /* Scrollbar isolation: SillyTavern paints the host scrollbar purple, so every
  * scrollable node inside CatCart re-declares its own themed scrollbar. These
  * rules only consume shell tokens: dark stays charcoal-gold, light stays DMG
@@ -324,8 +333,11 @@
 
 /* Landscape Big-Table Mode (shared by Mahjong and Spider). In portrait the
  * whole shell rotates 90deg around its centre so a phone held upright still
- * gets a wide table; on a native landscape screen it grows to the viewport. */
-@media (orientation: portrait) {
+ * gets a wide table; on a native landscape screen it grows to the viewport.
+ * Coarse pointers or narrow screens only: a desktop portrait split (768x1000)
+ * must keep its upright table instead of rotating the shell sideways. */
+@media (orientation: portrait) and (pointer: coarse),
+  (orientation: portrait) and (max-width: 600px) {
   .spa-backdrop.spa-landscape-mode {
     padding: 0;
   }

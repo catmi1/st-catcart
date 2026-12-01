@@ -311,6 +311,23 @@ test('v0.7 storage: gameOrder migrates, cleans non-strings, dedupes, and stays b
   const storage = createStorageManager({ backend: createMemoryStorage(), debounceMs: 0 });
   storage.updatePrefs({ gameOrder: ['minesweeper', 'minesweeper', 5, 'freecell'] });
   assert.deepEqual(storage.getPrefs().gameOrder, ['minesweeper', 'freecell']);
+
+  // FAB position keeps its legacy {x,y} shape, but a valid dock side survives.
+  const legacyFab = validateAndMigrateRoot({
+    ...oldSave,
+    prefs: { ...oldSave.prefs, fabPos: { x: 12, y: 34 } },
+  });
+  assert.deepEqual(legacyFab.prefs.fabPos, { x: 12, y: 34 });
+  const dockedFab = validateAndMigrateRoot({
+    ...oldSave,
+    prefs: { ...oldSave.prefs, fabPos: { x: 312, y: 34, side: 'right' } },
+  });
+  assert.deepEqual(dockedFab.prefs.fabPos, { x: 312, y: 34, side: 'right' });
+  const invalidSide = validateAndMigrateRoot({
+    ...oldSave,
+    prefs: { ...oldSave.prefs, fabPos: { x: 312, y: 34, side: 'middle' } },
+  });
+  assert.deepEqual(invalidSide.prefs.fabPos, { x: 312, y: 34 }, 'unknown sides are dropped');
 });
 
 test('v0.7 badge colours are declarative CSS variables while legacy badge palettes stay intact', () => {
@@ -435,6 +452,25 @@ function makeFakeWindow() {
   };
 }
 
+function makeFakeDoc() {
+  const listeners = new Map();
+  return {
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = listeners.get(type) || [];
+      const index = list.indexOf(fn);
+      if (index >= 0) list.splice(index, 1);
+    },
+    dispatch(type, ev = {}) {
+      for (const fn of [...(listeners.get(type) || [])]) fn(ev);
+    },
+    listenerCount(type) { return (listeners.get(type) || []).length; },
+  };
+}
+
 function makeFakeTimers() {
   let current = 1000;
   let nextId = 1;
@@ -510,6 +546,7 @@ test('v0.7 long-press drag reorders cartridges, persists gameOrder, and suppress
     body.dispatch('pointermove', { pointerId: 12, clientX: 100, clientY: 20 + DRAG_THRESHOLD_PX + 4 });
     clock.tick(500);
     assert.equal(controller.isDragging(), false, 'quick vertical scroll cancels long-press');
+    assert.equal(controller.shouldSuppressLaunch(), true, 'a cancelled swipe still eats the trailing click');
 
     // Hold 320ms, slide down one slot, release.
     body.dispatch('pointerdown', { pointerId: 13, pointerType: 'touch', button: 0, target: cards[0], clientX: 100, clientY: 20 });
@@ -573,6 +610,65 @@ test('v0.7 long-press ignores a non-primary mouse press and clears its timer on 
   clock.tick(500);
   assert.equal(controller.isDragging(), false, 'destroy clears the pending long-press timer');
   assert.equal(body.listenerCount('pointermove'), 0);
+});
+
+test('v0.7 desktop mouse drag starts at the threshold and document release finishes it', () => {
+  const cards = [
+    makeFakeCard('alpha', 0),
+    makeFakeCard('bravo', 60),
+    makeFakeCard('charlie', 120),
+    makeFakeCard('delta', 180),
+  ];
+  const body = makeFakeBody(cards);
+  const doc = makeFakeDoc();
+  const clock = makeFakeTimers();
+  const storage = createStorageManager({ backend: createMemoryStorage(), debounceMs: 0, now: clock.now });
+  const controller = createLobbyController({
+    bodyEl: body,
+    catalog: cards.map((card, index) => ({
+      id: card.dataset.launchGame,
+      name: `Game ${index}`,
+      subtitle: 'drag',
+      status: 'ready',
+      module: {},
+    })),
+    storage,
+    renderBadgeSvg: () => '',
+    iconSvg: () => '',
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+    doc,
+  });
+
+  try {
+    controller.render();
+    body.dispatch('pointerdown', {
+      pointerId: 31,
+      pointerType: 'mouse',
+      button: 0,
+      target: cards[0],
+      clientX: 100,
+      clientY: 20,
+    });
+    body.dispatch('pointermove', { pointerId: 31, clientX: 100, clientY: 20 + DRAG_THRESHOLD_PX + 2 });
+    assert.equal(controller.isDragging(), true, 'desktop mouse drag starts without waiting for the long press');
+    assert.equal(cards[0].classList.contains('is-dragging'), true);
+    clock.tick(LONG_PRESS_MS + 50);
+    assert.equal(controller.isDragging(), true, 'the original hold timer cannot fire a second drag');
+
+    body.dispatch('pointermove', { pointerId: 31, clientX: 100, clientY: 150 });
+    assert.equal(cards[3].classList.contains('spa-drop-before'), true);
+    // Release over the title bar: only the document listener sees it.
+    doc.dispatch('pointerup', { pointerId: 31, clientX: 100, clientY: 150 });
+    assert.equal(controller.isDragging(), false, 'document pointerup ends the drag');
+    assert.deepEqual(storage.getPrefs().gameOrder, ['bravo', 'charlie', 'alpha', 'delta']);
+    assert.equal(body.classList.contains('spa-lobby-dragging'), false);
+  } finally {
+    controller.destroy();
+    assert.equal(doc.listenerCount('pointerup'), 0, 'document pointerup is unbound on destroy');
+    assert.equal(doc.listenerCount('pointercancel'), 0, 'document pointercancel is unbound on destroy');
+  }
 });
 
 test('v0.7 drag lifecycle: blur and app-level close/drawer/launch cancel a pending hold completely', () => {

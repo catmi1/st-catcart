@@ -799,6 +799,9 @@ function dispatchPlaceDigit(state, command) {
   if (state.noteMode) {
     if (state.board[index] !== 0) return { state, events: [{ type: 'CELL_FILLED', index }] };
     const next = cloneState(state);
+    // Snapshot before mutating the note list: UNDO must restore the previous
+    // candidate set, not the one the player just changed.
+    pushSnapshot(next);
     const cellNotes = next.notes[index];
     const at = cellNotes.indexOf(digit);
     let added;
@@ -810,7 +813,6 @@ function dispatchPlaceDigit(state, command) {
       cellNotes.splice(at, 1);
       added = false;
     }
-    pushSnapshot(next);
     return {
       state: next,
       events: [{ type: 'NOTE_TOGGLED', index, digit, added }],

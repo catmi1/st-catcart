@@ -1444,7 +1444,7 @@ test('spider portrait shell shrink-wraps, keeps the drawer fallback and owns a t
   );
   assert.match(
     shellCss,
-    /@media \(orientation: portrait\)\s*\{[\s\S]*?\.spa-shell\.spa-shell-landscape\s*\{[\s\S]*?rotate\(90deg\)/,
+    /@media \(orientation: portrait\) and \(pointer: coarse\),\s*\(orientation: portrait\) and \(max-width: 600px\)\s*\{[\s\S]*?\.spa-shell\.spa-shell-landscape\s*\{[\s\S]*?rotate\(90deg\)/,
     'the shared landscape contract now lives in style.css',
   );
 

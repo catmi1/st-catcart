@@ -42,6 +42,9 @@ const {
   getAiDelayMs,
 } = tableMod;
 
+// A two-tap restart/reset confirmation must not stay armed forever.
+const ARM_TIMEOUT_MS = 3000;
+
 export const mahjongGame = {
   id: 'mahjong',
   name: '麻将全集',
@@ -128,6 +131,7 @@ export const mahjongGame = {
     let localGuideDismissed = Boolean(ctx.getPrefs?.()?.mahjongGuideDismissed);
     let localLandscape = Boolean(ctx.getPrefs?.()?.mahjongLandscape);
     let aiTimerId = null;
+    let armTimerId = null;
     let disposed = false;
 
     // Transient UI-only state (never persisted)
@@ -213,6 +217,26 @@ export const mahjongGame = {
 
     function clearAllTimers() {
       clearAiTimer();
+      clearArmTimer();
+    }
+
+    function clearArmTimer() {
+      if (armTimerId !== null) {
+        ctx.scheduler.cancel(armTimerId);
+        armTimerId = null;
+      }
+    }
+
+    function armUiConfirmTimeout() {
+      clearArmTimer();
+      armTimerId = ctx.scheduler.schedule(() => {
+        armTimerId = null;
+        if (disposed) return;
+        if (!ui.restartArmed && !ui.resetArmed) return;
+        ui.restartArmed = false;
+        ui.resetArmed = false;
+        render();
+      }, ARM_TIMEOUT_MS, 'mj-arm-timeout');
     }
 
     function driveLoop() {
@@ -471,6 +495,7 @@ export const mahjongGame = {
         // A manual command supersedes any pending 300ms auto-mochi. Cancelling
         // here keeps aiTimerId null so driveLoop() can schedule the next seat.
         clearAiTimer();
+        clearArmTimer();
         const { state: nextState, events } = dispatchMahjongCommand(state, cmd);
         state = nextState;
         currentPreset = registry.getLoadedPreset(state.presetId || registry.DEFAULT_PRESET_ID);
@@ -1100,6 +1125,7 @@ export const mahjongGame = {
         if (!ui.restartArmed) {
           ui.restartArmed = true;
           ctx.sound.play('tap');
+          armUiConfirmTimeout();
           render();
           return;
         }
@@ -1124,6 +1150,7 @@ export const mahjongGame = {
         if (!ui.resetArmed) {
           ui.resetArmed = true;
           ctx.sound.play('tap');
+          armUiConfirmTimeout();
           render();
           return;
         }
@@ -1132,6 +1159,7 @@ export const mahjongGame = {
     }
 
     function onKeyDown(ev) {
+      if (disposed || root.closest?.('.spa-backdrop[hidden]')) return;
       if (ev?.key !== 'Escape') return;
       // Shell settings drawer owns Escape while open; never swallow it here.
       if (globalThis.document?.querySelector?.('.spa-drawer:not([hidden])')) return;
@@ -1185,6 +1213,7 @@ export const mahjongGame = {
         persist(true);
       },
       pause() {
+        clearArmTimer();
         if (ui.resetArmed || ui.restartArmed) {
           ui.resetArmed = false;
           ui.restartArmed = false;
@@ -1196,6 +1225,7 @@ export const mahjongGame = {
         driveLoop();
       },
       onPrefsChange() {
+        clearArmTimer();
         ui.restartArmed = false;
         ui.resetArmed = false;
         persist(true);

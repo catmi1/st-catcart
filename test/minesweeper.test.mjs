@@ -26,6 +26,7 @@ import {
 } from '../games/minesweeper/index.js';
 import {
   renderMarkup,
+  renderBoard,
   formatElapsed,
   formatBest,
   cellContent,
@@ -1218,6 +1219,44 @@ test('controller mounts, seeds a fresh save, sets the header title and renders 8
   }
 });
 
+test('renderBoard never leaks adjacency or mines for hidden and flagged cells', () => {
+  const mines = BEGINNER_MINES.slice();
+  const hidden = 40;
+  const flagged = 41;
+  assert.equal(mines.includes(hidden), false);
+  const state = customState({
+    mines,
+    revealed: [0],
+    flagged: [flagged],
+  });
+  const html = renderBoard(state);
+
+  const cellTag = (index) => {
+    const match = html.match(new RegExp(`<button[^>]*data-index="${index}"[^>]*>`));
+    assert.ok(match, `cell ${index} must render`);
+    return match[0];
+  };
+
+  const hiddenTag = cellTag(hidden);
+  assert.match(hiddenTag, /class="[^"]*is-hidden/);
+  assert.doesNotMatch(hiddenTag, /data-adj=/, 'hidden cells must not expose adjacency');
+  assert.doesNotMatch(hiddenTag, /data-mine=/, 'hidden cells must not expose mine flags');
+
+  const flaggedTag = cellTag(flagged);
+  assert.match(flaggedTag, /class="[^"]*is-flagged/);
+  assert.doesNotMatch(flaggedTag, /data-adj=/, 'flagged cells must not expose adjacency');
+  assert.doesNotMatch(flaggedTag, /data-mine=/, 'flagged cells must not expose mine flags');
+
+  const revealedTag = cellTag(0);
+  assert.match(revealedTag, /class="[^"]*is-revealed/);
+  assert.match(revealedTag, new RegExp(`data-adj="${state.adj[0]}"`));
+  assert.match(revealedTag, new RegExp(`data-mine="${state.mineMask[0]}"`));
+
+  // The CSS cursor rule depends on data-adj existing only on revealed cells.
+  const css = fs.readFileSync(new URL('../games/minesweeper/styles/minesweeper.css', import.meta.url), 'utf8');
+  assert.match(css, /\.spa-ms-cell\.is-revealed:not\(\[data-adj="0"\]\)/);
+});
+
 test('controller long-press in dig mode flags and suppresses the trailing tap', () => {
   const env = createFakeDomEnv();
   try {
@@ -1270,6 +1309,37 @@ test('controller long-press in flag mode digs hidden cells and protects flagged 
     assert.equal(state.cellState[40], CELL_FLAGGED, 'a flagged cell stays flagged');
     assert.equal(state.flagCount, 1);
     guarded.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('document pointer release cancels a hold dragged out of the board and unmount unbinds it', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountMinesweeper(env, customState({ mines: BEGINNER_MINES }));
+    assert.equal(env.document.listenerCount('pointerup'), 1);
+    assert.equal(env.document.listenerCount('pointercancel'), 1);
+
+    view.pressStart(40);
+    // Pointer left the board (no root pointerup): releasing over the title bar
+    // must cancel the 380ms hold instead of planting a flag later.
+    env.document.dispatch('pointerup', { pointerId: 9, clientX: 300, clientY: 2 });
+    view.instance.__test.advanceLongPress();
+    view.pressEnd(300, 2);
+    let state = view.instance.__test.getState();
+    assert.equal(state.cellState[40], CELL_HIDDEN, 'releasing outside the board must never flag');
+    assert.equal(state.flagCount, 0);
+
+    view.pressStart(40);
+    env.document.dispatch('pointercancel', { pointerId: 9 });
+    view.instance.__test.advanceLongPress();
+    state = view.instance.__test.getState();
+    assert.equal(state.cellState[40], CELL_HIDDEN, 'a cancelled pointer never flags');
+
+    view.instance.unmount();
+    assert.equal(env.document.listenerCount('pointerup'), 0, 'document pointerup is cleaned up');
+    assert.equal(env.document.listenerCount('pointercancel'), 0, 'document pointercancel is cleaned up');
   } finally {
     env.restore();
   }

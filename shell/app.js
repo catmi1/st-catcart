@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.7.9';
+export const APP_VERSION = '0.7.10';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -72,6 +72,8 @@ export function mount(host) {
 
   let disposed = false;
   let isOpen = false;
+  let bodyOverflowLocked = false;
+  let savedBodyOverflow = '';
   let activeGameId = null;
   let activeInstance = null;
   let conflictPayload = null;
@@ -168,7 +170,7 @@ export function mount(host) {
           <div class="spa-header-left">
             <button type="button" class="spa-icon-btn" data-shell-act="back" hidden aria-label="返回大厅">${iconSvg('back', { size: 15, strokeWidth: 2.1 })}</button>
             <span class="spa-title-wrap"><span class="spa-title-led" aria-hidden="true"></span><span class="spa-title">猫窝卡带</span></span>
-            <span class="spa-ver">v${localVersion}</span>
+            <span class="spa-ver">v${escapeHtml(String(localVersion))}</span>
           </div>
           <div class="spa-header-right">
             <button type="button" class="spa-icon-btn spa-header-theme-btn" data-shell-act="cycle-theme" aria-label="切换外观模式" title="切换外观模式"></button>
@@ -207,6 +209,10 @@ export function mount(host) {
    * its card top is clipped above the cartridge face. */
   function setDrawerOpen(open) {
     drawerEl.hidden = !open;
+    // An open settings drawer must pause the cartridge underneath; closing it
+    // releases only this lock (window blur deliberately never adds one).
+    if (open) addSuspendLock('drawer_open');
+    else removeSuspendLock('drawer_open');
     if (!shellEl?.classList) return;
     if (open) {
       shellEl.classList.add('spa-shell-drawer-open');
@@ -398,14 +404,19 @@ export function mount(host) {
     const fallback = { x: vw - 58, y: Math.round(vh * 0.34) };
     const rawY = prefs.fabPos?.y ?? fallback.y;
     const storedX = prefs.fabPos?.x;
-    // Preserve soft edge docking across reloads/resizes even though the class
-    // itself is not part of the persisted prefs payload.
+    const storedSide = prefs.fabPos?.side;
+    // A persisted edge side outranks stale coordinates: a phone right-dock
+    // must stay right-docked when the same save opens on a wide desktop.
     const dockLeft =
-      fabEl.classList?.contains?.('spa-fab-edge-left') ||
-      (storedX !== undefined && storedX <= FAB_EDGE_DOCK_PX);
+      storedSide === 'left' ||
+      (storedSide !== 'right' &&
+        (fabEl.classList?.contains?.('spa-fab-edge-left') ||
+          (storedSide === undefined && storedX !== undefined && storedX <= FAB_EDGE_DOCK_PX)));
     const dockRight =
-      fabEl.classList?.contains?.('spa-fab-edge-right') ||
-      (storedX !== undefined && storedX >= vw - FAB_SIZE - FAB_EDGE_DOCK_PX);
+      storedSide === 'right' ||
+      (storedSide !== 'left' &&
+        (fabEl.classList?.contains?.('spa-fab-edge-right') ||
+          (storedSide === undefined && storedX !== undefined && storedX >= vw - FAB_SIZE - FAB_EDGE_DOCK_PX)));
     let pos;
     if (dockLeft) {
       setFabEdgeDock('left');
@@ -438,6 +449,7 @@ export function mount(host) {
 
   // --- Draggable floating button with 8px threshold & soft edge docking ---
   let dragState = null;
+  let suppressFabClickUntil = 0;
 
   function readFabPosition() {
     const left = Number.parseFloat(fabEl.style.left);
@@ -481,6 +493,9 @@ export function mount(host) {
 
   function finishDrag(ev) {
     if (!dragState || ev.pointerId !== dragState.pointerId) return;
+    // A pointer gesture is followed by a synthetic click; never let it run the
+    // launcher twice (or reopen the arcade right after a drag).
+    suppressFabClickUntil = Date.now() + 500;
     const wasMoved = dragState.moved;
     const current = readFabPosition();
     dragState = null;
@@ -490,18 +505,23 @@ export function mount(host) {
     if (wasMoved) {
       const vw = window.innerWidth || 360;
       let pos = clampFabPosition(current.left, current.top);
+      let side;
       if (pos.x <= FAB_EDGE_DOCK_PX) {
         pos = { x: 0, y: pos.y };
+        side = 'left';
         setFabEdgeDock('left');
       } else if (pos.x >= vw - FAB_SIZE - FAB_EDGE_DOCK_PX) {
         pos = { x: vw - FAB_SIZE, y: pos.y };
+        side = 'right';
         setFabEdgeDock('right');
       } else {
         setFabEdgeDock(null);
       }
       fabEl.style.left = `${pos.x}px`;
       fabEl.style.top = `${pos.y}px`;
-      storage.updatePrefs({ fabPos: pos });
+      // Persist the dock side only when actually docked, so a middle-screen
+      // position keeps the legacy { x, y } shape.
+      storage.updatePrefs({ fabPos: side ? { x: pos.x, y: pos.y, side } : { x: pos.x, y: pos.y } });
       resetFabIdleTimer();
     } else {
       openArcade();
@@ -527,6 +547,19 @@ export function mount(host) {
 
   onDom(fabEl, 'pointerup', finishDrag);
   onDom(fabEl, 'pointercancel', cancelFabDrag);
+
+  // Native keyboard activation (Tab + Enter/Space) emits click without a
+  // preceding pointerup, so it still opens the lobby. Pointer-driven clicks
+  // are swallowed so the pointerup path never double-opens.
+  onDom(fabEl, 'click', (ev) => {
+    if (disposed) return;
+    if (Date.now() < suppressFabClickUntil) {
+      ev.preventDefault?.();
+      ev.stopPropagation?.();
+      return;
+    }
+    openArcade();
+  });
 
   onDom(window, 'resize', () => {
     if (!disposed) applyFabPosition();
@@ -757,6 +790,23 @@ export function mount(host) {
     `;
   }
 
+  function lockBodyScroll() {
+    if (bodyOverflowLocked) return;
+    const body = typeof document !== 'undefined' ? document.body : null;
+    if (!body?.style) return;
+    savedBodyOverflow = body.style.overflow || '';
+    bodyOverflowLocked = true;
+    body.style.overflow = 'hidden';
+  }
+
+  function restoreBodyScroll() {
+    if (!bodyOverflowLocked) return;
+    const body = typeof document !== 'undefined' ? document.body : null;
+    if (body?.style) body.style.overflow = savedBodyOverflow;
+    bodyOverflowLocked = false;
+    savedBodyOverflow = '';
+  }
+
   function openArcade() {
     if (isOpen) return;
     // Prevent mobile soft keyboard from staying open and crushing viewport height
@@ -767,6 +817,7 @@ export function mount(host) {
     } catch (_) {}
 
     isOpen = true;
+    lockBodyScroll();
     applyThemeMode();
     backdropEl.hidden = false;
     applyFabVisibility();
@@ -801,6 +852,7 @@ export function mount(host) {
     }
     setDrawerOpen(false);
     isOpen = false;
+    restoreBodyScroll();
     backdropEl.hidden = true;
     applyFabVisibility();
     applyLandscapeMode();
@@ -1735,6 +1787,9 @@ export function mount(host) {
         sound.dispose();
       } catch (_) {}
     } finally {
+      try {
+        restoreBodyScroll();
+      } catch (_) {}
       for (const [target, type, fn, opts] of boundDom) {
         try {
           target.removeEventListener(type, fn, opts);

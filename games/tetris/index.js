@@ -520,6 +520,14 @@ export const tetrisGame = {
 
       const key = typeof ev.key === 'string' ? ev.key : '';
       const lower = key.toLowerCase();
+      // A focused button (keyboard Tab navigation) owns Space/Enter. Never
+      // hijack them into a hard drop, otherwise the launcher cannot be used.
+      if (
+        (lower === ' ' || lower === 'spacebar' || lower === 'enter') &&
+        String(ev.target?.tagName || '').toUpperCase() === 'BUTTON'
+      ) {
+        return;
+      }
       if (lower === 'p') {
         ev.preventDefault?.();
         doAction('pause');
@@ -530,15 +538,15 @@ export const tetrisGame = {
       switch (lower) {
         case 'arrowleft':
           ev.preventDefault?.();
-          if (!ev.repeat) doAction('left');
+          doAction('left');
           break;
         case 'arrowright':
           ev.preventDefault?.();
-          if (!ev.repeat) doAction('right');
+          doAction('right');
           break;
         case 'arrowdown':
           ev.preventDefault?.();
-          if (!ev.repeat) doAction('soft');
+          doAction('soft');
           break;
         case 'z':
           ev.preventDefault?.();

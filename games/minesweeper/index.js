@@ -594,6 +594,15 @@ export const minesweeperGame = {
       bind(root, 'mouseup', onPointerUp);
     }
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      // A desktop mouse can be dragged out of the board and released over the
+      // title bar; without these, the 380ms hold timer would still fire and
+      // plant a flag under the cursor. Document-level release always cancels.
+      bind(document, 'pointerup', onPointerUp);
+      bind(document, 'pointercancel', onPointerCancel);
+      if (typeof globalThis.PointerEvent === 'undefined') {
+        bind(document, 'touchend', onTouchEnd);
+        bind(document, 'touchcancel', onPointerCancel);
+      }
       bind(document, 'keydown', onKeyDown, { capture: true });
     }
 

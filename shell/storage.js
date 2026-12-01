@@ -115,7 +115,13 @@ export function validateAndMigrateRoot(raw) {
       typeof prefs.fabPos === 'object' &&
       Number.isFinite(Number(prefs.fabPos.x)) &&
       Number.isFinite(Number(prefs.fabPos.y))
-        ? { x: Number(prefs.fabPos.x), y: Number(prefs.fabPos.y) }
+        ? {
+            x: Number(prefs.fabPos.x),
+            y: Number(prefs.fabPos.y),
+            ...(prefs.fabPos.side === 'left' || prefs.fabPos.side === 'right'
+              ? { side: prefs.fabPos.side }
+              : {}),
+          }
         : null,
     muted: typeof prefs.muted === 'boolean' ? prefs.muted : false,
     lastGameId: typeof prefs.lastGameId === 'string' ? prefs.lastGameId : null,

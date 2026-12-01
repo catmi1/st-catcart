@@ -170,8 +170,13 @@ export const sudokuGame = {
 
     function hasProgress() {
       if (state.status !== 'playing') return false;
-      if (state.elapsedMs > 0 || state.hints > 0 || state.mistakes > 0) return true;
+      // A running clock alone is not progress: idling on a fresh board must
+      // not turn the New Game button into a two-tap confirmation.
+      if (state.hints > 0 || state.mistakes > 0) return true;
       if (state.undoStack.length > 0) return true;
+      if (state.notes.some((cellNotes) => Array.isArray(cellNotes) && cellNotes.length > 0)) {
+        return true;
+      }
       for (let index = 0; index < state.board.length; index += 1) {
         if (state.board[index] !== state.givens[index]) return true;
       }

@@ -1145,6 +1145,15 @@
   }
 }
 
+/* Short landscape phones used to squeeze the whole cartridge under 150px:
+ * the height-derived max-width above shrank the 10-column board to a needle.
+ * Keep the playfield readable and let .spa-body scroll instead. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .spa-tt {
+    max-width: 310px;
+  }
+}
+
 /* =============================================================== animation */
 @keyframes spaTtFlash {
   0% {

@@ -270,6 +270,33 @@ test('note mode toggles sorted candidates and normal fill clears own + row/col/b
   assert.equal(isValidSudokuState(undone), true);
 });
 
+test('note add and note remove both restore the previous candidate set through UNDO', () => {
+  let state = createInitialSudokuState({ difficulty: 'easy', seed: 20260409 });
+  const target = firstBlank(state);
+  const digit = state.solution[target];
+  state = select(state, target);
+  state = setNotesMode(state, true);
+
+  const added = place(state, digit);
+  assert.equal(added.events[0].type, 'NOTE_TOGGLED');
+  assert.equal(added.events[0].added, true);
+  assert.deepEqual(added.state.notes[target], [digit]);
+  const undoAdd = dispatchSudokuCommand(added.state, { type: 'UNDO' }).state;
+  assert.deepEqual(undoAdd.notes[target], [], 'undoing a note add must remove it again');
+  assert.equal(undoAdd.noteMode, true, 'undo keeps the live note-mode toggle');
+  assert.equal(undoAdd.undoStack.length, 0);
+
+  const readded = place(undoAdd, digit).state;
+  assert.deepEqual(readded.notes[target], [digit]);
+  const removed = place(readded, digit);
+  assert.equal(removed.events[0].added, false);
+  assert.deepEqual(removed.state.notes[target], []);
+  const undoRemove = dispatchSudokuCommand(removed.state, { type: 'UNDO' }).state;
+  assert.deepEqual(undoRemove.notes[target], [digit], 'undoing a note remove must put it back');
+  assert.equal(undoRemove.noteMode, true);
+  assert.equal(isValidSudokuState(undoRemove), true);
+});
+
 test('notes cannot be written on givens and filled cells are locked in note mode', () => {
   let state = createInitialSudokuState({ difficulty: 'easy', seed: 7 });
   const given = state.givens.findIndex((value) => value !== 0);
@@ -989,6 +1016,38 @@ test('controller click, keys, notes, erase, undo and hint drive complete state c
     assert.equal(view.instance.__test.getState().board[target], 0);
     assert.ok(beforeKeys.hints > 0);
 
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('new game stays one tap after the clock runs, but notes count as progress', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSudoku(env);
+    view.instance.__test.tickTimer();
+    view.instance.__test.tickTimer();
+    view.instance.__test.tickTimer();
+    assert.equal(view.instance.__test.getState().elapsedMs, 3000, 'the clock advanced while idle');
+
+    // A clock-only board must restart immediately instead of arming a
+    // confirmation, which used to happen after idling on a fresh puzzle.
+    view.instance.__test.newGame();
+    assert.equal(view.instance.__test.isResetArmed(), false);
+    assert.equal(view.instance.__test.getState().elapsedMs, 0);
+
+    const state = view.instance.__test.getState();
+    const target = firstBlank(state);
+    view.clickCell(target);
+    view.clickAction('note');
+    view.clickAction('digit', { digit: String(state.solution[target]) });
+    assert.deepEqual(view.instance.__test.getState().notes[target], [state.solution[target]]);
+
+    const before = view.instance.__test.getState();
+    view.instance.__test.newGame();
+    assert.equal(view.instance.__test.isResetArmed(), true, 'a recorded note counts as progress');
+    assert.equal(view.instance.__test.getState().seed, before.seed, 'confirmation must not swap the board');
     view.instance.unmount();
   } finally {
     env.restore();

@@ -1996,10 +1996,19 @@ test('ticks patch the live board in place and stay structurally identical to ren
     view.instance.__test.resumeGame();
     assert.equal(view.root.querySelector('.spa-sn-board'), board, 'resume keeps the board node');
     assert.equal(board.querySelector('.spa-sn-field'), field, 'resume keeps the field node');
+    const dock = view.root.querySelector('.spa-sn-dock');
+    const dpad = view.root.querySelector('.spa-sn-dpad-wrap');
+    assert.ok(dock, 'the dock node exists after resume');
+    assert.ok(dpad, 'the D-pad node exists after resume');
 
     view.scheduler.runNext();
     assert.equal(view.root.querySelector('.spa-sn-board'), board, 'a 185ms tick keeps the board node');
     assert.equal(board.querySelector('.spa-sn-field'), field, 'a tick keeps the field node');
+    assert.equal(view.root.querySelector('.spa-sn-dock'), dock, 'a movement tick keeps the interactive dock');
+    assert.equal(view.root.querySelector('.spa-sn-dpad-wrap'), dpad, 'a movement tick keeps the interactive D-pad');
+    view.scheduler.runNext();
+    assert.equal(view.root.querySelector('.spa-sn-dock'), dock, 'the next tick still keeps the dock');
+    assert.equal(view.root.querySelector('.spa-sn-dpad-wrap'), dpad, 'the next tick still keeps the D-pad');
     assert.equal(
       canonicalHtml(view.root.innerHTML, env),
       canonicalHtml(renderMarkup(view.instance.__test.getState()), env),

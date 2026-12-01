@@ -92,7 +92,14 @@ export function renderBoard(state) {
   const cells = state.cellState
     .map((_, index) => {
       const content = cellContent(state, index);
-      return `<button type="button" class="${cellClass(state, index)}" data-index="${index}" data-adj="${state.adj[index]}" data-mine="${state.mineMask[index]}" aria-label="${cellAriaLabel(state, index)}">${content}</button>`;
+      // Never leak the board through the DOM: adjacency/mine flags are only
+      // safe to publish for an already revealed cell. Hidden and flagged
+      // cells expose nothing beyond their index and accessible label.
+      const revealed = state.cellState[index] === CELL_REVEALED;
+      const dataAttrs = revealed
+        ? ` data-adj="${state.adj[index]}" data-mine="${state.mineMask[index]}"`
+        : '';
+      return `<button type="button" class="${cellClass(state, index)}" data-index="${index}"${dataAttrs} aria-label="${cellAriaLabel(state, index)}">${content}</button>`;
     })
     .join('');
   const colsClass = state.cols <= 9 ? 'is-cols-9' : `is-cols-${state.cols}`;

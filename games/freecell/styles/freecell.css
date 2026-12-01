@@ -702,6 +702,12 @@
   text-transform: uppercase;
 }
 
+/* The shell's form-control font isolation (.spa-root input) is more specific
+ * than the class above; keep the deal seed's monospace digits on purpose. */
+.spa-root .spa-fc-deal-input {
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
 .spa-fc-deal-input:focus {
   border-color: var(--spa-accent);
   outline: 2px solid var(--spa-accent);

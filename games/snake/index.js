@@ -316,6 +316,15 @@ export const snakeGame = {
      * the stable shell in place; lightweight test roots without querySelector
      * keep the old string fallback.
      */
+    /**
+     * Cache the last dock / D-pad markup. A normal movement tick only changes
+     * the board; replacing these interactive rows would destroy the <button>
+     * nodes under the player's finger and drop the tap. Only structurally
+     * changed chrome is re-injected.
+     */
+    let lastDockHtml = null;
+    let lastDpadHtml = null;
+
     function patchRoot() {
       if (typeof root.querySelector !== 'function') return false;
       const top = root.querySelector('.spa-sn-top');
@@ -336,7 +345,11 @@ export const snakeGame = {
       if (insertOverlay && typeof stage.insertAdjacentHTML !== 'function') return false;
 
       hud.outerHTML = ui.renderHud(state, { scoreFlash });
-      dock.outerHTML = ui.renderDock(state, { modeArmed });
+      const nextDockHtml = ui.renderDock(state, { modeArmed });
+      if (nextDockHtml !== lastDockHtml) {
+        dock.outerHTML = nextDockHtml;
+        lastDockHtml = nextDockHtml;
+      }
 
       const wrap = state.mode === 'wrap';
       board.classList?.toggle?.('is-wrap', wrap);
@@ -356,7 +369,11 @@ export const snakeGame = {
       } else if (overlay) {
         overlay.remove?.();
       }
-      dpad.outerHTML = ui.renderDpad(state);
+      const nextDpadHtml = ui.renderDpad(state);
+      if (nextDpadHtml !== lastDpadHtml) {
+        dpad.outerHTML = nextDpadHtml;
+        lastDpadHtml = nextDpadHtml;
+      }
       tip.outerHTML = ui.renderTip(state);
       return true;
     }
@@ -365,6 +382,10 @@ export const snakeGame = {
       root.classList?.toggle?.('is-dpad-collapsed', Boolean(state.dpadCollapsed));
       if (patchRoot()) return;
       root.innerHTML = ui.renderMarkup(state, { scoreFlash, modeArmed });
+      // Keep the cache in sync with the freshly-built markup so the next tick
+      // does not replace interactive nodes that were just created.
+      lastDockHtml = ui.renderDock(state, { modeArmed });
+      lastDpadHtml = ui.renderDpad(state);
     }
 
     function runCommand(command, { persistMode = 'debounced', renderNow = true } = {}) {
