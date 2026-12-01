@@ -25,12 +25,14 @@ const {
 
 const SUIT_GLYPHS = ['♠', '♥', '♣', '♦'];
 const CARD_HEIGHT = 46;
-const LANDSCAPE_CARD_HEIGHT = 80;
+const LANDSCAPE_CARD_HEIGHT = 62;
 /* Vertical budgets mirror the board's usable height: portrait tops out around
- * 420px so a long run still reads clearly, while the taller 80px landscape
- * cards get a matching 640px compression target. */
+ * 420px so a long run still reads clearly, while landscape cards are small
+ * enough (62px) that the usual 5-down/7-up deal fits one 224px column. */
 const PORTRAIT_STACK_BUDGET = 420;
-const LANDSCAPE_STACK_BUDGET = 640;
+const LANDSCAPE_STACK_BUDGET = 480;
+const LANDSCAPE_STACK_STEP = 22;
+const LANDSCAPE_DOWN_STEP = 6;
 
 export function formatElapsed(ms) {
   const totalSeconds = Math.max(0, Math.floor(Number(ms) / 1000) || 0);
@@ -88,12 +90,22 @@ export function stackTops(length, faceUp, options = {}) {
   const hidden = length - visible;
   // Proportional 18px portrait / 32px landscape step; deep piles compress to
   // the budget so the illustrated frame still ends on the last card's edge.
-  const comfortableStep = Math.max(12, Math.round(cardHeight * 0.4));
+  // Landscape can pin explicit steps so its initial 5-down/7-up deal fits one
+  // un-scrolled column while portrait keeps its exact historical numbers.
+  const explicitStep = Number(opts.step);
+  const comfortableStep =
+    Number.isFinite(explicitStep) && explicitStep > 0
+      ? explicitStep
+      : Math.max(12, Math.round(cardHeight * 0.4));
   let step = comfortableStep;
-  if (length > 7) {
+  if (!(Number.isFinite(explicitStep) && explicitStep > 0) && length > 7) {
     step = Math.max(8, Math.min(comfortableStep, Math.floor((budget - cardHeight) / (length - 1))));
   }
-  const downStep = Math.max(5, Math.min(9, step - 4));
+  const explicitDownStep = Number(opts.downStep);
+  const downStep =
+    Number.isFinite(explicitDownStep) && explicitDownStep > 0
+      ? explicitDownStep
+      : Math.max(5, Math.min(9, step - 4));
   const tops = [];
   let y = 0;
   for (let cardPos = 0; cardPos < length; cardPos += 1) {
@@ -107,7 +119,12 @@ export function stackTops(length, faceUp, options = {}) {
 
 function layoutOptions(landscape) {
   return landscape
-    ? { budget: LANDSCAPE_STACK_BUDGET, cardHeight: LANDSCAPE_CARD_HEIGHT }
+    ? {
+        budget: LANDSCAPE_STACK_BUDGET,
+        cardHeight: LANDSCAPE_CARD_HEIGHT,
+        step: LANDSCAPE_STACK_STEP,
+        downStep: LANDSCAPE_DOWN_STEP,
+      }
     : { budget: PORTRAIT_STACK_BUDGET, cardHeight: CARD_HEIGHT };
 }
 

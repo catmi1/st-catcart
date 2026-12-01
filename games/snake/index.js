@@ -51,6 +51,25 @@ function closestFrom(target, selector) {
   return null;
 }
 
+// The board also carries data-mode (so CSS can restyle the field per mode),
+// but it is a swipe surface, not a mode switch. Resolve the real control and
+// fall back to null for the board container so board swipes keep working.
+function closestControlMode(target) {
+  const el = closestFrom(target, '[data-mode]');
+  if (!el) return null;
+  if (el.classList?.contains?.('spa-sn-board') || el.dataset?.role === 'board') return null;
+  // Real DOM mode switches are .spa-sn-mode-opt buttons. Use simple selectors
+  // so the lightweight test mocks (which only understand 'button',
+  // '[data-mode]', ...) resolve them the same way.
+  if (typeof el.closest === 'function') {
+    if (el.closest('button') || el.closest('.spa-sn-mode-opt')) return el;
+    // A non-button [data-mode] host that is not a defined mode control must
+    // not swallow board gestures.
+    return null;
+  }
+  return el;
+}
+
 export function resolveSwipeDirection(dx, dy, threshold = SWIPE_THRESHOLD_PX) {
   if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null;
   if (dx === 0 && dy === 0) return null;
@@ -512,7 +531,7 @@ export const snakeGame = {
         return;
       }
 
-      const modeBtn = closestFrom(target, '[data-mode]');
+      const modeBtn = closestControlMode(target);
       if (modeBtn) {
         requestMode(modeBtn.dataset.mode);
         return;
@@ -585,7 +604,7 @@ export const snakeGame = {
       if (
         closestFrom(target, 'button') ||
         closestFrom(target, '[data-act]') ||
-        closestFrom(target, '[data-mode]') ||
+        closestControlMode(target) ||
         closestFrom(target, '[data-dir]')
       ) {
         return false;
@@ -740,7 +759,7 @@ export const snakeGame = {
         if (
           closestFrom(target, 'button') ||
           closestFrom(target, '[data-act]') ||
-          closestFrom(target, '[data-mode]') ||
+          closestControlMode(target) ||
           closestFrom(target, '[data-dir]')
         ) {
           return;

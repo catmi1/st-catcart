@@ -56,7 +56,9 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: auto 0;
+  width: 100%;
+  max-width: 380px;
+  margin: auto;
 }
 
 /* ---------------------------------------------------------------- HUD */
@@ -77,9 +79,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
-  padding: 8px 4px;
+  padding: 6px 4px 5px;
   border: 0;
   border-right: 1px solid var(--spa-border-muted);
   border-radius: 0;
@@ -94,6 +96,7 @@
 .spa-2048-stat-label {
   font-size: 11px;
   line-height: 1.2;
+  font-weight: 500;
   color: var(--spa-muted);
   letter-spacing: 0.02em;
 }
@@ -102,8 +105,8 @@
   position: relative;
   display: inline-block;
   max-width: 100%;
-  font-size: clamp(18px, 5.5vw, 22px);
-  line-height: 1.15;
+  font-size: clamp(16px, 4.8vw, 19px);
+  line-height: 1.18;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--spa-text);
@@ -141,7 +144,7 @@
 .spa-2048-stage {
   position: relative;
   width: 100%;
-  max-width: 340px;
+  max-width: 380px;
   margin: 0 auto;
 }
 
@@ -151,7 +154,7 @@
   grid-template-rows: repeat(4, minmax(0, 1fr));
   gap: 6px;
   width: 100%;
-  max-width: 340px;
+  max-width: 380px;
   aspect-ratio: 1 / 1;
   margin: 0 auto;
   padding: 6px;

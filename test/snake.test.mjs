@@ -1405,6 +1405,33 @@ function boardTarget() {
   return target;
 }
 
+function modeBoardTarget(mode = 'classic') {
+  const target = {
+    tagName: 'DIV',
+    dataset: { role: 'board', mode },
+    classList: { contains: (name) => name === 'spa-sn-board' || name === 'spa-sn-stage' },
+    closest(selector) {
+      if (selector === '[data-mode]') return target;
+      if (selector === '.spa-sn-board' || selector === '.spa-sn-stage') return target;
+      return null;
+    },
+  };
+  return target;
+}
+
+function fieldTarget(board) {
+  const target = {
+    tagName: 'DIV',
+    classList: { contains: (name) => name === 'spa-sn-field' },
+    closest(selector) {
+      if (selector === '.spa-sn-field') return target;
+      if (selector === '[data-mode]' || selector === '.spa-sn-board') return board;
+      return null;
+    },
+  };
+  return target;
+}
+
 function buttonTarget(dataset) {
   const target = {
     tagName: 'BUTTON',
@@ -1778,6 +1805,54 @@ test('pointer swipes use an 18px threshold, the dominant axis and prevent board 
     });
     assert.deepEqual(view.instance.__test.getState().queue, ['down', 'left']);
     view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('the data-mode board still accepts pointer and touch swipes, and mode keys keep switching', () => {
+  const env = createFakeDomEnv();
+  try {
+    const board = modeBoardTarget('classic');
+    const field = fieldTarget(board);
+
+    // A real board carries data-mode/role=board; its field child must swipe.
+    const pointerView = mountSnake(env, pausedFixture());
+    pointerView.pointerDown(100, 100, field);
+    pointerView.pointerMove(100, 60, field);
+    pointerView.pointerUp(100, 60, field);
+    assert.equal(pointerView.instance.__test.getState().status, 'playing');
+    assert.deepEqual(pointerView.instance.__test.getState().queue, ['up']);
+    pointerView.instance.unmount();
+
+    const boardView = mountSnake(env, pausedFixture());
+    boardView.pointerDown(100, 100, board);
+    boardView.pointerMove(100, 60, board);
+    boardView.pointerUp(100, 60, board);
+    assert.deepEqual(boardView.instance.__test.getState().queue, ['up']);
+    boardView.instance.unmount();
+
+    // No PointerEvent: the touch fallback must steer from the same targets.
+    const touchView = mountSnake(env, pausedFixture());
+    touchView.touchStart(100, 100, field);
+    touchView.touchMove(100, 60, field);
+    touchView.touchEnd(100, 60, field);
+    assert.equal(touchView.instance.__test.getState().status, 'playing');
+    assert.deepEqual(touchView.instance.__test.getState().queue, ['up']);
+    touchView.instance.unmount();
+
+    const touchBoardView = mountSnake(env, pausedFixture());
+    touchBoardView.touchStart(100, 100, board);
+    touchBoardView.touchMove(100, 60, board);
+    touchBoardView.touchEnd(100, 60, board);
+    assert.deepEqual(touchBoardView.instance.__test.getState().queue, ['up']);
+    touchBoardView.instance.unmount();
+
+    // The real mode control is still a control, not a swipe surface.
+    const modeView = mountSnake(env);
+    modeView.click({ mode: 'wrap' });
+    assert.equal(modeView.instance.__test.getState().mode, 'wrap');
+    modeView.instance.unmount();
   } finally {
     env.restore();
   }

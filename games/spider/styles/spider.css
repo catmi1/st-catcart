@@ -14,8 +14,8 @@
   --sp-black: #151d2b;
   --sp-red: #b22e46;
   /* B-style card back: solid wine face, outer + inner gold frame. */
-  --sp-card-back: #6a1b2b;
-  --sp-card-back-gap: #4a1220;
+  --sp-card-back: #8f2d40;
+  --sp-card-back-gap: #6f2030;
   --sp-card-back-border: #d8b56c;
   --sp-card-back-frame: #d8b56c;
   --sp-select-bg: #fff0ba;
@@ -392,7 +392,7 @@
   min-height: 320px;
   margin: 0 auto;
   padding: 3px;
-  border: 2px solid var(--spa-border);
+  border: 1.5px solid var(--spa-border);
   border-radius: var(--spa-radius, 8px);
   background: var(--sp-board-bg);
   box-shadow: var(--spa-shadow-card);
@@ -466,7 +466,7 @@
   min-height: 46px;
   padding: 1px 1px 2px;
   overflow: hidden;
-  border: 2px solid var(--sp-card-border);
+  border: 1px solid var(--sp-card-border);
   border-radius: 3px;
   background: var(--sp-card-bg);
   color: var(--sp-black);
@@ -675,10 +675,10 @@
   --sp-card-border: #20231c;
   --sp-black: #151d2b;
   --sp-red: #b22e46;
-  --sp-card-back: #762032;
-  --sp-card-back-gap: #541322;
-  --sp-card-back-border: #20231c;
-  --sp-card-back-frame: #d8b56c;
+  --sp-card-back: #a84255;
+  --sp-card-back-gap: #8c3142;
+  --sp-card-back-border: #4d222a;
+  --sp-card-back-frame: #e8c987;
   --sp-select-bg: #fff0ba;
   --sp-select-ring: #b22e46;
   --sp-hint: #1e7e48;
@@ -698,10 +698,10 @@
     --sp-card-border: #20231c;
     --sp-black: #151d2b;
     --sp-red: #b22e46;
-    --sp-card-back: #762032;
-    --sp-card-back-gap: #541322;
-    --sp-card-back-border: #20231c;
-    --sp-card-back-frame: #d8b56c;
+    --sp-card-back: #a84255;
+    --sp-card-back-gap: #8c3142;
+    --sp-card-back-border: #4d222a;
+    --sp-card-back-frame: #e8c987;
     --sp-select-bg: #fff0ba;
     --sp-select-ring: #b22e46;
     --sp-hint: #1e7e48;
@@ -733,10 +733,10 @@
 
 .spa-root[data-theme-pref="tavern"][data-theme="light"] .spa-sp,
 .spa-root[data-theme-pref="tavern"].spa-theme-light .spa-sp {
-  --sp-card-back: #762032;
-  --sp-card-back-gap: #541322;
-  --sp-card-back-border: #20231c;
-  --sp-card-back-frame: #d8b56c;
+  --sp-card-back: #a84255;
+  --sp-card-back-gap: #8c3142;
+  --sp-card-back-border: #4d222a;
+  --sp-card-back-frame: #e8c987;
   --sp-select-ring: #b22e46;
   --sp-hint: #1e7e48;
   --sp-hint-glow: rgba(30, 126, 72, 0.35);
@@ -842,7 +842,7 @@
 .spa-shell-landscape .spa-sp-top {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: stretch;
+  align-items: center;
   flex: 0 0 auto;
   gap: 4px;
   width: 100%;
@@ -854,23 +854,29 @@
   display: grid;
   grid-template-columns: auto auto;
   gap: 4px;
+  align-items: stretch;
   width: auto;
   min-width: 0;
+  height: 38px;
 }
 
 .spa-shell-landscape .spa-sp-modes {
-  min-height: 28px;
+  height: 38px;
+  min-height: 38px;
+  padding: 2px;
+  align-items: stretch;
 }
 
 .spa-shell-landscape .spa-sp-mode {
-  height: 28px;
-  min-height: 28px;
+  height: 100%;
+  min-height: 0;
   padding: 0 4px;
   font-size: 10px;
 }
 
 .spa-shell-landscape .spa-sp-stat {
   min-width: 46px;
+  height: 38px;
   min-height: 38px;
   padding: 1px 3px;
 }
@@ -885,13 +891,15 @@
 
 .spa-shell-landscape .spa-sp-shelf {
   align-self: stretch;
+  align-items: center;
   gap: 5px;
-  min-height: 44px;
-  padding: 3px 5px;
+  height: 38px;
+  min-height: 38px;
+  padding: 2px 5px;
 }
 
 .spa-shell-landscape .spa-sp-shelf-runs {
-  gap: 3px;
+  gap: 2px;
 }
 
 .spa-shell-landscape .spa-sp-shelf-head {
@@ -915,7 +923,7 @@
 }
 
 .spa-shell-landscape .spa-sp-slot {
-  height: 20px;
+  height: 15px;
 }
 
 .spa-shell-landscape .spa-sp-slot-suit {
@@ -924,7 +932,8 @@
 
 .spa-shell-landscape .spa-sp-stock {
   flex: 0 0 88px;
-  min-height: 36px;
+  height: 32px;
+  min-height: 32px;
   padding: 2px 4px;
 }
 
@@ -946,11 +955,15 @@
 
 .spa-shell-landscape .spa-sp-actions {
   align-self: stretch;
+  align-items: stretch;
   gap: 4px;
+  height: 38px;
   width: auto;
 }
 
 .spa-root .spa-shell-landscape .spa-dock .spa-sp-btn {
+  height: 38px;
+  min-height: 38px;
   padding: 0 7px;
   font-size: 10px;
 }
@@ -966,57 +979,61 @@
   max-width: none;
   margin: 0;
   padding: 4px;
-  /* Cap each card at 60px and centre the ten columns: a full-width 1fr grid
-   * made ~80x64px squat cards. Fixed 60px columns plus the 80px face below
-   * restore the classic ~5:7 portrait poker-card silhouette. */
-  grid-template-columns: repeat(10, minmax(0, 60px));
+  /* Cap each card at 50px and centre the ten columns: small landscape cards
+   * keep a ~5:7 poker silhouette and fit a whole dealt column without a swipe. */
+  grid-template-columns: repeat(10, minmax(0, 50px));
   justify-content: center;
-  gap: 8px;
+  gap: 5px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
+  touch-action: none;
 }
 
 .spa-shell-landscape .spa-sp-column {
   border-radius: 4px;
+  touch-action: none;
 }
 
 .spa-shell-landscape .spa-sp-column.is-empty {
-  min-height: 80px;
+  min-height: 62px;
 }
 
 .spa-shell-landscape .spa-sp-card {
-  height: 80px;
-  min-height: 80px;
-  padding: 3px 4px 4px;
+  height: 62px;
+  min-height: 62px;
+  padding: 2px 3px 3px;
+  border-width: 1px;
   border-radius: 4px;
+  touch-action: none;
 }
 
 .spa-shell-landscape .spa-sp-card-corner {
-  height: 31px;
-  min-height: 31px;
+  height: 22px;
+  min-height: 22px;
   padding: 0 1px;
 }
 
 .spa-shell-landscape .spa-sp-card-rank,
 .spa-shell-landscape .spa-sp-card.is-covered .spa-sp-card-rank {
-  font-size: 17px;
+  font-size: 13.5px;
 }
 
 .spa-shell-landscape .spa-sp-card-suit {
-  font-size: 13px;
+  font-size: 10.5px;
 }
 
 .spa-shell-landscape .spa-sp-card-center {
-  font-size: 32px;
+  font-size: 24px;
 }
 
 .spa-shell-landscape .spa-sp-empty {
-  height: 80px;
-  min-height: 80px;
-  font-size: 24px;
+  height: 62px;
+  min-height: 62px;
+  font-size: 20px;
+  touch-action: none;
 }
 
 .spa-shell-landscape .spa-sp-tip {
@@ -1042,30 +1059,37 @@
     grid-column: 1;
     grid-row: 1;
     gap: 3px;
+    height: 32px;
+    min-height: 32px;
   }
 
   .spa-shell-landscape .spa-sp-actions {
     grid-column: 2;
     grid-row: 1;
     gap: 2px;
+    height: 32px;
+    min-height: 32px;
     width: auto;
   }
 
   .spa-shell-landscape .spa-sp-shelf {
     grid-column: 1 / -1;
     grid-row: 2;
-    min-height: 36px;
+    height: auto;
+    min-height: 34px;
     padding: 2px 5px;
   }
 
   .spa-shell-landscape .spa-sp-mode {
+    height: 100%;
     padding: 0 3px;
     font-size: 9.5px;
   }
 
   .spa-shell-landscape .spa-sp-stat {
     min-width: 40px;
-    min-height: 34px;
+    height: 32px;
+    min-height: 32px;
     padding: 1px 2px;
   }
 
@@ -1074,12 +1098,13 @@
   }
 
   .spa-shell-landscape .spa-sp-modes {
-    min-height: 28px;
+    height: 32px;
+    min-height: 32px;
   }
 
   .spa-root .spa-shell-landscape .spa-dock .spa-sp-btn {
-    height: 28px;
-    min-height: 28px;
+    height: 32px;
+    min-height: 32px;
     font-size: 9.5px;
   }
 
@@ -1089,6 +1114,7 @@
 
   .spa-shell-landscape .spa-sp-stock {
     flex: 0 0 84px;
+    height: 32px;
     min-height: 32px;
   }
 

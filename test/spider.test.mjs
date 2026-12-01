@@ -1251,13 +1251,27 @@ test('stack layout keeps ten columns inside 344px and compresses deep piles vert
     assert.ok(deepVisible.tops[i] > deepVisible.tops[i - 1]);
   }
   assert.equal(stackTops(0, 0).height, 54);
-  // Landscape gets a taller 80px card and a matching 640px budget, so the same
-  // deep column breathes instead of being compressed to the portrait floor.
-  const landscapeDeep = stackTops(24, 24, { budget: 640, cardHeight: 80 });
+  // Landscape pins a 62px card with a 22px step and 6px hidden step, so the
+  // usual 5-down/7-up deal is 224px tall and fits one north-to-south column.
+  const landscapeDeal = stackTops(12, 7, {
+    budget: 480,
+    cardHeight: 62,
+    step: 22,
+    downStep: 6,
+  });
+  assert.deepEqual(landscapeDeal.tops.slice(0, 7), [0, 6, 12, 18, 24, 30, 52]);
+  assert.equal(landscapeDeal.height, 224, '5 hidden + 7 face-up cards fit 224px');
+  const landscapeDeep = stackTops(24, 24, {
+    budget: 480,
+    cardHeight: 62,
+    step: 22,
+    downStep: 6,
+  });
   assert.equal(landscapeDeep.tops.length, 24);
-  assert.ok(landscapeDeep.height > 560 && landscapeDeep.height <= 640, `deep landscape column height ${landscapeDeep.height}`);
+  assert.equal(landscapeDeep.tops[1] - landscapeDeep.tops[0], 22);
+  assert.equal(landscapeDeep.height, 568, 'deep landscape columns scroll instead of compressing');
   assert.ok(landscapeDeep.height > deepVisible.height);
-  assert.equal(stackTops(0, 0, { budget: 640, cardHeight: 80 }).height, 88);
+  assert.equal(stackTops(0, 0, { budget: 480, cardHeight: 62 }).height, 70);
   assert.equal(cardAriaLabel(cardFor(4, 1, 12)), 'Q♥，红色');
   assert.equal(cardAriaLabel(cardFor(4, 0, 1)), 'A♠，黑色');
 
@@ -1339,10 +1353,14 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.doesNotMatch(css, /\.spa-sp-btn svg/);
 
   // B-style solid wine back: outer border + 1.5px dark gap + 2.5px gold frame.
-  assert.match(css, /--sp-card-back:\s*#6a1b2b;/);
-  assert.match(css, /--sp-card-back:\s*#762032;/);
+  // Both G3 and light keep that exact design, only the wine tones get lighter.
+  assert.match(css, /--sp-card-back:\s*#8f2d40;/);
+  assert.match(css, /--sp-card-back-gap:\s*#6f2030;/);
+  assert.match(css, /--sp-card-back:\s*#a84255;/);
+  assert.match(css, /--sp-card-back-gap:\s*#8c3142;/);
   assert.match(css, /--sp-card-back-border:\s*#d8b56c;/);
-  assert.match(css, /--sp-card-back-border:\s*#20231c;/);
+  assert.match(css, /--sp-card-back-border:\s*#4d222a;/);
+  assert.match(css, /--sp-card-back-frame:\s*#e8c987;/);
   assert.match(css, /\.spa-sp-card\.is-down\s*\{[^}]*background:\s*var\(--sp-card-back\);[^}]*box-shadow:\s*inset 0 0 0 1\.5px var\(--sp-card-back-gap\),\s*inset 0 0 0 2\.5px var\(--sp-card-back-frame\)/);
   assert.match(css, /\.spa-sp-stock-pile\.is-active\s*\{[^}]*background:\s*var\(--sp-card-back\);[^}]*box-shadow:\s*inset 0 0 0 1\.5px var\(--sp-card-back-gap\),\s*inset 0 0 0 2\.5px var\(--sp-card-back-frame\)/);
   assert.doesNotMatch(css, /repeating-linear-gradient|linear-gradient|radial-gradient/, 'B backs never use stripes or dot grids');
@@ -1455,39 +1473,73 @@ test('spider landscape big-table CSS is a compact single rail over a full ten-co
   );
   assert.match(
     css,
-    /\.spa-shell-landscape \.spa-sp-board\s*\{[^}]*flex:\s*1 1 0;[^}]*grid-template-columns:\s*repeat\(10,\s*minmax\(0,\s*60px\)\);[^}]*justify-content:\s*center;[^}]*gap:\s*8px;[^}]*overflow-y:\s*auto;/,
-    'the board centres ten capped 60px columns and scrolls overflowing runs',
+    /\.spa-shell-landscape \.spa-sp-board\s*\{[^}]*flex:\s*1 1 0;[^}]*grid-template-columns:\s*repeat\(10,\s*minmax\(0,\s*50px\)\);[^}]*justify-content:\s*center;[^}]*gap:\s*5px;[^}]*overflow-y:\s*auto;[^}]*touch-action:\s*none/,
+    'the board centres ten capped 50px columns and drag-scrolls overflowing runs',
   );
   assert.match(
     css,
-    /\.spa-shell-landscape \.spa-sp-card\s*\{[^}]*height:\s*80px;[^}]*min-height:\s*80px/,
-    'landscape cards get the taller 80px face used by stackTops()',
+    /\.spa-shell-landscape \.spa-sp-column\s*\{[^}]*touch-action:\s*none/,
+    'landscape column gaps swallow the native gesture too, not just the cards',
   );
   assert.match(
     css,
-    /\.spa-shell-landscape \.spa-sp-card-rank,[\s\S]*?\.spa-shell-landscape \.spa-sp-card\.is-covered \.spa-sp-card-rank\s*\{[^}]*font-size:\s*17px/,
-    'the corner rank grows for readable 5:7 cards',
+    /\.spa-shell-landscape \.spa-sp-shelf-runs\s*\{[^}]*gap:\s*2px/,
+    'the 38px shelf packs run mini-cards at a 2px pitch',
   );
   assert.match(
     css,
-    /\.spa-shell-landscape \.spa-sp-card-center\s*\{[^}]*font-size:\s*32px/,
-    'the centre suit glyph grows with the card',
+    /\.spa-shell-landscape \.spa-sp-card\s*\{[^}]*height:\s*62px;[^}]*min-height:\s*62px;[^}]*border-width:\s*1px;[^}]*touch-action:\s*none/,
+    'landscape cards get the 62px face used by stackTops()',
   );
   assert.match(
     css,
-    /\.spa-shell-landscape \.spa-sp-empty\s*\{[^}]*height:\s*80px;[^}]*min-height:\s*80px/,
-    'empty slots match the 80px card face',
+    /\.spa-shell-landscape \.spa-sp-card-rank,[\s\S]*?\.spa-shell-landscape \.spa-sp-card\.is-covered \.spa-sp-card-rank\s*\{[^}]*font-size:\s*13\.5px/,
+    'the corner rank stays readable on the 50x62 card',
   );
   assert.match(
     css,
-    /\.spa-shell-landscape \.spa-sp-column\.is-empty\s*\{[^}]*min-height:\s*80px/,
-    'empty column frames match the 80px card face',
+    /\.spa-shell-landscape \.spa-sp-card-suit\s*\{[^}]*font-size:\s*10\.5px/,
   );
   assert.match(
     css,
-    /\.spa-shell-landscape \.spa-sp-actions\s*\{[^}]*gap:\s*4px/,
+    /\.spa-shell-landscape \.spa-sp-card-center\s*\{[^}]*font-size:\s*24px/,
+    'the centre suit glyph matches the smaller card',
+  );
+  assert.match(
+    css,
+    /\.spa-shell-landscape \.spa-sp-empty\s*\{[^}]*height:\s*62px;[^}]*min-height:\s*62px;[^}]*font-size:\s*20px;[^}]*touch-action:\s*none/,
+    'empty slots match the 62px card face',
+  );
+  assert.match(
+    css,
+    /\.spa-shell-landscape \.spa-sp-column\.is-empty\s*\{[^}]*min-height:\s*62px/,
+    'empty column frames match the 62px card face',
+  );
+  assert.match(
+    css,
+    /\.spa-shell-landscape \.spa-sp-actions\s*\{[^}]*align-items:\s*stretch;[^}]*gap:\s*4px;[^}]*height:\s*38px/,
     'all six keys, including portrait return, stay on one compact dock row',
   );
+
+  // Every chip in the single landscape rail is centred on the same 38px line.
+  assert.match(css, /\.spa-shell-landscape \.spa-sp-top\s*\{[^}]*align-items:\s*center/);
+  assert.match(css, /\.spa-shell-landscape \.spa-sp-hud\s*\{[^}]*align-items:\s*stretch;[^}]*height:\s*38px/);
+  assert.match(css, /\.spa-shell-landscape \.spa-sp-modes\s*\{[^}]*height:\s*38px;[^}]*min-height:\s*38px;[^}]*padding:\s*2px;[^}]*align-items:\s*stretch/);
+  assert.match(css, /\.spa-shell-landscape \.spa-sp-mode\s*\{[^}]*height:\s*100%;[^}]*min-height:\s*0/);
+  assert.match(css, /\.spa-shell-landscape \.spa-sp-stat\s*\{[^}]*height:\s*38px;[^}]*min-height:\s*38px/);
+  assert.match(css, /\.spa-shell-landscape \.spa-sp-shelf\s*\{[^}]*align-items:\s*center;[^}]*height:\s*38px;[^}]*min-height:\s*38px;[^}]*padding:\s*2px 5px/);
+  assert.match(css, /\.spa-shell-landscape \.spa-sp-slot\s*\{[^}]*height:\s*15px/);
+  assert.match(css, /\.spa-shell-landscape \.spa-sp-stock\s*\{[^}]*height:\s*32px;[^}]*min-height:\s*32px/);
+  assert.match(css, /\.spa-root \.spa-shell-landscape \.spa-dock \.spa-sp-btn\s*\{[^}]*height:\s*38px;[^}]*min-height:\s*38px/);
+  const compactStart = css.indexOf('@media (orientation: portrait) and (max-height: 700px)');
+  assert.ok(compactStart >= 0, 'the compact two-row breakpoint exists');
+  const compact = css.slice(compactStart);
+  assert.match(compact, /\.spa-shell-landscape \.spa-sp-hud\s*\{[^}]*height:\s*32px;[^}]*min-height:\s*32px/);
+  assert.match(compact, /\.spa-shell-landscape \.spa-sp-stat\s*\{[^}]*height:\s*32px;[^}]*min-height:\s*32px/);
+  assert.match(compact, /\.spa-shell-landscape \.spa-sp-actions\s*\{[^}]*height:\s*32px;[^}]*min-height:\s*32px/);
+  assert.match(compact, /\.spa-root \.spa-shell-landscape \.spa-dock \.spa-sp-btn\s*\{[^}]*height:\s*32px;[^}]*min-height:\s*32px/);
+  assert.match(compact, /\.spa-shell-landscape \.spa-sp-shelf\s*\{[^}]*height:\s*auto;[^}]*min-height:\s*34px/);
+  assert.match(compact, /\.spa-shell-landscape \.spa-sp-mode\s*\{[^}]*height:\s*100%/);
 
   // Rendering with the landscape flag asks stackTops() for 80px cards, so the
   // card CSS and the inline top offsets cannot drift apart.
@@ -1499,6 +1551,185 @@ test('spider landscape big-table CSS is a compact single rail over a full ten-co
   assert.notEqual(landscape, portrait);
   assert.match(landscape, /spa-sp-board/);
   assert.equal((landscape.match(/class="spa-sp-column/g) || []).length, 10);
+});
+
+function scrollBoardTarget(board) {
+  return {
+    dataset: {},
+    closest(selector) {
+      return selector === '.spa-sp-board' ? board : null;
+    },
+  };
+}
+
+function boardCardClickTarget(board, column = 0, cardPos = 5) {
+  const target = {
+    dataset: { spCol: String(column), spCard: 'card', spPos: String(cardPos) },
+    disabled: false,
+    closest(selector) {
+      if (selector === '.spa-sp-board') return board;
+      if (selector === '[data-sp-col]') return target;
+      if (selector === '[data-sp-card]') return target;
+      return null;
+    },
+  };
+  return target;
+}
+
+test('render restores the landscape board scrollTop after the HTML swap', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSpider(env);
+    const board = view.root.querySelector('.spa-sp-board');
+    board.scrollTop = 137;
+    view.instance.__test.toggleInteraction();
+    assert.equal(
+      view.root.querySelector('.spa-sp-board').scrollTop,
+      137,
+      'a selection/re-render never jumps the landscape table back to the top',
+    );
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('landscape board swipes drag-scroll along local Y and swallow the trailing tap', async () => {
+  const env = createFakeDomEnv();
+  const originalComputedStyle = globalThis.getComputedStyle;
+  try {
+    // Shell rotate(90deg): local +Y maps to screen (-1, 0), i.e. +X on screen.
+    globalThis.getComputedStyle = () => ({ transform: 'matrix(0, 1, -1, 0, 0, 0)' });
+    const view = mountSpider(env);
+    view.instance.__test.toggleInteraction(); // manual tap sets a visible selection
+    const board = view.root.querySelector('.spa-sp-board');
+    board.scrollHeight = 900;
+    board.clientHeight = 300;
+    board.scrollTop = 100;
+    const target = scrollBoardTarget(board);
+    view.root.dispatch('pointerdown', {
+      pointerId: 7,
+      clientX: 100,
+      clientY: 200,
+      target,
+      preventDefault() {},
+    });
+    view.root.dispatch('pointermove', {
+      pointerId: 7,
+      clientX: 140,
+      clientY: 200,
+      target,
+      preventDefault() {},
+    });
+    assert.equal(board.scrollTop, 140, 'rotated local +Y projects onto screen +X');
+    view.root.dispatch('pointerup', {
+      pointerId: 7,
+      clientX: 140,
+      clientY: 200,
+      target,
+    });
+    view.root.dispatch('click', { target: boardCardClickTarget(board) });
+    assert.equal(view.instance.__test.getSelection(), null, 'the drag-end tap is suppressed');
+    await new Promise((resolve) => setTimeout(resolve, 170));
+    view.root.dispatch('click', { target: boardCardClickTarget(board) });
+    assert.ok(view.instance.__test.getSelection(), 'a later deliberate tap still selects');
+    view.instance.unmount();
+    assert.equal(view.root.listenerCount('pointerdown'), 0);
+    assert.equal(view.root.listenerCount('pointermove'), 0);
+    assert.equal(view.root.listenerCount('pointerup'), 0);
+    assert.equal(view.root.listenerCount('touchmove'), 0);
+
+    // Unrotated fallback: the raw screen Y delta drives scrollTop.
+    globalThis.getComputedStyle = () => ({ transform: 'none' });
+    const flat = mountSpider(env);
+    const flatBoard = flat.root.querySelector('.spa-sp-board');
+    flatBoard.scrollHeight = 900;
+    flatBoard.clientHeight = 300;
+    flatBoard.scrollTop = 100;
+    const flatTarget = scrollBoardTarget(flatBoard);
+    flat.root.dispatch('pointerdown', {
+      pointerId: 8,
+      clientX: 100,
+      clientY: 200,
+      target: flatTarget,
+      preventDefault() {},
+    });
+    flat.root.dispatch('pointermove', {
+      pointerId: 8,
+      clientX: 100,
+      clientY: 250,
+      target: flatTarget,
+      preventDefault() {},
+    });
+    assert.equal(flatBoard.scrollTop, 50, 'an unrotated board uses dy directly');
+    flat.root.dispatch('pointerup', {
+      pointerId: 8,
+      clientX: 100,
+      clientY: 250,
+      target: flatTarget,
+    });
+    flatBoard.scrollTop = 100;
+    flat.root.dispatch('touchstart', {
+      target: flatTarget,
+      touches: [{ clientX: 100, clientY: 200 }],
+      preventDefault() {},
+    });
+    flat.root.dispatch('touchmove', {
+      target: flatTarget,
+      touches: [{ clientX: 100, clientY: 260 }],
+      preventDefault() {},
+    });
+    assert.equal(flatBoard.scrollTop, 40, 'the touch fallback shares the drag path');
+    flat.root.dispatch('touchend', { target: flatTarget, touches: [] });
+
+    // Real WebViews expose TouchList: array-like, but not an Array. The drag
+    // path must read touches[0] by length instead of Array.isArray.
+    const touchList = (points) => ({
+      0: points[0],
+      length: points.length,
+      item: (index) => points[index],
+    });
+    flatBoard.scrollTop = 100;
+    flat.root.dispatch('touchstart', {
+      target: flatTarget,
+      touches: touchList([{ clientX: 100, clientY: 200 }]),
+      preventDefault() {},
+    });
+    flat.root.dispatch('touchmove', {
+      target: flatTarget,
+      touches: touchList([{ clientX: 100, clientY: 265 }]),
+      preventDefault() {},
+    });
+    assert.equal(flatBoard.scrollTop, 35, 'a TouchList-like object still drives drag-scroll');
+
+    // A finger that slides out of root and lifts there ends the drag via the
+    // mirrored document listeners instead of getting stuck.
+    assert.equal(env.document.listenerCount('pointerup'), 1);
+    assert.equal(env.document.listenerCount('pointercancel'), 1);
+    assert.equal(env.document.listenerCount('touchend'), 1);
+    assert.equal(env.document.listenerCount('touchcancel'), 1);
+    env.document.dispatch('touchend', { target: flatTarget, touches: touchList([]) });
+    flatBoard.scrollTop = 100;
+    flat.root.dispatch('touchmove', {
+      target: flatTarget,
+      touches: touchList([{ clientX: 100, clientY: 320 }]),
+      preventDefault() {},
+    });
+    assert.equal(flatBoard.scrollTop, 100, 'the out-of-root release cleared scrollDrag');
+
+    flat.instance.unmount();
+    assert.equal(flat.root.listenerCount('pointerdown'), 0);
+    assert.equal(flat.root.listenerCount('touchstart'), 0);
+    assert.equal(flat.root.listenerCount('touchend'), 0);
+    assert.equal(env.document.listenerCount('keydown'), 0);
+    assert.equal(env.document.listenerCount('pointerup'), 0);
+    assert.equal(env.document.listenerCount('pointercancel'), 0);
+    assert.equal(env.document.listenerCount('touchend'), 0);
+    assert.equal(env.document.listenerCount('touchcancel'), 0);
+  } finally {
+    globalThis.getComputedStyle = originalComputedStyle;
+    env.restore();
+  }
 });
 
 /* ------------------------------------------------------------------ *
@@ -1761,7 +1992,7 @@ test('controller mounts a fresh save, sets the title, renders and arms the timer
     assert.equal(view.scheduled.size, 1);
     assert.match(view.instance.__test.getHtml(), /spa-sp-board/);
     assert.match(view.instance.__test.getHtml(), /spa-sp-stock/);
-    assert.equal(view.instance.__test.listenerCount(), 1);
+    assert.equal(view.instance.__test.listenerCount(), 9);
     assert.equal(env.document.listenerCount('keydown'), 1);
     view.instance.unmount();
     assert.equal(env.container.children.length, 0);

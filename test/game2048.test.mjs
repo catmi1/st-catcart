@@ -937,7 +937,7 @@ test('2048 stylesheet stays in its own file with 360px board, themes, animations
   const indexSrc = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8');
 
   assert.match(css, /aspect-ratio:\s*1\s*\/\s*1/);
-  assert.match(css, /max-width:\s*340px/);
+  assert.match(css, /max-width:\s*380px/);
   assert.match(css, /width:\s*100%/);
   assert.match(css, /touch-action:\s*none/);
   // One unified mahjong-style 3-cell HUD bar with hairline dividers.
@@ -947,11 +947,14 @@ test('2048 stylesheet stays in its own file with 360px board, themes, animations
   );
   assert.match(
     css,
-    /\.spa-2048-stat\s*\{[^}]*padding:\s*8px 4px;[^}]*border:\s*0;[^}]*border-right:\s*1px solid var\(--spa-border-muted\);[^}]*border-radius:\s*0;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none/,
+    /\.spa-2048-stat\s*\{[^}]*gap:\s*2px;[^}]*padding:\s*6px 4px 5px;[^}]*border:\s*0;[^}]*border-right:\s*1px solid var\(--spa-border-muted\);[^}]*border-radius:\s*0;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none/,
   );
   assert.match(css, /\.spa-2048-stat:last-child\s*\{[^}]*border-right:\s*0/);
-  assert.match(css, /\.spa-2048-stat-label\s*\{[^}]*font-size:\s*11px/);
-  assert.match(css, /\.spa-2048-stat-value\s*\{[^}]*font-size:\s*clamp\(18px,\s*5\.5vw,\s*22px\)/);
+  assert.match(css, /\.spa-2048-stat-label\s*\{[^}]*font-size:\s*11px[^}]*font-weight:\s*500/);
+  assert.match(
+    css,
+    /\.spa-2048-stat-value\s*\{[^}]*font-size:\s*clamp\(16px,\s*4\.8vw,\s*19px\);[^}]*line-height:\s*1\.18/,
+  );
   assert.match(css, /\.spa-2048-board\s*\{[^}]*border:\s*1\.5px solid var\(--spa-border\)/);
   assert.match(
     css,

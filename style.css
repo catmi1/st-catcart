@@ -541,6 +541,13 @@
   padding: 10px 8px;
 }
 
+/* In the rotated landscape table the cartridge owns the only scroller; the
+ * shell must never intercept or cut off a board swipe. */
+.spa-shell-landscape .spa-body {
+  overflow: hidden;
+  touch-action: auto;
+}
+
 .spa-lobby {
   display: flex;
   flex-direction: column;

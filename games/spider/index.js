@@ -123,6 +123,8 @@ export const spiderGame = {
     let modeArmed = null;
     let armTimeout = null;
     let landscape = Boolean(ctx.getPrefs?.()?.spiderLandscape);
+    let scrollDrag = null;
+    let suppressClickUntil = 0;
 
     const root = document.createElement('div');
     root.className = 'spa-sp-host';
@@ -152,6 +154,109 @@ export const spiderGame = {
         return Boolean(ctx.getPrefs?.()?.spiderLandscape);
       }
       return landscape;
+    }
+
+    /* ------------------------------------------------- board drag-scroll */
+    // Touch points and mouse positions share clientX/clientY; touch events
+    // carry their coordinates on touches[0] instead.
+    function pointFromEvent(ev, source) {
+      // TouchEvent.touches is a TouchList (array-like, not an Array) in
+      // real WebViews, so rely on length rather than Array.isArray.
+      const point =
+        source && typeof source.length === 'number' && source.length > 0
+          ? source[0]
+          : ev;
+      const x = Number(point?.clientX);
+      const y = Number(point?.clientY);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+      return { x, y };
+    }
+
+    function boardAt(target) {
+      if (!target || typeof target.closest !== 'function') return null;
+      return target.closest('.spa-sp-board') || null;
+    }
+
+    function boardCanScroll(board) {
+      if (!board) return false;
+      return isLandscapeMode() || board.scrollHeight > board.clientHeight;
+    }
+
+    function clampBoardScroll(board, value) {
+      const max = Math.max(0, (board.scrollHeight || 0) - (board.clientHeight || 0));
+      return Math.max(0, Math.min(max, value));
+    }
+
+    // The shell is rotated 90deg in landscape. A CSS matrix(a,b,c,d,e,f) maps
+    // local +Y to the screen vector (c,d), so project the finger delta onto it.
+    function localVerticalDelta(dx, dy) {
+      let c = 0;
+      let d = 1;
+      try {
+        const shell =
+          (typeof root.closest === 'function' && root.closest('.spa-shell')) || root;
+        const style =
+          typeof getComputedStyle === 'function' ? getComputedStyle(shell) : null;
+        const transform = style?.transform;
+        if (transform && transform !== 'none') {
+          const match = /matrix\(([^)]+)\)/.exec(transform);
+          const values = match ? match[1].split(',').map(Number) : [];
+          if (values.length === 6 && Number.isFinite(values[2]) && Number.isFinite(values[3])) {
+            c = values[2];
+            d = values[3];
+          }
+        }
+      } catch (_) {
+        /* fall back to the unrotated axis */
+      }
+      return dx * c + dy * d;
+    }
+
+    function startScrollDrag(ev) {
+      if (disposed) return;
+      const board = boardAt(ev?.target);
+      if (!boardCanScroll(board)) return;
+      const point = pointFromEvent(ev, ev?.touches);
+      if (!point) return;
+      scrollDrag = {
+        board,
+        startX: point.x,
+        startY: point.y,
+        startTop: Number(board.scrollTop) || 0,
+        active: false,
+        pointerId: ev?.pointerId,
+      };
+    }
+
+    function moveScrollDrag(ev) {
+      if (disposed || !scrollDrag) return;
+      if (
+        scrollDrag.pointerId !== undefined &&
+        ev?.pointerId !== undefined &&
+        ev.pointerId !== scrollDrag.pointerId
+      ) {
+        return;
+      }
+      const point = pointFromEvent(ev, ev?.touches);
+      if (!point) return;
+      const dyLocal = localVerticalDelta(
+        point.x - scrollDrag.startX,
+        point.y - scrollDrag.startY,
+      );
+      if (!scrollDrag.active) {
+        if (Math.abs(dyLocal) < 8) return;
+        scrollDrag.active = true;
+      }
+      ev?.preventDefault?.();
+      scrollDrag.board.scrollTop = clampBoardScroll(
+        scrollDrag.board,
+        scrollDrag.startTop - dyLocal,
+      );
+      suppressClickUntil = Date.now() + 150;
+    }
+
+    function endScrollDrag() {
+      scrollDrag = null;
     }
 
     function clearTimer() {
@@ -218,6 +323,10 @@ export const spiderGame = {
     }
 
     function render() {
+      // innerHTML replaces the board; keep the player at the same scroll offset
+      // so selecting or moving a card never jumps a landscape table to the top.
+      const previousBoard = root.querySelector?.('.spa-sp-board');
+      const previousScrollTop = previousBoard ? Number(previousBoard.scrollTop) || 0 : 0;
       root.innerHTML = ui.renderMarkup(state, {
         selection,
         hint,
@@ -226,6 +335,10 @@ export const spiderGame = {
         landscape,
         modeArmed,
       });
+      if (previousBoard) {
+        const nextBoard = root.querySelector?.('.spa-sp-board');
+        if (nextBoard) nextBoard.scrollTop = previousScrollTop;
+      }
     }
 
     function syncElapsedDisplay() {
@@ -464,6 +577,11 @@ export const spiderGame = {
     function onClick(ev) {
       if (disposed || paused) return;
       const target = ev?.target;
+      // A drag that scrolled the board must never fire the tap it ended on.
+      if (suppressClickUntil && Date.now() < suppressClickUntil && boardAt(target)) {
+        suppressClickUntil = 0;
+        return;
+      }
       const action = pickAction(target);
       if (action && !action.disabled) {
         const act = action.dataset?.act;
@@ -543,8 +661,27 @@ export const spiderGame = {
     }
 
     bind(root, 'click', onClick);
+    bind(root, 'pointerdown', startScrollDrag, { passive: true });
+    bind(root, 'pointermove', moveScrollDrag, { passive: false });
+    bind(root, 'pointerup', endScrollDrag);
+    bind(root, 'pointercancel', endScrollDrag);
+    if (typeof globalThis.PointerEvent === 'undefined') {
+      // Old WebViews without PointerEvent still get the same drag-to-scroll.
+      bind(root, 'touchstart', startScrollDrag, { passive: true });
+      bind(root, 'touchmove', moveScrollDrag, { passive: false });
+      bind(root, 'touchend', endScrollDrag);
+      bind(root, 'touchcancel', endScrollDrag);
+    }
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       bind(document, 'keydown', onKeyDown, { capture: true });
+      // A finger can slide off the board/root before lifting; ending the drag
+      // on document keeps scrollDrag from sticking. bind() makes teardown clean.
+      bind(document, 'pointerup', endScrollDrag);
+      bind(document, 'pointercancel', endScrollDrag);
+      if (typeof globalThis.PointerEvent === 'undefined') {
+        bind(document, 'touchend', endScrollDrag);
+        bind(document, 'touchcancel', endScrollDrag);
+      }
     }
 
     render();
@@ -577,6 +714,8 @@ export const spiderGame = {
       replayArmed = false;
       newArmed = false;
       modeArmed = null;
+      scrollDrag = null;
+      suppressClickUntil = 0;
       for (const [target, type, fn, listenerOpts] of bound) {
         try {
           target.removeEventListener(type, fn, listenerOpts);

@@ -838,7 +838,7 @@ test('minesweeper CSS lives in its own file and is wired for 360px portrait + ho
   const soundSrc = fs.readFileSync(new URL('../shell/sound.js', import.meta.url), 'utf8');
 
   assert.doesNotMatch(shellCss, /spa-ms/, 'minesweeper CSS must not leak into style.css');
-  assert.match(css, /max-width:\s*344px/);
+  assert.match(css, /max-width:\s*380px/);
   assert.match(css, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(css, /\.spa-ms-diff\s*\{[^}]*font-size:\s*10\.5px/);
   assert.match(shellCss, /\.spa-root \.spa-dock \.spa-key\s*\{[^}]*height:\s*32px/);

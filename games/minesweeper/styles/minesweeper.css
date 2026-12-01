@@ -47,6 +47,9 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
+  width: 100%;
+  max-width: 380px;
+  margin: 0 auto;
 }
 
 /* ------------------------------------------------- difficulty bank + keys */
@@ -253,7 +256,7 @@
 /* ------------------------------------------------------------------- board */
 .spa-ms-viewport {
   width: 100%;
-  max-width: 344px;
+  max-width: 380px;
   margin: 0 auto;
   display: flex;
   justify-content: center;
@@ -326,7 +329,7 @@
 
 .spa-ms-board.is-cols-9 {
   width: 100%;
-  max-width: 344px;
+  max-width: 380px;
   /* Portrait boards are never inner-scrolled: a vertical swipe must chain
      straight to .spa-body from any cell. */
   touch-action: pan-y;
