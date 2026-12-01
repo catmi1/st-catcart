@@ -1060,11 +1060,21 @@ test('UI renders the compact ten-column board, three-row HUD, run shelf and six 
   assert.equal((html.match(/class="spa-sp-column/g) || []).length, 10);
   assert.equal((html.match(/data-sp-col="/g) || []).length >= 10, true);
 
-  // Row 1: 1/2/4-suit segment switch plus moves/time/wins cells.
+  // Row 1: 1/2/4-suit nested segment switch plus one-piece moves/time/wins HUD.
   assert.match(html, /class="spa-sp-hud"/);
-  assert.match(html, /data-act="mode" data-sp-mode="1"/);
-  assert.match(html, /data-sp-mode="2"/);
-  assert.match(html, /data-sp-mode="4"/);
+  assert.match(html, /class="spa-sp-modes" role="group" aria-label="花色难度"/);
+  assert.doesNotMatch(html, /spa-sp-modes spa-dock/, 'the mode well is not a second dock');
+  assert.equal((html.match(/class="spa-sp-mode(?: |")/g) || []).length, 3);
+  assert.equal((html.match(/class="spa-key spa-sp-mode/g) || []).length, 0);
+  assert.match(html, /class="spa-sp-mode is-active" data-act="mode" data-sp-mode="1"/);
+  assert.match(html, /data-act="mode" data-sp-mode="2"/);
+  assert.match(html, /data-act="mode" data-sp-mode="4"/);
+  const armedHtml = renderMarkup(state, { modeArmed: 2 });
+  assert.match(
+    armedHtml,
+    /class="spa-sp-mode is-armed" data-act="mode" data-sp-mode="2"/,
+    'a pending suit switch lights the confirm state in place',
+  );
   assert.match(html, /data-role="moves"/);
   assert.match(html, /data-role="elapsed"/);
   assert.match(html, /data-role="wins"/);
@@ -1296,9 +1306,23 @@ test('spider stylesheet is scoped, self-contained and uses the FreeCell card lan
 test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hints', () => {
   const css = fs.readFileSync(path.join(ROOT, 'games/spider/styles/spider.css'), 'utf8');
 
-  // Row 1: ~1.35fr difficulty segment beside three status cells.
+  // Row 1: ~1.35fr difficulty segment beside one three-cell status bar.
   assert.match(css, /\.spa-sp-hud\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1\.35fr\) minmax\(0, 2\.25fr\)/);
-  assert.match(css, /\.spa-sp-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3/);
+  assert.match(
+    css,
+    /\.spa-sp-stats\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(3, minmax\(0, 1fr\)\);[^}]*border:\s*1px solid var\(--spa-key-border\);[^}]*overflow:\s*hidden/,
+    'the three stats share one bordered 3-cell HUD bar',
+  );
+  assert.match(css, /\.spa-sp-stat\s*\{[^}]*border:\s*0;[^}]*border-right:\s*1px solid var\(--spa-border-muted\)/);
+  assert.match(css, /\.spa-sp-stat:last-child\s*\{\s*border-right:\s*0/);
+  assert.match(
+    css,
+    /\.spa-sp-modes\s*\{[^}]*display:\s*grid;[^}]*repeat\(3, minmax\(0, 1fr\)\);[^}]*gap:\s*2px;[^}]*padding:\s*2px;[^}]*border:\s*1px solid var\(--spa-key-border\)/,
+    'the suit segments share one nested well',
+  );
+  assert.match(css, /\.spa-sp-mode\.is-active\s*\{[^}]*background:\s*var\(--spa-accent\)/);
+  assert.match(css, /\.spa-sp-mode\.is-armed\s*\{[^}]*background:\s*var\(--spa-warn-bg\)/);
+  assert.doesNotMatch(css, /\.spa-root \.spa-dock \.spa-sp-mode/);
 
   // Row 2: physical eight-slot rack + upright deal deck.
   assert.match(css, /\.spa-sp-shelf\s*\{[^}]*display:\s*flex/);
@@ -1928,9 +1952,11 @@ test('controller stock hint, undo, interaction toggle and mode switch stay in sy
     view.click('interaction');
     assert.equal(view.instance.__test.getState().interaction, 'manual');
     assert.match(view.instance.__test.getHtml(), /点选/);
+    assert.match(view.instance.__test.getHtml(), /spa-sp-mode-btn is-soft/);
     view.click('interaction');
     assert.equal(view.instance.__test.getState().interaction, 'smart');
     assert.match(view.instance.__test.getHtml(), /智能/);
+    assert.match(view.instance.__test.getHtml(), /spa-sp-mode-btn is-soft/);
 
     const seed = view.instance.__test.getState().dealSeed;
     view.click('mode', { spMode: '2' });
@@ -1985,13 +2011,18 @@ test('mode switch on a progressed deal needs a second tap and expires cleanly', 
     assert.equal(moved.moves, 1);
     assert.equal(moved.mode, 4);
 
-    // First tap only arms the confirmation: the running deal is untouched.
+    // First tap only arms the confirmation: the running deal is untouched,
+    // and the key itself turns warn-coloured instead of firing a toast.
+    const toastsBeforeArm = view.toasts.length;
     view.click('mode', { spMode: '2' });
     assert.equal(view.instance.__test.isModeArmed(), 2);
     assert.equal(view.instance.__test.getState().mode, 4);
     assert.equal(view.instance.__test.getState().moves, moved.moves);
-    assert.equal(view.toasts.at(-1).kind, 'warning');
-    assert.equal(view.toasts.at(-1).msg, '再点一次切换为 2 花色并重开');
+    assert.equal(view.toasts.length, toastsBeforeArm, 'arming a suit switch never toasts');
+    assert.match(
+      view.instance.__test.getHtml(),
+      /class="spa-sp-mode is-armed" data-act="mode" data-sp-mode="2"/,
+    );
 
     // Choosing another mode swaps the pending confirmation instead of firing.
     view.click('mode', { spMode: '1' });

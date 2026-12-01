@@ -173,13 +173,14 @@ export function renderBoard(state, options = {}) {
   return `<div class="spa-sp-board" role="group" aria-label="蜘蛛纸牌牌列">${columns}</div>`;
 }
 
-export function renderModeSwitch(state) {
+export function renderModeSwitch(state, options = {}) {
+  const { modeArmed = null } = options;
   return `
-    <div class="spa-sp-modes spa-dock" role="group" aria-label="花色难度">
+    <div class="spa-sp-modes" role="group" aria-label="花色难度">
       ${[1, 2, 4]
         .map(
           (mode) =>
-            `<button type="button" class="spa-key spa-sp-mode${state.mode === mode ? ' is-active' : ''}" data-act="mode" data-sp-mode="${mode}" aria-label="${mode} 花色难度${state.mode === mode ? '，当前' : ''}" aria-pressed="${state.mode === mode ? 'true' : 'false'}">${mode}花</button>`,
+            `<button type="button" class="spa-sp-mode${state.mode === mode ? ' is-active' : ''}${Number(modeArmed) === mode ? ' is-armed' : ''}" data-act="mode" data-sp-mode="${mode}" aria-label="${mode} 花色难度${state.mode === mode ? '，当前' : ''}${Number(modeArmed) === mode ? '，再点一次确认并重开' : ''}" aria-pressed="${state.mode === mode ? 'true' : 'false'}">${mode}花</button>`,
         )
         .join('')}
     </div>
@@ -251,7 +252,7 @@ export function renderActions(state, options = {}) {
       <button type="button" class="spa-key spa-sp-btn${newArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新牌局"><span>${newArmed ? '确认?' : '新局'}</span></button>
       <button type="button" class="spa-key spa-sp-btn${replayArmed ? ' is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局"><span>${replayArmed ? '确认?' : '重玩'}</span></button>
       <button type="button" class="spa-key spa-sp-btn spa-sp-landscape-btn${landscape ? ' is-on' : ''}" data-act="landscape" aria-label="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}" aria-pressed="${landscape ? 'true' : 'false'}" title="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}"><span>${landscape ? '竖屏' : '横屏'}</span></button>
-      <button type="button" class="spa-key spa-sp-btn spa-sp-mode-btn" data-act="interaction" aria-label="切换智能或点选模式" aria-pressed="${state.interaction === 'smart' ? 'true' : 'false'}"><span>${state.interaction === 'smart' ? '智能' : '点选'}</span></button>
+      <button type="button" class="spa-key spa-sp-btn spa-sp-mode-btn is-soft" data-act="interaction" aria-label="切换智能或点选模式" aria-pressed="${state.interaction === 'smart' ? 'true' : 'false'}"><span>${state.interaction === 'smart' ? '智能' : '点选'}</span></button>
       <button type="button" class="spa-key spa-sp-btn" data-act="hint" aria-label="提示最佳可走步"><span>提示</span></button>
       <button type="button" class="spa-key spa-sp-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回上一步"><span>撤回</span></button>
     </div>
@@ -292,12 +293,13 @@ export function renderMarkup(state, options = {}) {
     replayArmed = false,
     newArmed = false,
     landscape = false,
+    modeArmed = null,
   } = options;
   return `
     <div class="spa-sp">
       <div class="spa-sp-top">
         <div class="spa-sp-hud" role="group" aria-label="花色难度与牌局状态">
-          ${renderModeSwitch(state)}
+          ${renderModeSwitch(state, { modeArmed })}
           ${renderStatus(state)}
         </div>
         ${renderShelf(state, { hint })}

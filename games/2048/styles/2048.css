@@ -60,10 +60,16 @@
 }
 
 /* ---------------------------------------------------------------- HUD */
+/* One mahjong-style 3-cell HUD bar: a single frame with hairline dividers. */
 .spa-2048-hud {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 0;
+  border: 1px solid var(--spa-key-border);
+  border-radius: 6px;
+  background: var(--spa-surface);
+  box-shadow: 0 1px 0 var(--spa-key-border);
+  overflow: hidden;
 }
 
 .spa-2048-stat {
@@ -73,15 +79,20 @@
   align-items: center;
   gap: 1px;
   min-width: 0;
-  padding: 6px 4px;
-  border-radius: var(--spa-radius, 8px);
-  background: var(--spa-surface);
-  border: 2px solid var(--spa-border);
-  box-shadow: var(--spa-shadow-card);
+  padding: 8px 4px;
+  border: 0;
+  border-right: 1px solid var(--spa-border-muted);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.spa-2048-stat:last-child {
+  border-right: 0;
 }
 
 .spa-2048-stat-label {
-  font-size: 10.5px;
+  font-size: 11px;
   line-height: 1.2;
   color: var(--spa-muted);
   letter-spacing: 0.02em;
@@ -91,9 +102,9 @@
   position: relative;
   display: inline-block;
   max-width: 100%;
-  font-size: clamp(15px, 4.8vw, 19px);
+  font-size: clamp(18px, 5.5vw, 22px);
   line-height: 1.15;
-  font-weight: 800;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--spa-text);
   white-space: nowrap;
@@ -112,7 +123,7 @@
   left: 50%;
   top: -2px;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--spa-good);
   pointer-events: none;
   white-space: nowrap;
@@ -144,9 +155,9 @@
   aspect-ratio: 1 / 1;
   margin: 0 auto;
   padding: 6px;
-  border-radius: var(--spa-radius, 8px);
+  border-radius: 8px;
   background: var(--s2048-board-bg);
-  border: 2px solid var(--spa-border);
+  border: 1.5px solid var(--spa-border);
   box-shadow: var(--spa-shadow-card);
   touch-action: none;
   overscroll-behavior: contain;
@@ -160,10 +171,10 @@
   min-height: 0;
   border-radius: 5px;
   background: var(--s2048-cell-bg);
-  border: 2px solid var(--s2048-cell-border);
+  border: 1px solid var(--s2048-cell-border);
   font-size: clamp(15px, 6.5vw, 28px);
   line-height: 1;
-  font-weight: 800;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   overflow: hidden;
@@ -258,7 +269,7 @@
 .spa-2048-overlay-title {
   margin-top: 2px;
   font-size: 19px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--spa-text);
 }
 

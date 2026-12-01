@@ -990,7 +990,10 @@ test('FreeCell CSS lives in its own file and is wired for 360px portrait + hot r
   assert.match(css, /height:\s*58px/);
   assert.match(css, /min-height:\s*58px/);
   assert.match(css, /margin-top:\s*-24px/);
-  assert.match(css, /\.spa-fc-hint-slot\s*\{[^}]*min-height:\s*24px/);
+  assert.match(css, /\.spa-fc-actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*stretch;[^}]*gap:\s*5px/);
+  assert.match(css, /\.spa-fc-mode\s*\{[^}]*flex:\s*1\.55 1 0;[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1fr/);
+  assert.match(css, /\.spa-fc-mode-btn\.is-active[\s\S]*?var\(--spa-key-soft-bg\)/);
+  assert.doesNotMatch(css, /\.spa-fc-hint-slot\s*\{[^}]*min-height/, 'idle selection slot adds no blank row');
   assert.match(css, /\.spa-fc-modal-x\s*\{[^}]*min-width:\s*36px;[^}]*min-height:\s*36px/);
   assert.match(css, /\.spa-fc-copy-btn\s*\{[^}]*min-height:\s*36px/);
   assert.match(css, /@media\s*\(max-width:\s*340px\)[\s\S]*\.spa-fc-cascades\s*\{[^}]*gap:\s*2px;[^}]*padding:\s*2px/);
@@ -1042,20 +1045,26 @@ test('UI markup renders compact meta, four actions, eight slots and eight cascad
   assert.match(html, /新局/);
   assert.match(html, /class="spa-fc-actions spa-dock"/);
   assert.match(html, /class="spa-key spa-fc-btn/);
+  assert.match(html, /class="spa-fc-mode" role="group" aria-label="智能或点选模式"/);
+  assert.match(html, /spa-fc-mode-btn is-active is-soft" data-act="mode" data-mode="smart"/);
+  assert.match(html, /class="spa-fc-mode-btn" data-act="mode" data-mode="manual"/);
   assert.doesNotMatch(html, /spa-fc-actions[^>]*>[^]*?<svg /, 'the action rail is pure text');
-  const actionsHtml = html.match(/<div class="spa-fc-actions[\s\S]*?<\/div>/)?.[0] || '';
+  const actionsHtml = html.slice(
+    html.indexOf('class="spa-fc-actions'),
+    html.indexOf('</div>', html.indexOf('data-act="undo"')),
+  );
   assert.ok(
     actionsHtml.indexOf('data-act="new"') < actionsHtml.indexOf('data-act="replay"') &&
       actionsHtml.indexOf('data-act="replay"') < actionsHtml.indexOf('data-act="mode"') &&
       actionsHtml.indexOf('data-act="mode"') < actionsHtml.indexOf('data-act="undo"'),
-    'left new/replay, right mode/undo with undo anchored last',
+    'left new/replay, nested mode segment, undo anchored last',
   );
   assert.match(html, /spa-fc-slots/);
   assert.equal((html.match(/data-fc-zone="freecell"/g) || []).length, 4);
   assert.equal((html.match(/data-fc-zone="foundation"/g) || []).length, 4);
   assert.match(html, /spa-fc-slot-watermark/);
   assert.match(html, /spa-fc-cascades/);
-  assert.match(html, /<div class="spa-fc-hint-slot"><\/div>/);
+  assert.doesNotMatch(html, /spa-fc-hint-slot/, 'no idle hint row between slots and cascades');
   assert.equal((html.match(/class="spa-fc-card /g) || []).length, CARD_COUNT);
   assert.match(html, /spa-fc-card-head/);
   assert.match(html, /spa-fc-card-rank/);
@@ -1298,9 +1307,9 @@ function locationTarget(zone, index, cardPos) {
   return target;
 }
 
-function actionTarget(act) {
+function actionTarget(act, extra = {}) {
   const target = {
-    dataset: { act },
+    dataset: { act, ...extra },
     disabled: false,
     closest(selector) {
       return selector === '[data-act]' ? target : null;
@@ -1360,8 +1369,8 @@ function mountFreecell(env, initialSave = null) {
   const root = env.container.children[0];
   assert.ok(root, 'controller must append its root');
 
-  function click(action) {
-    root.dispatch('click', { target: actionTarget(action) });
+  function click(action, extra = {}) {
+    root.dispatch('click', { target: actionTarget(action, extra) });
   }
 
   function tap(location) {
@@ -1426,6 +1435,25 @@ test('controller mounts a fresh save, sets the header title and starts the timer
     assert.equal(view.scheduled.size, 1);
     assert.match(view.instance.__test.getHtml(), /#牌局号/);
     assert.match(view.instance.__test.getHtml(), /spa-fc-cascades/);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller mode segment switches by data-mode and still toggles without it', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountFreecell(env, manualStackState());
+    assert.equal(view.instance.__test.getState().mode, 'manual');
+    view.click('mode', { mode: 'smart' });
+    assert.equal(view.instance.__test.getState().mode, 'smart');
+    view.click('mode', { mode: 'smart' });
+    assert.equal(view.instance.__test.getState().mode, 'smart', 'tapping the active half is a no-op');
+    view.click('mode', { mode: 'manual' });
+    assert.equal(view.instance.__test.getState().mode, 'manual');
+    view.instance.__test.click('mode');
+    assert.equal(view.instance.__test.getState().mode, 'smart', 'legacy toggle call stays compatible');
     view.instance.unmount();
   } finally {
     env.restore();

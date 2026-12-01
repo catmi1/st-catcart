@@ -48,6 +48,7 @@ import {
   statusLabel,
 } from '../games/snake/ui.js';
 import { assertPureJson } from '../shell/storage.js';
+import { canonicalHtml, createLiteDom } from './dom-lite.mjs';
 
 /* ------------------------------------------------------------------ *
  * Helpers
@@ -930,25 +931,32 @@ test('ready markup renders the 4-cell HUD, one mode key, LCD board, D-pad and ov
   assert.doesNotMatch(html, /spa-sn-fruit|spa-sn-leaf|spa-sn-modebar|spa-sn-deck|spa-sn-side/);
 });
 
-test('one unified dock holds reset, a single boundary toggle, fold and run', () => {
+test('one unified dock holds reset, a segmented boundary switch, fold and run', () => {
   const classic = renderDock(
     { status: 'ready', mode: 'classic', queue: [], dpadCollapsed: false },
     {},
   );
   assert.match(classic, /class="spa-sn-dock spa-dock"/);
-  assert.equal((classic.match(/data-mode=/g) || []).length, 1, 'exactly ONE boundary key');
-  assert.match(classic, /data-mode="wrap"/, 'the key always targets the other mode');
+  assert.equal(
+    (classic.match(/data-mode=/g) || []).length,
+    2,
+    'both boundary states live inside one segmented well',
+  );
+  assert.match(classic, /class="spa-sn-mode-seg" role="group" aria-label="边界模式"/);
+  assert.match(classic, /spa-sn-mode-opt is-active is-soft" data-mode="classic"/);
+  assert.match(classic, /data-mode="wrap"/);
   assert.match(classic, />撞墙</);
-  assert.match(classic, /spa-sn-mode-key is-soft/, 'classic walls read soft');
-  assert.doesNotMatch(classic, /spa-sn-mode-key[^"]*is-on/);
+  assert.match(classic, />穿墙</);
+  assert.doesNotMatch(classic, /spa-sn-mode-opt[^"]*is-on/);
+  assert.doesNotMatch(classic, /spa-sn-armed/);
   assert.doesNotMatch(classic, /spa-dock-spacer/);
   assert.equal(
     (classic.match(/class="spa-key spa-sn-dock-key/g) || []).length,
-    4,
-    'one single-row 4-key dock',
+    3,
+    'restart, fold and run keys share the row',
   );
-  assert.ok(classic.indexOf('data-act="restart"') < classic.indexOf('data-mode="wrap"'));
-  assert.ok(classic.indexOf('data-mode="wrap"') < classic.indexOf('data-act="toggle-dpad"'));
+  assert.ok(classic.indexOf('data-act="restart"') < classic.indexOf('spa-sn-mode-seg'));
+  assert.ok(classic.indexOf('spa-sn-mode-seg') < classic.indexOf('data-act="toggle-dpad"'));
   assert.ok(classic.indexOf('data-act="toggle-dpad"') < classic.indexOf('data-act="start"'));
   assert.doesNotMatch(classic, /再点一次/);
 
@@ -956,13 +964,14 @@ test('one unified dock holds reset, a single boundary toggle, fold and run', () 
     { status: 'playing', mode: 'wrap', queue: [], dpadCollapsed: true },
     { modeArmed: 'classic' },
   );
-  assert.equal((wrap.match(/data-mode=/g) || []).length, 1);
-  assert.match(wrap, /data-mode="classic"/);
+  assert.equal((wrap.match(/data-mode=/g) || []).length, 2);
+  assert.match(wrap, /spa-sn-mode-opt is-active is-on" data-mode="wrap"/);
   assert.match(wrap, />穿墙</);
-  assert.match(wrap, /spa-sn-mode-key is-on/, 'wrap mode glows as the active key');
+  assert.match(wrap, /spa-sn-mode-opt is-armed" data-mode="classic"/);
+  assert.match(wrap, />确认\?</);
+  assert.doesNotMatch(wrap, /spa-sn-armed/, 'arming never inserts a second row');
   assert.match(wrap, /data-act="toggle-dpad" aria-pressed="true"/);
   assert.match(wrap, /data-act="pause"/);
-  assert.match(wrap, /再点一次切换为撞墙并新开一局/);
 });
 
 test('head facing follows the first buffered turn and tail gets its own class', () => {
@@ -1058,7 +1067,9 @@ test('queue pips, score flash and collapsed D-pad reflect transient state', () =
   state = { ...state, dpadCollapsed: true };
   html = renderMarkup(state, { modeArmed: 'wrap' });
   assert.match(html, /spa-sn-dpad-wrap is-collapsed/);
-  assert.match(html, /再点一次切换为穿墙并新开一局/);
+  assert.match(html, /spa-sn-mode-opt is-armed" data-mode="wrap"/);
+  assert.match(html, />确认\?</);
+  assert.doesNotMatch(html, /spa-sn-armed|再点一次/);
   assert.doesNotMatch(html, /data-dir=/);
   assert.equal(
     renderDpad(state),
@@ -1142,13 +1153,18 @@ test('style sheet is scoped, four-skin, dot-matrix and touch-sized for 360px', (
   assert.match(css, /\.spa-sn-ttl\s*\{/);
 
   // One shared dock + Option 4 wide-spaced anti-mistap D-pad.
-  assert.match(css, /\.spa-sn-dock\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(4/);
+  assert.match(css, /\.spa-sn-dock\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*stretch;[^}]*gap:\s*4px/);
+  assert.match(css, /\.spa-sn-mode-seg\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1fr/);
+  assert.match(css, /\.spa-sn-mode-opt\.is-active\.is-soft\s*\{[^}]*var\(--spa-key-soft-bg\)/);
+  assert.match(css, /\.spa-sn-mode-opt\.is-active\.is-on\s*\{[^}]*var\(--spa-accent\)/);
+  assert.match(css, /\.spa-sn-mode-opt\.is-armed\s*\{[^}]*var\(--spa-warn-bg\)/);
+  assert.doesNotMatch(css, /\.spa-sn-armed\b/);
   assert.doesNotMatch(css, /\.spa-sn-dock-spacer/);
   assert.match(css, /\.spa-sn-ribbon\s*\{[^}]*position:\s*absolute/);
   assert.match(css, /grid-template-columns:\s*74px 58px 74px/);
   assert.match(css, /grid-template-rows:\s*40px 40px 40px/);
   assert.match(css, /gap:\s*8px 10px/);
-  assert.match(css, /box-shadow:\s*0 3\.5px 0 var\(--sn-dkey-shadow\)/);
+  assert.match(css, /box-shadow:\s*0 2px 0 var\(--sn-dkey-shadow\)/);
   assert.match(css, /\.spa-sn-dkey\.is-center/);
   assert.doesNotMatch(css, /spa-sn-modebar|spa-sn-deck\b|spa-sn-side\b|spa-sn-key\b/);
 
@@ -1181,6 +1197,44 @@ test('style sheet is scoped, four-skin, dot-matrix and touch-sized for 360px', (
   assert.match(css, /@media \(max-height: 620px\)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(css, /@keyframes spaSn/);
+});
+
+test('both snake eyes are pinned by ordinal symmetry, never by :last-child', () => {
+  const css = fs.readFileSync(
+    new URL('../games/snake/styles/snake.css', import.meta.url),
+    'utf8',
+  );
+  assert.doesNotMatch(
+    css,
+    /\.spa-sn-eye:last-child/,
+    'the tongue is :last-child, so eye:last-child can never match',
+  );
+  const top = css.match(/\.spa-sn-eye:nth-child\(1\)\s*\{([^}]*)\}/)?.[1] || '';
+  const bottom = css.match(/\.spa-sn-eye:nth-child\(2\)\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(top, /top:\s*22%/);
+  assert.match(bottom, /bottom:\s*22%/);
+  assert.equal(
+    top.match(/(?:top|bottom):\s*([\d.]+)%/)?.[1],
+    bottom.match(/(?:top|bottom):\s*([\d.]+)%/)?.[1],
+    'the two eyes use the same symmetric offset from opposite edges',
+  );
+
+  // Every swipe-friendly surface, including the collapsed thumb zone, must
+  // opt out of browser panning so a thumb drag never becomes a page scroll.
+  for (const selector of [
+    '.spa-sn-stage',
+    '.spa-sn-overlay-card',
+    '.spa-sn-tip',
+    '.spa-sn.is-dpad-collapsed',
+  ]) {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const body = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`))?.[1] || '';
+    assert.match(body, /touch-action:\s*none/, selector);
+  }
+  assert.match(
+    css,
+    /\.spa-sn\.is-dpad-collapsed\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*100%/,
+  );
 });
 
 /* ------------------------------------------------------------------ *
@@ -1539,7 +1593,10 @@ test('controller loads a valid ready save without rewriting it', () => {
     const state = view.instance.__test.getState();
     assert.equal(state.mode, 'wrap');
     assert.equal(state.bestScore, 88);
-    assert.match(view.instance.__test.getHtml(), /spa-sn-mode-key is-on/);
+    assert.match(
+      view.instance.__test.getHtml(),
+      /spa-sn-mode-opt is-active is-on" data-mode="wrap"/,
+    );
     assert.match(view.instance.__test.getHtml(), /data-mode="classic"/);
     view.instance.unmount();
   } finally {
@@ -1832,6 +1889,348 @@ test('touch fallback swipe and D-pad touch work when PointerEvent is unavailable
   }
 });
 
+function surfaceTarget(className) {
+  const target = {
+    tagName: 'DIV',
+    classList: { contains: (name) => name === className },
+    closest(selector) {
+      if (selector === `.${className}` || selector === '.spa-sn') return target;
+      return null;
+    },
+  };
+  return target;
+}
+
+test('ticks patch the live board in place and stay structurally identical to renderMarkup', () => {
+  const env = createLiteDom();
+  try {
+    const initial = withSnake(
+      [
+        [8, 8],
+        [7, 8],
+        [6, 8],
+      ],
+      { dir: 'right', food: foodAt(0, 0, 'normal'), status: 'paused' },
+    );
+    const view = mountSnake(env, initial);
+    const board = view.root.querySelector('.spa-sn-board');
+    const field = board?.querySelector('.spa-sn-field');
+    assert.ok(board, 'the board node exists after mount');
+    assert.ok(field, 'the field node exists after mount');
+
+    view.instance.__test.resumeGame();
+    assert.equal(view.root.querySelector('.spa-sn-board'), board, 'resume keeps the board node');
+    assert.equal(board.querySelector('.spa-sn-field'), field, 'resume keeps the field node');
+
+    view.scheduler.runNext();
+    assert.equal(view.root.querySelector('.spa-sn-board'), board, 'a 185ms tick keeps the board node');
+    assert.equal(board.querySelector('.spa-sn-field'), field, 'a tick keeps the field node');
+    assert.equal(
+      canonicalHtml(view.root.innerHTML, env),
+      canonicalHtml(renderMarkup(view.instance.__test.getState()), env),
+      'in-place patching matches the pure markup structure',
+    );
+
+    view.instance.__test.toggleDpad();
+    assert.equal(view.root.classList.contains('is-dpad-collapsed'), true);
+    assert.equal(view.root.querySelector('.spa-sn-board'), board, 'folding keeps the board node');
+    assert.equal(
+      canonicalHtml(view.root.innerHTML, env),
+      canonicalHtml(renderMarkup(view.instance.__test.getState()), env),
+      'the collapsed shell still matches renderMarkup',
+    );
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('arming a boundary switch patches one dock row without a toast strip', () => {
+  const env = createLiteDom();
+  try {
+    const initial = withSnake(
+      [
+        [8, 8],
+        [7, 8],
+        [6, 8],
+      ],
+      { dir: 'right', food: foodAt(0, 0, 'normal'), status: 'paused' },
+    );
+    const view = mountSnake(env, initial);
+    const board = view.root.querySelector('.spa-sn-board');
+    const dock = view.root.querySelector('.spa-sn-dock');
+    assert.ok(board, 'the board node exists after mount');
+    assert.ok(dock, 'the dock node exists after mount');
+    const toastsBefore = view.toasts.length;
+
+    view.instance.__test.resumeGame();
+    view.click({ mode: 'wrap' });
+    assert.equal(view.instance.__test.isModeArmed(), 'wrap');
+    assert.equal(view.toasts.length, toastsBefore, 'arming never fires a toast');
+    const html = view.root.innerHTML;
+    assert.equal(
+      (html.match(/class="spa-sn-dock spa-dock"/g) || []).length,
+      1,
+      'the dock stays a single row',
+    );
+    assert.equal(view.root.querySelector('.spa-sn-armed'), null, 'no second confirm strip');
+    assert.match(html, /spa-sn-mode-opt is-armed" data-mode="wrap"/);
+    assert.match(html, />确认\?</);
+    assert.equal(view.root.querySelector('.spa-sn-board'), board, 'the board survives the dock patch');
+    assert.notEqual(view.root.querySelector('.spa-sn-dock'), dock, 'only the dock node is replaced');
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('blank tip, overlay card, collapsed D-pad and container gutter all start swipes', () => {
+  const env = createFakeDomEnv();
+  try {
+    for (const className of ['spa-sn-tip', 'spa-sn-overlay-card', 'spa-sn-dpad-wrap']) {
+      const view = mountSnake(env, pausedFixture());
+      view.pointerDown(100, 100, surfaceTarget(className));
+      view.pointerMove(100, 60, surfaceTarget(className));
+      view.pointerUp(100, 60, surfaceTarget(className));
+      assert.deepEqual(
+        view.instance.__test.getState().queue,
+        ['up'],
+        `${className} must accept a swipe`,
+      );
+      view.instance.unmount();
+    }
+
+    const rootView = mountSnake(env, pausedFixture());
+    rootView.pointerDown(100, 100, rootView.root);
+    rootView.pointerMove(100, 60, rootView.root);
+    rootView.pointerUp(100, 60, rootView.root);
+    assert.deepEqual(rootView.instance.__test.getState().queue, ['up']);
+    rootView.instance.unmount();
+
+    const gutter = mountSnake(env, pausedFixture());
+    gutter.root.dispatch('pointerdown', {
+      pointerId: 1,
+      clientX: 100,
+      clientY: 100,
+      target: env.container,
+      preventDefault() {},
+    });
+    gutter.pointerMove(100, 60);
+    gutter.pointerUp(100, 60);
+    assert.deepEqual(
+      gutter.instance.__test.getState().queue,
+      ['up'],
+      'the container gutter starts a board gesture too',
+    );
+    gutter.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('container gutter touch swipes end the gesture and teardown leaves no container listeners', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSnake(env, pausedFixture());
+    env.container.dispatch('touchstart', {
+      target: env.container,
+      touches: [{ clientX: 100, clientY: 100 }],
+      changedTouches: [{ clientX: 100, clientY: 100 }],
+      preventDefault() {},
+    });
+    env.container.dispatch('touchmove', {
+      target: env.container,
+      touches: [{ clientX: 100, clientY: 60 }],
+      preventDefault() {},
+    });
+    env.container.dispatch('touchend', {
+      target: env.container,
+      touches: [],
+      changedTouches: [{ clientX: 100, clientY: 60 }],
+    });
+    assert.deepEqual(
+      view.instance.__test.getState().queue,
+      ['up'],
+      'the gutter swipe must steer the board',
+    );
+
+    // A live gesture would queue another turn; touchend must have cleared it.
+    env.container.dispatch('touchmove', {
+      target: env.container,
+      touches: [{ clientX: 40, clientY: 60 }],
+      preventDefault() {},
+    });
+    assert.deepEqual(
+      view.instance.__test.getState().queue,
+      ['up'],
+      'touchend on the container must end the in-flight gesture',
+    );
+
+    view.instance.unmount();
+    assert.equal(env.container.listenerCount('touchstart'), 0);
+    assert.equal(env.container.listenerCount('touchmove'), 0);
+    assert.equal(env.container.listenerCount('touchend'), 0);
+    assert.equal(env.container.listenerCount('touchcancel'), 0);
+    assert.equal(env.container.children.length, 0);
+  } finally {
+    env.restore();
+  }
+});
+
+test('window-level pointer tracking survives leaving the board and teardown leaves no listeners', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSnake(env, pausedFixture());
+    view.root.dispatch('pointerdown', {
+      pointerId: 1,
+      clientX: 100,
+      clientY: 100,
+      target: boardTarget(),
+      preventDefault() {},
+    });
+    let prevented = 0;
+    env.document.dispatch('pointermove', {
+      pointerId: 1,
+      clientX: 100,
+      clientY: 60,
+      target: { tagName: 'DIV' },
+      preventDefault: () => {
+        prevented += 1;
+      },
+    });
+    assert.equal(prevented, 1);
+    assert.deepEqual(view.instance.__test.getState().queue, ['up']);
+    env.document.dispatch('pointerup', {
+      pointerId: 1,
+      clientX: 100,
+      clientY: 60,
+      target: { tagName: 'DIV' },
+    });
+    assert.equal(view.instance.__test.getState().status, 'playing');
+
+    view.instance.unmount();
+    assert.equal(view.instance.__test.listenerCount(), 0);
+    assert.equal(env.container.listenerCount('pointerdown'), 0);
+    assert.equal(env.container.listenerCount('touchmove'), 0);
+    assert.equal(env.document.listenerCount('pointermove'), 0);
+    assert.equal(env.document.listenerCount('pointerup'), 0);
+    assert.equal(env.document.listenerCount('pointercancel'), 0);
+  } finally {
+    env.restore();
+  }
+});
+
+test('a live gesture blocks touch scrolling and pointercancel hands over to touch', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountSnake(env, pausedFixture());
+    let prevented = 0;
+    let stopped = 0;
+    view.root.dispatch('pointerdown', {
+      pointerId: 1,
+      pointerType: 'touch',
+      clientX: 100,
+      clientY: 100,
+      target: boardTarget(),
+      preventDefault() {},
+    });
+    view.root.dispatch('pointercancel', { pointerId: 1, pointerType: 'touch' });
+    view.root.dispatch('touchstart', {
+      target: surfaceTarget('spa-sn-tip'),
+      touches: [{ clientX: 100, clientY: 100 }],
+      changedTouches: [{ clientX: 100, clientY: 100 }],
+      preventDefault() {},
+    });
+    view.root.dispatch('touchmove', {
+      target: surfaceTarget('spa-sn-tip'),
+      touches: [{ clientX: 100, clientY: 60 }],
+      preventDefault: () => {
+        prevented += 1;
+      },
+      stopPropagation: () => {
+        stopped += 1;
+      },
+    });
+    assert.deepEqual(view.instance.__test.getState().queue, ['up']);
+    assert.ok(prevented >= 1, 'touchmove must prevent the page scroll');
+    assert.ok(stopped >= 1, 'touchmove must stop host chat swipe propagation');
+    view.root.dispatch('touchend', {
+      target: surfaceTarget('spa-sn-tip'),
+      touches: [],
+      changedTouches: [{ clientX: 100, clientY: 60 }],
+    });
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('PointerEvent plus TouchEvent never double-fires a swipe or a D-pad key', () => {
+  const env = createFakeDomEnv();
+  const originalPointerEvent = globalThis.PointerEvent;
+  globalThis.PointerEvent = function PointerEvent() {};
+  try {
+    const view = mountSnake(env, pausedFixture());
+    view.root.dispatch('pointerdown', {
+      pointerId: 1,
+      clientX: 100,
+      clientY: 100,
+      target: boardTarget(),
+      preventDefault() {},
+    });
+    view.root.dispatch('touchstart', {
+      target: boardTarget(),
+      touches: [{ clientX: 100, clientY: 100 }],
+      changedTouches: [{ clientX: 100, clientY: 100 }],
+      preventDefault() {},
+    });
+    view.root.dispatch('touchmove', {
+      target: boardTarget(),
+      touches: [{ clientX: 100, clientY: 60 }],
+      preventDefault() {},
+      stopPropagation() {},
+    });
+    view.root.dispatch('pointermove', {
+      pointerId: 1,
+      clientX: 100,
+      clientY: 60,
+      target: boardTarget(),
+      preventDefault() {},
+    });
+    assert.deepEqual(view.instance.__test.getState().queue, ['up']);
+    view.root.dispatch('pointerup', { pointerId: 1, clientX: 100, clientY: 60 });
+    view.root.dispatch('touchend', {
+      touches: [],
+      changedTouches: [{ clientX: 100, clientY: 60 }],
+    });
+    view.instance.unmount();
+
+    const pad = mountSnake(env, pausedFixture());
+    pad.root.dispatch('pointerdown', {
+      pointerId: 1,
+      clientX: 10,
+      clientY: 10,
+      target: buttonTarget({ dir: 'up' }),
+      preventDefault() {},
+    });
+    pad.root.dispatch('touchstart', {
+      target: buttonTarget({ dir: 'up' }),
+      touches: [{ clientX: 10, clientY: 10 }],
+      changedTouches: [{ clientX: 10, clientY: 10 }],
+      preventDefault() {},
+    });
+    assert.deepEqual(
+      pad.instance.__test.getState().queue,
+      ['up'],
+      'the touchstart must not replay the pointerdown D-pad turn',
+    );
+    pad.instance.unmount();
+  } finally {
+    globalThis.PointerEvent = originalPointerEvent;
+    env.restore();
+  }
+});
+
 /* ------------------------------------------------------------------ *
  * Controller: D-pad, keyboard, pause, mode, persistence
  * ------------------------------------------------------------------ */
@@ -2033,12 +2432,15 @@ test('mode switch confirms mid-run and restarts with the new mode while keeping 
     view.key('ArrowUp');
     assert.equal(view.instance.__test.getState().status, 'playing');
 
+    const toastsBeforeArm = view.toasts.length;
     view.click({ mode: 'wrap' });
     assert.equal(view.instance.__test.isModeArmed(), 'wrap');
     assert.equal(view.instance.__test.getState().mode, 'classic');
     assert.equal(view.instance.__test.getState().status, 'playing');
-    assert.match(view.instance.__test.getHtml(), /再点一次切换为穿墙并新开一局/);
-    assert.ok(view.toasts.at(-1).message.includes('再点一次'));
+    assert.match(view.instance.__test.getHtml(), /spa-sn-mode-opt is-armed" data-mode="wrap"/);
+    assert.match(view.instance.__test.getHtml(), />确认\?</);
+    assert.doesNotMatch(view.instance.__test.getHtml(), /spa-sn-armed|再点一次/);
+    assert.equal(view.toasts.length, toastsBeforeArm, 'arming a mode switch never toasts');
 
     view.click({ mode: 'wrap' });
     const next = view.instance.__test.getState();
@@ -2055,7 +2457,7 @@ test('mode switch confirms mid-run and restarts with the new mode while keeping 
   }
 });
 
-test('the single boundary key toggles both ways instantly while ready or ended', () => {
+test('the segmented boundary switch toggles both ways instantly while ready or ended', () => {
   const env = createFakeDomEnv();
   try {
     const view = mountSnake(env);
@@ -2064,7 +2466,7 @@ test('the single boundary key toggles both ways instantly while ready or ended',
     assert.equal(state.mode, 'wrap');
     assert.equal(state.status, 'ready');
     assert.equal(view.instance.__test.isModeArmed(), null, 'ready taps never arm a confirm');
-    assert.match(view.instance.__test.getHtml(), /spa-sn-mode-key is-on/);
+    assert.match(view.instance.__test.getHtml(), /spa-sn-mode-opt is-active is-on" data-mode="wrap"/);
     assert.match(view.instance.__test.getHtml(), /data-mode="classic"/);
     const writesAfterWrap = view.writes.length;
 
@@ -2073,7 +2475,10 @@ test('the single boundary key toggles both ways instantly while ready or ended',
     assert.equal(state.mode, 'classic');
     assert.equal(state.status, 'ready');
     assert.equal(view.instance.__test.isModeArmed(), null);
-    assert.match(view.instance.__test.getHtml(), /spa-sn-mode-key is-soft/);
+    assert.match(
+      view.instance.__test.getHtml(),
+      /spa-sn-mode-opt is-active is-soft" data-mode="classic"/,
+    );
     assert.match(view.instance.__test.getHtml(), /data-mode="wrap"/);
     assert.ok(view.writes.length > writesAfterWrap, 'the toggle starts a fresh run');
     view.instance.unmount();

@@ -96,11 +96,10 @@ export function renderBoard(state) {
     })
     .join('');
   const colsClass = state.cols <= 9 ? 'is-cols-9' : `is-cols-${state.cols}`;
-  const portraitClass = state.difficulty === 'portrait' ? ' is-portrait' : '';
   const scrollClass = state.cols > 9 ? ' is-scroll' : '';
   return `
     <div class="spa-ms-viewport${scrollClass}" data-role="viewport">
-      <div class="spa-ms-board ${colsClass}${portraitClass}" data-role="board" role="grid" aria-label="扫雷棋盘" style="--ms-cols:${state.cols};--ms-rows:${state.rows}">
+      <div class="spa-ms-board ${colsClass}" data-role="board" role="grid" aria-label="扫雷棋盘" style="--ms-cols:${state.cols};--ms-rows:${state.rows}">
         ${cells}
       </div>
     </div>
@@ -152,9 +151,11 @@ export function renderActions(state, options = {}) {
     <div class="spa-ms-toolbars">
       ${renderDifficultyPills(state, options)}
       <div class="spa-ms-actions spa-dock" role="group" aria-label="扫雷工具栏">
-        <button type="button" class="spa-key spa-ms-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始"><span>${resetArmed ? '再点确认' : '重开'}</span></button>
-        <button type="button" class="spa-key spa-ms-mode-btn ${state.mode === 'dig' ? 'is-active' : ''}" data-act="mode" data-mode="dig" aria-pressed="${state.mode === 'dig' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>挖雷</button>
-        <button type="button" class="spa-key spa-ms-mode-btn ${state.mode === 'flag' ? 'is-active' : ''}" data-act="mode" data-mode="flag" aria-pressed="${state.mode === 'flag' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>插旗</button>
+        <button type="button" class="spa-key spa-ms-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始">${iconSvg('replay', { size: 13, strokeWidth: 2 })}<span>${resetArmed ? '再点确认' : '重开'}</span></button>
+        <div class="spa-ms-mode" role="group" aria-label="挖雷或插旗模式">
+          <button type="button" class="spa-ms-mode-btn ${state.mode === 'dig' ? 'is-active' : ''}" data-act="mode" data-mode="dig" aria-pressed="${state.mode === 'dig' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>${iconSvg('pick', { size: 13, strokeWidth: 2 })}<span>挖雷</span></button>
+          <button type="button" class="spa-ms-mode-btn ${state.mode === 'flag' ? 'is-active' : ''}" data-act="mode" data-mode="flag" aria-pressed="${state.mode === 'flag' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>${iconSvg('flag', { size: 13, strokeWidth: 2 })}<span>插旗</span></button>
+        </div>
       </div>
     </div>
   `;

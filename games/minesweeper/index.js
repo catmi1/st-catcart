@@ -86,9 +86,14 @@ export const minesweeperGame = {
 
     let state;
     if (saved !== null && saved !== undefined) {
-      if (isValidMinesweeperState(saved)) {
-        // v0.5.2 saves only know four difficulties; upgrade in place so the
-        // new 大师/地狱 records start clean without backing the save up.
+      // The retired 竖屏 difficulty is not a valid state anymore, but it is a
+      // known legacy save shape: salvage its best records and open 初级 instead
+      // of treating a returning player like a corrupt-save crash.
+      const legacyPortrait =
+        typeof saved === 'object' && saved?.difficulty === 'portrait';
+      if (!legacyPortrait && isValidMinesweeperState(saved)) {
+        // Older saves only know a subset of difficulties; upgrade in place so
+        // the newer records start clean without backing the save up.
         const normalizedBestTimes = normalizeBestTimes(saved.bestTimes);
         const upgraded = Object.keys(normalizedBestTimes).some(
           (key) => saved.bestTimes?.[key] !== normalizedBestTimes[key],
@@ -99,6 +104,17 @@ export const minesweeperGame = {
             ctx.storage.setGameData('minesweeper', state);
           } catch (_) {}
         }
+      } else if (legacyPortrait) {
+        const bestTimes = normalizeBestTimes(saved.bestTimes);
+        state = createInitialMinesweeperState({
+          seed: Date.now(),
+          mode: saved.mode,
+          bestTimes,
+        });
+        try {
+          ctx.storage.setGameData('minesweeper', state, { immediate: true });
+        } catch (_) {}
+        ctx.toast?.('旧版「竖屏」难度已下线，已切换到初级并保留最佳记录', 'info');
       } else {
         let backedUp = false;
         try {

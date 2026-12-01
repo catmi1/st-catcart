@@ -49,6 +49,7 @@ import {
   DAS_MS,
   FLASH_MS,
   TICK_MS,
+  TWO_TAP_CONFIRM_MS,
   tetrisGame,
 } from '../games/tetris/index.js';
 
@@ -1853,6 +1854,140 @@ test('controller resets to a valid fresh game and persists best score', () => {
     view.instance.unmount();
     assert.ok(view.writes.length > 0);
   } finally {
+    env.restore();
+  }
+});
+
+test('restart is one tap with no progress or after game over', () => {
+  const env = createFakeDomEnv();
+  try {
+    const fresh = mountTetris(env);
+    const writesBefore = fresh.writes.length;
+    fresh.instance.__test.tap('new');
+    assert.equal(fresh.instance.__test.isNewArmed(), false, 'a fresh run restarts at once');
+    assert.equal(fresh.instance.__test.getState().status, 'playing');
+    assert.ok(fresh.writes.length > writesBefore, 'the restart is persisted');
+    fresh.instance.unmount();
+
+    const over = createInitialTetrisState({ seed: 71 });
+    over.status = 'gameover';
+    const overView = mountTetris(env, over);
+    overView.instance.__test.tap('new');
+    assert.equal(overView.instance.__test.isNewArmed(), false, 'game over restarts at once');
+    assert.equal(overView.instance.__test.getState().status, 'playing');
+    assert.equal(overView.instance.__test.getState().score, 0);
+    overView.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('mid-run restart arms in place, never drops the run, and needs a second tap', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountTetris(env);
+    view.instance.__test.tap('hard');
+    const live = view.instance.__test.getState();
+    assert.equal(live.board.some((row) => row.some(Boolean)), true, 'a piece is on the board');
+
+    const writesBefore = view.writes.length;
+    view.instance.__test.tap('new');
+    assert.equal(view.instance.__test.isNewArmed(), true);
+    assert.deepEqual(view.instance.__test.getState(), live, 'arming leaves the run untouched');
+    assert.equal(view.writes.length, writesBefore, 'arming does not persist anything');
+    assert.match(view.instance.__test.getHtml(), /class="spa-key spa-tt-sys-btn is-armed"/);
+    assert.match(view.instance.__test.getHtml(), /确认\?/);
+    assert.deepEqual(view.toasts, [], 'arming never pops a toast');
+
+    view.instance.__test.tap('new');
+    const reset = view.instance.__test.getState();
+    assert.equal(view.instance.__test.isNewArmed(), false);
+    assert.equal(reset.status, 'playing');
+    assert.equal(reset.score, 0);
+    assert.equal(reset.lines, 0);
+    assert.equal(reset.board.some((row) => row.some(Boolean)), false, 'the second tap clears the board');
+    assert.equal(reset.hold, null);
+    assert.doesNotMatch(view.instance.__test.getHtml(), /确认\?/);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('a mid-run action or pause cancels the armed restart', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountTetris(env);
+    view.instance.__test.tap('left');
+    for (const act of ['left', 'right', 'soft', 'cw', 'ccw', 'flip', 'hard', 'hold']) {
+      if (!view.instance.__test.isNewArmed()) {
+        view.instance.__test.tap('new');
+        assert.equal(view.instance.__test.isNewArmed(), true, `${act} setup must arm`);
+      }
+      view.instance.__test.tap(act);
+      assert.equal(view.instance.__test.isNewArmed(), false, `${act} must cancel the confirmation`);
+    }
+
+    view.instance.__test.tap('new');
+    assert.equal(view.instance.__test.isNewArmed(), true);
+    view.instance.__test.tap('pause');
+    assert.equal(view.instance.__test.isNewArmed(), false, 'pause must cancel the confirmation');
+
+    // The paused overlay's own restart button arms and confirms in place.
+    view.instance.__test.tap('new');
+    assert.equal(view.instance.__test.isNewArmed(), true);
+    assert.match(view.instance.__test.getHtml(), /spa-tt-overlay-btn is-armed" data-tt-act="new"/);
+    assert.match(view.instance.__test.getHtml(), /再点确认/);
+    assert.equal(view.instance.__test.getState().status, 'paused', 'arming keeps the pause');
+    view.instance.__test.tap('new');
+    assert.equal(view.instance.__test.isNewArmed(), false);
+    assert.equal(view.instance.__test.getState().status, 'playing');
+
+    view.instance.__test.tap('left');
+    view.instance.__test.tap('new');
+    assert.equal(view.instance.__test.isNewArmed(), true);
+    view.instance.pause();
+    assert.equal(view.instance.__test.isNewArmed(), false, 'lifecycle pause must cancel it');
+
+    view.instance.__test.tap('new');
+    assert.equal(view.instance.__test.isNewArmed(), true);
+    view.instance.destroy();
+    assert.equal(view.instance.__test.isNewArmed(), false, 'teardown must cancel it');
+  } finally {
+    env.restore();
+  }
+});
+
+test('restart confirmation expires after the two-tap window', () => {
+  const env = createFakeDomEnv();
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  let view = null;
+  try {
+    view = mountTetris(env);
+    view.instance.__test.tap('left');
+
+    let armCallback = null;
+    globalThis.setTimeout = (fn, ms) => {
+      armCallback = fn;
+      assert.equal(ms, TWO_TAP_CONFIRM_MS);
+      return 4242;
+    };
+    globalThis.clearTimeout = () => {};
+
+    view.instance.__test.tap('new');
+    assert.equal(view.instance.__test.isNewArmed(), true);
+    assert.equal(typeof armCallback, 'function', 'arming schedules the auto-cancel timer');
+
+    armCallback();
+    assert.equal(view.instance.__test.isNewArmed(), false);
+    assert.equal(view.instance.__test.getState().status, 'playing');
+    assert.match(view.instance.__test.getHtml(), /重开/);
+    assert.doesNotMatch(view.instance.__test.getHtml(), /确认\?/);
+  } finally {
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+    view?.instance.unmount();
     env.restore();
   }
 });

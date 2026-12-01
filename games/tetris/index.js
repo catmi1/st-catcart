@@ -20,6 +20,7 @@ export const ARR_MS = 45;
 export const SOFT_REPEAT_MS = 55;
 export const TICK_MS = 50;
 export const FLASH_MS = 900;
+export const TWO_TAP_CONFIRM_MS = 3000;
 
 function isEditableTarget(target) {
   if (!target) return false;
@@ -46,6 +47,18 @@ function pickAction(target) {
 function cloneState(state) {
   return JSON.parse(JSON.stringify(state));
 }
+
+// Commands that count as "the player actually touched the run". Gravity ticks
+// and pause/resume are deliberately excluded.
+const ACTED_COMMANDS = new Set([
+  'MOVE',
+  'SOFT_DROP',
+  'ROTATE_CW',
+  'ROTATE_CCW',
+  'ROTATE_180',
+  'HARD_DROP',
+  'HOLD',
+]);
 
 export const tetrisGame = {
   id: 'tetris',
@@ -109,6 +122,11 @@ export const tetrisGame = {
     let dasTimer = null;
     let repeatTimer = null;
     let suppressClickUntil = 0;
+    // A mid-run restart needs two taps; the first tap only arms this flag,
+    // never a toast or a layout shift.
+    let newArmed = false;
+    let newArmTimer = null;
+    let actedSinceNewGame = false;
     // The pointer that currently owns DAS/ARR. A second thumb tapping a
     // non-repeating button must not cancel the first thumb's repeat.
     let repeatPointerId = null;
@@ -175,6 +193,36 @@ export const tetrisGame = {
       repeatPointerId = null;
     }
 
+    function clearNewArm() {
+      if (newArmTimer !== null) {
+        clearTimeout(newArmTimer);
+        newArmTimer = null;
+      }
+      newArmed = false;
+    }
+
+    function armNew() {
+      clearNewArm();
+      newArmed = true;
+      newArmTimer = setTimeout(() => {
+        newArmTimer = null;
+        if (disposed) return;
+        newArmed = false;
+        render();
+      }, TWO_TAP_CONFIRM_MS);
+    }
+
+    function hasProgress() {
+      return (
+        state.status !== 'gameover' &&
+        (actedSinceNewGame ||
+          state.score > 0 ||
+          state.lines > 0 ||
+          state.hold !== null ||
+          state.board.some((row) => row.some(Boolean)))
+      );
+    }
+
     function isRepeatAction(action) {
       return action === 'left' || action === 'right' || action === 'soft';
     }
@@ -190,11 +238,12 @@ export const tetrisGame = {
       clearTick();
       stopRepeat();
       clearFlashTimer();
+      clearNewArm();
     }
 
     function render() {
       if (disposed) return;
-      root.innerHTML = ui.renderMarkup(state, { flash });
+      root.innerHTML = ui.renderMarkup(state, { flash, newArmed });
     }
 
     function scheduleTick() {
@@ -309,6 +358,15 @@ export const tetrisGame = {
 
     function runCommand(command) {
       if (disposed) return null;
+      if (command.type === 'NEW_GAME') {
+        actedSinceNewGame = false;
+        clearNewArm();
+      } else if (command.type === 'PAUSE' || command.type === 'RESUME') {
+        clearNewArm();
+      } else if (ACTED_COMMANDS.has(command.type)) {
+        actedSinceNewGame = true;
+        clearNewArm();
+      }
       const wasPlaying = state.status === 'playing';
       const result = dispatchTetrisCommand(state, command);
       state = result.state;
@@ -360,11 +418,21 @@ export const tetrisGame = {
             runCommand({ type: 'RESUME' });
           }
           break;
-        case 'new':
-          flash = null;
-          clearFlashTimer();
-          runCommand({ type: 'NEW_GAME', seed: Date.now() });
+        case 'new': {
+          const quickRestart = state.status === 'gameover' || !hasProgress();
+          if (quickRestart || newArmed) {
+            clearNewArm();
+            actedSinceNewGame = false;
+            flash = null;
+            clearFlashTimer();
+            runCommand({ type: 'NEW_GAME', seed: Date.now() });
+            break;
+          }
+          // First tap with a live run only arms the confirmation in place.
+          armNew();
+          render();
           break;
+        }
         default:
           break;
       }
@@ -558,6 +626,7 @@ export const tetrisGame = {
         stopRepeat();
         clearTick();
         clearFlashTimer();
+        clearNewArm();
         flash = null;
         persist(true);
         render();
@@ -636,6 +705,7 @@ export const tetrisGame = {
           onKeyDown({ key, target: opts.target, repeat: Boolean(opts.repeat), ...opts }),
         isTickArmed: () => tickHandle !== null,
         isRepeatArmed: () => dasTimer !== null || repeatTimer !== null,
+        isNewArmed: () => newArmed,
         gravityMs: () => getGravityMs(state.level),
         listenerCount: () => {
           if (typeof root.listenerCount !== 'function') return 0;

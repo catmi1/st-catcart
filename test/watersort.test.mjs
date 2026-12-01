@@ -1219,6 +1219,10 @@ test('watersort.css is scoped, self-contained and ships the final 14-colour matr
   assert.match(css, /width: calc\(/);
   assert.match(css, /\.spa-ws-shelf-row/);
   assert.match(css, /\.spa-ws-shelf-ledge/);
+  const stageRule = css.match(/\.spa-ws-stage\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(stageRule, /border:\s*1px solid var\(--spa-key-border\)/, 'stage frame matches the 1px cartridge line');
+  assert.match(stageRule, /border-radius:\s*8px/);
+  assert.doesNotMatch(stageRule, /border:\s*2px/);
   assert.match(css, /justify-content: center/);
   assert.match(css, /padding: 26px 6px 12px/);
   const stagePaddings = [
@@ -1687,11 +1691,14 @@ test('controller selects, lifts, pours, rejects invalid targets and undoes', () 
     assert.equal(view.sounds.at(-1), 'tap', 'blank tap gives a soft pickup-down cue');
 
     view.click('undo');
-    // Empty bottle as a source is a soft rejection.
+    // Empty bottle as a source is a silent shake: no banner, just the cue.
     const beforeMoves = view.instance.__test.getState().moves;
+    const toastsBefore = view.toasts.length;
     view.tap(4);
     assert.equal(view.instance.__test.getState().moves, beforeMoves);
-    assert.match(view.toasts.at(-1).message, /空瓶不能作为起点/);
+    assert.equal(view.toasts.length, toastsBefore, 'an empty-source tap stays silent');
+    assert.equal(view.instance.__test.getInvalidIndex(), 4);
+    assert.match(view.instance.__test.getHtml(), /is-invalid/);
     assert.ok(view.sounds.includes('ws_invalid'));
 
     view.tap(99);

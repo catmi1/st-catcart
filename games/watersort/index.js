@@ -239,9 +239,8 @@ export const watersortGame = {
       return result;
     }
 
-    function rejectTap(index, message) {
+    function rejectTap(index) {
       playSound('ws_invalid');
-      toast(message, 'info');
       invalidIndex = index;
       armInvalidTimer();
       render();
@@ -256,7 +255,7 @@ export const watersortGame = {
 
       if (selection === null) {
         if (state.bottles[index].length === 0) {
-          rejectTap(index, '空瓶不能作为起点，先点有颜色的瓶子');
+          rejectTap(index);
           return;
         }
         selection = index;

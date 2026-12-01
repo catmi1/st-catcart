@@ -136,12 +136,7 @@ function queuePips(count) {
  */
 export function renderDock(state, options = {}) {
   const armed = options.modeArmed;
-  const targetMode = nextMode(state.mode);
-  const modeLabelText = modeKeyLabel(state.mode);
-  const modeClass =
-    state.mode === 'wrap' ? ' is-on' : ' is-soft';
   const collapsed = Boolean(state.dpadCollapsed);
-  const modeArmedClass = armed ? ' is-armed' : '';
 
   let primaryAct = 'start';
   let primaryLabel = '开始';
@@ -159,15 +154,13 @@ export function renderDock(state, options = {}) {
   return `
     <div class="spa-sn-dock spa-dock" role="group" aria-label="贪吃蛇工具栏">
       <button type="button" class="spa-key spa-sn-dock-key" data-act="restart" aria-label="重新开始"><span>重开</span></button>
-      <button type="button" class="spa-key spa-sn-dock-key spa-sn-mode-key${modeClass}${modeArmedClass}" data-mode="${targetMode}" aria-pressed="${state.mode === 'wrap' ? 'true' : 'false'}" aria-label="当前${modeLabel(state.mode)}，点击切换为${modeLabel(targetMode)}"><span>${modeLabelText}</span></button>
+      <div class="spa-sn-mode-seg" role="group" aria-label="边界模式">
+        <button type="button" class="spa-sn-mode-opt${state.mode === 'classic' ? ' is-active is-soft' : ''}${armed === 'classic' ? ' is-armed' : ''}" data-mode="classic" aria-pressed="${state.mode === 'classic' ? 'true' : 'false'}" aria-label="撞墙模式">${armed === 'classic' ? '确认?' : '撞墙'}</button>
+        <button type="button" class="spa-sn-mode-opt${state.mode === 'wrap' ? ' is-active is-on' : ''}${armed === 'wrap' ? ' is-armed' : ''}" data-mode="wrap" aria-pressed="${state.mode === 'wrap' ? 'true' : 'false'}" aria-label="穿墙模式">${armed === 'wrap' ? '确认?' : '穿墙'}</button>
+      </div>
       <button type="button" class="spa-key spa-sn-dock-key${collapsed ? ' is-on' : ''}" data-act="toggle-dpad" aria-pressed="${collapsed ? 'true' : 'false'}" aria-label="${collapsed ? '展开十字方向键' : '收起十字方向键'}"><span>${collapsed ? '展开键' : '收起键'}</span></button>
       <button type="button" class="spa-key spa-sn-dock-key spa-sn-run-key" data-act="${primaryAct}" aria-label="${primaryLabel}"><span>${primaryLabel}</span></button>
     </div>
-    ${
-      armed
-        ? `<div class="spa-sn-armed" role="status">再点一次切换为${modeKeyLabel(armed)}并新开一局</div>`
-        : ''
-    }
   `;
 }
 
@@ -221,19 +214,28 @@ export function renderFood(food) {
   `;
 }
 
-export function renderBoard(state) {
+export function renderBoardContents(state) {
   const facing = getFacingDirection(state);
   const segments = state.snake
     .map((position, index) => renderSegment(position, index, state, facing))
     .join('');
   const food = renderFood(state.food);
-  const wrap = state.mode === 'wrap';
   return `
-    <div class="spa-sn-board${wrap ? ' is-wrap' : ''}" data-role="board" data-mode="${state.mode}" role="group" aria-label="贪吃蛇棋盘 ${state.size}×${state.size}，蛇长 ${state.snake.length}${wrap ? '，穿墙模式' : ''}">
-      <div class="spa-sn-field" style="--sn-size:${state.size}">
         ${segments}
         ${food}
-      </div>
+      `;
+}
+
+export function boardAriaLabel(state) {
+  const wrap = state.mode === 'wrap';
+  return `贪吃蛇棋盘 ${state.size}×${state.size}，蛇长 ${state.snake.length}${wrap ? '，穿墙模式' : ''}`;
+}
+
+export function renderBoard(state) {
+  const wrap = state.mode === 'wrap';
+  return `
+    <div class="spa-sn-board${wrap ? ' is-wrap' : ''}" data-role="board" data-mode="${state.mode}" role="group" aria-label="${boardAriaLabel(state)}">
+      <div class="spa-sn-field" style="--sn-size:${state.size}">${renderBoardContents(state)}</div>
     </div>
   `;
 }

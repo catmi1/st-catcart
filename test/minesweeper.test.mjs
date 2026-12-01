@@ -93,10 +93,9 @@ function wonState() {
  * Solver & no-guess generator
  * ------------------------------------------------------------------ */
 
-test('no-guess generator produces 240/240 logically solvable boards across all six difficulties', () => {
+test('no-guess generator produces 160/160 solvable boards across the five regular difficulties', () => {
   const counts = {
     beginner: 0,
-    portrait: 0,
     intermediate: 0,
     expert: 0,
     master: 0,
@@ -104,10 +103,12 @@ test('no-guess generator produces 240/240 logically solvable boards across all s
   };
   const startedAt = Date.now();
 
-  for (const id of DIFFICULTY_IDS) {
+  // 噩梦 has its own 20-seed timing test below, so the shared sweep keeps the
+  // five regular difficulties and stays fast.
+  for (const id of DIFFICULTY_IDS.filter((value) => value !== 'nightmare')) {
     const preset = DIFFICULTIES[id];
     // The huge 大师/地狱 boards are slower to generate, so run 20 of each
-    // alongside 40 of the original four while keeping the suite fast.
+    // alongside 40 of the original three while keeping the suite fast.
     const perDifficulty = id === 'master' || id === 'hell' ? 20 : 40;
     const firstIndex = Math.floor((preset.rows * preset.cols) / 2);
     for (let n = 0; n < perDifficulty; n += 1) {
@@ -155,14 +156,58 @@ test('no-guess generator produces 240/240 logically solvable boards across all s
 
   assert.deepEqual(counts, {
     beginner: 40,
-    portrait: 40,
     intermediate: 40,
     expert: 40,
     master: 20,
     hell: 20,
   });
   const elapsed = Date.now() - startedAt;
-  assert.ok(elapsed < 30000, `240 boards should finish quickly, took ${elapsed}ms`);
+  assert.ok(elapsed < 30000, `160 boards should finish quickly, took ${elapsed}ms`);
+});
+
+test('nightmare 22×40 · 212 is 100% no-guess across 20 seeds within a sane budget', () => {
+  const preset = DIFFICULTIES.nightmare;
+  const seeds = [
+    1, 2, 3, 7, 11, 42, 99, 123, 321, 555,
+    777, 1001, 2024, 4096, 12345, 54321, 99999, 123456, 777777, 20260101,
+  ];
+  const firstIndex = Math.floor((preset.rows * preset.cols) / 2);
+  const startedAt = Date.now();
+  let generatedMs = 0;
+  for (const seed of seeds) {
+    const started = Date.now();
+    const generated = generateNoGuessBoard(
+      preset.rows,
+      preset.cols,
+      preset.mines,
+      firstIndex,
+      seed,
+    );
+    generatedMs += Date.now() - started;
+    assert.equal(
+      generated.mineMask.reduce((sum, value) => sum + value, 0),
+      preset.mines,
+      `nightmare seed ${seed} mine count`,
+    );
+    assert.equal(generated.mineMask[firstIndex], 0, `nightmare seed ${seed} first click safe`);
+    const result = solveBoardFromFirstClick(
+      generated.mineMask,
+      generated.adj,
+      preset.rows,
+      preset.cols,
+      firstIndex,
+    );
+    assert.equal(result.solvable, true, `nightmare seed ${seed} must be no-guess`);
+    assert.equal(result.revealedCount, preset.rows * preset.cols - preset.mines);
+  }
+  assert.equal(
+    Math.round((preset.mines / (preset.rows * preset.cols)) * 1000) / 10,
+    24.1,
+    'nightmare density climbs past hell',
+  );
+  const elapsed = Date.now() - startedAt;
+  assert.ok(elapsed < 20000, `20 nightmare boards should stay under 20s, took ${elapsed}ms`);
+  assert.ok(generatedMs < 15000, `nightmare generation took ${generatedMs}ms`);
 });
 
 test('generator is deterministic per rngState and returns the advanced state', () => {
@@ -203,14 +248,6 @@ test('six difficulty presets expose the frozen labels and dimensions', () => {
     cols: 9,
     mines: 10,
   });
-  assert.deepEqual(DIFFICULTIES.portrait, {
-    id: 'portrait',
-    name: '竖屏',
-    label: '9×16 · 25雷',
-    rows: 16,
-    cols: 9,
-    mines: 25,
-  });
   assert.deepEqual(DIFFICULTIES.intermediate, {
     id: 'intermediate',
     name: '中级',
@@ -243,14 +280,23 @@ test('six difficulty presets expose the frozen labels and dimensions', () => {
     cols: 20,
     mines: 168,
   });
+  assert.deepEqual(DIFFICULTIES.nightmare, {
+    id: 'nightmare',
+    name: '噩梦',
+    label: '22×40 · 212雷',
+    rows: 40,
+    cols: 22,
+    mines: 212,
+  });
   assert.deepEqual(DIFFICULTY_IDS, [
     'beginner',
-    'portrait',
     'intermediate',
     'expert',
     'master',
     'hell',
+    'nightmare',
   ]);
+  assert.equal(DIFFICULTIES.portrait, undefined, 'the retired 竖屏 preset is gone');
 });
 
 test('initial state is JSON-pure, ready, empty-mined and strict-valid', () => {
@@ -273,47 +319,49 @@ test('initial state is JSON-pure, ready, empty-mined and strict-valid', () => {
   assert.equal(state.rngState, 42);
   assert.deepEqual(state.bestTimes, {
     beginner: null,
-    portrait: null,
     intermediate: null,
     expert: null,
     master: null,
     hell: null,
+    nightmare: null,
   });
   assert.deepEqual(state, JSON.parse(JSON.stringify(state)));
   assert.equal(isValidMinesweeperState(state), true);
 });
 
-test('normalizeBestTimes fills new keys and keeps legacy records intact', () => {
-  assert.deepEqual(normalizeBestTimes({ beginner: 12, portrait: 34 }), {
+test('normalizeBestTimes fills new keys, ignores retired keys and keeps records intact', () => {
+  const normalized = normalizeBestTimes({ beginner: 12, portrait: 34 });
+  assert.deepEqual(normalized, {
     beginner: 12,
-    portrait: 34,
     intermediate: null,
     expert: null,
     master: null,
     hell: null,
+    nightmare: null,
   });
+  assert.equal('portrait' in normalized, false, 'the retired 竖屏 key is dropped');
   assert.deepEqual(normalizeBestTimes(null), {
     beginner: null,
-    portrait: null,
     intermediate: null,
     expert: null,
     master: null,
     hell: null,
+    nightmare: null,
   });
   assert.deepEqual(
-    normalizeBestTimes({ beginner: 12, master: 'fast', hell: 4.5 }),
+    normalizeBestTimes({ beginner: 12, master: 'fast', hell: 4.5, nightmare: 9 }),
     {
       beginner: 12,
-      portrait: null,
       intermediate: null,
       expert: null,
       master: null,
       hell: null,
+      nightmare: 9,
     },
   );
 });
 
-test('legacy four-key bestTimes saves stay valid and reject only bad numbers', () => {
+test('legacy saves with a retired portrait best time stay valid and reject only bad numbers', () => {
   const legacy = createInitialMinesweeperState({ difficulty: 'intermediate', seed: 31 });
   legacy.bestTimes = {
     beginner: 42,
@@ -324,6 +372,7 @@ test('legacy four-key bestTimes saves stay valid and reject only bad numbers', (
   assert.equal(isValidMinesweeperState(legacy), true);
   assert.equal(legacy.bestTimes.master, undefined);
   assert.equal(legacy.bestTimes.hell, undefined);
+  assert.equal(legacy.bestTimes.nightmare, undefined);
 
   const missing = mutate(legacy, { bestTimes: { ...legacy.bestTimes, master: undefined } });
   assert.equal(isValidMinesweeperState(missing), true);
@@ -502,7 +551,7 @@ test('winning reveals the last safe cell, auto-flags every mine and updates best
     difficulty: 'beginner',
     bestTimes: {
       beginner: 3,
-      portrait: null,
+      nightmare: null,
       intermediate: null,
       expert: null,
       master: null,
@@ -518,7 +567,7 @@ test('winning reveals the last safe cell, auto-flags every mine and updates best
 test('SET_DIFFICULTY and NEW_GAME reset the board while preserving bestTimes and mode', () => {
   const bestTimes = {
     beginner: 12,
-    portrait: null,
+    nightmare: null,
     intermediate: null,
     expert: null,
     master: null,
@@ -608,7 +657,7 @@ test('strict validator accepts legal saves and rejects malformed or inconsistent
     mutate(playing, { rngState: 1.5 }),
     mutate(playing, { rngState: 0x100000000 }),
     mutate(playing, { bestTimes: [] }),
-    mutate(playing, { bestTimes: { beginner: -1, portrait: null, intermediate: null, expert: null } }),
+    mutate(playing, { bestTimes: { beginner: -1, nightmare: null, intermediate: null, expert: null } }),
     mutate(playing, { explodedIndex: 0 }),
     mutate(playing, { status: 'won' }),
     mutate(playing, { status: 'lost' }),
@@ -644,13 +693,14 @@ test('dispatch rejects malformed commands and unknown command types loudly', () 
 
 test('UI markup renders difficulty pills, stats, segmented mode, reset and every cell', () => {
   const state = createInitialMinesweeperState({ difficulty: 'expert', seed: 1 });
-  const html = renderMarkup(state, { resetArmed: true, difficultyArmed: 'portrait' });
+  const html = renderMarkup(state, { resetArmed: true, difficultyArmed: 'nightmare' });
   assert.match(html, /初级/);
-  assert.match(html, /竖屏/);
   assert.match(html, /中级/);
   assert.match(html, /高级/);
   assert.match(html, /大师/);
   assert.match(html, /地狱/);
+  assert.match(html, /噩梦/);
+  assert.doesNotMatch(html, /竖屏/);
   assert.match(html, /剩余/);
   assert.match(html, /用时/);
   assert.match(html, /最佳/);
@@ -659,15 +709,17 @@ test('UI markup renders difficulty pills, stats, segmented mode, reset and every
   assert.match(html, /<svg /);
   assert.equal((html.match(/<svg /g) || []).length >= 3, true, 'HUD icons remain');
   assert.match(html, /class="spa-ms-actions spa-dock"/);
+  assert.match(html, /class="spa-ms-mode" role="group" aria-label="挖雷或插旗模式"/);
+  assert.match(html, /spa-ms-reset[^"]*" data-act="reset" aria-label="重新开始"/);
   assert.match(html, /再点确认/);
   assert.match(html, /spa-ms-board is-cols-16/);
   assert.equal((html.match(/data-index=/g) || []).length, 480);
 
-  const portrait = renderMarkup(createInitialMinesweeperState({ difficulty: 'portrait' }));
-  assert.match(portrait, /is-portrait/);
-  assert.match(portrait, /is-cols-9/);
-  assert.doesNotMatch(portrait, /spa-ms-viewport is-scroll/);
-  assert.match(portrait, /data-index="143"/);
+  const beginner = renderMarkup(createInitialMinesweeperState({ difficulty: 'beginner' }));
+  assert.doesNotMatch(beginner, /is-portrait/);
+  assert.match(beginner, /is-cols-9/);
+  assert.doesNotMatch(beginner, /spa-ms-viewport is-scroll/);
+  assert.match(beginner, /data-index="80"/);
 
   const intermediate = renderMarkup(createInitialMinesweeperState({ difficulty: 'intermediate' }));
   assert.match(intermediate, /spa-ms-viewport is-scroll/);
@@ -675,8 +727,14 @@ test('UI markup renders difficulty pills, stats, segmented mode, reset and every
 
   const master = renderMarkup(createInitialMinesweeperState({ difficulty: 'master' }));
   const hell = renderMarkup(createInitialMinesweeperState({ difficulty: 'hell' }));
+  const nightmare = renderMarkup(createInitialMinesweeperState({ difficulty: 'nightmare' }));
   assert.match(master, /is-cols-18/);
   assert.match(hell, /is-cols-20/);
+  assert.match(nightmare, /is-cols-22/);
+  assert.match(nightmare, /spa-ms-viewport is-scroll/);
+  assert.doesNotMatch(nightmare, /is-portrait/);
+  assert.equal((nightmare.match(/data-index=/g) || []).length, 880);
+  assert.match(nightmare, /data-index="879"/);
 });
 
 test('armed difficulty pill replaces its label cleanly instead of overflowing', () => {
@@ -783,10 +841,11 @@ test('minesweeper CSS lives in its own file and is wired for 360px portrait + ho
   assert.match(css, /max-width:\s*344px/);
   assert.match(css, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
   assert.match(css, /\.spa-ms-diff\s*\{[^}]*font-size:\s*10\.5px/);
-  assert.match(shellCss, /\.spa-root \.spa-dock \.spa-key\s*\{[^}]*height:\s*34px/);
+  assert.match(shellCss, /\.spa-root \.spa-dock \.spa-key\s*\{[^}]*height:\s*32px/);
+  assert.match(shellCss, /\.spa-root \.spa-dock \.spa-key\s*\{[^}]*font-weight:\s*500/);
   assert.match(
     css,
-    /\.spa-ms-board\.is-cols-16,\s*\.spa-ms-board\.is-cols-18,\s*\.spa-ms-board\.is-cols-20\s*\{[^}]*grid-template-columns:\s*repeat\(var\(--ms-cols\),\s*32px\)/,
+    /\.spa-ms-board\.is-cols-16,\s*\.spa-ms-board\.is-cols-18,\s*\.spa-ms-board\.is-cols-20,\s*\.spa-ms-board\.is-cols-22\s*\{[^}]*grid-template-columns:\s*repeat\(var\(--ms-cols\),\s*32px\)/,
   );
   assert.match(css, /@media\s*\(max-width:\s*330px\)[\s\S]*minmax\(30px,\s*1fr\)/);
   assert.doesNotMatch(css, /#2558d9/);
@@ -809,8 +868,19 @@ test('minesweeper CSS lives in its own file and is wired for 360px portrait + ho
   assert.match(css, /\.spa-ms-cell\s*\{[^}]*-webkit-touch-callout:\s*none/);
   assert.match(css, /\.spa-ms\[data-mode="flag"\] \.spa-ms-board\s*\{[^}]*border-color:\s*var\(--spa-warn-border\)/);
   assert.match(shellCss, /\.spa-root \.spa-dock \.spa-key\s*\{[^}]*overflow:\s*hidden/);
-  assert.match(css, /\.spa-ms-actions\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(3/);
+  assert.match(css, /\.spa-ms-actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*stretch;[^}]*gap:\s*6px/);
+  assert.match(css, /\.spa-root \.spa-dock \.spa-ms-reset\s*\{[^}]*flex:\s*0 0 74px;[^}]*min-height:\s*34px/);
+  assert.match(css, /\.spa-ms-mode\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1fr;[^}]*border:\s*1px solid var\(--spa-key-border\);[^}]*box-shadow:\s*0 1px 0 var\(--spa-key-border\)/);
+  assert.match(css, /\.spa-ms-mode-btn\s*\{[^}]*min-height:\s*28px;[^}]*font-weight:\s*500/);
+  assert.match(css, /\.spa-ms-mode-btn\.is-active\s*\{[^}]*background:\s*var\(--spa-surface-2\);[^}]*font-weight:\s*600/);
+  assert.match(css, /\.spa-ms-mode-btn\[data-mode="flag"\]\.is-active\s*\{[^}]*background:\s*var\(--spa-warn-bg\);[^}]*color:\s*var\(--spa-warn\)/);
   assert.match(css, /\.spa-ms-difficulties\s*\{[^}]*grid-template-columns:\s*repeat\(6/);
+  assert.match(css, /\.spa-ms-difficulties\s*\{[^}]*gap:\s*4px/);
+  assert.match(css, /@media\s*\(max-width:\s*380px\)[\s\S]*\.spa-root \.spa-dock \.spa-ms-diff\s*\{[^}]*font-size:\s*10px/);
+  assert.match(css, /\.spa-ms-stat\s*\{[^}]*border:\s*1px solid var\(--spa-key-border\);[^}]*box-shadow:\s*0 1px 0 var\(--spa-key-border\)/);
+  assert.match(css, /\.spa-ms-stat-value\s*\{[^}]*font-weight:\s*700/);
+  assert.match(css, /\.spa-ms-board\.is-cols-22 \.spa-ms-cell\s*\{[^}]*font-size:\s*15px/);
+  assert.doesNotMatch(css, /is-portrait/, 'the retired portrait board branch is gone');
   // A won round gets the cartridge gold banner; only a loss stays red.
   assert.match(css, /\.spa-ms-banner\.is-win\s*\{[^}]*border-color:\s*var\(--spa-gold\);[^}]*color:\s*var\(--spa-gold\)/);
   assert.match(preview, /<link rel="stylesheet" href="\.\/games\/minesweeper\/styles\/minesweeper\.css" \/>/);
@@ -1316,9 +1386,12 @@ test('controller 2-tap reset/difficulty guards active play, while ready boards r
   const env = createFakeDomEnv();
   try {
     const view = mountMinesweeper(env, createInitialMinesweeperState({ seed: 17 }));
-    view.click('difficulty', { difficulty: 'portrait' });
+    view.click('difficulty', { difficulty: 'nightmare' });
     let state = view.instance.__test.getState();
-    assert.equal(state.difficulty, 'portrait');
+    assert.equal(state.difficulty, 'nightmare');
+    assert.equal(state.rows, 40);
+    assert.equal(state.cols, 22);
+    assert.equal(state.mines, 212);
     assert.equal(state.status, 'ready');
     assert.equal(view.instance.__test.isDifficultyArmed(), null);
 
@@ -1326,11 +1399,11 @@ test('controller 2-tap reset/difficulty guards active play, while ready boards r
     state = view.instance.__test.getState();
     assert.equal(state.status, 'playing');
     // Clicking the already active difficulty pill must not arm or reset mid-game.
-    view.click('difficulty', { difficulty: 'portrait' });
+    view.click('difficulty', { difficulty: 'nightmare' });
     assert.equal(view.instance.__test.isDifficultyArmed(), null);
     view.click('difficulty', { difficulty: 'intermediate' });
     state = view.instance.__test.getState();
-    assert.equal(state.difficulty, 'portrait');
+    assert.equal(state.difficulty, 'nightmare');
     assert.equal(view.instance.__test.isDifficultyArmed(), 'intermediate');
     assert.match(view.instance.__test.getHtml(), /再点确认/);
     view.click('difficulty', { difficulty: 'intermediate' });
@@ -1455,7 +1528,7 @@ test('controller keyboard ignores editable targets and open drawers', () => {
   }
 });
 
-test('controller upgrades a legacy four-key save without backing it up as corrupt', () => {
+test('controller upgrades a legacy save, drops retired portrait records and keeps the rest', () => {
   const env = createFakeDomEnv();
   try {
     const legacy = createInitialMinesweeperState({ difficulty: 'intermediate', seed: 41 });
@@ -1474,16 +1547,64 @@ test('controller upgrades a legacy four-key save without backing it up as corrup
     assert.equal(view.writes[0].immediate, false);
     assert.deepEqual(view.getStored().bestTimes, {
       beginner: 42,
-      portrait: 77,
       intermediate: null,
       expert: 123,
       master: null,
       hell: null,
+      nightmare: null,
     });
+    assert.equal('portrait' in view.getStored().bestTimes, false);
     assert.equal(isValidMinesweeperState(view.getStored()), true);
     assert.equal(view.instance.__test.getState().difficulty, 'intermediate');
     assert.equal(view.instance.__test.getState().bestTimes.expert, 123);
     assert.equal((view.instance.__test.getHtml().match(/data-index=/g) || []).length, 256);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller safely migrates an old portrait-difficulty save without a crash or backup', () => {
+  const env = createFakeDomEnv();
+  try {
+    const retired = {
+      ...createInitialMinesweeperState({ difficulty: 'beginner', seed: 73, mode: 'flag' }),
+      difficulty: 'portrait',
+      rows: 16,
+      cols: 9,
+      mines: 25,
+      mineMask: new Array(16 * 9).fill(0),
+      adj: new Array(16 * 9).fill(0),
+      cellState: new Array(16 * 9).fill(CELL_HIDDEN),
+      bestTimes: { beginner: 42, portrait: 77 },
+    };
+    assert.equal(isValidMinesweeperState(retired), false, 'portrait is no longer a valid preset');
+
+    const view = mountMinesweeper(env, retired);
+    assert.deepEqual(view.backups, [], 'a known retired difficulty is not corruption');
+    assert.equal(view.toasts.length, 1);
+    assert.equal(view.toasts[0].kind, 'info');
+    assert.match(view.toasts[0].msg, /竖屏.*下线/);
+    assert.equal(view.writes.length, 1);
+    assert.equal(view.writes[0].immediate, true);
+    const state = view.instance.__test.getState();
+    assert.equal(state.difficulty, 'beginner');
+    assert.equal(state.rows, 9);
+    assert.equal(state.cols, 9);
+    assert.equal(state.status, 'ready');
+    assert.equal(state.mode, 'flag');
+    assert.deepEqual(state.bestTimes, {
+      beginner: 42,
+      intermediate: null,
+      expert: null,
+      master: null,
+      hell: null,
+      nightmare: null,
+    });
+    assert.equal(isValidMinesweeperState(view.getStored()), true);
+    view.click('mode', { mode: 'dig' });
+    assert.doesNotThrow(() => view.tap(40));
+    assert.equal(view.instance.__test.getState().status, 'playing');
     view.instance.unmount();
   } finally {
     env.restore();

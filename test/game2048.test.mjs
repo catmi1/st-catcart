@@ -940,6 +940,23 @@ test('2048 stylesheet stays in its own file with 360px board, themes, animations
   assert.match(css, /max-width:\s*340px/);
   assert.match(css, /width:\s*100%/);
   assert.match(css, /touch-action:\s*none/);
+  // One unified mahjong-style 3-cell HUD bar with hairline dividers.
+  assert.match(
+    css,
+    /\.spa-2048-hud\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);[^}]*gap:\s*0;[^}]*border:\s*1px solid var\(--spa-key-border\);[^}]*overflow:\s*hidden/,
+  );
+  assert.match(
+    css,
+    /\.spa-2048-stat\s*\{[^}]*padding:\s*8px 4px;[^}]*border:\s*0;[^}]*border-right:\s*1px solid var\(--spa-border-muted\);[^}]*border-radius:\s*0;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none/,
+  );
+  assert.match(css, /\.spa-2048-stat:last-child\s*\{[^}]*border-right:\s*0/);
+  assert.match(css, /\.spa-2048-stat-label\s*\{[^}]*font-size:\s*11px/);
+  assert.match(css, /\.spa-2048-stat-value\s*\{[^}]*font-size:\s*clamp\(18px,\s*5\.5vw,\s*22px\)/);
+  assert.match(css, /\.spa-2048-board\s*\{[^}]*border:\s*1\.5px solid var\(--spa-border\)/);
+  assert.match(
+    css,
+    /\.spa-2048-tile\s*\{[^}]*border:\s*1px solid var\(--s2048-cell-border\);[\s\S]*?font-weight:\s*700/,
+  );
   assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-2048/);
   assert.match(css, /\.spa-root\.spa-theme-light \.spa-2048/);
   assert.match(css, /@media \(prefers-color-scheme: light\)/);

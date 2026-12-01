@@ -354,8 +354,15 @@ export const freecellGame = {
       runCommand({ type: 'UNDO' });
     }
 
-    function requestMode() {
-      runCommand({ type: 'SET_MODE', mode: state.mode === 'smart' ? 'manual' : 'smart' });
+    function requestMode(mode) {
+      const next =
+        mode === 'smart' || mode === 'manual'
+          ? mode
+          : state.mode === 'smart'
+            ? 'manual'
+            : 'smart';
+      if (next === state.mode) return;
+      runCommand({ type: 'SET_MODE', mode: next });
     }
 
     function requestAutoComplete() {
@@ -473,7 +480,7 @@ export const freecellGame = {
       if (action && !action.disabled) {
         const act = action.dataset?.act;
         if (act === 'undo') requestUndo();
-        else if (act === 'mode') requestMode();
+        else if (act === 'mode') requestMode(action.dataset?.mode);
         else if (act === 'auto') requestAutoComplete();
         else if (act === 'replay') requestReplay();
         else if (act === 'new' || act === 'overlay-new') requestNewGame();

@@ -50,8 +50,8 @@
 }
 
 /* ------------------------------------------------- difficulty bank + keys */
-/* Two flush rows: six equally wide difficulty keys on top, then the
- * reset/dig/flag operation row. Neither row has a tray or a spacer hole. */
+/* Two flush rows: six two-character difficulty keys in ONE row on top, then
+ * the reset + segmented dig/flag operation row. No tray, no spacer hole. */
 .spa-ms-toolbars {
   display: flex;
   flex-direction: column;
@@ -94,10 +94,10 @@
   gap: 1px;
   min-width: 0;
   padding: 5px 4px 4px;
-  border-radius: var(--spa-radius, 8px);
+  border-radius: 6px;
   background: var(--spa-surface);
-  border: 2px solid var(--spa-border);
-  box-shadow: var(--spa-shadow-card);
+  border: 1px solid var(--spa-key-border);
+  box-shadow: 0 1px 0 var(--spa-key-border);
 }
 
 .spa-ms-stat-label {
@@ -125,7 +125,7 @@
   overflow: hidden;
   font-size: clamp(15px, 4.8vw, 19px);
   line-height: 1.18;
-  font-weight: 800;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--spa-text);
   white-space: nowrap;
@@ -136,22 +136,82 @@
 .spa-ms-stat-best .spa-ms-stat-value { color: var(--spa-gold); }
 
 /* --------------------------------------------------------------- mode/reset */
-/* Lower row: reset on the left, dig then flag on the thumb side. Three equal
- * keys align exactly under the six-key difficulty bank above. */
+/* Lower row: a wide reset key on the left, then one nested segmented frame
+ * holding the two thumb-side mode keys (dig | flag). Option 2 micro-key look:
+ * 1px hairline borders, a 1px lower lip and the same 6px radius as the HUD. */
 .spa-ms-actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  align-items: stretch;
   gap: 6px;
   min-width: 0;
 }
 
-.spa-root .spa-dock .spa-ms-mode-btn,
 .spa-root .spa-dock .spa-ms-reset {
-  min-width: 0;
-  height: 34px;
+  flex: 0 0 74px;
+  height: auto;
   min-height: 34px;
   padding: 0 6px;
-  font-size: 11px;
+  font-size: 11.5px;
+}
+
+.spa-ms-mode {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border);
+  background: var(--spa-surface);
+  box-shadow: 0 1px 0 var(--spa-key-border);
+}
+
+.spa-ms-mode-btn {
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--spa-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.08s ease, border-color 0.08s ease,
+    color 0.08s ease;
+}
+
+.spa-ms-mode-btn svg {
+  display: block;
+  flex: 0 0 auto;
+}
+
+.spa-ms-mode-btn.is-active {
+  background: var(--spa-surface-2);
+  border-color: var(--spa-key-border);
+  color: var(--spa-text);
+  font-weight: 600;
+}
+
+.spa-ms-mode-btn[data-mode="flag"].is-active {
+  background: var(--spa-warn-bg);
+  border-color: var(--spa-warn-border);
+  color: var(--spa-warn);
+}
+
+.spa-ms-mode-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* ------------------------------------------------------------------ banner */
@@ -277,7 +337,8 @@
 
 .spa-ms-board.is-cols-16,
 .spa-ms-board.is-cols-18,
-.spa-ms-board.is-cols-20 {
+.spa-ms-board.is-cols-20,
+.spa-ms-board.is-cols-22 {
   flex: 0 0 auto;
   width: max-content;
   grid-template-columns: repeat(var(--ms-cols), 32px);
@@ -318,7 +379,8 @@
 
 .spa-ms-board.is-cols-16 .spa-ms-cell,
 .spa-ms-board.is-cols-18 .spa-ms-cell,
-.spa-ms-board.is-cols-20 .spa-ms-cell {
+.spa-ms-board.is-cols-20 .spa-ms-cell,
+.spa-ms-board.is-cols-22 .spa-ms-cell {
   font-size: 15px;
 }
 
@@ -478,7 +540,7 @@
   }
 }
 
-@media (max-width: 370px) {
+@media (max-width: 380px) {
   .spa-ms-actions {
     gap: 4px;
   }
@@ -488,7 +550,11 @@
   }
 
   .spa-root .spa-dock .spa-ms-diff {
-    font-size: 9.5px;
+    font-size: 10px;
+  }
+
+  .spa-root .spa-dock .spa-ms-reset {
+    flex: 0 0 68px;
   }
 }
 

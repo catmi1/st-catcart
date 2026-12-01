@@ -553,6 +553,15 @@ test('all UI selectors are scoped and no external assets are referenced', () => 
   assert.match(css, /\.spa-sd\b/);
   assert.match(css, /\.spa-root\[data-theme="light"\]\s+\.spa-sd/);
   assert.match(css, /@media\s*\(max-width:\s*380px\)/);
+  // The 1-9 digit keys are a single flush row: nine equal columns and no hole.
+  assert.match(
+    css,
+    /\.spa-sd-keys\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(9,\s*minmax\(0,\s*1fr\)\);[^}]*gap:\s*3px;[^}]*width:\s*100%/,
+  );
+  assert.match(css, /\.spa-sd-key\s*\{[^}]*min-height:\s*36px;[^}]*padding:\s*3px 1px 0/);
+  assert.match(css, /\.spa-sd-key-digit\s*\{[^}]*font-size:\s*14\.5px;[^}]*font-weight:\s*600/);
+  assert.match(css, /\.spa-sd-key-left\s*\{[^}]*top:\s*2px;[^}]*right:\s*2px;[^}]*font-size:\s*7\.5px/);
+  assert.match(css, /@media\s*\(max-width:\s*340px\)[\s\S]*?\.spa-sd-keys\s*\{[^}]*gap:\s*2px/);
   // Victory banner follows the champagne-gold cartridge palette, never neon green.
   assert.match(css, /--sd-banner-border:\s*var\(--spa-gold\)/);
   assert.doesNotMatch(css, /--sd-banner-border:\s*(var\(--spa-good|#256f3d)/);
@@ -626,6 +635,8 @@ test('note mode is unmistakably labelled and renders the 3x3 candidate pad', () 
 test('number pad shows remaining counts, disables completed digits and locks on win', () => {
   const state = createInitialSudokuState({ difficulty: 'easy', seed: 93 });
   const html = renderNumberPad(state);
+  assert.match(html, /class="spa-sd-keys" role="group" aria-label="数字键盘"/);
+  assert.equal((html.match(/data-act="digit"/g) || []).length, 9, 'one flush 1-9 row');
   assert.match(html, /还剩 \d+ 个未填/);
   const ones = state.board.filter((value) => value === 1).length;
   assert.match(html, new RegExp(`数字 1，还剩 ${9 - ones} 个未填`));

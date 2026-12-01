@@ -157,12 +157,13 @@ export function renderTac(state) {
   `;
 }
 
-export function renderSideButtons(state) {
+export function renderSideButtons(state, options = {}) {
   const paused = state.status === 'paused';
+  const newArmed = Boolean(options.newArmed);
   return `
     <div class="spa-tt-sys-row spa-dock" role="group" aria-label="系统按键">
       <button type="button" class="spa-key spa-tt-sys-btn" data-tt-act="pause" aria-label="${paused ? '继续游戏' : '暂停游戏'}"><span>${paused ? '继续' : '暂停'}</span></button>
-      <button type="button" class="spa-key spa-tt-sys-btn" data-tt-act="new" aria-label="重新开始"><span>重开</span></button>
+      <button type="button" class="spa-key spa-tt-sys-btn${newArmed ? ' is-armed' : ''}" data-tt-act="new" aria-label="${newArmed ? '再次点击确认重新开始' : '重新开始'}"><span>${newArmed ? '确认?' : '重开'}</span></button>
     </div>
   `;
 }
@@ -184,12 +185,12 @@ export function renderHold(state) {
   `;
 }
 
-export function renderRightPanel(state) {
+export function renderRightPanel(state, options = {}) {
   return `
     <aside class="spa-tt-rail" aria-label="预览、连击与暂存栏">
       ${renderNext(state)}
       ${renderTac(state)}
-      ${renderSideButtons(state)}
+      ${renderSideButtons(state, options)}
       ${renderHold(state)}
     </aside>
   `;
@@ -258,7 +259,7 @@ export function formatFlash(flash) {
   `;
 }
 
-export function renderOverlay(state) {
+export function renderOverlay(state, options = {}) {
   if (state.status === 'gameover') {
     return `
       <div class="spa-tt-overlay is-gameover" data-overlay="gameover" role="dialog" aria-modal="true" aria-label="游戏结束">
@@ -274,6 +275,7 @@ export function renderOverlay(state) {
     `;
   }
   if (state.status === 'paused') {
+    const newArmed = Boolean(options.newArmed);
     return `
       <div class="spa-tt-overlay is-paused" data-overlay="paused" role="dialog" aria-modal="true" aria-label="游戏暂停">
         <div class="spa-tt-overlay-card">
@@ -282,7 +284,7 @@ export function renderOverlay(state) {
           <div class="spa-tt-overlay-sub">回来继续，方块不会偷跑</div>
           <div class="spa-tt-overlay-actions">
             <button type="button" class="spa-tt-overlay-btn is-primary" data-tt-act="pause">继续</button>
-            <button type="button" class="spa-tt-overlay-btn" data-tt-act="new">重开</button>
+            <button type="button" class="spa-tt-overlay-btn${newArmed ? ' is-armed' : ''}" data-tt-act="new">${newArmed ? '再点确认' : '重开'}</button>
           </div>
         </div>
       </div>
@@ -330,7 +332,7 @@ export function renderControls() {
 }
 
 export function renderMarkup(state, options = {}) {
-  const { flash = null, clearingRows = [] } = options;
+  const { flash = null, clearingRows = [], newArmed = false } = options;
   return `
     <div class="spa-tt is-${state.status}" data-status="${state.status}">
       ${renderStats(state)}
@@ -338,9 +340,9 @@ export function renderMarkup(state, options = {}) {
         <div class="spa-tt-stage">
           ${renderBoard(state, { clearingRows })}
           ${formatFlash(flash)}
-          ${renderOverlay(state)}
+          ${renderOverlay(state, { newArmed })}
         </div>
-        ${renderRightPanel(state)}
+        ${renderRightPanel(state, { newArmed })}
       </div>
       ${renderControls(state)}
       <div class="spa-tt-tip">← → 移动 · ↓ 软降 · Space 硬降 · Z/X 旋转 · A 180° · C 暂存 · P 暂停</div>

@@ -124,6 +124,7 @@ export const snakeGame = {
     let modeArmed = null;
     let scoreFlash = null;
     let lastDpadPointerAt = 0;
+    let lastPointerDownAt = 0;
     const uiTimeouts = new Set();
     const bound = [];
 
@@ -289,7 +290,61 @@ export const snakeGame = {
     }
 
     /* ----------------------------------------------------------- render */
+    /**
+     * Tick rendering must never replace `.spa-sn-board` / `.spa-sn-field`
+     * while a thumb is dragging across it: a fresh innerHTML aborts the
+     * active touch gesture in mobile browsers. Real DOM roots therefore patch
+     * the stable shell in place; lightweight test roots without querySelector
+     * keep the old string fallback.
+     */
+    function patchRoot() {
+      if (typeof root.querySelector !== 'function') return false;
+      const top = root.querySelector('.spa-sn-top');
+      const stage = top?.querySelector?.('.spa-sn-stage');
+      const board = stage?.querySelector?.('.spa-sn-board');
+      const field = board?.querySelector?.('.spa-sn-field');
+      const hud = top?.querySelector?.('.spa-sn-hud');
+      const dock = top?.querySelector?.('.spa-sn-dock');
+      const ribbon = stage?.querySelector?.('.spa-sn-ribbon');
+      const overlay = stage?.querySelector?.('.spa-sn-overlay');
+      const dpad = root.querySelector('.spa-sn-dpad-wrap');
+      const tip = root.querySelector('.spa-sn-tip');
+      if (!top || !stage || !board || !field || !hud || !dock || !ribbon || !dpad || !tip) {
+        return false;
+      }
+      const overlayHtml = ui.renderOverlay(state);
+      const insertOverlay = !overlay && Boolean(overlayHtml);
+      if (insertOverlay && typeof stage.insertAdjacentHTML !== 'function') return false;
+
+      hud.outerHTML = ui.renderHud(state, { scoreFlash });
+      dock.outerHTML = ui.renderDock(state, { modeArmed });
+
+      const wrap = state.mode === 'wrap';
+      board.classList?.toggle?.('is-wrap', wrap);
+      if (board.dataset) board.dataset.mode = state.mode;
+      board.setAttribute?.('aria-label', ui.boardAriaLabel(state));
+      const nextSize = String(state.size);
+      if (field.style?.getPropertyValue?.('--sn-size') !== nextSize) {
+        field.style?.setProperty?.('--sn-size', nextSize);
+      }
+      field.innerHTML = ui.renderBoardContents(state);
+
+      ribbon.outerHTML = ui.renderRibbon(state);
+      if (insertOverlay) {
+        stage.insertAdjacentHTML('beforeend', overlayHtml);
+      } else if (overlay && overlayHtml) {
+        overlay.outerHTML = overlayHtml;
+      } else if (overlay) {
+        overlay.remove?.();
+      }
+      dpad.outerHTML = ui.renderDpad(state);
+      tip.outerHTML = ui.renderTip(state);
+      return true;
+    }
+
     function render() {
+      root.classList?.toggle?.('is-dpad-collapsed', Boolean(state.dpadCollapsed));
+      if (patchRoot()) return;
       root.innerHTML = ui.renderMarkup(state, { scoreFlash, modeArmed });
     }
 
@@ -404,7 +459,6 @@ export const snakeGame = {
         }
         if (modeArmed !== mode) {
           armMode(mode);
-          toast(`再点一次切换为${ui.modeKeyLabel(mode)}并新开一局`, 'info');
           render();
           return;
         }
@@ -512,9 +566,22 @@ export const snakeGame = {
     }
 
     /* ----------------------------------------------------------- pointer */
+    const GESTURE_SURFACES = [
+      '.spa-sn',
+      '.spa-sn-board',
+      '.spa-sn-stage',
+      '.spa-sn-overlay',
+      '.spa-sn-overlay-card',
+      '.spa-sn-top',
+      '.spa-sn-tip',
+      '.spa-sn-dpad-wrap',
+    ];
+
     function targetStartsBoardGesture(target) {
       if (!target) return true;
-      if (target === root) return true;
+      if (target === root || target === ctx.container) return true;
+      // Every real control keeps owning its own tap; everything else inside
+      // the cartridge (or the empty container gutter) is a swipe surface.
       if (
         closestFrom(target, 'button') ||
         closestFrom(target, '[data-act]') ||
@@ -524,12 +591,20 @@ export const snakeGame = {
         return false;
       }
       if (typeof target.closest === 'function') {
-        if (target.closest('.spa-sn-board')) return true;
-        if (target.closest('.spa-sn-stage')) return true;
-        return false;
+        for (const selector of GESTURE_SURFACES) {
+          if (target.closest(selector)) return true;
+        }
       }
-      if (target.classList?.contains?.('spa-sn-board')) return true;
-      if (target.classList?.contains?.('spa-sn-stage')) return true;
+      for (const selector of GESTURE_SURFACES) {
+        if (target.classList?.contains?.(selector.slice(1))) return true;
+      }
+      return false;
+    }
+
+    function isTargetInsideRoot(target) {
+      if (!target) return false;
+      if (target === root) return true;
+      if (typeof root.contains === 'function' && root.contains(target)) return true;
       return false;
     }
 
@@ -546,6 +621,7 @@ export const snakeGame = {
     function beginGesture(x, y, pointerId = null) {
       gesture = {
         pointerId,
+        touch: pointerId === null,
         startX: x,
         startY: y,
         anchorX: x,
@@ -574,6 +650,7 @@ export const snakeGame = {
 
     function onPointerDown(ev) {
       if (disposed) return;
+      lastPointerDownAt = Date.now();
       if (ev?.pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
       const dirBtn = closestFrom(ev?.target, '[data-dir]');
       if (dirBtn) {
@@ -630,12 +707,45 @@ export const snakeGame = {
     function onPointerCancel(ev) {
       if (!gesture) return;
       releaseCapture(gesture.pointerId);
+      // A cancelled touch pointer is exactly the moment mobile browsers hand
+      // control to their scroll/swipe recogniser. Keep the gesture alive as a
+      // touch fallback so the passive:false touchmove guard can still steer;
+      // touchend / touchcancel (or the next pointerdown) retire it.
+      if (gesture.touch || ev?.pointerType === 'touch') {
+        gesture.pointerId = null;
+        gesture.touch = true;
+        return;
+      }
       gesture = null;
     }
 
     function onTouchStart(ev) {
       if (disposed) return;
       const target = ev?.target;
+      // On PointerEvent-capable browsers the same finger emits pointerdown
+      // immediately before touchstart. The pointer path already acted; only
+      // hand the live gesture over to touch so a later pointercancel cannot
+      // kill it, otherwise the D-pad would fire twice.
+      const pointerRecent = Date.now() - lastPointerDownAt < 700;
+      if (pointerRecent) {
+        if (gesture) {
+          // The finger really is on a board gesture: claim this touch before
+          // Android WebView can hijack the first move for native scrolling.
+          ev?.preventDefault?.();
+          gesture.pointerId = null;
+          gesture.touch = true;
+          return;
+        }
+        // The pointer handler already fired a control tap; never double it.
+        if (
+          closestFrom(target, 'button') ||
+          closestFrom(target, '[data-act]') ||
+          closestFrom(target, '[data-mode]') ||
+          closestFrom(target, '[data-dir]')
+        ) {
+          return;
+        }
+      }
       const dirBtn = closestFrom(target, '[data-dir]');
       if (dirBtn) {
         ev?.preventDefault?.();
@@ -650,13 +760,22 @@ export const snakeGame = {
         return;
       }
       if (!targetStartsBoardGesture(target)) return;
+      ev?.preventDefault?.();
       const point = pointFromEvent(ev, ev?.touches);
+      if (gesture) {
+        gesture.pointerId = null;
+        gesture.touch = true;
+        return;
+      }
       beginGesture(point.x, point.y, null);
     }
 
     function onTouchMove(ev) {
       if (!gesture) return;
+      // Never let the page or SillyTavern's chat swipe steal a live thumb:
+      // both preventDefault and stopPropagation are required.
       ev?.preventDefault?.();
+      ev?.stopPropagation?.();
       const point = pointFromEvent(ev, ev?.touches);
       processGesturePoint(point.x, point.y);
     }
@@ -666,12 +785,27 @@ export const snakeGame = {
       const wasMoved = gesture.moved;
       const point = pointFromEvent(ev, ev?.changedTouches);
       const movedAtEnd = processGesturePoint(point.x, point.y);
+      releaseCapture(gesture.pointerId);
       gesture = null;
       if (!wasMoved && !movedAtEnd) tapStart();
     }
 
     function onTouchCancel() {
+      if (!gesture) return;
+      releaseCapture(gesture.pointerId);
       gesture = null;
+    }
+
+    function onContainerPointerDown(ev) {
+      if (disposed) return;
+      if (isTargetInsideRoot(ev?.target)) return;
+      onPointerDown(ev);
+    }
+
+    function onContainerTouchStart(ev) {
+      if (disposed) return;
+      if (isTargetInsideRoot(ev?.target)) return;
+      onTouchStart(ev);
     }
 
     /* ---------------------------------------------------------- keyboard */
@@ -747,16 +881,39 @@ export const snakeGame = {
       bound.push([target, type, fn, opts]);
     }
 
+    // Pointer moves/ups also run on window (document in headless tests) so a
+    // finger that leaves the board cannot orphan the gesture when capture is
+    // unavailable. Root listeners stay for the existing controller API.
+    const pointerScope =
+      typeof globalThis.window?.addEventListener === 'function'
+        ? globalThis.window
+        : typeof document !== 'undefined' && typeof document.addEventListener === 'function'
+          ? document
+          : null;
+
     bind(root, 'click', onClick);
     bind(root, 'pointerdown', onPointerDown);
     bind(root, 'pointermove', onPointerMove);
     bind(root, 'pointerup', onPointerUp);
     bind(root, 'pointercancel', onPointerCancel);
-    if (typeof globalThis.PointerEvent === 'undefined') {
-      bind(root, 'touchstart', onTouchStart, { passive: false });
-      bind(root, 'touchmove', onTouchMove, { passive: false });
-      bind(root, 'touchend', onTouchEnd);
-      bind(root, 'touchcancel', onTouchCancel);
+    // Touch is always wired: touchmove is the passive:false scroll guard even
+    // on PointerEvent browsers, and touchstart/end keep swiping usable when a
+    // pointer is cancelled by the host WebView.
+    bind(root, 'touchstart', onTouchStart, { passive: false });
+    bind(root, 'touchmove', onTouchMove, { passive: false });
+    bind(root, 'touchend', onTouchEnd);
+    bind(root, 'touchcancel', onTouchCancel);
+    bind(ctx.container, 'pointerdown', onContainerPointerDown);
+    bind(ctx.container, 'touchstart', onContainerTouchStart, { passive: false });
+    bind(ctx.container, 'touchmove', onTouchMove, { passive: false });
+    // The gutter starts gestures too, so it must also finish them: without
+    // these a swipe that starts outside root leaves `gesture` stuck live.
+    bind(ctx.container, 'touchend', onTouchEnd);
+    bind(ctx.container, 'touchcancel', onTouchCancel);
+    if (pointerScope) {
+      bind(pointerScope, 'pointermove', onPointerMove);
+      bind(pointerScope, 'pointerup', onPointerUp);
+      bind(pointerScope, 'pointercancel', onPointerCancel);
     }
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       bind(document, 'keydown', onKeyDown, { capture: true });

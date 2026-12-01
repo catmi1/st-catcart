@@ -224,6 +224,7 @@ export const spiderGame = {
         replayArmed,
         newArmed,
         landscape,
+        modeArmed,
       });
     }
 
@@ -374,7 +375,6 @@ export const spiderGame = {
         // a second deliberate tap instead of losing the board to a stray touch.
         armTwoTap('mode', nextMode);
         render();
-        ctx.toast?.(`再点一次切换为 ${nextMode} 花色并重开`, 'warning');
         return;
       }
       clearArms();

@@ -73,10 +73,10 @@
 .spa-sd-stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  border: 2px solid var(--spa-border);
+  border: 1px solid var(--spa-key-border);
   border-radius: 6px;
   background: var(--spa-surface);
-  box-shadow: var(--spa-shadow-card);
+  box-shadow: 0 1px 0 var(--spa-key-border);
   overflow: hidden;
 }
 
@@ -97,7 +97,7 @@
 .spa-sd-stat-label {
   font-size: 9.5px;
   line-height: 1.1;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--spa-muted);
   white-space: nowrap;
 }
@@ -107,7 +107,7 @@
   overflow: hidden;
   font-size: 12px;
   line-height: 1.15;
-  font-weight: 900;
+  font-weight: 700;
   color: var(--spa-text);
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
@@ -168,7 +168,7 @@
   font: inherit;
   font-size: clamp(16px, 5.2vw, 21px);
   line-height: 1;
-  font-weight: 900;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-align: center;
   cursor: pointer;
@@ -271,7 +271,7 @@
   color: var(--sd-note-fg);
   font-size: clamp(7.5px, 2.2vw, 9px);
   line-height: 1;
-  font-weight: 800;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -291,7 +291,7 @@
 .spa-sd-note.is-match {
   background: var(--sd-note-match-bg);
   color: var(--sd-note-match-fg);
-  font-weight: 900;
+  font-weight: 700;
 }
 
 .spa-sd-cell.is-selected .spa-sd-note.is-on:not(.is-match) {
@@ -324,11 +324,11 @@
   text-overflow: ellipsis;
 }
 
-/* ------------------------------------------------------- 5x2 thumb pad */
+/* ------------------------------------------------- 1-9 single flush row */
 .spa-sd-keys {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 5px;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  gap: 3px;
   width: 100%;
 }
 
@@ -339,16 +339,16 @@
   justify-content: center;
   gap: 4px;
   min-width: 0;
-  min-height: 38px;
-  padding: 2px 4px;
-  border: 2px solid var(--sd-key-border);
+  min-height: 36px;
+  padding: 3px 1px 0;
+  border: 1px solid var(--spa-key-border);
   border-radius: 6px;
   background: var(--sd-key-bg);
   color: var(--spa-text);
   font: inherit;
   line-height: 1;
   cursor: pointer;
-  box-shadow: var(--spa-shadow-card);
+  box-shadow: 0 1px 0 var(--spa-key-border);
   touch-action: manipulation;
   transition: transform 0.08s ease, background-color 0.1s ease;
 }
@@ -360,17 +360,17 @@
 }
 
 .spa-sd-key-digit {
-  font-size: 17px;
-  font-weight: 900;
+  font-size: 14.5px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .spa-sd-key-left {
   position: absolute;
   top: 2px;
-  right: 4px;
-  font-size: 8px;
-  font-weight: 800;
+  right: 2px;
+  font-size: 7.5px;
+  font-weight: 500;
   line-height: 1;
   color: var(--sd-key-left);
   font-variant-numeric: tabular-nums;
@@ -385,7 +385,7 @@
   background: var(--spa-surface);
   color: var(--spa-bad);
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 500;
 }
 
 .spa-sd-key-erase svg {
@@ -446,7 +446,7 @@
 }
 
 .spa-sd-banner-main strong {
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .spa-sd-banner-sub {
@@ -597,10 +597,6 @@
     min-height: 36px;
   }
 
-  .spa-sd-key-digit {
-    font-size: 16px;
-  }
-
   .spa-sd-tip {
     font-size: 9px;
   }
@@ -609,6 +605,16 @@
   .spa-root .spa-dock .spa-sd-action {
     padding: 0 2px;
     font-size: 10.5px;
+  }
+}
+
+@media (max-width: 340px) {
+  .spa-sd-keys {
+    gap: 2px;
+  }
+
+  .spa-sd-key-digit {
+    font-size: 13.5px;
   }
 }
 

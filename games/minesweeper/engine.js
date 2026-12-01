@@ -27,14 +27,6 @@ export const DIFFICULTIES = Object.freeze({
     cols: 9,
     mines: 10,
   }),
-  portrait: Object.freeze({
-    id: 'portrait',
-    name: '竖屏',
-    label: '9×16 · 25雷',
-    rows: 16,
-    cols: 9,
-    mines: 25,
-  }),
   intermediate: Object.freeze({
     id: 'intermediate',
     name: '中级',
@@ -67,6 +59,14 @@ export const DIFFICULTIES = Object.freeze({
     cols: 20,
     mines: 168,
   }),
+  nightmare: Object.freeze({
+    id: 'nightmare',
+    name: '噩梦',
+    label: '22×40 · 212雷',
+    rows: 40,
+    cols: 22,
+    mines: 212,
+  }),
 });
 
 export const DIFFICULTY_IDS = Object.freeze(Object.keys(DIFFICULTIES));
@@ -77,11 +77,11 @@ const VALID_MODES = new Set(['dig', 'flag']);
 const BEST_TIME_KEYS = DIFFICULTY_IDS;
 const EMPTY_BEST_TIMES = Object.freeze({
   beginner: null,
-  portrait: null,
   intermediate: null,
   expert: null,
   master: null,
   hell: null,
+  nightmare: null,
 });
 
 const neighborCache = new Map();
@@ -105,8 +105,9 @@ function normalizeSeed(seed) {
 
 /**
  * Normalize a persisted bestTimes map onto every known difficulty. Legacy
- * saves (v0.5.2 and earlier) only carry the original four keys, so the newer
- * `master` / `hell` entries are filled with `null` while old records survive.
+ * saves may carry retired keys (for example the former `portrait` difficulty):
+ * unknown keys are ignored, while `master` / `hell` / `nightmare` default to
+ * `null` and every surviving record is kept.
  */
 export function normalizeBestTimes(raw) {
   const result = {};
@@ -566,7 +567,7 @@ export function isValidMinesweeperState(raw) {
   if (!isPlainObject(raw.bestTimes)) return false;
   for (const key of BEST_TIME_KEYS) {
     const value = raw.bestTimes[key];
-    // Legacy four-key saves predate `master` / `hell`, so a missing entry is
+    // Legacy saves predate the newer difficulties, so a missing entry is
     // legal; any present value must still be a sane non-negative integer.
     if (value === undefined || value === null) continue;
     if (!Number.isInteger(value) || value < 0 || value > MAX_ELAPSED_MS) return false;

@@ -66,22 +66,58 @@
 .spa-sp-modes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border);
+  background: var(--spa-surface);
+  box-shadow: 0 1px 0 var(--spa-key-border);
   align-items: stretch;
   min-width: 0;
 }
 
-.spa-root .spa-dock .spa-sp-mode {
+.spa-sp-mode {
   min-width: 0;
-  padding: 0 4px;
-  font-size: 10px;
-  font-variant-numeric: tabular-nums;
+  min-height: 26px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--spa-muted);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: manipulation;
+}
+
+.spa-sp-mode.is-active {
+  background: var(--spa-accent);
+  border-color: var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+  font-weight: 600;
+}
+
+.spa-sp-mode.is-armed {
+  background: var(--spa-warn-bg);
+  border-color: var(--spa-warn-border);
+  color: var(--spa-warn);
+  font-weight: 600;
 }
 
 .spa-sp-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
+  border: 1px solid var(--spa-key-border);
+  border-radius: 6px;
+  background: var(--spa-surface);
+  box-shadow: 0 1px 0 var(--spa-key-border);
+  overflow: hidden;
   min-width: 0;
 }
 
@@ -94,10 +130,15 @@
   min-width: 0;
   min-height: 34px;
   padding: 2px 2px;
-  border: 2px solid var(--spa-border);
-  border-radius: var(--spa-radius, 8px);
-  background: var(--spa-surface);
-  box-shadow: var(--spa-shadow-card);
+  border: 0;
+  border-right: 1px solid var(--spa-border-muted);
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.spa-sp-stat:last-child {
+  border-right: 0;
 }
 
 .spa-sp-stat-label {
@@ -112,7 +153,7 @@
   overflow: hidden;
   font-size: 12px;
   line-height: 1.15;
-  font-weight: 800;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--spa-text);
   text-overflow: ellipsis;
@@ -127,10 +168,10 @@
   width: 100%;
   min-height: 48px;
   padding: 4px 5px;
-  border: 2px solid var(--spa-border);
-  border-radius: var(--spa-radius, 8px);
+  border: 1px solid var(--spa-key-border);
+  border-radius: 6px;
   background: var(--spa-surface-2);
-  box-shadow: var(--spa-shadow-card);
+  box-shadow: 0 1px 0 var(--spa-key-border);
 }
 
 .spa-sp-shelf-runs {
@@ -169,7 +210,7 @@
   gap: 1px;
   font-size: 10px;
   line-height: 1;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--spa-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -234,8 +275,8 @@
   min-width: 0;
   min-height: 40px;
   padding: 2px 5px;
-  border: 2px solid var(--spa-border);
-  border-radius: var(--spa-radius, 8px);
+  border: 1.5px solid var(--spa-border);
+  border-radius: 6px;
   background: var(--spa-surface);
   color: var(--spa-text);
   font: inherit;
@@ -288,7 +329,7 @@
 .spa-sp-stock-title {
   font-size: 10.5px;
   line-height: 1;
-  font-weight: 800;
+  font-weight: 600;
   letter-spacing: 0.04em;
   white-space: nowrap;
 }
@@ -302,7 +343,7 @@
 
 .spa-sp-stock-sub strong {
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--sp-gold);
   font-variant-numeric: tabular-nums;
 }
@@ -458,7 +499,7 @@
 
 .spa-sp-card-rank {
   font-size: 9.5px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -0.06em;
   font-variant-numeric: tabular-nums;
 }
@@ -581,7 +622,7 @@
   margin: 5px 0 3px;
   font-size: 18px;
   line-height: 1.2;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--spa-gold);
 }
 
@@ -771,7 +812,7 @@
     padding: 2px 4px;
   }
 
-  .spa-root .spa-dock .spa-sp-mode {
+  .spa-sp-mode {
     padding: 0 2px;
     font-size: 9.5px;
   }
@@ -821,7 +862,7 @@
   min-height: 28px;
 }
 
-.spa-root .spa-shell-landscape .spa-dock .spa-sp-mode {
+.spa-shell-landscape .spa-sp-mode {
   height: 28px;
   min-height: 28px;
   padding: 0 4px;
@@ -1017,7 +1058,7 @@
     padding: 2px 5px;
   }
 
-  .spa-root .spa-shell-landscape .spa-dock .spa-sp-mode {
+  .spa-shell-landscape .spa-sp-mode {
     padding: 0 3px;
     font-size: 9.5px;
   }
