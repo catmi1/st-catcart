@@ -30,6 +30,8 @@ import {
   formatDealNumber,
   formatElapsed,
   parseDealNumber,
+  renderCard,
+  renderCascades,
   renderMarkup,
 } from '../games/freecell/ui.js';
 import { loadGameCatalog } from '../shell/registry.js';
@@ -1044,6 +1046,38 @@ test('UI markup renders compact meta, four actions, eight slots and eight cascad
   assert.match(html, /spa-fc-card-center/);
   assert.equal((html.match(/class="spa-fc-cascade[ "]/g) || []).length, 8);
   assert.match(html, /智能模式点牌自动找位置/);
+});
+
+test('UI covered cascade cards hide the center suit glyph and keep the bottom card uncovered', () => {
+  const cascadeState = {
+    cascades: [[card(1, 6), card(0, 7), card(2, 8)], [], [], [], [], [], [], []],
+  };
+  const html = renderCascades(cascadeState);
+  const cardHtml = (pos) =>
+    html.match(new RegExp(`<button[^>]*data-fc-pos="${pos}"[\\s\\S]*?</button>`))?.[0] || '';
+
+  assert.equal((html.match(/is-covered/g) || []).length, 2, 'only the two stacked cards are covered');
+  assert.equal((html.match(/spa-fc-card-center/g) || []).length, 1, 'only the last card shows the center suit');
+
+  for (const pos of [0, 1]) {
+    assert.match(cardHtml(pos), /class="spa-fc-card [^"]*is-covered/, `covered card ${pos} carries is-covered`);
+    assert.equal(cardHtml(pos).includes('spa-fc-card-center'), false, `covered card ${pos} omits the center glyph`);
+  }
+  const last = cardHtml(2);
+  assert.ok(last, 'last card markup exists');
+  assert.equal(last.includes('is-covered'), false, 'last card is not covered');
+  assert.match(last, /spa-fc-card-center/, 'last card shows the center glyph');
+
+  const legacyPlain = renderCard(card(1, 6), 0, 0);
+  assert.equal(legacyPlain.includes('is-covered'), false, 'renderCard stays backwards compatible');
+  assert.match(legacyPlain, /spa-fc-card-center/);
+
+  const css = fs.readFileSync(new URL('../games/freecell/styles/freecell.css', import.meta.url), 'utf8');
+  assert.match(
+    css,
+    /\.spa-fc-card\.is-covered \.spa-fc-card-center,\s*\.spa-fc-card:not\(:last-child\) \.spa-fc-card-center\s*\{\s*display:\s*none;/,
+    'CSS hides the center glyph on covered cards as a fallback',
+  );
 });
 
 test('UI banner is prominent only when trivially winnable and victory shows stats', () => {

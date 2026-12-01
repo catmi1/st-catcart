@@ -3,8 +3,11 @@
  * raw corruption backup, quota-safe flush, import/export, and cross-tab conflict detection.
  */
 
-export const STORAGE_KEY = 'st_pocket_arcade_v1';
-export const BACKUP_STORAGE_KEY = 'st_pocket_arcade_crash_backup_v1';
+export const STORAGE_KEY = 'st_catcart_v1';
+export const BACKUP_STORAGE_KEY = 'st_catcart_crash_backup_v1';
+// Pre-CatCart key. Read-only fallback: existing saves are migrated to
+// STORAGE_KEY on first load and the old key is deliberately left untouched.
+export const LEGACY_STORAGE_KEY = 'st_pocket_arcade_v1';
 export const SAVE_VERSION = 1;
 export const MAX_IMPORT_BYTES = 1024 * 1024; // 1 MiB safety limit
 
@@ -183,17 +186,34 @@ export function createStorageManager({
 
   function load() {
     let rawText = null;
+    let sourceKey = STORAGE_KEY;
     try {
       rawText = backend.getItem(STORAGE_KEY);
+      if (!rawText) {
+        // One-time rename migration: read the pre-CatCart key, validate it, then
+        // copy it to STORAGE_KEY. The legacy key is intentionally kept so a
+        // rollback to the old build can still recover the same save.
+        sourceKey = LEGACY_STORAGE_KEY;
+        rawText = backend.getItem(LEGACY_STORAGE_KEY);
+      }
       if (!rawText) {
         root = createDefaultRoot();
         return root;
       }
       const parsed = JSON.parse(rawText);
       root = validateAndMigrateRoot(parsed);
+      if (sourceKey === LEGACY_STORAGE_KEY) {
+        try {
+          backend.setItem(STORAGE_KEY, JSON.stringify(root));
+        } catch (err) {
+          // Migration still succeeded in memory; the next flush retries the write.
+          dirty = true;
+          console.warn('[CatCart] 旧存档迁移写入新键失败（将在下次落盘时重试）:', err);
+        }
+      }
       return root;
     } catch (err) {
-      console.warn('[PocketArcade] 读取存档失败，已备份原始数据并重置默认存档:', err);
+      console.warn('[CatCart] 读取存档失败，已备份原始数据并重置默认存档:', err);
       if (typeof rawText === 'string' && rawText.length > 0) {
         safeWriteBackup({
           backedUpAt: now(),
@@ -231,7 +251,7 @@ export function createStorageManager({
     } catch (err) {
       // Keep dirty=true and never throw out of flush so pause/cleanup cannot be broken
       lastError = err;
-      console.warn('[PocketArcade] 写入存档失败（保留未落盘状态）:', err);
+      console.warn('[CatCart] 写入存档失败（保留未落盘状态）:', err);
       if (typeof onError === 'function') {
         try {
           onError(err);

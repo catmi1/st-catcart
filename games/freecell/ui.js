@@ -77,13 +77,17 @@ function isSelected(selection, zone, index, cardPos = null) {
   return true;
 }
 
-export function renderCard(card, columnIndex, cardPos, selection = null) {
+export function renderCard(card, columnIndex, cardPos, selection = null, { isCovered = false } = {}) {
   const color = cardColor(card);
   const classes = ['spa-fc-card', `is-${color}`];
+  if (isCovered) classes.push('is-covered');
   if (isSelected(selection, 'cascade', columnIndex, cardPos)) classes.push('is-selected');
+  const center = isCovered
+    ? ''
+    : `<span class="spa-fc-card-center" aria-hidden="true">${SUIT_GLYPHS[cardSuit(card)]}</span>`;
   return `<button type="button" class="${classes.join(' ')}" data-fc-zone="cascade" data-fc-index="${columnIndex}" data-fc-pos="${cardPos}" data-card="${card}" aria-label="第 ${columnIndex + 1} 列第 ${cardPos + 1} 张，${cardAriaLabel(card)}">
     <span class="spa-fc-card-head"><span class="spa-fc-card-rank">${formatCardLabel(card).slice(0, -1)}</span><span class="spa-fc-card-suit">${SUIT_GLYPHS[cardSuit(card)]}</span></span>
-    <span class="spa-fc-card-center" aria-hidden="true">${SUIT_GLYPHS[cardSuit(card)]}</span>
+    ${center}
   </button>`;
 }
 
@@ -191,7 +195,9 @@ export function renderCascades(state, selection = null) {
   const columns = state.cascades
     .map((cascade, index) => {
       const cards = cascade
-        .map((card, cardPos) => renderCard(card, index, cardPos, selection))
+        .map((card, cardPos) => renderCard(card, index, cardPos, selection, {
+          isCovered: cardPos < cascade.length - 1,
+        }))
         .join('');
       const selectedColumn = selection?.zone === 'cascade' && selection.index === index;
       const classes = [

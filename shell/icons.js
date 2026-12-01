@@ -1,5 +1,5 @@
 /**
- * Zero-dependency SVG icon set for the Pocket Arcade shell.
+ * Zero-dependency SVG icon set for the CatCart shell.
  *
  * All chrome icons use a single 24x24 grid with currentColor strokes so they
  * inherit the cartridge theme. Game badges are self-contained 40x40 artwork
@@ -8,10 +8,10 @@
 
 const SHELL_ICONS = {
   gamepad: `
-    <path d="M8.1 7.4h7.8c2.25 0 4.06 1.72 4.3 3.96l.6 5.5c.18 1.64-1.06 3.1-2.7 3.1-.8 0-1.56-.35-2.06-.96l-1.35-1.62H9.3l-1.35 1.62c-.5.61-1.26.96-2.06.96-1.64 0-2.88-1.46-2.7-3.1l.6-5.5A4.31 4.31 0 0 1 8.1 7.4Z"/>
-    <path d="M8.4 10.6v3.2M6.8 12.2h3.2"/>
-    <circle cx="15.5" cy="10.9" r="1" fill="currentColor" stroke="none"/>
-    <circle cx="17.7" cy="13.1" r="1" fill="currentColor" stroke="none"/>
+    <rect x="2.6" y="7" width="18.8" height="10" rx="5"/>
+    <path d="M7.6 10.1v3.8M5.7 12h3.8"/>
+    <circle cx="14.5" cy="12" r="1.05" fill="currentColor" stroke="none"/>
+    <circle cx="17.2" cy="12" r="1.05" fill="currentColor" stroke="none"/>
   `,
   back: `
     <path d="M20 12H4.8"/>

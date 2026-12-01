@@ -754,6 +754,52 @@ test('compareSemver handles versions cleanly', () => {
   assert.equal(compareSemver('0.1.0', '0.1.1'), -1);
 });
 
+test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1 without loss', () => {
+  const storageBackend = createMemoryStorage();
+  const legacySave = {
+    version: 1,
+    updatedAt: 1234,
+    writerTabId: 'legacy-tab',
+    prefs: {
+      fabVisible: false,
+      fabPos: { x: 12, y: 34 },
+      muted: true,
+      lastGameId: 'mahjong',
+      leftHanded: true,
+      mahjongGuideDismissed: true,
+      mahjongLandscape: true,
+      theme: 'dark',
+    },
+    games: { mahjong: { roundNo: 3, scores: [88, 96, 100, 92] } },
+  };
+  storageBackend.setItem('st_pocket_arcade_v1', JSON.stringify(legacySave));
+
+  const storage = createStorageManager({ backend: storageBackend, debounceMs: 0, now: () => 2000 });
+  const snapshot = storage.getSnapshot();
+
+  assert.deepEqual(snapshot.prefs, legacySave.prefs, 'Legacy prefs survive the key migration');
+  assert.deepEqual(snapshot.games, legacySave.games, 'Legacy game data survives the key migration');
+  assert.equal(snapshot.updatedAt, 1234, 'Migrated save keeps its original timestamp');
+  assert.equal(snapshot.writerTabId, 'legacy-tab', 'Migrated save keeps its original writer');
+  assert.equal(storage.getGameData('mahjong').roundNo, 3, 'Migration exposes the legacy game save to the shell');
+
+  const migratedRaw = storageBackend.getItem('st_catcart_v1');
+  assert.ok(migratedRaw, 'Migrated save is written back to the new storage key');
+  assert.deepEqual(JSON.parse(migratedRaw), legacySave, 'Write-back preserves the validated legacy payload');
+  assert.equal(
+    storageBackend.getItem('st_pocket_arcade_v1'),
+    JSON.stringify(legacySave),
+    'Legacy key is retained for rollback safety',
+  );
+
+  // Once the new key exists it wins over the legacy key, so migration runs once.
+  const newerSave = { ...legacySave, updatedAt: 5000, games: { mahjong: { roundNo: 9 } } };
+  storageBackend.setItem('st_catcart_v1', JSON.stringify(newerSave));
+  const reloaded = createStorageManager({ backend: storageBackend, debounceMs: 0, now: () => 6000 });
+  assert.equal(reloaded.getSnapshot().games.mahjong.roundNo, 9, 'New key takes precedence over the legacy key');
+  assert.equal(reloaded.getSnapshot().updatedAt, 5000);
+});
+
 test('Shell hot-update happy path, legacy pause snapshot discard, live snapshot, and silent up-to-date status reset', async () => {
   const env = createFakeShellDom();
   const storageBackend = createMemoryStorage();
@@ -770,7 +816,7 @@ test('Shell hot-update happy path, legacy pause snapshot discard, live snapshot,
       return {
         ok: true,
         async json() {
-          return [{ name: 'third-party/st-pocket-arcade', type: 'global' }];
+          return [{ name: 'third-party/st-catcart', type: 'global' }];
         },
       };
     }
@@ -782,7 +828,7 @@ test('Shell hot-update happy path, legacy pause snapshot discard, live snapshot,
         },
       };
     }
-    if (String(url).includes('api.github.com/repos/catmi1/st-pocket-arcade/contents/manifest.json')) {
+    if (String(url).includes('api.github.com/repos/catmi1/st-catcart/contents/manifest.json')) {
       return {
         ok: true,
         async json() {
@@ -822,7 +868,7 @@ test('Shell hot-update happy path, legacy pause snapshot discard, live snapshot,
       createSoundEngine,
       GAME_CATALOG: dummyCatalog,
       getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
-      folderName: 'st-pocket-arcade',
+      folderName: 'st-catcart',
       localVersion: ver,
       fetchImpl: fakeFetch,
       autoCheckUpdate: false,
@@ -868,14 +914,14 @@ test('Shell hot-update happy path, legacy pause snapshot discard, live snapshot,
     assert.equal(reloadedCount, 1);
 
     const updateReq = requests.find((r) => r.url === '/api/extensions/update');
-    assert.deepEqual(JSON.parse(updateReq.body), { extensionName: 'st-pocket-arcade', global: true });
+    assert.deepEqual(JSON.parse(updateReq.body), { extensionName: 'st-catcart', global: true });
     assert.equal(activeCleanup.__test.isOpen(), true);
     assert.equal(activeCleanup.__test.getActiveGameId(), 'mahjong');
     assert.equal(mountedGameId, 'mahjong');
     assert.equal(activeCleanup.__test.isPaused(), false);
     assert.equal(globalThis.document.getElementById('spa-root').innerHTML.includes('spa-pause-banner'), false);
     assert.deepEqual(activeCleanup.__test.getExternalLocks(), []);
-    assert.equal(globalThis.window.__stPocketArcadeHotRestore, undefined);
+    assert.equal(globalThis.window.__stCatCartHotRestore, undefined);
     assert.ok(env.toasts.some((t) => t.kind === 'success' && t.m.includes('0.2.0')));
 
     // Live snapshot check: user closes arcade while /api/extensions/update is in flight -> reload must NOT reopen it
@@ -889,7 +935,7 @@ test('Shell hot-update happy path, legacy pause snapshot discard, live snapshot,
     // Legacy v0.1.2~v0.1.4 hot-restore migration (v0.1.5):
     // Any stale pauseReason/pauseOrigin/externalPauseLocks in old snapshots MUST be ignored with zero pause banner!
     activeCleanup();
-    globalThis.window.__stPocketArcadeHotRestore = {
+    globalThis.window.__stCatCartHotRestore = {
       wasOpen: true,
       activeGameId: 'mahjong',
       isPaused: true,
@@ -906,7 +952,7 @@ test('Shell hot-update happy path, legacy pause snapshot discard, live snapshot,
 
     // Even a snapshot with only manual chat-switch pause must resume cleanly without a "继续" banner
     activeCleanup();
-    globalThis.window.__stPocketArcadeHotRestore = {
+    globalThis.window.__stCatCartHotRestore = {
       wasOpen: true,
       activeGameId: 'mahjong',
       isPaused: true,
@@ -956,7 +1002,7 @@ test('Shell hot-update blocks on storage conflict & quota dirty failure, handles
     createSoundEngine,
     GAME_CATALOG: dummyCatalog,
     getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
-    folderName: 'st-pocket-arcade',
+    folderName: 'st-catcart',
     localVersion: '0.1.1',
     autoCheckUpdate: false,
     storageBackend,
@@ -981,8 +1027,8 @@ test('Shell hot-update blocks on storage conflict & quota dirty failure, handles
       prefs: { muted: false, fabVisible: true, leftHanded: false, fabPos: null, lastGameId: 'mahjong', mahjongGuideDismissed: false },
       games: { mahjong: { v: 'remote-save' } },
     });
-    storageBackend.setItem('st_pocket_arcade_v1', remoteSave);
-    cleanup.__test.handleStorageEvent({ key: 'st_pocket_arcade_v1', newValue: remoteSave });
+    storageBackend.setItem('st_catcart_v1', remoteSave);
+    cleanup.__test.handleStorageEvent({ key: 'st_catcart_v1', newValue: remoteSave });
     assert.equal(cleanup.__test.isConflictLocked(), true);
 
     const blockedConflict = await cleanup.__test.performHotUpdate();
@@ -1009,7 +1055,7 @@ test('Shell hot-update blocks on storage conflict & quota dirty failure, handles
       createSoundEngine,
       GAME_CATALOG: dummyCatalog,
       getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
-      folderName: 'st-pocket-arcade',
+      folderName: 'st-catcart',
       localVersion: '0.1.1',
       autoCheckUpdate: false,
       storageBackend,
@@ -1023,7 +1069,7 @@ test('Shell hot-update blocks on storage conflict & quota dirty failure, handles
     cleanup2.__test.openArcade();
     const resFalse = await cleanup2.__test.performHotUpdate();
     assert.equal(resFalse, false, 'hotReload()===false must not be treated as success');
-    assert.equal(globalThis.window.__stPocketArcadeHotRestore, undefined, 'Restore flag must be cleaned up');
+    assert.equal(globalThis.window.__stCatCartHotRestore, undefined, 'Restore flag must be cleaned up');
     assert.ok(cleanup2.__test.getUpdateState().statusText.includes('热重载失败'));
     cleanup2();
 
@@ -1037,7 +1083,7 @@ test('Shell hot-update blocks on storage conflict & quota dirty failure, handles
       createSoundEngine,
       GAME_CATALOG: dummyCatalog,
       getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
-      folderName: 'st-pocket-arcade',
+      folderName: 'st-catcart',
       localVersion: '0.1.1',
       autoCheckUpdate: false,
       storageBackend,
@@ -1068,7 +1114,7 @@ test('Shell hot-update blocks on storage conflict & quota dirty failure, handles
     assert.equal(abortObserved, true, 'cleanup() must abort in-flight update request');
     assert.equal(resAborted, false);
     assert.equal(midFlightReloadCalled, false, 'disposed instance must never call hotReload()');
-    assert.equal(globalThis.window.__stPocketArcadeHotRestore, undefined);
+    assert.equal(globalThis.window.__stCatCartHotRestore, undefined);
   } finally {
     env.restore();
   }
@@ -1079,7 +1125,7 @@ test('Shell landscape mode binds only to open Mahjong session, migrates legacy s
   const storageBackend = createMemoryStorage();
   // Seed legacy v0.1.1 save missing mahjongLandscape pref to test migration
   storageBackend.setItem(
-    'st_pocket_arcade_v1',
+    'st_catcart_v1',
     JSON.stringify({
       version: 1,
       updatedAt: 1000,
@@ -1125,7 +1171,7 @@ test('Shell landscape mode binds only to open Mahjong session, migrates legacy s
     createSoundEngine,
     GAME_CATALOG: dummyCatalog,
     getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
-    folderName: 'st-pocket-arcade',
+    folderName: 'st-catcart',
     localVersion: '0.1.2',
     autoCheckUpdate: false,
     storageBackend,
@@ -1184,6 +1230,11 @@ test('v0.1.3 UX: compact pill markup, single-row & right-aligned CSS rules, and 
     '\n' +
     fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
   assert.match(css, /\.spa-mj-status-pills\s*\{[^}]*flex-wrap:\s*nowrap/);
+  assert.match(css, /\.spa-mj-status-bar\s*\{[^}]*padding:\s*3px 8px/, 'Status bar trims vertical padding to offset pill padding');
+  assert.match(css, /\.spa-mj-status-pills\s*\{[^}]*padding:\s*1px 1px 3px/, 'Status pills reserve room for button shadows');
+  assert.match(css, /\.spa-mj-action-wrap\s*\{[^}]*padding:\s*2px 6px 3px/, 'Action bar reserves bottom room for button shadows');
+  assert.match(css, /\.spa-mj-dingque-bar\s*\{[^}]*padding:\s*2px 6px 3px/, 'Dingque bar reserves bottom room for button shadows');
+  assert.match(css, /\.spa-mj-subpicker\s*\{[^}]*padding:\s*0 0 2px/, 'Chi/gang picker reserves room for its back button shadow');
   assert.match(css, /\.spa-mj-action-row\s*\{[^}]*justify-content:\s*flex-end/);
   assert.doesNotMatch(css, /\.spa-mj-action-row\s*\{[^}]*justify-content:\s*space-between/);
 
@@ -1236,7 +1287,7 @@ test('v0.1.3 UX: compact pill markup, single-row & right-aligned CSS rules, and 
     createSoundEngine,
     GAME_CATALOG: dummyCatalog,
     getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
-    folderName: 'st-pocket-arcade',
+    folderName: 'st-catcart',
     localVersion: '0.1.3',
     autoCheckUpdate: false,
     storageBackend,
@@ -1261,8 +1312,8 @@ test('v0.1.3 UX: compact pill markup, single-row & right-aligned CSS rules, and 
       prefs: { muted: false, fabVisible: true, leftHanded: false, fabPos: null, lastGameId: 'mahjong', mahjongGuideDismissed: false, mahjongLandscape: false },
       games: { mahjong: { v: 'remote' } },
     });
-    storageBackend.setItem('st_pocket_arcade_v1', remoteSave);
-    cleanup.__test.handleStorageEvent({ key: 'st_pocket_arcade_v1', newValue: remoteSave });
+    storageBackend.setItem('st_catcart_v1', remoteSave);
+    cleanup.__test.handleStorageEvent({ key: 'st_catcart_v1', newValue: remoteSave });
     assert.equal(cleanup.__test.isConflictLocked(), true);
     assert.equal(cleanup.__test.isSchedulerPaused(), true);
     assert.equal(globalThis.document.getElementById('spa-root').innerHTML.includes('spa-pause-banner'), false);
@@ -1284,7 +1335,7 @@ test('v0.1.4 UX: compact ST settings buttons, REACTION_OPENED bar shake, and 2nd
       createSoundEngine,
       GAME_CATALOG: [],
       getGameEntry: () => null,
-      folderName: 'st-pocket-arcade',
+      folderName: 'st-catcart',
       localVersion: '0.1.4',
       autoCheckUpdate: false,
       storageBackend,
@@ -1518,7 +1569,7 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
   });
 
   // Legacy v0.1.4 storage payload without prefs.theme must migrate cleanly to 'auto'
-  storageBackend.setItem('st_pocket_arcade_v1', JSON.stringify({
+  storageBackend.setItem('st_catcart_v1', JSON.stringify({
     version: 1,
     updatedAt: Date.now() - 1000,
     writerTabId: 'legacy-tab',
@@ -1550,7 +1601,7 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     createSoundEngine,
     GAME_CATALOG: dummyCatalog,
     getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
-    folderName: 'st-pocket-arcade',
+    folderName: 'st-catcart',
     localVersion: '0.1.5',
     autoCheckUpdate: false,
     storageBackend,
@@ -1570,10 +1621,21 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
       };
       backdropEl.dispatch('click', { target: btn });
     };
+    const assertThemeToggle = (label, iconRe) => {
+      const toggle = bodyEl.innerHTML.match(/<button[^>]*data-shell-act="cycle-theme"[\s\S]*?<\/button>/)?.[0] || '';
+      assert.ok(toggle, 'Lobby renders the theme toggle button');
+      assert.match(toggle, new RegExp(`aria-label="${label}"`));
+      assert.match(toggle, new RegExp(`title="${label}"`));
+      assert.match(toggle, /<span class="spa-lobby-theme-icon"><svg /);
+      assert.match(toggle, iconRe);
+      assert.equal(toggle.includes('切白天'), false, 'Theme toggle has no visible 切白天 text');
+      assert.equal(toggle.includes('切黑夜'), false, 'Theme toggle has no visible 切黑夜 text');
+      assert.equal(toggle.replace(/<[^>]*>/g, '').trim(), '', 'Theme toggle is icon-only');
+    };
 
     // 1. Clean ST accordion title (no version suffix) & migrated 'tavern' -> fallback to OS light when unstyled
-    assert.ok(settingsBlock.innerHTML.includes('<b>✦ 口袋游乐厅</b>'));
-    assert.equal(/口袋游乐厅\s*v\d/.test(settingsBlock.innerHTML), false, 'ST accordion header must omit version');
+    assert.ok(settingsBlock.innerHTML.includes('<b>✦ 猫窝卡带</b>'));
+    assert.equal(/猫窝卡带\s*v\d/.test(settingsBlock.innerHTML), false, 'ST accordion header must omit version');
     assert.equal(cleanup.__test.getPrefs().theme, 'tavern');
     assert.equal(cleanup.__test.getThemeMode(), 'light');
     assert.equal(rootEl.dataset.theme, 'light');
@@ -1593,6 +1655,9 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
       color: mockHostStyle.smartText,
       getPropertyValue(prop) {
         if (prop === '--SmartThemeBlurTintColor') return mockHostStyle.smartBg;
+        if (prop === '--SmartThemeChatTintColor') return mockHostStyle.smartChatBg || '';
+        if (prop === '--SmartThemeBotMesBlurTintColor') return mockHostStyle.smartMesBg || '';
+        if (prop === '--SmartThemeUserMesBlurTintColor') return mockHostStyle.smartUserMesBg || '';
         if (prop === '--SmartThemeBodyColor') return mockHostStyle.smartText;
         if (prop === '--SmartThemeBorderColor') return mockHostStyle.smartBorder;
         if (prop === '--SmartThemeQuoteColor') return mockHostStyle.smartAccent;
@@ -1651,9 +1716,56 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     cleanup.__test.openArcade();
     assert.equal(rootEl.style['--spa-accent'], undefined);
     assert.equal(rootEl.style['--spa-accent-fg'], undefined);
+
+    // 1c. Purple Tavern skin: the host tint must survive in --spa-bg instead of
+    // being washed back to the neutral cartridge black, while the host border
+    // becomes a real opaque cartridge edge and the quote colour stays ignored.
+    mockHostStyle = {
+      bg: 'rgb(19, 19, 22)',
+      smartBg: 'rgba(38, 30, 62, 0.9)',
+      smartChatBg: 'rgba(44, 35, 72, 0.84)',
+      smartMesBg: 'rgba(52, 42, 84, 0.88)',
+      smartText: 'rgb(236, 232, 246)',
+      smartAccent: 'rgb(155, 110, 255)',
+      smartBorder: 'rgba(126, 96, 196, 0.55)',
+    };
+    cleanup.__test.closeArcade();
+    cleanup.__test.openArcade();
+    assert.equal(cleanup.__test.getThemeMode(), 'dark', 'Dark purple host remains a dark cartridge shell');
+    const purpleBg = parseRgb(rootEl.style['--spa-bg']);
+    assert.ok(purpleBg, 'Purple Tavern injects a solid --spa-bg');
+    assert.ok(purpleBg.b >= 48, `Purple Tavern --spa-bg keeps a visible blue channel (got ${rootEl.style['--spa-bg']})`);
+    assert.ok(purpleBg.b - purpleBg.r >= 15, `Purple Tavern --spa-bg keeps its violet cast (got ${rootEl.style['--spa-bg']})`);
+    assert.ok(
+      Math.abs(purpleBg.r - 19) + Math.abs(purpleBg.g - 19) + Math.abs(purpleBg.b - 22) > 24,
+      'Purple Tavern --spa-bg is not washed back to the neutral #131316 shell',
+    );
+    const purpleSurface = parseRgb(rootEl.style['--spa-surface']);
+    const purpleSurface2 = parseRgb(rootEl.style['--spa-surface-2']);
+    assert.ok(purpleSurface && purpleSurface2, 'Purple Tavern injects both surface layers');
+    assert.ok(purpleSurface.r !== purpleBg.r || purpleSurface.g !== purpleBg.g || purpleSurface.b !== purpleBg.b, 'Purple surface stays distinct from the shell');
+    assert.ok(purpleSurface2.r !== purpleBg.r || purpleSurface2.g !== purpleBg.g || purpleSurface2.b !== purpleBg.b, 'Purple surface-2 stays distinct from the shell');
+    const purpleMuted = parseRgb(rootEl.style['--spa-muted']);
+    assert.ok(purpleMuted && cr(purpleMuted, purpleSurface2) >= 4.5, 'Purple Tavern muted text keeps 4.5:1 WCAG contrast on surface-2');
+    const purpleBorder = parseRgb(rootEl.style['--spa-border']);
+    assert.ok(purpleBorder, 'Purple Tavern injects a solid --spa-border');
+    assert.ok(purpleBorder.b - purpleBorder.r >= 20, `--spa-border carries the violet host border hue (got ${rootEl.style['--spa-border']})`);
+    assert.ok(cr(purpleBorder, purpleBg) >= 1.45, 'Purple Tavern border stays visible against the shell');
+    assert.match(rootEl.style['--spa-border'], /^rgb\(\d+, \d+, \d+\)$/, 'Tavern purple border stays opaque');
+    assert.ok(rootEl.style['--spa-border-muted'], 'Tavern injects --spa-border-muted');
+    assert.ok(rootEl.style['--spa-divider'], 'Tavern injects --spa-divider');
+    assert.ok(rootEl.style['--spa-river-bg'], 'Tavern injects --spa-river-bg');
+    assert.ok(rootEl.style['--spa-river-border'], 'Tavern injects --spa-river-border');
+    assert.ok(rootEl.style['--spa-fab-border'], 'Tavern injects --spa-fab-border');
+    assert.ok(rootEl.style['--spa-fab-ring'], 'Tavern injects --spa-fab-ring');
+    assert.equal(rootEl.style['--spa-accent'], undefined, 'Purple host quote colour still never leaks into --spa-accent');
+    assert.equal(rootEl.style['--spa-accent-fg'], undefined, 'Purple host quote colour still never leaks into --spa-accent-fg');
     delete globalThis.window.getComputedStyle;
     cleanup.__test.closeArcade();
     clickShellAct('set-theme', { themeVal: 'auto' });
+    for (const key of ['--spa-border-muted', '--spa-divider', '--spa-river-bg', '--spa-river-border', '--spa-fab-border', '--spa-fab-ring']) {
+      assert.equal(rootEl.style[key], undefined, `Leaving tavern mode clears ${key}`);
+    }
 
     // 2. OS theme change updates resolved mode live while in 'auto'
     osLight = false;
@@ -1664,11 +1776,11 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     // 3. Lobby quick toggle & Drawer open in lobby (must keep drawer open when changing theme)
     cleanup.__test.openArcade();
     assert.ok(bodyEl.innerHTML.includes('data-shell-act="cycle-theme"'));
-    assert.ok(bodyEl.innerHTML.includes('切白天'));
+    assertThemeToggle('切换白天模式', /M12 2\.4v2\.2/);
     clickShellAct('cycle-theme');
     assert.equal(cleanup.__test.getPrefs().theme, 'light');
     assert.equal(cleanup.__test.getThemeMode(), 'light');
-    assert.ok(bodyEl.innerHTML.includes('切黑夜'));
+    assertThemeToggle('切换黑夜模式', /M20\.6 14\.2/);
     assert.equal(themeSel.value, 'light');
 
     clickShellAct('data');
@@ -1676,13 +1788,13 @@ test('v0.1.5 theme: auto/dark/light switching across whole plugin, legacy migrat
     clickShellAct('set-theme', { themeVal: 'dark' });
     assert.equal(drawerEl.hidden, false, 'Switching theme from Lobby drawer must keep drawer open');
     assert.equal(cleanup.__test.getThemeMode(), 'dark');
-    assert.ok(bodyEl.innerHTML.includes('切白天'));
+    assertThemeToggle('切换白天模式', /M12 2\.4v2\.2/);
     clickShellAct('set-theme', { themeVal: 'auto' });
     osLight = true;
     for (const fn of [...mqlListeners]) fn({ matches: true });
     assert.equal(drawerEl.hidden, false, 'OS theme change in auto mode must keep Lobby drawer open');
     assert.equal(cleanup.__test.getThemeMode(), 'light');
-    assert.ok(bodyEl.innerHTML.includes('切黑夜'));
+    assertThemeToggle('切换黑夜模式', /M20\.6 14\.2/);
     clickShellAct('close-drawer');
 
     // 4. Launch active game and switch theme via Drawer without unmounting game
@@ -1963,7 +2075,7 @@ test('v0.5.3 shell UX: ST drawer stays closed, FAB floats/cancels/fades, Escape 
       createSoundEngine,
       GAME_CATALOG: [],
       getGameEntry: () => null,
-      folderName: 'st-pocket-arcade',
+      folderName: 'st-catcart',
       localVersion: '0.5.3',
       autoCheckUpdate: false,
       storageBackend,
@@ -2133,7 +2245,7 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
       createSoundEngine,
       GAME_CATALOG: catalog,
       getGameEntry: (id) => catalog.find((g) => g.id === id) || null,
-      folderName: 'st-pocket-arcade',
+      folderName: 'st-catcart',
       localVersion: '0.6.0',
       autoCheckUpdate: false,
       storageBackend,
@@ -2164,8 +2276,15 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
       assert.equal(bodyEl.innerHTML.includes(emoji), false, `Lobby must not render ${emoji}`);
     }
     assert.match(bodyEl.innerHTML, /class="spa-game-badge-svg"/);
-    assert.match(bodyEl.innerHTML, /data-shell-act="cycle-theme"[^>]*><span class="spa-lobby-theme-icon"><svg /);
-    assert.ok(bodyEl.innerHTML.includes('切白天'));
+    const themeToggle = bodyEl.innerHTML.match(/<button[^>]*data-shell-act="cycle-theme"[\s\S]*?<\/button>/)?.[0] || '';
+    assert.ok(themeToggle, 'Lobby renders the theme toggle button');
+    assert.match(themeToggle, /<span class="spa-lobby-theme-icon"><svg /);
+    assert.match(themeToggle, /aria-label="切换白天模式"/);
+    assert.match(themeToggle, /title="切换白天模式"/);
+    assert.match(themeToggle, /M12 2\.4v2\.2/, 'Dark theme shows a sun icon');
+    assert.equal(themeToggle.includes('切白天'), false, 'Theme toggle has no visible 切白天 text');
+    assert.equal(themeToggle.includes('切黑夜'), false, 'Theme toggle has no visible 切黑夜 text');
+    assert.equal(themeToggle.replace(/<[^>]*>/g, '').trim(), '', 'Theme toggle is icon-only');
     assert.match(bodyEl.innerHTML, /data-launch-game="monopoly" disabled/);
     assert.match(bodyEl.innerHTML, /class="spa-pill">规划中<\/span>/);
     assert.equal(bodyEl.innerHTML.includes('🎲'), false);
@@ -2176,6 +2295,9 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
 
     const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
     assert.match(css, /\.spa-fab\s*\{[^}]*border:\s*2px solid var\(--spa-fab-border\);[^}]*background:\s*var\(--spa-fab-bg\);[^}]*color:\s*var\(--spa-fab-fg\);[^}]*box-shadow:\s*var\(--spa-fab-shadow\)/);
+    assert.match(css, /\.spa-lobby-theme-btn\s*\{[^}]*width:\s*34px;[^}]*min-width:\s*34px;[^}]*height:\s*34px;[^}]*min-height:\s*34px;[^}]*padding:\s*0;[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*center/, 'Theme toggle is a compact square icon button');
+    assert.match(css, /\.spa-lobby-theme-icon\s*\{[^}]*display:\s*inline-flex;[^}]*align-items:\s*center;[^}]*justify-content:\s*center/, 'Theme icon centers without text baseline offsets');
+    assert.match(css, /\.spa-lobby-theme-icon svg\s*\{\s*display:\s*block/, 'Theme icon SVG is block-level inside its flex wrapper');
     assert.match(css, /\.spa-shell\s*\{[^}]*background:\s*var\(--spa-bg\);[^}]*border:\s*2\.5px solid var\(--spa-border\);[^}]*border-radius:\s*14px;[^}]*box-shadow:\s*var\(--spa-shadow-shell\)/);
     assert.match(css, /\.spa-header\s*\{[^}]*border-bottom:\s*2px solid var\(--spa-divider\)/);
     assert.match(css, /\.spa-icon-btn\s*\{[^}]*border-radius:\s*8px;[^}]*border:\s*2px solid var\(--spa-border\);[^}]*box-shadow:\s*var\(--spa-shadow-card\)/);
@@ -2191,4 +2313,31 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
     if (cleanup) cleanup();
     env.restore();
   }
+});
+
+test('v0.6.0 A1 FAB: double-ring chrome and a geometrically centered retro gamepad', () => {
+  const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+  assert.match(
+    css,
+    /\.spa-fab::after\s*\{[^}]*content:\s*"";[^}]*position:\s*absolute;[^}]*inset:\s*3px;[^}]*border-radius:\s*999px;[^}]*border:\s*2px solid var\(--spa-fab-ring\);[^}]*pointer-events:\s*none/,
+    'FAB draws a concentric inner ring with the inset pseudo-element',
+  );
+  assert.match(css, /\.spa-fab svg\s*\{[^}]*display:\s*block;[^}]*flex:\s*0 0 auto;[^}]*margin:\s*0/, 'FAB SVG opts out of flex shrinking and baseline margins');
+  assert.match(css, /--spa-fab-ring:\s*rgba\(229, 185, 92, 0\.34\)/, 'Dark theme exposes a translucent gold inner ring');
+  assert.match(css, /--spa-fab-ring:\s*#494b45/, 'Light theme exposes a solid graphite inner ring');
+  assert.ok((css.match(/--spa-fab-ring:\s*#494b45/g) || []).length >= 2, 'Light inner ring is shared by explicit + OS fallback');
+
+  const gamepad = iconSvg('gamepad', { size: 18 });
+  assert.match(gamepad, /viewBox="0 0 24 24"/);
+  const capsuleMatch = gamepad.match(/<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)" rx="5"\/>/);
+  assert.ok(capsuleMatch, 'Gamepad body is a horizontal capsule rect');
+  const [, x, y, width, height] = capsuleMatch.map(Number);
+  assert.equal(x + width / 2, 12, 'Capsule is horizontally centered on the 24 grid');
+  assert.equal(y + height / 2, 12, 'Capsule is vertically centered on the 24 grid');
+  assert.match(gamepad, /<path d="M7\.6 10\.1v3\.8M5\.7 12h3\.8"\/>/, 'D-pad is centered on the capsule axis');
+  assert.match(gamepad, /<circle cx="14\.5" cy="12" r="1\.05" fill="currentColor" stroke="none"\/>/);
+  assert.match(gamepad, /<circle cx="17\.2" cy="12" r="1\.05" fill="currentColor" stroke="none"\/>/);
+  const buttonYs = [...gamepad.matchAll(/<circle cx="[\d.]+" cy="([\d.]+)"/g)].map((m) => Number(m[1]));
+  assert.deepEqual(buttonYs, [12, 12], 'Both action buttons sit on the vertical centerline');
 });

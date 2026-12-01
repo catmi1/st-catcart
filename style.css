@@ -1,4 +1,4 @@
-/* ✦ 口袋游乐厅 (st-pocket-arcade)
+/* ✦ 猫窝卡带 (st-catcart)
  * Scoped .spa-* classes only. Never uses `all: initial`.
  * z-index stays between ST chat layer and ST modal dialogs (#dialogue_popup / toastr).
  */
@@ -29,7 +29,8 @@
   --spa-fab-bg: #1c1c20;
   --spa-fab-border: #e5b95c;
   --spa-fab-fg: #ebd08c;
-  --spa-fab-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), 0 0 8px rgba(229, 185, 92, 0.22);
+  --spa-fab-ring: rgba(229, 185, 92, 0.34);
+  --spa-fab-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), 0 0 10px rgba(229, 185, 92, 0.22);
   --spa-badge-warn-fg: #131316;
   --spa-badge-good-fg: #102018;
   --spa-banner-bg: rgba(184, 41, 61, 0.18);
@@ -103,6 +104,17 @@
 
 .spa-fab svg {
   display: block;
+  flex: 0 0 auto;
+  margin: 0;
+}
+
+.spa-fab::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 999px;
+  border: 2px solid var(--spa-fab-ring);
+  pointer-events: none;
 }
 
 .spa-fab.is-idle {
@@ -336,8 +348,16 @@
   padding: 2px 0;
 }
 
-.spa-lobby-theme-btn {
+.spa-btn.spa-lobby-theme-btn {
   flex: 0 0 auto;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   white-space: nowrap;
 }
 
@@ -345,13 +365,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  margin-right: 5px;
   color: var(--spa-gold);
-  vertical-align: -3px;
+  line-height: 0;
 }
 
-.spa-lobby-theme-btn > span:last-child {
-  vertical-align: middle;
+.spa-lobby-theme-icon svg {
+  display: block;
 }
 
 .spa-lobby-section {
@@ -900,9 +919,10 @@
   --spa-shadow-card: 0 2px 0 #9c9a90;
   --spa-shadow-accent: 0 2px 0 #6b1424;
   --spa-fab-bg: #ece9df;
-  --spa-fab-border: #494b45;
+  --spa-fab-border: #ece9df;
   --spa-fab-fg: #b22e46;
-  --spa-fab-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+  --spa-fab-ring: #494b45;
+  --spa-fab-shadow: 0 3px 10px rgba(0, 0, 0, 0.30), 0 0 0 1px rgba(73, 75, 69, 0.22);
   --spa-badge-warn-fg: #ffffff;
   --spa-badge-good-fg: #ffffff;
   --spa-banner-bg: rgba(178, 46, 70, 0.10);
@@ -982,9 +1002,10 @@
     --spa-shadow-card: 0 2px 0 #9c9a90;
     --spa-shadow-accent: 0 2px 0 #6b1424;
     --spa-fab-bg: #ece9df;
-    --spa-fab-border: #494b45;
+    --spa-fab-border: #ece9df;
     --spa-fab-fg: #b22e46;
-    --spa-fab-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+    --spa-fab-ring: #494b45;
+    --spa-fab-shadow: 0 3px 10px rgba(0, 0, 0, 0.30), 0 0 0 1px rgba(73, 75, 69, 0.22);
     --spa-badge-warn-fg: #ffffff;
     --spa-badge-good-fg: #ffffff;
     --spa-banner-bg: rgba(178, 46, 70, 0.10);

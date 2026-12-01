@@ -8,7 +8,7 @@ async function safeLoadModule(baseUrl, relPath, exportName, suffix) {
     const mod = await import(new URL(`${relPath}${suffix}`, baseUrl).href);
     return mod?.[exportName] || null;
   } catch (err) {
-    console.warn(`[PocketArcade] 加载游戏模块失败 (${relPath}):`, err);
+    console.warn(`[CatCart] 加载游戏模块失败 (${relPath}):`, err);
     return null;
   }
 }

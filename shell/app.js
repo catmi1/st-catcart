@@ -1,17 +1,17 @@
 /**
- * Pocket Arcade runtime shell for SillyTavern (and standalone preview).
+ * CatCart runtime shell for SillyTavern (and standalone preview).
  * Manages floating launcher, ST settings panel hook, lobby, module lifecycle,
  * silent scheduler suspension & conflict guards, save import/export,
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.6.0';
+export const APP_VERSION = '0.6.1';
 
 // Keep the icon module on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
 const { iconSvg, renderGameBadgeSvg } = await import(new URL(`./icons.js${shellQuery}`, import.meta.url).href);
 
-const REPO_SLUG = 'catmi1/st-pocket-arcade';
+const REPO_SLUG = 'catmi1/st-catcart';
 const GITHUB_API_MANIFEST_URL = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=main`;
 const UPDATE_MANIFEST_URLS = [
   `https://raw.githubusercontent.com/${REPO_SLUG}/main/manifest.json`,
@@ -132,9 +132,15 @@ const HOST_THEME_VAR_KEYS = [
   '--spa-surface',
   '--spa-surface-2',
   '--spa-border',
+  '--spa-border-muted',
+  '--spa-divider',
+  '--spa-river-bg',
+  '--spa-river-border',
   '--spa-text',
   '--spa-muted',
   '--spa-fab-bg',
+  '--spa-fab-border',
+  '--spa-fab-ring',
   // Legacy inline accent overrides must always be cleared so the cartridge
   // accent/border tokens from style.css win inside Tavern-follow mode.
   '--spa-accent',
@@ -143,8 +149,9 @@ const HOST_THEME_VAR_KEYS = [
 
 /**
  * Derive a clean, solid cartridge palette from the host Tavern skin.
- * Only host background/text luminance is sampled: quote/accent colours are
- * deliberately ignored so the red cartridge buttons never turn neon purple.
+ * Host background/message/border tints are sampled to keep the Tavern hue,
+ * while quote/accent colours are deliberately ignored so the red cartridge
+ * buttons never turn neon purple.
  */
 function readHostTavernTheme() {
   if (typeof window === 'undefined' || typeof window.getComputedStyle !== 'function' || typeof document === 'undefined') {
@@ -158,43 +165,75 @@ function readHostTavernTheme() {
 
     const bodyBg = parseCssColor(bodyStyle?.backgroundColor) || parseCssColor(docStyle?.backgroundColor);
     const smartBg = parseCssColor(readVar('--SmartThemeBlurTintColor'));
+    const chatBg = parseCssColor(readVar('--SmartThemeChatTintColor'));
+    const botMesBg = parseCssColor(readVar('--SmartThemeBotMesBlurTintColor'));
+    const userMesBg = parseCssColor(readVar('--SmartThemeUserMesBlurTintColor'));
+    const mesBg = botMesBg || userMesBg;
+    const smartBorder = parseCssColor(readVar('--SmartThemeBorderColor'));
     const bodyText = parseCssColor(readVar('--SmartThemeBodyColor')) || parseCssColor(bodyStyle?.color);
 
-    if (!bodyBg && !smartBg && !bodyText) return null;
-
-    let isLight = false;
-    if (bodyBg) {
-      isLight = rgbLuminance(bodyBg) > 0.52;
-    } else if (smartBg && smartBg.a >= 0.5) {
-      isLight = rgbLuminance(smartBg) > 0.52;
-    } else if (bodyText) {
-      isLight = rgbLuminance(bodyText) < 0.45;
-    }
+    if (!bodyBg && !smartBg && !chatBg && !bodyText) return null;
 
     const baseDark = { r: 19, g: 19, b: 22 };
     const baseLight = { r: 220, g: 217, b: 206 };
     const white = { r: 255, g: 255, b: 255 };
     const inkLight = { r: 32, g: 35, b: 28 };
     const inkDark = { r: 244, g: 239, b: 228 };
-    const backdropBase = isLight ? baseLight : baseDark;
+    const gold = { r: 229, g: 185, b: 92 };
 
-    // Composite translucent SmartTheme tint onto a solid base, then gently
-    // pull it toward the theme's neutral cartridge shell.
-    const rawBg = smartBg || bodyBg || backdropBase;
-    const solidBgBase = bodyBg && bodyBg.a >= 0.9 && !smartBg
-      ? bodyBg
-      : mixRgb(backdropBase, rawBg, Math.min(1, Math.max(0.65, rawBg.a ?? 1)));
-    const solidBg = mixRgb(solidBgBase, isLight ? baseLight : baseDark, 0.22);
+    let isLight = false;
+    if (bodyBg) {
+      isLight = rgbLuminance(bodyBg) > 0.52;
+    } else if (smartBg && smartBg.a >= 0.5) {
+      isLight = rgbLuminance(smartBg) > 0.52;
+    } else if (chatBg && chatBg.a >= 0.5) {
+      isLight = rgbLuminance(chatBg) > 0.52;
+    } else if (bodyText) {
+      isLight = rgbLuminance(bodyText) < 0.45;
+    }
+
+    // Resolve the real page backdrop first: a translucent body colour is
+    // composited onto the neutral cartridge base but keeps its own hue.
+    const opaqueBodyBg = bodyBg
+      ? (bodyBg.a >= 0.999
+        ? bodyBg
+        : mixRgb(isLight ? baseLight : baseDark, bodyBg, Math.min(1, Math.max(0.8, bodyBg.a))))
+      : null;
+
+    // Keep the Tavern tint instead of diluting it toward black/grey: composite
+    // the tint onto the real body backdrop with a high visual weight, so the
+    // host's purple/blue/warm cast survives in --spa-bg.
+    const rawBg = smartBg || chatBg;
+    let solidBg;
+    if (rawBg) {
+      solidBg = mixRgb(opaqueBodyBg || (isLight ? baseLight : baseDark), rawBg, Math.min(1, Math.max(0.84, rawBg.a ?? 1)));
+    } else if (opaqueBodyBg) {
+      solidBg = opaqueBodyBg;
+    } else {
+      solidBg = isLight ? baseLight : baseDark;
+    }
+
+    // A strong host tint can flip the effective mode even when the page body
+    // colour is still the neutral default.
+    isLight = rgbLuminance(solidBg) > 0.52;
+
+    const midTint = mesBg || chatBg;
+    let surface;
+    if (midTint) {
+      surface = mixRgb(solidBg, midTint, Math.min(0.85, Math.max(0.3, midTint.a ?? 1)));
+    } else {
+      surface = isLight ? mixRgb(solidBg, white, 0.40) : mixRgb(solidBg, white, 0.075);
+    }
+    if (surface.r === solidBg.r && surface.g === solidBg.g && surface.b === solidBg.b) {
+      surface = isLight ? mixRgb(solidBg, white, 0.40) : mixRgb(solidBg, white, 0.10);
+    }
 
     // Light: surface is brighter, surface-2 is darker. Dark: both surfaces are
     // marginally lighter than the shell so hard 2px borders and drop shadows
     // retain a readable edge.
-    const surface = isLight
-      ? mixRgb(solidBg, white, 0.40)
-      : mixRgb(solidBg, white, 0.07);
     const surface2 = isLight
-      ? mixRgb(solidBg, { r: 73, g: 75, b: 69 }, 0.14)
-      : mixRgb(solidBg, white, 0.145);
+      ? mixRgb(surface, { r: 73, g: 75, b: 69 }, 0.14)
+      : mixRgb(surface, white, 0.115);
 
     const paletteText = isLight ? inkLight : inkDark;
     let textColor = paletteText;
@@ -212,7 +251,33 @@ function readHostTavernTheme() {
       }
     }
 
-    const borderColor = mixRgb(textColor, solidBg, isLight ? 0.28 : 0.70);
+    // The host border colour is the real Tavern edge: composite it at high
+    // weight into an opaque cartridge border, then only nudge it toward the
+    // text colour when it is nearly invisible against the shell.
+    let borderColor;
+    if (smartBorder) {
+      borderColor = mixRgb(solidBg, smartBorder, Math.min(1, Math.max(0.8, smartBorder.a ?? 1)));
+      if (contrastRatio(borderColor, solidBg) < 1.45) {
+        for (let t = 0.12; t <= 1; t += 0.04) {
+          const candidate = mixRgb(borderColor, textColor, t);
+          if (contrastRatio(candidate, solidBg) >= 1.45) {
+            borderColor = candidate;
+            break;
+          }
+        }
+      }
+    } else {
+      borderColor = mixRgb(textColor, solidBg, isLight ? 0.28 : 0.70);
+    }
+
+    const borderMuted = mixRgb(borderColor, solidBg, 0.42);
+    const divider = mixRgb(borderColor, solidBg, isLight ? 0.18 : 0.22);
+    const riverBg = mixRgb(solidBg, surface, 0.35);
+    const riverBorder = mixRgb(borderColor, solidBg, 0.35);
+    const fabBorder = isLight ? surface : mixRgb(gold, borderColor, 0.35);
+    const fabRing = isLight
+      ? rgbStr(borderColor, 1)
+      : rgbStr(mixRgb(borderColor, gold, 0.35), 0.55);
 
     return {
       mode: isLight ? 'light' : 'dark',
@@ -221,9 +286,15 @@ function readHostTavernTheme() {
         '--spa-surface': rgbStr(surface, 1),
         '--spa-surface-2': rgbStr(surface2, 1),
         '--spa-border': rgbStr(borderColor, 1),
+        '--spa-border-muted': rgbStr(borderMuted, 1),
+        '--spa-divider': rgbStr(divider, 1),
+        '--spa-river-bg': rgbStr(riverBg, 1),
+        '--spa-river-border': rgbStr(riverBorder, 1),
         '--spa-text': rgbStr(textColor, 1),
         '--spa-muted': rgbStr(mutedColor, 1),
         '--spa-fab-bg': rgbStr(surface, 1),
+        '--spa-fab-border': rgbStr(fabBorder, 1),
+        '--spa-fab-ring': fabRing,
       },
     };
   } catch (_) {
@@ -238,7 +309,7 @@ export function mount(host) {
     createSoundEngine,
     GAME_CATALOG,
     getGameEntry,
-    folderName = 'st-pocket-arcade',
+    folderName = 'st-catcart',
     localVersion = APP_VERSION,
     hotReload,
     fetchImpl,
@@ -308,7 +379,7 @@ export function mount(host) {
 
   function showToast(msg, kind = 'info') {
     if (globalThis.window?.toastr?.[kind]) {
-      globalThis.window.toastr[kind](msg, '口袋游乐厅');
+      globalThis.window.toastr[kind](msg, '猫窝卡带');
       return;
     }
     if (!toastEl) return;
@@ -330,13 +401,13 @@ export function mount(host) {
   rootEl.id = ROOT_ID;
   rootEl.className = 'spa-root';
   rootEl.innerHTML = `
-    <button type="button" class="spa-fab" aria-label="打开口袋游乐厅" title="口袋游乐厅">${iconSvg('gamepad', { size: 22 })}</button>
+    <button type="button" class="spa-fab" aria-label="打开猫窝卡带" title="猫窝卡带">${iconSvg('gamepad', { size: 22 })}</button>
     <div class="spa-backdrop" hidden>
-      <div class="spa-shell" role="dialog" aria-modal="true" aria-label="口袋游乐厅">
+      <div class="spa-shell" role="dialog" aria-modal="true" aria-label="猫窝卡带">
         <header class="spa-header">
           <div class="spa-header-left">
             <button type="button" class="spa-icon-btn" data-shell-act="back" hidden aria-label="返回大厅">${iconSvg('back', { size: 18 })}</button>
-            <span class="spa-title-wrap"><span class="spa-title-led" aria-hidden="true"></span><span class="spa-title">口袋游乐厅</span></span>
+            <span class="spa-title-wrap"><span class="spa-title-led" aria-hidden="true"></span><span class="spa-title">猫窝卡带</span></span>
             <span class="spa-ver">v${localVersion}</span>
           </div>
           <div class="spa-header-right">
@@ -675,13 +746,13 @@ export function mount(host) {
       try {
         activeInstance.pause();
       } catch (err) {
-        console.warn('[PocketArcade] suspend hook error:', err);
+        console.warn('[CatCart] suspend hook error:', err);
       }
     } else if (activeInstance && typeof activeInstance.flush === 'function') {
       try {
         activeInstance.flush();
       } catch (err) {
-        console.warn('[PocketArcade] flush hook error:', err);
+        console.warn('[CatCart] flush hook error:', err);
       }
     }
     storage.flush();
@@ -694,7 +765,7 @@ export function mount(host) {
       try {
         activeInstance.resume();
       } catch (err) {
-        console.warn('[PocketArcade] resume hook error:', err);
+        console.warn('[CatCart] resume hook error:', err);
       }
     }
   }
@@ -752,7 +823,7 @@ export function mount(host) {
       try {
         activeInstance.unmount?.({ skipPersist });
       } catch (err) {
-        console.warn('[PocketArcade] unmount error:', err);
+        console.warn('[CatCart] unmount error:', err);
       }
       activeInstance = null;
     }
@@ -768,7 +839,7 @@ export function mount(host) {
 
   function renderLobby() {
     unmountActiveGame();
-    titleEl.textContent = '口袋游乐厅';
+    titleEl.textContent = '猫窝卡带';
     backBtn.hidden = true;
     drawerEl.hidden = true;
 
@@ -800,13 +871,13 @@ export function mount(host) {
     `).join('');
 
     const isLight = resolveThemeMode() === 'light';
-    const themeToggleLabel = isLight ? '切黑夜' : '切白天';
-    const themeToggleIcon = isLight ? iconSvg('moon', { size: 15 }) : iconSvg('sun', { size: 15 });
+    const themeToggleLabel = isLight ? '切换黑夜模式' : '切换白天模式';
+    const themeToggleIcon = iconSvg(isLight ? 'moon' : 'sun', { size: 17 });
     bodyEl.innerHTML = `
       <div class="spa-lobby">
         <div class="spa-lobby-bar">
           <div class="spa-lobby-tip">纯单机本地运行 · 随关随走，进度自动存盘</div>
-          <button type="button" class="spa-btn spa-btn-sm spa-lobby-theme-btn" data-shell-act="cycle-theme" aria-label="切换白天黑夜模式"><span class="spa-lobby-theme-icon">${themeToggleIcon}</span><span>${themeToggleLabel}</span></button>
+          <button type="button" class="spa-btn spa-btn-sm spa-lobby-theme-btn" data-shell-act="cycle-theme" aria-label="${themeToggleLabel}" title="${themeToggleLabel}"><span class="spa-lobby-theme-icon">${themeToggleIcon}</span></button>
         </div>
         <div class="spa-lobby-section">
           <div class="spa-lobby-section-label"><span>卡带库</span><span class="spa-lobby-count">${readyGames.length} 款可玩</span></div>
@@ -862,7 +933,7 @@ export function mount(host) {
         suspendRuntime();
       }
     } catch (err) {
-      console.error('[PocketArcade] mount game failed:', err);
+      console.error('[CatCart] mount game failed:', err);
       unmountActiveGame();
       renderErrorFallback(gameId, err);
     }
@@ -963,7 +1034,7 @@ export function mount(host) {
       try {
         activeInstance.flush();
       } catch (err) {
-        console.warn('[PocketArcade] flush before export error:', err);
+        console.warn('[CatCart] flush before export error:', err);
       }
     }
     return storage.exportJson();
@@ -977,7 +1048,7 @@ export function mount(host) {
       const a = document.createElement('a');
       const stamp = new Date().toISOString().slice(0, 10);
       a.href = url;
-      a.download = `pocket-arcade-save-${stamp}.json`;
+      a.download = `catcart-save-${stamp}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1095,11 +1166,11 @@ export function mount(host) {
   }
 
   function clearHotRestoreFlag() {
-    if (globalThis.window && globalThis.window.__stPocketArcadeHotRestore !== undefined) {
+    if (globalThis.window && globalThis.window.__stCatCartHotRestore !== undefined) {
       try {
-        delete globalThis.window.__stPocketArcadeHotRestore;
+        delete globalThis.window.__stCatCartHotRestore;
       } catch (_) {
-        globalThis.window.__stPocketArcadeHotRestore = undefined;
+        globalThis.window.__stCatCartHotRestore = undefined;
       }
     }
   }
@@ -1301,7 +1372,7 @@ export function mount(host) {
           restoreSnapshot.toastKind = 'success';
         }
         if (globalThis.window) {
-          globalThis.window.__stPocketArcadeHotRestore = restoreSnapshot;
+          globalThis.window.__stCatCartHotRestore = restoreSnapshot;
         }
         const res = await hotReload();
         if (res !== true) {
@@ -1547,7 +1618,7 @@ export function mount(host) {
       try {
         activeInstance.onPrefsChange(storage.getPrefs());
       } catch (err) {
-        console.warn('[PocketArcade] onPrefsChange hook error:', err);
+        console.warn('[CatCart] onPrefsChange hook error:', err);
       }
     }
   });
@@ -1681,7 +1752,7 @@ export function mount(host) {
       block.className = 'inline-drawer';
       block.innerHTML = `
         <div class="inline-drawer-toggle inline-drawer-header">
-          <b>✦ 口袋游乐厅</b>
+          <b>✦ 猫窝卡带</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
@@ -1700,7 +1771,7 @@ export function mount(host) {
               </select>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-              <button id="spa-st-open-btn" type="button" class="menu_button" style="width:auto;margin:0;">打开口袋游乐厅</button>
+              <button id="spa-st-open-btn" type="button" class="menu_button" style="width:auto;margin:0;">打开猫窝卡带</button>
               <button id="spa-st-do-update" type="button" class="menu_button" style="display:none;width:auto;margin:0;">立即更新</button>
               <button id="spa-st-check-update" type="button" class="menu_button" style="width:auto;margin:0;">检查更新</button>
             </div>
@@ -1785,8 +1856,8 @@ export function mount(host) {
   }
 
   // Restore open modal & active game cleanly after hotReload() (intentionally ignore legacy pause fields)
-  if (globalThis.window && globalThis.window.__stPocketArcadeHotRestore) {
-    const restore = globalThis.window.__stPocketArcadeHotRestore;
+  if (globalThis.window && globalThis.window.__stCatCartHotRestore) {
+    const restore = globalThis.window.__stCatCartHotRestore;
     clearHotRestoreFlag();
     if (restore?.wasOpen) {
       openArcade();

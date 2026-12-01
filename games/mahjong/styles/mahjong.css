@@ -173,13 +173,14 @@
   background: var(--spa-surface);
   border: none;
   border-radius: 10px;
-  padding: 5px 8px;
+  padding: 3px 8px;
 }
 
 .spa-mj-status-pills {
   display: flex;
   align-items: center;
   gap: 3px;
+  padding: 1px 1px 3px;
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
@@ -749,7 +750,7 @@
   background: var(--spa-surface);
   border: 1px solid var(--spa-border);
   border-radius: 9px;
-  padding: 2px 6px;
+  padding: 2px 6px 3px;
   box-shadow: var(--spa-shadow-card);
   display: flex;
   flex-direction: row;
@@ -881,6 +882,7 @@
   align-items: center;
   flex-wrap: nowrap;
   gap: 5px;
+  padding: 0 0 2px;
   overflow: hidden;
 }
 
@@ -1207,7 +1209,7 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  padding: 2px 8px;
+  padding: 0 8px;
   gap: 4px 8px;
   border-radius: 8px;
 }
@@ -1495,13 +1497,13 @@
 
 .spa-mj-landscape .spa-mj-action-wrap {
   inset: -2px -3px;
-  padding: 1px 5px;
+  padding: 1px 5px 3px;
 }
 
 /* Landscape 定缺 keeps its extra vertical room so all three buttons stay visible. */
 .spa-mj-landscape .spa-mj-dingque-bar {
   inset: -5px -3px;
-  padding: 1px 5px;
+  padding: 1px 5px 3px;
 }
 .spa-mj-landscape .spa-mj-dingque-btn {
   min-height: 26px;
@@ -2770,7 +2772,7 @@
   inset: -5px -2px;
   min-height: 30px;
   height: auto;
-  padding: 2px 6px;
+  padding: 2px 6px 3px;
   border-radius: 9px;
   /* 100% opaque: never lets 你 庄·东 show through the 定缺 buttons. */
   background: var(--spa-surface);
@@ -3134,7 +3136,7 @@ button.spa-mj-riichi-badge-btn:active {
 .spa-mj-action-wrap.spa-mj-riichi-bar {
   left: -2px;
   right: -2px;
-  padding: 2px 6px;
+  padding: 2px 6px 3px;
 }
 .spa-mj-riichi-bar .spa-mj-riichi-hint {
   flex: 1 1 auto;
@@ -3278,7 +3280,7 @@ button.spa-mj-riichi-badge-btn:active {
 /* 360px portrait: keep the right-most 听 toggle fully visible, never clipped. */
 @media (max-width: 380px) {
   .spa-mj-status-bar {
-    padding: 3px 4px;
+    padding: 1px 4px;
     gap: 2px;
   }
   .spa-mj-status-pills {
@@ -3313,7 +3315,7 @@ button.spa-mj-riichi-badge-btn:active {
   }
   .spa-mj-head-wrap-turn .spa-mj-action-wrap {
     font-size: 10px;
-    padding: 1px 4px;
+    padding: 1px 4px 3px;
   }
 }
 

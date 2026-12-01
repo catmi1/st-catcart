@@ -1,12 +1,13 @@
 /**
- * Hot-reloadable entry bootstrapper for ✦ 口袋游乐厅 (Pocket Arcade).
- * Preloads shell AND game modules with cache-busting query strings,
- * tears down previous instance cleanly, and rolls back if mount throws.
+ * ✦ 猫窝卡带 (CatCart)
+ * Hot-reloadable entry bootstrapper. Preloads shell AND game modules with
+ * cache-busting query strings, tears down previous instance cleanly, and
+ * rolls back if mount throws.
  */
 
 const baseUrl = new URL('./', import.meta.url);
 const pathParts = baseUrl.pathname.split('/').filter(Boolean);
-let folderName = 'st-pocket-arcade';
+let folderName = 'st-catcart';
 try {
   folderName = decodeURIComponent(pathParts[pathParts.length - 1] || folderName);
 } catch (_) {
@@ -80,7 +81,7 @@ function teardownCurrent() {
     try {
       activeCleanup();
     } catch (err) {
-      console.warn('[PocketArcade] cleanup error:', err);
+      console.warn('[CatCart] cleanup error:', err);
     }
     activeCleanup = null;
   }
@@ -99,7 +100,7 @@ async function mountVersion(bust) {
 
   const { GAME_CATALOG, getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.6.0';
+  let manifestVersion = appMod.APP_VERSION || '0.6.1';
   try {
     const resp = await fetch(new URL(`./manifest.json${suffix}`, baseUrl).href, { cache: 'no-store' });
     if (resp.ok) {
@@ -108,10 +109,15 @@ async function mountVersion(bust) {
     }
   } catch (_) {}
 
-  // If index.js was re-evaluated by ST, clean up any previous global instance first
-  if (!activeCleanup && typeof window.__stPocketArcade?.destroy === 'function') {
+  // If index.js was re-evaluated by ST, clean up any previous global instance first.
+  // Keep the legacy __stPocketArcade hook so an instance mounted by an older
+  // build is still torn down cleanly after the CatCart rename.
+  if (!activeCleanup) {
     try {
-      window.__stPocketArcade.destroy();
+      window.__stCatCart?.destroy?.();
+    } catch (_) {}
+    try {
+      window.__stPocketArcade?.destroy?.();
     } catch (_) {}
   }
 
@@ -145,18 +151,18 @@ async function mountVersion(bust) {
     activeCleanup = appMod.mount(mountArgs);
     lastGoodMount = { appMod, mountArgs };
   } catch (err) {
-    console.error('[PocketArcade] 新版本挂载失败，尝试回滚旧版本:', err);
+    console.error('[CatCart] 新版本挂载失败，尝试回滚旧版本:', err);
     if (lastGoodMount) {
       try {
         activeCleanup = lastGoodMount.appMod.mount(lastGoodMount.mountArgs);
       } catch (rollbackErr) {
-        console.error('[PocketArcade] 回滚也失败:', rollbackErr);
+        console.error('[CatCart] 回滚也失败:', rollbackErr);
       }
     }
     throw err;
   }
 
-  window.__stPocketArcade = {
+  window.__stCatCart = {
     version: manifestVersion,
     destroy: teardownCurrent,
     hotReload: async () => {
@@ -174,8 +180,8 @@ async function mountVersion(bust) {
 
 function boot() {
   mountVersion(0).catch((err) => {
-    console.error('[PocketArcade] 初始加载失败:', err);
-    window.toastr?.error?.(`加载失败：${err?.message || err}`, '口袋游乐厅');
+    console.error('[CatCart] 初始加载失败:', err);
+    window.toastr?.error?.(`加载失败：${err?.message || err}`, '猫窝卡带');
   });
 }
 

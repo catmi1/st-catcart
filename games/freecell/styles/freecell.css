@@ -507,6 +507,11 @@
   line-height: 1;
 }
 
+.spa-fc-card.is-covered .spa-fc-card-center,
+.spa-fc-card:not(:last-child) .spa-fc-card-center {
+  display: none;
+}
+
 .spa-fc-card.is-selected {
   border-color: var(--spa-accent);
   outline: 2px solid var(--spa-accent);
