@@ -204,6 +204,26 @@
   box-shadow: var(--spa-shadow-shell);
 }
 
+/* 2048 is fixed-height content: let the cartridge shrink-wrap it so the
+ * backdrop can centre the shell, while max-height still scrolls on short
+ * screens. Dynamic-column games (spider/freecell) keep the full-height shell. */
+.spa-shell[data-game="2048"] {
+  height: auto;
+}
+
+/* The shrink-wrapped 2048 shell only covers its board, so its absolutely
+ * positioned drawer would be clipped by the cartridge face. While the drawer
+ * is open the shell grows back to the full cartridge height.
+ * Kept as two separate rules on purpose: a browser without :has() drops the
+ * whole selector list of a rule, so the class fallback must stand alone. */
+.spa-shell[data-game="2048"].spa-shell-drawer-open {
+  height: 100%;
+}
+
+.spa-shell[data-game="2048"]:has(.spa-drawer:not([hidden])) {
+  height: 100%;
+}
+
 .spa-header {
   flex: 0 0 auto;
   display: flex;
@@ -771,7 +791,9 @@
   z-index: 20;
   background: rgba(8, 10, 16, 0.72);
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px;
 }
 
@@ -781,6 +803,10 @@
 
 .spa-drawer-card {
   width: 100%;
+  /* Sit on the bottom edge when the viewport is tall enough, but stay in the
+   * normal flow once the drawer scrolls so the close button is never clipped. */
+  margin-top: auto;
+  flex-shrink: 0;
   background: var(--spa-surface);
   border: 2px solid var(--spa-border);
   border-radius: 8px;

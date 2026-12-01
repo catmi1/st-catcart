@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.7.1';
+export const APP_VERSION = '0.7.2';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -193,6 +193,20 @@ export function mount(host) {
   const drawerEl = rootEl.querySelector('.spa-drawer');
   const toastEl = rootEl.querySelector('.spa-toast');
   const fileInputEl = rootEl.querySelector('.spa-file-input');
+
+  /** Open/close the settings drawer and mirror the state onto the shell.
+   * The class keeps old WebViews (no :has()) working: the 2048 cartridge
+   * shrink-wraps its board, so an open drawer needs the full-height shell or
+   * its card top is clipped above the cartridge face. */
+  function setDrawerOpen(open) {
+    drawerEl.hidden = !open;
+    if (!shellEl?.classList) return;
+    if (open) {
+      shellEl.classList.add('spa-shell-drawer-open');
+    } else {
+      shellEl.classList.remove('spa-shell-drawer-open');
+    }
+  }
 
   function updateMuteIcon() {
     const muted = sound.getMuted();
@@ -598,6 +612,7 @@ export function mount(host) {
       activeInstance = null;
     }
     activeGameId = null;
+    if (shellEl?.dataset) delete shellEl.dataset.game;
     applyLandscapeMode();
     scheduler.cancelAll();
     if (suspendLocks.size === 0) {
@@ -621,7 +636,7 @@ export function mount(host) {
     unmountActiveGame();
     titleEl.textContent = '猫窝卡带';
     backBtn.hidden = true;
-    drawerEl.hidden = true;
+    setDrawerOpen(false);
     lobbyController.render();
   }
 
@@ -634,9 +649,10 @@ export function mount(host) {
     }
     unmountActiveGame();
     activeGameId = gameId;
+    if (shellEl?.dataset) shellEl.dataset.game = gameId;
     titleEl.textContent = entry.name;
     backBtn.hidden = false;
-    drawerEl.hidden = true;
+    setDrawerOpen(false);
     storage.updatePrefs({ lastGameId: gameId });
     applyLandscapeMode();
 
@@ -675,7 +691,7 @@ export function mount(host) {
   function renderDataDrawer() {
     const prefs = storage.getPrefs();
     const themePref = prefs.theme || 'tavern';
-    drawerEl.hidden = false;
+    setDrawerOpen(true);
     const updateBtnLabel = isUpdating
       ? '更新中...'
       : updateState.latestRemoteVersion
@@ -755,7 +771,7 @@ export function mount(host) {
     } else {
       storage.flush();
     }
-    drawerEl.hidden = true;
+    setDrawerOpen(false);
     isOpen = false;
     backdropEl.hidden = true;
     applyFabVisibility();
@@ -1294,10 +1310,10 @@ export function mount(host) {
           checkExtensionUpdate({ silent: true });
         }
       } else {
-        drawerEl.hidden = true;
+        setDrawerOpen(false);
       }
     } else if (act === 'close-drawer') {
-      drawerEl.hidden = true;
+      setDrawerOpen(false);
     } else if (act === 'set-theme') {
       sound.play('tap');
       setThemePreference(actBtn.dataset.themeVal);
@@ -1362,7 +1378,7 @@ export function mount(host) {
     if (ev.key !== 'Escape' || !isOpen) return;
     if (ev.defaultPrevented) return;
     if (!drawerEl.hidden) {
-      drawerEl.hidden = true;
+      setDrawerOpen(false);
     } else {
       closeArcade();
     }

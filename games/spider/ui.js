@@ -102,7 +102,7 @@ export function renderCard(state, column, cardPos, options = {}) {
   const common = `type="button" class="${classes.join(' ')}" data-sp-col="${column}" data-sp-pos="${cardPos}"${style}`;
 
   if (!up) {
-    return `<button ${common} data-sp-card="covered" aria-label="第 ${column + 1} 列第 ${cardPos + 1} 张，暗牌"><span class="spa-sp-back-frame" aria-hidden="true"></span></button>`;
+    return `<button ${common} data-sp-card="covered" aria-label="第 ${column + 1} 列第 ${cardPos + 1} 张，暗牌"></button>`;
   }
 
   const rank = formatCardLabel(card).slice(0, -1);
@@ -128,7 +128,9 @@ export function renderColumn(state, column, options = {}) {
   const empty = cascade.length === 0
     ? `<button type="button" class="spa-sp-empty" data-sp-col="${column}" aria-label="第 ${column + 1} 列，空列">＋</button>`
     : '';
-  return `<div class="${classes.join(' ')}" data-sp-col="${column}" style="height:${layout.height}px" role="group" aria-label="第 ${column + 1} 列，共 ${cascade.length} 张，${up} 张明牌">${cards}${empty}</div>`;
+  // The 1px top + bottom column border lives inside the border-box height, so
+  // add 2px to keep the frame's bottom edge exactly on the last card's edge.
+  return `<div class="${classes.join(' ')}" data-sp-col="${column}" style="height:${layout.height + 2}px" role="group" aria-label="第 ${column + 1} 列，共 ${cascade.length} 张，${up} 张明牌">${cards}${empty}</div>`;
 }
 
 export function renderBoard(state, options = {}) {
@@ -161,23 +163,49 @@ export function renderStock(state, options = {}) {
   }).join('');
   const hintClass = hint && hint.stock ? ' is-hint-stock' : '';
   return `
-    <button type="button" class="spa-sp-stock${hintClass}" data-act="deal" aria-label="库存发牌，剩余 ${activeRounds} 叠，每叠 10 张"${activeRounds === 0 ? ' aria-disabled="true"' : ''}>
+    <button type="button" class="spa-sp-stock${hintClass}" data-act="deal" aria-label="库存发牌，剩余 ${activeRounds} 轮，每轮 10 张"${activeRounds === 0 ? ' aria-disabled="true"' : ''}>
       <span class="spa-sp-stock-visual" aria-hidden="true">${piles}</span>
-      <span class="spa-sp-stock-label">库存 <strong>${activeRounds}</strong> 叠</span>
+      <span class="spa-sp-stock-text">
+        <span class="spa-sp-stock-title">发牌</span>
+        <span class="spa-sp-stock-sub">余 <strong>${activeRounds}</strong> 轮</span>
+      </span>
     </button>
   `;
 }
 
 export function renderStatus(state) {
-  const pips = Array.from({ length: 8 }, (_, index) =>
-    `<span class="spa-sp-pip${index < state.completedRuns ? ' is-done' : ''}"></span>`,
-  ).join('');
   return `
-    <div class="spa-sp-status" aria-label="牌局状态">
-      <div class="spa-sp-stat spa-sp-runs"><span class="spa-sp-stat-label">收组</span><span class="spa-sp-stat-value">${state.completedRuns}/8</span><span class="spa-sp-pips" aria-hidden="true">${pips}</span></div>
+    <div class="spa-sp-stats" aria-label="牌局状态">
       <div class="spa-sp-stat"><span class="spa-sp-stat-label">步数</span><span class="spa-sp-stat-value" data-role="moves">${state.moves}</span></div>
       <div class="spa-sp-stat"><span class="spa-sp-stat-label">用时</span><span class="spa-sp-stat-value" data-role="elapsed">${formatElapsed(state.elapsedMs)}</span></div>
       <div class="spa-sp-stat"><span class="spa-sp-stat-label">胜局</span><span class="spa-sp-stat-value" data-role="wins">${state.wins}</span></div>
+    </div>
+  `;
+}
+
+/** Physical eight-slot collection rack plus the three-dimensional deal deck. */
+export function renderShelf(state, options = {}) {
+  const { hint = null } = options;
+  const runs = Array.isArray(state.collectedRuns) ? state.collectedRuns : [];
+  const slots = Array.from({ length: 8 }, (_, index) => {
+    const run = runs[index];
+    if (!Array.isArray(run) || run.length === 0) {
+      return '<span class="spa-sp-slot" aria-hidden="true"></span>';
+    }
+    const suit = cardSuit(run[0]);
+    const suitColor = cardColor(run[0]);
+    return `<span class="spa-sp-slot is-done" aria-label="第 ${index + 1} 组已收 ${suitGlyph(suit)}"><span class="spa-sp-slot-suit is-${suitColor}">${suitGlyph(suit)}</span></span>`;
+  }).join('');
+  return `
+    <div class="spa-sp-shelf">
+      <div class="spa-sp-shelf-runs">
+        <div class="spa-sp-shelf-head">
+          <span class="spa-sp-shelf-title">已收花色组 (K→A)</span>
+          <span class="spa-sp-shelf-count" aria-label="已收组数 ${state.completedRuns} / 8"><strong>${state.completedRuns}</strong>/8<span class="spa-sp-shelf-unit">收组</span></span>
+        </div>
+        <div class="spa-sp-shelf-slots" role="group" aria-label="已完成花色组卡槽，${state.completedRuns} / 8">${slots}</div>
+      </div>
+      ${renderStock(state, { hint })}
     </div>
   `;
 }
@@ -194,8 +222,8 @@ export function renderActions(state, options = {}) {
       <button type="button" class="spa-btn spa-btn-sm spa-sp-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回上一步">${iconSvg('undo', { size: 13, strokeWidth: 2 })}<span>撤回 (${state.undoStack.length})</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sp-btn" data-act="hint" aria-label="提示最佳可走步">${iconSvg('sparkle', { size: 13, strokeWidth: 2 })}<span>提示</span></button>
       <button type="button" class="spa-btn spa-btn-sm spa-sp-btn spa-sp-mode-btn" data-act="interaction" aria-label="切换智能或点选模式" aria-pressed="${state.interaction === 'smart' ? 'true' : 'false'}">${modeIcon}<span>${state.interaction === 'smart' ? '智能' : '点选'}</span></button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn${replayArmed ? ' is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局">${replayArmed ? '确认?' : `${iconSvg('replay', { size: 13, strokeWidth: 2 })}<span>重玩</span>`}</button>
-      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn${newArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新牌局">${newArmed ? '确认?' : `${iconSvg('newGame', { size: 13, strokeWidth: 2 })}<span>新局</span>`}</button>
+      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn${replayArmed ? ' is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局">${iconSvg('replay', { size: 13, strokeWidth: 2 })}<span>${replayArmed ? '确认?' : '重玩'}</span></button>
+      <button type="button" class="spa-btn spa-btn-sm spa-sp-btn${newArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新牌局">${iconSvg('newGame', { size: 13, strokeWidth: 2 })}<span>${newArmed ? '确认?' : '新局'}</span></button>
     </div>
   `;
 }
@@ -236,11 +264,11 @@ export function renderMarkup(state, options = {}) {
   return `
     <div class="spa-sp">
       <div class="spa-sp-top">
-        <div class="spa-sp-head">
+        <div class="spa-sp-hud" role="group" aria-label="花色难度与牌局状态">
           ${renderModeSwitch(state)}
-          ${renderStock(state, { hint })}
+          ${renderStatus(state)}
         </div>
-        ${renderStatus(state)}
+        ${renderShelf(state, { hint })}
         ${renderActions(state, { replayArmed, newArmed })}
         ${renderSelectionHint(selection)}
       </div>

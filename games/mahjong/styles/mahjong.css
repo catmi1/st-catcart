@@ -1176,15 +1176,21 @@
   flex-direction: column;
 }
 
+/* Landscape drawers centre horizontally and grow from the top when the card is
+ * taller than the shell: justify-content:center clips the first row of an
+ * overflowing column flex container, so the vertical centring comes from the
+ * card's auto block margins instead. */
 .spa-shell-landscape .spa-drawer {
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .spa-shell-landscape .spa-drawer-card {
   max-width: 460px;
   max-height: 94%;
   overflow-y: auto;
+  margin-top: auto;
+  margin-bottom: auto;
 }
 
 .spa-mj-landscape {

@@ -2399,6 +2399,15 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
     assert.equal(headerThemeBtn.ariaLabel, '外观模式：跟随酒馆（点击切换）');
 
     const bodyEl = rootEl.querySelector('.spa-body');
+    const backdropEl = rootEl.querySelector('.spa-backdrop');
+    const drawerEl = rootEl.querySelector('.spa-drawer');
+    const clickShellAct = (act, dataset = {}) => {
+      const btn = {
+        dataset: { shellAct: act, ...dataset },
+        closest: (sel) => (sel === '[data-shell-act]' ? btn : null),
+      };
+      backdropEl.dispatch('click', { target: btn });
+    };
     for (const id of ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake']) {
       assert.ok(bodyEl.innerHTML.includes(`data-game-badge="${id}"`), `${id} renders a cartridge badge card`);
     }
@@ -2427,6 +2436,46 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
     assert.equal(emojiRe.test(titleEl.textContent), false);
 
     const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+    // 2048 is the only fixed-content cartridge: mark the shell so CSS can
+    // let it shrink-wrap and let the backdrop centre it, then clear on exit.
+    const shellEl = rootEl.querySelector('.spa-shell');
+    assert.equal(shellEl.dataset.game, 'mahjong', 'launchGame stamps the active cartridge id on the shell');
+    cleanup.__test.launchGame('2048');
+    assert.equal(shellEl.dataset.game, '2048', '2048 marks the shell for its shrink-wrap rule');
+    cleanup.__test.renderLobby();
+    assert.equal(shellEl.dataset.game, undefined, 'returning to the lobby removes the shell game marker');
+    assert.match(css, /\.spa-shell\[data-game="2048"\]\s*\{\s*height:\s*auto;/, '2048 shell grows from content while max-height still caps short screens');
+
+    // Drawer open state is mirrored as a shell class, so old WebViews without
+    // :has() still regain the full cartridge height and never clip the card.
+    cleanup.__test.launchGame('2048');
+    assert.equal(shellEl.classList.contains('spa-shell-drawer-open'), false, 'launching a game closes the drawer and clears the fallback class');
+    clickShellAct('data');
+    assert.equal(drawerEl.hidden, false);
+    assert.equal(shellEl.classList.contains('spa-shell-drawer-open'), true, 'opening the drawer marks the 2048 shell for its full-height fallback');
+    clickShellAct('close-drawer');
+    assert.equal(drawerEl.hidden, true);
+    assert.equal(shellEl.classList.contains('spa-shell-drawer-open'), false, 'the close keycap clears the shell fallback class');
+    clickShellAct('data');
+    assert.equal(shellEl.classList.contains('spa-shell-drawer-open'), true);
+    clickShellAct('data');
+    assert.equal(drawerEl.hidden, true, 'the settings keycap closes the drawer again');
+    assert.equal(shellEl.classList.contains('spa-shell-drawer-open'), false, 'the settings keycap clears the shell fallback class');
+    clickShellAct('data');
+    cleanup.__test.renderLobby();
+    assert.equal(shellEl.classList.contains('spa-shell-drawer-open'), false, 'renderLobby resets the drawer fallback class');
+    assert.equal(drawerEl.hidden, true);
+
+    assert.match(css, /\.spa-shell\[data-game="2048"\]\.spa-shell-drawer-open\s*\{\s*height:\s*100%;/, '2048 regains full height through the class fallback for WebViews without :has()');
+    assert.match(css, /\.spa-shell\[data-game="2048"\]:has\(\.spa-drawer:not\(\[hidden\]\)\)\s*\{\s*height:\s*100%;/, '2048 also regains full height from the :has() rule');
+    assert.match(css, /\.spa-drawer\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*overflow-y:\s*auto;[^}]*overscroll-behavior:\s*contain;/, 'drawer scrolls vertically instead of clipping a tall card');
+    assert.equal(/\.spa-drawer\s*\{[^}]*align-items:\s*flex-end/.test(css), false, 'drawer no longer pins the card to the bottom with align-items:flex-end');
+    assert.match(css, /\.spa-drawer-card\s*\{[^}]*margin-top:\s*auto;[^}]*flex-shrink:\s*0;/, 'drawer card hugs the bottom only when there is spare room');
+    const mjCss = fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
+    assert.match(mjCss, /\.spa-shell-landscape \.spa-drawer\s*\{[^}]*align-items:\s*center;[^}]*justify-content:\s*flex-start;/, 'landscape drawer grows from the top so its first row is never clipped');
+    assert.match(mjCss, /\.spa-shell-landscape \.spa-drawer-card\s*\{[^}]*margin-top:\s*auto;[^}]*margin-bottom:\s*auto;/, 'landscape card centres through auto margins');
+
     assert.match(css, /\.spa-fab\s*\{[^}]*border:\s*2px solid var\(--spa-fab-border\);[^}]*background:\s*var\(--spa-fab-bg\);[^}]*color:\s*var\(--spa-fab-fg\);[^}]*box-shadow:\s*var\(--spa-fab-shadow\)/);
     assert.match(css, /\.spa-header\s*\{[^}]*margin:\s*0 10px;[^}]*padding:\s*9px 0 7px;[^}]*background:\s*var\(--spa-bg\);[^}]*border-bottom:\s*2px solid var\(--spa-divider\)/, 'Header melts into the cartridge body with a full-width divider');
     assert.match(css, /\.spa-header-right\s*\{\s*gap:\s*5px;/, 'Header action cluster is tightly spaced');
@@ -2507,16 +2556,16 @@ test('v0.6.2 Mahjong settlement: Sichuan win events sit flush under the title wi
   assert.match(mjCss, /\.spa-mj-sichuan-wins\s*\{\s*border:\s*none;\s*background:\s*transparent;\s*padding:\s*0;\s*\}/, 'Sichuan win events are borderless, transparent rows');
 });
 
-test('v0.7.1 version sync: manifest, package, shell and loader agree', () => {
+test('v0.7.2 version sync: manifest, package, shell and loader agree', () => {
   const root = new URL('..', import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.7.1');
-  assert.equal(pkg.version, '0.7.1');
-  assert.match(shellSrc, /APP_VERSION = '0\.7\.1'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.1'/);
+  assert.equal(manifest.version, '0.7.2');
+  assert.equal(pkg.version, '0.7.2');
+  assert.match(shellSrc, /APP_VERSION = '0\.7\.2'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.2'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });

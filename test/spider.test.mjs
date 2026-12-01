@@ -1052,28 +1052,60 @@ test('replay and new game keep statistics but reset the tableau and undo history
  * UI rendering
  * ------------------------------------------------------------------ */
 
-test('UI renders the compact ten-column board, five stock piles and mode/stat header', () => {
+test('UI renders the compact ten-column board, three-row HUD, run shelf and five upright keys', () => {
   const state = createInitialSpiderState({ seed: 31337, mode: 1 });
   const html = renderMarkup(state);
   assert.match(html, /class="spa-sp"/);
   assert.match(html, /spa-sp-board/);
   assert.equal((html.match(/class="spa-sp-column/g) || []).length, 10);
   assert.equal((html.match(/data-sp-col="/g) || []).length >= 10, true);
-  assert.equal((html.match(/class="spa-sp-stock-pile is-active"/g) || []).length, 5);
+
+  // Row 1: 1/2/4-suit segment switch plus moves/time/wins cells.
+  assert.match(html, /class="spa-sp-hud"/);
   assert.match(html, /data-act="mode" data-sp-mode="1"/);
   assert.match(html, /data-sp-mode="2"/);
   assert.match(html, /data-sp-mode="4"/);
-  assert.match(html, /收组/);
   assert.match(html, /data-role="moves"/);
   assert.match(html, /data-role="elapsed"/);
   assert.match(html, /data-role="wins"/);
-  assert.match(html, /库存/);
+
+  // Row 2: physical run shelf with 8 slots and the 3D stock deck.
+  assert.match(html, /class="spa-sp-shelf"/);
+  assert.match(html, /已收花色组 \(K→A\)/);
+  assert.match(html, /收组/);
+  assert.match(html, /<strong>0<\/strong>\/8/);
+  assert.equal((html.match(/class="spa-sp-slot(?: is-done)?"/g) || []).length, 8);
+  assert.equal((html.match(/class="spa-sp-stock-pile is-active"/g) || []).length, 5);
+  assert.match(html, /data-act="deal" aria-label="库存发牌，剩余 5 轮，每轮 10 张"/);
+  assert.match(html, /spa-sp-stock-title">发牌/);
+  assert.match(html, /余 <strong>5<\/strong> 轮/);
+
+  // Row 3: all five actions survive the compact upright-key redesign.
+  assert.match(html, /class="spa-sp-actions"/);
+  assert.equal((html.match(/class="[^"]*spa-sp-btn[^"]*" data-act="/g) || []).length, 5);
+  for (const act of ['undo', 'hint', 'interaction', 'replay', 'new']) {
+    assert.match(html, new RegExp(`data-act="${act}"`), `action ${act} stays wired`);
+  }
+
   assert.match(html, /spa-sp-tip/);
   assert.equal((html.match(/data-sp-card="covered"/g) || []).length, 44);
+  assert.doesNotMatch(html, /spa-sp-back-frame/, 'B-style backs need no extra frame element');
   assert.doesNotMatch(html, /<img|url\(|<link/i);
   assert.equal(formatElapsed(0), '00:00');
   assert.equal(formatElapsed(61_000), '01:01');
   assert.equal(formatElapsed(3_661_000), '1:01:01');
+});
+
+test('UI run shelf fills completed slots with gold-edged mini cards and suit glyphs', () => {
+  const html = renderMarkup(allEightRunsState());
+  assert.equal((html.match(/class="spa-sp-slot is-done"/g) || []).length, 8);
+  assert.match(html, /已收花色组 \(K→A\)/);
+  assert.match(html, /<strong>8<\/strong>\/8/);
+  assert.match(html, /spa-sp-slot-suit is-black">♠/);
+  assert.match(html, /spa-sp-slot-suit is-red">♥/);
+  assert.match(html, /spa-sp-slot-suit is-black">♣/);
+  assert.match(html, /spa-sp-slot-suit is-red">♦/);
+  assert.equal((html.match(/data-act="deal"/g) || []).length, 1);
 });
 
 test('UI highlights a manual selection, hint source/target and stock hint', () => {
@@ -1118,6 +1150,21 @@ test('stack layout keeps ten columns inside 344px and compresses deep piles vert
   assert.equal(stackTops(0, 0).height, 54);
   assert.equal(cardAriaLabel(cardFor(4, 1, 12)), 'Q♥，红色');
   assert.equal(cardAriaLabel(cardFor(4, 0, 1)), 'A♠，黑色');
+
+  // The column adds its 1px top + 1px bottom border so the frame's bottom
+  // edge sits exactly on the final card instead of leaving a hint gap.
+  const state = createInitialSpiderState({ seed: 31337, mode: 1 });
+  const layout = stackTops(state.cascades[0].length, state.faceUp[0]);
+  assert.match(
+    renderMarkup(state),
+    new RegExp(`data-sp-col="0" style="height:${layout.height + 2}px"`),
+    'non-empty column height is last-card bottom + 2px borders',
+  );
+  assert.match(
+    renderMarkup(stateWithEmptyColumn()),
+    /class="spa-sp-column is-empty" data-sp-col="0" style="height:56px"/,
+    'empty column keeps the 54px slot plus its 2px borders',
+  );
 });
 
 /* ------------------------------------------------------------------ *
@@ -1144,6 +1191,73 @@ test('spider stylesheet is scoped, self-contained and uses the FreeCell card lan
   assert.doesNotMatch(css, /@import/);
   assert.doesNotMatch(css, /url\(\s*['"]?https?:/);
   assert.doesNotMatch(css, /(^|\})\s*(body|html|:root|\*)\s*[{,]/m);
+});
+
+test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hints', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'games/spider/styles/spider.css'), 'utf8');
+
+  // Row 1: ~1.35fr difficulty segment beside three status cells.
+  assert.match(css, /\.spa-sp-hud\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1\.35fr\) minmax\(0, 2\.25fr\)/);
+  assert.match(css, /\.spa-sp-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3/);
+
+  // Row 2: physical eight-slot rack + upright deal deck.
+  assert.match(css, /\.spa-sp-shelf\s*\{[^}]*display:\s*flex/);
+  assert.match(css, /\.spa-sp-shelf-slots\s*\{[^}]*grid-template-columns:\s*repeat\(8/);
+  assert.match(css, /\.spa-sp-slot\.is-done\s*\{[^}]*border:\s*1\.5px solid var\(--sp-gold\);[^}]*background:\s*var\(--sp-slot-done-bg\)/);
+  assert.match(css, /\.spa-sp-stock\s*\{[^}]*flex:\s*0 0 92px/);
+  assert.match(css, /\.spa-sp-stock-visual\s*\{[^}]*width:\s*28px/);
+
+  // Row 3: five equal upright keys, 13px icon over 10px label, 36px tall.
+  assert.match(css, /\.spa-sp-actions\s*\{[^}]*grid-template-columns:\s*repeat\(5/);
+  assert.match(css, /\.spa-sp-btn\s*\{[^}]*flex-direction:\s*column;[^}]*height:\s*36px;[^}]*min-height:\s*36px;[^}]*font-size:\s*10px/);
+  assert.match(css, /\.spa-sp-btn svg\s*\{[^}]*width:\s*13px;[^}]*height:\s*13px/);
+  assert.match(css, /\.spa-sp-btn > span\s*\{[^}]*font-size:\s*10px/);
+  assert.match(css, /\.spa-sp-mode-btn\s*\{[^}]*border-color:\s*var\(--sp-gold\);[^}]*color:\s*var\(--sp-gold\)/);
+
+  // B-style solid wine back: outer border + 1.5px dark gap + 2.5px gold frame.
+  assert.match(css, /--sp-card-back:\s*#6a1b2b;/);
+  assert.match(css, /--sp-card-back:\s*#762032;/);
+  assert.match(css, /--sp-card-back-border:\s*#d8b56c;/);
+  assert.match(css, /--sp-card-back-border:\s*#20231c;/);
+  assert.match(css, /\.spa-sp-card\.is-down\s*\{[^}]*background:\s*var\(--sp-card-back\);[^}]*box-shadow:\s*inset 0 0 0 1\.5px var\(--sp-card-back-gap\),\s*inset 0 0 0 2\.5px var\(--sp-card-back-frame\)/);
+  assert.match(css, /\.spa-sp-stock-pile\.is-active\s*\{[^}]*background:\s*var\(--sp-card-back\);[^}]*box-shadow:\s*inset 0 0 0 1\.5px var\(--sp-card-back-gap\),\s*inset 0 0 0 2\.5px var\(--sp-card-back-frame\)/);
+  assert.doesNotMatch(css, /repeating-linear-gradient|linear-gradient|radial-gradient/, 'B backs never use stripes or dot grids');
+  assert.equal(css.includes('◆'), false, 'no overflow-prone diamond glyph on backs');
+
+  // Pixel-aligned columns and the hint fix.
+  assert.match(css, /\.spa-sp-card\s*\{[^}]*height:\s*46px;[^}]*min-height:\s*46px/);
+  assert.match(css, /\.spa-sp-column:not\(\.is-empty\)\s*\{[^}]*min-height:\s*0/);
+  assert.match(css, /\.spa-sp-board\s*\{[^}]*align-items:\s*start/);
+  assert.match(css, /\.spa-sp-column\.is-hint-target\s*\{[^}]*box-shadow:\s*0 0 0 2px var\(--sp-hint\)/);
+  assert.match(css, /--sp-hint:\s*#4ecb8f;/);
+  assert.match(css, /--sp-hint:\s*#1e7e48;/);
+
+  // Selected: warm gold face + dark card edge + G3 crimson ring.
+  assert.match(css, /--sp-select-bg:\s*#fff0ba;/);
+  assert.match(css, /--sp-select-ring:\s*#e03b52;/);
+  assert.match(css, /--sp-select-ring:\s*#b22e46;/);
+  assert.match(css, /\.spa-sp-card\.is-selected\s*\{[^}]*background:\s*var\(--sp-select-bg\);[^}]*border-color:\s*var\(--sp-card-border\);[^}]*outline:\s*2px solid var\(--sp-select-ring\)/);
+
+  // The selection hint chip used to paint accent red on a dark call tint
+  // (~2:1). It now uses a per-theme high-contrast ink.
+  assert.match(css, /\.spa-sp-select-hint\s*\{[^}]*color:\s*var\(--sp-select-hint-fg,\s*var\(--spa-text\)\)/, 'hint chip uses the high-contrast ink token, never the accent red');
+  assert.equal(/\.spa-sp-select-hint\s*\{[^}]*color:\s*var\(--spa-accent\)/.test(css), false, 'hint text never falls back to the low-contrast accent');
+  assert.match(css, /--sp-select-hint-fg:\s*#ebd08c;/, 'dark hint ink is a warm gold');
+  assert.equal((css.match(/--sp-select-hint-fg:\s*#6b1424;/g) || []).length, 2, 'explicit and OS-fallback light shells share the deep red hint ink');
+  const tavernRule = css.match(/\.spa-root\[data-theme-pref="tavern"\] \.spa-sp\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(tavernRule, /--sp-select-hint-fg:\s*var\(--spa-text\)/, 'Tavern hint ink follows the host body text');
+  assert.match(tavernRule, /--sp-select-ring:\s*#e03b52;/, 'Tavern dark selection ring stays fixed crimson');
+  assert.doesNotMatch(tavernRule, /--sp-select-ring:\s*var\(--spa-accent\)/, 'a green host skin must not repaint the selection ring green');
+  const tavernLightRule = css.match(/\.spa-root\[data-theme-pref="tavern"\]\[data-theme="light"\] \.spa-sp,[\s\S]*?\{[^}]*\}/)?.[0] || '';
+  assert.match(tavernLightRule, /--sp-select-ring:\s*#b22e46;/, 'Tavern light selection ring stays fixed deep crimson');
+  assert.match(tavernLightRule, /--sp-select-hint-fg:\s*var\(--spa-text\)/, 'Tavern light hint ink follows the host body text');
+  assert.match(css, /\.spa-sp-card\.is-hint-source\s*\{[^}]*outline:\s*2px solid var\(--sp-hint\)/);
+
+  // Tavern compatibility: OS-light fallback excludes tavern, explicit rules exist.
+  assert.match(css, /@media \(prefers-color-scheme: light\)\s*\{\s*\.spa-root:not\(\[data-theme="dark"\]\):not\(\.spa-theme-dark\):not\(\[data-theme-pref="tavern"\]\) \.spa-sp/);
+  assert.match(css, /\.spa-root\[data-theme-pref="tavern"\] \.spa-sp\s*\{/);
+  assert.match(css, /\.spa-root\[data-theme-pref="tavern"\]\[data-theme="light"\] \.spa-sp/);
+  assert.match(css, /max-width:\s*344px/);
 });
 
 /* ------------------------------------------------------------------ *
