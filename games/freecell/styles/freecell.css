@@ -141,29 +141,23 @@
 }
 
 /* ----------------------------------------------------------------- actions */
-/* Left new/replay, right mode/undo: high-frequency undo stays on the thumb. */
+/* Four equal full-width keys: new/replay left, mode/undo on the thumb. The
+ * old spacer hole and the one-off crimson 智能 label are gone, so FreeCell and
+ * Spider share one identical smart/tap key face. */
 .spa-fc-actions {
-  display: flex;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .spa-fc-btn {
-  flex: 0 0 auto;
-  font-size: 10px;
+  padding: 0 5px;
 }
 
 .spa-fc-btn > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.spa-root .spa-dock .spa-fc-mode-btn {
-  color: var(--spa-accent);
-}
-
-.spa-root .spa-dock .spa-fc-mode-btn:hover:not(:disabled) {
-  color: var(--spa-accent);
 }
 
 /* ------------------------------------------------------------ auto / victory */

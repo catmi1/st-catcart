@@ -49,20 +49,35 @@
   gap: 7px;
 }
 
-/* -------------------------------------------------------- difficulty pills */
-/* Difficulty keys sit inside the shared dock: two compact rows of three. */
+/* ------------------------------------------------- difficulty bank + keys */
+/* Two flush rows: six equally wide difficulty keys on top, then the
+ * reset/dig/flag operation row. Neither row has a tray or a spacer hole. */
+.spa-ms-toolbars {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
 .spa-ms-difficulties {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
-  flex: 1 1 auto;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
   min-width: 0;
 }
 
 .spa-root .spa-dock .spa-ms-diff {
   min-width: 0;
-  padding: 0 4px;
-  font-size: 10px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 2px;
+  font-size: 10.5px;
+}
+
+.spa-ms-diff > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ------------------------------------------------------------------- stats */
@@ -121,32 +136,22 @@
 .spa-ms-stat-best .spa-ms-stat-value { color: var(--spa-gold); }
 
 /* --------------------------------------------------------------- mode/reset */
-/* One mahjong dock: reset on the left, difficulty bank next, mode on the
- * right so the high-frequency dig/flag switch sits under the thumb. */
+/* Lower row: reset on the left, dig then flag on the thumb side. Three equal
+ * keys align exactly under the six-key difficulty bank above. */
 .spa-ms-actions {
-  display: flex;
-  align-items: stretch;
-  gap: 5px;
-}
-
-.spa-ms-mode {
-  flex: 0 0 auto;
-  min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 3px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
 }
 
-.spa-root .spa-dock .spa-ms-mode-btn {
-  min-width: 44px;
-  padding: 0 6px;
-  font-size: 10px;
-}
-
+.spa-root .spa-dock .spa-ms-mode-btn,
 .spa-root .spa-dock .spa-ms-reset {
-  flex: 0 0 auto;
-  padding: 0 8px;
-  font-size: 10px;
+  min-width: 0;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 6px;
+  font-size: 11px;
 }
 
 /* ------------------------------------------------------------------ banner */

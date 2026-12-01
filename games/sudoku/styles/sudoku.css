@@ -67,7 +67,6 @@
 .spa-root .spa-dock .spa-sd-diff {
   min-width: 0;
   padding: 0 4px;
-  font-size: 10px;
 }
 
 /* ------------------------------------------------------------- stat strip */
@@ -310,14 +309,13 @@
 }
 
 .spa-sd-actions {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
 }
 
 .spa-root .spa-dock .spa-sd-action {
-  flex: 0 0 auto;
-  padding: 0 7px;
-  font-size: 10px;
+  padding: 0 5px;
 }
 
 .spa-sd-action > span {
@@ -594,10 +592,6 @@
     max-width: 332px;
   }
 
-  .spa-root .spa-dock .spa-sd-action {
-    min-height: 31px;
-    font-size: 10.5px;
-  }
 
   .spa-sd-key {
     min-height: 36px;
@@ -609,6 +603,12 @@
 
   .spa-sd-tip {
     font-size: 9px;
+  }
+
+  /* 5-up dock: 4-char `再点确认` must never ellipsis at 340px. */
+  .spa-root .spa-dock .spa-sd-action {
+    padding: 0 2px;
+    font-size: 10.5px;
   }
 }
 

@@ -1,33 +1,64 @@
 /* ==========================================================================
- * 贪吃蛇 · Classic Grey Cartridge (light) / G3 black-gold-red (dark)
- * Scoped to .spa-sn; no global selectors, no external assets.
+ * 贪吃蛇 · CAT-09 final retro handheld dot-matrix LCD redesign
+ * Scoped strictly to .spa-sn; no global selectors, no external assets.
+ *
+ * Layout: single-row 4-cell HUD -> one shared 4-key Mahjong dock -> a 17x17
+ * dot-matrix LCD stage -> centered wide-spaced plus D-pad. The old second-row
+ * action rail is gone.
+ *
+ * Skins: Dark G3 (default), Light DMG, tavern dark and tavern light. Tavern
+ * derives every colour from the live --spa-* host palette and is deliberately
+ * excluded from the system auto-light media query.
+ *
+ * Snake/food are pure pixel CSS (no gradients, no images) so the 17x17 grid
+ * stays crisp at any device pixel ratio and never blocks 60fps movement.
  * ========================================================================== */
 
 .spa-sn {
-  --sn-board-bg: #1b211c;
-  --sn-field-grid: rgba(235, 208, 140, 0.11);
-  --sn-head-a: #dcffb2;
-  --sn-head-b: #78df8a;
-  --sn-eye: #122016;
-  --sn-tongue: #ff7a8a;
-  --sn-body-a: #62e08d;
-  --sn-body-b: #218a55;
-  --sn-food-a: #ff9a8f;
-  --sn-food-b: #cf2f45;
-  --sn-leaf: #68d391;
-  --sn-bonus-a: #fff0ab;
-  --sn-bonus-b: #e1a51b;
-  --sn-bonus-glow: rgba(255, 214, 102, 0.62);
-  --sn-overlay-bg: rgba(16, 19, 16, 0.84);
-  --sn-armed-bg: rgba(229, 185, 92, 0.16);
-  --sn-armed-border: rgba(229, 185, 92, 0.58);
+  /* --- Dark G3 champagne dot-matrix tokens ------------------------------ */
+  --sn-score-fg: #eb4a60;
+  --sn-well-bg: #101014;
+  --sn-well-border: #8f7358;
+  --sn-cell-a: #15151a;
+  --sn-cell-b: #1a1a21;
+  --sn-dot: rgba(235, 208, 140, 0.045);
+  --sn-ink: #ebd08c;
+  --sn-ink-mid: #bfa05a;
+  --sn-head-bg: #f7e4b2;
+  --sn-head-frame: rgba(24, 20, 14, 0.22);
+  --sn-eye: #18140e;
+  --sn-tongue: #e63e54;
+  --sn-food-a: #e03e52;
+  --sn-food-b: #b22e46;
+  --sn-food-hi: #ffadb7;
+  --sn-bonus: #f2c75c;
+  --sn-bonus-hi: #fff8dc;
+  --sn-ttl-bg: #18181c;
+  --sn-ttl-border: #ebd08c;
+  --sn-ttl-fg: #ebd08c;
+  --sn-ribbon-bg: rgba(16, 16, 20, 0.62);
+  --sn-ribbon-border: rgba(235, 208, 140, 0.4);
+  --sn-ribbon-fg: #d8cdb0;
+  --sn-overlay-bg: rgba(12, 12, 16, 0.84);
+  --sn-armed-bg: rgba(235, 208, 140, 0.14);
+  --sn-armed-border: rgba(235, 208, 140, 0.5);
+  --sn-armed-fg: #ebd08c;
   --sn-shadow: 0 2px 0 #09090b;
+
+  /* --- Option 4 dark D-pad (zero gradients) ---------------------------- */
+  --sn-dpad-bg: #322f2c;
+  --sn-dkey-bg: #1e1d22;
+  --sn-dkey-border: #59524a;
+  --sn-dkey-bt: #756c61;
+  --sn-dkey-fg: #f4efe4;
+  --sn-dkey-shadow: #0c0b0e;
+
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
   width: 100%;
-  max-width: 348px;
+  max-width: 360px;
   min-height: 100%;
   margin: 0 auto;
   color: var(--spa-text);
@@ -45,35 +76,42 @@
 .spa-sn-top {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   width: 100%;
+  min-width: 0;
 }
 
-/* ------------------------------------------------------------------ HUD */
+/* ------------------------------------------------- 4-cell unified HUD */
 .spa-sn-hud {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
   width: 100%;
+  overflow: hidden;
+  border: 2px solid var(--spa-border);
+  border-radius: 8px;
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-card);
 }
 
 .spa-sn-stat {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0;
+  justify-content: center;
+  gap: 1px;
   min-width: 0;
-  padding: 3px 2px 4px;
-  border-radius: var(--spa-radius, 8px);
-  background: var(--spa-surface);
-  border: 2px solid var(--spa-border);
-  box-shadow: var(--sn-shadow);
+  padding: 4px 2px;
+  border-right: 1px solid var(--spa-border-muted);
+}
+
+.spa-sn-stat:last-child {
+  border-right: 0;
 }
 
 .spa-sn-stat-label {
-  font-size: 9px;
-  line-height: 1.15;
+  font-size: 8.5px;
+  line-height: 1.1;
+  font-weight: 700;
   color: var(--spa-muted);
   white-space: nowrap;
 }
@@ -82,20 +120,20 @@
   position: relative;
   max-width: 100%;
   overflow: visible;
-  font-size: 14px;
-  line-height: 1.2;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
   color: var(--spa-text);
+  font-size: 12.5px;
+  line-height: 1.15;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .spa-sn-stat.is-score .spa-sn-stat-value {
-  color: var(--spa-gold);
+  color: var(--sn-score-fg);
 }
 
 .spa-sn-stat.is-best .spa-sn-stat-value {
-  color: var(--spa-warn);
+  color: var(--spa-gold);
 }
 
 .spa-sn-stat.is-speed .spa-sn-stat-value {
@@ -105,117 +143,50 @@
 
 .spa-sn-gain {
   position: absolute;
-  top: -5px;
-  right: -4px;
+  top: -6px;
+  right: -5px;
   font-size: 10px;
   line-height: 1;
   font-weight: 900;
-  color: var(--sn-food-a);
+  color: var(--sn-food-hi);
   pointer-events: none;
   animation: spaSnGain 0.62s ease-out forwards;
 }
 
 .spa-sn-gain.is-bonus {
-  color: var(--sn-bonus-a);
-  text-shadow: 0 0 5px var(--sn-bonus-glow);
+  color: var(--sn-bonus);
+  text-shadow: 0 0 5px rgba(242, 199, 92, 0.55);
 }
 
-/* ------------------------------------------------------------- mode bar */
-.spa-sn-modebar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5px;
+/* ------------------------------------- ONE shared single-row 4-key dock */
+/* Four equal native cartridge keys, no tray and no spacer hole: the dock sits
+ * flush with the four-cell HUD above it. */
+.spa-sn-dock {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
   width: 100%;
-  min-height: 28px;
-}
-
-.spa-sn-modes {
-  display: inline-flex;
-  gap: 3px;
-}
-
-.spa-sn-mode {
-  padding: 0 8px;
-  font-size: 10px;
-}
-
-.spa-sn-mode:focus-visible {
-  outline: 2px solid var(--spa-gold);
-  outline-offset: 1px;
-}
-
-.spa-sn-runstate {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
   min-width: 0;
-  padding: 2px 5px;
-  border-radius: 999px;
-  background: var(--spa-surface);
-  border: 1px solid var(--spa-border-muted);
-  font-size: 9.5px;
-  line-height: 1;
-  font-weight: 700;
-  color: var(--spa-muted);
-  white-space: nowrap;
 }
 
-.spa-sn-runstate.is-playing {
-  color: var(--spa-good);
-  border-color: rgba(74, 222, 128, 0.4);
-}
-
-.spa-sn-runstate.is-paused {
-  color: var(--spa-warn);
-  border-color: var(--spa-warn-border);
-}
-
-.spa-sn-runstate.is-lost {
-  color: var(--spa-bad);
-  border-color: var(--spa-danger-border);
-}
-
-.spa-sn-runstate.is-won {
-  color: var(--spa-gold);
-  border-color: var(--spa-gold);
-}
-
-.spa-sn-queue {
-  display: inline-flex;
-  gap: 1.5px;
-  align-items: center;
-  margin-left: 1px;
-}
-
-.spa-sn-queue-pip {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--spa-border);
-}
-
-.spa-sn-queue-pip.is-on {
-  background: var(--spa-gold);
-  box-shadow: 0 0 3px var(--spa-gold);
-}
-
+/* Confirm strip: emitted only while modeArmed, so it costs no idle height. */
 .spa-sn-armed {
-  padding: 3px 6px;
+  padding: 4px 7px;
+  border: 1px solid var(--sn-armed-border);
   border-radius: 6px;
   background: var(--sn-armed-bg);
-  border: 1px solid var(--sn-armed-border);
-  color: var(--spa-warn);
-  font-size: 9.5px;
-  line-height: 1.25;
+  color: var(--sn-armed-fg);
+  font-size: 10px;
+  line-height: 1.3;
+  font-weight: 700;
   text-align: center;
 }
 
-/* ---------------------------------------------------------------- stage */
+/* ------------------------------------------ 17x17 dot-matrix LCD stage */
 .spa-sn-stage {
   position: relative;
   width: 100%;
-  max-width: 320px;
+  max-width: 340px;
   margin: 0 auto;
 }
 
@@ -223,239 +194,336 @@
   position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
-  padding: 4px;
-  border-radius: var(--spa-radius, 8px);
-  background: var(--sn-board-bg);
-  border: 2px solid var(--spa-border);
-  box-shadow: var(--spa-shadow-card);
+  padding: 3px;
+  overflow: hidden;
+  border: 2px solid var(--sn-well-border);
+  border-radius: 8px;
+  background: var(--sn-well-bg);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.28),
+    var(--spa-shadow-card);
   touch-action: none;
   overscroll-behavior: contain;
 }
 
+/* Wrap mode advertises itself with a dashed outer frame. */
+.spa-sn-board.is-wrap {
+  border-style: dashed;
+}
+
 .spa-sn-field {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  bottom: 4px;
-  left: 4px;
+  --sn-cell: calc(100% / var(--sn-size, 17));
+  position: relative;
   display: grid;
   grid-template-columns: repeat(var(--sn-size, 17), minmax(0, 1fr));
   grid-template-rows: repeat(var(--sn-size, 17), minmax(0, 1fr));
-  overflow: hidden;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
   border-radius: 5px;
-  background-color: var(--sn-board-bg);
+  background-color: var(--sn-cell-a);
   background-image:
-    linear-gradient(to right, var(--sn-field-grid) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--sn-field-grid) 1px, transparent 1px);
+    radial-gradient(
+      circle at center,
+      var(--sn-dot) 0 0.9px,
+      transparent 1.1px
+    ),
+    conic-gradient(
+      var(--sn-cell-b) 0 25%,
+      transparent 0 50%,
+      var(--sn-cell-b) 0 75%,
+      transparent 0
+    );
   background-size:
-    calc(100% / var(--sn-size, 17)) calc(100% / var(--sn-size, 17)),
-    calc(100% / var(--sn-size, 17)) calc(100% / var(--sn-size, 17));
-  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.28);
+    var(--sn-cell) var(--sn-cell),
+    calc(var(--sn-cell) * 2) calc(var(--sn-cell) * 2);
+  background-position: 0 0, 0 0;
 }
 
-/* ------------------------------------------------------------- snake bits */
+/* ---------------------------------------------- pixel snake segments */
 .spa-sn-seg {
   position: relative;
   z-index: 2;
   min-width: 0;
   min-height: 0;
-  margin: 0.5px;
-  border-radius: 4px;
-  background: linear-gradient(135deg, var(--sn-body-a), var(--sn-body-b));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
-  opacity: calc(1 - var(--sn-t, 0) * 0.22);
 }
 
-.spa-sn-seg.is-body {
-  border-radius: 3px;
+.spa-sn-seg::before,
+.spa-sn-seg::after {
+  position: absolute;
+  content: '';
 }
 
-.spa-sn-seg.is-tail {
-  margin: 1.5px;
-  border-radius: 48% 48% 42% 42%;
-  opacity: 0.78;
+/* Body: one ink frame plus a solid alternating core. */
+.spa-sn-seg.is-body::before {
+  inset: 10%;
+  border: 1.6px solid var(--sn-ink);
+  border-radius: 2px;
 }
 
+.spa-sn-seg.is-body::after {
+  inset: 27%;
+  border-radius: 1px;
+  background: var(--sn-ink);
+}
+
+.spa-sn-seg.is-alt::after {
+  background: var(--sn-ink-mid);
+}
+
+/* The segment right before the tail shrinks to a small dot-matrix core. */
+.spa-sn-seg.is-near-tail::before {
+  inset: 16%;
+  border-color: var(--sn-ink-mid);
+}
+
+.spa-sn-seg.is-near-tail::after {
+  inset: 34%;
+  background: var(--sn-ink-mid);
+}
+
+/* Tail: a loose small frame around a tiny pixel core. */
+.spa-sn-seg.is-tail::before {
+  inset: 27%;
+  border: 1.6px solid var(--sn-ink-mid);
+  border-radius: 2px;
+}
+
+.spa-sn-seg.is-tail::after {
+  inset: 42%;
+  background: var(--sn-ink-mid);
+}
+
+/* Head: solid warm ivory block + two square pixel eyes + a crimson tongue. */
 .spa-sn-seg.is-head {
   z-index: 3;
-  margin: 0;
-  border-radius: 6px;
-  background: linear-gradient(135deg, var(--sn-head-a), var(--sn-head-b));
-  box-shadow:
-    0 0 6px rgba(120, 223, 138, 0.36),
-    inset 0 1px 0 rgba(255, 255, 255, 0.42);
-  opacity: 1;
+}
+
+.spa-sn-seg.is-head::before {
+  inset: 5%;
+  border-radius: 2px;
+  background: var(--sn-head-bg);
+  box-shadow: inset 0 0 0 1.4px var(--sn-head-frame);
 }
 
 .spa-sn-face {
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  inset: 0;
+  display: block;
   transform-origin: 50% 50%;
 }
 
-.spa-sn-face::after {
-  content: '';
-  position: absolute;
-  top: -9%;
-  left: 50%;
-  width: 9%;
-  height: 20%;
-  border-radius: 0 0 999px 999px;
-  background: var(--sn-tongue);
-  transform: translateX(-50%);
-  opacity: 0.92;
-}
-
-.spa-sn-seg.is-dir-up .spa-sn-face {
+.spa-sn-seg.is-dir-right .spa-sn-face {
   transform: rotate(0deg);
 }
 
-.spa-sn-seg.is-dir-right .spa-sn-face {
+.spa-sn-seg.is-dir-down .spa-sn-face {
   transform: rotate(90deg);
 }
 
-.spa-sn-seg.is-dir-down .spa-sn-face {
+.spa-sn-seg.is-dir-left .spa-sn-face {
   transform: rotate(180deg);
 }
 
-.spa-sn-seg.is-dir-left .spa-sn-face {
+.spa-sn-seg.is-dir-up .spa-sn-face {
   transform: rotate(270deg);
 }
 
 .spa-sn-eye {
   position: absolute;
-  top: 15%;
-  width: 21%;
-  height: 21%;
-  border-radius: 50%;
+  right: 18%;
+  width: 16%;
+  height: 16%;
   background: var(--sn-eye);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
 }
 
 .spa-sn-eye:first-child {
-  left: 17%;
+  top: 23%;
 }
 
 .spa-sn-eye:last-child {
-  right: 17%;
+  bottom: 23%;
 }
 
-/* ----------------------------------------------------------------- food */
+/* One protruding pixel unit, always in front of the snout. */
+.spa-sn-tongue {
+  position: absolute;
+  top: 50%;
+  right: -10%;
+  width: 20%;
+  height: 20%;
+  margin-top: -10%;
+  background: var(--sn-tongue);
+}
+
+/* ------------------------------------------ 8-bit four-petal pixel food */
 .spa-sn-food {
   position: relative;
   z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   min-width: 0;
   min-height: 0;
   pointer-events: none;
 }
 
-.spa-sn-fruit {
-  position: relative;
-  width: 68%;
-  height: 68%;
-  border-radius: 50% 50% 46% 46%;
-  background:
-    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.78), transparent 30%),
-    linear-gradient(145deg, var(--sn-food-a), var(--sn-food-b));
-  box-shadow:
-    0 0 6px rgba(207, 47, 69, 0.42),
-    inset 0 -1px 1px rgba(0, 0, 0, 0.22);
-  animation: spaSnFruit 1.5s ease-in-out infinite;
-}
-
-.spa-sn-leaf {
+.spa-sn-food-core {
   position: absolute;
-  top: 3%;
-  left: 54%;
-  width: 38%;
+  inset: 0;
+  display: block;
+}
+
+.spa-sn-petal {
+  position: absolute;
+  background: var(--sn-food-a);
+}
+
+.spa-sn-petal.is-top {
+  top: 6%;
+  left: 34%;
+  width: 32%;
+  height: 26%;
+}
+
+.spa-sn-petal.is-bottom {
+  bottom: 6%;
+  left: 34%;
+  width: 32%;
+  height: 26%;
+}
+
+.spa-sn-petal.is-left {
+  top: 34%;
+  left: 6%;
+  width: 26%;
+  height: 32%;
+  background: var(--sn-food-b);
+}
+
+.spa-sn-petal.is-right {
+  top: 34%;
+  right: 6%;
+  width: 26%;
+  height: 32%;
+  background: var(--sn-food-b);
+}
+
+.spa-sn-food-pip {
+  position: absolute;
+  top: 39%;
+  left: 39%;
+  width: 22%;
   height: 22%;
-  border-radius: 100% 0 100% 0;
-  background: var(--sn-leaf);
-  transform: rotate(-24deg);
-  box-shadow: 0 0 3px rgba(104, 211, 145, 0.4);
+  background: var(--sn-food-hi);
 }
 
-.spa-sn-food.is-bonus .spa-sn-fruit {
-  width: 76%;
-  height: 76%;
-  border-radius: 34% 66% 38% 62%;
-  background:
-    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.92), transparent 34%),
-    linear-gradient(145deg, var(--sn-bonus-a), var(--sn-bonus-b));
-  box-shadow:
-    0 0 9px var(--sn-bonus-glow),
-    0 0 3px rgba(255, 255, 255, 0.6),
-    inset 0 -1px 1px rgba(0, 0, 0, 0.18);
-  animation: spaSnBonus 0.9s ease-in-out infinite;
+/* Golden starburst: dashed gold frame + clear TTL chip, same cross skeleton. */
+.spa-sn-food.is-bonus .spa-sn-petal,
+.spa-sn-food.is-bonus .spa-sn-petal.is-left,
+.spa-sn-food.is-bonus .spa-sn-petal.is-right {
+  background: var(--sn-bonus);
 }
 
-.spa-sn-food.is-bonus .spa-sn-leaf {
-  top: 0;
-  left: 58%;
-  width: 34%;
-  height: 20%;
-  background: var(--sn-bonus-a);
+.spa-sn-food.is-bonus .spa-sn-food-pip {
+  background: var(--sn-bonus-hi);
+}
+
+.spa-sn-food.is-bonus .spa-sn-food-core::before {
+  position: absolute;
+  inset: 2%;
+  content: '';
+  border: 1.4px dashed var(--sn-bonus);
+  border-radius: 2px;
 }
 
 .spa-sn-ttl {
   position: absolute;
   right: 0;
   bottom: 0;
+  z-index: 3;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--sn-bonus-a);
-  border: 1px solid rgba(72, 48, 6, 0.58);
-  color: #3a2a05;
+  width: 54%;
+  height: 54%;
+  min-width: 10px;
+  min-height: 10px;
+  border: 1px solid var(--sn-ttl-border);
+  border-radius: 2px;
+  background: var(--sn-ttl-bg);
+  color: var(--sn-ttl-fg);
   font-size: 7px;
   line-height: 1;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 4px var(--sn-bonus-glow);
 }
 
 .spa-sn-food.is-expiring .spa-sn-ttl {
-  background: var(--spa-bad);
-  border-color: rgba(80, 8, 18, 0.6);
-  color: #ffffff;
   animation: spaSnExpire 0.42s steps(2, end) infinite;
 }
 
-/* ------------------------------------------------------------- overlay */
+/* -------------------------------------- zero-height status/queue ribbon */
+.spa-sn-ribbon {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 4px;
+  border: 1px solid var(--sn-ribbon-border);
+  border-radius: 3px;
+  background: var(--sn-ribbon-bg);
+  color: var(--sn-ribbon-fg);
+  font-size: 8px;
+  line-height: 1.3;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.spa-sn-queue {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.5px;
+}
+
+.spa-sn-queue-pip {
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: var(--spa-border);
+}
+
+.spa-sn-queue-pip.is-on {
+  background: var(--sn-bonus);
+}
+
+/* --------------------------------------------------------- card overlay */
 .spa-sn-overlay {
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 5;
+  inset: 0;
+  z-index: 6;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 8px;
-  border-radius: var(--spa-radius, 8px);
+  padding: 10px;
+  border-radius: 8px;
   background: var(--sn-overlay-bg);
   touch-action: none;
 }
 
 .spa-sn-overlay-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   width: 100%;
-  max-width: 286px;
+  max-width: 238px;
   max-height: 100%;
   overflow-y: auto;
   padding: 13px 12px 12px;
-  border-radius: var(--spa-radius, 8px);
-  background: var(--spa-surface);
   border: 2px solid var(--spa-border);
+  border-radius: 9px;
+  background: var(--spa-surface);
   box-shadow: var(--spa-shadow-shell);
   text-align: center;
   animation: spaSnCardIn 0.18s ease-out;
@@ -476,15 +544,15 @@
 }
 
 .spa-sn-overlay-title {
-  font-size: 18px;
+  font-size: 17px;
   line-height: 1.2;
-  font-weight: 800;
+  font-weight: 900;
   color: var(--spa-text);
 }
 
 .spa-sn-overlay-sub {
   margin-top: 4px;
-  font-size: 11px;
+  font-size: 10.5px;
   line-height: 1.5;
   color: var(--spa-muted);
 }
@@ -493,6 +561,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  width: 100%;
   margin-top: 10px;
 }
 
@@ -502,179 +571,129 @@
   justify-content: center;
   gap: 5px;
   width: 100%;
-  min-height: 36px;
-  font-size: 12.5px;
+  min-height: 34px;
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .spa-sn-overlay-btns .spa-btn svg {
   display: block;
 }
 
-.spa-sn-overlay.is-lost .spa-sn-overlay-card {
-  border-color: var(--spa-danger-border);
+/* Crimson CTA on every card; the victory card is champagne gold and never
+ * fluorescent green. */
+.spa-sn-overlay-btns .spa-btn-primary {
+  border: 2px solid var(--spa-accent-border);
+  background: var(--spa-accent);
+  color: var(--spa-accent-fg);
+  box-shadow: var(--spa-shadow-accent);
 }
 
 .spa-sn-overlay.is-won .spa-sn-overlay-card {
   border-color: var(--spa-gold);
 }
 
-.spa-sn-overlay.is-paused .spa-sn-overlay-card {
-  border-color: var(--spa-warn-border);
+.spa-sn-overlay.is-won .spa-sn-overlay-icon,
+.spa-sn-overlay.is-won .spa-sn-overlay-title {
+  color: var(--spa-gold);
 }
 
-/* ----------------------------------------------------------------- deck */
-.spa-sn-deck {
+.spa-sn-overlay.is-lost .spa-sn-overlay-card {
+  border-color: var(--spa-border);
+}
+
+.spa-sn-overlay.is-paused .spa-sn-overlay-card {
+  border-color: var(--spa-border);
+}
+
+/* ------------------------------ centered wide-spaced anti-mistap D-pad */
+.spa-sn-dpad-wrap {
   display: flex;
-  align-items: stretch;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: center;
   width: 100%;
-  max-width: 320px;
-  min-height: 138px;
-  margin: 0 auto;
+  padding: 9px 12px 11px;
+  border: 2px solid var(--spa-border);
+  border-radius: 10px;
+  background: var(--sn-dpad-bg);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-sn-dpad-wrap.is-collapsed {
+  display: none;
 }
 
 .spa-sn-dpad {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(3, minmax(0, 1fr));
-  gap: 2px;
-  flex: 0 0 138px;
-  width: 138px;
-  height: 138px;
-  padding: 2px;
-  border-radius: 14px;
-  background: var(--spa-surface-2);
-  border: 2px solid var(--spa-border);
-  box-shadow: var(--spa-shadow-card);
+  grid-template-columns: 74px 58px 74px;
+  grid-template-rows: 40px 40px 40px;
+  gap: 8px 10px;
+  align-items: stretch;
 }
 
-.spa-sn-dpad.is-collapsed {
-  display: none;
-}
-
-.spa-sn-key {
-  display: flex;
+.spa-sn-dkey {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 0;
   min-height: 0;
   padding: 0;
-  border-radius: 9px;
-  background: var(--spa-surface);
-  border: 2px solid var(--spa-border);
-  color: var(--spa-text);
+  border: 1.8px solid var(--sn-dkey-border);
+  border-top-color: var(--sn-dkey-bt);
+  border-radius: 8px;
+  background: var(--sn-dkey-bg);
+  color: var(--sn-dkey-fg);
   font: inherit;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 1;
+  font-weight: 900;
+  box-shadow: 0 3.5px 0 var(--sn-dkey-shadow);
   cursor: pointer;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.38);
-  transition: transform 0.07s ease, background 0.07s ease, border-color 0.07s ease;
+  transition: transform 0.07s ease, box-shadow 0.07s ease;
 }
 
-.spa-sn-key.is-up {
-  grid-area: 1 / 2;
+.spa-sn-dkey.is-up {
+  grid-column: 2;
+  grid-row: 1;
 }
 
-.spa-sn-key.is-left {
-  grid-area: 2 / 1;
+.spa-sn-dkey.is-left {
+  grid-column: 1;
+  grid-row: 2;
 }
 
-.spa-sn-key.is-center {
-  grid-area: 2 / 2;
+.spa-sn-dkey.is-center {
+  grid-column: 2;
+  grid-row: 2;
+  justify-self: center;
+  align-self: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
   color: var(--spa-gold);
-  border-color: var(--spa-gold);
-  font-size: 13px;
-}
-
-.spa-sn-key.is-right {
-  grid-area: 2 / 3;
-}
-
-.spa-sn-key.is-down {
-  grid-area: 3 / 2;
-}
-
-.spa-sn-key:active {
-  transform: translateY(1px);
-  background: var(--spa-accent);
-  border-color: var(--spa-accent-border);
-  color: var(--spa-accent-fg);
-  box-shadow: none;
-}
-
-.spa-sn-key:focus-visible {
-  outline: 2px solid var(--spa-gold);
-  outline-offset: 1px;
-}
-
-.spa-sn-side {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.spa-sn-side-btn {
-  display: inline-flex;
-  flex: 1 1 0;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-width: 0;
-  min-height: 38px;
-  padding: 3px 5px;
-  border-radius: 10px;
-  background: var(--spa-surface);
-  border: 2px solid var(--spa-border);
-  color: var(--spa-text);
-  font: inherit;
   font-size: 12px;
-  line-height: 1.1;
-  font-weight: 700;
-  cursor: pointer;
-  touch-action: manipulation;
-  box-shadow: var(--sn-shadow);
-  transition: transform 0.07s ease, background 0.07s ease;
+  box-shadow: 0 3px 0 var(--sn-dkey-shadow);
 }
 
-.spa-sn-side-btn svg {
-  display: block;
-  flex: 0 0 auto;
+.spa-sn-dkey.is-right {
+  grid-column: 3;
+  grid-row: 2;
 }
 
-.spa-sn-side-btn.is-primary {
-  background: var(--spa-accent);
-  border-color: var(--spa-accent-border);
-  color: var(--spa-accent-fg);
-  box-shadow: 0 2px 0 var(--spa-accent-border);
+.spa-sn-dkey.is-down {
+  grid-column: 2;
+  grid-row: 3;
 }
 
-.spa-sn-side-btn:active {
-  transform: translateY(1px);
+.spa-sn-dkey:active {
+  transform: translateY(2px);
   box-shadow: none;
 }
 
-.spa-sn-side-btn:focus-visible {
+.spa-sn-dkey:focus-visible {
   outline: 2px solid var(--spa-gold);
-  outline-offset: 1px;
-}
-
-.spa-sn-side-glyph {
-  font-size: 13px;
-  line-height: 1;
-}
-
-.spa-sn-deck.is-collapsed {
-  min-height: 42px;
-}
-
-.spa-sn-deck.is-collapsed .spa-sn-side {
-  flex-direction: row;
-  gap: 5px;
+  outline-offset: 2px;
 }
 
 /* ------------------------------------------------------------------ tip */
@@ -686,9 +705,9 @@
   gap: 3px;
   width: 100%;
   padding-bottom: 2px;
-  font-size: 9.5px;
-  line-height: 1.3;
   color: var(--spa-muted);
+  font-size: 9px;
+  line-height: 1.3;
   text-align: center;
 }
 
@@ -696,199 +715,243 @@
   color: var(--spa-border);
 }
 
-/* -------------------------------------------------------- light themes */
-/* Classic Grey Cartridge: warm neutral grey, no green screen tint. */
+/* ======================================================== Light DMG skin */
 .spa-root[data-theme="light"] .spa-sn,
 .spa-root.spa-theme-light .spa-sn {
-  --sn-board-bg: #d8d4c7;
-  --sn-field-grid: rgba(58, 55, 46, 0.14);
-  --sn-head-a: #c4f7cb;
-  --sn-head-b: #3f9d5f;
-  --sn-eye: #17351f;
-  --sn-tongue: #c93a4a;
-  --sn-body-a: #54b870;
-  --sn-body-b: #257844;
-  --sn-food-a: #ff9c8f;
-  --sn-food-b: #c93a3f;
-  --sn-leaf: #2f8f4e;
-  --sn-bonus-a: #fff1b8;
-  --sn-bonus-b: #c58b13;
-  --sn-bonus-glow: rgba(197, 139, 19, 0.5);
-  --sn-overlay-bg: rgba(228, 225, 214, 0.86);
-  --sn-armed-bg: rgba(197, 139, 19, 0.12);
-  --sn-armed-border: rgba(197, 139, 19, 0.45);
-  --sn-shadow: 0 2px 0 rgba(73, 75, 69, 0.38);
+  --sn-score-fg: #b22e46;
+  --sn-well-bg: #9ca384;
+  --sn-well-border: #494f3c;
+  --sn-cell-a: #c7ccb0;
+  --sn-cell-b: #bec4a6;
+  --sn-dot: rgba(38, 45, 30, 0.08);
+  --sn-ink: #262d1e;
+  --sn-ink-mid: #3f4833;
+  --sn-head-bg: #1f2518;
+  --sn-head-frame: rgba(199, 204, 176, 0.24);
+  --sn-eye: #c7ccb0;
+  --sn-tongue: #b8293d;
+  --sn-food-a: #e03e52;
+  --sn-food-b: #b22e46;
+  --sn-food-hi: #f5b8c2;
+  --sn-bonus: #9a5b00;
+  --sn-bonus-hi: #fff3cc;
+  --sn-ttl-bg: #2d2416;
+  --sn-ttl-border: #9a5b00;
+  --sn-ttl-fg: #f5d98b;
+  --sn-ribbon-bg: rgba(247, 245, 235, 0.66);
+  --sn-ribbon-border: rgba(73, 79, 60, 0.4);
+  --sn-ribbon-fg: #4b4e45;
+  --sn-overlay-bg: rgba(220, 217, 206, 0.88);
+  --sn-armed-bg: rgba(154, 91, 0, 0.12);
+  --sn-armed-border: rgba(154, 91, 0, 0.5);
+  --sn-armed-fg: #7a4a02;
+  --sn-shadow: 0 2px 0 rgba(73, 75, 69, 0.4);
+  --sn-dpad-bg: #cbc8bc;
+  --sn-dkey-bg: #f1eee5;
+  --sn-dkey-border: #494b45;
+  --sn-dkey-bt: #494b45;
+  --sn-dkey-fg: #20231c;
+  --sn-dkey-shadow: #8e8b80;
 }
 
-.spa-root[data-theme="light"] .spa-sn-field,
-.spa-root.spa-theme-light .spa-sn-field {
-  box-shadow: inset 0 0 18px rgba(73, 75, 69, 0.16);
-}
-
-.spa-root[data-theme="light"] .spa-sn-key,
-.spa-root.spa-theme-light .spa-sn-key {
-  box-shadow: 0 2px 0 rgba(73, 75, 69, 0.46);
-}
-
+/* Auto light follows the exact same DMG palette, but never touches tavern. */
 @media (prefers-color-scheme: light) {
-  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-sn {
-    --sn-board-bg: #d8d4c7;
-    --sn-field-grid: rgba(58, 55, 46, 0.14);
-    --sn-head-a: #c4f7cb;
-    --sn-head-b: #3f9d5f;
-    --sn-eye: #17351f;
-    --sn-tongue: #c93a4a;
-    --sn-body-a: #54b870;
-    --sn-body-b: #257844;
-    --sn-food-a: #ff9c8f;
-    --sn-food-b: #c93a3f;
-    --sn-leaf: #2f8f4e;
-    --sn-bonus-a: #fff1b8;
-    --sn-bonus-b: #c58b13;
-    --sn-bonus-glow: rgba(197, 139, 19, 0.5);
-    --sn-overlay-bg: rgba(228, 225, 214, 0.86);
-    --sn-armed-bg: rgba(197, 139, 19, 0.12);
-    --sn-armed-border: rgba(197, 139, 19, 0.45);
-    --sn-shadow: 0 2px 0 rgba(73, 75, 69, 0.38);
-  }
-
-  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-sn-field {
-    box-shadow: inset 0 0 18px rgba(73, 75, 69, 0.16);
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark):not([data-theme-pref="tavern"]) .spa-sn {
+    --sn-score-fg: #b22e46;
+    --sn-well-bg: #9ca384;
+    --sn-well-border: #494f3c;
+    --sn-cell-a: #c7ccb0;
+    --sn-cell-b: #bec4a6;
+    --sn-dot: rgba(38, 45, 30, 0.08);
+    --sn-ink: #262d1e;
+    --sn-ink-mid: #3f4833;
+    --sn-head-bg: #1f2518;
+    --sn-head-frame: rgba(199, 204, 176, 0.24);
+    --sn-eye: #c7ccb0;
+    --sn-tongue: #b8293d;
+    --sn-food-a: #e03e52;
+    --sn-food-b: #b22e46;
+    --sn-food-hi: #f5b8c2;
+    --sn-bonus: #9a5b00;
+    --sn-bonus-hi: #fff3cc;
+    --sn-ttl-bg: #2d2416;
+    --sn-ttl-border: #9a5b00;
+    --sn-ttl-fg: #f5d98b;
+    --sn-ribbon-bg: rgba(247, 245, 235, 0.66);
+    --sn-ribbon-border: rgba(73, 79, 60, 0.4);
+    --sn-ribbon-fg: #4b4e45;
+    --sn-overlay-bg: rgba(220, 217, 206, 0.88);
+    --sn-armed-bg: rgba(154, 91, 0, 0.12);
+    --sn-armed-border: rgba(154, 91, 0, 0.5);
+    --sn-armed-fg: #7a4a02;
+    --sn-shadow: 0 2px 0 rgba(73, 75, 69, 0.4);
+    --sn-dpad-bg: #cbc8bc;
+    --sn-dkey-bg: #f1eee5;
+    --sn-dkey-border: #494b45;
+    --sn-dkey-bt: #494b45;
+    --sn-dkey-fg: #20231c;
+    --sn-dkey-shadow: #8e8b80;
   }
 }
 
-/* --------------------------------------------------------- tavern themes */
+/* ================================================== Tavern skins (derived) */
+/* Every colour below consumes the live host --spa-* palette; no G3/DMG hex
+ * leaks in. Declared after the auto-light block so it wins in both modes. */
+.spa-root[data-theme-pref="tavern"] .spa-sn {
+  --sn-score-fg: var(--spa-danger, #b8293d);
+  --sn-well-bg: color-mix(in srgb, var(--spa-bg, #131316) 86%, #000);
+  --sn-well-border: var(--spa-border, #8f7358);
+  --sn-cell-a: var(--spa-bg, #131316);
+  --sn-cell-b: var(--spa-surface, #1c1c20);
+  --sn-dot: color-mix(in srgb, var(--spa-gold, #ebd08c) 12%, transparent);
+  --sn-ink: var(--spa-gold, #ebd08c);
+  --sn-ink-mid: color-mix(in srgb, var(--spa-gold, #ebd08c) 64%, var(--spa-bg, #131316));
+  --sn-head-bg: var(--spa-gold, #ebd08c);
+  --sn-head-frame: color-mix(in srgb, var(--spa-bg, #131316) 42%, transparent);
+  --sn-eye: var(--spa-bg, #131316);
+  --sn-tongue: var(--spa-accent, #b8293d);
+  --sn-food-a: var(--spa-accent, #b8293d);
+  --sn-food-b: color-mix(in srgb, var(--spa-accent, #b8293d) 66%, #000);
+  --sn-food-hi: color-mix(in srgb, var(--spa-accent, #b8293d) 30%, #fff);
+  --sn-bonus: var(--spa-gold, #ebd08c);
+  --sn-bonus-hi: color-mix(in srgb, var(--spa-gold, #ebd08c) 42%, #fff);
+  --sn-ttl-bg: var(--spa-bg, #131316);
+  --sn-ttl-border: var(--spa-gold, #ebd08c);
+  --sn-ttl-fg: var(--spa-gold, #ebd08c);
+  --sn-ribbon-bg: color-mix(in srgb, var(--spa-bg, #131316) 76%, transparent);
+  --sn-ribbon-border: color-mix(in srgb, var(--spa-gold, #ebd08c) 42%, transparent);
+  --sn-ribbon-fg: var(--spa-text, #f4efe4);
+  --sn-overlay-bg: color-mix(in srgb, var(--spa-bg, #131316) 86%, transparent);
+  --sn-armed-bg: var(--spa-warn-bg, rgba(229, 185, 92, 0.16));
+  --sn-armed-border: var(--spa-warn-border, rgba(229, 185, 92, 0.58));
+  --sn-armed-fg: var(--spa-warn, #e5b95c);
+  --sn-shadow: var(--spa-shadow-card, 0 2px 0 #09090b);
+  --sn-dpad-bg: var(--spa-dock-bg);
+  --sn-dkey-bg: var(--spa-key-bg);
+  --sn-dkey-border: var(--spa-key-border);
+  --sn-dkey-bt: var(--spa-key-border-top);
+  --sn-dkey-fg: var(--spa-key-fg);
+}
+
 .spa-root[data-theme-pref="tavern"][data-theme="dark"] .spa-sn,
 .spa-root[data-theme-pref="tavern"].spa-theme-dark .spa-sn {
-  --sn-board-bg: #211b1a;
-  --sn-field-grid: rgba(235, 208, 140, 0.13);
-  --sn-head-a: #ffe7a3;
-  --sn-head-b: #d7a53c;
-  --sn-eye: #2b1d09;
-  --sn-tongue: #e2455a;
-  --sn-body-a: #d9b46a;
-  --sn-body-b: #8f6324;
-  --sn-food-a: #ff9a7a;
-  --sn-food-b: #b8293d;
-  --sn-leaf: #e5b95c;
-  --sn-bonus-a: #fff3be;
-  --sn-bonus-b: #d6a02a;
-  --sn-overlay-bg: rgba(24, 18, 17, 0.86);
-  --sn-armed-bg: rgba(229, 185, 92, 0.18);
-  --sn-armed-border: rgba(229, 185, 92, 0.6);
+  --sn-dkey-shadow: #0c0b0e;
 }
 
 .spa-root[data-theme-pref="tavern"][data-theme="light"] .spa-sn,
 .spa-root[data-theme-pref="tavern"].spa-theme-light .spa-sn {
-  --sn-board-bg: #e4dac5;
-  --sn-field-grid: rgba(107, 20, 36, 0.13);
-  --sn-head-a: #f7dda0;
-  --sn-head-b: #a9761d;
-  --sn-body-a: #c69b4d;
-  --sn-body-b: #7d571d;
-  --sn-food-a: #f28b76;
-  --sn-food-b: #a92033;
-  --sn-bonus-a: #fff0b1;
-  --sn-bonus-b: #b78212;
+  --sn-dkey-shadow: #8e8b80;
 }
 
-/* --------------------------------------------------------- small screens */
+@media (prefers-color-scheme: light) {
+  .spa-root[data-theme-pref="tavern"]:not([data-theme="dark"]):not(.spa-theme-dark) .spa-sn {
+    --sn-dkey-shadow: #8e8b80;
+  }
+}
+
+/* ---------------------------------------------------- narrow / short TVs */
 @media (max-width: 380px) {
   .spa-sn {
     max-width: 100%;
     gap: 5px;
   }
 
-  .spa-sn-stage,
-  .spa-sn-deck {
+  .spa-sn-top {
+    gap: 5px;
+  }
+
+  .spa-sn-stage {
     max-width: 306px;
   }
 
-  .spa-sn-dpad {
-    flex-basis: 132px;
-    width: 132px;
-    height: 132px;
-  }
-
-  .spa-sn-deck {
-    min-height: 132px;
-  }
-
   .spa-sn-stat-value {
-    font-size: 13px;
+    font-size: 12px;
   }
 
-  .spa-sn-side-btn {
-    font-size: 11.5px;
+
+  .spa-sn-dpad {
+    grid-template-columns: 68px 52px 68px;
+    grid-template-rows: 38px 38px 38px;
+  }
+
+  .spa-sn-dkey.is-center {
+    width: 38px;
+    height: 38px;
+  }
+
+  .spa-sn-tip {
+    font-size: 8.5px;
   }
 }
 
 @media (max-width: 330px) {
-  .spa-sn-stage,
-  .spa-sn-deck {
-    max-width: 286px;
+  .spa-sn-stage {
+    max-width: 284px;
   }
+
 
   .spa-sn-dpad {
-    flex-basis: 122px;
-    width: 122px;
-    height: 122px;
-    border-radius: 12px;
+    grid-template-columns: 62px 48px 62px;
+    grid-template-rows: 36px 36px 36px;
   }
 
-  .spa-sn-deck {
-    min-height: 122px;
+  .spa-sn-dkey.is-center {
+    width: 36px;
+    height: 36px;
   }
 
-  .spa-sn-mode {
-    padding: 1px 5px;
-    font-size: 9.5px;
-  }
-
-  .spa-sn-side-btn {
-    font-size: 10.5px;
+  .spa-sn-stat {
+    padding: 3px 1px;
   }
 }
 
-@media (max-height: 680px) {
-  .spa-sn-stage,
-  .spa-sn-deck {
-    max-width: 286px;
+/* Short landscape / split-view: shrink the pad, keep every target safe. */
+@media (max-height: 700px) {
+  .spa-sn-stage {
+    max-width: 300px;
+  }
+
+  .spa-sn-dpad-wrap {
+    padding: 7px 10px 8px;
   }
 
   .spa-sn-dpad {
-    flex-basis: 122px;
-    width: 122px;
-    height: 122px;
+    grid-template-columns: 68px 52px 68px;
+    grid-template-rows: 34px 34px 34px;
+    gap: 7px 9px;
   }
 
-  .spa-sn-deck {
-    min-height: 122px;
+  .spa-sn-dkey.is-center {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+@media (max-height: 620px) {
+  .spa-sn-stage {
+    max-width: 272px;
+  }
+
+  .spa-sn-dpad-wrap {
+    padding: 6px 8px 7px;
+  }
+
+  .spa-sn-dpad {
+    grid-template-columns: 60px 46px 60px;
+    grid-template-rows: 32px 32px 32px;
+  }
+
+  .spa-sn-dkey.is-center {
+    width: 32px;
+    height: 32px;
   }
 
   .spa-sn-tip {
-    font-size: 9px;
+    display: none;
   }
 }
 
-@media (max-height: 600px) {
-  .spa-sn-stage,
-  .spa-sn-deck {
-    max-width: 252px;
-  }
-
-  .spa-sn-dpad {
-    flex-basis: 108px;
-    width: 108px;
-    height: 108px;
-  }
-
-  .spa-sn-deck {
-    min-height: 108px;
-  }
-}
-
-/* ------------------------------------------------------------ animation */
+/* ---------------------------------------------------------- animation */
 @keyframes spaSnGain {
   0% {
     opacity: 0;
@@ -900,26 +963,6 @@
   100% {
     opacity: 0;
     transform: translateY(-15px);
-  }
-}
-
-@keyframes spaSnFruit {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.08);
-  }
-}
-
-@keyframes spaSnBonus {
-  0%,
-  100% {
-    transform: scale(1) rotate(0deg);
-  }
-  50% {
-    transform: scale(1.14) rotate(8deg);
   }
 }
 
@@ -947,11 +990,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spa-sn-fruit,
-  .spa-sn-food.is-bonus .spa-sn-fruit,
-  .spa-sn-food.is-expiring .spa-sn-ttl,
   .spa-sn-gain,
-  .spa-sn-overlay-card {
+  .spa-sn-food.is-expiring .spa-sn-ttl,
+  .spa-sn-overlay-card,
+  .spa-sn-dkey,
+  .spa-sn-seg {
     animation: none !important;
+    transition: none !important;
   }
 }

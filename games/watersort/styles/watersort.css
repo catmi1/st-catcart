@@ -133,14 +133,13 @@
 .spa-ws-actions {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 5px;
+  gap: 6px;
 }
 
 .spa-ws-btn {
   width: 100%;
   gap: 3px;
-  padding: 0 4px;
-  font-size: 10px;
+  padding: 0 5px;
 }
 
 .spa-ws-btn > span {
@@ -157,11 +156,10 @@
  * skin. This selector outranks style.css `.spa-btn:hover:not(:disabled)` and
  * the generic key hover so the white label never lands on a grey surface. */
 .spa-root .spa-ws .spa-ws-assist-btn.is-on:hover:not(:disabled) {
-  background: var(--spa-key-on-bg);
-  border-color: var(--spa-key-on-border);
-  border-top-color: var(--spa-key-on-border-top);
-  color: var(--spa-key-on-fg);
-  box-shadow: var(--spa-key-on-shadow);
+  background: var(--spa-accent);
+  border-color: var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+  box-shadow: var(--spa-shadow-accent);
 }
 
 /* ----------------------------------------------------------------- stage */

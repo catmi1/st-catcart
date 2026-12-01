@@ -51,7 +51,6 @@ export function renderHud(state, options = {}) {
     </div>
     <div class="spa-2048-actions spa-dock" role="group" aria-label="2048 操作">
       <button type="button" class="spa-key spa-2048-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始"><span>${resetArmed ? '再点确认' : '重开'}</span></button>
-      <span class="spa-dock-spacer"></span>
       <button type="button" class="spa-key spa-2048-undo" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步"><span>撤回</span></button>
     </div>
   `;

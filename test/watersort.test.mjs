@@ -1268,13 +1268,13 @@ test('watersort.css is scoped, self-contained and ships the final 14-colour matr
   assert.ok(assistHoverBlocks.length >= 1, 'assist hover lock exists');
   assert.match(
     assistHoverBlocks.join('\n'),
-    /background:\s*var\(--spa-key-on-bg\)/,
-    'assist hover keeps the crimson on-key background',
+    /background:\s*var\(--spa-accent\)/,
+    'assist hover keeps the native crimson accent background',
   );
   assert.match(
     assistHoverBlocks.join('\n'),
-    /color:\s*var\(--spa-key-on-fg\)/,
-    'assist hover keeps the white on-key label',
+    /color:\s*var\(--spa-accent-fg\)/,
+    'assist hover keeps the white accent label',
   );
 
   // 2. Reduced motion flattens only unselected bottles; a selected vial keeps
@@ -1515,6 +1515,15 @@ function mountWaterSort(env, initialSave = null, options = {}) {
     backups,
     titles,
     tap: (index) => root.dispatch('click', { target: bottleTarget(index) }),
+    blank: () =>
+      root.dispatch('click', {
+        target: {
+          dataset: {},
+          closest() {
+            return null;
+          },
+        },
+      }),
     click: (act, disabled = false) =>
       root.dispatch('click', { target: actionTarget(act, disabled) }),
     key,
@@ -1649,23 +1658,33 @@ test('controller selects, lifts, pours, rejects invalid targets and undoes', () 
     assert.deepEqual(state.bottles[4], []);
     assert.ok(view.sounds.includes('ws_undo'));
 
-    // Color mismatch keeps the source selected so the player can retry.
+    // A non-pourable open target switches selection in ONE tap, Spider-style:
+    // no shake, no toast and no old-source lock.
     view.tap(3);
     view.tap(1);
-    assert.equal(view.instance.__test.getSelection(), 3);
-    assert.equal(view.instance.__test.getInvalidIndex(), 1);
-    assert.match(view.instance.__test.getHtml(), /is-invalid/);
-    assert.ok(view.sounds.includes('ws_invalid'));
-    assert.deepEqual(view.toasts, [], 'a failed pour is silent and relies on the shake');
+    assert.equal(view.instance.__test.getSelection(), 1, 'selection follows the new bottle');
+    assert.equal(view.instance.__test.getInvalidIndex(), null, 'no invalid shake is kept');
+    assert.doesNotMatch(view.instance.__test.getHtml(), /is-invalid/);
+    assert.deepEqual(view.toasts, [], 'a switch is silent');
     state = view.instance.__test.getState();
     assert.equal(state.moves, 0);
 
-    // A legal retry clears the shake and selection.
+    // The switched source can pour legally into the empty bottle right away.
     view.tap(4);
     state = view.instance.__test.getState();
     assert.equal(state.moves, 1);
     assert.equal(view.instance.__test.getSelection(), null);
     assert.equal(view.instance.__test.getInvalidIndex(), null);
+
+    view.click('undo');
+    // Tapping blank stage/shelf chrome drops the lifted vial immediately.
+    view.tap(0);
+    assert.equal(view.instance.__test.getSelection(), 0);
+    view.blank();
+    assert.equal(view.instance.__test.getSelection(), null);
+    assert.equal(view.instance.__test.getState().moves, 0);
+    assert.equal(view.instance.__test.getInvalidIndex(), null);
+    assert.equal(view.sounds.at(-1), 'tap', 'blank tap gives a soft pickup-down cue');
 
     view.click('undo');
     // Empty bottle as a source is a soft rejection.
@@ -1679,6 +1698,24 @@ test('controller selects, lifts, pours, rejects invalid targets and undoes', () 
     assert.equal(view.instance.__test.getState().moves, beforeMoves);
 
     view.instance.unmount();
+
+    // Tapping a sealed (complete) bottle cancels instead of switching to it.
+    const sealed = mountWaterSort(env, makeState({
+      bottles: [
+        [1, 1, 1, 1],
+        [2, 2, 3, 3],
+        [2, 2, 3, 3],
+        [],
+        [],
+      ],
+    }));
+    sealed.tap(1);
+    assert.equal(sealed.instance.__test.getSelection(), 1);
+    sealed.tap(0);
+    assert.equal(sealed.instance.__test.getSelection(), null, 'sealed bottle clears the pick');
+    assert.equal(sealed.sounds.at(-1), 'tap');
+    assert.equal(sealed.instance.__test.getState().moves, 0);
+    sealed.instance.unmount();
   } finally {
     env.restore();
   }

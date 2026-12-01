@@ -192,7 +192,6 @@ export function renderActions(state, options = {}) {
       <button type="button" class="spa-key spa-sd-action" data-act="hint" ${canEdit ? '' : 'disabled'} aria-label="智能提示"><span>提示</span></button>
       <button type="button" class="spa-key spa-sd-action spa-sd-note-btn${state.noteMode ? ' is-active' : ''}" data-act="note" aria-pressed="${state.noteMode ? 'true' : 'false'}" aria-label="${state.noteMode ? '笔记中，点击回到正常填写' : '开启笔记模式'}" ${canEdit ? '' : 'disabled'}><span>${state.noteMode ? '笔记中' : '笔记'}</span></button>
       <button type="button" class="spa-key spa-sd-action" data-act="erase" ${canEdit ? '' : 'disabled'} aria-label="擦除当前格"><span>擦除</span></button>
-      <span class="spa-dock-spacer"></span>
       <button type="button" class="spa-key spa-sd-action" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回一步"><span>撤回</span></button>
     </div>
   `;

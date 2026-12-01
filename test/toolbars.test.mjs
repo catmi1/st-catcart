@@ -16,7 +16,7 @@ const { renderActions: renderSudokuActions } = await import('../games/sudoku/ui.
 const { renderActions: renderSpiderActions } = await import('../games/spider/ui.js');
 const { renderToolbar: renderWatersortToolbar } = await import('../games/watersort/ui.js');
 const { renderSideButtons: renderTetrisSideButtons } = await import('../games/tetris/ui.js');
-const { renderModeBar: renderSnakeModeBar } = await import('../games/snake/ui.js');
+const { renderDock: renderSnakeDock } = await import('../games/snake/ui.js');
 
 function actOrder(html) {
   return [...html.matchAll(/data-(?:tt-)?act="([^"]+)"/g)].map((match) => match[1]);
@@ -29,61 +29,73 @@ function ruleBodies(css, selector) {
   );
 }
 
-test('style.css ships the 方案 4 dark dock tokens and untouched flat day keys', () => {
+test('style.css ships one transparent full-width dock and native cartridge keys', () => {
   const css = read('style.css');
-  assert.match(css, /--spa-dock-bg:\s*#322f2c/);
-  assert.match(css, /--spa-key-bg:\s*#1e1d22/);
-  assert.match(css, /--spa-key-border:\s*#59524a/);
-  assert.match(css, /--spa-key-border-top:\s*#756c61/);
-  assert.match(css, /--spa-key-fg:\s*#f4efe4/);
-  assert.match(css, /--spa-key-shadow:\s*0 2\.5px 0 #0c0b0e/);
-  assert.match(css, /--spa-key-on-bg:\s*#b8293d/);
-  assert.match(css, /--spa-key-on-shadow:\s*0 2\.5px 0 #1f0509/);
-  assert.match(css, /--spa-key-soft-bg:\s*#452028/);
-  assert.match(css, /--spa-key-warn-bg:\s*#42341a/);
-
-  const baseKey = css.match(/\.spa-root \.spa-dock \.spa-key\s*\{([^}]*)\}/)?.[1] || '';
-  assert.match(baseKey, /height:\s*28px/);
-  assert.match(baseKey, /border-radius:\s*5px/);
-  assert.match(baseKey, /background:\s*var\(--spa-key-bg\)/);
-  assert.match(baseKey, /box-shadow:\s*var\(--spa-key-shadow\)/);
-  assert.match(baseKey, /font-size:\s*10px/);
 
   const dock = css.match(/\n\.spa-dock\s*\{([^}]*)\}/)?.[1] || '';
-  assert.match(dock, /border:\s*2px solid var\(--spa-border\)/);
-  assert.match(dock, /border-radius:\s*8px/);
-  assert.match(dock, /padding:\s*4px 5px 5px/);
-  assert.match(dock, /background:\s*var\(--spa-dock-bg\)/);
-  assert.match(dock, /box-shadow:\s*var\(--spa-shadow-card\)/);
+  assert.match(dock, /display:\s*flex/);
+  assert.match(dock, /align-items:\s*stretch/);
+  assert.match(dock, /gap:\s*6px/);
+  assert.match(dock, /padding:\s*0/);
+  assert.match(dock, /border:\s*0/);
+  assert.match(dock, /background:\s*transparent/);
+  assert.match(dock, /box-shadow:\s*none/);
+  assert.doesNotMatch(dock, /gradient/i);
+  assert.doesNotMatch(css, /\.spa-dock-spacer/, 'the spacer hole is gone');
 
+  const baseKey = css.match(/\.spa-root \.spa-dock \.spa-key\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(baseKey, /flex:\s*1 1 0/);
+  assert.match(baseKey, /min-width:\s*0/);
+  assert.match(baseKey, /height:\s*34px/);
+  assert.match(baseKey, /border:\s*2px solid var\(--spa-border\)/);
+  assert.match(baseKey, /border-radius:\s*8px/);
+  assert.match(baseKey, /background:\s*var\(--spa-surface\)/);
+  assert.match(baseKey, /color:\s*var\(--spa-text\)/);
+  assert.match(baseKey, /box-shadow:\s*var\(--spa-shadow-card\)/);
+  assert.match(baseKey, /font-size:\s*11\.5px/);
+  assert.match(baseKey, /font-weight:\s*800/);
+  assert.doesNotMatch(baseKey, /gradient/i);
+  assert.doesNotMatch(baseKey, /all:\s*initial/);
+
+  const active = css.match(
+    /\.spa-root \.spa-dock \.spa-key\.is-on,\n\.spa-root \.spa-dock \.spa-key\.is-active\s*\{([^}]*)\}/,
+  )?.[1] || '';
+  assert.match(active, /background:\s*var\(--spa-accent\)/);
+  assert.match(active, /border-color:\s*var\(--spa-accent-border\)/);
+  assert.match(active, /color:\s*var\(--spa-accent-fg\)/);
+  assert.match(active, /box-shadow:\s*var\(--spa-shadow-accent\)/);
+
+  // Hover may brighten a resting key, but never repaint the crimson active face.
+  const activeHover = css.match(
+    /\.spa-root \.spa-dock \.spa-key\.is-on:hover:not\(:disabled\),\n\.spa-root \.spa-dock \.spa-key\.is-active:hover:not\(:disabled\)\s*\{([^}]*)\}/,
+  )?.[1] || '';
+  assert.match(activeHover, /background:\s*var\(--spa-accent\)/);
+  assert.match(activeHover, /color:\s*var\(--spa-accent-fg\)/);
+
+  const soft = ruleBodies(css, '.spa-root .spa-dock .spa-key.is-soft').join('\n');
+  assert.match(soft, /background:\s*var\(--spa-key-soft-bg\)/);
+  assert.match(soft, /border-color:\s*var\(--spa-key-soft-border\)/);
+  assert.match(soft, /color:\s*var\(--spa-key-soft-fg\)/);
+
+  const armed = css.match(
+    /\.spa-root \.spa-dock \.spa-key\.is-warn,\n\.spa-root \.spa-dock \.spa-key\.is-armed\s*\{([^}]*)\}/,
+  )?.[1] || '';
+  assert.match(armed, /background:\s*var\(--spa-warn-bg\)/);
+  assert.match(armed, /border-color:\s*var\(--spa-warn-border\)/);
+  assert.match(armed, /color:\s*var\(--spa-warn\)/);
+
+  // Four skins supply the native surfaces the keys consume.
   const light = css.match(/\.spa-root\[data-theme="light"\],[\s\S]*?\n\}/)?.[0] || '';
-  assert.match(light, /--spa-dock-bg:\s*var\(--spa-surface\)/);
-  assert.match(light, /--spa-key-bg:\s*var\(--spa-surface-2\)/);
-  assert.match(light, /--spa-key-border:\s*var\(--spa-border-muted\)/);
-  assert.match(light, /--spa-key-fg:\s*var\(--spa-text\)/);
-  assert.match(light, /--spa-key-shadow:\s*0 1px 0 var\(--spa-border-muted\)/);
-  assert.match(light, /--spa-key-on-bg:\s*var\(--spa-accent\)/);
-  assert.match(light, /--spa-key-warn-bg:\s*var\(--spa-warn-bg\)/);
+  assert.match(light, /--spa-surface:\s*#ece9df/);
+  assert.match(light, /--spa-border:\s*#494b45/);
+  assert.match(light, /--spa-text:\s*#20231c/);
   assert.ok(
-    (css.match(/--spa-dock-bg:\s*var\(--spa-surface\)/g) || []).length >= 3,
-    'explicit light, auto light and tavern light all keep the day dock mapping',
+    (css.match(/--spa-surface:\s*#1c1c20/g) || []).length >= 1,
+    'dark G3 keeps the charcoal HUD surface',
   );
-
-  // Flat cartridge hardware: no gradients anywhere in the dock/key system.
-  const keyRules = [
-    ...css.matchAll(/\.spa-root \.spa-dock \.spa-key[^{]*\{([^}]*)\}/g),
-  ].map((match) => match[1]).join('\n');
-  assert.doesNotMatch(dock + keyRules, /gradient/i);
-  assert.doesNotMatch(dock + keyRules, /all:\s*initial/);
-
-  // Tavern keeps consuming the live host palette via color-mix, not fixed hex.
-  const tavern = css.match(/\.spa-root\[data-theme-pref="tavern"\]\s*\{([^}]*)\}/)?.[1] || '';
-  assert.match(tavern, /--spa-dock-bg:\s*color-mix\(/);
-  assert.match(tavern, /--spa-key-bg:\s*var\(--spa-bg\)/);
-  assert.match(tavern, /--spa-key-shadow:\s*0 2\.5px 0 color-mix\(/);
 });
 
-test('every game toolbar is a shared dock with reset keys left and undo last', async () => {
+test('every game toolbar is one flush row with reset keys left and undo last', async () => {
   const h2048 = render2048Hud(
     { score: 0, bestScore: 0, moves: 0, undoStack: [] },
     { lastGain: 0, resetArmed: false },
@@ -95,15 +107,15 @@ test('every game toolbar is a shared dock with reset keys left and undo last', a
     { status: 'ready', mode: 'dig', difficulty: 'beginner' },
     { resetArmed: false, difficultyArmed: null },
   );
+  assert.match(ms, /class="spa-ms-difficulties spa-dock"/);
   assert.match(ms, /class="spa-ms-actions spa-dock"/);
   const msActs = actOrder(ms);
-  assert.equal(msActs[0], 'reset');
-  assert.deepEqual(msActs.slice(1), [
+  assert.deepEqual(msActs.slice(0, 6), [
     'difficulty', 'difficulty', 'difficulty', 'difficulty', 'difficulty', 'difficulty',
-    'mode', 'mode',
   ]);
-  assert.ok(ms.indexOf('data-act="reset"') < ms.indexOf('data-act="difficulty"'));
-  assert.ok(ms.indexOf('data-act="difficulty"') < ms.indexOf('data-act="mode"'));
+  assert.deepEqual(msActs.slice(6), ['reset', 'mode', 'mode']);
+  assert.ok(ms.indexOf('spa-ms-difficulties') < ms.indexOf('spa-ms-actions'));
+  assert.ok(ms.indexOf('data-act="reset"') < ms.indexOf('data-act="mode"'));
 
   const fc = renderFreecellActions({ status: 'playing', undoStack: [], mode: 'smart' });
   assert.match(fc, /class="spa-fc-actions spa-dock"/);
@@ -131,24 +143,51 @@ test('every game toolbar is a shared dock with reset keys left and undo last', a
   assert.match(tt, /class="spa-tt-sys-row spa-dock"/);
   assert.deepEqual(actOrder(tt), ['pause', 'new']);
 
-  const sn = renderSnakeModeBar({ status: 'ready', mode: 'classic', queue: [] }, {});
-  assert.match(sn, /class="spa-sn-modes spa-dock"/);
-  assert.ok(sn.indexOf('data-mode="classic"') < sn.indexOf('data-mode="wrap"'));
+  const sn = renderSnakeDock(
+    { status: 'ready', mode: 'classic', queue: [], dpadCollapsed: false },
+    {},
+  );
+  assert.match(sn, /class="spa-sn-dock spa-dock"/);
+  assert.equal(
+    (sn.match(/data-mode=/g) || []).length,
+    1,
+    'the boundary switch is ONE key, not a two-button mode bar',
+  );
+  assert.match(sn, /data-mode="wrap"/, 'the single key targets the other mode');
+  assert.match(sn, /spa-sn-mode-key is-soft/);
+  assert.deepEqual(actOrder(sn), ['restart', 'toggle-dpad', 'start']);
+
+  const snPlaying = renderSnakeDock(
+    { status: 'playing', mode: 'wrap', queue: [], dpadCollapsed: true },
+    {},
+  );
+  assert.match(snPlaying, /class="spa-key spa-sn-dock-key spa-sn-mode-key is-on"/);
+  assert.match(snPlaying, /data-act="toggle-dpad" aria-pressed="true"/);
+  assert.match(snPlaying, /data-act="pause"/);
+  assert.deepEqual(actOrder(snPlaying), ['restart', 'toggle-dpad', 'pause']);
+
+  for (const html of [h2048, ms, fc, sd, sp, ws, tt, sn, snPlaying]) {
+    assert.doesNotMatch(html, /spa-dock-spacer/, 'no toolbar may reintroduce a spacer hole');
+  }
 });
 
-test('each game stylesheet hands button chrome to the shared micro keys', () => {
+test('each game stylesheet owns an equal full-width row without a tray', () => {
   const cases = [
-    ['games/2048/styles/2048.css', /\.spa-2048-actions\s*\{[^}]*display:\s*flex/],
-    ['games/minesweeper/styles/minesweeper.css', /\.spa-ms-actions\s*\{[^}]*display:\s*flex/],
-    ['games/freecell/styles/freecell.css', /\.spa-fc-actions\s*\{[^}]*display:\s*flex/],
-    ['games/sudoku/styles/sudoku.css', /\.spa-sd-actions\s*\{[^}]*display:\s*flex/],
-    ['games/spider/styles/spider.css', /\.spa-sp-actions\s*\{[^}]*display:\s*flex/],
-    ['games/watersort/styles/watersort.css', /\.spa-ws-actions\s*\{[^}]*display:\s*grid/],
-    ['games/snake/styles/snake.css', /\.spa-sn-modes\s*\{[^}]*display:\s*inline-flex/],
+    ['games/2048/styles/2048.css', /\.spa-2048-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(2[^}]*gap:\s*8px/],
+    ['games/minesweeper/styles/minesweeper.css', /\.spa-ms-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(3[^}]*gap:\s*6px/],
+    ['games/minesweeper/styles/minesweeper.css', /\.spa-ms-difficulties\s*\{[^}]*display:\s*grid;[^}]*repeat\(6[^}]*gap:\s*4px/],
+    ['games/freecell/styles/freecell.css', /\.spa-fc-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(4[^}]*gap:\s*6px/],
+    ['games/sudoku/styles/sudoku.css', /\.spa-sd-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(5[^}]*gap:\s*5px/],
+    ['games/spider/styles/spider.css', /\.spa-sp-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(6[^}]*gap:\s*4px/],
+    ['games/watersort/styles/watersort.css', /\.spa-ws-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(4[^}]*gap:\s*6px/],
+    ['games/snake/styles/snake.css', /\.spa-sn-dock\s*\{[^}]*display:\s*grid;[^}]*repeat\(4[^}]*gap:\s*6px/],
+    ['games/tetris/styles/tetris.css', /\.spa-tt-sys-row\s*\{[^}]*display:\s*grid;[^}]*repeat\(2/],
   ];
   for (const [file, pattern] of cases) {
     assert.match(read(file), pattern, file);
   }
+  // The one-off red 智能 label is gone so FreeCell and Spider share one face.
+  assert.doesNotMatch(read('games/freecell/styles/freecell.css'), /\.spa-fc-mode-btn/);
   // No game re-declares the old 36px vertical icon frames for these keys.
   assert.doesNotMatch(read('games/spider/styles/spider.css'), /\.spa-sp-btn svg/);
   assert.doesNotMatch(read('games/2048/styles/2048.css'), /\.spa-2048-actions \.spa-btn/);
@@ -184,7 +223,7 @@ test('Mahjong joins 方案 4 only in dark mode, leaving the day cartridge alone'
   assert.match(css, /\.spa-mj-mini-btn\s*\{[^}]*background:\s*var\(--spa-surface-2\)/);
 });
 
-test('Minesweeper renders one difficulty key row, inside the dock', () => {
+test('Minesweeper renders six equal difficulty keys over three equal action keys', () => {
   const html = renderMinesweeperMarkup(
     createInitialMinesweeperState({ difficulty: 'beginner', seed: 1 }),
     { resetArmed: false, difficultyArmed: null },
@@ -195,19 +234,27 @@ test('Minesweeper renders one difficulty key row, inside the dock', () => {
     'only one beginner difficulty key exists in the whole panel',
   );
   assert.equal(
-    (html.match(/class="spa-ms-difficulties"/g) || []).length,
+    (html.match(/class="spa-ms-difficulties spa-dock"/g) || []).length,
     1,
-    'only one difficulty group exists',
+    'one six-key difficulty dock row exists',
   );
-  const dock = html.indexOf('class="spa-ms-actions spa-dock"');
+  assert.equal(
+    (html.match(/class="spa-ms-actions spa-dock"/g) || []).length,
+    1,
+    'one three-key operation dock row exists',
+  );
+  const diff = html.indexOf('class="spa-ms-difficulties spa-dock"');
+  const actions = html.indexOf('class="spa-ms-actions spa-dock"');
   const pill = html.indexOf('data-difficulty="beginner"');
-  const mode = html.indexOf('class="spa-ms-mode"');
-  assert.ok(dock >= 0, 'shared dock exists');
-  assert.ok(pill > dock, 'difficulty key lives inside the dock, not above the HUD');
-  assert.ok(pill < mode, 'difficulty row stays between reset and mode keys');
+  const reset = html.indexOf('data-act="reset"');
+  const dig = html.indexOf('data-act="mode" data-mode="dig"');
+  const flag = html.indexOf('data-act="mode" data-mode="flag"');
+  assert.ok(diff >= 0 && actions > diff, 'difficulty row sits above the operation row');
+  assert.ok(pill > diff && pill < actions, 'all six difficulty keys stay on the upper row');
+  assert.ok(reset > actions && dig > reset && flag > dig, 'reset | dig | flag fill the lower row');
 });
 
-test('narrow game dock keys outrank the shared base key without :where()', () => {
+test('game keys outrank the shared base key without :where()', () => {
   const cases = [
     {
       file: 'games/spider/styles/spider.css',
@@ -215,24 +262,24 @@ test('narrow game dock keys outrank the shared base key without :where()', () =>
       bodies: [/padding:\s*0 4px/, /padding:\s*0 2px/, /font-size:\s*9\.5px/],
     },
     {
+      file: 'games/spider/styles/spider.css',
+      selector: '.spa-root .spa-dock .spa-sp-btn',
+      bodies: [/height:\s*32px/, /padding:\s*0 3px/, /font-size:\s*10\.5px/],
+    },
+    {
       file: 'games/tetris/styles/tetris.css',
       selector: '.spa-root .spa-dock .spa-tt-sys-btn',
-      bodies: [/padding:\s*0 4px/, /font-size:\s*9\.5px/],
+      bodies: [/height:\s*30px/, /padding:\s*0 3px/, /font-size:\s*9\.5px/],
     },
     {
       file: 'games/sudoku/styles/sudoku.css',
       selector: '.spa-root .spa-dock .spa-sd-action',
-      bodies: [/padding:\s*0 7px/, /min-height:\s*31px/, /font-size:\s*10\.5px/],
+      bodies: [/padding:\s*0 5px/],
     },
     {
       file: 'games/minesweeper/styles/minesweeper.css',
       selector: '.spa-root .spa-dock .spa-ms-diff',
-      bodies: [/padding:\s*0 4px/, /font-size:\s*9\.5px/],
-    },
-    {
-      file: 'games/freecell/styles/freecell.css',
-      selector: '.spa-root .spa-dock .spa-fc-mode-btn',
-      bodies: [/color:\s*var\(--spa-accent\)/],
+      bodies: [/height:\s*30px/, /padding:\s*0 2px/, /font-size:\s*10\.5px/],
     },
   ];
 

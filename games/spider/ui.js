@@ -251,7 +251,6 @@ export function renderActions(state, options = {}) {
       <button type="button" class="spa-key spa-sp-btn${newArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新牌局"><span>${newArmed ? '确认?' : '新局'}</span></button>
       <button type="button" class="spa-key spa-sp-btn${replayArmed ? ' is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局"><span>${replayArmed ? '确认?' : '重玩'}</span></button>
       <button type="button" class="spa-key spa-sp-btn spa-sp-landscape-btn${landscape ? ' is-on' : ''}" data-act="landscape" aria-label="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}" aria-pressed="${landscape ? 'true' : 'false'}" title="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}"><span>${landscape ? '竖屏' : '横屏'}</span></button>
-      <span class="spa-dock-spacer"></span>
       <button type="button" class="spa-key spa-sp-btn spa-sp-mode-btn" data-act="interaction" aria-label="切换智能或点选模式" aria-pressed="${state.interaction === 'smart' ? 'true' : 'false'}"><span>${state.interaction === 'smart' ? '智能' : '点选'}</span></button>
       <button type="button" class="spa-key spa-sp-btn" data-act="hint" aria-label="提示最佳可走步"><span>提示</span></button>
       <button type="button" class="spa-key spa-sp-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回上一步"><span>撤回</span></button>

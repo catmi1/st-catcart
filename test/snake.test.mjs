@@ -32,10 +32,14 @@ import {
 import { snakeGame } from '../games/snake/index.js';
 import {
   MODE_HINTS,
+  MODE_KEY_LABELS,
   MODE_LABELS,
   modeHint,
+  modeKeyLabel,
   modeLabel,
+  nextMode,
   renderBoard,
+  renderDock,
   renderDpad,
   renderFood,
   renderMarkup,
@@ -880,9 +884,14 @@ test('events and final states survive assertPureJson end-to-end', () => {
 
 test('UI labels, helpers and orientation mapping are stable', () => {
   assert.deepEqual(MODE_LABELS, { classic: '经典撞墙', wrap: '穿墙无尽' });
+  assert.deepEqual(MODE_KEY_LABELS, { classic: '撞墙', wrap: '穿墙' });
   assert.equal(modeLabel('classic'), '经典撞墙');
   assert.equal(modeLabel('wrap'), '穿墙无尽');
   assert.equal(modeLabel('other'), '经典撞墙');
+  assert.equal(modeKeyLabel('classic'), '撞墙');
+  assert.equal(modeKeyLabel('wrap'), '穿墙');
+  assert.equal(nextMode('classic'), 'wrap');
+  assert.equal(nextMode('wrap'), 'classic');
   assert.equal(modeHint('wrap'), MODE_HINTS.wrap);
   assert.equal(statusLabel('ready'), '待出发');
   assert.equal(statusLabel('playing'), '进行中');
@@ -893,18 +902,21 @@ test('UI labels, helpers and orientation mapping are stable', () => {
   assert.equal(speedLabel('bad'), '0ms');
 });
 
-test('ready markup renders HUD, mode switch, 17x17 board, D-pad and overlay', () => {
+test('ready markup renders the 4-cell HUD, one mode key, LCD board, D-pad and overlay', () => {
   const state = createInitialSnakeState({ seed: 30, mode: 'classic' });
   const html = renderMarkup(state);
   assert.match(html, /spa-sn-hud/);
   assert.match(html, /data-role="score"/);
+  assert.match(html, /data-role="best"/);
+  assert.match(html, /data-role="length"/);
+  assert.match(html, /data-role="speed"/);
   assert.match(html, />0</);
-  assert.match(html, /经典撞墙/);
-  assert.match(html, /穿墙无尽/);
   assert.match(html, /spa-sn-board/);
   assert.match(html, /--sn-size:17/);
   assert.equal((html.match(/class="spa-sn-seg/g) || []).length, 3);
   assert.match(html, /spa-sn-food is-normal/);
+  assert.equal((html.match(/spa-sn-petal/g) || []).length, 4, 'food is a 4-petal pixel cross');
+  assert.match(html, /spa-sn-food-pip/);
   assert.match(html, /data-overlay="ready"/);
   assert.match(html, /开始游戏/);
   assert.match(html, /data-dir="up"/);
@@ -914,6 +926,43 @@ test('ready markup renders HUD, mode switch, 17x17 board, D-pad and overlay', ()
   assert.match(html, /data-act="start"/);
   assert.match(html, /盘内滑动 18px/);
   assert.doesNotMatch(html, /undefined|NaN|\[object Object\]/);
+  // The old fruit/leaf artwork and the second-row rails are fully retired.
+  assert.doesNotMatch(html, /spa-sn-fruit|spa-sn-leaf|spa-sn-modebar|spa-sn-deck|spa-sn-side/);
+});
+
+test('one unified dock holds reset, a single boundary toggle, fold and run', () => {
+  const classic = renderDock(
+    { status: 'ready', mode: 'classic', queue: [], dpadCollapsed: false },
+    {},
+  );
+  assert.match(classic, /class="spa-sn-dock spa-dock"/);
+  assert.equal((classic.match(/data-mode=/g) || []).length, 1, 'exactly ONE boundary key');
+  assert.match(classic, /data-mode="wrap"/, 'the key always targets the other mode');
+  assert.match(classic, />撞墙</);
+  assert.match(classic, /spa-sn-mode-key is-soft/, 'classic walls read soft');
+  assert.doesNotMatch(classic, /spa-sn-mode-key[^"]*is-on/);
+  assert.doesNotMatch(classic, /spa-dock-spacer/);
+  assert.equal(
+    (classic.match(/class="spa-key spa-sn-dock-key/g) || []).length,
+    4,
+    'one single-row 4-key dock',
+  );
+  assert.ok(classic.indexOf('data-act="restart"') < classic.indexOf('data-mode="wrap"'));
+  assert.ok(classic.indexOf('data-mode="wrap"') < classic.indexOf('data-act="toggle-dpad"'));
+  assert.ok(classic.indexOf('data-act="toggle-dpad"') < classic.indexOf('data-act="start"'));
+  assert.doesNotMatch(classic, /再点一次/);
+
+  const wrap = renderDock(
+    { status: 'playing', mode: 'wrap', queue: [], dpadCollapsed: true },
+    { modeArmed: 'classic' },
+  );
+  assert.equal((wrap.match(/data-mode=/g) || []).length, 1);
+  assert.match(wrap, /data-mode="classic"/);
+  assert.match(wrap, />穿墙</);
+  assert.match(wrap, /spa-sn-mode-key is-on/, 'wrap mode glows as the active key');
+  assert.match(wrap, /data-act="toggle-dpad" aria-pressed="true"/);
+  assert.match(wrap, /data-act="pause"/);
+  assert.match(wrap, /再点一次切换为撞墙并新开一局/);
 });
 
 test('head facing follows the first buffered turn and tail gets its own class', () => {
@@ -924,20 +973,49 @@ test('head facing follows the first buffered turn and tail gets its own class', 
   assert.match(html, /is-head is-dir-up/);
   assert.match(html, /is-tail/);
   assert.match(html, /data-role="head"/);
-  assert.match(html, /spa-sn-eye/);
+  assert.equal((html.match(/spa-sn-eye/g) || []).length, 2, 'two square pixel eyes');
+  assert.equal((html.match(/spa-sn-tongue/g) || []).length, 1, 'one protruding tongue');
+  const headOpen = html.indexOf('data-role="head"');
+  const headClose = html.indexOf('</div>', html.indexOf('spa-sn-face'));
+  assert.ok(headOpen >= 0 && headClose > headOpen, 'tongue belongs to the head element');
 });
 
-test('food markup distinguishes normal, golden and expiring fruit', () => {
+test('the tongue keeps pointing along every travel direction', () => {
+  for (const dir of ['up', 'down', 'left', 'right']) {
+    const state = withSnake(
+      [
+        [5, 5],
+        [4, 5],
+        [3, 5],
+      ],
+      { dir, queue: [] },
+    );
+    const html = renderBoard(state);
+    assert.match(html, new RegExp(`is-head is-dir-${dir}`), dir);
+    assert.equal((html.match(/spa-sn-tongue/g) || []).length, 1, dir);
+    assert.equal((html.match(/spa-sn-eye/g) || []).length, 2, dir);
+  }
+});
+
+test('food markup is a pixel cross and the golden fruit carries its TTL chip', () => {
   const normal = renderFood(foodAt(2, 3, 'normal'));
   assert.match(normal, /is-normal/);
+  assert.match(normal, /data-kind="normal"/);
   assert.match(normal, /data-ttl="0"/);
+  assert.equal((normal.match(/spa-sn-petal/g) || []).length, 4);
+  assert.match(normal, /spa-sn-food-pip/);
   assert.doesNotMatch(normal, /spa-sn-ttl/);
+  assert.doesNotMatch(normal, /spa-sn-fruit|spa-sn-leaf/);
+  assert.match(normal, /aria-label="果子，价值 10 分"/);
 
   const bonus = renderFood(foodAt(4, 5, 'bonus', 8));
   assert.match(bonus, /is-bonus/);
+  assert.match(bonus, /data-kind="bonus"/);
   assert.match(bonus, /data-ttl="8"/);
   assert.match(bonus, /spa-sn-ttl/);
   assert.match(bonus, />8</);
+  assert.equal((bonus.match(/spa-sn-petal/g) || []).length, 4);
+  assert.doesNotMatch(bonus, /spa-sn-fruit|spa-sn-leaf/);
 
   const expiring = renderFood(foodAt(4, 5, 'bonus', 2));
   assert.match(expiring, /is-expiring/);
@@ -965,6 +1043,7 @@ test('overlays cover ready, paused, lost and won states with useful actions', ()
   assert.match(won, /data-overlay="won"/);
   assert.match(won, /完美通关/);
   assert.match(won, /17×17/);
+  assert.match(won, /data-act="restart"/);
   assert.equal(renderOverlay(playingState()), '');
 });
 
@@ -978,19 +1057,32 @@ test('queue pips, score flash and collapsed D-pad reflect transient state', () =
 
   state = { ...state, dpadCollapsed: true };
   html = renderMarkup(state, { modeArmed: 'wrap' });
-  assert.match(html, /spa-sn-deck is-collapsed/);
-  assert.match(html, /spa-sn-dpad is-collapsed/);
-  assert.match(html, /再点一次「穿墙无尽」/);
+  assert.match(html, /spa-sn-dpad-wrap is-collapsed/);
+  assert.match(html, /再点一次切换为穿墙并新开一局/);
   assert.doesNotMatch(html, /data-dir=/);
-  assert.equal(renderDpad(state), '<div class="spa-sn-dpad is-collapsed" aria-hidden="true"></div>');
+  assert.equal(
+    renderDpad(state),
+    '<div class="spa-sn-dpad-wrap is-collapsed" aria-hidden="true"></div>',
+  );
 });
 
-test('style sheet is fully scoped, themed and touch-sized for 360px portrait', () => {
+test('wrap mode switches the board frame to dashed and marks the mode', () => {
+  const classic = renderBoard(createInitialSnakeState({ seed: 41, mode: 'classic' }));
+  assert.doesNotMatch(classic, /spa-sn-board is-wrap/);
+  assert.match(classic, /data-mode="classic"/);
+
+  const wrap = renderBoard(createInitialSnakeState({ seed: 41, mode: 'wrap' }));
+  assert.match(wrap, /spa-sn-board is-wrap/);
+  assert.match(wrap, /data-mode="wrap"/);
+  assert.match(wrap, /穿墙模式/);
+});
+
+test('style sheet is scoped, four-skin, dot-matrix and touch-sized for 360px', () => {
   const css = fs.readFileSync(
     new URL('../games/snake/styles/snake.css', import.meta.url),
     'utf8',
   );
-  assert.ok(css.length > 6000);
+  assert.ok(css.length > 12000);
   assert.doesNotMatch(css, /@import|url\(/i);
 
   const selectorLines = css.split('\n').filter((line) => {
@@ -1009,22 +1101,84 @@ test('style sheet is fully scoped, themed and touch-sized for 360px portrait', (
     /(^|\n)\s*(?:html|body|:root|\*|button|input|textarea|select|a|div|span)\s*[,{]/,
   );
 
-  assert.match(css, /--sn-head-a/);
+  // Dark G3 dot-matrix tokens.
+  assert.match(css, /--sn-cell-a:\s*#15151a/);
+  assert.match(css, /--sn-cell-b:\s*#1a1a21/);
+  assert.match(css, /--sn-ink:\s*#ebd08c/);
+  assert.match(css, /--sn-ink-mid:\s*#bfa05a/);
+  assert.match(css, /--sn-head-bg:\s*#f7e4b2/);
+  assert.match(css, /--sn-eye:\s*#18140e/);
+  assert.match(css, /--sn-tongue:\s*#e63e54/);
+  assert.match(css, /--sn-food-a:\s*#e03e52/);
+  assert.match(css, /--sn-food-b:\s*#b22e46/);
+  assert.match(css, /--sn-food-hi:\s*#ffadb7/);
+  assert.match(css, /--sn-bonus:\s*#f2c75c/);
+
+  // Light DMG olive LCD tokens.
+  assert.match(css, /--sn-well-bg:\s*#9ca384/);
+  assert.match(css, /--sn-well-border:\s*#494f3c/);
+  assert.match(css, /--sn-cell-a:\s*#c7ccb0/);
+  assert.match(css, /--sn-cell-b:\s*#bec4a6/);
+  assert.match(css, /--sn-head-bg:\s*#1f2518/);
+  assert.match(css, /--sn-tongue:\s*#b8293d/);
+  assert.match(css, /--sn-dkey-bg:\s*#f1eee5/);
+  assert.match(css, /--sn-dkey-shadow:\s*#8e8b80/);
+
+  // 17x17 LCD stage, pixel snake, tongue and food.
   assert.match(css, /\.spa-sn-board/);
+  assert.match(css, /\.spa-sn-board\.is-wrap\s*\{[^}]*border-style:\s*dashed/);
   assert.match(css, /\.spa-sn-field/);
   assert.match(css, /grid-template-columns: repeat\(var\(--sn-size/);
+  assert.match(css, /conic-gradient\(/);
   assert.match(css, /aspect-ratio: 1 \/ 1/);
   assert.match(css, /touch-action: none/);
-  assert.match(css, /\.spa-sn-dpad/);
-  assert.match(css, /\.spa-sn-key\.is-up/);
-  assert.match(css, /\.spa-sn-overlay/);
-  assert.match(css, /\.spa-sn-food\.is-bonus/);
+  assert.match(css, /\.spa-sn-seg\.is-body::before/);
+  assert.match(css, /\.spa-sn-seg\.is-tail/);
+  assert.match(css, /\.spa-sn-seg\.is-dir-up \.spa-sn-face\s*\{[^}]*rotate\(270deg\)/);
+  assert.match(css, /\.spa-sn-seg\.is-dir-left \.spa-sn-face\s*\{[^}]*rotate\(180deg\)/);
+  assert.match(css, /\.spa-sn-tongue\s*\{[^}]*right:\s*-10%/);
+  assert.match(css, /\.spa-sn-petal\.is-top/);
+  assert.match(css, /\.spa-sn-food\.is-bonus \.spa-sn-food-core::before\s*\{[^}]*dashed/);
+  assert.match(css, /\.spa-sn-ttl\s*\{/);
+
+  // One shared dock + Option 4 wide-spaced anti-mistap D-pad.
+  assert.match(css, /\.spa-sn-dock\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(4/);
+  assert.doesNotMatch(css, /\.spa-sn-dock-spacer/);
+  assert.match(css, /\.spa-sn-ribbon\s*\{[^}]*position:\s*absolute/);
+  assert.match(css, /grid-template-columns:\s*74px 58px 74px/);
+  assert.match(css, /grid-template-rows:\s*40px 40px 40px/);
+  assert.match(css, /gap:\s*8px 10px/);
+  assert.match(css, /box-shadow:\s*0 3\.5px 0 var\(--sn-dkey-shadow\)/);
+  assert.match(css, /\.spa-sn-dkey\.is-center/);
+  assert.doesNotMatch(css, /spa-sn-modebar|spa-sn-deck\b|spa-sn-side\b|spa-sn-key\b/);
+
+  // Four complete skins: explicit light, auto light (never tavern), tavern.
   assert.match(css, /data-theme="light"/);
   assert.match(css, /spa-theme-light/);
-  assert.match(css, /data-theme-pref="tavern"/);
+  assert.match(
+    css,
+    /\.spa-root:not\(\[data-theme="dark"\]\):not\(\.spa-theme-dark\):not\(\[data-theme-pref="tavern"\]\) \.spa-sn/,
+  );
+  assert.match(css, /\.spa-root\[data-theme-pref="tavern"\] \.spa-sn/);
+  assert.match(
+    css,
+    /\.spa-root\[data-theme-pref="tavern"\]\[data-theme="dark"\] \.spa-sn/,
+  );
+  assert.match(
+    css,
+    /\.spa-root\[data-theme-pref="tavern"\]\[data-theme="light"\] \.spa-sn/,
+  );
+  assert.match(css, /color-mix\(in srgb, var\(--spa-gold/);
+
+  // Victory card is gold, never fluorescent green.
+  assert.match(css, /\.spa-sn-overlay\.is-won \.spa-sn-overlay-title\s*\{[^}]*var\(--spa-gold\)/);
+  assert.match(css, /\.spa-sn-overlay-btns \.spa-btn-primary\s*\{[^}]*var\(--spa-accent\)/);
+  assert.doesNotMatch(css, /spa-good/);
+
   assert.match(css, /@media \(max-width: 380px\)/);
   assert.match(css, /@media \(max-width: 330px\)/);
-  assert.match(css, /@media \(max-height: 680px\)/);
+  assert.match(css, /@media \(max-height: 700px\)/);
+  assert.match(css, /@media \(max-height: 620px\)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
   assert.match(css, /@keyframes spaSn/);
 });
@@ -1385,7 +1539,8 @@ test('controller loads a valid ready save without rewriting it', () => {
     const state = view.instance.__test.getState();
     assert.equal(state.mode, 'wrap');
     assert.equal(state.bestScore, 88);
-    assert.match(view.instance.__test.getHtml(), /穿墙无尽/);
+    assert.match(view.instance.__test.getHtml(), /spa-sn-mode-key is-on/);
+    assert.match(view.instance.__test.getHtml(), /data-mode="classic"/);
     view.instance.unmount();
   } finally {
     env.restore();
@@ -1882,7 +2037,7 @@ test('mode switch confirms mid-run and restarts with the new mode while keeping 
     assert.equal(view.instance.__test.isModeArmed(), 'wrap');
     assert.equal(view.instance.__test.getState().mode, 'classic');
     assert.equal(view.instance.__test.getState().status, 'playing');
-    assert.match(view.instance.__test.getHtml(), /再点一次「穿墙无尽」/);
+    assert.match(view.instance.__test.getHtml(), /再点一次切换为穿墙并新开一局/);
     assert.ok(view.toasts.at(-1).message.includes('再点一次'));
 
     view.click({ mode: 'wrap' });
@@ -1900,19 +2055,41 @@ test('mode switch confirms mid-run and restarts with the new mode while keeping 
   }
 });
 
-test('mode switch from the ready card is immediate and same-mode clicks are a no-op', () => {
+test('the single boundary key toggles both ways instantly while ready or ended', () => {
   const env = createFakeDomEnv();
   try {
     const view = mountSnake(env);
     view.click({ mode: 'wrap' });
-    assert.equal(view.instance.__test.getState().mode, 'wrap');
-    assert.equal(view.instance.__test.getState().status, 'ready');
-    const writeCount = view.writes.length;
-    const toastCount = view.toasts.length;
-    view.click({ mode: 'wrap' });
-    assert.equal(view.writes.length, writeCount, 'same mode should not write a new run');
-    assert.equal(view.toasts.length, toastCount, 'same-mode taps stay silent');
+    let state = view.instance.__test.getState();
+    assert.equal(state.mode, 'wrap');
+    assert.equal(state.status, 'ready');
+    assert.equal(view.instance.__test.isModeArmed(), null, 'ready taps never arm a confirm');
+    assert.match(view.instance.__test.getHtml(), /spa-sn-mode-key is-on/);
+    assert.match(view.instance.__test.getHtml(), /data-mode="classic"/);
+    const writesAfterWrap = view.writes.length;
+
+    view.click({ mode: 'classic' });
+    state = view.instance.__test.getState();
+    assert.equal(state.mode, 'classic');
+    assert.equal(state.status, 'ready');
+    assert.equal(view.instance.__test.isModeArmed(), null);
+    assert.match(view.instance.__test.getHtml(), /spa-sn-mode-key is-soft/);
+    assert.match(view.instance.__test.getHtml(), /data-mode="wrap"/);
+    assert.ok(view.writes.length > writesAfterWrap, 'the toggle starts a fresh run');
     view.instance.unmount();
+
+    const lost = mountSnake(
+      env,
+      playingState({ status: 'lost', mode: 'classic', score: 80, bestScore: 80 }),
+    );
+    lost.click({ mode: 'wrap' });
+    const terminal = lost.instance.__test.getState();
+    assert.equal(terminal.mode, 'wrap');
+    assert.equal(terminal.status, 'ready');
+    assert.equal(lost.instance.__test.isModeArmed(), null);
+    assert.equal(terminal.bestScore, 80);
+    assert.equal(lost.getStored().mode, 'wrap');
+    lost.instance.unmount();
   } finally {
     env.restore();
   }
@@ -1944,7 +2121,7 @@ test('D-pad fold toggles the compact layout and persists the preference', () => 
     assert.match(view.instance.__test.getHtml(), /data-dir="up"/);
     view.click({ act: 'toggle-dpad' });
     assert.equal(view.instance.__test.getState().dpadCollapsed, true);
-    assert.match(view.instance.__test.getHtml(), /spa-sn-deck is-collapsed/);
+    assert.match(view.instance.__test.getHtml(), /spa-sn-dpad-wrap is-collapsed/);
     assert.doesNotMatch(view.instance.__test.getHtml(), /data-dir="up"/);
     assert.equal(view.getStored().dpadCollapsed, true);
     view.click({ act: 'toggle-dpad' });

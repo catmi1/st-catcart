@@ -313,24 +313,26 @@
   animation: spa-sp-stock-pulse 1.15s ease-in-out infinite;
 }
 
-/* Row 3: six flat micro keys — left new/replay/landscape, right smart-mode,
- * hint and undo — replacing the old 36px upright icon frames. */
+/* Row 3: six equal full-width keys — new/replay/landscape, smart-mode, hint
+ * and undo last. No tray frame and no spacer: the row spans the cartridge. */
 .spa-sp-actions {
-  display: flex;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
   width: 100%;
 }
 
-.spa-sp-btn {
-  flex: 0 0 auto;
-  padding: 0 7px;
-  font-size: 10px;
+.spa-root .spa-dock .spa-sp-btn {
+  padding: 0 3px;
+  height: 32px;
+  min-height: 32px;
+  font-size: 10.5px;
 }
 
 .spa-sp-btn > span {
   min-width: 0;
   overflow: hidden;
-  font-size: 10px;
+  font-size: 10.5px;
   line-height: 1;
   letter-spacing: 0.01em;
   text-overflow: ellipsis;
@@ -820,6 +822,8 @@
 }
 
 .spa-root .spa-shell-landscape .spa-dock .spa-sp-mode {
+  height: 28px;
+  min-height: 28px;
   padding: 0 4px;
   font-size: 10px;
 }
@@ -905,7 +909,7 @@
   width: auto;
 }
 
-.spa-shell-landscape .spa-sp-btn {
+.spa-root .spa-shell-landscape .spa-dock .spa-sp-btn {
   padding: 0 7px;
   font-size: 10px;
 }
@@ -1033,6 +1037,8 @@
   }
 
   .spa-root .spa-shell-landscape .spa-dock .spa-sp-btn {
+    height: 28px;
+    min-height: 28px;
     font-size: 9.5px;
   }
 

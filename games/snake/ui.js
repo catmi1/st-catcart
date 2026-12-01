@@ -2,9 +2,18 @@
  * Snake presentation layer. Pure string rendering only: the controller owns
  * gestures, timers, persistence, sounds and lifecycle.
  *
- * The 360px portrait layout is a stat strip, a mode switch, a square 17x17
- * board, a compact thumb D-pad and a three-button action rail. All selectors
- * in styles/snake.css live under `.spa-sn`.
+ * Final retro-handheld redesign (CAT-09):
+ *   - a single-row 4-cell HUD: score / best / length / pace;
+ *   - ONE shared Mahjong micro-key dock: restart, one boundary-mode toggle,
+ *     collapse-D-pad and the run key, with an elastic spacer between the
+ *     low-frequency left group and the high-frequency right group;
+ *   - a 17x17 dot-matrix LCD board rendered with CSS Grid + crisp pixel CSS.
+ *     The snake head carries two square pixels eyes and a protruding crimson
+ *     forked tongue that rotates with the travel direction; food is an 8-bit
+ *     four-petal crimson diamond (or a dashed golden starburst with a TTL).
+ *   - a centered wide-spaced anti-mistap plus D-pad.
+ *
+ * All selectors in styles/snake.css live under `.spa-sn`.
  */
 
 const query = new URL(import.meta.url).search;
@@ -19,6 +28,12 @@ const {
 export const MODE_LABELS = Object.freeze({
   classic: '经典撞墙',
   wrap: '穿墙无尽',
+});
+
+/** Short labels for the single boundary-mode key. */
+export const MODE_KEY_LABELS = Object.freeze({
+  classic: '撞墙',
+  wrap: '穿墙',
 });
 
 export const MODE_HINTS = Object.freeze({
@@ -41,12 +56,28 @@ const DIRECTION_ARROWS = Object.freeze({
   right: '▶',
 });
 
+const DIRECTION_LABELS = Object.freeze({
+  up: '上',
+  down: '下',
+  left: '左',
+  right: '右',
+});
+
 export function modeLabel(mode) {
   return MODE_LABELS[mode] || MODE_LABELS.classic;
 }
 
+export function modeKeyLabel(mode) {
+  return MODE_KEY_LABELS[mode] || MODE_KEY_LABELS.classic;
+}
+
 export function modeHint(mode) {
   return MODE_HINTS[mode] || MODE_HINTS.classic;
+}
+
+/** The single boundary key always points at the *other* mode. */
+export function nextMode(mode) {
+  return mode === 'wrap' ? 'classic' : 'wrap';
 }
 
 export function statusLabel(status) {
@@ -58,6 +89,8 @@ export function speedLabel(tickMs) {
   return `${value}ms`;
 }
 
+/* --------------------------------------------------------------- HUD row */
+
 export function renderHud(state, options = {}) {
   const flash = options.scoreFlash;
   const flashHtml =
@@ -65,7 +98,7 @@ export function renderHud(state, options = {}) {
       ? `<span class="spa-sn-gain is-${flash.kind === 'bonus' ? 'bonus' : 'normal'}" aria-live="polite">+${Number(flash.value)}</span>`
       : '';
   return `
-    <div class="spa-sn-hud" aria-label="本局数据">
+    <div class="spa-sn-hud" role="group" aria-label="本局数据">
       <div class="spa-sn-stat is-score" data-role="score-stat">
         <span class="spa-sn-stat-label">分数</span>
         <span class="spa-sn-stat-value" data-role="score">${state.score}${flashHtml}</span>
@@ -86,6 +119,8 @@ export function renderHud(state, options = {}) {
   `;
 }
 
+/* ---------------------------------------------------------- shared dock */
+
 function queuePips(count) {
   let html = '';
   for (let i = 0; i < MAX_DIRECTION_QUEUE; i += 1) {
@@ -94,27 +129,49 @@ function queuePips(count) {
   return `<span class="spa-sn-queue" data-role="queue" data-count="${count}" aria-label="转向缓冲 ${count}/${MAX_DIRECTION_QUEUE}">${html}</span>`;
 }
 
-export function renderModeBar(state, options = {}) {
+/**
+ * ONE unified 4-key dock: reset + a single boundary-mode toggle on the left,
+ * an elastic spacer, then collapse-D-pad + run key on the right. The old
+ * second-row `renderControls` rail is gone.
+ */
+export function renderDock(state, options = {}) {
   const armed = options.modeArmed;
-  const statusClass = `is-${state.status}`;
+  const targetMode = nextMode(state.mode);
+  const modeLabelText = modeKeyLabel(state.mode);
+  const modeClass =
+    state.mode === 'wrap' ? ' is-on' : ' is-soft';
+  const collapsed = Boolean(state.dpadCollapsed);
+  const modeArmedClass = armed ? ' is-armed' : '';
+
+  let primaryAct = 'start';
+  let primaryLabel = '开始';
+  if (state.status === 'playing') {
+    primaryAct = 'pause';
+    primaryLabel = '暂停';
+  } else if (state.status === 'paused') {
+    primaryAct = 'resume';
+    primaryLabel = '继续';
+  } else if (state.status === 'lost' || state.status === 'won') {
+    primaryAct = 'restart';
+    primaryLabel = '再来';
+  }
+
   return `
-    <div class="spa-sn-modebar" aria-label="边界模式">
-      <div class="spa-sn-modes spa-dock" role="group" aria-label="边界模式切换">
-        <button type="button" class="spa-key spa-sn-mode${state.mode === 'classic' ? ' is-active' : ''}" data-mode="classic" aria-pressed="${state.mode === 'classic'}">${MODE_LABELS.classic}</button>
-        <button type="button" class="spa-key spa-sn-mode${state.mode === 'wrap' ? ' is-active' : ''}" data-mode="wrap" aria-pressed="${state.mode === 'wrap'}">${MODE_LABELS.wrap}</button>
-      </div>
-      <div class="spa-sn-runstate ${statusClass}" data-role="status">
-        <span>${statusLabel(state.status)}</span>
-        ${state.status === 'playing' || state.status === 'paused' ? queuePips(state.queue.length) : ''}
-      </div>
+    <div class="spa-sn-dock spa-dock" role="group" aria-label="贪吃蛇工具栏">
+      <button type="button" class="spa-key spa-sn-dock-key" data-act="restart" aria-label="重新开始"><span>重开</span></button>
+      <button type="button" class="spa-key spa-sn-dock-key spa-sn-mode-key${modeClass}${modeArmedClass}" data-mode="${targetMode}" aria-pressed="${state.mode === 'wrap' ? 'true' : 'false'}" aria-label="当前${modeLabel(state.mode)}，点击切换为${modeLabel(targetMode)}"><span>${modeLabelText}</span></button>
+      <button type="button" class="spa-key spa-sn-dock-key${collapsed ? ' is-on' : ''}" data-act="toggle-dpad" aria-pressed="${collapsed ? 'true' : 'false'}" aria-label="${collapsed ? '展开十字方向键' : '收起十字方向键'}"><span>${collapsed ? '展开键' : '收起键'}</span></button>
+      <button type="button" class="spa-key spa-sn-dock-key spa-sn-run-key" data-act="${primaryAct}" aria-label="${primaryLabel}"><span>${primaryLabel}</span></button>
     </div>
     ${
       armed
-        ? `<div class="spa-sn-armed" role="status">再点一次「${modeLabel(armed)}」确认切换并新开一局</div>`
+        ? `<div class="spa-sn-armed" role="status">再点一次切换为${modeKeyLabel(armed)}并新开一局</div>`
         : ''
     }
   `;
 }
+
+/* ------------------------------------------------------------ LCD board */
 
 export function renderSegment(position, index, state, facing = null) {
   const total = state.snake.length;
@@ -128,14 +185,21 @@ export function renderSegment(position, index, state, facing = null) {
     classes.push('is-tail');
   } else {
     classes.push('is-body');
+    if (index === total - 2) classes.push('is-near-tail');
+    if (index % 2 === 1) classes.push('is-alt');
   }
   const t = total <= 1 ? 0 : index / (total - 1);
   const face = isHead
-    ? '<span class="spa-sn-face" aria-hidden="true"><span class="spa-sn-eye"></span><span class="spa-sn-eye"></span></span>'
+    ? '<span class="spa-sn-face" aria-hidden="true"><span class="spa-sn-eye"></span><span class="spa-sn-eye"></span><span class="spa-sn-tongue"></span></span>'
     : '';
-  return `<div class="${classes.join(' ')}" style="grid-area:${position.y + 1}/${position.x + 1};--sn-t:${t.toFixed(3)}" data-x="${position.x}" data-y="${position.y}"${isHead ? ' data-role="head"' : ''} aria-hidden="true">${face}</div>`;
+  return `<div class="${classes.join(' ')}" style="grid-area:${position.y + 1}/${position.x + 1};--sn-t:${t.toFixed(3)}" data-x="${position.x}" data-y="${position.y}" data-idx="${index}"${isHead ? ' data-role="head"' : ''} aria-hidden="true">${face}</div>`;
 }
 
+/**
+ * 8-bit pixel food. Normal -> four-petal crimson diamond with a highlight
+ * pip. Bonus -> the same cross silhouette in gold plus a dashed frame and a
+ * clear TTL chip in the bottom-right corner.
+ */
 export function renderFood(food) {
   if (!food) return '';
   const bonus = food.kind === 'bonus';
@@ -145,8 +209,13 @@ export function renderFood(food) {
     : `果子，价值 ${food.value} 分`;
   return `
     <div class="spa-sn-food is-${bonus ? 'bonus' : 'normal'}${expiring ? ' is-expiring' : ''}" style="grid-area:${food.y + 1}/${food.x + 1}" data-kind="${food.kind}" data-ttl="${food.ttl}" role="img" aria-label="${label}">
-      <span class="spa-sn-fruit" aria-hidden="true"></span>
-      <span class="spa-sn-leaf" aria-hidden="true"></span>
+      <span class="spa-sn-food-core" aria-hidden="true">
+        <span class="spa-sn-petal is-top"></span>
+        <span class="spa-sn-petal is-bottom"></span>
+        <span class="spa-sn-petal is-left"></span>
+        <span class="spa-sn-petal is-right"></span>
+        <span class="spa-sn-food-pip"></span>
+      </span>
       ${bonus ? `<span class="spa-sn-ttl" aria-hidden="true">${food.ttl}</span>` : ''}
     </div>
   `;
@@ -158,8 +227,9 @@ export function renderBoard(state) {
     .map((position, index) => renderSegment(position, index, state, facing))
     .join('');
   const food = renderFood(state.food);
+  const wrap = state.mode === 'wrap';
   return `
-    <div class="spa-sn-board" data-role="board" role="group" aria-label="贪吃蛇棋盘 ${state.size}×${state.size}，蛇长 ${state.snake.length}">
+    <div class="spa-sn-board${wrap ? ' is-wrap' : ''}" data-role="board" data-mode="${state.mode}" role="group" aria-label="贪吃蛇棋盘 ${state.size}×${state.size}，蛇长 ${state.snake.length}${wrap ? '，穿墙模式' : ''}">
       <div class="spa-sn-field" style="--sn-size:${state.size}">
         ${segments}
         ${food}
@@ -167,6 +237,19 @@ export function renderBoard(state) {
     </div>
   `;
 }
+
+/** Tiny status/queue chip pinned to the board corner: zero extra height. */
+export function renderRibbon(state) {
+  const live = state.status === 'playing' || state.status === 'paused';
+  return `
+    <div class="spa-sn-ribbon is-${state.status}" data-role="status">
+      <span class="spa-sn-ribbon-text">${statusLabel(state.status)}</span>
+      ${live ? queuePips(state.queue.length) : ''}
+    </div>
+  `;
+}
+
+/* --------------------------------------------------------------- overlay */
 
 export function renderOverlay(state) {
   if (state.status === 'playing') return '';
@@ -215,11 +298,16 @@ export function renderOverlay(state) {
   `;
 }
 
-function dpadKey(direction, extraClass = '') {
-  return `<button type="button" class="spa-sn-key ${extraClass}" data-dir="${direction}" aria-label="向${direction === 'up' ? '上' : direction === 'down' ? '下' : direction === 'left' ? '左' : '右'}"><span aria-hidden="true">${DIRECTION_ARROWS[direction]}</span></button>`;
+/* ------------------------------------------------------- centered D-pad */
+
+function dpadKey(direction) {
+  return `<button type="button" class="spa-sn-dkey is-${direction}" data-dir="${direction}" aria-label="向${DIRECTION_LABELS[direction]}"><span aria-hidden="true">${DIRECTION_ARROWS[direction]}</span></button>`;
 }
 
 export function renderDpad(state) {
+  if (state.dpadCollapsed) {
+    return '<div class="spa-sn-dpad-wrap is-collapsed" aria-hidden="true"></div>';
+  }
   let centerAct = 'start';
   let centerLabel = '开始';
   let centerGlyph = '▶';
@@ -230,60 +318,21 @@ export function renderDpad(state) {
   } else if (state.status === 'paused') {
     centerAct = 'resume';
     centerLabel = '继续';
+    centerGlyph = '▶';
   } else if (state.status === 'lost' || state.status === 'won') {
     centerAct = 'restart';
     centerLabel = '再来一局';
     centerGlyph = '↻';
   }
-  if (state.dpadCollapsed) {
-    return '<div class="spa-sn-dpad is-collapsed" aria-hidden="true"></div>';
-  }
   return `
-    <div class="spa-sn-dpad" role="group" aria-label="十字方向键">
-      ${dpadKey('up', 'is-up')}
-      ${dpadKey('left', 'is-left')}
-      <button type="button" class="spa-sn-key is-center" data-act="${centerAct}" aria-label="${centerLabel}"><span aria-hidden="true">${centerGlyph}</span></button>
-      ${dpadKey('right', 'is-right')}
-      ${dpadKey('down', 'is-down')}
-    </div>
-  `;
-}
-
-export function renderControls(state) {
-  let primaryLabel = '开始';
-  let primaryAct = 'start';
-  let primaryGlyph = '▶';
-  if (state.status === 'playing') {
-    primaryLabel = '暂停';
-    primaryAct = 'pause';
-    primaryGlyph = 'Ⅱ';
-  } else if (state.status === 'paused') {
-    primaryLabel = '继续';
-    primaryAct = 'resume';
-    primaryGlyph = '▶';
-  } else if (state.status === 'lost' || state.status === 'won') {
-    primaryLabel = '再来';
-    primaryAct = 'restart';
-    primaryGlyph = '↻';
-  }
-  return `
-    <div class="spa-sn-side">
-      <button type="button" class="spa-sn-side-btn is-primary" data-act="${primaryAct}" aria-label="${primaryLabel}">
-        <span class="spa-sn-side-glyph" aria-hidden="true">${primaryGlyph}</span>
-        <span>${primaryLabel}</span>
-      </button>
-      ${
-        primaryAct === 'restart'
-          ? ''
-          : `<button type="button" class="spa-sn-side-btn" data-act="restart" aria-label="重新开始">
-        ${iconSvg('replay', { size: 15, strokeWidth: 2 })}
-        <span>重开</span>
-      </button>`
-      }
-      <button type="button" class="spa-sn-side-btn" data-act="toggle-dpad" aria-label="${state.dpadCollapsed ? '展开十字键' : '收起十字键'}">
-        <span class="spa-sn-side-glyph" aria-hidden="true">${state.dpadCollapsed ? '＋' : '－'}</span>
-        <span>${state.dpadCollapsed ? '展开键' : '收起键'}</span>
-      </button>
+    <div class="spa-sn-dpad-wrap">
+      <div class="spa-sn-dpad" role="group" aria-label="十字方向键">
+        ${dpadKey('up')}
+        ${dpadKey('left')}
+        <button type="button" class="spa-sn-dkey is-center" data-act="${centerAct}" aria-label="${centerLabel}"><span aria-hidden="true">${centerGlyph}</span></button>
+        ${dpadKey('right')}
+        ${dpadKey('down')}
+      </div>
     </div>
   `;
 }
@@ -303,16 +352,14 @@ export function renderMarkup(state, options = {}) {
   return `
     <div class="spa-sn-top">
       ${renderHud(state, options)}
-      ${renderModeBar(state, options)}
+      ${renderDock(state, options)}
       <div class="spa-sn-stage">
         ${renderBoard(state)}
+        ${renderRibbon(state)}
         ${renderOverlay(state)}
       </div>
     </div>
-    <div class="spa-sn-deck${state.dpadCollapsed ? ' is-collapsed' : ''}">
-      ${renderDpad(state)}
-      ${renderControls(state)}
-    </div>
+    ${renderDpad(state)}
     ${renderTip(state)}
   `;
 }

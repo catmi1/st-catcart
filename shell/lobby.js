@@ -110,7 +110,7 @@ export function renderLobbyMarkup({
             <span class="spa-cart-code">${formatCartCode(idx)}</span>
           </span>
           <span class="spa-cart-main">
-            <span class="spa-game-icon" aria-hidden="true"${badgeStyle}>${renderBadge(game.id, { size: 30 })}</span>
+            <span class="spa-game-icon" aria-hidden="true"${badgeStyle}>${renderBadge(game.id, { size: 42 })}</span>
             <span class="spa-game-meta">
               <span class="spa-game-name">
                 <span>${escapeHtml(game.name)}</span>

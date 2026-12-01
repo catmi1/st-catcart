@@ -35,6 +35,12 @@
   --spa-banner-bg: rgba(184, 41, 61, 0.18);
   --spa-conflict-bg: rgba(229, 185, 92, 0.16);
   --spa-pill-ready-bg: rgba(74, 222, 128, 0.14);
+  /* Lobby "继续游玩 / 可玩" pill: champagne gold, never neon green. The border
+   * and wash derive from --spa-gold so explicit, auto and tavern skins all
+   * stay readable instead of hard-coding a second accent. */
+  --spa-resume-fg: var(--spa-gold);
+  --spa-resume-border: color-mix(in srgb, var(--spa-gold) 55%, transparent);
+  --spa-resume-bg: color-mix(in srgb, var(--spa-gold) 8%, transparent);
   --spa-meld-bg: rgba(0, 0, 0, 0.26);
   --spa-river-bg: #18181c;
   --spa-river-border: #3c3a44;
@@ -694,58 +700,112 @@
   cursor: not-allowed;
 }
 
+/* 52x52 embossed retro cartridge enamel plate. The nine 40x40 badges share one
+ * raised inner highlight, one dark inner foot and one hard cartridge drop
+ * shadow so every plate reads as real lacquered enamel, never a flat tile. */
 .spa-game-icon {
   width: 52px;
   height: 52px;
   flex: 0 0 52px;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 2px solid var(--spa-badge-border, var(--spa-border));
   background: var(--spa-badge-bg, var(--spa-surface-2));
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 24px;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 235, 0.22),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.28),
+    0 2.5px 0 rgba(0, 0, 0, 0.34);
 }
 
 .spa-game-icon svg {
   display: block;
+  width: 42px;
+  height: 42px;
 }
 
 .spa-game-card[data-game-badge="mahjong"] .spa-game-icon {
-  --spa-badge-bg: #5b5e3c;
-  --spa-badge-border: #2e3020;
-  background: #5b5e3c;
-  background: var(--spa-badge-bg, #5b5e3c);
-  border-color: #2e3020;
-  border-color: var(--spa-badge-border, #2e3020);
+  --spa-badge-bg: #2c5141;
+  --spa-badge-border: #172e24;
+  background: #2c5141;
+  background: var(--spa-badge-bg, #2c5141);
+  border-color: #172e24;
+  border-color: var(--spa-badge-border, #172e24);
 }
 
 .spa-game-card[data-game-badge="2048"] .spa-game-icon {
-  --spa-badge-bg: #b5792a;
-  --spa-badge-border: #5e3b0d;
-  background: #b5792a;
-  background: var(--spa-badge-bg, #b5792a);
-  border-color: #5e3b0d;
-  border-color: var(--spa-badge-border, #5e3b0d);
+  --spa-badge-bg: #6e3f19;
+  --spa-badge-border: #381e09;
+  background: #6e3f19;
+  background: var(--spa-badge-bg, #6e3f19);
+  border-color: #381e09;
+  border-color: var(--spa-badge-border, #381e09);
 }
 
 .spa-game-card[data-game-badge="minesweeper"] .spa-game-icon {
-  --spa-badge-bg: #3e5567;
-  --spa-badge-border: #22313c;
-  background: #3e5567;
-  background: var(--spa-badge-bg, #3e5567);
-  border-color: #22313c;
-  border-color: var(--spa-badge-border, #22313c);
+  --spa-badge-bg: #324554;
+  --spa-badge-border: #1a2630;
+  background: #324554;
+  background: var(--spa-badge-bg, #324554);
+  border-color: #1a2630;
+  border-color: var(--spa-badge-border, #1a2630);
 }
 
 .spa-game-card[data-game-badge="freecell"] .spa-game-icon {
-  --spa-badge-bg: #6d1728;
-  --spa-badge-border: #3d0b15;
-  background: #6d1728;
-  background: var(--spa-badge-bg, #6d1728);
-  border-color: #3d0b15;
-  border-color: var(--spa-badge-border, #3d0b15);
+  --spa-badge-bg: #661b2a;
+  --spa-badge-border: #380c15;
+  background: #661b2a;
+  background: var(--spa-badge-bg, #661b2a);
+  border-color: #380c15;
+  border-color: var(--spa-badge-border, #380c15);
+}
+
+.spa-game-card[data-game-badge="sudoku"] .spa-game-icon {
+  --spa-badge-bg: #243c54;
+  --spa-badge-border: #122130;
+  background: #243c54;
+  background: var(--spa-badge-bg, #243c54);
+  border-color: #122130;
+  border-color: var(--spa-badge-border, #122130);
+}
+
+.spa-game-card[data-game-badge="spider"] .spa-game-icon {
+  --spa-badge-bg: #3f1b2e;
+  --spa-badge-border: #220b17;
+  background: #3f1b2e;
+  background: var(--spa-badge-bg, #3f1b2e);
+  border-color: #220b17;
+  border-color: var(--spa-badge-border, #220b17);
+}
+
+.spa-game-card[data-game-badge="tetris"] .spa-game-icon {
+  --spa-badge-bg: #342f54;
+  --spa-badge-border: #1a172e;
+  background: #342f54;
+  background: var(--spa-badge-bg, #342f54);
+  border-color: #1a172e;
+  border-color: var(--spa-badge-border, #1a172e);
+}
+
+.spa-game-card[data-game-badge="watersort"] .spa-game-icon {
+  --spa-badge-bg: #24474f;
+  --spa-badge-border: #12272c;
+  background: #24474f;
+  background: var(--spa-badge-bg, #24474f);
+  border-color: #12272c;
+  border-color: var(--spa-badge-border, #12272c);
+}
+
+.spa-game-card[data-game-badge="snake"] .spa-game-icon {
+  --spa-badge-bg: #344733;
+  --spa-badge-border: #1a261a;
+  background: #344733;
+  background: var(--spa-badge-bg, #344733);
+  border-color: #1a261a;
+  border-color: var(--spa-badge-border, #1a261a);
 }
 
 .spa-game-meta {
@@ -791,10 +851,14 @@
   line-height: 1.45;
 }
 
+/* Lobby status pill ("继续游玩" / "可玩"): champagne gold on a hairline gold
+ * border and a barely-there gold wash. No fluorescent green anywhere. */
 .spa-pill-ready {
-  background: var(--spa-pill-ready-bg);
-  border-color: var(--spa-good);
-  color: var(--spa-good);
+  background: var(--spa-resume-bg);
+  border-color: var(--spa-resume-border);
+  color: var(--spa-resume-fg);
+  font-weight: 800;
+  border-radius: 5px;
 }
 
 .spa-planned-section {
@@ -930,32 +994,32 @@
 }
 
 /* ==========================================================================
- * Shared Mahjong-style cartridge dock + micro keys
- * Day mode keeps the classic flat grey cartridge exactly as it was; dark G3
- * uses the "浅古铜托槽压炭黑键" solution with a real 2.5px black key shadow.
- * Per-game styles only own placement/width; colours come from these tokens.
+ * Shared full-width cartridge key row
+ * The dock is layout only: no nested tray, no padding, no border, no
+ * background and no spacer void. Keys are native cartridge cards exactly like
+ * the HUD cells above; each game distributes them edge to edge in its own flex
+ * or grid row. All four skins inherit --spa-surface / --spa-border /
+ * --spa-text / --spa-shadow-card, so reset stays left and high-frequency
+ * actions stay right without a double frame.
  * ========================================================================== */
 .spa-dock {
   display: flex;
-  align-items: center;
-  gap: 5px;
+  align-items: stretch;
+  gap: 6px;
+  width: 100%;
   min-width: 0;
-  padding: 4px 5px 5px;
-  border: 2px solid var(--spa-border);
-  border-radius: 8px;
-  background: var(--spa-dock-bg);
-  box-shadow: var(--spa-shadow-card);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .spa-dock-group {
   display: flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-}
-
-.spa-dock-spacer {
-  flex: 1 1 auto;
+  align-items: stretch;
+  flex: 1 1 0;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -964,23 +1028,23 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
+  flex: 1 1 0;
   min-width: 0;
-  height: 28px;
-  min-height: 28px;
-  padding: 0 7px;
-  border: 1px solid var(--spa-key-border);
-  border-top-color: var(--spa-key-border-top);
-  border-radius: 5px;
-  background: var(--spa-key-bg);
-  color: var(--spa-key-fg);
+  height: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  border: 2px solid var(--spa-border);
+  border-radius: 8px;
+  background: var(--spa-surface);
+  color: var(--spa-text);
   font: inherit;
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 11.5px;
+  font-weight: 800;
   line-height: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  box-shadow: var(--spa-key-shadow);
+  box-shadow: var(--spa-shadow-card);
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -989,11 +1053,9 @@
 }
 
 .spa-root .spa-dock .spa-key:hover:not(:disabled) {
-  background: var(--spa-key-bg);
-  color: var(--spa-key-fg);
-  border-color: var(--spa-key-border);
-  border-top-color: var(--spa-key-border-top);
-  box-shadow: var(--spa-key-shadow);
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+  border-color: var(--spa-border);
 }
 
 .spa-root .spa-dock .spa-key:active:not(:disabled) {
@@ -1008,32 +1070,30 @@
 
 .spa-root .spa-dock .spa-key:disabled,
 .spa-root .spa-dock .spa-key[aria-disabled="true"] {
-  opacity: 0.45;
+  opacity: 0.5;
   cursor: default;
 }
 
 .spa-root .spa-dock .spa-key.is-on,
 .spa-root .spa-dock .spa-key.is-active {
-  background: var(--spa-key-on-bg);
-  border-color: var(--spa-key-on-border);
-  border-top-color: var(--spa-key-on-border-top);
-  color: var(--spa-key-on-fg);
-  box-shadow: var(--spa-key-on-shadow);
+  background: var(--spa-accent);
+  border-color: var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+  box-shadow: var(--spa-shadow-accent);
 }
 
+/* Pointer hover must never wash the crimson active face back to grey. */
 .spa-root .spa-dock .spa-key.is-on:hover:not(:disabled),
 .spa-root .spa-dock .spa-key.is-active:hover:not(:disabled) {
-  background: var(--spa-key-on-bg);
-  border-color: var(--spa-key-on-border);
-  border-top-color: var(--spa-key-on-border-top);
-  color: var(--spa-key-on-fg);
-  box-shadow: var(--spa-key-on-shadow);
+  background: var(--spa-accent);
+  border-color: var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+  box-shadow: var(--spa-shadow-accent);
 }
 
 .spa-root .spa-dock .spa-key.is-soft {
   background: var(--spa-key-soft-bg);
   border-color: var(--spa-key-soft-border);
-  border-top-color: var(--spa-key-soft-border-top);
   color: var(--spa-key-soft-fg);
   box-shadow: var(--spa-key-soft-shadow);
 }
@@ -1041,27 +1101,24 @@
 .spa-root .spa-dock .spa-key.is-soft:hover:not(:disabled) {
   background: var(--spa-key-soft-bg);
   border-color: var(--spa-key-soft-border);
-  border-top-color: var(--spa-key-soft-border-top);
   color: var(--spa-key-soft-fg);
   box-shadow: var(--spa-key-soft-shadow);
 }
 
 .spa-root .spa-dock .spa-key.is-warn,
 .spa-root .spa-dock .spa-key.is-armed {
-  background: var(--spa-key-warn-bg);
-  border-color: var(--spa-key-warn-border);
-  border-top-color: var(--spa-key-warn-border-top);
-  color: var(--spa-key-warn-fg);
-  box-shadow: var(--spa-key-warn-shadow);
+  background: var(--spa-warn-bg);
+  border-color: var(--spa-warn-border);
+  color: var(--spa-warn);
+  box-shadow: var(--spa-shadow-card);
 }
 
 .spa-root .spa-dock .spa-key.is-warn:hover:not(:disabled),
 .spa-root .spa-dock .spa-key.is-armed:hover:not(:disabled) {
-  background: var(--spa-key-warn-bg);
-  border-color: var(--spa-key-warn-border);
-  border-top-color: var(--spa-key-warn-border-top);
-  color: var(--spa-key-warn-fg);
-  box-shadow: var(--spa-key-warn-shadow);
+  background: var(--spa-warn-bg);
+  border-color: var(--spa-warn-border);
+  color: var(--spa-warn);
+  box-shadow: var(--spa-shadow-card);
 }
 
 .spa-muted {
@@ -1373,6 +1430,9 @@
   --spa-banner-bg: rgba(178, 46, 70, 0.10);
   --spa-conflict-bg: rgba(154, 91, 0, 0.12);
   --spa-pill-ready-bg: rgba(37, 111, 61, 0.12);
+  --spa-resume-fg: var(--spa-gold);
+  --spa-resume-border: rgba(154, 91, 0, 0.45);
+  --spa-resume-bg: rgba(154, 91, 0, 0.08);
   --spa-meld-bg: rgba(73, 75, 69, 0.08);
   --spa-river-bg: #e4e1d6;
   --spa-river-border: #b5b2a6;
@@ -1436,6 +1496,14 @@
   color: var(--spa-text);
 }
 
+.spa-root[data-theme="light"] .spa-game-icon,
+.spa-root.spa-theme-light .spa-game-icon {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 235, 0.28),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.24),
+    0 2px 0 rgba(32, 35, 28, 0.26);
+}
+
 .spa-root[data-theme="light"] .spa-lobby-section-label > svg,
 .spa-root.spa-theme-light .spa-lobby-section-label > svg,
 .spa-root[data-theme="light"] .spa-cart-code,
@@ -1492,6 +1560,9 @@
     --spa-banner-bg: rgba(178, 46, 70, 0.10);
     --spa-conflict-bg: rgba(154, 91, 0, 0.12);
     --spa-pill-ready-bg: rgba(37, 111, 61, 0.12);
+    --spa-resume-fg: var(--spa-gold);
+    --spa-resume-border: rgba(154, 91, 0, 0.45);
+    --spa-resume-bg: rgba(154, 91, 0, 0.08);
     --spa-meld-bg: rgba(73, 75, 69, 0.08);
     --spa-river-bg: #e4e1d6;
     --spa-river-border: #b5b2a6;
@@ -1552,6 +1623,13 @@
     color: var(--spa-text);
   }
 
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-game-icon {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 250, 235, 0.28),
+      inset 0 -2px 0 rgba(0, 0, 0, 0.24),
+      0 2px 0 rgba(32, 35, 28, 0.26);
+  }
+
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-lobby-section-label > svg,
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-cart-code,
   .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-lobby-footer svg {
@@ -1591,6 +1669,9 @@
   --spa-key-warn-border-top: color-mix(in srgb, var(--spa-warn) 60%, #fff 40%);
   --spa-key-warn-fg: var(--spa-warn);
   --spa-key-warn-shadow: 0 2.5px 0 color-mix(in srgb, var(--spa-bg) 58%, #000 42%);
+  --spa-resume-fg: var(--spa-gold);
+  --spa-resume-border: color-mix(in srgb, var(--spa-gold) 50%, transparent);
+  --spa-resume-bg: color-mix(in srgb, var(--spa-gold) 9%, transparent);
 }
 
 .spa-root[data-theme-pref="tavern"][data-theme="light"],
@@ -1616,6 +1697,9 @@
   --spa-key-warn-border-top: var(--spa-warn-border);
   --spa-key-warn-fg: var(--spa-warn);
   --spa-key-warn-shadow: 0 1px 0 var(--spa-warn-border);
+  --spa-resume-fg: var(--spa-gold);
+  --spa-resume-border: color-mix(in srgb, var(--spa-gold) 50%, transparent);
+  --spa-resume-bg: color-mix(in srgb, var(--spa-gold) 9%, transparent);
 }
 
 @media (prefers-color-scheme: light) {
@@ -1641,6 +1725,9 @@
     --spa-key-warn-border-top: var(--spa-warn-border);
     --spa-key-warn-fg: var(--spa-warn);
     --spa-key-warn-shadow: 0 1px 0 var(--spa-warn-border);
+    --spa-resume-fg: var(--spa-gold);
+    --spa-resume-border: color-mix(in srgb, var(--spa-gold) 50%, transparent);
+    --spa-resume-bg: color-mix(in srgb, var(--spa-gold) 9%, transparent);
   }
 }
 

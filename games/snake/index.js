@@ -67,7 +67,7 @@ export const snakeGame = {
   id: 'snake',
   name: '贪吃蛇',
   icon: '🐍',
-  subtitle: '拐点缓冲防反杀 · 经典撞墙/穿墙双模式 · 限时金果',
+  subtitle: '拐点缓冲防反杀 · 单键切换撞墙/穿墙 · 限时金果',
   engineModuleUrl: new URL(`./engine.js${query}`, import.meta.url).href,
   validateState: isValidSnakeState,
 
@@ -404,7 +404,7 @@ export const snakeGame = {
         }
         if (modeArmed !== mode) {
           armMode(mode);
-          toast(`再点一次「${ui.modeLabel(mode)}」确认切换并新开一局`, 'info');
+          toast(`再点一次切换为${ui.modeKeyLabel(mode)}并新开一局`, 'info');
           render();
           return;
         }

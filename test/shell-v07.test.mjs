@@ -344,7 +344,7 @@ test('v0.7 badge colours are declarative CSS variables while legacy badge palett
   assert.match(css, /\.spa-game-icon\s*\{[^}]*border:\s*2px solid var\(--spa-badge-border, var\(--spa-border\)\)/);
   assert.match(
     css,
-    /\.spa-game-card\[data-game-badge="mahjong"\] \.spa-game-icon\s*\{[^}]*background:\s*#5b5e3c;/,
+    /\.spa-game-card\[data-game-badge="mahjong"\] \.spa-game-icon\s*\{[^}]*background:\s*#2c5141;/,
     'existing mahjong palette remains as the fallback',
   );
 });
@@ -776,11 +776,11 @@ test('v0.7 catalog: nine ready cartridges load in order with stylesheets and dec
   assert.deepEqual(ready.map((entry) => entry.stylesheet), stylesheets);
 
   const badgePalettes = {
-    sudoku: ['#31536b', '#162b39'],
-    spider: ['#5c1728', '#2b0a12'],
-    tetris: ['#262b3d', '#11131d'],
-    watersort: ['#1c4650', '#0b232a'],
-    snake: ['#2c5136', '#122416'],
+    sudoku: ['#243c54', '#122130'],
+    spider: ['#3f1b2e', '#220b17'],
+    tetris: ['#342f54', '#1a172e'],
+    watersort: ['#24474f', '#12272c'],
+    snake: ['#344733', '#1a261a'],
   };
   for (const id of READY_IDS_V07) {
     const entry = getGameEntry(id);
@@ -830,40 +830,114 @@ test('v0.7 catalog: nine ready cartridges load in order with stylesheets and dec
   assert.equal(htmlTen.includes('CAT-010'), false, 'two-digit codes never grow a third digit');
 });
 
-test('v0.7 badges: all nine ready games keep bespoke zero-emoji 40x40 SVG artwork', () => {
+test('v0.7 badges: nine unified enamel cartridges keep bespoke zero-emoji 40x40 artwork', () => {
   const emojiRe = /\p{Extended_Pictographic}/u;
-  const newBadges = ['sudoku', 'spider', 'tetris', 'watersort', 'snake'];
 
   for (const id of READY_IDS_V07) {
     assert.ok(GAME_BADGE_IDS.includes(id), `${id} must expose a bespoke lobby badge`);
-    const svg = renderGameBadgeSvg(id, { size: 30 });
+    const svg = renderGameBadgeSvg(id, { size: 42 });
     assert.match(svg, /^<svg /);
     assert.match(svg, /viewBox="0 0 40 40"/);
+    assert.match(svg, /width="42" height="42"/);
     assert.match(svg, /class="spa-game-badge-svg"/);
     assert.equal(emojiRe.test(svg), false, `${id} badge must be pure SVG, never emoji`);
-  }
-  for (const id of newBadges) {
-    assert.ok(GAME_BADGE_IDS.includes(id), `${id} badge missing from BADGE_ART`);
+    assert.equal(svg.includes('<image'), false, `${id} badge must never embed a bitmap`);
   }
 
-  const sudoku = renderGameBadgeSvg('sudoku');
-  assert.ok((sudoku.match(/<text /g) || []).length >= 9, 'Sudoku badge draws a nine-cell digit grid');
-  assert.match(sudoku, /M16\.4 8v24M23\.6 8v24/, 'Sudoku badge paints the 3x3 box separator');
-  assert.match(renderGameBadgeSvg('spider'), /fill="#16161b"/, 'Spider badge centres a crisp black spade');
-  assert.equal(renderGameBadgeSvg('spider').includes('<text'), false, 'Spider badge uses paths only, no font glyphs');
-  const tetris = renderGameBadgeSvg('tetris');
-  for (const colour of ['#a05bd8', '#e79a3c', '#e8c84a']) {
-    assert.ok(tetris.includes(colour), `Tetris badge keeps its ${colour} T/L/O piece`);
+  const expected = {
+    mahjong: ['#4f9473', '#18382a', '#b8293d', '#c9a55c'],
+    '2048': ['#3a200c', '#ebd08c', '>64</text>', '#c93247'],
+    minesweeper: ['#d94154', '#25549c', '#b8293d', '<circle '],
+    freecell: ['rotate(-11 16 22)', 'rotate(7 24 21)', '>A</text>', '#b8293d'],
+    sudoku: ['#ebd08c', '>9</text>', 'M14.7 4.8v30.4', '>5</text>'],
+    spider: ['#7d2135', '>K</text>', '>Q</text>', '#ebd08c'],
+    tetris: ['#f5eedc', '#c93247', '#324e6e', '#d99f32'],
+    watersort: ['#f5eedc', '#a8743e', '#ebd08c', '#c93247'],
+    snake: ['#d2d7bc', '#1e2618', '#c93247', '#f7b7c0'],
+  };
+  for (const [id, fragments] of Object.entries(expected)) {
+    const svg = renderGameBadgeSvg(id);
+    for (const fragment of fragments) {
+      assert.ok(svg.includes(fragment), `${id} badge must keep its final-design fragment ${fragment}`);
+    }
   }
-  const watersort = renderGameBadgeSvg('watersort');
-  assert.ok((watersort.match(/<path /g) || []).length >= 6, 'Water Sort badge draws layered glass tubes');
-  for (const colour of ['#45c7bf', '#e0608d', '#e6b23c']) {
-    assert.ok(watersort.includes(colour), `Water Sort badge keeps a ${colour} layer`);
+
+  // FreeCell and Spider must never blur into one another: the former fans two
+  // playing cards (black diamond back + red Ace of Hearts front), the latter
+  // steps a three-card Spade run with a burgundy gold-filigree card back.
+  assert.ok(renderGameBadgeSvg('freecell').includes('>A</text>'));
+  assert.equal(renderGameBadgeSvg('freecell').includes('>K</text>'), false);
+  assert.equal(renderGameBadgeSvg('spider').includes('>K</text>'), true);
+  assert.equal(renderGameBadgeSvg('spider').includes('>A</text>'), false);
+});
+
+test('v0.7 lobby chrome: nine enamel badge plates and a champagne-gold resume pill', () => {
+  const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+
+  const palettes = {
+    mahjong: ['#2c5141', '#172e24'],
+    '2048': ['#6e3f19', '#381e09'],
+    minesweeper: ['#324554', '#1a2630'],
+    freecell: ['#661b2a', '#380c15'],
+    sudoku: ['#243c54', '#122130'],
+    spider: ['#3f1b2e', '#220b17'],
+    tetris: ['#342f54', '#1a172e'],
+    watersort: ['#24474f', '#12272c'],
+    snake: ['#344733', '#1a261a'],
+  };
+  for (const [id, [bg, border]] of Object.entries(palettes)) {
+    const blockRe = new RegExp(
+      `\\.spa-game-card\\[data-game-badge="${id}"\\] \\.spa-game-icon\\s*\\{[^}]*background:\\s*${bg};[^}]*border-color:\\s*${border};`,
+    );
+    assert.match(css, blockRe, `${id} plate uses the final design background and border`);
   }
-  const snake = renderGameBadgeSvg('snake');
-  assert.ok((snake.match(/<rect /g) || []).length >= 8, 'Snake badge is built from square pixel segments');
-  assert.ok(snake.includes('#cf2f45'), 'Snake badge includes the red fruit');
-  assert.ok(snake.includes('#9cf0a2'), 'Snake badge keeps its bright pixel head');
+
+  const iconStart = css.indexOf('.spa-game-icon {');
+  const iconBlock = css.slice(iconStart, css.indexOf('\n}', iconStart));
+  assert.match(iconBlock, /border-radius:\s*9px;/);
+  assert.match(iconBlock, /width:\s*52px;[\s\S]*height:\s*52px;/);
+  for (const layer of [
+    'inset 0 1px 0 rgba(255, 250, 235, 0.22)',
+    'inset 0 -2px 0 rgba(0, 0, 0, 0.28)',
+    '0 2.5px 0 rgba(0, 0, 0, 0.34)',
+  ]) {
+    assert.ok(iconBlock.includes(layer), `Enamel plate keeps the ${layer} relief layer`);
+  }
+  assert.match(css, /\.spa-game-icon svg\s*\{[^}]*width:\s*42px;[^}]*height:\s*42px;/, 'Badge art is 42x42 on the 52x52 plate');
+  assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-game-icon[\s\S]*?inset 0 -2px 0 rgba\(0, 0, 0, 0\.24\)[\s\S]*?0 2px 0 rgba\(32, 35, 28, 0\.26\)/, 'Light skin softens the plate foot');
+
+  const pillStart = css.indexOf('.spa-pill-ready {');
+  const pillBlock = css.slice(pillStart, css.indexOf('\n}', pillStart));
+  assert.match(pillBlock, /background:\s*var\(--spa-resume-bg\);/);
+  assert.match(pillBlock, /border-color:\s*var\(--spa-resume-border\);/);
+  assert.match(pillBlock, /color:\s*var\(--spa-resume-fg\);/);
+  assert.equal(/#22c55e|#4ade80|rgb\(34,\s*197,\s*94\)/.test(pillBlock), false, 'Resume pill never uses neon green');
+
+  const resumeTokenCount = (css.match(/--spa-resume-fg:/g) || []).length;
+  assert.ok(resumeTokenCount >= 6, 'All four skins (dark/light/tavern dark/tavern light) define the gold resume tokens');
+  assert.match(css, /--spa-resume-fg:\s*var\(--spa-gold\)/, 'Resume text tracks the champagne gold token');
+  assert.match(css, /--spa-resume-border:\s*rgba\(154, 91, 0, 0\.45\)/, 'Light skin uses a translucent amber border');
+  assert.match(css, /--spa-resume-bg:\s*rgba\(154, 91, 0, 0\.08\)/, 'Light skin uses a barely-there gold wash');
+  assert.match(css, /--spa-resume-border:\s*color-mix\(in srgb, var\(--spa-gold\) 50%, transparent\)/, 'Tavern skins derive the gold border from the live host palette');
+});
+
+test('v0.7 lobby names: mahjong keeps its catalogue name and all nine titles stay untouched', async () => {
+  const baseUrl = new URL('../', import.meta.url);
+  const { getGameEntry } = await loadGameCatalog(baseUrl, '?v=072');
+  const names = {
+    mahjong: '麻将全集',
+    '2048': '2048',
+    minesweeper: '扫雷',
+    freecell: '空当接龙',
+    sudoku: '数独',
+    spider: '蜘蛛纸牌',
+    tetris: '俄罗斯方块',
+    watersort: '倒水瓶',
+    snake: '贪吃蛇',
+  };
+  for (const [id, name] of Object.entries(names)) {
+    assert.equal(getGameEntry(id).name, name, `${id} keeps its catalogue title`);
+  }
 });
 
 test('v0.7 sound: every Sudoku/Spider/Tetris/Water Sort/Snake cue has a preset', () => {

@@ -782,15 +782,15 @@ test('minesweeper CSS lives in its own file and is wired for 360px portrait + ho
   assert.doesNotMatch(shellCss, /spa-ms/, 'minesweeper CSS must not leak into style.css');
   assert.match(css, /max-width:\s*344px/);
   assert.match(css, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(css, /\.spa-ms-diff\s*\{[^}]*font-size:\s*10px/);
-  assert.match(shellCss, /\.spa-root \.spa-dock \.spa-key\s*\{[^}]*height:\s*28px/);
+  assert.match(css, /\.spa-ms-diff\s*\{[^}]*font-size:\s*10\.5px/);
+  assert.match(shellCss, /\.spa-root \.spa-dock \.spa-key\s*\{[^}]*height:\s*34px/);
   assert.match(
     css,
     /\.spa-ms-board\.is-cols-16,\s*\.spa-ms-board\.is-cols-18,\s*\.spa-ms-board\.is-cols-20\s*\{[^}]*grid-template-columns:\s*repeat\(var\(--ms-cols\),\s*32px\)/,
   );
   assert.match(css, /@media\s*\(max-width:\s*330px\)[\s\S]*minmax\(30px,\s*1fr\)/);
   assert.doesNotMatch(css, /#2558d9/);
-  assert.match(shellCss, /\.spa-key\.is-active[^{]*\{[^}]*background:\s*var\(--spa-key-on-bg\)/);
+  assert.match(shellCss, /\.spa-key\.is-active[^{]*\{[^}]*background:\s*var\(--spa-accent\)/);
   assert.doesNotMatch(css, /spa-ms-diff-label/, 'difficulty keys are pure text now');
   assert.match(css, /touch-action:\s*pan-x pan-y/);
   assert.match(css, /\.spa-ms-board\.is-cols-9\s*\{[^}]*touch-action:\s*pan-y/);
@@ -809,7 +809,8 @@ test('minesweeper CSS lives in its own file and is wired for 360px portrait + ho
   assert.match(css, /\.spa-ms-cell\s*\{[^}]*-webkit-touch-callout:\s*none/);
   assert.match(css, /\.spa-ms\[data-mode="flag"\] \.spa-ms-board\s*\{[^}]*border-color:\s*var\(--spa-warn-border\)/);
   assert.match(shellCss, /\.spa-root \.spa-dock \.spa-key\s*\{[^}]*overflow:\s*hidden/);
-  assert.match(css, /\.spa-ms-actions\s*\{[^}]*display:\s*flex/);
+  assert.match(css, /\.spa-ms-actions\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(3/);
+  assert.match(css, /\.spa-ms-difficulties\s*\{[^}]*grid-template-columns:\s*repeat\(6/);
   // A won round gets the cartridge gold banner; only a loss stays red.
   assert.match(css, /\.spa-ms-banner\.is-win\s*\{[^}]*border-color:\s*var\(--spa-gold\);[^}]*color:\s*var\(--spa-gold\)/);
   assert.match(preview, /<link rel="stylesheet" href="\.\/games\/minesweeper\/styles\/minesweeper\.css" \/>/);

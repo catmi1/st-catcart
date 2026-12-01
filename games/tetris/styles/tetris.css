@@ -521,14 +521,16 @@
 /* --------------------------------------------- pause / restart micro keys */
 .spa-tt-sys-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
   min-width: 0;
 }
 
 .spa-root .spa-dock .spa-tt-sys-btn {
   min-width: 0;
-  padding: 0 4px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 3px;
   font-size: 9.5px;
 }
 

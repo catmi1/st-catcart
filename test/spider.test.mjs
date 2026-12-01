@@ -1286,7 +1286,7 @@ test('spider stylesheet is scoped, self-contained and uses the FreeCell card lan
   assert.match(css, /spa-sp-card\.is-selected/);
   assert.match(css, /spa-sp-card\.is-hint-source/);
   assert.match(css, /spa-sp-column\.is-hint-target/);
-  assert.match(css, /\.spa-sp-actions\s*\{[^}]*display:\s*flex/);
+  assert.match(css, /\.spa-sp-actions\s*\{[^}]*display:\s*grid/);
   assert.doesNotMatch(css, /--spa-accent-foreground/);
   assert.doesNotMatch(css, /@import/);
   assert.doesNotMatch(css, /url\(\s*['"]?https?:/);
@@ -1307,10 +1307,11 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.match(css, /\.spa-sp-stock\s*\{[^}]*flex:\s*0 0 92px/);
   assert.match(css, /\.spa-sp-stock-visual\s*\{[^}]*width:\s*28px/);
 
-  // Row 3: six flat micro keys in the shared dock, no icon frames.
-  assert.match(css, /\.spa-sp-actions\s*\{[^}]*display:\s*flex/);
-  assert.match(css, /\.spa-sp-btn\s*\{[^}]*flex:\s*0 0 auto;[^}]*padding:\s*0 7px;[^}]*font-size:\s*10px/);
-  assert.match(css, /\.spa-sp-btn > span\s*\{[^}]*font-size:\s*10px/);
+  // Row 3: six equal full-width keys, no icon frames and no spacer void.
+  assert.match(css, /\.spa-sp-actions\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(6/);
+  assert.match(css, /\.spa-sp-btn\s*\{[^}]*padding:\s*0 3px;[^}]*height:\s*32px;[^}]*font-size:\s*10\.5px/);
+  assert.match(css, /\.spa-sp-btn > span\s*\{[^}]*font-size:\s*10\.5px/);
+  assert.doesNotMatch(css, /\.spa-dock-spacer/);
   assert.doesNotMatch(css, /\.spa-sp-btn svg/);
 
   // B-style solid wine back: outer border + 1.5px dark gap + 2.5px gold frame.
@@ -1391,8 +1392,8 @@ test('spider portrait shell shrink-wraps, keeps the drawer fallback and owns a t
   );
   assert.match(
     spiderCss,
-    /\.spa-sp-actions\s*\{[^}]*display:\s*flex/,
-    'landscape and portrait both use the shared flat micro-key dock',
+    /\.spa-sp-actions\s*\{[^}]*display:\s*grid/,
+    'landscape and portrait both use the shared full-width micro-key dock',
   );
   assert.match(
     spiderCss,

@@ -11,6 +11,8 @@ const query = new URL(import.meta.url).search;
 const {
   createInitialWatersortState,
   dispatchWatersortCommand,
+  getPourInfo,
+  isBottleComplete,
   isValidWatersortState,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
@@ -274,6 +276,28 @@ export const watersortGame = {
         return;
       }
 
+      // Spider-style target switching: tapping another bottle never strands
+      // the old source selection. A legal pour runs; a non-pourable open
+      // bottle becomes the new selection in one tap; a sealed bottle drops
+      // the selection instead of forcing a second tap to escape.
+      if (!getPourInfo(state, selection, index).ok) {
+        const targetBottle = state.bottles[index];
+        if (isBottleComplete(targetBottle, state.capacity)) {
+          selection = null;
+          invalidIndex = null;
+          clearInvalidTimer();
+          playSound('tap');
+          render();
+        } else {
+          selection = index;
+          invalidIndex = null;
+          clearInvalidTimer();
+          playSound('ws_select');
+          render();
+        }
+        return;
+      }
+
       runCommand({ type: 'POUR', from: selection, to: index });
     }
 
@@ -331,7 +355,16 @@ export const watersortGame = {
       }
 
       const bottle = pickBottle(target);
-      if (bottle !== null) handleBottleTap(bottle);
+      if (bottle !== null) {
+        handleBottleTap(bottle);
+        return;
+      }
+
+      // Tapping the stage / shelf / any blank chrome puts the vial back down.
+      if (selection !== null) {
+        cancelSelection();
+        playSound('tap');
+      }
     }
 
     /* ------------------------------------------------------------ keyboard */
