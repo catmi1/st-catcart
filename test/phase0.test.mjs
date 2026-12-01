@@ -530,8 +530,21 @@ test('loadGameCatalog propagates hot-reload cache-bust suffix down to game engin
 test('loadGameCatalog injects and hot-updates every catalog stylesheet including newly added games', async () => {
   const baseUrl = new URL('../', import.meta.url);
   const freecellUrl = new URL('./games/freecell/styles/freecell.css', baseUrl).href;
+  const hostLink = {
+    tagName: 'LINK',
+    rel: 'stylesheet',
+    href: 'http://127.0.0.1:8000/style.css',
+    attrs: { href: 'style.css' },
+    getAttribute(name) {
+      return this.attrs[name] ?? null;
+    },
+    setAttribute(name, value) {
+      this.attrs[name] = value;
+    },
+  };
   const head = {
     children: [
+      hostLink,
       {
         tagName: 'LINK',
         rel: 'stylesheet',
@@ -550,6 +563,7 @@ test('loadGameCatalog injects and hot-updates every catalog stylesheet including
   };
   const origDocument = globalThis.document;
   globalThis.document = {
+    baseURI: 'http://127.0.0.1:8000/',
     head,
     querySelectorAll(selector) {
       return selector === 'link[rel="stylesheet"]' ? head.children : [];
@@ -579,7 +593,8 @@ test('loadGameCatalog injects and hot-updates every catalog stylesheet including
       './games/freecell/styles/freecell.css',
     ];
     const hrefs = head.children.map((link) => link.getAttribute('href'));
-    assert.equal(hrefs.length, expected.length, 'one link per stylesheet, no duplicates');
+    assert.equal(hostLink.getAttribute('href'), 'style.css', 'host SillyTavern style.css must NEVER be modified');
+    assert.equal(hrefs.length, expected.length + 1, 'host link + one link per plugin stylesheet, no duplicates');
     for (const relPath of expected) {
       assert.ok(
         hrefs.includes(`${new URL(relPath, baseUrl).href}?v=csshot`),

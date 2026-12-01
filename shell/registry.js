@@ -54,6 +54,10 @@ export async function ensureCatalogStylesheets(baseUrl, catalog, suffix = '') {
   }
 
   const pluginRootUrl = new URL('./', baseUrl).href;
+  const docBase =
+    (typeof document !== 'undefined' && document.baseURI) ||
+    globalThis.location?.href ||
+    baseUrl;
   const paths = ['./style.css', ...(Array.isArray(catalog) ? catalog : []).map((g) => g.stylesheet).filter(Boolean)];
   const waiters = [];
 
@@ -69,10 +73,14 @@ export async function ensureCatalogStylesheets(baseUrl, catalog, suffix = '') {
       const cleanHref = href.split('?')[0];
       let resolved = '';
       try {
-        resolved = new URL(cleanHref, baseUrl).href;
+        if (typeof link.href === 'string' && link.href.includes('://')) {
+          resolved = link.href.split('?')[0];
+        } else {
+          resolved = new URL(cleanHref, docBase).href;
+        }
       } catch (_) {}
-      // Only accept fallback matches that resolve inside this plugin's folder;
-      // a host page stylesheet with a coincidentally similar path must not match.
+      // Only accept matches that resolve inside this plugin's folder against
+      // document.baseURI; never touch host page <link href="style.css">!
       const inPluginFolder = resolved.startsWith(pluginRootUrl);
       if (
         resolved === targetUrl ||

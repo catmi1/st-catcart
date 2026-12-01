@@ -22,16 +22,24 @@ function ensureStylesheet(relPath, bust) {
   const cleanTarget = relPath.replace(/^\.\//, '');
   const targetUrl = new URL(relPath, baseUrl).href;
   const pluginRootUrl = new URL('./', baseUrl).href;
+  const docBase =
+    (typeof document !== 'undefined' && document.baseURI) ||
+    globalThis.location?.href ||
+    baseUrl;
   let matched = null;
   for (const link of links) {
     const href = link.getAttribute('href') || '';
     const cleanHref = href.split('?')[0];
     let resolved = '';
     try {
-      resolved = new URL(cleanHref, baseUrl).href;
+      if (typeof link.href === 'string' && link.href.includes('://')) {
+        resolved = link.href.split('?')[0];
+      } else {
+        resolved = new URL(cleanHref, docBase).href;
+      }
     } catch (_) {}
-    // Only accept fallback matches that resolve inside this plugin's folder;
-    // a host page stylesheet with a coincidentally similar path must not match.
+    // Only accept matches that resolve inside this plugin's folder against
+    // document.baseURI; a host page <link href="style.css"> must never match.
     const inPluginFolder = resolved.startsWith(pluginRootUrl);
     if (
       resolved === targetUrl ||
@@ -91,7 +99,7 @@ async function mountVersion(bust) {
 
   const { GAME_CATALOG, getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.5.1';
+  let manifestVersion = appMod.APP_VERSION || '0.5.2';
   try {
     const resp = await fetch(new URL(`./manifest.json${suffix}`, baseUrl).href, { cache: 'no-store' });
     if (resp.ok) {
