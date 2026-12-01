@@ -62,6 +62,28 @@ export function renderBoard(state, options = {}) {
 export function renderOverlay(state) {
   const canUndo = state.undoStack.length > 0;
 
+  // Lost always wins the overlay race: a move can create 2048 and still leave
+  // no legal continuation. Showing the win card first would trap the player.
+  if (state.status === 'lost') {
+    const title = state.won ? '达成 2048 · 无路可走' : '游戏结束';
+    return `
+      <div class="spa-2048-overlay spa-2048-overlay-lost" data-overlay="lost" role="dialog" aria-modal="true" aria-label="游戏结束">
+        <div class="spa-2048-overlay-card">
+          <div class="spa-2048-overlay-title">${title}</div>
+          <div class="spa-2048-overlay-sub">本局 ${state.score} 分 · 最高分 ${state.bestScore} · 最大 ${state.maxTile}</div>
+          <div class="spa-2048-overlay-btns">
+            ${
+              canUndo
+                ? '<button type="button" class="spa-btn" data-act="overlay-undo">↩ 撤回救命</button>'
+                : ''
+            }
+            <button type="button" class="spa-btn spa-btn-primary" data-act="overlay-new">再来一局</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   if (state.won && !state.wonAcknowledged) {
     return `
       <div class="spa-2048-overlay spa-2048-overlay-win" data-overlay="win" role="dialog" aria-modal="true" aria-label="合成 2048">
@@ -73,25 +95,6 @@ export function renderOverlay(state) {
             <button type="button" class="spa-btn spa-btn-primary" data-act="continue">继续挑战</button>
             <button type="button" class="spa-btn" data-act="overlay-undo" ${canUndo ? '' : 'disabled'}>撤回一步</button>
             <button type="button" class="spa-btn" data-act="overlay-new">新开一局</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
-  if (state.status === 'lost') {
-    return `
-      <div class="spa-2048-overlay spa-2048-overlay-lost" data-overlay="lost" role="dialog" aria-modal="true" aria-label="游戏结束">
-        <div class="spa-2048-overlay-card">
-          <div class="spa-2048-overlay-title">游戏结束</div>
-          <div class="spa-2048-overlay-sub">本局 ${state.score} 分 · 最高分 ${state.bestScore} · 最大 ${state.maxTile}</div>
-          <div class="spa-2048-overlay-btns">
-            ${
-              canUndo
-                ? '<button type="button" class="spa-btn" data-act="overlay-undo">↩ 撤回救命</button>'
-                : ''
-            }
-            <button type="button" class="spa-btn spa-btn-primary" data-act="overlay-new">再来一局</button>
           </div>
         </div>
       </div>

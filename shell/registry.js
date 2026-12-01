@@ -150,7 +150,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       name: minesweeperGame?.name || '扫雷',
       icon: minesweeperGame?.icon || '💣',
       subtitle:
-        minesweeperGame?.subtitle || '无猜版 · 四难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开',
+        minesweeperGame?.subtitle || '无猜版 · 六难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开',
       status: minesweeperGame ? 'ready' : 'planned',
       phase: 'Phase 3',
       stylesheet: './games/minesweeper/styles/minesweeper.css',

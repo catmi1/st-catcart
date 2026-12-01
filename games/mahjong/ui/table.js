@@ -988,10 +988,22 @@ export function createTableRenderer(bridge) {
       displayIndices.push(drawnIdx);
     }
 
+    // 血战已胡退出：手牌只展示，winTile 已归档到 sichuanWinRecords，UI 需补回
+    // 第 14 张胡牌，且不能再空出等待摸牌的槽位。
+    const sichuanWonOut = state.presetId === 'sichuan'
+      && state.presetOptions?.variant !== 'xuezhou'
+      && Boolean(state.wonSeats?.[0]);
+    const myWinRecord = sichuanWonOut
+      ? (state.sichuanWinRecords || []).find((r) => r.seat === 0) || null
+      : null;
+
     // Reserve a trailing drawn-tile slot ONLY when waiting for a draw ((hand+melds)%3 === 1),
     // while keeping 8-tile hands (drawn, post-chi/pong, or settlement) single-row .spa-mj-hand-row-8.
     const totalHeldCount = hand.length + state.melds[0].length * 3;
-    const waitingForDraw = state.phase !== 'round_over' && drawnIdx < 0 && totalHeldCount % 3 === 1;
+    const waitingForDraw = !sichuanWonOut
+      && state.phase !== 'round_over'
+      && drawnIdx < 0
+      && totalHeldCount % 3 === 1;
     const isPortraitRow8 =
       !landscape && (displayIndices.length === 8 || (displayIndices.length === 7 && drawnIdx < 0));
     const rows =
@@ -1074,11 +1086,25 @@ export function createTableRenderer(bridge) {
               `;
           })
           .join('');
+        const wonTileHtml =
+          isLastRow && sichuanWonOut && myWinRecord && Number.isInteger(myWinRecord.winTile)
+            ? `<button
+                  type="button"
+                  class="spa-mj-hand-tile spa-mj-hand-won-tile${row.length > 0 ? ' spa-mj-hand-drawn-gap' : ''}"
+                  data-act="tile-tap"
+                  data-won-tile="true"
+                  data-tile-id="${myWinRecord.winTile}"
+                  aria-label="${tileName(myWinRecord.winTile)}（${myWinRecord.isSelfDraw ? '自摸胡牌' : '胡牌'}，等待其余家）"
+                >
+                  <span class="spa-mj-badge-win">胡</span>
+                  ${renderTileSvg(myWinRecord.winTile, { size: 'hand', red: false })}
+                </button>`
+            : '';
         const slotHtml =
           isLastRow && waitingForDraw
             ? `<span class="spa-mj-hand-tile spa-mj-hand-slot${row.length > 0 ? ' spa-mj-hand-drawn-gap' : ''}" aria-hidden="true"></span>`
             : '';
-        return `<div class="spa-mj-hand-row${isRow8 ? ' spa-mj-hand-row-8' : ''}">${btns}${slotHtml}</div>`;
+        return `<div class="spa-mj-hand-row${isRow8 ? ' spa-mj-hand-row-8' : ''}">${btns}${wonTileHtml}${slotHtml}</div>`;
       })
       .join('');
 
@@ -1087,9 +1113,6 @@ export function createTableRenderer(bridge) {
       .map((m) => renderMeldGroupHtml(m, { hideConcealed: false, redMarker: myMeldMarker, doraSet }))
       .join('');
 
-    const sichuanWonOut = state.presetId === 'sichuan'
-      && state.presetOptions?.variant !== 'xuezhou'
-      && Boolean(state.wonSeats?.[0]);
     let tenpaiBtnHtml = '';
     if (!sichuanWonOut && state.settings.showTenpaiHint && state.phase !== 'round_over') {
       if (readyWaits.length > 0) {

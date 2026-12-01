@@ -86,7 +86,7 @@ export function renderBoard(state) {
       return `<button type="button" class="${cellClass(state, index)}" data-index="${index}" data-adj="${state.adj[index]}" data-mine="${state.mineMask[index]}" aria-label="${cellAriaLabel(state, index)}">${content}</button>`;
     })
     .join('');
-  const colsClass = state.cols <= 9 ? 'is-cols-9' : 'is-cols-16';
+  const colsClass = state.cols <= 9 ? 'is-cols-9' : `is-cols-${state.cols}`;
   const portraitClass = state.difficulty === 'portrait' ? ' is-portrait' : '';
   const scrollClass = state.cols > 9 ? ' is-scroll' : '';
   return `
@@ -113,7 +113,10 @@ export function renderDifficultyPills(state, options = {}) {
 }
 
 export function renderHud(state) {
-  const remaining = state.mines - state.flagCount;
+  const remaining =
+    state.status === 'lost' || state.status === 'won'
+      ? 0
+      : state.mines - state.flagCount;
   const best = state.bestTimes?.[state.difficulty];
   return `
     <div class="spa-ms-stats" aria-label="扫雷状态">

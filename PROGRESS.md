@@ -1,15 +1,11 @@
-# st-pocket-arcade 交接进度
+# ST Pocket Arcade Progress
 
-- **项目路径**：`/root/workspace/项目/st-pocket-arcade`（纯单机零 API 酒馆扩展，360px 竖屏优先）
-- **冻结规则**：大众麻将基线见 `RULES.md`；已上线 麻将全集（4玩法×3局制）+ 2048（30步撤回）+ 无猜扫雷（4难度）+ 空当接龙。
-- **协作纪律**：开发交 `[搭子]`/`[火山]` `4.1-flash` 实现，跑全量单测并经不同模型交叉二审 **PASS**。
-
-## 当前阶段状态（v0.5.2 紧急修复误覆盖酒馆主 CSS）
-- **v0.5.1（热更新样式迁入 registry + 扫雷长按/确认修净 + 隐藏验机）**：✅ **已 PASS**（232/232）。
-- **v0.5.2（紧急修复宿主 `style.css` 误覆盖）**：✅ **已 PASS**（232/232，Gemini 4 Hydrogen 实图定位 + 修复）：
-  - `shell/registry.js` 与 `index.js` 解析现有 `<link>` 的 `href` 改为以 `link.href` / `document.baseURI`（宿主根目录）为基准，彻底杜绝将酒馆自己的 `<link href="style.css">` 误当成插件样式替换掉。
-  - **教训**：`<link>` 相对路径相对宿主 `document.baseURI` 解析而非模块 `import.meta.url`，用模块 `baseUrl` 去 `new URL('style.css', baseUrl)` 会命中宿主同名相对样式。
-
-## 下一步动作
-1. 等 `[火山] DeepSeek-V4.1-Flash` 两组只读全检报告回传，逐条核实并按 P0/P1/P2 出修复计划交用户确认。
-2. 跑 `cd /root/workspace/项目/st-pocket-arcade && npm test` 确认 232/232 全绿。
+- **Version**: `0.5.3`
+- **Status**:
+  - 外壳：修复扩展设置默认展开/需点两下折叠；悬浮球改为全屏安全区自由停靠（靠边≤14px自动收起小耳朵）、3秒闲置淡出、修复 `pointercancel` 误开与弹窗 Esc 穿透，触控区域 ≥36px。
+  - 扫雷：新增 `大师`/`地狱` 六难度与竖滑优化；修复移动重置计时、每秒整盘重建卡顿、`lost/won` 剩余雷数、32px 格宽与暗色选中对比度。
+  - 麻将：修复血战已胡后第 14 张胡牌从手牌区消失的问题（保留 108 牌守恒并带 `胡` 角标展示）。
+  - 空当接龙：支持点 `#牌局号` 复制与输入跳局；修复计时破坏输入框焦点、手选误触丢选中、提示条抖动、智能点空位报错、叠牌露出增至 34px。
+  - 2048：撤回同步恢复 `rngState`，同一步达成 2048 且无路可走优先结算，修复 `8/16/32` 对比度。
+- **Verification**: `npm test` `247/247` 通过，`git diff --check` 干净。
+- **Lesson**: 计时器 `TICK_ELAPSED` 只应局部刷新 `[data-role="elapsed"]` 并节流持久化，整盘重绘会吞掉触摸滚动与弹窗输入焦点。

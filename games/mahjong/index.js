@@ -883,12 +883,7 @@ export const mahjongGame = {
 
       if (act === 'tile-tap') {
         if (state.phase === 'round_over') return;
-        const idx = Number(btn.dataset.tileIdx);
-        if (!Number.isInteger(idx) || idx < 0 || idx >= state.hands[0].length) return;
-        // Picking a tile dismisses the riichi status bubble.
-        ui.riichiPopOpen = false;
-        const isMyTurn = state.phase === 'playing' && state.currentTurn === 0;
-        // 血战已胡家退出：手牌只是展示，不再能动作；点它给出明确提示。
+        // 血战已胡家退出：手牌只是展示，不再能动作；点它（含补回的胡牌）给出明确提示。
         if (state.presetId === 'sichuan'
           && state.presetOptions?.variant !== 'xuezhou'
           && state.wonSeats?.[0]) {
@@ -899,6 +894,11 @@ export const mahjongGame = {
           render();
           return;
         }
+        const idx = Number(btn.dataset.tileIdx);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= state.hands[0].length) return;
+        // Picking a tile dismisses the riichi status bubble.
+        ui.riichiPopOpen = false;
+        const isMyTurn = state.phase === 'playing' && state.currentTurn === 0;
         // CRITICAL-1: 立直后只能摸切刚摸入的那张牌。Hand ids cannot tell red
         // from normal 5, so guard before the engine throws on an illegal DISCARD.
         if (isMyTurn

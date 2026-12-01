@@ -316,6 +316,9 @@ function createFakeShellDom() {
     dispatchWin(type, ev = {}) {
       for (const fn of [...(winListeners.get(type) || [])]) fn(ev);
     },
+    pressKey(key, ev = {}) {
+      for (const fn of [...(docListeners.get('keydown') || [])]) fn({ key, ...ev });
+    },
     restore() {
       globalThis.document = origDoc;
       globalThis.window = origWin;
@@ -1936,6 +1939,138 @@ test('v0.1.6 UX: status top + 3 stretched opponent columns w/ reserved meld band
     assert.equal(mjSrc.includes('或点「打出」'), false, 'Onboarding guide must not reference removed discard button');
   } finally {
     scheduler.cancelAll();
+    env.restore();
+  }
+});
+
+test('v0.5.3 shell UX: ST drawer stays closed, FAB floats/cancels/fades, Escape guard and danger tokens', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  let cleanup = null;
+  try {
+    cleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: [],
+      getGameEntry: () => null,
+      folderName: 'st-pocket-arcade',
+      localVersion: '0.5.3',
+      autoCheckUpdate: false,
+      storageBackend,
+    });
+
+    // SillyTavern's inline drawer must own its collapsed state; the flex body
+    // now sits inside a neutral .inline-drawer-content.
+    const settingsBlock = globalThis.document.getElementById('spa-st-settings-block');
+    const settingsHtml = settingsBlock.innerHTML;
+    assert.equal((settingsHtml.match(/class="inline-drawer-content"/g) || []).length, 1);
+    assert.doesNotMatch(settingsHtml, /class="inline-drawer-content"[^>]*style=/);
+    assert.match(
+      settingsHtml,
+      /<div class="inline-drawer-content">\s*<div class="spa-st-panel-body" style="padding:8px 4px;display:flex;flex-direction:column;gap:8px;">/,
+    );
+
+    // Escape propagation guard: an inner game/modal that consumed Escape must
+    // not let the shell close its drawer or the arcade.
+    cleanup.__test.openArcade();
+    env.pressKey('Escape', { defaultPrevented: true });
+    assert.equal(cleanup.__test.isOpen(), true, 'prevented Escape must not close the shell');
+    env.pressKey('Escape');
+    assert.equal(cleanup.__test.isOpen(), false);
+
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const fab = rootEl.querySelector('.spa-fab');
+    assert.equal(parseFloat(fab.style.left), 302, 'initial fallback remains above the chat bar');
+    assert.equal(parseFloat(fab.style.top), 252);
+    assert.equal(fab.classList.contains('is-idle'), false);
+
+    // pointercancel clears drag state without opening; the current free
+    // position is kept (and never auto-snapped to either edge).
+    fab.dispatch('pointerdown', { pointerId: 1, pointerType: 'touch', button: 0, clientX: 302, clientY: 252 });
+    fab.dispatch('pointermove', { pointerId: 1, clientX: 150, clientY: 180 });
+    fab.dispatch('pointercancel', { pointerId: 1 });
+    assert.equal(cleanup.__test.isOpen(), false, 'pointercancel must never call openArcade()');
+    assert.equal(fab.classList.contains('spa-fab-dragging'), false);
+    assert.equal(parseFloat(fab.style.left), 150);
+    assert.equal(parseFloat(fab.style.top), 180);
+    assert.deepEqual(cleanup.__test.getPrefs().fabPos, { x: 150, y: 180 });
+
+    // 3s idle fade, reset by pointer interaction.
+    t.mock.timers.tick(2999);
+    assert.equal(fab.classList.contains('is-idle'), false);
+    t.mock.timers.tick(1);
+    assert.equal(fab.classList.contains('is-idle'), true);
+    fab.dispatch('pointerdown', { pointerId: 2, pointerType: 'touch', button: 0, clientX: 150, clientY: 180 });
+    assert.equal(fab.classList.contains('is-idle'), false, 'pointerdown resets idle fade');
+    fab.dispatch('pointercancel', { pointerId: 2 });
+    t.mock.timers.tick(3000);
+    assert.equal(fab.classList.contains('is-idle'), true);
+
+    // A no-move pointerup still opens, and the shell resets its idle timer.
+    fab.dispatch('pointerdown', { pointerId: 3, pointerType: 'touch', button: 0, clientX: 150, clientY: 180 });
+    fab.dispatch('pointerup', { pointerId: 3 });
+    assert.equal(cleanup.__test.isOpen(), true);
+    cleanup.__test.closeArcade();
+
+    // Free placement in the middle of the screen; no left/right snap.
+    fab.dispatch('pointerdown', { pointerId: 4, pointerType: 'touch', button: 0, clientX: 150, clientY: 180 });
+    fab.dispatch('pointermove', { pointerId: 4, clientX: 100, clientY: 100 });
+    fab.dispatch('pointerup', { pointerId: 4 });
+    assert.equal(parseFloat(fab.style.left), 100, 'free drop is not snapped to 10 or right edge');
+    assert.equal(fab.classList.contains('spa-fab-edge-left'), false);
+    assert.equal(fab.classList.contains('spa-fab-edge-right'), false);
+    assert.deepEqual(cleanup.__test.getPrefs().fabPos, { x: 100, y: 100 });
+
+    // Release within 14px of an edge docks as a half-ear.
+    fab.dispatch('pointerdown', { pointerId: 5, pointerType: 'touch', button: 0, clientX: 100, clientY: 100 });
+    fab.dispatch('pointermove', { pointerId: 5, clientX: 5, clientY: 100 });
+    fab.dispatch('pointerup', { pointerId: 5 });
+    assert.equal(parseFloat(fab.style.left), 0);
+    assert.equal(fab.classList.contains('spa-fab-edge-left'), true);
+
+    fab.dispatch('pointerdown', { pointerId: 6, pointerType: 'touch', button: 0, clientX: 0, clientY: 100 });
+    fab.dispatch('pointermove', { pointerId: 6, clientX: 360, clientY: 100 });
+    fab.dispatch('pointerup', { pointerId: 6 });
+    assert.equal(parseFloat(fab.style.left), 312);
+    assert.equal(fab.classList.contains('spa-fab-edge-right'), true);
+    assert.equal(fab.classList.contains('spa-fab-edge-left'), false);
+
+    // A second pointercancel after a real drag remains quiet.
+    fab.dispatch('pointerdown', { pointerId: 7, pointerType: 'touch', button: 0, clientX: 312, clientY: 100 });
+    fab.dispatch('pointermove', { pointerId: 7, clientX: 160, clientY: 150 });
+    fab.dispatch('pointercancel', { pointerId: 7 });
+    assert.equal(cleanup.__test.isOpen(), false);
+    assert.equal(parseFloat(fab.style.left), 160);
+    assert.equal(fab.classList.contains('spa-fab-dragging'), false);
+
+    // Cleanup must clear the idle timer, not merely hide the launcher.
+    fab.dispatch('pointerdown', { pointerId: 8, pointerType: 'touch', button: 0, clientX: 160, clientY: 150 });
+    fab.dispatch('pointercancel', { pointerId: 8 });
+    cleanup();
+    cleanup = null;
+    t.mock.timers.tick(3000);
+    assert.equal(fab.classList.contains('is-idle'), false, 'cleanup clears the idle timer');
+
+    const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+    assert.match(css, /\.spa-theme-pill\s*\{[^}]*min-height:\s*36px/);
+    assert.match(css, /\.spa-btn-sm\s*\{[^}]*min-height:\s*36px/);
+    assert.match(
+      css,
+      /\.spa-conflict-banner \.spa-banner-btns \.spa-btn\s*\{[^}]*min-height:\s*44px/,
+    );
+    assert.match(css, /\.spa-fab\.is-idle\s*\{[^}]*opacity:\s*0\.5/);
+    assert.match(css, /\.spa-fab\.spa-fab-edge-left\s*\{[^}]*translateX\(-32%\)/);
+    assert.match(css, /\.spa-fab\.spa-fab-edge-right\s*\{[^}]*translateX\(32%\)/);
+    assert.match(css, /\.spa-fab-dragging[^}]*opacity:\s*0\.96/);
+    assert.equal((css.match(/--spa-danger:\s*#f06565/g) || []).length, 1);
+    assert.equal((css.match(/--spa-danger:\s*#b91c1c/g) || []).length, 2);
+    assert.match(css, /--spa-danger-bg:\s*rgba\(240,\s*101,\s*101,\s*0\.14\)/);
+    assert.match(css, /--spa-danger-border:\s*rgba\(185,\s*28,\s*28,\s*0\.55\)/);
+  } finally {
+    if (cleanup) cleanup();
+    t.mock.timers.reset();
     env.restore();
   }
 });

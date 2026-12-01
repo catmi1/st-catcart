@@ -51,6 +51,22 @@ export const DIFFICULTIES = Object.freeze({
     cols: 16,
     mines: 99,
   }),
+  master: Object.freeze({
+    id: 'master',
+    name: '大师',
+    label: '18×32 · 128雷',
+    rows: 32,
+    cols: 18,
+    mines: 128,
+  }),
+  hell: Object.freeze({
+    id: 'hell',
+    name: '地狱',
+    label: '20×36 · 168雷',
+    rows: 36,
+    cols: 20,
+    mines: 168,
+  }),
 });
 
 export const DIFFICULTY_IDS = Object.freeze(Object.keys(DIFFICULTIES));
@@ -64,6 +80,8 @@ const EMPTY_BEST_TIMES = Object.freeze({
   portrait: null,
   intermediate: null,
   expert: null,
+  master: null,
+  hell: null,
 });
 
 const neighborCache = new Map();
@@ -85,7 +103,12 @@ function normalizeSeed(seed) {
   return Number(seed) >>> 0;
 }
 
-function normalizeBestTimes(raw) {
+/**
+ * Normalize a persisted bestTimes map onto every known difficulty. Legacy
+ * saves (v0.5.2 and earlier) only carry the original four keys, so the newer
+ * `master` / `hell` entries are filled with `null` while old records survive.
+ */
+export function normalizeBestTimes(raw) {
   const result = {};
   for (const id of BEST_TIME_KEYS) {
     const value = raw && typeof raw === 'object' ? raw[id] : null;
@@ -537,9 +560,10 @@ export function isValidMinesweeperState(raw) {
   if (!isPlainObject(raw.bestTimes)) return false;
   for (const key of BEST_TIME_KEYS) {
     const value = raw.bestTimes[key];
-    if (value !== null && (!Number.isInteger(value) || value < 0 || value > MAX_ELAPSED_MS)) {
-      return false;
-    }
+    // Legacy four-key saves predate `master` / `hell`, so a missing entry is
+    // legal; any present value must still be a sane non-negative integer.
+    if (value === undefined || value === null) continue;
+    if (!Number.isInteger(value) || value < 0 || value > MAX_ELAPSED_MS) return false;
   }
 
   if (raw.status === 'ready' || raw.status === 'playing') {
@@ -557,7 +581,9 @@ export function isValidMinesweeperState(raw) {
         return false;
       }
     }
-    if (raw.bestTimes[raw.difficulty] === null) return false;
+    // A finished board must record its own time (legacy saves never won on
+    // the newer difficulties, so a missing entry is still inconsistent here).
+    if (!Number.isInteger(raw.bestTimes[raw.difficulty])) return false;
   }
 
   if (raw.status === 'lost') {

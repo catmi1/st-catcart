@@ -12,6 +12,7 @@ import {
   canMove,
   slideLine,
   isValid2048State,
+  migrate2048State,
 } from '../games/2048/engine.js';
 import {
   game2048,
@@ -70,6 +71,7 @@ function snapshotOf(state) {
     won: state.won,
     wonAcknowledged: state.wonAcknowledged,
     status: state.status,
+    rngState: state.rngState,
   };
 }
 
@@ -315,6 +317,89 @@ test('reaching 2048 emits REACHED_2048 once, then GAME_OVER when the board dies'
   const secondWin = dispatch2048Command(acknowledged, { type: 'MOVE', direction: 'right' });
   assert.equal(secondWin.events.some((event) => event.type === 'REACHED_2048'), false);
 
+});
+
+test('UNDO rewinds the exact RNG stream so a repeated move spawns the same tile', () => {
+  const state = customState(boardWith({ 0: 2, 1: 2, 4: 4, 8: 8 }), {
+    score: 10,
+    bestScore: 40,
+    moves: 3,
+  });
+  const beforeRng = state.rngState;
+  const moved = dispatch2048Command(state, { type: 'MOVE', direction: 'left' });
+  assert.notEqual(moved.state.rngState, beforeRng, 'move advances the RNG');
+  assert.equal(moved.state.undoStack.at(-1).rngState, beforeRng);
+
+  const undone = dispatch2048Command(moved.state, { type: 'UNDO' });
+  assert.equal(undone.state.rngState, beforeRng, 'undo restores pre-move RNG');
+  const replay = dispatch2048Command(undone.state, { type: 'MOVE', direction: 'left' });
+  assert.deepEqual(replay.state.board, moved.state.board);
+  assert.equal(replay.state.rngState, moved.state.rngState);
+  assert.equal(replay.events[0].spawnedIndex, moved.events[0].spawnedIndex);
+});
+
+test('legacy undo snapshots without rngState validate and migrate, while bad values are rejected', () => {
+  const live = customState(boardWith({ 0: 2, 1: 2, 4: 4 }), {
+    score: 4,
+    bestScore: 9,
+    moves: 2,
+  });
+  const legacySnapshot = snapshotOf(live);
+  delete legacySnapshot.rngState;
+  const legacy = customState(boardWith({ 0: 4, 4: 4 }), {
+    score: 12,
+    bestScore: 12,
+    moves: 3,
+    undoStack: [legacySnapshot],
+  });
+  assert.equal(isValid2048State(legacy), true, 'legacy snapshot remains loadable');
+  const migrated = migrate2048State(legacy);
+  assert.ok(migrated);
+  assert.equal(migrated.undoStack[0].rngState, legacy.rngState);
+  assert.equal(isValid2048State(migrated), true);
+  assert.equal(migrate2048State(migrated), migrated, 'already migrated saves are returned untouched');
+
+  const badSnapshot = { ...migrated.undoStack[0], rngState: 1.25 };
+  assert.equal(
+    isValid2048State({ ...migrated, undoStack: [badSnapshot] }),
+    false,
+    'a present but malformed snapshot RNG must be rejected',
+  );
+
+  const rescued = dispatch2048Command(legacy, { type: 'UNDO' });
+  assert.equal(rescued.state.rngState, legacy.rngState, 'legacy undo falls back safely');
+});
+
+test('a move that creates 2048 and dies on the same spawn shows one combined lost overlay', () => {
+  const board = [
+    256, 8, 128, 4,
+    1024, 1024, 32, 512,
+    16, 256, 8, 128,
+    4, 64, 2, 32,
+  ];
+  const result = dispatch2048Command(customState(board, { seed: 1 }), {
+    type: 'MOVE',
+    direction: 'left',
+  });
+  const types = result.events.map((event) => event.type);
+  assert.deepEqual(types, ['MOVED', 'REACHED_2048', 'GAME_OVER']);
+  assert.equal(result.state.won, true);
+  assert.equal(result.state.status, 'lost');
+  assert.equal(result.state.wonAcknowledged, true, 'lost never leaves an unacknowledged win overlay');
+
+  const html = renderMarkup(result.state);
+  assert.match(html, /达成 2048 · 无路可走/);
+  assert.match(html, /data-overlay="lost"/);
+  assert.doesNotMatch(html, /继续挑战/);
+  assert.doesNotMatch(html, /data-overlay="win"/);
+
+  // Even a hand-crafted contradictory state must prioritize lost in renderOverlay.
+  const contradictory = renderMarkup({
+    ...result.state,
+    wonAcknowledged: false,
+  });
+  assert.match(contradictory, /达成 2048 · 无路可走/);
+  assert.doesNotMatch(contradictory, /继续挑战/);
 });
 
 test('a move that leaves no possible continuation emits GAME_OVER and freezes the board', () => {
@@ -853,6 +938,9 @@ test('2048 stylesheet stays in its own file with 360px board, themes, animations
   assert.match(css, /spa-2048-tile-8192/);
   assert.match(css, /spa-2048-tile-super/);
   assert.match(css, /spa-2048-overlay-win/);
+  assert.match(css, /--s2048-tile-8-fg:\s*#3a2614/);
+  assert.match(css, /--s2048-tile-16-fg:\s*#3a2614/);
+  assert.match(css, /--s2048-tile-32-fg:\s*#3a2614/);
 
   assert.doesNotMatch(shellCss, /spa-2048/, '2048 CSS must not live in style.css');
   assert.match(preview, /<link rel="stylesheet" href="\.\/games\/2048\/styles\/2048\.css" \/>/);
@@ -1387,6 +1475,36 @@ test('controller undo button, win overlay and lost overlay actions work end-to-e
     assert.equal(lostView.instance.__test.getState().moves, 3);
     assert.doesNotMatch(lostView.instance.__test.getHtml(), /游戏结束/);
     lostView.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller migrates a legacy undo snapshot without rngState and rewrites it immediately', () => {
+  const env = createFakeDomEnv();
+  try {
+    const live = customState(boardWith({ 0: 2, 1: 2, 4: 4 }), {
+      score: 4,
+      bestScore: 9,
+      moves: 2,
+    });
+    const legacySnapshot = snapshotOf(live);
+    delete legacySnapshot.rngState;
+    const legacy = customState(boardWith({ 0: 4, 4: 4 }), {
+      score: 12,
+      bestScore: 12,
+      moves: 3,
+      undoStack: [legacySnapshot],
+    });
+    assert.equal(isValid2048State(legacy), true);
+
+    const view = mount2048(env, legacy);
+    assert.equal(view.writes.length, 1);
+    assert.equal(view.writes[0].immediate, true);
+    assert.equal(view.getStored().undoStack[0].rngState, view.getStored().rngState);
+    assert.equal(isValid2048State(view.getStored()), true);
+    assert.deepEqual(view.toasts, []);
+    view.instance.unmount();
   } finally {
     env.restore();
   }

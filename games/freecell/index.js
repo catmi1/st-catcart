@@ -112,11 +112,16 @@ export const freecellGame = {
     let disposed = false;
     let paused = false;
     let timerId = null;
+    let lastTickAt = 0;
+    let lastTimerPersistAt = Date.now();
     let selection = null;
     let lastTapAt = 0;
     let resetArmed = false;
     let newArmed = false;
     let armTimeout = null;
+    let dealModalOpen = false;
+    let dealInput = '';
+    let dealError = '';
 
     const root = document.createElement('div');
     root.className = 'spa-fc-host';
@@ -148,6 +153,7 @@ export const freecellGame = {
         } catch (_) {}
         timerId = null;
       }
+      lastTickAt = 0;
     }
 
     function clearArmTimer() {
@@ -177,15 +183,24 @@ export const freecellGame = {
     }
 
     function armTimer() {
-      clearTimer();
-      if (disposed || paused || state.status !== 'playing') return;
+      if (disposed || paused || state.status !== 'playing') {
+        clearTimer();
+        return;
+      }
+      // Moves must not cancel/restart an active clock; otherwise every tap
+      // throws away the current second and the displayed timer freezes.
+      if (timerId !== null) return;
+      lastTickAt = Date.now();
       timerId = ctx.scheduler.schedule(
         () => {
           timerId = null;
           if (disposed || paused || state.status !== 'playing') return;
+          const now = Date.now();
+          const deltaMs = Math.max(0, now - lastTickAt);
+          lastTickAt = now;
           runCommand(
-            { type: 'TICK_ELAPSED', deltaMs: 1000 },
-            { preserveArms: true, preserveSelection: true },
+            { type: 'TICK_ELAPSED', deltaMs },
+            { preserveArms: true, preserveSelection: true, timerTick: true },
           );
         },
         1000,
@@ -198,7 +213,15 @@ export const freecellGame = {
         selection,
         resetArmed,
         newArmed,
+        dealModalOpen,
+        dealInput,
+        dealError,
       });
+    }
+
+    function syncElapsedDisplay() {
+      const elapsedEl = root.querySelector?.('[data-role="elapsed"]');
+      if (elapsedEl) elapsedEl.textContent = ui.formatElapsed(state.elapsedMs);
     }
 
     function handleEvent(ev) {
@@ -246,15 +269,89 @@ export const freecellGame = {
 
     function runCommand(command, options = {}) {
       if (disposed) return null;
+      if (command?.type === 'NEW_GAME' || command?.type === 'REPLAY_DEAL') {
+        dealModalOpen = false;
+        dealInput = '';
+        dealError = '';
+      }
+      const isTimerTick = command?.type === 'TICK_ELAPSED';
       const result = dispatchFreecellCommand(state, command);
       state = result.state;
       if (!options.preserveArms) clearArms();
-      if (!options.preserveSelection) selection = null;
+      if (!options.preserveSelection && !isTimerTick) {
+        const failed = result.events.some(
+          (ev) =>
+            ev.type === 'INVALID_MOVE' ||
+            ev.type === 'NO_LEGAL_MOVE' ||
+            ev.type === 'INVALID_TAP',
+        );
+        // Keep the selected run highlighted after a mis-tap so the player can
+        // immediately try a different destination.
+        if (!failed) selection = null;
+      }
       for (const ev of result.events) handleEvent(ev);
-      persist(false);
-      render();
+      if (isTimerTick) {
+        syncElapsedDisplay();
+        const now = Date.now();
+        if (now - lastTimerPersistAt >= 5000) {
+          lastTimerPersistAt = now;
+          persist(false);
+        }
+      } else {
+        persist(false);
+        lastTimerPersistAt = Date.now();
+        render();
+      }
       armTimer();
       return result;
+    }
+
+    function closeDealModal() {
+      dealModalOpen = false;
+      dealInput = '';
+      dealError = '';
+      render();
+    }
+
+    function openDealModal() {
+      dealModalOpen = true;
+      dealInput = '';
+      dealError = '';
+      render();
+      root.querySelector?.('[data-role="deal-input"]')?.focus?.();
+    }
+
+    function requestDealCopy() {
+      const label = ui.formatDealNumber(state.dealSeed);
+      try {
+        const clipboard = globalThis.navigator?.clipboard;
+        if (!clipboard || typeof clipboard.writeText !== 'function') {
+          throw new Error('clipboard unavailable');
+        }
+        Promise.resolve(clipboard.writeText(label)).then(
+          () => ctx.toast?.(`已复制牌局号 ${label}`, 'info'),
+          () => ctx.toast?.('复制失败，请手动记录牌局号', 'warning'),
+        );
+      } catch (_) {
+        ctx.toast?.('复制失败，请手动记录牌局号', 'warning');
+      }
+    }
+
+    function submitDeal() {
+      const seed = ui.parseDealNumber(dealInput);
+      if (seed === null) {
+        dealError = `牌局号无效，请输入 0 ~ 1Z141Z3（如 ${ui.formatDealNumber(state.dealSeed)}）`;
+        render();
+        root.querySelector?.('[data-role="deal-input"]')?.focus?.();
+        ctx.toast?.(dealError, 'warning');
+        return;
+      }
+      dealModalOpen = false;
+      dealInput = '';
+      dealError = '';
+      clearArms();
+      runCommand({ type: 'NEW_GAME', seed });
+      ctx.toast?.(`已跳至牌局 ${ui.formatDealNumber(seed)}`, 'info');
     }
 
     function requestUndo() {
@@ -310,6 +407,14 @@ export const freecellGame = {
         return;
       }
 
+      if (state.mode === 'smart' && !selection) {
+        // Smart taps on an empty foundation/freecell/cascade have no legal
+        // destination; ignore them instead of buzzing and showing an error.
+        if (location.zone === 'foundation') return;
+        if (location.zone === 'freecell' && state.freecells[location.index] == null) return;
+        if (location.zone === 'cascade' && !state.cascades[location.index]?.length) return;
+      }
+
       if (state.mode === 'manual' || selection) {
         if (selection) {
           if (sameLocation(selection, location)) {
@@ -360,6 +465,24 @@ export const freecellGame = {
     function onClick(ev) {
       if (disposed || paused) return;
       const target = ev?.target;
+
+      if (dealModalOpen) {
+        if (target?.dataset?.role === 'deal-backdrop') {
+          closeDealModal();
+          return;
+        }
+        const backdrop = root.querySelector?.('.spa-fc-modal-backdrop');
+        if (backdrop && target === backdrop) {
+          closeDealModal();
+          return;
+        }
+        const modalAction = pickAction(target);
+        const act = modalAction?.dataset?.act;
+        if (act === 'deal-copy') requestDealCopy();
+        else if (act === 'deal-cancel') closeDealModal();
+        return;
+      }
+
       const action = pickAction(target);
       if (action && !action.disabled) {
         const act = action.dataset?.act;
@@ -368,6 +491,7 @@ export const freecellGame = {
         else if (act === 'auto') requestAutoComplete();
         else if (act === 'replay') requestReplay();
         else if (act === 'new' || act === 'overlay-new') requestNewGame();
+        else if (act === 'deal-modal') openDealModal();
         return;
       }
       const location = pickLocation(target);
@@ -378,6 +502,15 @@ export const freecellGame = {
     /* ------------------------------------------------------------ keyboard */
     function onKeyDown(ev) {
       if (!ev || disposed || paused) return;
+      if (dealModalOpen) {
+        if (ev.key === 'Escape') {
+          ev.preventDefault?.();
+          ev.stopPropagation?.();
+          ev.stopImmediatePropagation?.();
+          closeDealModal();
+        }
+        return;
+      }
       if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
         if (document.querySelector('.spa-drawer:not([hidden])')) return;
       }
@@ -419,6 +552,25 @@ export const freecellGame = {
       }
     }
 
+    function onSubmit(ev) {
+      if (disposed || paused) return;
+      const form = ev?.target;
+      const isDealForm = form?.dataset?.role === 'deal-form'
+        || (typeof form?.matches === 'function' && form.matches('form[data-role="deal-form"]'));
+      if (!isDealForm) return;
+      ev.preventDefault?.();
+      const input = form.querySelector?.('[data-role="deal-input"]');
+      if (input && typeof input.value === 'string') dealInput = input.value;
+      submitDeal();
+    }
+
+    function onInput(ev) {
+      if (disposed || paused || !dealModalOpen) return;
+      const target = ev?.target;
+      if (target?.dataset?.role !== 'deal-input') return;
+      dealInput = String(target.value ?? '');
+    }
+
     /* ------------------------------------------------------- wire & boot */
     const bound = [];
     function bind(target, type, fn, opts) {
@@ -428,6 +580,8 @@ export const freecellGame = {
     }
 
     bind(root, 'click', onClick);
+    bind(root, 'submit', onSubmit);
+    bind(root, 'input', onInput);
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       bind(document, 'keydown', onKeyDown, { capture: true });
     }
@@ -438,6 +592,7 @@ export const freecellGame = {
     return {
       flush() {
         persist(true);
+        lastTimerPersistAt = Date.now();
       },
       pause() {
         paused = true;
@@ -448,6 +603,7 @@ export const freecellGame = {
         selection = null;
         render();
         persist(true);
+        lastTimerPersistAt = Date.now();
       },
       resume() {
         paused = false;
@@ -456,10 +612,14 @@ export const freecellGame = {
       unmount(opts) {
         if (!opts?.skipPersist) persist(true);
         disposed = true;
+        lastTimerPersistAt = Date.now();
         paused = true;
         clearTimer();
         clearArmTimer();
         selection = null;
+        dealModalOpen = false;
+        dealInput = '';
+        dealError = '';
         for (const [target, type, fn, listenerOpts] of bound) {
           try {
             target.removeEventListener(type, fn, listenerOpts);

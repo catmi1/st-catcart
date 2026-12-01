@@ -32,6 +32,10 @@ function isNonNegativeInt(value) {
   return Number.isInteger(value) && value >= 0;
 }
 
+function isValidRngState(value) {
+  return Number.isInteger(value) && value >= 0 && value <= 0xffffffff;
+}
+
 function isTileValue(value) {
   if (!Number.isInteger(value)) return false;
   if (value < 2 || value > MAX_TILE_VALUE) return false;
@@ -296,6 +300,10 @@ function isValidSnapshot(snapshot) {
   if (typeof snapshot.won !== 'boolean') return false;
   if (typeof snapshot.wonAcknowledged !== 'boolean') return false;
   if (!VALID_STATUS.has(snapshot.status)) return false;
+  // v0.5.2 snapshots predate per-snapshot RNG state. Keep accepting them so
+  // existing saves can still be loaded and migrated; only a present value must
+  // be a valid uint32.
+  if (snapshot.rngState !== undefined && !isValidRngState(snapshot.rngState)) return false;
   return true;
 }
 
@@ -313,13 +321,7 @@ export function isValid2048State(raw) {
   if (typeof raw.won !== 'boolean') return false;
   if (typeof raw.wonAcknowledged !== 'boolean') return false;
   if (!VALID_STATUS.has(raw.status)) return false;
-  if (
-    !Number.isInteger(raw.rngState) ||
-    raw.rngState < 0 ||
-    raw.rngState > 0xffffffff
-  ) {
-    return false;
-  }
+  if (!isValidRngState(raw.rngState)) return false;
   if (!Array.isArray(raw.undoStack) || raw.undoStack.length > MAX_UNDO_HISTORY) {
     return false;
   }
@@ -343,6 +345,25 @@ function snapshotOf(state) {
     won: state.won,
     wonAcknowledged: state.wonAcknowledged,
     status: state.status,
+    rngState: state.rngState,
+  };
+}
+
+/**
+ * Upgrades legacy v1 saves whose undo snapshots predate `rngState`.
+ * Returns the migrated state, the original state when nothing changed, or
+ * null when the save is not valid.
+ */
+export function migrate2048State(raw) {
+  if (!isValid2048State(raw)) return null;
+  if (!raw.undoStack.some((snapshot) => snapshot.rngState === undefined)) return raw;
+  return {
+    ...raw,
+    undoStack: raw.undoStack.map((snapshot) =>
+      snapshot.rngState === undefined
+        ? { ...snapshot, rngState: raw.rngState }
+        : snapshot,
+    ),
   };
 }
 
@@ -407,6 +428,9 @@ function dispatchMove(state, command) {
 
   if (isGameOver(next.board)) {
     next.status = 'lost';
+    // A winning move can also create the final dead board. The lost state
+    // takes priority so the player is not trapped in win -> immediate loss.
+    if (next.won) next.wonAcknowledged = true;
     events.push({
       type: 'GAME_OVER',
       score: next.score,
@@ -433,6 +457,9 @@ function dispatchUndo(state) {
   next.won = previous.won;
   next.wonAcknowledged = previous.wonAcknowledged;
   next.status = previous.status;
+  next.rngState = isValidRngState(previous.rngState)
+    ? previous.rngState
+    : state.rngState;
   next.bestScore = Math.max(state.bestScore, previous.score);
   next.undoCount += 1;
 

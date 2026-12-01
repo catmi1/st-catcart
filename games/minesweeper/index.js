@@ -11,6 +11,7 @@ const {
   createInitialMinesweeperState,
   dispatchMinesweeperCommand,
   isValidMinesweeperState,
+  normalizeBestTimes,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 
@@ -70,7 +71,7 @@ export const minesweeperGame = {
   id: 'minesweeper',
   name: '扫雷',
   icon: '💣',
-  subtitle: '无猜版 · 四难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开',
+  subtitle: '无猜版 · 六难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开',
   engineModuleUrl: new URL(`./engine.js${query}`, import.meta.url).href,
   validateState: isValidMinesweeperState,
 
@@ -85,7 +86,18 @@ export const minesweeperGame = {
     let state;
     if (saved !== null && saved !== undefined) {
       if (isValidMinesweeperState(saved)) {
-        state = saved;
+        // v0.5.2 saves only know four difficulties; upgrade in place so the
+        // new 大师/地狱 records start clean without backing the save up.
+        const normalizedBestTimes = normalizeBestTimes(saved.bestTimes);
+        const upgraded = Object.keys(normalizedBestTimes).some(
+          (key) => saved.bestTimes?.[key] !== normalizedBestTimes[key],
+        );
+        state = upgraded ? { ...saved, bestTimes: normalizedBestTimes } : saved;
+        if (upgraded) {
+          try {
+            ctx.storage.setGameData('minesweeper', state);
+          } catch (_) {}
+        }
       } else {
         let backedUp = false;
         try {
@@ -110,6 +122,8 @@ export const minesweeperGame = {
     let disposed = false;
     let paused = false;
     let timerId = null;
+    let lastTickAt = 0;
+    let lastTimerPersistAt = Date.now();
     let resetArmed = false;
     let difficultyArmed = null;
     let armTimeout = null;
@@ -188,16 +202,28 @@ export const minesweeperGame = {
         } catch (_) {}
         timerId = null;
       }
+      lastTickAt = 0;
     }
 
     function armTimer() {
-      clearTimer();
-      if (disposed || paused || state.status !== 'playing') return;
+      if (disposed || paused || state.status !== 'playing') {
+        clearTimer();
+        return;
+      }
+      // Never cancel/restart on a move: fast taps must not freeze the clock.
+      if (timerId !== null) return;
+      lastTickAt = Date.now();
       timerId = ctx.scheduler.schedule(
         () => {
           timerId = null;
           if (disposed || paused || state.status !== 'playing') return;
-          runCommand({ type: 'TICK_ELAPSED', deltaMs: 1000 }, { preserveArms: true });
+          const now = Date.now();
+          const deltaMs = Math.max(0, now - lastTickAt);
+          lastTickAt = now;
+          runCommand(
+            { type: 'TICK_ELAPSED', deltaMs },
+            { preserveArms: true, timerTick: true },
+          );
         },
         1000,
         'minesweeper-timer',
@@ -260,14 +286,32 @@ export const minesweeperGame = {
       }
     }
 
+    function syncElapsedDisplay() {
+      const elapsedEl = root.querySelector?.('[data-role="elapsed"]');
+      if (elapsedEl) elapsedEl.textContent = ui.formatElapsed(state.elapsedMs);
+    }
+
     function runCommand(command, options = {}) {
       if (disposed) return null;
+      const isTimerTick = command?.type === 'TICK_ELAPSED';
       const result = dispatchMinesweeperCommand(state, command);
       state = result.state;
       if (!options.preserveArms) clearArms();
       for (const ev of result.events) handleEvent(ev);
-      persist(false);
-      render();
+      if (isTimerTick) {
+        // Rebuilding a 720-cell 地狱 board every second interrupts scrolling
+        // and touch gestures. Only the clock text changes here.
+        syncElapsedDisplay();
+        const now = Date.now();
+        if (now - lastTimerPersistAt >= 5000) {
+          lastTimerPersistAt = now;
+          persist(false);
+        }
+      } else {
+        persist(false);
+        lastTimerPersistAt = Date.now();
+        render();
+      }
       armTimer();
       return result;
     }
@@ -533,6 +577,7 @@ export const minesweeperGame = {
     return {
       flush() {
         persist(true);
+        lastTimerPersistAt = Date.now();
       },
       pause() {
         paused = true;
@@ -543,6 +588,7 @@ export const minesweeperGame = {
         clearArms();
         render();
         persist(true);
+        lastTimerPersistAt = Date.now();
       },
       resume() {
         paused = false;
@@ -551,6 +597,7 @@ export const minesweeperGame = {
       unmount(opts) {
         if (!opts?.skipPersist) persist(true);
         disposed = true;
+        lastTimerPersistAt = Date.now();
         paused = true;
         clearTimer();
         clearPressTimer();

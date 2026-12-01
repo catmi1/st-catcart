@@ -1075,6 +1075,101 @@ test('Batch3 mode modal: Sichuan exposes both variants; table renders dingque/wo
   assert.ok(wonRoot.innerHTML.includes('已胡'));
 });
 
+test('Batch3 UI: 血战 seat 0 自摸/点炮胡后补回第14张胡牌，且不再渲染等待摸牌空槽', () => {
+  const bridgeFor = (getState) => ({
+    getState,
+    getUi: () => ({ selectedTileIndex: null, pendingShake: {}, tenpaiPopupOpen: false }),
+    getPrefs: () => ({ mahjongLandscape: false }),
+    getTurnLegalActions,
+    getModeLabel: () => '四川·血战到底·无尽',
+    getPreset: () => preset,
+    isGuideDismissed: () => true,
+  });
+
+  const assertWonHand = (state, { expectRow8 = false, expectHand = 13 } = {}) => {
+    const record = state.sichuanWinRecords.find((r) => r.seat === 0);
+    assert.ok(record, 'seat 0 win record must exist');
+    const root = makeFakeRoot();
+    createTableRenderer(bridgeFor(() => state)).renderRoot(root);
+    const html = root.innerHTML;
+
+    assert.equal(state.hands[0].length, expectHand, 'engine keeps only standing tiles');
+    assert.equal((html.match(/data-tile-idx="/g) || []).length, expectHand, 'all standing tiles render');
+    assert.equal((html.match(/data-act="tile-tap"/g) || []).length, expectHand + 1, 'the 14th winning tile renders too');
+    assert.equal(html.includes('spa-mj-hand-slot'), false, 'no empty draw slot after winning out');
+
+    const wonHtml = html.match(/<button[^>]*data-won-tile="true"[\s\S]*?<\/button>/)?.[0] || '';
+    assert.ok(wonHtml.includes('spa-mj-hand-won-tile'));
+    assert.ok(wonHtml.includes('spa-mj-badge-win'));
+    assert.ok(wonHtml.includes('>胡</span>'));
+    assert.ok(wonHtml.includes(`data-tile-id="${record.winTile}"`));
+    assert.ok(wonHtml.includes(record.isSelfDraw ? '自摸胡牌' : '胡牌，等待其余家'));
+    if (expectRow8) {
+      assert.ok(html.includes('spa-mj-hand-row-8'), '7 standing + 1 won tile keeps row-8 sizing');
+    }
+    return html;
+  };
+
+  // 自摸胡: the drawn winning tile is archived by the engine, so the UI must re-add it.
+  const selfDrawState = dispatchMahjongCommand(
+    makeSichuanState({
+      hands: [tilesFromCodes(WIN_T), null, null, null],
+      dingqueSuits: [0, 0, 0, 0],
+      currentTurn: 0,
+    }),
+    { type: 'SELF_HU', seat: 0 },
+  ).state;
+  assert.equal(selfDrawState.sichuanWinRecords[0].isSelfDraw, true);
+  assertWonHand(selfDrawState);
+
+  // Landscape keeps one row and appends the won tile after a drawn-gap.
+  const landscapeRoot = makeFakeRoot();
+  createTableRenderer({
+    ...bridgeFor(() => selfDrawState),
+    getPrefs: () => ({ mahjongLandscape: true }),
+  }).renderRoot(landscapeRoot);
+  const landscapeHtml = landscapeRoot.innerHTML;
+  assert.equal((landscapeHtml.match(/<div class="spa-mj-hand-row/g) || []).length, 1);
+  const landscapeWon = landscapeHtml.match(/<button[^>]*data-won-tile="true"[\s\S]*?<\/button>/)?.[0] || '';
+  assert.ok(landscapeWon.includes('spa-mj-hand-drawn-gap'));
+  assert.equal(landscapeHtml.includes('spa-mj-hand-slot'), false);
+
+  // 点炮胡: the winning discard never joins hands[0], so it must be appended visually.
+  const discardFixture = makeSichuanState({
+    hands: [
+      tilesFromCodes(TENPAI_5B),
+      null,
+      null,
+      tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 1B 2B 3B 5B 9B'),
+    ],
+    dingqueSuits: [0, 0, 0, 1],
+    currentTurn: 3,
+  });
+  const pendingReaction = dispatchMahjongCommand(discardFixture, { type: 'DISCARD', seat: 3, tile: 22 }).state;
+  assert.equal(pendingReaction.pendingReaction.optionsBySeat[0].canHu, true);
+  const discardState = dispatchMahjongCommand(pendingReaction, { type: 'REACT', seat: 0, action: 'hu' }).state;
+  assert.equal(discardState.wonSeats[0], true);
+  assert.equal(discardState.sichuanWinRecords[0].isSelfDraw, false);
+  assert.equal(discardState.sichuanWinRecords[0].winTile, 22);
+  const discardHtml = assertWonHand(discardState);
+  assert.ok(discardHtml.includes('胡牌，等待其余家'));
+
+  // 2 melds + 7 standing tiles + 1 won tile = 8 tiles on one .spa-mj-hand-row-8 row.
+  const row8Fixture = makeSichuanState({
+    hands: [tilesFromCodes('2T 2T 2T 8T 8T 7B 8B 9B'), null, null, null],
+    melds: [[
+      { type: 'chi', tiles: tilesFromCodes('3T 4T 5T'), from: 3 },
+      { type: 'pong', tiles: tilesFromCodes('5B 5B 5B'), from: 2 },
+    ], [], [], []],
+    dingqueSuits: [0, 0, 0, 0],
+    currentTurn: 0,
+    drawnTile: tilesFromCodes('8T')[0],
+  });
+  const row8State = dispatchMahjongCommand(row8Fixture, { type: 'SELF_HU', seat: 0 }).state;
+  assert.equal(row8State.hands[0].length, 7);
+  assertWonHand(row8State, { expectRow8: true, expectHand: 7 });
+});
+
 test('Batch3 controller: mount dingque choice, switch to 血流成河 slot, and clean unmount', () => {
   const env = createFakeMjDom();
   const clock = createFakeClock();
@@ -1250,6 +1345,7 @@ test('Batch3 MEDIUM-4: a 血战 winner who already left no longer shows 听口 a
     assert.equal(root.innerHTML.includes('听·'), false, 'a left winner must not advertise 听·N口');
     assert.equal(root.innerHTML.includes('data-act="toggle-tenpai-pop"'), false);
     assert.ok(root.innerHTML.includes('data-role="won-badge"'), '已胡 badge stays visible');
+    assert.ok(root.innerHTML.includes('data-won-tile="true"'), 'archived win tile is re-shown');
 
     const before = saved.slots[saved.activeKey].discardSeq;
     root.clickButton({ act: 'tile-tap', tileIdx: '0', tileId: String(st.hands[0][0]) });
@@ -1259,6 +1355,11 @@ test('Batch3 MEDIUM-4: a 血战 winner who already left no longer shows 听口 a
       'player gets the correct waiting-for-others notice',
     );
     assert.ok(root.innerHTML.includes('你已胡牌退出本局，等待其余家结束'));
+
+    const toastCount = toasts.length;
+    root.clickButton({ act: 'tile-tap', tileId: '0', wonTile: 'true' });
+    assert.ok(toasts.length > toastCount, 'tapping the appended 胡 tile shows the same notice');
+    assert.ok(toasts.at(-1).includes('你已胡牌退出本局，等待其余家结束'));
     inst.unmount();
     assert.equal(scheduler.pendingCount(), 0);
   } finally {

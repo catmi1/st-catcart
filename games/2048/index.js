@@ -11,6 +11,7 @@ const {
   createInitial2048State,
   dispatch2048Command,
   isValid2048State,
+  migrate2048State,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 
@@ -47,8 +48,14 @@ export const game2048 = {
     let state;
 
     if (saved !== null && saved !== undefined) {
-      if (isValid2048State(saved)) {
-        state = saved;
+      const migrated = migrate2048State(saved);
+      if (migrated) {
+        state = migrated;
+        if (migrated !== saved) {
+          try {
+            ctx.storage.setGameData('2048', state, { immediate: true });
+          } catch (_) {}
+        }
       } else {
         let backedUp = false;
         try {

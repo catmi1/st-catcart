@@ -47,13 +47,13 @@
 /* -------------------------------------------------------- difficulty pills */
 .spa-ms-difficulties {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
 }
 
 .spa-ms-diff {
   min-width: 0;
-  min-height: 41px;
+  min-height: 36px;
   padding: 4px 3px;
   border-radius: 9px;
   border: 1px solid var(--spa-border);
@@ -90,7 +90,22 @@
 }
 
 .spa-ms-diff.is-active .spa-ms-diff-label {
-  color: rgba(255, 255, 255, 0.82);
+  color: var(--spa-accent-fg);
+  opacity: 1;
+}
+
+/* Explicit high-contrast active pill in dark themes, independent of host accent. */
+.spa-root[data-theme="dark"] .spa-ms-diff.is-active,
+.spa-root.spa-theme-dark .spa-ms-diff.is-active {
+  background: #2558d9;
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.spa-root[data-theme="dark"] .spa-ms-diff.is-active .spa-ms-diff-label,
+.spa-root.spa-theme-dark .spa-ms-diff.is-active .spa-ms-diff-label {
+  color: #ffffff;
+  opacity: 1;
 }
 
 .spa-ms-diff.is-armed {
@@ -236,11 +251,14 @@
   margin: 0 auto;
   display: flex;
   justify-content: center;
-  overscroll-behavior: contain;
 }
 
 .spa-ms-viewport.is-scroll {
   display: block;
+  /* Bound the inner scroller so vertical swipes anywhere on an oversized
+     board move the board itself, while the HUD above stays pinned. */
+  max-height: 56vh;
+  max-height: clamp(260px, 56dvh, 480px);
   overflow: auto;
   touch-action: pan-x pan-y;
   -webkit-overflow-scrolling: touch;
@@ -255,7 +273,6 @@
   background: var(--ms-board-bg);
   border: 1px solid var(--spa-border);
   touch-action: pan-x pan-y;
-  overscroll-behavior: contain;
 }
 
 .spa-ms[data-mode="flag"] .spa-ms-board {
@@ -266,16 +283,21 @@
 .spa-ms-board.is-cols-9 {
   width: 100%;
   max-width: 344px;
+  /* Portrait boards are never inner-scrolled: a vertical swipe must chain
+     straight to .spa-body from any cell. */
+  touch-action: pan-y;
   grid-template-columns: repeat(var(--ms-cols), minmax(0, 1fr));
   grid-auto-rows: minmax(0, 1fr);
   aspect-ratio: var(--ms-cols) / var(--ms-rows);
 }
 
-.spa-ms-board.is-cols-16 {
+.spa-ms-board.is-cols-16,
+.spa-ms-board.is-cols-18,
+.spa-ms-board.is-cols-20 {
   flex: 0 0 auto;
   width: max-content;
-  grid-template-columns: repeat(var(--ms-cols), 30px);
-  grid-auto-rows: 30px;
+  grid-template-columns: repeat(var(--ms-cols), 32px);
+  grid-auto-rows: 32px;
 }
 
 .spa-ms-cell {
@@ -306,7 +328,9 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
 }
 
-.spa-ms-board.is-cols-16 .spa-ms-cell {
+.spa-ms-board.is-cols-16 .spa-ms-cell,
+.spa-ms-board.is-cols-18 .spa-ms-cell,
+.spa-ms-board.is-cols-20 .spa-ms-cell {
   font-size: 15px;
 }
 
@@ -422,6 +446,16 @@
     --ms-num-6: #0f766e;
     --ms-num-7: #a21caf;
     --ms-num-8: #334155;
+  }
+}
+
+@media (max-width: 330px) {
+  .spa-ms-viewport:not(.is-scroll) {
+    overflow-x: auto;
+  }
+
+  .spa-ms-board.is-cols-9 {
+    grid-template-columns: repeat(var(--ms-cols), minmax(30px, 1fr));
   }
 }
 

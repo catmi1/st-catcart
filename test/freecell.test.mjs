@@ -29,6 +29,7 @@ import {
 import {
   formatDealNumber,
   formatElapsed,
+  parseDealNumber,
   renderMarkup,
 } from '../games/freecell/ui.js';
 import { loadGameCatalog } from '../shell/registry.js';
@@ -986,7 +987,11 @@ test('FreeCell CSS lives in its own file and is wired for 360px portrait + hot r
   assert.match(css, /gap:\s*3px/);
   assert.match(css, /height:\s*58px/);
   assert.match(css, /min-height:\s*58px/);
-  assert.match(css, /margin-top:\s*-32px/);
+  assert.match(css, /margin-top:\s*-24px/);
+  assert.match(css, /\.spa-fc-hint-slot\s*\{[^}]*min-height:\s*24px/);
+  assert.match(css, /\.spa-fc-modal-x\s*\{[^}]*min-width:\s*36px;[^}]*min-height:\s*36px/);
+  assert.match(css, /\.spa-fc-copy-btn\s*\{[^}]*min-height:\s*36px/);
+  assert.match(css, /@media\s*\(max-width:\s*340px\)[\s\S]*\.spa-fc-cascades\s*\{[^}]*gap:\s*2px;[^}]*padding:\s*2px/);
   assert.match(css, /\.spa-fc-autobar/);
   assert.match(css, /--fc-card-bg/);
   assert.match(css, /prefers-color-scheme: light/);
@@ -1030,6 +1035,7 @@ test('UI markup renders compact meta, four actions, eight slots and eight cascad
   assert.equal((html.match(/data-fc-zone="foundation"/g) || []).length, 4);
   assert.match(html, /spa-fc-slot-watermark/);
   assert.match(html, /spa-fc-cascades/);
+  assert.match(html, /<div class="spa-fc-hint-slot"><\/div>/);
   assert.equal((html.match(/class="spa-fc-card /g) || []).length, CARD_COUNT);
   assert.match(html, /spa-fc-card-head/);
   assert.match(html, /spa-fc-card-rank/);
@@ -1082,10 +1088,36 @@ test('UI selection highlight and hint mark a run and format helpers stay stable'
   assert.equal((html.match(/is-selected/g) || []).length >= 3, true);
   assert.match(html, /已选 3 张/);
   assert.match(html, /点目标空当/);
+  assert.match(html, /<div class="spa-fc-hint-slot"><div class="spa-fc-selection-hint"/);
   assert.equal(formatElapsed(0), '00:00');
   assert.equal(formatElapsed(61000), '01:01');
   assert.equal(formatElapsed(3661000), '1:01:01');
   assert.match(formatDealNumber(12345), /^#[0-9A-Z]+$/);
+});
+
+test('parseDealNumber accepts #/case/1-7 base36 digits and rejects overflow or junk', () => {
+  assert.equal(formatDealNumber(parseDealNumber('#0DBYLZW')), '#0DBYLZW');
+  assert.equal(parseDealNumber('#0DBYLZW'), parseDealNumber('0dbylzw'));
+  assert.equal(parseDealNumber('#0DBYLZW'), parseDealNumber('0DBYLZW'));
+  assert.equal(parseDealNumber('   #0dbylzw   '), parseDealNumber('0DBYLZW'));
+  assert.equal(parseDealNumber('1'), 1);
+  assert.equal(parseDealNumber(1), 1);
+  assert.equal(parseDealNumber('#0000001'), 1);
+  assert.equal(parseDealNumber('0'), 0);
+  assert.equal(parseDealNumber('1Z141Z3'), 0xffffffff);
+  assert.equal(formatDealNumber(parseDealNumber('1z141z3')), '#1Z141Z3');
+
+  assert.equal(parseDealNumber(''), null);
+  assert.equal(parseDealNumber('   '), null);
+  assert.equal(parseDealNumber('#'), null);
+  assert.equal(parseDealNumber('ZZZZZZZ'), null, 'base36 7 digits above uint32 must be rejected');
+  assert.equal(parseDealNumber('0DBYLZW0'), null, 'more than 7 digits is rejected');
+  assert.equal(parseDealNumber('0DB-LZW'), null);
+  assert.equal(parseDealNumber('牌局'), null);
+  assert.equal(parseDealNumber(null), null);
+  assert.equal(parseDealNumber(undefined), null);
+  assert.equal(parseDealNumber(Number.NaN), null);
+  assert.equal(parseDealNumber(-1), null);
 });
 
 /* ------------------------------------------------------------------ *
@@ -1110,6 +1142,7 @@ function createFakeDomEnv({ drawerOpen = false } = {}) {
       parentNode: null,
       children,
       _html: '',
+      _subEls: new Map(),
       classList: {
         add(...names) {
           for (const name of names) classSet.add(name);
@@ -1147,6 +1180,10 @@ function createFakeDomEnv({ drawerOpen = false } = {}) {
       },
       removeEventListener(type, fn) {
         listeners.get(type)?.delete(fn);
+      },
+      querySelector(selector) {
+        if (!el._subEls.has(selector)) el._subEls.set(selector, makeEl('div'));
+        return el._subEls.get(selector);
       },
       listenerCount(type) {
         if (type) return listeners.get(type)?.size || 0;
@@ -1514,9 +1551,13 @@ test('controller keyboard supports undo Z/U/Ctrl+Z, M, A and 2-tap R with guards
 
 test('controller timer pauses/resumes cleanly and keyboard is blocked while paused or drawer-open', () => {
   const env = createFakeDomEnv();
+  const realNow = Date.now;
+  let now = 3_000_000;
+  Date.now = () => now;
   try {
     const view = mountFreecell(env, manualStackState());
     assert.equal(view.scheduled.size, 1);
+    now += 1000;
     assert.equal(view.runTimer(), true);
     assert.equal(view.instance.__test.getState().elapsedMs, 1000);
     assert.equal(view.scheduled.size, 1, 'timer rearms');
@@ -1535,6 +1576,7 @@ test('controller timer pauses/resumes cleanly and keyboard is blocked while paus
     assert.notEqual(view.instance.__test.getState().mode, modeBefore);
     view.instance.unmount();
   } finally {
+    Date.now = realNow;
     env.restore();
   }
 
@@ -1547,6 +1589,192 @@ test('controller timer pauses/resumes cleanly and keyboard is blocked while paus
   } finally {
     drawerView?.instance?.unmount();
     drawerEnv.restore();
+  }
+});
+
+test('controller ELAPSED_TICK keeps the deal modal DOM and one timer alive while throttling persistence', () => {
+  const env = createFakeDomEnv();
+  const realNow = Date.now;
+  let now = 4_000_000;
+  Date.now = () => now;
+  try {
+    const view = mountFreecell(env, manualStackState());
+    const firstTimerId = [...view.scheduled.keys()][0];
+    assert.ok(firstTimerId);
+
+    now += 1500;
+    view.instance.__test.dispatch({ type: 'SET_AUTO_SAFE', autoSafe: true });
+    assert.deepEqual([...view.scheduled.keys()], [firstTimerId], 'move leaves the active clock untouched');
+
+    view.click('deal-modal');
+    const htmlBeforeTick = view.instance.__test.getHtml();
+    assert.match(htmlBeforeTick, /spa-fc-modal-backdrop/);
+    assert.match(htmlBeforeTick, /data-role="deal-input"/);
+    const clockEl = view.root.querySelector('[data-role="elapsed"]');
+    const writesBeforeTick = view.writes.length;
+    now += 500;
+    assert.equal(view.runTimer(), true);
+    assert.equal(view.instance.__test.getState().elapsedMs, 2000, 'wall-clock delta includes time spent in the move');
+    assert.equal(view.instance.__test.getHtml(), htmlBeforeTick, 'timer tick must not re-render the deal modal');
+    assert.equal(clockEl.textContent, '00:02');
+    assert.equal(view.writes.length, writesBeforeTick, 'timer persistence is throttled');
+
+    for (let i = 0; i < 4; i += 1) {
+      now += 1000;
+      assert.equal(view.runTimer(), true);
+      assert.equal(view.instance.__test.getHtml(), htmlBeforeTick, 'no full render on later ticks');
+      assert.equal(view.writes.length, writesBeforeTick);
+    }
+    now += 1000;
+    assert.equal(view.runTimer(), true);
+    assert.equal(view.writes.length, writesBeforeTick + 1, 'persist once after >= 5000ms');
+    assert.equal(clockEl.textContent, '00:07');
+    assert.equal(view.scheduled.size, 1);
+    view.instance.unmount();
+  } finally {
+    Date.now = realNow;
+    env.restore();
+  }
+});
+
+test('controller keeps a manual selection after an invalid target and clears it on success', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountFreecell(env, manualStackState());
+    view.tap({ zone: 'cascade', index: 0, cardPos: 0 });
+    const selection = view.instance.__test.getSelection();
+    assert.ok(selection);
+    const toastsBefore = view.toasts.length;
+    view.tap({ zone: 'foundation', index: 0 });
+    assert.equal(view.instance.__test.getState().moves, 0);
+    assert.deepEqual(view.instance.__test.getSelection(), selection, 'invalid target keeps the selected run');
+    assert.ok(view.sounds.includes('fc_invalid'));
+    assert.ok(view.toasts.length > toastsBefore);
+    assert.match(view.instance.__test.getHtml(), /已选 1 张/);
+
+    view.tap({ zone: 'cascade', index: 1 });
+    assert.equal(view.instance.__test.getState().moves, 1);
+    assert.equal(view.instance.__test.getSelection(), null, 'successful move clears selection');
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller smart taps on foundations and empty slots stay silent', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountFreecell(
+      env,
+      makeState({
+        cascades: [[card(1, 6)], [card(0, 7)], [], [], [], [], [], []],
+        fillColumns: [2, 3, 4, 5, 6],
+        mode: 'smart',
+      }),
+    );
+    const soundsBefore = view.sounds.length;
+    const toastsBefore = view.toasts.length;
+    view.tap({ zone: 'foundation', index: 0 });
+    view.tap({ zone: 'freecell', index: 0 });
+    view.tap({ zone: 'cascade', index: 7 });
+    assert.equal(view.instance.__test.getState().moves, 0);
+    assert.equal(view.sounds.length, soundsBefore, 'no invalid buzz');
+    assert.equal(view.toasts.length, toastsBefore, 'no error toast');
+    assert.equal(view.instance.__test.getSelection(), null);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('controller deal modal opens, jumps deterministically, and closes via Escape/cancel/backdrop', () => {
+  const env = createFakeDomEnv();
+  try {
+    const view = mountFreecell(env);
+    const before = view.instance.__test.getState();
+    const beforeNumber = formatDealNumber(before.dealSeed);
+
+    view.click('deal-modal');
+    let html = view.instance.__test.getHtml();
+    assert.ok(html.includes('class="spa-fc-modal-backdrop"'));
+    assert.ok(html.includes('指定牌局 / 跳局'));
+    assert.ok(html.includes(`当前：<strong data-role="current-deal">${beforeNumber}</strong>`));
+    assert.ok(html.includes('data-role="deal-form"'));
+    assert.ok(html.includes('data-role="deal-input"'));
+    assert.ok(html.includes('data-act="deal-copy"'));
+    assert.ok(html.includes('data-act="deal-cancel"'));
+    assert.ok(html.includes('type="submit"'));
+    assert.ok(html.includes('支持 0 ~ 1Z141Z3'));
+
+    view.root.dispatch('input', {
+      target: { dataset: { role: 'deal-input' }, value: '#0DBYLZW' },
+    });
+    let prevented = false;
+    view.root.dispatch('submit', {
+      target: {
+        dataset: { role: 'deal-form' },
+        querySelector: () => ({ value: '#0DBYLZW' }),
+      },
+      preventDefault() { prevented = true; },
+    });
+    assert.equal(prevented, true);
+
+    const expectedSeed = parseDealNumber('#0DBYLZW');
+    const state = view.instance.__test.getState();
+    assert.equal(state.dealSeed, expectedSeed);
+    assert.equal(state.moves, 0);
+    assert.equal(view.getStored().dealSeed, expectedSeed);
+    assert.equal(view.toasts.at(-1).msg, '已跳至牌局 #0DBYLZW');
+    assert.equal(view.instance.__test.getHtml().includes('spa-fc-modal-backdrop'), false);
+
+    const expectedDeal = createInitialFreecellState({ seed: expectedSeed });
+    assert.deepEqual(state.cascades, expectedDeal.cascades);
+    assert.deepEqual(state.freecells, expectedDeal.freecells);
+    assert.deepEqual(state.foundations, expectedDeal.foundations);
+
+    view.click('deal-modal');
+    assert.ok(view.instance.__test.getHtml().includes('spa-fc-modal-backdrop'));
+    const escapeSpies = { prevented: 0, stopped: 0, immediate: 0 };
+    env.document.dispatch('keydown', {
+      key: 'Escape',
+      target: { tagName: 'DIV' },
+      preventDefault() { escapeSpies.prevented += 1; },
+      stopPropagation() { escapeSpies.stopped += 1; },
+      stopImmediatePropagation() { escapeSpies.immediate += 1; },
+    });
+    assert.deepEqual(escapeSpies, { prevented: 1, stopped: 1, immediate: 1 });
+    assert.equal(view.instance.__test.getHtml().includes('spa-fc-modal-backdrop'), false);
+    assert.equal(view.instance.__test.getState().dealSeed, expectedSeed, 'Escape must not start a game');
+
+    view.click('deal-modal');
+    view.click('deal-cancel');
+    assert.equal(view.instance.__test.getHtml().includes('spa-fc-modal-backdrop'), false);
+
+    view.click('deal-modal');
+    view.root.dispatch('click', { target: { dataset: { role: 'deal-backdrop' } } });
+    assert.equal(view.instance.__test.getHtml().includes('spa-fc-modal-backdrop'), false);
+
+    view.click('deal-modal');
+    view.root.dispatch('input', {
+      target: { dataset: { role: 'deal-input' }, value: 'ZZZZZZZ' },
+    });
+    view.root.dispatch('submit', {
+      target: {
+        dataset: { role: 'deal-form' },
+        querySelector: () => ({ value: 'ZZZZZZZ' }),
+      },
+      preventDefault() {},
+    });
+    assert.equal(view.instance.__test.getState().dealSeed, expectedSeed, 'invalid input keeps the deal');
+    html = view.instance.__test.getHtml();
+    assert.ok(html.includes('data-role="deal-error"'));
+    assert.ok(html.includes('牌局号无效'));
+    assert.equal(view.toasts.at(-1).kind, 'warning');
+
+    view.click('deal-cancel');
+    view.instance.unmount();
+  } finally {
+    env.restore();
   }
 });
 

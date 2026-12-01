@@ -12,6 +12,7 @@ import {
   createInitialMinesweeperState,
   dispatchMinesweeperCommand,
   isValidMinesweeperState,
+  normalizeBestTimes,
 } from '../games/minesweeper/engine.js';
 import {
   solveBoardFromFirstClick,
@@ -92,13 +93,22 @@ function wonState() {
  * Solver & no-guess generator
  * ------------------------------------------------------------------ */
 
-test('no-guess generator produces 160/160 logically solvable boards across all four difficulties', () => {
-  const counts = { beginner: 0, portrait: 0, intermediate: 0, expert: 0 };
+test('no-guess generator produces 240/240 logically solvable boards across all six difficulties', () => {
+  const counts = {
+    beginner: 0,
+    portrait: 0,
+    intermediate: 0,
+    expert: 0,
+    master: 0,
+    hell: 0,
+  };
   const startedAt = Date.now();
-  const perDifficulty = 40;
 
   for (const id of DIFFICULTY_IDS) {
     const preset = DIFFICULTIES[id];
+    // The huge 大师/地狱 boards are slower to generate, so run 20 of each
+    // alongside 40 of the original four while keeping the suite fast.
+    const perDifficulty = id === 'master' || id === 'hell' ? 20 : 40;
     const firstIndex = Math.floor((preset.rows * preset.cols) / 2);
     for (let n = 0; n < perDifficulty; n += 1) {
       const generated = generateNoGuessBoard(
@@ -148,9 +158,11 @@ test('no-guess generator produces 160/160 logically solvable boards across all f
     portrait: 40,
     intermediate: 40,
     expert: 40,
+    master: 20,
+    hell: 20,
   });
   const elapsed = Date.now() - startedAt;
-  assert.ok(elapsed < 10000, `160 boards should finish quickly, took ${elapsed}ms`);
+  assert.ok(elapsed < 30000, `240 boards should finish quickly, took ${elapsed}ms`);
 });
 
 test('generator is deterministic per rngState and returns the advanced state', () => {
@@ -182,7 +194,7 @@ test('solver rejects a classic frontier 50/50 ambiguity instead of guessing', ()
  * Engine: presets, creation, first click, flags, chording, win/loss
  * ------------------------------------------------------------------ */
 
-test('four difficulty presets expose the frozen labels and dimensions', () => {
+test('six difficulty presets expose the frozen labels and dimensions', () => {
   assert.deepEqual(DIFFICULTIES.beginner, {
     id: 'beginner',
     name: '初级',
@@ -215,7 +227,30 @@ test('four difficulty presets expose the frozen labels and dimensions', () => {
     cols: 16,
     mines: 99,
   });
-  assert.deepEqual(DIFFICULTY_IDS, ['beginner', 'portrait', 'intermediate', 'expert']);
+  assert.deepEqual(DIFFICULTIES.master, {
+    id: 'master',
+    name: '大师',
+    label: '18×32 · 128雷',
+    rows: 32,
+    cols: 18,
+    mines: 128,
+  });
+  assert.deepEqual(DIFFICULTIES.hell, {
+    id: 'hell',
+    name: '地狱',
+    label: '20×36 · 168雷',
+    rows: 36,
+    cols: 20,
+    mines: 168,
+  });
+  assert.deepEqual(DIFFICULTY_IDS, [
+    'beginner',
+    'portrait',
+    'intermediate',
+    'expert',
+    'master',
+    'hell',
+  ]);
 });
 
 test('initial state is JSON-pure, ready, empty-mined and strict-valid', () => {
@@ -241,9 +276,66 @@ test('initial state is JSON-pure, ready, empty-mined and strict-valid', () => {
     portrait: null,
     intermediate: null,
     expert: null,
+    master: null,
+    hell: null,
   });
   assert.deepEqual(state, JSON.parse(JSON.stringify(state)));
   assert.equal(isValidMinesweeperState(state), true);
+});
+
+test('normalizeBestTimes fills new keys and keeps legacy records intact', () => {
+  assert.deepEqual(normalizeBestTimes({ beginner: 12, portrait: 34 }), {
+    beginner: 12,
+    portrait: 34,
+    intermediate: null,
+    expert: null,
+    master: null,
+    hell: null,
+  });
+  assert.deepEqual(normalizeBestTimes(null), {
+    beginner: null,
+    portrait: null,
+    intermediate: null,
+    expert: null,
+    master: null,
+    hell: null,
+  });
+  assert.deepEqual(
+    normalizeBestTimes({ beginner: 12, master: 'fast', hell: 4.5 }),
+    {
+      beginner: 12,
+      portrait: null,
+      intermediate: null,
+      expert: null,
+      master: null,
+      hell: null,
+    },
+  );
+});
+
+test('legacy four-key bestTimes saves stay valid and reject only bad numbers', () => {
+  const legacy = createInitialMinesweeperState({ difficulty: 'intermediate', seed: 31 });
+  legacy.bestTimes = {
+    beginner: 42,
+    portrait: 77,
+    intermediate: null,
+    expert: 123,
+  };
+  assert.equal(isValidMinesweeperState(legacy), true);
+  assert.equal(legacy.bestTimes.master, undefined);
+  assert.equal(legacy.bestTimes.hell, undefined);
+
+  const missing = mutate(legacy, { bestTimes: { ...legacy.bestTimes, master: undefined } });
+  assert.equal(isValidMinesweeperState(missing), true);
+  for (const bad of ['slow', 1.5, -1, MAX_ELAPSED_MS + 1, NaN]) {
+    assert.equal(
+      isValidMinesweeperState(
+        mutate(legacy, { bestTimes: { ...legacy.bestTimes, master: bad } }),
+      ),
+      false,
+      `master best time must reject ${String(bad)}`,
+    );
+  }
 });
 
 test('first click is safe across every difficulty and generates a no-guess board', () => {
@@ -388,7 +480,14 @@ test('winning reveals the last safe cell, auto-flags every mine and updates best
 
   const slower = createInitialMinesweeperState({
     difficulty: 'beginner',
-    bestTimes: { beginner: 3, portrait: null, intermediate: null, expert: null },
+    bestTimes: {
+      beginner: 3,
+      portrait: null,
+      intermediate: null,
+      expert: null,
+      master: null,
+      hell: null,
+    },
   });
   const withBest = wonState();
   withBest.bestTimes = { ...slower.bestTimes };
@@ -397,7 +496,14 @@ test('winning reveals the last safe cell, auto-flags every mine and updates best
 });
 
 test('SET_DIFFICULTY and NEW_GAME reset the board while preserving bestTimes and mode', () => {
-  const bestTimes = { beginner: 12, portrait: null, intermediate: null, expert: null };
+  const bestTimes = {
+    beginner: 12,
+    portrait: null,
+    intermediate: null,
+    expert: null,
+    master: null,
+    hell: null,
+  };
   const state = customState({ revealed: [0], flagged: [1], mode: 'flag', bestTimes, elapsedMs: 9000 });
   const switched = dispatchMinesweeperCommand(state, {
     type: 'SET_DIFFICULTY',
@@ -486,6 +592,7 @@ test('strict validator accepts legal saves and rejects malformed or inconsistent
     mutate(playing, { explodedIndex: 0 }),
     mutate(playing, { status: 'won' }),
     mutate(playing, { status: 'lost' }),
+    mutate(won, { bestTimes: { ...won.bestTimes, beginner: undefined } }),
     mutate(createInitialMinesweeperState(), { mineMask: playing.mineMask }),
     mutate(createInitialMinesweeperState(), { adj: playing.adj }),
     mutate(createInitialMinesweeperState(), { elapsedMs: 1000 }),
@@ -522,6 +629,8 @@ test('UI markup renders difficulty pills, stats, segmented mode, reset and every
   assert.match(html, /竖屏/);
   assert.match(html, /中级/);
   assert.match(html, /高级/);
+  assert.match(html, /大师/);
+  assert.match(html, /地狱/);
   assert.match(html, /💣 剩余/);
   assert.match(html, /⏱️ 用时/);
   assert.match(html, /🏆 最佳/);
@@ -540,6 +649,11 @@ test('UI markup renders difficulty pills, stats, segmented mode, reset and every
   const intermediate = renderMarkup(createInitialMinesweeperState({ difficulty: 'intermediate' }));
   assert.match(intermediate, /spa-ms-viewport is-scroll/);
   assert.match(intermediate, /is-cols-16/);
+
+  const master = renderMarkup(createInitialMinesweeperState({ difficulty: 'master' }));
+  const hell = renderMarkup(createInitialMinesweeperState({ difficulty: 'hell' }));
+  assert.match(master, /is-cols-18/);
+  assert.match(hell, /is-cols-20/);
 });
 
 test('armed difficulty pill replaces its label cleanly instead of overflowing', () => {
@@ -568,6 +682,11 @@ test('result banner keeps the board inspectable with mine, explosion and wrong-f
   assert.match(lostHtml, /💣/);
   assert.equal(cellContent(lost, 9), '❌');
   assert.equal(cellContent(lost, 10), '💥');
+  assert.equal(
+    lostHtml.match(/data-role="remaining">(\d+)/)?.[1],
+    '0',
+    'remaining mines are cleared on loss instead of going negative',
+  );
 
   const won = dispatchMinesweeperCommand(wonState(), { type: 'TAP_CELL', index: 80 }).state;
   const wonHtml = renderMarkup(won);
@@ -598,7 +717,7 @@ test('registry lists ready Minesweeper right after 2048 and preserves 麻将全�
   const entry = getGameEntry('minesweeper');
   assert.equal(entry.name, '扫雷');
   assert.equal(entry.icon, '💣');
-  assert.equal(entry.subtitle, '无猜版 · 四难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开');
+  assert.equal(entry.subtitle, '无猜版 · 六难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开');
   assert.equal(entry.status, 'ready');
   assert.equal(entry.phase, 'Phase 3');
   assert.ok(entry.module);
@@ -635,9 +754,26 @@ test('minesweeper CSS lives in its own file and is wired for 360px portrait + ho
 
   assert.doesNotMatch(shellCss, /spa-ms/, 'minesweeper CSS must not leak into style.css');
   assert.match(css, /max-width:\s*344px/);
-  assert.match(css, /grid-template-columns:\s*repeat\(var\(--ms-cols\),\s*30px\)/);
+  assert.match(css, /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(css, /\.spa-ms-diff\s*\{[^}]*min-height:\s*36px/);
+  assert.match(
+    css,
+    /\.spa-ms-board\.is-cols-16,\s*\.spa-ms-board\.is-cols-18,\s*\.spa-ms-board\.is-cols-20\s*\{[^}]*grid-template-columns:\s*repeat\(var\(--ms-cols\),\s*32px\)/,
+  );
+  assert.match(css, /@media\s*\(max-width:\s*330px\)[\s\S]*minmax\(30px,\s*1fr\)/);
+  assert.match(css, /data-theme="dark"[^}]*\.spa-ms-diff\.is-active[^}]*background:\s*#2558d9/);
+  assert.match(css, /\.spa-ms-diff\.is-active \.spa-ms-diff-label\s*\{[^}]*opacity:\s*1/);
   assert.match(css, /touch-action:\s*pan-x pan-y/);
+  assert.match(css, /\.spa-ms-board\.is-cols-9\s*\{[^}]*touch-action:\s*pan-y/);
   assert.match(css, /overflow:\s*auto/);
+  assert.match(
+    css,
+    /\.spa-ms-viewport\.is-scroll\s*\{[^}]*max-height:\s*clamp\(260px,\s*56dvh,\s*480px\)/,
+  );
+  assert.match(css, /\.spa-ms-viewport\.is-scroll\s*\{[^}]*max-height:\s*56vh/);
+  assert.doesNotMatch(css, /overscroll-behavior:\s*contain/);
+  assert.doesNotMatch(css, /\.spa-ms-viewport[^{]*\{[^}]*overscroll-behavior/);
+  assert.doesNotMatch(css, /\.spa-ms-board[^{]*\{[^}]*overscroll-behavior/);
   assert.match(css, /prefers-color-scheme: light/);
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-ms/);
@@ -665,7 +801,7 @@ test('minesweeperGame metadata exposes a cache-busted engine URL and validator',
   assert.equal(minesweeperGame.icon, '💣');
   assert.equal(
     minesweeperGame.subtitle,
-    '无猜版 · 四难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开',
+    '无猜版 · 六难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开',
   );
   assert.equal(typeof minesweeperGame.mount, 'function');
   assert.equal(minesweeperGame.validateState, isValidMinesweeperState);
@@ -693,6 +829,7 @@ function createFakeDomEnv({ drawerOpen = false } = {}) {
       parentNode: null,
       children,
       _html: '',
+      _subEls: new Map(),
       classList: {
         add() {},
         remove() {},
@@ -726,6 +863,10 @@ function createFakeDomEnv({ drawerOpen = false } = {}) {
       },
       removeEventListener(type, fn) {
         listeners.get(type)?.delete(fn);
+      },
+      querySelector(selector) {
+        if (!el._subEls.has(selector)) el._subEls.set(selector, makeEl('div'));
+        return el._subEls.get(selector);
       },
       listenerCount(type) {
         if (type) return listeners.get(type)?.size || 0;
@@ -1100,6 +1241,9 @@ test('controller 2-tap reset/difficulty guards active play, while ready boards r
 
 test('controller timer runs via scheduler, pauses/resumes cleanly and blocks keyboard shortcuts', () => {
   const env = createFakeDomEnv();
+  const realNow = Date.now;
+  let now = 1_000_000;
+  Date.now = () => now;
   try {
     const view = mountMinesweeper(env);
     view.tap(40);
@@ -1107,6 +1251,7 @@ test('controller timer runs via scheduler, pauses/resumes cleanly and blocks key
     assert.equal(view.scheduled.size, 1);
     assert.equal(view.instance.__test.isTimerArmed(), true);
 
+    now += 1000;
     assert.equal(view.runTimer(), true);
     assert.equal(view.instance.__test.getState().elapsedMs, 1000);
     assert.equal(view.scheduled.size, 1, 'each tick rearms the next timer');
@@ -1125,6 +1270,51 @@ test('controller timer runs via scheduler, pauses/resumes cleanly and blocks key
     assert.notEqual(view.instance.__test.getState().mode, modeBefore);
     view.instance.unmount();
   } finally {
+    Date.now = realNow;
+    env.restore();
+  }
+});
+
+test('controller ELAPSED_TICK only updates the clock, keeps one timer across moves, and throttles persistence', () => {
+  const env = createFakeDomEnv();
+  const realNow = Date.now;
+  let now = 2_000_000;
+  Date.now = () => now;
+  try {
+    const view = mountMinesweeper(env);
+    view.tap(40);
+    const firstTimerId = [...view.scheduled.keys()][0];
+    assert.ok(firstTimerId);
+
+    // A real move must not cancel/restart the active timer.
+    now += 1500;
+    view.instance.__test.dispatch({ type: 'SET_MODE', mode: 'flag' });
+    assert.deepEqual([...view.scheduled.keys()], [firstTimerId], 'move leaves the live timer untouched');
+
+    const htmlBeforeTick = view.root.innerHTML;
+    const clockEl = view.root.querySelector('[data-role="elapsed"]');
+    const writesBeforeTick = view.writes.length;
+    now += 500;
+    assert.equal(view.runTimer(), true);
+    assert.equal(view.instance.__test.getState().elapsedMs, 2000, 'wall-clock delta includes time spent in the move');
+    assert.equal(view.root.innerHTML, htmlBeforeTick, 'timer tick must not rebuild the board DOM');
+    assert.equal(clockEl.textContent, '00:02');
+    assert.equal(view.writes.length, writesBeforeTick, 'timer persistence is throttled');
+
+    for (let i = 0; i < 4; i += 1) {
+      now += 1000;
+      assert.equal(view.runTimer(), true);
+      assert.equal(view.root.innerHTML, htmlBeforeTick, 'no full render on later ticks');
+      assert.equal(view.writes.length, writesBeforeTick);
+    }
+    now += 1000;
+    assert.equal(view.runTimer(), true);
+    assert.equal(view.writes.length, writesBeforeTick + 1, 'persist once after >= 5000ms');
+    assert.equal(clockEl.textContent, '00:07');
+    assert.equal(view.scheduled.size, 1);
+    view.instance.unmount();
+  } finally {
+    Date.now = realNow;
     env.restore();
   }
 });
@@ -1150,6 +1340,41 @@ test('controller keyboard ignores editable targets and open drawers', () => {
     view.instance.unmount();
   } finally {
     env2.restore();
+  }
+});
+
+test('controller upgrades a legacy four-key save without backing it up as corrupt', () => {
+  const env = createFakeDomEnv();
+  try {
+    const legacy = createInitialMinesweeperState({ difficulty: 'intermediate', seed: 41 });
+    legacy.bestTimes = {
+      beginner: 42,
+      portrait: 77,
+      intermediate: null,
+      expert: 123,
+    };
+    assert.equal(isValidMinesweeperState(legacy), true);
+
+    const view = mountMinesweeper(env, legacy);
+    assert.deepEqual(view.backups, []);
+    assert.deepEqual(view.toasts, []);
+    assert.equal(view.writes.length, 1);
+    assert.equal(view.writes[0].immediate, false);
+    assert.deepEqual(view.getStored().bestTimes, {
+      beginner: 42,
+      portrait: 77,
+      intermediate: null,
+      expert: 123,
+      master: null,
+      hell: null,
+    });
+    assert.equal(isValidMinesweeperState(view.getStored()), true);
+    assert.equal(view.instance.__test.getState().difficulty, 'intermediate');
+    assert.equal(view.instance.__test.getState().bestTimes.expert, 123);
+    assert.equal((view.instance.__test.getHtml().match(/data-index=/g) || []).length, 256);
+    view.instance.unmount();
+  } finally {
+    env.restore();
   }
 });
 

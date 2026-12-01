@@ -95,6 +95,41 @@
   color: var(--spa-accent);
 }
 
+/* The deal number is a real button: same compact meta cell, no UA chrome. */
+.spa-fc-deal-btn {
+  width: 100%;
+  margin: 0;
+  padding: 4px 3px;
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: border-color 0.12s ease, background 0.12s ease, transform 0.12s ease;
+}
+
+.spa-fc-deal-btn .spa-fc-stat-value {
+  text-decoration: underline dashed;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+
+.spa-fc-deal-btn:hover {
+  border-color: var(--spa-accent);
+  background: var(--spa-surface-2, rgba(255, 255, 255, 0.06));
+}
+
+.spa-fc-deal-btn:active {
+  transform: scale(0.98);
+}
+
+.spa-fc-deal-btn:focus-visible {
+  outline: 2px solid var(--spa-accent);
+  outline-offset: 1px;
+}
+
 .spa-fc-stat:nth-child(3) .spa-fc-stat-value {
   color: var(--spa-warn);
 }
@@ -287,6 +322,16 @@
 }
 
 /* -------------------------------------------------------------- selection */
+.spa-fc-hint-slot {
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+}
+
+.spa-fc-hint-slot .spa-fc-selection-hint {
+  width: 100%;
+}
+
 .spa-fc-selection-hint {
   padding: 4px 8px;
   border-radius: 8px;
@@ -376,8 +421,8 @@
 }
 
 .spa-fc-card + .spa-fc-card {
-  /* Keep ~26px header strip of every covered card visible for 360px touch taps. */
-  margin-top: -32px;
+  /* Keep ~34px of every covered card exposed for 360px touch taps. */
+  margin-top: -24px;
 }
 
 .spa-fc-card.is-red {
@@ -446,6 +491,175 @@
   color: var(--spa-muted);
 }
 
+/* --------------------------------------------------------------- deal modal */
+.spa-fc-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 7, 12, 0.72);
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+
+.spa-fc-modal {
+  width: 100%;
+  max-width: 320px;
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid var(--spa-border);
+  border-radius: 14px;
+  background: var(--spa-surface);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.48);
+  text-align: left;
+}
+
+.spa-fc-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.spa-fc-modal-title {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.2;
+  font-weight: 800;
+  color: var(--spa-text);
+}
+
+.spa-fc-modal-x {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 1px solid var(--spa-border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--spa-muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.spa-fc-modal-x:hover,
+.spa-fc-modal-x:focus-visible {
+  border-color: var(--spa-accent);
+  color: var(--spa-text);
+  outline: none;
+}
+
+.spa-fc-modal-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--spa-border);
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--spa-muted);
+}
+
+.spa-fc-modal-current strong {
+  color: var(--spa-accent);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
+
+.spa-fc-copy-btn {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 3px 8px;
+  font-size: 11.5px;
+}
+
+.spa-fc-deal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.spa-fc-deal-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--spa-muted);
+}
+
+.spa-fc-deal-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid var(--spa-border);
+  border-radius: 9px;
+  background: var(--spa-surface-2, rgba(255, 255, 255, 0.06));
+  color: var(--spa-text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 16px;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.spa-fc-deal-input:focus {
+  border-color: var(--spa-accent);
+  outline: 2px solid var(--spa-accent);
+  outline-offset: 1px;
+}
+
+.spa-fc-deal-input[aria-invalid="true"] {
+  border-color: var(--spa-danger, #e5484d);
+  outline-color: var(--spa-danger, #e5484d);
+}
+
+.spa-fc-deal-error {
+  padding: 6px 8px;
+  border: 1px solid var(--spa-danger-border, rgba(229, 72, 77, 0.55));
+  border-radius: 8px;
+  background: var(--spa-danger-bg, rgba(229, 72, 77, 0.12));
+  color: var(--spa-danger, #ff8b8f);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.spa-fc-deal-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--spa-muted);
+}
+
+.spa-fc-deal-warn {
+  color: var(--spa-warn);
+  font-weight: 700;
+}
+
+.spa-fc-deal-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.spa-fc-deal-cancel,
+.spa-fc-deal-submit {
+  min-width: 0;
+  min-height: 38px;
+}
+
 /* ------------------------------------------------------------- light theme */
 .spa-root[data-theme="light"] .spa-fc,
 .spa-root.spa-theme-light .spa-fc {
@@ -505,6 +719,13 @@
 
   .spa-fc-autobar:active {
     transform: none;
+  }
+}
+
+@media (max-width: 340px) {
+  .spa-fc-cascades {
+    gap: 2px;
+    padding: 2px;
   }
 }
 

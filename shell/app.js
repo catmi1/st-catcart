@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.5.2';
+export const APP_VERSION = '0.5.3';
 
 const REPO_SLUG = 'catmi1/st-pocket-arcade';
 const GITHUB_API_MANIFEST_URL = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=main`;
@@ -16,6 +16,9 @@ const UPDATE_MANIFEST_URLS = [
 const ROOT_ID = 'spa-root';
 const SETTINGS_BLOCK_ID = 'spa-st-settings-block';
 const DRAG_THRESHOLD_PX = 8;
+const FAB_SIZE = 48;
+const FAB_EDGE_DOCK_PX = 14;
+const FAB_IDLE_MS = 3000;
 
 export function compareSemver(a, b) {
   const pa = String(a || '0').trim().replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
@@ -249,6 +252,7 @@ export function mount(host) {
   let settingsMountTimer = null;
   let bootCheckTimer = null;
   let toastTimer = null;
+  let fabIdleTimer = null;
   let settingsRetries = 0;
 
   let isUpdating = false;
@@ -484,14 +488,38 @@ export function mount(host) {
     return want;
   }
 
+  function clearFabIdleTimer() {
+    if (fabIdleTimer !== null) {
+      clearTimeout(fabIdleTimer);
+      fabIdleTimer = null;
+    }
+  }
+
+  function resetFabIdleTimer() {
+    clearFabIdleTimer();
+    if (disposed) return;
+    fabEl.classList?.remove?.('is-idle');
+    fabIdleTimer = setTimeout(() => {
+      fabIdleTimer = null;
+      if (!disposed) fabEl.classList?.add?.('is-idle');
+    }, FAB_IDLE_MS);
+  }
+
+  function setFabEdgeDock(side) {
+    fabEl.classList?.remove?.('spa-fab-edge-left');
+    fabEl.classList?.remove?.('spa-fab-edge-right');
+    if (side === 'left') fabEl.classList?.add?.('spa-fab-edge-left');
+    else if (side === 'right') fabEl.classList?.add?.('spa-fab-edge-right');
+  }
+
   function clampFabPosition(x, y) {
-    const size = 48;
-    const pad = 10;
+    const pad = 8;
     const vw = window.innerWidth || 360;
     const vh = window.innerHeight || 640;
-    const cx = Math.min(Math.max(pad, x), Math.max(pad, vw - size - pad));
-    // Avoid bottom chat input bar on mobile by keeping default bottom margin >= 88px
-    const cy = Math.min(Math.max(pad, y), Math.max(pad, vh - size - 88));
+    const cx = Math.min(Math.max(pad, x), Math.max(pad, vw - FAB_SIZE - pad));
+    // Keep the launcher at least 16px above the bottom edge; the initial
+    // fallback also clears the mobile chat input bar.
+    const cy = Math.min(Math.max(pad, y), Math.max(pad, vh - FAB_SIZE - 16));
     return { x: Math.round(cx), y: Math.round(cy) };
   }
 
@@ -500,9 +528,30 @@ export function mount(host) {
     const vw = window.innerWidth || 360;
     const vh = window.innerHeight || 640;
     const fallback = { x: vw - 58, y: Math.round(vh * 0.34) };
-    const pos = clampFabPosition(prefs.fabPos?.x ?? fallback.x, prefs.fabPos?.y ?? fallback.y);
+    const rawY = prefs.fabPos?.y ?? fallback.y;
+    const storedX = prefs.fabPos?.x;
+    // Preserve soft edge docking across reloads/resizes even though the class
+    // itself is not part of the persisted prefs payload.
+    const dockLeft =
+      fabEl.classList?.contains?.('spa-fab-edge-left') ||
+      (storedX !== undefined && storedX <= FAB_EDGE_DOCK_PX);
+    const dockRight =
+      fabEl.classList?.contains?.('spa-fab-edge-right') ||
+      (storedX !== undefined && storedX >= vw - FAB_SIZE - FAB_EDGE_DOCK_PX);
+    let pos;
+    if (dockLeft) {
+      setFabEdgeDock('left');
+      pos = { x: 0, y: clampFabPosition(0, rawY).y };
+    } else if (dockRight) {
+      setFabEdgeDock('right');
+      pos = { x: vw - FAB_SIZE, y: clampFabPosition(0, rawY).y };
+    } else {
+      setFabEdgeDock(null);
+      pos = clampFabPosition(storedX ?? fallback.x, rawY);
+    }
     fabEl.style.left = `${pos.x}px`;
     fabEl.style.top = `${pos.y}px`;
+    resetFabIdleTimer();
   }
 
   function syncUiFromPrefs() {
@@ -519,20 +568,29 @@ export function mount(host) {
     }
   }
 
-  // --- Draggable floating button with 8px drag threshold & edge snap ---
+  // --- Draggable floating button with 8px threshold & soft edge docking ---
   let dragState = null;
+
+  function readFabPosition() {
+    const left = Number.parseFloat(fabEl.style.left);
+    const top = Number.parseFloat(fabEl.style.top);
+    if (Number.isFinite(left) && Number.isFinite(top)) return { left, top };
+    const rect = fabEl.getBoundingClientRect?.() || { left: 0, top: 0 };
+    return { left: rect.left, top: rect.top };
+  }
 
   onDom(fabEl, 'pointerdown', (ev) => {
     if (ev.button !== 0 && ev.pointerType === 'mouse') return;
-    const rect = fabEl.getBoundingClientRect();
+    const current = readFabPosition();
     dragState = {
       pointerId: ev.pointerId,
       startX: ev.clientX,
       startY: ev.clientY,
-      origLeft: rect.left,
-      origTop: rect.top,
+      origLeft: current.left,
+      origTop: current.top,
       moved: false,
     };
+    resetFabIdleTimer();
     fabEl.setPointerCapture?.(ev.pointerId);
   });
 
@@ -542,37 +600,65 @@ export function mount(host) {
     const dy = ev.clientY - dragState.startY;
     if (!dragState.moved && Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) {
       dragState.moved = true;
+      setFabEdgeDock(null);
       fabEl.classList.add('spa-fab-dragging');
     }
     if (dragState.moved) {
       const pos = clampFabPosition(dragState.origLeft + dx, dragState.origTop + dy);
       fabEl.style.left = `${pos.x}px`;
       fabEl.style.top = `${pos.y}px`;
+      resetFabIdleTimer();
     }
   });
 
   function finishDrag(ev) {
     if (!dragState || ev.pointerId !== dragState.pointerId) return;
     const wasMoved = dragState.moved;
-    const rect = fabEl.getBoundingClientRect();
+    const current = readFabPosition();
     dragState = null;
     fabEl.classList.remove('spa-fab-dragging');
     fabEl.releasePointerCapture?.(ev.pointerId);
 
     if (wasMoved) {
       const vw = window.innerWidth || 360;
-      const snapX = rect.left + rect.width / 2 < vw / 2 ? 10 : vw - 58;
-      const pos = clampFabPosition(snapX, rect.top);
+      let pos = clampFabPosition(current.left, current.top);
+      if (pos.x <= FAB_EDGE_DOCK_PX) {
+        pos = { x: 0, y: pos.y };
+        setFabEdgeDock('left');
+      } else if (pos.x >= vw - FAB_SIZE - FAB_EDGE_DOCK_PX) {
+        pos = { x: vw - FAB_SIZE, y: pos.y };
+        setFabEdgeDock('right');
+      } else {
+        setFabEdgeDock(null);
+      }
       fabEl.style.left = `${pos.x}px`;
       fabEl.style.top = `${pos.y}px`;
       storage.updatePrefs({ fabPos: pos });
+      resetFabIdleTimer();
     } else {
       openArcade();
     }
   }
 
+  function cancelFabDrag(ev) {
+    if (!dragState || ev.pointerId !== dragState.pointerId) return;
+    const wasMoved = dragState.moved;
+    const current = readFabPosition();
+    dragState = null;
+    fabEl.classList.remove('spa-fab-dragging');
+    fabEl.releasePointerCapture?.(ev.pointerId);
+    if (wasMoved) {
+      const pos = clampFabPosition(current.left, current.top);
+      setFabEdgeDock(null);
+      fabEl.style.left = `${pos.x}px`;
+      fabEl.style.top = `${pos.y}px`;
+      storage.updatePrefs({ fabPos: pos });
+    }
+    resetFabIdleTimer();
+  }
+
   onDom(fabEl, 'pointerup', finishDrag);
-  onDom(fabEl, 'pointercancel', finishDrag);
+  onDom(fabEl, 'pointercancel', cancelFabDrag);
 
   onDom(window, 'resize', () => {
     if (!disposed) applyFabPosition();
@@ -827,6 +913,7 @@ export function mount(host) {
     applyLandscapeMode();
     updateMuteIcon();
     removeSuspendLock('modal_closed');
+    resetFabIdleTimer();
 
     if (!activeGameId) {
       renderLobby();
@@ -845,6 +932,7 @@ export function mount(host) {
     backdropEl.hidden = true;
     applyFabVisibility();
     applyLandscapeMode();
+    resetFabIdleTimer();
   }
 
   function exportSaveText() {
@@ -1399,6 +1487,7 @@ export function mount(host) {
       fileInputEl.click();
     } else if (act === 'reset-fab') {
       storage.updatePrefs({ fabPos: null });
+      setFabEdgeDock(null);
       applyFabPosition();
       showToast('悬浮球位置已重置', 'info');
     } else if (act === 'conflict-incoming' && conflictPayload) {
@@ -1442,6 +1531,7 @@ export function mount(host) {
 
   onDom(document, 'keydown', (ev) => {
     if (ev.key !== 'Escape' || !isOpen) return;
+    if (ev.defaultPrevented) return;
     if (!drawerEl.hidden) {
       drawerEl.hidden = true;
     } else {
@@ -1571,26 +1661,28 @@ export function mount(host) {
           <b>✦ 口袋游乐厅</b>
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
-        <div class="inline-drawer-content" style="padding:8px 4px;display:flex;flex-direction:column;gap:8px;">
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
-            <input id="spa-st-fab-toggle" type="checkbox" ${storage.getPrefs().fabVisible ? 'checked' : ''} />
-            <span>显示悬浮入口球</span>
-          </label>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:13px;">外观模式</span>
-            <select id="spa-st-theme-select" class="text_pole" style="width:auto;margin:0;padding:3px 8px;">
-              <option value="tavern" ${(storage.getPrefs().theme || 'tavern') === 'tavern' ? 'selected' : ''}>跟随酒馆</option>
-              <option value="auto" ${storage.getPrefs().theme === 'auto' ? 'selected' : ''}>跟随系统</option>
-              <option value="dark" ${storage.getPrefs().theme === 'dark' ? 'selected' : ''}>黑夜模式</option>
-              <option value="light" ${storage.getPrefs().theme === 'light' ? 'selected' : ''}>白天模式</option>
-            </select>
+        <div class="inline-drawer-content">
+          <div class="spa-st-panel-body" style="padding:8px 4px;display:flex;flex-direction:column;gap:8px;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input id="spa-st-fab-toggle" type="checkbox" ${storage.getPrefs().fabVisible ? 'checked' : ''} />
+              <span>显示悬浮入口球</span>
+            </label>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span style="font-size:13px;">外观模式</span>
+              <select id="spa-st-theme-select" class="text_pole" style="width:auto;margin:0;padding:3px 8px;">
+                <option value="tavern" ${(storage.getPrefs().theme || 'tavern') === 'tavern' ? 'selected' : ''}>跟随酒馆</option>
+                <option value="auto" ${storage.getPrefs().theme === 'auto' ? 'selected' : ''}>跟随系统</option>
+                <option value="dark" ${storage.getPrefs().theme === 'dark' ? 'selected' : ''}>黑夜模式</option>
+                <option value="light" ${storage.getPrefs().theme === 'light' ? 'selected' : ''}>白天模式</option>
+              </select>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <button id="spa-st-open-btn" type="button" class="menu_button" style="width:auto;margin:0;">打开口袋游乐厅</button>
+              <button id="spa-st-do-update" type="button" class="menu_button" style="display:none;width:auto;margin:0;">立即更新</button>
+              <button id="spa-st-check-update" type="button" class="menu_button" style="width:auto;margin:0;">检查更新</button>
+            </div>
+            <div id="spa-st-update-status" style="font-size:12px;opacity:0.8;"></div>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <button id="spa-st-open-btn" type="button" class="menu_button" style="width:auto;margin:0;">打开口袋游乐厅</button>
-            <button id="spa-st-do-update" type="button" class="menu_button" style="display:none;width:auto;margin:0;">立即更新</button>
-            <button id="spa-st-check-update" type="button" class="menu_button" style="width:auto;margin:0;">检查更新</button>
-          </div>
-          <div id="spa-st-update-status" style="font-size:12px;opacity:0.8;"></div>
         </div>
       `;
       panelHost.appendChild(block);
@@ -1707,6 +1799,7 @@ export function mount(host) {
         clearTimeout(toastTimer);
         toastTimer = null;
       }
+      clearFabIdleTimer();
       try {
         unmountActiveGame();
       } catch (_) {}

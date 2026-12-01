@@ -35,6 +35,30 @@ export function formatDealNumber(dealSeed) {
   return `#${String((Number(dealSeed) >>> 0).toString(36).toUpperCase()).padStart(7, '0')}`;
 }
 
+/**
+ * Parses a user-entered deal number into a uint32 seed. Accepts optional '#',
+ * surrounding whitespace, mixed case and 1-7 base-36 digits. Returns null for
+ * anything that cannot round-trip through formatDealNumber().
+ */
+export function parseDealNumber(raw) {
+  if (typeof raw !== 'string' && typeof raw !== 'number') return null;
+  if (typeof raw === 'number' && !Number.isFinite(raw)) return null;
+  const clean = String(raw).trim().replace(/^#/, '');
+  if (!/^[0-9A-Za-z]{1,7}$/.test(clean)) return null;
+  const seed = parseInt(clean, 36);
+  if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) return null;
+  return seed;
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function cardAriaLabel(card) {
   return `${formatCardLabel(card)}，${cardColor(card) === 'red' ? '红' : '黑'}色`;
 }
@@ -94,12 +118,13 @@ export function renderTopZone(state, selection = null) {
 }
 
 export function renderMeta(state) {
+  const dealNumber = formatDealNumber(state.dealSeed);
   return `
     <div class="spa-fc-meta" aria-label="牌局状态">
-      <div class="spa-fc-stat spa-fc-stat-deal">
-        <span class="spa-fc-stat-label">#牌局号</span>
-        <span class="spa-fc-stat-value" data-role="deal-number">${formatDealNumber(state.dealSeed)}</span>
-      </div>
+      <button type="button" class="spa-fc-stat spa-fc-stat-deal spa-fc-deal-btn" data-act="deal-modal" aria-label="牌局号 ${dealNumber}，点击复制或跳局">
+        <span class="spa-fc-stat-label">#牌局号 ↗</span>
+        <span class="spa-fc-stat-value" data-role="deal-number">${dealNumber}</span>
+      </button>
       <div class="spa-fc-stat">
         <span class="spa-fc-stat-label">步数</span>
         <span class="spa-fc-stat-value" data-role="moves">${state.moves}</span>
@@ -182,8 +207,61 @@ export function renderCascades(state, selection = null) {
   return `<div class="spa-fc-cascades" role="group" aria-label="牌列">${columns}</div>`;
 }
 
+function renderDealModal(state, { dealModalOpen = false, dealInput = '', dealError = '' } = {}) {
+  if (!dealModalOpen) return '';
+  const current = formatDealNumber(state.dealSeed);
+  const canWarn = state.status === 'playing' && state.moves > 0;
+  const errorHtml = dealError
+    ? `<div class="spa-fc-deal-error" data-role="deal-error" role="alert">${escapeHtml(dealError)}</div>`
+    : '';
+  return `
+    <div class="spa-fc-modal-backdrop" data-role="deal-backdrop">
+      <section class="spa-fc-modal" role="dialog" aria-modal="true" aria-labelledby="spa-fc-deal-title">
+        <div class="spa-fc-modal-head">
+          <h2 class="spa-fc-modal-title" id="spa-fc-deal-title">指定牌局 / 跳局</h2>
+          <button type="button" class="spa-fc-modal-x" data-act="deal-cancel" aria-label="关闭跳局窗口">✕</button>
+        </div>
+        <div class="spa-fc-modal-current">
+          <span>当前：<strong data-role="current-deal">${current}</strong></span>
+          <button type="button" class="spa-btn spa-btn-sm spa-fc-copy-btn" data-act="deal-copy">📋 复制</button>
+        </div>
+        <form class="spa-fc-deal-form" data-role="deal-form">
+          <label class="spa-fc-deal-label" for="spa-fc-deal-input">牌局号</label>
+          <input
+            id="spa-fc-deal-input"
+            type="text"
+            class="spa-fc-deal-input"
+            data-role="deal-input"
+            value="${escapeHtml(dealInput)}"
+            placeholder="输入牌局号，如 ${current} 或 1"
+            autocomplete="off"
+            spellcheck="false"
+            ${dealError ? 'aria-invalid="true"' : ''}
+          />
+          ${errorHtml}
+          <div class="spa-fc-deal-hint">
+            支持 0 ~ 1Z141Z3（不区分大小写）
+            ${canWarn ? '<span class="spa-fc-deal-warn">跳转将开启新局，清空当前进度</span>' : ''}
+          </div>
+          <div class="spa-fc-deal-actions">
+            <button type="button" class="spa-btn spa-btn-sm spa-fc-deal-cancel" data-act="deal-cancel">取消</button>
+            <button type="submit" class="spa-btn spa-btn-primary spa-btn-sm spa-fc-deal-submit">确认跳局</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  `;
+}
+
 export function renderMarkup(state, options = {}) {
-  const { selection = null, resetArmed = false, newArmed = false } = options;
+  const {
+    selection = null,
+    resetArmed = false,
+    newArmed = false,
+    dealModalOpen = false,
+    dealInput = '',
+    dealError = '',
+  } = options;
   const selectionForRender =
     selection && selection.zone
       ? {
@@ -201,10 +279,11 @@ export function renderMarkup(state, options = {}) {
         ${renderAutoBanner(state)}
         ${renderVictory(state)}
         ${renderTopZone(state, selectionForRender)}
-        ${renderSelectionHint(selectionForRender)}
+        <div class="spa-fc-hint-slot">${renderSelectionHint(selectionForRender)}</div>
       </div>
       ${renderCascades(state, selectionForRender)}
       <div class="spa-fc-tip">智能模式点牌自动找位置 · 点选模式先点牌再点目标 · Z 撤回 · M 模式 · A 收牌 · R 新局</div>
+      ${renderDealModal(state, { dealModalOpen, dealInput, dealError })}
     </div>
   `;
 }
