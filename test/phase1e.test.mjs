@@ -203,6 +203,7 @@ function createFakeShellDom() {
   const byId = new Map();
   const docListeners = new Map();
   const winListeners = new Map();
+  const vvListeners = new Map();
   const stEventListeners = new Map();
 
   function makeEl(tag) {
@@ -304,9 +305,22 @@ function createFakeShellDom() {
     CHAT_CHANGED: 'CHAT_CHANGED',
   };
 
+  const visualViewport = {
+    width: 360,
+    height: 780,
+    offsetLeft: 0,
+    offsetTop: 0,
+    addEventListener(type, fn) {
+      if (!vvListeners.has(type)) vvListeners.set(type, new Set());
+      vvListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) { vvListeners.get(type)?.delete(fn); },
+  };
+
   globalThis.window = {
     innerWidth: 360,
     innerHeight: 740,
+    visualViewport,
     SillyTavern: {
       getContext: () => ({
         getRequestHeaders: () => ({ 'X-CSRF-Token': 'test-token' }),
@@ -334,6 +348,12 @@ function createFakeShellDom() {
     eventTypes,
     dispatchWin(type, ev = {}) {
       for (const fn of [...(winListeners.get(type) || [])]) fn(ev);
+    },
+    dispatchVisualViewport(type, ev = {}) {
+      for (const fn of [...(vvListeners.get(type) || [])]) fn(ev);
+    },
+    visualViewportListenerCount(type) {
+      return vvListeners.get(type)?.size || 0;
     },
     pressKey(key, ev = {}) {
       for (const fn of [...(docListeners.get('keydown') || [])]) fn({ key, ...ev });
@@ -3188,16 +3208,135 @@ test('v0.6.2 Mahjong settlement: Sichuan win events sit flush under the title wi
   assert.match(mjCss, /\.spa-mj-sichuan-wins\s*\{\s*border:\s*none;\s*background:\s*transparent;\s*padding:\s*0;\s*\}/, 'Sichuan win events are borderless, transparent rows');
 });
 
-test('v0.7.11 version sync: manifest, package, shell and loader agree', () => {
+test('v0.7.12 mobile viewport guards: backdrop fills the visual viewport and portrait landscape shells use the backdrop as containing block', () => {
+  const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  const backdropRule = css.match(/^\.spa-backdrop\s*\{[^}]*\}/m)?.[0] || '';
+  assert.ok(backdropRule, 'Backdrop base rule still exists');
+  assert.match(backdropRule, /top:\s*0;\s*right:\s*0;\s*bottom:\s*0;\s*left:\s*0;/);
+  assert.match(backdropRule, /width:\s*100%;/);
+  assert.match(backdropRule, /height:\s*100vh;/);
+  assert.match(backdropRule, /height:\s*100dvh;/);
+  assert.match(backdropRule, /min-height:\s*100vh;/);
+  assert.match(backdropRule, /min-height:\s*100dvh;/);
+
+  const portraitRule =
+    css.match(
+      /@media \(orientation: portrait\) and \(pointer: coarse\),\s*\(orientation: portrait\) and \(max-width: 600px\)\s*\{[\s\S]*?\.spa-shell\.spa-shell-landscape\s*\{[\s\S]*?rotate\(90deg\)/,
+    )?.[0] || '';
+  assert.ok(portraitRule, 'Portrait landscape shell media rule still rotates 90deg');
+  assert.match(portraitRule, /\.spa-shell\.spa-shell-landscape\s*\{[^}]*position:\s*absolute;/);
+
+  const desktopRule =
+    css.match(/@media \(min-width: 960px\)\s*\{[\s\S]*?\.spa-shell\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(
+    desktopRule,
+    /max-height:\s*calc\(100vh - 32px\);\s*max-height:\s*calc\(100dvh - 32px\);/,
+    'Desktop keeps a 100vh max-height fallback before 100dvh',
+  );
+});
+
+test('v0.7.12 backdrop viewport patch repairs a collapsed fixed containing block and clears cleanly', () => {
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  let cleanup = null;
+  try {
+    cleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: [],
+      getGameEntry: () => null,
+      folderName: 'st-catcart',
+      localVersion: '0.7.12',
+      autoCheckUpdate: false,
+      storageBackend,
+    });
+
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const backdropEl = rootEl.querySelector('.spa-backdrop');
+    const rect = { top: -120, left: 0, width: 360, height: 16 };
+    backdropEl.getBoundingClientRect = () => ({ ...rect });
+
+    cleanup.__test.openArcade();
+    assert.equal(backdropEl.style.top, '120px', 'Collapsed backdrop compensates for transformed containing block scroll offset');
+    assert.equal(backdropEl.style.bottom, 'auto');
+    assert.equal(backdropEl.style.height, '780px', 'Collapsed backdrop grows to the visual viewport height');
+    assert.equal(backdropEl.style.minHeight, '780px');
+    assert.equal(backdropEl.style.width || '', '', 'Matching width needs no inline override');
+
+    globalThis.window.visualViewport.width = 400;
+    globalThis.window.visualViewport.height = 900;
+    globalThis.window.visualViewport.offsetLeft = 3;
+    globalThis.window.visualViewport.offsetTop = 12;
+    rect.top = -150;
+    rect.left = -12;
+    rect.width = 300;
+    rect.height = 400;
+    env.dispatchWin('resize');
+    assert.equal(backdropEl.style.top, '162px');
+    assert.equal(backdropEl.style.left, '15px');
+    assert.equal(backdropEl.style.right, 'auto');
+    assert.equal(backdropEl.style.width, '400px');
+    assert.equal(backdropEl.style.height, '900px');
+    assert.equal(backdropEl.style.minHeight, '900px');
+
+    globalThis.window.visualViewport.width = 390;
+    globalThis.window.visualViewport.height = 850;
+    globalThis.window.visualViewport.offsetLeft = 0;
+    globalThis.window.visualViewport.offsetTop = 0;
+    rect.top = -300;
+    rect.left = -1;
+    rect.width = 390;
+    rect.height = 200;
+    env.dispatchVisualViewport('resize');
+    assert.equal(backdropEl.style.top, '300px');
+    assert.equal(backdropEl.style.height, '850px');
+    assert.equal(backdropEl.style.minHeight, '850px');
+
+    cleanup.__test.closeArcade();
+    for (const prop of ['top', 'left', 'right', 'bottom', 'width', 'height', 'minHeight']) {
+      assert.equal(backdropEl.style[prop], '', `closeArcade clears the ${prop} viewport patch`);
+    }
+
+    rect.top = 0;
+    rect.left = 0;
+    rect.width = 0;
+    rect.height = 0;
+    cleanup.__test.openArcade();
+    assert.deepEqual(
+      {
+        top: backdropEl.style.top,
+        left: backdropEl.style.left,
+        width: backdropEl.style.width,
+        height: backdropEl.style.height,
+        minHeight: backdropEl.style.minHeight,
+      },
+      { top: '', left: '', width: '', height: '', minHeight: '' },
+      'A layout-less mock DOM with a 0x0 rect must not receive inline viewport styles',
+    );
+
+    assert.equal(env.visualViewportListenerCount('resize'), 1);
+    assert.equal(env.visualViewportListenerCount('scroll'), 1);
+    cleanup();
+    cleanup = null;
+    assert.equal(env.visualViewportListenerCount('resize'), 0, 'cleanup removes visualViewport resize listeners');
+    assert.equal(env.visualViewportListenerCount('scroll'), 0, 'cleanup removes visualViewport scroll listeners');
+  } finally {
+    if (cleanup) cleanup();
+    env.restore();
+  }
+});
+
+test('v0.7.12 version sync: manifest, package, shell and loader agree', () => {
   const root = new URL('..', import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.7.11');
-  assert.equal(pkg.version, '0.7.11');
-  assert.match(shellSrc, /APP_VERSION = '0\.7\.11'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.11'/);
+  assert.equal(manifest.version, '0.7.12');
+  assert.equal(pkg.version, '0.7.12');
+  assert.match(shellSrc, /APP_VERSION = '0\.7\.12'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.12'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });

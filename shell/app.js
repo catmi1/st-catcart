@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.7.11';
+export const APP_VERSION = '0.7.12';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -82,6 +82,7 @@ export function mount(host) {
   let toastTimer = null;
   let fabIdleTimer = null;
   let settingsRetries = 0;
+  let backdropViewportPatched = false;
 
   let isUpdating = false;
   let isCheckingUpdate = false;
@@ -217,6 +218,90 @@ export function mount(host) {
   const drawerEl = rootEl.querySelector('.spa-drawer');
   const toastEl = rootEl.querySelector('.spa-toast');
   const fileInputEl = rootEl.querySelector('.spa-file-input');
+
+  /** SillyTavern applies transform/filter/contain to html/body, which turns
+   * them into the containing block for position:fixed children. On narrow
+   * mobile layouts that containing block can collapse to 0px, shrinking the
+   * backdrop to just its padding. Clear only our own overrides so a stale
+   * viewport patch can never leak into the next open. */
+  function clearBackdropViewportPatch() {
+    if (!backdropViewportPatched) return;
+    const style = backdropEl?.style;
+    if (style) {
+      style.top = '';
+      style.left = '';
+      style.right = '';
+      style.bottom = '';
+      style.width = '';
+      style.height = '';
+      style.minHeight = '';
+    }
+    backdropViewportPatched = false;
+  }
+
+  /** Keep the fixed backdrop pinned to the visual viewport even when the host
+   * page's transformed containing block has zero height or is mid-scroll. */
+  function syncBackdropViewport() {
+    if (!isOpen || !backdropEl || backdropEl.hidden) return;
+    clearBackdropViewportPatch();
+    if (typeof backdropEl.getBoundingClientRect !== 'function') return;
+
+    const win = globalThis.window;
+    const viewport = win?.visualViewport;
+    const positive = (value) => {
+      const n = Number(value);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
+    const offset = (value) => {
+      const n = Number(value);
+      return Number.isFinite(n) ? n : 0;
+    };
+    const vw = Math.round(
+      positive(viewport?.width) ||
+        positive(document.documentElement?.clientWidth) ||
+        positive(win?.innerWidth),
+    );
+    const vh = Math.round(
+      positive(viewport?.height) ||
+        positive(document.documentElement?.clientHeight) ||
+        positive(win?.innerHeight),
+    );
+    if (vw <= 0 || vh <= 0) return;
+
+    const targetLeft = offset(viewport?.offsetLeft);
+    const targetTop = offset(viewport?.offsetTop);
+    const rect = backdropEl.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return;
+
+    const needTop = Math.abs(rect.top - targetTop) > 2;
+    const needLeft = Math.abs(rect.left - targetLeft) > 2;
+    const needWidth = rect.width < vw - 2;
+    const needHeight = rect.height < vh - 2 || rect.height > vh + 4;
+    if (!needTop && !needLeft && !needWidth && !needHeight) return;
+
+    const style = backdropEl.style;
+    if (!style) return;
+    // Since inline top/left were cleared above, rect reflects CSS top:0/left:0
+    // inside the containing block; shift by (target - rect) to reach viewport.
+    if (needTop) {
+      style.top = `${Math.round(targetTop - rect.top)}px`;
+      style.bottom = 'auto';
+    }
+    if (needLeft) {
+      style.left = `${Math.round(targetLeft - rect.left)}px`;
+      style.right = 'auto';
+    }
+    if (needWidth) {
+      style.width = `${vw}px`;
+      style.right = 'auto';
+    }
+    if (needHeight) {
+      style.height = `${vh}px`;
+      style.minHeight = `${vh}px`;
+      style.bottom = 'auto';
+    }
+    backdropViewportPatched = true;
+  }
 
   /** Open/close the settings drawer and mirror the state onto the shell.
    * The class keeps old WebViews (no :has()) working: the 2048 cartridge
@@ -577,8 +662,24 @@ export function mount(host) {
   });
 
   onDom(window, 'resize', () => {
-    if (!disposed) applyFabPosition();
+    if (disposed) return;
+    applyFabPosition();
+    syncBackdropViewport();
   });
+
+  onDom(window, 'scroll', () => {
+    if (!disposed) syncBackdropViewport();
+  }, { passive: true });
+
+  const viewport = globalThis.window?.visualViewport;
+  if (viewport) {
+    onDom(viewport, 'resize', () => {
+      if (!disposed) syncBackdropViewport();
+    });
+    onDom(viewport, 'scroll', () => {
+      if (!disposed) syncBackdropViewport();
+    }, { passive: true });
+  }
 
   // --- Silent background suspension & storage conflict holds (no pause banner) ---
   function suspendRuntime() {
@@ -732,7 +833,9 @@ export function mount(host) {
           const prefKey = landscapePrefKey();
           if (!prefKey) return false;
           storage.updatePrefs({ [prefKey]: Boolean(enabled) });
-          return applyLandscapeMode();
+          const next = applyLandscapeMode();
+          syncBackdropViewport();
+          return next;
         },
         onFatalError: (err) => {
           unmountActiveGame();
@@ -837,6 +940,7 @@ export function mount(host) {
     backdropEl.hidden = false;
     applyFabVisibility();
     applyLandscapeMode();
+    syncBackdropViewport();
     updateMuteIcon();
     removeSuspendLock('modal_closed');
     resetFabIdleTimer();
@@ -868,6 +972,7 @@ export function mount(host) {
     setDrawerOpen(false);
     isOpen = false;
     restoreBodyScroll();
+    clearBackdropViewportPatch();
     backdropEl.hidden = true;
     applyFabVisibility();
     applyLandscapeMode();
@@ -1861,6 +1966,8 @@ export function mount(host) {
     getUpdateState: () => ({ ...updateState }),
     isOpen: () => isOpen,
     isLandscapeMode: () => Boolean(shellEl?.classList?.contains?.('spa-shell-landscape')),
+    syncBackdropViewport,
+    clearBackdropViewportPatch,
   };
 
   return cleanup;
