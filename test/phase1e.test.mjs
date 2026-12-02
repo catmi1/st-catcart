@@ -3327,16 +3327,16 @@ test('v0.7.12 backdrop viewport patch repairs a collapsed fixed containing block
   }
 });
 
-test('v0.7.12 version sync: manifest, package, shell and loader agree', () => {
+test('v0.7.13 version sync: manifest, package, shell and loader agree', () => {
   const root = new URL('..', import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.7.12');
-  assert.equal(pkg.version, '0.7.12');
-  assert.match(shellSrc, /APP_VERSION = '0\.7\.12'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.12'/);
+  assert.equal(manifest.version, '0.7.13');
+  assert.equal(pkg.version, '0.7.13');
+  assert.match(shellSrc, /APP_VERSION = '0\.7\.13'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.13'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });

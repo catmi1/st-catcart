@@ -319,7 +319,7 @@ test('reaching 2048 emits REACHED_2048 once, then GAME_OVER when the board dies'
 
 });
 
-test('UNDO rewinds the exact RNG stream so a repeated move spawns the same tile', () => {
+test('UNDO keeps the advanced RNG stream so repeated moves keep spawning fresh tiles', () => {
   const state = customState(boardWith({ 0: 2, 1: 2, 4: 4, 8: 8 }), {
     score: 10,
     bestScore: 40,
@@ -328,14 +328,98 @@ test('UNDO rewinds the exact RNG stream so a repeated move spawns the same tile'
   const beforeRng = state.rngState;
   const moved = dispatch2048Command(state, { type: 'MOVE', direction: 'left' });
   assert.notEqual(moved.state.rngState, beforeRng, 'move advances the RNG');
-  assert.equal(moved.state.undoStack.at(-1).rngState, beforeRng);
+  assert.equal(
+    moved.state.undoStack.at(-1).rngState,
+    beforeRng,
+    'the snapshot still records the pre-move RNG for schema compatibility',
+  );
 
   const undone = dispatch2048Command(moved.state, { type: 'UNDO' });
-  assert.equal(undone.state.rngState, beforeRng, 'undo restores pre-move RNG');
-  const replay = dispatch2048Command(undone.state, { type: 'MOVE', direction: 'left' });
-  assert.deepEqual(replay.state.board, moved.state.board);
-  assert.equal(replay.state.rngState, moved.state.rngState);
-  assert.equal(replay.events[0].spawnedIndex, moved.events[0].spawnedIndex);
+  assert.equal(
+    undone.state.rngState,
+    moved.state.rngState,
+    'undo preserves the forward RNG instead of rewinding to the snapshot',
+  );
+  assert.notEqual(undone.state.rngState, beforeRng);
+
+  const repeated = dispatch2048Command(undone.state, { type: 'MOVE', direction: 'left' });
+  assert.notEqual(
+    repeated.state.rngState,
+    moved.state.rngState,
+    'the repeated move keeps consuming the RNG stream',
+  );
+  assert.equal(
+    repeated.state.undoStack.at(-1).rngState,
+    moved.state.rngState,
+    'the new snapshot captures the advanced RNG',
+  );
+
+  // A roomy board has many empty cells: repeated move -> undo -> same move must
+  // not pin the spawn to a single position/value forever.
+  let cycling = customState(boardWith({ 0: 2, 1: 2, 4: 4, 8: 8 }), { seed: 20260408 });
+  const spawns = [];
+  for (let i = 0; i < 8; i += 1) {
+    const result = dispatch2048Command(cycling, { type: 'MOVE', direction: 'left' });
+    const event = result.events.find((item) => item.type === 'MOVED');
+    assert.ok(event, 'each cycle slides the roomy board');
+    spawns.push(`${event.spawnedIndex}:${event.spawnedValue}`);
+    cycling = dispatch2048Command(result.state, { type: 'UNDO' }).state;
+  }
+  assert.ok(new Set(spawns).size > 1, `expected varied spawns, got ${spawns.join(', ')}`);
+
+  // Same seed + same command list (UNDO included) still replays deterministically.
+  function replayWithUndo() {
+    let replay = createInitial2048State({ seed: 4242, bestScore: 7 });
+    const commands = [
+      { type: 'MOVE', direction: 'left' },
+      { type: 'MOVE', direction: 'down' },
+      { type: 'UNDO' },
+      { type: 'MOVE', direction: 'down' },
+      { type: 'UNDO' },
+      { type: 'MOVE', direction: 'left' },
+      { type: 'MOVE', direction: 'right' },
+      { type: 'UNDO' },
+      { type: 'MOVE', direction: 'right' },
+    ];
+    for (const command of commands) {
+      replay = dispatch2048Command(replay, command).state;
+    }
+    return replay;
+  }
+  assert.deepEqual(replayWithUndo(), replayWithUndo());
+});
+
+test('UNDO one step before a dead end rescues the run with a fresh spawn', () => {
+  const board = boardWith({
+    0: 2, 1: 4, 2: 2, 3: 4,
+    4: 4, 5: 2, 6: 4, 7: 2,
+    8: 2, 9: 4, 10: 2, 11: 4,
+    12: 0, 13: 4, 14: 2, 15: 4,
+  });
+  const state = customState(board, { seed: 4, score: 20, bestScore: 60, moves: 6 });
+  const beforeRng = state.rngState;
+
+  const doomed = dispatch2048Command(state, { type: 'MOVE', direction: 'left' });
+  const doomedMove = doomed.events.find((event) => event.type === 'MOVED');
+  assert.equal(doomed.state.status, 'lost', 'the only empty cell spawns a dead-end 2');
+  assert.equal(doomedMove.spawnedIndex, 15);
+  assert.equal(doomedMove.spawnedValue, 2);
+  assert.notEqual(doomed.state.rngState, beforeRng);
+
+  const rescued = dispatch2048Command(doomed.state, { type: 'UNDO' });
+  assert.equal(rescued.state.status, 'playing');
+  assert.equal(
+    rescued.state.rngState,
+    doomed.state.rngState,
+    'undo keeps the RNG advanced past the doomed spawn',
+  );
+
+  const second = dispatch2048Command(rescued.state, { type: 'MOVE', direction: 'left' });
+  const secondMove = second.events.find((event) => event.type === 'MOVED');
+  assert.equal(secondMove.spawnedIndex, 15);
+  assert.equal(secondMove.spawnedValue, 4, 'the same direction now spawns from the next random roll');
+  assert.notEqual(second.state.rngState, doomed.state.rngState);
+  assert.equal(second.state.status, 'playing', 'the fresh spawn no longer dead-ends the board');
 });
 
 test('legacy undo snapshots without rngState validate and migrate, while bad values are rejected', () => {

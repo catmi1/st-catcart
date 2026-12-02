@@ -457,9 +457,11 @@ function dispatchUndo(state) {
   next.won = previous.won;
   next.wonAcknowledged = previous.wonAcknowledged;
   next.status = previous.status;
-  next.rngState = isValidRngState(previous.rngState)
-    ? previous.rngState
-    : state.rngState;
+  // Keep the current forward RNG state instead of rewinding to the snapshot's
+  // `previous.rngState`. Undo restores the board, but reusing the pre-move RNG
+  // would make a repeated move spawn the exact same tile (undo becomes a
+  // useless "rescue"). Consuming the stream forward keeps repeated moves fresh
+  // while `same seed + same command sequence (UNDO included)` stays replayable.
   next.bestScore = Math.max(state.bestScore, previous.score);
   next.undoCount += 1;
 
