@@ -964,3 +964,10 @@
     animation: none;
   }
 }
+/* PC desktop: wider shelf so six bottles keep their spacing. */
+@media (min-width: 960px) {
+  .spa-ws-panel,
+  .spa-ws-grid {
+    max-width: 440px;
+  }
+}

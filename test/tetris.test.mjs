@@ -915,6 +915,41 @@ test('state is pure JSON and validation rejects corrupt snapshots', () => {
   );
 });
 
+test('validation rejects out-of-range and overlapping active pieces', () => {
+  const state = createInitialTetrisState({ seed: 23 });
+  assert.equal(isValidTetrisState(state), true);
+
+  const farRight = clone(state);
+  farRight.current = { ...farRight.current, x: BOARD_COLS + 3 };
+  assert.equal(isValidTetrisState(farRight), false, 'active piece beyond the right wall');
+
+  const farLeft = clone(state);
+  farLeft.current = { ...farLeft.current, x: -5 };
+  assert.equal(isValidTetrisState(farLeft), false, 'active piece beyond the left wall');
+
+  const tooHigh = clone(state);
+  tooHigh.current = { ...tooHigh.current, y: -HIDDEN_ROWS - 5 };
+  assert.equal(isValidTetrisState(tooHigh), false, 'active piece far above the spawn buffer');
+
+  const tooLow = clone(state);
+  tooLow.current = { ...tooLow.current, y: BOARD_ROWS + 3 };
+  assert.equal(isValidTetrisState(tooLow), false, 'active piece far below the well');
+
+  // Lock a block under every in-board cell of the active piece: impossible.
+  const overlapping = clone(state);
+  const cells = getPieceCells(overlapping.current).filter(
+    (cell) => cell.y >= 0 && cell.y < BOARD_ROWS,
+  );
+  assert.ok(cells.length > 0);
+  for (const cell of cells) overlapping.board[cell.y][cell.x] = overlapping.current.type;
+  assert.equal(isValidTetrisState(overlapping), false, 'active piece cannot overlap locked cells');
+
+  // Same board is acceptable for a finished run: there is no active piece.
+  const gameover = clone(overlapping);
+  gameover.status = 'gameover';
+  assert.equal(isValidTetrisState(gameover), true);
+});
+
 /* ------------------------------------------------------------------ *
  * UI / styles
  * ------------------------------------------------------------------ */
@@ -1619,6 +1654,11 @@ test('blur, visibilitychange, contextmenu and flush all abort DAS/ARR', () => {
     assert.equal(view.instance.__test.isRepeatArmed(), true);
     env.window.dispatch('blur');
     assert.equal(view.instance.__test.isRepeatArmed(), false);
+    assert.equal(
+      view.instance.__test.getState().status,
+      'playing',
+      'a legacy window stub without matchMedia keeps the old no-pause behaviour',
+    );
 
     view.pointerDown('right');
     assert.equal(view.instance.__test.isRepeatArmed(), true);
@@ -1646,6 +1686,51 @@ test('blur, visibilitychange, contextmenu and flush all abort DAS/ARR', () => {
     assert.equal(env.document.listenerCount('visibilitychange'), 0);
   } finally {
     env.restore();
+  }
+});
+
+test('fine-pointer window blur auto-pauses Tetris; touch sessions keep playing', () => {
+  const fineEnv = createFakeDomEnv();
+  try {
+    fineEnv.window.matchMedia = (query) => ({
+      media: query,
+      matches: true,
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    const view = mountTetris(fineEnv);
+    assert.equal(view.instance.__test.getState().status, 'playing');
+    fineEnv.window.dispatch('blur');
+    assert.equal(
+      view.instance.__test.getState().status,
+      'paused',
+      'desktop Alt-Tab freezes the falling piece instead of letting it hit the floor',
+    );
+    assert.equal(view.instance.__test.isTickArmed(), false, 'gravity is cleared while blurred');
+    view.instance.unmount();
+  } finally {
+    fineEnv.restore();
+  }
+
+  const touchEnv = createFakeDomEnv();
+  try {
+    touchEnv.window.matchMedia = (query) => ({
+      media: query,
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    const view = mountTetris(touchEnv);
+    touchEnv.window.dispatch('blur');
+    assert.equal(
+      view.instance.__test.getState().status,
+      'playing',
+      'a coarse pointer (Android rotation / system dialog blur) never auto-pauses',
+    );
+    assert.equal(view.instance.__test.isTickArmed(), true);
+    view.instance.unmount();
+  } finally {
+    touchEnv.restore();
   }
 });
 
@@ -1782,6 +1867,10 @@ test('controller maps tetris and gameover engine events to their sounds', () => 
       over.board[3][x] = 'J';
       over.board[4][x] = 'J';
     }
+    // Park the active piece away from the blocked spawn rows: a paused save
+    // must be physically legal, then the next spawn after the hard drop hits
+    // the blocks and ends the run.
+    over.current = { type: 'S', rotation: 0, x: 0, y: 10 };
     over.status = 'paused';
     const overView = mountTetris(env, over);
     overView.instance.__test.tap('pause');

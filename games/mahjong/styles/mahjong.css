@@ -4007,3 +4007,59 @@ button.spa-mj-riichi-badge-btn:active {
   transform: translateY(2px);
   box-shadow: none;
 }
+
+/* Desktop mice: the rails keep `scrollbar-width: none` for touch, but a mouse
+ * needs a visible thin track to drag or wheel horizontally. */
+@media (hover: hover) and (pointer: fine) {
+  .spa-mj-status-pills,
+  .spa-mj-tenpai-opt-strip,
+  .spa-mj-wait-list,
+  .spa-mj-picker-list,
+  .spa-mj-tutorial-tiles,
+  .spa-mj-flower-strip,
+  .spa-mj-riichi-strip,
+  .spa-mj-across-bar .spa-mj-opp-melds,
+  .spa-mj-landscape .spa-mj-my-melds-inline {
+    scrollbar-width: thin;
+    scrollbar-color: var(--spa-border-muted) transparent;
+  }
+
+  .spa-mj-status-pills::-webkit-scrollbar,
+  .spa-mj-tenpai-opt-strip::-webkit-scrollbar,
+  .spa-mj-wait-list::-webkit-scrollbar,
+  .spa-mj-picker-list::-webkit-scrollbar,
+  .spa-mj-tutorial-tiles::-webkit-scrollbar,
+  .spa-mj-flower-strip::-webkit-scrollbar,
+  .spa-mj-riichi-strip::-webkit-scrollbar,
+  .spa-mj-across-bar .spa-mj-opp-melds::-webkit-scrollbar,
+  .spa-mj-landscape .spa-mj-my-melds-inline::-webkit-scrollbar {
+    display: block;
+    width: 4px;
+    height: 4px;
+  }
+
+  .spa-mj-status-pills::-webkit-scrollbar-thumb,
+  .spa-mj-tenpai-opt-strip::-webkit-scrollbar-thumb,
+  .spa-mj-wait-list::-webkit-scrollbar-thumb,
+  .spa-mj-picker-list::-webkit-scrollbar-thumb,
+  .spa-mj-tutorial-tiles::-webkit-scrollbar-thumb,
+  .spa-mj-flower-strip::-webkit-scrollbar-thumb,
+  .spa-mj-riichi-strip::-webkit-scrollbar-thumb,
+  .spa-mj-across-bar .spa-mj-opp-melds::-webkit-scrollbar-thumb,
+  .spa-mj-landscape .spa-mj-my-melds-inline::-webkit-scrollbar-thumb {
+    background: var(--spa-border-muted);
+    border-radius: 2px;
+  }
+
+  .spa-mj-status-pills::-webkit-scrollbar-track,
+  .spa-mj-tenpai-opt-strip::-webkit-scrollbar-track,
+  .spa-mj-wait-list::-webkit-scrollbar-track,
+  .spa-mj-picker-list::-webkit-scrollbar-track,
+  .spa-mj-tutorial-tiles::-webkit-scrollbar-track,
+  .spa-mj-flower-strip::-webkit-scrollbar-track,
+  .spa-mj-riichi-strip::-webkit-scrollbar-track,
+  .spa-mj-across-bar .spa-mj-opp-melds::-webkit-scrollbar-track,
+  .spa-mj-landscape .spa-mj-my-melds-inline::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}

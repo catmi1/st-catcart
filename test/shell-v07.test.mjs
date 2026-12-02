@@ -28,6 +28,7 @@ import {
   renderLobbyMarkup,
   badgeStyleAttr,
   createLobbyController,
+  computeDropIndex,
   LONG_PRESS_MS,
   DRAG_THRESHOLD_PX,
   EDGE_SCROLL_INTERVAL_MS,
@@ -388,6 +389,12 @@ function makeFakeCard(id, top, height = 50) {
   return card;
 }
 
+function makeGridCard(id, top, left, height = 50, width = 150) {
+  const card = makeFakeCard(id, top, height);
+  card.getBoundingClientRect = () => ({ left, top, width, height });
+  return card;
+}
+
 function makeFakeBody(cards, { scrollTop = 0, clientHeight = 0, scrollHeight = 0, viewportTop = 0 } = {}) {
   const listeners = new Map();
   const classes = new Set();
@@ -668,6 +675,92 @@ test('v0.7 desktop mouse drag starts at the threshold and document release finis
     controller.destroy();
     assert.equal(doc.listenerCount('pointerup'), 0, 'document pointerup is unbound on destroy');
     assert.equal(doc.listenerCount('pointercancel'), 0, 'document pointercancel is unbound on destroy');
+  }
+});
+
+test('v0.7.11 desktop two-column lobby reads rows then X when computing the drop slot', () => {
+  // 2 columns x 3 rows: DOM order is already visual reading order.
+  const cards = [
+    makeGridCard('alpha', 0, 0),
+    makeGridCard('bravo', 0, 160),
+    makeGridCard('charlie', 60, 0),
+    makeGridCard('delta', 60, 160),
+    makeGridCard('echo', 120, 0),
+    makeGridCard('foxtrot', 120, 160),
+  ];
+
+  assert.equal(computeDropIndex(cards, 'zulu', -20, 80), 0, 'above the first row inserts at the top');
+  assert.equal(computeDropIndex(cards, 'zulu', 20, 10), 0, 'left half of row one');
+  assert.equal(computeDropIndex(cards, 'zulu', 20, 100), 1, 'between the two cards of row one');
+  assert.equal(computeDropIndex(cards, 'zulu', 20, 250), 2, 'right half of row one lands after bravo');
+  assert.equal(computeDropIndex(cards, 'zulu', 55, 100), 2, 'gap between rows starts the next row');
+  assert.equal(computeDropIndex(cards, 'zulu', 70, 250), 4, 'right half of row two lands after delta');
+  assert.equal(computeDropIndex(cards, 'zulu', 500, 10), 6, 'below everything appends');
+  assert.equal(computeDropIndex(cards, 'alpha', 20, 250), 1, 'the dragged card never counts itself');
+  assert.equal(
+    computeDropIndex(cards, 'zulu', 100),
+    4,
+    'without clientX the legacy Y-only rule still decides (two centres above 100)',
+  );
+});
+
+test('v0.7.11 desktop two-column drag drops on the right-hand cartridge with X-aware ordering', () => {
+  const cards = [
+    makeGridCard('alpha', 0, 0),
+    makeGridCard('bravo', 0, 160),
+    makeGridCard('charlie', 60, 0),
+    makeGridCard('delta', 60, 160),
+  ];
+  const body = makeFakeBody(cards);
+  const clock = makeFakeTimers();
+  const storage = createStorageManager({
+    backend: createMemoryStorage(),
+    debounceMs: 0,
+    now: clock.now,
+  });
+  const controller = createLobbyController({
+    bodyEl: body,
+    catalog: cards.map((card) => ({
+      id: card.dataset.launchGame,
+      name: card.dataset.launchGame,
+      subtitle: 'grid drag',
+      status: 'ready',
+      module: {},
+    })),
+    storage,
+    renderBadgeSvg: () => '',
+    iconSvg: () => '',
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+
+  try {
+    controller.render();
+    body.dispatch('pointerdown', {
+      pointerId: 41,
+      pointerType: 'mouse',
+      button: 0,
+      target: cards[0],
+      clientX: 20,
+      clientY: 10,
+    });
+    body.dispatch('pointermove', {
+      pointerId: 41,
+      clientX: 250,
+      clientY: 10 + DRAG_THRESHOLD_PX + 2,
+    });
+    assert.equal(controller.isDragging(), true);
+    // Y-only would keep alpha before bravo; X-aware places it after bravo.
+    assert.equal(cards[2].classList.contains('spa-drop-before'), true, 'insertion marker sits on charlie, after bravo');
+    body.dispatch('pointerup', { pointerId: 41, clientX: 250, clientY: 10 + DRAG_THRESHOLD_PX + 2 });
+    assert.deepEqual(
+      storage.getPrefs().gameOrder,
+      ['bravo', 'alpha', 'charlie', 'delta'],
+      'dropping on the right-hand cartridge inserts after it',
+    );
+  } finally {
+    controller.destroy();
   }
 });
 

@@ -864,7 +864,7 @@ test('compareSemver handles versions cleanly', () => {
   assert.equal(compareSemver('0.1.0', '0.1.1'), -1);
 });
 
-test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1 without loss', () => {
+test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1, resetting the retired leftHanded pref', () => {
   const storageBackend = createMemoryStorage();
   const legacySave = {
     version: 1,
@@ -886,11 +886,21 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1 witho
 
   const storage = createStorageManager({ backend: storageBackend, debounceMs: 0, now: () => 2000 });
   const snapshot = storage.getSnapshot();
+  // leftHanded is a retired toggle: an old save that enabled it must be reset
+  // instead of keeping players stuck in a reversed Mahjong action bar forever.
+  const migratedPrefs = {
+    ...legacySave.prefs,
+    leftHanded: false,
+    autoCheckUpdate: true,
+    spiderLandscape: false,
+    gameOrder: [],
+  };
 
+  assert.equal(snapshot.prefs.leftHanded, false, 'Retired leftHanded is forcibly reset to false');
   assert.deepEqual(
     snapshot.prefs,
-    { ...legacySave.prefs, autoCheckUpdate: true, spiderLandscape: false, gameOrder: [] },
-    'Legacy prefs survive the key migration with auto update on, Spider landscape off and an empty cartridge order',
+    migratedPrefs,
+    'Legacy prefs survive the key migration with leftHanded reset, auto update on, Spider landscape off and an empty cartridge order',
   );
   assert.deepEqual(snapshot.games, legacySave.games, 'Legacy game data survives the key migration');
   assert.equal(snapshot.updatedAt, 1234, 'Migrated save keeps its original timestamp');
@@ -901,9 +911,10 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1 witho
   assert.ok(migratedRaw, 'Migrated save is written back to the new storage key');
   assert.deepEqual(
     JSON.parse(migratedRaw),
-    { ...legacySave, prefs: { ...legacySave.prefs, autoCheckUpdate: true, spiderLandscape: false, gameOrder: [] } },
-    'Write-back preserves legacy fields and adds auto update, Spider landscape + a clean gameOrder',
+    { ...legacySave, prefs: migratedPrefs },
+    'Write-back preserves legacy fields, resets leftHanded and adds auto update, Spider landscape + a clean gameOrder',
   );
+  assert.equal(JSON.parse(migratedRaw).prefs.leftHanded, false, 'Write-back persists the retired pref as false');
   assert.equal(
     storageBackend.getItem('st_pocket_arcade_v1'),
     JSON.stringify(legacySave),
@@ -916,6 +927,7 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1 witho
   const reloaded = createStorageManager({ backend: storageBackend, debounceMs: 0, now: () => 6000 });
   assert.equal(reloaded.getSnapshot().games.mahjong.roundNo, 9, 'New key takes precedence over the legacy key');
   assert.equal(reloaded.getSnapshot().updatedAt, 5000);
+  assert.equal(reloaded.getSnapshot().prefs.leftHanded, false, 'Reloading a save that still holds leftHanded:true also resets it');
 });
 
 test('Auto update pref defaults on, toggles/persists in the drawer, and silences boot/openArcade checks when off', async () => {
@@ -1653,7 +1665,7 @@ test('Shell landscape mode is per cartridge: Spider persists spiderLandscape, ex
     GAME_CATALOG: dummyCatalog,
     getGameEntry: (id) => dummyCatalog.find((game) => game.id === id) || null,
     folderName: 'st-catcart',
-    localVersion: '0.7.10',
+    localVersion: '0.7.11',
     autoCheckUpdate: false,
     storageBackend,
   });
@@ -2802,7 +2814,7 @@ test('v0.5.3 shell UX: ST drawer stays closed, FAB floats/cancels/fades, Escape 
   }
 });
 
-test('v0.7.10 shell polish: drawer pause, body scroll lock, FAB keyboard/right dock and escaped version', () => {
+test('v0.7.11 shell polish: drawer pause, body scroll lock, FAB keyboard/right dock and escaped version', () => {
   const env = createFakeShellDom();
   const storageBackend = createMemoryStorage();
   let cleanup = null;
@@ -2814,7 +2826,7 @@ test('v0.7.10 shell polish: drawer pause, body scroll lock, FAB keyboard/right d
       GAME_CATALOG: [],
       getGameEntry: () => null,
       folderName: 'st-catcart',
-      localVersion: '0.7.10<b>x</b>',
+      localVersion: '0.7.11<b>x</b>',
       autoCheckUpdate: false,
       storageBackend,
     });
@@ -2828,8 +2840,8 @@ test('v0.7.10 shell polish: drawer pause, body scroll lock, FAB keyboard/right d
     };
 
     // Version text is escaped before it enters the header HTML.
-    assert.match(rootEl.innerHTML, /class="spa-ver">v0\.7\.10&lt;b&gt;x&lt;\/b&gt;</);
-    assert.equal(rootEl.innerHTML.includes('v0.7.10<b>x</b>'), false, 'localVersion must never inject markup');
+    assert.match(rootEl.innerHTML, /class="spa-ver">v0\.7\.11&lt;b&gt;x&lt;\/b&gt;</);
+    assert.equal(rootEl.innerHTML.includes('v0.7.11<b>x</b>'), false, 'localVersion must never inject markup');
 
     // Opening the arcade locks the host body scroll; closing restores it.
     cleanup.__test.openArcade();
@@ -3176,16 +3188,16 @@ test('v0.6.2 Mahjong settlement: Sichuan win events sit flush under the title wi
   assert.match(mjCss, /\.spa-mj-sichuan-wins\s*\{\s*border:\s*none;\s*background:\s*transparent;\s*padding:\s*0;\s*\}/, 'Sichuan win events are borderless, transparent rows');
 });
 
-test('v0.7.10 version sync: manifest, package, shell and loader agree', () => {
+test('v0.7.11 version sync: manifest, package, shell and loader agree', () => {
   const root = new URL('..', import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.7.10');
-  assert.equal(pkg.version, '0.7.10');
-  assert.match(shellSrc, /APP_VERSION = '0\.7\.10'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.10'/);
+  assert.equal(manifest.version, '0.7.11');
+  assert.equal(pkg.version, '0.7.11');
+  assert.match(shellSrc, /APP_VERSION = '0\.7\.11'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.7\.11'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });

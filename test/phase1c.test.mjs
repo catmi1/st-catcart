@@ -662,7 +662,7 @@ test('Phase 1c E2E: Cross-tab storage conflict locks writes, pauses game, distin
       version: 1,
       updatedAt: clock.now() + 20_000,
       writerTabId: 'tab_remote_B',
-      prefs: { fabVisible: true, fabPos: null, muted: false, lastGameId: 'mahjong', leftHanded: true },
+      prefs: { fabVisible: true, fabPos: null, muted: false, lastGameId: 'mahjong', leftHanded: true, mahjongLandscape: true },
       games: { mahjong: remoteState },
     };
     const remoteJson = JSON.stringify(remoteRoot);
@@ -690,13 +690,20 @@ test('Phase 1c E2E: Cross-tab storage conflict locks writes, pauses game, distin
     const synced = h.cleanup.__test.getGameData('mahjong');
     assert.equal(synced.roundNo, 3);
     assert.deepEqual(synced.scores, [128, 92, 90, 90]);
-    assert.equal(h.getMahjongRoot().classList.contains('spa-mj-left-handed'), true);
+    // A live switch (landscape) syncs from the newer tab, but the retired
+    // leftHanded flag is neutralised so it can never reverse 碰/过 again.
+    assert.equal(h.cleanup.__test.getPrefs().mahjongLandscape, true, 'Existing preference syncs from the newer save');
+    assert.equal(h.cleanup.__test.getPrefs().leftHanded, false, 'Retired leftHanded cannot be re-enabled by a cross-tab sync');
+    assert.equal(h.getMahjongRoot().classList.contains('spa-mj-left-handed'), false, '.spa-mj-left-handed must stay off after sync');
+    assert.equal(h.getMahjongRoot().classList.contains('spa-mj-landscape'), true, 'Synced landscape pref still applies');
     assert.ok(h.getMahjongRoot().innerHTML.includes('第3局'));
 
     // Backend immediately holds Round 3 without waiting for 800ms debounce
     const storedAfterAccept = JSON.parse(mem.getItem(STORAGE_KEY));
     assert.equal(storedAfterAccept.games.mahjong.roundNo, 3);
     assert.deepEqual(storedAfterAccept.games.mahjong.scores, [128, 92, 90, 90]);
+    assert.equal(storedAfterAccept.prefs.mahjongLandscape, true);
+    assert.equal(storedAfterAccept.prefs.leftHanded, false, 'Persisted sync also writes leftHanded back as false');
 
     // Corrupted remote games.mahjong incoming must be rejected on acceptIncoming without losing current Round 3
     const badRemoteRoot = {
@@ -752,17 +759,19 @@ test('Phase 1c E2E: Cross-tab storage conflict locks writes, pauses game, distin
   }
 });
 
-test('Phase 1c E2E: Drawer omits leftHanded and a real DOM change on fabVisible updates live prefs without resetting the Mahjong reaction timer', () => {
+test('Phase 1c E2E: Drawer omits leftHanded, a stale leftHanded save is reset on launch, and a real DOM change on fabVisible updates live prefs without resetting the Mahjong reaction timer', () => {
   const clock = createFakeClock(80_000);
   const backend = createMemoryStorage();
   const rxState = makePlayerReactionState();
+  // Reproduces the v0.7.10 user report: an old save still carries the retired
+  // leftHanded:true flag that used to keep the Mahjong 碰/过 bar reversed.
   backend.setItem(
     STORAGE_KEY,
     JSON.stringify({
       version: 1,
       updatedAt: 1000,
       writerTabId: 'seed_tab',
-      prefs: { fabVisible: true, fabPos: null, muted: false, lastGameId: 'mahjong', leftHanded: false },
+      prefs: { fabVisible: true, fabPos: null, muted: false, lastGameId: 'mahjong', leftHanded: true },
       games: { mahjong: rxState },
     }),
   );
@@ -771,7 +780,8 @@ test('Phase 1c E2E: Drawer omits leftHanded and a real DOM change on fabVisible 
   try {
     h.cleanup.__test.openArcade();
     h.clickLobbyLaunch('mahjong');
-    assert.equal(h.getMahjongRoot().classList.contains('spa-mj-left-handed'), false);
+    assert.equal(h.cleanup.__test.getPrefs().leftHanded, false, 'Stale leftHanded:true is reset before the game mounts');
+    assert.equal(h.getMahjongRoot().classList.contains('spa-mj-left-handed'), false, 'A stale leftHanded save must not reverse the 碰/过 bar');
 
     // Advance 3000ms into reaction window, then toggle a drawer switch via a real change event.
     clock.advance(3000);
@@ -785,12 +795,13 @@ test('Phase 1c E2E: Drawer omits leftHanded and a real DOM change on fabVisible 
     h.triggerDrawerPrefChange('fabVisible', false);
     assert.equal(h.cleanup.__test.getPrefs().fabVisible, false);
     assert.equal(h.getMahjongRoot().classList.contains('spa-mj-left-handed'), false, 'Left-handed layout stays off after unrelated pref changes');
+    clock.advance(1000);
+    assert.equal(JSON.parse(backend.getItem(STORAGE_KEY)).prefs.leftHanded, false, 'The next real save write also persists leftHanded as false');
 
     // Toggle back on via real change event
-    clock.advance(1000);
     h.triggerDrawerPrefChange('fabVisible', true);
     assert.equal(h.cleanup.__test.getPrefs().fabVisible, true);
-    assert.equal(h.cleanup.__test.getPrefs().leftHanded, false, 'Legacy leftHanded pref stays untouched but is no longer user-editable');
+    assert.equal(h.cleanup.__test.getPrefs().leftHanded, false, 'Retired leftHanded is forced off and stays off after unrelated pref changes');
 
     // Reaction window stays open without timeout; player clicking Pass resolves cleanly
     clock.advance(12000);

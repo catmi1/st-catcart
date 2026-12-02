@@ -625,3 +625,12 @@
     transition: none;
   }
 }
+
+/* PC desktop: grow the 9x9 grid and keypad together. */
+@media (min-width: 960px) {
+  .spa-sd-top,
+  .spa-sd-stage,
+  .spa-sd-board {
+    max-width: 440px;
+  }
+}

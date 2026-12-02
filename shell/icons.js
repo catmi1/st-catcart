@@ -195,26 +195,30 @@ const BADGE_ART = {
   tetris: `
     <rect x="4" y="4" width="32" height="32" rx="4.5" fill="#f5eedc" stroke="#1b182b" stroke-width="1.8"/>
     <g shape-rendering="crispEdges">
-    <path d="M12.5 5.5v29M20 5.5v29M27.5 5.5v29M5.5 12.5h29M5.5 20h29M5.5 27.5h29" stroke="#d8d0bc" stroke-width=".7"/>
-    <rect x="9.5" y="7" width="7" height="7" fill="#c93247" stroke="#24151a" stroke-width="1.3"/>
-    <rect x="16.5" y="7" width="7" height="7" fill="#c93247" stroke="#24151a" stroke-width="1.3"/>
-    <rect x="23.5" y="7" width="7" height="7" fill="#c93247" stroke="#24151a" stroke-width="1.3"/>
-    <rect x="16.5" y="14" width="7" height="7" fill="#c93247" stroke="#24151a" stroke-width="1.3"/>
-    <rect x="11" y="8.5" width="2" height="2" fill="#fff5e6"/>
-    <rect x="18" y="8.5" width="2" height="2" fill="#fff5e6"/>
-    <rect x="25" y="8.5" width="2" height="2" fill="#fff5e6"/>
-    <rect x="18" y="15.5" width="2" height="2" fill="#fff5e6"/>
+    <path d="M13 5.5v29M20 5.5v29M27 5.5v29M5.5 13h29M5.5 20h29M5.5 27h29" stroke="#d8d0bc" stroke-width=".7"/>
+    <rect x="13" y="6" width="7" height="7" fill="#c93247" stroke="#24151a" stroke-width="1.3"/>
+    <rect x="20" y="6" width="7" height="7" fill="#c93247" stroke="#24151a" stroke-width="1.3"/>
+    <rect x="27" y="6" width="7" height="7" fill="#c93247" stroke="#24151a" stroke-width="1.3"/>
+    <rect x="20" y="13" width="7" height="7" fill="#c93247" stroke="#24151a" stroke-width="1.3"/>
+    <rect x="14.5" y="7.5" width="2" height="2" fill="#fff5e6"/>
+    <rect x="21.5" y="7.5" width="2" height="2" fill="#fff5e6"/>
+    <rect x="28.5" y="7.5" width="2" height="2" fill="#fff5e6"/>
+    <rect x="21.5" y="14.5" width="2" height="2" fill="#fff5e6"/>
+    <rect x="6" y="13" width="7" height="7" fill="#324e6e" stroke="#182230" stroke-width="1.3"/>
     <rect x="6" y="20" width="7" height="7" fill="#324e6e" stroke="#182230" stroke-width="1.3"/>
     <rect x="6" y="27" width="7" height="7" fill="#324e6e" stroke="#182230" stroke-width="1.3"/>
     <rect x="13" y="27" width="7" height="7" fill="#324e6e" stroke="#182230" stroke-width="1.3"/>
-    <rect x="20" y="27" width="7" height="7" fill="#324e6e" stroke="#182230" stroke-width="1.3"/>
+    <rect x="7.5" y="14.5" width="2" height="2" fill="#d9e8f5"/>
     <rect x="7.5" y="21.5" width="2" height="2" fill="#d9e8f5"/>
     <rect x="7.5" y="28.5" width="2" height="2" fill="#d9e8f5"/>
     <rect x="14.5" y="28.5" width="2" height="2" fill="#d9e8f5"/>
-    <rect x="21.5" y="28.5" width="2" height="2" fill="#d9e8f5"/>
+    <rect x="20" y="20" width="7" height="7" fill="#d99f32" stroke="#2b1e08" stroke-width="1.3"/>
     <rect x="27" y="20" width="7" height="7" fill="#d99f32" stroke="#2b1e08" stroke-width="1.3"/>
+    <rect x="20" y="27" width="7" height="7" fill="#d99f32" stroke="#2b1e08" stroke-width="1.3"/>
     <rect x="27" y="27" width="7" height="7" fill="#d99f32" stroke="#2b1e08" stroke-width="1.3"/>
+    <rect x="21.5" y="21.5" width="2" height="2" fill="#fff6d9"/>
     <rect x="28.5" y="21.5" width="2" height="2" fill="#fff6d9"/>
+    <rect x="21.5" y="28.5" width="2" height="2" fill="#fff6d9"/>
     <rect x="28.5" y="28.5" width="2" height="2" fill="#fff6d9"/>
     </g>
   `,

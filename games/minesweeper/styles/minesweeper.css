@@ -571,3 +571,19 @@
     animation: none !important;
   }
 }
+
+/* PC desktop: breathe without losing the board's square-cell proportions. */
+@media (min-width: 960px) {
+  .spa-ms-top,
+  .spa-ms-viewport,
+  .spa-ms-board.is-cols-9 {
+    max-width: 460px;
+  }
+
+  /* Master / Hell / Nightmare scroll inside a wider, taller window instead
+     of a 380px letterbox with constant swiping. */
+  .spa-ms-viewport.is-scroll {
+    max-width: 640px;
+    max-height: 66dvh;
+  }
+}

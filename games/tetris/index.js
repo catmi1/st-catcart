@@ -487,8 +487,26 @@ export const tetrisGame = {
       stopRepeat();
     }
 
+    function isFinePointerSession() {
+      const win = globalThis.window;
+      if (!win || typeof win.matchMedia !== 'function') return false;
+      try {
+        const query = win.matchMedia('(pointer: fine)');
+        return Boolean(query && query.matches);
+      } catch (_) {
+        return false;
+      }
+    }
+
     function onWindowBlur() {
       stopRepeat();
+      // Desktop Alt-Tab / window switch: freeze the falling piece instead of
+      // letting gravity run behind the user's back. Touch devices keep the
+      // old behaviour (Android rotation and system dialogs also fire blur, so
+      // a coarse pointer must never auto-pause).
+      if (state.status === 'playing' && isFinePointerSession()) {
+        instance.pause();
+      }
     }
 
     function onVisibilityChange() {

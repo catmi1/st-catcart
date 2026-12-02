@@ -1122,3 +1122,13 @@
     gap: 4px;
   }
 }
+
+/* PC desktop portrait: a wider ten-column table without touching landscape
+   Big-Table Mode, which owns its own sizing above. */
+@media (min-width: 960px) {
+  .spa-sp-top,
+  .spa-sp-board,
+  .spa-sp-tip {
+    max-width: 440px;
+  }
+}

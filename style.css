@@ -39,7 +39,9 @@
    * and wash derive from --spa-gold so explicit, auto and tavern skins all
    * stay readable instead of hard-coding a second accent. */
   --spa-resume-fg: var(--spa-gold);
+  --spa-resume-border: rgba(235, 208, 140, 0.55);
   --spa-resume-border: color-mix(in srgb, var(--spa-gold) 55%, transparent);
+  --spa-resume-bg: rgba(235, 208, 140, 0.08);
   --spa-resume-bg: color-mix(in srgb, var(--spa-gold) 8%, transparent);
   --spa-meld-bg: rgba(0, 0, 0, 0.26);
   --spa-river-bg: #18181c;
@@ -1675,29 +1677,41 @@
  * lifted with color-mix while keys sink to --spa-bg so the true black shadow
  * still reads; tavern light reuses the classic grey mapping. */
 .spa-root[data-theme-pref="tavern"] {
+  --spa-dock-bg: #545353;
   --spa-dock-bg: color-mix(in srgb, var(--spa-surface) 74%, var(--spa-text) 26%);
   --spa-key-bg: var(--spa-bg);
   --spa-key-border: var(--spa-border-muted);
+  --spa-key-border-top: #a18e75;
   --spa-key-border-top: color-mix(in srgb, var(--spa-border-muted) 70%, var(--spa-text) 30%);
   --spa-key-fg: var(--spa-text);
+  --spa-key-shadow: 0 2.5px 0 #0c0c0e;
   --spa-key-shadow: 0 2.5px 0 color-mix(in srgb, var(--spa-bg) 62%, #000 38%);
   --spa-key-on-bg: var(--spa-accent);
   --spa-key-on-border: var(--spa-accent-border);
+  --spa-key-on-border-top: #d37a87;
   --spa-key-on-border-top: color-mix(in srgb, var(--spa-accent) 62%, #fff 38%);
   --spa-key-on-fg: var(--spa-accent-fg);
   --spa-key-on-shadow: 0 2.5px 0 var(--spa-accent-border);
+  --spa-key-soft-bg: #3e1f26;
   --spa-key-soft-bg: color-mix(in srgb, var(--spa-accent) 22%, var(--spa-surface) 78%);
+  --spa-key-soft-border: #a44d4a;
   --spa-key-soft-border: color-mix(in srgb, var(--spa-accent) 52%, var(--spa-border) 48%);
+  --spa-key-soft-border-top: #dca0a1;
   --spa-key-soft-border-top: color-mix(in srgb, var(--spa-accent) 40%, var(--spa-text) 60%);
   --spa-key-soft-fg: var(--spa-text);
+  --spa-key-soft-shadow: 0 2.5px 0 #0b0b0d;
   --spa-key-soft-shadow: 0 2.5px 0 color-mix(in srgb, var(--spa-bg) 58%, #000 42%);
   --spa-key-warn-bg: var(--spa-warn-bg);
   --spa-key-warn-border: var(--spa-warn-border);
+  --spa-key-warn-border-top: #efd59d;
   --spa-key-warn-border-top: color-mix(in srgb, var(--spa-warn) 60%, #fff 40%);
   --spa-key-warn-fg: var(--spa-warn);
+  --spa-key-warn-shadow: 0 2.5px 0 #0b0b0d;
   --spa-key-warn-shadow: 0 2.5px 0 color-mix(in srgb, var(--spa-bg) 58%, #000 42%);
   --spa-resume-fg: var(--spa-gold);
+  --spa-resume-border: rgba(235, 208, 140, 0.5);
   --spa-resume-border: color-mix(in srgb, var(--spa-gold) 50%, transparent);
+  --spa-resume-bg: rgba(235, 208, 140, 0.09);
   --spa-resume-bg: color-mix(in srgb, var(--spa-gold) 9%, transparent);
 }
 
@@ -1725,7 +1739,9 @@
   --spa-key-warn-fg: var(--spa-warn);
   --spa-key-warn-shadow: 0 1px 0 var(--spa-warn-border);
   --spa-resume-fg: var(--spa-gold);
+  --spa-resume-border: rgba(154, 91, 0, 0.5);
   --spa-resume-border: color-mix(in srgb, var(--spa-gold) 50%, transparent);
+  --spa-resume-bg: rgba(154, 91, 0, 0.09);
   --spa-resume-bg: color-mix(in srgb, var(--spa-gold) 9%, transparent);
 }
 
@@ -1753,7 +1769,9 @@
     --spa-key-warn-fg: var(--spa-warn);
     --spa-key-warn-shadow: 0 1px 0 var(--spa-warn-border);
     --spa-resume-fg: var(--spa-gold);
+    --spa-resume-border: rgba(154, 91, 0, 0.5);
     --spa-resume-border: color-mix(in srgb, var(--spa-gold) 50%, transparent);
+    --spa-resume-bg: rgba(154, 91, 0, 0.09);
     --spa-resume-bg: color-mix(in srgb, var(--spa-gold) 9%, transparent);
   }
 }
@@ -1764,5 +1782,31 @@
   .spa-toast,
   .spa-key {
     transition: none !important;
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * PC desktop (>= 960px): keep the handheld cartridge identity, but stop
+ * squeezing the console into a 440px strip on a 1920-wide monitor.
+ * ------------------------------------------------------------------ */
+@media (min-width: 960px) {
+  .spa-shell {
+    max-width: 680px;
+    max-height: calc(100dvh - 32px);
+  }
+
+  /* Nine cartridges read much better as a two-column wall; the drop-index
+     helper in shell/lobby.js understands this row-major grid too. */
+  .spa-game-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+/* Roomy desktop landscape tables for Mahjong and Spider. */
+@media (min-width: 960px) and (min-height: 760px) {
+  .spa-shell.spa-shell-landscape {
+    max-height: 680px;
   }
 }

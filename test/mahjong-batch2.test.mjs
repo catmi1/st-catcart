@@ -454,6 +454,45 @@ test('Batch2 MEDIUM-1: unready preset slots are rejected/isolated, never mounted
   );
 });
 
+test('Batch2 slot isolation: one corrupt inactive slot never wipes the healthy modes or active round', () => {
+  const home = createInitialMahjongState({ seed: 19, roundNo: 3, scores: [120, 90, 95, 95] });
+  const gb = createInitialMahjongState({ seed: 20, presetId: 'guobiao' });
+  const base = writeMahjongSaveSlot(
+    writeMahjongSaveSlot(createMahjongSaveContainer(home), gb),
+    home,
+  );
+  assert.equal(base.activeKey, 'hometown:endless');
+  assert.ok(base.slots['guobiao:endless']);
+
+  // Corrupt the inactive guobiao round state: only that slot may be dropped.
+  const corrupted = JSON.parse(JSON.stringify(base));
+  corrupted.slots['guobiao:endless'].wall = 'not-an-array';
+  const normalized = normalizeMahjongSave(corrupted);
+  assert.ok(normalized, 'the save survives one corrupt inactive slot');
+  assert.equal(normalized.container.slots['guobiao:endless'], undefined, 'corrupt slot isolated');
+  assert.ok(normalized.container.slots['hometown:endless'], 'healthy mode survives');
+  assert.equal(normalized.container.activeKey, 'hometown:endless');
+  assert.equal(normalized.state.roundNo, 3);
+  assert.deepEqual(normalized.state.scores, [120, 90, 95, 95]);
+
+  // A slot stored under the wrong key is isolated too, without touching peers.
+  const misKeyed = JSON.parse(JSON.stringify(base));
+  misKeyed.slots['guobiao:east'] = JSON.parse(JSON.stringify(misKeyed.slots['guobiao:endless']));
+  const misKeyedNorm = normalizeMahjongSave(misKeyed);
+  assert.ok(misKeyedNorm);
+  assert.equal(misKeyedNorm.container.slots['guobiao:east'], undefined, 'mis-keyed slot dropped');
+  assert.ok(misKeyedNorm.container.slots['guobiao:endless'], 'well-keyed peer kept');
+  assert.ok(misKeyedNorm.container.slots['hometown:endless']);
+
+  // When the active slot itself is the corrupted one, the whole normalize
+  // still fails so mount can run its friendly fallback.
+  const activeCorrupt = JSON.parse(JSON.stringify(base));
+  activeCorrupt.activeKey = 'guobiao:endless';
+  activeCorrupt.slots['guobiao:endless'].wall = 'not-an-array';
+  assert.equal(normalizeMahjongSave(activeCorrupt), null);
+  assert.equal(isValidMahjongSave(activeCorrupt), false, 'strict import validation stays whole-save');
+});
+
 test('Batch2 MEDIUM-1 UI: mount falls back from an unready activeKey to hometown:endless with a toast', () => {
   const env = createFakeMjDom();
   const clock = createFakeClock();

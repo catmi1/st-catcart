@@ -1551,6 +1551,74 @@ function mountSnake(env, initialSave = null, options = {}) {
   };
 }
 
+function withFakeWindow(matches) {
+  const original = globalThis.window;
+  const listeners = new Map();
+  const win = {
+    matchMedia(query) {
+      return { media: query, matches, addEventListener() {}, removeEventListener() {} };
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) {
+      listeners.get(type)?.delete(fn);
+    },
+    dispatch(type) {
+      for (const fn of [...(listeners.get(type) || [])]) fn({ type });
+    },
+  };
+  globalThis.window = win;
+  return {
+    win,
+    restore() {
+      if (original === undefined) delete globalThis.window;
+      else globalThis.window = original;
+    },
+  };
+}
+
+test('fine-pointer window blur auto-pauses Snake; a coarse pointer keeps playing', () => {
+  const fineEnv = createFakeDomEnv();
+  const fineWindow = withFakeWindow(true);
+  try {
+    const view = mountSnake(fineEnv);
+    const started = view.instance.__test.dispatch({ type: 'START' });
+    assert.equal(started.status, 'playing');
+    assert.equal(view.instance.__test.isTickScheduled(), true);
+    fineWindow.win.dispatch('blur');
+    assert.equal(
+      view.instance.__test.getState().status,
+      'paused',
+      'desktop Alt-Tab pauses instead of steering the snake into a wall',
+    );
+    assert.equal(view.instance.__test.isTickScheduled(), false, 'the tick is cancelled while blurred');
+    view.instance.unmount();
+  } finally {
+    fineWindow.restore();
+    fineEnv.restore();
+  }
+
+  const touchEnv = createFakeDomEnv();
+  const touchWindow = withFakeWindow(false);
+  try {
+    const view = mountSnake(touchEnv);
+    view.instance.__test.dispatch({ type: 'START' });
+    touchWindow.win.dispatch('blur');
+    assert.equal(
+      view.instance.__test.getState().status,
+      'playing',
+      'a coarse pointer (Android rotation / system dialog blur) never auto-pauses',
+    );
+    assert.equal(view.instance.__test.isTickScheduled(), true);
+    view.instance.unmount();
+  } finally {
+    touchWindow.restore();
+    touchEnv.restore();
+  }
+});
+
 function pausedFixture(overrides = {}) {
   return {
     ...createInitialSnakeState({ seed: 777 }),

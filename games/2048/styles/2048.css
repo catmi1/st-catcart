@@ -383,3 +383,12 @@
     animation: none !important;
   }
 }
+
+/* PC desktop: a slightly larger board and HUD, still proportionally square. */
+@media (min-width: 960px) {
+  .spa-2048-top,
+  .spa-2048-stage,
+  .spa-2048-board {
+    max-width: 440px;
+  }
+}

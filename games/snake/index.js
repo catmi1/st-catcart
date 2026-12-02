@@ -521,6 +521,26 @@ export const snakeGame = {
       else if (state.status === 'paused') resumeGame();
     }
 
+    function isFinePointerSession() {
+      const win = globalThis.window;
+      if (!win || typeof win.matchMedia !== 'function') return false;
+      try {
+        const query = win.matchMedia('(pointer: fine)');
+        return Boolean(query && query.matches);
+      } catch (_) {
+        return false;
+      }
+    }
+
+    function onWindowBlur() {
+      if (disposed) return;
+      // Same desktop-only guard as Tetris: Alt-Tab on a mouse session pauses,
+      // while touch devices (rotation, system popups) keep playing.
+      if (state.status === 'playing' && isFinePointerSession()) {
+        pauseInternal();
+      }
+    }
+
     function pauseInternal() {
       if (disposed) return;
       clearTick();
@@ -954,6 +974,12 @@ export const snakeGame = {
       bind(pointerScope, 'pointermove', onPointerMove);
       bind(pointerScope, 'pointerup', onPointerUp);
       bind(pointerScope, 'pointercancel', onPointerCancel);
+    }
+    if (
+      typeof globalThis.window !== 'undefined' &&
+      typeof globalThis.window?.addEventListener === 'function'
+    ) {
+      bind(globalThis.window, 'blur', onWindowBlur);
     }
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       bind(document, 'keydown', onKeyDown, { capture: true });

@@ -1064,3 +1064,13 @@
     transition: none !important;
   }
 }
+/* PC desktop: a larger 17x17 LCD and matching control column. */
+@media (min-width: 960px) {
+  .spa-sn {
+    max-width: 440px;
+  }
+
+  .spa-sn-stage {
+    max-width: 420px;
+  }
+}

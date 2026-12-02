@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.7.10';
+export const APP_VERSION = '0.7.11';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -117,7 +117,22 @@ export function mount(host) {
       showToast('本地存储空间不足，暂未能写入存档', 'warning');
     },
   });
-  const prefs0 = storage.getPrefs();
+
+  /** v0.7.11 double-insurance: `leftHanded` is a retired preference (the
+   * settings switch is gone), yet a stale save/import/hot-reload snapshot could
+   * still expose `true` and reverse Mahjong's 碰/过 bar for good. Every read
+   * handed to a game therefore forces it off and persists the correction once,
+   * backing up validateAndMigrateRoot() rather than trusting it alone. */
+  function getGamePrefs() {
+    const prefs = storage.getPrefs();
+    if (prefs.leftHanded !== false) {
+      prefs.leftHanded = false;
+      storage.updatePrefs({ leftHanded: false });
+    }
+    return prefs;
+  }
+
+  const prefs0 = getGamePrefs();
   const sound = createSoundEngine({ muted: prefs0.muted });
 
   const boundDom = [];
@@ -707,7 +722,7 @@ export function mount(host) {
         scheduler,
         sound,
         toast: showToast,
-        getPrefs: () => storage.getPrefs(),
+        getPrefs: () => getGamePrefs(),
         setHeaderTitle: (text) => {
           if (activeGameId === gameId && typeof text === 'string' && text.trim()) {
             titleEl.textContent = text;
@@ -1492,7 +1507,7 @@ export function mount(host) {
     }
     if (activeInstance && typeof activeInstance.onPrefsChange === 'function') {
       try {
-        activeInstance.onPrefsChange(storage.getPrefs());
+        activeInstance.onPrefsChange(getGamePrefs());
       } catch (err) {
         console.warn('[CatCart] onPrefsChange hook error:', err);
       }

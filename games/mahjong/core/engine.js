@@ -3647,11 +3647,15 @@ export function normalizeMahjongSave(raw) {
     // hometown data. If the active slot itself is unready it stays absent and
     // normalize returns null; mount performs the friendly fallback.
     if (!isPresetReady(presetId)) continue;
-    if (!validateRoundState(slot)) return null;
+    // Isolate one corrupt inactive slot instead of discarding the whole
+    // multi-mode save. The active slot is still checked below: if it is the
+    // broken/mis-keyed one it stays absent and normalize returns null, which
+    // matches the unready-preset fallback above.
+    if (!validateRoundState(slot)) continue;
     const matchFormat = match.isValidMatchFormat(slot.matchFormat)
       ? slot.matchFormat
       : DEFAULT_MATCH_FORMAT;
-    if (key !== getSaveSlotKey(presetId, matchFormat, slot.presetOptions)) return null;
+    if (key !== getSaveSlotKey(presetId, matchFormat, slot.presetOptions)) continue;
     slots[key] = cloneJson(slot);
   }
   if (!slots[raw.activeKey]) return null;
@@ -3679,12 +3683,21 @@ export function normalizeMahjongSave(raw) {
 export function isValidMahjongSave(raw) {
   if (raw?.v === MAHJONG_STATE_VERSION) return validateRoundState(raw);
   if (raw?.v !== MAHJONG_SAVE_VERSION) return false;
-  // Strict validator: any slot whose preset is not ready invalidates the save.
-  // Mount/normalize may still isolate such slots for a friendly fallback.
+  // Strict validator: normalizeMahjongSave now isolates one bad inactive slot
+  // for a friendly mount fallback, so imports get their own whole-save gate
+  // here. Every slot must be ready, valid, and stored under its canonical key.
   if (!isPlainObj(raw.slots)) return false;
-  for (const slot of Object.values(raw.slots)) {
-    if (!isPresetReady(slot?.presetId || DEFAULT_PRESET_ID)) return false;
+  if (typeof raw.activeKey !== 'string' || !raw.activeKey) return false;
+  for (const [key, slot] of Object.entries(raw.slots)) {
+    const presetId = slot?.presetId || DEFAULT_PRESET_ID;
+    if (!isPresetReady(presetId)) return false;
+    if (!validateRoundState(slot)) return false;
+    const matchFormat = match.isValidMatchFormat(slot.matchFormat)
+      ? slot.matchFormat
+      : DEFAULT_MATCH_FORMAT;
+    if (key !== getSaveSlotKey(presetId, matchFormat, slot.presetOptions)) return false;
   }
+  if (!raw.slots[raw.activeKey]) return false;
   try {
     return normalizeMahjongSave(raw) !== null;
   } catch (_) {

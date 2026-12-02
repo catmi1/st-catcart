@@ -822,3 +822,12 @@
     font-size: 9.5px;
   }
 }
+
+/* PC desktop: eight cascades stay legible at a wider cartridge width. */
+@media (min-width: 960px) {
+  .spa-fc-top,
+  .spa-fc-slots,
+  .spa-fc-cascades {
+    max-width: 440px;
+  }
+}

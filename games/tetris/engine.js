@@ -518,7 +518,11 @@ function isValidPiece(piece) {
     piece.rotation >= 0 &&
     piece.rotation <= 3 &&
     Number.isInteger(piece.x) &&
-    Number.isInteger(piece.y)
+    piece.x >= -4 &&
+    piece.x <= BOARD_COLS + 2 &&
+    Number.isInteger(piece.y) &&
+    piece.y >= -HIDDEN_ROWS - 4 &&
+    piece.y <= BOARD_ROWS + 2
   );
 }
 
@@ -539,6 +543,16 @@ export function isValidTetrisState(raw) {
   if (!isUint32(raw.seed) || !isUint32(raw.rngState)) return false;
   if (!isValidBoardShape(raw.board)) return false;
   if (!isValidPiece(raw.current)) return false;
+  // An active (playing/paused) piece must physically fit the well: every solid
+  // cell that has entered the board stays in columns and never sits inside an
+  // already-locked block. Hidden-buffer rows above the board stay exempt.
+  if (raw.status === 'playing' || raw.status === 'paused') {
+    for (const cell of getPieceCells(raw.current)) {
+      if (cell.y < 0 || cell.y >= BOARD_ROWS) continue;
+      if (cell.x < 0 || cell.x >= BOARD_COLS) return false;
+      if (raw.board[cell.y][cell.x] !== null) return false;
+    }
+  }
   if (!Array.isArray(raw.next) || raw.next.length !== NEXT_COUNT) return false;
   if (!raw.next.every(isPieceType)) return false;
   if (!Array.isArray(raw.bag) || raw.bag.length > BAG_SIZE) return false;

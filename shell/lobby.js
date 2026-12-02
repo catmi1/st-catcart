@@ -152,23 +152,119 @@ export function renderLobbyMarkup({
     `;
 }
 
-function cardMidpoint(card) {
+function cardMetrics(card) {
   const rect = card?.getBoundingClientRect?.();
   if (rect && Number.isFinite(rect.top) && Number.isFinite(rect.height)) {
-    return rect.top + rect.height / 2;
+    const left = Number.isFinite(rect.left) ? rect.left : Number(card?.offsetLeft);
+    const width = Number.isFinite(rect.width) ? rect.width : Number(card?.offsetWidth);
+    return {
+      top: rect.top,
+      height: rect.height,
+      left: Number.isFinite(left) ? left : 0,
+      width: Number.isFinite(width) ? width : 0,
+    };
   }
   const top = Number(card?.offsetTop);
   const height = Number(card?.offsetHeight);
-  return Number.isFinite(top) && Number.isFinite(height) ? top + height / 2 : 0;
+  const left = Number(card?.offsetLeft);
+  const width = Number(card?.offsetWidth);
+  return {
+    top: Number.isFinite(top) ? top : 0,
+    height: Number.isFinite(height) ? height : 0,
+    left: Number.isFinite(left) ? left : 0,
+    width: Number.isFinite(width) ? width : 0,
+  };
 }
 
-/** Count how many non-dragged cartridge centres sit above the pointer. */
-export function computeDropIndex(cards, draggedId, clientY) {
-  let index = 0;
+function cardCenterY(metrics) {
+  return metrics.top + metrics.height / 2;
+}
+
+function cardCenterX(metrics) {
+  return metrics.left + metrics.width / 2;
+}
+
+/** Vertical overlap as a fraction of the shorter card (0 when side by side). */
+function verticalOverlapRatio(a, b) {
+  const top = Math.max(a.top, b.top);
+  const bottom = Math.min(a.top + a.height, b.top + b.height);
+  const overlap = Math.max(0, bottom - top);
+  const shorter = Math.min(a.height, b.height);
+  return shorter > 0 ? overlap / shorter : 0;
+}
+
+/**
+ * True when the cartridge grid flows in visual rows (desktop two-column
+ * lobby): some card shares more than half its height with the next card while
+ * sitting at a different X position. A single column never matches.
+ */
+function hasHorizontalRows(entries) {
+  for (let i = 1; i < entries.length; i += 1) {
+    const a = entries[i - 1].metrics;
+    const b = entries[i].metrics;
+    if (Math.abs(cardCenterX(a) - cardCenterX(b)) < 0.5) continue;
+    if (verticalOverlapRatio(a, b) > 0.5) return true;
+  }
+  return false;
+}
+
+/** Group cartridges into visual rows, preserving DOM (reading) order. */
+function groupCardRows(entries) {
+  const rows = [];
+  for (const entry of entries) {
+    const row = rows[rows.length - 1];
+    const sameRow =
+      row && row.some((member) => verticalOverlapRatio(member.metrics, entry.metrics) > 0.5);
+    if (sameRow) row.push(entry);
+    else rows.push([entry]);
+  }
+  return rows;
+}
+
+/**
+ * Count how many non-dragged cartridges sit before the pointer.
+ *
+ * Single column (and legacy stubs without `clientX`, or cards sharing one X)
+ * keeps the original "centre above clientY" rule. A two-column desktop lobby
+ * instead walks visual rows first, then compares X centres inside the row that
+ * the pointer overlaps, so dropping onto the right-hand cartridge of a row
+ * does not fall back to a Y-only position.
+ */
+export function computeDropIndex(cards, draggedId, clientY, clientX) {
+  const entries = [];
   for (const card of cards || []) {
     const id = card?.dataset?.launchGame ?? card?.id ?? card?.gameId;
-    if (id === draggedId) continue;
-    if (Number(clientY) > cardMidpoint(card)) index += 1;
+    const metrics = cardMetrics(card);
+    entries.push({ id, metrics });
+  }
+
+  const y = Number(clientY);
+  const x = Number(clientX);
+  const active = entries.filter((entry) => entry.id !== draggedId);
+  if (Number.isFinite(x) && hasHorizontalRows(entries)) {
+    const rows = groupCardRows(active);
+    let index = 0;
+    for (const row of rows) {
+      const rowTop = Math.min(...row.map((entry) => entry.metrics.top));
+      const rowBottom = Math.max(...row.map((entry) => entry.metrics.top + entry.metrics.height));
+      const rowCenter = (rowTop + rowBottom) / 2;
+      const rowHeight = Math.max(...row.map((entry) => entry.metrics.height));
+      if (y > rowCenter + rowHeight / 2) {
+        index += row.length;
+        continue;
+      }
+      if (y < rowCenter - rowHeight / 2) break;
+      for (const entry of row) {
+        if (x > cardCenterX(entry.metrics)) index += 1;
+      }
+      break;
+    }
+    return index;
+  }
+
+  let index = 0;
+  for (const entry of active) {
+    if (y > cardCenterY(entry.metrics)) index += 1;
   }
   return index;
 }
@@ -299,10 +395,10 @@ export function createLobbyController({
     stopAutoScroll();
   }
 
-  function updateDropTarget(clientY) {
+  function updateDropTarget(clientY, clientX) {
     if (!dragState?.dragging) return;
     const cards = getCards();
-    dragState.dropIndex = computeDropIndex(cards, dragState.gameId, clientY);
+    dragState.dropIndex = computeDropIndex(cards, dragState.gameId, clientY, clientX);
     paintDropTarget(dragState);
   }
 
@@ -345,7 +441,7 @@ export function createLobbyController({
       return;
     }
     el.scrollTop = next;
-    updateDropTarget(pending.lastY);
+    updateDropTarget(pending.lastY, pending.lastX);
     scrollTimer = setTimeoutFn(autoScrollStep, EDGE_SCROLL_INTERVAL_MS);
   }
 
@@ -382,7 +478,7 @@ export function createLobbyController({
       state.card?.setPointerCapture?.(state.pointerId);
     } catch (_) {}
     suppressLaunchUntil = now() + 700;
-    updateDropTarget(state.lastY);
+    updateDropTarget(state.lastY, state.lastX);
     syncAutoScroll(state.lastY);
   }
 
@@ -441,7 +537,7 @@ export function createLobbyController({
       return;
     }
     ev.preventDefault?.();
-    updateDropTarget(y);
+    updateDropTarget(y, x);
     syncAutoScroll(y);
   }
 
@@ -455,7 +551,10 @@ export function createLobbyController({
       return;
     }
     // Let the last move settle the insertion marker before committing.
-    updateDropTarget(Number.isFinite(Number(ev.clientY)) ? Number(ev.clientY) : state.lastY);
+    updateDropTarget(
+      Number.isFinite(Number(ev.clientY)) ? Number(ev.clientY) : state.lastY,
+      Number.isFinite(Number(ev.clientX)) ? Number(ev.clientX) : state.lastX,
+    );
     pending = null;
     dragState = null;
     clearDragVisual(state);

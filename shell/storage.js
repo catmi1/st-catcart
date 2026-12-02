@@ -125,7 +125,11 @@ export function validateAndMigrateRoot(raw) {
         : null,
     muted: typeof prefs.muted === 'boolean' ? prefs.muted : false,
     lastGameId: typeof prefs.lastGameId === 'string' ? prefs.lastGameId : null,
-    leftHanded: typeof prefs.leftHanded === 'boolean' ? prefs.leftHanded : false,
+    // The left-handed layout toggle was retired in v0.7.9. Old saves and
+    // imported/remote snapshots may still carry leftHanded:true, which would
+    // permanently reverse Mahjong's 碰/过 bar with no way to turn it off.
+    // Force it off for every player instead of preserving the stale value.
+    leftHanded: false,
     autoCheckUpdate: typeof prefs.autoCheckUpdate === 'boolean' ? prefs.autoCheckUpdate : true,
     mahjongGuideDismissed: typeof prefs.mahjongGuideDismissed === 'boolean' ? prefs.mahjongGuideDismissed : false,
     mahjongLandscape: typeof prefs.mahjongLandscape === 'boolean' ? prefs.mahjongLandscape : false,
