@@ -939,19 +939,28 @@ function placeRandomMines(rows, cols, mines, safeZone, rngState) {
   return { mask, rngState: state };
 }
 
-function resampleUnsolved(mask, rows, cols, mines, firstIndex, revealed, safeZone, rngState) {
+function resampleUnsolved(mask, rows, cols, mines, revealed, knownMines, safeZone, rngState) {
   const n = rows * cols;
+  const nextMask = new Array(n).fill(0);
+  let keptMines = 0;
   const candidates = [];
   for (let i = 0; i < n; i += 1) {
-    // safeZone cells are flood-revealed by the first click, so `revealed`
-    // already excludes them; subtracting both used to leave fewer candidates
-    // than mines on high-progress boards and silently drop a mine.
-    if (revealed[i]) continue;
-    candidates.push(i);
+    if (safeZone.has(i) || revealed[i]) continue;
+    // Keep already-proven mines fixed in place so resampling only touches the
+    // unsolved region instead of draining solved-region mines into one corner.
+    if (knownMines[i] && mask[i] === 1) {
+      nextMask[i] = 1;
+      keptMines += 1;
+    } else {
+      candidates.push(i);
+    }
   }
-  // Every mine is hidden, so all `mines` candidates live in this pool.
+  const remainingMines = mines - keptMines;
+  if (remainingMines < 0 || remainingMines > candidates.length) {
+    return placeRandomMines(rows, cols, mines, safeZone, rngState);
+  }
   let state = rngState;
-  for (let i = 0; i < mines; i += 1) {
+  for (let i = 0; i < remainingMines; i += 1) {
     const pick = nextRng(state);
     state = pick.rngState;
     const offset = i + Math.floor(pick.value * (candidates.length - i));
@@ -959,48 +968,131 @@ function resampleUnsolved(mask, rows, cols, mines, firstIndex, revealed, safeZon
     candidates[i] = candidates[offset];
     candidates[offset] = tmp;
   }
-  const nextMask = new Array(n).fill(0);
-  for (let i = 0; i < mines; i += 1) nextMask[candidates[i]] = 1;
+  for (let i = 0; i < remainingMines; i += 1) nextMask[candidates[i]] = 1;
   return { mask: nextMask, rngState: state };
 }
 
-function targetedPerturbation(mask, rows, cols, mines, firstIndex, revealed, stuckFrontier, safeZone, rngState) {
+function countNeighborMines(mask, index, neighbors) {
+  const cells = neighbors[index];
+  let count = 0;
+  for (let i = 0; i < cells.length; i += 1) {
+    if (mask[cells[i]] === 1) count += 1;
+  }
+  return count;
+}
+
+function targetedPerturbation(
+  mask,
+  rows,
+  cols,
+  mines,
+  revealed,
+  knownMines,
+  stuckFrontier,
+  safeZone,
+  rngState,
+) {
   const n = rows * cols;
+  const neighbors = getBoardCache(rows, cols).neighbors;
   const nextMask = mask.slice();
   let state = rngState;
-  const minePool = stuckFrontier.filter((index) => nextMask[index] === 1);
-  if (minePool.length === 0) {
-    return resampleUnsolved(nextMask, rows, cols, mines, firstIndex, revealed, safeZone, state);
+  const frontierSet = new Set(stuckFrontier);
+  const frontierMines = [];
+  const frontierEmpties = [];
+  for (let i = 0; i < stuckFrontier.length; i += 1) {
+    const index = stuckFrontier[i];
+    if (safeZone.has(index) || revealed[index] || knownMines[index]) continue;
+    if (nextMask[index] === 1) frontierMines.push(index);
+    else frontierEmpties.push(index);
   }
+
+  const otherMines = [];
+  const otherEmpties = [];
+  for (let i = 0; i < n; i += 1) {
+    if (safeZone.has(i) || revealed[i] || knownMines[i] || frontierSet.has(i)) continue;
+    if (nextMask[i] === 1) otherMines.push(i);
+    else otherEmpties.push(i);
+  }
+
+  // Balance mine flow bidirectionally so breaking frontier ambiguities does not
+  // bulldoze mines into dense piles in the unsolved corners.
+  const globalDensity = mines / Math.max(1, n - safeZone.size);
+  const otherTotal = otherMines.length + otherEmpties.length;
+  const otherDensity = otherTotal > 0 ? otherMines.length / otherTotal : globalDensity;
+  const drift = otherDensity - globalDensity;
+  let pushProb = 0.5;
+  if (drift > 0.04) pushProb = 0.15;
+  else if (drift > 0.02) pushProb = 0.3;
+  else if (drift < -0.04) pushProb = 0.85;
+  else if (drift < -0.02) pushProb = 0.7;
 
   const moveRoll = nextRng(state);
   const moves = 1 + (moveRoll.value < 0.35 ? 1 : 0);
   state = moveRoll.rngState;
-  const empties = [];
-  for (let i = 0; i < n; i += 1) {
-    if (safeZone.has(i) || revealed[i] || nextMask[i] === 1) continue;
-    empties.push(i);
-  }
-  if (empties.length === 0) {
-    return resampleUnsolved(nextMask, rows, cols, mines, firstIndex, revealed, safeZone, state);
-  }
 
   let moved = 0;
   for (let m = 0; m < moves; m += 1) {
-    const poolPick = nextRng(state);
-    state = poolPick.rngState;
-    if (minePool.length === 0 || empties.length === 0) break;
-    const mineIndex = minePool.splice(Math.floor(poolPick.value * minePool.length), 1)[0];
-    const emptyPick = nextRng(state);
-    state = emptyPick.rngState;
-    const emptyPos = Math.floor(emptyPick.value * empties.length);
-    const target = empties.splice(emptyPos, 1)[0];
-    nextMask[mineIndex] = 0;
-    nextMask[target] = 1;
-    moved += 1;
+    const dirRoll = nextRng(state);
+    state = dirRoll.rngState;
+    const canPushOut = frontierMines.length > 0 && otherEmpties.length > 0;
+    const canPullIn = frontierEmpties.length > 0 && otherMines.length > 0;
+    if (!canPushOut && !canPullIn) break;
+    const pushOut = canPushOut && (!canPullIn || dirRoll.value < pushProb);
+
+    if (pushOut) {
+      const poolPick = nextRng(state);
+      state = poolPick.rngState;
+      const mineIndex = frontierMines.splice(
+        Math.floor(poolPick.value * frontierMines.length),
+        1,
+      )[0];
+      // Prefer sparser landing spots (best of 4) to avoid artificial mine bricks.
+      let bestPos = 0;
+      let bestAdj = 99;
+      const tries = Math.min(4, otherEmpties.length);
+      for (let t = 0; t < tries; t += 1) {
+        const emptyPick = nextRng(state);
+        state = emptyPick.rngState;
+        const pos = Math.floor(emptyPick.value * otherEmpties.length);
+        const adjCount = countNeighborMines(nextMask, otherEmpties[pos], neighbors);
+        if (adjCount < bestAdj) {
+          bestAdj = adjCount;
+          bestPos = pos;
+        }
+      }
+      const target = otherEmpties.splice(bestPos, 1)[0];
+      nextMask[mineIndex] = 0;
+      nextMask[target] = 1;
+      moved += 1;
+    } else {
+      const targetPick = nextRng(state);
+      state = targetPick.rngState;
+      const target = frontierEmpties.splice(
+        Math.floor(targetPick.value * frontierEmpties.length),
+        1,
+      )[0];
+      // Prefer pulling from locally denser spots (best of 4) to smooth clumps.
+      let bestPos = 0;
+      let bestAdj = -1;
+      const tries = Math.min(4, otherMines.length);
+      for (let t = 0; t < tries; t += 1) {
+        const minePick = nextRng(state);
+        state = minePick.rngState;
+        const pos = Math.floor(minePick.value * otherMines.length);
+        const adjCount = countNeighborMines(nextMask, otherMines[pos], neighbors);
+        if (adjCount > bestAdj) {
+          bestAdj = adjCount;
+          bestPos = pos;
+        }
+      }
+      const mineIndex = otherMines.splice(bestPos, 1)[0];
+      nextMask[mineIndex] = 0;
+      nextMask[target] = 1;
+      moved += 1;
+    }
   }
   if (!moved) {
-    return resampleUnsolved(nextMask, rows, cols, mines, firstIndex, revealed, safeZone, state);
+    return resampleUnsolved(nextMask, rows, cols, mines, revealed, knownMines, safeZone, state);
   }
   return { mask: nextMask, rngState: state };
 }
@@ -1031,27 +1123,38 @@ export function generateNoGuessBoard(rows, cols, mines, firstIndex, rngState) {
     safeZone.clear();
     safeZone.add(firstIndex);
   }
+  const globalDensity = mines / Math.max(1, n - safeZone.size);
 
   let mask = null;
   let solverResult = null;
   let attempts = 0;
   const MAX_ATTEMPTS = 600;
-  // Hill-climb on solver progress: a perturbation can regress the board, and
-  // the old loop then kept perturbing that worse candidate, which was the main
-  // source of long nightmare tails. Remember the board that revealed the most
-  // cells and always move from it. The PRNG stream stays fully deterministic.
+  // Hill-climb on solver progress within each random basin, while periodically
+  // restarting from a fresh uniform layout (or whenever the unsolved region
+  // drifts noticeably denser than global density) so mines stay evenly spread.
   let bestMask = null;
   let bestRevealed = null;
+  let bestKnownMines = null;
   let bestStuck = null;
   let bestProgress = -1;
+  let sinceImprove = 0;
+  let basinAttempts = 0;
 
   while (attempts < MAX_ATTEMPTS) {
     if (!mask) {
       const placed = placeRandomMines(rows, cols, mines, safeZone, state);
       mask = placed.mask;
       state = placed.rngState;
+      bestMask = null;
+      bestRevealed = null;
+      bestKnownMines = null;
+      bestStuck = null;
+      bestProgress = -1;
+      sinceImprove = 0;
+      basinAttempts = 0;
     }
     attempts += 1;
+    basinAttempts += 1;
     const adj = computeAdjacency(mask, rows, cols);
     solverResult = solveBoardFromFirstClick(mask, adj, rows, cols, firstIndex);
     if (solverResult.solvable) {
@@ -1062,22 +1165,37 @@ export function generateNoGuessBoard(rows, cols, mines, firstIndex, rngState) {
       bestProgress = solverResult.revealedCount;
       bestMask = mask.slice();
       bestRevealed = solverResult.revealed;
+      bestKnownMines = solverResult.knownMines;
       bestStuck = solverResult.stuckFrontier;
+      sinceImprove = 0;
+    } else {
+      sinceImprove += 1;
     }
+
+    const remainingMines = mines - solverResult.knownMineCount;
+    const unknownCount = n - solverResult.revealedCount - solverResult.knownMineCount;
+    const tooDense =
+      unknownCount >= 16 && remainingMines / unknownCount > globalDensity + 0.12;
+    if (sinceImprove >= 24 || basinAttempts >= 64 || tooDense) {
+      mask = null;
+      continue;
+    }
+
     const source = bestMask || mask;
     const sourceRevealed = bestRevealed || solverResult.revealed;
+    const sourceKnownMines = bestKnownMines || solverResult.knownMines;
     const sourceStuck = bestStuck || solverResult.stuckFrontier;
 
-    // Mostly perturb the best frontier; occasionally resample everything
-    // outside the proven-safe cells so a local basin cannot trap the search.
-    if (attempts % 8 === 0) {
+    // Mostly perturb the best frontier; occasionally resample only the still-
+    // unknown cells (keeping proven mines fixed) to escape a local basin.
+    if (sinceImprove > 0 && sinceImprove % 8 === 0) {
       const shuffled = resampleUnsolved(
         source,
         rows,
         cols,
         mines,
-        firstIndex,
         sourceRevealed,
+        sourceKnownMines,
         safeZone,
         state,
       );
@@ -1089,8 +1207,8 @@ export function generateNoGuessBoard(rows, cols, mines, firstIndex, rngState) {
         rows,
         cols,
         mines,
-        firstIndex,
         sourceRevealed,
+        sourceKnownMines,
         sourceStuck,
         safeZone,
         state,

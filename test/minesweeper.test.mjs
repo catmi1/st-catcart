@@ -223,6 +223,67 @@ test('generator is deterministic per rngState and returns the advanced state', (
   assert.notDeepEqual(a.mineMask, c.mineMask);
 });
 
+test('high-difficulty no-guess generator keeps mines evenly distributed without dense bricks', () => {
+  const cases = [
+    { id: 'hell', firstIndex: 18 * 20 + 10 },
+    { id: 'hell', firstIndex: 0 },
+    { id: 'nightmare', firstIndex: Math.floor((40 * 22) / 2) },
+  ];
+  const sampleCount = 12;
+
+  for (const { id, firstIndex } of cases) {
+    const preset = DIFFICULTIES[id];
+    const { rows, cols, mines } = preset;
+    let totalGe7 = 0;
+    let boardsWithFull3x3 = 0;
+    let topHalfTotal = 0;
+
+    for (let i = 1; i <= sampleCount; i += 1) {
+      const { mineMask, adj } = generateNoGuessBoard(rows, cols, mines, firstIndex, i * 7919);
+      const solved = solveBoardFromFirstClick(mineMask, adj, rows, cols, firstIndex);
+      assert.equal(solved.solvable, true, `${id} sample ${i} must stay no-guess`);
+
+      let boardGe7 = 0;
+      let hasFull3x3 = false;
+      for (let r = 0; r <= rows - 3; r += 1) {
+        for (let c = 0; c <= cols - 3; c += 1) {
+          let count = 0;
+          for (let dr = 0; dr < 3; dr += 1) {
+            for (let dc = 0; dc < 3; dc += 1) {
+              count += mineMask[(r + dr) * cols + (c + dc)];
+            }
+          }
+          if (count >= 7) boardGe7 += 1;
+          if (count === 9) hasFull3x3 = true;
+        }
+      }
+      totalGe7 += boardGe7;
+      if (hasFull3x3) boardsWithFull3x3 += 1;
+      for (let r = 0; r < rows / 2; r += 1) {
+        for (let c = 0; c < cols; c += 1) {
+          topHalfTotal += mineMask[r * cols + c];
+        }
+      }
+    }
+
+    const avgGe7 = totalGe7 / sampleCount;
+    const topShare = topHalfTotal / (mines * sampleCount);
+    assert.equal(
+      boardsWithFull3x3,
+      0,
+      `${id} (first=${firstIndex}) should not produce solid 3x3 mine bricks`,
+    );
+    assert.ok(
+      avgGe7 < 2.0,
+      `${id} (first=${firstIndex}) 3x3>=7 cluster average should stay natural, got ${avgGe7.toFixed(2)}`,
+    );
+    assert.ok(
+      topShare > 0.42 && topShare < 0.58,
+      `${id} (first=${firstIndex}) top/bottom mine share should stay balanced, got ${(topShare * 100).toFixed(1)}%`,
+    );
+  }
+});
+
 test('solver rejects a classic frontier 50/50 ambiguity instead of guessing', () => {
   const rows = 9;
   const cols = 9;
