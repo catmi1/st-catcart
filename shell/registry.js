@@ -127,6 +127,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
     snakeGame,
     texasholdemGame,
     blackjackGame,
+    catnestGame,
     diceProbeGame,
   ] = await Promise.all([
     safeLoadModule(baseUrl, './games/mahjong/index.js', 'mahjongGame', suffix),
@@ -140,6 +141,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
     safeLoadModule(baseUrl, './games/snake/index.js', 'snakeGame', suffix),
     safeLoadModule(baseUrl, './games/texasholdem/index.js', 'texasholdemGame', suffix),
     safeLoadModule(baseUrl, './games/blackjack/index.js', 'blackjackGame', suffix),
+    safeLoadModule(baseUrl, './games/catnest/index.js', 'catnestGame', suffix),
     safeLoadModule(baseUrl, './games/dice-probe/index.js', 'diceProbeGame', suffix),
   ]);
 
@@ -285,6 +287,20 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       badgeBg: '#4c2128',
       badgeBorder: '#280e13',
       module: blackjackGame || null,
+    },
+    {
+      id: 'catnest',
+      name: catnestGame?.name || '猫窝物语',
+      icon: catnestGame?.icon || '🌾',
+      subtitle:
+        catnestGame?.subtitle || '纯文字慢节奏庄园 · 种养烹探 · 咪芽养成',
+      status: catnestGame ? 'ready' : 'planned',
+      degraded: !catnestGame,
+      phase: 'Phase 12',
+      stylesheet: './games/catnest/styles/catnest.css',
+      badgeBg: '#2e4a38',
+      badgeBorder: '#16271c',
+      module: catnestGame || null,
     },
     {
       id: 'monopoly',

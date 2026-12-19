@@ -1083,6 +1083,7 @@ test('registry lobby: 麻将全集, ready 2048 right after it, planned games mar
     'snake',
     'texasholdem',
     'blackjack',
+    'catnest',
     'monopoly',
     'bubble',
     'breakout',

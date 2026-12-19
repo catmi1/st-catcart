@@ -295,6 +295,24 @@ const BADGE_ART = {
     <rect x="10.5" y="24.2" width="19" height="10.2" rx="3" fill="#ebd08c" stroke="#221316" stroke-width="1.5"/>
     <text x="20" y="32.1" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.6" font-weight="900" fill="#221316">21</text>
   `,
+  catnest: `
+    <rect x="3.5" y="3.5" width="33" height="33" rx="5" fill="#f5ecd6" stroke="#16271c" stroke-width="1.6"/>
+    <rect x="5" y="29" width="30" height="6" rx="2" fill="#2e4a38"/>
+    <path d="M7.5 32h25" stroke="#4f9473" stroke-width="1.2" stroke-linecap="round"/>
+    <rect x="9.5" y="17.8" width="18" height="11.6" rx="1.6" fill="#fffaf0" stroke="#16271c" stroke-width="1.4"/>
+    <path d="M7 18.5 11.2 14.5V9.2l3.8 3.2h7l3.8-3.2v5.3l4.2 4Z" fill="#2e4a38" stroke="#16271c" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M12.4 13.5v-2.1l1.7 1.4ZM24.6 13.5v-2.1l-1.7 1.4Z" fill="#ebd08c"/>
+    <circle cx="15.3" cy="22.4" r="1.05" fill="#b8293d"/>
+    <circle cx="18.5" cy="21.4" r="1.1" fill="#b8293d"/>
+    <circle cx="21.7" cy="22.4" r="1.05" fill="#b8293d"/>
+    <ellipse cx="18.5" cy="25.2" rx="2.6" ry="1.9" fill="#b8293d"/>
+    <path d="M32.4 31V15.2" stroke="#9a5b00" stroke-width="1.5" stroke-linecap="round"/>
+    <ellipse cx="30.6" cy="23.5" rx="1.55" ry="2.3" transform="rotate(-28 30.6 23.5)" fill="#ebd08c" stroke="#16271c" stroke-width="1"/>
+    <ellipse cx="34.2" cy="21.5" rx="1.55" ry="2.3" transform="rotate(28 34.2 21.5)" fill="#d99f32" stroke="#16271c" stroke-width="1"/>
+    <ellipse cx="30.6" cy="18.4" rx="1.45" ry="2.1" transform="rotate(-28 30.6 18.4)" fill="#ebd08c" stroke="#16271c" stroke-width="1"/>
+    <ellipse cx="34.2" cy="16.4" rx="1.45" ry="2.1" transform="rotate(28 34.2 16.4)" fill="#d99f32" stroke="#16271c" stroke-width="1"/>
+    <ellipse cx="32.4" cy="13.2" rx="1.35" ry="2.2" fill="#ebd08c" stroke="#16271c" stroke-width="1"/>
+  `,
   monopoly: `
     <rect x="6.6" y="6.6" width="26.8" height="26.8" rx="5" fill="#f7f2e2" stroke="#20231c" stroke-width="2"/>
     <circle cx="13.4" cy="13.4" r="2.2" fill="#b22e46"/>

@@ -415,6 +415,43 @@
   height: var(--spa-spider-landscape-h);
 }
 
+/* CatNest (pure-text manor sim) always runs full-height and delegates scrolling
+ * to its internal content pane/columns so the top HUD and 7-tab bottom bar
+ * stay pinned without clipping in both portrait and landscape modes. */
+.spa-shell[data-game="catnest"]:not(.spa-shell-landscape) {
+  height: 100%;
+}
+
+.spa-shell[data-game="catnest"] .spa-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+  padding: 6px 8px 8px;
+}
+
+.spa-shell[data-game="catnest"].spa-shell-landscape .spa-header {
+  margin: 0;
+  padding: 4px 10px;
+}
+
+.spa-shell[data-game="catnest"].spa-shell-landscape .spa-body {
+  padding: 4px 8px 6px;
+}
+
+.spa-shell[data-game="catnest"].spa-shell-landscape .spa-drawer {
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.spa-shell[data-game="catnest"].spa-shell-landscape .spa-drawer-card {
+  max-width: 460px;
+  max-height: 94%;
+  overflow-y: auto;
+  margin-top: auto;
+  margin-bottom: auto;
+}
+
 .spa-header {
   flex: 0 0 auto;
   display: flex;
@@ -860,6 +897,15 @@
   background: var(--spa-badge-bg, #4c2128);
   border-color: #280e13;
   border-color: var(--spa-badge-border, #280e13);
+}
+
+.spa-game-card[data-game-badge="catnest"] .spa-game-icon {
+  --spa-badge-bg: #2e4a38;
+  --spa-badge-border: #16271c;
+  background: #2e4a38;
+  background: var(--spa-badge-bg, #2e4a38);
+  border-color: #16271c;
+  border-color: var(--spa-badge-border, #16271c);
 }
 
 .spa-game-meta {

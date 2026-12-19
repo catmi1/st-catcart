@@ -100,6 +100,7 @@ const DEFAULT_GAME_NAMES = Object.freeze({
   snake: '贪吃蛇',
   texasholdem: '德州扑克',
   blackjack: '21点',
+  catnest: '猫窝物语',
 });
 
 const GAME_BADGE_PLATES = Object.freeze({
@@ -114,6 +115,7 @@ const GAME_BADGE_PLATES = Object.freeze({
   snake: ['#344733', '#1a261a'],
   texasholdem: ['#1d4034', '#0e221b'],
   blackjack: ['#4c2128', '#280e13'],
+  catnest: ['#2e4a38', '#16271c'],
 });
 
 function badgePlateStyle(gameId) {

@@ -605,6 +605,7 @@ test('loadGameCatalog injects and hot-updates every catalog stylesheet including
       './games/snake/styles/snake.css',
       './games/texasholdem/styles/texasholdem.css',
       './games/blackjack/styles/blackjack.css',
+      './games/catnest/styles/catnest.css',
     ];
     const hrefs = head.children.map((link) => link.getAttribute('href'));
     assert.equal(hostLink.getAttribute('href'), 'style.css', 'host SillyTavern style.css must NEVER be modified');
@@ -626,8 +627,8 @@ test('loadGameCatalog injects and hot-updates every catalog stylesheet including
     );
     assert.deepEqual(
       readyIds,
-      ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack'],
-      'v0.8 registers eleven ready cartridges in lobby order',
+      ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack', 'catnest'],
+      'v0.8 registers twelve ready cartridges in lobby order',
     );
     for (const id of readyIds) {
       assert.ok(getGameEntry(id)?.module, `${id} module must load independently`);

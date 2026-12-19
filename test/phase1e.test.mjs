@@ -926,6 +926,7 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1, rese
     leaderboardEnabled: true,
     leaderboardNoticeDismissed: false,
     spiderLandscape: false,
+    catnestLandscape: false,
     gameOrder: [],
   };
 
@@ -3351,10 +3352,10 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.12.0.3');
-  assert.equal(pkg.version, '0.12.0.3');
-  assert.match(shellSrc, /APP_VERSION = '0\.12\.0\.3'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0\.3'/);
+  assert.equal(manifest.version, '0.12.0.4');
+  assert.equal(pkg.version, '0.12.0.4');
+  assert.match(shellSrc, /APP_VERSION = '0\.12\.0\.4'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0\.4'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });
 

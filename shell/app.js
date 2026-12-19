@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.12.0.3';
+export const APP_VERSION = '0.12.0.4';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -60,6 +60,7 @@ const KNOWN_VALIDATED_GAME_IDS = new Set([
   'snake',
   'texasholdem',
   'blackjack',
+  'catnest',
   'dice-probe',
 ]);
 
@@ -502,6 +503,7 @@ export function mount(host) {
   function landscapePrefKey(gameId = activeGameId) {
     if (gameId === 'mahjong') return 'mahjongLandscape';
     if (gameId === 'spider') return 'spiderLandscape';
+    if (gameId === 'catnest') return 'catnestLandscape';
     return null;
   }
 
