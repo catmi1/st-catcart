@@ -8,9 +8,16 @@
 
 export const DEFAULT_LEADERBOARD_API = 'https://rank.catm1.xyz';
 export const RECORDS_VERSION = 1;
-export const MAX_HIGHLIGHTS = 12;
+export const MAX_HIGHLIGHTS = 30;
 export const MAX_PLAYTIME_DELTA_MS = 5 * 60 * 1000;
 export const LEADERBOARD_REQUEST_TIMEOUT_MS = 8000;
+
+export const MAHJONG_BIG_WIN_THRESHOLDS = Object.freeze({
+  guobiao: 12,
+  riichi: 5,
+  sichuan: 4,
+  hometown: 4,
+});
 
 const ALPHANUM = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
@@ -80,6 +87,9 @@ function createEmptySubRecord() {
     bestTimeSec: null,
     slowestTimeSec: null,
     bestMoves: null,
+    bestFan: null,
+    bestLength: null,
+    bestHand: '',
     bestLabel: '',
   };
 }
@@ -91,7 +101,10 @@ function hasSubActivity(sub) {
     sub.bestScore !== null ||
     sub.bestTimeSec !== null ||
     sub.slowestTimeSec !== null ||
-    sub.bestMoves !== null
+    sub.bestMoves !== null ||
+    sub.bestFan !== null ||
+    sub.bestLength !== null ||
+    Boolean(sub.bestHand)
   );
 }
 
@@ -111,6 +124,9 @@ function normalizeSubRecord(raw) {
     bestTimeSec,
     slowestTimeSec,
     bestMoves: toNullableNonNegInt(src.bestMoves),
+    bestFan: toNullableNonNegInt(src.bestFan),
+    bestLength: toNullableNonNegInt(src.bestLength),
+    bestHand: cleanText(src.bestHand, 24, ''),
     bestLabel: cleanText(src.bestLabel, 48, ''),
   };
 }
@@ -126,6 +142,16 @@ function createEmptyGameRecord() {
     bestMoves: null,
     bestLevel: null,
     bestStreak: null,
+    bestFan: null,
+    selfDraws: 0,
+    perfectWins: 0,
+    blackjacks: 0,
+    draws: 0,
+    championships: 0,
+    maxTile: null,
+    bestLines: null,
+    tetrises: 0,
+    bestLength: null,
     bestLabel: '',
     subs: {},
   };
@@ -163,6 +189,16 @@ function normalizeGameRecord(raw) {
     bestMoves: toNullableNonNegInt(src.bestMoves),
     bestLevel: toNullableNonNegInt(src.bestLevel),
     bestStreak: toNullableNonNegInt(src.bestStreak),
+    bestFan: toNullableNonNegInt(src.bestFan),
+    selfDraws: toNonNegInt(src.selfDraws, 0),
+    perfectWins: toNonNegInt(src.perfectWins, 0),
+    blackjacks: toNonNegInt(src.blackjacks, 0),
+    draws: toNonNegInt(src.draws, 0),
+    championships: toNonNegInt(src.championships, 0),
+    maxTile: toNullableNonNegInt(src.maxTile),
+    bestLines: toNullableNonNegInt(src.bestLines),
+    tetrises: toNonNegInt(src.tetrises, 0),
+    bestLength: toNullableNonNegInt(src.bestLength),
     bestLabel: cleanText(src.bestLabel, 48, ''),
     subs,
   };
@@ -233,6 +269,18 @@ function inferMahjongPresetId(rawPresetId, presetName) {
   if (name.includes('四川') || name.includes('川麻') || name.includes('血战')) return 'sichuan';
   if (name.includes('大众') || name.includes('家乡') || name.includes('推倒')) return 'hometown';
   return 'guobiao';
+}
+
+export function getMahjongBigWinThreshold(presetId, presetName = '') {
+  const pid = inferMahjongPresetId(presetId, presetName);
+  return MAHJONG_BIG_WIN_THRESHOLDS[pid] ?? 12;
+}
+
+export function isMahjongBigWin(event) {
+  if (!isPlainObject(event)) return false;
+  const threshold = getMahjongBigWinThreshold(event.presetId, event.presetName);
+  const fanTotal = toNonNegInt(event.fanTotal, 0);
+  return fanTotal >= threshold;
 }
 
 function normalizeHighlight(raw) {
@@ -525,6 +573,9 @@ export function migrateLegacyGameStats(records, gamesMap) {
       if (!raised && maxTile >= 64 && (!entry.bestLabel || entry.bestLabel.endsWith('分'))) {
         entry.bestLabel = lbl;
       }
+      if (maxTile > 0 && (entry.maxTile === null || maxTile > entry.maxTile)) {
+        entry.maxTile = maxTile;
+      }
       entry.played = Math.max(entry.played, 1);
     }
     if (g.won === true) {
@@ -606,6 +657,9 @@ export function migrateLegacyGameStats(records, gamesMap) {
     if (best > 0 || lines > 0) {
       const lbl = lines > 0 ? `消行 ${lines} 行` : `${best}分`;
       raiseBestScore(entry, best, lbl);
+      if (lines > 0 && (entry.bestLines === null || lines > entry.bestLines)) {
+        entry.bestLines = lines;
+      }
       entry.played = Math.max(entry.played, 1);
     }
     if (lvl > 0 && (entry.bestLevel === null || lvl > entry.bestLevel)) {
@@ -649,6 +703,11 @@ export function migrateLegacyGameStats(records, gamesMap) {
       const modeKey = g.mode === 'wrap' ? 'wrap' : 'classic';
       const sub = ensureSubSlot(entry, modeKey);
       if (sub && best > 0) raiseBestScore(sub, best, `${best}分`);
+      const len = Array.isArray(g.snake) ? g.snake.length : toNonNegInt(g.bestLength, 0);
+      if (len > 0) {
+        if (entry.bestLength === null || len > entry.bestLength) entry.bestLength = len;
+        if (sub && (sub.bestLength === null || len > sub.bestLength)) sub.bestLength = len;
+      }
       entry.played = Math.max(entry.played, 1);
     }
   }
@@ -659,14 +718,17 @@ export function migrateLegacyGameStats(records, gamesMap) {
     const entry = ensureGameSlot(target, 'mahjong');
     let totalWins = 0;
     let totalPlayed = 0;
+    let totalSelfDraws = 0;
     if (g.v === 2 && isPlainObject(g.slots)) {
       const byPreset = new Map();
       for (const [slotKey, slot] of Object.entries(g.slots)) {
         if (!isPlainObject(slot) || !isPlainObject(slot.stats)) continue;
         const w = toNonNegInt(slot.stats.playerWins, 0);
         const pl = Math.max(toNonNegInt(slot.stats.played, 0), w);
+        const sd = toNonNegInt(slot.stats.selfDraws, 0);
         totalWins += w;
         totalPlayed += pl;
+        totalSelfDraws += sd;
         const rawPid = slot.presetId || String(slotKey).split(':')[0];
         if (MAHJONG_PRESET_IDS.has(rawPid) && (w > 0 || pl > 0)) {
           const acc = byPreset.get(rawPid) || { wins: 0, played: 0 };
@@ -685,6 +747,7 @@ export function migrateLegacyGameStats(records, gamesMap) {
     } else if (isPlainObject(g.stats)) {
       totalWins = toNonNegInt(g.stats.playerWins, 0);
       totalPlayed = toNonNegInt(g.stats.played, 0);
+      totalSelfDraws = toNonNegInt(g.stats.selfDraws, 0);
       const pid = inferMahjongPresetId(g.presetId, '');
       if (totalWins > 0 || totalPlayed > 0) {
         const sub = ensureSubSlot(entry, pid);
@@ -696,6 +759,7 @@ export function migrateLegacyGameStats(records, gamesMap) {
     }
     entry.wins = Math.max(entry.wins, totalWins);
     entry.played = Math.max(entry.played, totalPlayed, entry.wins);
+    entry.selfDraws = Math.max(entry.selfDraws, totalSelfDraws);
   }
 
   // Texas Hold'em
@@ -705,7 +769,8 @@ export function migrateLegacyGameStats(records, gamesMap) {
     const me = Array.isArray(g.players) ? g.players[0] : null;
     const chips = toNullableNonNegInt(me?.chips);
     const handsPlayed = toNonNegInt(g.stats?.handsPlayed, 0);
-    const handsWon = toNonNegInt(g.stats?.handsWon, 0) + toNonNegInt(g.stats?.championships, 0);
+    const champs = toNonNegInt(g.stats?.championships, 0);
+    const handsWon = toNonNegInt(g.stats?.handsWon, 0) + champs;
     if (chips !== null && (handsPlayed > 0 || toNonNegInt(g.handNo, 0) > 1 || chips > toNonNegInt(g.startingChips, 0) || g.startingChips === undefined)) {
       raiseBestScore(entry, chips, `${chips}筹码`);
       const modeKey = g.mode === 'headsup' ? 'headsup' : 'standard';
@@ -714,6 +779,7 @@ export function migrateLegacyGameStats(records, gamesMap) {
     }
     entry.wins = Math.max(entry.wins, handsWon);
     entry.played = Math.max(entry.played, handsPlayed, entry.wins);
+    entry.championships = Math.max(entry.championships, champs);
   }
 
   // Blackjack
@@ -723,9 +789,13 @@ export function migrateLegacyGameStats(records, gamesMap) {
     const st = isPlainObject(g.stats) ? g.stats : {};
     const wins = toNonNegInt(st.wins, 0);
     const rounds = toNonNegInt(st.rounds, 0);
+    const bjs = toNonNegInt(st.blackjacks, 0);
+    const pushes = toNonNegInt(st.pushes, 0);
     const bestStreak = Math.max(toNonNegInt(st.bestStreak, 0), toNonNegInt(st.streak, 0));
     entry.wins = Math.max(entry.wins, wins);
     entry.played = Math.max(entry.played, rounds, entry.wins);
+    entry.blackjacks = Math.max(entry.blackjacks, bjs);
+    entry.draws = Math.max(entry.draws, pushes);
     if (bestStreak > 0 && (entry.bestStreak === null || bestStreak > entry.bestStreak)) {
       entry.bestStreak = bestStreak;
       entry.bestLabel = `${bestStreak}连胜`;
@@ -839,6 +909,42 @@ export function recordGameResult(records, payload) {
     }
   }
 
+  if (payload.fanTotal !== undefined && payload.fanTotal !== null) {
+    const fan = toNullableNonNegInt(payload.fanTotal);
+    if (fan !== null) {
+      if (entry.bestFan === null || fan > entry.bestFan) entry.bestFan = fan;
+      if (sub && (sub.bestFan === null || fan > sub.bestFan)) sub.bestFan = fan;
+    }
+  }
+  if (payload.isSelfDraw === true) entry.selfDraws += 1;
+  if (payload.perfect === true) entry.perfectWins += 1;
+  if (payload.blackjack === true) entry.blackjacks += 1;
+  if (payload.draw === true) entry.draws += 1;
+  if (payload.championship === true) entry.championships += 1;
+  if (payload.maxTile !== undefined && payload.maxTile !== null) {
+    const mt = toNullableNonNegInt(payload.maxTile);
+    if (mt !== null && (entry.maxTile === null || mt > entry.maxTile)) entry.maxTile = mt;
+  }
+  if (payload.lines !== undefined && payload.lines !== null) {
+    const ln = toNullableNonNegInt(payload.lines);
+    if (ln !== null && (entry.bestLines === null || ln > entry.bestLines)) entry.bestLines = ln;
+  }
+  if (payload.tetrises !== undefined && payload.tetrises !== null) {
+    const tc = toNonNegInt(payload.tetrises, 0);
+    if (tc > 0) entry.tetrises += tc;
+  }
+  if (payload.snakeLength !== undefined && payload.snakeLength !== null) {
+    const sl = toNullableNonNegInt(payload.snakeLength);
+    if (sl !== null) {
+      if (entry.bestLength === null || sl > entry.bestLength) entry.bestLength = sl;
+      if (sub && (sub.bestLength === null || sl > sub.bestLength)) sub.bestLength = sl;
+    }
+  }
+  if (payload.bestHand && sub) {
+    const bh = cleanText(payload.bestHand, 24, '');
+    if (bh) sub.bestHand = bh;
+  }
+
   if (label && !entry.bestLabel) {
     entry.bestLabel = label;
   }
@@ -851,7 +957,7 @@ export function recordGameResult(records, payload) {
 
 /**
  * Archive a mahjong winning-hand highlight, deduplicating and retaining the top
- * 12 hands sorted by fanTotal desc, scoreDelta desc, createdAt desc.
+ * 30 hands sorted by fanTotal desc, scoreDelta desc, createdAt desc.
  */
 export function recordMahjongHighlight(records, event) {
   const target = ensureMutableRecords(records);
@@ -863,6 +969,15 @@ export function recordMahjongHighlight(records, event) {
   });
   if (!item) return target;
   target.highlights = sortAndTrimHighlights([...target.highlights, item]);
+  return target;
+}
+
+/** Remove a saved mahjong highlight by ID (manual unfavorite). */
+export function removeMahjongHighlight(records, highlightId) {
+  const target = ensureMutableRecords(records);
+  const id = cleanText(highlightId, 64, '');
+  if (!id) return target;
+  target.highlights = target.highlights.filter((item) => item.id !== id);
   return target;
 }
 

@@ -4167,3 +4167,92 @@ button.spa-mj-riichi-badge-btn:active {
     background: transparent;
   }
 }
+
+/* Settlement manual star favorite + big-win threshold prompt */
+.spa-mj-settle-head-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spa-mj-settle-head-bar .spa-mj-settle-title {
+  margin-bottom: 0;
+  text-align: left;
+}
+
+.spa-mj-star-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1.5px solid var(--spa-key-border);
+  border-top-color: var(--spa-key-border-top);
+  background: var(--spa-key-bg);
+  color: var(--spa-muted);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--spa-key-shadow);
+}
+
+.spa-mj-star-btn.is-saved {
+  background: var(--spa-key-warn-bg);
+  border-color: var(--spa-key-warn-border);
+  border-top-color: var(--spa-key-warn-border-top);
+  color: var(--spa-gold);
+  box-shadow: var(--spa-key-warn-shadow);
+}
+
+.spa-mj-fav-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: var(--spa-warn-bg);
+  border: 1.5px solid var(--spa-warn-border);
+  font-size: 11px;
+}
+
+.spa-mj-fav-prompt-txt {
+  color: var(--spa-text);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.spa-mj-fav-prompt-txt strong {
+  color: var(--spa-gold);
+}
+
+.spa-mj-fav-prompt-acts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.spa-mj-fav-prompt-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 5px;
+  border: 1px solid var(--spa-key-border);
+  background: var(--spa-key-bg);
+  color: var(--spa-muted);
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.spa-mj-fav-prompt-btn.is-primary {
+  background: var(--spa-accent);
+  border-color: var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+}

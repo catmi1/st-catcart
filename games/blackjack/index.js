@@ -212,6 +212,8 @@ export const blackjackGame = {
             type: 'game_result',
             gameId: 'blackjack',
             won: ev.totalNet > 0,
+            draw: ev.totalNet === 0 && !ev.allBust,
+            blackjack: Boolean(ev.anyBlackjack),
             score: Number(state.bankroll) || 0,
             streak: Number(state.stats?.bestStreak) || 0,
             bestLabel: `筹码 ${Number(state.bankroll) || 0}${Number(state.stats?.blackjacks) ? ` · ${state.stats.blackjacks}次黑杰克` : ''}`,

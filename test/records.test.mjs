@@ -14,6 +14,9 @@ import {
   recordPlaytime,
   recordGameResult,
   recordMahjongHighlight,
+  removeMahjongHighlight,
+  getMahjongBigWinThreshold,
+  isMahjongBigWin,
   setHighlightShared,
   formatDuration,
   formatSeconds,
@@ -226,10 +229,11 @@ test('records: playtime clamping, fastest/slowest clear tracking, and top-12 mah
   assert.equal(rec.games.spider.subs['2suit'].bestTimeSec, 320);
   assert.equal(rec.games.spider.subs['2suit'].bestMoves, 145);
 
-  // Mahjong highlights: insert 15 hands, keep top 12 sorted by fanTotal desc, scoreDelta desc
-  for (let i = 1; i <= 15; i += 1) {
+  // Mahjong highlights: insert 35 hands, keep top 30 sorted by fanTotal desc, scoreDelta desc
+  for (let i = 1; i <= 35; i += 1) {
     recordMahjongHighlight(rec, {
       id: `mj_${i}`,
+      presetId: 'guobiao',
       presetName: '国标81番',
       fanTotal: i * 4,
       scoreDelta: i * 10,
@@ -240,12 +244,28 @@ test('records: playtime clamping, fastest/slowest clear tracking, and top-12 mah
       createdAt: 1000 + i,
     });
   }
+  assert.equal(MAX_HIGHLIGHTS, 30);
   assert.equal(rec.highlights.length, MAX_HIGHLIGHTS);
-  assert.equal(rec.highlights[0].fanTotal, 60);
-  assert.equal(rec.highlights[11].fanTotal, 16);
+  assert.equal(rec.highlights[0].fanTotal, 140);
+  assert.equal(rec.highlights[29].fanTotal, 24);
 
-  setHighlightShared(rec, 'mj_15', true);
+  setHighlightShared(rec, 'mj_35', true);
   assert.equal(rec.highlights[0].shared, true);
+
+  // Manual unfavorite removes by id
+  removeMahjongHighlight(rec, 'mj_35');
+  assert.equal(rec.highlights.length, 29);
+  assert.equal(rec.highlights.some((h) => h.id === 'mj_35'), false);
+
+  // Big-win thresholds per Mahjong ruleset
+  assert.equal(getMahjongBigWinThreshold('guobiao'), 12);
+  assert.equal(getMahjongBigWinThreshold('riichi'), 5);
+  assert.equal(getMahjongBigWinThreshold('sichuan'), 4);
+  assert.equal(getMahjongBigWinThreshold('hometown'), 4);
+  assert.equal(isMahjongBigWin({ presetId: 'guobiao', fanTotal: 11 }), false);
+  assert.equal(isMahjongBigWin({ presetId: 'guobiao', fanTotal: 12 }), true);
+  assert.equal(isMahjongBigWin({ presetId: 'riichi', fanTotal: 5 }), true);
+  assert.equal(isMahjongBigWin({ presetId: 'sichuan', fanTotal: 4 }), true);
 
   // Formatters
   assert.equal(formatDuration(0), '0分');
@@ -479,7 +499,11 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
   assert.match(htmlMine, /data-rec-act="toggle-share"/);
   assert.match(htmlMine, /晒上全服墙/);
   assert.match(htmlMine, /spa-mj-tile-svg/, 'must render real SVG mahjong tiles');
-  assert.match(htmlMine, /spa-rec-sub-grid/, 'mine tab must show per-mode/difficulty sub breakdown');
+  assert.match(htmlMine, /spa-rec-detail-card/, 'mine tab must show detailed accordion archive cards');
+  assert.match(htmlMine, /spa-rec-kpi-grid/, 'expanded archive card shows KPI grid');
+  assert.match(htmlMine, /spa-rec-sub-table/, 'expanded archive card shows aligned sub-mode table');
+  assert.match(htmlMine, /data-rec-act="remove-highlight"/, 'highlight card has manual unfavorite star button');
+  assert.match(htmlMine, /data-rec-act="filter-hl"/, 'highlight album has rule filter chips');
   assert.match(htmlMine, /初级/);
   assert.match(htmlMine, /高级/);
   assert.match(htmlMine, /立直/);
@@ -573,7 +597,7 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
   });
   assert.match(htmlPlayers, /data-rec-act="toggle-player"/);
   assert.match(htmlPlayers, /data-role="player-detail"/);
-  assert.match(htmlPlayers, /spa-rec-sub-grid is-compact/);
+  assert.match(htmlPlayers, /spa-rec-sub-table is-compact/);
   assert.match(htmlPlayers, /spa-mj-tile-svg/);
 
   // Disabled mode: NEVER renders any global leaderboard UI, upload button, share button, or notice

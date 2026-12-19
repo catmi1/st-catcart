@@ -191,7 +191,9 @@ export const texasholdemGame = {
             gameId: 'texasholdem',
             subId: state.mode === 'headsup' ? 'headsup' : 'standard',
             won: playerWon,
+            championship: state.phase === 'CHAMPION',
             score: meChips,
+            bestHand: playerWon && myHandName ? myHandName : '',
             bestLabel: playerWon && myHandName ? `成牌：${myHandName}` : '',
           });
         }

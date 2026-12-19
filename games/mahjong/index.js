@@ -149,9 +149,65 @@ export const mahjongGame = {
       resetArmed: false,
       modeModalOpen: false,
       riichiPopOpen: false,
+      favHighlightPayload: null,
+      favHighlightSaved: false,
+      favPromptDismissed: false,
       pendingShake: { rx: false, wait: false, tileIdx: null },
       lastNotice: `第 ${state.roundNo} 局 · ${SEAT_NAMES[state.dealer]}坐庄`,
     };
+
+    const BIG_WIN_FAN_THRESHOLDS = { guobiao: 12, riichi: 5, sichuan: 4, hometown: 4 };
+
+    function buildPlayerWinHighlight(st) {
+      if (!st) return null;
+      const presetId = state.presetId || currentPreset.id || 'guobiao';
+      const rawList = Array.isArray(st.wins) && st.wins.length > 0
+        ? st.wins
+        : (Array.isArray(st.winners) ? st.winners : []);
+      const myWins = rawList.filter((w) => (w.winnerSeat ?? w.seat) === 0);
+      if (myWins.length === 0) return null;
+      const bestWin = myWins.reduce((best, cur) =>
+        ((Number(cur.totalWon) || 0) >= (Number(best.totalWon) || 0) ? cur : best),
+      );
+      const bd = bestWin.breakdown || {};
+      const fanTotal = Number(
+        bd.totalFan ?? bd.fan ?? bd.han ?? ((bd.subtotal || 0) * (bd.multiplier || 1)),
+      ) || 0;
+      const fans = [
+        ...(Array.isArray(bd.patterns) ? bd.patterns.map((p) => ({ id: p.id, name: p.name, fan: p.base })) : []),
+        ...(Array.isArray(bd.extras) ? bd.extras.map((e) => ({ id: e.id, name: e.name, fan: e.points })) : []),
+      ];
+      const handTiles = Array.isArray(bestWin.hand) ? bestWin.hand.slice() : [];
+      const melds = JSON.parse(JSON.stringify(bestWin.melds || []));
+      const winTile = bestWin.winTile ?? st.winTile ?? null;
+      const scoreDelta = Number(st.scoreDeltas?.[0]) || Number(bestWin.totalWon) || 0;
+      const isSelfDraw = Boolean(
+        bd.isSelfDraw ?? bestWin.isSelfDraw ?? (bestWin.kind === 'self_draw' || bestWin.type === 'self_draw' || st.kind === 'self_draw'),
+      );
+      const roundNo = st.roundNo ?? state.roundNo ?? 1;
+      const threshold = BIG_WIN_FAN_THRESHOLDS[presetId] ?? 12;
+      const id = `mj_${presetId}_r${roundNo}_f${fanTotal}_s${Math.abs(scoreDelta)}_${handTiles.slice(0, 5).join('') || 'h'}`;
+      return {
+        id,
+        gameId: 'mahjong',
+        presetId,
+        presetName: currentPreset.name,
+        fanTotal,
+        scoreDelta,
+        fans,
+        handTiles,
+        melds,
+        winTile,
+        isSelfDraw,
+        roundNo,
+        threshold,
+        isBigWin: fanTotal >= threshold,
+      };
+    }
+
+    if (state.phase === 'round_over' && state.lastSettlement) {
+      ui.favHighlightPayload = buildPlayerWinHighlight(state.lastSettlement);
+    }
 
     function currentPrefs() {
       const prefs = { ...(ctx.getPrefs?.() || {}) };
@@ -479,41 +535,26 @@ export const mahjongGame = {
     }
 
     function emitMahjongWinHookIfNeeded(events) {
-      if (typeof ctx.onGameEvent !== 'function') return;
       if (state.phase !== 'round_over' || !state.lastSettlement) return;
       const settled = events.some(
-        (ev) => ev.type === 'ROUND_WIN' || ev.type === 'SICHUAN_ROUND_OVER' || ev.type === 'SICHUAN_DRAW',
+        (ev) =>
+          ev.type === 'ROUND_WIN' ||
+          ev.type === 'ROUND_DRAW' ||
+          ev.type === 'SICHUAN_ROUND_OVER' ||
+          ev.type === 'SICHUAN_DRAW',
       );
       if (!settled) return;
-      const st = state.lastSettlement;
-      const myWins = (Array.isArray(st.winners) ? st.winners : []).filter(
-        (w) => (w.winnerSeat ?? w.seat) === 0,
-      );
-      if (myWins.length === 0) return;
-      const bestWin = myWins.reduce((best, cur) =>
-        ((Number(cur.totalWon) || 0) >= (Number(best.totalWon) || 0) ? cur : best),
-      );
-      const bd = bestWin.breakdown || {};
-      const fanTotal = Number(
-        bd.totalFan ?? bd.fan ?? bd.han ?? ((bd.subtotal || 0) * (bd.multiplier || 1)),
-      ) || 0;
-      const fans = [
-        ...(Array.isArray(bd.patterns) ? bd.patterns.map((p) => ({ id: p.id, name: p.name, fan: p.base })) : []),
-        ...(Array.isArray(bd.extras) ? bd.extras.map((e) => ({ id: e.id, name: e.name, fan: e.points })) : []),
-      ];
-      ctx.onGameEvent?.({
-        type: 'mahjong_win',
-        presetId: state.presetId || currentPreset.id,
-        presetName: currentPreset.name,
-        fanTotal,
-        scoreDelta: Number(st.scoreDeltas?.[0]) || 0,
-        fans,
-        handTiles: Array.isArray(bestWin.hand) ? bestWin.hand.slice() : [],
-        melds: JSON.parse(JSON.stringify(bestWin.melds || [])),
-        winTile: bestWin.winTile ?? st.winTile ?? null,
-        isSelfDraw: Boolean(bd.isSelfDraw ?? bestWin.isSelfDraw ?? (st.kind === 'self_draw')),
-        roundNo: st.roundNo ?? state.roundNo,
-      });
+      const hl = buildPlayerWinHighlight(state.lastSettlement);
+      ui.favHighlightPayload = hl;
+      ui.favHighlightSaved = false;
+      ui.favPromptDismissed = false;
+      if (typeof ctx.onGameEvent !== 'function') return;
+      if (hl) {
+        ctx.onGameEvent({
+          type: 'mahjong_win',
+          ...hl,
+        });
+      }
     }
 
     function resetTransientSelections() {
@@ -527,6 +568,11 @@ export const mahjongGame = {
       ui.restartArmed = false;
       ui.resetArmed = false;
       ui.riichiPopOpen = false;
+      if (state.phase !== 'round_over') {
+        ui.favHighlightPayload = null;
+        ui.favHighlightSaved = false;
+        ui.favPromptDismissed = false;
+      }
     }
 
     function runCommand(cmd) {
@@ -787,6 +833,33 @@ export const mahjongGame = {
         render();
         driveLoop();
         root.querySelector('[data-role="pattern-guide"]')?.focus?.();
+        return;
+      }
+
+      if (act === 'toggle-fav-win') {
+        if (!ui.favHighlightPayload) return;
+        const forceSave = btn.dataset.forceSave === '1';
+        if (forceSave && ui.favHighlightSaved) return;
+        ui.favHighlightSaved = forceSave ? true : !ui.favHighlightSaved;
+        if (ui.favHighlightSaved) ui.favPromptDismissed = true;
+        ctx.sound.play('tap');
+        ctx.onGameEvent?.({
+          type: 'mahjong_favorite',
+          action: ui.favHighlightSaved ? 'add' : 'remove',
+          highlight: ui.favHighlightPayload,
+        });
+        ctx.toast?.(
+          ui.favHighlightSaved ? '已收藏到战绩馆大胡纪念册 ★' : '已从大胡纪念册取消收藏',
+          'info',
+        );
+        render();
+        return;
+      }
+
+      if (act === 'dismiss-fav-prompt') {
+        ui.favPromptDismissed = true;
+        ctx.sound.play('tap');
+        render();
         return;
       }
 

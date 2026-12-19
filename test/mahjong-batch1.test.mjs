@@ -936,6 +936,19 @@ test('Batch1 hook: ctx.onGameEvent receives mahjong_win payload only when seat 0
     assert.equal(ev.roundNo, 1);
     assert.ok(Number.isInteger(ev.winTile));
 
+    // Manual star favorite toggle & prompt dismissal stay available on settlement
+    assert.ok(root.innerHTML.includes('data-act="toggle-fav-win"'));
+    if (root.innerHTML.includes('data-act="dismiss-fav-prompt"')) {
+      root.clickButton({ act: 'dismiss-fav-prompt' });
+      assert.ok(!root.innerHTML.includes('data-role="bigwin-fav-prompt"'));
+      assert.ok(root.innerHTML.includes('data-act="toggle-fav-win"'), 'star button stays clickable after dismissing prompt');
+    }
+    root.clickButton({ act: 'toggle-fav-win' });
+    assert.equal(gameEvents.at(-1)?.type, 'mahjong_favorite');
+    assert.equal(gameEvents.at(-1)?.action, 'add');
+    root.clickButton({ act: 'toggle-fav-win' });
+    assert.equal(gameEvents.at(-1)?.action, 'remove');
+
     inst.unmount();
 
     // AI win must NOT emit mahjong_win for player

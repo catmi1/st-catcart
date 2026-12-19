@@ -6,7 +6,7 @@
  * `leaderboardEnabled` is false.
  */
 
-import { formatDuration, formatSeconds, normalizeRecords } from './records.js';
+import { MAX_HIGHLIGHTS, formatDuration, formatSeconds, normalizeRecords } from './records.js';
 
 export const LEADERBOARD_GAME_FILTERS = Object.freeze([
   Object.freeze({
@@ -255,7 +255,27 @@ function renderHighlightTilesHtml(highlight, renderTileSvg, escapeHtml) {
   `;
 }
 
-function renderMahjongHighlightCard(highlight, { showShareBtn, renderTileSvg, iconSvg, escapeHtml }) {
+const STAR_FILLED_SVG =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+
+const HL_RULE_FILTERS = Object.freeze([
+  Object.freeze({ id: 'all', label: '全部' }),
+  Object.freeze({ id: 'guobiao', label: '国标' }),
+  Object.freeze({ id: 'riichi', label: '立直' }),
+  Object.freeze({ id: 'sichuan', label: '四川' }),
+  Object.freeze({ id: 'hometown', label: '大众' }),
+]);
+
+function inferHlPresetId(h) {
+  if (h?.presetId) return h.presetId;
+  const pn = String(h?.presetName || '');
+  if (pn.includes('立直') || pn.includes('日麻')) return 'riichi';
+  if (pn.includes('四川') || pn.includes('川麻') || pn.includes('血战')) return 'sichuan';
+  if (pn.includes('大众') || pn.includes('家乡')) return 'hometown';
+  return 'guobiao';
+}
+
+function renderMahjongHighlightCard(highlight, { showShareBtn, showRemoveBtn = false, renderTileSvg, iconSvg, escapeHtml }) {
   const fans = Array.isArray(highlight.fans) ? highlight.fans : [];
   const fanTags = fans
     .map((name) => `<span class="spa-rec-fan-pill">${escapeHtml(name)}</span>`)
@@ -267,9 +287,12 @@ function renderMahjongHighlightCard(highlight, { showShareBtn, renderTileSvg, ic
   const shareActionHtml = showShareBtn
     ? `<button type="button" class="spa-btn spa-btn-sm spa-rec-share-btn ${highlight.shared ? 'is-shared' : ''}" data-rec-act="toggle-share" data-highlight-id="${escapeHtml(highlight.id)}">${highlight.shared ? '已晒上墙 · 撤回' : '晒上全服墙'}</button>`
     : '';
+  const removeBtnHtml = showRemoveBtn
+    ? `<button type="button" class="spa-rec-hl-star" data-rec-act="remove-highlight" data-highlight-id="${escapeHtml(highlight.id)}" title="已收藏，点击取消收藏" aria-label="取消收藏">${STAR_FILLED_SVG}</button>`
+    : '';
 
   return `
-    <article class="spa-rec-hl-card" data-highlight-id="${escapeHtml(highlight.id)}">
+    <article class="spa-rec-hl-card ${highlight.shared ? 'is-shared-card' : ''}" data-highlight-id="${escapeHtml(highlight.id)}">
       <div class="spa-rec-hl-head">
         <div class="spa-rec-hl-title">
           <strong>${escapeHtml(highlight.presetName || '麻将')}</strong>
@@ -277,93 +300,280 @@ function renderMahjongHighlightCard(highlight, { showShareBtn, renderTileSvg, ic
           <span class="spa-rec-hl-mode">${winMode}</span>
           ${dateText ? `<span class="spa-muted">${escapeHtml(dateText)}</span>` : ''}
         </div>
-        <strong class="spa-rec-hl-score">${scoreSign}${Number(highlight.scoreDelta) || 0}分</strong>
+        <div class="spa-rec-hl-head-r">
+          <strong class="spa-rec-hl-score">${scoreSign}${Number(highlight.scoreDelta) || 0}分</strong>
+          ${removeBtnHtml}
+        </div>
       </div>
       ${renderHighlightTilesHtml(highlight, renderTileSvg, escapeHtml)}
-      ${fanTags ? `<div class="spa-rec-fan-list">${fanTags}</div>` : ''}
-      ${shareActionHtml ? `<div class="spa-rec-hl-actions">${shareActionHtml}</div>` : ''}
+      ${fanTags || shareActionHtml ? `
+        <div class="spa-rec-hl-foot">
+          <div class="spa-rec-fan-list">${fanTags}</div>
+          ${shareActionHtml}
+        </div>
+      ` : ''}
     </article>
   `;
 }
 
-function collectGameSubBreakdown(gameId, stat, highlights = []) {
+function formatPct(num, den) {
+  const n = Number(num) || 0;
+  const d = Number(den) || 0;
+  if (d <= 0) return '--';
+  const pct = Math.min(100, (n / d) * 100);
+  return `${pct % 1 === 0 ? pct.toFixed(0) : pct.toFixed(1)}%`;
+}
+
+function formatNum(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '--';
+  return n.toLocaleString('en-US');
+}
+
+function buildSubTableData(gameId, stat, highlights = []) {
   const filterMeta = LEADERBOARD_GAME_FILTERS.find((g) => g.id === gameId);
-  if (!filterMeta || !Array.isArray(filterMeta.subs) || filterMeta.subs.length === 0) return [];
+  if (!filterMeta || !Array.isArray(filterMeta.subs) || filterMeta.subs.length === 0) return null;
   const subsObj = stat && typeof stat.subs === 'object' ? stat.subs : {};
   const hlList = Array.isArray(highlights) ? highlights : [];
   const rows = [];
 
-  for (const subMeta of filterMeta.subs) {
-    const sub = subsObj[subMeta.id];
-    let val = '';
-
-    if (gameId === 'mahjong') {
-      const presetHls = hlList.filter((h) => {
-        if (!h) return false;
-        if (h.presetId) return h.presetId === subMeta.id;
-        const pn = String(h.presetName || '');
-        if (subMeta.id === 'riichi') return pn.includes('立直') || pn.includes('日麻');
-        if (subMeta.id === 'sichuan') return pn.includes('四川') || pn.includes('川麻');
-        if (subMeta.id === 'hometown') return pn.includes('大众') || pn.includes('家乡');
-        return subMeta.id === 'guobiao';
-      });
+  if (gameId === 'mahjong') {
+    for (const sm of filterMeta.subs) {
+      const sub = subsObj[sm.id];
+      const presetHls = hlList.filter((h) => inferHlPresetId(h) === sm.id);
       const bestHl = presetHls[0] || null;
       const w = Number(sub?.wins) || 0;
       const pl = Number(sub?.played) || 0;
-      if (bestHl && (Number(bestHl.fanTotal) > 0 || Number(bestHl.scoreDelta) > 0)) {
-        const hlTxt = Number(bestHl.fanTotal) > 0 ? `${bestHl.fanTotal}番` : `+${bestHl.scoreDelta}分`;
-        val = w > 0 ? `${hlTxt} · ${w}胜` : hlTxt;
-      } else if (w > 0 || pl > 0) {
-        val = pl > 0 ? `${w}胜 / ${pl}局` : `${w}胜`;
-      } else if (hasNum(sub?.bestScore) && Number(sub.bestScore) > 0) {
-        val = `${Number(sub.bestScore)}分`;
-      }
-    } else if (gameId === 'minesweeper' || gameId === 'sudoku') {
-      if (sub && hasNum(sub.bestTimeSec)) {
-        const fast = formatSeconds(sub.bestTimeSec);
-        const slow = hasNum(sub.slowestTimeSec) && Number(sub.slowestTimeSec) > Number(sub.bestTimeSec)
-          ? ` · 慢${formatSeconds(sub.slowestTimeSec)}`
-          : '';
-        val = `${fast}${slow}`;
-      }
-    } else if (gameId === 'spider') {
-      if (sub && hasNum(sub.bestTimeSec)) {
-        const mv = hasNum(sub.bestMoves) && Number(sub.bestMoves) > 0 ? ` · ${Number(sub.bestMoves)}步` : '';
-        val = `${formatSeconds(sub.bestTimeSec)}${mv}`;
-      } else if (sub && Number(sub.wins) > 0) {
-        val = `${Number(sub.wins)}胜`;
-      }
-    } else if (gameId === 'texasholdem') {
-      if (sub && hasNum(sub.bestScore) && Number(sub.bestScore) > 0) {
-        val = `${Number(sub.bestScore).toLocaleString('en-US')} 筹码`;
-      } else if (sub && Number(sub.wins) > 0) {
-        val = `${Number(sub.wins)}胜`;
-      }
-    } else if (gameId === 'snake') {
-      if (sub && hasNum(sub.bestScore) && Number(sub.bestScore) > 0) {
-        val = `${Number(sub.bestScore)} 分`;
-      }
+      const bestFan = Math.max(Number(sub?.bestFan) || 0, Number(bestHl?.fanTotal) || 0);
+      const bestSc = Math.max(Number(sub?.bestScore) || 0, Number(bestHl?.scoreDelta) || 0);
+      if (w === 0 && pl === 0 && bestFan === 0 && bestSc === 0) continue;
+      let peak = '--';
+      if (bestFan > 0 && bestSc > 0) peak = `${bestFan}番 +${bestSc}`;
+      else if (bestFan > 0) peak = `${bestFan}番`;
+      else if (bestSc > 0) peak = `+${bestSc}分`;
+      rows.push([sm.label, `${w} / ${pl}`, formatPct(w, pl), peak]);
     }
-
-    if (val) {
-      rows.push({ id: subMeta.id, label: subMeta.label, value: val });
-    }
+    return rows.length ? { headers: ['玩法', '胡 / 局', '胡牌率', '最高单局'], rows, goldCol: 3 } : null;
   }
 
-  return rows;
+  if (gameId === 'minesweeper') {
+    for (const sm of filterMeta.subs) {
+      const sub = subsObj[sm.id];
+      if (!sub) continue;
+      const w = Number(sub.wins) || 0;
+      const pl = Math.max(Number(sub.played) || 0, w);
+      const hasT = hasNum(sub.bestTimeSec);
+      if (w === 0 && pl === 0 && !hasT) continue;
+      rows.push([
+        sm.label,
+        `${w} / ${pl}`,
+        hasT ? formatSeconds(sub.bestTimeSec) : '--',
+        hasNum(sub.slowestTimeSec) ? formatSeconds(sub.slowestTimeSec) : '--',
+      ]);
+    }
+    return rows.length ? { headers: ['难度', '胜 / 局', '最快', '最慢'], rows, goldCol: 2 } : null;
+  }
+
+  if (gameId === 'sudoku') {
+    for (const sm of filterMeta.subs) {
+      const sub = subsObj[sm.id];
+      if (!sub) continue;
+      const w = Number(sub.wins) || 0;
+      const hasT = hasNum(sub.bestTimeSec);
+      if (w === 0 && !hasT) continue;
+      rows.push([
+        sm.label,
+        `${w || 1} 局`,
+        hasT ? formatSeconds(sub.bestTimeSec) : '--',
+        hasNum(sub.slowestTimeSec) ? formatSeconds(sub.slowestTimeSec) : '--',
+      ]);
+    }
+    return rows.length ? { headers: ['难度', '通关', '最快', '最慢'], rows, goldCol: 2 } : null;
+  }
+
+  if (gameId === 'spider') {
+    for (const sm of filterMeta.subs) {
+      const sub = subsObj[sm.id];
+      if (!sub) continue;
+      const w = Number(sub.wins) || 0;
+      const pl = Math.max(Number(sub.played) || 0, w);
+      const hasT = hasNum(sub.bestTimeSec);
+      if (w === 0 && pl === 0 && !hasT) continue;
+      rows.push([
+        sm.label,
+        `${w} / ${pl}`,
+        hasT ? formatSeconds(sub.bestTimeSec) : '--',
+        hasNum(sub.bestMoves) && Number(sub.bestMoves) > 0 ? `${Number(sub.bestMoves)} 步` : '--',
+      ]);
+    }
+    return rows.length ? { headers: ['花色', '胜 / 局', '最快', '最少步数'], rows, goldCol: 2 } : null;
+  }
+
+  if (gameId === 'texasholdem') {
+    for (const sm of filterMeta.subs) {
+      const sub = subsObj[sm.id];
+      if (!sub) continue;
+      const w = Number(sub.wins) || 0;
+      const pl = Math.max(Number(sub.played) || 0, w);
+      const sc = hasNum(sub.bestScore) && Number(sub.bestScore) > 0 ? Number(sub.bestScore) : 0;
+      if (w === 0 && pl === 0 && sc === 0) continue;
+      rows.push([
+        sm.label,
+        `${w} / ${pl}`,
+        sc > 0 ? formatNum(sc) : '--',
+        sub.bestHand || '--',
+      ]);
+    }
+    return rows.length ? { headers: ['桌型', '胜 / 手', '最高筹码', '最大牌型'], rows, goldCol: 2 } : null;
+  }
+
+  if (gameId === 'snake') {
+    for (const sm of filterMeta.subs) {
+      const sub = subsObj[sm.id];
+      if (!sub) continue;
+      const pl = Number(sub.played) || 0;
+      const sc = hasNum(sub.bestScore) && Number(sub.bestScore) > 0 ? Number(sub.bestScore) : 0;
+      const len = hasNum(sub.bestLength) && Number(sub.bestLength) > 0 ? Number(sub.bestLength) : 0;
+      if (pl === 0 && sc === 0 && len === 0) continue;
+      rows.push([
+        sm.label,
+        `${pl || (sc > 0 ? 1 : 0)} 局`,
+        sc > 0 ? `${sc} 分` : '--',
+        len > 0 ? `${len} 节` : '--',
+      ]);
+    }
+    return rows.length ? { headers: ['模式', '局数', '最高分', '最长蛇身'], rows, goldCol: 2 } : null;
+  }
+
+  return null;
 }
 
-function renderSubBreakdownHtml(items, escapeHtml, extraClass = '') {
+function renderSubTableHtml(tableData, escapeHtml, extraClass = '') {
+  if (!tableData || !Array.isArray(tableData.rows) || tableData.rows.length === 0) return '';
+  const cls = extraClass ? `spa-rec-sub-table ${extraClass}` : 'spa-rec-sub-table';
+  const headHtml = `<div class="spa-rec-sub-tr is-th">${tableData.headers.map((h) => `<span>${escapeHtml(h)}</span>`).join('')}</div>`;
+  const bodyHtml = tableData.rows
+    .map((cells) => {
+      const tds = cells
+        .map((val, i) => {
+          const c = i === 0 ? 'c-name' : (i === tableData.goldCol && val !== '--' ? 'c-gold' : (val === '--' ? 'c-muted' : ''));
+          return `<span class="${c}">${escapeHtml(val)}</span>`;
+        })
+        .join('');
+      return `<div class="spa-rec-sub-tr">${tds}</div>`;
+    })
+    .join('');
+  return `<div class="${cls}">${headHtml}${bodyHtml}</div>`;
+}
+
+function buildGameKpiItems(gameId, stat, highlights = []) {
+  const s = stat || {};
+  const wins = Number(s.wins) || 0;
+  const played = Number(s.played) || 0;
+  if (gameId === 'mahjong') {
+    const bestFan = Math.max(
+      Number(s.bestFan) || 0,
+      ...highlights.map((h) => Number(h?.fanTotal) || 0),
+    );
+    return [
+      { k: '总局数', v: `${played}` },
+      { k: '胡牌率', v: formatPct(wins, played), gold: wins > 0 },
+      { k: '自摸次数', v: `${Number(s.selfDraws) || 0}` },
+      { k: '收藏大胡', v: bestFan > 0 ? `${highlights.length}把/${bestFan}番` : `${highlights.length} 把`, gold: highlights.length > 0 },
+    ];
+  }
+  if (gameId === 'minesweeper') {
+    return [
+      { k: '总局数', v: `${played}` },
+      { k: '通关数', v: `${wins}` },
+      { k: '胜率', v: formatPct(wins, played) },
+      { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
+    ];
+  }
+  if (gameId === 'sudoku') {
+    return [
+      { k: '总局数', v: `${played}` },
+      { k: '通关数', v: `${wins}` },
+      { k: '0失误局', v: `${Number(s.perfectWins) || 0}` },
+      { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
+    ];
+  }
+  if (gameId === 'spider') {
+    return [
+      { k: '总局数', v: `${played}` },
+      { k: '胜场', v: `${wins}` },
+      { k: '胜率', v: formatPct(wins, played) },
+      { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
+    ];
+  }
+  if (gameId === 'freecell') {
+    return [
+      { k: '胜率', v: formatPct(wins, played) },
+      { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
+      { k: '最少步数', v: hasNum(s.bestMoves) && Number(s.bestMoves) > 0 ? `${Number(s.bestMoves)} 步` : '--' },
+      { k: '最慢通关', v: hasNum(s.slowestTimeSec) ? formatSeconds(s.slowestTimeSec) : '--' },
+    ];
+  }
+  if (gameId === 'texasholdem') {
+    return [
+      { k: '总手数', v: `${played}` },
+      { k: '胜率', v: formatPct(wins, played) },
+      { k: '夺冠次数', v: `${Number(s.championships) || 0}` },
+      { k: '最高筹码', v: hasNum(s.bestScore) && Number(s.bestScore) > 0 ? formatNum(s.bestScore) : '--', gold: Number(s.bestScore) > 0 },
+    ];
+  }
+  if (gameId === 'blackjack') {
+    return [
+      { k: '胜率', v: formatPct(wins, played) },
+      { k: '最长连胜', v: hasNum(s.bestStreak) && Number(s.bestStreak) > 0 ? `${Number(s.bestStreak)} 连胜` : '--', gold: Number(s.bestStreak) > 0 },
+      { k: '天然BJ', v: `${Number(s.blackjacks) || 0} 次` },
+      { k: '最高筹码', v: hasNum(s.bestScore) && Number(s.bestScore) > 0 ? formatNum(s.bestScore) : '--', gold: Number(s.bestScore) > 0 },
+    ];
+  }
+  if (gameId === '2048') {
+    return [
+      { k: '最高分', v: hasNum(s.bestScore) && Number(s.bestScore) > 0 ? formatNum(s.bestScore) : '--', gold: Number(s.bestScore) > 0 },
+      { k: '最大方块', v: hasNum(s.maxTile) && Number(s.maxTile) > 0 ? `${Number(s.maxTile)}` : '--', gold: Number(s.maxTile) >= 2048 },
+      { k: '达2048', v: `${wins} 次` },
+      { k: '总局数', v: `${played}` },
+    ];
+  }
+  if (gameId === 'tetris') {
+    return [
+      { k: '最高分', v: hasNum(s.bestScore) && Number(s.bestScore) > 0 ? formatNum(s.bestScore) : '--', gold: Number(s.bestScore) > 0 },
+      { k: '单局消行', v: hasNum(s.bestLines) && Number(s.bestLines) > 0 ? `${Number(s.bestLines)} 行` : '--' },
+      { k: '最高等级', v: hasNum(s.bestLevel) && Number(s.bestLevel) > 0 ? `Lv.${Number(s.bestLevel)}` : '--' },
+      { k: '四连消', v: `${Number(s.tetrises) || 0} 次`, gold: Number(s.tetrises) > 0 },
+    ];
+  }
+  if (gameId === 'watersort') {
+    return [
+      { k: '最高关卡', v: hasNum(s.bestLevel) && Number(s.bestLevel) > 0 ? `第 ${Number(s.bestLevel)} 关` : '--', gold: Number(s.bestLevel) > 0 },
+      { k: '累计过关', v: `${wins} 关` },
+      { k: '0撤回过关', v: `${Number(s.perfectWins) || 0} 关` },
+    ];
+  }
+  if (gameId === 'snake') {
+    return [
+      { k: '总局数', v: `${played}` },
+      { k: '最高分', v: hasNum(s.bestScore) && Number(s.bestScore) > 0 ? `${Number(s.bestScore)} 分` : '--', gold: Number(s.bestScore) > 0 },
+      { k: '最长蛇身', v: hasNum(s.bestLength) && Number(s.bestLength) > 0 ? `${Number(s.bestLength)} 节` : '--' },
+    ];
+  }
+  return [];
+}
+
+function renderGameKpiGridHtml(items, escapeHtml) {
   if (!Array.isArray(items) || items.length === 0) return '';
-  const cls = extraClass ? `spa-rec-sub-grid ${extraClass}` : 'spa-rec-sub-grid';
+  const cols = items.length === 3 ? ' is-3col' : '';
   return `
-    <div class="${cls}">
+    <div class="spa-rec-kpi-grid${cols}">
       ${items
         .map(
           (it) => `
-        <div class="spa-rec-sub-cell" data-sub-id="${escapeHtml(it.id)}">
-          <span class="spa-rec-sub-k">${escapeHtml(it.label)}</span>
-          <strong class="spa-rec-sub-v">${escapeHtml(it.value)}</strong>
+        <div class="spa-rec-kpi-box">
+          <span class="spa-rec-kpi-k">${escapeHtml(it.k)}</span>
+          <strong class="spa-rec-kpi-v ${it.gold ? 'is-gold' : ''}">${escapeHtml(it.v)}</strong>
         </div>
       `,
         )
@@ -372,7 +582,7 @@ function renderSubBreakdownHtml(items, escapeHtml, extraClass = '') {
   `;
 }
 
-function renderMineTab({ rec, showGlobal, catalogMap, catalogList, renderBadge, renderTileSvg, iconSvg, escapeHtml }) {
+function renderMineTab({ rec, uiState = {}, showGlobal, catalogMap, catalogList, renderBadge, renderTileSvg, iconSvg, escapeHtml }) {
   const gameEntries = Object.entries(rec.games || {});
   let totalWins = 0;
   let playedGamesCount = 0;
@@ -384,18 +594,45 @@ function renderMineTab({ rec, showGlobal, catalogMap, catalogList, renderBadge, 
   }
   const totalCarts = Math.max(catalogList.length, playedGamesCount);
 
-  const albumHtml = rec.highlights.length > 0
+  const activeHlRule = HL_RULE_FILTERS.some((f) => f.id === uiState.hlRuleFilter)
+    ? uiState.hlRuleFilter
+    : 'all';
+  const hlCounts = { all: rec.highlights.length, guobiao: 0, riichi: 0, sichuan: 0, hometown: 0 };
+  for (const h of rec.highlights) {
+    const pid = inferHlPresetId(h);
+    if (pid in hlCounts) hlCounts[pid] += 1;
+  }
+  const visibleHighlights = activeHlRule === 'all'
     ? rec.highlights
+    : rec.highlights.filter((h) => inferHlPresetId(h) === activeHlRule);
+
+  const hlFilterBarHtml = rec.highlights.length > 0
+    ? `
+      <div class="spa-rec-dock-panel spa-rec-hl-dock">
+        <div class="spa-rec-hl-filters">
+          ${HL_RULE_FILTERS.map(
+            (f) => `<button type="button" class="spa-rec-subchip ${f.id === activeHlRule ? 'is-active' : ''}" data-rec-act="filter-hl" data-rule="${escapeHtml(f.id)}">${escapeHtml(f.label)} ${hlCounts[f.id] || 0}</button>`,
+          ).join('')}
+        </div>
+      </div>
+    `
+    : '';
+
+  const albumHtml = visibleHighlights.length > 0
+    ? visibleHighlights
         .map((h) =>
           renderMahjongHighlightCard(h, {
             showShareBtn: showGlobal,
+            showRemoveBtn: true,
             renderTileSvg,
             iconSvg,
             escapeHtml,
           }),
         )
         .join('')
-    : '<div class="spa-rec-empty spa-muted">暂无麻将大胡高光，去打几局麻将胡把大的吧！</div>';
+    : (rec.highlights.length > 0
+      ? '<div class="spa-rec-empty spa-muted">该玩法下还没有收藏的大胡。</div>'
+      : '<div class="spa-rec-empty spa-muted">暂无收藏大胡，麻将胡牌结算时点右上角星星就能收进来！</div>');
 
   const seenIds = new Set();
   const gameRows = [];
@@ -408,26 +645,46 @@ function renderMineTab({ rec, showGlobal, catalogMap, catalogList, renderBadge, 
     gameRows.push({ id, name: getGameDisplayName(id, catalogMap), stat });
   }
 
+  const expandedList = Array.isArray(uiState.expandedGameIds)
+    ? uiState.expandedGameIds
+    : ['mahjong', 'minesweeper'];
+  const expandedSet = new Set(expandedList);
+
   const gamesHtml = gameRows
     .map(({ id, name, stat }) => {
       const playText = stat && stat.playMs > 0 ? formatDuration(stat.playMs) : '0分';
       const winsText = stat && stat.wins > 0 ? `${stat.wins}胜` : '';
       const playedText = stat && stat.played > 0 ? `${stat.played}局` : '';
-      const countParts = [playText, winsText, playedText].filter(Boolean).join(' · ');
+      const rateText = stat && stat.played > 0 && ['mahjong', 'minesweeper', 'spider', 'freecell', 'texasholdem', 'blackjack'].includes(id)
+        ? `${id === 'mahjong' ? '胡率' : '胜率'} ${formatPct(stat.wins, stat.played)}`
+        : '';
+      const countParts = [playText, winsText, playedText, rateText].filter(Boolean).join(' · ');
       const bestText = formatGameBestSummary(id, stat);
-      const subItems = collectGameSubBreakdown(id, stat, id === 'mahjong' ? rec.highlights : []);
-      const subHtml = renderSubBreakdownHtml(subItems, escapeHtml);
+      const isOpen = expandedSet.has(id);
+      const kpiHtml = renderGameKpiGridHtml(
+        buildGameKpiItems(id, stat, id === 'mahjong' ? rec.highlights : []),
+        escapeHtml,
+      );
+      const subTable = buildSubTableData(id, stat, id === 'mahjong' ? rec.highlights : []);
+      const subTableHtml = renderSubTableHtml(subTable, escapeHtml);
+
       return `
-        <div class="spa-rec-game-row ${subHtml ? 'has-subs' : ''}" data-game-id="${escapeHtml(id)}">
-          <div class="spa-rec-game-top">
+        <div class="spa-rec-detail-card ${isOpen ? 'is-open' : ''}" data-game-id="${escapeHtml(id)}">
+          <button type="button" class="spa-rec-detail-head" data-rec-act="toggle-game" data-game-id="${escapeHtml(id)}" aria-expanded="${isOpen ? 'true' : 'false'}">
             <span class="spa-rec-plate spa-rec-game-badge" aria-hidden="true"${badgePlateStyle(id)}>${renderBadge(id, { size: 28 })}</span>
             <div class="spa-rec-game-info">
               <div class="spa-rec-game-name">${escapeHtml(name)}</div>
               <div class="spa-rec-game-meta spa-muted">${escapeHtml(countParts)}</div>
             </div>
             <div class="spa-rec-game-best">${escapeHtml(bestText)}</div>
-          </div>
-          ${subHtml}
+            <span class="spa-rec-detail-chev" aria-hidden="true">▾</span>
+          </button>
+          ${isOpen ? `
+            <div class="spa-rec-detail-body" data-role="game-archive-detail">
+              ${kpiHtml}
+              ${subTableHtml}
+            </div>
+          ` : ''}
         </div>
       `;
     })
@@ -453,14 +710,15 @@ function renderMineTab({ rec, showGlobal, catalogMap, catalogList, renderBadge, 
       <section class="spa-rec-section">
         <div class="spa-rec-sec-head">
           <span class="spa-rec-sec-title">${iconSvg('sparkle', { size: 14 })}<span>麻将大胡高光纪念册</span></span>
-          <span class="spa-muted">${rec.highlights.length}/12</span>
+          <span class="spa-muted">已收藏 ${rec.highlights.length}/${MAX_HIGHLIGHTS}</span>
         </div>
+        ${hlFilterBarHtml}
         <div class="spa-rec-album">${albumHtml}</div>
       </section>
 
       <section class="spa-rec-section">
         <div class="spa-rec-sec-head">
-          <span class="spa-rec-sec-title">${iconSvg('gamepad', { size: 14 })}<span>各游戏个人最佳</span></span>
+          <span class="spa-rec-sec-title">${iconSvg('gamepad', { size: 14 })}<span>各游戏精细档案（点卡片展开）</span></span>
         </div>
         <div class="spa-rec-games-list">${gamesHtml}</div>
       </section>
@@ -834,8 +1092,8 @@ function renderPlayerDetail(player, { catalogMap, renderTileSvg, escapeHtml }) {
     ? games
         .map(([gameId, stat]) => {
           const playText = Number(stat?.playMs) > 0 ? formatDuration(stat.playMs) : '—';
-          const subItems = collectGameSubBreakdown(gameId, stat, gameId === 'mahjong' ? highlights : []);
-          const subHtml = renderSubBreakdownHtml(subItems, escapeHtml, 'is-compact');
+          const subTable = buildSubTableData(gameId, stat, gameId === 'mahjong' ? highlights : []);
+          const subTableHtml = renderSubTableHtml(subTable, escapeHtml, 'is-compact');
           return `
             <div class="spa-rec-player-g-block">
               <div class="spa-rec-player-g-row">
@@ -843,7 +1101,7 @@ function renderPlayerDetail(player, { catalogMap, renderTileSvg, escapeHtml }) {
                 <span class="spa-rec-pg-time spa-muted">${escapeHtml(playText)}</span>
                 <strong class="spa-rec-pg-best">${escapeHtml(formatGameBestSummary(gameId, stat))}</strong>
               </div>
-              ${subHtml}
+              ${subTableHtml}
             </div>
           `;
         })
@@ -1018,6 +1276,7 @@ export function renderRecordsModalMarkup({
   } else {
     contentHtml = renderMineTab({
       rec,
+      uiState: uiState || {},
       showGlobal,
       catalogMap,
       catalogList,

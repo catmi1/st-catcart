@@ -301,6 +301,7 @@ export const snakeGame = {
               subId: state.mode === 'wrap' ? 'wrap' : 'classic',
               won: false,
               score: Number(state.score) || 0,
+              snakeLength: Array.isArray(state.snake) ? state.snake.length : 0,
             });
             break;
           case 'WON':
@@ -311,6 +312,7 @@ export const snakeGame = {
               subId: state.mode === 'wrap' ? 'wrap' : 'classic',
               won: true,
               score: Number(state.score) || 0,
+              snakeLength: Array.isArray(state.snake) ? state.snake.length : 0,
             });
             break;
           case 'NEW_GAME':

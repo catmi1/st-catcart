@@ -162,9 +162,26 @@ export const game2048 = {
         }
         case 'REACHED_2048':
           playSound('g2048_win');
+          ctx.onGameEvent?.({
+            type: 'game_result',
+            gameId: '2048',
+            won: true,
+            played: false,
+            score: Number(state.score) || 0,
+            maxTile: Number(state.maxTile) || 2048,
+            bestLabel: `最大块 ${Number(state.maxTile) || 2048}`,
+          });
           break;
         case 'GAME_OVER':
           playSound('g2048_lose');
+          ctx.onGameEvent?.({
+            type: 'game_result',
+            gameId: '2048',
+            won: false,
+            score: Number(state.score) || 0,
+            maxTile: Number(state.maxTile) || 0,
+            bestLabel: Number(state.maxTile) >= 64 ? `最大块 ${Number(state.maxTile)}` : '',
+          });
           break;
         case 'UNDONE':
           spawnedIndex = null;

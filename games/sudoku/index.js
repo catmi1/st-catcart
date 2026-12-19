@@ -238,6 +238,7 @@ export const sudokuGame = {
             gameId: 'sudoku',
             subId: state.difficulty || 'medium',
             won: true,
+            perfect: (Number(state.mistakes) || 0) === 0,
             timeSec: Math.max(1, Math.floor((Number(state.elapsedMs) || 0) / 1000)),
             bestLabel: (Number(state.hints) || 0) === 0 ? '0 提示通关' : `${Number(state.hints)} 次提示`,
           });

@@ -314,7 +314,16 @@ export const tetrisGame = {
             break;
           case 'CLEAR':
             playSound('tt_clear');
-            if (ev.action === 'tetris') playSound('tt_tetris');
+            if (ev.action === 'tetris') {
+              playSound('tt_tetris');
+              ctx.onGameEvent?.({
+                type: 'game_result',
+                gameId: 'tetris',
+                won: false,
+                played: false,
+                tetrises: 1,
+              });
+            }
             if (String(ev.action).startsWith('tspin')) playSound('tt_tspin');
             startFlash({
               action: ev.action,
@@ -338,6 +347,15 @@ export const tetrisGame = {
             break;
           case 'GAMEOVER':
             playSound('tt_gameover');
+            ctx.onGameEvent?.({
+              type: 'game_result',
+              gameId: 'tetris',
+              won: false,
+              score: Number(state.score) || 0,
+              level: Number(state.level) || 1,
+              lines: Number(state.lines) || 0,
+              bestLabel: Number(state.lines) > 0 ? `消行 ${Number(state.lines)} 行` : '',
+            });
             break;
           case 'HOLD':
             playSound('tt_hold');

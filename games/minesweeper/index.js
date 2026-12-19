@@ -262,6 +262,12 @@ export const minesweeperGame = {
           break;
         case 'EXPLODED':
           playSound('ms_boom');
+          ctx.onGameEvent?.({
+            type: 'game_result',
+            gameId: 'minesweeper',
+            subId: state.difficulty || 'beginner',
+            won: false,
+          });
           break;
         case 'WON':
           playSound('ms_win');

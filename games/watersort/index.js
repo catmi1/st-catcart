@@ -103,6 +103,7 @@ export const watersortGame = {
     let selection = null;
     let invalidIndex = null;
     let invalidTimer = null;
+    let usedUndoThisLevel = false;
 
     const root = document.createElement('div');
     root.className = 'spa-ws';
@@ -166,11 +167,20 @@ export const watersortGame = {
           break;
         case 'WON':
           playSound('ws_win');
+          ctx.onGameEvent?.({
+            type: 'game_result',
+            gameId: 'watersort',
+            won: true,
+            level: Number(state.level) || 1,
+            perfect: !usedUndoThisLevel,
+          });
+          usedUndoThisLevel = false;
           break;
         case 'INVALID_POUR':
           playSound('ws_invalid');
           break;
         case 'UNDONE':
+          usedUndoThisLevel = true;
           playSound('ws_undo');
           break;
         case 'UNDO_EMPTY':
@@ -185,9 +195,11 @@ export const watersortGame = {
           playSound('ws_invalid');
           break;
         case 'LEVEL_RESTARTED':
+          usedUndoThisLevel = false;
           playSound('tap');
           break;
         case 'LEVEL_STARTED':
+          usedUndoThisLevel = false;
           playSound('tap');
           break;
         case 'NEXT_BLOCKED':

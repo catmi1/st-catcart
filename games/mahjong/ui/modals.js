@@ -718,10 +718,34 @@ export function createModalsRenderer(bridge) {
         <button type="button" class="spa-btn" data-act="reset-match">${ui.resetArmed ? '再点确认重置' : '重置战绩'}</button>
       `;
 
+    const favPayload = ui.favHighlightPayload || null;
+    const favSaved = Boolean(ui.favHighlightSaved);
+    const starSvg = favSaved
+      ? '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>'
+      : '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>';
+    const favStarBtnHtml = favPayload
+      ? `<button type="button" class="spa-mj-star-btn ${favSaved ? 'is-saved' : ''}" data-act="toggle-fav-win" aria-pressed="${favSaved ? 'true' : 'false'}" title="${favSaved ? '已收藏，点此取消' : '手动收藏这把到战绩馆'}">${starSvg}<span>${favSaved ? '已收藏' : '收藏这把'}</span></button>`
+      : '';
+    const favPromptHtml = favPayload && favPayload.isBigWin && !favSaved && !ui.favPromptDismissed
+      ? `
+        <div class="spa-mj-fav-prompt" data-role="bigwin-fav-prompt">
+          <span class="spa-mj-fav-prompt-txt">达成 <strong>大胡门槛（≥${Number(favPayload.threshold) || 12}番）</strong>，要不要收藏进纪念册？</span>
+          <div class="spa-mj-fav-prompt-acts">
+            <button type="button" class="spa-mj-fav-prompt-btn is-primary" data-act="toggle-fav-win" data-force-save="1">★ 收藏</button>
+            <button type="button" class="spa-mj-fav-prompt-btn" data-act="dismiss-fav-prompt">暂不</button>
+          </div>
+        </div>
+      `
+      : '';
+
     return `
       <div class="spa-card spa-mj-settlement" data-role="settlement">
-        <div class="spa-mj-settle-title">${settleTitle}</div>
+        <div class="spa-mj-settle-head-bar">
+          <div class="spa-mj-settle-title">${settleTitle}</div>
+          ${favStarBtnHtml}
+        </div>
         <div class="spa-mj-settle-sub">${subline}</div>
+        ${favPromptHtml}
         ${st.winTile !== null ? `<div class="spa-mj-settle-wintile">和牌：${renderTileSvg(st.winTile, { size: 'mini' })} <span>${tileName(st.winTile)}</span>${st.loserSeat !== null ? `（${SEAT_NAMES[st.loserSeat]}${isRobGang ? '被抢杠' : '点炮'}）` : ''}</div>` : ''}
         ${finished ? renderMatchRankings(state) : ''}
         ${winnersHtml}

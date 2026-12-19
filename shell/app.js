@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.10.0';
+export const APP_VERSION = '0.11.0';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -25,6 +25,7 @@ const {
   recordPlaytime,
   recordGameResult,
   recordMahjongHighlight,
+  removeMahjongHighlight,
   setHighlightShared,
   syncToLeaderboard,
   fetchLeaderboardBoards,
@@ -818,6 +819,8 @@ export function mount(host) {
     rankGameId: 'mahjong',
     rankSubId: '',
     funKey: 'wall',
+    hlRuleFilter: 'all',
+    expandedGameIds: ['mahjong', 'minesweeper'],
     expandedPlayerId: '',
     uploadOpen: false,
     draftNickname: undefined,
@@ -900,14 +903,23 @@ export function mount(host) {
     try {
       const rec = getMergedRecords();
       if (ev.type === 'mahjong_win') {
-        recordMahjongHighlight(rec, ev);
         recordGameResult(rec, {
           gameId: 'mahjong',
           subId: ev.presetId || undefined,
           won: true,
+          isSelfDraw: Boolean(ev.isSelfDraw),
+          fanTotal: Number(ev.fanTotal) || 0,
           score: Number(ev.scoreDelta) > 0 ? Number(ev.scoreDelta) : undefined,
           bestLabel: Number(ev.fanTotal) > 0 ? `${ev.presetName || '麻将'} ${ev.fanTotal}番` : undefined,
         });
+        saveRecords(rec, true);
+        maybeAutoSyncLeaderboard({ force: true });
+      } else if (ev.type === 'mahjong_favorite' && ev.highlight) {
+        if (ev.action === 'remove') {
+          removeMahjongHighlight(rec, ev.highlight.id);
+        } else {
+          recordMahjongHighlight(rec, ev.highlight);
+        }
         saveRecords(rec, true);
         maybeAutoSyncLeaderboard({ force: true });
       } else if (ev.type === 'game_result' && ev.gameId) {
@@ -2105,6 +2117,28 @@ export function mount(host) {
       const rec = getMergedRecords();
       setHighlightShared(rec, hlId);
       saveRecords(rec, true);
+      renderRecordsModal();
+    } else if (act === 'remove-highlight') {
+      const hlId = btn.dataset.highlightId;
+      if (!hlId) return;
+      sound.play('tap');
+      const rec = getMergedRecords();
+      removeMahjongHighlight(rec, hlId);
+      saveRecords(rec, true);
+      showToast('已从大胡纪念册取消收藏', 'info');
+      renderRecordsModal();
+      maybeAutoSyncLeaderboard();
+    } else if (act === 'filter-hl') {
+      sound.play('tap');
+      recordsUi.hlRuleFilter = btn.dataset.rule || 'all';
+      renderRecordsModal();
+    } else if (act === 'toggle-game') {
+      const gid = btn.dataset.gameId;
+      if (!gid) return;
+      sound.play('tap');
+      const idx = recordsUi.expandedGameIds.indexOf(gid);
+      if (idx >= 0) recordsUi.expandedGameIds.splice(idx, 1);
+      else recordsUi.expandedGameIds.push(gid);
       renderRecordsModal();
     } else if (act === 'filter-game') {
       sound.play('tap');

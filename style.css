@@ -2147,7 +2147,7 @@
 
 .spa-rec-hl-card {
   background: var(--spa-surface-2);
-  border: 2px solid var(--spa-gold);
+  border: 1.5px solid var(--spa-border);
   border-radius: 8px;
   padding: 8px;
   display: flex;
@@ -2156,12 +2156,61 @@
   box-shadow: var(--spa-shadow-card);
 }
 
+.spa-rec-hl-card.is-shared-card {
+  border-color: var(--spa-gold);
+}
+
 .spa-rec-hl-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   font-size: 11.5px;
+}
+
+.spa-rec-hl-head-r {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.spa-rec-hl-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid var(--spa-warn-border);
+  background: var(--spa-warn-bg);
+  color: var(--spa-gold);
+  cursor: pointer;
+  flex: 0 0 24px;
+}
+
+.spa-rec-hl-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.spa-rec-hl-dock {
+  padding: 4px 5px;
+}
+
+.spa-rec-hl-filters {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.spa-rec-hl-filters::-webkit-scrollbar {
+  display: none;
 }
 
 .spa-rec-hl-title {
@@ -2280,6 +2329,144 @@
   background: var(--spa-warn-bg);
   border-color: var(--spa-warn-border);
   color: var(--spa-warn);
+}
+
+.spa-rec-detail-card {
+  flex: 0 0 auto;
+  border-radius: 8px;
+  background: var(--spa-surface);
+  border: 1.5px solid var(--spa-border);
+  box-shadow: var(--spa-shadow-card);
+  overflow: hidden;
+}
+
+.spa-rec-detail-head {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.spa-rec-detail-chev {
+  font-size: 11px;
+  color: var(--spa-muted);
+  flex: 0 0 auto;
+  transition: transform 0.15s ease;
+}
+
+.spa-rec-detail-card.is-open .spa-rec-detail-chev {
+  transform: rotate(180deg);
+  color: var(--spa-gold);
+}
+
+.spa-rec-detail-body {
+  padding: 7px 9px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  border-top: 1px dashed var(--spa-river-border);
+  background: var(--spa-surface-2);
+}
+
+.spa-rec-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.spa-rec-kpi-grid.is-3col {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.spa-rec-kpi-box {
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-river-border);
+  border-radius: 6px;
+  padding: 5px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  text-align: center;
+}
+
+.spa-rec-kpi-k {
+  font-size: 9.5px;
+  color: var(--spa-muted);
+  white-space: nowrap;
+}
+
+.spa-rec-kpi-v {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--spa-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spa-rec-kpi-v.is-gold {
+  color: var(--spa-gold);
+}
+
+.spa-rec-sub-table {
+  border-radius: 6px;
+  border: 1px solid var(--spa-river-border);
+  background: var(--spa-surface);
+  overflow: hidden;
+}
+
+.spa-rec-sub-table.is-compact {
+  margin: 0 0 6px;
+}
+
+.spa-rec-sub-tr {
+  display: grid;
+  grid-template-columns: 52px repeat(3, minmax(0, 1fr));
+  align-items: center;
+  padding: 4.5px 7px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  border-bottom: 1px dashed var(--spa-river-border);
+  gap: 4px;
+}
+
+.spa-rec-sub-tr:last-child {
+  border-bottom: none;
+}
+
+.spa-rec-sub-tr.is-th {
+  background: var(--spa-dock-bg);
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--spa-muted);
+  border-bottom: 1px solid var(--spa-border);
+  padding: 4px 7px;
+}
+
+.spa-rec-sub-tr span:not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.spa-rec-sub-tr .c-name {
+  font-weight: 800;
+  color: var(--spa-text);
+  white-space: nowrap;
+}
+
+.spa-rec-sub-tr .c-gold {
+  font-weight: 800;
+  color: var(--spa-gold);
+}
+
+.spa-rec-sub-tr .c-muted {
+  color: var(--spa-muted);
 }
 
 .spa-rec-game-row {
