@@ -689,7 +689,7 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
   assert.ok(!footerOn.includes('我的战绩馆'));
   assert.match(footerOn, /class="spa-pill spa-pill-ready">含全服榜<\/span>/);
   assert.match(footerOn, /6小时24分/);
-  assert.match(footerOn, /1 大胡/);
+  assert.ok(!footerOn.includes('大胡'));
 
   const footerOff = renderLobbyRecordsFooter({ records: rec, leaderboardEnabled: false, iconSvg });
   assert.match(footerOff, /data-shell-act="open-records"/);

@@ -1387,7 +1387,6 @@ export function renderLobbyRecordsFooter({
   const esc = typeof escapeHtml === 'function' ? escapeHtml : DEFAULT_ESCAPE;
   const icon = typeof iconSvg === 'function' ? iconSvg : DEFAULT_ICON;
   const durationText = formatDuration(rec.totalPlayMs);
-  const highlightsCount = rec.highlights.length;
   const showGlobal = Boolean(leaderboardEnabled);
 
   return `
@@ -1399,8 +1398,6 @@ export function renderLobbyRecordsFooter({
       </span>
       <span class="spa-lobby-records-meta">
         <span>${esc(durationText)}</span>
-        <span aria-hidden="true">·</span>
-        <span>${highlightsCount} 大胡</span>
         <span class="spa-lobby-records-chev" aria-hidden="true">${CHEVRON_RIGHT_SVG}</span>
       </span>
     </button>
