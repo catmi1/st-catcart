@@ -639,7 +639,7 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
   ]) {
     assert.ok(!htmlDisabled.includes(forbidden), `disabled mode leaked "${forbidden}"`);
   }
-  assert.match(htmlDisabled, /我的战绩馆/);
+  assert.match(htmlDisabled, /<strong class="spa-rec-title">战绩馆<\/strong>/);
   assert.match(htmlDisabled, /spa-mj-tile-svg/);
   assert.match(htmlDisabled, /6小时24分/);
 
@@ -682,17 +682,18 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
   assert.ok(htmlSparsePlayer.includes('43 胜'), 'mahjong shows wins instead of 最高 0 分');
   assert.ok(!htmlSparsePlayer.includes('最快 --') && !htmlSparsePlayer.includes('最高 0 筹码'), 'no broken undefined fallbacks');
 
-  // Lobby footer: enabled vs disabled
+  // Lobby top records strip: enabled vs disabled
   const footerOn = renderLobbyRecordsFooter({ records: rec, leaderboardEnabled: true, iconSvg });
   assert.match(footerOn, /data-shell-act="open-records"/);
-  assert.match(footerOn, /我的战绩馆/);
-  assert.match(footerOn, /含全服榜/);
+  assert.match(footerOn, /<span class="spa-lobby-records-title">战绩馆<\/span>/);
+  assert.ok(!footerOn.includes('我的战绩馆'));
+  assert.match(footerOn, /class="spa-pill spa-pill-ready">含全服榜<\/span>/);
   assert.match(footerOn, /6小时24分/);
-  assert.match(footerOn, /1 大胡/);
+  assert.ok(!footerOn.includes('大胡'));
 
   const footerOff = renderLobbyRecordsFooter({ records: rec, leaderboardEnabled: false, iconSvg });
   assert.match(footerOff, /data-shell-act="open-records"/);
-  assert.match(footerOff, /我的战绩馆/);
+  assert.match(footerOff, /<span class="spa-lobby-records-title">战绩馆<\/span>/);
   assert.ok(!footerOff.includes('含全服榜'));
   assert.ok(!footerOff.includes('全服'));
 });

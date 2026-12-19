@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.12.0';
+export const APP_VERSION = '0.12.0.3';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -1331,7 +1331,7 @@ export function mount(host) {
     iconSvg,
     escapeHtml,
     showToast,
-    renderFooter: () =>
+    renderHeader: () =>
       renderLobbyRecordsFooter({
         records: getMergedRecords(),
         leaderboardEnabled: isLeaderboardEnabled(),
