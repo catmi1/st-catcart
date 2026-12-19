@@ -103,6 +103,10 @@ export const sudokuGame = {
     let resetArmed = false;
     let difficultyArmed = null;
     let armTimeout = null;
+    let runSeq = 0;
+    const reportedWinKeys = new Set();
+    const currentWinKey = () => `${state.seed}:${state.difficulty || 'medium'}:${runSeq}`;
+    if (state.status === 'won') reportedWinKeys.add(currentWinKey());
 
     const root = document.createElement('div');
     root.className = 'spa-sd-host';
@@ -231,20 +235,26 @@ export const sudokuGame = {
         case 'HINT_APPLIED':
           playSound('sd_hint');
           break;
-        case 'WON':
+        case 'WON': {
           playSound('sd_win');
-          ctx.onGameEvent?.({
-            type: 'game_result',
-            gameId: 'sudoku',
-            subId: state.difficulty || 'medium',
-            won: true,
-            perfect: (Number(state.mistakes) || 0) === 0,
-            timeSec: Math.max(1, Math.floor((Number(state.elapsedMs) || 0) / 1000)),
-            bestLabel: (Number(state.hints) || 0) === 0 ? '0 提示通关' : `${Number(state.hints)} 次提示`,
-          });
+          const key = currentWinKey();
+          if (!reportedWinKeys.has(key)) {
+            reportedWinKeys.add(key);
+            ctx.onGameEvent?.({
+              type: 'game_result',
+              gameId: 'sudoku',
+              subId: state.difficulty || 'medium',
+              won: true,
+              perfect: !state.hadMistake && (Number(state.mistakes) || 0) === 0,
+              timeSec: Math.max(1, Math.floor((Number(state.elapsedMs) || 0) / 1000)),
+              bestLabel: (Number(state.hints) || 0) === 0 ? '0 提示通关' : `${Number(state.hints)} 次提示`,
+            });
+          }
           break;
+        }
         case 'GAME_RESET':
         case 'DIFFICULTY_SET':
+          runSeq += 1;
           playSound('tap');
           break;
         case 'UNDONE':

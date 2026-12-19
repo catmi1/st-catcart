@@ -13,6 +13,7 @@ const {
   TOTAL_TILES,
   createFullDeck,
   shuffleDeck,
+  createSeededRng,
   tilesFromCodes,
 } = await import(new URL(`../tiles.js${query}`, import.meta.url).href);
 const {
@@ -251,6 +252,22 @@ const TUTORIAL = {
   ],
 };
 
+function shuffleRiichiDeckWithRed(seed, redEnabled = true) {
+  const base = createFullDeck();
+  const cards = base.map((tile, idx) => ({
+    tile,
+    red: Boolean(redEnabled) && RED_FIVE_TILES.includes(tile) && idx % 4 === 0,
+  }));
+  const rng = createSeededRng(seed);
+  for (let i = cards.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = cards[i];
+    cards[i] = cards[j];
+    cards[j] = tmp;
+  }
+  return cards;
+}
+
 export const preset = {
   id: 'riichi',
   name: '日本麻将',
@@ -267,6 +284,7 @@ export const preset = {
     withHonors: true,
     createDeck: () => createFullDeck(),
     shuffle: (seed) => shuffleDeck(seed),
+    shuffleWithRed: (seed, redEnabled = true) => shuffleRiichiDeckWithRed(seed, redEnabled),
   },
   claims: { chi: true, pong: true, mingGang: true, robGang: true },
   claimActions: { chi: true, pong: true, ming_gang: true, rob_gang: true },

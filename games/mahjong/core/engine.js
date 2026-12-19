@@ -337,7 +337,12 @@ function dealRound({
   const normalizedPresetOptions = normalizePresetOptions(presetId, presetOptions ?? variant);
   const roundSeed = ((Number(seed) >>> 0) + Math.imul(roundNo, 2654435761)) >>> 0;
   const isRiichiPreset = preset.id === 'riichi';
-  const wall = preset.deck.shuffle(roundSeed);
+  const redEnabled = normalizedPresetOptions?.redFives !== false;
+  const physicalDeck = isRiichiPreset && typeof preset.deck.shuffleWithRed === 'function'
+    ? preset.deck.shuffleWithRed(roundSeed, redEnabled)
+    : null;
+  const wall = physicalDeck ? physicalDeck.map((c) => c.tile) : preset.deck.shuffle(roundSeed);
+  const redWallFlags = physicalDeck ? physicalDeck.map((c) => Boolean(c.red)) : null;
   const hands = [[], [], [], []];
   const flowers = emptyFlowers();
   let redFives = null;
@@ -347,30 +352,46 @@ function dealRound({
   let dealerDrawnIsRed = false;
 
   if (isRiichiPreset) {
-    redFives = riichiCore.createRedFives(normalizedPresetOptions?.redFives !== false);
+    redFives = riichiCore.createRedFives(redEnabled);
     for (let r = 0; r < 13; r += 1) {
       for (let s = 0; s < 4; s += 1) {
         const tile = wall.pop();
+        const isRed = redWallFlags ? Boolean(redWallFlags.pop()) : false;
         hands[s].push(tile);
-        riichiCore.moveRed(redFives.wall, redFives.hands[s], tile);
+        if (redWallFlags) {
+          if (isRed) riichiCore.moveRed(redFives.wall, redFives.hands[s], tile);
+        } else {
+          riichiCore.moveRed(redFives.wall, redFives.hands[s], tile);
+        }
       }
     }
     const dealerTile = wall.pop();
+    const dealerIsRed = redWallFlags ? Boolean(redWallFlags.pop()) : Boolean(redFives?.wall?.[dealerTile]);
     // Red token in the wall belongs to this exact physical tile (one red per id).
     dealerDrawn = dealerTile;
-    dealerDrawnIsRed = Boolean(redFives?.wall?.[dealerTile]);
+    dealerDrawnIsRed = dealerIsRed;
     hands[dealer].push(dealerTile);
-    riichiCore.moveRed(redFives.wall, redFives.hands[dealer], dealerTile);
+    if (dealerIsRed) riichiCore.moveRed(redFives.wall, redFives.hands[dealer], dealerTile);
     // The 14-tile dead wall lives at the far end of the shuffled wall: five
     // dora indicators, five ura indicators, four rinshan replacement tiles.
     const deadTiles = [];
-    for (let i = 0; i < riichiCore.RIICHI_DEAD_WALL_SIZE; i += 1) deadTiles.push(wall.pop());
-    for (const tile of deadTiles) riichiCore.moveRed(redFives.wall, redFives.deadWall, tile);
+    const deadRedFlags = [];
+    for (let i = 0; i < riichiCore.RIICHI_DEAD_WALL_SIZE; i += 1) {
+      const deadTile = wall.pop();
+      const deadRed = redWallFlags ? Boolean(redWallFlags.pop()) : Boolean(redFives?.wall?.[deadTile]);
+      deadTiles.push(deadTile);
+      deadRedFlags.push(deadRed);
+      if (deadRed) riichiCore.moveRed(redFives.wall, redFives.deadWall, deadTile);
+    }
     deadWall = {
       dora: deadTiles.slice(0, riichiCore.RIICHI_DORA_SLOTS),
       ura: deadTiles.slice(riichiCore.RIICHI_DORA_SLOTS, riichiCore.RIICHI_DORA_SLOTS + riichiCore.RIICHI_URA_SLOTS),
       rinshan: deadTiles.slice(riichiCore.RIICHI_DORA_SLOTS + riichiCore.RIICHI_URA_SLOTS),
     };
+    if (redWallFlags) {
+      redFives.wallFlags = redWallFlags;
+      redFives.rinshanFlags = deadRedFlags.slice(riichiCore.RIICHI_DORA_SLOTS + riichiCore.RIICHI_URA_SLOTS);
+    }
     // The dealer's opening 14th tile is part of the 70-tile live-wall reserve.
     liveWallStart = wall.length + 1;
   } else {
@@ -433,7 +454,10 @@ function dealRound({
     roundNo,
     dealer,
     scores: scores.slice(),
-    stats: { ...stats },
+    stats: {
+      ...stats,
+      playerSelfDraws: Number.isInteger(stats.playerSelfDraws) ? stats.playerSelfDraws : 0,
+    },
     settings: { ...settings },
     phase: preset.id === 'sichuan' ? 'awaiting_dingque' : 'playing', // playing | awaiting_reaction | awaiting_dingque | round_over
     wall,
@@ -490,7 +514,7 @@ export function createInitialMahjongState({
   dealer = 0,
   scores = null,
   roundNo = 1,
-  stats = { played: 0, playerWins: 0, selfDraws: 0, multiWins: 0, draws: 0 },
+  stats = { played: 0, playerWins: 0, selfDraws: 0, playerSelfDraws: 0, multiWins: 0, draws: 0 },
   settings = { aiSpeed: 'normal', showTenpaiHint: true },
   presetId = DEFAULT_PRESET_ID,
   presetOptions = null,
@@ -794,12 +818,20 @@ function enterRiichiDraw(state, seat, events, { afterGang = false } = {}) {
   if (afterGang && state.deadWall.rinshan.length > 0) {
     tile = state.deadWall.rinshan.pop();
     fromRinshan = true;
-    drawnRed = Boolean(state.redFives?.deadWall?.[tile]);
-    riichiCore.moveRed(state.redFives.deadWall, state.redFives.hands[seat], tile);
+    if (Array.isArray(state.redFives?.rinshanFlags) && state.redFives.rinshanFlags.length > state.deadWall.rinshan.length) {
+      drawnRed = Boolean(state.redFives.rinshanFlags.pop()) && Boolean(state.redFives?.deadWall?.[tile]);
+    } else {
+      drawnRed = Boolean(state.redFives?.deadWall?.[tile]);
+    }
+    if (drawnRed) riichiCore.moveRed(state.redFives.deadWall, state.redFives.hands[seat], tile);
   } else if (state.wall.length > 0) {
     tile = state.wall.pop();
-    drawnRed = Boolean(state.redFives?.wall?.[tile]);
-    riichiCore.moveRed(state.redFives.wall, state.redFives.hands[seat], tile);
+    if (Array.isArray(state.redFives?.wallFlags) && state.redFives.wallFlags.length > state.wall.length) {
+      drawnRed = Boolean(state.redFives.wallFlags.pop()) && Boolean(state.redFives?.wall?.[tile]);
+    } else {
+      drawnRed = Boolean(state.redFives?.wall?.[tile]);
+    }
+    if (drawnRed) riichiCore.moveRed(state.redFives.wall, state.redFives.hands[seat], tile);
   }
   if (tile === null || tile === undefined) {
     settleDrawRound(state, events);
@@ -1227,6 +1259,7 @@ function settleSichuanSelfDrawWin(state, winnerSeat, events) {
   clearDrawnTile(state);
   state.wonSeats[winnerSeat] = true;
   state.stats.selfDraws += 1;
+  if (winnerSeat === 0) state.stats.playerSelfDraws = (state.stats.playerSelfDraws || 0) + 1;
 
   const record = {
     type: 'self_draw',
@@ -1431,7 +1464,10 @@ function settleRiichiSelfDrawWin(state, winnerSeat, events) {
   state.pendingRiichi = null;
   state.stats.played += 1;
   state.stats.selfDraws += 1;
-  if (winnerSeat === 0) state.stats.playerWins += 1;
+  if (winnerSeat === 0) {
+    state.stats.playerWins += 1;
+    state.stats.playerSelfDraws = (state.stats.playerSelfDraws || 0) + 1;
+  }
   const nextDealer = winnerSeat === state.dealer ? state.dealer : nextSeat(state.dealer);
   state.lastSettlement = {
     kind: 'self_draw',
@@ -1710,7 +1746,10 @@ function settleSelfDrawWin(state, winnerSeat, events) {
   state.pendingReaction = null;
   state.stats.played += 1;
   state.stats.selfDraws += 1;
-  if (winnerSeat === 0) state.stats.playerWins += 1;
+  if (winnerSeat === 0) {
+    state.stats.playerWins += 1;
+    state.stats.playerSelfDraws = (state.stats.playerSelfDraws || 0) + 1;
+  }
 
   state.lastSettlement = {
     kind: 'self_draw',
@@ -2944,6 +2983,30 @@ function validateRiichiStateFields(raw) {
     if (!Array.isArray(raw.redFives[key]) || raw.redFives[key].length !== 4) return false;
     if (!raw.redFives[key].every(isPlainObj)) return false;
   }
+  if (raw.redFives.wallFlags !== undefined) {
+    if (!Array.isArray(raw.redFives.wallFlags) || raw.redFives.wallFlags.length !== raw.wall.length) return false;
+    if (!raw.redFives.wallFlags.every((v) => typeof v === 'boolean')) return false;
+    for (const tile of riichiCore.RED_FIVE_TILES) {
+      let flagged = 0;
+      for (let i = 0; i < raw.wall.length; i += 1) {
+        if (raw.redFives.wallFlags[i] && !riichiCore.RED_FIVE_TILES.includes(raw.wall[i])) return false;
+        if (raw.redFives.wallFlags[i] && raw.wall[i] === tile) flagged += 1;
+      }
+      if (flagged !== (raw.redFives.wall[tile] || 0)) return false;
+    }
+  }
+  if (raw.redFives.rinshanFlags !== undefined) {
+    if (!Array.isArray(raw.redFives.rinshanFlags) || raw.redFives.rinshanFlags.length !== raw.deadWall.rinshan.length) return false;
+    if (!raw.redFives.rinshanFlags.every((v) => typeof v === 'boolean')) return false;
+    for (const tile of riichiCore.RED_FIVE_TILES) {
+      let flagged = 0;
+      for (let i = 0; i < raw.deadWall.rinshan.length; i += 1) {
+        if (raw.redFives.rinshanFlags[i] && !riichiCore.RED_FIVE_TILES.includes(raw.deadWall.rinshan[i])) return false;
+        if (raw.redFives.rinshanFlags[i] && raw.deadWall.rinshan[i] === tile) flagged += 1;
+      }
+      if (flagged > (raw.redFives.deadWall[tile] || 0)) return false;
+    }
+  }
   try {
     riichiCore.assertRedFiveConservation(raw);
   } catch (_) {
@@ -3071,6 +3134,12 @@ function validateRoundState(raw) {
   if (!isPlainObj(raw.stats)) return false;
   for (const k of ['played', 'playerWins', 'selfDraws', 'multiWins', 'draws']) {
     if (!Number.isInteger(raw.stats[k]) || raw.stats[k] < 0) return false;
+  }
+  if (
+    raw.stats.playerSelfDraws !== undefined &&
+    (!Number.isInteger(raw.stats.playerSelfDraws) || raw.stats.playerSelfDraws < 0)
+  ) {
+    return false;
   }
   if (!isPlainObj(raw.settings)) return false;
   if (!['fast', 'normal', 'slow'].includes(raw.settings.aiSpeed)) return false;

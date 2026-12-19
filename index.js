@@ -103,14 +103,16 @@ async function mountVersion(bust) {
     import(new URL(`./shell/app.js${suffix}`, baseUrl).href),
   ]);
 
-  const { GAME_CATALOG, getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
+  const { GAME_CATALOG, degradedGames = [], getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.11.0';
+  let manifestVersion = appMod.APP_VERSION || '0.12.0';
+  let manifestChannel = 'main';
   try {
     const resp = await fetch(new URL(`./manifest.json${suffix}`, baseUrl).href, { cache: 'no-store' });
     if (resp.ok) {
       const m = await resp.json();
       if (m?.version) manifestVersion = String(m.version);
+      if (m?.channel === 'beta') manifestChannel = 'beta';
     }
   } catch (_) {}
 
@@ -136,10 +138,12 @@ async function mountVersion(bust) {
     createStorageManager: storageMod.createStorageManager,
     createSoundEngine: soundMod.createSoundEngine,
     GAME_CATALOG,
+    degradedGames,
     getGameEntry,
     folderName,
     baseUrl: baseUrl.href,
     localVersion: manifestVersion,
+    updateChannel: manifestChannel,
     hotReload: async () => {
       if (reloadBusy) return false;
       reloadBusy = true;

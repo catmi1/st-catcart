@@ -1256,3 +1256,56 @@ test('game module metadata is stable and export surface is complete', () => {
   assert.equal(typeof sudokuGame.mount, 'function');
   assert.equal(renderMarkup({ ...createInitialSudokuState({ seed: 1 }) }).includes('spa-sd'), true);
 });
+
+test('#09/#10: sudoku blocks duplicate win after undo and keeps hadMistake across undo & reload', () => {
+  const env = createFakeDomEnv();
+  try {
+    const { state: start, blank } = almostWonState({ seed: 88, difficulty: 'easy' });
+    const wrongDigit = start.solution[blank] === 9 ? 1 : start.solution[blank] + 1;
+    let stored = clone(start);
+    const events = [];
+    const makeCtx = () => ({
+      container: env.container,
+      storage: {
+        getGameData: () => clone(stored),
+        setGameData: (_id, d) => { stored = clone(d); },
+      },
+      scheduler: { schedule() { return 1; }, cancel() {} },
+      sound: { play() {} },
+      toast() {},
+      getPrefs: () => ({}),
+      onGameEvent: (ev) => events.push(ev),
+    });
+
+    // Make a mistake, undo it (mistakes returns to 0), then reload
+    const inst1 = sudokuGame.mount(makeCtx());
+    inst1.__test.select(blank);
+    inst1.__test.place(wrongDigit);
+    assert.equal(inst1.__test.getState().mistakes, 1);
+    assert.equal(inst1.__test.getState().hadMistake, true);
+    inst1.__test.undo();
+    assert.equal(inst1.__test.getState().mistakes, 0);
+    assert.equal(inst1.__test.getState().hadMistake, true);
+    inst1.unmount();
+
+    // Reload from saved state and complete the puzzle -> perfect MUST be false
+    assert.equal(isValidSudokuState(stored), true);
+    const inst2 = sudokuGame.mount(makeCtx());
+    inst2.__test.select(blank);
+    inst2.__test.place(start.solution[blank]);
+    assert.equal(inst2.__test.getState().status, 'won');
+    assert.equal(events.length, 1);
+    assert.equal(events[0].perfect, false);
+
+    // #09: Undo after win and win again must NOT emit duplicate win event
+    inst2.__test.undo();
+    assert.equal(inst2.__test.getState().status, 'playing');
+    inst2.__test.select(blank);
+    inst2.__test.place(start.solution[blank]);
+    assert.equal(inst2.__test.getState().status, 'won');
+    assert.equal(events.length, 1);
+    inst2.unmount();
+  } finally {
+    env.restore();
+  }
+});

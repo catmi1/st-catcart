@@ -2050,3 +2050,59 @@ test('controller soft command boundaries and JSON-only persistence', () => {
     env.restore();
   }
 });
+
+test('#09/#10: watersort blocks duplicate win after undo and keeps usedUndo across reload', () => {
+  const env = createFakeDomEnv();
+  try {
+    // Almost-solved board: level 1 expects 3 colors + 2 empty = 5 bottles
+    const almostSolved = makeState({
+      level: 1,
+      seed: 314,
+      bottles: [
+        [1, 1, 1],
+        [1],
+        [2, 2, 2, 2],
+        [3, 3, 3, 3],
+        [],
+      ],
+    });
+    let stored = clone(almostSolved);
+    const events = [];
+    const makeCtx = () => ({
+      container: env.container,
+      storage: {
+        getGameData: () => clone(stored),
+        setGameData: (_id, d) => { stored = clone(d); },
+      },
+      sound: { play() {} },
+      toast() {},
+      getPrefs: () => ({}),
+      onGameEvent: (ev) => events.push(ev),
+    });
+
+    // Pour 1->4 (non-winning move into empty bottle), undo, then reload
+    const inst1 = watersortGame.mount(makeCtx());
+    inst1.__test.dispatch({ type: 'POUR', from: 1, to: 4 });
+    inst1.__test.dispatch({ type: 'UNDO' });
+    assert.equal(inst1.__test.getState().usedUndo, true);
+    inst1.unmount();
+
+    // Reload from saved state and complete the level -> perfect MUST be false
+    assert.equal(isValidWatersortState(stored), true);
+    const inst2 = watersortGame.mount(makeCtx());
+    inst2.__test.dispatch({ type: 'POUR', from: 1, to: 0 });
+    assert.equal(inst2.__test.getState().status, 'won');
+    assert.equal(events.length, 1);
+    assert.equal(events[0].perfect, false);
+
+    // #09: Undo after win and re-win must NOT emit duplicate win event
+    inst2.__test.dispatch({ type: 'UNDO' });
+    assert.equal(inst2.__test.getState().status, 'playing');
+    inst2.__test.dispatch({ type: 'POUR', from: 1, to: 0 });
+    assert.equal(inst2.__test.getState().status, 'won');
+    assert.equal(events.length, 1);
+    inst2.unmount();
+  } finally {
+    env.restore();
+  }
+});

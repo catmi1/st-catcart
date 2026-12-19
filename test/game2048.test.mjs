@@ -1720,3 +1720,57 @@ test('controller renders spawn/merge animation hooks and floating score delta', 
     env.restore();
   }
 });
+
+test('#09: 2048 undo after reaching 2048 and re-merging does not double-report win to onGameEvent', () => {
+  const env = createFakeDomEnv();
+  try {
+    const events = [];
+    let stored = customState(boardWith({ 0: 1024, 1: 1024, 2: 2 }), { seed: 777 });
+    const inst = game2048.mount({
+      container: env.container,
+      storage: {
+        getGameData: () => clone(stored),
+        setGameData: (_id, data) => { stored = clone(data); },
+      },
+      scheduler: { schedule() { return 1; }, cancel() {} },
+      sound: { play() {} },
+      toast() {},
+      getPrefs: () => ({}),
+      onGameEvent: (ev) => events.push(ev),
+    });
+    inst.__test.dispatch({ type: 'MOVE', direction: 'left' });
+    assert.equal(events.filter((e) => e.won === true).length, 1);
+
+    inst.__test.dispatch({ type: 'UNDO' });
+    // Even after undo, re-making 2048 in the same game must not emit a duplicate win
+    const retryBoard = boardWith({ 0: 1024, 1: 1024, 2: 2 });
+    const s = inst.__test.getState();
+    s.board = retryBoard;
+    inst.__test.dispatch({ type: 'MOVE', direction: 'left' });
+    assert.equal(events.filter((e) => e.won === true).length, 1);
+
+    // Starting a new game generates a fresh key so winning again reports normally
+    inst.__test.dispatch({ type: 'NEW_GAME', seed: 778 });
+    assert.equal(inst.__test.getState().won, false);
+    inst.unmount();
+
+    stored = customState(boardWith({ 0: 1024, 1: 1024, 2: 2 }), { seed: 778 });
+    const inst2 = game2048.mount({
+      container: env.container,
+      storage: {
+        getGameData: () => clone(stored),
+        setGameData: (_id, data) => { stored = clone(data); },
+      },
+      scheduler: { schedule() { return 1; }, cancel() {} },
+      sound: { play() {} },
+      toast() {},
+      getPrefs: () => ({}),
+      onGameEvent: (ev) => events.push(ev),
+    });
+    inst2.__test.dispatch({ type: 'MOVE', direction: 'left' });
+    assert.equal(events.filter((e) => e.won === true).length, 2);
+    inst2.unmount();
+  } finally {
+    env.restore();
+  }
+});

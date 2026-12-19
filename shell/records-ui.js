@@ -6,7 +6,10 @@
  * `leaderboardEnabled` is false.
  */
 
-import { MAX_HIGHLIGHTS, formatDuration, formatSeconds, normalizeRecords } from './records.js';
+const shellQuery = new URL(import.meta.url).search;
+const { MAX_HIGHLIGHTS, formatDuration, formatSeconds, normalizeRecords } = await import(
+  new URL(`./records.js${shellQuery}`, import.meta.url).href
+);
 
 export const LEADERBOARD_GAME_FILTERS = Object.freeze([
   Object.freeze({
@@ -184,10 +187,29 @@ function hasNum(v) {
   return v !== null && v !== undefined && Number.isFinite(Number(v));
 }
 
+function resolveWatersortCleared(entry) {
+  if (!entry) return 0;
+  if (hasNum(entry.clearedLevels) && Number(entry.clearedLevels) > 0) {
+    return Number(entry.clearedLevels);
+  }
+  if (hasNum(entry.wins) && Number(entry.wins) > 0) {
+    return Number(entry.wins);
+  }
+  if (hasNum(entry.bestLevel) && Number(entry.bestLevel) > 1) {
+    return Number(entry.bestLevel) - 1;
+  }
+  return 0;
+}
+
 function formatGameBestSummary(gameId, entry) {
   if (!entry) return '暂无纪录';
   if (gameId === 'watersort') {
-    if (hasNum(entry.bestLevel) && Number(entry.bestLevel) > 0) return `最高第 ${Number(entry.bestLevel)} 关`;
+    const cleared = resolveWatersortCleared(entry);
+    if (cleared > 0) return `已通 ${cleared} 关`;
+    if ((hasNum(entry.played) && Number(entry.played) > 0) || (hasNum(entry.playMs) && Number(entry.playMs) > 0)) {
+      return `已玩 ${Number(entry.played) || 1} 局`;
+    }
+    return '暂无纪录';
   }
   if (gameId === 'blackjack') {
     if (hasNum(entry.bestStreak) && Number(entry.bestStreak) > 0) return `最长 ${Number(entry.bestStreak)} 连胜`;
@@ -203,11 +225,20 @@ function formatGameBestSummary(gameId, entry) {
     if (hasNum(entry.bestTimeSec)) return `最快 ${formatSeconds(entry.bestTimeSec)}`;
   }
   if (gameId === 'minesweeper' || gameId === 'sudoku') {
+    const meta = LEADERBOARD_GAME_FILTERS.find((g) => g.id === gameId);
+    if (meta?.subs && entry.subs && typeof entry.subs === 'object') {
+      let bestSub = null;
+      for (const sm of meta.subs) {
+        const sub = entry.subs[sm.id];
+        if (sub && hasNum(sub.bestTimeSec)) {
+          const sec = Number(sub.bestTimeSec);
+          if (!bestSub || sec < bestSub.sec) bestSub = { label: sm.label, sec };
+        }
+      }
+      if (bestSub) return `${bestSub.label} ${formatSeconds(bestSub.sec)}`;
+    }
     if (hasNum(entry.bestTimeSec)) {
-      const slowPart = hasNum(entry.slowestTimeSec) && Number(entry.slowestTimeSec) > Number(entry.bestTimeSec)
-        ? ` · 最慢 ${formatSeconds(entry.slowestTimeSec)}`
-        : '';
-      return `最快 ${formatSeconds(entry.bestTimeSec)}${slowPart}`;
+      return `最快 ${formatSeconds(entry.bestTimeSec)}`;
     }
   }
   if (hasNum(entry.bestScore) && Number(entry.bestScore) > 0) return `最高 ${Number(entry.bestScore)} 分`;
@@ -224,8 +255,18 @@ function formatGameBestSummary(gameId, entry) {
 
 function renderHighlightTilesHtml(highlight, renderTileSvg, escapeHtml) {
   const melds = Array.isArray(highlight.melds) ? highlight.melds : [];
-  const handTiles = Array.isArray(highlight.handTiles) ? highlight.handTiles : [];
+  const rawHandTiles = Array.isArray(highlight.handTiles) ? highlight.handTiles : [];
   const winTile = highlight.winTile !== null && highlight.winTile !== undefined ? highlight.winTile : null;
+
+  let handTiles = rawHandTiles;
+  const logicalTotal = rawHandTiles.length + melds.length * 3;
+  if (winTile !== null && (rawHandTiles.length >= 14 || logicalTotal >= 14)) {
+    const idx = rawHandTiles.lastIndexOf(winTile);
+    if (idx >= 0) {
+      handTiles = rawHandTiles.slice();
+      handTiles.splice(idx, 1);
+    }
+  }
 
   const meldsHtml = melds
     .map((m) => {
@@ -340,17 +381,28 @@ function buildSubTableData(gameId, stat, highlights = []) {
   if (gameId === 'mahjong') {
     for (const sm of filterMeta.subs) {
       const sub = subsObj[sm.id];
-      const presetHls = hlList.filter((h) => inferHlPresetId(h) === sm.id);
+      const presetHls = hlList
+        .filter((h) => inferHlPresetId(h) === sm.id)
+        .sort((a, b) => (Number(b.fanTotal) || 0) - (Number(a.fanTotal) || 0) || (Number(b.scoreDelta) || 0) - (Number(a.scoreDelta) || 0));
       const bestHl = presetHls[0] || null;
       const w = Number(sub?.wins) || 0;
       const pl = Number(sub?.played) || 0;
-      const bestFan = Math.max(Number(sub?.bestFan) || 0, Number(bestHl?.fanTotal) || 0);
-      const bestSc = Math.max(Number(sub?.bestScore) || 0, Number(bestHl?.scoreDelta) || 0);
-      if (w === 0 && pl === 0 && bestFan === 0 && bestSc === 0) continue;
+      const subFan = Number(sub?.bestFan) || 0;
+      const hlFan = Number(bestHl?.fanTotal) || 0;
+      const hlSc = Number(bestHl?.scoreDelta) || 0;
+      const subSc = Number(sub?.bestScore) || 0;
+      if (w === 0 && pl === 0 && subFan === 0 && hlFan === 0 && subSc === 0 && hlSc === 0) continue;
       let peak = '--';
-      if (bestFan > 0 && bestSc > 0) peak = `${bestFan}番 +${bestSc}`;
-      else if (bestFan > 0) peak = `${bestFan}番`;
-      else if (bestSc > 0) peak = `+${bestSc}分`;
+      if (bestHl && hlFan >= subFan && (hlFan > 0 || hlSc > 0)) {
+        if (hlFan > 0 && hlSc > 0) peak = `${hlFan}番 +${hlSc}`;
+        else if (hlFan > 0) peak = `${hlFan}番`;
+        else peak = `+${hlSc}分`;
+      } else if (subFan > 0) {
+        const pairedSc = Number(sub?.bestFanScore) || 0;
+        peak = pairedSc > 0 ? `${subFan}番 +${pairedSc}` : `${subFan}番`;
+      } else if (subSc > 0) {
+        peak = `+${subSc}分`;
+      }
       rows.push([sm.label, `${w} / ${pl}`, formatPct(w, pl), peak]);
     }
     return rows.length ? { headers: ['玩法', '胡 / 局', '胡牌率', '最高单局'], rows, goldCol: 3 } : null;
@@ -463,7 +515,7 @@ function renderSubTableHtml(tableData, escapeHtml, extraClass = '') {
       return `<div class="spa-rec-sub-tr">${tds}</div>`;
     })
     .join('');
-  return `<div class="${cls}">${headHtml}${bodyHtml}</div>`;
+  return `<div class="spa-rec-sub-table-wrap"><div class="${cls}">${headHtml}${bodyHtml}</div></div>`;
 }
 
 function buildGameKpiItems(gameId, stat, highlights = []) {
@@ -547,8 +599,9 @@ function buildGameKpiItems(gameId, stat, highlights = []) {
     ];
   }
   if (gameId === 'watersort') {
+    const cleared = resolveWatersortCleared(s);
     return [
-      { k: '最高关卡', v: hasNum(s.bestLevel) && Number(s.bestLevel) > 0 ? `第 ${Number(s.bestLevel)} 关` : '--', gold: Number(s.bestLevel) > 0 },
+      { k: '已通关卡', v: cleared > 0 ? `已通 ${cleared} 关` : '--', gold: cleared > 0 },
       { k: '累计过关', v: `${wins} 关` },
       { k: '0撤回过关', v: `${Number(s.perfectWins) || 0} 关` },
     ];
@@ -726,10 +779,11 @@ function renderMineTab({ rec, uiState = {}, showGlobal, catalogMap, catalogList,
   `;
 }
 
-function renderPlayerAvatarHtml(player, { size = 30, renderBadge, escapeHtml }) {
+function renderPlayerAvatarHtml(player, { size = 30, boardsData = null, renderBadge, escapeHtml }) {
+  const rawCustom = player?.customAvatar || boardsData?.avatars?.[player?.playerId] || '';
   const custom =
-    typeof player?.customAvatar === 'string' && player.customAvatar.startsWith('data:image/')
-      ? player.customAvatar
+    typeof rawCustom === 'string' && rawCustom.startsWith('data:image/')
+      ? rawCustom
       : '';
   if (custom) {
     return `<span class="spa-rec-custom-av" style="width:${size}px;height:${size}px;"><img src="${escapeHtml(custom)}" alt="" /></span>`;
@@ -848,7 +902,7 @@ function formatBoardMetricValue(filterMeta, entry) {
     return formatSeconds(val);
   }
   if (filterMeta.metric === 'level') {
-    return `第 ${Number(val) || 1} 关`;
+    return `已通 ${Number(val) || 0} 关`;
   }
   if (filterMeta.metric === 'chips') {
     return `${Number(val) || 0} 筹码`;
@@ -917,7 +971,7 @@ function renderRanksTab({ rec, uiState, boardsData, renderBadge, renderTileSvg, 
             <div class="spa-rec-rank-card-wrap ${isMe ? 'is-me' : ''}" data-player-id="${escapeHtml(entry.playerId || '')}">
               <div class="spa-rec-rank-top">
                 <span class="spa-rec-rank-num${rankTier}">${rank}</span>
-                ${renderPlayerAvatarHtml(entry, { size: 30, renderBadge, escapeHtml })}
+                ${renderPlayerAvatarHtml(entry, { size: 30, boardsData, renderBadge, escapeHtml })}
                 <div class="spa-rec-rank-info">
                   <div class="spa-rec-rank-name">
                     <span class="spa-rec-rank-nick">${escapeHtml(entry.nickname || '匿名猫友')}</span>
@@ -1042,7 +1096,7 @@ function renderFunTab({ rec, uiState, boardsData, catalogMap, renderBadge, rende
             <div class="spa-rec-rank-card-wrap ${isMe ? 'is-me' : ''}" data-player-id="${escapeHtml(entry.playerId || '')}">
               <div class="spa-rec-rank-top">
                 <span class="spa-rec-rank-num${rankTier}">${rank}</span>
-                ${renderPlayerAvatarHtml(entry, { size: 30, renderBadge, escapeHtml })}
+                ${renderPlayerAvatarHtml(entry, { size: 30, boardsData, renderBadge, escapeHtml })}
                 <div class="spa-rec-rank-info">
                   <div class="spa-rec-rank-name">
                     <span class="spa-rec-rank-nick">${escapeHtml(entry.nickname || '匿名猫友')}</span>
@@ -1142,7 +1196,12 @@ function renderPlayersTab({ rec, uiState, boardsData, catalogMap, renderBadge, r
   }
 
   const expandedId = uiState.expandedPlayerId || '';
-  const cardsHtml = players
+  const totalCount = Math.max(players.length, Number(boardsData?.playerCount) || 0);
+  const visibleLimit = Math.max(1, Number(uiState.playersVisibleCount) || 20);
+  const visiblePlayers = players.slice(0, visibleLimit);
+  const hasMore = players.length > visibleLimit || Boolean(boardsData?.hasMorePlayers) || totalCount > visiblePlayers.length;
+
+  const cardsHtml = visiblePlayers
     .map((p) => {
       const pid = String(p.playerId || '');
       const isExpanded = Boolean(pid && pid === expandedId);
@@ -1155,7 +1214,7 @@ function renderPlayersTab({ rec, uiState, boardsData, catalogMap, renderBadge, r
       return `
         <div class="spa-rec-player-card ${isExpanded ? 'is-expanded' : ''}" data-player-id="${escapeHtml(pid)}">
           <button type="button" class="spa-rec-player-summary" data-rec-act="toggle-player" data-player-id="${escapeHtml(pid)}" aria-expanded="${isExpanded ? 'true' : 'false'}">
-            ${renderPlayerAvatarHtml(p, { size: 36, renderBadge, escapeHtml })}
+            ${renderPlayerAvatarHtml(p, { size: 36, boardsData, renderBadge, escapeHtml })}
             <div class="spa-rec-player-meta">
               <div class="spa-rec-player-name">
                 <strong>${escapeHtml(p.nickname || '匿名猫友')}</strong>
@@ -1177,7 +1236,11 @@ function renderPlayersTab({ rec, uiState, boardsData, catalogMap, renderBadge, r
     })
     .join('');
 
-  return `<div class="spa-rec-panel" data-rec-panel="players"><div class="spa-rec-players-list">${cardsHtml}</div></div>`;
+  const loadMoreHtml = hasMore
+    ? `<button type="button" class="spa-btn spa-btn-sm spa-rec-load-more" data-rec-act="load-more-players">加载更多（已显示 ${visiblePlayers.length} / ${totalCount} 人）</button>`
+    : '';
+
+  return `<div class="spa-rec-panel" data-rec-panel="players"><div class="spa-rec-players-list">${cardsHtml}${loadMoreHtml}</div></div>`;
 }
 
 /**
@@ -1301,9 +1364,8 @@ export function renderRecordsModalMarkup({
           </div>
         </div>
         ${noticeHtml}
-        ${uploadDrawerHtml}
         ${tabsHtml}
-        <div class="spa-rec-body">${contentHtml}</div>
+        <div class="spa-rec-body">${uploadDrawerHtml}${contentHtml}</div>
       </div>
     </div>
   `;

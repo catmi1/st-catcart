@@ -86,6 +86,10 @@ export const game2048 = {
     let resetTimer = null;
     let resetArmed = false;
     let gesture = null;
+    let runSeq = 0;
+    const reportedWinKeys = new Set();
+    const currentWinKey = () => `${state.seed}:${runSeq}`;
+    if (state.won) reportedWinKeys.add(currentWinKey());
 
     const root = document.createElement('div');
     root.className = 'spa-2048';
@@ -160,18 +164,23 @@ export const game2048 = {
           }
           break;
         }
-        case 'REACHED_2048':
+        case 'REACHED_2048': {
           playSound('g2048_win');
-          ctx.onGameEvent?.({
-            type: 'game_result',
-            gameId: '2048',
-            won: true,
-            played: false,
-            score: Number(state.score) || 0,
-            maxTile: Number(state.maxTile) || 2048,
-            bestLabel: `最大块 ${Number(state.maxTile) || 2048}`,
-          });
+          const key = currentWinKey();
+          if (!reportedWinKeys.has(key)) {
+            reportedWinKeys.add(key);
+            ctx.onGameEvent?.({
+              type: 'game_result',
+              gameId: '2048',
+              won: true,
+              played: false,
+              score: Number(state.score) || 0,
+              maxTile: Number(state.maxTile) || 2048,
+              bestLabel: `最大块 ${Number(state.maxTile) || 2048}`,
+            });
+          }
           break;
+        }
         case 'GAME_OVER':
           playSound('g2048_lose');
           ctx.onGameEvent?.({
@@ -189,6 +198,7 @@ export const game2048 = {
           playSound('g2048_undo');
           break;
         case 'GAME_RESET':
+          runSeq += 1;
           spawnedIndex = null;
           mergedIndices = [];
           playSound('tap');

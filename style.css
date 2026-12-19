@@ -2370,6 +2370,7 @@
   display: flex;
   flex-direction: column;
   gap: 7px;
+  min-width: 0;
   border-top: 1px dashed var(--spa-river-border);
   background: var(--spa-surface-2);
 }
@@ -2414,26 +2415,42 @@
   color: var(--spa-gold);
 }
 
-.spa-rec-sub-table {
+.spa-rec-sub-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   border-radius: 6px;
   border: 1px solid var(--spa-river-border);
   background: var(--spa-surface);
-  overflow: hidden;
+}
+
+.spa-rec-sub-table {
+  min-width: 100%;
+  width: max-content;
+  border-radius: 6px;
+  background: var(--spa-surface);
 }
 
 .spa-rec-sub-table.is-compact {
+  margin: 0;
+}
+
+.spa-rec-sub-table-wrap:has(.spa-rec-sub-table.is-compact) {
   margin: 0 0 6px;
 }
 
 .spa-rec-sub-tr {
   display: grid;
-  grid-template-columns: 52px repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(46px, auto) repeat(3, minmax(0, 1fr));
   align-items: center;
   padding: 4.5px 7px;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   border-bottom: 1px dashed var(--spa-river-border);
   gap: 4px;
+  min-width: 0;
 }
 
 .spa-rec-sub-tr:last-child {
@@ -2447,6 +2464,10 @@
   color: var(--spa-muted);
   border-bottom: 1px solid var(--spa-border);
   padding: 4px 7px;
+}
+
+.spa-rec-sub-tr span {
+  min-width: 0;
 }
 
 .spa-rec-sub-tr span:not(:first-child) {
@@ -2836,6 +2857,7 @@
 }
 
 .spa-rec-upload-box {
+  flex: 0 0 auto;
   padding: 8px;
   border-radius: 8px;
   border: 1.5px solid var(--spa-gold);
@@ -3036,6 +3058,12 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+}
+
+.spa-rec-load-more {
+  width: 100%;
+  justify-content: center;
 }
 
 .spa-rec-player-games {

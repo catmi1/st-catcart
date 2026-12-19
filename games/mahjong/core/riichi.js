@@ -15,10 +15,14 @@ const {
   tileSuit,
   tileRank,
   isNumberTile,
+  countsFromTiles,
 } = await import(new URL(`../tiles.js${query}`, import.meta.url).href);
-const { getTenpaiWaits } = await import(
-  new URL(`./shanten.js${query}`, import.meta.url).href
-);
+const {
+  isThirteenOrphans,
+  checkSevenPairs,
+  decomposeStandardWin,
+  getTenpaiWaits,
+} = await import(new URL(`./shanten.js${query}`, import.meta.url).href);
 
 export const RIICHI_INITIAL_SCORE = 25000;
 export const RIICHI_TOTAL_SCORE = 100000;
@@ -172,11 +176,22 @@ export function getRoundWind(matchProgress) {
   return windRound === 1 ? SOUTH : EAST;
 }
 
+function isRiichiShapeWin(handTiles, melds = []) {
+  const openCount = melds?.length || 0;
+  if (!Array.isArray(handTiles) || handTiles.length + openCount * 3 !== 14) return false;
+  const counts = countsFromTiles(handTiles);
+  for (let id = 0; id < TILE_KINDS; id += 1) if (counts[id] > 4) return false;
+  if (openCount === 0 && isThirteenOrphans(counts, 0)) return true;
+  const sp = checkSevenPairs(counts, openCount);
+  if (sp.isSevenPairs && !sp.isLuxury) return true;
+  return decomposeStandardWin(counts, 4 - openCount).length > 0;
+}
+
 /** Shape-only waits: 13 effective tiles in, tile ids out. */
 export function getShapeWaits(handTiles, melds = []) {
   if (!Array.isArray(handTiles)) return [];
   if (handTiles.length + (melds?.length || 0) * 3 !== 13) return [];
-  return getTenpaiWaits(handTiles, melds);
+  return getTenpaiWaits(handTiles, melds, { winFilter: isRiichiShapeWin });
 }
 
 export function getDiscardFuritenWaits(state, seat) {

@@ -653,6 +653,20 @@ test('DOM mount, tutorial tab switching, betting/dealing/dealer timer and unmoun
     const afterRebetPhase = inst2.__test.getState().phase;
     assert.ok(['insurance', 'player_turn', 'round_over'].includes(afterRebetPhase));
 
+    // Mid-hand mode switch is blocked (#25), then settle the hand to switch safely
+    if (afterRebetPhase === 'insurance' || afterRebetPhase === 'player_turn') {
+      inst2.__test.click('open-mode-modal');
+      inst2.__test.click('select-mode', { mode: 'single' });
+      assert.equal(inst2.__test.getState().mode, 'tutorial', 'mid-hand mode switch must be rejected');
+      assert.ok(toasts.some((t) => t.level === 'warning' && /牌局进行中/.test(t.msg)));
+      if (inst2.__test.getState().phase === 'insurance') {
+        inst2.__test.click('insurance_skip');
+      }
+      if (inst2.__test.getState().phase === 'player_turn') {
+        inst2.__test.click('surrender');
+      }
+    }
+
     // Mode modal switching to single-deck & toggle-advisor
     inst2.__test.click('open-mode-modal');
     assert.equal(inst2.__test.isModeModalOpen(), true);
@@ -718,4 +732,75 @@ test('renderMarkup covers split hands, insurance prompt, and relief state cleanl
   assert.equal(DEFAULT_BANKROLL, 1000);
   assert.equal(cardPointValue(card(0, 13)), 10);
   assert.equal(cardRank(card(0, 1)), 1);
+});
+
+test('#25: sub-MIN_BET bankroll (1-9 chips) allows relief and set_mode protects mid-hand and 0-bankroll', () => {
+  // 1. Sub-MIN_BET relief in betting and round_over
+  const stuckBetting = createInitialBlackjackState({ seed: 101, bankroll: 5, guideSeen: true });
+  assert.deepEqual(getLegalActions(stuckBetting), ['claim_relief']);
+  assert.match(renderMarkup(stuckBetting, { guideOpen: false }), /免费领救济金 1,000/);
+  const relieved = dispatchBlackjackCommand(stuckBetting, { type: 'claim_relief' });
+  assert.equal(relieved.state.bankroll, RELIEF_AMOUNT);
+  assert.equal(relieved.events[0].type, 'RELIEF_CLAIMED');
+
+  const stuckRoundOver = {
+    ...makePlayingState({ bankroll: 5, playerCards: [card(0, 10), card(1, 9)] }),
+    phase: 'round_over',
+    dealerHoleRevealed: true,
+  };
+  assert.deepEqual(getLegalActions(stuckRoundOver), ['claim_relief']);
+  assert.match(renderMarkup(stuckRoundOver, { guideOpen: false }), /免费领救济金 1,000/);
+  assert.equal(dispatchBlackjackCommand(stuckRoundOver, { type: 'claim_relief' }).state.bankroll, RELIEF_AMOUNT);
+
+  // 2. set_mode refunds pending bet in betting, preserves 0 bankroll, and rejects mid-hand
+  const withPendingBet = dispatchBlackjackCommand(
+    createInitialBlackjackState({ seed: 102, mode: 'classic', bankroll: 400 }),
+    { type: 'add_chip', amount: 50 },
+  ).state;
+  const switched = dispatchBlackjackCommand(withPendingBet, { type: 'set_mode', mode: 'single' });
+  assert.equal(switched.state.mode, 'single');
+  assert.equal(switched.state.bankroll, 400);
+  assert.equal(switched.state.bet, 0);
+
+  const zeroState = createInitialBlackjackState({ seed: 103, mode: 'classic', bankroll: 0 });
+  const switchedZero = dispatchBlackjackCommand(zeroState, { type: 'set_mode', mode: 'single' });
+  assert.equal(switchedZero.state.bankroll, 0, 'switching mode must never conjure bankroll from 0');
+
+  const midHand = makePlayingState({ bankroll: 300 });
+  const blocked = dispatchBlackjackCommand(midHand, { type: 'set_mode', mode: 'single' });
+  assert.equal(blocked.state.mode, 'classic');
+  assert.equal(blocked.events[0].type, 'INVALID_ACTION');
+});
+
+test('#26: natural Blackjack with seed 24 emits playerBlackjack and reports blackjack=true via onGameEvent', () => {
+  const s = createInitialBlackjackState({ seed: 24, guideSeen: true });
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  const gameEvents = [];
+  let saved = s;
+  try {
+    const inst = blackjackGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      toast() {},
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+      },
+      onGameEvent: (ev) => gameEvents.push(ev),
+    });
+    inst.__test.click('add_chip', { amount: '50' });
+    inst.__test.click('deal');
+    assert.equal(inst.__test.getState().phase, 'round_over');
+    assert.equal(inst.__test.getState().hands[0].outcome, 'blackjack');
+    const winEv = gameEvents.find((ev) => ev.type === 'game_result');
+    assert.ok(winEv, 'ROUND_SETTLED must emit game_result');
+    assert.equal(winEv.won, true);
+    assert.equal(winEv.blackjack, true);
+    inst.unmount();
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
 });

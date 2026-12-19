@@ -103,7 +103,11 @@ export const watersortGame = {
     let selection = null;
     let invalidIndex = null;
     let invalidTimer = null;
-    let usedUndoThisLevel = false;
+    let usedUndoThisLevel = Boolean(state.usedUndo);
+    let runSeq = 0;
+    const reportedWinKeys = new Set();
+    const currentWinKey = () => `${state.seed}:${state.level}:${runSeq}`;
+    if (state.status === 'won') reportedWinKeys.add(currentWinKey());
 
     const root = document.createElement('div');
     root.className = 'spa-ws';
@@ -165,17 +169,22 @@ export const watersortGame = {
         case 'BOTTLE_COMPLETE':
           playSound('ws_complete');
           break;
-        case 'WON':
+        case 'WON': {
           playSound('ws_win');
-          ctx.onGameEvent?.({
-            type: 'game_result',
-            gameId: 'watersort',
-            won: true,
-            level: Number(state.level) || 1,
-            perfect: !usedUndoThisLevel,
-          });
+          const key = currentWinKey();
+          if (!reportedWinKeys.has(key)) {
+            reportedWinKeys.add(key);
+            ctx.onGameEvent?.({
+              type: 'game_result',
+              gameId: 'watersort',
+              won: true,
+              level: Number(state.level) || 1,
+              perfect: !state.usedUndo && !usedUndoThisLevel,
+            });
+          }
           usedUndoThisLevel = false;
           break;
+        }
         case 'INVALID_POUR':
           playSound('ws_invalid');
           break;
@@ -196,10 +205,12 @@ export const watersortGame = {
           break;
         case 'LEVEL_RESTARTED':
           usedUndoThisLevel = false;
+          runSeq += 1;
           playSound('tap');
           break;
         case 'LEVEL_STARTED':
           usedUndoThisLevel = false;
+          runSeq += 1;
           playSound('tap');
           break;
         case 'NEXT_BLOCKED':

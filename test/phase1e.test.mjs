@@ -262,6 +262,13 @@ function createFakeShellDom() {
       },
       removeEventListener(type, fn) { listeners.get(type)?.delete(fn); },
       getBoundingClientRect() { return { left: 300, top: 200, width: 48, height: 48 }; },
+      contains(target) {
+        if (target === el) return true;
+        for (const sub of el._subEls.values()) {
+          if (sub === target || sub.contains(target)) return true;
+        }
+        return false;
+      },
       dispatch(type, ev) {
         for (const fn of [...(listeners.get(type) || [])]) fn(ev);
       },
@@ -357,6 +364,9 @@ function createFakeShellDom() {
     },
     pressKey(key, ev = {}) {
       for (const fn of [...(docListeners.get('keydown') || [])]) fn({ key, ...ev });
+    },
+    dispatchDoc(type, ev = {}) {
+      for (const fn of [...(docListeners.get(type) || [])]) fn(ev);
     },
     restore() {
       globalThis.document = origDoc;
@@ -3330,16 +3340,370 @@ test('v0.7.12 backdrop viewport patch repairs a collapsed fixed containing block
   }
 });
 
-test('v0.11.0 version sync: manifest, package, shell and loader agree', () => {
+test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const root = new URL('..', import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.11.0');
-  assert.equal(pkg.version, '0.11.0');
-  assert.match(shellSrc, /APP_VERSION = '0\.11\.0'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.11\.0'/);
+  assert.equal(manifest.version, '0.12.0');
+  assert.equal(pkg.version, '0.12.0');
+  assert.match(shellSrc, /APP_VERSION = '0\.12\.0'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
+});
+
+test('Phase1E P0/P1/P2: #01 syncEpoch & pendingAutoSync, #03 corruptReadOnly, #04 compact export, #05 no ping-pong acceptIncoming', async () => {
+  // #03 + #04 + #05 unit storage checks
+  const failStorage = createMemoryStorage();
+  failStorage.setItem('st_catcart_v1', '{CORRUPTED_SAVE_KEEP_ME');
+  failStorage.setFailWrites(true);
+  const corruptMgr = createStorageManager({ backend: failStorage, debounceMs: 0 });
+  assert.equal(corruptMgr.isCorruptReadOnly(), true, 'enters corruptReadOnly when load and backup both fail');
+  assert.equal(corruptMgr.exportCorruptedRawSave(), '{CORRUPTED_SAVE_KEEP_ME');
+  assert.equal(corruptMgr.setGameData('2048', { score: 2 }, { immediate: true }), false);
+  assert.equal(corruptMgr.flush(), false);
+  assert.equal(failStorage.getItem('st_catcart_v1'), '{CORRUPTED_SAVE_KEEP_ME', 'original key must remain untouched');
+
+  // #04: exportJson produces compact JSON without pretty indentation
+  const normalBackend = createMemoryStorage();
+  const mgr = createStorageManager({ backend: normalBackend, debounceMs: 0, tabId: 'tab_1' });
+  mgr.setGameData('2048', { board: [[2, 4], [8, 16]], score: 30 }, { immediate: true });
+  const exported = mgr.exportJson();
+  assert.equal(exported.includes('\n  '), false, 'exportJson must be compact JSON');
+  assert.equal(JSON.parse(exported).games['2048'].score, 30);
+
+  // #05: acceptIncoming does NOT rewrite back to backend with local tabId/new updatedAt
+  const writes = [];
+  const spyBackend = {
+    getItem: (k) => normalBackend.getItem(k),
+    setItem: (k, v) => {
+      writes.push({ k, v });
+      normalBackend.setItem(k, v);
+    },
+    removeItem: (k) => normalBackend.removeItem(k),
+  };
+  const tabBMgr = createStorageManager({
+    backend: spyBackend,
+    debounceMs: 0,
+    tabId: 'tab_B',
+    onConflict(payload) {
+      assert.equal(payload.acceptIncoming(), true);
+    },
+  });
+  writes.length = 0;
+  const remoteUpdatedAt = Date.now() + 50000;
+  const remoteSave = {
+    version: 1,
+    updatedAt: remoteUpdatedAt,
+    writerTabId: 'tab_A',
+    prefs: { fabVisible: true, fabPos: null, muted: false, lastGameId: null, leftHanded: false },
+    games: { '2048': { score: 2048 } },
+  };
+  normalBackend.setItem('st_catcart_v1', JSON.stringify(remoteSave));
+  tabBMgr.handleStorageEvent({ key: 'st_catcart_v1', newValue: JSON.stringify(remoteSave) });
+  assert.equal(writes.length, 0, 'acceptIncoming must not rewrite back to localStorage');
+  assert.equal(tabBMgr.getGameData('2048').score, 2048);
+  assert.equal(tabBMgr.getSnapshot().writerTabId, 'tab_A');
+  assert.equal(tabBMgr.getSnapshot().updatedAt, remoteUpdatedAt);
+
+  // #01: syncEpoch, stale response discard on import, lastSyncAt-only patch, and pendingAutoSync drain
+  const env = createFakeShellDom();
+  const origFetch = globalThis.fetch;
+  const syncCalls = [];
+  let resolveFirstSync;
+  globalThis.fetch = async (url, init) => {
+    const body = init?.body ? JSON.parse(init.body) : null;
+    syncCalls.push({ url: String(url), body });
+    if (syncCalls.length === 1) {
+      await new Promise((r) => { resolveFirstSync = r; });
+      return { ok: true, status: 200, json: async () => ({ ok: true, syncedAt: 111111 }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, syncedAt: 222222 }) };
+  };
+  const shellBackend = createMemoryStorage();
+  const dummyCatalog = [
+    {
+      id: '2048',
+      name: '2048',
+      status: 'ready',
+      module: {
+        validateState: () => true,
+        mount() { return { unmount() {} }; },
+      },
+    },
+  ];
+  let cleanup;
+  try {
+    cleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: dummyCatalog,
+      getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
+      folderName: 'st-catcart',
+      localVersion: '0.11.0',
+      autoCheckUpdate: false,
+      storageBackend: shellBackend,
+    });
+    const rec0 = cleanup.__test.getRecords();
+    rec0.profile.nickname = '原号猫';
+    rec0.profile.playerId = 'cc_oldplayer01';
+    rec0.profile.token = 'tok_oldplayer_123456';
+    const rootSnap = cleanup.__test.getStorageSnapshot();
+    rootSnap.records = rec0;
+    cleanup.__test.applyImportSaveText(JSON.stringify(rootSnap));
+
+    cleanup.__test.openArcade();
+    cleanup.__test.launchGame('2048');
+    // Trigger 1st sync (in flight)
+    const pFirst = cleanup.__test.maybeAutoSyncLeaderboard({ force: true });
+    for (let i = 0; i < 20 && !resolveFirstSync; i += 1) await new Promise((r) => setTimeout(r, 2));
+    assert.ok(resolveFirstSync, 'first sync should be in-flight');
+
+    // While 1st sync is in-flight, record a new 2048 win -> triggers pendingAutoSync
+    cleanup.__test.handleGameEvent({ type: 'game_result', gameId: '2048', won: true, score: 4096 });
+    resolveFirstSync();
+    await pFirst;
+    await flushAsyncWork(6);
+    assert.equal(syncCalls.length, 2, 'pendingAutoSync must drain with a second upload');
+    assert.equal(cleanup.__test.getRecords().games['2048'].bestScore, 4096, 'latest score preserved');
+    assert.equal(cleanup.__test.getRecords().lastSyncAt, 222222, 'only lastSyncAt updated on latest records');
+
+    // Now simulate stale sync invalidated by importing a new account save (and unmount must not sync old account!)
+    syncCalls.length = 0;
+    let resolveSlow;
+    globalThis.fetch = async (url, init) => {
+      syncCalls.push({ url: String(url), body: init?.body ? JSON.parse(init.body) : null });
+      if (syncCalls.length === 1) {
+        await new Promise((r) => { resolveSlow = r; });
+        return { ok: true, status: 200, json: async () => ({ ok: true, syncedAt: 333333 }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, syncedAt: 444444 }) };
+    };
+    const pSlow = cleanup.__test.maybeAutoSyncLeaderboard({ force: true });
+    for (let i = 0; i < 20 && !resolveSlow; i += 1) await new Promise((r) => setTimeout(r, 2));
+    const importCountBefore = syncCalls.length;
+    cleanup.__test.applyImportSaveText(JSON.stringify({
+      version: 1,
+      updatedAt: Date.now() + 5000,
+      writerTabId: 'import',
+      prefs: { fabVisible: true, fabPos: null, muted: false, lastGameId: null, leftHanded: false },
+      games: {},
+      records: {
+        v: 1,
+        totalPlayMs: 0,
+        games: {},
+        highlights: [],
+        migratedLegacy: {},
+        profile: { playerId: 'cc_newplayer02', token: 'tok_newplayer_123456', nickname: '新号猫', avatarGameId: '2048', customAvatar: '', favoriteGameId: '', bio: '' },
+        autoSync: true,
+        lastSyncAt: 0,
+      },
+    }));
+    assert.equal(syncCalls.length, importCountBefore, 'importing save must not trigger auto-sync for old account');
+    resolveSlow();
+    await pSlow;
+    await flushAsyncWork();
+    assert.equal(cleanup.__test.getRecords().profile.playerId, 'cc_newplayer02');
+    assert.equal(cleanup.__test.getRecords().lastSyncAt, 0, 'stale sync response must not overwrite new account lastSyncAt');
+  } finally {
+    globalThis.fetch = origFetch;
+    if (cleanup) cleanup();
+    env.restore();
+  }
+});
+
+test('Phase1E P1/P2: #06 syncPlaytimeTicker, #07 degraded import/hotReload, #14 immediate share sync, #31 scroll/focus', async () => {
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  const origFetch = globalThis.fetch;
+  const syncUrls = [];
+  let failNextSync = false;
+  globalThis.fetch = async (url) => {
+    syncUrls.push(String(url));
+    if (failNextSync) return { ok: false, status: 500, json: async () => ({ error: 'boom' }) };
+    return { ok: true, status: 200, json: async () => ({ ok: true, syncedAt: 555555 }) };
+  };
+
+  // Catalog with degraded mahjong (module: null) and working 2048
+  const degradedCatalog = [
+    { id: 'mahjong', name: '麻将全集', status: 'planned', degraded: true, module: null },
+    {
+      id: '2048',
+      name: '2048',
+      status: 'ready',
+      module: {
+        validateState: () => true,
+        mount() { return { unmount() {} }; },
+      },
+    },
+  ];
+  let cleanup;
+  try {
+    cleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: degradedCatalog,
+      degradedGames: [{ id: 'mahjong', name: '麻将全集' }],
+      getGameEntry: (id) => degradedCatalog.find((g) => g.id === id) || null,
+      folderName: 'st-catcart',
+      localVersion: '0.11.0',
+      autoCheckUpdate: false,
+      storageBackend,
+    });
+
+    // #07: Importing save for degraded mahjong must throw & not overwrite
+    assert.throws(
+      () => cleanup.__test.applyImportSaveText(JSON.stringify({
+        version: 1,
+        updatedAt: Date.now() + 1000,
+        writerTabId: 'x',
+        prefs: {},
+        games: { mahjong: { v: 1 } },
+      })),
+      /校验未通过/,
+    );
+
+    cleanup.__test.openArcade();
+    cleanup.__test.launchGame('2048');
+    assert.equal(cleanup.__test.isPlaytimeTickerRunning(), true, 'ticker runs after launching game');
+
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const backdropEl = rootEl.querySelector('.spa-backdrop');
+    const clickAct = (act) => {
+      const btn = { dataset: { shellAct: act }, closest: (s) => (s === '[data-shell-act]' ? btn : null) };
+      backdropEl.dispatch('click', { target: btn });
+    };
+    clickAct('data'); // open drawer
+    assert.equal(cleanup.__test.isPlaytimeTickerRunning(), false, 'ticker stops when drawer opens');
+    clickAct('close-drawer');
+    assert.equal(cleanup.__test.isPlaytimeTickerRunning(), true, 'ticker resumes when drawer closes');
+
+    cleanup.__test.openRecordsModal();
+    assert.equal(cleanup.__test.isPlaytimeTickerRunning(), false, 'ticker stops when records modal opens');
+    cleanup.__test.closeRecordsModal();
+    assert.equal(cleanup.__test.isPlaytimeTickerRunning(), true, 'ticker resumes when records modal closes');
+
+    globalThis.document.hidden = true;
+    env.dispatchDoc('visibilitychange');
+    assert.equal(cleanup.__test.isPlaytimeTickerRunning(), false, 'ticker stops on visibilitychange hidden');
+    globalThis.document.hidden = false;
+    env.dispatchDoc('visibilitychange');
+    assert.equal(cleanup.__test.isPlaytimeTickerRunning(), true, 'ticker resumes on visibilitychange visible');
+
+    cleanup.__test.closeArcade();
+    assert.equal(cleanup.__test.isPlaytimeTickerRunning(), false, 'ticker stops when arcade closes');
+    cleanup.__test.openArcade();
+    assert.equal(cleanup.__test.isPlaytimeTickerRunning(), true, 'ticker resumes when arcade reopens with active game');
+
+    // #14: toggle-share and remove-highlight trigger immediate sync bypassing 90s cooldown
+    const rec = cleanup.__test.getRecords();
+    rec.profile.nickname = '晒牌猫';
+    rec.highlights.push({
+      id: 'hl_share_1',
+      gameId: 'mahjong',
+      presetId: 'guobiao',
+      presetName: '国标',
+      fanTotal: 16,
+      scoreDelta: 32,
+      fans: ['清一色'],
+      handTiles: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 31],
+      melds: [],
+      winTile: 31,
+      isSelfDraw: true,
+      createdAt: 1000,
+      shared: false,
+    });
+    const snapWithHl = cleanup.__test.getStorageSnapshot();
+    snapWithHl.records = rec;
+    cleanup.__test.applyImportSaveText(JSON.stringify(snapWithHl));
+
+    cleanup.__test.openRecordsModal();
+    const recHost = rootEl.querySelector('.spa-records-host');
+    const hlFilters = recHost.querySelector('.spa-rec-hl-filters');
+    hlFilters.scrollLeft = 42;
+    cleanup.__test.renderRecordsModal();
+    assert.equal(recHost.querySelector('.spa-rec-hl-filters').scrollLeft, 42, '#31 preserves .spa-rec-hl-filters scrollLeft');
+
+    // Click toggle-share twice rapidly -> both hit /api/sync immediately (bypassing 90s cooldown)
+    syncUrls.length = 0;
+    const shareBtn = { dataset: { recAct: 'toggle-share', highlightId: 'hl_share_1' }, closest: (s) => (s === '[data-rec-act]' ? shareBtn : null) };
+    recHost.dispatch('click', { target: shareBtn });
+    await flushAsyncWork();
+    assert.equal(syncUrls.length, 1, 'toggle-share triggers immediate cloud sync');
+
+    // Failure on remove-highlight sync shows warning toast
+    failNextSync = true;
+    const removeBtn = { dataset: { recAct: 'remove-highlight', highlightId: 'hl_share_1' }, closest: (s) => (s === '[data-rec-act]' ? removeBtn : null) };
+    recHost.dispatch('click', { target: removeBtn });
+    await flushAsyncWork();
+    assert.equal(syncUrls.length, 2, 'remove-highlight bypasses 90s cooldown');
+    assert.ok(env.toasts.some((t) => t.kind === 'warning' && t.m.includes('云端同步失败')));
+
+    // #31: Background refreshLeaderboardBoards does not clobber DOM while user is focused on [data-rec-field]
+    failNextSync = false;
+    const inputEl = recHost.querySelector('.spa-rec-input');
+    inputEl.dataset.recField = 'nickname';
+    globalThis.document.activeElement = inputEl;
+    const sentinel = 'KEEP_MY_TYPING_DOM';
+    recHost.innerHTML = sentinel;
+    await cleanup.__test.refreshLeaderboardBoards({ force: true });
+    assert.equal(recHost.innerHTML, sentinel, 'must not re-render DOM while input is focused');
+    globalThis.document.activeElement = null;
+    cleanup();
+    cleanup = null;
+
+    // #07: Hot reload from 2 ready cartridges -> degraded 1 cartridge emits warning instead of silent success
+    const healthyCatalog = [
+      { id: 'mahjong', name: '麻将全集', status: 'ready', module: { validateState: () => true, mount() { return { unmount() {} }; } } },
+      { id: '2048', name: '2048', status: 'ready', module: { validateState: () => true, mount() { return { unmount() {} }; } } },
+    ];
+    let cleanupDegradedAfterReload = null;
+    const cleanupHealthy = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: healthyCatalog,
+      getGameEntry: (id) => healthyCatalog.find((g) => g.id === id) || null,
+      folderName: 'st-catcart',
+      localVersion: '0.11.0',
+      autoCheckUpdate: false,
+      storageBackend,
+      fetchImpl: async (url) => {
+        if (String(url) === '/api/extensions/discover') return { ok: true, async json() { return []; } };
+        if (String(url) === '/api/extensions/update') return { ok: true, async text() { return 'ok'; } };
+        return { ok: false, status: 404, async text() { return ''; } };
+      },
+      hotReload: async () => {
+        cleanupDegradedAfterReload = mountShell({
+          createScheduler,
+          createStorageManager,
+          createSoundEngine,
+          GAME_CATALOG: degradedCatalog,
+          degradedGames: [{ id: 'mahjong', name: '麻将全集' }],
+          getGameEntry: (id) => degradedCatalog.find((g) => g.id === id) || null,
+          folderName: 'st-catcart',
+          localVersion: '0.11.0',
+          autoCheckUpdate: false,
+          storageBackend,
+        });
+        return true;
+      },
+    });
+    env.toasts.length = 0;
+    const hotRes = await cleanupHealthy.__test.performHotUpdate();
+    assert.equal(hotRes, true);
+    assert.ok(cleanupDegradedAfterReload.__test.getUpdateState().statusText.includes('降级'));
+    assert.ok(env.toasts.some((t) => t.kind === 'warning' && t.m.includes('降级')));
+    assert.equal(env.toasts.some((t) => t.kind === 'success'), false, 'degraded hot reload must not toast success');
+    cleanupHealthy();
+    cleanupDegradedAfterReload();
+  } finally {
+    globalThis.fetch = origFetch;
+    if (cleanup) cleanup();
+    env.restore();
+  }
 });

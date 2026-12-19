@@ -2125,3 +2125,33 @@ test('restart confirmation expires after the two-tap window', () => {
     env.restore();
   }
 });
+
+test('#11: tetris gravity-tick CLEAR (tetris) persists board synchronously (immediate: true)', () => {
+  const env = createFakeDomEnv();
+  try {
+    const preClear = createInitialTetrisState({ seed: 7 });
+    for (let y = 20; y < 24; y += 1) fillRow(preClear, y, [5]);
+    withPiece(preClear, 'I', 3, 20, 1);
+    preClear.grounded = true;
+    preClear.lockElapsedMs = 490; // next 50ms gravity tick crosses LOCK_DELAY_MS and triggers 4-line CLEAR
+    assert.equal(isValidTetrisState(preClear), true);
+
+    const view = mountTetris(env, preClear);
+    // Mount pauses a playing save, so resume first
+    view.instance.__test.dispatch({ type: 'RESUME' });
+    const writesBefore = view.writes.length;
+
+    // Advance one gravity tick
+    assert.equal(view.scheduler.pendingCount(), 1);
+    view.scheduler.runNext();
+
+    const latestWrite = view.writes[view.writes.length - 1];
+    assert.ok(view.writes.length > writesBefore, 'gravity tick CLEAR must persist immediately');
+    assert.equal(latestWrite.immediate, true);
+    assert.equal(latestWrite.data.lines, 4);
+    assert.equal(latestWrite.data.status, 'playing');
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});

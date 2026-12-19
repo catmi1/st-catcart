@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import { spawn } from 'node:child_process';
 
 import { assertPureJson } from '../shell/storage.js';
 import { iconSvg, renderGameBadgeSvg } from '../shell/icons.js';
@@ -13,11 +18,13 @@ import {
   migrateLegacyGameStats,
   recordPlaytime,
   recordGameResult,
+  saveMahjongHighlight,
   recordMahjongHighlight,
   removeMahjongHighlight,
   getMahjongBigWinThreshold,
   isMahjongBigWin,
   setHighlightShared,
+  getPokerHandRank,
   formatDuration,
   formatSeconds,
   buildSyncPayload,
@@ -175,7 +182,7 @@ test('records: migrateLegacyGameStats imports legacy saves without overwriting h
   assert.equal(rec.games.watersort.wins, 20);
 
   assert.equal(rec.games.snake.bestScore, 680);
-  assert.equal(rec.games.snake.subs.classic.bestScore, 680);
+  assert.equal(rec.games.snake.subs.classic.bestScore, 120);
 
   assert.equal(rec.games.mahjong.wins, 7);
   assert.equal(rec.games.mahjong.played, 15);
@@ -186,7 +193,7 @@ test('records: migrateLegacyGameStats imports legacy saves without overwriting h
 
   assert.equal(rec.games.texasholdem.bestScore, 3450);
   assert.equal(rec.games.texasholdem.subs.standard.bestScore, 3450);
-  assert.equal(rec.games.texasholdem.wins, 6);
+  assert.equal(rec.games.texasholdem.wins, 5);
   assert.equal(rec.games.texasholdem.played, 12);
 
   assert.equal(rec.games.blackjack.bestStreak, 6);
@@ -688,4 +695,461 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
   assert.match(footerOff, /我的战绩馆/);
   assert.ok(!footerOff.includes('含全服榜'));
   assert.ok(!footerOff.includes('全服'));
+});
+
+test('records: #08/#12/#13/#15/#27/#29 one-time migration, mode isolation, watersort clearedLevels, ranked min time, full highlights & poker hand rank', () => {
+  // #08: Repeated migration never double-counts or turns first run into 2 runs
+  const recOnce = createDefaultRecords();
+  const legacySnap = {
+    '2048': { score: 128, bestScore: 512, moves: 14 },
+    watersort: { level: 1, bestLevel: 1, clearedLevels: 0, moves: 3 },
+  };
+  migrateLegacyGameStats(recOnce, legacySnap);
+  assert.equal(recOnce.migratedLegacy['2048'], true);
+  assert.equal(recOnce.games['2048'].played, 1);
+  // #13: Level 1 with 0 cleared levels must NOT set clearedLevels or wins > 0
+  assert.equal(recOnce.games.watersort.clearedLevels, null);
+  assert.equal(recOnce.games.watersort.wins, 0);
+
+  // Calling migrateLegacyGameStats again on the same rec does not overwrite or inflate
+  recOnce.games['2048'].played = 1;
+  migrateLegacyGameStats(recOnce, { '2048': { score: 9999, bestScore: 9999, won: true } });
+  assert.equal(recOnce.games['2048'].bestScore, 512, 'migratedLegacy prevents re-migrating 2048');
+  assert.equal(recOnce.games['2048'].wins, 0);
+
+  // #12: Snake mode switch (wrap with score=0, bestScore=680) must NOT pollute subs.wrap
+  // #12: Texas Hold'em mode switch (headsup with handNo=1, startingChips=1000) must NOT pollute subs.headsup
+  const recModes = createDefaultRecords();
+  migrateLegacyGameStats(recModes, {
+    snake: { mode: 'wrap', score: 0, bestScore: 680, moves: 20 },
+    texasholdem: {
+      mode: 'headsup',
+      handNo: 1,
+      startingChips: 1000,
+      players: [{ seat: 0, chips: 1000 }],
+      stats: { handsPlayed: 12, handsWon: 5, championships: 0 },
+    },
+  });
+  assert.equal(recModes.games.snake.bestScore, 680);
+  assert.equal(recModes.games.snake.subs.wrap, undefined, 'unplayed/zero-score wrap mode must not inherit classic bestScore');
+  assert.equal(recModes.games.texasholdem.subs.headsup, undefined, 'fresh unplayed headsup table must not record startingChips into sub');
+
+  // #13: Watersort recordGameResult records clearedLevels cleanly
+  const recWs = createDefaultRecords();
+  recordGameResult(recWs, { gameId: 'watersort', won: true, level: 2, clearedLevels: 1 });
+  assert.equal(recWs.games.watersort.clearedLevels, 1);
+  assert.equal(recWs.games.watersort.bestLabel, '已通 1 关');
+
+  // #15: <3s anomaly on minesweeper/sudoku/freecell/spider does not block a legitimate 12s bestRankedTimeSec
+  const recFast = createDefaultRecords();
+  recordGameResult(recFast, { gameId: 'minesweeper', subId: 'beginner', won: true, timeSec: 1 });
+  assert.equal(recFast.games.minesweeper.subs.beginner.bestTimeSec, 1);
+  assert.equal(recFast.games.minesweeper.subs.beginner.bestRankedTimeSec, null);
+  recordGameResult(recFast, { gameId: 'minesweeper', subId: 'beginner', won: true, timeSec: 12 });
+  assert.equal(recFast.games.minesweeper.subs.beginner.bestTimeSec, 1);
+  assert.equal(recFast.games.minesweeper.subs.beginner.bestRankedTimeSec, 12);
+
+  // #27: Full 30 highlights reports saved=false, reason='full' when new hand is lower than all 30
+  const recHl = createDefaultRecords();
+  for (let i = 1; i <= 30; i += 1) {
+    const res = saveMahjongHighlight(recHl, {
+      presetId: 'guobiao',
+      presetName: '国标81番',
+      fanTotal: 20 + i,
+      scoreDelta: 40 + i,
+      handTiles: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 31],
+      winTile: 31,
+      createdAt: 1000 + i,
+    });
+    assert.equal(res.saved, true);
+  }
+  const rejected = saveMahjongHighlight(recHl, {
+    presetId: 'guobiao',
+    presetName: '国标81番',
+    fanTotal: 12,
+    scoreDelta: 12,
+    handTiles: [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 31],
+    winTile: 31,
+    createdAt: 9999,
+  });
+  assert.equal(rejected.saved, false);
+  assert.equal(rejected.reason, 'full');
+  assert.equal(recHl.highlights.length, 30);
+
+  const replaced = saveMahjongHighlight(recHl, {
+    presetId: 'guobiao',
+    presetName: '国标81番',
+    fanTotal: 120,
+    scoreDelta: 200,
+    handTiles: [31, 31, 31, 32, 32, 32, 33, 33, 33, 0, 1, 2, 5],
+    winTile: 5,
+    createdAt: 10000,
+  });
+  assert.equal(replaced.saved, true);
+  assert.equal(replaced.replaced, true);
+  assert.ok(replaced.dropped);
+
+  // #29: Texas Hold'em bestHand obeys 10-tier poker hand rank
+  assert.ok(getPokerHandRank('皇家同花顺') > getPokerHandRank('同花顺'));
+  assert.ok(getPokerHandRank('四条') > getPokerHandRank('葫芦'));
+  assert.ok(getPokerHandRank('两对') > getPokerHandRank('一对'));
+  const recPoker = createDefaultRecords();
+  recordGameResult(recPoker, { gameId: 'texasholdem', subId: 'standard', won: true, bestHand: '四条', score: 2000 });
+  recordGameResult(recPoker, { gameId: 'texasholdem', subId: 'standard', won: true, bestHand: '一对', score: 2500 });
+  assert.equal(recPoker.games.texasholdem.subs.standard.bestHand, '四条', 'weaker hand must not overwrite 四条');
+  recordGameResult(recPoker, { gameId: 'texasholdem', subId: 'standard', won: true, bestHand: '同花顺', score: 3000 });
+  assert.equal(recPoker.games.texasholdem.subs.standard.bestHand, '同花顺', 'stronger hand upgrades bestHand');
+});
+
+test('records-ui: #13/#17/#28/#30 dedupes winTile, avoids fake mahjong peak splice, uses avatars map, paginates players & wraps sub-table', () => {
+  const rec = createDefaultRecords();
+  // #28: 14-tile hand containing winTile (33) must strip 1 copy so total rendered tiles is 14 (13 + 1 winTile)
+  recordMahjongHighlight(rec, {
+    id: 'hl_14',
+    presetId: 'guobiao',
+    presetName: '国标81番',
+    fanTotal: 24,
+    scoreDelta: 48,
+    fans: ['清一色'],
+    handTiles: [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 33],
+    melds: [],
+    winTile: 33,
+    isSelfDraw: true,
+    createdAt: 1000,
+  });
+  // #28: Hand A had 24番 +48, another unrelated game had bestScore=999 -> must NOT splice "24番 +999"
+  rec.games.mahjong = {
+    playMs: 60000,
+    wins: 2,
+    played: 4,
+    subs: {
+      guobiao: { wins: 2, played: 4, bestFan: 24, bestFanScore: 48, bestScore: 999 },
+    },
+  };
+  rec.games.watersort = {
+    playMs: 30000,
+    wins: 5,
+    played: 6,
+    bestLevel: 6,
+    clearedLevels: 5,
+  };
+
+  // #17: 25 players + top-level avatars map
+  const manyPlayers = Array.from({ length: 25 }, (_, i) => ({
+    playerId: `cc_p${i}`,
+    nickname: `玩家${i}`,
+    avatarGameId: 'mahjong',
+    totalPlayMs: 10000 + i * 1000,
+    favoriteGameId: '2048',
+    sharedHighlightsCount: 0,
+  }));
+  const boardsData = {
+    playerCount: 25,
+    avatars: {
+      cc_p0: 'data:image/png;base64,AAAA',
+    },
+    games: {
+      watersort: [{ rank: 1, playerId: 'cc_p0', nickname: '玩家0', avatarGameId: 'watersort', displayValue: '已通 5 关', valSub: '通关数' }],
+    },
+    fun: { wall: [], playtime: [], slowest: [] },
+    players: manyPlayers,
+  };
+
+  const htmlMine = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: true,
+    noticeDismissed: true,
+    uiState: { tab: 'mine', uploadOpen: true, expandedGameIds: ['mahjong', 'watersort'] },
+    boardsData,
+    catalog: TEST_CATALOG,
+    renderBadge: renderGameBadgeSvg,
+    renderTileSvg,
+    iconSvg,
+  });
+
+  // 14 tiles rendered total (13 in .spa-rec-mj-hand + 1 in .spa-rec-mj-win)
+  const handBlock = htmlMine.split('<span class="spa-rec-mj-hand">')[1]?.split('<span class="spa-rec-mj-win"')[0] || '';
+  assert.equal((handBlock.match(/<svg /g) || []).length, 13, 'hand must strip 1 winTile when 14 tiles are stored');
+  // Peak must be "24番 +48", never "24番 +999"
+  assert.ok(htmlMine.includes('24番 +48'));
+  assert.ok(!htmlMine.includes('24番 +999'));
+  // Watersort shows 已通 5 关
+  assert.ok(htmlMine.includes('已通 5 关'));
+  // #30: Upload drawer is inside .spa-rec-body and sub-table wrapped in .spa-rec-sub-table-wrap
+  const bodyIdx = htmlMine.indexOf('<div class="spa-rec-body">');
+  const uploadIdx = htmlMine.indexOf('data-role="upload-drawer"');
+  assert.ok(bodyIdx >= 0 && uploadIdx > bodyIdx, 'upload drawer must be inside .spa-rec-body');
+  assert.ok(htmlMine.includes('class="spa-rec-sub-table-wrap"'));
+
+  const htmlPlayers = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: true,
+    noticeDismissed: true,
+    uiState: { tab: 'players', playersVisibleCount: 20 },
+    boardsData,
+    catalog: TEST_CATALOG,
+    renderBadge: renderGameBadgeSvg,
+    renderTileSvg,
+    iconSvg,
+  });
+  assert.ok(htmlPlayers.includes('data:image/png;base64,AAAA'), 'renders custom avatar from boardsData.avatars dictionary');
+  assert.ok(htmlPlayers.includes('玩家19'));
+  assert.ok(!htmlPlayers.includes('玩家20'), 'paginates players at 20 initially');
+  assert.ok(htmlPlayers.includes('data-rec-act="load-more-players"'));
+});
+
+async function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const addr = srv.address();
+      srv.close(() => resolve(addr.port));
+    });
+    srv.on('error', reject);
+  });
+}
+
+async function startRankServer(dataDir) {
+  const port = await getFreePort();
+  const child = spawn(process.execPath, ['/opt/catcart-rank/server.mjs'], {
+    env: { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('server start timeout')), 4000);
+    child.stdout.on('data', (chunk) => {
+      if (String(chunk).includes('listening')) {
+        clearTimeout(timer);
+        resolve();
+      }
+    });
+    child.stderr.on('data', (chunk) => {
+      // ignore non-fatal warnings unless exit
+    });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      reject(new Error(`server exited early with ${code}`));
+    });
+  });
+  return {
+    baseUrl: `http://127.0.0.1:${port}`,
+    stop: async () => {
+      child.kill('SIGTERM');
+      await new Promise((r) => child.on('exit', r));
+    },
+  };
+}
+
+test('server: #02 backup/readOnly safety, #13 watersort clearedLevels, #15 slowest max & ranked time, #16 tuple sort, #17 lean boards', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'catcart-rank-test-'));
+  try {
+    // 1. Fresh dir -> sync two players -> verify backup creation, tuple sorting, watersort, slowest, lean boards
+    const srv1 = await startRankServer(tmpDir);
+    try {
+      const p1 = {
+        playerId: 'cc_player000001',
+        token: 'tok_secret_111111111111',
+        profile: { nickname: '大胡王', avatarGameId: 'mahjong', customAvatar: 'data:image/png;base64,AAAA' },
+        summary: { totalPlayMs: 120000 },
+        games: {
+          blackjack: { playMs: 60000, wins: 5, played: 8, bestStreak: 3, bestScore: 1000 },
+          minesweeper: {
+            playMs: 60000,
+            wins: 2,
+            played: 2,
+            bestTimeSec: 1,
+            bestRankedTimeSec: 15,
+            slowestTimeSec: 500,
+            subs: {
+              beginner: { wins: 1, played: 1, bestTimeSec: 1, bestRankedTimeSec: 15, slowestTimeSec: 40 },
+            },
+          },
+          watersort: { playMs: 10000, wins: 0, played: 1, bestLevel: 1, clearedLevels: 0 },
+        },
+        highlights: [
+          {
+            id: 'hl_1',
+            gameId: 'mahjong',
+            presetId: 'guobiao',
+            presetName: '国标',
+            fanTotal: 16,
+            scoreDelta: 100,
+            fans: ['清一色'],
+            handTiles: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 31],
+            winTile: 31,
+            isSelfDraw: true,
+          },
+        ],
+      };
+      const p2 = {
+        playerId: 'cc_player000002',
+        token: 'tok_secret_222222222222',
+        profile: { nickname: '土豪哥', avatarGameId: 'blackjack' },
+        summary: { totalPlayMs: 90000 },
+        games: {
+          blackjack: { playMs: 90000, wins: 5, played: 8, bestStreak: 2, bestScore: 150000 },
+          watersort: { playMs: 30000, wins: 4, played: 5, bestLevel: 5, clearedLevels: 4 },
+        },
+        highlights: [
+          {
+            id: 'hl_2',
+            gameId: 'mahjong',
+            presetId: 'guobiao',
+            presetName: '国标',
+            fanTotal: 8,
+            scoreDelta: 150000,
+            fans: ['碰碰和'],
+            handTiles: [0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4],
+            winTile: 4,
+            isSelfDraw: false,
+          },
+        ],
+      };
+
+      const r1 = await fetch(`${srv1.baseUrl}/api/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p1),
+      });
+      assert.equal(r1.status, 200);
+      const r2 = await fetch(`${srv1.baseUrl}/api/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(p2),
+      });
+      assert.equal(r2.status, 200);
+
+      // data.json.bak should exist after second write
+      assert.equal(fs.existsSync(path.join(tmpDir, 'data.json.bak')), true);
+
+      const boardsRes = await fetch(`${srv1.baseUrl}/api/boards?rosterLimit=1`);
+      const boards = await boardsRes.json();
+
+      // #17: lean schema (avatars dict, no redundant aliases, rosterLimit=1)
+      assert.equal(boards.byGame, undefined);
+      assert.equal(boards.roster, undefined);
+      assert.equal(boards.wall, undefined);
+      assert.equal(boards.avatars.cc_player000001, 'data:image/png;base64,AAAA');
+      assert.equal(boards.players.length, 1);
+      assert.equal(boards.hasMorePlayers, true);
+      assert.equal(boards.players[0].customAvatar, undefined);
+
+      // #16: Tuple sorting prevents 2 streak + 150k chips from beating 3 streak + 1k chips
+      assert.equal(boards.games.blackjack[0].playerId, 'cc_player000001');
+      assert.equal(boards.games.mahjong.subs.guobiao[0].playerId, 'cc_player000001');
+
+      // #15: Slowest board keeps 500s total even though beginner sub had 40s; fastest uses 15s ranked time
+      assert.equal(boards.fun.slowest[0].slowestTimeSec, 500);
+      assert.equal(boards.games.minesweeper.subs.beginner[0].metric, 15);
+
+      // #13: Watersort omits p1 (clearedLevels=0) and displays p2 as 已通 4 关
+      assert.equal(boards.games.watersort.length, 1);
+      assert.equal(boards.games.watersort[0].playerId, 'cc_player000002');
+      assert.equal(boards.games.watersort[0].displayValue, '已通 4 关');
+    } finally {
+      await srv1.stop();
+    }
+
+    // 2. #02: Corrupt data.json -> auto-recovers from data.json.bak without wiping
+    const dataPath = path.join(tmpDir, 'data.json');
+    fs.writeFileSync(dataPath, '{corrupted json!!!', 'utf8');
+    const srv2 = await startRankServer(tmpDir);
+    try {
+      const h = await (await fetch(`${srv2.baseUrl}/api/health`)).json();
+      assert.equal(h.players >= 1, true, 'must recover from data.json.bak');
+      assert.equal(h.readOnly, false);
+    } finally {
+      await srv2.stop();
+    }
+
+    // 3. #02: Corrupt BOTH data.json AND data.json.bak -> readOnly=true, POST /api/sync returns 503, original corrupt file untouched
+    fs.writeFileSync(dataPath, 'CORRUPT_ORIGINAL_KEEP_ME', 'utf8');
+    fs.writeFileSync(path.join(tmpDir, 'data.json.bak'), 'CORRUPT_BAK', 'utf8');
+    const srv3 = await startRankServer(tmpDir);
+    try {
+      const h = await (await fetch(`${srv3.baseUrl}/api/health`)).json();
+      assert.equal(h.readOnly, true);
+      const syncRes = await fetch(`${srv3.baseUrl}/api/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId: 'cc_new000001', token: 'tok_123456789012', profile: { nickname: 'A' } }),
+      });
+      assert.equal(syncRes.status, 503);
+      assert.equal(fs.readFileSync(dataPath, 'utf8'), 'CORRUPT_ORIGINAL_KEEP_ME', 'must never overwrite original data.json in read-only mode');
+    } finally {
+      await srv3.stop();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('#18/#20/#23: records migration excludes AI mahjong selfDraws, avoids holdem championship double-win, and server accepts negative scoreDelta', async () => {
+  // #18 + #23 migration assertions
+  const rec = createDefaultRecords();
+  migrateLegacyGameStats(rec, {
+    mahjong: {
+      v: 2,
+      activeKey: 'riichi:endless',
+      slots: {
+        'riichi:endless': { stats: { played: 5, playerWins: 0, selfDraws: 3, playerSelfDraws: 0 } },
+        'guobiao:east': { stats: { played: 4, playerWins: 2, selfDraws: 3, playerSelfDraws: 1 } },
+      },
+    },
+    texasholdem: {
+      handNo: 2,
+      startingChips: 1000,
+      players: [{ seat: 0, chips: 4000 }],
+      stats: { handsPlayed: 1, handsWon: 1, championships: 1 },
+    },
+  });
+  assert.equal(rec.games.mahjong.selfDraws, 1, 'AI self-draws must not inflate player selfDraws');
+  assert.equal(rec.games.mahjong.played, 9);
+  assert.equal(rec.games.mahjong.wins, 2);
+  assert.equal(rec.games.texasholdem.wins, 1, '1-hand championship must count as 1 win, not 2');
+  assert.equal(rec.games.texasholdem.played, 1);
+  assert.equal(rec.games.texasholdem.championships, 1);
+
+  // #20 server preserves 0 and negative scoreDelta for Sichuan highlights
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'catcart-rank-neg-'));
+  try {
+    const srv = await startRankServer(tmpDir);
+    try {
+      const payload = {
+        playerId: 'cc_negplayer1',
+        token: 'tok_secret_neg_123456',
+        profile: { nickname: '血流大胡', avatarGameId: 'mahjong' },
+        summary: { totalPlayMs: 10000 },
+        games: { mahjong: { playMs: 10000, wins: 1, played: 1 } },
+        highlights: [
+          {
+            id: 'hl_neg_1',
+            gameId: 'mahjong',
+            presetId: 'sichuan',
+            presetName: '四川麻将',
+            fanTotal: 4,
+            scoreDelta: -24,
+            fans: ['清一色'],
+            handTiles: [0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 8, 8, 8],
+            winTile: 8,
+            isSelfDraw: false,
+          },
+        ],
+      };
+      const syncRes = await fetch(`${srv.baseUrl}/api/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      assert.equal(syncRes.status, 200);
+      const boards = await (await fetch(`${srv.baseUrl}/api/boards`)).json();
+      const sichuanEntry = boards.games.mahjong.subs.sichuan[0];
+      assert.equal(sichuanEntry.scoreDelta, -24);
+      assert.equal(sichuanEntry.valSub, '-24分');
+    } finally {
+      await srv.stop();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

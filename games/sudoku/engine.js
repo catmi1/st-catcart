@@ -719,6 +719,7 @@ export function isValidSudokuState(raw) {
   if (typeof raw.noteMode !== 'boolean') return false;
   if (!isNonNegativeInt(raw.elapsedMs) || raw.elapsedMs > MAX_ELAPSED_MS) return false;
   if (!isNonNegativeInt(raw.hints) || !isNonNegativeInt(raw.mistakes)) return false;
+  if (raw.hadMistake !== undefined && typeof raw.hadMistake !== 'boolean') return false;
   if (raw.bestTimes === null || typeof raw.bestTimes !== 'object' || Array.isArray(raw.bestTimes)) {
     return false;
   }
@@ -834,6 +835,7 @@ function dispatchPlaceDigit(state, command) {
     clearedNotes = removePeerNotes(next.notes, next.board, index, digit);
   } else {
     next.mistakes += 1;
+    next.hadMistake = true;
   }
 
   const events = [

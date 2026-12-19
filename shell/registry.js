@@ -151,6 +151,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       subtitle:
         mahjongGame?.subtitle || '大众 · 国标81番 · 四川血战血流 · 日本立直 · 多局制',
       status: mahjongGame ? 'ready' : 'planned',
+      degraded: !mahjongGame,
       phase: 'Phase 1',
       stylesheet: './games/mahjong/styles/mahjong.css',
       module: mahjongGame || null,
@@ -161,6 +162,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       icon: game2048?.icon || '🔢',
       subtitle: game2048?.subtitle || '滑块合成 · 支持多步撤回 · 无尽冲击高分',
       status: game2048 ? 'ready' : 'planned',
+      degraded: !game2048,
       phase: 'Phase 2',
       stylesheet: './games/2048/styles/2048.css',
       module: game2048 || null,
@@ -172,6 +174,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       subtitle:
         minesweeperGame?.subtitle || '无猜版 · 六难度 · 挖雷/插旗切换 · 长按插旗 · 点数字快开',
       status: minesweeperGame ? 'ready' : 'planned',
+      degraded: !minesweeperGame,
       phase: 'Phase 3',
       stylesheet: './games/minesweeper/styles/minesweeper.css',
       module: minesweeperGame || null,
@@ -183,6 +186,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       subtitle:
         freecellGame?.subtitle || '单点智能移牌 · 一键自动收牌 · 支持撤回与重玩',
       status: freecellGame ? 'ready' : 'planned',
+      degraded: !freecellGame,
       phase: 'Phase 4',
       stylesheet: './games/freecell/styles/freecell.css',
       module: freecellGame || null,
@@ -194,6 +198,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       subtitle:
         sudokuGame?.subtitle || '唯一解生成 · 四档难度 · 铅笔笔记 · 多步撤回 · 智能提示',
       status: sudokuGame ? 'ready' : 'planned',
+      degraded: !sudokuGame,
       phase: 'Phase 5',
       stylesheet: './games/sudoku/styles/sudoku.css',
       badgeBg: '#243c54',
@@ -206,6 +211,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       icon: spiderGame?.icon || '🕷️',
       subtitle: spiderGame?.subtitle || '10 列经典蜘蛛 · 智能落位 · 一键提示 · 多步撤回',
       status: spiderGame ? 'ready' : 'planned',
+      degraded: !spiderGame,
       phase: 'Phase 6',
       stylesheet: './games/spider/styles/spider.css',
       badgeBg: '#3f1b2e',
@@ -218,6 +224,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       icon: tetrisGame?.icon || '🧱',
       subtitle: tetrisGame?.subtitle || '完整 SRS 踢墙 · T-Spin 旋到底 · 7-Bag 公平随机',
       status: tetrisGame ? 'ready' : 'planned',
+      degraded: !tetrisGame,
       phase: 'Phase 7',
       stylesheet: './games/tetris/styles/tetris.css',
       badgeBg: '#342f54',
@@ -230,6 +237,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       icon: watersortGame?.icon || '🧪',
       subtitle: watersortGame?.subtitle || '无尽闯关 · 色标辅助 · 满瓶归色 · 多步撤回',
       status: watersortGame ? 'ready' : 'planned',
+      degraded: !watersortGame,
       phase: 'Phase 8',
       stylesheet: './games/watersort/styles/watersort.css',
       badgeBg: '#24474f',
@@ -243,6 +251,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       subtitle:
         snakeGame?.subtitle || '拐点缓冲防反杀 · 经典撞墙/穿墙双模式 · 限时金果',
       status: snakeGame ? 'ready' : 'planned',
+      degraded: !snakeGame,
       phase: 'Phase 9',
       stylesheet: './games/snake/styles/snake.css',
       badgeBg: '#344733',
@@ -256,6 +265,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       subtitle:
         texasholdemGame?.subtitle || '4人标准桌 · 实时新手参谋 · 零基础图文教程',
       status: texasholdemGame ? 'ready' : 'planned',
+      degraded: !texasholdemGame,
       phase: 'Phase 10',
       stylesheet: './games/texasholdem/styles/texasholdem.css',
       badgeBg: '#1d4034',
@@ -269,6 +279,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       subtitle:
         blackjackGame?.subtitle || '经典3:2赔付 · 实时策略参谋 · 零基础图文教程',
       status: blackjackGame ? 'ready' : 'planned',
+      degraded: !blackjackGame,
       phase: 'Phase 11',
       stylesheet: './games/blackjack/styles/blackjack.css',
       badgeBg: '#4c2128',
@@ -319,8 +330,11 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
 
   await ensureCatalogStylesheets(baseUrl, catalog, suffix);
 
+  const degradedGames = catalog.filter((item) => item.degraded).map((item) => ({ id: item.id, name: item.name }));
+
   return {
     GAME_CATALOG: catalog,
+    degradedGames,
     getGameEntry(gameId) {
       return catalog.find((item) => item.id === gameId) || null;
     },

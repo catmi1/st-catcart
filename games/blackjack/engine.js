@@ -326,7 +326,7 @@ export function getLegalActions(state) {
   switch (state.phase) {
     case 'betting': {
       const actions = [];
-      if (state.bankroll === 0 && state.bet === 0) {
+      if (state.bankroll < MIN_BET && state.bet === 0) {
         actions.push('claim_relief');
       } else {
         for (const chip of CHIP_VALUES) {
@@ -366,7 +366,7 @@ export function getLegalActions(state) {
     case 'dealer_turn':
       return ['dealer_step'];
     case 'round_over': {
-      if (state.bankroll === 0) return ['claim_relief'];
+      if (state.bankroll < MIN_BET) return ['claim_relief'];
       return ['next_round', 'rebet'];
     }
     default:
@@ -463,6 +463,7 @@ function settleRound(state, events) {
     type: 'ROUND_SETTLED',
     totalNet,
     hasBlackjackWin,
+    playerBlackjack: hasBlackjackWin,
     allBust,
     dealerTotal: dEval.total,
     outcomes: state.hands.map((h) => ({ outcome: h.outcome, net: h.net, payout: h.payout })),
@@ -652,7 +653,7 @@ export function dispatchBlackjackCommand(prevState, command) {
 
     case 'rebet': {
       if (state.phase === 'round_over') {
-        if (state.bankroll <= 0) {
+        if (state.bankroll < MIN_BET) {
           events.push({ type: 'INVALID_ACTION', reason: '筹码不足，请先领救济金' });
           break;
         }
@@ -868,15 +869,16 @@ export function dispatchBlackjackCommand(prevState, command) {
     }
 
     case 'claim_relief': {
-      if (state.bankroll > 0 || state.bet > 0) {
-        events.push({ type: 'INVALID_ACTION', reason: '筹码未归零，暂无需救济金' });
-        break;
-      }
       if (state.phase !== 'betting' && state.phase !== 'round_over') {
         events.push({ type: 'INVALID_ACTION', reason: '请先完成当前手牌再领救济金' });
         break;
       }
-      state.bankroll += RELIEF_AMOUNT;
+      if (state.bankroll >= MIN_BET || (state.phase === 'betting' && state.bet > 0)) {
+        events.push({ type: 'INVALID_ACTION', reason: '筹码充足，暂无需救济金' });
+        break;
+      }
+      state.bankroll = RELIEF_AMOUNT;
+      state.bet = 0;
       state.dealerHand = [];
       state.dealerHoleRevealed = false;
       state.hands = [];
@@ -895,16 +897,24 @@ export function dispatchBlackjackCommand(prevState, command) {
         events.push({ type: 'INVALID_ACTION', reason: '无效模式' });
         break;
       }
+      if (
+        state.phase === 'insurance' ||
+        state.phase === 'player_turn' ||
+        state.phase === 'dealer_turn'
+      ) {
+        events.push({ type: 'INVALID_ACTION', reason: '牌局进行中，请先完成本手后再切换模式' });
+        break;
+      }
       const nextSeed = Number.isInteger(command.seed) && command.seed >= 0
         ? (command.seed >>> 0)
         : ((state.seed + 101) >>> 0);
       const keepStats = state.stats;
       const keepGuide = state.guideSeen;
-      const keepBankroll = state.bankroll > 0 ? state.bankroll + state.bet : DEFAULT_BANKROLL;
+      const refundedBankroll = state.phase === 'betting' ? state.bankroll + state.bet : state.bankroll;
       const fresh = createInitialBlackjackState({
         seed: nextSeed,
         mode: nextMode,
-        bankroll: state.phase === 'betting' ? keepBankroll : (state.bankroll > 0 ? state.bankroll : DEFAULT_BANKROLL),
+        bankroll: refundedBankroll,
         advisorEnabled: nextMode === 'tutorial' ? true : state.advisorEnabled,
         guideSeen: keepGuide,
       });
@@ -970,13 +980,13 @@ export function getBeginnerAdvice(state) {
   if (!state) return null;
 
   if (state.phase === 'betting') {
-    if (state.bankroll === 0 && state.bet === 0) {
+    if (state.bankroll < MIN_BET && state.bet === 0) {
       return {
         action: 'claim_relief',
         actionLabel: '领救济金',
         badge: '免费补充',
         tone: 'good',
-        reason: '筹码归零别慌，点「免费领救济金 1,000」马上回桌继续！',
+        reason: '筹码不足最小下注，点「免费领救济金 1,000」马上回桌继续！',
       };
     }
     if (state.bet < MIN_BET) {
@@ -1018,13 +1028,13 @@ export function getBeginnerAdvice(state) {
   }
 
   if (state.phase === 'round_over') {
-    if (state.bankroll === 0) {
+    if (state.bankroll < MIN_BET) {
       return {
         action: 'claim_relief',
         actionLabel: '领救济金',
         badge: '免费补充',
         tone: 'good',
-        reason: '筹码归零啦，点下方「免费领救济金 1,000」立刻满血复活！',
+        reason: '筹码不足最小下注，点下方「免费领救济金 1,000」立刻满血复活！',
       };
     }
     return {

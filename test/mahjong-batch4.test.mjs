@@ -2018,3 +2018,315 @@ test('Batch4 P2: 已胡 badge uses --spa-good for readable contrast', () => {
   assert.match(rule, /var\(--spa-good\)/);
   assert.equal(rule.includes('--spa-success'), false);
 });
+
+test('#21: Riichi fixes chuuren 1111..., rejects 4-of-a-kind chiitoitsu, and enumerates pinfu winTile waits', () => {
+  // 1. Chuuren poutou with four 1m (11112345678999m)
+  const chuurenHand = tilesFromCodes('1W 1W 1W 1W 2W 3W 4W 5W 6W 7W 8W 9W 9W 9W');
+  const chuurenNonDealer = scoreWin({
+    handTiles: chuurenHand,
+    melds: [],
+    winTile: tilesFromCodes('1W')[0],
+    isSelfDraw: false,
+    seat: 1,
+    dealer: 0,
+  });
+  assert.equal(chuurenNonDealer.isYakuman, true);
+  assert.ok(chuurenNonDealer.yakuman.some((y) => y.id === 'chuuren'));
+  assert.equal(chuurenNonDealer.payments.total, 32000);
+
+  const chuurenDealer = scoreWin({
+    handTiles: chuurenHand,
+    melds: [],
+    winTile: tilesFromCodes('1W')[0],
+    isSelfDraw: false,
+    seat: 0,
+    dealer: 0,
+  });
+  assert.equal(chuurenDealer.payments.total, 48000);
+
+  // 2. Chiitoitsu must reject 4 identical tiles (11113355m 1155s 88p)
+  const quadChiitoi = tilesFromCodes('1W 1W 1W 1W 3W 3W 5W 5W 1T 1T 5T 5T 8B 8B');
+  assert.equal(riichiPreset.canWinShape(quadChiitoi, []), false);
+  assert.equal(canWin(quadChiitoi, [], { isSelfDraw: false, winTile: tilesFromCodes('8B')[0] }), false);
+  assert.equal(scoreWin({ handTiles: quadChiitoi, melds: [], winTile: tilesFromCodes('8B')[0] }), null);
+
+  // 3. Pinfu wait enumeration: 12334577m 234s 678p ron 3m picks 45m->3m ryanmen for pinfu
+  const pinfuHand = tilesFromCodes('1W 2W 3W 3W 4W 5W 7W 7W 2T 3T 4T 6B 7B 8B');
+  const pinfuBd = scoreWin({
+    handTiles: pinfuHand,
+    melds: [],
+    winTile: tilesFromCodes('3W')[0],
+    isSelfDraw: false,
+    seat: 1,
+    dealer: 0,
+  });
+  assert.ok(pinfuBd);
+  assert.equal(pinfuBd.meetsMinFan, true);
+  assert.equal(pinfuBd.waitType, 'ryanmen');
+  assert.ok(pinfuBd.yaku.some((y) => y.id === 'pinfu'));
+});
+
+test('#22: Riichi red fives are uniformly shuffled across 136 tiles (no 86.8% opening bias)', () => {
+  let openingRedSuitHits = 0;
+  const rounds = 500;
+  for (let i = 0; i < rounds; i += 1) {
+    const st = createInitialMahjongState({ presetId: 'riichi', seed: 10000 + i });
+    assert.equal(isValidMahjongState(st), true);
+    for (const redTile of RED_TILES) {
+      const inHands = st.redFives.hands.reduce((sum, h) => sum + (h[redTile] || 0), 0);
+      openingRedSuitHits += inHands;
+    }
+  }
+  const ratePerRedFive = openingRedSuitHits / (rounds * 3);
+  // Theoretical uniform rate for 53 opening tiles out of 136 is ~0.3897
+  assert.ok(ratePerRedFive >= 0.30 && ratePerRedFive <= 0.50, `expected uniform rate in [0.30, 0.50], got ${ratePerRedFive}`);
+});
+
+test('#18/#19/#20: AI self-draw tracking, highlight sync/full-30 guard, and Sichuan multi-win best fan & zero/negative delta', () => {
+  const env = (() => {
+    const origDoc = globalThis.document;
+    const container = { _html: '', get innerHTML() { return this._html; }, set innerHTML(v) { this._html = String(v); this.children.length = 0; }, children: [], appendChild(c) { this.children.push(c); } };
+    globalThis.document = {
+      createElement: (tag) => {
+        const listeners = new Map();
+        const classes = new Set();
+        const el = {
+          tagName: tag.toUpperCase(),
+          className: '',
+          style: {},
+          dataset: {},
+          children: [],
+          classList: { add(c) { classes.add(c); }, remove(c) { classes.delete(c); }, contains(c) { return classes.has(c); } },
+          _html: '',
+          get innerHTML() { return this._html; },
+          set innerHTML(v) { this._html = String(v); },
+          appendChild(c) { this.children.push(c); },
+          remove() {},
+          querySelector() { return null; },
+          querySelectorAll() { return []; },
+          addEventListener(t, fn) { if (!listeners.has(t)) listeners.set(t, new Set()); listeners.get(t).add(fn); },
+          removeEventListener(t, fn) { listeners.get(t)?.delete(fn); },
+          clickButton(ds) {
+            const btn = { dataset: ds, disabled: false, closest(s) { return s.includes('button') ? btn : null; } };
+            for (const fn of listeners.get('click') || []) fn({ target: btn });
+          },
+        };
+        return el;
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      querySelector() { return null; },
+    };
+    return {
+      container,
+      restore() { globalThis.document = origDoc; },
+    };
+  })();
+
+  try {
+    // #20: Sichuan multi-win picks higher fanTotal (4 fan 16 pts over 3 fan 24 pts) & keeps 0/negative scoreDelta
+    const scState = createInitialMahjongState({
+      presetId: 'sichuan',
+      presetOptions: { variant: 'xuezhou' },
+      seed: 42,
+    });
+    scState.phase = 'round_over';
+    scState.drawnTile = null;
+    scState.pendingReaction = null;
+    const extraTile = scState.hands[0].pop();
+    scState.sichuanArchivedTiles = [extraTile];
+    scState.dingqueSuits = [2, 2, 2, 2];
+    scState.wonSeats = [true, false, false, false];
+    scState.scores = [100, 100, 100, 100];
+    scState.sichuanRoundStartScores = [100, 100, 100, 100];
+    const winRec1 = {
+      type: 'self_draw',
+      kind: 'self_draw',
+      roundNo: 1,
+      variant: 'xuezhou',
+      winnerSeat: 0,
+      seat: 0,
+      dealer: 0,
+      winTile: 0,
+      loserSeat: null,
+      isSelfDraw: true,
+      hand: tilesFromCodes('1W 1W 1W 2W 3W 4W 5T 5T 5T 6T 7T 8T 9T 9T'),
+      melds: [],
+      breakdown: {
+        totalFan: 3,
+        baseTotal: 3,
+        subtotal: 3,
+        multiplier: 1,
+        singlePayment: 8,
+        isMenQing: true,
+        isSelfDraw: true,
+        patterns: [{ id: 'a', name: '三番自摸', base: 3 }],
+        extras: [],
+      },
+      totalWon: 24,
+      transfers: [
+        { from: 1, to: 0, amount: 8, kind: 'self_draw' },
+        { from: 2, to: 0, amount: 8, kind: 'self_draw' },
+        { from: 3, to: 0, amount: 8, kind: 'self_draw' },
+      ],
+      scoreDeltas: [24, -8, -8, -8],
+    };
+    const winRec2 = {
+      type: 'discard_win',
+      kind: 'discard_win',
+      roundNo: 1,
+      variant: 'xuezhou',
+      winnerSeat: 0,
+      seat: 0,
+      dealer: 0,
+      winTile: 1,
+      loserSeat: 1,
+      isSelfDraw: false,
+      hand: tilesFromCodes('2W 2W 2W 3W 4W 5W 6T 6T 6T 7T 8T 9T 1T 1T'),
+      melds: [],
+      breakdown: {
+        totalFan: 4,
+        baseTotal: 4,
+        subtotal: 4,
+        multiplier: 1,
+        singlePayment: 16,
+        isMenQing: true,
+        isSelfDraw: false,
+        patterns: [{ id: 'b', name: '四番点胡', base: 4 }],
+        extras: [],
+      },
+      totalWon: 16,
+      transfers: [
+        { from: 1, to: 0, amount: 16, kind: 'discard_win' },
+      ],
+      scoreDeltas: [16, -16, 0, 0],
+    };
+    const auditTransferZero = [{ from: 0, to: 1, amount: 24, kind: 'audit' }, { from: 0, to: 2, amount: 8, kind: 'audit' }, { from: 0, to: 3, amount: 8, kind: 'audit' }];
+    scState.sichuanWinRecords = [winRec1, winRec2];
+    scState.lastSettlement = {
+      kind: 'sichuan_win',
+      reason: 'wall_exhausted',
+      roundNo: 1,
+      roundWind: 0,
+      dealer: 0,
+      nextDealer: 0,
+      winTile: 1,
+      robbedTile: null,
+      loserSeat: 1,
+      winners: [winRec1, winRec2],
+      wins: [winRec1, winRec2],
+      transfers: [...winRec1.transfers, ...winRec2.transfers, ...auditTransferZero],
+      scoreDeltas: [0, 0, 0, 0],
+      scoresAfter: [100, 100, 100, 100],
+      windRainLogs: [],
+      audit: {
+        nonWinners: [1, 2, 3],
+        flowerPigs: [],
+        payees: [],
+        tenpai: [],
+        notTenpai: [1, 2, 3],
+        transfers: auditTransferZero,
+        scoreDeltas: [-40, 24, 8, 8],
+        logs: [],
+      },
+      auditLogs: [],
+      variant: 'xuezhou',
+      archivedTiles: [extraTile],
+      firstWinner: 0,
+      finalHands: scState.hands.map((h, s) => ({ seat: s, hand: h.slice(), melds: [] })),
+      playerWaits: [],
+    };
+    assert.equal(isValidMahjongState(scState), true);
+    let savedSc = createMahjongSaveContainer(scState);
+    const savedIds = new Set();
+    const toasts = [];
+    let forceFull = true;
+    const scheduler = createScheduler();
+    const inst = mahjongGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(savedSc)),
+        setGameData: (_id, d) => { savedSc = JSON.parse(JSON.stringify(d)); },
+      },
+      toast: (msg, level) => toasts.push({ msg, level }),
+      getPrefs: () => ({}),
+      isMahjongHighlightSaved: (id) => savedIds.has(id),
+      onGameEvent: (ev) => {
+        if (ev.type === 'mahjong_favorite') {
+          if (ev.action === 'add' && forceFull) return { saved: false, reason: 'full' };
+          if (ev.action === 'add') {
+            savedIds.add(ev.highlight.id);
+            return { saved: true, reason: '' };
+          }
+          savedIds.delete(ev.highlight.id);
+          return { saved: false, reason: 'removed' };
+        }
+      },
+    });
+    const root = env.container.children[0];
+    // Full 30 guard: clicking favorite must NOT mark star saved or show success toast
+    root.clickButton({ act: 'toggle-fav-win' });
+    assert.equal(root.innerHTML.includes('已收藏'), false);
+    assert.equal(toasts.some((t) => /已收藏到战绩馆/.test(t.msg)), false);
+
+    // Allow save, star becomes saved, and survives remount via isMahjongHighlightSaved
+    forceFull = false;
+    root.clickButton({ act: 'toggle-fav-win' });
+    assert.equal(savedIds.size, 1);
+    const [hlId] = [...savedIds];
+    assert.ok(hlId.includes('_f4_'), `expected 4-fan highlight to win over 3-fan 24-pt win, got ${hlId}`);
+    inst.unmount();
+
+    // Remount restores saved star state
+    const inst2 = mahjongGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(savedSc)),
+        setGameData: (_id, d) => { savedSc = JSON.parse(JSON.stringify(d)); },
+      },
+      toast() {},
+      getPrefs: () => ({}),
+      isMahjongHighlightSaved: (id) => savedIds.has(id),
+    });
+    assert.equal(env.container.children.at(-1).innerHTML.includes('is-saved'), true);
+    inst2.unmount();
+
+    // Verify negative scoreDelta is not replaced by bestWin.totalWon (16)
+    const auditTransferNeg = [{ from: 0, to: 1, amount: 42, kind: 'audit' }, { from: 0, to: 2, amount: 8, kind: 'audit' }, { from: 0, to: 3, amount: 8, kind: 'audit' }];
+    scState.scores = [82, 118, 100, 100];
+    scState.lastSettlement.scoresAfter = [82, 118, 100, 100];
+    scState.lastSettlement.scoreDeltas = [-18, 18, 0, 0];
+    scState.lastSettlement.audit.transfers = auditTransferNeg;
+    scState.lastSettlement.audit.scoreDeltas = [-58, 42, 8, 8];
+    scState.lastSettlement.transfers = [...winRec1.transfers, ...winRec2.transfers, ...auditTransferNeg];
+    assert.equal(isValidMahjongState(scState), true);
+    savedSc = createMahjongSaveContainer(scState);
+    const inst3 = mahjongGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => JSON.parse(JSON.stringify(savedSc)),
+        setGameData: (_id, d) => { savedSc = JSON.parse(JSON.stringify(d)); },
+      },
+      toast() {},
+      getPrefs: () => ({}),
+      isMahjongHighlightSaved: () => false,
+      onGameEvent: (ev) => {
+        if (ev.type === 'mahjong_favorite') {
+          assert.equal(ev.highlight.scoreDelta, -18, 'negative net scoreDelta must not be overwritten');
+          return { saved: true, reason: '' };
+        }
+      },
+    });
+    env.container.children[0].clickButton({ act: 'toggle-fav-win' });
+    inst3.unmount();
+    scheduler.cancelAll();
+  } finally {
+    env.restore();
+  }
+});

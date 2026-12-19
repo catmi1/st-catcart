@@ -158,7 +158,25 @@ function setContainsTerminalOrHonor(set) {
   return set.tiles.some(isTerminalOrHonor);
 }
 
-function waitInfo(pair, sets, winTile) {
+function waitInfo(pair, sets, winTile, waitTarget = null) {
+  if (waitTarget?.type === 'pair') return { type: 'tanki', fu: 2 };
+  if (waitTarget?.type === 'handSet') {
+    const targetSet = sets[waitTarget.setIndex];
+    if (targetSet && targetSet.tiles.includes(winTile)) {
+      if (targetSet.kind === 'chi') {
+        const tiles = sortTiles(targetSet.tiles);
+        const idx = tiles.indexOf(winTile);
+        if (idx === 1) return { type: 'kanchan', fu: 2 };
+        const low = tiles[0];
+        const high = tiles[2];
+        if ((low % 9 === 0 && winTile === high) || (high % 9 === 8 && winTile === low)) {
+          return { type: 'penchan', fu: 2 };
+        }
+        return { type: 'ryanmen', fu: 0 };
+      }
+      return { type: 'shanpon', fu: 0 };
+    }
+  }
   if (pair === winTile) return { type: 'tanki', fu: 2 };
   for (const set of sets) {
     if (!set.tiles.includes(winTile)) continue;
@@ -178,7 +196,7 @@ function waitInfo(pair, sets, winTile) {
   return { type: 'other', fu: 0 };
 }
 
-function detectCommonYaku(allTiles, pair, sets, ctx, menzen) {
+function detectCommonYaku(allTiles, pair, sets, ctx, menzen, wait = null) {
   const out = [];
   const suits = new Set();
   let honors = 0;
@@ -210,7 +228,7 @@ function detectCommonYaku(allTiles, pair, sets, ctx, menzen) {
 
   // Pinfu (closed, all sequences, non-value pair, ryanmen wait).
   if (menzen && sets.every((s) => s.kind === 'chi') && !pairIsValue(pair, ctx)) {
-    const w = waitInfo(pair, sets, ctx.winTile);
+    const w = wait || waitInfo(pair, sets, ctx.winTile);
     if (w.type === 'ryanmen') out.push(yaku('pinfu'));
   }
 
@@ -313,20 +331,19 @@ function detectYakuman({ pair, sets, allTiles, menzen, ctx, common }) {
   else if (windSets === 3 && WIND_TILES.includes(pair)) out.push(yaku('shousuushii'));
   if (concealedTriplets === 4) out.push(yaku('suuankou'));
   if (kans === 4) out.push(yaku('suukantsu'));
-  if (menzen && common.suits.size === 1 && common.honors === 0) {
+  if (
+    menzen &&
+    sets.every((s) => s.kind !== 'kan') &&
+    allTiles.length === 14 &&
+    common.suits.size === 1 &&
+    common.honors === 0
+  ) {
     const counts = countsFromTiles(allTiles);
     const suit = [...common.suits][0];
     const base = suit * 9;
     const required = [3, 1, 1, 1, 1, 1, 1, 1, 3];
-    if (counts[base] === 3 && counts[base + 8] === 3) {
-      let ok = true;
-      for (let i = 0; i < 9; i += 1) if (i > 0 && i < 8 && counts[base + i] < 1) ok = false;
-      if (ok && counts[base + 1] + counts[base + 2] + counts[base + 3] + counts[base + 4] + counts[base + 5] + counts[base + 6] + counts[base + 7] === 8) {
-        // One extra copy of any 1..9 (including making 4 of an edge) is allowed.
-        const extraOk = [0, 1, 2, 3, 4, 5, 6, 7, 8].some((i) => counts[base + i] > required[i]);
-        if (extraOk) out.push(yaku('chuuren'));
-      }
-    }
+    const ok = required.every((minCount, i) => counts[base + i] >= minCount);
+    if (ok) out.push(yaku('chuuren'));
   }
   // ctx-driven situational yaku handled by caller; yakuman detection only shape.
   return out;
@@ -422,20 +439,26 @@ function computePayments({ basePoints, winnerSeat, dealer, honba, isSelfDraw, li
   };
 }
 
-function evaluateStandard({ pair, sets, ctx, allTiles, openMelds }) {
+function evaluateStandard({ pair, sets, ctx, allTiles, openMelds, waitTarget = null }) {
   // Mark the ron-completed triplet as open; an an-kan is always concealed.
   let marked = false;
-  const evaluatedSets = sets.map((set) => {
+  const evaluatedSets = sets.map((set, idx) => {
     const copy = { ...set, tiles: set.tiles.slice() };
-    if (!ctx.isSelfDraw && !marked && copy.kind === 'pong' && copy.tiles[0] === ctx.winTile && pair !== ctx.winTile) {
-      copy.concealed = false;
-      marked = true;
+    if (!ctx.isSelfDraw) {
+      if (waitTarget) {
+        if (waitTarget.type === 'handSet' && waitTarget.setIndex === idx && copy.kind === 'pong') {
+          copy.concealed = false;
+        }
+      } else if (!marked && copy.kind === 'pong' && copy.tiles[0] === ctx.winTile && pair !== ctx.winTile) {
+        copy.concealed = false;
+        marked = true;
+      }
     }
     return copy;
   });
   const menzen = openMelds.every((m) => m.type === 'an_gang');
-  const wait = waitInfo(pair, evaluatedSets, ctx.winTile);
-  const common = detectCommonYaku(allTiles, pair, evaluatedSets, ctx, menzen);
+  const wait = waitInfo(pair, evaluatedSets, ctx.winTile, waitTarget);
+  const common = detectCommonYaku(allTiles, pair, evaluatedSets, ctx, menzen, wait);
   const yakuman = detectYakuman({ pair, sets: evaluatedSets, allTiles, menzen, ctx, common });
   const fu = computeFu({ kind: 'standard', pair, sets: evaluatedSets, ctx, menzen, wait });
   return { kind: 'standard', pair, sets: evaluatedSets, menzen, wait, yaku: common.yaku, yakuman, fu: fu.fu, fuDetails: fu.details, waitType: wait.type };
@@ -444,7 +467,7 @@ function evaluateStandard({ pair, sets, ctx, allTiles, openMelds }) {
 function evaluateSevenPairs({ handTiles, allTiles, ctx, openMelds, menzen }) {
   const counts = countsFromTiles(handTiles);
   const sp = checkSevenPairs(counts, openMelds.length);
-  if (!sp.isSevenPairs) return null;
+  if (!sp.isSevenPairs || sp.isLuxury) return null;
   const yakuList = [yaku('chiitoitsu')];
   const suits = new Set();
   let honors = 0;
@@ -544,13 +567,25 @@ export function scoreRiichiWin({
   if (sp) candidates.push(sp);
   const openSets = melds.map(meldToSet);
   for (const d of decomposeStandardWin(counts, 4 - openCount)) {
-    candidates.push(evaluateStandard({
-      pair: d.pair,
-      sets: [...openSets, ...d.sets.map((s) => ({ kind: s.type, tiles: s.tiles.slice(), concealed: true }))],
-      ctx,
-      allTiles,
-      openMelds: melds,
-    }));
+    const sets = [...openSets, ...d.sets.map((s) => ({ kind: s.type, tiles: s.tiles.slice(), concealed: true }))];
+    const waitTargets = [];
+    if (d.pair === ctx.winTile) waitTargets.push({ type: 'pair' });
+    for (let i = 0; i < d.sets.length; i += 1) {
+      if (d.sets[i].tiles.includes(ctx.winTile)) {
+        waitTargets.push({ type: 'handSet', setIndex: openSets.length + i });
+      }
+    }
+    if (waitTargets.length === 0) waitTargets.push(null);
+    for (const waitTarget of waitTargets) {
+      candidates.push(evaluateStandard({
+        pair: d.pair,
+        sets,
+        ctx,
+        allTiles,
+        openMelds: melds,
+        waitTarget,
+      }));
+    }
   }
 
   if (candidates.length === 0) return null;
@@ -577,6 +612,13 @@ export function scoreRiichiWin({
       ? yakumanCount * 13
       : normalYaku.reduce((sum, y) => sum + y.han, 0);
     const han = yakumanCount > 0 ? yakuHan : yakuHan + doraHan + uraHan + redHan;
+    const meetsMinFan = yakumanCount > 0 || yakuHan >= RIICHI_MIN_YAKU;
+    const limit = yakumanCount > 0 ? { base: 8000 * yakumanCount } : limitForHan(han);
+    const basePoints = yakumanCount > 0
+      ? 8000 * yakumanCount
+      : limit
+        ? limit.base
+        : Math.min(2000, Math.round(cand.fu * (2 ** (2 + han))));
     const candidate = {
       ...cand,
       yaku: normalYaku,
@@ -588,12 +630,16 @@ export function scoreRiichiWin({
       redHan,
       han,
       fu: cand.fu,
+      meetsMinFan,
+      basePoints,
     };
     if (
       !best
-      || candidate.yakumanCount > best.yakumanCount
-      || (candidate.yakumanCount === best.yakumanCount && candidate.han > best.han)
-      || (candidate.yakumanCount === best.yakumanCount && candidate.han === best.han && candidate.fu > best.fu)
+      || Number(candidate.meetsMinFan) > Number(best.meetsMinFan)
+      || (candidate.meetsMinFan === best.meetsMinFan && candidate.yakumanCount > best.yakumanCount)
+      || (candidate.meetsMinFan === best.meetsMinFan && candidate.yakumanCount === best.yakumanCount && candidate.basePoints > best.basePoints)
+      || (candidate.meetsMinFan === best.meetsMinFan && candidate.yakumanCount === best.yakumanCount && candidate.basePoints === best.basePoints && candidate.han > best.han)
+      || (candidate.meetsMinFan === best.meetsMinFan && candidate.yakumanCount === best.yakumanCount && candidate.basePoints === best.basePoints && candidate.han === best.han && candidate.fu > best.fu)
     ) {
       best = candidate;
     }
@@ -702,7 +748,8 @@ export function canWinShape(handTiles, melds = []) {
   const counts = countsFromTiles(handTiles);
   for (let id = 0; id < TILE_KINDS; id += 1) if (counts[id] > 4) return false;
   if ((melds?.length || 0) === 0 && isThirteenOrphans(counts, 0)) return true;
-  if (checkSevenPairs(counts, melds?.length || 0).isSevenPairs) return true;
+  const sp = checkSevenPairs(counts, melds?.length || 0);
+  if (sp.isSevenPairs && !sp.isLuxury) return true;
   return decomposeStandardWin(counts, 4 - (melds?.length || 0)).length > 0;
 }
 

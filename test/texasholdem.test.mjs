@@ -614,3 +614,92 @@ test('status-pills CSS forbids horizontal scrolling and compacts for 360px portr
   assert.doesNotMatch(css, /\.spa-th-status-pills\s*\{[^}]*overflow-x\s*:\s*auto/);
   assert.match(css, /@media\s*\(max-width:\s*370px\)[\s\S]*\.spa-th-hand-no\s*\{[^}]*display:\s*none/);
 });
+
+test('#23: controller emits championship=true when tableChampion is true', () => {
+  const initial = createInitialTexasholdemState({ mode: 'headsup', seed: 11 });
+  const community = [makeCard(S, 14), makeCard(H, 13), makeCard(C, 9), makeCard(D, 4), makeCard(S, 2)];
+  const p0Cards = [makeCard(H, 14), makeCard(D, 14)];
+  const p1Cards = [makeCard(C, 3), makeCard(D, 7)];
+  const used = new Set([...community, ...p0Cards, ...p1Cards]);
+  initial.deck = initial.deck.filter((c) => !used.has(c));
+  initial.players[0].chips = 2000;
+  initial.players[1].chips = 0;
+  initial.players[1].allIn = true;
+  initial.players[1].streetBet = 10;
+  initial.players[1].handBet = 10;
+  initial.players[0].streetBet = 10;
+  initial.players[0].handBet = 10;
+  initial.pot = 20;
+  initial.currentBet = 10;
+  initial.currentTurn = 0;
+  initial.communityCards = community;
+  initial.players[0].holeCards = p0Cards;
+  initial.players[1].holeCards = p1Cards;
+  initial.phase = 'river';
+  assert.equal(isValidTexasholdemState(initial), true);
+
+  const env = createFakeDomEnv({ saved: initial, prefs: { texasholdemGuideDismissed: true } });
+  const gameEvents = [];
+  env.ctx.onGameEvent = (ev) => gameEvents.push(ev);
+  try {
+    const inst = texasholdemGame.mount(env.ctx);
+    inst.__test.click('action-check');
+    assert.equal(inst.__test.getState().phase, 'hand_over');
+    assert.equal(inst.__test.getState().tableChampion, true);
+    const ev = gameEvents.find((e) => e.type === 'game_result');
+    assert.ok(ev);
+    assert.equal(ev.won, true);
+    assert.equal(ev.championship, true);
+    inst.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('#24: short-stack all-in does not reopen raise for acted players, lone actor cannot raise, and blind all-in emits HAND_OVER', () => {
+  // 1. Short-stack all-in (< minRaise) keeps actedThisStreet=true, blocking raise for seat 0
+  const base = createInitialTexasholdemState({ mode: 'standard', seed: 99 });
+  base.phase = 'flop';
+  base.communityCards = [makeCard(S, 2), makeCard(H, 7), makeCard(C, 9)];
+  base.currentBet = 100;
+  base.lastFullRaise = 100;
+  base.pot = 200;
+  base.players.forEach((p, idx) => {
+    p.folded = idx === 3;
+    p.eliminated = false;
+    p.allIn = false;
+    p.streetBet = idx === 0 ? 100 : idx === 1 ? 100 : idx === 2 ? 0 : 0;
+    p.handBet = p.streetBet;
+    p.actedThisStreet = idx === 0 || idx === 1;
+    p.chips = idx === 2 ? 130 : 800;
+  });
+  base.currentTurn = 2; // seat 2 goes short all-in to 130 (+30 < 100)
+  const afterShort = dispatchTexasholdemCommand(base, { type: 'ACTION', seat: 2, action: 'allin' });
+  assert.equal(afterShort.state.currentTurn, 0);
+  const legal0 = getLegalActions(afterShort.state, 0).map((a) => a.action);
+  assert.deepEqual(legal0, ['fold', 'call'], 'acted seat 0 can only fold/call after short all-in');
+
+  // 2. When all other active players are all-in, lone non-allIn seat gets no raise option
+  const loneState = createInitialTexasholdemState({ mode: 'headsup', seed: 77 });
+  loneState.phase = 'flop';
+  loneState.communityCards = [makeCard(S, 3), makeCard(H, 8), makeCard(C, 11)];
+  loneState.currentBet = 200;
+  loneState.players[0].chips = 800;
+  loneState.players[0].streetBet = 50;
+  loneState.players[0].actedThisStreet = false;
+  loneState.players[1].chips = 0;
+  loneState.players[1].streetBet = 200;
+  loneState.players[1].allIn = true;
+  loneState.currentTurn = 0;
+  const loneLegal = getLegalActions(loneState, 0).map((a) => a.action);
+  assert.deepEqual(loneLegal, ['fold', 'call'], 'lone non-allIn actor must not see meaningless raise/allin');
+
+  // 3. Blind all-in auto-showdown on NEXT_HAND emits HAND_OVER
+  const blindSetup = createInitialTexasholdemState({ mode: 'headsup', seed: 55 });
+  blindSetup.phase = 'hand_over';
+  blindSetup.players[0].chips = 1995;
+  blindSetup.players[1].chips = 5;
+  const nextRes = dispatchTexasholdemCommand(blindSetup, { type: 'NEXT_HAND', seed: 56 });
+  assert.equal(nextRes.state.phase, 'hand_over');
+  assert.ok(nextRes.events.some((e) => e.type === 'HAND_OVER'), 'blind all-in showdown must emit HAND_OVER');
+});

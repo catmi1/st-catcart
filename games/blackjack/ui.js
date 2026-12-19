@@ -330,7 +330,7 @@ function renderActionDock(state) {
   const advice = state.advisorEnabled ? getBeginnerAdvice(state) : null;
 
   if (state.phase === 'betting') {
-    if (state.bankroll === 0 && state.bet === 0) {
+    if (state.bankroll < MIN_BET && state.bet === 0) {
       return `
         <div class="spa-bj-action-dock spa-dock" data-role="action-dock">
           <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="claim_relief">免费领救济金 1,000</button>
@@ -419,7 +419,7 @@ function renderActionDock(state) {
   }
   const summaryTone = totalNet > 0 ? 'is-win' : totalNet < 0 ? 'is-lose' : 'is-push';
 
-  if (state.bankroll === 0) {
+  if (state.bankroll < MIN_BET) {
     return `
       <div class="spa-bj-action-dock spa-dock" data-role="action-dock">
         <div class="spa-bj-settle-banner ${summaryTone}">${escapeHtml(resultParts.join(' · '))}</div>

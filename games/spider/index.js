@@ -125,6 +125,10 @@ export const spiderGame = {
     let landscape = Boolean(ctx.getPrefs?.()?.spiderLandscape);
     let scrollDrag = null;
     let suppressClickUntil = 0;
+    let runSeq = 0;
+    const reportedWinKeys = new Set();
+    const currentWinKey = () => `${state.dealSeed}:${state.mode || 1}:${runSeq}`;
+    if (state.status === 'won') reportedWinKeys.add(currentWinKey());
 
     const root = document.createElement('div');
     root.className = 'spa-sp-host';
@@ -360,18 +364,23 @@ export const spiderGame = {
         case 'UNDONE':
           playSound('sp_undo');
           break;
-        case 'WON':
+        case 'WON': {
           playSound('sp_win');
-          ctx.onGameEvent?.({
-            type: 'game_result',
-            gameId: 'spider',
-            subId: `${state.mode === 4 ? 4 : state.mode === 2 ? 2 : 1}suit`,
-            won: true,
-            timeSec: Math.max(1, Math.floor((Number(state.elapsedMs) || 0) / 1000)),
-            moves: Number(state.moves) || 0,
-            bestLabel: `${Number(state.moves) || 0} 步收完`,
-          });
+          const key = currentWinKey();
+          if (!reportedWinKeys.has(key)) {
+            reportedWinKeys.add(key);
+            ctx.onGameEvent?.({
+              type: 'game_result',
+              gameId: 'spider',
+              subId: `${state.mode === 4 ? 4 : state.mode === 2 ? 2 : 1}suit`,
+              won: true,
+              timeSec: Math.max(1, Math.floor((Number(state.elapsedMs) || 0) / 1000)),
+              moves: Number(state.moves) || 0,
+              bestLabel: `${Number(state.moves) || 0} 步收完`,
+            });
+          }
           break;
+        }
         case 'HINT_SHOWN':
           hint = ev.hint;
           playSound('tap');
@@ -401,6 +410,9 @@ export const spiderGame = {
         case 'GAME_RESET':
         case 'DEAL_REPLAYED':
         case 'MODE_SET':
+          runSeq += 1;
+          playSound('tap');
+          break;
         case 'INTERACTION_SET':
           playSound('tap');
           break;

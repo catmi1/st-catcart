@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.11.0';
+export const APP_VERSION = '0.12.0';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -20,11 +20,12 @@ const {
 } = await import(new URL(`./theme.js${shellQuery}`, import.meta.url).href);
 const { createLobbyController } = await import(new URL(`./lobby.js${shellQuery}`, import.meta.url).href);
 const {
+  MAX_HIGHLIGHTS,
   normalizeRecords,
   migrateLegacyGameStats,
   recordPlaytime,
   recordGameResult,
-  recordMahjongHighlight,
+  saveMahjongHighlight,
   removeMahjongHighlight,
   setHighlightShared,
   syncToLeaderboard,
@@ -47,6 +48,20 @@ const DRAG_THRESHOLD_PX = 8;
 const FAB_SIZE = 48;
 const FAB_EDGE_DOCK_PX = 14;
 const FAB_IDLE_MS = 3000;
+const KNOWN_VALIDATED_GAME_IDS = new Set([
+  'mahjong',
+  '2048',
+  'minesweeper',
+  'freecell',
+  'sudoku',
+  'spider',
+  'tetris',
+  'watersort',
+  'snake',
+  'texasholdem',
+  'blackjack',
+  'dice-probe',
+]);
 
 export function compareSemver(a, b) {
   const pa = String(a || '0').trim().replace(/^v/i, '').split('.').map((x) => parseInt(x, 10) || 0);
@@ -76,14 +91,25 @@ export function mount(host) {
     createStorageManager,
     createSoundEngine,
     GAME_CATALOG,
+    degradedGames = [],
     getGameEntry,
     folderName = 'st-catcart',
     localVersion = APP_VERSION,
+    updateChannel = 'main',
     hotReload,
     fetchImpl,
     autoCheckUpdate,
     storageBackend,
   } = host;
+
+  const updateBranch = updateChannel === 'beta' ? 'beta' : 'main';
+  const isBetaChannel = updateBranch === 'beta';
+  const githubApiManifestUrl = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=${updateBranch}`;
+  const updateManifestUrls = [
+    `https://raw.githubusercontent.com/${REPO_SLUG}/${updateBranch}/manifest.json`,
+    `https://testingcf.jsdelivr.net/gh/${REPO_SLUG}@${updateBranch}/manifest.json`,
+  ];
+  const versionDisplayText = isBetaChannel ? `v${localVersion} · 测试版` : `v${localVersion}`;
 
   let disposed = false;
   let isOpen = false;
@@ -119,14 +145,24 @@ export function mount(host) {
     debounceMs: 800,
     validateGameData(gameId, data) {
       const entry = getGameEntry(gameId);
-      if (entry?.module && typeof entry.module.validateState === 'function') {
-        return Boolean(entry.module.validateState(data));
+      if (entry) {
+        if (entry.module && typeof entry.module.validateState === 'function') {
+          return Boolean(entry.module.validateState(data));
+        }
+        if (!entry.module || entry.degraded || KNOWN_VALIDATED_GAME_IDS.has(gameId)) {
+          return false;
+        }
+        return true;
+      }
+      if (KNOWN_VALIDATED_GAME_IDS.has(gameId)) {
+        return false;
       }
       return true;
     },
     onConflict(payload) {
       conflictPayload = payload;
       addSuspendLock('storage_conflict');
+      syncPlaytimeTicker();
       renderConflictBanner();
     },
     onError() {
@@ -201,7 +237,7 @@ export function mount(host) {
           <div class="spa-header-left">
             <button type="button" class="spa-icon-btn" data-shell-act="back" hidden aria-label="返回大厅">${iconSvg('back', { size: 15, strokeWidth: 2.1 })}</button>
             <span class="spa-title-wrap"><span class="spa-title-led" aria-hidden="true"></span><span class="spa-title">猫窝卡带</span></span>
-            <span class="spa-ver">v${escapeHtml(String(localVersion))}</span>
+            <span class="spa-ver">${escapeHtml(versionDisplayText)}</span>
           </div>
           <div class="spa-header-right">
             <button type="button" class="spa-icon-btn spa-header-theme-btn" data-shell-act="cycle-theme" aria-label="切换外观模式" title="切换外观模式"></button>
@@ -332,6 +368,7 @@ export function mount(host) {
     // releases only this lock (window blur deliberately never adds one).
     if (open) addSuspendLock('drawer_open');
     else removeSuspendLock('drawer_open');
+    syncPlaytimeTicker();
     if (!shellEl?.classList) return;
     if (open) {
       shellEl.classList.add('spa-shell-drawer-open');
@@ -781,8 +818,9 @@ export function mount(host) {
     `;
   }
 
-  function unmountActiveGame({ skipPersist = false } = {}) {
+  function unmountActiveGame({ skipPersist = false, skipAutoSync = false } = {}) {
     flushActivePlaytime();
+    stopPlaytimeTicker();
     if (activeInstance) {
       try {
         activeInstance.unmount?.({ skipPersist });
@@ -793,7 +831,7 @@ export function mount(host) {
     }
     if (!skipPersist && activeGameId) {
       syncLocalRecordsFromSaves();
-      maybeAutoSyncLeaderboard();
+      if (!skipAutoSync) maybeAutoSyncLeaderboard();
     }
     activeGameId = null;
     if (shellEl?.dataset) delete shellEl.dataset.game;
@@ -814,6 +852,11 @@ export function mount(host) {
   let recordsOpen = false;
   let lastAutoSyncAt = 0;
   let autoSyncInFlight = false;
+  let syncEpoch = 0;
+  let pendingAutoSync = false;
+  let pendingAutoSyncForce = false;
+  let pendingAutoSyncIgnoreAuto = false;
+  let pendingAutoSyncNotifyOnFail = false;
   const recordsUi = {
     tab: 'mine',
     rankGameId: 'mahjong',
@@ -822,6 +865,7 @@ export function mount(host) {
     hlRuleFilter: 'all',
     expandedGameIds: ['mahjong', 'minesweeper'],
     expandedPlayerId: '',
+    playersVisibleCount: 20,
     uploadOpen: false,
     draftNickname: undefined,
     draftBio: undefined,
@@ -835,6 +879,14 @@ export function mount(host) {
     boardsLoading: false,
     boardsError: '',
   };
+
+  function invalidateSyncEpoch() {
+    syncEpoch += 1;
+    pendingAutoSync = false;
+    pendingAutoSyncForce = false;
+    pendingAutoSyncIgnoreAuto = false;
+    pendingAutoSyncNotifyOnFail = false;
+  }
 
   function isLeaderboardEnabled() {
     return storage.getPrefs().leaderboardEnabled !== false;
@@ -885,17 +937,36 @@ export function mount(host) {
     } catch (_) {}
   }
 
-  function startPlaytimeTicker() {
-    stopPlaytimeTicker();
-    if (!isOpen || !activeGameId || !drawerEl.hidden || recordsOpen || document.hidden) return;
-    playMarkAt = Date.now();
-    playTimerId = setInterval(() => {
-      if (disposed || !isOpen || !activeGameId || !drawerEl.hidden || recordsOpen || document.hidden) {
-        stopPlaytimeTicker();
-        return;
+  function canTickPlaytime() {
+    return (
+      !disposed &&
+      isOpen &&
+      Boolean(activeGameId) &&
+      Boolean(drawerEl?.hidden) &&
+      !recordsOpen &&
+      !document.hidden &&
+      !suspendLocks.has('page_hide') &&
+      !suspendLocks.has('storage_conflict')
+    );
+  }
+
+  function syncPlaytimeTicker() {
+    if (canTickPlaytime()) {
+      if (!playTimerId) {
+        playMarkAt = Date.now();
+        playTimerId = setInterval(() => {
+          if (!canTickPlaytime()) {
+            flushActivePlaytime();
+            stopPlaytimeTicker();
+            return;
+          }
+          flushActivePlaytime();
+        }, 30000);
       }
+    } else {
       flushActivePlaytime();
-    }, 30000);
+      stopPlaytimeTicker();
+    }
   }
 
   function handleGameEvent(ev) {
@@ -917,11 +988,19 @@ export function mount(host) {
       } else if (ev.type === 'mahjong_favorite' && ev.highlight) {
         if (ev.action === 'remove') {
           removeMahjongHighlight(rec, ev.highlight.id);
+          saveRecords(rec, true);
+          maybeAutoSyncLeaderboard({ force: true });
+          return { saved: false, reason: 'removed' };
         } else {
-          recordMahjongHighlight(rec, ev.highlight);
+          const favRes = saveMahjongHighlight(rec, ev.highlight);
+          if (!favRes.saved && favRes.reason === 'full') {
+            showToast(`大胡纪念册已满 ${MAX_HIGHLIGHTS} 条，本局番数未超过现有收藏，请先取消几条再收藏`, 'warning');
+            return { saved: false, reason: 'full' };
+          }
+          saveRecords(rec, true);
+          maybeAutoSyncLeaderboard({ force: true });
+          return { saved: true, replaced: favRes.replaced, duplicate: favRes.duplicate, reason: '' };
         }
-        saveRecords(rec, true);
-        maybeAutoSyncLeaderboard({ force: true });
       } else if (ev.type === 'game_result' && ev.gameId) {
         recordGameResult(rec, ev);
         saveRecords(rec, false);
@@ -941,8 +1020,44 @@ export function mount(host) {
     return cachedRenderTileSvg;
   }
 
-  async function maybeAutoSyncLeaderboard({ force = false } = {}) {
-    if (disposed || !isLeaderboardEnabled() || recordsUi.syncing || autoSyncInFlight) return;
+  function isEditingRecField() {
+    const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
+    if (!activeEl || !recordsHostEl) return false;
+    const inside = typeof recordsHostEl.contains === 'function' ? recordsHostEl.contains(activeEl) : false;
+    return Boolean(inside && activeEl.dataset?.recField);
+  }
+
+  function drainPendingAutoSync(originEpoch) {
+    if (!pendingAutoSync || disposed || originEpoch !== syncEpoch || !isLeaderboardEnabled()) {
+      pendingAutoSync = false;
+      pendingAutoSyncForce = false;
+      pendingAutoSyncIgnoreAuto = false;
+      pendingAutoSyncNotifyOnFail = false;
+      return;
+    }
+    const nextForce = pendingAutoSyncForce || true;
+    const nextIgnore = pendingAutoSyncIgnoreAuto;
+    const nextNotify = pendingAutoSyncNotifyOnFail;
+    pendingAutoSync = false;
+    pendingAutoSyncForce = false;
+    pendingAutoSyncIgnoreAuto = false;
+    pendingAutoSyncNotifyOnFail = false;
+    maybeAutoSyncLeaderboard({
+      force: nextForce,
+      ignoreAutoSync: nextIgnore,
+      notifyOnFail: nextNotify,
+    });
+  }
+
+  async function maybeAutoSyncLeaderboard({ force = false, ignoreAutoSync = false, notifyOnFail = false } = {}) {
+    if (disposed || !isLeaderboardEnabled()) return;
+    if (recordsUi.syncing || autoSyncInFlight) {
+      pendingAutoSync = true;
+      if (force) pendingAutoSyncForce = true;
+      if (ignoreAutoSync) pendingAutoSyncIgnoreAuto = true;
+      if (notifyOnFail) pendingAutoSyncNotifyOnFail = true;
+      return;
+    }
     const nowTs = Date.now();
     if (!force && nowTs - lastAutoSyncAt < 90_000) return;
     let rec;
@@ -951,21 +1066,39 @@ export function mount(host) {
     } catch (_) {
       return;
     }
-    if (rec.autoSync === false) return;
-    if (!rec.profile?.nickname || !rec.profile.nickname.trim()) return;
+    if (!ignoreAutoSync && rec.autoSync === false) return;
+    if (!rec.profile?.nickname || !rec.profile.nickname.trim()) {
+      if (notifyOnFail) {
+        showToast('本地已改，请先在「上传战绩」填写昵称并上传', 'info');
+      }
+      return;
+    }
+    const epoch = syncEpoch;
+    const sentPlayerId = rec.profile.playerId || '';
     autoSyncInFlight = true;
     lastAutoSyncAt = nowTs;
     try {
       const res = await syncToLeaderboard(rec, { fetchImpl: globalThis.fetch });
-      if (!disposed && res.ok) {
-        rec.lastSyncAt = res.syncedAt || Date.now();
-        saveRecords(rec, false);
+      if (disposed || epoch !== syncEpoch) return;
+      const latestRec = getMergedRecords();
+      if ((latestRec.profile?.playerId || '') !== sentPlayerId) return;
+      if (res.ok) {
+        latestRec.lastSyncAt = res.syncedAt || Date.now();
+        saveRecords(latestRec, false);
         if (res.data?.boards) boardsCache = res.data.boards;
+        if (recordsOpen && !isEditingRecField()) {
+          renderRecordsModal();
+        }
+      } else if (notifyOnFail) {
+        showToast('本地已改，云端同步失败，请稍后手动上传', 'warning');
       }
     } catch (_) {
-      /* silent background sync never interrupts gameplay */
+      if (notifyOnFail && !disposed && epoch === syncEpoch) {
+        showToast('本地已改，云端同步失败，请稍后手动上传', 'warning');
+      }
     } finally {
       autoSyncInFlight = false;
+      drainPendingAutoSync(epoch);
     }
   }
 
@@ -1045,6 +1178,8 @@ export function mount(host) {
     const prevChipsLeft = prevChipsEl ? Number(prevChipsEl.scrollLeft) || 0 : 0;
     const prevSubChipsEl = preserveScroll ? recordsHostEl.querySelector?.('.spa-rec-subchips') : null;
     const prevSubChipsLeft = prevSubChipsEl ? Number(prevSubChipsEl.scrollLeft) || 0 : 0;
+    const prevHlFiltersEl = preserveScroll ? recordsHostEl.querySelector?.('.spa-rec-hl-filters') : null;
+    const prevHlFiltersLeft = prevHlFiltersEl ? Number(prevHlFiltersEl.scrollLeft) || 0 : 0;
     const prevBodyEl = preserveScroll ? recordsHostEl.querySelector?.('.spa-rec-body') : null;
     const prevBodyTop = prevBodyEl ? Number(prevBodyEl.scrollTop) || 0 : 0;
 
@@ -1068,28 +1203,31 @@ export function mount(host) {
       if (nextChipsEl && prevChipsLeft > 0) nextChipsEl.scrollLeft = prevChipsLeft;
       const nextSubChipsEl = recordsHostEl.querySelector?.('.spa-rec-subchips');
       if (nextSubChipsEl && prevSubChipsLeft > 0) nextSubChipsEl.scrollLeft = prevSubChipsLeft;
+      const nextHlFiltersEl = recordsHostEl.querySelector?.('.spa-rec-hl-filters');
+      if (nextHlFiltersEl && prevHlFiltersLeft > 0) nextHlFiltersEl.scrollLeft = prevHlFiltersLeft;
       const nextBodyEl = recordsHostEl.querySelector?.('.spa-rec-body');
       if (nextBodyEl && prevBodyTop > 0) nextBodyEl.scrollTop = prevBodyTop;
     }
   }
 
-  async function refreshLeaderboardBoards({ force = false } = {}) {
+  async function refreshLeaderboardBoards({ force = false, rosterLimit = null } = {}) {
     if (!isLeaderboardEnabled()) return;
     if (recordsUi.boardsLoading) return;
-    if (boardsCache && !force) return;
+    if (boardsCache && !force && !rosterLimit) return;
+    const epoch = syncEpoch;
     recordsUi.boardsLoading = true;
     recordsUi.boardsError = '';
-    renderRecordsModal();
-    const res = await fetchLeaderboardBoards({ fetchImpl: globalThis.fetch });
+    if (!isEditingRecField()) renderRecordsModal();
+    const res = await fetchLeaderboardBoards({ fetchImpl: globalThis.fetch, rosterLimit, compact: true });
     recordsUi.boardsLoading = false;
-    if (disposed || !recordsOpen) return;
+    if (disposed || !recordsOpen || epoch !== syncEpoch || !isLeaderboardEnabled()) return;
     if (res.ok) {
       boardsCache = res.data;
       recordsUi.boardsError = '';
     } else {
       recordsUi.boardsError = res.error || '拉取榜单失败';
     }
-    renderRecordsModal();
+    if (!isEditingRecField()) renderRecordsModal();
   }
 
   async function submitLeaderboardSync() {
@@ -1115,6 +1253,8 @@ export function mount(host) {
     rec.autoSync = autoSync;
     saveRecords(rec, true);
 
+    const epoch = syncEpoch;
+    const sentPlayerId = rec.profile.playerId || '';
     recordsUi.syncing = true;
     recordsUi.syncError = '';
     recordsUi.syncMessage = '';
@@ -1123,9 +1263,18 @@ export function mount(host) {
     const res = await syncToLeaderboard(rec, { fetchImpl: globalThis.fetch });
     recordsUi.syncing = false;
     if (disposed) return;
+    if (epoch !== syncEpoch) {
+      if (recordsOpen && !isEditingRecField()) renderRecordsModal();
+      return;
+    }
+    const latestRec = getMergedRecords();
+    if ((latestRec.profile?.playerId || '') !== sentPlayerId) {
+      if (recordsOpen && !isEditingRecField()) renderRecordsModal();
+      return;
+    }
     if (res.ok) {
-      rec.lastSyncAt = res.syncedAt || Date.now();
-      saveRecords(rec, true);
+      latestRec.lastSyncAt = res.syncedAt || Date.now();
+      saveRecords(latestRec, true);
       if (res.data?.boards) boardsCache = res.data.boards;
       recordsUi.syncMessage = '战绩已同步到全服榜！';
       recordsUi.syncError = '';
@@ -1134,7 +1283,8 @@ export function mount(host) {
       recordsUi.syncError = res.error || '上传失败，请稍后重试';
       recordsUi.syncMessage = '';
     }
-    renderRecordsModal();
+    if (!isEditingRecField()) renderRecordsModal();
+    drainPendingAutoSync(epoch);
   }
 
   function closeRecordsModal() {
@@ -1145,14 +1295,12 @@ export function mount(host) {
       recordsHostEl.innerHTML = '';
     }
     if (drawerEl.hidden) shellEl.classList.remove('spa-shell-drawer-open');
-    if (activeGameId) startPlaytimeTicker();
+    if (activeGameId) syncPlaytimeTicker();
     else lobbyController.render();
   }
 
   function openRecordsModal() {
     if (!recordsHostEl) return;
-    flushActivePlaytime();
-    stopPlaytimeTicker();
     if (activeGameId) {
       syncLocalRecordsFromSaves();
       maybeAutoSyncLeaderboard();
@@ -1166,11 +1314,12 @@ export function mount(host) {
       recordsUi.uploadOpen = false;
     }
     recordsOpen = true;
+    syncPlaytimeTicker();
     recordsHostEl.hidden = false;
     shellEl.classList.add('spa-shell-drawer-open');
     renderRecordsModal();
     ensureMahjongTileRenderer().then((fn) => {
-      if (fn && !disposed && recordsOpen) renderRecordsModal();
+      if (fn && !disposed && recordsOpen && !isEditingRecField()) renderRecordsModal();
     });
   }
 
@@ -1207,6 +1356,14 @@ export function mount(host) {
       return;
     }
     unmountActiveGame();
+    try {
+      const rawRec = typeof storage.getRecords === 'function' ? storage.getRecords() : null;
+      if (!rawRec || !rawRec.migratedLegacy?.[gameId]) {
+        const rec = getMergedRecords();
+        rec.migratedLegacy[gameId] = true;
+        saveRecords(rec, false);
+      }
+    } catch (_) {}
     activeGameId = gameId;
     if (shellEl?.dataset) shellEl.dataset.game = gameId;
     titleEl.textContent = entry.name;
@@ -1237,12 +1394,35 @@ export function mount(host) {
           return next;
         },
         onGameEvent: handleGameEvent,
+        isMahjongHighlightSaved: (highlightId) => {
+          const id = typeof highlightId === 'string' ? highlightId.trim() : '';
+          if (!id) return false;
+          try {
+            const rec = getMergedRecords();
+            return rec.highlights.some((h) => h.id === id);
+          } catch (_) {
+            return false;
+          }
+        },
+        onMahjongRoundSettled: (ev) => {
+          if (!ev || typeof ev !== 'object') return;
+          try {
+            const rec = getMergedRecords();
+            recordGameResult(rec, {
+              gameId: 'mahjong',
+              subId: ev.presetId || undefined,
+              won: Boolean(ev.won),
+            });
+            saveRecords(rec, false);
+            maybeAutoSyncLeaderboard();
+          } catch (_) {}
+        },
         onFatalError: (err) => {
           unmountActiveGame();
           renderErrorFallback(gameId, err);
         },
       });
-      startPlaytimeTicker();
+      syncPlaytimeTicker();
       if (suspendLocks.size > 0) {
         suspendRuntime();
       }
@@ -1295,7 +1475,7 @@ export function mount(host) {
         </label>
         <div class="spa-update-box" data-role="update-box">
           <div class="spa-update-head">
-            <span>扩展版本 <strong>v${escapeHtml(localVersion)}</strong></span>
+            <span>扩展版本 <strong>${escapeHtml(versionDisplayText)}</strong></span>
             <div class="spa-update-btns">
               <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="do-update" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>${escapeHtml(updateBtnLabel)}</button>
               <button type="button" class="spa-btn spa-btn-sm" data-shell-act="check-update" ${isUpdating || isCheckingUpdate ? 'disabled' : ''}>${isCheckingUpdate ? '检查中...' : '检查更新'}</button>
@@ -1307,8 +1487,9 @@ export function mount(host) {
           <button type="button" class="spa-btn spa-btn-primary" data-shell-act="export-save">导出存档 JSON</button>
           <button type="button" class="spa-btn" data-shell-act="import-save">导入存档 JSON</button>
           <button type="button" class="spa-btn" data-shell-act="reset-fab">重置悬浮球位置</button>
+          ${storage.isCorruptReadOnly?.() ? '<button type="button" class="spa-btn" data-shell-act="export-corrupt-save">导出原始坏档</button>' : ''}
         </div>
-        <p class="spa-muted spa-drawer-note">存档保存在当前浏览器的本地存储中，换角色卡不会丢失；导入失败不会破坏现有存档。</p>
+        <p class="spa-muted spa-drawer-note">${storage.isCorruptReadOnly?.() ? '当前处于坏档只读保护模式（原本地存档未被覆盖），请先导出原始坏档。' : '存档保存在当前浏览器的本地存储中，换角色卡不会丢失；导入失败不会破坏现有存档。'}</p>
       </div>
     `;
   }
@@ -1352,6 +1533,8 @@ export function mount(host) {
 
     if (!activeGameId) {
       renderLobby();
+    } else {
+      syncPlaytimeTicker();
     }
 
     if (updateState.hasUpdate) {
@@ -1387,8 +1570,8 @@ export function mount(host) {
     } else {
       storage.flush();
     }
-    setDrawerOpen(false);
     isOpen = false;
+    setDrawerOpen(false);
     restoreBodyScroll();
     clearBackdropViewportPatch();
     backdropEl.hidden = true;
@@ -1429,10 +1612,10 @@ export function mount(host) {
 
   function applyImportSaveText(text) {
     const prevGameId = activeGameId;
-    // Unmount active game FIRST so its unmount persist writes to the old root,
-    // never clobbering the newly imported root.
+    invalidateSyncEpoch();
+    // Unmount active game FIRST with skipAutoSync so old account never triggers auto-sync.
     if (prevGameId) {
-      unmountActiveGame();
+      unmountActiveGame({ skipAutoSync: true });
     }
     try {
       storage.importJson(text);
@@ -1444,6 +1627,7 @@ export function mount(host) {
       }
       throw err;
     }
+    invalidateSyncEpoch();
     if (conflictPayload) {
       conflictPayload = null;
       suspendLocks.delete('storage_conflict');
@@ -1462,10 +1646,11 @@ export function mount(host) {
     if (!conflictPayload) return false;
     const payload = conflictPayload;
     const prevGameId = activeGameId;
+    invalidateSyncEpoch();
     // Unmount FIRST with skipPersist so old game's unmount() never overwrites the
     // remote save already written in localStorage by the other tab.
     if (prevGameId) {
-      unmountActiveGame({ skipPersist: true });
+      unmountActiveGame({ skipPersist: true, skipAutoSync: true });
     }
     let ok = false;
     try {
@@ -1486,9 +1671,11 @@ export function mount(host) {
       }
       return false;
     }
+    invalidateSyncEpoch();
     conflictPayload = null;
     renderConflictBanner();
     removeSuspendLock('storage_conflict');
+    syncPlaytimeTicker();
     syncUiFromPrefs();
     if (prevGameId) {
       launchGame(prevGameId);
@@ -1508,6 +1695,7 @@ export function mount(host) {
     conflictPayload = null;
     renderConflictBanner();
     removeSuspendLock('storage_conflict');
+    syncPlaytimeTicker();
     return true;
   }
 
@@ -1590,7 +1778,7 @@ export function mount(host) {
     // 1. GitHub Contents API has zero CDN lag (unlike raw.githubusercontent.com's 5-min Fastly cache)
     try {
       const resp = await fetchWithTimeout(
-        GITHUB_API_MANIFEST_URL,
+        githubApiManifestUrl,
         {
           cache: 'no-store',
           headers: { Accept: 'application/vnd.github.raw+json' },
@@ -1608,7 +1796,7 @@ export function mount(host) {
 
     // 2. Fallback to raw / jsDelivr
     let lastErr = '';
-    for (const url of UPDATE_MANIFEST_URLS) {
+    for (const url of updateManifestUrls) {
       if (disposed) throw new Error('disposed');
       try {
         const resp = await fetchWithTimeout(`${url}?t=${Date.now()}`, { cache: 'no-store' }, 10000);
@@ -1732,6 +1920,7 @@ export function mount(host) {
         const restoreSnapshot = {
           wasOpen: isOpen,
           activeGameId,
+          prevReadyCount: GAME_CATALOG.filter((g) => g && g.status === 'ready' && !g.hidden).length,
         };
         // Without ST toastr the old toastEl is destroyed by the reload, so the
         // newly mounted app.js must show the toast on its own live toastEl.
@@ -1740,6 +1929,7 @@ export function mount(host) {
           restoreSnapshot.toastKind = 'success';
         }
         if (globalThis.window) {
+          delete globalThis.window.__stCatCartHotLoadWarning;
           globalThis.window.__stCatCartHotRestore = restoreSnapshot;
         }
         const res = await hotReload();
@@ -1747,7 +1937,17 @@ export function mount(host) {
           throw new Error('热重载未执行（可能正在重载中）');
         }
         reloadedOk = true;
-        if (globalThis.window?.toastr) {
+        const hotLoadWarning = globalThis.window?.__stCatCartHotLoadWarning;
+        if (hotLoadWarning) {
+          try {
+            delete globalThis.window.__stCatCartHotLoadWarning;
+          } catch (_) {
+            globalThis.window.__stCatCartHotLoadWarning = undefined;
+          }
+          if (globalThis.window?.toastr) {
+            showToast(hotLoadWarning, 'warning');
+          }
+        } else if (globalThis.window?.toastr) {
           showToast(toastText, 'success');
         }
       } else {
@@ -1972,6 +2172,26 @@ export function mount(host) {
       performHotUpdate();
     } else if (act === 'export-save') {
       exportSaveFile();
+    } else if (act === 'export-corrupt-save') {
+      const raw = storage.exportCorruptedRawSave?.();
+      if (!raw) {
+        showToast('当前没有待导出的原始坏档', 'info');
+      } else {
+        try {
+          const blob = new Blob([raw], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `catcart-corrupt-raw-${new Date().toISOString().slice(0, 10)}.txt`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          showToast('已导出原始坏档内容', 'success');
+        } catch (err) {
+          showToast(`导出失败：${err?.message || err}`, 'error');
+        }
+      }
     } else if (act === 'import-save') {
       fileInputEl.click();
     } else if (act === 'reset-fab') {
@@ -2035,12 +2255,18 @@ export function mount(host) {
     if (key === 'leaderboardEnabled') {
       const enabled = Boolean(input.checked);
       if (!enabled) {
+        invalidateSyncEpoch();
         recordsUi.tab = 'mine';
         recordsUi.uploadOpen = false;
       }
       if (!activeGameId) lobbyController.render();
       if (recordsOpen) renderRecordsModal();
-      showToast(enabled ? '已开启全服排行榜' : '已关闭全服排行榜（仅保留本地战绩馆）', 'info');
+      showToast(
+        enabled
+          ? '已开启全服排行榜'
+          : '已关闭全服排行榜（已停止联网同步；此前上传的云端记录仍保留在榜）',
+        'info',
+      );
     }
     if (activeInstance && typeof activeInstance.onPrefsChange === 'function') {
       try {
@@ -2118,16 +2344,19 @@ export function mount(host) {
       setHighlightShared(rec, hlId);
       saveRecords(rec, true);
       renderRecordsModal();
+      maybeAutoSyncLeaderboard({ force: true, ignoreAutoSync: true, notifyOnFail: true });
     } else if (act === 'remove-highlight') {
       const hlId = btn.dataset.highlightId;
       if (!hlId) return;
       sound.play('tap');
       const rec = getMergedRecords();
+      const targetHl = rec.highlights.find((h) => h.id === hlId);
+      const wasShared = Boolean(targetHl?.shared);
       removeMahjongHighlight(rec, hlId);
       saveRecords(rec, true);
       showToast('已从大胡纪念册取消收藏', 'info');
       renderRecordsModal();
-      maybeAutoSyncLeaderboard();
+      maybeAutoSyncLeaderboard({ force: true, ignoreAutoSync: wasShared, notifyOnFail: true });
     } else if (act === 'filter-hl') {
       sound.play('tap');
       recordsUi.hlRuleFilter = btn.dataset.rule || 'all';
@@ -2156,6 +2385,16 @@ export function mount(host) {
     } else if (act === 'refresh-boards') {
       sound.play('tap');
       refreshLeaderboardBoards({ force: true });
+    } else if (act === 'load-more-players') {
+      sound.play('tap');
+      recordsUi.playersVisibleCount = Math.max(20, Number(recordsUi.playersVisibleCount) || 20) + 20;
+      const loadedCount = Array.isArray(boardsCache?.players) ? boardsCache.players.length : 0;
+      const totalCount = Number(boardsCache?.playerCount) || 0;
+      if (recordsUi.playersVisibleCount > loadedCount && totalCount > loadedCount) {
+        refreshLeaderboardBoards({ force: true, rosterLimit: Math.min(500, recordsUi.playersVisibleCount) });
+      } else {
+        renderRecordsModal();
+      }
     } else if (act === 'toggle-player') {
       sound.play('tap');
       const pid = btn.dataset.playerId || '';
@@ -2222,15 +2461,18 @@ export function mount(host) {
       suspendLocks.delete('page_hide');
       removeSuspendLock('page_hidden');
     }
+    syncPlaytimeTicker();
   });
 
   onDom(window, 'pagehide', () => {
     if (activeGameId) addSuspendLock('page_hide');
     else storage.flush();
+    syncPlaytimeTicker();
   });
 
   onDom(window, 'pageshow', () => {
     removeSuspendLock('page_hide');
+    syncPlaytimeTicker();
   });
 
   onDom(window, 'blur', () => {
@@ -2248,6 +2490,7 @@ export function mount(host) {
     if (!document.hidden) {
       suspendLocks.delete('page_hidden');
       removeSuspendLock('page_hide');
+      syncPlaytimeTicker();
     }
   });
 
@@ -2437,10 +2680,30 @@ export function mount(host) {
     scheduleBootUpdateCheck();
   }
 
+  const degradedList = Array.isArray(degradedGames) && degradedGames.length > 0
+    ? degradedGames
+    : GAME_CATALOG.filter((g) => g?.degraded).map((g) => ({ id: g.id, name: g.name }));
+  const currentReadyCount = GAME_CATALOG.filter((g) => g && g.status === 'ready' && !g.hidden).length;
+
   // Restore open modal & active game cleanly after hotReload() (intentionally ignore legacy pause fields)
   if (globalThis.window && globalThis.window.__stCatCartHotRestore) {
     const restore = globalThis.window.__stCatCartHotRestore;
     clearHotRestoreFlag();
+    const countDropped = Number.isInteger(restore?.prevReadyCount) && currentReadyCount < restore.prevReadyCount;
+    if (degradedList.length > 0 || countDropped) {
+      const names = degradedList.map((g) => g.name || g.id).join('、');
+      const warnMsg = names
+        ? `热更新后部分卡带加载降级（${names}），请刷新页面重试`
+        : `热更新后可用卡带减少（${currentReadyCount}/${restore.prevReadyCount}），请刷新页面重试`;
+      updateState = { ...updateState, statusText: warnMsg };
+      if (globalThis.window) {
+        globalThis.window.__stCatCartHotLoadWarning = warnMsg;
+      }
+      if (restore) {
+        restore.toastText = warnMsg;
+        restore.toastKind = 'warning';
+      }
+    }
     if (restore?.wasOpen) {
       openArcade();
       if (restore.activeGameId && getGameEntry(restore.activeGameId)?.status === 'ready') {
@@ -2450,6 +2713,16 @@ export function mount(host) {
     if (restore?.toastText && !globalThis.window?.toastr) {
       showToast(restore.toastText, restore.toastKind || 'success');
     }
+  } else if (degradedList.length > 0) {
+    const names = degradedList.map((g) => g.name || g.id).join('、');
+    updateState = {
+      ...updateState,
+      statusText: `部分卡带加载降级（${names}），请检查扩展文件或刷新重试`,
+    };
+  }
+
+  if (storage.isCorruptReadOnly?.()) {
+    showToast('本地存档异常且备份失败，已进入只读保护模式防止覆盖原档', 'warning');
   }
 
   // Exception-safe complete cleanup for hot-reload
@@ -2536,6 +2809,19 @@ export function mount(host) {
     getPrefs: () => storage.getPrefs(),
     getStorageSnapshot: () => storage.getSnapshot(),
     isConflictLocked: () => storage.isConflictLocked(),
+    isCorruptReadOnly: () => Boolean(storage.isCorruptReadOnly?.()),
+    exportCorruptedRawSave: () => storage.exportCorruptedRawSave?.() ?? null,
+    isPlaytimeTickerRunning: () => Boolean(playTimerId),
+    getPlayMarkAt: () => playMarkAt,
+    getRecords: () => getMergedRecords(),
+    openRecordsModal,
+    closeRecordsModal,
+    submitLeaderboardSync,
+    maybeAutoSyncLeaderboard,
+    refreshLeaderboardBoards,
+    renderRecordsModal,
+    handleGameEvent,
+    getSyncEpoch: () => syncEpoch,
     isPaused: () => scheduler.isPaused(),
     isSchedulerPaused: () => scheduler.isPaused(),
     getConflictBannerHidden: () => conflictEl.hidden,

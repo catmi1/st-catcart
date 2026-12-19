@@ -624,6 +624,7 @@ export function isValidWatersortState(raw) {
   if (!isNonNegativeInt(raw.clearedLevels)) return false;
   if (raw.clearedLevels > raw.bestLevel) return false;
   if (typeof raw.extraBottleUsed !== 'boolean') return false;
+  if (raw.usedUndo !== undefined && typeof raw.usedUndo !== 'boolean') return false;
   if (!Array.isArray(raw.undoStack) || raw.undoStack.length > MAX_UNDO_HISTORY) {
     return false;
   }
@@ -789,6 +790,7 @@ function dispatchUndo(state) {
   next.extraBottleUsed = previous.extraBottleUsed;
   next.clearedLevels = previous.clearedLevels;
   next.bestLevel = previous.bestLevel;
+  next.usedUndo = true;
   return {
     state: next,
     events: [{ type: 'UNDONE', remainingUndos: next.undoStack.length }],

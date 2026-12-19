@@ -255,7 +255,8 @@ export const tetrisGame = {
         const result = dispatchTetrisCommand(state, { type: 'TICK', deltaMs: TICK_MS });
         state = result.state;
         handleEvents(result.events);
-        if (state.status !== 'playing') {
+        const hasClear = result.events.some((ev) => ev.type === 'CLEAR');
+        if (state.status !== 'playing' || hasClear) {
           persist(true);
         }
         // Static lock-delay ticks do not need a 200-cell DOM repaint. Only
@@ -396,7 +397,8 @@ export const tetrisGame = {
       if (!wasPlaying && state.status === 'playing') {
         stopRepeat();
       }
-      persist(state.status !== 'playing');
+      const hasClear = result.events.some((ev) => ev.type === 'CLEAR');
+      persist(state.status !== 'playing' || hasClear);
       syncTick();
       render();
       return result;
@@ -742,7 +744,8 @@ export const tetrisGame = {
           if (result.events.some((ev) => ev.type !== 'TICK' || ev.changed)) {
             render();
           }
-          persist(state.status !== 'playing');
+          const hasClear = result.events.some((ev) => ev.type === 'CLEAR');
+      persist(state.status !== 'playing' || hasClear);
           return cloneState(state);
         },
         handleKey: (key, opts = {}) =>

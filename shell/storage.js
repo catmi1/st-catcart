@@ -202,6 +202,8 @@ export function createStorageManager({
   let root = createDefaultRoot();
   let dirty = false;
   let conflictLocked = false;
+  let corruptReadOnly = false;
+  let corruptedRawText = null;
   let timer = null;
   let lastError = null;
 
@@ -258,13 +260,21 @@ export function createStorageManager({
       }
       return root;
     } catch (err) {
-      console.warn('[CatCart] 读取存档失败，已备份原始数据并重置默认存档:', err);
+      console.warn('[CatCart] 读取存档失败，尝试备份原始数据并重置默认存档:', err);
       if (typeof rawText === 'string' && rawText.length > 0) {
-        safeWriteBackup({
+        const backedUp = safeWriteBackup({
           backedUpAt: now(),
           reason: `corrupted_load:${err?.message || err}`,
           rawText,
         });
+        if (!backedUp) {
+          corruptedRawText = rawText;
+          corruptReadOnly = true;
+          console.warn('[CatCart] 坏档备份失败，已进入只读保护模式防止覆盖原存档');
+        } else {
+          corruptedRawText = null;
+          corruptReadOnly = false;
+        }
       }
       root = createDefaultRoot();
       return root;
@@ -275,6 +285,9 @@ export function createStorageManager({
     if (timer) {
       clearTimeout(timer);
       timer = null;
+    }
+    if (corruptReadOnly) {
+      return false;
     }
     if (conflictLocked && !bypassConflictLock) {
       return false;
@@ -307,6 +320,13 @@ export function createStorageManager({
   }
 
   function scheduleWrite() {
+    if (corruptReadOnly) {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      return;
+    }
     dirty = true;
     if (conflictLocked) {
       if (timer) {
@@ -346,6 +366,9 @@ export function createStorageManager({
   }
 
   function setGameData(gameId, data, { immediate = false } = {}) {
+    if (corruptReadOnly) {
+      return false;
+    }
     if (data === null || data === undefined) {
       delete root.games[gameId];
     } else {
@@ -354,9 +377,10 @@ export function createStorageManager({
     }
     if (immediate) {
       dirty = true;
-      flush();
+      return flush();
     } else {
       scheduleWrite();
+      return true;
     }
   }
 
@@ -396,7 +420,7 @@ export function createStorageManager({
     flush();
     const copy = JSON.parse(JSON.stringify(root));
     copy.exportedAt = now();
-    return JSON.stringify(copy, null, 2);
+    return JSON.stringify(copy);
   }
 
   function importJson(jsonText) {
@@ -421,19 +445,25 @@ export function createStorageManager({
     const prevRoot = root;
     const prevDirty = dirty;
     const prevLocked = conflictLocked;
+    const prevCorruptReadOnly = corruptReadOnly;
+    const prevCorruptedRawText = corruptedRawText;
     root = validated;
     dirty = true;
     conflictLocked = false;
+    corruptReadOnly = false;
     const ok = flush({ bypassConflictLock: true });
     if (!ok) {
       root = prevRoot;
       dirty = prevDirty;
       conflictLocked = prevLocked;
-      if (prevDirty && !prevLocked && debounceMs > 0) {
+      corruptReadOnly = prevCorruptReadOnly;
+      corruptedRawText = prevCorruptedRawText;
+      if (prevDirty && !prevLocked && !prevCorruptReadOnly && debounceMs > 0) {
         scheduleWrite();
       }
       throw new Error(`导入写入存储失败：${lastError?.message || '空间不足'}`);
     }
+    corruptedRawText = null;
     return getSnapshot();
   }
 
@@ -470,20 +500,12 @@ export function createStorageManager({
               clearTimeout(timer);
               timer = null;
             }
-            const prevRoot = root;
-            const prevDirty = dirty;
-            const prevLocked = conflictLocked;
             root = JSON.parse(JSON.stringify(incoming));
-            root.updatedAt = Math.max(now(), incoming.updatedAt || 0, (prevRoot.updatedAt || 0) + 1);
-            dirty = true;
+            dirty = false;
             conflictLocked = false;
-            const ok = flush({ bypassConflictLock: true });
-            if (!ok) {
-              root = prevRoot;
-              dirty = prevDirty;
-              conflictLocked = prevLocked;
-              return false;
-            }
+            corruptReadOnly = false;
+            corruptedRawText = null;
+            lastError = null;
             return true;
           },
           keepCurrent: ({ force = false } = {}) => {
@@ -520,6 +542,18 @@ export function createStorageManager({
     return conflictLocked;
   }
 
+  function isCorruptReadOnly() {
+    return corruptReadOnly;
+  }
+
+  function getCorruptedRawSave() {
+    return corruptedRawText;
+  }
+
+  function exportCorruptedRawSave() {
+    return corruptedRawText;
+  }
+
   function getLastError() {
     return lastError;
   }
@@ -537,6 +571,9 @@ export function createStorageManager({
     dispose,
     isDirty,
     isConflictLocked,
+    isCorruptReadOnly,
+    getCorruptedRawSave,
+    exportCorruptedRawSave,
     getLastError,
     getPrefs,
     updatePrefs,

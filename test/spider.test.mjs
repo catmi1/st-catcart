@@ -2372,3 +2372,43 @@ test('controller onPrefsChange re-renders immediately when spiderLandscape chang
     env.restore();
   }
 });
+
+test('#09: spider undo after winning and re-winning does not double-report win to onGameEvent', () => {
+  const env = createFakeDomEnv();
+  try {
+    const state = nearWinState();
+    state.interaction = 'smart';
+    let stored = clone(state);
+    const events = [];
+    const inst = spiderGame.mount({
+      container: env.container,
+      storage: {
+        getGameData: () => clone(stored),
+        setGameData: (_id, d) => { stored = clone(d); },
+      },
+      scheduler: { schedule() { return 1; }, cancel() {} },
+      sound: { play() {} },
+      toast() {},
+      getPrefs: () => ({}),
+      onGameEvent: (ev) => events.push(ev),
+    });
+    const root = env.container.children[0];
+    const tapCard = (col, cardPos) => {
+      const target = columnTarget(col, cardPos);
+      root.dispatch('click', { target });
+    };
+
+    tapCard(1, 0);
+    assert.equal(inst.__test.getState().status, 'won');
+    assert.equal(events.filter((e) => e.won).length, 1);
+
+    inst.__test.dispatch({ type: 'UNDO' });
+    assert.equal(inst.__test.getState().status, 'playing');
+    tapCard(1, 0);
+    assert.equal(inst.__test.getState().status, 'won');
+    assert.equal(events.filter((e) => e.won).length, 1);
+    inst.unmount();
+  } finally {
+    env.restore();
+  }
+});

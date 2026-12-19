@@ -419,7 +419,8 @@ function setupHand(state, { rotateDealer = true } = {}) {
   const pot = sbPosted + bbPosted;
   const remainingDeck = deck.slice(cursor);
 
-  const canActCount = players.filter((p) => !p.folded && !p.allIn).length;
+  const canActPlayers = players.filter((p) => !p.folded && !p.allIn && !p.eliminated);
+  const canActCount = canActPlayers.length;
   let currentTurn = -1;
   if (canActCount > 0) {
     currentTurn = isHeadsUp
@@ -449,7 +450,7 @@ function setupHand(state, { rotateDealer = true } = {}) {
     tableChampion: false,
   };
 
-  if (canActCount <= 1 && currentBet <= Math.min(sbPosted, bbPosted)) {
+  if (canActCount === 0 || (canActCount === 1 && canActPlayers[0].streetBet >= currentBet)) {
     return advanceToShowdown(nextState);
   }
   return nextState;
@@ -538,12 +539,12 @@ export function getLegalActions(state, seat = state?.currentTurn) {
     actions.push({ action: 'call', amount: Math.min(toCall, player.chips) });
   }
 
-  // Can only raise if player has more chips than needed to call, and there is at
-  // least one other non-folded, non-allIn opponent OR player can exceed currentBet.
+  // Can only raise if player has not already acted since the last full bet/raise,
+  // has more chips than needed to call, and at least one other non-allIn opponent can act.
   const otherContenders = state.players.filter(
     (p) => p.seat !== seat && !p.folded && !p.eliminated && !p.allIn,
   );
-  if (player.chips > toCall && (otherContenders.length > 0 || maxStreetBet > state.currentBet)) {
+  if (!player.actedThisStreet && player.chips > toCall && otherContenders.length > 0) {
     const minRaiseDelta = Math.max(state.bigBlind, state.lastFullRaise || state.bigBlind);
     const minRaiseTo = Math.min(maxStreetBet, state.currentBet + minRaiseDelta);
     actions.push({
@@ -985,6 +986,14 @@ function applyPlayerAction(state, command) {
   return { state: nextState, events };
 }
 
+function appendBlindShowdownEvents(state, events) {
+  if (state.phase === 'hand_over' && state.showdown) {
+    events.push({ type: 'STREET_CHANGED', from: 'preflop', to: 'showdown' });
+    events.push({ type: 'SHOWDOWN', winners: state.showdown.winners });
+    events.push({ type: 'HAND_OVER', winByFold: false, winners: state.showdown.winners });
+  }
+}
+
 export function dispatchTexasholdemCommand(state, command) {
   if (!command || typeof command !== 'object') {
     return { state, events: [] };
@@ -1012,7 +1021,9 @@ export function dispatchTexasholdemCommand(state, command) {
         },
         { rotateDealer: true },
       );
-      return { state: nextState, events: [{ type: 'HAND_DEALT', handNo: nextState.handNo }] };
+      const events = [{ type: 'HAND_DEALT', handNo: nextState.handNo }];
+      appendBlindShowdownEvents(nextState, events);
+      return { state: nextState, events };
     }
 
     case 'REBUY': {
@@ -1039,9 +1050,11 @@ export function dispatchTexasholdemCommand(state, command) {
         },
         { rotateDealer: true },
       );
+      const events = [{ type: 'PLAYER_REBOUGHT', chips: state.startingChips }, { type: 'HAND_DEALT', handNo: nextState.handNo }];
+      appendBlindShowdownEvents(nextState, events);
       return {
         state: nextState,
-        events: [{ type: 'PLAYER_REBOUGHT', chips: state.startingChips }, { type: 'HAND_DEALT', handNo: nextState.handNo }],
+        events,
       };
     }
 
