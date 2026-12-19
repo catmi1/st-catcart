@@ -1351,12 +1351,12 @@ export function renderRecordsModalMarkup({
   }
 
   return `
-    <div class="spa-rec-modal" role="dialog" aria-modal="true" aria-label="我的战绩馆">
+    <div class="spa-rec-modal" role="dialog" aria-modal="true" aria-label="战绩馆">
       <div class="spa-rec-card">
         <div class="spa-rec-head">
           <div class="spa-rec-title-wrap">
             <span class="spa-rec-title-ico" aria-hidden="true">${icon('trophy', { size: 17 })}</span>
-            <strong class="spa-rec-title">我的战绩馆</strong>
+            <strong class="spa-rec-title">战绩馆</strong>
           </div>
           <div class="spa-rec-head-actions">
             ${uploadTriggerHtml}
@@ -1371,8 +1371,11 @@ export function renderRecordsModalMarkup({
   `;
 }
 
+const CHEVRON_RIGHT_SVG =
+  '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>';
+
 /**
- * Render the compact bottom lobby bar that opens the personal records museum.
+ * Render the compact top lobby strip that opens the personal records museum.
  */
 export function renderLobbyRecordsFooter({
   records,
@@ -1391,13 +1394,14 @@ export function renderLobbyRecordsFooter({
     <button type="button" class="spa-lobby-records-bar" data-shell-act="open-records">
       <span class="spa-lobby-records-left">
         <span class="spa-lobby-records-ico" aria-hidden="true">${icon('trophy', { size: 15 })}</span>
-        <span class="spa-lobby-records-title">我的战绩馆</span>
-        ${showGlobal ? '<span class="spa-pill spa-rec-tag-live">含全服榜</span>' : ''}
+        <span class="spa-lobby-records-title">战绩馆</span>
+        ${showGlobal ? '<span class="spa-pill spa-pill-ready">含全服榜</span>' : ''}
       </span>
       <span class="spa-lobby-records-meta">
         <span>${esc(durationText)}</span>
         <span aria-hidden="true">·</span>
         <span>${highlightsCount} 大胡</span>
+        <span class="spa-lobby-records-chev" aria-hidden="true">${CHEVRON_RIGHT_SVG}</span>
       </span>
     </button>
   `;

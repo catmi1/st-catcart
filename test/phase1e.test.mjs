@@ -3052,8 +3052,12 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
     assert.equal((bodyEl.innerHTML.match(/class="spa-cart-code">CAT-0[1-9]<\/span>/g) || []).length, 9, 'Each ready cartridge is numbered CAT-01..09');
     assert.equal(bodyEl.innerHTML.includes(iconSvg('paw', { size: 13 })), true, 'Lobby section title uses the 13px paw icon');
     assert.equal(bodyEl.innerHTML.includes(iconSvg('paw', { size: 18 })), true, 'Cartridge watermark uses the 18px paw icon');
-    assert.match(bodyEl.innerHTML, /class="spa-lobby-records-bar" data-shell-act="open-records"/, 'Lobby bottom plaque opens the personal records museum');
-    assert.ok(bodyEl.innerHTML.includes('我的战绩馆'), 'Lobby bottom plaque shows 我的战绩馆');
+    assert.match(bodyEl.innerHTML, /class="spa-lobby-records-bar" data-shell-act="open-records"/, 'Lobby top strip opens the personal records museum');
+    assert.ok(bodyEl.innerHTML.includes('<span class="spa-lobby-records-title">战绩馆</span>'), 'Lobby top strip shows 战绩馆');
+    assert.ok(
+      bodyEl.innerHTML.indexOf('spa-lobby-records-bar') < bodyEl.innerHTML.indexOf('卡带库 · CATCART'),
+      'Lobby records strip sits above the ready cartridges library',
+    );
     assert.match(bodyEl.innerHTML, /<span>待上架空卡槽<\/span>/, 'Planned section is titled as empty cartridge slots');
     assert.match(bodyEl.innerHTML, /data-launch-game="monopoly" disabled/);
     assert.match(bodyEl.innerHTML, /class="spa-pill">规划中<\/span>/);
@@ -3347,10 +3351,10 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.12.0.1');
-  assert.equal(pkg.version, '0.12.0.1');
-  assert.match(shellSrc, /APP_VERSION = '0\.12\.0\.1'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0\.1'/);
+  assert.equal(manifest.version, '0.12.0.2');
+  assert.equal(pkg.version, '0.12.0.2');
+  assert.match(shellSrc, /APP_VERSION = '0\.12\.0\.2'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0\.2'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });
 

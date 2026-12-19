@@ -1851,20 +1851,24 @@
  * ========================================================================== */
 .spa-lobby-records-bar {
   width: 100%;
-  margin-top: 6px;
-  padding: 9px 11px;
+  margin-top: 0;
+  padding: 8px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  border-radius: var(--spa-radius, 8px);
-  border: 2px solid var(--spa-gold);
-  background: var(--spa-dock-bg, var(--spa-surface));
+  border-radius: 7px;
+  border: 1px solid var(--spa-border-muted);
+  background: var(--spa-surface);
   color: var(--spa-text);
   box-shadow: var(--spa-shadow-card);
   cursor: pointer;
   text-align: left;
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.spa-lobby-records-bar:hover {
+  border-color: var(--spa-border);
 }
 
 .spa-lobby-records-bar:active {
@@ -1880,31 +1884,18 @@
 }
 
 .spa-lobby-records-ico {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  display: grid;
-  place-items: center;
-  flex: 0 0 24px;
-  background: var(--spa-key-warn-bg, var(--spa-warn-bg));
-  border: 1px solid var(--spa-key-warn-border, var(--spa-warn-border));
-  color: var(--spa-key-warn-fg, var(--spa-gold));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: var(--spa-gold);
 }
 
 .spa-lobby-records-title {
-  font-size: 12.5px;
-  font-weight: 800;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--spa-text);
   white-space: nowrap;
-}
-
-.spa-rec-tag-live {
-  font-size: 9.5px;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--spa-pill-ready-bg);
-  border: 1px solid var(--spa-good);
-  color: var(--spa-good);
 }
 
 .spa-lobby-records-meta {
@@ -1915,6 +1906,13 @@
   color: var(--spa-muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+}
+
+.spa-lobby-records-chev {
+  display: inline-flex;
+  align-items: center;
+  color: var(--spa-border-muted);
 }
 
 .spa-records-host {
