@@ -362,6 +362,15 @@ export const spiderGame = {
           break;
         case 'WON':
           playSound('sp_win');
+          ctx.onGameEvent?.({
+            type: 'game_result',
+            gameId: 'spider',
+            subId: `${state.mode === 4 ? 4 : state.mode === 2 ? 2 : 1}suit`,
+            won: true,
+            timeSec: Math.max(1, Math.floor((Number(state.elapsedMs) || 0) / 1000)),
+            moves: Number(state.moves) || 0,
+            bestLabel: `${Number(state.moves) || 0} 步收完`,
+          });
           break;
         case 'HINT_SHOWN':
           hint = ev.hint;

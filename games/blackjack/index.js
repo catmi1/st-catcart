@@ -208,6 +208,14 @@ export const blackjackGame = {
           } else {
             playSound('tap');
           }
+          ctx.onGameEvent?.({
+            type: 'game_result',
+            gameId: 'blackjack',
+            won: ev.totalNet > 0,
+            score: Number(state.bankroll) || 0,
+            streak: Number(state.stats?.bestStreak) || 0,
+            bestLabel: `筹码 ${Number(state.bankroll) || 0}${Number(state.stats?.blackjacks) ? ` · ${state.stats.blackjacks}次黑杰克` : ''}`,
+          });
           break;
         case 'INVALID_ACTION':
           if (ev.reason) ctx.toast?.(ev.reason, 'warning');

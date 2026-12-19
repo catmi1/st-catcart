@@ -237,6 +237,14 @@ export const freecellGame = {
           break;
         case 'WON':
           playSound('fc_win');
+          ctx.onGameEvent?.({
+            type: 'game_result',
+            gameId: 'freecell',
+            won: true,
+            timeSec: Math.max(1, Math.floor((Number(state.elapsedMs) || 0) / 1000)),
+            moves: Number(state.moves) || 0,
+            bestLabel: `${Number(state.moves) || 0} 步通关`,
+          });
           break;
         case 'GAME_RESET':
         case 'DEAL_REPLAYED':

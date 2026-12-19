@@ -295,9 +295,23 @@ export const snakeGame = {
             break;
           case 'GAME_OVER':
             playSound('sn_gameover');
+            ctx.onGameEvent?.({
+              type: 'game_result',
+              gameId: 'snake',
+              subId: state.mode === 'wrap' ? 'wrap' : 'classic',
+              won: false,
+              score: Number(state.score) || 0,
+            });
             break;
           case 'WON':
             playSound('sn_win');
+            ctx.onGameEvent?.({
+              type: 'game_result',
+              gameId: 'snake',
+              subId: state.mode === 'wrap' ? 'wrap' : 'classic',
+              won: true,
+              score: Number(state.score) || 0,
+            });
             break;
           case 'NEW_GAME':
             clearModeArm();

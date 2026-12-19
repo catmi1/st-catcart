@@ -265,6 +265,13 @@ export const minesweeperGame = {
           break;
         case 'WON':
           playSound('ms_win');
+          ctx.onGameEvent?.({
+            type: 'game_result',
+            gameId: 'minesweeper',
+            subId: state.difficulty || 'beginner',
+            won: true,
+            timeSec: Math.max(1, Math.floor((Number(state.elapsedMs) || 0) / 1000)),
+          });
           break;
         case 'GAME_RESET':
         case 'DIFFICULTY_SET':

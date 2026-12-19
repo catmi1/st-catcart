@@ -72,6 +72,49 @@ function generateWriteToken() {
   return randomAlnum(24);
 }
 
+function createEmptySubRecord() {
+  return {
+    wins: 0,
+    played: 0,
+    bestScore: null,
+    bestTimeSec: null,
+    slowestTimeSec: null,
+    bestMoves: null,
+    bestLabel: '',
+  };
+}
+
+function hasSubActivity(sub) {
+  return (
+    sub.wins > 0 ||
+    sub.played > 0 ||
+    sub.bestScore !== null ||
+    sub.bestTimeSec !== null ||
+    sub.slowestTimeSec !== null ||
+    sub.bestMoves !== null
+  );
+}
+
+function normalizeSubRecord(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  const bestTimeSec = toNullableNonNegInt(src.bestTimeSec);
+  let slowestTimeSec = toNullableNonNegInt(src.slowestTimeSec);
+  if (bestTimeSec !== null && slowestTimeSec !== null && slowestTimeSec < bestTimeSec) {
+    slowestTimeSec = bestTimeSec;
+  } else if (bestTimeSec !== null && slowestTimeSec === null) {
+    slowestTimeSec = bestTimeSec;
+  }
+  return {
+    wins: toNonNegInt(src.wins, 0),
+    played: toNonNegInt(src.played, 0),
+    bestScore: toNullableNonNegNumber(src.bestScore),
+    bestTimeSec,
+    slowestTimeSec,
+    bestMoves: toNullableNonNegInt(src.bestMoves),
+    bestLabel: cleanText(src.bestLabel, 48, ''),
+  };
+}
+
 function createEmptyGameRecord() {
   return {
     playMs: 0,
@@ -80,9 +123,11 @@ function createEmptyGameRecord() {
     bestScore: null,
     bestTimeSec: null,
     slowestTimeSec: null,
+    bestMoves: null,
     bestLevel: null,
     bestStreak: null,
     bestLabel: '',
+    subs: {},
   };
 }
 
@@ -95,6 +140,19 @@ function normalizeGameRecord(raw) {
   } else if (bestTimeSec !== null && slowestTimeSec === null) {
     slowestTimeSec = bestTimeSec;
   }
+  const subs = {};
+  if (isPlainObject(src.subs)) {
+    let count = 0;
+    for (const [rawSubId, rawSub] of Object.entries(src.subs)) {
+      const subId = cleanText(rawSubId, 24, '');
+      if (!subId || !/^[a-z0-9_-]+$/i.test(subId)) continue;
+      const normSub = normalizeSubRecord(rawSub);
+      if (!hasSubActivity(normSub)) continue;
+      subs[subId] = normSub;
+      count += 1;
+      if (count >= 12) break;
+    }
+  }
   return {
     playMs: toNonNegInt(src.playMs, 0),
     wins: toNonNegInt(src.wins, 0),
@@ -102,9 +160,11 @@ function normalizeGameRecord(raw) {
     bestScore: toNullableNonNegNumber(src.bestScore),
     bestTimeSec,
     slowestTimeSec,
+    bestMoves: toNullableNonNegInt(src.bestMoves),
     bestLevel: toNullableNonNegInt(src.bestLevel),
     bestStreak: toNullableNonNegInt(src.bestStreak),
     bestLabel: cleanText(src.bestLabel, 48, ''),
+    subs,
   };
 }
 
@@ -163,9 +223,22 @@ function highlightFingerprint(item) {
   ].join('::');
 }
 
+const MAHJONG_PRESET_IDS = new Set(['guobiao', 'riichi', 'sichuan', 'hometown']);
+
+function inferMahjongPresetId(rawPresetId, presetName) {
+  const id = cleanText(rawPresetId, 24, '').toLowerCase();
+  if (MAHJONG_PRESET_IDS.has(id)) return id;
+  const name = String(presetName || '');
+  if (name.includes('立直') || name.includes('日麻')) return 'riichi';
+  if (name.includes('四川') || name.includes('川麻') || name.includes('血战')) return 'sichuan';
+  if (name.includes('大众') || name.includes('家乡') || name.includes('推倒')) return 'hometown';
+  return 'guobiao';
+}
+
 function normalizeHighlight(raw) {
   if (!isPlainObject(raw)) return null;
   const presetName = cleanText(raw.presetName, 32, '麻将');
+  const presetId = inferMahjongPresetId(raw.presetId, presetName);
   const fanTotal = toNonNegInt(raw.fanTotal, 0);
   const scoreDeltaNum = Number(raw.scoreDelta);
   const scoreDelta = Number.isFinite(scoreDeltaNum) ? Math.round(scoreDeltaNum) : 0;
@@ -183,6 +256,7 @@ function normalizeHighlight(raw) {
   return {
     id,
     gameId: 'mahjong',
+    presetId,
     presetName,
     fanTotal,
     scoreDelta,
@@ -327,6 +401,28 @@ function ensureGameSlot(records, gameId) {
   return records.games[id];
 }
 
+function ensureSubSlot(entry, subId) {
+  const id = cleanText(subId, 24, '');
+  if (!id || !/^[a-z0-9_-]+$/i.test(id)) return null;
+  if (!isPlainObject(entry.subs)) entry.subs = {};
+  if (!isPlainObject(entry.subs[id])) {
+    entry.subs[id] = createEmptySubRecord();
+  } else {
+    entry.subs[id] = normalizeSubRecord(entry.subs[id]);
+  }
+  return entry.subs[id];
+}
+
+function updateBestMoves(entry, moves) {
+  const m = toNullableNonNegInt(moves);
+  if (m === null || m <= 0) return false;
+  if (entry.bestMoves === null || m < entry.bestMoves) {
+    entry.bestMoves = m;
+    return true;
+  }
+  return false;
+}
+
 function raiseBestScore(entry, score, label = '') {
   const n = toNullableNonNegNumber(score);
   if (n === null) return false;
@@ -357,7 +453,7 @@ const MINESWEEPER_DIFF_NAMES = {
   beginner: '初级',
   intermediate: '中级',
   expert: '高级',
-  master: '专家',
+  master: '大师',
   hell: '地狱',
   nightmare: '噩梦',
 };
@@ -369,7 +465,7 @@ const SUDOKU_DIFF_NAMES = {
   expert: '专家',
 };
 
-function migrateTimedBestMap(entry, bestTimes, labelMap, fallbackStatus, elapsedMs) {
+function migrateTimedBestMap(entry, bestTimes, labelMap, fallbackStatus, elapsedMs, fallbackDiff = '') {
   let wonCount = 0;
   let bestDiff = '';
   if (isPlainObject(bestTimes)) {
@@ -378,6 +474,12 @@ function migrateTimedBestMap(entry, bestTimes, labelMap, fallbackStatus, elapsed
       if (sec === null) continue;
       wonCount += 1;
       const diffName = labelMap[diff] || diff;
+      const sub = ensureSubSlot(entry, diff);
+      if (sub) {
+        updateClearTimes(sub, sec, `${diffName} ${formatSeconds(sec)}`);
+        sub.wins = Math.max(sub.wins, 1);
+        sub.played = Math.max(sub.played, sub.wins);
+      }
       if (updateClearTimes(entry, sec, `${diffName} ${formatSeconds(sec)}`)) {
         bestDiff = diffName;
       }
@@ -387,7 +489,13 @@ function migrateTimedBestMap(entry, bestTimes, labelMap, fallbackStatus, elapsed
     wonCount = Math.max(wonCount, 1);
     const sec = toNullableNonNegInt(Math.floor(toNonNegInt(elapsedMs, 0) / 1000));
     if (sec !== null && (elapsedMs > 0 || entry.bestTimeSec === null)) {
-      updateClearTimes(entry, sec, bestDiff ? `${bestDiff} ${formatSeconds(sec)}` : formatSeconds(sec));
+      const diffKey = cleanText(fallbackDiff, 24, '');
+      const diffName = (diffKey && labelMap[diffKey]) || bestDiff;
+      if (diffKey && labelMap[diffKey]) {
+        const sub = ensureSubSlot(entry, diffKey);
+        if (sub) updateClearTimes(sub, sec, `${diffName} ${formatSeconds(sec)}`);
+      }
+      updateClearTimes(entry, sec, diffName ? `${diffName} ${formatSeconds(sec)}` : formatSeconds(sec));
     }
   }
   if (wonCount > 0) {
@@ -409,9 +517,14 @@ export function migrateLegacyGameStats(records, gamesMap) {
     const g = gamesMap['2048'];
     const entry = ensureGameSlot(target, '2048');
     const best = Math.max(toNonNegInt(g.bestScore, 0), toNonNegInt(g.score, 0));
+    const maxTile = toNonNegInt(g.maxTile, 0);
     const moves = toNonNegInt(g.moves, 0);
     if (best > 0 || moves > 0) {
-      raiseBestScore(entry, best, `${best}分`);
+      const lbl = maxTile >= 64 ? `最大块 ${maxTile}` : `${best}分`;
+      const raised = raiseBestScore(entry, best, lbl);
+      if (!raised && maxTile >= 64 && (!entry.bestLabel || entry.bestLabel.endsWith('分'))) {
+        entry.bestLabel = lbl;
+      }
       entry.played = Math.max(entry.played, 1);
     }
     if (g.won === true) {
@@ -424,7 +537,7 @@ export function migrateLegacyGameStats(records, gamesMap) {
   if (isPlainObject(gamesMap.minesweeper)) {
     const g = gamesMap.minesweeper;
     const entry = ensureGameSlot(target, 'minesweeper');
-    migrateTimedBestMap(entry, g.bestTimes, MINESWEEPER_DIFF_NAMES, g.status, g.elapsedMs);
+    migrateTimedBestMap(entry, g.bestTimes, MINESWEEPER_DIFF_NAMES, g.status, g.elapsedMs, g.difficulty);
     if ((g.revealedCount > 0 || g.elapsedMs > 0 || g.status === 'lost') && entry.played === 0) {
       entry.played = 1;
     }
@@ -434,7 +547,7 @@ export function migrateLegacyGameStats(records, gamesMap) {
   if (isPlainObject(gamesMap.sudoku)) {
     const g = gamesMap.sudoku;
     const entry = ensureGameSlot(target, 'sudoku');
-    migrateTimedBestMap(entry, g.bestTimes, SUDOKU_DIFF_NAMES, g.status, g.elapsedMs);
+    migrateTimedBestMap(entry, g.bestTimes, SUDOKU_DIFF_NAMES, g.status, g.elapsedMs, g.difficulty);
     if ((g.elapsedMs > 0 || g.hints > 0 || g.mistakes > 0) && entry.played === 0) {
       entry.played = 1;
     }
@@ -450,7 +563,9 @@ export function migrateLegacyGameStats(records, gamesMap) {
     entry.played = Math.max(entry.played, played);
     if (g.status === 'won' && Number.isFinite(Number(g.elapsedMs))) {
       const sec = toNonNegInt(Math.floor(Number(g.elapsedMs) / 1000), 0);
-      updateClearTimes(entry, sec, formatSeconds(sec));
+      const mv = toNonNegInt(g.moves, 0);
+      if (mv > 0) updateBestMoves(entry, mv);
+      updateClearTimes(entry, sec, mv > 0 ? `${mv} 步通关` : formatSeconds(sec));
       entry.wins = Math.max(entry.wins, 1);
       entry.played = Math.max(entry.played, entry.wins);
     }
@@ -466,7 +581,16 @@ export function migrateLegacyGameStats(records, gamesMap) {
     entry.played = Math.max(entry.played, played);
     if (g.status === 'won' && Number.isFinite(Number(g.elapsedMs))) {
       const sec = toNonNegInt(Math.floor(Number(g.elapsedMs) / 1000), 0);
-      updateClearTimes(entry, sec, formatSeconds(sec));
+      const mv = toNonNegInt(g.moves, 0);
+      const modeKey = g.mode === 4 ? '4suit' : g.mode === 2 ? '2suit' : '1suit';
+      const sub = ensureSubSlot(entry, modeKey);
+      if (mv > 0) {
+        updateBestMoves(entry, mv);
+        if (sub) updateBestMoves(sub, mv);
+      }
+      const lbl = mv > 0 ? `${mv} 步通关` : formatSeconds(sec);
+      if (sub) updateClearTimes(sub, sec, lbl);
+      updateClearTimes(entry, sec, lbl);
       entry.wins = Math.max(entry.wins, 1);
       entry.played = Math.max(entry.played, entry.wins);
     }
@@ -480,7 +604,8 @@ export function migrateLegacyGameStats(records, gamesMap) {
     const lines = toNonNegInt(g.lines, 0);
     const lvl = toNonNegInt(g.level, 0);
     if (best > 0 || lines > 0) {
-      raiseBestScore(entry, best, `${best}分`);
+      const lbl = lines > 0 ? `消行 ${lines} 行` : `${best}分`;
+      raiseBestScore(entry, best, lbl);
       entry.played = Math.max(entry.played, 1);
     }
     if (lvl > 0 && (entry.bestLevel === null || lvl > entry.bestLevel)) {
@@ -521,6 +646,9 @@ export function migrateLegacyGameStats(records, gamesMap) {
     const moves = toNonNegInt(g.moves, 0);
     if (best > 0 || moves > 0) {
       raiseBestScore(entry, best, `${best}分`);
+      const modeKey = g.mode === 'wrap' ? 'wrap' : 'classic';
+      const sub = ensureSubSlot(entry, modeKey);
+      if (sub && best > 0) raiseBestScore(sub, best, `${best}分`);
       entry.played = Math.max(entry.played, 1);
     }
   }
@@ -532,14 +660,39 @@ export function migrateLegacyGameStats(records, gamesMap) {
     let totalWins = 0;
     let totalPlayed = 0;
     if (g.v === 2 && isPlainObject(g.slots)) {
-      for (const slot of Object.values(g.slots)) {
+      const byPreset = new Map();
+      for (const [slotKey, slot] of Object.entries(g.slots)) {
         if (!isPlainObject(slot) || !isPlainObject(slot.stats)) continue;
-        totalWins += toNonNegInt(slot.stats.playerWins, 0);
-        totalPlayed += toNonNegInt(slot.stats.played, 0);
+        const w = toNonNegInt(slot.stats.playerWins, 0);
+        const pl = Math.max(toNonNegInt(slot.stats.played, 0), w);
+        totalWins += w;
+        totalPlayed += pl;
+        const rawPid = slot.presetId || String(slotKey).split(':')[0];
+        if (MAHJONG_PRESET_IDS.has(rawPid) && (w > 0 || pl > 0)) {
+          const acc = byPreset.get(rawPid) || { wins: 0, played: 0 };
+          acc.wins += w;
+          acc.played += pl;
+          byPreset.set(rawPid, acc);
+        }
+      }
+      for (const [pid, acc] of byPreset.entries()) {
+        const sub = ensureSubSlot(entry, pid);
+        if (sub) {
+          sub.wins = Math.max(sub.wins, acc.wins);
+          sub.played = Math.max(sub.played, acc.played, sub.wins);
+        }
       }
     } else if (isPlainObject(g.stats)) {
       totalWins = toNonNegInt(g.stats.playerWins, 0);
       totalPlayed = toNonNegInt(g.stats.played, 0);
+      const pid = inferMahjongPresetId(g.presetId, '');
+      if (totalWins > 0 || totalPlayed > 0) {
+        const sub = ensureSubSlot(entry, pid);
+        if (sub) {
+          sub.wins = Math.max(sub.wins, totalWins);
+          sub.played = Math.max(sub.played, totalPlayed, sub.wins);
+        }
+      }
     }
     entry.wins = Math.max(entry.wins, totalWins);
     entry.played = Math.max(entry.played, totalPlayed, entry.wins);
@@ -555,6 +708,9 @@ export function migrateLegacyGameStats(records, gamesMap) {
     const handsWon = toNonNegInt(g.stats?.handsWon, 0) + toNonNegInt(g.stats?.championships, 0);
     if (chips !== null && (handsPlayed > 0 || toNonNegInt(g.handNo, 0) > 1 || chips > toNonNegInt(g.startingChips, 0) || g.startingChips === undefined)) {
       raiseBestScore(entry, chips, `${chips}筹码`);
+      const modeKey = g.mode === 'headsup' ? 'headsup' : 'standard';
+      const sub = ensureSubSlot(entry, modeKey);
+      if (sub && chips > 0) raiseBestScore(sub, chips, `${chips}筹码`);
     }
     entry.wins = Math.max(entry.wins, handsWon);
     entry.played = Math.max(entry.played, handsPlayed, entry.wins);
@@ -619,21 +775,32 @@ export function recordGameResult(records, payload) {
   const entry = ensureGameSlot(target, id);
 
   const label = cleanText(payload.bestLabel ?? payload.label, 48, '');
+  const sub = payload.subId ? ensureSubSlot(entry, payload.subId) : null;
   const won = payload.won === true;
   if (won) {
     entry.wins += 1;
+    if (sub) sub.wins += 1;
   }
   if (payload.played !== false) {
     const inc = typeof payload.played === 'number' && Number.isFinite(payload.played) && payload.played > 0
       ? Math.floor(payload.played)
       : 1;
     entry.played += inc;
-  } else if (won && entry.played < entry.wins) {
-    entry.played = entry.wins;
+    if (sub) sub.played += inc;
+  } else if (won) {
+    if (entry.played < entry.wins) entry.played = entry.wins;
+    if (sub && sub.played < sub.wins) sub.played = sub.wins;
   }
 
   if (payload.score !== undefined && payload.score !== null) {
-    raiseBestScore(entry, payload.score, label || `${toNonNegInt(payload.score, 0)}分`);
+    const scoreLbl = label || `${toNonNegInt(payload.score, 0)}分`;
+    raiseBestScore(entry, payload.score, scoreLbl);
+    if (sub) raiseBestScore(sub, payload.score, scoreLbl);
+  }
+
+  if (payload.moves !== undefined && payload.moves !== null && payload.won !== false) {
+    updateBestMoves(entry, payload.moves);
+    if (sub) updateBestMoves(sub, payload.moves);
   }
 
   const rawSec = payload.timeSec !== undefined
@@ -646,7 +813,9 @@ export function recordGameResult(records, payload) {
   if (rawSec !== null && payload.won !== false) {
     const sec = toNullableNonNegInt(rawSec);
     if (sec !== null) {
-      updateClearTimes(entry, sec, label || formatSeconds(sec));
+      const timeLbl = label || formatSeconds(sec);
+      updateClearTimes(entry, sec, timeLbl);
+      if (sub) updateClearTimes(sub, sec, timeLbl);
     }
   }
 
@@ -672,6 +841,9 @@ export function recordGameResult(records, payload) {
 
   if (label && !entry.bestLabel) {
     entry.bestLabel = label;
+  }
+  if (sub && label && !sub.bestLabel) {
+    sub.bestLabel = label;
   }
 
   return target;
@@ -779,7 +951,17 @@ export function buildSyncPayload(records) {
 
   for (const [gameId, entry] of Object.entries(normalized.games)) {
     if (!hasAnyGameActivity(entry)) continue;
-    activeGames[gameId] = { ...entry };
+    const cleanSubs = {};
+    if (isPlainObject(entry.subs)) {
+      for (const [sid, sub] of Object.entries(entry.subs)) {
+        if (hasSubActivity(sub)) cleanSubs[sid] = { ...sub };
+      }
+    }
+    activeGames[gameId] = {
+      ...entry,
+      ...(Object.keys(cleanSubs).length > 0 ? { subs: cleanSubs } : {}),
+    };
+    if (Object.keys(cleanSubs).length === 0) delete activeGames[gameId].subs;
     totalWins += entry.wins;
     playedGamesCount += 1;
     const weight = entry.playMs > 0 ? entry.playMs : (entry.wins * 60_000 + entry.played * 1000);
@@ -794,6 +976,7 @@ export function buildSyncPayload(records) {
     .map((item) => ({
       id: item.id,
       gameId: item.gameId,
+      presetId: item.presetId || inferMahjongPresetId('', item.presetName),
       presetName: item.presetName,
       fanTotal: item.fanTotal,
       scoreDelta: item.scoreDelta,

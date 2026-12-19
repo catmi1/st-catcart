@@ -9,23 +9,80 @@
 import { formatDuration, formatSeconds, normalizeRecords } from './records.js';
 
 export const LEADERBOARD_GAME_FILTERS = Object.freeze([
-  Object.freeze({ id: 'mahjong', label: '麻将', metric: 'fan' }),
+  Object.freeze({
+    id: 'mahjong',
+    label: '麻将',
+    metric: 'fan',
+    subs: Object.freeze([
+      Object.freeze({ id: 'guobiao', label: '国标' }),
+      Object.freeze({ id: 'riichi', label: '立直' }),
+      Object.freeze({ id: 'sichuan', label: '四川' }),
+      Object.freeze({ id: 'hometown', label: '大众' }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'minesweeper',
+    label: '扫雷',
+    metric: 'time',
+    subs: Object.freeze([
+      Object.freeze({ id: 'beginner', label: '初级' }),
+      Object.freeze({ id: 'intermediate', label: '中级' }),
+      Object.freeze({ id: 'expert', label: '高级' }),
+      Object.freeze({ id: 'master', label: '大师' }),
+      Object.freeze({ id: 'hell', label: '地狱' }),
+      Object.freeze({ id: 'nightmare', label: '噩梦' }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'sudoku',
+    label: '数独',
+    metric: 'time',
+    subs: Object.freeze([
+      Object.freeze({ id: 'easy', label: '简单' }),
+      Object.freeze({ id: 'medium', label: '中等' }),
+      Object.freeze({ id: 'hard', label: '困难' }),
+      Object.freeze({ id: 'expert', label: '专家' }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'spider',
+    label: '蜘蛛',
+    metric: 'time',
+    subs: Object.freeze([
+      Object.freeze({ id: '1suit', label: '单花色' }),
+      Object.freeze({ id: '2suit', label: '双花色' }),
+      Object.freeze({ id: '4suit', label: '四花色' }),
+    ]),
+  }),
+  Object.freeze({ id: 'freecell', label: '空当', metric: 'time' }),
+  Object.freeze({
+    id: 'texasholdem',
+    label: '德州',
+    metric: 'chips',
+    subs: Object.freeze([
+      Object.freeze({ id: 'standard', label: '标准4人' }),
+      Object.freeze({ id: 'headsup', label: '单挑' }),
+    ]),
+  }),
+  Object.freeze({ id: 'blackjack', label: '21点', metric: 'streak' }),
   Object.freeze({ id: '2048', label: '2048', metric: 'score' }),
-  Object.freeze({ id: 'minesweeper', label: '扫雷', metric: 'time' }),
-  Object.freeze({ id: 'sudoku', label: '数独', metric: 'time' }),
-  Object.freeze({ id: 'freecell', label: '空当', metric: 'wins' }),
-  Object.freeze({ id: 'spider', label: '蜘蛛', metric: 'wins' }),
   Object.freeze({ id: 'tetris', label: '方块', metric: 'score' }),
   Object.freeze({ id: 'watersort', label: '倒水瓶', metric: 'level' }),
-  Object.freeze({ id: 'snake', label: '贪吃蛇', metric: 'score' }),
-  Object.freeze({ id: 'texasholdem', label: '德州', metric: 'chips' }),
-  Object.freeze({ id: 'blackjack', label: '21点', metric: 'streak' }),
+  Object.freeze({
+    id: 'snake',
+    label: '贪吃蛇',
+    metric: 'score',
+    subs: Object.freeze([
+      Object.freeze({ id: 'classic', label: '经典撞墙' }),
+      Object.freeze({ id: 'wrap', label: '穿墙' }),
+    ]),
+  }),
 ]);
 
 export const FUN_BOARD_FILTERS = Object.freeze([
+  Object.freeze({ id: 'wall', label: '全服大胡墙' }),
   Object.freeze({ id: 'playtime', label: '肝帝时长榜' }),
   Object.freeze({ id: 'slowest', label: '还有人比我慢吗' }),
-  Object.freeze({ id: 'wins', label: '常胜将军榜' }),
 ]);
 
 const DEFAULT_GAME_NAMES = Object.freeze({
@@ -229,6 +286,92 @@ function renderMahjongHighlightCard(highlight, { showShareBtn, renderTileSvg, ic
   `;
 }
 
+function collectGameSubBreakdown(gameId, stat, highlights = []) {
+  const filterMeta = LEADERBOARD_GAME_FILTERS.find((g) => g.id === gameId);
+  if (!filterMeta || !Array.isArray(filterMeta.subs) || filterMeta.subs.length === 0) return [];
+  const subsObj = stat && typeof stat.subs === 'object' ? stat.subs : {};
+  const hlList = Array.isArray(highlights) ? highlights : [];
+  const rows = [];
+
+  for (const subMeta of filterMeta.subs) {
+    const sub = subsObj[subMeta.id];
+    let val = '';
+
+    if (gameId === 'mahjong') {
+      const presetHls = hlList.filter((h) => {
+        if (!h) return false;
+        if (h.presetId) return h.presetId === subMeta.id;
+        const pn = String(h.presetName || '');
+        if (subMeta.id === 'riichi') return pn.includes('立直') || pn.includes('日麻');
+        if (subMeta.id === 'sichuan') return pn.includes('四川') || pn.includes('川麻');
+        if (subMeta.id === 'hometown') return pn.includes('大众') || pn.includes('家乡');
+        return subMeta.id === 'guobiao';
+      });
+      const bestHl = presetHls[0] || null;
+      const w = Number(sub?.wins) || 0;
+      const pl = Number(sub?.played) || 0;
+      if (bestHl && (Number(bestHl.fanTotal) > 0 || Number(bestHl.scoreDelta) > 0)) {
+        const hlTxt = Number(bestHl.fanTotal) > 0 ? `${bestHl.fanTotal}番` : `+${bestHl.scoreDelta}分`;
+        val = w > 0 ? `${hlTxt} · ${w}胜` : hlTxt;
+      } else if (w > 0 || pl > 0) {
+        val = pl > 0 ? `${w}胜 / ${pl}局` : `${w}胜`;
+      } else if (hasNum(sub?.bestScore) && Number(sub.bestScore) > 0) {
+        val = `${Number(sub.bestScore)}分`;
+      }
+    } else if (gameId === 'minesweeper' || gameId === 'sudoku') {
+      if (sub && hasNum(sub.bestTimeSec)) {
+        const fast = formatSeconds(sub.bestTimeSec);
+        const slow = hasNum(sub.slowestTimeSec) && Number(sub.slowestTimeSec) > Number(sub.bestTimeSec)
+          ? ` · 慢${formatSeconds(sub.slowestTimeSec)}`
+          : '';
+        val = `${fast}${slow}`;
+      }
+    } else if (gameId === 'spider') {
+      if (sub && hasNum(sub.bestTimeSec)) {
+        const mv = hasNum(sub.bestMoves) && Number(sub.bestMoves) > 0 ? ` · ${Number(sub.bestMoves)}步` : '';
+        val = `${formatSeconds(sub.bestTimeSec)}${mv}`;
+      } else if (sub && Number(sub.wins) > 0) {
+        val = `${Number(sub.wins)}胜`;
+      }
+    } else if (gameId === 'texasholdem') {
+      if (sub && hasNum(sub.bestScore) && Number(sub.bestScore) > 0) {
+        val = `${Number(sub.bestScore).toLocaleString('en-US')} 筹码`;
+      } else if (sub && Number(sub.wins) > 0) {
+        val = `${Number(sub.wins)}胜`;
+      }
+    } else if (gameId === 'snake') {
+      if (sub && hasNum(sub.bestScore) && Number(sub.bestScore) > 0) {
+        val = `${Number(sub.bestScore)} 分`;
+      }
+    }
+
+    if (val) {
+      rows.push({ id: subMeta.id, label: subMeta.label, value: val });
+    }
+  }
+
+  return rows;
+}
+
+function renderSubBreakdownHtml(items, escapeHtml, extraClass = '') {
+  if (!Array.isArray(items) || items.length === 0) return '';
+  const cls = extraClass ? `spa-rec-sub-grid ${extraClass}` : 'spa-rec-sub-grid';
+  return `
+    <div class="${cls}">
+      ${items
+        .map(
+          (it) => `
+        <div class="spa-rec-sub-cell" data-sub-id="${escapeHtml(it.id)}">
+          <span class="spa-rec-sub-k">${escapeHtml(it.label)}</span>
+          <strong class="spa-rec-sub-v">${escapeHtml(it.value)}</strong>
+        </div>
+      `,
+        )
+        .join('')}
+    </div>
+  `;
+}
+
 function renderMineTab({ rec, showGlobal, catalogMap, catalogList, renderBadge, renderTileSvg, iconSvg, escapeHtml }) {
   const gameEntries = Object.entries(rec.games || {});
   let totalWins = 0;
@@ -272,14 +415,19 @@ function renderMineTab({ rec, showGlobal, catalogMap, catalogList, renderBadge, 
       const playedText = stat && stat.played > 0 ? `${stat.played}局` : '';
       const countParts = [playText, winsText, playedText].filter(Boolean).join(' · ');
       const bestText = formatGameBestSummary(id, stat);
+      const subItems = collectGameSubBreakdown(id, stat, id === 'mahjong' ? rec.highlights : []);
+      const subHtml = renderSubBreakdownHtml(subItems, escapeHtml);
       return `
-        <div class="spa-rec-game-row" data-game-id="${escapeHtml(id)}">
-          <span class="spa-rec-plate spa-rec-game-badge" aria-hidden="true"${badgePlateStyle(id)}>${renderBadge(id, { size: 28 })}</span>
-          <div class="spa-rec-game-info">
-            <div class="spa-rec-game-name">${escapeHtml(name)}</div>
-            <div class="spa-rec-game-meta spa-muted">${escapeHtml(countParts)}</div>
+        <div class="spa-rec-game-row ${subHtml ? 'has-subs' : ''}" data-game-id="${escapeHtml(id)}">
+          <div class="spa-rec-game-top">
+            <span class="spa-rec-plate spa-rec-game-badge" aria-hidden="true"${badgePlateStyle(id)}>${renderBadge(id, { size: 28 })}</span>
+            <div class="spa-rec-game-info">
+              <div class="spa-rec-game-name">${escapeHtml(name)}</div>
+              <div class="spa-rec-game-meta spa-muted">${escapeHtml(countParts)}</div>
+            </div>
+            <div class="spa-rec-game-best">${escapeHtml(bestText)}</div>
           </div>
-          <div class="spa-rec-game-best">${escapeHtml(bestText)}</div>
+          ${subHtml}
         </div>
       `;
     })
@@ -415,13 +563,17 @@ function renderUploadDrawer({ rec, uiState, catalogList, renderBadge, escapeHtml
   `;
 }
 
-function extractGameBoardEntries(boardsData, gameId) {
+function extractGameBoardEntries(boardsData, gameId, subId = '') {
   if (!boardsData || typeof boardsData !== 'object') return [];
   const raw =
     boardsData.games?.[gameId] ??
     boardsData.power?.[gameId] ??
     boardsData.boards?.[gameId] ??
     boardsData[gameId];
+  if (raw && !Array.isArray(raw) && raw.subs && typeof raw.subs === 'object') {
+    const arr = raw.subs[subId];
+    return Array.isArray(arr) ? arr : [];
+  }
   return Array.isArray(raw) ? raw : [];
 }
 
@@ -446,9 +598,6 @@ function formatBoardMetricValue(filterMeta, entry) {
   if (filterMeta.metric === 'streak') {
     return `${Number(val) || 0} 连胜`;
   }
-  if (filterMeta.metric === 'wins') {
-    return `${Number(val) || 0} 胜`;
-  }
   return `${Number(val) || 0} 分`;
 }
 
@@ -457,6 +606,10 @@ function renderRanksTab({ rec, uiState, boardsData, renderBadge, renderTileSvg, 
     ? uiState.rankGameId
     : 'mahjong';
   const filterMeta = LEADERBOARD_GAME_FILTERS.find((g) => g.id === activeGame) || LEADERBOARD_GAME_FILTERS[0];
+  const subs = Array.isArray(filterMeta.subs) ? filterMeta.subs : [];
+  const activeSub = subs.length > 0
+    ? (subs.some((s) => s.id === uiState.rankSubId) ? uiState.rankSubId : subs[0].id)
+    : '';
 
   const pillsHtml = LEADERBOARD_GAME_FILTERS
     .map((g) => `
@@ -464,15 +617,33 @@ function renderRanksTab({ rec, uiState, boardsData, renderBadge, renderTileSvg, 
     `)
     .join('');
 
+  const subBarHtml = subs.length > 0
+    ? `
+      <div class="spa-rec-subchips" data-role="sub-filters">
+        <span class="spa-rec-sub-label">子榜</span>
+        ${subs
+          .map(
+            (s) => `
+          <button type="button" class="spa-rec-subchip ${s.id === activeSub ? 'is-active' : ''}" data-rec-act="filter-sub" data-sub="${escapeHtml(s.id)}">${escapeHtml(s.label)}</button>
+        `,
+          )
+          .join('')}
+      </div>
+    `
+    : '';
+
   let bodyHtml = '';
   if (uiState.boardsLoading) {
     bodyHtml = '<div class="spa-rec-empty spa-muted">正在拉取全服实力榜...</div>';
   } else if (uiState.boardsError) {
     bodyHtml = `<div class="spa-rec-empty spa-muted">全服榜暂不可用：${escapeHtml(uiState.boardsError)}</div>`;
   } else {
-    const entries = extractGameBoardEntries(boardsData, activeGame);
+    const entries = extractGameBoardEntries(boardsData, activeGame, activeSub);
     if (entries.length === 0) {
-      bodyHtml = '<div class="spa-rec-empty spa-muted">该榜暂无上榜记录，快来做第一个吃螃蟹的人！</div>';
+      const emptyMsg = activeGame === 'mahjong'
+        ? '该玩法暂无晒出的大胡，去「我的战绩」把大胡晒上墙吧！'
+        : '该榜暂无上榜记录，通关并同步即可占领榜首！';
+      bodyHtml = `<div class="spa-rec-empty spa-muted">${emptyMsg}</div>`;
     } else {
       bodyHtml = entries
         .map((entry, idx) => {
@@ -480,22 +651,28 @@ function renderRanksTab({ rec, uiState, boardsData, renderBadge, renderTileSvg, 
           const rankTier = rank <= 3 ? ` is-r${rank}` : '';
           const isMe = entry.playerId && entry.playerId === rec.profile.playerId;
           const metricText = formatBoardMetricValue(filterMeta, entry);
-          const rawSub = entry.label || entry.presetName || entry.bio || '';
+          const valSub = entry.valSub ? String(entry.valSub) : '';
+          const rawSub = entry.subLabel || entry.label || entry.presetName || entry.bio || '';
           const subText = dedupeSubText(rawSub, metricText);
           const hl = activeGame === 'mahjong' && entry.highlight ? entry.highlight : null;
           return `
-            <div class="spa-rec-rank-row ${isMe ? 'is-me' : ''}" data-player-id="${escapeHtml(entry.playerId || '')}">
-              <span class="spa-rec-rank-num${rankTier}">${rank}</span>
-              ${renderPlayerAvatarHtml(entry, { size: 30, renderBadge, escapeHtml })}
-              <div class="spa-rec-rank-info">
-                <div class="spa-rec-rank-name">
-                  <span class="spa-rec-rank-nick">${escapeHtml(entry.nickname || '匿名猫友')}</span>
-                  ${isMe ? '<span class="spa-rec-me-tag">我</span>' : ''}
+            <div class="spa-rec-rank-card-wrap ${isMe ? 'is-me' : ''}" data-player-id="${escapeHtml(entry.playerId || '')}">
+              <div class="spa-rec-rank-top">
+                <span class="spa-rec-rank-num${rankTier}">${rank}</span>
+                ${renderPlayerAvatarHtml(entry, { size: 30, renderBadge, escapeHtml })}
+                <div class="spa-rec-rank-info">
+                  <div class="spa-rec-rank-name">
+                    <span class="spa-rec-rank-nick">${escapeHtml(entry.nickname || '匿名猫友')}</span>
+                    ${isMe ? '<span class="spa-rec-me-tag">我</span>' : ''}
+                  </div>
+                  ${subText ? `<div class="spa-rec-rank-sub spa-muted">${escapeHtml(subText)}</div>` : ''}
                 </div>
-                ${subText ? `<div class="spa-rec-rank-sub spa-muted">${escapeHtml(subText)}</div>` : ''}
-                ${hl ? renderHighlightTilesHtml(hl, renderTileSvg, escapeHtml) : ''}
+                <div class="spa-rec-rank-col-r">
+                  <strong class="spa-rec-rank-val">${escapeHtml(metricText)}</strong>
+                  ${valSub ? `<span class="spa-rec-rank-vsub">${escapeHtml(valSub)}</span>` : ''}
+                </div>
               </div>
-              <strong class="spa-rec-rank-val">${escapeHtml(metricText)}</strong>
+              ${hl ? renderHighlightTilesHtml(hl, renderTileSvg, escapeHtml) : ''}
             </div>
           `;
         })
@@ -505,9 +682,12 @@ function renderRanksTab({ rec, uiState, boardsData, renderBadge, renderTileSvg, 
 
   return `
     <div class="spa-rec-panel" data-rec-panel="ranks">
-      <div class="spa-rec-filter-bar">
-        <div class="spa-rec-chips">${pillsHtml}</div>
-        <button type="button" class="spa-icon-btn spa-rec-refresh-btn" data-rec-act="refresh-boards" title="刷新榜单" aria-label="刷新榜单">${iconSvg('replay', { size: 13 })}</button>
+      <div class="spa-rec-dock-panel">
+        <div class="spa-rec-filter-bar">
+          <div class="spa-rec-chips">${pillsHtml}</div>
+          <button type="button" class="spa-icon-btn spa-rec-refresh-btn" data-rec-act="refresh-boards" title="刷新榜单" aria-label="刷新榜单">${iconSvg('replay', { size: 13 })}</button>
+        </div>
+        ${subBarHtml}
       </div>
       <div class="spa-rec-rank-list">${bodyHtml}</div>
     </div>
@@ -516,6 +696,10 @@ function renderRanksTab({ rec, uiState, boardsData, renderBadge, renderTileSvg, 
 
 function extractFunEntries(boardsData, funKey) {
   if (!boardsData || typeof boardsData !== 'object') return [];
+  if (funKey === 'wall') {
+    const rawWall = boardsData.fun?.wall ?? boardsData.wall ?? boardsData.highlights;
+    return Array.isArray(rawWall) ? rawWall : [];
+  }
   const raw =
     boardsData.fun?.[funKey] ??
     boardsData.boards?.[funKey] ??
@@ -523,8 +707,13 @@ function extractFunEntries(boardsData, funKey) {
   return Array.isArray(raw) ? raw : [];
 }
 
-function formatFunMetric(funKey, entry, catalogMap) {
+function formatFunMetric(funKey, entry) {
   if (entry.displayValue) return String(entry.displayValue);
+  if (funKey === 'wall') {
+    const fan = Number(entry.fanTotal) || 0;
+    const delta = Number(entry.scoreDelta) || 0;
+    return fan > 0 ? `${fan}番` : `+${delta}分`;
+  }
   if (funKey === 'playtime') {
     return formatDuration(entry.totalPlayMs ?? entry.playMs ?? entry.value ?? 0);
   }
@@ -532,14 +721,13 @@ function formatFunMetric(funKey, entry, catalogMap) {
     const sec = entry.slowestTimeSec ?? entry.timeSec ?? entry.value;
     return formatSeconds(sec, { style: 'zh' });
   }
-  const wins = Number(entry.totalWins ?? entry.wins ?? entry.value) || 0;
-  return `${wins} 胜`;
+  return '--';
 }
 
-function renderFunTab({ rec, uiState, boardsData, catalogMap, renderBadge, escapeHtml }) {
+function renderFunTab({ rec, uiState, boardsData, catalogMap, renderBadge, renderTileSvg, escapeHtml }) {
   const activeFun = FUN_BOARD_FILTERS.some((f) => f.id === uiState.funKey)
     ? uiState.funKey
-    : 'playtime';
+    : 'wall';
 
   const pillsHtml = FUN_BOARD_FILTERS
     .map((f) => `
@@ -555,36 +743,61 @@ function renderFunTab({ rec, uiState, boardsData, catalogMap, renderBadge, escap
   } else {
     const entries = extractFunEntries(boardsData, activeFun);
     if (entries.length === 0) {
-      bodyHtml = '<div class="spa-rec-empty spa-muted">暂无趣味榜数据，上传战绩即可参与！</div>';
+      const emptyMsg = activeFun === 'wall'
+        ? '全服大胡墙还空着，去「我的战绩」把得意大胡晒出来吧！'
+        : '暂无趣味榜数据，上传战绩即可参与！';
+      bodyHtml = `<div class="spa-rec-empty spa-muted">${emptyMsg}</div>`;
     } else {
       bodyHtml = entries
         .map((entry, idx) => {
           const rank = Number(entry.rank) || idx + 1;
           const rankTier = rank <= 3 ? ` is-r${rank}` : '';
           const isMe = entry.playerId && entry.playerId === rec.profile.playerId;
-          const metricText = formatFunMetric(activeFun, entry, catalogMap);
-          let subText = entry.bio || '';
-          if (activeFun === 'slowest' && entry.gameId) {
-            const gameLabel = getGameDisplayName(entry.gameId, catalogMap);
-            subText = `${gameLabel}${entry.label ? ` · ${entry.label}` : ''}`;
-          } else if (activeFun === 'playtime' && (entry.favoriteGameId || entry.favoriteGame)) {
-            subText = `最爱 ${getGameDisplayName(entry.favoriteGameId || entry.favoriteGame, catalogMap)}${entry.totalWins ? ` · ${entry.totalWins}胜` : ''}`;
-          } else if (activeFun === 'wins') {
-            const fav = entry.favoriteGameId || entry.favoriteGame;
-            subText = fav ? `最爱 ${getGameDisplayName(fav, catalogMap)}` : '';
+          const metricText = formatFunMetric(activeFun, entry);
+          let valSub = entry.valSub ? String(entry.valSub) : '';
+          let subText = entry.subLabel || entry.bio || '';
+          let hl = null;
+
+          if (activeFun === 'wall') {
+            hl = entry.highlight || (Array.isArray(entry.handTiles) ? entry : null);
+            if (!subText) {
+              const fansPart = Array.isArray(entry.fans) && entry.fans.length > 0 ? entry.fans.slice(0, 3).join('+') : '大胡';
+              subText = `${entry.presetName || '麻将'} · ${fansPart}`;
+            }
+            if (!valSub && Number(entry.scoreDelta) > 0) {
+              valSub = `+${Number(entry.scoreDelta)}分`;
+            }
+          } else if (activeFun === 'slowest') {
+            if (!subText && entry.gameId) {
+              const gameLabel = getGameDisplayName(entry.gameId, catalogMap);
+              subText = `${gameLabel}${entry.label ? ` · ${entry.label}` : ''}`;
+            }
+            if (!valSub) valSub = '最慢通关';
+          } else if (activeFun === 'playtime') {
+            if (entry.favoriteGameId || entry.favoriteGame) {
+              subText = `最爱 ${getGameDisplayName(entry.favoriteGameId || entry.favoriteGame, catalogMap)}${entry.totalWins ? ` · ${entry.totalWins}胜` : ''}`;
+            }
+            if (!valSub) valSub = '累计时长';
           }
+
           return `
-            <div class="spa-rec-rank-row ${isMe ? 'is-me' : ''}" data-player-id="${escapeHtml(entry.playerId || '')}">
-              <span class="spa-rec-rank-num${rankTier}">${rank}</span>
-              ${renderPlayerAvatarHtml(entry, { size: 30, renderBadge, escapeHtml })}
-              <div class="spa-rec-rank-info">
-                <div class="spa-rec-rank-name">
-                  <span class="spa-rec-rank-nick">${escapeHtml(entry.nickname || '匿名猫友')}</span>
-                  ${isMe ? '<span class="spa-rec-me-tag">我</span>' : ''}
+            <div class="spa-rec-rank-card-wrap ${isMe ? 'is-me' : ''}" data-player-id="${escapeHtml(entry.playerId || '')}">
+              <div class="spa-rec-rank-top">
+                <span class="spa-rec-rank-num${rankTier}">${rank}</span>
+                ${renderPlayerAvatarHtml(entry, { size: 30, renderBadge, escapeHtml })}
+                <div class="spa-rec-rank-info">
+                  <div class="spa-rec-rank-name">
+                    <span class="spa-rec-rank-nick">${escapeHtml(entry.nickname || '匿名猫友')}</span>
+                    ${isMe ? '<span class="spa-rec-me-tag">我</span>' : ''}
+                  </div>
+                  ${subText ? `<div class="spa-rec-rank-sub spa-muted">${escapeHtml(subText)}</div>` : ''}
                 </div>
-                ${subText ? `<div class="spa-rec-rank-sub spa-muted">${escapeHtml(subText)}</div>` : ''}
+                <div class="spa-rec-rank-col-r">
+                  <strong class="spa-rec-rank-val">${escapeHtml(metricText)}</strong>
+                  ${valSub ? `<span class="spa-rec-rank-vsub">${escapeHtml(valSub)}</span>` : ''}
+                </div>
               </div>
-              <strong class="spa-rec-rank-val">${escapeHtml(metricText)}</strong>
+              ${hl ? renderHighlightTilesHtml(hl, renderTileSvg, escapeHtml) : ''}
             </div>
           `;
         })
@@ -594,7 +807,9 @@ function renderFunTab({ rec, uiState, boardsData, catalogMap, renderBadge, escap
 
   return `
     <div class="spa-rec-panel" data-rec-panel="fun">
-      <div class="spa-rec-chips">${pillsHtml}</div>
+      <div class="spa-rec-dock-panel">
+        <div class="spa-rec-chips">${pillsHtml}</div>
+      </div>
       <div class="spa-rec-rank-list">${bodyHtml}</div>
     </div>
   `;
@@ -614,22 +829,27 @@ function renderPlayerDetail(player, { catalogMap, renderTileSvg, escapeHtml }) {
       const ib = PLAYER_DETAIL_ORDER.indexOf(b);
       return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
     });
+  const highlights = Array.isArray(player.highlights) ? player.highlights : [];
   const gamesHtml = games.length > 0
     ? games
         .map(([gameId, stat]) => {
           const playText = Number(stat?.playMs) > 0 ? formatDuration(stat.playMs) : '—';
+          const subItems = collectGameSubBreakdown(gameId, stat, gameId === 'mahjong' ? highlights : []);
+          const subHtml = renderSubBreakdownHtml(subItems, escapeHtml, 'is-compact');
           return `
-            <div class="spa-rec-player-g-row">
-              <span class="spa-rec-pg-name">${escapeHtml(getGameDisplayName(gameId, catalogMap))}</span>
-              <span class="spa-rec-pg-time spa-muted">${escapeHtml(playText)}</span>
-              <strong class="spa-rec-pg-best">${escapeHtml(formatGameBestSummary(gameId, stat))}</strong>
+            <div class="spa-rec-player-g-block">
+              <div class="spa-rec-player-g-row">
+                <span class="spa-rec-pg-name">${escapeHtml(getGameDisplayName(gameId, catalogMap))}</span>
+                <span class="spa-rec-pg-time spa-muted">${escapeHtml(playText)}</span>
+                <strong class="spa-rec-pg-best">${escapeHtml(formatGameBestSummary(gameId, stat))}</strong>
+              </div>
+              ${subHtml}
             </div>
           `;
         })
         .join('')
     : '<div class="spa-muted">暂无分游戏纪录</div>';
 
-  const highlights = Array.isArray(player.highlights) ? player.highlights : [];
   const hlHtml = highlights.length > 0
     ? highlights
         .map((h) =>
@@ -782,6 +1002,7 @@ export function renderRecordsModalMarkup({
       boardsData,
       catalogMap,
       renderBadge: badge,
+      renderTileSvg: tileSvg,
       escapeHtml: esc,
     });
   } else if (activeTab === 'players') {

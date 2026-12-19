@@ -233,6 +233,14 @@ export const sudokuGame = {
           break;
         case 'WON':
           playSound('sd_win');
+          ctx.onGameEvent?.({
+            type: 'game_result',
+            gameId: 'sudoku',
+            subId: state.difficulty || 'medium',
+            won: true,
+            timeSec: Math.max(1, Math.floor((Number(state.elapsedMs) || 0) / 1000)),
+            bestLabel: (Number(state.hints) || 0) === 0 ? '0 提示通关' : `${Number(state.hints)} 次提示`,
+          });
           break;
         case 'GAME_RESET':
         case 'DIFFICULTY_SET':

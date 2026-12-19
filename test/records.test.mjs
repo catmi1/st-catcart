@@ -149,10 +149,14 @@ test('records: migrateLegacyGameStats imports legacy saves without overwriting h
   assert.equal(rec.games.minesweeper.bestTimeSec, 12, 'existing faster minesweeper time must not be overwritten');
   assert.equal(rec.games.minesweeper.slowestTimeSec, 95);
   assert.equal(rec.games.minesweeper.wins, 2);
+  assert.equal(rec.games.minesweeper.subs.beginner.bestTimeSec, 18);
+  assert.equal(rec.games.minesweeper.subs.expert.bestTimeSec, 95);
 
   assert.equal(rec.games.sudoku.bestTimeSec, 140);
   assert.equal(rec.games.sudoku.slowestTimeSec, 620);
   assert.equal(rec.games.sudoku.wins, 2);
+  assert.equal(rec.games.sudoku.subs.easy.bestTimeSec, 140);
+  assert.equal(rec.games.sudoku.subs.hard.bestTimeSec, 620);
 
   assert.equal(rec.games.freecell.wins, 7);
   assert.equal(rec.games.freecell.played, 11);
@@ -168,11 +172,17 @@ test('records: migrateLegacyGameStats imports legacy saves without overwriting h
   assert.equal(rec.games.watersort.wins, 20);
 
   assert.equal(rec.games.snake.bestScore, 680);
+  assert.equal(rec.games.snake.subs.classic.bestScore, 680);
 
   assert.equal(rec.games.mahjong.wins, 7);
   assert.equal(rec.games.mahjong.played, 15);
+  assert.equal(rec.games.mahjong.subs.guobiao.wins, 4);
+  assert.equal(rec.games.mahjong.subs.guobiao.played, 9);
+  assert.equal(rec.games.mahjong.subs.sichuan.wins, 3);
+  assert.equal(rec.games.mahjong.subs.sichuan.played, 6);
 
   assert.equal(rec.games.texasholdem.bestScore, 3450);
+  assert.equal(rec.games.texasholdem.subs.standard.bestScore, 3450);
   assert.equal(rec.games.texasholdem.wins, 6);
   assert.equal(rec.games.texasholdem.played, 12);
 
@@ -199,15 +209,22 @@ test('records: playtime clamping, fastest/slowest clear tracking, and top-12 mah
   recordPlaytime(rec, '2048', NaN);
   assert.equal(rec.totalPlayMs, 45000 + MAX_PLAYTIME_DELTA_MS);
 
-  // Fastest + slowest clear tracking
-  recordGameResult(rec, { gameId: 'sudoku', won: true, timeSec: 268 });
-  recordGameResult(rec, { gameId: 'sudoku', won: true, timeSec: 2899 });
-  recordGameResult(rec, { gameId: 'sudoku', won: true, timeSec: 410 });
-  recordGameResult(rec, { gameId: 'sudoku', won: false, timeSec: 5 }); // lost run must not set bestTimeSec
+  // Fastest + slowest clear tracking + subId + moves
+  recordGameResult(rec, { gameId: 'sudoku', subId: 'hard', won: true, timeSec: 268 });
+  recordGameResult(rec, { gameId: 'sudoku', subId: 'expert', won: true, timeSec: 2899 });
+  recordGameResult(rec, { gameId: 'sudoku', subId: 'hard', won: true, timeSec: 410 });
+  recordGameResult(rec, { gameId: 'sudoku', subId: 'hard', won: false, timeSec: 5 }); // lost run must not set bestTimeSec
   assert.equal(rec.games.sudoku.bestTimeSec, 268);
   assert.equal(rec.games.sudoku.slowestTimeSec, 2899);
+  assert.equal(rec.games.sudoku.subs.hard.bestTimeSec, 268);
+  assert.equal(rec.games.sudoku.subs.hard.slowestTimeSec, 410);
+  assert.equal(rec.games.sudoku.subs.expert.bestTimeSec, 2899);
   assert.equal(rec.games.sudoku.wins, 3);
   assert.equal(rec.games.sudoku.played, 4);
+
+  recordGameResult(rec, { gameId: 'spider', subId: '2suit', won: true, timeSec: 320, moves: 145 });
+  assert.equal(rec.games.spider.subs['2suit'].bestTimeSec, 320);
+  assert.equal(rec.games.spider.subs['2suit'].bestMoves, 145);
 
   // Mahjong highlights: insert 15 hands, keep top 12 sorted by fanTotal desc, scoreDelta desc
   for (let i = 1; i <= 15; i += 1) {
@@ -274,6 +291,7 @@ test('records: buildSyncPayload, syncToLeaderboard & fetchLeaderboardBoards hand
   assert.equal(payload.summary.sharedHighlightsCount, 1);
   assert.equal(payload.highlights.length, 1);
   assert.equal(payload.highlights[0].id, 'mj_shared');
+  assert.equal(payload.highlights[0].presetId, 'guobiao');
   assert.equal(assertPureJson(payload, 'syncPayload'), true);
 
   // 1) syncToLeaderboard success
@@ -359,9 +377,12 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
   rec.profile.bio = '测试"签名"';
   recordPlaytime(rec, 'mahjong', (6 * 60 + 24) * 60 * 1000, { maxDeltaMs: 24 * 3600 * 1000 });
   recordGameResult(rec, { gameId: '2048', won: true, score: 4096 });
-  recordGameResult(rec, { gameId: 'sudoku', won: true, timeSec: 2899 });
+  recordGameResult(rec, { gameId: 'sudoku', subId: 'expert', won: true, timeSec: 2899 });
+  recordGameResult(rec, { gameId: 'minesweeper', subId: 'beginner', won: true, timeSec: 11 });
+  recordGameResult(rec, { gameId: 'minesweeper', subId: 'expert', won: true, timeSec: 95 });
   recordMahjongHighlight(rec, {
     id: 'hl_big',
+    presetId: 'riichi',
     presetName: '立直麻将',
     fanTotal: 13,
     scoreDelta: 32000,
@@ -375,24 +396,50 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
 
   const boardsData = {
     games: {
-      mahjong: [
+      mahjong: {
+        subs: {
+          guobiao: [],
+          riichi: [
+            {
+              rank: 1,
+              playerId: rec.profile.playerId,
+              nickname: '测试<猫>',
+              avatarGameId: 'mahjong',
+              fanTotal: 13,
+              scoreDelta: 32000,
+              presetName: '立直麻将',
+              valSub: '+32000分',
+              highlight: rec.highlights[0],
+            },
+          ],
+          sichuan: [],
+          hometown: [],
+        },
+      },
+      minesweeper: {
+        subs: {
+          beginner: [{ rank: 1, playerId: rec.profile.playerId, nickname: '扫雷快手', displayValue: '00:11', valSub: '最快' }],
+          expert: [],
+        },
+      },
+      '2048': [{ rank: 1, playerId: 'cc_other', nickname: '滑块王', avatarGameId: '2048', value: 16384 }],
+    },
+    fun: {
+      wall: [
         {
           rank: 1,
           playerId: rec.profile.playerId,
           nickname: '测试<猫>',
           avatarGameId: 'mahjong',
+          presetName: '立直麻将',
           fanTotal: 13,
           scoreDelta: 32000,
-          presetName: '立直麻将',
+          fans: ['国士无双'],
           highlight: rec.highlights[0],
         },
       ],
-      '2048': [{ rank: 1, playerId: 'cc_other', nickname: '滑块王', avatarGameId: '2048', value: 16384 }],
-    },
-    fun: {
       playtime: [{ rank: 1, playerId: rec.profile.playerId, nickname: '肝帝猫', totalPlayMs: 36000000 }],
-      slowest: [{ rank: 1, playerId: 'cc_turtle', nickname: '慢吞吞', gameId: 'sudoku', slowestTimeSec: 2899 }],
-      wins: [{ rank: 1, playerId: 'cc_all', nickname: '常胜猫', totalWins: 42, favoriteGameId: 'mahjong' }],
+      slowest: [{ rank: 1, playerId: 'cc_turtle', nickname: '慢吞吞', gameId: 'sudoku', subLabel: '数独 · 专家', slowestTimeSec: 2899 }],
     },
     players: [
       {
@@ -403,13 +450,16 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
         totalPlayMs: 7200000,
         favoriteGameId: 'mahjong',
         sharedHighlightsCount: 1,
-        games: { '2048': { playMs: 120000, bestScore: 2048 } },
+        games: {
+          '2048': { playMs: 120000, bestScore: 2048 },
+          minesweeper: { playMs: 60000, bestTimeSec: 11, subs: { beginner: { bestTimeSec: 11 }, expert: { bestTimeSec: 95 } } },
+        },
         highlights: [rec.highlights[0]],
       },
     ],
   };
 
-  // Enabled + notice not dismissed + upload drawer open
+  // Enabled + notice not dismissed + upload drawer open + personal sub breakdown
   const htmlMine = renderRecordsModalMarkup({
     records: rec,
     leaderboardEnabled: true,
@@ -429,16 +479,20 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
   assert.match(htmlMine, /data-rec-act="toggle-share"/);
   assert.match(htmlMine, /晒上全服墙/);
   assert.match(htmlMine, /spa-mj-tile-svg/, 'must render real SVG mahjong tiles');
+  assert.match(htmlMine, /spa-rec-sub-grid/, 'mine tab must show per-mode/difficulty sub breakdown');
+  assert.match(htmlMine, /初级/);
+  assert.match(htmlMine, /高级/);
+  assert.match(htmlMine, /立直/);
   assert.match(htmlMine, /6小时24分/);
   assert.ok(!htmlMine.includes('测试<猫>'), 'must escape HTML in user nickname');
   assert.match(htmlMine, /测试&lt;猫&gt;/);
 
-  // Ranks tab: 11 game filters
+  // Ranks tab: 11 game filters + 2-level sub-category bar for Mahjong (riichi)
   const htmlRanks = renderRecordsModalMarkup({
     records: rec,
     leaderboardEnabled: true,
     noticeDismissed: true,
-    uiState: { tab: 'ranks', rankGameId: 'mahjong' },
+    uiState: { tab: 'ranks', rankGameId: 'mahjong', rankSubId: 'riichi' },
     boardsData,
     catalog: TEST_CATALOG,
     renderBadge: renderGameBadgeSvg,
@@ -450,9 +504,44 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
   for (const g of LEADERBOARD_GAME_FILTERS) {
     assert.ok(htmlRanks.includes(g.label), `missing filter label ${g.label}`);
   }
+  assert.match(htmlRanks, /spa-rec-dock-panel/);
+  assert.match(htmlRanks, /data-rec-act="filter-sub"/);
+  assert.match(htmlRanks, /国标/);
+  assert.match(htmlRanks, /立直/);
+  assert.match(htmlRanks, /四川/);
+  assert.match(htmlRanks, /大众/);
   assert.match(htmlRanks, /spa-mj-tile-svg/);
 
-  // Fun tab: slowest clear renders 48分19秒
+  // Single-tier game (2048) must NOT render sub-filter bar
+  const htmlRanks2048 = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: true,
+    noticeDismissed: true,
+    uiState: { tab: 'ranks', rankGameId: '2048' },
+    boardsData,
+    catalog: TEST_CATALOG,
+    renderBadge: renderGameBadgeSvg,
+    renderTileSvg,
+    iconSvg,
+  });
+  assert.ok(!htmlRanks2048.includes('data-rec-act="filter-sub"'));
+  assert.match(htmlRanks2048, /滑块王/);
+
+  // Fun tab: wall shows mahjong tiles; slowest shows 48分19秒 + 数独 · 专家
+  const htmlFunWall = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: true,
+    noticeDismissed: true,
+    uiState: { tab: 'fun', funKey: 'wall' },
+    boardsData,
+    catalog: TEST_CATALOG,
+    renderBadge: renderGameBadgeSvg,
+    renderTileSvg,
+    iconSvg,
+  });
+  assert.match(htmlFunWall, /全服大胡墙/);
+  assert.match(htmlFunWall, /spa-mj-tile-svg/);
+
   const htmlFun = renderRecordsModalMarkup({
     records: rec,
     leaderboardEnabled: true,
@@ -468,9 +557,9 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
     assert.ok(htmlFun.includes(f.label));
   }
   assert.match(htmlFun, /48分19秒/);
-  assert.match(htmlFun, /数独/);
+  assert.match(htmlFun, /数独 · 专家/);
 
-  // Players tab: expanded player card shows games & mahjong tiles
+  // Players tab: expanded player card shows games, per-difficulty sub breakdown & mahjong tiles
   const htmlPlayers = renderRecordsModalMarkup({
     records: rec,
     leaderboardEnabled: true,
@@ -484,6 +573,7 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
   });
   assert.match(htmlPlayers, /data-rec-act="toggle-player"/);
   assert.match(htmlPlayers, /data-role="player-detail"/);
+  assert.match(htmlPlayers, /spa-rec-sub-grid is-compact/);
   assert.match(htmlPlayers, /spa-mj-tile-svg/);
 
   // Disabled mode: NEVER renders any global leaderboard UI, upload button, share button, or notice
@@ -505,11 +595,13 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
     'switch-tab',
     'toggle-share',
     'filter-game',
+    'filter-sub',
     'filter-fun',
     'toggle-player',
     '上传我的战绩',
     '上传战绩',
     '晒上全服墙',
+    '全服大胡墙',
     '全服榜',
     '玩家名单',
     '已开启全服排行榜',

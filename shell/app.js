@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.9.3';
+export const APP_VERSION = '0.10.0';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -816,7 +816,8 @@ export function mount(host) {
   const recordsUi = {
     tab: 'mine',
     rankGameId: 'mahjong',
-    funKey: 'playtime',
+    rankSubId: '',
+    funKey: 'wall',
     expandedPlayerId: '',
     uploadOpen: false,
     draftNickname: undefined,
@@ -902,6 +903,7 @@ export function mount(host) {
         recordMahjongHighlight(rec, ev);
         recordGameResult(rec, {
           gameId: 'mahjong',
+          subId: ev.presetId || undefined,
           won: true,
           score: Number(ev.scoreDelta) > 0 ? Number(ev.scoreDelta) : undefined,
           bestLabel: Number(ev.fanTotal) > 0 ? `${ev.presetName || '麻将'} ${ev.fanTotal}番` : undefined,
@@ -1029,6 +1031,8 @@ export function mount(host) {
     if (!recordsHostEl || !recordsOpen) return;
     const prevChipsEl = preserveScroll ? recordsHostEl.querySelector?.('.spa-rec-chips') : null;
     const prevChipsLeft = prevChipsEl ? Number(prevChipsEl.scrollLeft) || 0 : 0;
+    const prevSubChipsEl = preserveScroll ? recordsHostEl.querySelector?.('.spa-rec-subchips') : null;
+    const prevSubChipsLeft = prevSubChipsEl ? Number(prevSubChipsEl.scrollLeft) || 0 : 0;
     const prevBodyEl = preserveScroll ? recordsHostEl.querySelector?.('.spa-rec-body') : null;
     const prevBodyTop = prevBodyEl ? Number(prevBodyEl.scrollTop) || 0 : 0;
 
@@ -1050,6 +1054,8 @@ export function mount(host) {
     if (preserveScroll) {
       const nextChipsEl = recordsHostEl.querySelector?.('.spa-rec-chips');
       if (nextChipsEl && prevChipsLeft > 0) nextChipsEl.scrollLeft = prevChipsLeft;
+      const nextSubChipsEl = recordsHostEl.querySelector?.('.spa-rec-subchips');
+      if (nextSubChipsEl && prevSubChipsLeft > 0) nextSubChipsEl.scrollLeft = prevSubChipsLeft;
       const nextBodyEl = recordsHostEl.querySelector?.('.spa-rec-body');
       if (nextBodyEl && prevBodyTop > 0) nextBodyEl.scrollTop = prevBodyTop;
     }
@@ -2103,10 +2109,15 @@ export function mount(host) {
     } else if (act === 'filter-game') {
       sound.play('tap');
       recordsUi.rankGameId = btn.dataset.gameId || 'mahjong';
+      recordsUi.rankSubId = '';
+      renderRecordsModal();
+    } else if (act === 'filter-sub') {
+      sound.play('tap');
+      recordsUi.rankSubId = btn.dataset.sub || '';
       renderRecordsModal();
     } else if (act === 'filter-fun') {
       sound.play('tap');
-      recordsUi.funKey = btn.dataset.fun || 'playtime';
+      recordsUi.funKey = btn.dataset.fun || 'wall';
       renderRecordsModal();
     } else if (act === 'refresh-boards') {
       sound.play('tap');

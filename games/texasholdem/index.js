@@ -184,6 +184,16 @@ export const texasholdemGame = {
           playedHandEnd = true;
           const playerWon = Array.isArray(ev.winners) && ev.winners.includes(0);
           playSound(playerWon ? 'th_win' : 'th_lose');
+          const meChips = Number(state.players?.[0]?.chips) || 0;
+          const myHandName = state.showdown?.evaluations?.[0]?.name || '';
+          ctx.onGameEvent?.({
+            type: 'game_result',
+            gameId: 'texasholdem',
+            subId: state.mode === 'headsup' ? 'headsup' : 'standard',
+            won: playerWon,
+            score: meChips,
+            bestLabel: playerWon && myHandName ? `成牌：${myHandName}` : '',
+          });
         }
       }
     }
