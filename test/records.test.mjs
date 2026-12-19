@@ -508,6 +508,7 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
     'filter-fun',
     'toggle-player',
     '上传我的战绩',
+    '上传战绩',
     '晒上全服墙',
     '全服榜',
     '玩家名单',
@@ -518,6 +519,18 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
   assert.match(htmlDisabled, /我的战绩馆/);
   assert.match(htmlDisabled, /spa-mj-tile-svg/);
   assert.match(htmlDisabled, /6小时24分/);
+
+  const htmlWithHidden = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: true,
+    noticeDismissed: true,
+    uiState: { tab: 'mine', uploadOpen: true },
+    catalog: [...TEST_CATALOG, { id: 'dice-probe', name: '骰子验机', status: 'ready', hidden: true }],
+    renderBadge: renderGameBadgeSvg,
+    renderTileSvg,
+    iconSvg,
+  });
+  assert.ok(!htmlWithHidden.includes('dice-probe') && !htmlWithHidden.includes('骰子验机'), 'hidden games like dice-probe never appear in records hall');
 
   // Lobby footer: enabled vs disabled
   const footerOn = renderLobbyRecordsFooter({ records: rec, leaderboardEnabled: true, iconSvg });

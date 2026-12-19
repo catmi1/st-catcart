@@ -9,17 +9,17 @@
 import { formatDuration, formatSeconds, normalizeRecords } from './records.js';
 
 export const LEADERBOARD_GAME_FILTERS = Object.freeze([
-  Object.freeze({ id: 'mahjong', label: '麻将大胡', metric: 'fan' }),
-  Object.freeze({ id: '2048', label: '2048最高分', metric: 'score' }),
-  Object.freeze({ id: 'minesweeper', label: '扫雷最快', metric: 'time' }),
-  Object.freeze({ id: 'sudoku', label: '数独最快', metric: 'time' }),
-  Object.freeze({ id: 'freecell', label: '空当最快', metric: 'time' }),
-  Object.freeze({ id: 'spider', label: '蜘蛛最快', metric: 'time' }),
-  Object.freeze({ id: 'tetris', label: '俄罗斯方块最高分', metric: 'score' }),
-  Object.freeze({ id: 'watersort', label: '倒水瓶最高关', metric: 'level' }),
-  Object.freeze({ id: 'snake', label: '贪吃蛇最高分', metric: 'score' }),
-  Object.freeze({ id: 'texasholdem', label: '德州最高筹码', metric: 'chips' }),
-  Object.freeze({ id: 'blackjack', label: '21点最长连胜', metric: 'streak' }),
+  Object.freeze({ id: 'mahjong', label: '麻将', metric: 'fan' }),
+  Object.freeze({ id: '2048', label: '2048', metric: 'score' }),
+  Object.freeze({ id: 'minesweeper', label: '扫雷', metric: 'time' }),
+  Object.freeze({ id: 'sudoku', label: '数独', metric: 'time' }),
+  Object.freeze({ id: 'freecell', label: '空当', metric: 'time' }),
+  Object.freeze({ id: 'spider', label: '蜘蛛', metric: 'time' }),
+  Object.freeze({ id: 'tetris', label: '方块', metric: 'score' }),
+  Object.freeze({ id: 'watersort', label: '倒水瓶', metric: 'level' }),
+  Object.freeze({ id: 'snake', label: '贪吃蛇', metric: 'score' }),
+  Object.freeze({ id: 'texasholdem', label: '德州', metric: 'chips' }),
+  Object.freeze({ id: 'blackjack', label: '21点', metric: 'streak' }),
 ]);
 
 export const FUN_BOARD_FILTERS = Object.freeze([
@@ -59,7 +59,7 @@ function resolveCatalogMap(catalog) {
   const list = [];
   if (Array.isArray(catalog)) {
     for (const item of catalog) {
-      if (!item || typeof item.id !== 'string' || item.status === 'planned') continue;
+      if (!item || typeof item.id !== 'string' || item.status === 'planned' || item.hidden) continue;
       if (map.has(item.id)) continue;
       map.set(item.id, item);
       list.push(item);
@@ -217,7 +217,7 @@ function renderMineTab({ rec, showGlobal, catalogMap, catalogList, renderBadge, 
     gameRows.push({ id: game.id, name: game.name, stat: rec.games[game.id] || null });
   }
   for (const [id, stat] of gameEntries) {
-    if (seenIds.has(id)) continue;
+    if (seenIds.has(id) || id === 'dice-probe') continue;
     gameRows.push({ id, name: getGameDisplayName(id, catalogMap), stat });
   }
 
@@ -414,7 +414,7 @@ function renderRanksTab({ rec, uiState, boardsData, renderBadge, renderTileSvg, 
     <div class="spa-rec-panel" data-rec-panel="ranks">
       <div class="spa-rec-filter-bar">
         <div class="spa-rec-chips">${pillsHtml}</div>
-        <button type="button" class="spa-btn spa-btn-sm spa-rec-refresh-btn" data-rec-act="refresh-boards" title="刷新榜单">${iconSvg('replay', { size: 13 })}</button>
+        <button type="button" class="spa-icon-btn spa-rec-refresh-btn" data-rec-act="refresh-boards" title="刷新榜单" aria-label="刷新榜单">${iconSvg('replay', { size: 13 })}</button>
       </div>
       <div class="spa-rec-rank-list">${bodyHtml}</div>
     </div>
@@ -624,7 +624,7 @@ export function renderRecordsModalMarkup({
     : '';
 
   const uploadTriggerHtml = showGlobal
-    ? `<button type="button" class="spa-btn spa-btn-sm spa-btn-primary spa-rec-upload-btn" data-rec-act="open-upload">上传我的战绩</button>`
+    ? `<button type="button" class="spa-rec-head-key" data-rec-act="open-upload" aria-label="上传我的战绩">上传战绩</button>`
     : '';
 
   const uploadDrawerHtml = showGlobal && uiState?.uploadOpen
