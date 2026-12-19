@@ -25,6 +25,8 @@ export function createDefaultRoot() {
       autoCheckUpdate: true,
       mahjongGuideDismissed: false,
       texasholdemGuideDismissed: false,
+      leaderboardEnabled: true,
+      leaderboardNoticeDismissed: false,
       mahjongLandscape: false,
       spiderLandscape: false,
       theme: 'tavern',
@@ -134,6 +136,8 @@ export function validateAndMigrateRoot(raw) {
     autoCheckUpdate: typeof prefs.autoCheckUpdate === 'boolean' ? prefs.autoCheckUpdate : true,
     mahjongGuideDismissed: typeof prefs.mahjongGuideDismissed === 'boolean' ? prefs.mahjongGuideDismissed : false,
     texasholdemGuideDismissed: typeof prefs.texasholdemGuideDismissed === 'boolean' ? prefs.texasholdemGuideDismissed : false,
+    leaderboardEnabled: typeof prefs.leaderboardEnabled === 'boolean' ? prefs.leaderboardEnabled : true,
+    leaderboardNoticeDismissed: typeof prefs.leaderboardNoticeDismissed === 'boolean' ? prefs.leaderboardNoticeDismissed : false,
     mahjongLandscape: typeof prefs.mahjongLandscape === 'boolean' ? prefs.mahjongLandscape : false,
     spiderLandscape: typeof prefs.spiderLandscape === 'boolean' ? prefs.spiderLandscape : false,
     theme:
@@ -157,6 +161,14 @@ export function validateAndMigrateRoot(raw) {
       cleanGames[gameId] = JSON.parse(JSON.stringify(entry));
     }
     base.games = cleanGames;
+  }
+
+  if (raw.records !== undefined) {
+    if (!raw.records || typeof raw.records !== 'object' || Array.isArray(raw.records)) {
+      throw new Error('存档格式无效：records 字段必须是对象');
+    }
+    assertPureJson(raw.records, 'records');
+    base.records = JSON.parse(JSON.stringify(raw.records));
   }
 
   assertPureJson(base, 'root');
@@ -353,6 +365,25 @@ export function createStorageManager({
     return Boolean(data && typeof data === 'object' && Object.keys(data).length > 0);
   }
 
+  function getRecords() {
+    return root.records ? JSON.parse(JSON.stringify(root.records)) : null;
+  }
+
+  function setRecords(data, { immediate = false } = {}) {
+    if (data === null || data === undefined) {
+      delete root.records;
+    } else {
+      assertPureJson(data, 'records');
+      root.records = JSON.parse(JSON.stringify(data));
+    }
+    if (immediate) {
+      dirty = true;
+      flush();
+    } else {
+      scheduleWrite();
+    }
+  }
+
   function backupCrashSnapshot(reason = 'error') {
     return safeWriteBackup({
       backedUpAt: now(),
@@ -512,6 +543,8 @@ export function createStorageManager({
     getGameData,
     setGameData,
     hasGameSave,
+    getRecords,
+    setRecords,
     backupCrashSnapshot,
     exportJson,
     importJson,

@@ -19,6 +19,8 @@ import {
   advanceMatchProgress,
   computeRankings,
   formatMatchBadge,
+  getMatchRestartLabel,
+  isValidMatchProgress,
 } from '../games/mahjong/core/match.js';
 import {
   PRESET_IDS,
@@ -155,7 +157,7 @@ test('Batch1 CSS: landscape status pills span full width and keep the right-alig
 // 2. Match format progression
 // ---------------------------------------------------------------------------
 
-test('Batch1 match: endless never finishes, East 1-4 rotation, honba on dealer repeat', () => {
+test('Batch1 match: endless stays open while scores >= 0, East 1-4 rotation, honba on dealer repeat', () => {
   const endlessStart = createInitialMahjongState({ seed: 7 });
   assert.equal(endlessStart.v, 1);
   assert.equal(endlessStart.presetId, 'hometown');
@@ -792,4 +794,172 @@ test('Batch1 match rankings are deterministic and zero-sum', () => {
   assert.equal(rankings[2].seat, 1);
   assert.equal(rankings[3].seat, 3);
   assert.equal(rankings.reduce((sum, r) => sum + r.score, 0), 400);
+});
+
+test('Batch1 bust: negative score triggers bust终局 in endless/east/south, renders bust rankings, and blocks next round', () => {
+  assert.equal(getMatchRestartLabel('endless'), '开启新一大局');
+
+  for (const fmt of ['endless', 'east', 'south']) {
+    let prog = createMatchProgress({ matchFormat: fmt });
+    prog = advanceMatchProgress(prog, {
+      matchFormat: fmt,
+      dealerStays: false,
+      scores: [140, 120, -10, 150],
+    });
+    assert.equal(prog.finished, true, `${fmt} must finish on bust`);
+    assert.equal(prog.finishReason, 'bust');
+    assert.deepEqual(prog.bustedSeats, [2]);
+    assert.equal(prog.rankings[0].seat, 3);
+    assert.equal(prog.rankings[3].seat, 2);
+    assert.equal(isValidMatchProgress(prog, { matchFormat: fmt }), true);
+  }
+
+  // Real engine settlement causing seat 2 to go negative in endless mode
+  const bustState = makeSelfDrawState({
+    winnerSeat: 0,
+    dealer: 0,
+    matchFormat: 'endless',
+    scores: [150, 148, 2, 100],
+  });
+  const afterWin = dispatchMahjongCommand(bustState, { type: 'SELF_HU', seat: 0 }).state;
+  assert.equal(afterWin.phase, 'round_over');
+  assert.ok(afterWin.scores[2] < 0);
+  assert.equal(afterWin.matchProgress.finished, true);
+  assert.equal(afterWin.matchProgress.finishReason, 'bust');
+  assert.deepEqual(afterWin.matchProgress.bustedSeats, [2]);
+  assert.equal(isValidMahjongState(afterWin), true);
+  assert.throws(
+    () => dispatchMahjongCommand(afterWin, { type: 'START_NEXT_ROUND' }),
+    /finished/,
+  );
+
+  const modals = createModalsRenderer({
+    getState: () => afterWin,
+    getUi: () => ({ resetArmed: false }),
+    getPrefs: () => ({}),
+    getPreset: () => ({ id: 'hometown', name: '大众麻将', subtitle: '136张', guide: null }),
+  });
+  const html = modals.renderSettlementCard();
+  assert.ok(html.includes('击飞终局总榜'));
+  assert.ok(html.includes('对家分数归负，本大局提前结束'));
+  assert.ok(html.includes('开启新一大局'));
+  assert.equal(html.includes('data-act="next-round"'), false);
+});
+
+test('Batch1 reveal: settlement exposes finalHands + playerWaits and highlights AI tiles blocking player waits', () => {
+  // Seat 0 is tenpai waiting on 5W (id=4) and 8W (id=7): 111W 234T 567T 22B 67W
+  const waiting0 = tilesFromCodes('1W 1W 1W 2T 3T 4T 5T 6T 7T 2B 2B 6W 7W');
+  const hand1 = tilesFromCodes('1B 2B 3B 4B 6B 7B 8B 9B 东 东 东 南 南');
+  // Seat 2 holds 5W (id=4) which blocks seat 0's wait!
+  const hand2 = tilesFromCodes('5W 4B 6B 7B 8B 9B 西 西 西 北 北 北 中');
+  const hand3 = tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 2T 3T 4T 5B 5B');
+  const st = makeCustomState({
+    hands: [waiting0, hand1, hand2, hand3],
+    dealer: 3,
+    currentTurn: 3,
+  });
+  st.drawnTile = tilesFromCodes('5B')[0];
+  const settled = dispatchMahjongCommand(st, { type: 'SELF_HU', seat: 3 }).state;
+
+  assert.equal(isValidMahjongState(settled), true);
+  assert.equal(settled.lastSettlement.finalHands.length, 4);
+  assert.deepEqual(settled.lastSettlement.playerWaits, [4, 7]); // 5W=4, 8W=7
+
+  const modals = createModalsRenderer({
+    getState: () => settled,
+    getUi: () => ({ resetArmed: false }),
+    getPrefs: () => ({}),
+    getPreset: () => ({ id: 'hometown', name: '大众麻将', subtitle: '136张', guide: null }),
+  });
+  const html = modals.renderSettlementCard();
+  assert.ok(html.includes('全场最终手牌揭秘'));
+  assert.ok(html.includes('spa-mj-reveal-hands'));
+  assert.ok(html.includes('data-reveal-seat="3"'));
+  assert.ok(html.includes('data-reveal-seat="2"'));
+  assert.ok(html.includes('data-reveal-seat="1"'));
+  assert.ok(html.includes('spa-mj-tile-blocked'));
+  assert.ok(html.includes('抓着你的【五万】不放！'));
+
+  // When seat 0 wins, playerWaits is [] and no tile is marked blocked
+  const playerWinState = makeSelfDrawState({ winnerSeat: 0, dealer: 0 });
+  const playerWon = dispatchMahjongCommand(playerWinState, { type: 'SELF_HU', seat: 0 }).state;
+  assert.deepEqual(playerWon.lastSettlement.playerWaits, []);
+  const wonHtml = createModalsRenderer({
+    getState: () => playerWon,
+    getUi: () => ({ resetArmed: false }),
+    getPrefs: () => ({}),
+    getPreset: () => ({ id: 'hometown', name: '大众麻将', subtitle: '136张', guide: null }),
+  }).renderSettlementCard();
+  assert.ok(wonHtml.includes('全场最终手牌揭秘'));
+  assert.equal(wonHtml.includes('spa-mj-tile-blocked'), false);
+});
+
+test('Batch1 hook: ctx.onGameEvent receives mahjong_win payload only when seat 0 wins', () => {
+  const env = createFakeMjDom();
+  const clock = createFakeClock();
+  const scheduler = createScheduler({
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  try {
+    const winState = makeSelfDrawState({ winnerSeat: 0, dealer: 0 });
+    let saved = createMahjongSaveContainer(winState);
+    const gameEvents = [];
+    const ctx = {
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => (saved ? JSON.parse(JSON.stringify(saved)) : null),
+        setGameData: (_id, data) => { saved = JSON.parse(JSON.stringify(data)); },
+      },
+      toast() {},
+      getPrefs: () => ({}),
+      onGameEvent: (ev) => gameEvents.push(ev),
+    };
+    const inst = mahjongGame.mount(ctx);
+    const root = env.container.children[0];
+    root.clickButton({ act: 'self-hu' });
+
+    assert.equal(gameEvents.length, 1);
+    const ev = gameEvents[0];
+    assert.equal(ev.type, 'mahjong_win');
+    assert.equal(ev.presetId, 'hometown');
+    assert.equal(ev.presetName, '大众麻将');
+    assert.ok(ev.fanTotal > 0);
+    assert.ok(ev.scoreDelta > 0);
+    assert.ok(Array.isArray(ev.fans) && ev.fans.length > 0);
+    assert.equal(ev.handTiles.length, 14);
+    assert.deepEqual(ev.melds, []);
+    assert.equal(ev.isSelfDraw, true);
+    assert.equal(ev.roundNo, 1);
+    assert.ok(Number.isInteger(ev.winTile));
+
+    inst.unmount();
+
+    // AI win must NOT emit mahjong_win for player
+    let saved2 = createMahjongSaveContainer(makeSelfDrawState({ winnerSeat: 1, dealer: 0 }));
+    // Drive seat 1 AI turn
+    const aiEvents = [];
+    const ctx2 = {
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      storage: {
+        getGameData: () => (saved2 ? JSON.parse(JSON.stringify(saved2)) : null),
+        setGameData: (_id, data) => { saved2 = JSON.parse(JSON.stringify(data)); },
+      },
+      toast() {},
+      getPrefs: () => ({}),
+      onGameEvent: (ev2) => aiEvents.push(ev2),
+    };
+    const inst2 = mahjongGame.mount(ctx2);
+    clock.advance(1000);
+    assert.equal(saved2.slots[saved2.activeKey].phase, 'round_over');
+    assert.equal(aiEvents.length, 0);
+    inst2.unmount();
+  } finally {
+    env.restore();
+  }
 });

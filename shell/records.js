@@ -1,0 +1,925 @@
+/**
+ * CatCart personal records & optional global leaderboard data layer.
+ *
+ * Pure JSON state designed to live under `storageRoot.records`, plus legacy
+ * save migration, playtime clamping, mahjong highlight archiving, and
+ * timeout-guarded leaderboard HTTP helpers.
+ */
+
+export const DEFAULT_LEADERBOARD_API = 'https://rank.catm1.xyz';
+export const RECORDS_VERSION = 1;
+export const MAX_HIGHLIGHTS = 12;
+export const MAX_PLAYTIME_DELTA_MS = 5 * 60 * 1000;
+export const LEADERBOARD_REQUEST_TIMEOUT_MS = 8000;
+
+const ALPHANUM = 'abcdefghijklmnopqrstuvwxyz0123456789';
+
+function isPlainObject(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function toNonNegInt(value, fallback = 0) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return Math.floor(n);
+}
+
+function toNullableNonNegNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return n;
+}
+
+function toNullableNonNegInt(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.floor(n);
+}
+
+function cleanText(value, maxLen = 40, fallback = '') {
+  if (typeof value !== 'string') return fallback;
+  const trimmed = value.trim();
+  if (!trimmed) return fallback;
+  return trimmed.slice(0, maxLen);
+}
+
+function randomAlnum(length) {
+  let out = '';
+  const cryptoObj = globalThis.crypto;
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const bytes = new Uint8Array(length);
+    cryptoObj.getRandomValues(bytes);
+    for (let i = 0; i < length; i += 1) {
+      out += ALPHANUM[bytes[i] % ALPHANUM.length];
+    }
+    return out;
+  }
+  for (let i = 0; i < length; i += 1) {
+    out += ALPHANUM[Math.floor(Math.random() * ALPHANUM.length)];
+  }
+  return out;
+}
+
+function generatePlayerId() {
+  return `cc_${randomAlnum(12)}`;
+}
+
+function generateWriteToken() {
+  return randomAlnum(24);
+}
+
+function createEmptyGameRecord() {
+  return {
+    playMs: 0,
+    wins: 0,
+    played: 0,
+    bestScore: null,
+    bestTimeSec: null,
+    slowestTimeSec: null,
+    bestLevel: null,
+    bestStreak: null,
+    bestLabel: '',
+  };
+}
+
+function normalizeGameRecord(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  const bestTimeSec = toNullableNonNegInt(src.bestTimeSec);
+  let slowestTimeSec = toNullableNonNegInt(src.slowestTimeSec);
+  if (bestTimeSec !== null && slowestTimeSec !== null && slowestTimeSec < bestTimeSec) {
+    slowestTimeSec = bestTimeSec;
+  } else if (bestTimeSec !== null && slowestTimeSec === null) {
+    slowestTimeSec = bestTimeSec;
+  }
+  return {
+    playMs: toNonNegInt(src.playMs, 0),
+    wins: toNonNegInt(src.wins, 0),
+    played: toNonNegInt(src.played, 0),
+    bestScore: toNullableNonNegNumber(src.bestScore),
+    bestTimeSec,
+    slowestTimeSec,
+    bestLevel: toNullableNonNegInt(src.bestLevel),
+    bestStreak: toNullableNonNegInt(src.bestStreak),
+    bestLabel: cleanText(src.bestLabel, 48, ''),
+  };
+}
+
+function normalizeTileArray(raw, maxLen = 18) {
+  if (!Array.isArray(raw)) return [];
+  const tiles = [];
+  for (const item of raw) {
+    const n = Number(item);
+    if (!Number.isInteger(n) || n < 0 || n >= 42) continue;
+    tiles.push(n);
+    if (tiles.length >= maxLen) break;
+  }
+  return tiles;
+}
+
+function normalizeMelds(raw) {
+  if (!Array.isArray(raw)) return [];
+  const melds = [];
+  for (const entry of raw) {
+    if (!isPlainObject(entry)) continue;
+    const type = cleanText(entry.type, 24, 'peng');
+    const tiles = normalizeTileArray(entry.tiles, 4);
+    if (tiles.length === 0) continue;
+    melds.push({ type, tiles });
+    if (melds.length >= 4) break;
+  }
+  return melds;
+}
+
+function normalizeFans(raw) {
+  if (!Array.isArray(raw)) return [];
+  const fans = [];
+  const seen = new Set();
+  for (const item of raw) {
+    const label = typeof item === 'string'
+      ? cleanText(item, 32, '')
+      : (isPlainObject(item) ? cleanText(item.name, 32, '') : '');
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    fans.push(label);
+    if (fans.length >= 16) break;
+  }
+  return fans;
+}
+
+function highlightFingerprint(item) {
+  const meldsSig = (item.melds || []).map((m) => `${m.type}:${m.tiles.join(',')}`).join('|');
+  return [
+    item.presetName,
+    item.fanTotal,
+    item.scoreDelta,
+    item.isSelfDraw ? '1' : '0',
+    item.winTile ?? '',
+    item.handTiles.join(','),
+    meldsSig,
+  ].join('::');
+}
+
+function normalizeHighlight(raw) {
+  if (!isPlainObject(raw)) return null;
+  const presetName = cleanText(raw.presetName, 32, '麻将');
+  const fanTotal = toNonNegInt(raw.fanTotal, 0);
+  const scoreDeltaNum = Number(raw.scoreDelta);
+  const scoreDelta = Number.isFinite(scoreDeltaNum) ? Math.round(scoreDeltaNum) : 0;
+  const fans = normalizeFans(raw.fans);
+  const handTiles = normalizeTileArray(raw.handTiles, 18);
+  const melds = normalizeMelds(raw.melds);
+  const winTileRaw = raw.winTile === null || raw.winTile === undefined ? null : Number(raw.winTile);
+  const winTile = Number.isInteger(winTileRaw) && winTileRaw >= 0 && winTileRaw < 42 ? winTileRaw : null;
+  const isSelfDraw = Boolean(raw.isSelfDraw);
+  const createdAt = toNonNegInt(raw.createdAt, 0);
+  const shared = Boolean(raw.shared);
+  const fallbackId = `mj_${createdAt || 0}_${fanTotal}_${Math.abs(scoreDelta)}_${handTiles.slice(0, 4).join('') || 'hand'}`;
+  const id = cleanText(raw.id, 64, fallbackId);
+
+  return {
+    id,
+    gameId: 'mahjong',
+    presetName,
+    fanTotal,
+    scoreDelta,
+    fans,
+    handTiles,
+    melds,
+    winTile,
+    isSelfDraw,
+    createdAt,
+    shared,
+  };
+}
+
+function sortAndTrimHighlights(list) {
+  const byId = new Map();
+  const bySig = new Map();
+
+  for (const item of list) {
+    if (!item) continue;
+    const sig = highlightFingerprint(item);
+    const existing = byId.get(item.id) || bySig.get(sig);
+    if (existing) {
+      existing.shared = Boolean(existing.shared || item.shared);
+      if (item.createdAt > existing.createdAt) {
+        existing.createdAt = item.createdAt;
+      }
+      if (item.fans.length > existing.fans.length) {
+        existing.fans = item.fans.slice();
+      }
+      continue;
+    }
+    const copy = {
+      ...item,
+      fans: item.fans.slice(),
+      handTiles: item.handTiles.slice(),
+      melds: item.melds.map((m) => ({ type: m.type, tiles: m.tiles.slice() })),
+    };
+    byId.set(copy.id, copy);
+    bySig.set(sig, copy);
+  }
+
+  return [...byId.values()]
+    .sort((a, b) => {
+      if (b.fanTotal !== a.fanTotal) return b.fanTotal - a.fanTotal;
+      if (b.scoreDelta !== a.scoreDelta) return b.scoreDelta - a.scoreDelta;
+      return b.createdAt - a.createdAt;
+    })
+    .slice(0, MAX_HIGHLIGHTS);
+}
+
+/** Create a clean, pure-JSON default records object with stable identity tokens. */
+export function createDefaultRecords() {
+  return {
+    v: RECORDS_VERSION,
+    totalPlayMs: 0,
+    games: {},
+    highlights: [],
+    profile: {
+      playerId: generatePlayerId(),
+      token: generateWriteToken(),
+      nickname: '',
+      avatarGameId: 'mahjong',
+      bio: '',
+    },
+    lastSyncAt: 0,
+  };
+}
+
+/** Normalize any raw records payload into a pure-JSON, schema-safe object. */
+export function normalizeRecords(raw) {
+  const src = isPlainObject(raw) ? raw : {};
+  const rawGames = isPlainObject(src.games) ? src.games : {};
+  const games = {};
+  let sumPlayMs = 0;
+
+  for (const [rawId, entry] of Object.entries(rawGames)) {
+    const gameId = cleanText(rawId, 40, '');
+    if (!gameId) continue;
+    const normalizedEntry = normalizeGameRecord(entry);
+    games[gameId] = normalizedEntry;
+    sumPlayMs += normalizedEntry.playMs;
+  }
+
+  const rawHighlights = Array.isArray(src.highlights) ? src.highlights : [];
+  const highlights = sortAndTrimHighlights(rawHighlights.map(normalizeHighlight));
+
+  const rawProfile = isPlainObject(src.profile) ? src.profile : {};
+  const playerId = cleanText(rawProfile.playerId, 48, '') || generatePlayerId();
+  const token = cleanText(rawProfile.token, 128, '') || generateWriteToken();
+
+  return {
+    v: RECORDS_VERSION,
+    totalPlayMs: Math.max(toNonNegInt(src.totalPlayMs, 0), sumPlayMs),
+    games,
+    highlights,
+    profile: {
+      playerId,
+      token,
+      nickname: cleanText(rawProfile.nickname, 24, ''),
+      avatarGameId: cleanText(rawProfile.avatarGameId, 32, 'mahjong') || 'mahjong',
+      bio: cleanText(rawProfile.bio, 60, ''),
+    },
+    lastSyncAt: toNonNegInt(src.lastSyncAt, 0),
+  };
+}
+
+function ensureMutableRecords(records) {
+  if (!isPlainObject(records)) {
+    return createDefaultRecords();
+  }
+  const normalized = normalizeRecords(records);
+  records.v = normalized.v;
+  records.totalPlayMs = normalized.totalPlayMs;
+  records.games = normalized.games;
+  records.highlights = normalized.highlights;
+  records.profile = normalized.profile;
+  records.lastSyncAt = normalized.lastSyncAt;
+  return records;
+}
+
+function ensureGameSlot(records, gameId) {
+  const id = cleanText(gameId, 40, '');
+  if (!id) return null;
+  if (!isPlainObject(records.games)) records.games = {};
+  if (!isPlainObject(records.games[id])) {
+    records.games[id] = createEmptyGameRecord();
+  } else {
+    records.games[id] = normalizeGameRecord(records.games[id]);
+  }
+  return records.games[id];
+}
+
+function raiseBestScore(entry, score, label = '') {
+  const n = toNullableNonNegNumber(score);
+  if (n === null) return false;
+  if (entry.bestScore === null || n > entry.bestScore) {
+    entry.bestScore = n;
+    if (label) entry.bestLabel = cleanText(label, 48, entry.bestLabel);
+    return true;
+  }
+  return false;
+}
+
+function updateClearTimes(entry, sec, label = '') {
+  const s = toNullableNonNegInt(sec);
+  if (s === null) return false;
+  let improvedBest = false;
+  if (entry.bestTimeSec === null || s < entry.bestTimeSec) {
+    entry.bestTimeSec = s;
+    improvedBest = true;
+    if (label) entry.bestLabel = cleanText(label, 48, entry.bestLabel);
+  }
+  if (entry.slowestTimeSec === null || s > entry.slowestTimeSec) {
+    entry.slowestTimeSec = s;
+  }
+  return improvedBest;
+}
+
+const MINESWEEPER_DIFF_NAMES = {
+  beginner: '初级',
+  intermediate: '中级',
+  expert: '高级',
+  master: '专家',
+  hell: '地狱',
+  nightmare: '噩梦',
+};
+
+const SUDOKU_DIFF_NAMES = {
+  easy: '简单',
+  medium: '中等',
+  hard: '困难',
+  expert: '专家',
+};
+
+function migrateTimedBestMap(entry, bestTimes, labelMap, fallbackStatus, elapsedMs) {
+  let wonCount = 0;
+  let bestDiff = '';
+  if (isPlainObject(bestTimes)) {
+    for (const [diff, rawSec] of Object.entries(bestTimes)) {
+      const sec = toNullableNonNegInt(rawSec);
+      if (sec === null) continue;
+      wonCount += 1;
+      const diffName = labelMap[diff] || diff;
+      if (updateClearTimes(entry, sec, `${diffName} ${formatSeconds(sec)}`)) {
+        bestDiff = diffName;
+      }
+    }
+  }
+  if (fallbackStatus === 'won') {
+    wonCount = Math.max(wonCount, 1);
+    const sec = toNullableNonNegInt(Math.floor(toNonNegInt(elapsedMs, 0) / 1000));
+    if (sec !== null && (elapsedMs > 0 || entry.bestTimeSec === null)) {
+      updateClearTimes(entry, sec, bestDiff ? `${bestDiff} ${formatSeconds(sec)}` : formatSeconds(sec));
+    }
+  }
+  if (wonCount > 0) {
+    entry.wins = Math.max(entry.wins, wonCount);
+    entry.played = Math.max(entry.played, entry.wins);
+  }
+}
+
+/**
+ * Import personal bests & win counts from legacy `snapshot.games` without
+ * overwriting higher/better existing records.
+ */
+export function migrateLegacyGameStats(records, gamesMap) {
+  const target = ensureMutableRecords(records);
+  if (!isPlainObject(gamesMap)) return target;
+
+  // 2048
+  if (isPlainObject(gamesMap['2048'])) {
+    const g = gamesMap['2048'];
+    const entry = ensureGameSlot(target, '2048');
+    const best = Math.max(toNonNegInt(g.bestScore, 0), toNonNegInt(g.score, 0));
+    const moves = toNonNegInt(g.moves, 0);
+    if (best > 0 || moves > 0) {
+      raiseBestScore(entry, best, `${best}分`);
+      entry.played = Math.max(entry.played, 1);
+    }
+    if (g.won === true) {
+      entry.wins = Math.max(entry.wins, 1);
+      entry.played = Math.max(entry.played, entry.wins);
+    }
+  }
+
+  // Minesweeper
+  if (isPlainObject(gamesMap.minesweeper)) {
+    const g = gamesMap.minesweeper;
+    const entry = ensureGameSlot(target, 'minesweeper');
+    migrateTimedBestMap(entry, g.bestTimes, MINESWEEPER_DIFF_NAMES, g.status, g.elapsedMs);
+    if ((g.revealedCount > 0 || g.elapsedMs > 0 || g.status === 'lost') && entry.played === 0) {
+      entry.played = 1;
+    }
+  }
+
+  // Sudoku
+  if (isPlainObject(gamesMap.sudoku)) {
+    const g = gamesMap.sudoku;
+    const entry = ensureGameSlot(target, 'sudoku');
+    migrateTimedBestMap(entry, g.bestTimes, SUDOKU_DIFF_NAMES, g.status, g.elapsedMs);
+    if ((g.elapsedMs > 0 || g.hints > 0 || g.mistakes > 0) && entry.played === 0) {
+      entry.played = 1;
+    }
+  }
+
+  // Freecell
+  if (isPlainObject(gamesMap.freecell)) {
+    const g = gamesMap.freecell;
+    const entry = ensureGameSlot(target, 'freecell');
+    const wins = toNonNegInt(g.wins, 0);
+    const played = Math.max(toNonNegInt(g.gamesPlayed, 0), wins);
+    entry.wins = Math.max(entry.wins, wins);
+    entry.played = Math.max(entry.played, played);
+    if (g.status === 'won' && Number.isFinite(Number(g.elapsedMs))) {
+      const sec = toNonNegInt(Math.floor(Number(g.elapsedMs) / 1000), 0);
+      updateClearTimes(entry, sec, formatSeconds(sec));
+      entry.wins = Math.max(entry.wins, 1);
+      entry.played = Math.max(entry.played, entry.wins);
+    }
+  }
+
+  // Spider
+  if (isPlainObject(gamesMap.spider)) {
+    const g = gamesMap.spider;
+    const entry = ensureGameSlot(target, 'spider');
+    const wins = toNonNegInt(g.wins, 0);
+    const played = Math.max(toNonNegInt(g.gamesPlayed, 0), wins);
+    entry.wins = Math.max(entry.wins, wins);
+    entry.played = Math.max(entry.played, played);
+    if (g.status === 'won' && Number.isFinite(Number(g.elapsedMs))) {
+      const sec = toNonNegInt(Math.floor(Number(g.elapsedMs) / 1000), 0);
+      updateClearTimes(entry, sec, formatSeconds(sec));
+      entry.wins = Math.max(entry.wins, 1);
+      entry.played = Math.max(entry.played, entry.wins);
+    }
+  }
+
+  // Tetris
+  if (isPlainObject(gamesMap.tetris)) {
+    const g = gamesMap.tetris;
+    const entry = ensureGameSlot(target, 'tetris');
+    const best = Math.max(toNonNegInt(g.bestScore, 0), toNonNegInt(g.score, 0));
+    const lines = toNonNegInt(g.lines, 0);
+    const lvl = toNonNegInt(g.level, 0);
+    if (best > 0 || lines > 0) {
+      raiseBestScore(entry, best, `${best}分`);
+      entry.played = Math.max(entry.played, 1);
+    }
+    if (lvl > 0 && (entry.bestLevel === null || lvl > entry.bestLevel)) {
+      entry.bestLevel = lvl;
+    }
+  }
+
+  // Watersort
+  if (isPlainObject(gamesMap.watersort)) {
+    const g = gamesMap.watersort;
+    const entry = ensureGameSlot(target, 'watersort');
+    const lvl = Math.max(
+      toNonNegInt(g.bestLevel, 0),
+      toNonNegInt(g.level, 0),
+      toNonNegInt(g.clearedLevels, 0),
+    );
+    const cleared = toNonNegInt(g.clearedLevels, 0);
+    if (lvl > 0 && (entry.bestLevel === null || lvl > entry.bestLevel)) {
+      entry.bestLevel = lvl;
+      if (!entry.bestLabel || lvl >= entry.bestLevel) {
+        entry.bestLabel = `第${lvl}关`;
+      }
+    }
+    const inferredWins = Math.max(cleared, lvl > 1 ? lvl - 1 : 0);
+    if (inferredWins > 0) {
+      entry.wins = Math.max(entry.wins, inferredWins);
+    }
+    if (entry.wins > 0 || toNonNegInt(g.moves, 0) > 0 || lvl > 1) {
+      entry.played = Math.max(entry.played, entry.wins, 1);
+    }
+  }
+
+  // Snake
+  if (isPlainObject(gamesMap.snake)) {
+    const g = gamesMap.snake;
+    const entry = ensureGameSlot(target, 'snake');
+    const best = Math.max(toNonNegInt(g.bestScore, 0), toNonNegInt(g.score, 0));
+    const moves = toNonNegInt(g.moves, 0);
+    if (best > 0 || moves > 0) {
+      raiseBestScore(entry, best, `${best}分`);
+      entry.played = Math.max(entry.played, 1);
+    }
+  }
+
+  // Mahjong (v2 slots container or v1 direct state)
+  if (isPlainObject(gamesMap.mahjong)) {
+    const g = gamesMap.mahjong;
+    const entry = ensureGameSlot(target, 'mahjong');
+    let totalWins = 0;
+    let totalPlayed = 0;
+    if (g.v === 2 && isPlainObject(g.slots)) {
+      for (const slot of Object.values(g.slots)) {
+        if (!isPlainObject(slot) || !isPlainObject(slot.stats)) continue;
+        totalWins += toNonNegInt(slot.stats.playerWins, 0);
+        totalPlayed += toNonNegInt(slot.stats.played, 0);
+      }
+    } else if (isPlainObject(g.stats)) {
+      totalWins = toNonNegInt(g.stats.playerWins, 0);
+      totalPlayed = toNonNegInt(g.stats.played, 0);
+    }
+    entry.wins = Math.max(entry.wins, totalWins);
+    entry.played = Math.max(entry.played, totalPlayed, entry.wins);
+  }
+
+  // Texas Hold'em
+  if (isPlainObject(gamesMap.texasholdem)) {
+    const g = gamesMap.texasholdem;
+    const entry = ensureGameSlot(target, 'texasholdem');
+    const me = Array.isArray(g.players) ? g.players[0] : null;
+    const chips = toNullableNonNegInt(me?.chips);
+    const handsPlayed = toNonNegInt(g.stats?.handsPlayed, 0);
+    const handsWon = toNonNegInt(g.stats?.handsWon, 0) + toNonNegInt(g.stats?.championships, 0);
+    if (chips !== null && (handsPlayed > 0 || toNonNegInt(g.handNo, 0) > 1 || chips > toNonNegInt(g.startingChips, 0) || g.startingChips === undefined)) {
+      raiseBestScore(entry, chips, `${chips}筹码`);
+    }
+    entry.wins = Math.max(entry.wins, handsWon);
+    entry.played = Math.max(entry.played, handsPlayed, entry.wins);
+  }
+
+  // Blackjack
+  if (isPlainObject(gamesMap.blackjack)) {
+    const g = gamesMap.blackjack;
+    const entry = ensureGameSlot(target, 'blackjack');
+    const st = isPlainObject(g.stats) ? g.stats : {};
+    const wins = toNonNegInt(st.wins, 0);
+    const rounds = toNonNegInt(st.rounds, 0);
+    const bestStreak = Math.max(toNonNegInt(st.bestStreak, 0), toNonNegInt(st.streak, 0));
+    entry.wins = Math.max(entry.wins, wins);
+    entry.played = Math.max(entry.played, rounds, entry.wins);
+    if (bestStreak > 0 && (entry.bestStreak === null || bestStreak > entry.bestStreak)) {
+      entry.bestStreak = bestStreak;
+      entry.bestLabel = `${bestStreak}连胜`;
+    } else if (rounds > 0 && entry.bestStreak === null) {
+      entry.bestStreak = 0;
+    }
+    const bankroll = toNullableNonNegInt(g.bankroll);
+    if (bankroll !== null && (rounds > 0 || bankroll > 1000)) {
+      raiseBestScore(entry, bankroll);
+    }
+  }
+
+  return target;
+}
+
+/**
+ * Accumulate active gameplay duration for `gameId`, clamping each single tick
+ * so OS sleep/background pauses cannot corrupt total playtime.
+ */
+export function recordPlaytime(records, gameId, deltaMs, { maxDeltaMs = MAX_PLAYTIME_DELTA_MS } = {}) {
+  const target = ensureMutableRecords(records);
+  const id = cleanText(gameId, 40, '');
+  if (!id) return target;
+  const rawDelta = Number(deltaMs);
+  if (!Number.isFinite(rawDelta) || rawDelta <= 0) return target;
+  const cap = Number.isFinite(Number(maxDeltaMs)) && Number(maxDeltaMs) > 0
+    ? Math.floor(Number(maxDeltaMs))
+    : MAX_PLAYTIME_DELTA_MS;
+  const clamped = Math.min(cap, Math.floor(rawDelta));
+  if (clamped <= 0) return target;
+
+  const entry = ensureGameSlot(target, id);
+  entry.playMs += clamped;
+  target.totalPlayMs += clamped;
+  return target;
+}
+
+/**
+ * Record a completed round/run result for a cartridge, keeping personal bests
+ * as well as both fastest (`bestTimeSec`) and slowest (`slowestTimeSec`) clears.
+ */
+export function recordGameResult(records, payload) {
+  const target = ensureMutableRecords(records);
+  if (!isPlainObject(payload)) return target;
+  const id = cleanText(payload.gameId, 40, '');
+  if (!id) return target;
+  const entry = ensureGameSlot(target, id);
+
+  const label = cleanText(payload.bestLabel ?? payload.label, 48, '');
+  const won = payload.won === true;
+  if (won) {
+    entry.wins += 1;
+  }
+  if (payload.played !== false) {
+    const inc = typeof payload.played === 'number' && Number.isFinite(payload.played) && payload.played > 0
+      ? Math.floor(payload.played)
+      : 1;
+    entry.played += inc;
+  } else if (won && entry.played < entry.wins) {
+    entry.played = entry.wins;
+  }
+
+  if (payload.score !== undefined && payload.score !== null) {
+    raiseBestScore(entry, payload.score, label || `${toNonNegInt(payload.score, 0)}分`);
+  }
+
+  const rawSec = payload.timeSec !== undefined
+    ? payload.timeSec
+    : (payload.elapsedSec !== undefined
+      ? payload.elapsedSec
+      : (payload.elapsedMs !== undefined && payload.elapsedMs !== null
+        ? Math.floor(Number(payload.elapsedMs) / 1000)
+        : null));
+  if (rawSec !== null && payload.won !== false) {
+    const sec = toNullableNonNegInt(rawSec);
+    if (sec !== null) {
+      updateClearTimes(entry, sec, label || formatSeconds(sec));
+    }
+  }
+
+  if (payload.level !== undefined && payload.level !== null) {
+    const lvl = toNullableNonNegInt(payload.level);
+    if (lvl !== null && (entry.bestLevel === null || lvl > entry.bestLevel)) {
+      entry.bestLevel = lvl;
+      if (label || !entry.bestLabel) {
+        entry.bestLabel = label || `第${lvl}关`;
+      }
+    }
+  }
+
+  if (payload.streak !== undefined && payload.streak !== null) {
+    const streak = toNullableNonNegInt(payload.streak);
+    if (streak !== null && (entry.bestStreak === null || streak > entry.bestStreak)) {
+      entry.bestStreak = streak;
+      if (label || !entry.bestLabel) {
+        entry.bestLabel = label || `${streak}连胜`;
+      }
+    }
+  }
+
+  if (label && !entry.bestLabel) {
+    entry.bestLabel = label;
+  }
+
+  return target;
+}
+
+/**
+ * Archive a mahjong winning-hand highlight, deduplicating and retaining the top
+ * 12 hands sorted by fanTotal desc, scoreDelta desc, createdAt desc.
+ */
+export function recordMahjongHighlight(records, event) {
+  const target = ensureMutableRecords(records);
+  if (!isPlainObject(event)) return target;
+  const item = normalizeHighlight({
+    ...event,
+    gameId: 'mahjong',
+    createdAt: event.createdAt ?? Date.now(),
+  });
+  if (!item) return target;
+  target.highlights = sortAndTrimHighlights([...target.highlights, item]);
+  return target;
+}
+
+/** Toggle whether a stored mahjong highlight is shared on the global wall. */
+export function setHighlightShared(records, highlightId, shared) {
+  const target = ensureMutableRecords(records);
+  const id = cleanText(highlightId, 64, '');
+  if (!id) return target;
+  for (const item of target.highlights) {
+    if (item.id === id) {
+      item.shared = typeof shared === 'boolean' ? shared : !item.shared;
+      break;
+    }
+  }
+  return target;
+}
+
+/** Format cumulative duration in human-readable Chinese (`6小时24分` / `32分` / `45秒`). */
+export function formatDuration(ms) {
+  const n = Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return '0分';
+  const totalSeconds = Math.floor(n / 1000);
+  if (totalSeconds <= 0) return '0分';
+  if (totalSeconds < 60) return `${totalSeconds}秒`;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours > 0) {
+    return minutes > 0 ? `${hours}小时${minutes}分` : `${hours}小时`;
+  }
+  return `${minutes}分`;
+}
+
+/**
+ * Format elapsed seconds as `04:28` (default `'clock'`) or `48分19秒` (`style: 'zh'`).
+ */
+export function formatSeconds(sec, { style = 'clock' } = {}) {
+  if (sec === null || sec === undefined || sec === '') return '--';
+  const n = Number(sec);
+  if (!Number.isFinite(n) || n < 0) return '--';
+  const total = Math.floor(n);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (v) => String(v).padStart(2, '0');
+
+  if (style === 'zh') {
+    if (hours > 0) {
+      return `${hours}小时${pad(minutes)}分${pad(seconds)}秒`;
+    }
+    if (minutes > 0) {
+      return `${minutes}分${pad(seconds)}秒`;
+    }
+    return `${seconds}秒`;
+  }
+
+  return hours > 0
+    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+    : `${pad(minutes)}:${pad(seconds)}`;
+}
+
+function hasAnyGameActivity(entry) {
+  return (
+    entry.playMs > 0 ||
+    entry.wins > 0 ||
+    entry.played > 0 ||
+    entry.bestScore !== null ||
+    entry.bestTimeSec !== null ||
+    entry.slowestTimeSec !== null ||
+    entry.bestLevel !== null ||
+    entry.bestStreak !== null
+  );
+}
+
+/**
+ * Build a sanitized, minimal JSON payload for `POST /api/sync` without leaking
+ * internal UI state or unshared private highlights.
+ */
+export function buildSyncPayload(records) {
+  const normalized = normalizeRecords(records);
+  const activeGames = {};
+  let totalWins = 0;
+  let playedGamesCount = 0;
+  let favoriteGameId = normalized.profile.avatarGameId || 'mahjong';
+  let topScoreWeight = -1;
+
+  for (const [gameId, entry] of Object.entries(normalized.games)) {
+    if (!hasAnyGameActivity(entry)) continue;
+    activeGames[gameId] = { ...entry };
+    totalWins += entry.wins;
+    playedGamesCount += 1;
+    const weight = entry.playMs > 0 ? entry.playMs : (entry.wins * 60_000 + entry.played * 1000);
+    if (weight > topScoreWeight) {
+      topScoreWeight = weight;
+      favoriteGameId = gameId;
+    }
+  }
+
+  const sharedHighlights = normalized.highlights
+    .filter((item) => item.shared)
+    .map((item) => ({
+      id: item.id,
+      gameId: item.gameId,
+      presetName: item.presetName,
+      fanTotal: item.fanTotal,
+      scoreDelta: item.scoreDelta,
+      fans: item.fans.slice(),
+      handTiles: item.handTiles.slice(),
+      melds: item.melds.map((m) => ({ type: m.type, tiles: m.tiles.slice() })),
+      winTile: item.winTile,
+      isSelfDraw: item.isSelfDraw,
+      createdAt: item.createdAt,
+    }));
+
+  return {
+    v: RECORDS_VERSION,
+    playerId: normalized.profile.playerId,
+    token: normalized.profile.token,
+    profile: {
+      nickname: normalized.profile.nickname || '匿名猫友',
+      avatarGameId: normalized.profile.avatarGameId || 'mahjong',
+      bio: normalized.profile.bio || '',
+    },
+    summary: {
+      totalPlayMs: normalized.totalPlayMs,
+      totalWins,
+      playedGamesCount,
+      sharedHighlightsCount: sharedHighlights.length,
+      favoriteGameId,
+    },
+    games: activeGames,
+    highlights: sharedHighlights,
+  };
+}
+
+function normalizeApiBase(apiBase) {
+  const raw = typeof apiBase === 'string' && apiBase.trim() ? apiBase.trim() : DEFAULT_LEADERBOARD_API;
+  return raw.replace(/\/+$/, '');
+}
+
+async function requestJson(url, options, fetchImpl, timeoutMs) {
+  if (typeof fetchImpl !== 'function') {
+    return { ok: false, error: '当前环境不支持网络请求' };
+  }
+  const safeTimeout = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+    ? Math.floor(Number(timeoutMs))
+    : LEADERBOARD_REQUEST_TIMEOUT_MS;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer = null;
+
+  try {
+    if (controller) {
+      timer = setTimeout(() => {
+        try {
+          controller.abort();
+        } catch (_) {}
+      }, safeTimeout);
+    }
+    const res = await fetchImpl(url, {
+      ...options,
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    let data = null;
+    try {
+      if (typeof res?.json === 'function') {
+        data = await res.json();
+      } else if (typeof res?.text === 'function') {
+        const text = await res.text();
+        data = text ? JSON.parse(text) : null;
+      }
+    } catch (_) {
+      data = null;
+    }
+
+    if (!res || !res.ok) {
+      const status = Number(res?.status) || 0;
+      const msg = (isPlainObject(data) && (data.error || data.message)) || `请求失败 (${status || 'network'})`;
+      return { ok: false, status, error: String(msg) };
+    }
+
+    if (data === null) {
+      return { ok: false, status: Number(res.status) || 200, error: '服务端返回数据格式异常' };
+    }
+
+    return { ok: true, status: Number(res.status) || 200, data };
+  } catch (err) {
+    const isAbort = err?.name === 'AbortError';
+    return {
+      ok: false,
+      error: isAbort ? '连接全服排行榜超时，请稍后再试' : (err?.message || '网络连接失败'),
+    };
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+/** Sync local player summary, best records and shared highlights to the cloud leaderboard. */
+export async function syncToLeaderboard(
+  records,
+  {
+    apiBase = DEFAULT_LEADERBOARD_API,
+    fetchImpl = globalThis.fetch,
+    timeoutMs = LEADERBOARD_REQUEST_TIMEOUT_MS,
+  } = {},
+) {
+  const payload = buildSyncPayload(records);
+  const url = `${normalizeApiBase(apiBase)}/api/sync`;
+  const result = await requestJson(
+    url,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    },
+    fetchImpl,
+    timeoutMs,
+  );
+  if (!result.ok) return result;
+  const syncedAt = toNonNegInt(result.data?.syncedAt, Date.now()) || Date.now();
+  return {
+    ok: true,
+    status: result.status,
+    data: result.data,
+    syncedAt,
+  };
+}
+
+/** Fetch global leaderboard rankings, fun boards, and player cards from `/api/boards`. */
+export async function fetchLeaderboardBoards({
+  apiBase = DEFAULT_LEADERBOARD_API,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = LEADERBOARD_REQUEST_TIMEOUT_MS,
+} = {}) {
+  const url = `${normalizeApiBase(apiBase)}/api/boards`;
+  return requestJson(
+    url,
+    {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    },
+    fetchImpl,
+    timeoutMs,
+  );
+}

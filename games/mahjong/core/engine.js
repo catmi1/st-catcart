@@ -21,6 +21,9 @@ const {
 } = await import(new URL(`../tiles.js${query}`, import.meta.url).href);
 const match = await import(new URL(`./match.js${query}`, import.meta.url).href);
 const riichiCore = await import(new URL(`./riichi.js${query}`, import.meta.url).href);
+const { getTenpaiWaits: getHometownTenpaiWaits } = await import(
+  new URL(`./shanten.js${query}`, import.meta.url).href
+);
 const {
   DEFAULT_PRESET_ID,
   getPresetMeta,
@@ -904,6 +907,31 @@ function cloneRecords(records) {
   return JSON.parse(JSON.stringify(records || []));
 }
 
+function buildFinalHandsSnapshot(state) {
+  return [0, 1, 2, 3].map((seat) => ({
+    seat,
+    hand: sortTiles(state.hands?.[seat] || []),
+    melds: JSON.parse(JSON.stringify(state.melds?.[seat] || [])),
+  }));
+}
+
+function computePlayerWaits(state, winnerSeats = []) {
+  if (Array.isArray(winnerSeats) && winnerSeats.includes(0)) return [];
+  if (isSichuan(state) && isWonSeat(state, 0)) return [];
+  const hand = state.hands?.[0] || [];
+  const melds = state.melds?.[0] || [];
+  if (hand.length + melds.length * 3 !== 13) return [];
+  const preset = resolvePreset(state);
+  let waits = [];
+  if (typeof preset?.scoring?.getTenpaiWaits === 'function') {
+    const ctx = scoringContextFor(state, 0, { isSelfDraw: false });
+    waits = preset.scoring.getTenpaiWaits(hand, melds, ctx);
+  } else {
+    waits = getHometownTenpaiWaits(hand, melds);
+  }
+  return Array.from(new Set(Array.isArray(waits) ? waits : [])).sort((a, b) => a - b);
+}
+
 /**
  * 流局查花猪 + 查叫 for 四川. Only non-winners are audited; 血流 winners still
  * fund 花猪 compensation because they remain in the game.
@@ -1049,6 +1077,7 @@ function finishSichuanRound(state, events, reason = 'wall_exhausted') {
   if (wins.length === 0) state.stats.draws += 1;
 
   const lastWin = wins[wins.length - 1] || null;
+  const sichuanWinnerSeats = wins.map((r) => r.winnerSeat ?? r.seat);
   state.lastSettlement = {
     kind: wins.length > 0 ? 'sichuan_win' : 'sichuan_draw',
     reason,
@@ -1070,6 +1099,8 @@ function finishSichuanRound(state, events, reason = 'wall_exhausted') {
     variant: sichuanVariant(state),
     archivedTiles: state.sichuanArchivedTiles.slice(),
     firstWinner: firstWin ? firstWin.winnerSeat : null,
+    finalHands: buildFinalHandsSnapshot(state),
+    playerWaits: computePlayerWaits(state, sichuanWinnerSeats),
   };
   recordMatchProgress(state, nextDealer === state.dealer);
   events.push({
@@ -1114,6 +1145,8 @@ function settleDrawRound(state, events) {
     transfers: [],
     scoreDeltas: [0, 0, 0, 0],
     scoresAfter: state.scores.slice(),
+    finalHands: buildFinalHandsSnapshot(state),
+    playerWaits: computePlayerWaits(state, []),
   };
   recordMatchProgress(state, true); // draw repeats the original dealer (RULES.md §4.4)
   events.push({ type: 'ROUND_DRAW', roundNo: state.roundNo });
@@ -1424,6 +1457,8 @@ function settleRiichiSelfDrawWin(state, winnerSeat, events) {
     potPaid: pot,
     riichiSticksBefore: sticksBefore,
     honba: state.matchProgress?.honba || 0,
+    finalHands: buildFinalHandsSnapshot(state),
+    playerWaits: computePlayerWaits(state, [winnerSeat]),
   };
   recordMatchProgress(state, winnerSeat === state.dealer);
   events.push({ type: 'ROUND_WIN', kind: 'self_draw', winners: [winnerSeat], deltas: finalDeltas, pot });
@@ -1525,6 +1560,8 @@ function settleRiichiDiscardOrRobWin(state, loserSeat, tile, winnerSeats, { isRo
     potSeat: pot > 0 ? potSeat : null,
     riichiSticksBefore: sticksBefore,
     honba: state.matchProgress?.honba || 0,
+    finalHands: buildFinalHandsSnapshot(state),
+    playerWaits: computePlayerWaits(state, orderedWinners),
   };
   recordMatchProgress(state, dealerWon);
   events.push({
@@ -1596,6 +1633,8 @@ function settleRiichiDraw(state, events) {
     },
     riichiSticks: state.riichiSticks,
     honba: state.matchProgress?.honba || 0,
+    finalHands: buildFinalHandsSnapshot(state),
+    playerWaits: computePlayerWaits(state, []),
   };
   recordMatchProgress(state, dealerTenpai, { drawHonba: true });
   events.push({
@@ -1695,6 +1734,8 @@ function settleSelfDrawWin(state, winnerSeat, events) {
     transfers,
     scoreDeltas: deltas,
     scoresAfter: state.scores.slice(),
+    finalHands: buildFinalHandsSnapshot(state),
+    playerWaits: computePlayerWaits(state, [winnerSeat]),
   };
   recordMatchProgress(state, isWinnerDealer);
 
@@ -1799,6 +1840,8 @@ function settleDiscardOrRobWin(state, loserSeat, tile, winnerSeats, { isRobGang 
     transfers,
     scoreDeltas: deltas,
     scoresAfter: state.scores.slice(),
+    finalHands: buildFinalHandsSnapshot(state),
+    playerWaits: computePlayerWaits(state, orderedWinners),
   };
   recordMatchProgress(state, dealerWon);
 
@@ -2797,11 +2840,34 @@ function validateSichuanStateFields(raw) {
   return true;
 }
 
+function isValidSettlementRevealFields(st) {
+  if (st.finalHands !== undefined) {
+    if (!Array.isArray(st.finalHands) || st.finalHands.length !== 4) return false;
+    const seen = new Set();
+    for (const entry of st.finalHands) {
+      if (!isPlainObj(entry) || !Number.isInteger(entry.seat) || entry.seat < 0 || entry.seat > 3) return false;
+      if (seen.has(entry.seat)) return false;
+      seen.add(entry.seat);
+      if (!Array.isArray(entry.hand) || !entry.hand.every(isValidTileIdInt)) return false;
+      if (!Array.isArray(entry.melds) || entry.melds.length > 4) return false;
+      for (const m of entry.melds) {
+        if (!isValidMeld(m)) return false;
+      }
+    }
+  }
+  if (st.playerWaits !== undefined) {
+    if (!Array.isArray(st.playerWaits) || !st.playerWaits.every(isValidTileIdInt)) return false;
+    if (new Set(st.playerWaits).size !== st.playerWaits.length) return false;
+  }
+  return true;
+}
+
 function validateSichuanRoundOver(raw) {
   ensureSichuanState(raw);
   if (raw.pendingReaction !== null || raw.drawnTile !== null) return false;
   const st = raw.lastSettlement;
   if (!isPlainObj(st)) return false;
+  if (!isValidSettlementRevealFields(st)) return false;
   if (!['sichuan_win', 'sichuan_draw'].includes(st.kind)) return false;
   if (st.roundNo !== raw.roundNo || st.dealer !== raw.dealer) return false;
   if (!Number.isInteger(st.nextDealer) || st.nextDealer < 0 || st.nextDealer > 3) return false;
@@ -2891,6 +2957,7 @@ function validateRiichiRoundOver(raw) {
   if (raw.pendingReaction !== null || raw.drawnTile !== null) return false;
   const st = raw.lastSettlement;
   if (!isPlainObj(st) || st.variant !== 'riichi') return false;
+  if (!isValidSettlementRevealFields(st)) return false;
   if (!['draw', 'self_draw', 'discard_win', 'multi_win', 'rob_gang'].includes(st.kind)) return false;
   if (st.roundNo !== raw.roundNo || st.dealer !== raw.dealer) return false;
   if (!Number.isInteger(st.nextDealer) || st.nextDealer < 0 || st.nextDealer > 3) return false;
@@ -3197,6 +3264,7 @@ function validateRoundState(raw) {
     if (raw.drawnTile !== null) return false;
     const st = raw.lastSettlement;
     if (!isPlainObj(st)) return false;
+    if (!isValidSettlementRevealFields(st)) return false;
     if (!['draw', 'self_draw', 'discard_win', 'multi_win', 'rob_gang'].includes(st.kind)) return false;
     if (st.roundNo !== raw.roundNo) return false;
     if (st.dealer !== raw.dealer) return false;

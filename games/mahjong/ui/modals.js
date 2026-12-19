@@ -83,6 +83,15 @@ export function renderMatchRankings(state) {
   if (!progress || !progress.finished) return '';
   const rankings = Array.isArray(progress.rankings) ? progress.rankings : [];
   const formatLabel = match.getMatchFormatLabel(state.matchFormat);
+  const isBust = progress.finishReason === 'bust';
+  const bustedSeats = Array.isArray(progress.bustedSeats) && progress.bustedSeats.length > 0
+    ? progress.bustedSeats
+    : [0, 1, 2, 3].filter((s) => (Number(state.scores?.[s]) || 0) < 0);
+  const bustedNames = bustedSeats.map((s) => SEAT_NAMES[s] || `座位${s}`).join('、');
+  const titleText = isBust ? '击飞终局总榜' : `${formatLabel}终局总榜`;
+  const subText = isBust
+    ? `${bustedNames || '有玩家'}分数归负，本大局提前结束 · 按累计筹码排名`
+    : `${formatLabel}结束 · 按累计筹码排名`;
   const rows = rankings
     .map(
       (r) => `
@@ -96,8 +105,8 @@ export function renderMatchRankings(state) {
     .join('');
   return `
     <div class="spa-mj-final" data-role="match-final">
-      <div class="spa-mj-final-title">${iconSvg('trophy', { size: 16, strokeWidth: 2 })}<span>${escapeHtml(formatLabel)}终局总榜</span></div>
-      <div class="spa-mj-final-sub">${escapeHtml(formatLabel)}结束 · 按累计筹码排名</div>
+      <div class="spa-mj-final-title">${iconSvg('trophy', { size: 16, strokeWidth: 2 })}<span>${escapeHtml(titleText)}</span></div>
+      <div class="spa-mj-final-sub">${escapeHtml(subText)}</div>
       <div class="spa-mj-final-list">${rows}</div>
     </div>
   `;
@@ -485,6 +494,62 @@ export function createModalsRenderer(bridge) {
     `;
   }
 
+  function renderRevealHandsHtml(state, st) {
+    const finalHands = Array.isArray(st.finalHands) ? st.finalHands : null;
+    const waitSet = new Set(Array.isArray(st.playerWaits) ? st.playerWaits : []);
+    const bySeat = new Map();
+    if (finalHands) {
+      for (const entry of finalHands) {
+        if (entry && Number.isInteger(entry.seat)) bySeat.set(entry.seat, entry);
+      }
+    }
+    const rowsHtml = [3, 2, 1]
+      .map((seat) => {
+        const entry = bySeat.get(seat) || {
+          seat,
+          hand: state.hands?.[seat] || [],
+          melds: state.melds?.[seat] || [],
+        };
+        const hand = Array.isArray(entry.hand) ? entry.hand : [];
+        const melds = Array.isArray(entry.melds) ? entry.melds : [];
+        const blockedTiles = [];
+        for (const t of hand) {
+          if (waitSet.has(t) && !blockedTiles.includes(t)) blockedTiles.push(t);
+        }
+        const blockedTip = blockedTiles.length > 0
+          ? `<span class="spa-mj-reveal-blocked-tip">抓着你的【${blockedTiles.map((t) => escapeHtml(tileName(t))).join('、')}】不放！</span>`
+          : '';
+        const meldsHtml = melds
+          .map((m) => renderMeldGroupHtml(m, { hideConcealed: false }))
+          .join('');
+        const handHtml = hand
+          .map((t) => {
+            const isBlocked = waitSet.has(t);
+            return `<span class="spa-mj-reveal-tile${isBlocked ? ' spa-mj-tile-blocked' : ''}" data-tile-id="${t}">${renderTileSvg(t, { size: 'mini' })}${isBlocked ? '<span class="spa-mj-tile-blocked-badge">卡</span>' : ''}</span>`;
+          })
+          .join('');
+        return `
+          <div class="spa-mj-reveal-row" data-reveal-seat="${seat}">
+            <div class="spa-mj-reveal-head">
+              <span class="spa-mj-reveal-seat"><span class="spa-mj-dot spa-mj-seat-${seat}"></span> ${SEAT_NAMES[seat]}</span>
+              ${blockedTip}
+            </div>
+            <div class="spa-mj-reveal-tiles">
+              ${meldsHtml ? `<span class="spa-mj-settle-melds">${meldsHtml}</span>` : ''}
+              <span class="spa-mj-reveal-hand">${handHtml}</span>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+    return `
+      <div class="spa-mj-reveal-hands" data-role="reveal-hands">
+        <div class="spa-mj-reveal-title">全场最终手牌揭秘</div>
+        ${rowsHtml}
+      </div>
+    `;
+  }
+
   function renderSettlementCard() {
     const state = bridge.getState();
     const ui = bridge.getUi();
@@ -632,11 +697,12 @@ export function createModalsRenderer(bridge) {
 
     const formatLabel = match.getMatchFormatLabel(state.matchFormat);
     const restartLabel = match.getMatchRestartLabel(state.matchFormat);
+    const isBust = finished && state.matchProgress?.finishReason === 'bust';
     const settleTitle = finished
-      ? `${iconSvg('trophy', { size: 16, strokeWidth: 2 })} ${formatLabel}终局`
+      ? `${iconSvg('trophy', { size: 16, strokeWidth: 2 })} ${isBust ? '击飞终局' : `${formatLabel}终局`}`
       : formatSettlementTitle(st.kind);
     const subline = finished
-      ? `${formatLabel}已结束 · 按累计筹码结算终局总榜`
+      ? `${isBust ? `${formatLabel}触发负分击飞` : `${formatLabel}已结束`} · 按累计筹码结算终局总榜`
       : isSichuan
         ? `第 ${st.roundNo} 局 · ${st.variant === 'xuezhou' ? '血流成河' : '血战到底'} · 原庄：${SEAT_NAMES[st.dealer]} → 下局庄：${SEAT_NAMES[st.nextDealer]}（${st.firstWinner !== null && st.firstWinner !== undefined ? '首胡者坐庄' : '无人胡牌·原庄连庄'}）`
         : isRiichi
@@ -665,6 +731,7 @@ export function createModalsRenderer(bridge) {
         ${transfersHtml}
         <div class="spa-mj-settle-scores">${scoresHtml}</div>
         ${statsHtml}
+        ${renderRevealHandsHtml(state, st)}
         <div class="spa-mj-settle-actions">${actions}</div>
       </div>
     `;

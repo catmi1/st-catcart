@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.8.1';
+export const APP_VERSION = '0.9.0';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -19,6 +19,20 @@ const {
   themeButtonLabel,
 } = await import(new URL(`./theme.js${shellQuery}`, import.meta.url).href);
 const { createLobbyController } = await import(new URL(`./lobby.js${shellQuery}`, import.meta.url).href);
+const {
+  normalizeRecords,
+  migrateLegacyGameStats,
+  recordPlaytime,
+  recordGameResult,
+  recordMahjongHighlight,
+  setHighlightShared,
+  syncToLeaderboard,
+  fetchLeaderboardBoards,
+} = await import(new URL(`./records.js${shellQuery}`, import.meta.url).href);
+const {
+  renderRecordsModalMarkup,
+  renderLobbyRecordsFooter,
+} = await import(new URL(`./records-ui.js${shellQuery}`, import.meta.url).href);
 
 const REPO_SLUG = 'catmi1/st-catcart';
 const GITHUB_API_MANIFEST_URL = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=main`;
@@ -198,6 +212,7 @@ export function mount(host) {
         <div class="spa-banner spa-conflict-banner" hidden></div>
         <main class="spa-body"></main>
         <div class="spa-drawer" hidden></div>
+        <div class="spa-records-host" hidden></div>
         <div class="spa-toast" aria-live="polite"></div>
       </div>
     </div>
@@ -216,6 +231,7 @@ export function mount(host) {
   const conflictEl = rootEl.querySelector('.spa-conflict-banner');
   const bodyEl = rootEl.querySelector('.spa-body');
   const drawerEl = rootEl.querySelector('.spa-drawer');
+  const recordsHostEl = rootEl.querySelector('.spa-records-host');
   const toastEl = rootEl.querySelector('.spa-toast');
   const fileInputEl = rootEl.querySelector('.spa-file-input');
 
@@ -763,6 +779,7 @@ export function mount(host) {
   }
 
   function unmountActiveGame({ skipPersist = false } = {}) {
+    flushActivePlaytime();
     if (activeInstance) {
       try {
         activeInstance.unmount?.({ skipPersist });
@@ -770,6 +787,9 @@ export function mount(host) {
         console.warn('[CatCart] unmount error:', err);
       }
       activeInstance = null;
+    }
+    if (!skipPersist && activeGameId) {
+      syncLocalRecordsFromSaves();
     }
     activeGameId = null;
     if (shellEl?.dataset) delete shellEl.dataset.game;
@@ -782,6 +802,230 @@ export function mount(host) {
     }
   }
 
+  // --- Personal records museum, playtime tracking & optional global leaderboard ---
+  let playTimerId = null;
+  let playMarkAt = 0;
+  let cachedRenderTileSvg = null;
+  let boardsCache = null;
+  let recordsOpen = false;
+  const recordsUi = {
+    tab: 'mine',
+    rankGameId: 'mahjong',
+    funKey: 'playtime',
+    expandedPlayerId: '',
+    uploadOpen: false,
+    draftNickname: undefined,
+    draftBio: undefined,
+    draftAvatarGameId: '',
+    syncing: false,
+    syncMessage: '',
+    syncError: '',
+    boardsLoading: false,
+    boardsError: '',
+  };
+
+  function isLeaderboardEnabled() {
+    return storage.getPrefs().leaderboardEnabled !== false;
+  }
+
+  function getMergedRecords() {
+    const raw = typeof storage.getRecords === 'function' ? storage.getRecords() : null;
+    const rec = normalizeRecords(raw);
+    const snapGames = storage.getSnapshot?.()?.games;
+    if (snapGames) migrateLegacyGameStats(rec, snapGames);
+    return rec;
+  }
+
+  function saveRecords(rec, immediate = false) {
+    if (typeof storage.setRecords === 'function') {
+      storage.setRecords(rec, { immediate });
+    }
+  }
+
+  function syncLocalRecordsFromSaves() {
+    try {
+      const rec = getMergedRecords();
+      saveRecords(rec, false);
+      return rec;
+    } catch (_) {
+      return normalizeRecords(null);
+    }
+  }
+
+  function stopPlaytimeTicker() {
+    if (playTimerId) {
+      clearInterval(playTimerId);
+      playTimerId = null;
+    }
+    playMarkAt = 0;
+  }
+
+  function flushActivePlaytime() {
+    if (!activeGameId || !playMarkAt) return;
+    const nowTs = Date.now();
+    const delta = nowTs - playMarkAt;
+    playMarkAt = nowTs;
+    if (delta < 1000) return;
+    try {
+      const rec = getMergedRecords();
+      recordPlaytime(rec, activeGameId, delta);
+      saveRecords(rec, false);
+    } catch (_) {}
+  }
+
+  function startPlaytimeTicker() {
+    stopPlaytimeTicker();
+    if (!isOpen || !activeGameId || !drawerEl.hidden || recordsOpen || document.hidden) return;
+    playMarkAt = Date.now();
+    playTimerId = setInterval(() => {
+      if (disposed || !isOpen || !activeGameId || !drawerEl.hidden || recordsOpen || document.hidden) {
+        stopPlaytimeTicker();
+        return;
+      }
+      flushActivePlaytime();
+    }, 30000);
+  }
+
+  function handleGameEvent(ev) {
+    if (!ev || typeof ev !== 'object') return;
+    try {
+      const rec = getMergedRecords();
+      if (ev.type === 'mahjong_win') {
+        recordMahjongHighlight(rec, ev);
+        recordGameResult(rec, {
+          gameId: 'mahjong',
+          won: true,
+          score: Number(ev.scoreDelta) > 0 ? Number(ev.scoreDelta) : undefined,
+          bestLabel: Number(ev.fanTotal) > 0 ? `${ev.presetName || '麻将'} ${ev.fanTotal}番` : undefined,
+        });
+        saveRecords(rec, true);
+      } else if (ev.type === 'game_result' && ev.gameId) {
+        recordGameResult(rec, ev);
+        saveRecords(rec, false);
+      }
+    } catch (_) {}
+  }
+
+  async function ensureMahjongTileRenderer() {
+    if (cachedRenderTileSvg) return cachedRenderTileSvg;
+    try {
+      const mod = await import(new URL(`../games/mahjong/svg-tiles.js${shellQuery}`, import.meta.url).href);
+      if (typeof mod?.renderTileSvg === 'function') {
+        cachedRenderTileSvg = mod.renderTileSvg;
+      }
+    } catch (_) {}
+    return cachedRenderTileSvg;
+  }
+
+  function renderRecordsModal() {
+    if (!recordsHostEl || !recordsOpen) return;
+    const prefs = storage.getPrefs();
+    const rec = getMergedRecords();
+    recordsHostEl.innerHTML = renderRecordsModalMarkup({
+      records: rec,
+      leaderboardEnabled: prefs.leaderboardEnabled !== false,
+      noticeDismissed: Boolean(prefs.leaderboardNoticeDismissed),
+      uiState: recordsUi,
+      boardsData: boardsCache,
+      catalog: GAME_CATALOG,
+      renderBadge: renderGameBadgeSvg,
+      renderTileSvg: cachedRenderTileSvg || undefined,
+      iconSvg,
+      escapeHtml,
+    });
+  }
+
+  async function refreshLeaderboardBoards({ force = false } = {}) {
+    if (!isLeaderboardEnabled()) return;
+    if (recordsUi.boardsLoading) return;
+    if (boardsCache && !force) return;
+    recordsUi.boardsLoading = true;
+    recordsUi.boardsError = '';
+    renderRecordsModal();
+    const res = await fetchLeaderboardBoards({ fetchImpl: globalThis.fetch });
+    recordsUi.boardsLoading = false;
+    if (disposed || !recordsOpen) return;
+    if (res.ok) {
+      boardsCache = res.data;
+      recordsUi.boardsError = '';
+    } else {
+      recordsUi.boardsError = res.error || '拉取榜单失败';
+    }
+    renderRecordsModal();
+  }
+
+  async function submitLeaderboardSync() {
+    if (!isLeaderboardEnabled() || recordsUi.syncing) return;
+    const rec = getMergedRecords();
+    const nick = (recordsUi.draftNickname !== undefined ? recordsUi.draftNickname : rec.profile.nickname).trim();
+    const bio = (recordsUi.draftBio !== undefined ? recordsUi.draftBio : rec.profile.bio).trim();
+    const avatar = recordsUi.draftAvatarGameId || rec.profile.avatarGameId || 'mahjong';
+    if (!nick) {
+      recordsUi.syncError = '请先填一个昵称再上传哦';
+      recordsUi.syncMessage = '';
+      renderRecordsModal();
+      return;
+    }
+    rec.profile.nickname = nick.slice(0, 24);
+    rec.profile.bio = bio.slice(0, 60);
+    rec.profile.avatarGameId = avatar;
+    saveRecords(rec, true);
+
+    recordsUi.syncing = true;
+    recordsUi.syncError = '';
+    recordsUi.syncMessage = '';
+    renderRecordsModal();
+
+    const res = await syncToLeaderboard(rec, { fetchImpl: globalThis.fetch });
+    recordsUi.syncing = false;
+    if (disposed) return;
+    if (res.ok) {
+      rec.lastSyncAt = res.syncedAt || Date.now();
+      saveRecords(rec, true);
+      if (res.data?.boards) boardsCache = res.data.boards;
+      recordsUi.syncMessage = '战绩已同步到全服榜！';
+      recordsUi.syncError = '';
+      showToast('已同步到全服排行榜', 'success');
+    } else {
+      recordsUi.syncError = res.error || '上传失败，请稍后重试';
+      recordsUi.syncMessage = '';
+    }
+    renderRecordsModal();
+  }
+
+  function closeRecordsModal() {
+    if (!recordsOpen) return;
+    recordsOpen = false;
+    if (recordsHostEl) {
+      recordsHostEl.hidden = true;
+      recordsHostEl.innerHTML = '';
+    }
+    if (drawerEl.hidden) shellEl.classList.remove('spa-shell-drawer-open');
+    if (activeGameId) startPlaytimeTicker();
+    else lobbyController.render();
+  }
+
+  function openRecordsModal() {
+    if (!recordsHostEl) return;
+    flushActivePlaytime();
+    stopPlaytimeTicker();
+    syncLocalRecordsFromSaves();
+    setDrawerOpen(false);
+    recordsUi.syncMessage = '';
+    recordsUi.syncError = '';
+    if (!isLeaderboardEnabled()) {
+      recordsUi.tab = 'mine';
+      recordsUi.uploadOpen = false;
+    }
+    recordsOpen = true;
+    recordsHostEl.hidden = false;
+    shellEl.classList.add('spa-shell-drawer-open');
+    renderRecordsModal();
+    ensureMahjongTileRenderer().then((fn) => {
+      if (fn && !disposed && recordsOpen) renderRecordsModal();
+    });
+  }
+
   const lobbyController = createLobbyController({
     bodyEl,
     catalog: GAME_CATALOG,
@@ -790,6 +1034,13 @@ export function mount(host) {
     iconSvg,
     escapeHtml,
     showToast,
+    renderFooter: () =>
+      renderLobbyRecordsFooter({
+        records: getMergedRecords(),
+        leaderboardEnabled: isLeaderboardEnabled(),
+        iconSvg,
+        escapeHtml,
+      }),
   });
 
   function renderLobby() {
@@ -837,11 +1088,13 @@ export function mount(host) {
           syncBackdropViewport();
           return next;
         },
+        onGameEvent: handleGameEvent,
         onFatalError: (err) => {
           unmountActiveGame();
           renderErrorFallback(gameId, err);
         },
       });
+      startPlaytimeTicker();
       if (suspendLocks.size > 0) {
         suspendRuntime();
       }
@@ -887,6 +1140,10 @@ export function mount(host) {
         <label class="spa-toggle-row">
           <span>自动检查更新</span>
           <input type="checkbox" data-pref="autoCheckUpdate" ${prefs.autoCheckUpdate !== false ? 'checked' : ''} />
+        </label>
+        <label class="spa-toggle-row">
+          <span>启用全服排行榜</span>
+          <input type="checkbox" data-pref="leaderboardEnabled" ${prefs.leaderboardEnabled !== false ? 'checked' : ''} />
         </label>
         <div class="spa-update-box" data-role="update-box">
           <div class="spa-update-head">
@@ -964,6 +1221,15 @@ export function mount(host) {
   function closeArcade() {
     if (!isOpen) return;
     lobbyController.cancelDrag();
+    flushActivePlaytime();
+    stopPlaytimeTicker();
+    if (recordsOpen) {
+      recordsOpen = false;
+      if (recordsHostEl) {
+        recordsHostEl.hidden = true;
+        recordsHostEl.innerHTML = '';
+      }
+    }
     if (activeGameId) {
       addSuspendLock('modal_closed');
     } else {
@@ -1534,6 +1800,10 @@ export function mount(host) {
       } else {
         setDrawerOpen(false);
       }
+    } else if (act === 'open-records') {
+      lobbyController.cancelDrag();
+      sound.play('tap');
+      openRecordsModal();
     } else if (act === 'close-drawer') {
       setDrawerOpen(false);
     } else if (act === 'set-theme') {
@@ -1610,6 +1880,16 @@ export function mount(host) {
             : '已关闭自动检测，可随时手动检查或一键热更新');
       }
     }
+    if (key === 'leaderboardEnabled') {
+      const enabled = Boolean(input.checked);
+      if (!enabled) {
+        recordsUi.tab = 'mine';
+        recordsUi.uploadOpen = false;
+      }
+      if (!activeGameId) lobbyController.render();
+      if (recordsOpen) renderRecordsModal();
+      showToast(enabled ? '已开启全服排行榜' : '已关闭全服排行榜（仅保留本地战绩馆）', 'info');
+    }
     if (activeInstance && typeof activeInstance.onPrefsChange === 'function') {
       try {
         activeInstance.onPrefsChange(getGamePrefs());
@@ -1619,10 +1899,90 @@ export function mount(host) {
     }
   });
 
+  onDom(recordsHostEl, 'click', (ev) => {
+    if (ev.target === recordsHostEl || ev.target.classList?.contains('spa-rec-modal')) {
+      closeRecordsModal();
+      return;
+    }
+    const btn = ev.target.closest?.('[data-rec-act]');
+    if (!btn) return;
+    const act = btn.dataset.recAct;
+    if (act === 'close') {
+      sound.play('tap');
+      closeRecordsModal();
+    } else if (act === 'dismiss-notice') {
+      sound.play('tap');
+      storage.updatePrefs({ leaderboardNoticeDismissed: true });
+      renderRecordsModal();
+    } else if (act === 'switch-tab') {
+      const nextTab = btn.dataset.tab || 'mine';
+      if (nextTab !== 'mine' && !isLeaderboardEnabled()) return;
+      sound.play('tap');
+      recordsUi.tab = nextTab;
+      renderRecordsModal();
+      if (nextTab !== 'mine') refreshLeaderboardBoards();
+    } else if (act === 'open-upload') {
+      if (!isLeaderboardEnabled()) return;
+      sound.play('tap');
+      const rec = getMergedRecords();
+      recordsUi.uploadOpen = !recordsUi.uploadOpen;
+      recordsUi.draftNickname = rec.profile.nickname;
+      recordsUi.draftBio = rec.profile.bio;
+      recordsUi.draftAvatarGameId = rec.profile.avatarGameId || 'mahjong';
+      recordsUi.syncError = '';
+      recordsUi.syncMessage = '';
+      renderRecordsModal();
+    } else if (act === 'close-upload') {
+      sound.play('tap');
+      recordsUi.uploadOpen = false;
+      renderRecordsModal();
+    } else if (act === 'pick-avatar') {
+      sound.play('tap');
+      recordsUi.draftAvatarGameId = btn.dataset.gameId || 'mahjong';
+      renderRecordsModal();
+    } else if (act === 'submit-sync') {
+      sound.play('tap');
+      submitLeaderboardSync();
+    } else if (act === 'toggle-share') {
+      if (!isLeaderboardEnabled()) return;
+      const hlId = btn.dataset.highlightId;
+      if (!hlId) return;
+      sound.play('tap');
+      const rec = getMergedRecords();
+      setHighlightShared(rec, hlId);
+      saveRecords(rec, true);
+      renderRecordsModal();
+    } else if (act === 'filter-game') {
+      sound.play('tap');
+      recordsUi.rankGameId = btn.dataset.gameId || 'mahjong';
+      renderRecordsModal();
+    } else if (act === 'filter-fun') {
+      sound.play('tap');
+      recordsUi.funKey = btn.dataset.fun || 'playtime';
+      renderRecordsModal();
+    } else if (act === 'refresh-boards') {
+      sound.play('tap');
+      refreshLeaderboardBoards({ force: true });
+    } else if (act === 'toggle-player') {
+      sound.play('tap');
+      const pid = btn.dataset.playerId || '';
+      recordsUi.expandedPlayerId = recordsUi.expandedPlayerId === pid ? '' : pid;
+      renderRecordsModal();
+    }
+  });
+
+  onDom(recordsHostEl, 'input', (ev) => {
+    const field = ev.target?.dataset?.recField;
+    if (field === 'nickname') recordsUi.draftNickname = ev.target.value;
+    else if (field === 'bio') recordsUi.draftBio = ev.target.value;
+  });
+
   onDom(document, 'keydown', (ev) => {
     if (ev.key !== 'Escape' || !isOpen) return;
     if (ev.defaultPrevented) return;
-    if (!drawerEl.hidden) {
+    if (recordsOpen) {
+      closeRecordsModal();
+    } else if (!drawerEl.hidden) {
       setDrawerOpen(false);
     } else {
       closeArcade();
@@ -1891,6 +2251,7 @@ export function mount(host) {
         toastTimer = null;
       }
       clearFabIdleTimer();
+      stopPlaytimeTicker();
       try {
         lobbyController.destroy();
       } catch (_) {}

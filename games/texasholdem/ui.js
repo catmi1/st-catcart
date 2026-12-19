@@ -164,7 +164,7 @@ function renderStatusDock(state, ui) {
         <button type="button" class="spa-th-mode-pill" data-act="open-mode-modal" data-role="mode-pill" aria-haspopup="dialog" title="切换玩法模式">
           ${escapeHtml(modeMeta.shortName)}
         </button>
-        <span class="spa-th-chip" data-role="blinds-chip" title="盲注 ${state.smallBlind}/${state.bigBlind} · 第${state.handNo}局"><strong>${state.smallBlind}/${state.bigBlind}</strong>·#${state.handNo}</span>
+        <span class="spa-th-chip" data-role="blinds-chip" title="盲注 ${state.smallBlind}/${state.bigBlind} · 第${state.handNo}局"><strong>${state.smallBlind}/${state.bigBlind}</strong><span class="spa-th-hand-no">·#${state.handNo}</span></span>
         <button type="button" class="spa-th-mini-btn ${ui.restartArmed ? 'spa-th-mini-btn-warn' : ''}" data-act="restart" title="重新开始本桌牌局">
           ${ui.restartArmed ? '确认?' : '重开'}
         </button>

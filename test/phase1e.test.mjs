@@ -913,6 +913,8 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1, rese
     leftHanded: false,
     autoCheckUpdate: true,
     texasholdemGuideDismissed: false,
+    leaderboardEnabled: true,
+    leaderboardNoticeDismissed: false,
     spiderLandscape: false,
     gameOrder: [],
   };
@@ -3040,8 +3042,8 @@ test('v0.6.0 Batch 1: cartridge icon set, A1 gamepad FAB, and zero-emoji shell c
     assert.equal((bodyEl.innerHTML.match(/class="spa-cart-code">CAT-0[1-9]<\/span>/g) || []).length, 9, 'Each ready cartridge is numbered CAT-01..09');
     assert.equal(bodyEl.innerHTML.includes(iconSvg('paw', { size: 13 })), true, 'Lobby section title uses the 13px paw icon');
     assert.equal(bodyEl.innerHTML.includes(iconSvg('paw', { size: 18 })), true, 'Cartridge watermark uses the 18px paw icon');
-    assert.match(bodyEl.innerHTML, /class="spa-lobby-footer">\s*<svg [^>]*viewBox="0 0 24 24"[\s\S]*?<span>纯单机本地运行 · 随关随走，进度自动存盘<\/span>/, 'Lobby footer is a paw-flanked retro plaque');
-    assert.equal(bodyEl.innerHTML.includes(iconSvg('paw', { size: 12 })), true, 'Footer uses the 12px paw mark');
+    assert.match(bodyEl.innerHTML, /class="spa-lobby-records-bar" data-shell-act="open-records"/, 'Lobby bottom plaque opens the personal records museum');
+    assert.ok(bodyEl.innerHTML.includes('我的战绩馆'), 'Lobby bottom plaque shows 我的战绩馆');
     assert.match(bodyEl.innerHTML, /<span>待上架空卡槽<\/span>/, 'Planned section is titled as empty cartridge slots');
     assert.match(bodyEl.innerHTML, /data-launch-game="monopoly" disabled/);
     assert.match(bodyEl.innerHTML, /class="spa-pill">规划中<\/span>/);
@@ -3328,16 +3330,16 @@ test('v0.7.12 backdrop viewport patch repairs a collapsed fixed containing block
   }
 });
 
-test('v0.8.1 version sync: manifest, package, shell and loader agree', () => {
+test('v0.9.0 version sync: manifest, package, shell and loader agree', () => {
   const root = new URL('..', import.meta.url);
   const manifest = JSON.parse(fs.readFileSync(new URL('manifest.json', root), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(new URL('package.json', root), 'utf8'));
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.8.1');
-  assert.equal(pkg.version, '0.8.1');
-  assert.match(shellSrc, /APP_VERSION = '0\.8\.1'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.8\.1'/);
+  assert.equal(manifest.version, '0.9.0');
+  assert.equal(pkg.version, '0.9.0');
+  assert.match(shellSrc, /APP_VERSION = '0\.9\.0'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.9\.0'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });

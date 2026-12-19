@@ -178,19 +178,6 @@ export function renderBanner(state) {
       </div>
     `;
   }
-  if (state.status === 'lost') {
-    const wrongFlags = state.cellState.reduce(
-      (count, cell, index) =>
-        count + (cell === CELL_FLAGGED && state.mineMask[index] !== 1 ? 1 : 0),
-      0,
-    );
-    return `
-      <div class="spa-ms-banner is-lose" data-role="banner" role="status">
-        <strong>${iconSvg('boom', { size: 16, strokeWidth: 2 })}<span>踩雷了</span></strong>
-        <span>${wrongFlags > 0 ? `${wrongFlags} 面旗插错 · ` : ''}点「重开」再来一局</span>
-      </div>
-    `;
-  }
   return '';
 }
 

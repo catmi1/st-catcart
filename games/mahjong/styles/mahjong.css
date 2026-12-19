@@ -1882,6 +1882,110 @@
   gap: 8px;
 }
 
+.spa-mj-reveal-hands {
+  background: var(--spa-surface-2);
+  border: 1px solid var(--spa-border);
+  border-radius: 10px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spa-mj-reveal-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--spa-text);
+}
+
+.spa-mj-reveal-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 5px;
+  border-top: 1px solid var(--spa-border);
+}
+
+.spa-mj-reveal-row:first-of-type {
+  padding-top: 0;
+  border-top: none;
+}
+
+.spa-mj-reveal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  flex-wrap: wrap;
+}
+
+.spa-mj-reveal-seat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spa-mj-reveal-blocked-tip {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--spa-bad, #ff7a8a);
+  background: var(--spa-danger-bg, rgba(255, 122, 138, 0.14));
+  border: 1px solid var(--spa-danger-border, rgba(255, 122, 138, 0.55));
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+
+.spa-mj-reveal-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+}
+
+.spa-mj-reveal-hand {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.spa-mj-reveal-tile {
+  position: relative;
+  display: inline-flex;
+  border-radius: 3px;
+}
+
+.spa-mj-reveal-hands .spa-mj-tile-svg-mini {
+  width: 20px;
+  height: 27px;
+}
+
+.spa-mj-tile-blocked {
+  outline: 2px solid var(--spa-bad, #ff7a8a);
+  outline-offset: 0;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--spa-danger-border, rgba(255, 122, 138, 0.55));
+}
+
+.spa-mj-tile-blocked-badge {
+  position: absolute;
+  top: -4px;
+  right: -3px;
+  min-width: 12px;
+  height: 12px;
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--spa-bad, #ff7a8a);
+  color: #fff;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 12px;
+  text-align: center;
+  pointer-events: none;
+}
+
 /* Phase 1d: Onboarding light guide & Pattern reference modal */
 .spa-mj-onboarding {
   background: var(--spa-onboard-bg);

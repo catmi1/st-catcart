@@ -957,7 +957,13 @@ test('1000 headless 4-AI simulated rounds: zero deadlocks, 136-tile conservation
     }
 
     if (r + 1 < TOTAL_ROUNDS) {
-      state = dispatchMahjongCommand(state, { type: 'START_NEXT_ROUND' }).state;
+      if (state.matchProgress?.finished) {
+        assert.equal(state.matchProgress.finishReason, 'bust');
+        assert.ok(state.scores.some((s) => s < 0));
+        state = dispatchMahjongCommand(state, { type: 'RESET_MATCH' }).state;
+      } else {
+        state = dispatchMahjongCommand(state, { type: 'START_NEXT_ROUND' }).state;
+      }
     }
   }
 

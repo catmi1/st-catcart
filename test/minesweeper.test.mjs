@@ -821,8 +821,8 @@ test('result banner keeps the board inspectable with mine, explosion and wrong-f
     index: 0,
   }).state;
   const lostHtml = renderMarkup(lost);
-  assert.match(lostHtml, /踩雷了/);
-  assert.match(lostHtml, /spa-ms-banner is-lose/);
+  assert.doesNotMatch(lostHtml, /踩雷了/);
+  assert.doesNotMatch(lostHtml, /spa-ms-banner/);
   assert.match(lostHtml, /is-wrong-flag/);
   assert.match(lostHtml, /is-exploded/);
   assert.match(lostHtml, /is-mine/);

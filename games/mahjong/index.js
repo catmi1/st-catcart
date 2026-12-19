@@ -475,6 +475,45 @@ export const mahjongGame = {
             break;
         }
       }
+      emitMahjongWinHookIfNeeded(events);
+    }
+
+    function emitMahjongWinHookIfNeeded(events) {
+      if (typeof ctx.onGameEvent !== 'function') return;
+      if (state.phase !== 'round_over' || !state.lastSettlement) return;
+      const settled = events.some(
+        (ev) => ev.type === 'ROUND_WIN' || ev.type === 'SICHUAN_ROUND_OVER' || ev.type === 'SICHUAN_DRAW',
+      );
+      if (!settled) return;
+      const st = state.lastSettlement;
+      const myWins = (Array.isArray(st.winners) ? st.winners : []).filter(
+        (w) => (w.winnerSeat ?? w.seat) === 0,
+      );
+      if (myWins.length === 0) return;
+      const bestWin = myWins.reduce((best, cur) =>
+        ((Number(cur.totalWon) || 0) >= (Number(best.totalWon) || 0) ? cur : best),
+      );
+      const bd = bestWin.breakdown || {};
+      const fanTotal = Number(
+        bd.totalFan ?? bd.fan ?? bd.han ?? ((bd.subtotal || 0) * (bd.multiplier || 1)),
+      ) || 0;
+      const fans = [
+        ...(Array.isArray(bd.patterns) ? bd.patterns.map((p) => ({ id: p.id, name: p.name, fan: p.base })) : []),
+        ...(Array.isArray(bd.extras) ? bd.extras.map((e) => ({ id: e.id, name: e.name, fan: e.points })) : []),
+      ];
+      ctx.onGameEvent?.({
+        type: 'mahjong_win',
+        presetId: state.presetId || currentPreset.id,
+        presetName: currentPreset.name,
+        fanTotal,
+        scoreDelta: Number(st.scoreDeltas?.[0]) || 0,
+        fans,
+        handTiles: Array.isArray(bestWin.hand) ? bestWin.hand.slice() : [],
+        melds: JSON.parse(JSON.stringify(bestWin.melds || [])),
+        winTile: bestWin.winTile ?? st.winTile ?? null,
+        isSelfDraw: Boolean(bd.isSelfDraw ?? bestWin.isSelfDraw ?? (st.kind === 'self_draw')),
+        roundNo: st.roundNo ?? state.roundNo,
+      });
     }
 
     function resetTransientSelections() {

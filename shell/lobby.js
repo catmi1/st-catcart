@@ -98,6 +98,7 @@ export function renderLobbyMarkup({
   renderBadge = (id) => '',
   icon = () => '',
   escapeHtml = DEFAULT_ESCAPE,
+  footerHtml = '',
 } = {}) {
   const orderedReady = sortCatalogByOrder(readyGames, gameOrder);
   const cards = orderedReady.map((game, idx) => {
@@ -143,11 +144,14 @@ export function renderLobbyMarkup({
             <div class="spa-planned-list">${plannedCards}</div>
           </div>
         ` : ''}
+        ${footerHtml
+          ? footerHtml
+          : `
         <div class="spa-lobby-footer">
           ${icon('paw', { size: 12 })}
           <span>纯单机本地运行 · 随关随走，进度自动存盘</span>
           ${icon('paw', { size: 12 })}
-        </div>
+        </div>`}
       </div>
     `;
 }
@@ -280,6 +284,7 @@ export function createLobbyController({
   renderBadgeSvg,
   iconSvg,
   escapeHtml = DEFAULT_ESCAPE,
+  renderFooter = null,
   now = () => Date.now(),
   setTimeoutFn = (fn, ms) => setTimeout(fn, ms),
   clearTimeoutFn = (handle) => clearTimeout(handle),
@@ -633,6 +638,7 @@ export function createLobbyController({
       renderBadge: renderBadgeSvg,
       icon: iconSvg,
       escapeHtml,
+      footerHtml: typeof renderFooter === 'function' ? renderFooter() : '',
     });
   }
 

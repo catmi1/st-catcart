@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 import {
   BIG_BLIND,
@@ -599,4 +600,17 @@ test('corrupted save triggers backupCrashSnapshot and resets cleanly', () => {
   } finally {
     env.restore();
   }
+});
+
+test('status-pills CSS forbids horizontal scrolling and compacts for 360px portrait', () => {
+  const css = fs.readFileSync(
+    new URL('../games/texasholdem/styles/texasholdem.css', import.meta.url),
+    'utf8',
+  );
+  const pillsMatch = css.match(/\.spa-th-status-pills\s*\{([^}]*)\}/);
+  assert.ok(pillsMatch, '.spa-th-status-pills rule must exist');
+  assert.doesNotMatch(pillsMatch[1], /overflow-x\s*:\s*auto/);
+  assert.match(pillsMatch[1], /overflow\s*:\s*hidden/);
+  assert.doesNotMatch(css, /\.spa-th-status-pills\s*\{[^}]*overflow-x\s*:\s*auto/);
+  assert.match(css, /@media\s*\(max-width:\s*460px\)[\s\S]*\.spa-th-hand-no\s*\{[^}]*display:\s*none/);
 });

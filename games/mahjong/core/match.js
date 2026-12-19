@@ -34,11 +34,13 @@ export function createMatchProgress({
   honba = 0,
   finished = false,
   rankings = null,
+  finishReason = null,
+  bustedSeats = null,
 } = {}) {
   if (!isValidMatchFormat(matchFormat)) {
     throw new Error(`Unknown match format: ${matchFormat}`);
   }
-  return {
+  const progress = {
     windRound: Math.max(0, Math.min(1, Number(windRound) || 0)),
     dealerIndex:
       dealerIndex === null
@@ -48,6 +50,13 @@ export function createMatchProgress({
     finished: Boolean(finished),
     rankings: rankings === null || rankings === undefined ? null : cloneRankings(rankings),
   };
+  if (finishReason === 'bust' || finishReason === 'normal') {
+    progress.finishReason = finishReason;
+  }
+  if (Array.isArray(bustedSeats) && bustedSeats.length > 0) {
+    progress.bustedSeats = bustedSeats.filter((s) => Number.isInteger(s) && s >= 0 && s <= 3);
+  }
+  return progress;
 }
 
 function cloneRankings(rankings) {
@@ -81,7 +90,7 @@ export function getMatchFormatLabel(matchFormat) {
 export function getMatchRestartLabel(matchFormat) {
   if (matchFormat === 'east') return '再来一轮东风';
   if (matchFormat === 'south') return '再来一轮半庄';
-  return '重新开始';
+  return '开启新一大局';
 }
 
 /**
@@ -116,34 +125,44 @@ export function advanceMatchProgress(progress, { matchFormat, dealerStays, score
     finished: base.finished,
     rankings: base.rankings,
   };
+  if (base.finishReason) next.finishReason = base.finishReason;
+  if (base.bustedSeats) next.bustedSeats = base.bustedSeats.slice();
 
   if (next.finished) return next;
 
+  const bustedSeats = Array.isArray(scores)
+    ? [0, 1, 2, 3].filter((s) => Number(scores[s]) < 0)
+    : [];
+
   if (dealerStays) {
     next.honba += 1;
-    return next;
+  } else {
+    // 日麻荒牌流局：庄家不听也要 +1 本场（honba），与“连庄 +1”相互独立。
+    next.honba = drawHonba ? base.honba + 1 : 0;
+    next.dealerIndex = (next.dealerIndex + 1) % 4;
+
+    if (format === 'endless') {
+      // Infinite play never rotates the wind; keep dealerIndex bounded forever.
+      next.windRound = 0;
+    } else {
+      if (next.dealerIndex === 0) {
+        next.windRound += 1;
+      }
+      const maxWind = MATCH_FORMAT_META[format].maxWind;
+      if (next.windRound > maxWind) {
+        next.finished = true;
+        // Freeze on the last dealer position of the match (East 4 / South 4).
+        next.windRound = maxWind;
+        next.dealerIndex = 3;
+        next.rankings = computeRankings(scores);
+      }
+    }
   }
 
-  // 日麻荒牌流局：庄家不听也要 +1 本场（honba），与“连庄 +1”相互独立。
-  next.honba = drawHonba ? base.honba + 1 : 0;
-  next.dealerIndex = (next.dealerIndex + 1) % 4;
-
-  if (format === 'endless') {
-    // Infinite play never rotates the wind; keep dealerIndex bounded forever.
-    next.windRound = 0;
-    return next;
-  }
-
-  if (next.dealerIndex === 0) {
-    next.windRound += 1;
-  }
-
-  const maxWind = MATCH_FORMAT_META[format].maxWind;
-  if (next.windRound > maxWind) {
+  if (bustedSeats.length > 0) {
     next.finished = true;
-    // Freeze on the last dealer position of the match (East 4 / South 4).
-    next.windRound = maxWind;
-    next.dealerIndex = 3;
+    next.finishReason = 'bust';
+    next.bustedSeats = bustedSeats;
     next.rankings = computeRankings(scores);
   }
 
@@ -167,6 +186,8 @@ export function normalizeMatchProgress(raw, { matchFormat = DEFAULT_MATCH_FORMAT
     honba: raw.honba,
     finished: raw.finished,
     rankings: raw.rankings,
+    finishReason: raw.finishReason,
+    bustedSeats: raw.bustedSeats,
   });
 }
 
@@ -177,6 +198,15 @@ export function isValidMatchProgress(raw, { matchFormat = DEFAULT_MATCH_FORMAT }
   if (!Number.isInteger(raw.honba) || raw.honba < 0) return false;
   if (typeof raw.finished !== 'boolean') return false;
   if (raw.finished && raw.rankings === null) return false;
+  if (raw.finishReason !== undefined && raw.finishReason !== null) {
+    if (!['normal', 'bust'].includes(raw.finishReason)) return false;
+    if (raw.finishReason === 'bust' && !raw.finished) return false;
+  }
+  if (raw.bustedSeats !== undefined && raw.bustedSeats !== null) {
+    if (!Array.isArray(raw.bustedSeats)) return false;
+    if (!raw.bustedSeats.every((s) => Number.isInteger(s) && s >= 0 && s <= 3)) return false;
+    if (new Set(raw.bustedSeats).size !== raw.bustedSeats.length) return false;
+  }
   if (raw.rankings !== null) {
     if (!Array.isArray(raw.rankings) || raw.rankings.length !== 4) return false;
     const seats = new Set();
@@ -188,9 +218,6 @@ export function isValidMatchProgress(raw, { matchFormat = DEFAULT_MATCH_FORMAT }
       seats.add(r.seat);
     }
     if (!raw.finished) return false;
-  } else if (raw.finished && matchFormat === 'endless') {
-    return false;
   }
-  if (matchFormat === 'endless' && raw.finished) return false;
   return true;
 }
