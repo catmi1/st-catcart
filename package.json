@@ -1,6 +1,6 @@
 {
   "name": "st-catcart",
-  "version": "0.12.0.3",
+  "version": "0.12.1",
   "private": true,
   "type": "module",
   "scripts": {
