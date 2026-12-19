@@ -392,7 +392,7 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
     fun: {
       playtime: [{ rank: 1, playerId: rec.profile.playerId, nickname: '肝帝猫', totalPlayMs: 36000000 }],
       slowest: [{ rank: 1, playerId: 'cc_turtle', nickname: '慢吞吞', gameId: 'sudoku', slowestTimeSec: 2899 }],
-      collector: [{ rank: 1, playerId: 'cc_all', nickname: '全能猫', playedGamesCount: 11 }],
+      wins: [{ rank: 1, playerId: 'cc_all', nickname: '常胜猫', totalWins: 42, favoriteGameId: 'mahjong' }],
     },
     players: [
       {

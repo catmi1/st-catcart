@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.9.1';
+export const APP_VERSION = '0.9.2';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -217,6 +217,7 @@ export function mount(host) {
       </div>
     </div>
     <input type="file" class="spa-file-input" accept="application/json,.json" hidden />
+    <input type="file" class="spa-avatar-file-input" accept="image/*" hidden />
   `;
   document.body.appendChild(rootEl);
 
@@ -234,6 +235,7 @@ export function mount(host) {
   const recordsHostEl = rootEl.querySelector('.spa-records-host');
   const toastEl = rootEl.querySelector('.spa-toast');
   const fileInputEl = rootEl.querySelector('.spa-file-input');
+  const avatarFileInputEl = rootEl.querySelector('.spa-avatar-file-input');
 
   /** SillyTavern applies transform/filter/contain to html/body, which turns
    * them into the containing block for position:fixed children. On narrow
@@ -790,6 +792,7 @@ export function mount(host) {
     }
     if (!skipPersist && activeGameId) {
       syncLocalRecordsFromSaves();
+      maybeAutoSyncLeaderboard();
     }
     activeGameId = null;
     if (shellEl?.dataset) delete shellEl.dataset.game;
@@ -808,6 +811,8 @@ export function mount(host) {
   let cachedRenderTileSvg = null;
   let boardsCache = null;
   let recordsOpen = false;
+  let lastAutoSyncAt = 0;
+  let autoSyncInFlight = false;
   const recordsUi = {
     tab: 'mine',
     rankGameId: 'mahjong',
@@ -817,6 +822,9 @@ export function mount(host) {
     draftNickname: undefined,
     draftBio: undefined,
     draftAvatarGameId: '',
+    draftCustomAvatar: undefined,
+    draftFavoriteGameId: undefined,
+    draftAutoSync: undefined,
     syncing: false,
     syncMessage: '',
     syncError: '',
@@ -899,9 +907,11 @@ export function mount(host) {
           bestLabel: Number(ev.fanTotal) > 0 ? `${ev.presetName || '麻将'} ${ev.fanTotal}番` : undefined,
         });
         saveRecords(rec, true);
+        maybeAutoSyncLeaderboard({ force: true });
       } else if (ev.type === 'game_result' && ev.gameId) {
         recordGameResult(rec, ev);
         saveRecords(rec, false);
+        maybeAutoSyncLeaderboard();
       }
     } catch (_) {}
   }
@@ -917,8 +927,111 @@ export function mount(host) {
     return cachedRenderTileSvg;
   }
 
-  function renderRecordsModal() {
+  async function maybeAutoSyncLeaderboard({ force = false } = {}) {
+    if (disposed || !isLeaderboardEnabled() || recordsUi.syncing || autoSyncInFlight) return;
+    const nowTs = Date.now();
+    if (!force && nowTs - lastAutoSyncAt < 90_000) return;
+    let rec;
+    try {
+      rec = getMergedRecords();
+    } catch (_) {
+      return;
+    }
+    if (rec.autoSync === false) return;
+    if (!rec.profile?.nickname || !rec.profile.nickname.trim()) return;
+    autoSyncInFlight = true;
+    lastAutoSyncAt = nowTs;
+    try {
+      const res = await syncToLeaderboard(rec, { fetchImpl: globalThis.fetch });
+      if (!disposed && res.ok) {
+        rec.lastSyncAt = res.syncedAt || Date.now();
+        saveRecords(rec, false);
+        if (res.data?.boards) boardsCache = res.data.boards;
+      }
+    } catch (_) {
+      /* silent background sync never interrupts gameplay */
+    } finally {
+      autoSyncInFlight = false;
+    }
+  }
+
+  function compressAvatarImageFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file || typeof FileReader === 'undefined') {
+        reject(new Error('当前环境不支持读取图片'));
+        return;
+      }
+      if (file.size > 8 * 1024 * 1024) {
+        reject(new Error('图片太大（请选 8MB 以内的图片）'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('图片读取失败'));
+      reader.onload = () => {
+        const src = String(reader.result || '');
+        if (!src.startsWith('data:image/')) {
+          reject(new Error('请选择有效的图片文件'));
+          return;
+        }
+        if (typeof Image === 'undefined' || typeof document === 'undefined') {
+          reject(new Error('当前环境不支持裁剪图片'));
+          return;
+        }
+        const img = new Image();
+        img.onerror = () => reject(new Error('无法解析该图片格式'));
+        img.onload = () => {
+          try {
+            const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+            if (!side || side <= 0) {
+              reject(new Error('图片尺寸无效'));
+              return;
+            }
+            const sx = Math.floor(((img.naturalWidth || img.width) - side) / 2);
+            const sy = Math.floor(((img.naturalHeight || img.height) - side) / 2);
+            const canvas = document.createElement('canvas');
+            canvas.width = 96;
+            canvas.height = 96;
+            const ctx2d = canvas.getContext('2d');
+            if (!ctx2d) {
+              reject(new Error('浏览器不支持画布裁剪'));
+              return;
+            }
+            ctx2d.drawImage(img, sx, sy, side, side, 0, 0, 96, 96);
+            let out = '';
+            for (const [mime, q] of [
+              ['image/webp', 0.82],
+              ['image/jpeg', 0.82],
+              ['image/jpeg', 0.65],
+              ['image/jpeg', 0.48],
+            ]) {
+              const candidate = canvas.toDataURL(mime, q);
+              if (candidate.startsWith('data:image/') && candidate.length <= 28000) {
+                out = candidate;
+                break;
+              }
+            }
+            if (!out) {
+              reject(new Error('压缩后图片仍过大，请换一张简洁图片'));
+              return;
+            }
+            resolve(out);
+          } catch (_) {
+            reject(new Error('裁剪头像失败'));
+          }
+        };
+        img.src = src;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderRecordsModal({ preserveScroll = true } = {}) {
     if (!recordsHostEl || !recordsOpen) return;
+    const prevChipsEl = preserveScroll ? recordsHostEl.querySelector?.('.spa-rec-chips') : null;
+    const prevChipsLeft = prevChipsEl ? Number(prevChipsEl.scrollLeft) || 0 : 0;
+    const prevBodyEl = preserveScroll ? recordsHostEl.querySelector?.('.spa-rec-body') : null;
+    const prevBodyTop = prevBodyEl ? Number(prevBodyEl.scrollTop) || 0 : 0;
+
     const prefs = storage.getPrefs();
     const rec = getMergedRecords();
     recordsHostEl.innerHTML = renderRecordsModalMarkup({
@@ -933,6 +1046,13 @@ export function mount(host) {
       iconSvg,
       escapeHtml,
     });
+
+    if (preserveScroll) {
+      const nextChipsEl = recordsHostEl.querySelector?.('.spa-rec-chips');
+      if (nextChipsEl && prevChipsLeft > 0) nextChipsEl.scrollLeft = prevChipsLeft;
+      const nextBodyEl = recordsHostEl.querySelector?.('.spa-rec-body');
+      if (nextBodyEl && prevBodyTop > 0) nextBodyEl.scrollTop = prevBodyTop;
+    }
   }
 
   async function refreshLeaderboardBoards({ force = false } = {}) {
@@ -960,6 +1080,9 @@ export function mount(host) {
     const nick = (recordsUi.draftNickname !== undefined ? recordsUi.draftNickname : rec.profile.nickname).trim();
     const bio = (recordsUi.draftBio !== undefined ? recordsUi.draftBio : rec.profile.bio).trim();
     const avatar = recordsUi.draftAvatarGameId || rec.profile.avatarGameId || 'mahjong';
+    const customAvatar = recordsUi.draftCustomAvatar !== undefined ? recordsUi.draftCustomAvatar : (rec.profile.customAvatar || '');
+    const favGame = recordsUi.draftFavoriteGameId !== undefined ? recordsUi.draftFavoriteGameId : (rec.profile.favoriteGameId || '');
+    const autoSync = recordsUi.draftAutoSync !== undefined ? Boolean(recordsUi.draftAutoSync) : rec.autoSync !== false;
     if (!nick) {
       recordsUi.syncError = '请先填一个昵称再上传哦';
       recordsUi.syncMessage = '';
@@ -969,6 +1092,9 @@ export function mount(host) {
     rec.profile.nickname = nick.slice(0, 24);
     rec.profile.bio = bio.slice(0, 60);
     rec.profile.avatarGameId = avatar;
+    rec.profile.customAvatar = customAvatar;
+    rec.profile.favoriteGameId = favGame;
+    rec.autoSync = autoSync;
     saveRecords(rec, true);
 
     recordsUi.syncing = true;
@@ -1009,6 +1135,10 @@ export function mount(host) {
     if (!recordsHostEl) return;
     flushActivePlaytime();
     stopPlaytimeTicker();
+    if (activeGameId) {
+      syncLocalRecordsFromSaves();
+      maybeAutoSyncLeaderboard();
+    }
     syncLocalRecordsFromSaves();
     setDrawerOpen(false);
     recordsUi.syncMessage = '';
@@ -1223,6 +1353,10 @@ export function mount(host) {
     lobbyController.cancelDrag();
     flushActivePlaytime();
     stopPlaytimeTicker();
+    if (activeGameId) {
+      syncLocalRecordsFromSaves();
+      maybeAutoSyncLeaderboard();
+    }
     if (recordsOpen) {
       recordsOpen = false;
       if (recordsHostEl) {
@@ -1919,7 +2053,7 @@ export function mount(host) {
       if (nextTab !== 'mine' && !isLeaderboardEnabled()) return;
       sound.play('tap');
       recordsUi.tab = nextTab;
-      renderRecordsModal();
+      renderRecordsModal({ preserveScroll: false });
       if (nextTab !== 'mine') refreshLeaderboardBoards();
     } else if (act === 'open-upload') {
       if (!isLeaderboardEnabled()) return;
@@ -1929,6 +2063,9 @@ export function mount(host) {
       recordsUi.draftNickname = rec.profile.nickname;
       recordsUi.draftBio = rec.profile.bio;
       recordsUi.draftAvatarGameId = rec.profile.avatarGameId || 'mahjong';
+      recordsUi.draftCustomAvatar = rec.profile.customAvatar || '';
+      recordsUi.draftFavoriteGameId = rec.profile.favoriteGameId || '';
+      recordsUi.draftAutoSync = rec.autoSync !== false;
       recordsUi.syncError = '';
       recordsUi.syncMessage = '';
       renderRecordsModal();
@@ -1939,6 +2076,17 @@ export function mount(host) {
     } else if (act === 'pick-avatar') {
       sound.play('tap');
       recordsUi.draftAvatarGameId = btn.dataset.gameId || 'mahjong';
+      recordsUi.draftCustomAvatar = '';
+      renderRecordsModal();
+    } else if (act === 'upload-avatar' || act === 'pick-custom-avatar') {
+      sound.play('tap');
+      if (avatarFileInputEl) {
+        avatarFileInputEl.value = '';
+        avatarFileInputEl.click();
+      }
+    } else if (act === 'clear-custom-avatar') {
+      sound.play('tap');
+      recordsUi.draftCustomAvatar = '';
       renderRecordsModal();
     } else if (act === 'submit-sync') {
       sound.play('tap');
@@ -1975,6 +2123,38 @@ export function mount(host) {
     const field = ev.target?.dataset?.recField;
     if (field === 'nickname') recordsUi.draftNickname = ev.target.value;
     else if (field === 'bio') recordsUi.draftBio = ev.target.value;
+  });
+
+  onDom(recordsHostEl, 'change', (ev) => {
+    const field = ev.target?.dataset?.recField;
+    if (field === 'favoriteGameId') {
+      recordsUi.draftFavoriteGameId = ev.target.value || '';
+    } else if (field === 'autoSync') {
+      const nextAuto = Boolean(ev.target.checked);
+      recordsUi.draftAutoSync = nextAuto;
+      const rec = getMergedRecords();
+      rec.autoSync = nextAuto;
+      saveRecords(rec, true);
+    }
+  });
+
+  onDom(avatarFileInputEl, 'change', async () => {
+    const file = avatarFileInputEl?.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressAvatarImageFile(file);
+      recordsUi.draftCustomAvatar = dataUrl;
+      recordsUi.syncError = '';
+      recordsUi.syncMessage = '自定义头像已裁好，点「立即上传」即可同步';
+      renderRecordsModal();
+      showToast('自定义头像已就绪', 'success');
+    } catch (err) {
+      recordsUi.syncError = err?.message || '上传头像失败';
+      renderRecordsModal();
+      showToast(recordsUi.syncError, 'error');
+    } finally {
+      if (avatarFileInputEl) avatarFileInputEl.value = '';
+    }
   });
 
   onDom(document, 'keydown', (ev) => {

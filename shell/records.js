@@ -245,8 +245,11 @@ export function createDefaultRecords() {
       token: generateWriteToken(),
       nickname: '',
       avatarGameId: 'mahjong',
+      customAvatar: '',
+      favoriteGameId: '',
       bio: '',
     },
+    autoSync: true,
     lastSyncAt: 0,
   };
 }
@@ -283,8 +286,16 @@ export function normalizeRecords(raw) {
       token,
       nickname: cleanText(rawProfile.nickname, 24, ''),
       avatarGameId: cleanText(rawProfile.avatarGameId, 32, 'mahjong') || 'mahjong',
+      customAvatar:
+        typeof rawProfile.customAvatar === 'string' &&
+        rawProfile.customAvatar.startsWith('data:image/') &&
+        rawProfile.customAvatar.length <= 32768
+          ? rawProfile.customAvatar
+          : '',
+      favoriteGameId: cleanText(rawProfile.favoriteGameId, 32, ''),
       bio: cleanText(rawProfile.bio, 60, ''),
     },
+    autoSync: typeof src.autoSync === 'boolean' ? src.autoSync : true,
     lastSyncAt: toNonNegInt(src.lastSyncAt, 0),
   };
 }
@@ -299,6 +310,7 @@ function ensureMutableRecords(records) {
   records.games = normalized.games;
   records.highlights = normalized.highlights;
   records.profile = normalized.profile;
+  records.autoSync = normalized.autoSync;
   records.lastSyncAt = normalized.lastSyncAt;
   return records;
 }
@@ -793,6 +805,8 @@ export function buildSyncPayload(records) {
       createdAt: item.createdAt,
     }));
 
+  const chosenFav = normalized.profile.favoriteGameId || favoriteGameId;
+
   return {
     v: RECORDS_VERSION,
     playerId: normalized.profile.playerId,
@@ -800,6 +814,8 @@ export function buildSyncPayload(records) {
     profile: {
       nickname: normalized.profile.nickname || '匿名猫友',
       avatarGameId: normalized.profile.avatarGameId || 'mahjong',
+      customAvatar: normalized.profile.customAvatar || '',
+      favoriteGameId: chosenFav,
       bio: normalized.profile.bio || '',
     },
     summary: {
@@ -807,7 +823,7 @@ export function buildSyncPayload(records) {
       totalWins,
       playedGamesCount,
       sharedHighlightsCount: sharedHighlights.length,
-      favoriteGameId,
+      favoriteGameId: chosenFav,
     },
     games: activeGames,
     highlights: sharedHighlights,

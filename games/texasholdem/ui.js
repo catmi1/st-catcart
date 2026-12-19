@@ -164,15 +164,12 @@ function renderStatusDock(state, ui) {
         <button type="button" class="spa-th-mode-pill" data-act="open-mode-modal" data-role="mode-pill" aria-haspopup="dialog" title="切换玩法模式">
           ${escapeHtml(modeMeta.shortName)}
         </button>
-        <span class="spa-th-chip" data-role="blinds-chip" title="盲注 ${state.smallBlind}/${state.bigBlind} · 第${state.handNo}局"><strong>${state.smallBlind}/${state.bigBlind}</strong><span class="spa-th-hand-no">·#${state.handNo}</span></span>
+        <span class="spa-th-chip" data-role="blinds-chip" title="盲注 ${state.smallBlind}/${state.bigBlind} · 第${state.handNo}局"><strong>${state.smallBlind}/${state.bigBlind}</strong><span class="spa-th-hand-no">·第${state.handNo}局</span></span>
         <button type="button" class="spa-th-mini-btn ${ui.restartArmed ? 'spa-th-mini-btn-warn' : ''}" data-act="restart" title="重新开始本桌牌局">
           ${ui.restartArmed ? '确认?' : '重开'}
         </button>
-        <button type="button" class="spa-th-mini-btn spa-th-mini-btn-warn" data-act="open-tutorial" aria-expanded="${ui.guideOpen && ui.guideTab === 'tutorial' ? 'true' : 'false'}" title="打开零基础新手教程">
+        <button type="button" class="spa-th-mini-btn ${ui.guideOpen ? 'spa-th-mini-btn-on' : ''}" data-act="open-tutorial" aria-expanded="${ui.guideOpen ? 'true' : 'false'}" title="新手教程与牌型大小表">
           教程
-        </button>
-        <button type="button" class="spa-th-mini-btn ${ui.guideOpen && ui.guideTab === 'hands' ? 'spa-th-mini-btn-on' : ''}" data-act="open-hands" aria-expanded="${ui.guideOpen && ui.guideTab === 'hands' ? 'true' : 'false'}" title="查看10种牌型大小图解">
-          牌型
         </button>
         <button type="button" class="spa-th-mini-btn" data-act="cycle-speed" title="切换电脑行动速度">
           速:${speedLabel}

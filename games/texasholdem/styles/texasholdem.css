@@ -28,18 +28,19 @@
 /* ------------------------------------------------------------------ *
  * Top shallow-bronze status dock & mechanical mini keys
  * ------------------------------------------------------------------ */
+/* Mirror Mahjong's exact top status dock rhythm & spacious proportions */
 .spa-th-dock {
   background: var(--spa-dock-bg);
   border: 2px solid var(--spa-border);
   border-radius: var(--spa-radius, 8px);
-  padding: 4px 6px;
+  padding: 5px 8px;
   box-shadow: var(--spa-shadow-card);
 }
 
 .spa-th-status-pills {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   flex-wrap: nowrap;
   overflow: hidden;
   padding: 1px 0 2px;
@@ -49,15 +50,15 @@
   flex: 0 0 auto;
   white-space: nowrap;
   min-height: 28px;
-  padding: 2px 7px;
+  padding: 3px 9px;
   border-radius: 5px;
   border: 1px solid var(--spa-key-soft-border);
   border-top-color: var(--spa-key-soft-border-top);
   background: var(--spa-key-soft-bg);
   color: var(--spa-key-soft-fg);
   box-shadow: var(--spa-key-soft-shadow);
-  font-size: 10.5px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 700;
   cursor: pointer;
 }
 
@@ -69,9 +70,9 @@
 .spa-th-chip {
   flex: 0 0 auto;
   white-space: nowrap;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--spa-muted);
-  padding: 0 3px;
+  padding: 0 2px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -84,15 +85,15 @@
   flex: 0 0 auto;
   white-space: nowrap;
   min-height: 28px;
-  padding: 2px 6px;
+  padding: 3px 7px;
   border-radius: 5px;
   border: 1px solid var(--spa-key-border);
   border-top-color: var(--spa-key-border-top);
   background: var(--spa-key-bg);
   color: var(--spa-key-fg);
   box-shadow: var(--spa-key-shadow);
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -121,10 +122,9 @@
   box-shadow: var(--spa-key-warn-shadow);
 }
 
-/* 320-460px portrait phones: hide hand number and keep balanced Mahjong-like left/right dock alignment */
-@media (max-width: 460px) {
+@media (max-width: 370px) {
   .spa-th-dock {
-    padding: 4px 5px;
+    padding: 4px 6px;
   }
   .spa-th-status-pills {
     gap: 3px;
@@ -132,31 +132,9 @@
   .spa-th-hand-no {
     display: none;
   }
-  .spa-th-mode-pill {
-    padding: 2px 6px;
+  .spa-th-mini-btn {
+    padding: 3px 5.5px;
     font-size: 10.5px;
-  }
-  .spa-th-chip {
-    font-size: 10px;
-    padding: 0 2px;
-  }
-  .spa-th-mini-btn {
-    padding: 2px 5.5px;
-    font-size: 10px;
-  }
-}
-
-@media (max-width: 375px) {
-  .spa-th-status-pills {
-    gap: 2px;
-  }
-  .spa-th-mode-pill {
-    padding: 2px 4.5px;
-    font-size: 9.5px;
-  }
-  .spa-th-mini-btn {
-    padding: 2px 4px;
-    font-size: 9.5px;
   }
 }
 

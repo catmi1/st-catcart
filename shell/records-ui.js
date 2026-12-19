@@ -13,8 +13,8 @@ export const LEADERBOARD_GAME_FILTERS = Object.freeze([
   Object.freeze({ id: '2048', label: '2048', metric: 'score' }),
   Object.freeze({ id: 'minesweeper', label: '扫雷', metric: 'time' }),
   Object.freeze({ id: 'sudoku', label: '数独', metric: 'time' }),
-  Object.freeze({ id: 'freecell', label: '空当', metric: 'time' }),
-  Object.freeze({ id: 'spider', label: '蜘蛛', metric: 'time' }),
+  Object.freeze({ id: 'freecell', label: '空当', metric: 'wins' }),
+  Object.freeze({ id: 'spider', label: '蜘蛛', metric: 'wins' }),
   Object.freeze({ id: 'tetris', label: '方块', metric: 'score' }),
   Object.freeze({ id: 'watersort', label: '倒水瓶', metric: 'level' }),
   Object.freeze({ id: 'snake', label: '贪吃蛇', metric: 'score' }),
@@ -25,7 +25,7 @@ export const LEADERBOARD_GAME_FILTERS = Object.freeze([
 export const FUN_BOARD_FILTERS = Object.freeze([
   Object.freeze({ id: 'playtime', label: '肝帝时长榜' }),
   Object.freeze({ id: 'slowest', label: '还有人比我慢吗' }),
-  Object.freeze({ id: 'collector', label: '全能收集王' }),
+  Object.freeze({ id: 'wins', label: '常胜将军榜' }),
 ]);
 
 const DEFAULT_GAME_NAMES = Object.freeze({
@@ -42,6 +42,37 @@ const DEFAULT_GAME_NAMES = Object.freeze({
   blackjack: '21点',
 });
 
+const GAME_BADGE_PLATES = Object.freeze({
+  mahjong: ['#2c5141', '#172e24'],
+  '2048': ['#6e3f19', '#381e09'],
+  minesweeper: ['#324554', '#1a2630'],
+  freecell: ['#661b2a', '#380c15'],
+  sudoku: ['#243c54', '#122130'],
+  spider: ['#3f1b2e', '#220b17'],
+  tetris: ['#342f54', '#1a172e'],
+  watersort: ['#24474f', '#12272c'],
+  snake: ['#344733', '#1a261a'],
+  texasholdem: ['#1d4034', '#0e221b'],
+  blackjack: ['#4c2128', '#280e13'],
+});
+
+function badgePlateStyle(gameId) {
+  const pair = GAME_BADGE_PLATES[gameId];
+  if (!pair) return '';
+  return ` style="--spa-badge-bg:${pair[0]};--spa-badge-border:${pair[1]};background:${pair[0]};border-color:${pair[1]};"`;
+}
+
+function dedupeSubText(subText, metricText) {
+  const s = String(subText || '').trim();
+  const m = String(metricText || '').trim();
+  if (!s || !m) return s;
+  if (s === m) return '';
+  if (s.endsWith(m)) {
+    const trimmed = s.slice(0, -m.length).replace(/[\s·|,-]+$/, '').trim();
+    return trimmed;
+  }
+  return s;
+}
 const DEFAULT_ESCAPE = (value) =>
   String(value ?? '')
     .replaceAll('&', '&amp;')
@@ -230,7 +261,7 @@ function renderMineTab({ rec, showGlobal, catalogMap, catalogList, renderBadge, 
       const bestText = formatGameBestSummary(id, stat);
       return `
         <div class="spa-rec-game-row" data-game-id="${escapeHtml(id)}">
-          <span class="spa-rec-game-badge" aria-hidden="true">${renderBadge(id, { size: 32 })}</span>
+          <span class="spa-rec-plate spa-rec-game-badge" aria-hidden="true"${badgePlateStyle(id)}>${renderBadge(id, { size: 28 })}</span>
           <div class="spa-rec-game-info">
             <div class="spa-rec-game-name">${escapeHtml(name)}</div>
             <div class="spa-rec-game-meta spa-muted">${escapeHtml(countParts)}</div>
@@ -276,22 +307,46 @@ function renderMineTab({ rec, showGlobal, catalogMap, catalogList, renderBadge, 
   `;
 }
 
+function renderPlayerAvatarHtml(player, { size = 30, renderBadge, escapeHtml }) {
+  const custom =
+    typeof player?.customAvatar === 'string' && player.customAvatar.startsWith('data:image/')
+      ? player.customAvatar
+      : '';
+  if (custom) {
+    return `<span class="spa-rec-custom-av" style="width:${size}px;height:${size}px;"><img src="${escapeHtml(custom)}" alt="" /></span>`;
+  }
+  const avId = player?.avatarGameId || 'mahjong';
+  const svgSize = Math.max(20, size - 6);
+  return `<span class="spa-rec-plate" style="width:${size}px;height:${size}px;flex:0 0 ${size}px;${GAME_BADGE_PLATES[avId] ? `background:${GAME_BADGE_PLATES[avId][0]};border-color:${GAME_BADGE_PLATES[avId][1]};` : ''}" aria-hidden="true">${renderBadge(avId, { size: svgSize })}</span>`;
+}
+
 function renderUploadDrawer({ rec, uiState, catalogList, renderBadge, escapeHtml }) {
   const draftNickname = uiState.draftNickname !== undefined ? uiState.draftNickname : rec.profile.nickname;
   const draftBio = uiState.draftBio !== undefined ? uiState.draftBio : rec.profile.bio;
   const draftAvatar = uiState.draftAvatarGameId || rec.profile.avatarGameId || 'mahjong';
+  const draftCustomAvatar = uiState.draftCustomAvatar !== undefined ? uiState.draftCustomAvatar : (rec.profile.customAvatar || '');
+  const draftFav = uiState.draftFavoriteGameId !== undefined ? uiState.draftFavoriteGameId : (rec.profile.favoriteGameId || '');
+  const draftAutoSync = uiState.draftAutoSync !== undefined ? Boolean(uiState.draftAutoSync) : rec.autoSync !== false;
   const syncing = Boolean(uiState.syncing);
   const sharedCount = rec.highlights.filter((h) => h.shared).length;
 
   const avatarButtons = catalogList
     .map((g) => {
-      const selected = g.id === draftAvatar;
+      const selected = !draftCustomAvatar && g.id === draftAvatar;
       return `
-        <button type="button" class="spa-rec-avatar-opt ${selected ? 'is-selected' : ''}" data-rec-act="pick-avatar" data-game-id="${escapeHtml(g.id)}" title="${escapeHtml(g.name)}" aria-pressed="${selected ? 'true' : 'false'}">
-          ${renderBadge(g.id, { size: 28 })}
+        <button type="button" class="spa-rec-avatar-opt ${selected ? 'is-selected' : ''}" data-rec-act="pick-avatar" data-game-id="${escapeHtml(g.id)}" title="${escapeHtml(g.name)}" aria-pressed="${selected ? 'true' : 'false'}"${badgePlateStyle(g.id)}>
+          ${renderBadge(g.id, { size: 22 })}
         </button>
       `;
     })
+    .join('');
+
+  const customAvatarHtml = draftCustomAvatar
+    ? `<button type="button" class="spa-rec-avatar-opt spa-rec-avatar-custom is-selected" data-rec-act="pick-custom-avatar" title="点击更换自定义头像"><img src="${escapeHtml(draftCustomAvatar)}" alt="自定义头像" /></button>`
+    : '';
+
+  const favOptions = catalogList
+    .map((g) => `<option value="${escapeHtml(g.id)}" ${draftFav === g.id ? 'selected' : ''}>${escapeHtml(g.name)}</option>`)
     .join('');
 
   const syncStatusHtml = uiState.syncError
@@ -306,23 +361,41 @@ function renderUploadDrawer({ rec, uiState, catalogList, renderBadge, escapeHtml
     <div class="spa-rec-upload-box" data-role="upload-drawer">
       <div class="spa-rec-upload-head">
         <strong>名片设置与战绩上传</strong>
-        <button type="button" class="spa-btn spa-btn-sm" data-rec-act="close-upload">收起</button>
+        <button type="button" class="spa-rec-head-key" data-rec-act="close-upload">收起</button>
       </div>
-      <label class="spa-rec-field">
-        <span class="spa-rec-field-label">玩家昵称</span>
-        <input type="text" class="spa-rec-input" data-rec-field="nickname" name="nickname" maxlength="24" placeholder="起个响亮的名字（默认匿名猫友）" value="${escapeHtml(draftNickname)}" />
-      </label>
+      <div class="spa-rec-field-row">
+        <label class="spa-rec-field" style="flex:1.2;">
+          <span class="spa-rec-field-label">玩家昵称</span>
+          <input type="text" class="spa-rec-input" data-rec-field="nickname" name="nickname" maxlength="24" placeholder="起个响亮的名字" value="${escapeHtml(draftNickname)}" />
+        </label>
+        <label class="spa-rec-field" style="flex:1;">
+          <span class="spa-rec-field-label">最爱游戏（自选）</span>
+          <select class="spa-rec-input" data-rec-field="favoriteGameId" name="favoriteGameId">
+            <option value="" ${!draftFav ? 'selected' : ''}>按时长自动</option>
+            ${favOptions}
+          </select>
+        </label>
+      </div>
       <div class="spa-rec-field">
-        <span class="spa-rec-field-label">卡带徽章头像</span>
-        <div class="spa-rec-avatar-grid">${avatarButtons}</div>
+        <span class="spa-rec-field-label">头像（卡带徽章或自定义上传）</span>
+        <div class="spa-rec-avatar-grid">
+          ${avatarButtons}
+          ${customAvatarHtml}
+          <button type="button" class="spa-rec-avatar-opt spa-rec-avatar-add" data-rec-act="upload-avatar" title="从相册/本地上传自定义头像">+ 传头像</button>
+          ${draftCustomAvatar ? '<button type="button" class="spa-rec-avatar-clear" data-rec-act="clear-custom-avatar">删自定</button>' : ''}
+        </div>
       </div>
       <label class="spa-rec-field">
         <span class="spa-rec-field-label">个性签名</span>
         <input type="text" class="spa-rec-input" data-rec-field="bio" name="bio" maxlength="60" placeholder="写一句猫窝签名..." value="${escapeHtml(draftBio)}" />
       </label>
+      <label class="spa-rec-autosync-row">
+        <span>对局结束后自动同步最新战绩与时长</span>
+        <input type="checkbox" data-rec-field="autoSync" ${draftAutoSync ? 'checked' : ''} />
+      </label>
       <div class="spa-rec-upload-foot">
-        <span class="spa-muted">将同步各游戏最佳成绩与 ${sharedCount} 条已晒大胡</span>
-        <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-rec-act="submit-sync" ${syncing ? 'disabled' : ''}>${syncing ? '同步中...' : '一键同步到云端'}</button>
+        <span class="spa-muted">同步各游戏最佳与 ${sharedCount} 条已晒大胡</span>
+        <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-rec-act="submit-sync" ${syncing ? 'disabled' : ''}>${syncing ? '同步中...' : '立即上传'}</button>
       </div>
       ${syncStatusHtml}
     </div>
@@ -360,6 +433,9 @@ function formatBoardMetricValue(filterMeta, entry) {
   if (filterMeta.metric === 'streak') {
     return `${Number(val) || 0} 连胜`;
   }
+  if (filterMeta.metric === 'wins') {
+    return `${Number(val) || 0} 胜`;
+  }
   return `${Number(val) || 0} 分`;
 }
 
@@ -388,17 +464,21 @@ function renderRanksTab({ rec, uiState, boardsData, renderBadge, renderTileSvg, 
       bodyHtml = entries
         .map((entry, idx) => {
           const rank = Number(entry.rank) || idx + 1;
+          const rankTier = rank <= 3 ? ` is-r${rank}` : '';
           const isMe = entry.playerId && entry.playerId === rec.profile.playerId;
-          const avatarId = entry.avatarGameId || activeGame;
           const metricText = formatBoardMetricValue(filterMeta, entry);
-          const subText = entry.label || entry.presetName || entry.bio || '';
+          const rawSub = entry.label || entry.presetName || entry.bio || '';
+          const subText = dedupeSubText(rawSub, metricText);
           const hl = activeGame === 'mahjong' && entry.highlight ? entry.highlight : null;
           return `
             <div class="spa-rec-rank-row ${isMe ? 'is-me' : ''}" data-player-id="${escapeHtml(entry.playerId || '')}">
-              <span class="spa-rec-rank-num">${rank}</span>
-              <span class="spa-rec-rank-avatar" aria-hidden="true">${renderBadge(avatarId, { size: 28 })}</span>
+              <span class="spa-rec-rank-num${rankTier}">${rank}</span>
+              ${renderPlayerAvatarHtml(entry, { size: 30, renderBadge, escapeHtml })}
               <div class="spa-rec-rank-info">
-                <div class="spa-rec-rank-name">${escapeHtml(entry.nickname || '匿名猫友')}${isMe ? '<span class="spa-pill spa-rec-me-pill">我</span>' : ''}</div>
+                <div class="spa-rec-rank-name">
+                  <span class="spa-rec-rank-nick">${escapeHtml(entry.nickname || '匿名猫友')}</span>
+                  ${isMe ? '<span class="spa-rec-me-tag">我</span>' : ''}
+                </div>
                 ${subText ? `<div class="spa-rec-rank-sub spa-muted">${escapeHtml(subText)}</div>` : ''}
                 ${hl ? renderHighlightTilesHtml(hl, renderTileSvg, escapeHtml) : ''}
               </div>
@@ -439,8 +519,8 @@ function formatFunMetric(funKey, entry, catalogMap) {
     const sec = entry.slowestTimeSec ?? entry.timeSec ?? entry.value;
     return formatSeconds(sec, { style: 'zh' });
   }
-  const count = Number(entry.playedGamesCount ?? entry.clearedGamesCount ?? entry.value) || 0;
-  return `${count} 款`;
+  const wins = Number(entry.totalWins ?? entry.wins ?? entry.value) || 0;
+  return `${wins} 胜`;
 }
 
 function renderFunTab({ rec, uiState, boardsData, catalogMap, renderBadge, escapeHtml }) {
@@ -467,20 +547,28 @@ function renderFunTab({ rec, uiState, boardsData, catalogMap, renderBadge, escap
       bodyHtml = entries
         .map((entry, idx) => {
           const rank = Number(entry.rank) || idx + 1;
+          const rankTier = rank <= 3 ? ` is-r${rank}` : '';
           const isMe = entry.playerId && entry.playerId === rec.profile.playerId;
-          const avatarId = entry.avatarGameId || entry.gameId || 'mahjong';
           const metricText = formatFunMetric(activeFun, entry, catalogMap);
           let subText = entry.bio || '';
           if (activeFun === 'slowest' && entry.gameId) {
             const gameLabel = getGameDisplayName(entry.gameId, catalogMap);
             subText = `${gameLabel}${entry.label ? ` · ${entry.label}` : ''}`;
+          } else if (activeFun === 'playtime' && (entry.favoriteGameId || entry.favoriteGame)) {
+            subText = `最爱 ${getGameDisplayName(entry.favoriteGameId || entry.favoriteGame, catalogMap)}${entry.totalWins ? ` · ${entry.totalWins}胜` : ''}`;
+          } else if (activeFun === 'wins') {
+            const fav = entry.favoriteGameId || entry.favoriteGame;
+            subText = fav ? `最爱 ${getGameDisplayName(fav, catalogMap)}` : '';
           }
           return `
             <div class="spa-rec-rank-row ${isMe ? 'is-me' : ''}" data-player-id="${escapeHtml(entry.playerId || '')}">
-              <span class="spa-rec-rank-num">${rank}</span>
-              <span class="spa-rec-rank-avatar" aria-hidden="true">${renderBadge(avatarId, { size: 28 })}</span>
+              <span class="spa-rec-rank-num${rankTier}">${rank}</span>
+              ${renderPlayerAvatarHtml(entry, { size: 30, renderBadge, escapeHtml })}
               <div class="spa-rec-rank-info">
-                <div class="spa-rec-rank-name">${escapeHtml(entry.nickname || '匿名猫友')}${isMe ? '<span class="spa-pill spa-rec-me-pill">我</span>' : ''}</div>
+                <div class="spa-rec-rank-name">
+                  <span class="spa-rec-rank-nick">${escapeHtml(entry.nickname || '匿名猫友')}</span>
+                  ${isMe ? '<span class="spa-rec-me-tag">我</span>' : ''}
+                </div>
                 ${subText ? `<div class="spa-rec-rank-sub spa-muted">${escapeHtml(subText)}</div>` : ''}
               </div>
               <strong class="spa-rec-rank-val">${escapeHtml(metricText)}</strong>
@@ -561,11 +649,11 @@ function renderPlayersTab({ rec, uiState, boardsData, catalogMap, renderBadge, r
       return `
         <div class="spa-rec-player-card ${isExpanded ? 'is-expanded' : ''}" data-player-id="${escapeHtml(pid)}">
           <button type="button" class="spa-rec-player-summary" data-rec-act="toggle-player" data-player-id="${escapeHtml(pid)}" aria-expanded="${isExpanded ? 'true' : 'false'}">
-            <span class="spa-rec-player-avatar" aria-hidden="true">${renderBadge(p.avatarGameId || 'mahjong', { size: 36 })}</span>
+            ${renderPlayerAvatarHtml(p, { size: 36, renderBadge, escapeHtml })}
             <div class="spa-rec-player-meta">
               <div class="spa-rec-player-name">
                 <strong>${escapeHtml(p.nickname || '匿名猫友')}</strong>
-                ${isMe ? '<span class="spa-pill spa-rec-me-pill">我</span>' : ''}
+                ${isMe ? '<span class="spa-rec-me-tag">我</span>' : ''}
               </div>
               ${p.bio ? `<div class="spa-rec-player-bio spa-muted">${escapeHtml(p.bio)}</div>` : ''}
               <div class="spa-rec-player-stats spa-muted">
