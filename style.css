@@ -317,7 +317,9 @@
 .spa-shell[data-game="minesweeper"],
 .spa-shell[data-game="sudoku"],
 .spa-shell[data-game="watersort"],
-.spa-shell[data-game="snake"] {
+.spa-shell[data-game="snake"],
+.spa-shell[data-game="texasholdem"],
+.spa-shell[data-game="blackjack"] {
   height: auto;
 }
 
@@ -329,7 +331,9 @@
 .spa-shell[data-game="minesweeper"].spa-shell-drawer-open,
 .spa-shell[data-game="sudoku"].spa-shell-drawer-open,
 .spa-shell[data-game="watersort"].spa-shell-drawer-open,
-.spa-shell[data-game="snake"].spa-shell-drawer-open {
+.spa-shell[data-game="snake"].spa-shell-drawer-open,
+.spa-shell[data-game="texasholdem"].spa-shell-drawer-open,
+.spa-shell[data-game="blackjack"].spa-shell-drawer-open {
   height: 100%;
 }
 
@@ -338,7 +342,9 @@
 .spa-shell[data-game="minesweeper"]:has(.spa-drawer:not([hidden])),
 .spa-shell[data-game="sudoku"]:has(.spa-drawer:not([hidden])),
 .spa-shell[data-game="watersort"]:has(.spa-drawer:not([hidden])),
-.spa-shell[data-game="snake"]:has(.spa-drawer:not([hidden])) {
+.spa-shell[data-game="snake"]:has(.spa-drawer:not([hidden])),
+.spa-shell[data-game="texasholdem"]:has(.spa-drawer:not([hidden])),
+.spa-shell[data-game="blackjack"]:has(.spa-drawer:not([hidden])) {
   height: 100%;
 }
 

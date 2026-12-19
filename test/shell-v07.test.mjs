@@ -1178,6 +1178,10 @@ test('v0.7 scrollbars: plugin scrolling never inherits the host purple', () => {
     /\.spa-root,\s*\n\.spa-root \*\s*\{[^}]*scrollbar-width:\s*thin;[^}]*scrollbar-color:\s*var\(--spa-border\) var\(--spa-bg\);/,
     'every CatCart scroller declares a thin themed scrollbar',
   );
+  for (const gameId of ['texasholdem', 'blackjack']) {
+    assert.match(css, new RegExp(`\\.spa-shell\\[data-game="${gameId}"\\][^{]*\\{\\s*height:\\s*auto;`), `${gameId} shrink-wraps tightly around its content`);
+    assert.match(css, new RegExp(`\\.spa-shell\\[data-game="${gameId}"\\]\\.spa-shell-drawer-open[^{]*\\{\\s*height:\\s*100%;`), `${gameId} expands for settings drawer`);
+  }
   assert.match(
     css,
     /\.spa-root::-webkit-scrollbar,\s*\n\.spa-root \*::-webkit-scrollbar\s*\{[^}]*width:\s*8px;[^}]*height:\s*8px;/,
