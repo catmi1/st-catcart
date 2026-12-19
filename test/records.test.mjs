@@ -532,6 +532,33 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
   });
   assert.ok(!htmlWithHidden.includes('dice-probe') && !htmlWithHidden.includes('骰子验机'), 'hidden games like dice-probe never appear in records hall');
 
+  // Expanded player detail handles sparse server game entries (undefined bestTimeSec/bestScore) cleanly
+  const htmlSparsePlayer = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: true,
+    noticeDismissed: true,
+    uiState: { tab: 'players', expandedPlayerId: 'cc_sparse' },
+    boardsData: {
+      players: [{
+        playerId: 'cc_sparse',
+        nickname: '测试猫',
+        avatarGameId: 'mahjong',
+        games: {
+          freecell: { playMs: 0, wins: 11, played: 40 },
+          mahjong: { playMs: 0, wins: 43, played: 106 },
+          texasholdem: { playMs: 50000, wins: 0, played: 1 },
+        },
+      }],
+    },
+    catalog: TEST_CATALOG,
+    renderBadge: renderGameBadgeSvg,
+    renderTileSvg,
+    iconSvg,
+  });
+  assert.ok(htmlSparsePlayer.includes('11 胜'), 'freecell shows wins instead of 最快 --');
+  assert.ok(htmlSparsePlayer.includes('43 胜'), 'mahjong shows wins instead of 最高 0 分');
+  assert.ok(!htmlSparsePlayer.includes('最快 --') && !htmlSparsePlayer.includes('最高 0 筹码'), 'no broken undefined fallbacks');
+
   // Lobby footer: enabled vs disabled
   const footerOn = renderLobbyRecordsFooter({ records: rec, leaderboardEnabled: true, iconSvg });
   assert.match(footerOn, /data-shell-act="open-records"/);

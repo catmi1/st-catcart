@@ -123,32 +123,45 @@ function formatDateLabel(ts) {
   }
 }
 
+function hasNum(v) {
+  return v !== null && v !== undefined && Number.isFinite(Number(v));
+}
+
 function formatGameBestSummary(gameId, entry) {
   if (!entry) return '暂无纪录';
   if (gameId === 'watersort') {
-    if (entry.bestLevel !== null) return `最高第 ${entry.bestLevel} 关`;
+    if (hasNum(entry.bestLevel) && Number(entry.bestLevel) > 0) return `最高第 ${Number(entry.bestLevel)} 关`;
   }
   if (gameId === 'blackjack') {
-    if (entry.bestStreak !== null) return `最长 ${entry.bestStreak} 连胜`;
+    if (hasNum(entry.bestStreak) && Number(entry.bestStreak) > 0) return `最长 ${Number(entry.bestStreak)} 连胜`;
   }
   if (gameId === 'texasholdem') {
-    if (entry.bestScore !== null) return `最高 ${entry.bestScore} 筹码`;
+    if (hasNum(entry.bestScore) && Number(entry.bestScore) > 0) return `最高 ${Number(entry.bestScore)} 筹码`;
   }
-  if (gameId === 'minesweeper' || gameId === 'sudoku' || gameId === 'freecell' || gameId === 'spider') {
-    if (entry.bestTimeSec !== null) {
-      const slowPart = entry.slowestTimeSec !== null && entry.slowestTimeSec > entry.bestTimeSec
+  if (gameId === 'freecell' || gameId === 'spider') {
+    if (hasNum(entry.wins) && Number(entry.wins) > 0) {
+      const t = hasNum(entry.bestTimeSec) ? ` · 最快 ${formatSeconds(entry.bestTimeSec)}` : '';
+      return `${Number(entry.wins)} 胜${t}`;
+    }
+    if (hasNum(entry.bestTimeSec)) return `最快 ${formatSeconds(entry.bestTimeSec)}`;
+  }
+  if (gameId === 'minesweeper' || gameId === 'sudoku') {
+    if (hasNum(entry.bestTimeSec)) {
+      const slowPart = hasNum(entry.slowestTimeSec) && Number(entry.slowestTimeSec) > Number(entry.bestTimeSec)
         ? ` · 最慢 ${formatSeconds(entry.slowestTimeSec)}`
         : '';
       return `最快 ${formatSeconds(entry.bestTimeSec)}${slowPart}`;
     }
   }
-  if (entry.bestScore !== null) return `最高 ${entry.bestScore} 分`;
-  if (entry.bestTimeSec !== null) return `最快 ${formatSeconds(entry.bestTimeSec)}`;
-  if (entry.bestLevel !== null) return `最高第 ${entry.bestLevel} 关`;
-  if (entry.bestStreak !== null) return `最长 ${entry.bestStreak} 连胜`;
+  if (hasNum(entry.bestScore) && Number(entry.bestScore) > 0) return `最高 ${Number(entry.bestScore)} 分`;
+  if (hasNum(entry.bestTimeSec)) return `最快 ${formatSeconds(entry.bestTimeSec)}`;
+  if (hasNum(entry.bestLevel) && Number(entry.bestLevel) > 0) return `最高第 ${Number(entry.bestLevel)} 关`;
+  if (hasNum(entry.bestStreak) && Number(entry.bestStreak) > 0) return `最长 ${Number(entry.bestStreak)} 连胜`;
   if (entry.bestLabel) return entry.bestLabel;
-  if (entry.wins > 0) return `${entry.wins} 胜`;
-  if (entry.played > 0 || entry.playMs > 0) return `已玩 ${entry.played || 1} 局`;
+  if (hasNum(entry.wins) && Number(entry.wins) > 0) return `${Number(entry.wins)} 胜`;
+  if ((hasNum(entry.played) && Number(entry.played) > 0) || (hasNum(entry.playMs) && Number(entry.playMs) > 0)) {
+    return `已玩 ${Number(entry.played) || 1} 局`;
+  }
   return '暂无纪录';
 }
 
@@ -587,17 +600,32 @@ function renderFunTab({ rec, uiState, boardsData, catalogMap, renderBadge, escap
   `;
 }
 
+const PLAYER_DETAIL_ORDER = Object.freeze([
+  'mahjong', '2048', 'minesweeper', 'freecell', 'sudoku',
+  'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack',
+]);
+
 function renderPlayerDetail(player, { catalogMap, renderTileSvg, escapeHtml }) {
-  const games = player.games && typeof player.games === 'object' ? Object.entries(player.games) : [];
+  const rawGames = player.games && typeof player.games === 'object' ? player.games : {};
+  const games = Object.entries(rawGames)
+    .filter(([gid]) => gid !== 'dice-probe')
+    .sort(([a], [b]) => {
+      const ia = PLAYER_DETAIL_ORDER.indexOf(a);
+      const ib = PLAYER_DETAIL_ORDER.indexOf(b);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
   const gamesHtml = games.length > 0
     ? games
-        .map(([gameId, stat]) => `
-          <div class="spa-rec-player-g-row">
-            <span>${escapeHtml(getGameDisplayName(gameId, catalogMap))}</span>
-            <span class="spa-muted">${escapeHtml(formatDuration(stat?.playMs || 0))}</span>
-            <strong>${escapeHtml(formatGameBestSummary(gameId, stat))}</strong>
-          </div>
-        `)
+        .map(([gameId, stat]) => {
+          const playText = Number(stat?.playMs) > 0 ? formatDuration(stat.playMs) : '—';
+          return `
+            <div class="spa-rec-player-g-row">
+              <span class="spa-rec-pg-name">${escapeHtml(getGameDisplayName(gameId, catalogMap))}</span>
+              <span class="spa-rec-pg-time spa-muted">${escapeHtml(playText)}</span>
+              <strong class="spa-rec-pg-best">${escapeHtml(formatGameBestSummary(gameId, stat))}</strong>
+            </div>
+          `;
+        })
         .join('')
     : '<div class="spa-muted">暂无分游戏纪录</div>';
 
