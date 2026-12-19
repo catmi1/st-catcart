@@ -321,6 +321,60 @@ export const SOUND_PRESETS = Object.freeze({
     { freq: 783.99, duration: 0.09, type: 'triangle', gain: 0.14, delay: 0.12 },
     { freq: 1046.5, duration: 0.2, type: 'triangle', gain: 0.15, delay: 0.19 },
   ],
+  // Texas Hold'em: crisp card flick, clay chip clink, knuckle check, fold swoosh, pot win/lose
+  th_deal: [
+    { freq: 520, endFreq: 310, duration: 0.04, type: 'triangle', gain: 0.08, delay: 0 },
+    { freq: 980, endFreq: 620, duration: 0.022, type: 'sine', gain: 0.045, delay: 0.01 },
+  ],
+  th_chip: [
+    { freq: 1480, endFreq: 1120, duration: 0.032, type: 'sine', gain: 0.085, delay: 0 },
+    { freq: 1960, endFreq: 1520, duration: 0.036, type: 'triangle', gain: 0.06, delay: 0.028 },
+  ],
+  th_check: [
+    { freq: 210, endFreq: 130, duration: 0.045, type: 'triangle', gain: 0.12, delay: 0 },
+    { freq: 230, endFreq: 140, duration: 0.045, type: 'triangle', gain: 0.1, delay: 0.075 },
+  ],
+  th_fold: [
+    { freq: 380, endFreq: 190, duration: 0.08, type: 'sine', gain: 0.075, delay: 0 },
+  ],
+  th_win: [
+    { freq: 523.25, duration: 0.085, type: 'triangle', gain: 0.13, delay: 0 },
+    { freq: 659.25, duration: 0.085, type: 'triangle', gain: 0.13, delay: 0.065 },
+    { freq: 783.99, duration: 0.1, type: 'triangle', gain: 0.14, delay: 0.13 },
+    { freq: 1046.5, duration: 0.18, type: 'triangle', gain: 0.15, delay: 0.2 },
+  ],
+  th_lose: [
+    { freq: 349.23, endFreq: 293.66, duration: 0.11, type: 'sine', gain: 0.1, delay: 0 },
+    { freq: 261.63, endFreq: 196, duration: 0.16, type: 'sine', gain: 0.1, delay: 0.1 },
+  ],
+  // Blackjack: brisk shoe slide, chip stack, hit snap, bust thud, win triad, 3:2 blackjack fanfare
+  bj_deal: [
+    { freq: 480, endFreq: 290, duration: 0.04, type: 'triangle', gain: 0.08, delay: 0 },
+    { freq: 880, endFreq: 560, duration: 0.025, type: 'sine', gain: 0.045, delay: 0.012 },
+  ],
+  bj_chip: [
+    { freq: 1560, endFreq: 1200, duration: 0.03, type: 'sine', gain: 0.08, delay: 0 },
+    { freq: 2093, endFreq: 1620, duration: 0.032, type: 'triangle', gain: 0.055, delay: 0.026 },
+  ],
+  bj_hit: [
+    { freq: 620, endFreq: 420, duration: 0.038, type: 'triangle', gain: 0.09, delay: 0 },
+    { freq: 1040, endFreq: 740, duration: 0.02, type: 'sine', gain: 0.04, delay: 0.01 },
+  ],
+  bj_bust: [
+    { freq: 246.94, endFreq: 155.56, duration: 0.13, type: 'sawtooth', gain: 0.1, delay: 0 },
+    { freq: 174.61, endFreq: 110, duration: 0.18, type: 'triangle', gain: 0.11, delay: 0.09 },
+  ],
+  bj_win: [
+    { freq: 523.25, duration: 0.085, type: 'triangle', gain: 0.13, delay: 0 },
+    { freq: 659.25, duration: 0.09, type: 'triangle', gain: 0.13, delay: 0.07 },
+    { freq: 783.99, duration: 0.15, type: 'triangle', gain: 0.14, delay: 0.14 },
+  ],
+  bj_blackjack: [
+    { freq: 587.33, duration: 0.08, type: 'triangle', gain: 0.13, delay: 0 },
+    { freq: 783.99, duration: 0.085, type: 'triangle', gain: 0.14, delay: 0.06 },
+    { freq: 1046.5, duration: 0.095, type: 'triangle', gain: 0.15, delay: 0.12 },
+    { freq: 1567.98, duration: 0.22, type: 'sine', gain: 0.14, delay: 0.185 },
+  ],
   action: [
     { freq: 440, endFreq: 660, duration: 0.09, type: 'triangle', gain: 0.14, delay: 0 },
   ],

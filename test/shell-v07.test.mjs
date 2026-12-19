@@ -926,7 +926,7 @@ test('v0.7 drag edge auto-scroll: CAT-09 reaches CAT-01 and every scroll timer i
   }
 });
 
-const READY_IDS_V07 = [
+const READY_IDS_V08 = [
   'mahjong',
   '2048',
   'minesweeper',
@@ -936,14 +936,16 @@ const READY_IDS_V07 = [
   'tetris',
   'watersort',
   'snake',
+  'texasholdem',
+  'blackjack',
 ];
 
-test('v0.7 catalog: nine ready cartridges load in order with stylesheets and declarative badge colours', async () => {
+test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and declarative badge colours', async () => {
   const baseUrl = new URL('../', import.meta.url);
-  const { GAME_CATALOG, getGameEntry } = await loadGameCatalog(baseUrl, '?v=070');
+  const { GAME_CATALOG, getGameEntry } = await loadGameCatalog(baseUrl, '?v=080');
 
   const ready = GAME_CATALOG.filter((entry) => entry.status === 'ready' && !entry.hidden);
-  assert.deepEqual(ready.map((entry) => entry.id), READY_IDS_V07, 'five new cartridges follow freecell in lobby order');
+  assert.deepEqual(ready.map((entry) => entry.id), READY_IDS_V08, 'all eleven ready cartridges load in lobby order');
   assert.deepEqual(
     GAME_CATALOG.filter((entry) => entry.status === 'planned').map((entry) => entry.id),
     ['monopoly', 'bubble', 'breakout'],
@@ -961,6 +963,8 @@ test('v0.7 catalog: nine ready cartridges load in order with stylesheets and dec
     './games/tetris/styles/tetris.css',
     './games/watersort/styles/watersort.css',
     './games/snake/styles/snake.css',
+    './games/texasholdem/styles/texasholdem.css',
+    './games/blackjack/styles/blackjack.css',
   ];
   assert.deepEqual(ready.map((entry) => entry.stylesheet), stylesheets);
 
@@ -970,8 +974,10 @@ test('v0.7 catalog: nine ready cartridges load in order with stylesheets and dec
     tetris: ['#342f54', '#1a172e'],
     watersort: ['#24474f', '#12272c'],
     snake: ['#344733', '#1a261a'],
+    texasholdem: ['#1d4034', '#0e221b'],
+    blackjack: ['#4c2128', '#280e13'],
   };
-  for (const id of READY_IDS_V07) {
+  for (const id of READY_IDS_V08) {
     const entry = getGameEntry(id);
     assert.ok(entry?.module, `${id} module must load independently`);
     assert.equal(typeof entry.name, 'string');
@@ -991,38 +997,21 @@ test('v0.7 catalog: nine ready cartridges load in order with stylesheets and dec
     renderBadge,
     icon,
   });
-  assert.equal((html.match(/class="spa-cart-code">CAT-0[1-9]<\/span>/g) || []).length, 9, 'CAT-01..CAT-09 cover all ready cartridges');
-  assert.equal(html.includes('CAT-010'), false, 'nine cartridges never produce CAT-010');
+  assert.equal((html.match(/class="spa-cart-code">CAT-\d{2}<\/span>/g) || []).length, 11, 'CAT-01..CAT-11 cover all ready cartridges');
+  assert.match(html, /class="spa-cart-code">CAT-10<\/span>/, 'the tenth cartridge uses CAT-10');
+  assert.match(html, /class="spa-cart-code">CAT-11<\/span>/, 'the eleventh cartridge uses CAT-11');
+  assert.equal(html.includes('CAT-010'), false, 'two-digit codes never grow a third digit');
   for (const [id, [bg, border]] of Object.entries(badgePalettes)) {
     assert.ok(html.includes(`data-game-badge="${id}"`), `${id} renders through the lobby`);
     assert.ok(html.includes(`--spa-badge-bg: ${bg};`), `${id} badge background is declarative`);
     assert.ok(html.includes(`--spa-badge-border: ${border};`), `${id} badge border is declarative`);
   }
-
-  const tenth = {
-    id: 'tenth-game',
-    name: '第十款',
-    subtitle: 'two-digit code',
-    status: 'ready',
-    module: {},
-    badgeBg: '#123456',
-    badgeBorder: '#654321',
-  };
-  const htmlTen = renderLobbyMarkup({
-    readyGames: [...ready, tenth],
-    gameOrder: [],
-    hasSave: () => false,
-    renderBadge,
-    icon,
-  });
-  assert.match(htmlTen, /class="spa-cart-code">CAT-10<\/span>/, 'the tenth cartridge uses CAT-10');
-  assert.equal(htmlTen.includes('CAT-010'), false, 'two-digit codes never grow a third digit');
 });
 
-test('v0.7 badges: nine unified enamel cartridges keep bespoke zero-emoji 40x40 artwork', () => {
+test('v0.8 badges: eleven unified enamel cartridges keep bespoke zero-emoji 40x40 artwork', () => {
   const emojiRe = /\p{Extended_Pictographic}/u;
 
-  for (const id of READY_IDS_V07) {
+  for (const id of READY_IDS_V08) {
     assert.ok(GAME_BADGE_IDS.includes(id), `${id} must expose a bespoke lobby badge`);
     const svg = renderGameBadgeSvg(id, { size: 42 });
     assert.match(svg, /^<svg /);
@@ -1043,6 +1032,8 @@ test('v0.7 badges: nine unified enamel cartridges keep bespoke zero-emoji 40x40 
     tetris: ['#f5eedc', '#c93247', '#324e6e', '#d99f32'],
     watersort: ['#f5eedc', '#a8743e', '#ebd08c', '#c93247'],
     snake: ['#d2d7bc', '#1e2618', '#c93247', '#f7b7c0'],
+    texasholdem: ['#f8f4ea', '#b8293d', '#ebd08c', '>A</text>'],
+    blackjack: ['#f8f4ea', '#ebd08c', '>21</text>', '>K</text>'],
   };
   for (const [id, fragments] of Object.entries(expected)) {
     const svg = renderGameBadgeSvg(id);
@@ -1073,6 +1064,8 @@ test('v0.7 lobby chrome: nine enamel badge plates and a champagne-gold resume pi
     tetris: ['#342f54', '#1a172e'],
     watersort: ['#24474f', '#12272c'],
     snake: ['#344733', '#1a261a'],
+    texasholdem: ['#1d4034', '#0e221b'],
+    blackjack: ['#4c2128', '#280e13'],
   };
   for (const [id, [bg, border]] of Object.entries(palettes)) {
     const blockRe = new RegExp(
@@ -1123,6 +1116,8 @@ test('v0.7 lobby names: mahjong keeps its catalogue name and all nine titles sta
     tetris: '俄罗斯方块',
     watersort: '倒水瓶',
     snake: '贪吃蛇',
+    texasholdem: '德州扑克',
+    blackjack: '21点',
   };
   for (const [id, name] of Object.entries(names)) {
     assert.equal(getGameEntry(id).name, name, `${id} keeps its catalogue title`);
@@ -1137,12 +1132,14 @@ test('v0.7 sound: every Sudoku/Spider/Tetris/Water Sort/Snake cue has a preset',
     'tt_tspin', 'tt_gameover', 'tt_hold',
     'ws_pour', 'ws_complete', 'ws_win', 'ws_invalid', 'ws_undo', 'ws_select',
     'sn_turn', 'sn_eat', 'sn_bonus', 'sn_gameover', 'sn_win',
+    'th_deal', 'th_chip', 'th_check', 'th_fold', 'th_win', 'th_lose',
+    'bj_deal', 'bj_chip', 'bj_hit', 'bj_bust', 'bj_win', 'bj_blackjack',
   ];
 
   const cues = new Set();
-  for (const game of ['sudoku', 'spider', 'tetris', 'watersort', 'snake']) {
+  for (const game of ['sudoku', 'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack']) {
     const src = fs.readFileSync(new URL(`../games/${game}/index.js`, import.meta.url), 'utf8');
-    for (const match of src.matchAll(/'(sd|sp|tt|ws|sn)_[a-z0-9_]+'/g)) {
+    for (const match of src.matchAll(/'(sd|sp|tt|ws|sn|th|bj)_[a-z0-9_]+'/g)) {
       cues.add(match[0].slice(1, -1));
     }
   }

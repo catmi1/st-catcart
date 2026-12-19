@@ -838,6 +838,24 @@
   border-color: var(--spa-badge-border, #1a261a);
 }
 
+.spa-game-card[data-game-badge="texasholdem"] .spa-game-icon {
+  --spa-badge-bg: #1d4034;
+  --spa-badge-border: #0e221b;
+  background: #1d4034;
+  background: var(--spa-badge-bg, #1d4034);
+  border-color: #0e221b;
+  border-color: var(--spa-badge-border, #0e221b);
+}
+
+.spa-game-card[data-game-badge="blackjack"] .spa-game-icon {
+  --spa-badge-bg: #4c2128;
+  --spa-badge-border: #280e13;
+  background: #4c2128;
+  background: var(--spa-badge-bg, #4c2128);
+  border-color: #280e13;
+  border-color: var(--spa-badge-border, #280e13);
+}
+
 .spa-game-meta {
   position: relative;
   z-index: 1;

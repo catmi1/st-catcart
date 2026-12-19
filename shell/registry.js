@@ -125,6 +125,8 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
     tetrisGame,
     watersortGame,
     snakeGame,
+    texasholdemGame,
+    blackjackGame,
     diceProbeGame,
   ] = await Promise.all([
     safeLoadModule(baseUrl, './games/mahjong/index.js', 'mahjongGame', suffix),
@@ -136,6 +138,8 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
     safeLoadModule(baseUrl, './games/tetris/index.js', 'tetrisGame', suffix),
     safeLoadModule(baseUrl, './games/watersort/index.js', 'watersortGame', suffix),
     safeLoadModule(baseUrl, './games/snake/index.js', 'snakeGame', suffix),
+    safeLoadModule(baseUrl, './games/texasholdem/index.js', 'texasholdemGame', suffix),
+    safeLoadModule(baseUrl, './games/blackjack/index.js', 'blackjackGame', suffix),
     safeLoadModule(baseUrl, './games/dice-probe/index.js', 'diceProbeGame', suffix),
   ]);
 
@@ -244,6 +248,32 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       badgeBg: '#344733',
       badgeBorder: '#1a261a',
       module: snakeGame || null,
+    },
+    {
+      id: 'texasholdem',
+      name: texasholdemGame?.name || '德州扑克',
+      icon: texasholdemGame?.icon || '♠️',
+      subtitle:
+        texasholdemGame?.subtitle || '4人标准桌 · 实时新手参谋 · 零基础图文教程',
+      status: texasholdemGame ? 'ready' : 'planned',
+      phase: 'Phase 10',
+      stylesheet: './games/texasholdem/styles/texasholdem.css',
+      badgeBg: '#1d4034',
+      badgeBorder: '#0e221b',
+      module: texasholdemGame || null,
+    },
+    {
+      id: 'blackjack',
+      name: blackjackGame?.name || '21点',
+      icon: blackjackGame?.icon || '🂡',
+      subtitle:
+        blackjackGame?.subtitle || '经典3:2赔付 · 实时策略参谋 · 零基础图文教程',
+      status: blackjackGame ? 'ready' : 'planned',
+      phase: 'Phase 11',
+      stylesheet: './games/blackjack/styles/blackjack.css',
+      badgeBg: '#4c2128',
+      badgeBorder: '#280e13',
+      module: blackjackGame || null,
     },
     {
       id: 'monopoly',

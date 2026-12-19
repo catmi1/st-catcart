@@ -1,0 +1,602 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  BIG_BLIND,
+  SMALL_BLIND,
+  STARTING_CHIPS,
+  makeCard,
+  evaluateBestHand,
+  compareHands,
+  createInitialTexasholdemState,
+  dispatchTexasholdemCommand,
+  isValidTexasholdemState,
+  getLegalActions,
+  getBeginnerAdvice,
+  createRedactedView,
+} from '../games/texasholdem/engine.js';
+import { chooseAiAction } from '../games/texasholdem/ai.js';
+import { texasholdemGame } from '../games/texasholdem/index.js';
+import { createLiteDom } from './dom-lite.mjs';
+
+const S = 0; // ♠
+const H = 1; // ♥
+const C = 2; // ♣
+const D = 3; // ♦
+
+function sumChips(state) {
+  return state.pot + state.players.reduce((acc, p) => acc + p.chips, 0);
+}
+
+function createFakeDomEnv({ saved = null, prefs = {}, drawerOpen = false } = {}) {
+  const dom = createLiteDom({ drawerOpen });
+  const scheduled = new Map();
+  let nextTimerId = 1;
+  const writes = [];
+  const backups = [];
+  const toasts = [];
+  const sounds = [];
+  let prefState = { ...prefs };
+
+  const ctx = {
+    container: dom.container,
+    storage: {
+      getGameData(key) {
+        return key === 'texasholdem' ? saved : null;
+      },
+      setGameData(key, value, opts) {
+        if (key === 'texasholdem') {
+          saved = JSON.parse(JSON.stringify(value));
+          writes.push({ value: saved, opts });
+        }
+      },
+      backupCrashSnapshot(tag) {
+        backups.push(tag);
+        return true;
+      },
+      updatePrefs(patch) {
+        prefState = { ...prefState, ...patch };
+      },
+    },
+    scheduler: {
+      schedule(fn, delay, tag) {
+        const id = nextTimerId;
+        nextTimerId += 1;
+        scheduled.set(id, { fn, delay, tag });
+        return id;
+      },
+      cancel(id) {
+        scheduled.delete(id);
+      },
+    },
+    sound: {
+      play(cue) {
+        sounds.push(cue);
+      },
+    },
+    toast(msg, kind) {
+      toasts.push({ msg, kind });
+    },
+    getPrefs() {
+      return { ...prefState };
+    },
+    setHeaderTitle() {},
+  };
+
+  return {
+    dom,
+    ctx,
+    scheduled,
+    writes,
+    backups,
+    toasts,
+    sounds,
+    getSaved: () => saved,
+    getPrefs: () => prefState,
+    runNextTimer() {
+      const first = scheduled.entries().next();
+      if (first.done) return false;
+      const [id, entry] = first.value;
+      scheduled.delete(id);
+      entry.fn();
+      return true;
+    },
+    restore() {
+      dom.restore();
+    },
+  };
+}
+
+test('evaluateBestHand accurately classifies all 10 hand categories and wheel straight', () => {
+  const royal = evaluateBestHand([
+    makeCard(S, 14), makeCard(S, 13), makeCard(S, 12), makeCard(S, 11), makeCard(S, 10),
+    makeCard(H, 2), makeCard(D, 3),
+  ]);
+  assert.equal(royal.categoryId, 'royal_flush');
+  assert.equal(royal.name, '皇家同花顺');
+  assert.equal(royal.bestCards.length, 5);
+
+  const wheelSF = evaluateBestHand([
+    makeCard(H, 14), makeCard(H, 2), makeCard(H, 3), makeCard(H, 4), makeCard(H, 5),
+    makeCard(C, 13), makeCard(D, 13),
+  ]);
+  assert.equal(wheelSF.categoryId, 'straight_flush');
+  assert.equal(wheelSF.tiebreakers[0], 5);
+
+  const sixHighSF = evaluateBestHand([
+    makeCard(H, 6), makeCard(H, 2), makeCard(H, 3), makeCard(H, 4), makeCard(H, 5),
+    makeCard(C, 14), makeCard(D, 14),
+  ]);
+  assert.equal(compareHands(sixHighSF, wheelSF), 1);
+
+  const quads = evaluateBestHand([
+    makeCard(S, 9), makeCard(H, 9), makeCard(C, 9), makeCard(D, 9), makeCard(S, 14),
+    makeCard(H, 13), makeCard(C, 2),
+  ]);
+  assert.equal(quads.categoryId, 'four_of_a_kind');
+  assert.equal(quads.tiebreakers[1], 14);
+
+  const fullHouse = evaluateBestHand([
+    makeCard(S, 13), makeCard(H, 13), makeCard(C, 13), makeCard(D, 12), makeCard(S, 12),
+    makeCard(H, 12), makeCard(C, 4),
+  ]);
+  assert.equal(fullHouse.categoryId, 'full_house');
+  assert.deepEqual(fullHouse.tiebreakers.slice(0, 2), [13, 12]);
+
+  const flush = evaluateBestHand([
+    makeCard(C, 14), makeCard(C, 11), makeCard(C, 9), makeCard(C, 5), makeCard(C, 2),
+    makeCard(S, 13), makeCard(D, 13),
+  ]);
+  assert.equal(flush.categoryId, 'flush');
+
+  const wheelStraight = evaluateBestHand([
+    makeCard(S, 14), makeCard(H, 2), makeCard(C, 3), makeCard(D, 4), makeCard(S, 5),
+    makeCard(H, 9), makeCard(C, 11),
+  ]);
+  assert.equal(wheelStraight.categoryId, 'straight');
+  assert.equal(wheelStraight.name, '顺子 (5高)');
+
+  const trips = evaluateBestHand([
+    makeCard(S, 12), makeCard(H, 12), makeCard(C, 12), makeCard(D, 14), makeCard(S, 9),
+    makeCard(H, 4), makeCard(D, 2),
+  ]);
+  assert.equal(trips.categoryId, 'three_of_a_kind');
+
+  const twoPair = evaluateBestHand([
+    makeCard(S, 13), makeCard(H, 13), makeCard(C, 9), makeCard(D, 9), makeCard(S, 14),
+    makeCard(H, 5), makeCard(D, 2),
+  ]);
+  assert.equal(twoPair.categoryId, 'two_pair');
+  assert.equal(twoPair.name, '两对 (K·9)');
+
+  const onePair = evaluateBestHand([
+    makeCard(S, 11), makeCard(H, 11), makeCard(C, 14), makeCard(D, 8), makeCard(S, 4),
+    makeCard(H, 3), makeCard(D, 2),
+  ]);
+  assert.equal(onePair.categoryId, 'one_pair');
+
+  const highCard = evaluateBestHand([
+    makeCard(S, 14), makeCard(H, 12), makeCard(C, 9), makeCard(D, 7), makeCard(S, 5),
+    makeCard(H, 3), makeCard(D, 2),
+  ]);
+  assert.equal(highCard.categoryId, 'high_card');
+
+  const order = [royal, sixHighSF, wheelSF, quads, fullHouse, flush, wheelStraight, trips, twoPair, onePair, highCard];
+  for (let i = 0; i < order.length - 1; i += 1) {
+    assert.equal(compareHands(order[i], order[i + 1]), 1);
+    assert.equal(compareHands(order[i + 1], order[i]), -1);
+  }
+});
+
+test('compareHands breaks ties via kickers and returns 0 on exact board/suit tie', () => {
+  const pairAceKicker = evaluateBestHand([
+    makeCard(S, 10), makeCard(H, 10), makeCard(C, 14), makeCard(D, 7), makeCard(S, 4),
+  ]);
+  const pairQueenKicker = evaluateBestHand([
+    makeCard(C, 10), makeCard(D, 10), makeCard(H, 13), makeCard(S, 7), makeCard(H, 4),
+  ]);
+  assert.equal(compareHands(pairAceKicker, pairQueenKicker), 1);
+
+  const board = [makeCard(S, 14), makeCard(H, 13), makeCard(C, 12), makeCard(D, 11), makeCard(S, 10)];
+  const p1 = evaluateBestHand([makeCard(H, 2), makeCard(C, 3), ...board]);
+  const p2 = evaluateBestHand([makeCard(D, 4), makeCard(S, 5), ...board]);
+  assert.equal(compareHands(p1, p2), 0);
+});
+
+test('deterministic seeded PRNG and blind/dealer rotation in standard and headsup modes', () => {
+  const s1 = createInitialTexasholdemState({ seed: 98765, mode: 'standard' });
+  const s2 = createInitialTexasholdemState({ seed: 98765, mode: 'standard' });
+  assert.deepEqual(s1, s2);
+  assert.equal(s1.dealer, 0);
+  assert.equal(s1.sbSeat, 1);
+  assert.equal(s1.bbSeat, 2);
+  assert.equal(s1.currentTurn, 3);
+  assert.equal(s1.pot, SMALL_BLIND + BIG_BLIND);
+  assert.equal(sumChips(s1), STARTING_CHIPS * 4);
+
+  // Heads-up: dealer is SB, acts first preflop, BB acts first postflop
+  let hu = createInitialTexasholdemState({ seed: 112233, mode: 'headsup' });
+  assert.equal(hu.players.length, 2);
+  assert.equal(hu.dealer, 0);
+  assert.equal(hu.sbSeat, 0);
+  assert.equal(hu.bbSeat, 1);
+  assert.equal(hu.currentTurn, 0, 'heads-up dealer/SB acts first preflop');
+
+  // SB calls 10 -> BB checks -> Flop: BB (seat 1) must act first
+  hu = dispatchTexasholdemCommand(hu, { type: 'ACTION', seat: 0, action: 'call' }).state;
+  assert.equal(hu.currentTurn, 1);
+  hu = dispatchTexasholdemCommand(hu, { type: 'ACTION', seat: 1, action: 'check' }).state;
+  assert.equal(hu.phase, 'flop');
+  assert.equal(hu.communityCards.length, 3);
+  assert.equal(hu.currentTurn, 1, 'heads-up BB acts first postflop');
+});
+
+test('min-raise validation, fold-win without showdown, and dealer rotation on NEXT_HAND', () => {
+  let state = createInitialTexasholdemState({ seed: 4242, mode: 'standard' });
+  // UTG (seat 3) attempts invalid below-min raise
+  const invalid = dispatchTexasholdemCommand(state, {
+    type: 'ACTION',
+    seat: 3,
+    action: 'raise',
+    amount: 25,
+  });
+  assert.equal(invalid.events[0].type, 'INVALID_AMOUNT');
+  assert.equal(invalid.state.currentTurn, 3);
+
+  // UTG raises to 60, seats 0, 1, 2 fold -> UTG wins without showdown
+  state = dispatchTexasholdemCommand(state, { type: 'ACTION', seat: 3, action: 'raise', amount: 60 }).state;
+  state = dispatchTexasholdemCommand(state, { type: 'ACTION', seat: 0, action: 'fold' }).state;
+  state = dispatchTexasholdemCommand(state, { type: 'ACTION', seat: 1, action: 'fold' }).state;
+  const res = dispatchTexasholdemCommand(state, { type: 'ACTION', seat: 2, action: 'fold' });
+  state = res.state;
+
+  assert.equal(state.phase, 'hand_over');
+  assert.equal(state.showdown.winByFold, true);
+  assert.deepEqual(state.showdown.winners, [3]);
+  assert.equal(state.players[3].chips, 1000 + 10 + 20);
+  assert.equal(sumChips(state), 4000);
+
+  // Next hand rotates dealer from 0 -> 1
+  state = dispatchTexasholdemCommand(state, { type: 'NEXT_HAND' }).state;
+  assert.equal(state.handNo, 2);
+  assert.equal(state.dealer, 1);
+  assert.equal(state.sbSeat, 2);
+  assert.equal(state.bbSeat, 3);
+  assert.equal(state.currentTurn, 0);
+});
+
+test('multi-side-pot settlement and clockwise odd-chip tie split', () => {
+  // Construct a deterministic state with unequal stacks & known cards:
+  // Dealer=0, seat 1 all-in 100 (best hand: pair of A), seat 2 all-in 300 (pair of K),
+  // seat 3 calls 300 (pair of Q), seat 0 folds after posting 20.
+  let state = createInitialTexasholdemState({ seed: 777, mode: 'standard' });
+  state.dealer = 0;
+  state.communityCards = [
+    makeCard(S, 14), makeCard(H, 13), makeCard(C, 12), makeCard(D, 7), makeCard(S, 2),
+  ];
+  state.players[0].chips = 980;
+  state.players[0].handBet = 20;
+  state.players[0].folded = true;
+  state.players[0].holeCards = [makeCard(H, 3), makeCard(C, 4)];
+
+  state.players[1].chips = 0;
+  state.players[1].handBet = 100;
+  state.players[1].allIn = true;
+  state.players[1].holeCards = [makeCard(D, 14), makeCard(C, 5)]; // Pair of A
+
+  state.players[2].chips = 0;
+  state.players[2].handBet = 300;
+  state.players[2].allIn = true;
+  state.players[2].holeCards = [makeCard(D, 13), makeCard(C, 6)]; // Pair of K
+
+  state.players[3].chips = 700;
+  state.players[3].handBet = 300;
+  state.players[3].streetBet = 300;
+  state.players[3].actedThisStreet = true;
+  state.players[3].holeCards = [makeCard(D, 12), makeCard(C, 8)]; // Pair of Q
+
+  state.pot = 720;
+  state.phase = 'river';
+  state.currentBet = 300;
+  state.currentTurn = 3;
+
+  // Trigger river close via a quick check-down scenario: set seat 3 chips 700, seat 2 has 10 left to call
+  // Easier: start from river with seat 2 and seat 3 able to check, seat 1 already all-in 100
+  state.players[2].chips = 10;
+  state.players[2].handBet = 290;
+  state.players[2].streetBet = 290;
+  state.players[2].allIn = false;
+  state.players[2].actedThisStreet = false;
+  state.players[3].chips = 700;
+  state.players[3].handBet = 300;
+  state.players[3].streetBet = 300;
+  state.players[3].actedThisStreet = true;
+  state.pot = 710; // 20 + 100 + 290 + 300
+  state.currentTurn = 2;
+
+  // Seat 2 calls 10 (all-in for 300) -> closes river & runs showdown
+  const res = dispatchTexasholdemCommand(state, { type: 'ACTION', seat: 2, action: 'call' });
+  const end = res.state;
+  assert.equal(end.phase, 'hand_over');
+  // Main pot = 20 + 100*3 = 320 -> won by seat 1 (Pair of A)
+  // Side pot 1 = 200*2 = 400 -> won by seat 2 (Pair of K)
+  assert.equal(end.showdown.pots.length, 2);
+  assert.equal(end.showdown.pots[0].amount, 320);
+  assert.deepEqual(end.showdown.pots[0].winners, [1]);
+  assert.equal(end.showdown.pots[1].amount, 400);
+  assert.deepEqual(end.showdown.pots[1].winners, [2]);
+  assert.equal(end.players[1].chips, 320);
+  assert.equal(end.players[2].chips, 400);
+  assert.equal(sumChips(end), 2400);
+
+  // Uncalled excess bet is returned cleanly to the lone highest bettor
+  let excessState = createInitialTexasholdemState({ seed: 778, mode: 'headsup' });
+  excessState.phase = 'river';
+  excessState.communityCards = [
+    makeCard(S, 14), makeCard(H, 13), makeCard(C, 12), makeCard(D, 7), makeCard(S, 2),
+  ];
+  excessState.players[0].chips = 200;
+  excessState.players[0].handBet = 800;
+  excessState.players[0].streetBet = 0;
+  excessState.players[0].actedThisStreet = false;
+  excessState.players[0].holeCards = [makeCard(D, 14), makeCard(C, 5)];
+  excessState.players[1].chips = 700;
+  excessState.players[1].handBet = 300;
+  excessState.players[1].streetBet = 0;
+  excessState.players[1].actedThisStreet = false;
+  excessState.players[1].holeCards = [makeCard(D, 13), makeCard(C, 6)];
+  excessState.pot = 1100;
+  excessState.currentBet = 0;
+  excessState.currentTurn = 0;
+  excessState = dispatchTexasholdemCommand(excessState, { type: 'ACTION', seat: 0, action: 'allin' }).state;
+  excessState = dispatchTexasholdemCommand(excessState, { type: 'ACTION', seat: 1, action: 'call' }).state;
+  assert.equal(excessState.phase, 'hand_over');
+  assert.equal(sumChips(excessState), 2000);
+  assert.equal(excessState.showdown.pots.length, 1);
+  assert.equal(excessState.showdown.pots[0].amount, 1000);
+  assert.equal(excessState.players[0].chips, 1500);
+  assert.equal(excessState.players[1].chips, 500);
+
+  // Odd-chip split test: dealer=0, winners=[2, 3], pot=101 -> seat 2 (closer clockwise left of dealer 0) gets 51, seat 3 gets 50
+  let odd = createInitialTexasholdemState({ seed: 888, mode: 'standard' });
+  odd.dealer = 0;
+  odd.phase = 'river';
+  odd.communityCards = [
+    makeCard(S, 14), makeCard(H, 13), makeCard(C, 12), makeCard(D, 11), makeCard(S, 10),
+  ]; // Broadway straight on board
+  odd.players[0].chips = 999;
+  odd.players[0].handBet = 1;
+  odd.players[0].folded = true;
+  odd.players[1].chips = 1000;
+  odd.players[1].handBet = 0;
+  odd.players[1].folded = true;
+  odd.players[2].chips = 950;
+  odd.players[2].handBet = 50;
+  odd.players[2].streetBet = 0;
+  odd.players[2].actedThisStreet = false;
+  odd.players[2].holeCards = [makeCard(H, 2), makeCard(C, 3)];
+  odd.players[3].chips = 950;
+  odd.players[3].handBet = 50;
+  odd.players[3].streetBet = 0;
+  odd.players[3].actedThisStreet = false;
+  odd.players[3].holeCards = [makeCard(D, 4), makeCard(S, 5)];
+  odd.pot = 101;
+  odd.currentBet = 0;
+  odd.currentTurn = 2;
+
+  odd = dispatchTexasholdemCommand(odd, { type: 'ACTION', seat: 2, action: 'check' }).state;
+  odd = dispatchTexasholdemCommand(odd, { type: 'ACTION', seat: 3, action: 'check' }).state;
+  assert.equal(odd.phase, 'hand_over');
+  assert.equal(odd.players[2].chips, 950 + 51);
+  assert.equal(odd.players[3].chips, 950 + 50);
+  assert.equal(sumChips(odd), 4000);
+});
+
+test('rebuy on player bust and NEW_TABLE on table championship', () => {
+  let state = createInitialTexasholdemState({ seed: 555, mode: 'headsup' });
+  state.players[0].chips = 0;
+  state.players[0].eliminated = true;
+  state.players[1].chips = 2000;
+  state.phase = 'hand_over';
+  state.playerBusted = true;
+  state.showdown = { winByFold: true, winners: [1], pots: [], revealedSeats: [], evaluations: {}, deltas: [-1000, 1000], totalPot: 2000 };
+
+  const rebought = dispatchTexasholdemCommand(state, { type: 'REBUY' }).state;
+  assert.equal(rebought.playerBusted, false);
+  assert.equal(rebought.players[0].chips + rebought.players[0].handBet, 1000);
+  assert.equal(rebought.stats.rebuys, 1);
+  assert.equal(rebought.phase, 'preflop');
+
+  // Championship reset
+  let champ = createInitialTexasholdemState({ seed: 556, mode: 'headsup' });
+  champ.players[0].chips = 2000;
+  champ.players[1].chips = 0;
+  champ.players[1].eliminated = true;
+  champ.phase = 'hand_over';
+  champ.tableChampion = true;
+  const reset = dispatchTexasholdemCommand(champ, { type: 'NEW_TABLE' }).state;
+  assert.equal(reset.tableChampion, false);
+  assert.equal(reset.handNo, 1);
+  assert.equal(sumChips(reset), 2000);
+});
+
+test('createRedactedView hides deck and opponent cards, and AI stress test preserves chip conservation', () => {
+  const base = createInitialTexasholdemState({ seed: 1024, mode: 'standard' });
+  const view1 = createRedactedView(base, 1);
+  assert.equal(view1.deck, undefined);
+  assert.equal(view1.seed, undefined);
+  assert.equal(view1.players[0].holeCards, null);
+  assert.equal(view1.players[2].holeCards, null);
+  assert.equal(view1.players[3].holeCards, null);
+  assert.equal(view1.players[1].holeCards.length, 2);
+
+  for (const mode of ['standard', 'headsup']) {
+    let state = createInitialTexasholdemState({ seed: mode === 'standard' ? 31415 : 27182, mode });
+    const expectedTotal = state.players.length * STARTING_CHIPS;
+    let rebuys = 0;
+
+    for (let hand = 0; hand < 20; hand += 1) {
+      let guard = 0;
+      while (state.phase !== 'hand_over' && guard < 120) {
+        const seat = state.currentTurn;
+        const view = createRedactedView(state, seat);
+        const start = performance.now();
+        const cmd = chooseAiAction(view);
+        const elapsed = performance.now() - start;
+        assert.ok(elapsed < 10, `AI decision took ${elapsed}ms`);
+
+        const legal = getLegalActions(state, seat);
+        assert.ok(legal.some((a) => a.action === cmd.action), `Illegal AI action ${cmd.action}`);
+        state = dispatchTexasholdemCommand(state, cmd).state;
+        assert.equal(isValidTexasholdemState(state), true);
+        guard += 1;
+      }
+      assert.equal(state.phase, 'hand_over');
+      assert.equal(sumChips(state), expectedTotal + rebuys * STARTING_CHIPS);
+
+      if (state.playerBusted) {
+        state = dispatchTexasholdemCommand(state, { type: 'REBUY' }).state;
+        rebuys += 1;
+      } else if (state.tableChampion) {
+        state = dispatchTexasholdemCommand(state, { type: 'NEW_TABLE' }).state;
+        rebuys = 0;
+      } else {
+        state = dispatchTexasholdemCommand(state, { type: 'NEXT_HAND' }).state;
+      }
+    }
+  }
+});
+
+test('getBeginnerAdvice produces plain-language advice for preflop and postflop draws', () => {
+  const pre = createInitialTexasholdemState({ seed: 99, mode: 'tutorial' });
+  pre.players[0].holeCards = [makeCard(S, 14), makeCard(H, 14)]; // AA
+  pre.currentTurn = 0;
+  const preAdv = getBeginnerAdvice(pre);
+  assert.ok(preAdv.handLabel.includes('顶级强牌'));
+  assert.equal(preAdv.recommendedAction, 'raise');
+  assert.ok(preAdv.streetTip.length > 0);
+
+  const post = createInitialTexasholdemState({ seed: 99, mode: 'tutorial' });
+  post.phase = 'flop';
+  post.players[0].holeCards = [makeCard(H, 14), makeCard(H, 10)];
+  post.communityCards = [makeCard(H, 9), makeCard(H, 3), makeCard(S, 2)];
+  post.currentTurn = 0;
+  post.currentBet = 20;
+  post.pot = 60;
+  const postAdv = getBeginnerAdvice(post);
+  assert.ok(postAdv.drawText.includes('听同花'));
+  assert.equal(postAdv.recommendedAction, 'call');
+});
+
+test('DOM integration: tutorial tabs switching, mode switch, actions, sounds, and timer cleanup', () => {
+  const env = createFakeDomEnv();
+  try {
+    const instance = texasholdemGame.mount(env.ctx);
+    // First visit auto-opens tutorial guide on 'tutorial' tab
+    let html = instance.__test.getHtml();
+    assert.match(html, /data-role="guide-modal"/);
+    assert.match(html, /3 步上手/);
+    assert.match(html, /data-act="switch-guide-tab" data-tab="tutorial"/);
+    assert.match(html, /data-act="switch-guide-tab" data-tab="hands"/);
+
+    // Click '牌型大小表' tab -> verifies switch to hands tab & all 10 hand categories
+    instance.__test.click('switch-guide-tab', { tab: 'hands' });
+    html = instance.__test.getHtml();
+    assert.match(html, /data-guide-tab-body="hands"/);
+    assert.match(html, /皇家同花顺/);
+    assert.match(html, /高牌/);
+
+    // Click '3步上手' tab -> switches back smoothly
+    instance.__test.click('switch-guide-tab', { tab: 'tutorial' });
+    html = instance.__test.getHtml();
+    assert.match(html, /data-guide-tab-body="tutorial"/);
+    assert.match(html, /4 个动作人话速懂/);
+
+    // Enter tutorial mode directly from tutorial tab
+    instance.__test.click('enter-tutorial');
+    assert.equal(instance.__test.getState().mode, 'tutorial');
+    assert.equal(instance.__test.getUi().guideOpen, false);
+    assert.match(instance.__test.getHtml(), /data-role="tutorial-street"/);
+
+    // Switch back to standard via mode modal
+    instance.__test.click('open-mode-modal');
+    assert.match(instance.__test.getHtml(), /data-role="mode-modal"/);
+    instance.__test.click('select-mode', { mode: 'headsup' });
+    assert.equal(instance.__test.getState().mode, 'headsup');
+    assert.equal(instance.__test.getUi().modeModalOpen, false);
+
+    // Heads-up: dealer (seat 0) acts first preflop -> test preset + raise + check/call flow
+    instance.__test.click('preset-raise', { preset: 'min' });
+    instance.__test.click('action-raise');
+    assert.ok(env.sounds.includes('th_chip'));
+
+    // Cycle AI speed and toggle advice
+    instance.__test.click('cycle-speed');
+    assert.equal(instance.__test.getState().settings.aiSpeed, 'slow');
+    instance.__test.click('toggle-advice');
+    assert.equal(instance.__test.getState().settings.showAdvice, false);
+    instance.__test.click('toggle-advice');
+    assert.equal(instance.__test.getState().settings.showAdvice, true);
+
+    // Advance AI turns until hand_over or player's turn
+    let safety = 0;
+    while (
+      instance.__test.getState().phase !== 'hand_over' &&
+      safety < 40
+    ) {
+      if (instance.__test.getState().currentTurn === 0) {
+        const legal = getLegalActions(instance.__test.getState(), 0);
+        if (legal.some((a) => a.action === 'check')) {
+          instance.__test.click('action-check');
+          assert.ok(env.sounds.includes('th_check'));
+        } else {
+          instance.__test.click('action-fold');
+          assert.ok(env.sounds.includes('th_fold'));
+        }
+      } else if (!env.runNextTimer()) {
+        break;
+      }
+      safety += 1;
+    }
+
+    if (instance.__test.getState().phase === 'hand_over') {
+      assert.ok(env.sounds.includes('th_win') || env.sounds.includes('th_lose'));
+      assert.match(instance.__test.getHtml(), /data-role="settlement-card"/);
+      instance.__test.click('next-hand');
+      assert.ok(env.sounds.includes('th_deal'));
+    }
+
+    // Re-open tutorial via top dock '教程' button and close via 'close-guide'
+    instance.__test.click('open-tutorial');
+    assert.equal(instance.__test.getUi().guideOpen, true);
+    assert.equal(instance.__test.hasAiTimer(), false);
+    instance.__test.click('close-guide');
+    assert.equal(env.getPrefs().texasholdemGuideDismissed, true);
+    assert.equal(instance.__test.getUi().guideOpen, false);
+
+    // Pause clears pending timers; unmount cleans up all listeners & timers
+    instance.pause();
+    assert.equal(instance.__test.hasAiTimer(), false);
+    assert.equal(env.scheduled.size, 0);
+    instance.resume();
+    instance.unmount();
+    assert.equal(env.scheduled.size, 0);
+    assert.equal(instance.__test.listenerCount(), 0);
+    assert.equal(env.dom.document.listenerCount('keydown'), 0);
+  } finally {
+    env.restore();
+  }
+});
+
+test('corrupted save triggers backupCrashSnapshot and resets cleanly', () => {
+  const env = createFakeDomEnv({ saved: { bad: true } });
+  try {
+    const instance = texasholdemGame.mount(env.ctx);
+    assert.deepEqual(env.backups, ['texasholdem:invalid_save']);
+    assert.equal(env.toasts[0].kind, 'warning');
+    assert.equal(isValidTexasholdemState(instance.__test.getState()), true);
+    instance.unmount();
+  } finally {
+    env.restore();
+  }
+});

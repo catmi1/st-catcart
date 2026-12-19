@@ -1,0 +1,1235 @@
+/* ==========================================================================
+ * Texas Hold'em Cartridge UI (360px portrait-first, zero external assets)
+ * Compatible with Dark G3, Light DMG, Auto Light, and Tavern themes.
+ * ========================================================================== */
+
+.spa-th {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 100%;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.spa-th-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: 0 0 7px;
+}
+
+.spa-th-seat-0 { background: var(--spa-seat-0); }
+.spa-th-seat-1 { background: var(--spa-seat-1); }
+.spa-th-seat-2 { background: var(--spa-seat-2); }
+.spa-th-seat-3 { background: var(--spa-seat-3); }
+
+/* ------------------------------------------------------------------ *
+ * Top shallow-bronze status dock & mechanical mini keys
+ * ------------------------------------------------------------------ */
+.spa-th-dock {
+  background: var(--spa-dock-bg);
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  padding: 4px 6px;
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-th-status-pills {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 1px 0 2px;
+}
+
+.spa-th-status-pills::-webkit-scrollbar {
+  display: none;
+}
+
+.spa-th-mode-pill {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 26px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--spa-key-soft-border);
+  border-top-color: var(--spa-key-soft-border-top);
+  background: var(--spa-key-soft-bg);
+  color: var(--spa-key-soft-fg);
+  box-shadow: var(--spa-key-soft-shadow);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.spa-th-mode-pill:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.spa-th-chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 10.5px;
+  color: var(--spa-muted);
+  padding: 0 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-th-chip strong {
+  color: var(--spa-text);
+  font-weight: 800;
+}
+
+.spa-th-mini-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 26px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--spa-key-border);
+  border-top-color: var(--spa-key-border-top);
+  background: var(--spa-key-bg);
+  color: var(--spa-key-fg);
+  box-shadow: var(--spa-key-shadow);
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.spa-th-mini-btn:first-of-type {
+  margin-left: auto;
+}
+
+.spa-th-mini-btn:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.spa-th-mini-btn-on {
+  background: var(--spa-key-on-bg);
+  border-color: var(--spa-key-on-border);
+  border-top-color: var(--spa-key-on-border-top);
+  color: var(--spa-key-on-fg);
+  box-shadow: var(--spa-key-on-shadow);
+}
+
+.spa-th-mini-btn-warn {
+  background: var(--spa-key-warn-bg);
+  border-color: var(--spa-key-warn-border);
+  border-top-color: var(--spa-key-warn-border-top);
+  color: var(--spa-key-warn-fg);
+  box-shadow: var(--spa-key-warn-shadow);
+}
+
+/* ------------------------------------------------------------------ *
+ * Opponents zone
+ * ------------------------------------------------------------------ */
+.spa-th-opponents {
+  display: grid;
+  gap: 5px;
+}
+
+.spa-th-opponents-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.spa-th-opponents-1 {
+  grid-template-columns: minmax(0, 220px);
+  justify-content: center;
+}
+
+.spa-th-opp {
+  background: var(--spa-surface);
+  border: 2px solid var(--spa-border-muted);
+  border-radius: var(--spa-radius, 8px);
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-th-opp-active {
+  border-color: var(--spa-accent);
+  box-shadow: var(--spa-shadow-accent);
+}
+
+.spa-th-opp-winner {
+  border-color: var(--spa-gold);
+}
+
+.spa-th-opp-folded,
+.spa-th-opp-out {
+  opacity: 0.62;
+}
+
+.spa-th-opp-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  min-width: 0;
+}
+
+.spa-th-opp-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spa-th-opp-badges {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.spa-th-role-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  min-width: 16px;
+  height: 15px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.spa-th-role-dealer {
+  background: var(--spa-warn-bg);
+  border: 1px solid var(--spa-warn-border);
+  color: var(--spa-gold);
+}
+
+.spa-th-role-sb,
+.spa-th-role-bb {
+  background: var(--spa-surface-2);
+  border: 1px solid var(--spa-border-muted);
+  color: var(--spa-muted);
+}
+
+.spa-th-opp-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-th-opp-chips {
+  font-weight: 800;
+  color: var(--spa-text);
+}
+
+.spa-th-opp-act {
+  font-size: 9.5px;
+  color: var(--spa-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spa-th-act-allin {
+  color: var(--spa-gold);
+  font-weight: 800;
+}
+
+.spa-th-opp-cards {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 30px;
+}
+
+.spa-th-opp-folded-tag,
+.spa-th-opp-out-tag {
+  font-size: 9.5px;
+  color: var(--spa-muted);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--spa-surface-2);
+}
+
+/* ------------------------------------------------------------------ *
+ * Center poker table well & community cards
+ * ------------------------------------------------------------------ */
+.spa-th-table {
+  background: var(--spa-river-bg, var(--spa-surface-2));
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: inset 0 2px 0 rgba(0, 0, 0, 0.28);
+}
+
+.spa-th-pot-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--spa-warn-bg);
+  border: 1px solid var(--spa-warn-border);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-th-phase-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--spa-accent);
+  border: 1px solid var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.spa-th-pot-val {
+  color: var(--spa-gold);
+  font-weight: 700;
+}
+
+.spa-th-pot-val strong {
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.spa-th-cur-bet,
+.spa-th-side-pots {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--spa-text);
+}
+
+.spa-th-tutorial-street {
+  font-size: 11px;
+  line-height: 1.35;
+  padding: 4px 7px;
+  border-radius: 5px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border-muted);
+  color: var(--spa-text);
+}
+
+.spa-th-board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  align-items: center;
+}
+
+.spa-th-board-slot {
+  aspect-ratio: 5 / 7;
+  border: 1.5px dashed var(--spa-border-muted);
+  border-radius: 6px;
+  background: var(--spa-surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--spa-muted);
+}
+
+/* ------------------------------------------------------------------ *
+ * Ivory playing cards (0 external assets)
+ * ------------------------------------------------------------------ */
+.spa-th-card {
+  position: relative;
+  background: #f8f4ea;
+  border: 1.5px solid #4a453c;
+  border-radius: 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  box-shadow: 0 2px 0 rgba(9, 9, 11, 0.45);
+  overflow: hidden;
+  line-height: 1;
+}
+
+.spa-th-card-black {
+  color: #1a191f;
+}
+
+.spa-th-card-red {
+  color: #b8293d;
+}
+
+.spa-th-card-board {
+  width: 100%;
+  aspect-ratio: 5 / 7;
+  padding: 3px 4px;
+}
+
+.spa-th-card-hole {
+  width: 64px;
+  height: 90px;
+  padding: 5px 6px;
+}
+
+.spa-th-card-opp {
+  width: 26px;
+  height: 36px;
+  padding: 2px;
+  border-radius: 4px;
+}
+
+.spa-th-card-mini {
+  width: 28px;
+  height: 38px;
+  padding: 2px 3px;
+  border-radius: 4px;
+}
+
+.spa-th-card-corner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: flex-start;
+  gap: 1px;
+}
+
+.spa-th-card-rank {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-th-card-hole .spa-th-card-rank {
+  font-size: 16px;
+}
+
+.spa-th-card-opp .spa-th-card-rank,
+.spa-th-card-mini .spa-th-card-rank {
+  font-size: 10px;
+}
+
+.spa-th-card-suit-sm {
+  width: 10px;
+  height: 10px;
+  display: block;
+}
+
+.spa-th-card-hole .spa-th-card-suit-sm {
+  width: 12px;
+  height: 12px;
+}
+
+.spa-th-card-opp .spa-th-card-suit-sm,
+.spa-th-card-mini .spa-th-card-suit-sm {
+  width: 8px;
+  height: 8px;
+}
+
+.spa-th-card-center {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.spa-th-card-suit-lg {
+  width: 22px;
+  height: 22px;
+  display: block;
+}
+
+.spa-th-card-hole .spa-th-card-suit-lg {
+  width: 28px;
+  height: 28px;
+}
+
+.spa-th-card-opp .spa-th-card-center,
+.spa-th-card-mini .spa-th-card-center {
+  right: 2px;
+  bottom: 2px;
+}
+
+.spa-th-card-opp .spa-th-card-suit-lg,
+.spa-th-card-mini .spa-th-card-suit-lg {
+  width: 12px;
+  height: 12px;
+}
+
+/* Best-5 made-hand gold frame + tiny badge (hard edge, zero blur) */
+.spa-th-card-best {
+  border: 2px solid var(--spa-gold);
+  box-shadow: 0 0 0 1px var(--spa-gold), 0 2px 0 #09090b;
+}
+
+.spa-th-best-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: #f0b429;
+  border: 1px solid #7a5200;
+  color: #3a2600;
+  font-size: 8px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.spa-th-card-back {
+  border-radius: 4px;
+  border: 1.5px solid var(--spa-border);
+  background: var(--spa-accent);
+  padding: 2px;
+  display: inline-flex;
+  box-shadow: 0 1.5px 0 #09090b;
+}
+
+.spa-th-card-back-opp {
+  width: 22px;
+  height: 30px;
+}
+
+.spa-th-card-back-inner {
+  width: 100%;
+  height: 100%;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 240, 210, 0.55);
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(255, 240, 210, 0.16) 0,
+    rgba(255, 240, 210, 0.16) 2px,
+    transparent 2px,
+    transparent 4px
+  );
+}
+
+/* ------------------------------------------------------------------ *
+ * Beginner advisor strip & Player area
+ * ------------------------------------------------------------------ */
+.spa-th-advisor {
+  background: var(--spa-surface);
+  border: 2px solid var(--spa-warn-border);
+  border-radius: var(--spa-radius, 8px);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spa-th-advisor-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11.5px;
+}
+
+.spa-th-advisor-tag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--spa-warn-bg);
+  border: 1px solid var(--spa-warn-border);
+  color: var(--spa-gold);
+  font-size: 9.5px;
+  font-weight: 800;
+}
+
+.spa-th-advisor-hand {
+  color: var(--spa-text);
+  font-weight: 800;
+}
+
+.spa-th-advisor-draw {
+  margin-left: auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--spa-tenpai-bg);
+  border: 1px solid var(--spa-tenpai-border);
+  color: var(--spa-good);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.spa-th-advisor-reason {
+  font-size: 11px;
+  color: var(--spa-muted);
+  line-height: 1.35;
+}
+
+.spa-th-player {
+  background: var(--spa-surface);
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-th-player-turn {
+  border-color: var(--spa-accent);
+  box-shadow: var(--spa-shadow-accent);
+}
+
+.spa-th-player-folded {
+  opacity: 0.7;
+}
+
+.spa-th-player-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.spa-th-player-id {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+}
+
+.spa-th-status-chip {
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.spa-th-chip-fold {
+  background: var(--spa-surface-2);
+  color: var(--spa-muted);
+}
+
+.spa-th-chip-allin {
+  background: var(--spa-warn-bg);
+  border: 1px solid var(--spa-warn-border);
+  color: var(--spa-gold);
+}
+
+.spa-th-player-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-th-my-chips strong {
+  color: var(--spa-gold);
+  font-size: 13px;
+}
+
+.spa-th-my-bet {
+  color: var(--spa-muted);
+}
+
+.spa-th-to-call {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--spa-call-bg);
+  border: 1px solid var(--spa-call-border);
+  color: var(--spa-text);
+  font-weight: 700;
+}
+
+.spa-th-hole-cards {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 2px 0;
+}
+
+.spa-th-empty-hand {
+  font-size: 11px;
+  color: var(--spa-muted);
+  padding: 12px 0;
+}
+
+/* ------------------------------------------------------------------ *
+ * Bottom shallow-bronze action dock & settlement card
+ * ------------------------------------------------------------------ */
+.spa-th-action-dock {
+  background: var(--spa-dock-bg);
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-th-wait-dock {
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.spa-th-wait-text {
+  font-size: 12px;
+  color: var(--spa-muted);
+}
+
+.spa-th-wait-text strong {
+  color: var(--spa-text);
+}
+
+.spa-th-preset-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.spa-th-preset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 2px;
+  border-radius: 5px;
+  border: 1px solid var(--spa-key-border);
+  border-top-color: var(--spa-key-border-top);
+  background: var(--spa-key-bg);
+  color: var(--spa-key-fg);
+  box-shadow: var(--spa-key-shadow);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-th-preset-btn span {
+  font-size: 10.5px;
+  color: var(--spa-gold);
+  font-weight: 800;
+}
+
+.spa-th-preset-btn.spa-th-preset-on {
+  border-color: var(--spa-gold);
+  background: var(--spa-key-warn-bg);
+  color: var(--spa-key-warn-fg);
+}
+
+.spa-th-preset-btn:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.spa-th-act-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.spa-th-act-btn {
+  position: relative;
+  min-height: 38px;
+  padding: 6px 4px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border);
+  border-top-color: var(--spa-key-border-top);
+  background: var(--spa-key-bg);
+  color: var(--spa-key-fg);
+  box-shadow: var(--spa-key-shadow);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.spa-th-act-btn:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.spa-th-act-raise {
+  background: var(--spa-key-on-bg);
+  border-color: var(--spa-key-on-border);
+  border-top-color: var(--spa-key-on-border-top);
+  color: var(--spa-key-on-fg);
+  box-shadow: var(--spa-key-on-shadow);
+}
+
+.spa-th-act-call {
+  background: var(--spa-key-soft-bg);
+  border-color: var(--spa-key-soft-border);
+  border-top-color: var(--spa-key-soft-border-top);
+  color: var(--spa-key-soft-fg);
+  box-shadow: var(--spa-key-soft-shadow);
+}
+
+.spa-th-act-rec {
+  outline: 2px solid var(--spa-gold);
+}
+
+.spa-th-rec-badge {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #f0b429;
+  border: 1px solid #7a5200;
+  color: #3a2600;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+/* Settlement card */
+.spa-th-settlement {
+  background: var(--spa-surface);
+  border: 2px solid var(--spa-warn-border);
+  border-radius: var(--spa-radius, 8px);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-th-settle-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.spa-th-settle-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--spa-gold);
+}
+
+.spa-th-settle-title svg {
+  flex: 0 0 auto;
+}
+
+.spa-th-settle-pot {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--spa-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-th-settle-pots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--spa-muted);
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+}
+
+.spa-th-settle-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.spa-th-settle-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  font-size: 11px;
+}
+
+.spa-th-settle-row-win {
+  border: 1px solid var(--spa-warn-border);
+}
+
+.spa-th-settle-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  min-width: 48px;
+}
+
+.spa-th-settle-cards {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.spa-th-settle-hand {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--spa-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spa-th-delta-pos {
+  color: var(--spa-good);
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-th-delta-neg {
+  color: var(--spa-bad);
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-th-delta-zero {
+  color: var(--spa-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-th-settle-foot {
+  display: flex;
+}
+
+.spa-th-settle-cta {
+  width: 100%;
+}
+
+/* ------------------------------------------------------------------ *
+ * Modals: Tutorial & Hand Rankings (aligned with Mahjong guide style)
+ * ------------------------------------------------------------------ */
+.spa-th-guide-overlay,
+.spa-th-mode-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3050;
+  background: rgba(19, 19, 22, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+
+.spa-th-guide-sheet,
+.spa-th-mode-sheet {
+  width: 100%;
+  max-width: 420px;
+  max-height: 86vh;
+  max-height: 86dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--spa-surface);
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  box-shadow: var(--spa-shadow-shell);
+}
+
+.spa-th-guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+/* Segmented tabs aligned with .spa-mj-guide-tabs / .spa-mj-guide-tab / .spa-mj-guide-tab-on */
+.spa-th-guide-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 3px;
+  padding: 2px;
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-surface-2);
+  border: 2px solid var(--spa-border);
+}
+
+.spa-th-guide-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--spa-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.spa-th-guide-tab-on {
+  background: var(--spa-accent);
+  border: 1px solid var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+  box-shadow: var(--spa-shadow-accent);
+}
+
+.spa-th-guide-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+
+.spa-th-tutorial-lead {
+  padding: 7px 9px;
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  border: 1px solid var(--spa-border-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--spa-text);
+}
+
+.spa-th-guide-box {
+  padding: 8px;
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  border: 1px solid var(--spa-border-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spa-th-guide-sec-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--spa-gold);
+}
+
+.spa-th-tutorial-steps,
+.spa-th-tutorial-actions,
+.spa-th-tutorial-pitfalls,
+.spa-th-hands-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spa-th-tutorial-step,
+.spa-th-tutorial-pitfall {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  padding: 6px;
+  border-radius: 6px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border);
+}
+
+/* Circular accent step badge aligned with .spa-mj-tutorial-step-n */
+.spa-th-tutorial-step-n,
+.spa-th-tutorial-pitfall-n {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--spa-accent);
+  color: var(--spa-accent-fg, #fff);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.spa-th-tutorial-step-main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.spa-th-tutorial-step-main strong {
+  font-size: 11.5px;
+}
+
+.spa-th-tutorial-act-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.spa-th-tutorial-act-row span,
+.spa-th-tutorial-pitfall span:last-child {
+  font-size: 11px;
+  color: var(--spa-text);
+  line-height: 1.35;
+}
+
+.spa-th-tutorial-entry {
+  display: flex;
+  justify-content: center;
+}
+
+.spa-th-hand-rank-row {
+  padding: 6px;
+  border-radius: 6px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.spa-th-hand-rank-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.spa-th-hand-rank-desc {
+  font-size: 10.5px;
+  color: var(--spa-muted);
+}
+
+.spa-th-hand-rank-cards {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.spa-th-guide-foot {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Mode picker modal */
+.spa-th-mode-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.spa-th-mode-card {
+  width: 100%;
+  text-align: left;
+  padding: 9px;
+  border-radius: var(--spa-radius, 8px);
+  border: 2px solid var(--spa-border);
+  background: var(--spa-surface);
+  color: var(--spa-text);
+  box-shadow: var(--spa-shadow-card);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.spa-th-mode-card:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.spa-th-mode-card-active {
+  border-color: var(--spa-accent);
+  background: var(--spa-call-bg);
+  box-shadow: var(--spa-shadow-accent);
+}
+
+.spa-th-mode-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.spa-th-mode-check {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--spa-accent);
+  color: var(--spa-accent-fg);
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.spa-th-mode-card-desc {
+  font-size: 11px;
+  color: var(--spa-muted);
+  line-height: 1.35;
+}
+
+/* ------------------------------------------------------------------ *
+ * Light theme refinements (explicit light & prefers-color-scheme: light)
+ * ------------------------------------------------------------------ */
+.spa-root[data-theme="light"] .spa-th-table,
+.spa-root.spa-theme-light .spa-th-table {
+  box-shadow: inset 0 1px 2px rgba(73, 75, 69, 0.14);
+}
+
+.spa-root[data-theme="light"] .spa-th-card,
+.spa-root.spa-theme-light .spa-th-card {
+  border-color: #7a7c72;
+  box-shadow: 0 2px 0 #9c9a90;
+}
+
+.spa-root[data-theme="light"] .spa-th-card-best,
+.spa-root.spa-theme-light .spa-th-card-best {
+  border-color: var(--spa-gold);
+  box-shadow: 0 0 0 1px var(--spa-gold), 0 2px 0 #9c9a90;
+}
+
+@media (prefers-color-scheme: light) {
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-th-table {
+    box-shadow: inset 0 1px 2px rgba(73, 75, 69, 0.14);
+  }
+
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-th-card {
+    border-color: #7a7c72;
+    box-shadow: 0 2px 0 #9c9a90;
+  }
+
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-th-card-best {
+    border-color: var(--spa-gold);
+    box-shadow: 0 0 0 1px var(--spa-gold), 0 2px 0 #9c9a90;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spa-th-mini-btn,
+  .spa-th-mode-pill,
+  .spa-th-act-btn,
+  .spa-th-preset-btn,
+  .spa-th-mode-card {
+    transition: none !important;
+  }
+}

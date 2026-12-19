@@ -266,6 +266,35 @@ const BADGE_ART = {
     <rect x="27.3" y="25.4" width="2.4" height="2.4" fill="#f7b7c0"/>
     </g>
   `,
+  texasholdem: `
+    <g transform="rotate(-10 15 20)">
+      <rect x="6.5" y="7.5" width="16" height="22" rx="2.6" fill="#f8f4ea" stroke="#18221c" stroke-width="1.6"/>
+      <text x="10.2" y="15.2" font-family="Georgia,serif" font-size="7.2" font-weight="800" fill="#151d2b">A</text>
+      <path d="M14.5 16.2c-2 2.4-3.6 3.7-3.6 5.2a2.1 2.1 0 0 0 3.2 1.7l-.5 2.1h1.8l-.5-2.1a2.1 2.1 0 0 0 3.2-1.7c0-1.5-1.6-2.8-3.6-5.2Z" fill="#151d2b"/>
+    </g>
+    <g transform="rotate(8 24 20)">
+      <rect x="17" y="6.8" width="16" height="22" rx="2.6" fill="#f8f4ea" stroke="#18221c" stroke-width="1.6"/>
+      <text x="20.6" y="14.6" font-family="Georgia,serif" font-size="7.2" font-weight="800" fill="#b8293d">A</text>
+      <path d="M25 23.6c-2.8-1.9-4.1-3.3-4.1-4.8a2.1 2.1 0 0 1 3.7-1.3l.4.5.4-.5a2.1 2.1 0 0 1 3.7 1.3c0 1.5-1.3 2.9-4.1 4.8Z" fill="#b8293d"/>
+    </g>
+    <circle cx="27.5" cy="29" r="7.2" fill="#b8293d" stroke="#18221c" stroke-width="1.5"/>
+    <circle cx="27.5" cy="29" r="5" fill="none" stroke="#ebd08c" stroke-width="1.4" stroke-dasharray="2.4 2"/>
+    <circle cx="27.5" cy="29" r="2.2" fill="#ebd08c"/>
+  `,
+  blackjack: `
+    <g transform="rotate(-11 15 21)">
+      <rect x="6.2" y="7.8" width="16.4" height="22.4" rx="2.6" fill="#f8f4ea" stroke="#221316" stroke-width="1.6"/>
+      <text x="9.6" y="15.5" font-family="Georgia,serif" font-size="7.4" font-weight="800" fill="#151d2b">A</text>
+      <path d="M14.4 16.5c-2 2.4-3.5 3.6-3.5 5.1a2 2 0 0 0 3.1 1.7l-.5 2h1.8l-.5-2a2 2 0 0 0 3.1-1.7c0-1.5-1.5-2.7-3.5-5.1Z" fill="#151d2b"/>
+    </g>
+    <g transform="rotate(9 24 20)">
+      <rect x="17.2" y="7" width="16.4" height="22.4" rx="2.6" fill="#f8f4ea" stroke="#221316" stroke-width="1.6"/>
+      <text x="20.4" y="14.8" font-family="Georgia,serif" font-size="7.4" font-weight="800" fill="#b8293d">K</text>
+      <path d="M25.4 16.6 29 20.6l-3.6 4-3.6-4Z" fill="#b8293d"/>
+    </g>
+    <rect x="10.5" y="24.2" width="19" height="10.2" rx="3" fill="#ebd08c" stroke="#221316" stroke-width="1.5"/>
+    <text x="20" y="32.1" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.6" font-weight="900" fill="#221316">21</text>
+  `,
   monopoly: `
     <rect x="6.6" y="6.6" width="26.8" height="26.8" rx="5" fill="#f7f2e2" stroke="#20231c" stroke-width="2"/>
     <circle cx="13.4" cy="13.4" r="2.2" fill="#b22e46"/>

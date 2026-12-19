@@ -853,7 +853,7 @@ test('registry lists ready Minesweeper right after 2048 and preserves 麻将全�
   const { GAME_CATALOG, getGameEntry } = await loadGameCatalog(baseUrl, '?v=mshot');
   assert.deepEqual(
     GAME_CATALOG.map((entry) => entry.id),
-    ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake', 'monopoly', 'bubble', 'breakout', 'dice-probe'],
+    ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack', 'monopoly', 'bubble', 'breakout', 'dice-probe'],
   );
 
   const mahjong = getGameEntry('mahjong');

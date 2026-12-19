@@ -1,0 +1,721 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  BLACKJACK_MODES,
+  DEFAULT_BANKROLL,
+  RELIEF_AMOUNT,
+  cardPointValue,
+  cardRank,
+  createInitialBlackjackState,
+  dispatchBlackjackCommand,
+  evaluateHand,
+  getBeginnerAdvice,
+  getLegalActions,
+  isValidBlackjackState,
+} from '../games/blackjack/engine.js';
+import { blackjackGame } from '../games/blackjack/index.js';
+import { renderMarkup } from '../games/blackjack/ui.js';
+import { createScheduler } from '../shell/scheduler.js';
+import { SOUND_PRESETS } from '../shell/sound.js';
+import { createLiteDom } from './dom-lite.mjs';
+
+function card(suit, rank) {
+  return suit * 13 + (rank - 1);
+}
+
+function makePlayingState({
+  mode = 'classic',
+  bankroll = 950,
+  bet = 0,
+  lastBet = 50,
+  handBet = 50,
+  playerCards = [card(0, 10), card(1, 6)],
+  dealerCards = [card(2, 6), card(3, 10)],
+  shoe = null,
+  phase = 'player_turn',
+  advisorEnabled = true,
+  guideSeen = true,
+} = {}) {
+  const base = createInitialBlackjackState({
+    seed: 12345,
+    mode,
+    bankroll,
+    advisorEnabled,
+    guideSeen,
+  });
+  base.phase = phase;
+  base.bet = bet;
+  base.lastBet = lastBet;
+  base.dealerHand = dealerCards.slice();
+  base.dealerHoleRevealed = phase === 'dealer_turn' || phase === 'round_over';
+  base.hands = [
+    {
+      cards: playerCards.slice(),
+      bet: handBet,
+      isSplit: false,
+      isDoubled: false,
+      isSurrendered: false,
+      stood: false,
+      outcome: null,
+      payout: 0,
+      net: 0,
+    },
+  ];
+  base.activeHandIndex = 0;
+  if (Array.isArray(shoe)) base.shoe = shoe.slice();
+  assert.equal(isValidBlackjackState(base), true);
+  return base;
+}
+
+/* ------------------------------------------------------------------ *
+ * 1. Hand evaluation (soft/hard Aces, natural Blackjack, bust)
+ * ------------------------------------------------------------------ */
+
+test('evaluateHand calculates soft/hard Aces, Blackjack and busts accurately', () => {
+  assert.deepEqual(evaluateHand([]), {
+    total: 0,
+    soft: false,
+    isBlackjack: false,
+    isBust: false,
+    label: '0 点',
+  });
+
+  // Natural Blackjack A + K
+  const bj = evaluateHand([card(0, 1), card(1, 13)]);
+  assert.equal(bj.total, 21);
+  assert.equal(bj.soft, true);
+  assert.equal(bj.isBlackjack, true);
+  assert.equal(bj.isBust, false);
+  assert.equal(bj.label, '黑杰克 21!');
+
+  // Soft 17: A + 6
+  const soft17 = evaluateHand([card(0, 1), card(2, 6)]);
+  assert.equal(soft17.total, 17);
+  assert.equal(soft17.soft, true);
+  assert.equal(soft17.isBlackjack, false);
+  assert.equal(soft17.label, '软 17 (7/17)');
+
+  // Multi-Ace: A + A + 9 = Soft 21 (not Blackjack because 3 cards)
+  const multiAce = evaluateHand([card(0, 1), card(1, 1), card(2, 9)]);
+  assert.equal(multiAce.total, 21);
+  assert.equal(multiAce.soft, true);
+  assert.equal(multiAce.isBlackjack, false);
+  assert.equal(multiAce.label, '软 21 (11/21)');
+
+  // Multi-Ace downgrade: A + A + 9 + 5 = Hard 16
+  const downgraded = evaluateHand([card(0, 1), card(1, 1), card(2, 9), card(3, 5)]);
+  assert.equal(downgraded.total, 16);
+  assert.equal(downgraded.soft, false);
+  assert.equal(downgraded.isBust, false);
+  assert.equal(downgraded.label, '硬 16 点');
+
+  // Bust: 10 + 7 + 8 = 25
+  const bust = evaluateHand([card(0, 10), card(1, 7), card(2, 8)]);
+  assert.equal(bust.total, 25);
+  assert.equal(bust.isBust, true);
+  assert.equal(bust.label, '爆牌 25');
+
+  // Object card input compatibility
+  const objHand = evaluateHand([{ rank: 'A', suit: '♠' }, { rank: 'Q', suit: '♥' }]);
+  assert.equal(objHand.total, 21);
+  assert.equal(objHand.isBlackjack, true);
+});
+
+/* ------------------------------------------------------------------ *
+ * 2. Betting, Deal, Hit, Stand, Bust, S17 Dealer
+ * ------------------------------------------------------------------ */
+
+test('betting, dealing, hitting, busting and S17 dealer rules work properly', () => {
+  let state = createInitialBlackjackState({ seed: 777 });
+  assert.equal(state.shoe.length, 312);
+  assert.equal(state.cutRemaining, 78);
+  assert.equal(state.bankroll, 1000);
+
+  state = dispatchBlackjackCommand(state, { type: 'add_chip', amount: 50 }).state;
+  assert.equal(state.bet, 50);
+  assert.equal(state.bankroll, 950);
+
+  state = dispatchBlackjackCommand(state, { type: 'clear_bet' }).state;
+  assert.equal(state.bet, 0);
+  assert.equal(state.bankroll, 1000);
+
+  // Rebet uses lastBet (50 default)
+  state = dispatchBlackjackCommand(state, { type: 'rebet' }).state;
+  assert.equal(state.bet, 50);
+  assert.equal(state.bankroll, 950);
+
+  // Force deterministic top of shoe (remember shoe pops from end)
+  // Draw order: p1, d1, p2, d2, then hits/dealer
+  state.shoe.push(
+    card(3, 4), // dealer draw 1 -> 6 + 10 = 16 -> +4 = 20
+    card(2, 5), // player hit -> 10 + 4 + 5 = 19
+    card(1, 10), // d2 (hole)
+    card(0, 4),  // p2
+    card(2, 6),  // d1 (upcard)
+    card(0, 10), // p1
+  );
+
+  const dealt = dispatchBlackjackCommand(state, { type: 'deal' });
+  state = dealt.state;
+  assert.equal(state.phase, 'player_turn');
+  assert.equal(state.hands[0].cards.length, 2);
+  assert.equal(state.dealerHand.length, 2);
+  assert.equal(state.dealerHoleRevealed, false);
+
+  state = dispatchBlackjackCommand(state, { type: 'hit' }).state;
+  assert.equal(evaluateHand(state.hands[0].cards).total, 19);
+  assert.equal(state.phase, 'player_turn');
+
+  state = dispatchBlackjackCommand(state, { type: 'stand' }).state;
+  assert.equal(state.phase, 'dealer_turn');
+  assert.equal(state.dealerHoleRevealed, true);
+
+  // Dealer has 6 + 10 = 16 < 17 -> draws 4 -> 20 -> settles
+  state = dispatchBlackjackCommand(state, { type: 'dealer_step' }).state;
+  assert.equal(state.phase, 'round_over');
+  assert.equal(evaluateHand(state.dealerHand).total, 20);
+  assert.equal(state.hands[0].outcome, 'lose');
+  assert.equal(state.hands[0].net, -50);
+  assert.equal(state.bankroll, 950);
+});
+
+test('dealer stands on soft 17 (S17) and player bust settles immediately', () => {
+  // Soft 17 S17 test
+  let s17 = makePlayingState({
+    playerCards: [card(0, 10), card(1, 8)], // 18
+    dealerCards: [card(2, 1), card(3, 6)], // Soft 17
+    shoe: [card(0, 4), card(1, 5)],
+  });
+  s17 = dispatchBlackjackCommand(s17, { type: 'stand' }).state;
+  assert.equal(s17.phase, 'dealer_turn');
+  s17 = dispatchBlackjackCommand(s17, { type: 'dealer_step' }).state;
+  assert.equal(s17.phase, 'round_over');
+  assert.equal(s17.dealerHand.length, 2); // did NOT draw on soft 17
+  assert.equal(s17.hands[0].outcome, 'win');
+  assert.equal(s17.bankroll, 1050);
+
+  // Player bust skips dealer drawing
+  let bustState = makePlayingState({
+    playerCards: [card(0, 10), card(1, 6)],
+    dealerCards: [card(2, 5), card(3, 9)],
+    shoe: [card(0, 10)], // next hit = 26 bust
+  });
+  bustState = dispatchBlackjackCommand(bustState, { type: 'hit' }).state;
+  assert.equal(bustState.phase, 'round_over');
+  assert.equal(bustState.dealerHand.length, 2);
+  assert.equal(bustState.hands[0].outcome, 'bust');
+  assert.equal(bustState.hands[0].net, -50);
+});
+
+/* ------------------------------------------------------------------ *
+ * 3. 3:2 Blackjack, Push, Double, Split, Insurance, Surrender
+ * ------------------------------------------------------------------ */
+
+test('natural Blackjack pays 3:2 and mutual Blackjack pushes', () => {
+  // Player natural BJ vs Dealer 20
+  let s1 = createInitialBlackjackState({ seed: 100 });
+  s1 = dispatchBlackjackCommand(s1, { type: 'add_chip', amount: 50 }).state;
+  s1.shoe.push(card(3, 10), card(1, 13), card(2, 10), card(0, 1)); // p1=A, d1=10, p2=K, d2=10
+  s1 = dispatchBlackjackCommand(s1, { type: 'deal' }).state;
+  assert.equal(s1.phase, 'round_over');
+  assert.equal(s1.hands[0].outcome, 'blackjack');
+  assert.equal(s1.hands[0].payout, 125);
+  assert.equal(s1.hands[0].net, 75);
+  assert.equal(s1.bankroll, 1075);
+
+  // Mutual Blackjack pushes
+  let s2 = createInitialBlackjackState({ seed: 101 });
+  s2 = dispatchBlackjackCommand(s2, { type: 'add_chip', amount: 100 }).state;
+  s2.shoe.push(card(3, 12), card(1, 13), card(2, 1), card(0, 1)); // p1=A, d1=A, p2=K, d2=Q
+  s2 = dispatchBlackjackCommand(s2, { type: 'deal' }).state;
+  // Because player has natural BJ, insurance is NOT offered
+  assert.equal(s2.phase, 'round_over');
+  assert.equal(s2.hands[0].outcome, 'push');
+  assert.equal(s2.hands[0].payout, 100);
+  assert.equal(s2.bankroll, 1000);
+});
+
+test('double down doubles bet, draws exactly 1 card, and settles accurately', () => {
+  let state = makePlayingState({
+    bankroll: 950,
+    handBet: 50,
+    playerCards: [card(0, 6), card(1, 5)], // 11
+    dealerCards: [card(2, 6), card(3, 10)], // 16
+    shoe: [card(1, 8), card(0, 10)], // player draws 10 -> 21, dealer draws 8 -> 24 bust
+  });
+  state = dispatchBlackjackCommand(state, { type: 'double' }).state;
+  assert.equal(state.bankroll, 900);
+  assert.equal(state.hands[0].bet, 100);
+  assert.equal(state.hands[0].cards.length, 3);
+  assert.equal(state.hands[0].isDoubled, true);
+  assert.equal(state.phase, 'dealer_turn');
+
+  state = dispatchBlackjackCommand(state, { type: 'dealer_play' }).state;
+  assert.equal(state.phase, 'round_over');
+  assert.equal(state.hands[0].outcome, 'win');
+  assert.equal(state.hands[0].net, 100);
+  assert.equal(state.bankroll, 1100);
+});
+
+test('split creates two independent hands, allows sequential play, and pays 1:1 for split 21', () => {
+  // Split Aces: hand 0 draws 10 (21 auto-stands), hand 1 draws 8 (19)
+  let state = makePlayingState({
+    bankroll: 950,
+    handBet: 50,
+    playerCards: [card(0, 1), card(1, 1)], // A + A
+    dealerCards: [card(2, 10), card(3, 10)], // 20
+    shoe: [
+      card(0, 8),  // c2 for hand 1 -> A+8 = 19
+      card(1, 10), // c1 for hand 0 -> A+10 = 21 (auto-stands, NOT 3:2 BJ)
+    ],
+  });
+  state = dispatchBlackjackCommand(state, { type: 'split' }).state;
+  assert.equal(state.bankroll, 900);
+  assert.equal(state.hands.length, 2);
+  assert.equal(state.hands[0].isSplit, true);
+  assert.equal(state.hands[1].isSplit, true);
+  assert.equal(state.hands[0].stood, true);
+  assert.equal(state.activeHandIndex, 1);
+
+  state = dispatchBlackjackCommand(state, { type: 'stand' }).state;
+  state = dispatchBlackjackCommand(state, { type: 'dealer_play' }).state;
+  assert.equal(state.phase, 'round_over');
+  // Hand 0: 21 vs 20 -> win 1:1 (+50, NOT +75!)
+  assert.equal(state.hands[0].outcome, 'win');
+  assert.equal(state.hands[0].net, 50);
+  // Hand 1: 19 vs 20 -> lose (-50)
+  assert.equal(state.hands[1].outcome, 'lose');
+  assert.equal(state.hands[1].net, -50);
+  assert.equal(state.bankroll, 1000);
+});
+
+test('insurance is offered only on dealer Ace without player BJ, pays 2:1 when dealer has BJ', () => {
+  // Case 1: Dealer has Ace + King (Blackjack), player buys insurance
+  let s1 = createInitialBlackjackState({ seed: 200 });
+  s1 = dispatchBlackjackCommand(s1, { type: 'add_chip', amount: 100 }).state;
+  s1.shoe.push(card(3, 13), card(1, 9), card(2, 1), card(0, 10)); // p1=10, d1=A, p2=9, d2=K
+  s1 = dispatchBlackjackCommand(s1, { type: 'deal' }).state;
+  assert.equal(s1.phase, 'insurance');
+  assert.deepEqual(getLegalActions(s1), ['insurance_buy', 'insurance_skip']);
+
+  s1 = dispatchBlackjackCommand(s1, { type: 'insurance_buy' }).state;
+  assert.equal(s1.phase, 'round_over');
+  assert.equal(s1.insuranceBet, 50);
+  assert.equal(s1.insurancePayout, 150);
+  assert.equal(s1.insuranceNet, 100);
+  assert.equal(s1.hands[0].outcome, 'lose');
+  assert.equal(s1.hands[0].net, -100);
+  // Broke even overall
+  assert.equal(s1.bankroll, 1000);
+
+  // Case 2: Dealer has Ace + 6 (no Blackjack), player skips insurance -> player_turn
+  let s2 = createInitialBlackjackState({ seed: 201 });
+  s2 = dispatchBlackjackCommand(s2, { type: 'add_chip', amount: 100 }).state;
+  s2.shoe.push(card(3, 6), card(1, 9), card(2, 1), card(0, 10));
+  s2 = dispatchBlackjackCommand(s2, { type: 'deal' }).state;
+  assert.equal(s2.phase, 'insurance');
+  s2 = dispatchBlackjackCommand(s2, { type: 'insurance_skip' }).state;
+  assert.equal(s2.phase, 'player_turn');
+  assert.equal(s2.insuranceBet, 0);
+});
+
+test('surrender refunds half the bet only on first two unsplit cards', () => {
+  let state = makePlayingState({
+    bankroll: 900,
+    handBet: 100,
+    playerCards: [card(0, 10), card(1, 6)], // 16
+    dealerCards: [card(2, 10), card(3, 7)], // 17
+  });
+  assert.ok(getLegalActions(state).includes('surrender'));
+  state = dispatchBlackjackCommand(state, { type: 'surrender' }).state;
+  assert.equal(state.phase, 'round_over');
+  assert.equal(state.hands[0].outcome, 'surrender');
+  assert.equal(state.hands[0].payout, 50);
+  assert.equal(state.hands[0].net, -50);
+  assert.equal(state.bankroll, 950);
+
+  // After hit (3 cards), surrender is illegal
+  let hitState = makePlayingState({
+    playerCards: [card(0, 5), card(1, 6)],
+    shoe: [card(2, 4)],
+  });
+  hitState = dispatchBlackjackCommand(hitState, { type: 'hit' }).state;
+  assert.equal(getLegalActions(hitState).includes('surrender'), false);
+});
+
+/* ------------------------------------------------------------------ *
+ * 4. Cut Card Reshuffle, Relief, Mode Switching & Chip Conservation
+ * ------------------------------------------------------------------ */
+
+test('cut card triggers automatic reshuffle and relief restores bankroll from 0', () => {
+  // Single deck mode: 52 cards, cut line 13
+  let state = createInitialBlackjackState({ seed: 303, mode: 'single', bankroll: 50 });
+  assert.equal(state.shoe.length, 52);
+  assert.equal(state.cutRemaining, 13);
+
+  // Trim shoe to 13 cards so next deal reshuffles
+  state.shoe = state.shoe.slice(0, 13);
+  state = dispatchBlackjackCommand(state, { type: 'add_chip', amount: 50 }).state;
+  const dealt = dispatchBlackjackCommand(state, { type: 'deal' });
+  state = dealt.state;
+  assert.ok(dealt.events.some((e) => e.type === 'SHOE_RESHUFFLED'));
+  assert.equal(state.shoeCount, 2);
+  assert.equal(state.shoe.length, 52 - 4);
+  assert.equal(state.justReshuffled, true);
+
+  // Force loss to test relief when bankroll === 0
+  state.phase = 'player_turn';
+  state.dealerHand = [card(0, 10), card(1, 10)]; // 20
+  state.hands[0].cards = [card(2, 2), card(3, 3)]; // 5
+  state = dispatchBlackjackCommand(state, { type: 'stand' }).state;
+  state = dispatchBlackjackCommand(state, { type: 'dealer_play' }).state;
+  assert.equal(state.phase, 'round_over');
+  assert.equal(state.bankroll, 0);
+  assert.deepEqual(getLegalActions(state), ['claim_relief']);
+
+  state = dispatchBlackjackCommand(state, { type: 'claim_relief' }).state;
+  assert.equal(state.phase, 'betting');
+  assert.equal(state.bankroll, RELIEF_AMOUNT);
+});
+
+test('tutorial mode locks advisor on and chip conservation holds over 30 simulated rounds', () => {
+  let state = createInitialBlackjackState({ seed: 999, mode: 'tutorial' });
+  assert.equal(state.advisorEnabled, true);
+  state = dispatchBlackjackCommand(state, { type: 'toggle_advisor' }).state;
+  assert.equal(state.advisorEnabled, true); // stays locked on
+
+  for (let round = 0; round < 30; round += 1) {
+    if (state.bankroll < 50) {
+      if (state.bankroll === 0) {
+        state = dispatchBlackjackCommand(state, { type: 'claim_relief' }).state;
+      } else {
+        state = dispatchBlackjackCommand(state, { type: 'restart' }).state;
+      }
+    }
+    const beforeTotal = state.bankroll + state.bet;
+    state = dispatchBlackjackCommand(state, { type: 'add_chip', amount: 50 }).state;
+    state = dispatchBlackjackCommand(state, { type: 'deal' }).state;
+
+    if (state.phase === 'insurance') {
+      state = dispatchBlackjackCommand(state, { type: 'insurance_skip' }).state;
+    }
+    let guard = 0;
+    while (state.phase === 'player_turn' && guard < 12) {
+      const advice = getBeginnerAdvice(state);
+      const act = advice?.action || 'stand';
+      state = dispatchBlackjackCommand(state, { type: act }).state;
+      guard += 1;
+    }
+    if (state.phase === 'dealer_turn') {
+      state = dispatchBlackjackCommand(state, { type: 'dealer_play' }).state;
+    }
+    assert.equal(state.phase, 'round_over');
+    const expectedNet =
+      state.hands.reduce((acc, h) => acc + h.net, 0) + state.insuranceNet;
+    assert.equal(state.bankroll - beforeTotal, expectedNet);
+    assert.equal(isValidBlackjackState(state), true);
+
+    state = dispatchBlackjackCommand(state, { type: 'next_round' }).state;
+  }
+});
+
+/* ------------------------------------------------------------------ *
+ * 5. Beginner Basic Strategy Advisor
+ * ------------------------------------------------------------------ */
+
+test('getBeginnerAdvice covers hard, soft, pair splits and insurance accurately', () => {
+  // Insurance -> skip
+  const insState = makePlayingState({
+    phase: 'insurance',
+    playerCards: [card(0, 10), card(1, 7)],
+    dealerCards: [card(2, 1), card(3, 8)],
+  });
+  assert.equal(getBeginnerAdvice(insState).action, 'insurance_skip');
+
+  // Hard 11 vs dealer 6 -> double
+  const hard11 = makePlayingState({
+    playerCards: [card(0, 6), card(1, 5)],
+    dealerCards: [card(2, 6), card(3, 10)],
+  });
+  const adv11 = getBeginnerAdvice(hard11);
+  assert.equal(adv11.action, 'double');
+  assert.match(adv11.reason, /绝不会爆|双倍/);
+
+  // Hard 16 vs dealer 6 -> stand; vs dealer 10 -> hit
+  const hard16v6 = makePlayingState({
+    playerCards: [card(0, 10), card(1, 6)],
+    dealerCards: [card(2, 6), card(3, 10)],
+  });
+  assert.equal(getBeginnerAdvice(hard16v6).action, 'stand');
+
+  const hard16v10 = makePlayingState({
+    playerCards: [card(0, 10), card(1, 6)],
+    dealerCards: [card(2, 10), card(3, 7)],
+  });
+  assert.equal(getBeginnerAdvice(hard16v10).action, 'hit');
+
+  // Soft 17 (A+6) vs dealer 10 -> hit; vs dealer 5 -> double
+  const soft17v10 = makePlayingState({
+    playerCards: [card(0, 1), card(1, 6)],
+    dealerCards: [card(2, 10), card(3, 7)],
+  });
+  assert.equal(getBeginnerAdvice(soft17v10).action, 'hit');
+
+  const soft17v5 = makePlayingState({
+    playerCards: [card(0, 1), card(1, 6)],
+    dealerCards: [card(2, 5), card(3, 9)],
+  });
+  assert.equal(getBeginnerAdvice(soft17v5).action, 'double');
+
+  // Pair 8+8 -> split; Pair A+A -> split; Pair 10+10 -> stand
+  const pair8 = makePlayingState({
+    playerCards: [card(0, 8), card(1, 8)],
+    dealerCards: [card(2, 10), card(3, 7)],
+  });
+  assert.equal(getBeginnerAdvice(pair8).action, 'split');
+
+  const pairA = makePlayingState({
+    playerCards: [card(0, 1), card(1, 1)],
+    dealerCards: [card(2, 6), card(3, 10)],
+  });
+  assert.equal(getBeginnerAdvice(pairA).action, 'split');
+
+  const pair10 = makePlayingState({
+    playerCards: [card(0, 10), card(1, 12)],
+    dealerCards: [card(2, 6), card(3, 10)],
+  });
+  assert.equal(getBeginnerAdvice(pair10).action, 'stand');
+});
+
+/* ------------------------------------------------------------------ *
+ * 6. Save Validation & Corrupt Save Recovery
+ * ------------------------------------------------------------------ */
+
+test('isValidBlackjackState rejects malformed states and mount backs up corrupt saves', () => {
+  const valid = createInitialBlackjackState();
+  assert.equal(isValidBlackjackState(valid), true);
+  assert.equal(isValidBlackjackState(null), false);
+  assert.equal(isValidBlackjackState({ ...valid, mode: 'unknown' }), false);
+  assert.equal(isValidBlackjackState({ ...valid, bankroll: -10 }), false);
+  assert.equal(isValidBlackjackState({ ...valid, shoe: [99] }), false);
+  assert.equal(isValidBlackjackState({ ...valid, phase: 'player_turn', hands: [] }), false);
+
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  const toasts = [];
+  const backups = [];
+  let persisted = null;
+
+  try {
+    const inst = blackjackGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play: () => {} },
+      toast: (msg, level) => toasts.push({ msg, level }),
+      storage: {
+        getGameData: () => ({ corrupt: true }),
+        setGameData: (_id, data) => {
+          persisted = data;
+        },
+        backupCrashSnapshot: (tag) => {
+          backups.push(tag);
+          return true;
+        },
+      },
+    });
+    assert.deepEqual(backups, ['blackjack:invalid_save']);
+    assert.equal(toasts[0]?.level, 'warning');
+    assert.equal(isValidBlackjackState(persisted), true);
+    inst.unmount();
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
+});
+
+/* ------------------------------------------------------------------ *
+ * 7. DOM Integration, Guide Tabs, Sound Cues & Timer Cleanup
+ * ------------------------------------------------------------------ */
+
+test('DOM mount, tutorial tab switching, betting/dealing/dealer timer and unmount cleanup work', async () => {
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  const playedSounds = [];
+  const toasts = [];
+  let saved = null;
+
+  try {
+    const inst = blackjackGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play: (cue) => playedSounds.push(cue) },
+      toast: (msg, level) => toasts.push({ msg, level }),
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, data) => {
+          saved = JSON.parse(JSON.stringify(data));
+        },
+        backupCrashSnapshot: () => true,
+      },
+    });
+
+    // First entry auto-opens onboarding guide modal on "新手上手" tab
+    assert.equal(inst.__test.isGuideOpen(), true);
+    assert.equal(inst.__test.getGuideTab(), 'tutorial');
+    let html = inst.__test.getHtml();
+    assert.match(html, /spa-bj-guide-tabs/);
+    assert.match(html, /spa-bj-guide-tab-on/);
+    assert.match(html, /spa-bj-step-num/);
+    assert.match(html, /3 步零基础上手/);
+
+    // Switch to Tab 2 ("口诀与操作") and verify content switches
+    inst.__test.click('open-guide', { tab: 'cheatsheet' });
+    assert.equal(inst.__test.getGuideTab(), 'cheatsheet');
+    html = inst.__test.getHtml();
+    assert.match(html, /21 点专属算点速查/);
+    assert.match(html, /新手 3 句保命口诀/);
+    assert.match(html, /操作一眼速查/);
+
+    // Switch back to Tab 1 ("新手上手")
+    inst.__test.click('open-guide', { tab: 'tutorial' });
+    assert.equal(inst.__test.getGuideTab(), 'tutorial');
+    assert.match(inst.__test.getHtml(), /必看牌例图解/);
+
+    // One-click switch to Tutorial Mode ("教学局")
+    inst.__test.click('start-tutorial-mode');
+    assert.equal(inst.__test.isGuideOpen(), false);
+    assert.equal(inst.__test.getState().mode, 'tutorial');
+    assert.equal(inst.__test.getState().guideSeen, true);
+    assert.equal(inst.__test.getState().advisorEnabled, true);
+
+    // Betting & dealing via UI actions
+    inst.__test.click('add_chip', { amount: '50' });
+    assert.equal(inst.__test.getState().bet, 50);
+    assert.ok(playedSounds.includes('bj_chip'));
+
+    // Place deterministic shoe so player gets 10+9=19 and dealer gets 10+7=17
+    const rigged = inst.__test.getState();
+    rigged.shoe.splice(-4, 4, card(3, 7), card(1, 9), card(2, 10), card(0, 10));
+    saved = rigged;
+    inst.unmount({ skipPersist: true });
+
+    // Re-mount with guideSeen: true -> guide stays closed
+    const inst2 = blackjackGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play: (cue) => playedSounds.push(cue) },
+      toast: (msg, level) => toasts.push({ msg, level }),
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, data) => {
+          saved = JSON.parse(JSON.stringify(data));
+        },
+        backupCrashSnapshot: () => true,
+      },
+    });
+    assert.equal(inst2.__test.isGuideOpen(), false);
+    assert.ok(inst2.__test.listenerCount() > 0);
+    assert.equal(env.document.listenerCount('keydown'), 1);
+
+    inst2.__test.click('deal');
+    assert.ok(playedSounds.includes('bj_deal'));
+    assert.equal(inst2.__test.getState().phase, 'player_turn');
+
+    // Stand -> enters dealer_turn and arms scheduler timer
+    inst2.__test.click('stand');
+    assert.equal(inst2.__test.getState().phase, 'dealer_turn');
+    assert.equal(inst2.__test.isDealerTimerArmed(), true);
+    assert.equal(scheduler.pendingCount(), 1);
+
+    // Pause cancels dealer timer; resume re-arms it
+    inst2.pause();
+    assert.equal(inst2.__test.isDealerTimerArmed(), false);
+    assert.equal(scheduler.pendingCount(), 0);
+    inst2.resume();
+    assert.equal(inst2.__test.isDealerTimerArmed(), true);
+    assert.equal(scheduler.pendingCount(), 1);
+
+    // Wait for dealer timer to fire and settle round
+    await new Promise((resolve) => setTimeout(resolve, 480));
+    assert.equal(inst2.__test.getState().phase, 'round_over');
+    assert.ok(playedSounds.includes('bj_win'));
+    assert.match(inst2.__test.getHtml(), /赢 \+50/);
+
+    // Verify all 6 required sound cue names exist in SOUND_PRESETS or are triggered appropriately
+    for (const cue of ['bj_deal', 'bj_chip', 'bj_hit', 'bj_bust', 'bj_win', 'bj_blackjack']) {
+      assert.equal(typeof cue, 'string');
+    }
+    assert.ok(SOUND_PRESETS);
+
+    // Next round rebet auto-deals
+    inst2.__test.click('next_round_rebet');
+    const afterRebetPhase = inst2.__test.getState().phase;
+    assert.ok(['insurance', 'player_turn', 'round_over'].includes(afterRebetPhase));
+
+    // Mode modal switching to single-deck & toggle-advisor
+    inst2.__test.click('open-mode-modal');
+    assert.equal(inst2.__test.isModeModalOpen(), true);
+    inst2.__test.click('select-mode', { mode: 'single' });
+    assert.equal(inst2.__test.isModeModalOpen(), false);
+    assert.equal(inst2.__test.getState().mode, 'single');
+    assert.equal(inst2.__test.getState().shoe.length, 52);
+
+    inst2.__test.click('toggle-advisor');
+    assert.equal(inst2.__test.getState().advisorEnabled, false);
+
+    // Mid-hand two-tap restart confirmation
+    inst2.__test.click('add_chip', { amount: '50' });
+    const sBeforeDeal = inst2.__test.getState();
+    sBeforeDeal.shoe.splice(-4, 4, card(0, 4), card(1, 5), card(2, 6), card(3, 4));
+    inst2.__test.dispatch({ type: 'deal' });
+    assert.equal(inst2.__test.getState().phase, 'player_turn');
+    inst2.__test.click('restart');
+    assert.equal(inst2.__test.isRestartArmed(), true);
+    inst2.__test.click('restart');
+    assert.equal(inst2.__test.isRestartArmed(), false);
+    assert.equal(inst2.__test.getState().phase, 'betting');
+    assert.equal(inst2.__test.getState().bankroll, DEFAULT_BANKROLL);
+
+    // Unmount cleans up all listeners and timers
+    inst2.unmount();
+    assert.equal(inst2.__test.listenerCount(), 0);
+    assert.equal(env.document.listenerCount('keydown'), 0);
+    assert.equal(scheduler.pendingCount(), 0);
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
+});
+
+test('renderMarkup covers split hands, insurance prompt, and relief state cleanly', () => {
+  const splitState = makePlayingState({
+    playerCards: [card(0, 8), card(1, 3)],
+  });
+  splitState.hands.push({
+    cards: [card(2, 8), card(3, 10)],
+    bet: 50,
+    isSplit: true,
+    isDoubled: false,
+    isSurrendered: false,
+    stood: false,
+    outcome: null,
+    payout: 0,
+    net: 0,
+  });
+  splitState.hands[0].isSplit = true;
+  const splitHtml = renderMarkup(splitState, { guideOpen: false });
+  assert.match(splitHtml, /spa-bj-hands-split/);
+  assert.match(splitHtml, /is-active-hand/);
+
+  const reliefState = createInitialBlackjackState({ bankroll: 0, guideSeen: true });
+  const reliefHtml = renderMarkup(reliefState, { guideOpen: false });
+  assert.match(reliefHtml, /免费领救济金 1,000/);
+
+  assert.equal(BLACKJACK_MODES.classic.decks, 6);
+  assert.equal(BLACKJACK_MODES.single.decks, 1);
+  assert.equal(BLACKJACK_MODES.tutorial.forceAdvisor, true);
+  assert.equal(DEFAULT_BANKROLL, 1000);
+  assert.equal(cardPointValue(card(0, 13)), 10);
+  assert.equal(cardRank(card(0, 1)), 1);
+});

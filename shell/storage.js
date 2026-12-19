@@ -24,6 +24,7 @@ export function createDefaultRoot() {
       leftHanded: false,
       autoCheckUpdate: true,
       mahjongGuideDismissed: false,
+      texasholdemGuideDismissed: false,
       mahjongLandscape: false,
       spiderLandscape: false,
       theme: 'tavern',
@@ -132,6 +133,7 @@ export function validateAndMigrateRoot(raw) {
     leftHanded: false,
     autoCheckUpdate: typeof prefs.autoCheckUpdate === 'boolean' ? prefs.autoCheckUpdate : true,
     mahjongGuideDismissed: typeof prefs.mahjongGuideDismissed === 'boolean' ? prefs.mahjongGuideDismissed : false,
+    texasholdemGuideDismissed: typeof prefs.texasholdemGuideDismissed === 'boolean' ? prefs.texasholdemGuideDismissed : false,
     mahjongLandscape: typeof prefs.mahjongLandscape === 'boolean' ? prefs.mahjongLandscape : false,
     spiderLandscape: typeof prefs.spiderLandscape === 'boolean' ? prefs.spiderLandscape : false,
     theme:
