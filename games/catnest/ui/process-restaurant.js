@@ -418,7 +418,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
   previewRecs.sort((a, b) => a.r.unlockLevel - b.r.unlockLevel || a.r.hours - b.r.hours);
 
   const stoveGridHtml = `
-    <div class="cn-plot-grid">
+    <div class="cn-plot-grid${stoves.length === 1 ? ' is-single' : ''}">
       ${stoves.map((s) => {
         const isSel = activeStove && activeStove.id === s.id;
         let cls = ' is-empty';
@@ -585,15 +585,15 @@ export function renderRestaurantPage(state, uiState, nowMs) {
             </div>
           ` : ''}
 
-          <div class="cn-filter-bar">
-            <div class="cn-chips-scroll">
-              <button type="button" class="cn-chip${cuisineFilter === 'all' ? ' is-active' : ''}" data-act="set-rest-cuisine" data-cuisine="all">全菜系</button>
-              ${Object.values(CUISINES).map((c) => `
-                <button type="button" class="cn-chip${cuisineFilter === c.id ? ' is-active' : ''}" data-act="set-rest-cuisine" data-cuisine="${c.id}">${escapeHtml(c.name)}</button>
-              `).join('')}
-            </div>
-            <button type="button" class="cn-mini-btn${uiState.expanded.rest_ready ? ' is-gold' : ''}" data-act="toggle-expand" data-key="rest_ready" aria-pressed="${Boolean(uiState.expanded.rest_ready)}">可做 ${readyCount}</button>
-            <button type="button" class="cn-mini-btn${uiState.restOptionsOpen ? ' is-gold' : ''}" data-act="toggle-rest-options">${uiState.restOptionsOpen ? '收起' : '选项'}</button>
+          <div class="cn-quick-strip">
+            <button type="button" class="cn-chip${uiState.expanded.rest_ready ? ' is-active' : ''}" data-act="toggle-expand" data-key="rest_ready" aria-pressed="${Boolean(uiState.expanded.rest_ready)}">只看可做 (${readyCount})</button>
+            <button type="button" class="cn-mini-btn${uiState.restOptionsOpen ? ' is-gold' : ''}" data-act="toggle-rest-options">${uiState.restOptionsOpen ? '收起选项' : '更多选项'}</button>
+          </div>
+          <div class="cn-chips">
+            <button type="button" class="cn-chip${cuisineFilter === 'all' ? ' is-active' : ''}" data-act="set-rest-cuisine" data-cuisine="all">全菜系</button>
+            ${Object.values(CUISINES).map((c) => `
+              <button type="button" class="cn-chip${cuisineFilter === c.id ? ' is-active' : ''}" data-act="set-rest-cuisine" data-cuisine="${c.id}">${escapeHtml(c.name)}</button>
+            `).join('')}
           </div>
 
           ${uiState.restOptionsOpen ? `
@@ -697,8 +697,8 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                     </div>
                   ` : ''}
                   <div class="cn-actions-wrap">
-                    ${canCook ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="cook-dish" data-recipe-id="${r.id}"${cookTargetStove ? '' : ' disabled'}>${cookTargetStove ? `开锅 (${effBatches}锅)` : '暂无空灶'}</button>` : ''}
-                    ${!canCook ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="jump-recipe-tree" data-recipe-id="${r.id}" data-batches="${effBatches}">反推缺料</button>` : ''}
+                    <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="cook-dish" data-recipe-id="${r.id}"${(!canCook || !cookTargetStove) ? ' disabled' : ''}>${!cookTargetStove ? '暂无空灶' : (canCook ? `开锅 (${effBatches}锅)` : '原料不足')}</button>
+                    ${!canCook && r.ingredients.some((i) => Boolean(PROCESSED_GOODS[i.id]) && getAvailableInventory(state, i.id) < i.qty * effBatches) ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="jump-recipe-tree" data-recipe-id="${r.id}" data-batches="${effBatches}">反推加工料</button>` : ''}
                     ${mTier.stars >= 5 && !mast.nameplateBought ? `<button type="button" class="cn-btn cn-btn-sm" data-act="buy-nameplate" data-recipe-id="${r.id}">5★铭牌</button>` : ''}
                   </div>
                 </div>

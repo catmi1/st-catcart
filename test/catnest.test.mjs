@@ -4424,3 +4424,54 @@ test('菜园缺默认种子时，实际播种沿用屏幕上可用的种子和�
   assert.equal(getTotalInventory(gameState, 'seed_corn'), 1);
   session.dispose();
 });
+
+test('小宠照料按需展开显示基础恢复数值与道具，餐厅单灶全宽/菜系不截断/纯原料菜不显示反推加工料', () => {
+  const t = makeBaseTime();
+  const s = makeRichState(t);
+  s.level = 3;
+  s.pets = [makePet('miao')];
+  s.pets[0].stamina = 60;
+  s.pets[0].cleanliness = 70;
+  s.pets[0].happiness = 80;
+  s.restaurant.stoves = [s.restaurant.stoves[0]];
+  s.inventory = {};
+
+  // 1) 小宠默认不直接触发基础扣费，点喂食/洗净/逗乐展开各自选项与明确数值
+  const petUi = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'miao' };
+  const collapsedHtml = renderMarkup(s, petUi, t);
+  assert.match(collapsedHtml, /data-act="select-pet-care-tab" data-care="feed">喂食</);
+  assert.match(collapsedHtml, /data-act="select-pet-care-tab" data-care="clean">洗净</);
+  assert.match(collapsedHtml, /data-act="select-pet-care-tab" data-care="play">逗乐</);
+  assert.doesNotMatch(collapsedHtml, /照料道具 · 加速成长/);
+  assert.doesNotMatch(collapsedHtml, /data-act="care-pet" data-uid="miao" data-care="feed"/);
+
+  const feedHtml = renderMarkup(s, { ...petUi, petCareTab: 'feed' }, t);
+  assert.match(feedHtml, /基础喂食 \(8金\)/);
+  assert.match(feedHtml, /体力 \+25 · 心情 \+10/);
+  assert.match(feedHtml, /data-act="care-pet" data-uid="miao" data-care="feed"/);
+  assert.match(feedHtml, /小鱼干/);
+
+  const cleanHtml = renderMarkup(s, { ...petUi, petCareTab: 'clean' }, t);
+  assert.match(cleanHtml, /基础洗浴 \(6金\)/);
+  assert.match(cleanHtml, /洁净回满 \(100\)/);
+
+  const playHtml = renderMarkup(s, { ...petUi, petCareTab: 'play' }, t);
+  assert.match(playHtml, /免费逗乐/);
+  assert.match(playHtml, /心情回满 \(100\)/);
+
+  s.pets[0].stamina = s.pets[0].maxStamina;
+  s.pets[0].happiness = 100;
+  const fullFeedHtml = renderMarkup(s, { ...petUi, petCareTab: 'feed' }, t);
+  assert.match(fullFeedHtml, /data-act="care-pet" data-uid="miao" data-care="feed" disabled>状态已满</);
+
+  // 2) 餐厅单灶满宽、菜系独立换行不挤占、纯原料菜只显原料不足禁用态、含加工料菜显示反推加工料
+  const restUi = { ...createDefaultUiState(), tab: 'restaurant' };
+  const restHtml = renderMarkup(s, restUi, t);
+  assert.match(restHtml, /class="cn-plot-grid is-single"/);
+  assert.doesNotMatch(restHtml, /class="cn-filter-bar"/);
+  assert.match(restHtml, /只看可做 \(0\)/);
+  assert.match(restHtml, /data-act="cook-dish" data-recipe-id="tomato_egg_rice" disabled>原料不足</);
+  assert.doesNotMatch(restHtml, /data-act="jump-recipe-tree" data-recipe-id="tomato_egg_rice"/);
+  assert.match(restHtml, /data-act="cook-dish" data-recipe-id="corn_crepe" disabled>原料不足</);
+  assert.match(restHtml, /data-act="jump-recipe-tree" data-recipe-id="corn_crepe"[^>]*>反推加工料</);
+});

@@ -237,26 +237,42 @@ function renderPetsSubList(state, uiState, nowMs) {
       </div>
       ${activePet.status === 'recovering' ? '<div class="cn-muted">休养最多恢复至 35% 体力，喂食可立刻结束休养。</div>' : ''}
       <div class="cn-actions-wrap">
-        ${[['feed', '喂食'], ['clean', '洗净'], ['play', '逗乐']].map(([care, label]) => {
-          const cost = PET_BASIC_CARE_COSTS[care] || 0;
-          const full = isPetCareFull(activePet, care);
-          const price = cost ? (state.gold >= cost ? ` ${cost}金` : ' 免费') : '';
-          return `<button type="button" class="cn-btn cn-btn-sm" data-act="care-pet" data-uid="${escapeHtml(activePet.uid)}" data-care="${care}"${full ? ' disabled' : ''}>${label}${price}</button>`;
-        }).join('')}
+        ${[
+          ['feed', '喂食'],
+          ['clean', '洗净'],
+          ['play', '逗乐'],
+        ].map(([careKey, careLabel]) => `
+          <button type="button" class="cn-btn cn-btn-sm${uiState.petCareTab === careKey ? ' cn-btn-warn' : ''}" data-act="select-pet-care-tab" data-care="${careKey}">${careLabel}</button>
+        `).join('')}
         ${activePet.sick ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="care-pet" data-uid="${escapeHtml(activePet.uid)}" data-care="heal">治病</button>` : ''}
       </div>
-      <button type="button" class="cn-collapse-row" data-act="select-pet-care-tab" data-care="${uiState.petCareTab || 'feed'}">照料道具 · 加速成长<span>${uiState.petCareTab ? '收起' : '展开'}</span></button>
       ${['feed', 'clean', 'play'].includes(uiState.petCareTab) ? (() => {
         const cTab = uiState.petCareTab;
+        const cLabel = cTab === 'feed' ? '喂食' : (cTab === 'clean' ? '洗浴' : '逗乐');
+        const baseCost = PET_BASIC_CARE_COSTS[cTab] || 0;
+        const canPay = baseCost > 0 && (state.gold || 0) >= baseCost;
+        const baseFull = isPetCareFull(activePet, cTab);
+        const basicTitle = baseCost > 0
+          ? (canPay ? `基础${cLabel} (${baseCost}金)` : `免费${cLabel}（金币不足兜底）`)
+          : `免费${cLabel}`;
+        const basicBtn = baseFull
+          ? '状态已满'
+          : (baseCost > 0 ? (canPay ? `${cLabel} (${baseCost}金)` : `免费${cLabel}`) : `立即${cLabel}`);
+        const basicDesc = cTab === 'feed'
+          ? '体力 +25 · 心情 +10'
+          : (cTab === 'clean' ? '洁净回满 (100)' : '心情回满 (100)');
         const props = Object.values(PET_CARE_ITEMS)
           .filter((it) => it.careAction === cTab && ((it.unlockLevel || 1) <= (state.level || 1) || getAvailableInventory(state, it.id) > 0))
           .sort((a, b) => ((a.unlockLevel || 1) - (b.unlockLevel || 1)) || (a.buyPrice - b.buyPrice));
         return `
           <div class="cn-row-expand">
             <div class="cn-list">
-              <div class="cn-chips">
-                ${[['feed', '喂食'], ['clean', '洗浴'], ['play', '玩具']].map(([care, label]) => `
-                  <button type="button" class="cn-chip${care === cTab ? ' is-active' : ''}" data-act="select-pet-care-tab" data-care="${care}">${label}</button>`).join('')}
+              <div class="cn-row">
+                <div class="cn-row-head">
+                  <span class="cn-row-title">${escapeHtml(basicTitle)}</span>
+                  <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="care-pet" data-uid="${escapeHtml(activePet.uid)}" data-care="${cTab}"${baseFull ? ' disabled' : ''}>${escapeHtml(basicBtn)}</button>
+                </div>
+                <div class="cn-row-meta">${escapeHtml(basicDesc)}</div>
               </div>
               ${props.map((pr) => {
                 const cnt = getAvailableInventory(state, pr.id);

@@ -231,7 +231,16 @@ try {
   await page.setViewportSize({ width: 360, height: 740 });
   await page.evaluate(() => inst.onPrefsChange({ catnestLandscape: false }));
   await tab('restaurant');
-  await scroll('.cn-chips-scroll', 'scrollLeft');
+  assert.ok(await page.evaluate(() => {
+    const col = host.querySelector('.cn-col-left').getBoundingClientRect();
+    const stove = host.querySelector('.cn-plot-grid.is-single .cn-plot-tile')?.getBoundingClientRect();
+    const sheet = host.querySelector('.cn-col-right .cn-sheet').getBoundingClientRect();
+    const chipsOk = [...host.querySelectorAll('[data-act="set-rest-cuisine"]')].every((btn) => {
+      const r = btn.getBoundingClientRect();
+      return r.left >= sheet.left - 1 && r.right <= sheet.right + 1;
+    });
+    return Boolean(stove) && Math.abs(stove.width - col.width) <= 2 && chipsOk;
+  }));
   await page.evaluate(() => {
     inst.unmount();
     if (ctx.scheduler.pendingCount() || host.isConnected) throw Error('leaked mount');
@@ -273,19 +282,22 @@ try {
     await page.click('[data-act="cart-checkout"]');
   }
   await tab('restaurant');
-  await page.click('[data-act="jump-recipe-tree"][data-recipe-id="tomato_egg_rice"]');
-  assert.equal(await page.evaluate(() => inst.__test.getUiState().treeRecipeId), 'tomato_egg_rice');
+  assert.equal(await page.locator('[data-act="jump-recipe-tree"][data-recipe-id="tomato_egg_rice"]').count(), 0);
+  assert.equal(await page.locator('[data-act="cook-dish"][data-recipe-id="tomato_egg_rice"]').isDisabled(), true);
+  await page.click('[data-act="jump-recipe-tree"][data-recipe-id="corn_crepe"]');
+  assert.equal(await page.evaluate(() => inst.__test.getUiState().treeRecipeId), 'corn_crepe');
   await page.click('[data-act="return-to-recipe"]');
-  assert.ok(await page.locator('[data-node-key="recipe:tomato_egg_rice"]').evaluate((el) => el.getBoundingClientRect().top < innerHeight));
+  assert.ok(await page.locator('[data-node-key="recipe:corn_crepe"]').evaluate((el) => el.getBoundingClientRect().top < innerHeight));
   await tab('pets');
   await page.click('[data-act="set-pet-subtab"][data-sub="list"]');
+  await page.click('[data-act="select-pet-care-tab"][data-care="feed"]');
   assert.equal(await page.locator('[data-act="care-pet"][data-care="feed"]').isDisabled(), true);
+  assert.ok((await page.locator('.cn-row-expand').textContent()).includes('体力 +25 · 心情 +10'));
   await page.clock.fastForward(3600000);
   await page.evaluate(() => { inst.onResume(); inst.__test.click('close-modal'); });
   const beforeFeed = await page.evaluate(() => inst.__test.getState().gold);
   await page.click('[data-act="care-pet"][data-care="feed"]');
   assert.equal(await page.evaluate(() => inst.__test.getState().gold), beforeFeed - 8);
-  await page.click('[data-act="select-pet-care-tab"][data-care="feed"]');
   await page.click('[data-shop-item="cream_tuna_bowl"]');
   const bowl = page.locator('[data-node-key="shop:cream_tuna_bowl"]');
   await assertInMain(bowl);
