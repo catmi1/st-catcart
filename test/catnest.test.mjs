@@ -1590,6 +1590,10 @@ test('10.3 P1-4/P1-5/P1-6 starvation no-backfill, zero budget/reserve, 48h troug
   assert.equal(sRule.animalFeedRules.chicken.minReserveGold, 0);
   const uiState = createDefaultUiState();
   uiState.tab = 'ranch';
+  const collapsedRanchHtml = renderMarkup(sRule, uiState, t0);
+  assert.match(collapsedRanchHtml, /data-act="toggle-ranch-trough"/);
+  assert.doesNotMatch(collapsedRanchHtml, /data-input="ranch-daily-spend"/);
+  uiState.ranchTroughOpen = true;
   const ranchHtml = renderMarkup(sRule, uiState, t0);
   assert.match(ranchHtml, /value="0"[^>]*data-input="ranch-daily-spend"/);
   assert.match(ranchHtml, /value="0"[^>]*data-input="ranch-min-reserve"/);
@@ -2810,4 +2814,150 @@ test('13.4 Round3 final 5 fixes: falsy throw readOnly, reqs:{} rejection, ready-
   } finally {
     env2.restore();
   }
+});
+
+/* ==========================================================================
+ * 14. 纯文字 UI 重构美化验收 (5步引导 · 牧场空态直购 · 折叠表单 · 防重叠 CSS)
+ * ========================================================================== */
+
+test('14.1 UI redesign: 5-step onboarding guide, empty ranch direct-buy, collapsed panels, zero <select> & flex: 0 0 auto CSS', () => {
+  const t0 = Date.now();
+  const env = createLiteDom();
+  const scheduler = createManualScheduler(t0);
+  try {
+    let saved = createInitialCatnestState({ seed: 20261219, nowMs: t0 });
+    const inst = catnestGame.mount({
+      container: env.container,
+      scheduler,
+      toast: () => {},
+      getPrefs: () => ({ catnestLandscape: false }),
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+        backupCrashSnapshot: () => true,
+      },
+    });
+
+    // 1) HUD 去重复标题 + 新手第 1 步指引条
+    let html = inst.__test.getHtml();
+    assert.equal(html.includes('cn-hud-title'), false, 'HUD must not duplicate title');
+    assert.match(html, /新手第 1 步/);
+    assert.match(html, /1\/5/);
+
+    // 2) 菜园高级照料默认折叠，点击展开后露出防虫/自动续种/肥料芯片
+    assert.equal(html.includes('data-input="farm-antibug"'), false, 'farm advanced care must be collapsed by default');
+    inst.__test.click('toggle-farm-advanced');
+    html = inst.__test.getHtml();
+    assert.match(html, /data-input="farm-antibug"/);
+    assert.match(html, /data-input="farm-autorepeat"/);
+    assert.match(html, /data-act="select-farm-fert"/);
+
+    // 3) 播种小麦后自动推进至第 2 步；访问小宠后推进至第 3 步
+    inst.__test.click('select-farm-crop', { cropId: 'wheat' });
+    inst.__test.click('plant-selected');
+    html = inst.__test.getHtml();
+    assert.match(html, /新手第 2 步/);
+    assert.match(html, /2\/5/);
+
+    inst.__test.click('jump-guide', { tab: 'pets' });
+    assert.equal(inst.__test.getUiState().tab, 'pets');
+    html = inst.__test.getHtml();
+    assert.match(html, /新手第 3 步/);
+    assert.match(html, /3\/5/);
+
+    // 4) 牧场空态展示友好引导卡与买鸡直购，默认隐藏 72h 饲料槽设置；点击买鸡直购后立即出现动物实体卡与槽设置入口
+    inst.__test.click('switch-tab', { tab: 'ranch' });
+    html = inst.__test.getHtml();
+    assert.match(html, /牧场还是空的/);
+    assert.match(html, /data-act="buy-animal" data-id="chicken"/);
+    assert.equal(html.includes('data-input="ranch-daily-spend"'), false, 'trough settings must be collapsed on empty ranch');
+
+    inst.__test.click('buy-animal', { id: 'chicken' });
+    html = inst.__test.getHtml();
+    assert.equal(inst.__test.getState().animals.length, 1);
+    assert.match(html, /芦花鸡/);
+    assert.match(html, /data-act="toggle-ranch-trough"/);
+    assert.match(html, /新手第 4 步/);
+
+    inst.__test.click('toggle-ranch-trough');
+    html = inst.__test.getHtml();
+    assert.match(html, /data-input="ranch-daily-spend"/);
+    assert.match(html, /data-input="ranch-min-reserve"/);
+
+    // 5) 第 4 步（开锅）与第 5 步（交付委托）完成后引导条自动消失
+    inst.unmount();
+    saved.inventory.cabbage = { normal: 4, fine: 0, prime: 0 };
+    saved.commissions.basic[0] = {
+      id: 'com_guide_5', kind: 'basic', itemId: 'cabbage', qty: 1,
+      rewardGold: 20, rewardXp: 10, deadlineMs: t0 + DAY_MS, completed: false,
+    };
+
+    const inst2 = catnestGame.mount({
+      container: env.container,
+      scheduler,
+      toast: () => {},
+      getPrefs: () => ({ catnestLandscape: false }),
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+        backupCrashSnapshot: () => true,
+      },
+    });
+    inst2.__test.click('switch-tab', { tab: 'restaurant' });
+    inst2.__test.click('cook-dish', { recipeId: 'stir_cabbage' });
+    html = inst2.__test.getHtml();
+    assert.match(html, /新手第 5 步/);
+    assert.match(html, /5\/5/);
+
+    inst2.__test.click('deliver-commission', { id: 'com_guide_5' });
+    html = inst2.__test.getHtml();
+    assert.equal(html.includes('cn-guide-bar'), false, 'guide bar must auto-hide after step 5 completes');
+
+    // 6) 关闭按钮可随时隐藏引导条且不污染存档 schema
+    inst2.unmount();
+    const fresh = createInitialCatnestState({ seed: 1, nowMs: t0 });
+    const inst3 = catnestGame.mount({
+      container: env.container,
+      scheduler,
+      toast: () => {},
+      getPrefs: () => ({ catnestLandscape: false }),
+      storage: {
+        getGameData: () => fresh,
+        setGameData: () => {},
+        backupCrashSnapshot: () => true,
+      },
+    });
+    assert.match(inst3.__test.getHtml(), /cn-guide-bar/);
+    inst3.__test.click('dismiss-guide');
+    assert.equal(inst3.__test.getHtml().includes('cn-guide-bar'), false);
+    assert.equal(isValidCatnestState(inst3.__test.getState()), true);
+
+    // 7) 全部 7 个页面与小宠子页零原生 <select>、零 <img>
+    for (const tab of ['farm', 'ranch', 'process', 'restaurant', 'pets', 'warehouse', 'shop']) {
+      inst3.__test.click('switch-tab', { tab });
+      const tHtml = inst3.__test.getHtml();
+      assert.equal(/<select\b/i.test(tHtml), false, `${tab} must not use native <select>`);
+      assert.equal(/<img\b/i.test(tHtml), false, `${tab} must contain zero <img>`);
+    }
+    inst3.__test.click('switch-tab', { tab: 'process' });
+    inst3.__test.click('set-process-subtab', { sub: 'tree' });
+    assert.equal(/<select\b/i.test(inst3.__test.getHtml()), false, 'process tree must not use native <select>');
+    inst3.__test.click('switch-tab', { tab: 'ranch' });
+    inst3.__test.click('set-ranch-subtab', { sub: 'pond' });
+    assert.equal(/<select\b/i.test(inst3.__test.getHtml()), false, 'pond must not use native <select>');
+
+    inst3.unmount();
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
+
+  // 8) catnest.css 防重叠规则：竖屏所有纵向块 flex: 0 0 auto; height: auto; 且 0 硬编码色
+  const css = fs.readFileSync(path.join(process.cwd(), 'games/catnest/styles/catnest.css'), 'utf8');
+  assert.match(css, /\.cn-split[\s\S]*?flex:\s*0 0 auto;\s*height:\s*auto;/);
+  assert.match(css, /\.cn-col-right[\s\S]*?flex:\s*0 0 auto;\s*height:\s*auto;/);
+  assert.match(css, /\.cn-card[\s\S]*?\.cn-sheet[\s\S]*?\.cn-entity-card[\s\S]*?flex:\s*0 0 auto;\s*height:\s*auto;/);
+  assert.match(css, /@media \(max-height: 460px\)/);
+  assert.match(css, /@media \(orientation: portrait\) and \(max-width: 480px\)/);
+  assert.equal(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(css), false, 'catnest.css must have 0 hardcoded colors');
 });

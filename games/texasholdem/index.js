@@ -200,7 +200,18 @@ export const texasholdemGame = {
       }
     }
 
+    function syncShellModalClass(open) {
+      const shellEl =
+        (typeof root.closest === 'function' && root.closest('.spa-shell')) ||
+        (typeof ctx.container?.closest === 'function' && ctx.container.closest('.spa-shell')) ||
+        null;
+      if (!shellEl?.classList) return;
+      if (open) shellEl.classList.add('spa-shell-modal-open');
+      else shellEl.classList.remove('spa-shell-modal-open');
+    }
+
     function render() {
+      syncShellModalClass(!disposed && (ui.guideOpen || ui.modeModalOpen));
       root.innerHTML = uiMod.renderMarkup(state, ui);
     }
 
@@ -488,6 +499,7 @@ export const texasholdemGame = {
         clearArmTimer();
         ui.guideOpen = false;
         ui.modeModalOpen = false;
+        syncShellModalClass(false);
         for (const [target, type, fn, listenerOpts] of bound) {
           try {
             target.removeEventListener(type, fn, listenerOpts);

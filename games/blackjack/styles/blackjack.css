@@ -18,7 +18,6 @@
   --bj-back-accent: #ebd08c;
   --bj-felt-bg: var(--spa-surface-2);
   --bj-felt-border: var(--spa-border);
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -783,20 +782,20 @@
 
 /* ----------------------------------------------------- Guide & Mode Modals */
 .spa-bj-modal-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 3020;
+  z-index: 15;
   background: rgba(19, 19, 22, 0.78);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 10px;
 }
 
 .spa-bj-modal-sheet {
   width: 100%;
   max-width: 416px;
-  max-height: 86%;
+  max-height: 94%;
   background: var(--spa-surface);
   border: 2px solid var(--spa-border);
   border-radius: var(--spa-radius, 8px);
@@ -857,6 +856,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 8px;

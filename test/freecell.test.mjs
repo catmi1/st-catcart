@@ -1248,6 +1248,14 @@ function createFakeDomEnv({ drawerOpen = false } = {}) {
         if (!el._subEls.has(selector)) el._subEls.set(selector, makeEl('div'));
         return el._subEls.get(selector);
       },
+      closest(selector) {
+        let node = el;
+        while (node) {
+          if (selector.startsWith('.') && node.classList?.contains?.(selector.slice(1))) return node;
+          node = node.parentNode || null;
+        }
+        return null;
+      },
       listenerCount(type) {
         if (type) return listeners.get(type)?.size || 0;
         let total = 0;
@@ -1907,6 +1915,29 @@ test('controller persists on commands/pause/flush/unmount and cleans every liste
     const stateAfter = view.getStored();
     view.key('m');
     assert.equal(view.getStored().mode, stateAfter.mode);
+  } finally {
+    env.restore();
+  }
+});
+
+test('deal modal open/close and unmount toggle .spa-shell-modal-open on parent shell', () => {
+  const env = createFakeDomEnv();
+  const shellEl = env.document.createElement('div');
+  shellEl.className = 'spa-shell';
+  shellEl.dataset.game = 'freecell';
+  shellEl.appendChild(env.container);
+
+  try {
+    const view = mountFreecell(env, manualStackState());
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false);
+    view.click('deal-modal');
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true);
+    view.click('deal-cancel');
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false);
+    view.click('deal-modal');
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true);
+    view.instance.unmount();
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false);
   } finally {
     env.restore();
   }

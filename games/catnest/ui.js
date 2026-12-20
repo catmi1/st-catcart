@@ -1,6 +1,6 @@
 /**
  * 《猫窝物语》纯文字高质感响应式渲染模块 (Pure ES Module, Zero Images)
- * - 零 <img>、零剧情、零 NPC 对话、食客绝不说话
+ * - 零 <img>、零剧情、零人物对白、纯静默经营
  * - 数字与真实钟表时间统一使用 .cn-num（tabular-nums）与 formatClockTime
  * - 严格复用 styles/catnest.css 的 .cn-* 类名体系与 --spa-* 主题令牌
  * - 所有动态文本严格经过 escapeHtml 转义
@@ -13,7 +13,6 @@ const {
   DATA,
   EXPEDITION,
   formatClockTime,
-  getDayKey,
   getTotalInventory,
   getAvailableInventory,
   getPetJobHours,
@@ -32,7 +31,6 @@ const {
   CROPS,
   FERTILIZERS,
   ANIMALS,
-  ANIMAL_PRODUCTS,
   ANIMAL_STAGES,
   ANIMAL_PERSONALITIES,
   INSECT_BOX_LEVELS,
@@ -45,12 +43,10 @@ const {
   PROCESSED_GOODS,
   FEED_AND_BAIT_RECIPES,
   EXPEDITION_EQUIPMENT,
-  EXPEDITION_SUPPLIES,
   CLOTH_CARE_ITEMS,
   FURNITURE,
   FURNITURE_REFINED_COST,
   CUISINES,
-  RECIPE_MASTERY_TIERS,
   getMasteryTier,
   SHARDS,
   RECIPES,
@@ -69,7 +65,6 @@ const {
   CHORES,
   ITEMS,
   getItemSellUnitPrice,
-  computeRecipePricing,
   estimateCookQualityOutcome,
 } = DATA;
 
@@ -118,14 +113,21 @@ export function createDefaultUiState() {
     restartArmed: false,
     readOnlyAlert: null,
     readOnlyResetArmed: false,
+    guideDismissed: false,
+    visitedPets: false,
+    guideStep5Done: false,
     expanded: {},
     farmPlotId: null,
+    farmFilter: 'all',
     farmCropId: 'wheat',
     farmBatchHours: 1,
     farmFertId: '',
     farmAntiBug: false,
     farmAutoRepeat: false,
+    farmAllCropsOpen: false,
+    farmAdvancedOpen: false,
     ranchSubtab: 'ranch',
+    ranchTroughOpen: false,
     ranchRuleSpecies: 'chicken',
     ranchDailySpendDraftBySpecies: {},
     ranchMinReserveDraftBySpecies: {},
@@ -139,12 +141,14 @@ export function createDefaultUiState() {
     processQuality: 'normal',
     treeRecipeId: 'stir_cabbage',
     treeBatches: 1,
+    treeAllRecipesOpen: false,
     restCuisine: 'all',
     restDuration: 'all',
     restQuality: 'normal',
     restBatches: 1,
     restStoveId: null,
     restReserveShowcase: true,
+    restAllRecipesOpen: false,
     petSubtab: 'list',
     petFilter: 'all',
     selectedPetUid: null,
@@ -301,13 +305,127 @@ function getTabBadges(state, alerts, nowMs) {
   };
 }
 
+/**
+ * 新手 5 步轻指引条（严格只读存档状态，不污染存档 schema）
+ */
+function getOnboardingStep(state, uiState) {
+  if (uiState.guideDismissed) return null;
+  if ((state.level || 1) >= 4 && uiState.guideStep5Done) return null;
+
+  const plots = state.plots || [];
+  const hasAnyCropInInv = Object.values(CROPS).some((c) => getTotalInventory(state, c.id) > 0);
+  const hasAnyProcessedInInv = Object.values(PROCESSED_GOODS).some((g) => getTotalInventory(state, g.id) > 0);
+  const hasCookedOrSold =
+    Object.keys(state.restaurant?.recipeMastery || {}).length > 0
+    || (state.restaurant?.stoves || []).some((s) => s && s.status !== 'idle')
+    || (state.restaurant?.showcase?.slots || []).length > 0
+    || (state.restaurant?.prepCabinet?.items || []).length > 0
+    || (state.restaurant?.salesHistory?.totalSold || 0) > 0;
+  const hasProcessing = Object.values(state.processing || {}).some((l) => (l?.tasks || []).length > 0) || hasAnyProcessedInInv;
+  const hasCompletedCommission =
+    Boolean(uiState.guideStep5Done)
+    || [...(state.commissions?.basic || []), ...(state.commissions?.pro || []), ...(state.commissions?.weave || [])].some((c) => c && c.completed);
+
+  const hasPlanted =
+    plots.some((p) => p && p.status !== 'empty')
+    || (state.xp || 0) > 0
+    || hasAnyCropInInv
+    || hasCookedOrSold
+    || hasProcessing
+    || getTotalInventory(state, 'seed_wheat') < 3
+    || getTotalInventory(state, 'seed_cabbage') < 3;
+
+  if (!hasPlanted) {
+    return {
+      step: 1,
+      title: '新手第 1 步',
+      text: '点下方空地，种下小麦和小白菜',
+      act: 'jump-guide',
+      tab: 'farm',
+    };
+  }
+
+  const hasHarvestedOrAnimal =
+    hasAnyCropInInv
+    || hasCookedOrSold
+    || hasProcessing
+    || (state.animals || []).length > 0
+    || (state.unlockedSpecies || []).length > 0
+    || (state.xp || 0) >= 4;
+
+  const hasEggWaiting = (state.petEggs || []).length > 0 && (state.pets || []).length === 0;
+  if (hasEggWaiting && !uiState.visitedPets && (state.level || 1) === 1 && !hasHarvestedOrAnimal && !hasCompletedCommission) {
+    return {
+      step: 2,
+      title: '新手第 2 步',
+      text: '去【小宠】查看你的第一颗咪芽蛋',
+      act: 'jump-guide',
+      tab: 'pets',
+    };
+  }
+
+  if (!hasHarvestedOrAnimal) {
+    return {
+      step: 3,
+      title: '新手第 3 步',
+      text: '等待菜熟收获，或在【商店】买首只芦花鸡（送诱虫箱）',
+      act: 'jump-guide',
+      tab: 'shop',
+      shopCat: 'animal',
+    };
+  }
+
+  if (!hasCookedOrSold && !hasProcessing) {
+    return {
+      step: 4,
+      title: '新手第 4 步',
+      text: '去【餐厅】炒第一道清炒小白菜，或去【加工】磨面粉',
+      act: 'jump-guide',
+      tab: 'restaurant',
+    };
+  }
+
+  if (!hasCompletedCommission && (state.level || 1) < 5) {
+    return {
+      step: 5,
+      title: '新手第 5 步',
+      text: '点顶部【委托】交付首张订单赚启动金',
+      act: 'open-modal',
+      modal: 'commissions',
+    };
+  }
+
+  return null;
+}
+
+function renderOnboardingGuide(state, uiState) {
+  const step = getOnboardingStep(state, uiState);
+  if (!step) return '';
+  const dataAttrs = step.act === 'open-modal'
+    ? `data-act="open-modal" data-modal="${escapeHtml(step.modal)}"`
+    : `data-act="jump-guide" data-tab="${escapeHtml(step.tab)}"${step.shopCat ? ` data-shop-cat="${escapeHtml(step.shopCat)}"` : ''}`;
+
+  return `
+    <div class="cn-guide-bar" role="region" aria-label="新手引导">
+      <button type="button" class="cn-guide-main" ${dataAttrs}>
+        <span><strong>${escapeHtml(step.title)}</strong> · ${escapeHtml(step.text)}</span>
+      </button>
+      <div class="cn-guide-side">
+        <span class="cn-guide-step cn-num">${step.step}/5</span>
+        <button type="button" class="cn-guide-close" data-act="dismiss-guide" aria-label="关闭新手指引">×</button>
+      </div>
+    </div>
+  `;
+}
+
 function renderHud(state, uiState, alerts, nowMs) {
   const curLv = state.level || 1;
   const curThresh = LEVEL_XP_THRESHOLDS[curLv - 1] ?? 0;
   const nextThresh = LEVEL_XP_THRESHOLDS[curLv] ?? null;
-  const xpText = nextThresh !== null
-    ? `${fmtNum(Math.max(0, state.xp - curThresh))}/${fmtNum(nextThresh - curThresh)}`
-    : '满级';
+  const xpCur = Math.max(0, (state.xp || 0) - curThresh);
+  const xpNeed = nextThresh !== null ? Math.max(1, nextThresh - curThresh) : 1;
+  const xpPct = nextThresh !== null ? clampPct((xpCur / xpNeed) * 100) : 100;
+  const xpText = nextThresh !== null ? `${fmtNum(xpCur)}/${fmtNum(xpNeed)}` : '满级';
 
   const todoCount = countActionableTodos(state, nowMs);
   const commCount = countOpenCommissions(state);
@@ -317,17 +435,18 @@ function renderHud(state, uiState, alerts, nowMs) {
   return `
     <header class="cn-hud">
       <div class="cn-hud-row">
-        <div class="cn-hud-left">
-          <span class="cn-hud-title">猫窝物语</span>
-          <span class="cn-hud-lv cn-num">Lv.${curLv} (${xpText})</span>
+        <div class="cn-hud-lvwrap">
+          <span class="cn-hud-lv cn-num">Lv.${curLv}</span>
+          <div class="cn-xp-track" aria-hidden="true"><div class="cn-xp-fill" style="width:${xpPct}%"></div></div>
+          <span class="cn-xp-txt cn-num">${escapeHtml(xpText)}</span>
         </div>
-        <span class="cn-hud-gold cn-num">金币 ${fmtNum(state.gold)}</span>
+        <div class="cn-hud-gold cn-num">${fmtNum(state.gold)}<small>金</small></div>
       </div>
       <div class="cn-hud-actions">
         <button type="button" class="cn-hud-pill${(todoCount > 0 || hasBrief) ? ' has-alert' : ''}${uiState.modal === 'brief' ? ' is-active' : ''}" data-act="open-modal" data-modal="brief">
-          待处理 <span class="cn-num">${todoCount}</span>
+          待办 <span class="cn-num">${todoCount}</span>
         </button>
-        <button type="button" class="cn-hud-pill${uiState.modal === 'commissions' ? ' is-active' : ''}" data-act="open-modal" data-modal="commissions">
+        <button type="button" class="cn-hud-pill${commCount > 0 ? ' has-alert' : ''}${uiState.modal === 'commissions' ? ' is-active' : ''}" data-act="open-modal" data-modal="commissions">
           委托 <span class="cn-num">${commCount}</span>
         </button>
         <button type="button" class="cn-hud-pill${uiState.modal === 'codex' ? ' is-active' : ''}" data-act="open-modal" data-modal="codex">
@@ -377,7 +496,7 @@ function renderNav(state, uiState, alerts, nowMs) {
 }
 
 /* ==========================================================================
- * Page 1: 菜园
+ * Page 1: 菜园 (2 列实体地块格阵 + 点选芯片播种 + 默认折叠高级照料)
  * ========================================================================== */
 function renderFarmPage(state, uiState, nowMs) {
   const plots = state.plots || [];
@@ -386,115 +505,118 @@ function renderFarmPage(state, uiState, nowMs) {
   const matureCount = plots.filter((p) => p.status === 'mature').length;
   const dryCount = plots.filter((p) => p.status === 'growing' && p.waterLevel <= 0).length;
   const bugCount = plots.filter((p) => p.hasBug).length;
-  const witheredCount = plots.filter((p) => p.status === 'withered').length;
+  const careNeedCount = dryCount + bugCount;
   const busyCount = total - emptyPlots.length;
 
-  // 按状态合并相同地块
-  const groupsMap = new Map();
-  for (const p of plots) {
-    const key = p.status === 'empty'
-      ? 'empty'
-      : `${p.status}|${p.cropId}|${p.batchHours}|${p.waterLevel > 0 ? 1 : 0}|${p.hasBug ? 1 : 0}|${p.fertilizerId || ''}`;
-    if (!groupsMap.has(key)) groupsMap.set(key, { key, items: [], sample: p });
-    groupsMap.get(key).items.push(p);
-  }
+  const activeEmpty = emptyPlots.find((p) => p.id === uiState.farmPlotId) || emptyPlots[0] || null;
+  const filter = total >= 6 ? (uiState.farmFilter || 'all') : 'all';
 
-  const groupsHtml = [...groupsMap.values()].map((g) => {
-    const s = g.sample;
-    const expKey = `farm:${g.key}`;
-    const isExpanded = Boolean(uiState.expanded[expKey]);
-    const countBadge = g.items.length > 1 ? `<span class="cn-tag cn-num">×${g.items.length}</span>` : '';
-    let title = '空闲土地';
-    let rightText = `可用 ${g.items.length} 块`;
-    let rowCls = '';
-    const meta = [];
+  const visiblePlots = plots.filter((p) => {
+    if (filter === 'ready') return p.status === 'mature' || p.status === 'withered';
+    if (filter === 'care') return (p.status === 'growing' && p.waterLevel <= 0) || p.hasBug;
+    if (filter === 'empty') return p.status === 'empty';
+    return true;
+  });
 
-    if (s.status === 'growing') {
-      const crop = CROPS[s.cropId];
-      title = `${crop?.name || s.cropId} (${s.batchHours}h)`;
-      if (s.waterLevel <= 0) {
-        rowCls = 'is-danger';
-        rightText = '缺水停长';
-        meta.push('<span class="cn-tag cn-tag-danger">需浇水</span>');
+  const selectedPlot = plots.find((p) => p.id === uiState.farmPlotId) || null;
+
+  const tilesHtml = visiblePlots.map((p) => {
+    const pid = Number(p.id) || 0;
+    const isSel = (activeEmpty && activeEmpty.id === p.id) || (selectedPlot && selectedPlot.id === p.id && p.status === 'growing');
+    let tileCls = 'cn-plot-tile';
+    let act = 'select-farm-plot';
+    let pillHtml = '<span class="cn-tag">待播种</span>';
+    let nameText = '空地 · 待播种';
+    let subText = '下方点作物即可下种';
+    let progHtml = '';
+
+    if (p.status === 'empty') {
+      tileCls += isSel ? ' is-selected' : ' is-empty';
+      pillHtml = isSel ? '<span class="cn-tag cn-tag-rare">已选中</span>' : '<span class="cn-tag">空地</span>';
+    } else if (p.status === 'growing') {
+      const crop = CROPS[p.cropId];
+      const totalMs = Math.max(1, (Number(p.batchHours) || 1) * HOUR_MS);
+      const pct = clampPct(((Number(p.grownMs) || 0) / totalMs) * 100);
+      nameText = `${crop?.name || p.cropId} (${p.batchHours}h)`;
+      progHtml = `<div class="cn-plot-prog"><i style="width:${pct}%"></i></div>`;
+
+      if (p.waterLevel <= 0) {
+        tileCls += ' is-danger';
+        act = 'water-plot';
+        pillHtml = '<span class="cn-tag cn-tag-danger">缺水</span>';
+        subText = '停长 · 点此浇水';
+      } else if (p.hasBug) {
+        tileCls += ' is-danger';
+        act = 'debug-plot';
+        pillHtml = '<span class="cn-tag cn-tag-danger">生虫</span>';
+        subText = '减产 · 点此除虫';
       } else {
-        const remMs = Math.max(0, s.batchHours * HOUR_MS - s.grownMs);
-        rightText = `成熟 ${formatClockTime(nowMs + remMs, nowMs)}`;
-        if (s.nextWaterDryAt > nowMs) {
-          meta.push(`需水 <span class="cn-num">${escapeHtml(formatClockTime(s.nextWaterDryAt, nowMs))}</span>`);
-        }
+        if (isSel) tileCls += ' is-selected';
+        const remMs = Math.max(0, totalMs - (Number(p.grownMs) || 0));
+        pillHtml = `<span class="cn-tag">${p.autoRepeat ? '续种' : '生长中'}</span>`;
+        subText = `${formatClockTime(nowMs + remMs, nowMs)} 熟`;
       }
-      if (s.hasBug) {
-        rowCls = 'is-danger';
-        meta.push('<span class="cn-tag cn-tag-danger">生虫减产</span>');
-      }
-      if (s.fertilizerId && FERTILIZERS[s.fertilizerId]) {
-        meta.push(`肥:${escapeHtml(FERTILIZERS[s.fertilizerId].name)}`);
-      }
-      if (s.antiBug) meta.push('已防虫');
-      if (s.autoRepeat) meta.push('自动续种');
-    } else if (s.status === 'mature') {
-      const crop = CROPS[s.cropId];
-      title = `${crop?.name || s.cropId} · 可收获`;
-      rowCls = 'is-ready';
-      rightText = `枯萎 ${formatClockTime(s.witherAt, nowMs)}`;
-      meta.push('<span class="cn-tag cn-tag-ok">已成熟</span>');
-      if (s.hasBug) meta.push('<span class="cn-tag cn-tag-warn">曾生虫</span>');
-    } else if (s.status === 'withered') {
-      const crop = CROPS[s.cropId];
-      title = `${crop?.name || s.cropId} · 已枯萎`;
-      rowCls = 'is-danger';
-      rightText = '需清理';
-      meta.push('<span class="cn-tag cn-tag-danger">枯萎</span>');
+    } else if (p.status === 'mature') {
+      const crop = CROPS[p.cropId];
+      const baseOut = getBatchOutputForHours(p.batchHours || 1);
+      tileCls += ' is-ready';
+      act = 'harvest-plot';
+      pillHtml = '<span class="cn-tag cn-tag-ok">可收获</span>';
+      nameText = `${crop?.name || p.cropId} ×${baseOut}`;
+      progHtml = '<div class="cn-plot-prog"><i style="width:100%"></i></div>';
+      subText = `${formatClockTime(p.witherAt, nowMs)} 枯 · 点此收`;
+    } else if (p.status === 'withered') {
+      const crop = CROPS[p.cropId];
+      tileCls += ' is-danger';
+      act = 'clear-withered-plot';
+      pillHtml = '<span class="cn-tag cn-tag-danger">枯萎</span>';
+      nameText = `${crop?.name || p.cropId} · 已枯萎`;
+      subText = '点此清理地块';
     }
 
-    const detailHtml = isExpanded ? `
-      <div class="cn-row-expand">
-        ${g.items.map((p) => {
-          const plotId = Number(p.id) || 0;
-          const btns = [];
-          if (p.status === 'growing') {
-            if (p.waterLevel <= 0) btns.push(`<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="water-plot" data-plot-id="${plotId}">浇水</button>`);
-            if (p.hasBug) btns.push(`<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="debug-plot" data-plot-id="${plotId}">除虫</button>`);
-            btns.push(`<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="toggle-plot-repeat" data-plot-id="${plotId}" data-val="${p.autoRepeat ? '0' : '1'}">${p.autoRepeat ? '取消续种' : '设自动续种'}</button>`);
-          } else if (p.status === 'mature') {
-            btns.push(`<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="harvest-plot" data-plot-id="${plotId}">收获</button>`);
-            btns.push(`<button type="button" class="cn-btn cn-btn-sm" data-act="harvest-plot" data-plot-id="${plotId}" data-replant="1">收并续种</button>`);
-          } else if (p.status === 'withered') {
-            btns.push(`<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="clear-withered-plot" data-plot-id="${plotId}">清理枯萎</button>`);
-          } else {
-            btns.push(`<button type="button" class="cn-btn cn-btn-sm${uiState.farmPlotId === plotId ? ' cn-btn-primary' : ''}" data-act="select-farm-plot" data-plot-id="${plotId}">选此空地播种</button>`);
-          }
-          const subTime = p.status === 'growing'
-            ? (p.waterLevel <= 0 ? '缺水' : formatClockTime(nowMs + Math.max(0, (Number(p.batchHours) || 0) * HOUR_MS - (Number(p.grownMs) || 0)), nowMs))
-            : (p.status === 'mature' ? `枯萎 ${formatClockTime(p.witherAt, nowMs)}` : (p.status === 'withered' ? '枯萎' : '空闲'));
-          return `
-            <div class="cn-kv">
-              <span class="cn-kv-k cn-num">土地 #${plotId + 1} · ${escapeHtml(subTime)}</span>
-              <span class="cn-actions-wrap">${btns.join('')}</span>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    ` : '';
-
     return `
-      <div class="cn-row ${rowCls}">
-        <div class="cn-row-head is-clickable" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">
-          <div class="cn-row-title">${escapeHtml(title)} ${countBadge}</div>
-          <span class="cn-row-right cn-num">${escapeHtml(rightText)}</span>
+      <button type="button" class="${tileCls}" data-act="${act}" data-plot-id="${pid}">
+        <div class="cn-plot-top">
+          <span class="cn-plot-id cn-num">#${pid + 1} 地块</span>
+          ${pillHtml}
         </div>
-        ${meta.length > 0 ? `<div class="cn-row-meta">${meta.join('')}</div>` : ''}
-        <div class="cn-actions-wrap">
-          <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">${isExpanded ? '收起地块' : `展开明细 (${g.items.length})`}</button>
-        </div>
-        ${detailHtml}
-      </div>
+        <div class="cn-plot-name">${escapeHtml(nameText)}</div>
+        ${progHtml}
+        <div class="cn-plot-sub cn-num">${escapeHtml(subText)}</div>
+      </button>
     `;
   }).join('');
 
-  // 右栏播种配置
+  // 选中生长中地块时的快捷单块开关（如自动续种）
+  const growingInspectorHtml = selectedPlot && selectedPlot.status === 'growing'
+    ? `
+      <div class="cn-entity-card">
+        <div class="cn-entity-top">
+          <span class="cn-entity-title cn-num">#${selectedPlot.id + 1} ${escapeHtml(CROPS[selectedPlot.cropId]?.name || '')}</span>
+          <div class="cn-strip-btns">
+            ${selectedPlot.waterLevel <= 0 ? `<button type="button" class="cn-mini-btn is-danger" data-act="water-plot" data-plot-id="${selectedPlot.id}">浇水</button>` : ''}
+            ${selectedPlot.hasBug ? `<button type="button" class="cn-mini-btn is-danger" data-act="debug-plot" data-plot-id="${selectedPlot.id}">除虫</button>` : ''}
+            <button type="button" class="cn-mini-btn${selectedPlot.autoRepeat ? ' is-gold' : ''}" data-act="toggle-plot-repeat" data-plot-id="${selectedPlot.id}" data-val="${selectedPlot.autoRepeat ? '0' : '1'}">${selectedPlot.autoRepeat ? '已设自动续种' : '设自动续种'}</button>
+          </div>
+        </div>
+      </div>
+    `
+    : '';
+
+  // 播种卡片数据
   const unlockedCrops = Object.values(CROPS).filter((c) => c.unlockLevel <= state.level || getTotalInventory(state, `seed_${c.id}`) > 0);
-  const selectedCrop = CROPS[uiState.farmCropId] || unlockedCrops[0] || CROPS.wheat;
+  const stockedCrops = unlockedCrops.filter((c) => getTotalInventory(state, `seed_${c.id}`) > 0);
+  const selectedCrop = CROPS[uiState.farmCropId] || stockedCrops[0] || unlockedCrops[0] || CROPS.wheat;
+
+  const chipCrops = uiState.farmAllCropsOpen
+    ? unlockedCrops
+    : (() => {
+        const list = [...stockedCrops];
+        if (!list.some((c) => c.id === selectedCrop.id)) list.push(selectedCrop);
+        if (list.length === 0) return unlockedCrops.slice(0, 4);
+        return list;
+      })();
+
   const batches = selectedCrop.batches || [selectedCrop.baseHours];
   const selectedBatch = batches.includes(Number(uiState.farmBatchHours)) ? Number(uiState.farmBatchHours) : batches[0];
   const expectedOut = getBatchOutputForHours(selectedBatch);
@@ -502,102 +624,119 @@ function renderFarmPage(state, uiState, nowMs) {
   const fertBonusOut = fert?.yieldBonus ? Math.round(expectedOut * (1 + fert.yieldBonus)) : expectedOut;
   const seedStock = getTotalInventory(state, `seed_${selectedCrop.id}`);
   const antiBugStock = getTotalInventory(state, 'anti_bug_powder');
-  const activePlot = emptyPlots.find((p) => p.id === uiState.farmPlotId) || emptyPlots[0] || null;
+
+  const advTags = [];
+  if (fert) advTags.push(fert.name);
+  if (uiState.farmAntiBug) advTags.push('防虫粉');
+  if (uiState.farmAutoRepeat) advTags.push('自动续种');
+  const advSummary = advTags.length > 0 ? advTags.join('·') : '未启用';
 
   return `
     <div class="cn-split">
       <div class="cn-col-left">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">菜园概览</span>
-            <span class="cn-card-sub cn-num">占用 ${busyCount}/${total} · 扩建上限 12</span>
-          </div>
-          <div class="cn-stats cn-stats-4">
-            <div class="cn-stat"><span class="cn-stat-label">空闲土地</span><span class="cn-stat-val cn-num">${emptyPlots.length}</span></div>
-            <div class="cn-stat"><span class="cn-stat-label">可收获</span><span class="cn-stat-val is-ok cn-num">${matureCount}</span></div>
-            <div class="cn-stat"><span class="cn-stat-label">缺水 / 生虫</span><span class="cn-stat-val${(dryCount + bugCount) > 0 ? ' is-danger' : ''} cn-num">${dryCount} / ${bugCount}</span></div>
-            <div class="cn-stat"><span class="cn-stat-label">已枯萎</span><span class="cn-stat-val${witheredCount > 0 ? ' is-danger' : ''} cn-num">${witheredCount}</span></div>
-          </div>
-          <div class="cn-actions">
-            <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="harvest-all-plots"${matureCount === 0 ? ' disabled' : ''}>一键收获 (${matureCount})</button>
-            <button type="button" class="cn-btn cn-btn-sm" data-act="harvest-all-replant"${matureCount === 0 ? ' disabled' : ''}>收并续种</button>
-            <button type="button" class="cn-btn cn-btn-sm" data-act="care-all-plots"${(dryCount + bugCount) === 0 ? ' disabled' : ''}>全部照料 (浇水/除虫)</button>
-            <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="switch-tab" data-tab="shop" data-shop-cat="seed">去买种子</button>
+        <div class="cn-quick-strip">
+          <span class="cn-strip-label cn-num">菜地 ${busyCount}/${total} 块${emptyPlots.length > 0 ? ` · 空 ${emptyPlots.length}` : ''}</span>
+          <div class="cn-strip-btns">
+            <button type="button" class="cn-mini-btn${matureCount > 0 ? ' is-good' : ' is-muted'}" data-act="harvest-all-plots"${matureCount === 0 ? ' disabled' : ''}>全收 <span class="cn-num">${matureCount}</span></button>
+            <button type="button" class="cn-mini-btn${careNeedCount > 0 ? ' is-danger' : ' is-muted'}" data-act="care-all-plots"${careNeedCount === 0 ? ' disabled' : ''}>全照料</button>
+            <button type="button" class="cn-mini-btn is-gold" data-act="switch-tab" data-tab="shop" data-shop-cat="seed">买种子</button>
           </div>
         </div>
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">土地状态</span>
-            <span class="cn-card-sub">同类合并展示</span>
+
+        ${total >= 6 ? `
+          <div class="cn-chips">
+            ${[
+              ['all', `全部 ${total}`],
+              ['ready', `可收/枯 ${matureCount + plots.filter((p) => p.status === 'withered').length}`],
+              ['care', `待照料 ${careNeedCount}`],
+              ['empty', `空地 ${emptyPlots.length}`],
+            ].map(([k, lbl]) => `
+              <button type="button" class="cn-chip${filter === k ? ' is-active' : ''}" data-act="set-farm-filter" data-filter="${k}">${lbl}</button>
+            `).join('')}
           </div>
-          <div class="cn-list">${groupsHtml}</div>
+        ` : ''}
+
+        <div class="cn-plot-grid">
+          ${tilesHtml || '<div class="cn-empty">当前筛选下暂无地块</div>'}
         </div>
+
+        ${growingInspectorHtml}
       </div>
 
       <div class="cn-col-right">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">播种配置</span>
-            <span class="cn-card-sub cn-num">${activePlot ? `目标：土地 #${(Number(activePlot.id) || 0) + 1}` : '暂无空地'}</span>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>${activeEmpty ? `播种到 #${activeEmpty.id + 1} 空地` : '播种配置（暂无空地）'}</span>
+            <small class="cn-num">${escapeHtml(formatClockTime(nowMs + selectedBatch * HOUR_MS, nowMs))} 熟 · 产${fertBonusOut}</small>
           </div>
-          ${emptyPlots.length > 1 ? `
-            <div class="cn-chips">
-              ${emptyPlots.map((p) => {
-                const pid = Number(p.id) || 0;
-                return `
-                <button type="button" class="cn-chip${activePlot?.id === p.id ? ' is-active' : ''}" data-act="select-farm-plot" data-plot-id="${pid}">空地 #${pid + 1}</button>
-              `;
-              }).join('')}
-            </div>
-          ` : ''}
-          <label class="cn-kv">
-            <span class="cn-kv-k">选择作物</span>
-            <select class="cn-select" data-input="farm-crop" data-field-key="farm-crop">
-              ${unlockedCrops.map((c) => {
-                const cnt = getTotalInventory(state, `seed_${c.id}`);
-                return `<option value="${escapeHtml(c.id)}"${c.id === selectedCrop.id ? ' selected' : ''}>${escapeHtml(c.name)}${c.rare ? '[珍稀]' : ''} · 种子 ${cnt} (Lv.${c.unlockLevel})</option>`;
-              }).join('')}
-            </select>
-          </label>
 
-          <div class="cn-kv"><span class="cn-kv-k">批次时长</span><span class="cn-kv-v cn-num">预计产出 ${fertBonusOut} 份</span></div>
-          <div class="cn-chips">
+          <div class="cn-seed-row">
+            ${chipCrops.map((c) => {
+              const cnt = getTotalInventory(state, `seed_${c.id}`);
+              const on = c.id === selectedCrop.id;
+              return `
+                <button type="button" class="cn-seed-chip${on ? ' is-active' : ''}" data-act="select-farm-crop" data-crop-id="${escapeHtml(c.id)}">
+                  <span>${escapeHtml(c.name)}${c.rare ? '★' : ''}</span>
+                  <span class="cn-seed-qty cn-num">剩 ${cnt}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          ${unlockedCrops.length > chipCrops.length || uiState.farmAllCropsOpen ? `
+            <button type="button" class="cn-collapse-row" data-act="toggle-farm-all-crops">
+              <span>${uiState.farmAllCropsOpen ? '仅看有库存种子' : `展开全部已解锁作物 (${unlockedCrops.length})`}</span>
+              <span>${uiState.farmAllCropsOpen ? '收起 ▾' : '展开 ▸'}</span>
+            </button>
+          ` : ''}
+
+          <div class="cn-batch-grid cn-num">
             ${batches.map((h) => `
-              <button type="button" class="cn-chip${selectedBatch === h ? ' is-active' : ''}" data-act="set-farm-batch" data-hours="${h}">${h}h (产${getBatchOutputForHours(h)})</button>
+              <button type="button" class="cn-batch-pill${selectedBatch === h ? ' is-active' : ''}" data-act="set-farm-batch" data-hours="${h}">
+                <b>${h}h</b><span>产${getBatchOutputForHours(h)}</span>
+              </button>
             `).join('')}
           </div>
 
-          <label class="cn-kv">
-            <span class="cn-kv-k">施肥选项 (5种)</span>
-            <select class="cn-select" data-input="farm-fert" data-field-key="farm-fert">
-              <option value=""${!uiState.farmFertId ? ' selected' : ''}>不施肥</option>
-              ${Object.values(FERTILIZERS).map((f) => {
-                const cnt = getTotalInventory(state, f.id);
-                return `<option value="${escapeHtml(f.id)}"${uiState.farmFertId === f.id ? ' selected' : ''}>${escapeHtml(f.name)} (存${cnt}) · ${escapeHtml(f.desc)}</option>`;
-              }).join('')}
-            </select>
-          </label>
+          <button type="button" class="cn-collapse-row" data-act="toggle-farm-advanced">
+            <span>高级照料（肥料 · 防虫 · 自动续种）</span>
+            <span>${escapeHtml(advSummary)} ${uiState.farmAdvancedOpen ? '▾' : '▸'}</span>
+          </button>
 
-          <label class="cn-toggle-row">
-            <span>喷施防虫粉 (库存 <span class="cn-num">${antiBugStock}</span>)</span>
-            <input type="checkbox" data-input="farm-antibug" data-field-key="farm-antibug"${uiState.farmAntiBug ? ' checked' : ''} />
-          </label>
-          <label class="cn-toggle-row">
-            <span>驻场大师自动续种</span>
-            <input type="checkbox" data-input="farm-autorepeat" data-field-key="farm-autorepeat"${uiState.farmAutoRepeat ? ' checked' : ''} />
-          </label>
+          ${uiState.farmAdvancedOpen ? `
+            <div class="cn-row-expand">
+              <div class="cn-chips">
+                <button type="button" class="cn-chip${!uiState.farmFertId ? ' is-active' : ''}" data-act="select-farm-fert" data-fert-id="">不施肥</button>
+                ${Object.values(FERTILIZERS).map((f) => {
+                  const cnt = getTotalInventory(state, f.id);
+                  return `
+                    <button type="button" class="cn-chip${uiState.farmFertId === f.id ? ' is-active' : ''}" data-act="select-farm-fert" data-fert-id="${escapeHtml(f.id)}" title="${escapeHtml(f.desc)}">
+                      ${escapeHtml(f.name)} (${cnt})
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+              ${fert ? `<div class="cn-muted">${escapeHtml(fert.desc)}</div>` : ''}
+              <label class="cn-toggle-row">
+                <span>喷施防虫粉 (库存 <span class="cn-num">${antiBugStock}</span>)</span>
+                <input type="checkbox" data-input="farm-antibug" data-field-key="farm-antibug"${uiState.farmAntiBug ? ' checked' : ''} />
+              </label>
+              <label class="cn-toggle-row">
+                <span>驻场大师自动续种</span>
+                <input type="checkbox" data-input="farm-autorepeat" data-field-key="farm-autorepeat"${uiState.farmAutoRepeat ? ' checked' : ''} />
+              </label>
+              ${matureCount > 0 ? `
+                <button type="button" class="cn-btn cn-btn-sm" data-act="harvest-all-replant">一键收并续种 (${matureCount}块)</button>
+              ` : ''}
+            </div>
+          ` : ''}
 
-          <div class="cn-kv-list">
-            <div class="cn-kv"><span class="cn-kv-k">当前种子库存</span><span class="cn-kv-v cn-num">${seedStock} 粒</span></div>
-            <div class="cn-kv"><span class="cn-kv-k">预计成熟钟表时间</span><span class="cn-kv-v cn-num">${escapeHtml(formatClockTime(nowMs + selectedBatch * HOUR_MS, nowMs))}</span></div>
-          </div>
-
-          <div class="cn-actions">
-            <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="plant-selected"${(!activePlot || seedStock <= 0) ? ' disabled' : ''}>
-              播种选中空地
+          <div class="cn-cta-row">
+            <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="plant-selected"${(!activeEmpty || seedStock <= 0) ? ' disabled' : ''}>
+              ${activeEmpty ? `播进 #${activeEmpty.id + 1} 空地` : '暂无空地'}
             </button>
             <button type="button" class="cn-btn cn-btn-lg" data-act="plant-all-empty"${(emptyPlots.length === 0 || seedStock <= 0) ? ' disabled' : ''}>
-              种满空地 (最多 ${Math.min(emptyPlots.length, seedStock)} 块)
+              一键播满 (${Math.min(emptyPlots.length, seedStock)}块)
             </button>
           </div>
         </div>
@@ -607,114 +746,11 @@ function renderFarmPage(state, uiState, nowMs) {
 }
 
 /* ==========================================================================
- * Page 2: 牧渔 (牧场 | 鱼塘)
+ * Page 2: 牧渔 (空态友好开局引导 + 实体卡片 + 折叠槽设置 + 鱼塘芯片)
  * ========================================================================== */
-function renderRanchSubpage(state, uiState, nowMs) {
-  const animals = state.animals || [];
+function renderRanchTroughSheet(state, uiState) {
   const troughDef = FEED_TROUGH_LEVELS[(state.feedTroughLevel || 1) - 1] || FEED_TROUGH_LEVELS[0];
   const nextTrough = FEED_TROUGH_LEVELS[state.feedTroughLevel || 1] || null;
-
-  let minFedMs = Infinity;
-  let pendingTotal = 0;
-  let dirtyCount = 0;
-  let sickCount = 0;
-  for (const a of animals) {
-    if (a.fedUntilMs < minFedMs) minFedMs = a.fedUntilMs;
-    pendingTotal += (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
-    if ((a.cleanliness ?? 100) < 70) dirtyCount += 1;
-    if (a.sick) sickCount += 1;
-  }
-
-  // 按物种合并
-  const bySpecies = new Map();
-  for (const a of animals) {
-    if (!bySpecies.has(a.speciesId)) bySpecies.set(a.speciesId, []);
-    bySpecies.get(a.speciesId).push(a);
-  }
-
-  const speciesHtml = bySpecies.size === 0
-    ? '<div class="cn-empty">牧场暂无动物，可前往「商店 → 动物」购买。</div>'
-    : [...bySpecies.entries()].map(([spId, list]) => {
-        const sp = ANIMALS[spId];
-        const expKey = `ranch:${spId}`;
-        const isExpanded = Boolean(uiState.expanded[expKey]);
-        const spPending = list.reduce((s, a) => s + (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0), 0);
-        const spMinFed = Math.min(...list.map((a) => Number(a.fedUntilMs) || 0));
-        const activeProduceTimes = list.filter((a) => !a.agedOut && !a.hungrySinceMs && Number.isFinite(Number(a.nextProduceAt))).map((a) => Number(a.nextProduceAt));
-        const spMinNextProd = activeProduceTimes.length > 0 ? Math.min(...activeProduceTimes) : null;
-        const spDirty = list.filter((a) => (a.cleanliness ?? 100) < 70).length;
-        const spSick = list.filter((a) => a.sick).length;
-
-        const detailHtml = isExpanded ? `
-          <div class="cn-row-expand">
-            ${list.map((a) => {
-              const stage = ANIMAL_STAGES[a.stage] || ANIMAL_STAGES.young;
-              const stageLabel = a.agedOut
-                ? '养老期(50%)'
-                : (a.stage === 'elder' ? '老年期(75%)' : stage.name);
-              const pers = ANIMAL_PERSONALITIES[a.personality] || {};
-              const pend = (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
-              const renameDraft = uiState.animalRenameMap?.[a.uid] ?? a.name;
-              const produceLabel = a.hungrySinceMs
-                ? '断粮停产'
-                : `${a.agedOut ? '养老期(超寿命上限50%) · ' : (a.stage === 'elder' ? '老年期(75%) · ' : '')}下次产出 ${formatClockTime(a.nextProduceAt, nowMs)}`;
-              return `
-                <div class="cn-card cn-card-muted">
-                  <div class="cn-row-head">
-                    <span class="cn-row-title">${escapeHtml(a.name)} <span class="cn-tag">${escapeHtml(stageLabel)}</span> <span class="cn-tag">${escapeHtml(pers.name || a.personality)}</span></span>
-                    <span class="cn-tag ${a.sick ? 'cn-tag-danger' : 'cn-tag-ok'}">${a.sick ? '生病' : '健康'}</span>
-                  </div>
-                  <div class="cn-row-meta cn-num">
-                    <span>清洁 ${Math.round(a.cleanliness ?? 100)}%</span>
-                    <span>待收 ${pend}</span>
-                    <span>口粮至 ${escapeHtml(formatClockTime(a.fedUntilMs, nowMs))}</span>
-                    <span>${escapeHtml(produceLabel)}</span>
-                  </div>
-                  ${a.hungrySinceMs ? `<div class="cn-tag cn-tag-danger cn-num">断粮！离场期限 ${escapeHtml(formatClockTime(a.hungrySinceMs + 24 * HOUR_MS, nowMs))}</div>` : ''}
-                  <div class="cn-kv">
-                    <input type="text" class="cn-input" maxlength="14" value="${escapeHtml(renameDraft)}" data-input="animal-rename" data-uid="${escapeHtml(a.uid)}" data-field-key="animal-rename:${escapeHtml(a.uid)}" placeholder="输入新名称" />
-                    <button type="button" class="cn-btn cn-btn-sm" data-act="rename-animal" data-uid="${escapeHtml(a.uid)}">改名</button>
-                  </div>
-                  <div class="cn-actions-wrap">
-                    <button type="button" class="cn-btn cn-btn-sm" data-act="feed-animal" data-uid="${escapeHtml(a.uid)}">喂食</button>
-                    <button type="button" class="cn-btn cn-btn-sm" data-act="clean-animal" data-uid="${escapeHtml(a.uid)}">清洁</button>
-                    <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="collect-animal" data-uid="${escapeHtml(a.uid)}"${pend === 0 ? ' disabled' : ''}>收产 (${pend})</button>
-                    ${a.sick ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="heal-animal" data-uid="${escapeHtml(a.uid)}">治病</button>` : ''}
-                    <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="retire-animal" data-uid="${escapeHtml(a.uid)}">安置</button>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        ` : '';
-
-        return `
-          <div class="cn-row${spPending > 0 ? ' is-ready' : ''}${spSick > 0 ? ' is-danger' : ''}">
-            <div class="cn-row-head is-clickable" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">
-              <div class="cn-row-title">${escapeHtml(sp?.name || spId)} <span class="cn-tag cn-num">×${list.length}</span></div>
-              <span class="cn-row-right cn-num">口粮至 ${escapeHtml(formatClockTime(spMinFed, nowMs))}</span>
-            </div>
-            <div class="cn-row-meta cn-num">
-              <span>可收 ${escapeHtml(ITEMS[sp?.productId]?.name || '产物')} ×${spPending}</span>
-              ${spMinNextProd !== null ? `<span>下次产出 ${escapeHtml(formatClockTime(spMinNextProd, nowMs))}</span>` : ''}
-              ${spDirty > 0 ? `<span class="cn-tag cn-tag-warn">需清洁 ${spDirty}</span>` : ''}
-              ${spSick > 0 ? `<span class="cn-tag cn-tag-danger">生病 ${spSick}</span>` : ''}
-            </div>
-            <div class="cn-actions-wrap">
-              <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">${isExpanded ? '收起个体' : `展开个体 (${list.length})`}</button>
-            </div>
-            ${detailHtml}
-          </div>
-        `;
-      }).join('');
-
-  // 诱虫箱状态
-  const box = state.insectBox || { unlocked: false, level: 1, count: 0, lastProducedAt: nowMs };
-  const boxDef = INSECT_BOX_LEVELS[(box.level || 1) - 1] || INSECT_BOX_LEVELS[0];
-  const nextBox = INSECT_BOX_LEVELS[box.level || 1] || null;
-  const boxCap = boxDef.cap + ((state.expeditions?.maps?.shallow_creek?.exploration || 0) >= 100 ? 8 : 0);
-
-  // 自动补买规则编辑
   const ruleSpeciesId = ANIMALS[uiState.ranchRuleSpecies] ? uiState.ranchRuleSpecies : 'chicken';
   const rule = state.animalFeedRules?.[ruleSpeciesId] || {
     preferInventory: true,
@@ -726,104 +762,257 @@ function renderRanchSubpage(state, uiState, nowMs) {
   const feedRecipes = Object.values(FEED_AND_BAIT_RECIPES).filter((r) => r.category === 'feed' && r.unlockLevel <= state.level);
 
   return `
+    <div class="cn-sheet" data-ranch-trough="1">
+      <div class="cn-sheet-head">
+        <span>饲料槽与自动补买设置</span>
+        <small class="cn-num">${escapeHtml(troughDef.name)} (${troughDef.hours}h)</small>
+      </div>
+      <div class="cn-kv">
+        <span class="cn-kv-k">自动饲料槽上限 <span class="cn-num">${troughDef.hours} 小时</span></span>
+        ${nextTrough ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="upgrade-feed-trough"${state.gold < nextTrough.upgradeCost ? ' disabled' : ''}>升级至 ${nextTrough.hours}h (${fmtNum(nextTrough.upgradeCost)}金)</button>` : '<span class="cn-tag cn-tag-ok">已满级</span>'}
+      </div>
+
+      <div class="cn-muted">规则适用物种：</div>
+      <div class="cn-chips">
+        ${Object.values(ANIMALS).filter((a) => a.unlockLevel <= state.level || state.unlockedSpecies?.includes(a.id)).map((a) => `
+          <button type="button" class="cn-chip${a.id === ruleSpeciesId ? ' is-active' : ''}" data-act="select-ranch-rule-species" data-species-id="${escapeHtml(a.id)}">${escapeHtml(a.name)}</button>
+        `).join('')}
+      </div>
+
+      <label class="cn-toggle-row">
+        <span>启用自动补买口粮（${escapeHtml(ANIMALS[ruleSpeciesId]?.name || ruleSpeciesId)}）</span>
+        <input type="checkbox" data-input="ranch-autobuy" data-field-key="ranch-autobuy:${escapeHtml(ruleSpeciesId)}"${rule.autoBuy ? ' checked' : ''} />
+      </label>
+      <label class="cn-toggle-row">
+        <span>库存优先且允许替代口粮</span>
+        <input type="checkbox" data-input="ranch-allowsub" data-field-key="ranch-allowsub:${escapeHtml(ruleSpeciesId)}"${rule.allowSubstitute ? ' checked' : ''} />
+      </label>
+      <div class="cn-stats cn-stats-2">
+        <label class="cn-stat">
+          <span class="cn-stat-label">每日预算上限 (金)</span>
+          <input type="number" class="cn-input cn-num" min="0" step="50" value="${escapeHtml(uiState.ranchDailySpendDraftBySpecies?.[ruleSpeciesId] ?? (Number.isFinite(Number(rule.maxDailySpend)) ? Number(rule.maxDailySpend) : 200))}" data-input="ranch-daily-spend" data-species-id="${escapeHtml(ruleSpeciesId)}" data-field-key="ranch-daily-spend:${escapeHtml(ruleSpeciesId)}" />
+        </label>
+        <label class="cn-stat">
+          <span class="cn-stat-label">账户保底金 (金)</span>
+          <input type="number" class="cn-input cn-num" min="0" step="50" value="${escapeHtml(uiState.ranchMinReserveDraftBySpecies?.[ruleSpeciesId] ?? (Number.isFinite(Number(rule.minReserveGold)) ? Number(rule.minReserveGold) : 100))}" data-input="ranch-min-reserve" data-species-id="${escapeHtml(ruleSpeciesId)}" data-field-key="ranch-min-reserve:${escapeHtml(ruleSpeciesId)}" />
+        </label>
+      </div>
+
+      ${feedRecipes.length > 0 ? `
+        <div class="cn-sheet-head" style="padding-top:4px;">
+          <span>快捷制作饲料</span>
+          <small>即时完成</small>
+        </div>
+        <div class="cn-list">
+          ${feedRecipes.map((r) => {
+            const ingStr = r.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
+            const can1 = r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty);
+            const can5 = r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * 5);
+            return `
+              <div class="cn-row">
+                <div class="cn-row-head">
+                  <span class="cn-row-title">${escapeHtml(r.name)} → ×${r.outputQty}</span>
+                  <span class="cn-row-right cn-num">存 ${getTotalInventory(state, r.outputId)}</span>
+                </div>
+                <div class="cn-row-meta">${escapeHtml(ingStr)}</div>
+                <div class="cn-actions">
+                  <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="craft-feed-bait" data-id="${r.id}" data-qty="1"${can1 ? '' : ' disabled'}>制 1 份</button>
+                  <button type="button" class="cn-btn cn-btn-sm" data-act="craft-feed-bait" data-id="${r.id}" data-qty="5"${can5 ? '' : ' disabled'}>制 5 份</button>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function renderRanchSubpage(state, uiState, nowMs) {
+  const animals = state.animals || [];
+  const troughDef = FEED_TROUGH_LEVELS[(state.feedTroughLevel || 1) - 1] || FEED_TROUGH_LEVELS[0];
+  const box = state.insectBox || { unlocked: false, level: 1, count: 0, lastProducedAt: nowMs };
+  const boxDef = INSECT_BOX_LEVELS[(box.level || 1) - 1] || INSECT_BOX_LEVELS[0];
+  const nextBox = INSECT_BOX_LEVELS[box.level || 1] || null;
+  const boxCap = boxDef.cap + ((state.expeditions?.maps?.shallow_creek?.exploration || 0) >= 100 ? 8 : 0);
+
+  // 空牧场友好开局引导
+  if (animals.length === 0) {
+    const canBuyChicken = state.gold >= ANIMALS.chicken.buyPrice && animals.length < state.ranchCapacity;
+    return `
+      <div class="cn-empty-hero">
+        <div class="cn-empty-hero-title">牧场还是空的（<span class="cn-num">0 / ${state.ranchCapacity}</span> 栏位）</div>
+        <div class="cn-empty-hero-desc">养动物可稳定产出蛋、奶、毛绒，内置 48h 产槽不用频繁上线收；买完首只后这里会展示每只动物的饱食与收产卡片。</div>
+        <div class="cn-empty-hero-perk">开局福利：首次买新物种送 48h 专属口粮 · 买鸡免费送诱虫箱</div>
+        <div class="cn-actions">
+          <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="buy-animal" data-id="chicken"${canBuyChicken ? '' : ' disabled'}>买芦花鸡 (120金)</button>
+          <button type="button" class="cn-btn cn-btn-lg" data-act="switch-tab" data-tab="shop" data-shop-cat="animal">去动物商店</button>
+        </div>
+      </div>
+
+      <div class="cn-sheet">
+        <div class="cn-sheet-head"><span>1 分钟上手节奏</span><small>随时可在「更多」看</small></div>
+        <div class="cn-entity-meta"><span>① 菜园种小麦 / 白菜</span><span>1h 成熟</span></div>
+        <div class="cn-entity-meta"><span>② 牧场买鸡得鸡蛋＋诱虫箱</span><span>每 2h 产蛋</span></div>
+        <div class="cn-entity-meta"><span>③ 餐厅炒菜卖金币、养咪芽代班</span><span>离线照常结算</span></div>
+      </div>
+
+      <button type="button" class="cn-collapse-row" data-act="toggle-ranch-trough">
+        <span>⚙ 饲料槽升级与自动补买设置</span>
+        <span>${uiState.ranchTroughOpen ? '收起 ▾' : '展开 ▸'}</span>
+      </button>
+      ${uiState.ranchTroughOpen ? renderRanchTroughSheet(state, uiState) : ''}
+    `;
+  }
+
+  let minFedMs = Infinity;
+  let pendingTotal = 0;
+  for (const a of animals) {
+    if (a.fedUntilMs < minFedMs) minFedMs = a.fedUntilMs;
+    pendingTotal += (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
+  }
+
+  const bySpecies = new Map();
+  for (const a of animals) {
+    if (!bySpecies.has(a.speciesId)) bySpecies.set(a.speciesId, []);
+    bySpecies.get(a.speciesId).push(a);
+  }
+
+  const speciesHtml = [...bySpecies.entries()].map(([spId, list]) => {
+    const sp = ANIMALS[spId];
+    const prodName = ITEMS[sp?.productId]?.name || '产物';
+    const expKey = `ranch:${spId}`;
+    const isExpanded = Boolean(uiState.expanded[expKey]);
+    const spPending = list.reduce((s, a) => s + (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0), 0);
+    const spMinFed = Math.min(...list.map((a) => Number(a.fedUntilMs) || 0));
+    const remainFeedHours = Math.max(0, Math.round((spMinFed - nowMs) / HOUR_MS));
+    const fedPct = clampPct((remainFeedHours / Math.max(1, troughDef.hours)) * 100);
+    const avgClean = Math.round(list.reduce((s, a) => s + (a.cleanliness ?? 100), 0) / list.length);
+    const spSick = list.filter((a) => a.sick).length;
+    const spHungry = list.filter((a) => a.hungrySinceMs).length;
+    const activeProduceTimes = list
+      .filter((a) => !a.agedOut && !a.hungrySinceMs && Number.isFinite(Number(a.nextProduceAt)))
+      .map((a) => Number(a.nextProduceAt));
+    const spMinNextProd = activeProduceTimes.length > 0 ? Math.min(...activeProduceTimes) : null;
+
+    const detailHtml = isExpanded ? `
+      <div class="cn-row-expand">
+        ${list.map((a) => {
+          const stage = ANIMAL_STAGES[a.stage] || ANIMAL_STAGES.young;
+          const stageLabel = a.agedOut
+            ? '养老期(50%)'
+            : (a.stage === 'elder' ? '老年期(75%)' : stage.name);
+          const pers = ANIMAL_PERSONALITIES[a.personality] || {};
+          const pend = (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
+          const renameDraft = uiState.animalRenameMap?.[a.uid] ?? a.name;
+          const produceLabel = a.hungrySinceMs
+            ? '断粮停产'
+            : `${a.agedOut ? '养老期(超寿命上限50%) · ' : (a.stage === 'elder' ? '老年期(75%) · ' : '')}下次产出 ${formatClockTime(a.nextProduceAt, nowMs)}`;
+          return `
+            <div class="cn-card cn-card-muted">
+              <div class="cn-row-head">
+                <span class="cn-row-title">${escapeHtml(a.name)} <span class="cn-tag">${escapeHtml(stageLabel)}</span> <span class="cn-tag">${escapeHtml(pers.name || a.personality)}</span></span>
+                <span class="cn-tag ${a.sick ? 'cn-tag-danger' : 'cn-tag-ok'}">${a.sick ? '生病' : '健康'}</span>
+              </div>
+              <div class="cn-row-meta cn-num">
+                <span>清洁 ${Math.round(a.cleanliness ?? 100)}%</span>
+                <span>待收 ${pend}</span>
+                <span>口粮至 ${escapeHtml(formatClockTime(a.fedUntilMs, nowMs))}</span>
+                <span>${escapeHtml(produceLabel)}</span>
+              </div>
+              ${a.hungrySinceMs ? `<div class="cn-tag cn-tag-danger cn-num">断粮！离场期限 ${escapeHtml(formatClockTime(a.hungrySinceMs + 24 * HOUR_MS, nowMs))}</div>` : ''}
+              <div class="cn-kv">
+                <input type="text" class="cn-input" maxlength="14" value="${escapeHtml(renameDraft)}" data-input="animal-rename" data-uid="${escapeHtml(a.uid)}" data-field-key="animal-rename:${escapeHtml(a.uid)}" placeholder="输入新名称" />
+                <button type="button" class="cn-btn cn-btn-sm" data-act="rename-animal" data-uid="${escapeHtml(a.uid)}">改名</button>
+              </div>
+              <div class="cn-actions-wrap">
+                <button type="button" class="cn-btn cn-btn-sm" data-act="feed-animal" data-uid="${escapeHtml(a.uid)}">喂食</button>
+                <button type="button" class="cn-btn cn-btn-sm" data-act="clean-animal" data-uid="${escapeHtml(a.uid)}">清洁</button>
+                <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="collect-animal" data-uid="${escapeHtml(a.uid)}"${pend === 0 ? ' disabled' : ''}>收产 (${pend})</button>
+                ${a.sick ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="heal-animal" data-uid="${escapeHtml(a.uid)}">治病</button>` : ''}
+                <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="retire-animal" data-uid="${escapeHtml(a.uid)}">安置</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    ` : '';
+
+    return `
+      <div class="cn-entity-card${spPending > 0 ? ' is-ready' : ''}${spSick > 0 || spHungry > 0 ? ' is-danger' : ''}">
+        <div class="cn-entity-top">
+          <span class="cn-entity-title">${escapeHtml(sp?.name || spId)} <span class="cn-num">×${list.length}</span></span>
+          ${spSick > 0
+            ? `<span class="cn-tag cn-tag-danger cn-num">生病 ${spSick}</span>`
+            : (spHungry > 0
+              ? `<span class="cn-tag cn-tag-danger cn-num">断粮 ${spHungry}</span>`
+              : `<span class="cn-tag ${spPending > 0 ? 'cn-tag-ok' : ''} cn-num">待收${escapeHtml(prodName)} ×${spPending}</span>`)}
+        </div>
+        <div class="cn-plot-prog"><i style="width:${fedPct}%"></i></div>
+        <div class="cn-entity-meta cn-num">
+          <span>饱食余 ${remainFeedHours}h · ${escapeHtml(formatClockTime(spMinFed, nowMs))}</span>
+          <span>清洁 ${avgClean}%${spMinNextProd !== null ? ` · 下次 ${escapeHtml(formatClockTime(spMinNextProd, nowMs))}` : ''}</span>
+        </div>
+        <div class="cn-entity-foot">
+          <div class="cn-strip-btns">
+            <button type="button" class="cn-mini-btn${spPending > 0 ? ' is-gold' : ' is-muted'}" data-act="collect-species-animals" data-species-id="${escapeHtml(spId)}"${spPending === 0 ? ' disabled' : ''}>收${escapeHtml(prodName)}</button>
+            <button type="button" class="cn-mini-btn" data-act="feed-species-animals" data-species-id="${escapeHtml(spId)}">喂食</button>
+          </div>
+          <button type="button" class="cn-mini-btn is-muted" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">${isExpanded ? '收起个体 ▾' : `展开个体 (${list.length}) ▸`}</button>
+        </div>
+        ${detailHtml}
+      </div>
+    `;
+  }).join('');
+
+  const insectBoxHtml = box.unlocked ? `
+    <div class="cn-entity-card">
+      <div class="cn-entity-top">
+        <span class="cn-entity-title">${escapeHtml(boxDef.name)} Lv.${box.level}</span>
+        <span class="cn-tag cn-tag-rare cn-num">存虫 ${box.count} / ${boxCap}</span>
+      </div>
+      <div class="cn-entity-meta cn-num">
+        <span>下次产虫 ${escapeHtml(formatClockTime(box.lastProducedAt + 6 * HOUR_MS, nowMs))} (+${boxDef.per6h})</span>
+        <span>禽类自动优先取用</span>
+      </div>
+      <div class="cn-entity-foot">
+        <button type="button" class="cn-mini-btn${box.count > 0 ? ' is-gold' : ' is-muted'}" data-act="collect-insect-box"${box.count <= 0 ? ' disabled' : ''}>收入仓库 (${box.count || 0})</button>
+        ${nextBox
+          ? `<button type="button" class="cn-mini-btn" data-act="upgrade-insect-box"${state.gold < nextBox.upgradeCost ? ' disabled' : ''}>升级箱体 (${fmtNum(nextBox.upgradeCost)}金)</button>`
+          : '<span class="cn-tag cn-tag-ok">已满级</span>'}
+      </div>
+    </div>
+  ` : '';
+
+  const openSlotBanner = animals.length < state.ranchCapacity ? `
+    <div class="cn-entity-card">
+      <div class="cn-entity-top">
+        <span class="cn-entity-title">还有 <span class="cn-num">${state.ranchCapacity - animals.length}</span> 个空牧栏（可买奶牛/鸭/兔）</span>
+        <button type="button" class="cn-mini-btn is-gold" data-act="switch-tab" data-tab="shop" data-shop-cat="animal">去买动物</button>
+      </div>
+    </div>
+  ` : '';
+
+  return `
     <div class="cn-split">
       <div class="cn-col-left">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">牧场概览</span>
-            <span class="cn-card-sub cn-num">${animals.length}/${state.ranchCapacity} 只</span>
+        <div class="cn-quick-strip">
+          <span class="cn-strip-label cn-num">最短余粮 ${escapeHtml(formatClockTime(minFedMs, nowMs))}</span>
+          <div class="cn-strip-btns">
+            <button type="button" class="cn-mini-btn${pendingTotal > 0 ? ' is-gold' : ' is-muted'}" data-act="collect-all-animals"${pendingTotal === 0 ? ' disabled' : ''}>全收 <span class="cn-num">${pendingTotal}</span></button>
+            <button type="button" class="cn-mini-btn" data-act="feed-all-animals">全喂</button>
+            <button type="button" class="cn-mini-btn" data-act="clean-all-animals">全洗</button>
+            <button type="button" class="cn-mini-btn${uiState.ranchTroughOpen ? ' is-gold' : ''}" data-act="toggle-ranch-trough">⚙ 槽设置</button>
           </div>
-          <div class="cn-stats cn-stats-4">
-            <div class="cn-stat"><span class="cn-stat-label">最短口粮保障</span><span class="cn-stat-val cn-num">${animals.length ? escapeHtml(formatClockTime(minFedMs, nowMs)) : '--:--'}</span></div>
-            <div class="cn-stat"><span class="cn-stat-label">可收产物</span><span class="cn-stat-val is-ok cn-num">${pendingTotal}</span></div>
-            <div class="cn-stat"><span class="cn-stat-label">需清洁 / 生病</span><span class="cn-stat-val${sickCount > 0 ? ' is-danger' : ''} cn-num">${dirtyCount} / ${sickCount}</span></div>
-            <div class="cn-stat"><span class="cn-stat-label">诱虫箱</span><span class="cn-stat-val cn-num">${box.unlocked ? `${box.count}/${boxCap}` : '购首禽解锁'}</span></div>
-          </div>
-          <div class="cn-actions">
-            <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="collect-all-animals"${pendingTotal === 0 ? ' disabled' : ''}>一键收产 (${pendingTotal})</button>
-            <button type="button" class="cn-btn cn-btn-sm" data-act="feed-all-animals"${animals.length === 0 ? ' disabled' : ''}>全部喂食</button>
-            <button type="button" class="cn-btn cn-btn-sm" data-act="clean-all-animals"${animals.length === 0 ? ' disabled' : ''}>全部清洁</button>
-            <button type="button" class="cn-btn cn-btn-sm" data-act="collect-insect-box"${(!box.unlocked || box.count <= 0) ? ' disabled' : ''}>收虫 (${box.count || 0})</button>
-          </div>
-          ${box.unlocked ? `
-            <div class="cn-kv">
-              <span class="cn-kv-k">${escapeHtml(boxDef.name)} · 下次产虫 <span class="cn-num">${escapeHtml(formatClockTime(box.lastProducedAt + 6 * HOUR_MS, nowMs))}</span></span>
-              ${nextBox ? `<button type="button" class="cn-btn cn-btn-sm" data-act="upgrade-insect-box"${state.gold < nextBox.upgradeCost ? ' disabled' : ''}>升级 (${fmtNum(nextBox.upgradeCost)}金)</button>` : '<span class="cn-tag cn-tag-ok">满级</span>'}
-            </div>
-          ` : ''}
         </div>
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">动物列表</span>
-            <span class="cn-card-sub">按物种合并</span>
-          </div>
-          <div class="cn-list">${speciesHtml}</div>
+        <div class="cn-entity-list">
+          ${speciesHtml}
+          ${insectBoxHtml}
+          ${openSlotBanner}
         </div>
       </div>
 
-      <div class="cn-col-right">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">饲料槽与自动补买</span>
-            <span class="cn-card-sub cn-num">${escapeHtml(troughDef.name)} (${troughDef.hours}h)</span>
-          </div>
-          <div class="cn-kv">
-            <span class="cn-kv-k">自动饲料槽上限 <span class="cn-num">${troughDef.hours} 小时</span></span>
-            ${nextTrough ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="upgrade-feed-trough"${state.gold < nextTrough.upgradeCost ? ' disabled' : ''}>升级至 ${nextTrough.hours}h (${fmtNum(nextTrough.upgradeCost)}金)</button>` : '<span class="cn-tag cn-tag-ok">已满级</span>'}
-          </div>
-          <label class="cn-kv">
-            <span class="cn-kv-k">规则适用物种</span>
-            <select class="cn-select" data-input="ranch-rule-species" data-field-key="ranch-rule-species">
-              ${Object.values(ANIMALS).map((a) => `<option value="${escapeHtml(a.id)}"${a.id === ruleSpeciesId ? ' selected' : ''}>${escapeHtml(a.name)}</option>`).join('')}
-            </select>
-          </label>
-          <label class="cn-toggle-row">
-            <span>启用自动补买口粮</span>
-            <input type="checkbox" data-input="ranch-autobuy" data-field-key="ranch-autobuy:${escapeHtml(ruleSpeciesId)}"${rule.autoBuy ? ' checked' : ''} />
-          </label>
-          <label class="cn-toggle-row">
-            <span>库存优先且允许替代口粮</span>
-            <input type="checkbox" data-input="ranch-allowsub" data-field-key="ranch-allowsub:${escapeHtml(ruleSpeciesId)}"${rule.allowSubstitute ? ' checked' : ''} />
-          </label>
-          <div class="cn-stats cn-stats-2">
-            <label class="cn-stat">
-              <span class="cn-stat-label">每日预算上限 (金)</span>
-              <input type="number" class="cn-input cn-num" min="0" step="50" value="${escapeHtml(uiState.ranchDailySpendDraftBySpecies?.[ruleSpeciesId] ?? (Number.isFinite(Number(rule.maxDailySpend)) ? Number(rule.maxDailySpend) : 200))}" data-input="ranch-daily-spend" data-species-id="${escapeHtml(ruleSpeciesId)}" data-field-key="ranch-daily-spend:${escapeHtml(ruleSpeciesId)}" />
-            </label>
-            <label class="cn-stat">
-              <span class="cn-stat-label">账户保底金 (金)</span>
-              <input type="number" class="cn-input cn-num" min="0" step="50" value="${escapeHtml(uiState.ranchMinReserveDraftBySpecies?.[ruleSpeciesId] ?? (Number.isFinite(Number(rule.minReserveGold)) ? Number(rule.minReserveGold) : 100))}" data-input="ranch-min-reserve" data-species-id="${escapeHtml(ruleSpeciesId)}" data-field-key="ranch-min-reserve:${escapeHtml(ruleSpeciesId)}" />
-            </label>
-          </div>
-        </div>
-
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">快捷制作饲料</span>
-            <span class="cn-card-sub">即时完成</span>
-          </div>
-          <div class="cn-list">
-            ${feedRecipes.map((r) => {
-              const ingStr = r.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
-              const can1 = r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty);
-              const can5 = r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * 5);
-              return `
-                <div class="cn-row">
-                  <div class="cn-row-head">
-                    <span class="cn-row-title">${escapeHtml(r.name)} → ${escapeHtml(ITEMS[r.outputId]?.name || r.outputId)} ×${r.outputQty}</span>
-                    <span class="cn-row-right cn-num">存 ${getTotalInventory(state, r.outputId)}</span>
-                  </div>
-                  <div class="cn-row-meta">${escapeHtml(ingStr)}</div>
-                  <div class="cn-actions">
-                    <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="craft-feed-bait" data-id="${r.id}" data-qty="1"${can1 ? '' : ' disabled'}>制 1 份</button>
-                    <button type="button" class="cn-btn cn-btn-sm" data-act="craft-feed-bait" data-id="${r.id}" data-qty="5"${can5 ? '' : ' disabled'}>制 5 份</button>
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        </div>
-      </div>
+      ${uiState.ranchTroughOpen ? `<div class="cn-col-right">${renderRanchTroughSheet(state, uiState)}</div>` : ''}
     </div>
   `;
 }
@@ -831,6 +1020,20 @@ function renderRanchSubpage(state, uiState, nowMs) {
 function renderPondSubpage(state, uiState, nowMs) {
   const ponds = state.ponds || {};
   const fishKings = state.expeditions?.permanentDiscoveries?.fishKings || [];
+
+  if ((state.level || 1) < 2 && !ponds.shallow?.unlocked) {
+    return `
+      <div class="cn-empty-hero">
+        <div class="cn-empty-hero-title">鱼塘将在庄园 Lv.2 自动开放</div>
+        <div class="cn-empty-hero-desc">包含浅水池（Lv.2）、活水塘（Lv.5）和深水咸水池（Lv.7）共 15 种水产，还能钓出永久收藏的「鱼王」记录！</div>
+        <div class="cn-empty-hero-perk">先在菜园种下第一批作物并交付委托，很快就能升到 Lv.2</div>
+        <div class="cn-actions cn-actions-1">
+          <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="switch-tab" data-tab="farm">回到菜园升级</button>
+        </div>
+      </div>
+    `;
+  }
+
   let matureCount = 0;
   for (const pool of Object.values(ponds)) {
     if (!pool.unlocked) continue;
@@ -859,10 +1062,13 @@ function renderPondSubpage(state, uiState, nowMs) {
           const baseDirtyHours = Math.max(6, (Number(slot.batchHours) || 2) * 0.6);
           const purifierHours = Math.max(24, baseDirtyHours * 2);
           const purifierAvail = getAvailableInventory(state, 'water_purifier');
+          let progPct = 0;
 
           if (slot.status === 'growing') {
+            const totalMs = Math.max(1, (Number(slot.batchHours) || 2) * HOUR_MS);
+            progPct = clampPct(((Number(slot.grownMs) || 0) / totalMs) * 100);
             if (isDirty) {
-              rowCls = 'is-danger';
+              rowCls = ' is-danger';
               const penaltyAt = Number(slot.dirtySinceMs) + 24 * HOUR_MS;
               const spoilAt = Number(slot.dirtySinceMs) + 48 * HOUR_MS;
               const past24h = nowMs >= penaltyAt || slot.dirtyYieldPenalty;
@@ -871,24 +1077,26 @@ function renderPondSubpage(state, uiState, nowMs) {
                 ? `已触发减产30% · 48h报废期限 ${formatClockTime(spoilAt, nowMs)}`
                 : `24h减产期限 ${formatClockTime(penaltyAt, nowMs)} · 48h报废期限 ${formatClockTime(spoilAt, nowMs)}`;
             } else {
-              const remMs = Math.max(0, (Number(slot.batchHours) || 0) * HOUR_MS - (Number(slot.grownMs) || 0));
+              const remMs = Math.max(0, totalMs - (Number(slot.grownMs) || 0));
               statusLine = `成熟 ${formatClockTime(nowMs + remMs, nowMs)} · 净水至 ${formatClockTime(slot.nextDirtyAt, nowMs)}`;
             }
           } else if (slot.status === 'mature') {
-            rowCls = 'is-ready';
+            progPct = 100;
+            rowCls = ' is-ready';
             statusLine = `已成熟 · 报废 ${formatClockTime(slot.spoilAt, nowMs)}`;
           } else if (slot.status === 'spoiled') {
-            rowCls = 'is-danger';
+            rowCls = ' is-danger';
             statusLine = '已报废';
           }
 
           return `
-            <div class="cn-row ${rowCls}">
-              <div class="cn-row-head">
-                <span class="cn-row-title">#${slotId + 1} ${aq ? escapeHtml(aq.name) : '空位'}</span>
+            <div class="cn-entity-card${rowCls}">
+              <div class="cn-entity-top">
+                <span class="cn-entity-title">#${slotId + 1} ${aq ? escapeHtml(aq.name) : '空养殖位'}</span>
                 <span class="cn-row-right cn-num">${escapeHtml(statusLine)}</span>
               </div>
-              <div class="cn-row-meta">
+              ${slot.status === 'growing' || slot.status === 'mature' ? `<div class="cn-plot-prog"><i style="width:${progPct}%"></i></div>` : ''}
+              <div class="cn-entity-meta">
                 ${bait ? `<span>用饵:${escapeHtml(bait.name)}</span>` : ''}
                 ${slot.status !== 'empty' ? `<span class="cn-num">水质 ${Math.round(clampPct(slot.waterQuality ?? 100))}%</span>` : ''}
                 ${dirtySubLine ? `<span class="cn-tag cn-tag-danger cn-num">${escapeHtml(dirtySubLine)}</span>` : ''}
@@ -897,12 +1105,12 @@ function renderPondSubpage(state, uiState, nowMs) {
               <div class="cn-actions-wrap">
                 ${slot.status === 'empty' ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="select-pond-slot" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}">选此位投苗</button>` : ''}
                 ${slot.status === 'growing' ? `
-                  <button type="button" class="cn-btn cn-btn-sm" data-act="clean-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}"${isDirty ? '' : ' disabled'} title="${isDirty ? '免费清塘换水' : '水质良好，无需免费清塘'}">${isDirty ? '清塘换水' : '水质良好(无需清塘)'}</button>
-                  <button type="button" class="cn-btn cn-btn-sm" data-act="clean-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}" data-purifier="1"${purifierAvail <= 0 ? ' disabled' : ''}>${isDirty ? `净水剂清塘(保洁至${escapeHtml(formatClockTime(nowMs + purifierHours * HOUR_MS, nowMs))})` : `净水剂保养(延至${escapeHtml(formatClockTime(nowMs + purifierHours * HOUR_MS, nowMs))})`}</button>
+                  <button type="button" class="cn-btn cn-btn-sm" data-act="clean-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}"${isDirty ? '' : ' disabled'} title="${isDirty ? '免费清塘换水' : '水质良好，无需免费清塘'}">${isDirty ? '清塘换水' : '水质良好'}</button>
+                  <button type="button" class="cn-btn cn-btn-sm" data-act="clean-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}" data-purifier="1"${purifierAvail <= 0 ? ' disabled' : ''}>${isDirty ? `净水剂清塘(至${escapeHtml(formatClockTime(nowMs + purifierHours * HOUR_MS, nowMs))})` : `净水剂保养(延至${escapeHtml(formatClockTime(nowMs + purifierHours * HOUR_MS, nowMs))})`}</button>
                 ` : ''}
                 ${slot.status === 'mature' ? `
                   <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="harvest-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}" data-king="keep">收获</button>
-                  <button type="button" class="cn-btn cn-btn-sm" data-act="harvest-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}" data-king="sell">遇鱼王高价售出</button>
+                  <button type="button" class="cn-btn cn-btn-sm" data-act="harvest-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}" data-king="sell">鱼王售出</button>
                 ` : ''}
                 ${slot.status === 'spoiled' ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="clear-spoiled-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}">清理报废</button>` : ''}
               </div>
@@ -911,12 +1119,12 @@ function renderPondSubpage(state, uiState, nowMs) {
         }).join('');
 
     return `
-      <div class="cn-card">
-        <div class="cn-card-head">
-          <span class="cn-card-title">${escapeHtml(def.name)}</span>
-          <span class="cn-card-sub cn-num">${pState.unlocked ? `${pState.maxSlots}/${def.maxSlots} 位` : '未开放'}</span>
+      <div class="cn-sheet">
+        <div class="cn-sheet-head">
+          <span>${escapeHtml(def.name)}</span>
+          <small class="cn-num">${pState.unlocked ? `${pState.maxSlots}/${def.maxSlots} 位` : '未开放'}</small>
         </div>
-        <div class="cn-list">${slotsHtml}</div>
+        <div class="cn-entity-list">${slotsHtml}</div>
         ${pState.unlocked && nextSlotCost !== null ? `
           <button type="button" class="cn-btn cn-btn-sm" data-act="expand-pond-slot" data-pool-id="${def.id}"${state.gold < nextSlotCost ? ' disabled' : ''}>扩建养殖位 (${fmtNum(nextSlotCost)} 金)</button>
         ` : ''}
@@ -924,7 +1132,6 @@ function renderPondSubpage(state, uiState, nowMs) {
     `;
   }).join('');
 
-  // 右栏投苗配置
   const poolId = POND_POOLS[uiState.pondPoolId] && ponds[uiState.pondPoolId]?.unlocked ? uiState.pondPoolId : 'shallow';
   const curPool = ponds[poolId];
   const emptySlots = curPool?.unlocked ? (curPool.slots || []).filter((s) => s.status === 'empty') : [];
@@ -941,25 +1148,22 @@ function renderPondSubpage(state, uiState, nowMs) {
   return `
     <div class="cn-split">
       <div class="cn-col-left">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">鱼塘概览</span>
-            <span class="cn-card-sub cn-num">鱼王记录 ${fishKings.length} 条</span>
+        <div class="cn-quick-strip">
+          <span class="cn-strip-label cn-num">鱼王记录 ${fishKings.length} 条</span>
+          <div class="cn-strip-btns">
+            <button type="button" class="cn-mini-btn${matureCount > 0 ? ' is-good' : ' is-muted'}" data-act="harvest-all-ponds"${matureCount === 0 ? ' disabled' : ''}>全收 (${matureCount})</button>
+            <button type="button" class="cn-mini-btn is-gold" data-act="switch-tab" data-tab="shop" data-shop-cat="fry">买鱼苗</button>
           </div>
-          <div class="cn-actions">
-            <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="harvest-all-ponds"${matureCount === 0 ? ' disabled' : ''}>一键收取水产 (${matureCount})</button>
-            <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="switch-tab" data-tab="shop" data-shop-cat="fry">去买鱼苗</button>
-          </div>
-          ${fishKings.length > 0 ? `<div class="cn-muted">最新鱼王：${escapeHtml(fishKings[fishKings.length - 1].title)} (<span class="cn-num">${Number(fishKings[fishKings.length - 1].weightKg) || 0}kg</span>)</div>` : ''}
         </div>
+        ${fishKings.length > 0 ? `<div class="cn-muted">最新鱼王：${escapeHtml(fishKings[fishKings.length - 1].title)} (<span class="cn-num">${Number(fishKings[fishKings.length - 1].weightKg) || 0}kg</span>)</div>` : ''}
         ${poolsHtml}
       </div>
 
       <div class="cn-col-right">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">投苗与鱼饵配置</span>
-            <span class="cn-card-sub">${escapeHtml(POND_POOLS[poolId].name)}</span>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>投苗与鱼饵配置</span>
+            <small>${escapeHtml(POND_POOLS[poolId].name)}</small>
           </div>
           <div class="cn-chips">
             ${Object.values(POND_POOLS).map((p) => `
@@ -968,23 +1172,33 @@ function renderPondSubpage(state, uiState, nowMs) {
           </div>
           ${!curPool?.unlocked ? '<div class="cn-empty">请先在左侧开启该鱼塘。</div>' : `
             ${selectedFish ? `
-              <label class="cn-kv">
-                <span class="cn-kv-k">水产品种</span>
-                <select class="cn-select" data-input="pond-fish" data-field-key="pond-fish">
-                  ${poolFish.map((f) => `<option value="${escapeHtml(f.id)}"${f.id === selectedFish.id ? ' selected' : ''}>${escapeHtml(f.name)} (${f.hours}h · 苗${getTotalInventory(state, `fry_${f.id}`)})</option>`).join('')}
-                </select>
-              </label>
-              <label class="cn-kv">
-                <span class="cn-kv-k">选择鱼饵</span>
-                <select class="cn-select" data-input="pond-bait" data-field-key="pond-bait">
-                  ${acceptBaits.map((bId) => {
-                    const b = BAITS[bId];
-                    return `<option value="${escapeHtml(bId)}"${bId === selectedBait ? ' selected' : ''}>${escapeHtml(b?.name || bId)} (存${getAvailableInventory(state, bId)})</option>`;
-                  }).join('')}
-                </select>
-              </label>
+              <div class="cn-muted">选择水产：</div>
+              <div class="cn-seed-row">
+                ${poolFish.map((f) => {
+                  const cnt = getTotalInventory(state, `fry_${f.id}`);
+                  return `
+                    <button type="button" class="cn-seed-chip${f.id === selectedFish.id ? ' is-active' : ''}" data-act="select-pond-fish" data-fish-id="${escapeHtml(f.id)}">
+                      <span>${escapeHtml(f.name)} (${f.hours}h)</span>
+                      <span class="cn-seed-qty cn-num">苗 ${cnt}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+
+              <div class="cn-muted">选择鱼饵（需 ${baitNeed} 份）：</div>
+              <div class="cn-chips">
+                ${acceptBaits.map((bId) => {
+                  const b = BAITS[bId];
+                  return `
+                    <button type="button" class="cn-chip${bId === selectedBait ? ' is-active' : ''}" data-act="select-pond-bait" data-bait-id="${escapeHtml(bId)}">
+                      ${escapeHtml(b?.name || bId)} (${getAvailableInventory(state, bId)})
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+
               <div class="cn-kv-list">
-                <div class="cn-kv"><span class="cn-kv-k">鱼苗 / 鱼饵消耗</span><span class="cn-kv-v cn-num">苗 1 (存${fryStock}) · 饵 ${baitNeed} (存${baitStock})</span></div>
+                <div class="cn-kv"><span class="cn-kv-k">鱼苗 / 鱼饵库存</span><span class="cn-kv-v cn-num">苗 ${fryStock} · 饵 ${baitStock} (需${baitNeed})</span></div>
                 <div class="cn-kv"><span class="cn-kv-k">净水周期 / 成熟时间</span><span class="cn-kv-v cn-num">${Math.max(6, Math.round(selectedFish.hours * 0.6))}h · ${escapeHtml(formatClockTime(nowMs + selectedFish.hours * HOUR_MS, nowMs))}</span></div>
               </div>
               <label class="cn-toggle-row">
@@ -998,11 +1212,8 @@ function renderPondSubpage(state, uiState, nowMs) {
           `}
         </div>
 
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">快捷制作鱼饵</span>
-            <span class="cn-card-sub">即时完成</span>
-          </div>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head"><span>快捷制作鱼饵</span><small>即时完成</small></div>
           <div class="cn-list">
             ${baitRecipes.map((r) => {
               const ingStr = r.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
@@ -1027,17 +1238,19 @@ function renderPondSubpage(state, uiState, nowMs) {
 
 function renderRanchPage(state, uiState, nowMs) {
   const sub = uiState.ranchSubtab === 'pond' ? 'pond' : 'ranch';
+  const animals = state.animals || [];
+  const pondLabel = (state.level || 1) < 2 && !state.ponds?.shallow?.unlocked ? '鱼塘 · Lv.2 开放' : '鱼塘 · 三池';
   return `
-    <div class="cn-subtabs">
-      <button type="button" class="cn-subtab${sub === 'ranch' ? ' is-active' : ''}" data-act="set-ranch-subtab" data-sub="ranch">牧场 (${(state.animals || []).length}/${state.ranchCapacity})</button>
-      <button type="button" class="cn-subtab${sub === 'pond' ? ' is-active' : ''}" data-act="set-ranch-subtab" data-sub="pond">鱼塘 (三池)</button>
+    <div class="cn-seg-tabs">
+      <button type="button" class="cn-subtab${sub === 'ranch' ? ' is-active' : ''}" data-act="set-ranch-subtab" data-sub="ranch">牧场 · ${animals.length}/${state.ranchCapacity} 只</button>
+      <button type="button" class="cn-subtab${sub === 'pond' ? ' is-active' : ''}" data-act="set-ranch-subtab" data-sub="pond">${pondLabel}</button>
     </div>
     ${sub === 'pond' ? renderPondSubpage(state, uiState, nowMs) : renderRanchSubpage(state, uiState, nowMs)}
   `;
 }
 
 /* ==========================================================================
- * Page 3: 加工
+ * Page 3: 加工 (紧凑工位实体卡 + 分段切换 + 芯片反推)
  * ========================================================================== */
 function renderProcessPage(state, uiState, nowMs) {
   const proc = state.processing || {};
@@ -1052,12 +1265,12 @@ function renderProcessPage(state, uiState, nowMs) {
     const tasks = lineState.tasks || [];
     totalDone += tasks.filter((t) => t.status === 'done').length;
     return `
-      <div class="cn-card cn-card-muted">
-        <div class="cn-card-head">
-          <span class="cn-card-title">${l.name}</span>
+      <div class="cn-entity-card">
+        <div class="cn-entity-top">
+          <span class="cn-entity-title">${l.name}</span>
           <span class="cn-card-sub cn-num">并行 ${lineState.maxSlots} 位 · 队列 ${tasks.length}</span>
         </div>
-        ${tasks.length === 0 ? '<div class="cn-muted">当前空闲</div>' : `
+        ${tasks.length === 0 ? '<div class="cn-muted">当前空闲，可从下方选择配方排单</div>' : `
           <div class="cn-list">
             ${tasks.map((t) => {
               const statusText = t.status === 'done'
@@ -1069,12 +1282,17 @@ function renderProcessPage(state, uiState, nowMs) {
                 ? (t.missingDeps || []).map((m) => `${ITEMS[m.id]?.name || m.id}缺${Number(m.need) || 0}`).join('、')
                 : '';
               const canCancel = t.status === 'waiting_deps' || t.status === 'queued';
+              const dur = Math.max(1, Number(t.durationMs) || HOUR_MS);
+              const pct = t.status === 'done'
+                ? 100
+                : (t.status === 'running' ? clampPct(((nowMs - (t.startedAt || 0)) / dur) * 100) : 0);
               return `
                 <div class="cn-row${t.status === 'done' ? ' is-ready' : ''}">
                   <div class="cn-row-head">
                     <span class="cn-row-title">${escapeHtml(t.name)} ×${Number(t.qty) || 1} ${t.status === 'waiting_deps' ? '<span class="cn-tag cn-tag-warn">待料</span>' : ''}</span>
                     <span class="cn-row-right cn-num">${escapeHtml(statusText)}</span>
                   </div>
+                  ${t.status === 'running' || t.status === 'done' ? `<div class="cn-plot-prog"><i style="width:${pct}%"></i></div>` : ''}
                   ${t.status === 'waiting_deps' ? `<div class="cn-row-meta">缺口：${escapeHtml(missingStr || '等待前置产出')}</div>` : ''}
                   <div class="cn-actions-wrap">
                     ${t.status === 'done' ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="collect-processing" data-line="${escapeHtml(l.key)}" data-uid="${escapeHtml(t.uid)}">收取</button>` : ''}
@@ -1096,6 +1314,11 @@ function renderProcessPage(state, uiState, nowMs) {
     const tierFilter = uiState.processTierFilter || 'all';
     const prefQ = uiState.processQuality || 'normal';
     const goods = Object.values(PROCESSED_GOODS).filter((g) => (tierFilter === 'all' || g.tier === tierFilter) && g.unlockLevel <= state.level);
+    goods.sort((a, b) => {
+      const aCan = a.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty) ? 0 : 1;
+      const bCan = b.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty) ? 0 : 1;
+      return aCan - bCan;
+    });
     rightBody = `
       <div class="cn-chips">
         <button type="button" class="cn-chip${tierFilter === 'all' ? ' is-active' : ''}" data-act="set-proc-filter" data-filter="all">全部 (${goods.length})</button>
@@ -1114,7 +1337,7 @@ function renderProcessPage(state, uiState, nowMs) {
           const can3 = g.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * 3);
           const bpStr = (g.byproducts || []).map((b) => `${ITEMS[b.id]?.name}×${b.qty}`).join('、');
           return `
-            <div class="cn-row">
+            <div class="cn-row${can1 ? ' is-ready' : ''}">
               <div class="cn-row-head">
                 <span class="cn-row-title">${escapeHtml(g.name)} → ×${g.outputQty} <span class="cn-tag cn-num">${g.hours}h</span></span>
                 <span class="cn-row-right cn-num">存 ${getTotalInventory(state, g.id)}</span>
@@ -1206,20 +1429,35 @@ function renderProcessPage(state, uiState, nowMs) {
       </div>
     `;
   } else {
-    // 目标反推
     const recList = Object.values(RECIPES);
+    const unlockedRecs = recList.filter((r) => r.unlockLevel <= state.level);
     const targetId = RECIPES[uiState.treeRecipeId] ? uiState.treeRecipeId : recList[0].id;
+    const shownRecs = uiState.treeAllRecipesOpen
+      ? recList
+      : (() => {
+          const base = unlockedRecs.length > 0 ? unlockedRecs.slice(0, 8) : recList.slice(0, 8);
+          if (!base.some((r) => r.id === targetId)) base.unshift(RECIPES[targetId]);
+          return base;
+        })();
     const batches = Math.max(1, Math.min(4, Number(uiState.treeBatches) || 1));
     const tree = computeRecipeMaterialTree(state, targetId, batches);
     const missingRawEntries = Object.entries(tree?.missingRaw || {});
     const steps = tree?.stepBreakdown || [];
+
     rightBody = `
-      <label class="cn-kv">
-        <span class="cn-kv-k">反推目标菜谱</span>
-        <select class="cn-select" data-input="tree-recipe" data-field-key="tree-recipe">
-          ${recList.map((r) => `<option value="${escapeHtml(r.id)}"${r.id === targetId ? ' selected' : ''}>${escapeHtml(r.name)} (Lv.${r.unlockLevel} · ${r.hours}h)</option>`).join('')}
-        </select>
-      </label>
+      <div class="cn-muted">点击目标菜谱反推所需全部前后置原料：</div>
+      <div class="cn-seed-row">
+        ${shownRecs.map((r) => `
+          <button type="button" class="cn-seed-chip${r.id === targetId ? ' is-active' : ''}" data-act="select-tree-recipe" data-recipe-id="${escapeHtml(r.id)}">
+            <span>${escapeHtml(r.name)}</span>
+            <span class="cn-seed-qty cn-num">Lv.${r.unlockLevel}·${r.hours}h</span>
+          </button>
+        `).join('')}
+      </div>
+      <button type="button" class="cn-collapse-row" data-act="toggle-tree-all-recipes">
+        <span>${uiState.treeAllRecipesOpen ? '收起菜谱列表' : `展开全部 ${recList.length} 道菜谱`}</span>
+        <span>${uiState.treeAllRecipesOpen ? '收起 ▾' : '展开 ▸'}</span>
+      </button>
       <div class="cn-chips">
         ${[1, 2, 3, 4].map((b) => `
           <button type="button" class="cn-chip${batches === b ? ' is-active' : ''}" data-act="set-tree-batches" data-batches="${b}">${b} 锅 (${getBatchOutputForHours(RECIPES[targetId].hours) * b} 份)</button>
@@ -1246,20 +1484,17 @@ function renderProcessPage(state, uiState, nowMs) {
   return `
     <div class="cn-split">
       <div class="cn-col-left">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">加工工位队列</span>
-            <span class="cn-card-sub cn-num">已完成 ${totalDone}</span>
-          </div>
-          <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="collect-processing"${totalDone === 0 ? ' disabled' : ''}>一键收取已完成 (${totalDone})</button>
-          ${(state.clothCare?.beddingUntilMs > nowMs || state.clothCare?.cushionUntilMs > nowMs) ? `
-            <div class="cn-muted cn-num">
-              ${state.clothCare.beddingUntilMs > nowMs ? `舒眠床品生效至 ${escapeHtml(formatClockTime(state.clothCare.beddingUntilMs, nowMs))} ` : ''}
-              ${state.clothCare.cushionUntilMs > nowMs ? `驻场软垫生效至 ${escapeHtml(formatClockTime(state.clothCare.cushionUntilMs, nowMs))}` : ''}
-            </div>
-          ` : ''}
-          ${queueHtml}
+        <div class="cn-quick-strip">
+          <span class="cn-strip-label cn-num">加工工位 · 已完成 ${totalDone}</span>
+          <button type="button" class="cn-mini-btn${totalDone > 0 ? ' is-good' : ' is-muted'}" data-act="collect-processing"${totalDone === 0 ? ' disabled' : ''}>一键收取 (${totalDone})</button>
         </div>
+        ${(state.clothCare?.beddingUntilMs > nowMs || state.clothCare?.cushionUntilMs > nowMs) ? `
+          <div class="cn-muted cn-num">
+            ${state.clothCare.beddingUntilMs > nowMs ? `舒眠床品生效至 ${escapeHtml(formatClockTime(state.clothCare.beddingUntilMs, nowMs))} ` : ''}
+            ${state.clothCare.cushionUntilMs > nowMs ? `驻场软垫生效至 ${escapeHtml(formatClockTime(state.clothCare.cushionUntilMs, nowMs))}` : ''}
+          </div>
+        ` : ''}
+        <div class="cn-entity-list">${queueHtml}</div>
       </div>
 
       <div class="cn-col-right">
@@ -1269,14 +1504,14 @@ function renderProcessPage(state, uiState, nowMs) {
           <button type="button" class="cn-subtab${sub === 'craft' ? ' is-active' : ''}" data-act="set-process-subtab" data-sub="craft">织造手作</button>
           <button type="button" class="cn-subtab${sub === 'tree' ? ' is-active' : ''}" data-act="set-process-subtab" data-sub="tree">目标反推</button>
         </div>
-        <div class="cn-card">${rightBody}</div>
+        <div class="cn-sheet">${rightBody}</div>
       </div>
     </div>
   `;
 }
 
 /* ==========================================================================
- * Page 4: 餐厅 (完全静默，零人物对话)
+ * Page 4: 餐厅 (纯静默：风尚横条 + 2 列灶台格阵 + 橱窗 + 原料齐全优先菜谱)
  * ========================================================================== */
 function renderRestaurantPage(state, uiState, nowMs) {
   const rest = state.restaurant;
@@ -1287,41 +1522,57 @@ function renderRestaurantPage(state, uiState, nowMs) {
   const prep = rest.prepCabinet || { maxItems: 24, items: [] };
   const stoves = rest.stoves || [];
   const idleStoves = stoves.filter((s) => s.status === 'idle');
+  const readyStoves = stoves.filter((s) => s.status === 'ready');
   const activeStove = idleStoves.find((s) => s.id === uiState.restStoveId) || idleStoves[0] || null;
 
   const nonEmptySlots = (showcase.slots || []).filter((s) => s.count > 0);
   const perStackBase = nonEmptySlots.length > 0 ? tierCfg.ratePerHour / nonEmptySlots.length : 0;
+  const prepCount = (prep.items || []).reduce((s, it) => s + (Number(it.count) || 0), 0);
 
   const stovesHtml = stoves.map((s) => {
     const rec = s.recipeId ? RECIPES[s.recipeId] : null;
-    let statusTag = '<span class="cn-tag">空闲</span>';
-    let timeText = '可开锅';
-    let btnHtml = '';
+    let tileCls = 'cn-plot-tile';
+    let act = 'select-stove';
+    let pillHtml = '<span class="cn-tag">空闲</span>';
+    let nameText = '点下方菜谱开锅';
+    let subText = '支持预留橱窗防糊';
+    let progHtml = '';
+
     if (s.status === 'cooking') {
-      statusTag = '<span class="cn-tag cn-tag-warn">烹制中</span>';
-      timeText = `出锅 ${formatClockTime(s.readyAt, nowMs)}`;
+      const totalMs = Math.max(1, (Number(s.readyAt) || 0) - (Number(s.startedAt) || 0));
+      const pct = clampPct(((nowMs - (Number(s.startedAt) || 0)) / totalMs) * 100);
+      pillHtml = '<span class="cn-tag cn-tag-warn">烹制中</span>';
+      nameText = `${rec?.name || s.recipeId} ×${s.batches}`;
+      progHtml = `<div class="cn-plot-prog"><i style="width:${pct}%"></i></div>`;
+      subText = `${formatClockTime(s.readyAt, nowMs)} 出锅${s.reserveShowcase ? ' · 已留窗' : ''}`;
     } else if (s.status === 'ready') {
-      statusTag = '<span class="cn-tag cn-tag-ok">出锅待端</span>';
-      timeText = `糊锅 ${formatClockTime(s.burnAt, nowMs)}`;
-      btnHtml = `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="serve-dish" data-stove-id="${s.id}">端菜上架</button>`;
+      tileCls += ' is-ready';
+      act = 'serve-dish';
+      pillHtml = '<span class="cn-tag cn-tag-ok">已出锅</span>';
+      nameText = `${rec?.name || s.recipeId} ×${s.readyServings || getBatchOutputForHours(rec?.hours || 1) * (s.batches || 1)}`;
+      progHtml = '<div class="cn-plot-prog"><i style="width:100%"></i></div>';
+      subText = `${formatClockTime(s.burnAt, nowMs)} 糊 · 点此上架`;
     } else if (s.status === 'burned') {
-      statusTag = '<span class="cn-tag cn-tag-danger">已糊锅</span>';
-      timeText = '需清理';
-      btnHtml = `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="clear-burned-stove" data-stove-id="${s.id}">刷锅清理</button>`;
+      tileCls += ' is-danger';
+      act = 'clear-burned-stove';
+      pillHtml = '<span class="cn-tag cn-tag-danger">已糊锅</span>';
+      nameText = `${rec?.name || '灶台'} · 已糊`;
+      subText = '点此刷锅清理';
     } else {
-      btnHtml = `<button type="button" class="cn-btn cn-btn-sm${activeStove?.id === s.id ? ' cn-btn-primary' : ''}" data-act="select-stove" data-stove-id="${s.id}">选此灶台</button>`;
+      tileCls += (activeStove?.id === s.id) ? ' is-selected' : ' is-empty';
+      pillHtml = (activeStove?.id === s.id) ? '<span class="cn-tag cn-tag-rare">已选中</span>' : '<span class="cn-tag">空闲</span>';
     }
+
     return `
-      <div class="cn-row${s.status === 'ready' ? ' is-ready' : (s.status === 'burned' ? ' is-danger' : '')}">
-        <div class="cn-row-head">
-          <span class="cn-row-title">灶台 ${s.id + 1} ${rec ? `· ${escapeHtml(rec.name)} ×${s.batches}` : ''} ${statusTag}</span>
-          <span class="cn-row-right cn-num">${escapeHtml(timeText)}</span>
+      <button type="button" class="${tileCls}" data-act="${act}" data-stove-id="${s.id}">
+        <div class="cn-plot-top">
+          <span class="cn-plot-id cn-num">${s.id + 1}号灶</span>
+          ${pillHtml}
         </div>
-        <div class="cn-row-meta">
-          ${s.status !== 'idle' ? `<span>${s.reserveShowcase ? '已预留橱窗' : '未预留橱窗'}</span>` : ''}
-          ${btnHtml}
-        </div>
-      </div>
+        <div class="cn-plot-name">${escapeHtml(nameText)}</div>
+        ${progHtml}
+        <div class="cn-plot-sub cn-num">${escapeHtml(subText)}</div>
+      </button>
     `;
   }).join('');
 
@@ -1335,38 +1586,47 @@ function renderRestaurantPage(state, uiState, nowMs) {
         const remainHours = speed > 0 ? Math.max(0, slot.count - (slot.salesProgress || 0)) / speed : 0;
         const sellOutMs = nowMs + remainHours * HOUR_MS;
         const displayPrice = Math.max(1, Math.round(slot.unitPrice * (isRec ? 1.15 : 1.0)));
+        const mastery = rest.recipeMastery?.[slot.recipeId] || { xp: 0 };
+        const stars = getMasteryTier(mastery.xp).stars;
         return `
-          <div class="cn-row">
-            <div class="cn-row-head">
-              <span class="cn-row-title">${escapeHtml(rec?.name || slot.recipeId)} [${QUALITIES[slot.quality]?.name || '普通'}]</span>
-              <span class="cn-row-right cn-num">${slot.count}/${showcase.slotCapacity} 份</span>
+          <div class="cn-entity-card">
+            <div class="cn-entity-top">
+              <span class="cn-entity-title">橱窗在售 · ${escapeHtml(rec?.name || slot.recipeId)} [${QUALITIES[slot.quality]?.name || '普通'}]</span>
+              <span class="cn-row-right cn-num">余 ${slot.count}/${showcase.slotCapacity} 份</span>
             </div>
-            <div class="cn-row-meta cn-num">
-              <span>单价 ${displayPrice} 金</span>
-              <span>售速 ${speed.toFixed(1)}/h</span>
-              <span>预计售罄 ${escapeHtml(formatClockTime(sellOutMs, nowMs))}</span>
+            <div class="cn-entity-meta cn-num">
+              <span>${displayPrice}金/份 · 售速 ${speed.toFixed(1)} 份/h · 预计 ${escapeHtml(formatClockTime(sellOutMs, nowMs))} 售罄</span>
+              <span>${'★'.repeat(stars)}</span>
             </div>
-            <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="withdraw-showcase" data-index="${idx}">撤回至备餐柜</button>
+            <div class="cn-entity-foot">
+              <span class="cn-muted">${isHot ? '热卖+25%速 ' : ''}${isRec ? '推荐+15%价' : ''}</span>
+              <button type="button" class="cn-mini-btn" data-act="withdraw-showcase" data-index="${idx}">撤回备餐柜</button>
+            </div>
           </div>
         `;
       }).join('');
 
-  const prepHtml = (prep.items || []).length === 0
-    ? '<div class="cn-muted">备餐柜空</div>'
-    : prep.items.map((it, idx) => `
-        <div class="cn-row">
-          <div class="cn-row-head">
-            <span class="cn-row-title">${escapeHtml(RECIPES[it.recipeId]?.name || it.recipeId)} ×${Number(it.count) || 0}</span>
-            <span class="cn-row-right cn-num">${Number(it.unitPrice) || 0} 金/份</span>
+  const prepHtml = (prep.items || []).length === 0 ? '' : `
+    <div class="cn-sheet">
+      <div class="cn-sheet-head"><span>备餐柜</span><small class="cn-num">${prepCount}/${prep.maxItems} 份</small></div>
+      <div class="cn-list">
+        ${prep.items.map((it, idx) => `
+          <div class="cn-row">
+            <div class="cn-row-head">
+              <span class="cn-row-title">${escapeHtml(RECIPES[it.recipeId]?.name || it.recipeId)} ×${Number(it.count) || 0}</span>
+              <span class="cn-row-right cn-num">${Number(it.unitPrice) || 0} 金/份</span>
+            </div>
+            <div class="cn-actions">
+              <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="relist-prep" data-index="${idx}">重新上架</button>
+              <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="discard-prep" data-index="${idx}">折价处理</button>
+            </div>
           </div>
-          <div class="cn-actions">
-            <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="relist-prep" data-index="${idx}">重新上架</button>
-            <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="discard-prep" data-index="${idx}">折价处理</button>
-          </div>
-        </div>
-      `).join('');
+        `).join('')}
+      </div>
+    </div>
+  `;
 
-  // 右栏 44 道菜谱筛选
+  // 右栏菜谱筛选与优先级排序（原料齐全 + 已解锁排最前）
   const cFilter = uiState.restCuisine || 'all';
   const dFilter = uiState.restDuration || 'all';
   const cookQ = uiState.restQuality || 'normal';
@@ -1391,7 +1651,7 @@ function renderRestaurantPage(state, uiState, nowMs) {
     ? ['prime', 'fine', 'normal']
     : (cookQ === 'fine' ? ['fine', 'normal', 'prime'] : ['normal', 'fine', 'prime']);
 
-  const recipesHtml = recipes.map((r) => {
+  const preparedRecipes = recipes.map((r) => {
     const unlock = isRecipeUnlocked(state, r);
     const mastery = rest.recipeMastery?.[r.id] || { xp: 0, cookedCount: 0, soldCount: 0, nameplateBought: false };
     const tier = getMasteryTier(mastery.xp);
@@ -1418,42 +1678,57 @@ function renderRestaurantPage(state, uiState, nowMs) {
       flameSense: hasFlameSense,
       pastryHand: hasPastryHand,
     });
-    const isHot = r.cuisine === trend.hotCuisine;
-    const isRec = (trend.recommendedIds || []).includes(r.id);
     const ingChecks = r.ingredients.map((i) => {
       const need = i.qty * useBatches;
       const have = getAvailableInventory(state, i.id);
       return { name: ITEMS[i.id]?.name || i.id, need, have, ok: have >= need };
     });
     const hasAllIngs = ingChecks.every((x) => x.ok);
+    const shardsTotal = (r.shardsRequired || []).length;
+    const shardsHave = shardsTotal > 0
+      ? r.shardsRequired.filter((s) => (state.expeditions?.permanentDiscoveries?.shards || []).includes(s)).length
+      : 0;
+    return { r, unlock, mastery, tier, useBatches, outcome, ingChecks, hasAllIngs, shardsTotal, shardsHave };
+  });
+
+  preparedRecipes.sort((a, b) => {
+    const score = (x) => (x.unlock.ok ? 0 : 2) + (x.hasAllIngs ? 0 : 1);
+    const diff = score(a) - score(b);
+    if (diff !== 0) return diff;
+    return a.r.unlockLevel - b.r.unlockLevel;
+  });
+
+  const recipesHtml = preparedRecipes.map(({ r, unlock, mastery, tier, useBatches, outcome, ingChecks, hasAllIngs, shardsTotal, shardsHave }) => {
+    const isHot = r.cuisine === trend.hotCuisine;
+    const isRec = (trend.recommendedIds || []).includes(r.id);
     const nameplateCost = r.feast ? 8000 : (r.hours >= 24 ? 6000 : 4000);
+    const shardsMeta = shardsTotal > 0 ? ` · 残页 ${shardsHave}/${shardsTotal}` : '';
 
     return `
-      <div class="cn-row${isRec ? ' is-selected' : ''}">
+      <div class="cn-row${isRec ? ' is-selected' : (unlock.ok && hasAllIngs ? ' is-ready' : '')}">
         <div class="cn-row-head">
           <span class="cn-row-title">
             ${escapeHtml(r.name)}
             <span class="cn-tag cn-num">${r.hours}h</span>
-            <span class="cn-tag cn-num">${tier.stars}星</span>
+            <span class="cn-tag cn-num">${tier.stars}★</span>
             ${isHot ? '<span class="cn-tag cn-tag-warn">热卖+25%速</span>' : ''}
-            ${isRec ? '<span class="cn-tag cn-tag-rare">今日推荐+15%价</span>' : ''}
-            ${mastery.nameplateBought ? '<span class="cn-tag cn-tag-ok">招牌铭牌</span>' : ''}
+            ${isRec ? '<span class="cn-tag cn-tag-rare">推荐+15%价</span>' : ''}
+            ${mastery.nameplateBought ? '<span class="cn-tag cn-tag-ok">铭牌</span>' : ''}
           </span>
-          <span class="cn-row-right cn-num">均价 ${outcome.expectedUnitPrice}金 (本${outcome.unitCost})</span>
+          <span class="cn-row-right cn-num">${outcome.expectedUnitPrice}金/份</span>
         </div>
         <div class="cn-row-meta">
-          <span>${escapeHtml(CUISINES[r.cuisine]?.name || r.cuisine)}</span>
-          <span class="cn-num">每锅 ${outcome.batchOutput} 份</span>
-          <span class="cn-num">成菜: 普${Math.round(outcome.normalProb * 100)}%(${outcome.normalPrice}金) · 精${Math.round(outcome.fineProb * 100)}%(${outcome.finePrice}金) · 特${Math.round(outcome.primeProb * 100)}%(${outcome.primePrice}金)</span>
+          <span>${escapeHtml(CUISINES[r.cuisine]?.name || r.cuisine)} · 产${outcome.batchOutput}份 · 本${outcome.unitCost}金${escapeHtml(shardsMeta)}</span>
           <span>${ingChecks.map((x) => `${escapeHtml(x.name)} ${x.have}/${x.need}`).join(' · ')}</span>
+          <span class="cn-num">成菜: 普${Math.round(outcome.normalProb * 100)}%(${outcome.normalPrice}金) · 精${Math.round(outcome.fineProb * 100)}%(${outcome.finePrice}金) · 特${Math.round(outcome.primeProb * 100)}%(${outcome.primePrice}金)</span>
         </div>
         ${!unlock.ok ? `<div class="cn-tag cn-tag-danger">${escapeHtml(unlock.reason)}</div>` : `
           <div class="cn-actions-wrap">
             <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="cook-dish" data-recipe-id="${escapeHtml(r.id)}"${(!activeStove || !hasAllIngs) ? ' disabled' : ''}>
-              开锅${useBatches > 1 ? ` ×${useBatches}` : ''}
+              ${hasAllIngs ? `开锅${useBatches > 1 ? ` ×${useBatches}` : ''}` : '缺料'}
             </button>
             ${tier.stars >= 5 && !mastery.nameplateBought ? `
-              <button type="button" class="cn-btn cn-btn-sm" data-act="buy-nameplate" data-recipe-id="${escapeHtml(r.id)}"${state.gold < nameplateCost ? ' disabled' : ''}>制作五星铭牌 (${fmtNum(nameplateCost)}金)</button>
+              <button type="button" class="cn-btn cn-btn-sm" data-act="buy-nameplate" data-recipe-id="${escapeHtml(r.id)}"${state.gold < nameplateCost ? ' disabled' : ''}>五星铭牌 (${fmtNum(nameplateCost)}金)</button>
             ` : ''}
           </div>
         `}
@@ -1464,55 +1739,35 @@ function renderRestaurantPage(state, uiState, nowMs) {
   return `
     <div class="cn-split">
       <div class="cn-col-left">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">今日营业数据</span>
-            <span class="cn-card-sub cn-num">累计 ${fmtNum(hist.totalRevenue || 0)} 金</span>
+        <div class="cn-trend-bar">
+          <div class="cn-trend-row">
+            <span>今日营收 <b class="cn-num" style="color:var(--spa-gold)">+${fmtNum(hist.todayRevenue || 0)}金</b>（净利 <span class="cn-num">${(hist.todayProfit || 0) >= 0 ? '+' : ''}${fmtNum(hist.todayProfit || 0)}</span> · 售 <span class="cn-num">${fmtNum(hist.todaySold || 0)}</span> 份）</span>
+            <span class="cn-tag cn-tag-rare">热卖·${escapeHtml(CUISINES[trend.hotCuisine]?.name || '')} +25%</span>
           </div>
-          <div class="cn-stats cn-stats-4">
-            <div class="cn-stat"><span class="cn-stat-label">今日收入</span><span class="cn-stat-val is-gold cn-num">${fmtNum(hist.todayRevenue || 0)}</span></div>
-            <div class="cn-stat"><span class="cn-stat-label">今日成本</span><span class="cn-stat-val cn-num">${fmtNum(hist.todayCost || 0)}</span></div>
-            <div class="cn-stat"><span class="cn-stat-label">今日净利润</span><span class="cn-stat-val is-ok cn-num">${fmtNum(hist.todayProfit || 0)}</span></div>
-            <div class="cn-stat"><span class="cn-stat-label">今日售出</span><span class="cn-stat-val cn-num">${fmtNum(hist.todaySold || 0)} 份</span></div>
-          </div>
-          <div class="cn-kv-list">
-            <div class="cn-kv"><span class="cn-kv-k">今日热门菜系 (+25%售速)</span><span class="cn-kv-v">${escapeHtml(CUISINES[trend.hotCuisine]?.name || '')}</span></div>
-            <div class="cn-kv"><span class="cn-kv-k">今日推荐菜 (+15%售价)</span><span class="cn-kv-v">${(trend.recommendedIds || []).map((id) => escapeHtml(RECIPES[id]?.name || id)).join('、') || '暂无'}</span></div>
-            <div class="cn-kv"><span class="cn-kv-k">明日预告菜系</span><span class="cn-kv-v">${escapeHtml(CUISINES[trend.tomorrowHotCuisine]?.name || '')}</span></div>
+          <div class="cn-trend-row cn-muted">
+            <span>推荐菜 +15%：${(trend.recommendedIds || []).map((id) => escapeHtml(RECIPES[id]?.name || id)).join(' · ') || '暂无'}</span>
+            <span>明日：${escapeHtml(CUISINES[trend.tomorrowHotCuisine]?.name || '')}</span>
           </div>
         </div>
 
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">灶台状态</span>
-            <span class="cn-card-sub cn-num">${stoves.length}/6 口</span>
+        <div class="cn-quick-strip">
+          <span class="cn-strip-label cn-num">灶台 ${stoves.length}/6 口 · 橱窗 ${nonEmptySlots.length}/${showcase.maxSlots} 格 (${escapeHtml(tierCfg.name)})</span>
+          <div class="cn-strip-btns">
+            ${readyStoves.length > 0 ? `<button type="button" class="cn-mini-btn is-good" data-act="serve-dish" data-stove-id="${readyStoves[0].id}">端走熟菜 (${readyStoves.length})</button>` : ''}
+            <span class="cn-mini-btn is-muted cn-num">备餐柜 ${prepCount}</span>
           </div>
-          <div class="cn-list">${stovesHtml}</div>
         </div>
 
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">橱窗 (${escapeHtml(tierCfg.name)})</span>
-            <span class="cn-card-sub cn-num">${nonEmptySlots.length}/${showcase.maxSlots} 格 · 总速 ${tierCfg.ratePerHour}/h</span>
-          </div>
-          <div class="cn-list">${showcaseHtml}</div>
-          ${nonEmptySlots.length > 0 ? '<div class="cn-muted">预计售罄按当前在售格均分计算；他菜售空或跨日热门/推荐变化可能影响实际售速。</div>' : ''}
-        </div>
-
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">备餐柜</span>
-            <span class="cn-card-sub cn-num">${(prep.items || []).reduce((s, it) => s + it.count, 0)}/${prep.maxItems} 份</span>
-          </div>
-          <div class="cn-list">${prepHtml}</div>
-        </div>
+        <div class="cn-plot-grid">${stovesHtml}</div>
+        <div class="cn-entity-list">${showcaseHtml}</div>
+        ${prepHtml}
       </div>
 
       <div class="cn-col-right">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">菜谱大全 (44 道)</span>
-            <span class="cn-card-sub cn-num">${activeStove ? `目标: 灶台 ${activeStove.id + 1}` : '无空闲灶台'}</span>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>开锅菜谱（原料齐全优先 · ${recipes.length} 道）</span>
+            <small class="cn-num">${activeStove ? `目标: ${activeStove.id + 1}号灶` : '无空闲灶台'}</small>
           </div>
           <div class="cn-chips">
             <button type="button" class="cn-chip${cFilter === 'all' ? ' is-active' : ''}" data-act="set-rest-cuisine" data-cuisine="all">全菜系</button>
@@ -1552,7 +1807,7 @@ function renderRestaurantPage(state, uiState, nowMs) {
 }
 
 /* ==========================================================================
- * Page 5: 小宠 (名单 | 学院 | 打工 | 探险 | 家具)
+ * Page 5: 小宠 (待孵醒目卡 + 紧凑岗位摘要 + 实体名单 + 三步探险 + 折叠高级配装)
  * ========================================================================== */
 function renderPetsOverviewCard(state, nowMs) {
   const pets = state.pets || [];
@@ -1563,17 +1818,33 @@ function renderPetsOverviewCard(state, nowMs) {
   const collectedCoats = state.expeditions?.permanentDiscoveries?.coats || [];
 
   const eggsHtml = eggs.length > 0 ? `
-    <div class="cn-actions-wrap">
-      ${eggs.map((egg) => {
-        const coat = PET_COATS[egg.coatId] || { name: egg.coatId };
-        const ready = egg.hatchAt <= nowMs;
-        return `<span class="cn-tag cn-num">待孵「${escapeHtml(coat.name)}」· ${ready ? '即将自动孵化' : `预计 ${escapeHtml(formatClockTime(egg.hatchAt, nowMs))} 自动孵化`}</span>`;
-      }).join('')}
+    <div class="cn-entity-card is-selected">
+      <div class="cn-entity-top">
+        <span class="cn-entity-title">待孵咪芽蛋 (${eggs.length})</span>
+        <span class="cn-tag cn-tag-rare">到期自动孵化</span>
+      </div>
+      <div class="cn-list">
+        ${eggs.map((egg) => {
+          const coat = PET_COATS[egg.coatId] || { name: egg.coatId };
+          const ready = egg.hatchAt <= nowMs;
+          const total = Math.max(1, (egg.hatchAt || 0) - (egg.obtainedAt || 0));
+          const pct = ready ? 100 : clampPct(((nowMs - (egg.obtainedAt || 0)) / total) * 100);
+          return `
+            <div class="cn-kv-list">
+              <div class="cn-kv">
+                <span class="cn-kv-k">「${escapeHtml(coat.name)}」蛋</span>
+                <span class="cn-kv-v cn-num">${ready ? '即将自动孵化' : `预计 ${escapeHtml(formatClockTime(egg.hatchAt, nowMs))} 自动孵化`}</span>
+              </div>
+              <div class="cn-plot-prog"><i style="width:${pct}%"></i></div>
+            </div>
+          `;
+        }).join('')}
+      </div>
     </div>
   ` : '';
 
   const recentHatchedHtml = recentHatched.length > 0 ? `
-    <div class="cn-actions-wrap">
+    <div class="cn-chips">
       ${recentHatched.slice(0, 3).map((rh) => {
         const coat = PET_COATS[rh.coatId] || { name: rh.coatId };
         const pers = PET_PERSONALITIES[rh.personality] || { name: rh.personality };
@@ -1583,25 +1854,29 @@ function renderPetsOverviewCard(state, nowMs) {
   ` : '';
 
   const basicEggsHtml = `
-    <div class="cn-kv">
-      <span class="cn-kv-k">领养基础蛋 (Lv.2 · 300金)</span>
-      <span class="cn-actions-wrap">
+    <div class="cn-kv-list">
+      <div class="cn-kv">
+        <span class="cn-kv-k">领养基础花色蛋 (Lv.2 · 300金)</span>
+        <span class="cn-kv-v cn-num">已收录 ${collectedCoats.length}/11</span>
+      </div>
+      <div class="cn-chips">
         ${Object.values(BASIC_PET_EGGS).map((eg) => {
-          const canAdopt = state.level >= eg.unlockLevel && state.gold >= eg.buyPrice;
+          const canBuy = state.level >= eg.unlockLevel && state.gold >= eg.buyPrice;
           const owned = collectedCoats.includes(eg.coatId);
-          return `<button type="button" class="cn-btn cn-btn-sm" data-act="buy-pet-egg" data-coat-id="${escapeHtml(eg.coatId)}"${canAdopt ? '' : ' disabled'}>${escapeHtml(PET_COATS[eg.coatId]?.name || eg.name)}${owned ? '√' : ''}</button>`;
+          return `<button type="button" class="cn-chip${owned ? ' is-active' : ''}" data-act="buy-pet-egg" data-coat-id="${escapeHtml(eg.coatId)}"${canBuy ? '' : ' disabled'}>${escapeHtml(eg.name)}${owned ? '✓' : ''}</button>`;
         }).join('')}
-      </span>
+      </div>
     </div>
   `;
 
   return `
-    <div class="cn-card">
-      <div class="cn-card-head">
-        <span class="cn-card-title">咪芽总览 (${pets.length} 只)</span>
-        <span class="cn-card-sub cn-num">上限 驻${countBy('station')}/${limits.station} · 工${countBy('working')}/${limits.job} · 探${(state.expeditions?.active || []).length}/${limits.expeditionTeams}</span>
+    ${eggsHtml}
+    <div class="cn-sheet">
+      <div class="cn-sheet-head">
+        <span>咪芽总览 (${pets.length} 只)</span>
+        <small class="cn-num">驻${countBy('station')}/${limits.station} · 工${countBy('working')}/${limits.job} · 探${(state.expeditions?.active || []).length}/${limits.expeditionTeams}</small>
       </div>
-      <div class="cn-row-meta cn-num">
+      <div class="cn-entity-meta cn-num">
         <span>在家 ${countBy('idle')}</span>
         <span>驻场 ${countBy('station')}</span>
         <span>打工 ${countBy('working')}</span>
@@ -1609,7 +1884,6 @@ function renderPetsOverviewCard(state, nowMs) {
         <span>学习 ${countBy('studying')}</span>
         <span>休养 ${countBy('resting')}</span>
       </div>
-      ${eggsHtml}
       ${recentHatchedHtml}
       ${basicEggsHtml}
       <div class="cn-actions">
@@ -1634,17 +1908,17 @@ function renderPetsSubList(state, uiState, nowMs, overviewHtml = '') {
         const coat = PET_COATS[p.coatId] || { name: p.coatId };
         const stg = PET_STAGES[p.stage] || PET_STAGES.sprout;
         const selected = activePet?.uid === p.uid;
+        const stamPct = clampPct(((p.stamina || 0) / Math.max(1, p.maxStamina || 100)) * 100);
         return `
-          <div class="cn-row is-clickable${selected ? ' is-selected' : ''}${p.sick ? ' is-danger' : ''}" data-act="select-pet" data-uid="${escapeHtml(p.uid)}">
-            <div class="cn-row-head">
-              <span class="cn-row-title">${escapeHtml(p.name)} <span class="cn-tag">${escapeHtml(coat.name)}</span> <span class="cn-tag">${escapeHtml(stg.name)}</span></span>
-              <span class="cn-row-right">${escapeHtml(getPetStatusLabel(p))}</span>
+          <div class="cn-entity-card${selected ? ' is-selected' : ''}${p.sick ? ' is-danger' : ''}" data-act="select-pet" data-uid="${escapeHtml(p.uid)}" style="cursor:pointer;">
+            <div class="cn-entity-top">
+              <span class="cn-entity-title">${escapeHtml(p.name)} · ${escapeHtml(coat.name)} <span class="cn-tag">${escapeHtml(stg.name)}</span></span>
+              <span class="cn-tag ${p.status === 'idle' ? '' : 'cn-tag-ok'}">${escapeHtml(getPetStatusLabel(p))}</span>
             </div>
-            <div class="cn-row-meta cn-num">
-              <span>体力 ${Math.round(p.stamina)}/${p.maxStamina}</span>
-              <span>清洁 ${Math.round(p.cleanliness)}</span>
-              <span>心情 ${Math.round(p.happiness)}</span>
-              ${p.sick ? '<span class="cn-tag cn-tag-danger">生病</span>' : ''}
+            <div class="cn-plot-prog"><i style="width:${stamPct}%"></i></div>
+            <div class="cn-entity-meta cn-num">
+              <span>体力 ${Math.round(p.stamina)}/${p.maxStamina} · 清洁 ${Math.round(p.cleanliness)} · 心情 ${Math.round(p.happiness)}</span>
+              <span>${p.task?.finishAt ? escapeHtml(formatClockTime(p.task.finishAt, nowMs)) : (p.sick ? '生病待治' : '')}</span>
             </div>
           </div>
         `;
@@ -1667,9 +1941,9 @@ function renderPetsSubList(state, uiState, nowMs, overviewHtml = '') {
     const secondTalentCost = Math.round(1500 * Math.max(0.5, 1 - (effects.talentSpeedBonus || 0)));
 
     detailHtml = `
-      <div class="cn-card-head">
-        <span class="cn-card-title">${escapeHtml(activePet.name)}</span>
-        <span class="cn-card-sub">${escapeHtml(coat.name)} · ${escapeHtml(stg.name)}</span>
+      <div class="cn-sheet-head">
+        <span>${escapeHtml(activePet.name)}</span>
+        <small>${escapeHtml(coat.name)} · ${escapeHtml(stg.name)}</small>
       </div>
       <div class="cn-kv-list">
         <div class="cn-kv"><span class="cn-kv-k">状态</span><span class="cn-kv-v">${escapeHtml(getPetStatusLabel(activePet))}${activePet.task?.finishAt ? ` (${escapeHtml(formatClockTime(activePet.task.finishAt, nowMs))})` : ''}</span></div>
@@ -1707,10 +1981,13 @@ function renderPetsSubList(state, uiState, nowMs, overviewHtml = '') {
         ${hasMasterOrExpert && !activePet.memorialBought ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="buy-pet-memorial" data-uid="${escapeHtml(activePet.uid)}">定制纪念物</button>` : `<span class="cn-tag">${activePet.memorialBought ? '已藏专属纪念物' : '大师/专家后可制纪念物'}</span>`}
       </div>
       ${canTrain2nd ? `
-        <div class="cn-kv">
-          <select class="cn-select" data-input="pet-second-talent" data-field-key="pet-second-talent:${escapeHtml(activePet.uid)}">
-            ${availableTalents.map((t) => `<option value="${escapeHtml(t.id)}"${selectedSecondTalent === t.id ? ' selected' : ''}>${escapeHtml(t.name)} · ${escapeHtml(t.desc)}</option>`).join('')}
-          </select>
+        <div class="cn-kv-list">
+          <div class="cn-muted">进修第二天赋（选天赋芯片）：</div>
+          <div class="cn-chips">
+            ${availableTalents.map((t) => `
+              <button type="button" class="cn-chip${selectedSecondTalent === t.id ? ' is-active' : ''}" data-act="select-pet-second-talent" data-talent-id="${escapeHtml(t.id)}" title="${escapeHtml(t.desc)}">${escapeHtml(t.name)}</button>
+            `).join('')}
+          </div>
           <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="train-second-talent" data-uid="${escapeHtml(activePet.uid)}"${state.gold < secondTalentCost ? ' disabled' : ''}>进修第二天赋 (${fmtNum(secondTalentCost)}金)</button>
         </div>
       ` : ''}
@@ -1721,16 +1998,16 @@ function renderPetsSubList(state, uiState, nowMs, overviewHtml = '') {
     <div class="cn-split">
       <div class="cn-col-left">
         ${overviewHtml}
-        <div class="cn-card">
+        <div class="cn-sheet">
           <div class="cn-chips">
             <button type="button" class="cn-chip${uiState.petFilter === 'all' ? ' is-active' : ''}" data-act="set-pet-filter" data-filter="all">全部 (${pets.length})</button>
             <button type="button" class="cn-chip${uiState.petFilter === 'care' ? ' is-active' : ''}" data-act="set-pet-filter" data-filter="care">仅需照料</button>
           </div>
-          <div class="cn-list">${listHtml}</div>
+          <div class="cn-entity-list">${listHtml}</div>
         </div>
       </div>
       <div class="cn-col-right">
-        <div class="cn-card">${detailHtml}</div>
+        <div class="cn-sheet">${detailHtml}</div>
       </div>
     </div>
   `;
@@ -1746,10 +2023,10 @@ function renderPetsSubAcademy(state, uiState, nowMs, overviewHtml = '') {
     <div class="cn-split">
       <div class="cn-col-left">
         ${overviewHtml}
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">选择学员咪芽</span>
-            <span class="cn-card-sub">学费折扣 ${Math.round(effects.tuitionDiscount * 100)}%</span>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>选择学员咪芽</span>
+            <small>学费折扣 ${Math.round(effects.tuitionDiscount * 100)}%</small>
           </div>
           ${pets.length === 0 ? '<div class="cn-empty">请先孵化咪芽。</div>' : `
             <div class="cn-list">
@@ -1767,10 +2044,10 @@ function renderPetsSubAcademy(state, uiState, nowMs, overviewHtml = '') {
         </div>
       </div>
       <div class="cn-col-right">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">学院课程 (4系 16级)</span>
-            <span class="cn-card-sub">${activePet ? escapeHtml(activePet.name) : '未选择'}</span>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>学院课程 (4系 16级)</span>
+            <small>${activePet ? escapeHtml(activePet.name) : '未选择'}</small>
           </div>
           ${!activePet ? '<div class="cn-empty">请先在左侧选择咪芽。</div>' : Object.values(ACADEMY_BRANCHES).map((br) => {
             const curTier = activePet.certs?.[br.id] || 0;
@@ -1817,10 +2094,10 @@ function renderPetsSubJobs(state, uiState, nowMs, overviewHtml = '') {
     <div class="cn-split">
       <div class="cn-col-left">
         ${overviewHtml}
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">选择派遣咪芽</span>
-            <span class="cn-card-sub cn-num">岗位 ${workingCount}/${limits.job}</span>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>选择派遣咪芽</span>
+            <small class="cn-num">岗位 ${workingCount}/${limits.job}</small>
           </div>
           <div class="cn-chips">
             ${[6, 12, 24].map((h) => `
@@ -1843,10 +2120,10 @@ function renderPetsSubJobs(state, uiState, nowMs, overviewHtml = '') {
         </div>
       </div>
       <div class="cn-col-right">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">镇上打工 (8条职业线)</span>
-            <span class="cn-card-sub">${activePet ? escapeHtml(activePet.name) : '未选择'}</span>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>镇上打工 (8条职业线)</span>
+            <small>${activePet ? escapeHtml(activePet.name) : '未选择'}</small>
           </div>
           <div class="cn-list">
             ${Object.values(TOWN_JOBS).map((job) => {
@@ -1896,7 +2173,6 @@ function renderPetsSubExpedition(state, uiState, nowMs, overviewHtml = '') {
     for (const u of actExp.equipmentUids || []) busyEqUids.add(u);
   }
 
-  // 高级配装数据（实时按空闲咪芽、未占用装备及可用库存过滤）
   const chosenPets = [...new Set(uiState.expPetIds || [])]
     .filter((id) => {
       const p = (state.pets || []).find((x) => x.uid === id);
@@ -1944,10 +2220,8 @@ function renderPetsSubExpedition(state, uiState, nowMs, overviewHtml = '') {
       <div class="cn-col-left">
         ${overviewHtml}
         ${activeExps.length > 0 ? `
-          <div class="cn-card">
-            <div class="cn-card-head">
-              <span class="cn-card-title">探险进行中 (${activeExps.length}/${limits.expeditionTeams})</span>
-            </div>
+          <div class="cn-sheet">
+            <div class="cn-sheet-head"><span>探险进行中</span><small class="cn-num">${activeExps.length}/${limits.expeditionTeams}</small></div>
             <div class="cn-list">
               ${activeExps.map((e) => {
                 const m = EXPEDITION_MAPS[e.mapId];
@@ -1966,10 +2240,10 @@ function renderPetsSubExpedition(state, uiState, nowMs, overviewHtml = '') {
           </div>
         ` : ''}
 
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">三步快捷出发</span>
-            <span class="cn-card-sub cn-num">队列 ${activeExps.length}/${limits.expeditionTeams}</span>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>三步快捷出发</span>
+            <small class="cn-num">队列 ${activeExps.length}/${limits.expeditionTeams}</small>
           </div>
           <div class="cn-kv-k">1. 选择探险地图</div>
           <div class="cn-list">
@@ -1996,23 +2270,19 @@ function renderPetsSubExpedition(state, uiState, nowMs, overviewHtml = '') {
           </div>
           <div class="cn-muted">${escapeHtml(EXPEDITION_GOALS[goalId].desc)}</div>
 
-          <div class="cn-kv-k">3. 一键推荐配置预览</div>
+          <div class="cn-kv-k">3. 一键推荐出发</div>
           <div class="cn-kv-list">
             <div class="cn-kv"><span class="cn-kv-k">推荐队伍</span><span class="cn-kv-v">${rec.petIds.map((id) => escapeHtml(state.pets.find((p) => p.uid === id)?.name || id)).join('、') || '无可用咪芽'}</span></div>
             <div class="cn-kv"><span class="cn-kv-k">基础干粮 / 返回时间</span><span class="cn-kv-v cn-num">${recPreview.rationNeeded || 0}/${getTotalInventory(state, 'ration')} · ${escapeHtml(formatClockTime(nowMs + mapDef.hours * HOUR_MS, nowMs))}</span></div>
           </div>
-          <div class="cn-actions">
-            <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="quick-expedition"${(!mapState.unlocked || !recPreview.ok || rec.petIds.length === 0 || activeExps.length >= limits.expeditionTeams) ? ' disabled' : ''}>
-              一键推荐出发
-            </button>
-            <button type="button" class="cn-btn cn-btn-lg cn-btn-ghost" data-act="toggle-exp-advanced">
-              ${uiState.expAdvancedOpen ? '收起高级配装' : '展开高级配装'}
-            </button>
-          </div>
+
+          <button type="button" class="cn-collapse-row" data-act="toggle-exp-advanced">
+            <span>高级配装（自选队伍 · 补给 · 2件耐久装备 · 策略）</span>
+            <span>${uiState.expAdvancedOpen ? '收起 ▾' : '自动推荐 ▸'}</span>
+          </button>
 
           ${uiState.expAdvancedOpen ? `
             <div class="cn-row-expand">
-              <div class="cn-card-title">高级配装 (1~3 咪芽 · 2 补给 · 2 装备)</div>
               <div class="cn-chips">
                 ${Object.values(EXPEDITION_STRATEGIES).map((s) => `
                   <button type="button" class="cn-chip${strategyId === s.id ? ' is-active' : ''}" data-act="set-exp-strategy" data-strategy="${s.id}">${escapeHtml(s.name)}</button>
@@ -2051,14 +2321,18 @@ function renderPetsSubExpedition(state, uiState, nowMs, overviewHtml = '') {
               <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="start-custom-expedition"${(!mapState.unlocked || !advPreview.ok || chosenPets.length === 0 || !hasAdult || activeExps.length >= limits.expeditionTeams) ? ' disabled' : ''}>自定义出发</button>
             </div>
           ` : ''}
+
+          <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="quick-expedition"${(!mapState.unlocked || !recPreview.ok || rec.petIds.length === 0 || activeExps.length >= limits.expeditionTeams) ? ' disabled' : ''}>
+            一键推荐并出发
+          </button>
         </div>
       </div>
 
       <div class="cn-col-right">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">《探险手册》· ${escapeHtml(mapDef.name)}</span>
-            <span class="cn-card-sub cn-num">探索 ${mapState.exploration}% · 已跑 ${mapState.runs} 次</span>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>《探险手册》· ${escapeHtml(mapDef.name)}</span>
+            <small class="cn-num">探索 ${mapState.exploration}% · 已跑 ${mapState.runs} 次</small>
           </div>
           <div class="cn-kv-list">
             <div class="cn-kv"><span class="cn-kv-k">25% / 前3次保底种苗</span><span class="cn-kv-v">${escapeHtml(ITEMS[mapDef.rewardSeedId]?.name || mapDef.rewardSeedId)}</span></div>
@@ -2073,10 +2347,10 @@ function renderPetsSubExpedition(state, uiState, nowMs, overviewHtml = '') {
           ` : (mapState.memorialBought ? '<div class="cn-tag cn-tag-ok">已收藏地区纪念</div>' : '')}
         </div>
 
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">最近探险手账</span>
-            <span class="cn-card-sub cn-num">${recentLogs.length} 条</span>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>最近探险手账</span>
+            <small class="cn-num">${recentLogs.length} 条</small>
           </div>
           ${recentLogs.length === 0 ? '<div class="cn-empty">暂无归来记录。</div>' : `
             ${recentLogs.length > 8 ? `
@@ -2144,10 +2418,10 @@ function renderPetsSubFurniture(state, nowMs, overviewHtml = '') {
     <div class="cn-split">
       <div class="cn-col-left">
         ${overviewHtml}
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">共享家具总览 (24件)</span>
-            <span class="cn-card-sub cn-num">初建 ${builtCount}/24 · 精装 ${refinedCount}/24</span>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>共享家具总览 (24件)</span>
+            <small class="cn-num">初建 ${builtCount}/24 · 精装 ${refinedCount}/24</small>
           </div>
           <div class="cn-kv-list">
             <div class="cn-kv"><span class="cn-kv-k">体力恢复加成</span><span class="cn-kv-v cn-num">+${Math.round(effects.staminaRegen * 100)}%</span></div>
@@ -2158,10 +2432,8 @@ function renderPetsSubFurniture(state, nowMs, overviewHtml = '') {
         </div>
       </div>
       <div class="cn-col-right">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">4档家具建造与精装</span>
-          </div>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head"><span>4档家具建造与精装</span></div>
           <div class="cn-list">
             ${allFur.map((f) => {
               const fs = fMap[f.id] || { built: false, refined: false };
@@ -2215,7 +2487,7 @@ function renderPetsPage(state, uiState, nowMs) {
 }
 
 /* ==========================================================================
- * Page 6: 仓库 (用途反查 + 保留/锁定 + 出售)
+ * Page 6: 仓库 (搜索 + 分类芯片 + 紧凑清单 + 用途反查与品质芯片出售)
  * ========================================================================== */
 function renderWarehousePage(state, uiState) {
   const cat = uiState.whCat || 'all';
@@ -2274,10 +2546,10 @@ function renderWarehousePage(state, uiState) {
   return `
     <div class="cn-split">
       <div class="cn-col-left">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">庄园仓库</span>
-            <button type="button" class="cn-btn cn-btn-sm" data-act="apply-recommended-reserves">套用推荐保留</button>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>庄园仓库</span>
+            <button type="button" class="cn-mini-btn is-gold" data-act="apply-recommended-reserves">一键推荐保留</button>
           </div>
           <input type="search" class="cn-input" value="${escapeHtml(uiState.whSearch || '')}" data-input="wh-search" data-field-key="wh-search" placeholder="搜索物品名称..." />
           <div class="cn-chips">
@@ -2295,7 +2567,7 @@ function renderWarehousePage(state, uiState) {
           </div>
           <div class="cn-chips">
             ${[
-              ['all', '不限'],
+              ['all', '全部'],
               ['low', '库存不足'],
               ['commission', '可交委托'],
               ['craftable', '可作原料'],
@@ -2327,11 +2599,11 @@ function renderWarehousePage(state, uiState) {
       </div>
 
       <div class="cn-col-right">
-        <div class="cn-card">
+        <div class="cn-sheet">
           ${!usages ? '<div class="cn-empty">点击左侧任意物品查看用途反查、保留设置与出售。</div>' : `
-            <div class="cn-card-head">
-              <span class="cn-card-title">${escapeHtml(usages.item.name)} · 用途反查</span>
-              <span class="cn-card-sub cn-num">可动用 ${selAvail}</span>
+            <div class="cn-sheet-head">
+              <span>${escapeHtml(usages.item.name)} · 用途反查</span>
+              <small class="cn-num">可动用 ${selAvail}</small>
             </div>
             <div class="cn-kv-list">
               <div class="cn-kv"><span class="cn-kv-k">库存明细</span><span class="cn-kv-v cn-num">普 ${selStack.normal || 0} / 精 ${selStack.fine || 0} / 特 ${selStack.prime || 0}</span></div>
@@ -2385,7 +2657,7 @@ function renderWarehousePage(state, uiState) {
 }
 
 /* ==========================================================================
- * Page 7: 商店 (种子 | 动物 | 鱼苗 | 饲料 | 工具 | 扩建 | 家具)
+ * Page 7: 商店 (7分类芯片 + 突出可买/缺货 + 余额与快捷份数)
  * ========================================================================== */
 function renderShopPage(state, uiState) {
   const cat = uiState.shopCat || 'seed';
@@ -2410,46 +2682,45 @@ function renderShopPage(state, uiState) {
     listItems = Object.values(ITEMS).filter((it) => (it.category === 'supply' || it.category === 'craft' || it.id === 'peach_ration') && it.buyPrice != null);
   }
 
-  // 构建扩建清单
   const expansions = [];
   const plotIdx = state.plots.length;
   if (plotIdx < EXPANSION_COSTS.plots.length) {
-    expansions.push({ id: 'plot', cmd: { type: 'expand_facility', target: 'plot' }, name: `扩建第 ${plotIdx + 1} 块菜地`, cost: EXPANSION_COSTS.plots[plotIdx], desc: `当前 ${plotIdx}/12 块` });
+    expansions.push({ id: 'plot', name: `扩建第 ${plotIdx + 1} 块菜地`, cost: EXPANSION_COSTS.plots[plotIdx], desc: `当前 ${plotIdx}/12 块` });
   }
   const stoveIdx = state.restaurant.stoves.length;
   if (stoveIdx < EXPANSION_COSTS.stoves.length) {
-    expansions.push({ id: 'stove', cmd: { type: 'expand_facility', target: 'stove' }, name: `增设第 ${stoveIdx + 1} 口灶台`, cost: EXPANSION_COSTS.stoves[stoveIdx], desc: `当前 ${stoveIdx}/6 口` });
+    expansions.push({ id: 'stove', name: `增设第 ${stoveIdx + 1} 口灶台`, cost: EXPANSION_COSTS.stoves[stoveIdx], desc: `当前 ${stoveIdx}/6 口` });
   }
   const curShowcaseTier = state.restaurant.showcase.salesTier || 1;
   if (EXPANSION_COSTS.showcaseTiers[curShowcaseTier]) {
     const next = EXPANSION_COSTS.showcaseTiers[curShowcaseTier];
-    expansions.push({ id: 'showcase', cmd: { type: 'expand_facility', target: 'showcase' }, name: `升级餐厅「${next.name}」`, cost: next.cost, desc: `橱窗 ${next.slots} 格 · ${next.ratePerHour}份/h` });
+    expansions.push({ id: 'showcase', name: `升级餐厅「${next.name}」`, cost: next.cost, desc: `橱窗 ${next.slots} 格 · ${next.ratePerHour}份/h` });
   }
   const nextRanch = EXPANSION_COSTS.ranchCapacitySteps.find((s) => s.cap > state.ranchCapacity);
   if (nextRanch) {
-    expansions.push({ id: 'ranch', cmd: { type: 'expand_facility', target: 'ranch' }, name: `牧场扩容至 ${nextRanch.cap} 只`, cost: nextRanch.cost, desc: `当前上限 ${state.ranchCapacity} 只` });
+    expansions.push({ id: 'ranch', name: `牧场扩容至 ${nextRanch.cap} 只`, cost: nextRanch.cost, desc: `当前上限 ${state.ranchCapacity} 只` });
   }
   const nextTrough = FEED_TROUGH_LEVELS[state.feedTroughLevel || 1];
   if (nextTrough) {
-    expansions.push({ id: 'trough', cmd: { type: 'upgrade_feed_trough' }, name: `升级${nextTrough.name}`, cost: nextTrough.upgradeCost, desc: `蓄粮上限 ${nextTrough.hours}h` });
+    expansions.push({ id: 'trough', name: `升级${nextTrough.name}`, cost: nextTrough.upgradeCost, desc: `蓄粮上限 ${nextTrough.hours}h` });
   }
   if (state.insectBox?.unlocked && INSECT_BOX_LEVELS[state.insectBox.level || 1]) {
     const nb = INSECT_BOX_LEVELS[state.insectBox.level || 1];
-    expansions.push({ id: 'inbox', cmd: { type: 'upgrade_insect_box' }, name: `升级${nb.name}`, cost: nb.upgradeCost, desc: `每6h产 ${nb.per6h} · 上限 ${nb.cap}` });
+    expansions.push({ id: 'inbox', name: `升级${nb.name}`, cost: nb.upgradeCost, desc: `每6h产 ${nb.per6h} · 上限 ${nb.cap}` });
   }
   for (const pDef of Object.values(POND_POOLS)) {
     const ps = state.ponds[pDef.id];
     if (!ps.unlocked) {
-      expansions.push({ id: `pond_u_${pDef.id}`, cmd: { type: 'unlock_pond_pool', poolId: pDef.id }, name: `开启${pDef.name}`, cost: pDef.unlockCost, desc: `需 Lv.${pDef.unlockLevel}`, minLv: pDef.unlockLevel });
+      expansions.push({ id: `pond_u_${pDef.id}`, name: `开启${pDef.name}`, cost: pDef.unlockCost, desc: `需 Lv.${pDef.unlockLevel}`, minLv: pDef.unlockLevel });
     } else if (ps.maxSlots < pDef.maxSlots) {
-      expansions.push({ id: `pond_s_${pDef.id}`, cmd: { type: 'expand_pond_slot', poolId: pDef.id }, name: `${pDef.name}扩建至 ${ps.maxSlots + 1} 位`, cost: pDef.slotCosts[ps.maxSlots], desc: `当前 ${ps.maxSlots}/${pDef.maxSlots} 位` });
+      expansions.push({ id: `pond_s_${pDef.id}`, name: `${pDef.name}扩建至 ${ps.maxSlots + 1} 位`, cost: pDef.slotCosts[ps.maxSlots], desc: `当前 ${ps.maxSlots}/${pDef.maxSlots} 位` });
     }
   }
   for (const [key, label] of [['food', '食品加工位'], ['compound', '复合加工位'], ['craft', '织造手作位']]) {
     const line = state.processing[key];
     const costs = EXPANSION_COSTS.processingSlots[key];
     if (line.maxSlots < costs.length) {
-      expansions.push({ id: `proc_${key}`, cmd: { type: 'expand_facility', target: `proc_${key}` }, name: `扩建${label} (${line.maxSlots + 1}位)`, cost: costs[line.maxSlots], desc: `当前并行 ${line.maxSlots}/${costs.length}` });
+      expansions.push({ id: `proc_${key}`, name: `扩建${label} (${line.maxSlots + 1}位)`, cost: costs[line.maxSlots], desc: `当前并行 ${line.maxSlots}/${costs.length}` });
     }
   }
 
@@ -2466,7 +2737,7 @@ function renderShopPage(state, uiState) {
     leftHtml = animals.map((a) => {
       const unlocked = a.unlockLevel <= state.level;
       return `
-        <div class="cn-row is-clickable${selSp?.id === a.id ? ' is-selected' : ''}" data-act="select-shop-item" data-id="${escapeHtml(a.id)}">
+        <div class="cn-row is-clickable${selSp?.id === a.id ? ' is-selected' : (unlocked && state.gold >= a.buyPrice ? ' is-ready' : '')}" data-act="select-shop-item" data-id="${escapeHtml(a.id)}">
           <div class="cn-row-head">
             <span class="cn-row-title">${escapeHtml(a.name)} ${unlocked ? '' : `<span class="cn-tag cn-tag-warn">Lv.${a.unlockLevel}</span>`}</span>
             <span class="cn-row-right cn-num">${fmtNum(a.buyPrice)} 金</span>
@@ -2497,9 +2768,9 @@ function renderShopPage(state, uiState) {
       const canAdopt = selEgg.unlockLevel <= state.level && state.gold >= selEgg.buyPrice;
       const owned = collectedCoats.includes(selEgg.coatId);
       rightHtml = `
-        <div class="cn-card-head">
-          <span class="cn-card-title">${escapeHtml(selEgg.name)}</span>
-          <span class="cn-card-sub">${owned ? '图鉴已收录' : '图鉴未收录'}</span>
+        <div class="cn-sheet-head">
+          <span>${escapeHtml(selEgg.name)}</span>
+          <small>${owned ? '图鉴已收录' : '图鉴未收录'}</small>
         </div>
         <div class="cn-kv-list">
           <div class="cn-kv"><span class="cn-kv-k">解锁等级</span><span class="cn-kv-v cn-num">Lv.${selEgg.unlockLevel}</span></div>
@@ -2512,9 +2783,9 @@ function renderShopPage(state, uiState) {
     } else {
       const canBuy = selSp.unlockLevel <= state.level && state.animals.length < state.ranchCapacity && state.gold >= selSp.buyPrice;
       rightHtml = `
-        <div class="cn-card-head">
-          <span class="cn-card-title">${escapeHtml(selSp.name)}</span>
-          <span class="cn-card-sub cn-num">牧场 ${state.animals.length}/${state.ranchCapacity}</span>
+        <div class="cn-sheet-head">
+          <span>${escapeHtml(selSp.name)}</span>
+          <small class="cn-num">牧场 ${state.animals.length}/${state.ranchCapacity}</small>
         </div>
         <div class="cn-kv-list">
           <div class="cn-kv"><span class="cn-kv-k">解锁等级</span><span class="cn-kv-v cn-num">Lv.${selSp.unlockLevel}</span></div>
@@ -2532,7 +2803,7 @@ function renderShopPage(state, uiState) {
           const lvOk = !ex.minLv || state.level >= ex.minLv;
           const can = lvOk && state.gold >= ex.cost;
           return `
-            <div class="cn-row">
+            <div class="cn-row${can ? ' is-ready' : ''}">
               <div class="cn-row-head">
                 <span class="cn-row-title">${escapeHtml(ex.name)}</span>
                 <span class="cn-row-right cn-num">${fmtNum(ex.cost)} 金</span>
@@ -2565,13 +2836,15 @@ function renderShopPage(state, uiState) {
       <button type="button" class="cn-btn cn-btn-sm" data-act="jump-pet-furniture">前往小宠家具工坊</button>
     `;
   } else {
-    // 突出缺货与可解锁项
     listItems.sort((a, b) => {
       const aStock = getTotalInventory(state, a.id);
       const bStock = getTotalInventory(state, b.id);
       const aUn = a.unlockLevel <= state.level ? 0 : 1;
       const bUn = b.unlockLevel <= state.level ? 0 : 1;
       if (aUn !== bUn) return aUn - bUn;
+      const aAffordable = state.gold >= a.buyPrice ? 0 : 1;
+      const bAffordable = state.gold >= b.buyPrice ? 0 : 1;
+      if (aAffordable !== bAffordable) return aAffordable - bAffordable;
       return (aStock === 0 ? 0 : 1) - (bStock === 0 ? 0 : 1);
     });
     const selItem = listItems.find((it) => it.id === uiState.shopSelectedId) || listItems[0] || null;
@@ -2581,8 +2854,9 @@ function renderShopPage(state, uiState) {
       const rareOk = !it.rare || (it.cropId && state.expeditions.permanentDiscoveries.crops.includes(it.cropId)) || (it.aquaticId && state.expeditions.permanentDiscoveries.fish.includes(it.aquaticId));
       const poolLabel = it.subCategory === 'fry' && it.poolType ? POND_POOLS[it.poolType]?.name : '';
       const aqHours = it.subCategory === 'fry' && it.aquaticId ? AQUATICS[it.aquaticId]?.hours : null;
+      const affordable = lvOk && rareOk && state.gold >= it.buyPrice;
       return `
-        <div class="cn-row is-clickable${selItem?.id === it.id ? ' is-selected' : ''}" data-act="select-shop-item" data-id="${escapeHtml(it.id)}">
+        <div class="cn-row is-clickable${selItem?.id === it.id ? ' is-selected' : (affordable && stock === 0 ? ' is-ready' : '')}" data-act="select-shop-item" data-id="${escapeHtml(it.id)}">
           <div class="cn-row-head">
             <span class="cn-row-title">
               ${escapeHtml(it.name)}
@@ -2610,9 +2884,9 @@ function renderShopPage(state, uiState) {
         : `需Lv.${selItem.unlockLevel}`;
 
       rightHtml = `
-        <div class="cn-card-head">
-          <span class="cn-card-title">${escapeHtml(selItem.name)}</span>
-          <span class="cn-card-sub cn-num">单价 ${fmtNum(selItem.buyPrice)} 金 · 存 ${getTotalInventory(state, selItem.id)}</span>
+        <div class="cn-sheet-head">
+          <span>${escapeHtml(selItem.name)}</span>
+          <small class="cn-num">单价 ${fmtNum(selItem.buyPrice)} 金 · 存 ${getTotalInventory(state, selItem.id)}</small>
         </div>
         <div class="cn-muted">${escapeHtml(poolInfo)} · ${escapeHtml(selItem.sourceHint || '')} · 已解锁物品可购</div>
         <div class="cn-chips">
@@ -2647,16 +2921,16 @@ function renderShopPage(state, uiState) {
     </div>
     <div class="cn-split">
       <div class="cn-col-left">
-        <div class="cn-card">
-          <div class="cn-card-head">
-            <span class="cn-card-title">庄园商店</span>
-            <span class="cn-card-sub cn-num">持有 ${fmtNum(state.gold)} 金</span>
+        <div class="cn-sheet">
+          <div class="cn-sheet-head">
+            <span>庄园商店</span>
+            <small class="cn-num">持有 ${fmtNum(state.gold)} 金</small>
           </div>
           <div class="cn-list">${leftHtml}</div>
         </div>
       </div>
       <div class="cn-col-right">
-        <div class="cn-card">${rightHtml}</div>
+        <div class="cn-sheet">${rightHtml}</div>
       </div>
     </div>
   `;
@@ -2665,7 +2939,7 @@ function renderShopPage(state, uiState) {
 /* ==========================================================================
  * 4 Modals: 简报 | 三类委托 | 图鉴 | 更多
  * ========================================================================== */
-function renderBriefModal(state, uiState, alerts, nowMs) {
+function renderBriefModal(state, uiState, alerts) {
   const b = state.pendingBrief && typeof state.pendingBrief === 'object' ? state.pendingBrief : null;
   const bHazards = Array.isArray(b?.hazards) ? b.hazards : [];
   const hazards = [...bHazards, ...alerts.map((a) => a.message)];
@@ -2986,12 +3260,14 @@ export function renderMarkup(state, uiStateInput = null, nowMsInput = null) {
   else if (uiState.modal === 'codex') modalHtml = renderCodexModal(state, uiState);
   else if (uiState.modal === 'more') modalHtml = renderMoreModal(state, uiState, nowMs);
 
-  const hasSplit = uiState.tab !== 'pets' || ['list', 'academy', 'jobs', 'expedition', 'furniture'].includes(uiState.petSubtab || 'list');
+  const hasSplit = (uiState.tab !== 'ranch' || uiState.ranchSubtab === 'pond' || (state.animals || []).length > 0 && uiState.ranchTroughOpen)
+    && (uiState.tab !== 'pets' || ['list', 'academy', 'jobs', 'expedition', 'furniture'].includes(uiState.petSubtab || 'list'));
 
   return `
     ${renderHud(state, uiState, alerts, nowMs)}
     <main class="cn-main${hasSplit ? ' has-split' : ''}">
       ${renderReadOnlyBanner(uiState)}
+      ${renderOnboardingGuide(state, uiState)}
       ${mainHtml}
     </main>
     ${renderNav(state, uiState, alerts, nowMs)}

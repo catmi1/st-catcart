@@ -703,3 +703,60 @@ test('#24: short-stack all-in does not reopen raise for acted players, lone acto
   assert.equal(nextRes.state.phase, 'hand_over');
   assert.ok(nextRes.events.some((e) => e.type === 'HAND_OVER'), 'blind all-in showdown must emit HAND_OVER');
 });
+
+test('modal open/close and unmount toggle .spa-shell-modal-open and CSS guarantees full-height mobile layout', () => {
+  const env = createFakeDomEnv();
+  const shellEl = env.dom.document.createElement('div');
+  shellEl.className = 'spa-shell';
+  shellEl.dataset.game = 'texasholdem';
+  shellEl.appendChild(env.ctx.container);
+
+  try {
+    // 1. First entry auto-opens tutorial guide -> .spa-shell-modal-open must be set immediately
+    const inst = texasholdemGame.mount(env.ctx);
+    assert.equal(inst.__test.getUi().guideOpen, true);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true, 'auto-opened guide sets .spa-shell-modal-open');
+
+    // Closing guide removes .spa-shell-modal-open
+    inst.__test.click('close-guide');
+    assert.equal(inst.__test.getUi().guideOpen, false);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'closing guide clears .spa-shell-modal-open');
+
+    // Opening mode modal sets .spa-shell-modal-open, closing clears it
+    inst.__test.click('open-mode-modal');
+    assert.equal(inst.__test.getUi().modeModalOpen, true);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true, 'opening mode modal sets .spa-shell-modal-open');
+    inst.__test.click('close-mode-modal');
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'closing mode modal clears .spa-shell-modal-open');
+
+    // Re-open guide then unmount -> unmount must clean up .spa-shell-modal-open
+    inst.__test.click('open-tutorial');
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true);
+    inst.unmount();
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'unmount clears .spa-shell-modal-open');
+
+    // 2. Verify CSS rules: standalone class fallback + :has() fallback + shell-anchored full-height sheet
+    const shellCss = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const thCss = fs.readFileSync(new URL('../games/texasholdem/styles/texasholdem.css', import.meta.url), 'utf8');
+
+    const classRules = [...shellCss.matchAll(/([^{}]*\.spa-shell-modal-open[^{}]*)\{([^{}]*)\}/g)];
+    const thModalClassRule = classRules.find((r) => r[1].includes('[data-game="texasholdem"]') && /height:\s*100%/.test(r[2]));
+    assert.ok(thModalClassRule, 'style.css declares standalone .spa-shell[data-game="texasholdem"].spa-shell-modal-open { height: 100%; }');
+    assert.equal(thModalClassRule[1].includes(':has('), false, '.spa-shell-modal-open fallback never depends on :has()');
+
+    const hasRules = [...shellCss.matchAll(/([^{}]*:has\([^{}]*)\{([^{}]*)\}/g)];
+    for (const overlaySel of ['.spa-th-guide-overlay', '.spa-th-mode-overlay']) {
+      const thHasRule = hasRules.find((r) => r[1].includes('[data-game="texasholdem"]') && r[1].includes(overlaySel) && /height:\s*100%/.test(r[2]));
+      assert.ok(thHasRule, `style.css declares :has(${overlaySel}) { height: 100%; }`);
+    }
+
+    const thBlock = thCss.match(/\.spa-th\s*\{([^}]*)\}/)?.[1] || '';
+    assert.equal(/position:\s*relative/.test(thBlock), false, '.spa-th must not trap modal overlay inside shrink-wrapped table');
+    assert.match(thCss, /\.spa-th-guide-overlay,\s*\.spa-th-mode-overlay\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;/);
+    assert.match(thCss, /\.spa-th-guide-sheet,\s*\.spa-th-mode-sheet\s*\{[^}]*max-height:\s*94%;[^}]*overflow:\s*hidden;/);
+    assert.match(thCss, /\.spa-th-guide-head\s*\{[^}]*flex:\s*0 0 auto;/);
+    assert.match(thCss, /\.spa-th-guide-body\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/);
+  } finally {
+    env.restore();
+  }
+});

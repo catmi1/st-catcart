@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.12.0.4';
+export const APP_VERSION = '0.12.0.5';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -837,6 +837,7 @@ export function mount(host) {
     }
     activeGameId = null;
     if (shellEl?.dataset) delete shellEl.dataset.game;
+    shellEl?.classList?.remove?.('spa-shell-modal-open');
     applyLandscapeMode();
     scheduler.cancelAll();
     if (suspendLocks.size === 0) {

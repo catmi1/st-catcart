@@ -731,17 +731,39 @@ export const catnestGame = {
           break;
 
         // 委托
-        case 'deliver-commission':
-          runCommand({ type: 'deliver_commission', commissionId: ds.id }, { immediate: true });
+        case 'deliver-commission': {
+          const res = runCommand({ type: 'deliver_commission', commissionId: ds.id }, { immediate: true });
+          if (res?.ok) {
+            uiState.guideStep5Done = true;
+            render();
+          }
           break;
+        }
         case 'reroll-commission':
           runCommand({ type: 'reroll_commission', commissionId: ds.id }, { immediate: true });
           break;
 
-        // 底部导航与通用展开
+        // 新手引导条与底部导航
+        case 'dismiss-guide':
+          uiState.guideDismissed = true;
+          render();
+          break;
+        case 'jump-guide':
+          uiState.tab = ds.tab || 'farm';
+          if (uiState.tab === 'pets') uiState.visitedPets = true;
+          if (ds.shopCat) {
+            uiState.shopCat = ds.shopCat;
+            uiState.shopSelectedId = null;
+          }
+          render();
+          break;
         case 'switch-tab':
           uiState.tab = ds.tab || 'farm';
-          if (ds.shopCat) uiState.shopCat = ds.shopCat;
+          if (uiState.tab === 'pets') uiState.visitedPets = true;
+          if (ds.shopCat) {
+            uiState.shopCat = ds.shopCat;
+            uiState.shopSelectedId = null;
+          }
           render();
           break;
         case 'toggle-expand':
@@ -752,8 +774,32 @@ export const catnestGame = {
           break;
 
         // 菜园
+        case 'set-farm-filter':
+          uiState.farmFilter = ds.filter || 'all';
+          render();
+          break;
         case 'select-farm-plot':
           uiState.farmPlotId = Number(ds.plotId);
+          render();
+          break;
+        case 'select-farm-crop': {
+          const cropId = String(ds.cropId || 'wheat');
+          uiState.farmCropId = cropId;
+          const crop = CROPS[cropId];
+          if (crop) uiState.farmBatchHours = crop.batches[0] || crop.baseHours;
+          render();
+          break;
+        }
+        case 'toggle-farm-all-crops':
+          uiState.farmAllCropsOpen = !uiState.farmAllCropsOpen;
+          render();
+          break;
+        case 'toggle-farm-advanced':
+          uiState.farmAdvancedOpen = !uiState.farmAdvancedOpen;
+          render();
+          break;
+        case 'select-farm-fert':
+          uiState.farmFertId = String(ds.fertId || '');
           render();
           break;
         case 'set-farm-batch':
@@ -849,6 +895,67 @@ export const catnestGame = {
           uiState.ranchSubtab = ds.sub === 'pond' ? 'pond' : 'ranch';
           render();
           break;
+        case 'toggle-ranch-trough':
+          uiState.ranchTroughOpen = !uiState.ranchTroughOpen;
+          render();
+          break;
+        case 'select-ranch-rule-species':
+          uiState.ranchRuleSpecies = ds.speciesId || 'chicken';
+          render();
+          break;
+        case 'collect-species-animals': {
+          if (readOnlyProtected) {
+            ctx.toast?.('只读保护模式下禁止写入，请先重试读取或确认清空重开', 'warning');
+            break;
+          }
+          const spId = ds.speciesId;
+          const targets = (state.animals || []).filter((a) => a.speciesId === spId);
+          let collectedCount = 0;
+          for (const a of targets) {
+            const pend = (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
+            if (pend <= 0) continue;
+            const res = dispatchCatnestCommand(state, { type: 'collect_animal', animalUid: a.uid }, now());
+            if (res.ok) {
+              state = res.state;
+              collectedCount += 1;
+            }
+          }
+          if (collectedCount > 0) {
+            persist(false);
+            ctx.toast?.('已收取该物种产物', 'info');
+          } else {
+            ctx.toast?.('当前暂无待收产物', 'warning');
+          }
+          render();
+          break;
+        }
+        case 'feed-species-animals': {
+          if (readOnlyProtected) {
+            ctx.toast?.('只读保护模式下禁止写入，请先重试读取或确认清空重开', 'warning');
+            break;
+          }
+          const spId = ds.speciesId;
+          const targets = (state.animals || []).filter((a) => a.speciesId === spId);
+          let fedCount = 0;
+          let lastReason = '';
+          for (const a of targets) {
+            const res = dispatchCatnestCommand(state, { type: 'feed_animal', animalUid: a.uid }, now());
+            if (res.ok) {
+              state = res.state;
+              fedCount += 1;
+            } else if (res.reason) {
+              lastReason = res.reason;
+            }
+          }
+          if (fedCount > 0) {
+            persist(false);
+            ctx.toast?.(`已喂食 ${fedCount} 只动物`, 'info');
+          } else if (lastReason) {
+            ctx.toast?.(lastReason, 'warning');
+          }
+          render();
+          break;
+        }
         case 'collect-all-animals':
           runCommand({ type: 'collect_all_animals' });
           break;
@@ -911,6 +1018,20 @@ export const catnestGame = {
             uiState.pondFishId = matchFish.id;
             uiState.pondBaitId = matchFish.acceptBaits[0] || 'herb_bait';
           }
+          render();
+          break;
+        case 'select-pond-fish': {
+          const fId = String(ds.fishId || 'crucian');
+          uiState.pondFishId = fId;
+          const aq = AQUATICS[fId];
+          if (aq && !aq.acceptBaits.includes(uiState.pondBaitId)) {
+            uiState.pondBaitId = aq.acceptBaits[0] || 'herb_bait';
+          }
+          render();
+          break;
+        }
+        case 'select-pond-bait':
+          uiState.pondBaitId = String(ds.baitId || 'herb_bait');
           render();
           break;
         case 'stock-pond': {
@@ -977,6 +1098,14 @@ export const catnestGame = {
           break;
         case 'cancel-processing':
           runCommand({ type: 'cancel_processing', taskUid: ds.uid });
+          break;
+        case 'select-tree-recipe':
+          if (RECIPES[ds.recipeId]) uiState.treeRecipeId = String(ds.recipeId);
+          render();
+          break;
+        case 'toggle-tree-all-recipes':
+          uiState.treeAllRecipesOpen = !uiState.treeAllRecipesOpen;
+          render();
           break;
         case 'set-tree-batches':
           uiState.treeBatches = Number(ds.batches) || 1;
@@ -1088,6 +1217,10 @@ export const catnestGame = {
           break;
         case 'buy-pet-memorial':
           runCommand({ type: 'buy_pet_memorial', petUid: ds.uid }, { immediate: true });
+          break;
+        case 'select-pet-second-talent':
+          uiState.petSecondTalentId = String(ds.talentId || '');
+          render();
           break;
         case 'train-second-talent': {
           syncSecondTalentDefault(ds.uid);

@@ -2,7 +2,7 @@
  * 猫窝物语 (CatNest) · Pure-Text Manor Management UI
  * Strictly scoped under .spa-cn-host / .cn-* classes.
  * 100% consumes --spa-* shell tokens so Dark G3, Light Classic Grey, Auto OS,
- * and Tavern themes stay readable with zero hardcoded color palettes.
+ * and Tavern themes stay readable with zero hardcoded color tokens.
  * Zero images, zero gradients, zero neon glow, zero jitter animations.
  * ========================================================================== */
 
@@ -16,7 +16,7 @@
   width: 100%;
   gap: 6px;
   color: var(--spa-text);
-  font-size: 14px;
+  font-size: 13.5px;
   line-height: 1.45;
   container-type: inline-size;
   container-name: cn-host;
@@ -37,18 +37,18 @@
 }
 
 /* --------------------------------------------------------------------------
- * Top 2-line compact HUD
+ * Slim Game HUD (no duplicate title, borderless surface hierarchy)
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-hud {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 7px 10px;
   background: var(--spa-surface);
-  border: 1.5px solid var(--spa-border);
+  border-bottom: 1px solid var(--spa-border-muted);
+  border-bottom-color: color-mix(in srgb, var(--spa-border) 28%, transparent);
   border-radius: var(--spa-radius, 8px);
-  box-shadow: var(--spa-shadow-card);
   font-variant-numeric: tabular-nums;
 }
 
@@ -60,51 +60,73 @@
   min-width: 0;
 }
 
-.spa-cn-host .cn-hud-left {
-  display: inline-flex;
-  align-items: baseline;
+.spa-cn-host .cn-hud-lvwrap {
+  display: flex;
+  align-items: center;
   gap: 7px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
-.spa-cn-host .cn-hud-title {
-  font-size: 14px;
+.spa-cn-host .cn-hud-lv {
+  font-size: 12.5px;
   font-weight: 800;
-  color: var(--spa-text);
+  color: var(--spa-gold);
   white-space: nowrap;
 }
 
-.spa-cn-host .cn-hud-lv {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--spa-gold);
+.spa-cn-host .cn-xp-track {
+  flex: 1 1 auto;
+  max-width: 96px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--spa-surface-2);
+  overflow: hidden;
+}
+
+.spa-cn-host .cn-xp-fill {
+  height: 100%;
+  background: var(--spa-gold);
+  border-radius: 99px;
+}
+
+.spa-cn-host .cn-xp-txt {
+  font-size: 11px;
+  color: var(--spa-muted);
   white-space: nowrap;
 }
 
 .spa-cn-host .cn-hud-gold {
-  font-size: 14px;
+  flex: 0 0 auto;
+  font-size: 15px;
   font-weight: 800;
   color: var(--spa-gold);
   white-space: nowrap;
-  margin-left: auto;
+}
+
+.spa-cn-host .cn-hud-gold small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--spa-muted);
+  margin-left: 2px;
 }
 
 .spa-cn-host .cn-hud-actions {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  gap: 5px;
   width: 100%;
 }
 
 .spa-cn-host .cn-hud-pill {
-  min-height: 32px;
-  padding: 3px 6px;
+  min-height: 30px;
+  padding: 4px 4px;
   border-radius: 6px;
-  border: 1px solid var(--spa-border-muted);
+  border: 1px solid transparent;
   background: var(--spa-surface-2);
   color: var(--spa-text);
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 11.5px;
+  font-weight: 600;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
   display: inline-flex;
@@ -120,7 +142,7 @@
 }
 
 .spa-cn-host .cn-hud-pill:hover {
-  border-color: var(--spa-border);
+  border-color: var(--spa-border-muted);
 }
 
 .spa-cn-host .cn-hud-pill:active {
@@ -128,9 +150,10 @@
 }
 
 .spa-cn-host .cn-hud-pill.has-alert {
-  border-color: var(--spa-warn-border);
-  background: var(--spa-warn-bg);
-  color: var(--spa-warn);
+  background: var(--spa-gang-bg);
+  background: color-mix(in srgb, var(--spa-gold) 12%, transparent);
+  color: var(--spa-gold);
+  font-weight: 700;
 }
 
 .spa-cn-host .cn-hud-pill.is-active {
@@ -140,20 +163,21 @@
 }
 
 /* --------------------------------------------------------------------------
- * Optional single-line danger bar
+ * Optional single-line danger bar & 5-step onboarding guide ribbon
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-danger-bar {
   flex: 0 0 auto;
+  height: auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 9px;
+  padding: 6px 9px;
   border-radius: var(--spa-radius, 8px);
-  border: 1.5px solid var(--spa-danger-border);
+  border: 1px solid var(--spa-danger-border);
   background: var(--spa-danger-bg);
   color: var(--spa-danger);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -181,8 +205,82 @@
   touch-action: manipulation;
 }
 
+.spa-cn-host .cn-guide-bar {
+  flex: 0 0 auto;
+  height: auto;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--spa-onboard-bg, var(--spa-gang-bg));
+  background: color-mix(in srgb, var(--spa-gold) 10%, transparent);
+  border-left: 3px solid var(--spa-gold);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.spa-cn-host .cn-guide-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: var(--spa-text);
+  text-align: left;
+  font-size: 12px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-cn-host .cn-guide-main strong {
+  color: var(--spa-gold);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-guide-side {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.spa-cn-host .cn-guide-step {
+  font-size: 11px;
+  color: var(--spa-gold);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-guide-close {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: none;
+  background: transparent;
+  color: var(--spa-muted);
+  font-size: 14px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-cn-host .cn-guide-close:hover {
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+}
+
 /* --------------------------------------------------------------------------
- * Middle scrollable content area & responsive 40% / 60% split layout
+ * Middle scrollable content area & Portrait non-shrink guarantee
+ * Portrait strictly enforces flex: 0 0 auto; height: auto on all vertical
+ * containers so flex-shrink NEVER squashes upper cards or collides text.
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-main {
   flex: 1 1 0;
@@ -192,58 +290,71 @@
   -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding-right: 2px;
+  gap: 9px;
+  padding: 2px 2px 6px 0;
 }
 
 .spa-cn-host .cn-split {
+  flex: 0 0 auto;
+  height: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
-  min-height: 0;
 }
 
-.spa-cn-host .cn-split > * {
-  min-width: 0;
-  min-height: 0;
-}
-
+.spa-cn-host .cn-split > *,
 .spa-cn-host .cn-col-left,
 .spa-cn-host .cn-col-right {
+  flex: 0 0 auto;
+  height: auto;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
 
-/* Wide landscape shell or container >= 680px: 40% / 60% independently scrollable columns */
+.spa-cn-host .cn-card,
+.spa-cn-host .cn-sheet,
+.spa-cn-host .cn-entity-card,
+.spa-cn-host .cn-empty-hero,
+.spa-cn-host .cn-trend-bar,
+.spa-cn-host .cn-plot-tile,
+.spa-cn-host .cn-row,
+.spa-cn-host .cn-quick-strip,
+.spa-cn-host .cn-subtabs,
+.spa-cn-host .cn-seg-tabs,
+.spa-cn-host .cn-chips,
+.spa-cn-host .cn-actions,
+.spa-cn-host .cn-cta-row {
+  flex: 0 0 auto;
+  height: auto;
+  min-width: 0;
+}
+
+/* Wide landscape shell or container >= 680px: 42% / 1fr dual-column scroll when .has-split is active */
 .spa-shell-landscape .spa-cn-host .cn-main.has-split,
 .spa-cn-host.is-landscape .cn-main.has-split {
   overflow: hidden;
   padding-right: 0;
 }
 
-.spa-shell-landscape .spa-cn-host .cn-main:has(.cn-split),
-.spa-cn-host.is-landscape .cn-main:has(.cn-split) {
-  overflow: hidden;
-  padding-right: 0;
-}
-
-.spa-shell-landscape .spa-cn-host .cn-split,
-.spa-cn-host.is-landscape .cn-split {
+.spa-shell-landscape .spa-cn-host .cn-main.has-split .cn-split,
+.spa-cn-host.is-landscape .cn-main.has-split .cn-split {
   flex: 1 1 0;
   min-height: 0;
+  height: 100%;
   display: grid;
-  grid-template-columns: 40% 1fr;
-  gap: 8px;
+  grid-template-columns: 42% 1fr;
+  gap: 10px;
   overflow: hidden;
 }
 
-.spa-shell-landscape .spa-cn-host .cn-col-left,
-.spa-shell-landscape .spa-cn-host .cn-col-right,
-.spa-cn-host.is-landscape .cn-col-left,
-.spa-cn-host.is-landscape .cn-col-right {
+.spa-shell-landscape .spa-cn-host .cn-main.has-split .cn-col-left,
+.spa-shell-landscape .spa-cn-host .cn-main.has-split .cn-col-right,
+.spa-cn-host.is-landscape .cn-main.has-split .cn-col-left,
+.spa-cn-host.is-landscape .cn-main.has-split .cn-col-right {
+  flex: 1 1 0;
   min-height: 0;
   height: 100%;
   overflow-y: auto;
@@ -258,22 +369,19 @@
     padding-right: 0;
   }
 
-  .spa-cn-host .cn-main:has(.cn-split) {
-    overflow: hidden;
-    padding-right: 0;
-  }
-
-  .spa-cn-host .cn-split {
+  .spa-cn-host .cn-main.has-split .cn-split {
     flex: 1 1 0;
     min-height: 0;
+    height: 100%;
     display: grid;
-    grid-template-columns: 40% 1fr;
-    gap: 8px;
+    grid-template-columns: 42% 1fr;
+    gap: 10px;
     overflow: hidden;
   }
 
-  .spa-cn-host .cn-col-left,
-  .spa-cn-host .cn-col-right {
+  .spa-cn-host .cn-main.has-split .cn-col-left,
+  .spa-cn-host .cn-main.has-split .cn-col-right {
+    flex: 1 1 0;
     min-height: 0;
     height: 100%;
     overflow-y: auto;
@@ -283,9 +391,9 @@
   }
 }
 
-/* Short-edge landscape (320px/360px/390px) & rotated portrait shell:
- * Restore full .cn-main vertical scrolling so overview, danger bar, and eggs
- * never squeeze .cn-split to zero height or clip content. */
+/* Short-edge landscape (<= 460px height) & rotated portrait shell:
+ * Restore single .cn-main vertical scrolling with flex: 0 0 auto blocks so
+ * overview, guide bar, and cards never squeeze or overlap. */
 @media (max-height: 460px) {
   .spa-cn-host .cn-main.has-split,
   .spa-cn-host .cn-main:has(.cn-split),
@@ -301,6 +409,7 @@
   .spa-shell-landscape .spa-cn-host .cn-split,
   .spa-cn-host.is-landscape .cn-split {
     flex: 0 0 auto;
+    height: auto;
     min-height: 0;
     overflow: visible;
     align-items: start;
@@ -312,7 +421,9 @@
   .spa-shell-landscape .spa-cn-host .cn-col-right,
   .spa-cn-host.is-landscape .cn-col-left,
   .spa-cn-host.is-landscape .cn-col-right {
+    flex: 0 0 auto;
     height: auto;
+    min-height: 0;
     overflow: visible;
     padding-right: 0;
   }
@@ -330,6 +441,7 @@
   .spa-shell-landscape .spa-cn-host .cn-split,
   .spa-cn-host.is-landscape .cn-split {
     flex: 0 0 auto;
+    height: auto;
     min-height: 0;
     overflow: visible;
     align-items: start;
@@ -339,37 +451,39 @@
   .spa-shell-landscape .spa-cn-host .cn-col-right,
   .spa-cn-host.is-landscape .cn-col-left,
   .spa-cn-host.is-landscape .cn-col-right {
+    flex: 0 0 auto;
     height: auto;
+    min-height: 0;
     overflow: visible;
     padding-right: 0;
   }
 }
 
 /* --------------------------------------------------------------------------
- * Bottom fixed 7-tab 2-char navigation bar (each tab >= 44px height)
+ * Bottom fixed 7-tab clean dock (each tab >= 44px height)
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-nav {
   flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 3px;
-  padding: 3px;
-  background: var(--spa-surface-2);
-  border: 1.5px solid var(--spa-border);
+  gap: 2px;
+  padding: 4px;
+  background: var(--spa-surface);
+  border-top: 1px solid var(--spa-border-muted);
+  border-top-color: color-mix(in srgb, var(--spa-border) 28%, transparent);
   border-radius: var(--spa-radius, 8px);
-  box-shadow: var(--spa-shadow-card);
 }
 
 .spa-cn-host .cn-nav-btn {
   position: relative;
   min-height: 44px;
   padding: 4px 2px;
-  border-radius: 6px;
+  border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--spa-muted);
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 12.5px;
+  font-weight: 600;
   line-height: 1.2;
   display: flex;
   flex-direction: column;
@@ -383,7 +497,7 @@
 }
 
 .spa-cn-host .cn-nav-btn:hover:not(.is-active) {
-  background: var(--spa-surface);
+  background: var(--spa-surface-2);
   color: var(--spa-text);
 }
 
@@ -392,15 +506,15 @@
   background: var(--spa-accent);
   border-color: var(--spa-accent-border);
   color: var(--spa-accent-fg);
-  box-shadow: var(--spa-shadow-accent);
+  font-weight: 800;
 }
 
 .spa-cn-host .cn-nav-dot {
   position: absolute;
   top: 4px;
   right: 4px;
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
   background: var(--spa-gold);
   pointer-events: none;
@@ -418,19 +532,23 @@
 }
 
 /* --------------------------------------------------------------------------
- * Subtabs & filter chips
+ * Subtabs, segmented tabs, quick action strip & filter chips
  * -------------------------------------------------------------------------- */
+.spa-cn-host .cn-seg-tabs,
 .spa-cn-host .cn-subtabs {
-  flex: 0 0 auto;
   display: flex;
   align-items: stretch;
   gap: 4px;
   padding: 3px;
-  border-radius: var(--spa-radius, 8px);
-  border: 1.5px solid var(--spa-border);
-  background: var(--spa-surface-2);
+  border-radius: 9px;
+  background: var(--spa-surface);
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.spa-cn-host .cn-seg-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .spa-cn-host .cn-subtabs::-webkit-scrollbar {
@@ -439,13 +557,13 @@
 
 .spa-cn-host .cn-subtab {
   flex: 1 0 auto;
-  min-height: 36px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  border: 1px solid transparent;
+  min-height: 34px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: none;
   background: transparent;
   color: var(--spa-muted);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   white-space: nowrap;
   display: inline-flex;
@@ -459,33 +577,89 @@
 .spa-cn-host .cn-subtab.is-active,
 .spa-cn-host .cn-subtab[aria-selected="true"] {
   background: var(--spa-accent);
-  border-color: var(--spa-accent-border);
   color: var(--spa-accent-fg);
-  box-shadow: var(--spa-shadow-accent);
+}
+
+.spa-cn-host .cn-quick-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.spa-cn-host .cn-strip-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--spa-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-cn-host .cn-strip-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.spa-cn-host .cn-mini-btn {
+  min-height: 28px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: none;
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-cn-host .cn-mini-btn.is-gold {
+  background: var(--spa-gang-bg);
+  background: color-mix(in srgb, var(--spa-gold) 14%, transparent);
+  color: var(--spa-gold);
+}
+
+.spa-cn-host .cn-mini-btn.is-good {
+  background: var(--spa-pill-ready-bg);
+  color: var(--spa-good);
+}
+
+.spa-cn-host .cn-mini-btn.is-danger {
+  background: var(--spa-danger-bg);
+  color: var(--spa-danger);
+}
+
+.spa-cn-host .cn-mini-btn:disabled,
+.spa-cn-host .cn-mini-btn.is-muted {
+  color: var(--spa-muted);
+  opacity: 0.62;
+}
+
+.spa-cn-host .cn-mini-btn:disabled {
+  cursor: not-allowed;
 }
 
 .spa-cn-host .cn-chips {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   gap: 5px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding-bottom: 2px;
-}
-
-.spa-cn-host .cn-chips::-webkit-scrollbar {
-  display: none;
 }
 
 .spa-cn-host .cn-chip {
   flex: 0 0 auto;
-  min-height: 32px;
-  padding: 3px 10px;
-  border-radius: 6px;
-  border: 1px solid var(--spa-border-muted);
-  background: var(--spa-surface);
+  min-height: 30px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1.5px solid transparent;
+  background: var(--spa-surface-2);
   color: var(--spa-muted);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -494,53 +668,379 @@
 }
 
 .spa-cn-host .cn-chip.is-active {
-  background: var(--spa-warn-bg);
-  border-color: var(--spa-warn-border);
+  background: var(--spa-gang-bg);
+  background: color-mix(in srgb, var(--spa-gold) 12%, transparent);
+  border-color: var(--spa-gold);
   color: var(--spa-gold);
   font-weight: 700;
 }
 
+.spa-cn-host .cn-chip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* --------------------------------------------------------------------------
- * Cards, summary KPIs & merged rows
+ * Tactile 2-column grids: Plot / Stove tiles & Seed / Species chips
  * -------------------------------------------------------------------------- */
+.spa-cn-host .cn-plot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.spa-cn-host .cn-plot-tile {
+  border-radius: 10px;
+  padding: 9px 10px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border-muted);
+  border-color: color-mix(in srgb, var(--spa-border) 26%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 84px;
+  justify-content: space-between;
+  text-align: left;
+  color: var(--spa-text);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-cn-host .cn-plot-tile.is-empty {
+  background: transparent;
+  border: 1.5px dashed var(--spa-border);
+}
+
+.spa-cn-host .cn-plot-tile.is-selected {
+  border: 1.5px solid var(--spa-gold);
+  background: var(--spa-gang-bg);
+  background: color-mix(in srgb, var(--spa-gold) 10%, transparent);
+}
+
+.spa-cn-host .cn-plot-tile.is-ready {
+  border: 1.5px solid var(--spa-good);
+  background: var(--spa-pill-ready-bg);
+}
+
+.spa-cn-host .cn-plot-tile.is-danger {
+  border: 1.5px solid var(--spa-danger-border);
+  background: var(--spa-danger-bg);
+}
+
+.spa-cn-host .cn-plot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.spa-cn-host .cn-plot-id {
+  color: var(--spa-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-plot-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.spa-cn-host .cn-plot-sub {
+  font-size: 11px;
+  color: var(--spa-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-cn-host .cn-plot-prog {
+  height: 4px;
+  width: 100%;
+  border-radius: 99px;
+  background: var(--spa-surface-2);
+  overflow: hidden;
+}
+
+.spa-cn-host .cn-plot-prog > i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: var(--spa-good);
+}
+
+.spa-cn-host .cn-seed-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.spa-cn-host .cn-seed-chip {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--spa-surface-2);
+  border: 1.5px solid transparent;
+  color: var(--spa-text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-cn-host .cn-seed-chip.is-active {
+  border-color: var(--spa-gold);
+  background: var(--spa-gang-bg);
+  background: color-mix(in srgb, var(--spa-gold) 12%, transparent);
+  color: var(--spa-gold);
+}
+
+.spa-cn-host .cn-seed-chip .cn-seed-qty {
+  font-size: 11px;
+  color: var(--spa-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-seed-chip.is-active .cn-seed-qty {
+  color: var(--spa-gold);
+}
+
+.spa-cn-host .cn-batch-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.spa-cn-host .cn-batch-pill {
+  padding: 6px 2px;
+  border-radius: 7px;
+  border: 1.5px solid transparent;
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.25;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-cn-host .cn-batch-pill b {
+  display: block;
+  font-size: 12px;
+}
+
+.spa-cn-host .cn-batch-pill span {
+  color: var(--spa-muted);
+  font-size: 10px;
+}
+
+.spa-cn-host .cn-batch-pill.is-active {
+  background: var(--spa-gang-bg);
+  background: color-mix(in srgb, var(--spa-gold) 12%, transparent);
+  border-color: var(--spa-gold);
+  color: var(--spa-gold);
+}
+
+.spa-cn-host .cn-batch-pill.is-active span {
+  color: var(--spa-gold);
+}
+
+.spa-cn-host .cn-collapse-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: none;
+  background: var(--spa-surface-2);
+  color: var(--spa-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-cn-host .cn-collapse-row:hover {
+  color: var(--spa-text);
+}
+
+/* --------------------------------------------------------------------------
+ * Border-light cards, sheets, entity cards, empty hero & trend banner
+ * -------------------------------------------------------------------------- */
+.spa-cn-host .cn-sheet,
 .spa-cn-host .cn-card {
   background: var(--spa-surface);
-  border: 1.5px solid var(--spa-border);
-  border-radius: var(--spa-radius, 8px);
-  padding: 10px;
+  border-radius: 11px;
+  padding: 11px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  box-shadow: var(--spa-shadow-card);
 }
 
 .spa-cn-host .cn-card-muted {
   background: var(--spa-surface-2);
-  border-color: var(--spa-border-muted);
-  box-shadow: none;
+  border-radius: 9px;
+  padding: 9px 10px;
 }
 
+.spa-cn-host .cn-sheet-head,
 .spa-cn-host .cn-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--spa-divider);
+}
+
+.spa-cn-host .cn-sheet-head {
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.spa-cn-host .cn-sheet-head small {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--spa-gold);
 }
 
 .spa-cn-host .cn-card-title {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 800;
   color: var(--spa-text);
   min-width: 0;
 }
 
 .spa-cn-host .cn-card-sub {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--spa-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.spa-cn-host .cn-empty-hero {
+  border-radius: 11px;
+  background: var(--spa-surface);
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+
+.spa-cn-host .cn-empty-hero-title {
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.spa-cn-host .cn-empty-hero-desc {
+  font-size: 11.5px;
+  color: var(--spa-muted);
+  line-height: 1.5;
+}
+
+.spa-cn-host .cn-empty-hero-perk {
+  font-size: 11.5px;
+  color: var(--spa-gold);
+  background: var(--spa-gang-bg);
+  background: color-mix(in srgb, var(--spa-gold) 12%, transparent);
+  padding: 6px 8px;
+  border-radius: 7px;
+  font-weight: 600;
+}
+
+.spa-cn-host .cn-entity-list,
+.spa-cn-host .cn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.spa-cn-host .cn-entity-card {
+  border-radius: 10px;
+  background: var(--spa-surface);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spa-cn-host .cn-entity-card.is-selected {
+  outline: 1.5px solid var(--spa-gold);
+  background: var(--spa-gang-bg);
+  background: color-mix(in srgb, var(--spa-gold) 8%, var(--spa-surface));
+}
+
+.spa-cn-host .cn-entity-card.is-ready {
+  outline: 1.5px solid var(--spa-good);
+}
+
+.spa-cn-host .cn-entity-card.is-danger {
+  outline: 1.5px solid var(--spa-danger-border);
+  background: var(--spa-danger-bg);
+}
+
+.spa-cn-host .cn-entity-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.spa-cn-host .cn-entity-title {
+  font-size: 13px;
+  font-weight: 800;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.spa-cn-host .cn-entity-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11.5px;
+  color: var(--spa-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-cn-host .cn-entity-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.spa-cn-host .cn-trend-bar {
+  border-radius: 9px;
+  background: var(--spa-surface);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11.5px;
+}
+
+.spa-cn-host .cn-trend-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .spa-cn-host .cn-stats {
@@ -549,17 +1049,13 @@
   gap: 6px;
 }
 
-.spa-cn-host .cn-stats-2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
+.spa-cn-host .cn-stats-2,
 .spa-cn-host .cn-stats-4 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .spa-cn-host .cn-stat {
   background: var(--spa-surface-2);
-  border: 1px solid var(--spa-border-muted);
   border-radius: 7px;
   padding: 6px 8px;
   display: flex;
@@ -569,7 +1065,7 @@
 }
 
 .spa-cn-host .cn-stat-label {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--spa-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -577,39 +1073,25 @@
 }
 
 .spa-cn-host .cn-stat-val {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 800;
   color: var(--spa-text);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.spa-cn-host .cn-stat-val.is-gold {
-  color: var(--spa-gold);
-}
-
-.spa-cn-host .cn-stat-val.is-ok {
-  color: var(--spa-good);
-}
-
-.spa-cn-host .cn-stat-val.is-danger {
-  color: var(--spa-danger);
-}
-
-.spa-cn-host .cn-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
+.spa-cn-host .cn-stat-val.is-gold { color: var(--spa-gold); }
+.spa-cn-host .cn-stat-val.is-ok { color: var(--spa-good); }
+.spa-cn-host .cn-stat-val.is-danger { color: var(--spa-danger); }
 
 .spa-cn-host .cn-row {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 9px 10px;
-  border-radius: 7px;
-  border: 1px solid var(--spa-border-muted);
+  border-radius: 9px;
   background: var(--spa-surface-2);
+  border: 1px solid transparent;
 }
 
 .spa-cn-host .cn-row.is-clickable {
@@ -619,11 +1101,13 @@
 
 .spa-cn-host .cn-row.is-selected {
   border-color: var(--spa-gold);
-  background: var(--spa-surface);
+  background: var(--spa-gang-bg);
+  background: color-mix(in srgb, var(--spa-gold) 10%, var(--spa-surface));
 }
 
 .spa-cn-host .cn-row.is-ready {
   border-color: var(--spa-good);
+  background: var(--spa-pill-ready-bg);
 }
 
 .spa-cn-host .cn-row.is-danger {
@@ -640,19 +1124,19 @@
 }
 
 .spa-cn-host .cn-row-title {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--spa-text);
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
 .spa-cn-host .cn-row-right {
   flex: 0 0 auto;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--spa-gold);
   font-variant-numeric: tabular-nums;
@@ -664,33 +1148,33 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-  font-size: 12.5px;
+  font-size: 11.5px;
   color: var(--spa-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .spa-cn-host .cn-row-expand {
-  padding-top: 6px;
-  border-top: 1px dashed var(--spa-divider);
+  padding-top: 7px;
+  border-top: 1px dashed var(--spa-border-muted);
+  border-top-color: color-mix(in srgb, var(--spa-border) 35%, transparent);
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 /* --------------------------------------------------------------------------
- * Status tags
+ * Status tags / pills
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-tag {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   padding: 1px 6px;
-  border-radius: 5px;
-  border: 1px solid var(--spa-border-muted);
-  background: var(--spa-surface);
+  border-radius: 99px;
+  background: var(--spa-surface-2);
   color: var(--spa-muted);
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 700;
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
@@ -699,31 +1183,33 @@
 
 .spa-cn-host .cn-tag-ok {
   background: var(--spa-pill-ready-bg);
-  border-color: var(--spa-good);
   color: var(--spa-good);
 }
 
 .spa-cn-host .cn-tag-warn {
   background: var(--spa-warn-bg);
-  border-color: var(--spa-warn-border);
   color: var(--spa-warn);
 }
 
 .spa-cn-host .cn-tag-danger {
   background: var(--spa-danger-bg);
-  border-color: var(--spa-danger-border);
   color: var(--spa-danger);
 }
 
 .spa-cn-host .cn-tag-rare {
   background: var(--spa-gang-bg);
-  border-color: var(--spa-gang-border);
   color: var(--spa-gold);
 }
 
 /* --------------------------------------------------------------------------
- * Buttons (max 2 primary buttons per row, 36px ~ 44px touch height)
+ * Buttons & CTAs
  * -------------------------------------------------------------------------- */
+.spa-cn-host .cn-cta-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 7px;
+}
+
 .spa-cn-host .cn-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -741,13 +1227,13 @@
 }
 
 .spa-cn-host .cn-btn {
-  min-height: 40px;
-  padding: 6px 12px;
-  border-radius: 7px;
-  border: 1.5px solid var(--spa-border);
-  background: var(--spa-surface);
+  min-height: 38px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: var(--spa-surface-2);
   color: var(--spa-text);
-  font-size: 13.5px;
+  font-size: 12.5px;
   font-weight: 700;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
@@ -759,45 +1245,39 @@
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: var(--spa-shadow-card);
-  transition: transform 0.08s ease, background-color 0.1s ease, box-shadow 0.08s ease;
+  transition: transform 0.08s ease, background-color 0.1s ease;
 }
 
 .spa-cn-host .cn-btn:hover:not(:disabled) {
-  background: var(--spa-surface-2);
+  border-color: var(--spa-border-muted);
 }
 
 .spa-cn-host .cn-btn:active:not(:disabled) {
   transform: translateY(1px);
-  box-shadow: none;
 }
 
 .spa-cn-host .cn-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: not-allowed;
-  box-shadow: none;
 }
 
 .spa-cn-host .cn-btn-lg {
-  min-height: 44px;
-  font-size: 14px;
+  min-height: 40px;
+  font-size: 13px;
 }
 
 .spa-cn-host .cn-btn-sm {
-  min-height: 36px;
-  padding: 4px 10px;
-  font-size: 12.5px;
+  min-height: 32px;
+  padding: 4px 9px;
+  font-size: 12px;
 }
 
 .spa-cn-host .cn-btn-primary {
   background: var(--spa-accent);
   border-color: var(--spa-accent-border);
   color: var(--spa-accent-fg);
+  font-weight: 800;
   box-shadow: var(--spa-shadow-accent);
-}
-
-.spa-cn-host .cn-btn-primary:hover:not(:disabled) {
-  background: var(--spa-accent);
 }
 
 .spa-cn-host .cn-btn-warn {
@@ -809,8 +1289,8 @@
 .spa-cn-host .cn-btn-ghost {
   background: transparent;
   border-color: var(--spa-border-muted);
+  border-color: color-mix(in srgb, var(--spa-border) 35%, transparent);
   color: var(--spa-muted);
-  box-shadow: none;
 }
 
 .spa-cn-host .cn-btn-ghost:hover:not(:disabled) {
@@ -822,11 +1302,10 @@
  * Utilities: progress, key-value rows, timeline logs, inputs, empty state
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-progress {
-  height: 6px;
+  height: 5px;
   width: 100%;
   border-radius: 999px;
-  background: var(--spa-bg);
-  border: 1px solid var(--spa-border-muted);
+  background: var(--spa-surface-2);
   overflow: hidden;
 }
 
@@ -847,7 +1326,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .spa-cn-host .cn-kv-k {
@@ -874,9 +1353,10 @@
   grid-template-columns: auto minmax(0, 1fr);
   gap: 8px;
   align-items: baseline;
-  font-size: 13px;
+  font-size: 12px;
   padding: 5px 0;
-  border-bottom: 1px dashed var(--spa-divider);
+  border-bottom: 1px dashed var(--spa-border-muted);
+  border-bottom-color: color-mix(in srgb, var(--spa-border) 30%, transparent);
 }
 
 .spa-cn-host .cn-log-item:last-child {
@@ -884,19 +1364,18 @@
 }
 
 .spa-cn-host .cn-log-time {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   color: var(--spa-gold);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.spa-cn-host .cn-input,
-.spa-cn-host .cn-select {
+.spa-cn-host .cn-input {
   width: 100%;
   min-height: 36px;
   padding: 5px 9px;
-  border-radius: 6px;
+  border-radius: 7px;
   border: 1.5px solid var(--spa-border-muted);
   background: var(--spa-bg);
   color: var(--spa-text);
@@ -904,8 +1383,7 @@
   outline: none;
 }
 
-.spa-cn-host .cn-input:focus,
-.spa-cn-host .cn-select:focus {
+.spa-cn-host .cn-input:focus {
   border-color: var(--spa-gold);
 }
 
@@ -914,27 +1392,27 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 0;
-  font-size: 13px;
+  padding: 5px 0;
+  font-size: 12.5px;
   cursor: pointer;
 }
 
 .spa-cn-host .cn-muted {
   color: var(--spa-muted);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .spa-cn-host .cn-empty {
-  padding: 18px 12px;
+  padding: 14px 10px;
   text-align: center;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--spa-muted);
   border: 1px dashed var(--spa-border-muted);
-  border-radius: var(--spa-radius, 8px);
+  border-radius: 9px;
 }
 
 /* --------------------------------------------------------------------------
- * Modal / detail drawer (briefing, commissions, codex, item usage, settings)
+ * Modal / detail drawer
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-modal-backdrop {
   position: absolute;
@@ -956,8 +1434,8 @@
   display: flex;
   flex-direction: column;
   background: var(--spa-surface);
-  border: 2px solid var(--spa-border);
-  border-radius: 10px;
+  border: 1.5px solid var(--spa-border);
+  border-radius: 11px;
   box-shadow: var(--spa-shadow-shell);
   overflow: hidden;
 }
@@ -969,26 +1447,26 @@
   justify-content: space-between;
   gap: 8px;
   padding: 10px 12px;
-  border-bottom: 1.5px solid var(--spa-divider);
+  border-bottom: 1px solid var(--spa-divider);
   background: var(--spa-surface-2);
 }
 
 .spa-cn-host .cn-modal-title {
-  font-size: 15px;
+  font-size: 14.5px;
   font-weight: 800;
   color: var(--spa-text);
   min-width: 0;
 }
 
 .spa-cn-host .cn-modal-close {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 34px;
+  min-height: 32px;
   padding: 0 10px;
   border-radius: 6px;
   border: 1px solid var(--spa-border-muted);
   background: var(--spa-surface);
   color: var(--spa-text);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
   touch-action: manipulation;

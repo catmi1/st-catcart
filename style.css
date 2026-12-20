@@ -348,6 +348,34 @@
   height: 100%;
 }
 
+/* Standalone class fallback for WebViews without :has(): opening an inner
+ * cartridge modal (guide, mode picker, deal jumper) grows the shrink-wrapped
+ * shell back to full height so the overlay never collapses to half-screen.
+ * Kept separate from the :has() rule below for the same reason. */
+.spa-shell[data-game="freecell"].spa-shell-modal-open,
+.spa-shell[data-game="texasholdem"].spa-shell-modal-open,
+.spa-shell[data-game="blackjack"].spa-shell-modal-open {
+  height: 100%;
+}
+
+.spa-shell[data-game="texasholdem"]:has(.spa-th-guide-overlay),
+.spa-shell[data-game="texasholdem"]:has(.spa-th-mode-overlay),
+.spa-shell[data-game="blackjack"]:has(.spa-bj-modal-overlay),
+.spa-shell[data-game="freecell"]:has([data-role="deal-backdrop"]) {
+  height: 100%;
+}
+
+.spa-shell.spa-shell-modal-open .spa-body {
+  overflow: hidden;
+}
+
+.spa-shell:has(.spa-th-guide-overlay) .spa-body,
+.spa-shell:has(.spa-th-mode-overlay) .spa-body,
+.spa-shell:has(.spa-bj-modal-overlay) .spa-body,
+.spa-shell:has([data-role="deal-backdrop"]) .spa-body {
+  overflow: hidden;
+}
+
 /* Landscape Big-Table Mode (shared by Mahjong and Spider). In portrait the
  * whole shell rotates 90deg around its centre so a phone held upright still
  * gets a wide table; on a native landscape screen it grows to the viewport.

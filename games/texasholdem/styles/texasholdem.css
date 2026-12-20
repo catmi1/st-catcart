@@ -4,7 +4,6 @@
  * ========================================================================== */
 
 .spa-th {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -930,22 +929,21 @@
  * ------------------------------------------------------------------ */
 .spa-th-guide-overlay,
 .spa-th-mode-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 3050;
+  z-index: 15;
   background: rgba(19, 19, 22, 0.78);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 10px;
 }
 
 .spa-th-guide-sheet,
 .spa-th-mode-sheet {
   width: 100%;
   max-width: 420px;
-  max-height: 86vh;
-  max-height: 86dvh;
+  max-height: 94%;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -954,9 +952,11 @@
   border: 2px solid var(--spa-border);
   border-radius: var(--spa-radius, 8px);
   box-shadow: var(--spa-shadow-shell);
+  overflow: hidden;
 }
 
 .spa-th-guide-head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1001,6 +1001,8 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1145,9 +1147,15 @@
 
 /* Mode picker modal */
 .spa-th-mode-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 7px;
+  padding-right: 2px;
 }
 
 .spa-th-mode-card {

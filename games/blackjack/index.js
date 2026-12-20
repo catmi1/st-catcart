@@ -151,7 +151,18 @@ export const blackjackGame = {
       );
     }
 
+    function syncShellModalClass(open) {
+      const shellEl =
+        (typeof root.closest === 'function' && root.closest('.spa-shell')) ||
+        (typeof ctx.container?.closest === 'function' && ctx.container.closest('.spa-shell')) ||
+        null;
+      if (!shellEl?.classList) return;
+      if (open) shellEl.classList.add('spa-shell-modal-open');
+      else shellEl.classList.remove('spa-shell-modal-open');
+    }
+
     function render() {
+      syncShellModalClass(!disposed && (guideOpen || modeModalOpen));
       root.innerHTML = ui.renderMarkup(state, {
         restartArmed,
         guideOpen,
@@ -448,6 +459,7 @@ export const blackjackGame = {
         restartArmed = false;
         guideOpen = false;
         modeModalOpen = false;
+        syncShellModalClass(false);
         for (const [target, type, fn, listenerOpts] of bound) {
           try {
             target.removeEventListener(type, fn, listenerOpts);

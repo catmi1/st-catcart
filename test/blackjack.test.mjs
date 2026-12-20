@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 import {
   BLACKJACK_MODES,
@@ -534,6 +535,72 @@ test('isValidBlackjackState rejects malformed states and mount backs up corrupt 
   }
 });
 
+test('modal open/close and unmount toggle .spa-shell-modal-open and CSS guarantees full-height mobile layout', () => {
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  const shellEl = env.document.createElement('div');
+  shellEl.className = 'spa-shell';
+  shellEl.dataset.game = 'blackjack';
+  shellEl.appendChild(env.container);
+
+  let saved = null;
+  try {
+    // 1. First entry auto-opens guide modal -> .spa-shell-modal-open must be set immediately
+    const inst = blackjackGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      toast() {},
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+      },
+    });
+    assert.equal(inst.__test.isGuideOpen(), true);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true, 'auto-opened guide sets .spa-shell-modal-open');
+
+    // Closing guide removes .spa-shell-modal-open
+    inst.__test.click('close-guide');
+    assert.equal(inst.__test.isGuideOpen(), false);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'closing guide clears .spa-shell-modal-open');
+
+    // Opening mode modal sets .spa-shell-modal-open, closing clears it
+    inst.__test.click('open-mode-modal');
+    assert.equal(inst.__test.isModeModalOpen(), true);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true, 'opening mode modal sets .spa-shell-modal-open');
+    inst.__test.click('close-mode-modal');
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'closing mode modal clears .spa-shell-modal-open');
+
+    // Re-open guide then unmount -> unmount must clean up .spa-shell-modal-open
+    inst.__test.click('open-guide', { tab: 'tutorial' });
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true);
+    inst.unmount();
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'unmount clears .spa-shell-modal-open');
+
+    // 2. Verify CSS rules: standalone class fallback + :has() fallback + shell-anchored full-height sheet
+    const shellCss = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const bjCss = fs.readFileSync(new URL('../games/blackjack/styles/blackjack.css', import.meta.url), 'utf8');
+
+    const classRules = [...shellCss.matchAll(/([^{}]*\.spa-shell-modal-open[^{}]*)\{([^{}]*)\}/g)];
+    const bjModalClassRule = classRules.find((r) => r[1].includes('[data-game="blackjack"]') && /height:\s*100%/.test(r[2]));
+    assert.ok(bjModalClassRule, 'style.css declares standalone .spa-shell[data-game="blackjack"].spa-shell-modal-open { height: 100%; }');
+    assert.equal(bjModalClassRule[1].includes(':has('), false, '.spa-shell-modal-open fallback never depends on :has()');
+
+    const hasRules = [...shellCss.matchAll(/([^{}]*:has\([^{}]*)\{([^{}]*)\}/g)];
+    const bjHasRule = hasRules.find((r) => r[1].includes('[data-game="blackjack"]') && r[1].includes('.spa-bj-modal-overlay') && /height:\s*100%/.test(r[2]));
+    assert.ok(bjHasRule, 'style.css declares :has(.spa-bj-modal-overlay) { height: 100%; }');
+
+    const bjBlock = bjCss.match(/\.spa-bj\s*\{([^}]*)\}/)?.[1] || '';
+    assert.equal(/position:\s*relative/.test(bjBlock), false, '.spa-bj must not trap modal overlay inside shrink-wrapped table');
+    assert.match(bjCss, /\.spa-bj-modal-overlay\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;/);
+    assert.match(bjCss, /\.spa-bj-modal-sheet\s*\{[^}]*max-height:\s*94%;[^}]*overflow:\s*hidden;/);
+    assert.match(bjCss, /\.spa-bj-modal-body\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/);
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
+});
+
 /* ------------------------------------------------------------------ *
  * 7. DOM Integration, Guide Tabs, Sound Cues & Timer Cleanup
  * ------------------------------------------------------------------ */
@@ -799,6 +866,72 @@ test('#26: natural Blackjack with seed 24 emits playerBlackjack and reports blac
     assert.equal(winEv.won, true);
     assert.equal(winEv.blackjack, true);
     inst.unmount();
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
+});
+
+test('modal open/close and unmount toggle .spa-shell-modal-open and CSS guarantees full-height mobile layout', () => {
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  const shellEl = env.document.createElement('div');
+  shellEl.className = 'spa-shell';
+  shellEl.dataset.game = 'blackjack';
+  shellEl.appendChild(env.container);
+
+  let saved = null;
+  try {
+    // 1. First entry auto-opens guide modal -> .spa-shell-modal-open must be set immediately
+    const inst = blackjackGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      toast() {},
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+      },
+    });
+    assert.equal(inst.__test.isGuideOpen(), true);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true, 'auto-opened guide sets .spa-shell-modal-open');
+
+    // Closing guide removes .spa-shell-modal-open
+    inst.__test.click('close-guide');
+    assert.equal(inst.__test.isGuideOpen(), false);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'closing guide clears .spa-shell-modal-open');
+
+    // Opening mode modal sets .spa-shell-modal-open, closing clears it
+    inst.__test.click('open-mode-modal');
+    assert.equal(inst.__test.isModeModalOpen(), true);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true, 'opening mode modal sets .spa-shell-modal-open');
+    inst.__test.click('close-mode-modal');
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'closing mode modal clears .spa-shell-modal-open');
+
+    // Re-open guide then unmount -> unmount must clean up .spa-shell-modal-open
+    inst.__test.click('open-guide', { tab: 'tutorial' });
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true);
+    inst.unmount();
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'unmount clears .spa-shell-modal-open');
+
+    // 2. Verify CSS rules: standalone class fallback + :has() fallback + shell-anchored full-height sheet
+    const shellCss = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const bjCss = fs.readFileSync(new URL('../games/blackjack/styles/blackjack.css', import.meta.url), 'utf8');
+
+    const classRules = [...shellCss.matchAll(/([^{}]*\.spa-shell-modal-open[^{}]*)\{([^{}]*)\}/g)];
+    const bjModalClassRule = classRules.find((r) => r[1].includes('[data-game="blackjack"]') && /height:\s*100%/.test(r[2]));
+    assert.ok(bjModalClassRule, 'style.css declares standalone .spa-shell[data-game="blackjack"].spa-shell-modal-open { height: 100%; }');
+    assert.equal(bjModalClassRule[1].includes(':has('), false, '.spa-shell-modal-open fallback never depends on :has()');
+
+    const hasRules = [...shellCss.matchAll(/([^{}]*:has\([^{}]*)\{([^{}]*)\}/g)];
+    const bjHasRule = hasRules.find((r) => r[1].includes('[data-game="blackjack"]') && r[1].includes('.spa-bj-modal-overlay') && /height:\s*100%/.test(r[2]));
+    assert.ok(bjHasRule, 'style.css declares :has(.spa-bj-modal-overlay) { height: 100%; }');
+
+    const bjBlock = bjCss.match(/\.spa-bj\s*\{([^}]*)\}/)?.[1] || '';
+    assert.equal(/position:\s*relative/.test(bjBlock), false, '.spa-bj must not trap modal overlay inside shrink-wrapped table');
+    assert.match(bjCss, /\.spa-bj-modal-overlay\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;/);
+    assert.match(bjCss, /\.spa-bj-modal-sheet\s*\{[^}]*max-height:\s*94%;[^}]*overflow:\s*hidden;/);
+    assert.match(bjCss, /\.spa-bj-modal-body\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/);
   } finally {
     scheduler.cancelAll();
     env.restore();
