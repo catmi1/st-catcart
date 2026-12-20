@@ -176,12 +176,13 @@ export function renderProcessPage(state, uiState, nowMs) {
       <div class="cn-list">
         ${items.map((r) => {
           const ingStr = r.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
+          const extraOut = (r.extraOutputs || []).map((ex) => ` + ${ITEMS[ex.id]?.name || ex.id} ×${ex.qty}`).join('');
           const can1 = r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty);
           const can5 = r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * 5);
           return `
             <div data-node-key="craft:${escapeHtml(r.id)}" class="cn-row">
               <div class="cn-row-head">
-                <span class="cn-row-title">${escapeHtml(r.name || ITEMS[r.outputId]?.name)} ×${r.outputQty}</span>
+                <span class="cn-row-title">${escapeHtml(r.name || ITEMS[r.outputId]?.name)} ×${r.outputQty}${escapeHtml(extraOut)}</span>
                 <span class="cn-row-right cn-num">存 ${getTotalInventory(state, r.outputId)}</span>
               </div>
               <div class="cn-row-meta">${escapeHtml(ingStr)}</div>
@@ -193,14 +194,17 @@ export function renderProcessPage(state, uiState, nowMs) {
           `;
         }).join('')}
       </div>
-      ${renderPreviewCollapsible(previewItems, lv, uiState.procPreviewOpen, 'toggle-proc-preview', (r) => `
+      ${renderPreviewCollapsible(previewItems, lv, uiState.procPreviewOpen, 'toggle-proc-preview', (r) => {
+        const extraOut = (r.extraOutputs || []).map((ex) => ` + ${ITEMS[ex.id]?.name || ex.id} ×${ex.qty}`).join('');
+        return `
         <div data-node-key="craft-prev:${escapeHtml(r.id)}" class="cn-row is-locked">
           <div class="cn-row-head">
-            <span class="cn-row-title">${escapeHtml(ITEMS[r.outputId]?.name || r.name)} ×${r.outputQty}</span>
+            <span class="cn-row-title">${escapeHtml(ITEMS[r.outputId]?.name || r.name)} ×${r.outputQty}${escapeHtml(extraOut)}</span>
             <span class="cn-tag">Lv.${r.unlockLevel} 解锁</span>
           </div>
         </div>
-      `)}
+      `;
+      })}
     `;
   } else if (sub === 'craft') {
     const eqs = Object.values(EXPEDITION_EQUIPMENT).filter((e) => e.unlockLevel <= lv);

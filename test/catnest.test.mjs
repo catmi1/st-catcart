@@ -4474,4 +4474,17 @@ test('小宠照料按需展开显示基础恢复数值与道具，餐厅单灶�
   assert.doesNotMatch(restHtml, /data-act="jump-recipe-tree" data-recipe-id="tomato_egg_rice"/);
   assert.match(restHtml, /data-act="cook-dish" data-recipe-id="corn_crepe" disabled>原料不足</);
   assert.match(restHtml, /data-act="jump-recipe-tree" data-recipe-id="corn_crepe"[^>]*>反推加工料</);
+
+  // 3) 加工坊饲料与饵全部直接以产物名展示（含额外产物），禁止动作短语配方名
+  for (const rec of Object.values(DATA.FEED_AND_BAIT_RECIPES)) {
+    const outName = DATA.ITEMS[rec.outputId]?.name;
+    assert.ok(outName && rec.name.startsWith(outName), `${rec.id} 名称应以产物「${outName}」开头，实际为「${rec.name}」`);
+  }
+  const feedBaitHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'process', processSubtab: 'feedbait' }, t);
+  assert.match(feedBaitHtml, /米糠 ×4/);
+  assert.match(feedBaitHtml, /干草束 ×1/);
+  assert.match(feedBaitHtml, /基础堆肥 ×2/);
+  assert.match(feedBaitHtml, /丰收肥 ×2/);
+  assert.match(feedBaitHtml, /火把 ×1 \+ 绒线 ×1/);
+  assert.doesNotMatch(feedBaitHtml, /碾稻制糠|压制干草束|制作基础堆肥|旧物修补拆解/);
 });

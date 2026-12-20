@@ -84,7 +84,8 @@ export const processCommands = {
       addInventory(state, ex.id, ex.qty * qty, 'normal');
     }
     addXp(state, qty * 2);
-    return succeed(`制成 ${ITEMS[r.outputId].name} ×${r.outputQty * qty + extraCompost}`);
+    const extraText = (r.extraOutputs || []).map((ex) => ` + ${ITEMS[ex.id]?.name || ex.id} ×${ex.qty * qty}`).join('');
+    return succeed(`制成 ${ITEMS[r.outputId].name} ×${r.outputQty * qty + extraCompost}${extraText}`);
   },
 
   craft_equipment({ state, command, t, fail, succeed }) {

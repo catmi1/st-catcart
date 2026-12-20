@@ -333,8 +333,8 @@ export const PROCESSED_GOODS = Object.freeze({
 
 /** 独立饲料、鱼饵、肥料与副产回收配方（不占厨灶/加工图鉴，可随时或短队列生产） */
 export const FEED_AND_BAIT_RECIPES = Object.freeze({
-  rice_milling: Object.freeze({ id: 'rice_milling', name: '碾稻制糠', category: 'byproduct', unlockLevel: 1, hours: 0.5, outputId: 'rice_bran', outputQty: 4, ingredients: [{ id: 'rice', qty: 2 }] }),
-  hay_bundle: Object.freeze({ id: 'hay_bundle', name: '压制干草束', category: 'feed', unlockLevel: 3, hours: 0.25, outputId: 'hay_bundle', outputQty: 1, ingredients: [{ id: 'forage', qty: 4 }] }),
+  rice_milling: Object.freeze({ id: 'rice_milling', name: '米糠', category: 'byproduct', unlockLevel: 1, hours: 0.5, outputId: 'rice_bran', outputQty: 4, ingredients: [{ id: 'rice', qty: 2 }] }),
+  hay_bundle: Object.freeze({ id: 'hay_bundle', name: '干草束', category: 'feed', unlockLevel: 3, hours: 0.25, outputId: 'hay_bundle', outputQty: 1, ingredients: [{ id: 'forage', qty: 4 }] }),
   fine_hay_bundle: Object.freeze({ id: 'fine_hay_bundle', name: '优质干草束', category: 'feed', unlockLevel: 3, hours: 0.25, outputId: 'fine_hay_bundle', outputQty: 1, ingredients: [{ id: 'forage', qty: 4 }, { id: 'corn', qty: 1 }] }),
   grain_poultry_feed: Object.freeze({ id: 'grain_poultry_feed', name: '谷物禽料(麦)', category: 'feed', unlockLevel: 1, hours: 0.25, outputId: 'grain_poultry_feed', outputQty: 3, ingredients: [{ id: 'wheat', qty: 2 }] }),
   grain_poultry_feed_corn: Object.freeze({ id: 'grain_poultry_feed_corn', name: '谷物禽料(玉)', category: 'feed', unlockLevel: 2, hours: 0.25, outputId: 'grain_poultry_feed', outputQty: 3, ingredients: [{ id: 'corn', qty: 2 }] }),
@@ -349,9 +349,9 @@ export const FEED_AND_BAIT_RECIPES = Object.freeze({
   bug_meat_bait: Object.freeze({ id: 'bug_meat_bait', name: '虫肉荤饵', category: 'bait', unlockLevel: 2, hours: 0.25, outputId: 'bug_meat_bait', outputQty: 3, ingredients: [{ id: 'live_bug', qty: 2 }, { id: 'rice_bran', qty: 1 }] }),
   shrimp_meat_bait: Object.freeze({ id: 'shrimp_meat_bait', name: '虾香荤饵', category: 'bait', unlockLevel: 4, hours: 0.25, outputId: 'shrimp_meat_bait', outputQty: 3, ingredients: [{ id: 'shrimp_crumbs', qty: 1 }, { id: 'rice_bran', qty: 1 }] }),
   seafood_bait: Object.freeze({ id: 'seafood_bait', name: '深海特级饵', category: 'bait', unlockLevel: 7, hours: 0.5, outputId: 'seafood_bait', outputQty: 6, ingredients: [{ id: 'dried_shrimp', qty: 1 }, { id: 'dried_clam', qty: 1 }, { id: 'corn_grits', qty: 1 }] }),
-  basic_compost_craft: Object.freeze({ id: 'basic_compost_craft', name: '制作基础堆肥', category: 'fertilizer', unlockLevel: 1, hours: 0.25, outputId: 'basic_compost', outputQty: 2, ingredients: [{ id: 'waterweed', qty: 1 }, { id: 'wheat_bran', qty: 1 }] }),
-  harvest_fert_craft: Object.freeze({ id: 'harvest_fert_craft', name: '贝壳丰收肥', category: 'fertilizer', unlockLevel: 2, hours: 0.5, outputId: 'harvest_fert', outputQty: 2, ingredients: [{ id: 'seashell', qty: 1 }, { id: 'forage', qty: 2 }, { id: 'wheat_bran', qty: 1 }] }),
-  relic_dismantle: Object.freeze({ id: 'relic_dismantle', name: '旧物修补拆解', category: 'byproduct', unlockLevel: 2, hours: 0.5, outputId: 'torch', outputQty: 1, extraOutputs: [{ id: 'yarn', qty: 1 }], ingredients: [{ id: 'pond_relic', qty: 1 }] }),
+  basic_compost_craft: Object.freeze({ id: 'basic_compost_craft', name: '基础堆肥', category: 'fertilizer', unlockLevel: 1, hours: 0.25, outputId: 'basic_compost', outputQty: 2, ingredients: [{ id: 'waterweed', qty: 1 }, { id: 'wheat_bran', qty: 1 }] }),
+  harvest_fert_craft: Object.freeze({ id: 'harvest_fert_craft', name: '丰收肥', category: 'fertilizer', unlockLevel: 2, hours: 0.5, outputId: 'harvest_fert', outputQty: 2, ingredients: [{ id: 'seashell', qty: 1 }, { id: 'forage', qty: 2 }, { id: 'wheat_bran', qty: 1 }] }),
+  relic_dismantle: Object.freeze({ id: 'relic_dismantle', name: '火把', category: 'byproduct', unlockLevel: 2, hours: 0.5, outputId: 'torch', outputQty: 1, extraOutputs: [{ id: 'yarn', qty: 1 }], ingredients: [{ id: 'pond_relic', qty: 1 }] }),
 });
 
 /** 4 件探险装备（按实际触发扣耐久） */
@@ -1256,7 +1256,7 @@ export function getItemUsages(itemId) {
     otherUses.push('用于制作高阶地图纪念收藏与限定珍品委托');
   }
   if (itemId === 'seashell') {
-    otherUses.push('用于制作贝壳丰收肥与专业委托');
+    otherUses.push('用于制作丰收肥与专业委托');
   }
 
   return {
