@@ -12,6 +12,7 @@ const {
   dispatchFreecellCommand,
   isValidFreecellState,
   getMovableTail,
+  validateFreecellDestination,
   isTriviallyWinnable,
   isFreecellStuck,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
@@ -297,15 +298,7 @@ export const freecellGame = {
       if (state.status !== 'won') resultHidden = false;
       if (!options.preserveArms) clearArms();
       if (!options.preserveSelection && !isTimerTick) {
-        const failed = result.events.some(
-          (ev) =>
-            ev.type === 'INVALID_MOVE' ||
-            ev.type === 'NO_LEGAL_MOVE' ||
-            ev.type === 'INVALID_TAP',
-        );
-        // Keep the selected run highlighted after a mis-tap so the player can
-        // immediately try a different destination.
-        if (!failed) selection = null;
+        selection = null;
       }
       for (const ev of result.events) handleEvent(ev);
       if (isTimerTick) {
@@ -450,12 +443,37 @@ export const freecellGame = {
           }
           const from = { zone: selection.zone, index: selection.index };
           if (selection.cardPos !== undefined) from.cardPos = selection.cardPos;
+          const currentSource = getMovableTail(state, from);
+          const check = currentSource
+            ? validateFreecellDestination(state, currentSource, { zone: location.zone, index: location.index })
+            : { ok: false };
+          if (check.ok) {
+            lastTapAt = 0;
+            runCommand({
+              type: 'MOVE',
+              from,
+              to: { zone: location.zone, index: location.index },
+            });
+            return;
+          }
+          // Illegal drop: switch directly to another movable card/run in one tap,
+          // or cancel selection cleanly without trapping the player on the old card.
+          const nextSource = getMovableTail(state, location);
+          if (nextSource) {
+            selection = {
+              zone: location.zone,
+              index: location.index,
+              cardPos: nextSource.from.cardPos,
+              count: nextSource.cards.length,
+            };
+            lastTapAt = Date.now();
+            playSound('tap');
+            render();
+            return;
+          }
           lastTapAt = 0;
-          runCommand({
-            type: 'MOVE',
-            from,
-            to: { zone: location.zone, index: location.index },
-          });
+          selection = null;
+          render();
           return;
         }
 
@@ -515,7 +533,14 @@ export const freecellGame = {
         return;
       }
       const location = pickLocation(target);
-      if (!location) return;
+      if (!location) {
+        if (selection) {
+          lastTapAt = 0;
+          selection = null;
+          render();
+        }
+        return;
+      }
       handleLocationTap(location);
     }
 

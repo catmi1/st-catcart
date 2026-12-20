@@ -1295,6 +1295,12 @@ test('catnest: personal manor archive, monotonic peak sync, 4 leaderboard sub-bo
       assert.match(ranksHtml, /鱼王/);
       assert.match(ranksHtml, /29 kg/);
       assert.match(ranksHtml, /深海蓝鳍王/);
+
+      // CSS alignment invariant: per-row sub-tables and player game rows use fixed column widths so columns align vertically
+      const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+      assert.match(css, /\.spa-rec-sub-tr\s*\{[^}]*grid-template-columns:\s*64px repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
+      assert.match(css, /\.spa-rec-player-g-row\s*\{[^}]*grid-template-columns:\s*72px 68px minmax\(0,\s*1fr\);/);
+      assert.match(css, /\.spa-rec-pg-time\s*\{[^}]*text-align:\s*left;/);
     } finally {
       await srv.stop();
     }

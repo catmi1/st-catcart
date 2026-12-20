@@ -2713,7 +2713,7 @@
 
 .spa-rec-sub-tr {
   display: grid;
-  grid-template-columns: minmax(46px, auto) repeat(3, minmax(0, 1fr));
+  grid-template-columns: 64px repeat(3, minmax(0, 1fr));
   align-items: center;
   padding: 4.5px 7px;
   font-size: 10.5px;
@@ -2749,6 +2749,8 @@
   font-weight: 800;
   color: var(--spa-text);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .spa-rec-sub-tr .c-gold {
@@ -3352,7 +3354,7 @@
 
 .spa-rec-player-g-row {
   display: grid;
-  grid-template-columns: 74px 52px minmax(0, 1fr);
+  grid-template-columns: 72px 68px minmax(0, 1fr);
   align-items: center;
   gap: 6px;
   padding: 5px 2px;
@@ -3369,8 +3371,10 @@
 }
 
 .spa-rec-pg-time {
-  text-align: right;
+  text-align: left;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .spa-rec-pg-best {

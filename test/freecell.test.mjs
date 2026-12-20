@@ -1751,23 +1751,43 @@ test('controller ELAPSED_TICK keeps the deal modal DOM and one timer alive while
   }
 });
 
-test('controller keeps a manual selection after an invalid target and clears it on success', () => {
+test('controller switches selection in one tap on another movable card and clears on invalid target or blank tap', () => {
   const env = createFakeDomEnv();
   try {
     const view = mountFreecell(env, manualStackState());
     view.tap({ zone: 'cascade', index: 0, cardPos: 0 });
-    const selection = view.instance.__test.getSelection();
-    assert.ok(selection);
+    assert.deepEqual(view.instance.__test.getSelection(), {
+      zone: 'cascade',
+      index: 0,
+      cardPos: 0,
+      count: 1,
+    });
     const toastsBefore = view.toasts.length;
+
+    // 1) Tapping an illegal non-movable target (empty foundation) clears selection immediately
     view.tap({ zone: 'foundation', index: 0 });
     assert.equal(view.instance.__test.getState().moves, 0);
-    assert.deepEqual(view.instance.__test.getSelection(), selection, 'invalid target keeps the selected run');
-    assert.ok(view.sounds.includes('fc_invalid'));
-    assert.equal(view.toasts.length, toastsBefore, 'an invalid drop is silent');
-    const keptHtml = view.instance.__test.getHtml();
-    assert.equal((keptHtml.match(/is-selected/g) || []).length, 1);
-    assert.doesNotMatch(keptHtml, /spa-fc-cascade[^"]*is-selected|spa-fc-selection-hint|spa-fc-hint-slot/);
+    assert.equal(view.instance.__test.getSelection(), null, 'illegal non-movable target cancels selection cleanly');
+    assert.equal(view.toasts.length, toastsBefore, 'cancelling selection is silent');
 
+    // 2) Tapping another movable card that cannot accept the drop switches selection in one tap
+    view.tap({ zone: 'cascade', index: 1, cardPos: 0 });
+    assert.equal(view.instance.__test.getSelection().index, 1);
+    view.tap({ zone: 'cascade', index: 0, cardPos: 0 });
+    assert.equal(view.instance.__test.getState().moves, 0, 'red 7 cannot stack on black 6');
+    assert.deepEqual(view.instance.__test.getSelection(), {
+      zone: 'cascade',
+      index: 0,
+      cardPos: 0,
+      count: 1,
+    }, 'switches straight to the newly tapped movable card without needing to deselect first');
+
+    // 3) Tapping blank table area clears selection immediately
+    view.root.dispatch('click', { target: view.root });
+    assert.equal(view.instance.__test.getSelection(), null, 'blank table tap clears selection');
+
+    // 4) Valid move still succeeds cleanly and clears selection
+    view.tap({ zone: 'cascade', index: 0, cardPos: 0 });
     view.tap({ zone: 'cascade', index: 1 });
     assert.equal(view.instance.__test.getState().moves, 1);
     assert.equal(view.instance.__test.getSelection(), null, 'successful move clears selection');

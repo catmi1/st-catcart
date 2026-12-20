@@ -617,7 +617,13 @@ export const spiderGame = {
         return;
       }
       const location = pickColumnTap(target);
-      if (!location) return;
+      if (!location) {
+        if (selection) {
+          selection = null;
+          render();
+        }
+        return;
+      }
       handleColumnTap(location.column, location.cardPos);
     }
 
