@@ -434,7 +434,7 @@ function renderRanchFacilitiesSubpage(state, uiState, nowMs) {
         <small class="cn-num">${troughDef ? `单只饱腹上限 ${troughDef.hours}h` : `需 Lv.${nextTrough?.unlockLevel || 3}`}</small>
       </div>
       ${!troughDef ? `
-        <div class="cn-muted">解锁后可手动把饲料填入槽中，动物饿了自动吃槽里的粮（绝不私自翻仓库）。</div>
+        <div class="cn-muted">解锁后可手动把饲料填入槽中，动物饿了自动吃槽里的粮。</div>
         <div class="cn-actions cn-actions-1">
           <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="upgrade-feed-trough"${((state.level || 1) < (nextTrough?.unlockLevel || 3) || state.gold < (nextTrough?.upgradeCost || 1200)) ? ' disabled' : ''}>花钱解锁自动饲料槽 (${fmtNum(nextTrough?.upgradeCost || 1200)}金)</button>
         </div>

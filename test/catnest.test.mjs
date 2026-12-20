@@ -4190,7 +4190,9 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   assert.match(renderMarkup(s, procUi, t0), /优先精选/);
   const guideHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'guide', guideTab: 'facilities' }, t0);
   assert.match(guideHtml, /玩法说明 · 设施/);
-  assert.match(guideHtml, /绝不会私自翻你仓库/);
+  assert.match(guideHtml, /只消耗手动填入槽内的饲料/);
+  assert.doesNotMatch(guideHtml, /私自翻|翻你仓库|翻仓库/);
+  assert.doesNotMatch(facSealedHtml, /私自翻|翻仓库/);
 
   // 5) 宠物在家不白嫖自动回满体力，学习 6h 后体力/洁净/心情均大幅消耗；累趴休养最多回至 35% 体力，喂食立刻脱离累趴
   let sStudy = makeRichState(t0, 6);
