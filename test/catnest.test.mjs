@@ -20,7 +20,6 @@ import {
   getDayKey,
   getManorFurnitureEffects,
   getNextDayBoundaryMs,
-  getPendingAlerts,
   getPetJobHours,
   getTotalInventory,
   isEmergencySeedEligible,

@@ -1,0 +1,504 @@
+const shellQuery = new URL(import.meta.url).search;
+const {
+  HOST_THEME_VAR_KEYS,
+  getThemeModeMeta,
+  nextThemePreference,
+  readHostTavernTheme,
+  resolveOsThemeMode,
+  themeButtonLabel,
+} = await import(new URL(`./theme.js${shellQuery}`, import.meta.url).href);
+const SETTINGS_BLOCK_ID = 'spa-st-settings-block';
+
+export function createDrawer({
+  rootEl, drawerEl, fileInputEl, themeBtn, muteBtn, versionDisplayText, sound, storage,
+  onDom, iconSvg, escapeHtml, showToast, fab, updater, openArcade, setDrawerOpen,
+  isLobbyOpen, renderLobby, getGamePrefs, getActiveInstance, getActiveGameId,
+  unmountActiveGame, launchGame, invalidateSyncEpoch, onLeaderboardChange, onImported,
+}) {
+  let disposed = false;
+  const { applyFabVisibility } = fab;
+  const { checkExtensionUpdate, performHotUpdate } = updater;
+  const downloads = new Map();
+  let hostThemeObserver = null;
+
+  function updateMuteIcon() {
+    const muted = sound.getMuted();
+    muteBtn.innerHTML = iconSvg(muted ? 'soundOff' : 'soundOn', { size: 15, strokeWidth: 2.1 });
+    muteBtn.title = muted ? '已静音（点击开启）' : '音效已开（点击静音）';
+  }
+
+  function updateThemeIcon() {
+    if (!themeBtn) return;
+    const pref = storage.getPrefs().theme || 'tavern';
+    const meta = getThemeModeMeta(pref);
+    const label = themeButtonLabel(pref);
+    themeBtn.innerHTML = iconSvg(meta.icon, { size: 15, strokeWidth: 2.1 });
+    themeBtn.title = label;
+    themeBtn.ariaLabel = label;
+    themeBtn.setAttribute?.('aria-label', label);
+    themeBtn.setAttribute?.('title', label);
+  }
+
+  function removeHostThemeVar(key) {
+    if (!rootEl.style) return;
+    if (typeof rootEl.style.removeProperty === 'function') {
+      rootEl.style.removeProperty(key);
+    } else {
+      delete rootEl.style[key];
+    }
+  }
+
+  function clearHostThemeVars() {
+    if (!rootEl.style) return;
+    for (const key of HOST_THEME_VAR_KEYS) {
+      removeHostThemeVar(key);
+    }
+  }
+
+  function resolveThemeMode(themePref = storage.getPrefs().theme) {
+    if (themePref === 'dark' || themePref === 'light') return themePref;
+    if (themePref === 'tavern') {
+      const hostTheme = readHostTavernTheme();
+      if (hostTheme) return hostTheme.mode;
+    }
+    return resolveOsThemeMode();
+  }
+
+  function applyThemeMode() {
+    const pref = storage.getPrefs().theme || 'tavern';
+    let resolved;
+    if (pref === 'tavern') {
+      const hostTheme = readHostTavernTheme();
+      if (hostTheme) {
+        resolved = hostTheme.mode;
+        if (rootEl.style) {
+          for (const key of HOST_THEME_VAR_KEYS) {
+            if (!(key in hostTheme.vars)) {
+              removeHostThemeVar(key);
+            }
+          }
+          for (const [k, v] of Object.entries(hostTheme.vars)) {
+            if (typeof rootEl.style.setProperty === 'function') {
+              rootEl.style.setProperty(k, v);
+            } else {
+              rootEl.style[k] = v;
+            }
+          }
+        }
+      } else {
+        clearHostThemeVars();
+        resolved = resolveOsThemeMode();
+      }
+    } else {
+      clearHostThemeVars();
+      resolved = resolveThemeMode(pref);
+    }
+
+    if (rootEl.dataset) {
+      rootEl.dataset.theme = resolved;
+      rootEl.dataset.themePref = pref;
+    }
+    rootEl.setAttribute?.('data-theme', resolved);
+    if (resolved === 'light') {
+      rootEl.classList?.add?.('spa-theme-light');
+      rootEl.classList?.remove?.('spa-theme-dark');
+    } else {
+      rootEl.classList?.add?.('spa-theme-dark');
+      rootEl.classList?.remove?.('spa-theme-light');
+    }
+    updateThemeIcon();
+    return resolved;
+  }
+
+  function setThemePreference(nextTheme) {
+    const theme =
+      nextTheme === 'tavern' || nextTheme === 'dark' || nextTheme === 'light' || nextTheme === 'auto'
+        ? nextTheme
+        : 'tavern';
+    const drawerWasOpen = !drawerEl.hidden;
+    storage.updatePrefs({ theme });
+    applyThemeMode();
+    if (isLobbyOpen()) {
+      renderLobby();
+    }
+    if (drawerWasOpen) {
+      renderDataDrawer();
+    }
+    syncStSettingsPanel();
+    return theme;
+  }
+
+  /** Header quick-switch: Tavern → system → dark → light → Tavern. */
+  function cycleThemePreference() {
+    const current = storage.getPrefs().theme || 'tavern';
+    const next = nextThemePreference(current);
+    setThemePreference(next);
+    return next;
+  }
+
+  function updateButtonLabel({ isUpdating, latestRemoteVersion }) {
+    if (isUpdating) return '更新中...';
+    return latestRemoteVersion ? `立即更新 v${latestRemoteVersion}` : '立即更新';
+  }
+
+  function updateStatus(statusText, enabled) {
+    return statusText || (enabled
+      ? '已开启自动检测；支持一键拉取最新代码并热更新（免刷新）'
+      : '已关闭自动检测，可随时手动检查或一键热更新');
+  }
+
+  function renderDataDrawer() {
+    const updateState = updater.getState();
+    const { isUpdating, isCheckingUpdate } = updateState;
+    const prefs = storage.getPrefs();
+    const themePref = prefs.theme || 'tavern';
+    setDrawerOpen(true);
+    drawerEl.innerHTML = `
+      <div class="spa-drawer-card">
+        <div class="spa-drawer-head">
+          <strong>设置与本地存档</strong>
+          <button type="button" class="spa-icon-btn" data-shell-act="close-drawer" aria-label="关闭设置">${iconSvg('close', { size: 17 })}</button>
+        </div>
+        <div class="spa-toggle-row spa-theme-row">
+          <span>外观模式</span>
+          <div class="spa-theme-pills" role="group" aria-label="外观模式">
+            <button type="button" class="spa-theme-pill ${themePref === 'tavern' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="tavern">酒馆</button>
+            <button type="button" class="spa-theme-pill ${themePref === 'auto' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="auto">系统</button>
+            <button type="button" class="spa-theme-pill ${themePref === 'dark' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="dark">黑夜</button>
+            <button type="button" class="spa-theme-pill ${themePref === 'light' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="light">白天</button>
+          </div>
+        </div>
+        <label class="spa-toggle-row">
+          <span>显示悬浮入口球</span>
+          <input type="checkbox" data-pref="fabVisible" ${prefs.fabVisible ? 'checked' : ''} />
+        </label>
+        <label class="spa-toggle-row">
+          <span>自动检查更新</span>
+          <input type="checkbox" data-pref="autoCheckUpdate" ${prefs.autoCheckUpdate !== false ? 'checked' : ''} />
+        </label>
+        <label class="spa-toggle-row">
+          <span>启用全服排行榜</span>
+          <input type="checkbox" data-pref="leaderboardEnabled" ${prefs.leaderboardEnabled !== false ? 'checked' : ''} />
+        </label>
+        <div class="spa-update-box" data-role="update-box">
+          <div class="spa-update-head">
+            <span>扩展版本 <strong>${escapeHtml(versionDisplayText)}</strong></span>
+            <div class="spa-update-btns">
+              <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="do-update" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>${escapeHtml(updateButtonLabel(updateState))}</button>
+              <button type="button" class="spa-btn spa-btn-sm" data-shell-act="check-update" ${isUpdating || isCheckingUpdate ? 'disabled' : ''}>${isCheckingUpdate ? '检查中...' : '检查更新'}</button>
+            </div>
+          </div>
+          <div class="spa-muted spa-update-status" data-role="drawer-update-status">${escapeHtml(updateStatus(updateState.statusText, prefs.autoCheckUpdate !== false))}</div>
+        </div>
+        <div class="spa-drawer-actions">
+          <button type="button" class="spa-btn spa-btn-primary" data-shell-act="export-save">导出存档 JSON</button>
+          <button type="button" class="spa-btn" data-shell-act="import-save">导入存档 JSON</button>
+          <button type="button" class="spa-btn" data-shell-act="reset-fab">重置悬浮球位置</button>
+          ${storage.isCorruptReadOnly?.() ? '<button type="button" class="spa-btn" data-shell-act="export-corrupt-save">导出原始坏档</button>' : ''}
+        </div>
+        <p class="spa-muted spa-drawer-note">${storage.isCorruptReadOnly?.() ? '当前处于坏档只读保护模式（原本地存档未被覆盖），请先导出原始坏档。' : '存档保存在当前浏览器的本地存储中，换角色卡不会丢失；导入失败不会破坏现有存档。'}</p>
+      </div>
+    `;
+  }
+
+  function exportSaveText() {
+    const activeInstance = getActiveInstance();
+    if (activeInstance && typeof activeInstance.flush === 'function') {
+      try {
+        activeInstance.flush();
+      } catch (err) {
+        console.warn('[CatCart] flush before export error:', err);
+      }
+    }
+    return storage.exportJson();
+  }
+
+  function downloadSave(corrupt = false) {
+    try {
+      const text = corrupt ? storage.exportCorruptedRawSave?.() : exportSaveText();
+      if (!text) {
+        showToast('当前没有待导出的原始坏档', 'info');
+        return;
+      }
+      const type = corrupt ? 'text/plain' : 'application/json';
+      const url = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }));
+      const a = document.createElement('a');
+      const stamp = new Date().toISOString().slice(0, 10);
+      try {
+        a.href = url;
+        a.download = corrupt ? `catcart-corrupt-raw-${stamp}.txt` : `catcart-save-${stamp}.json`;
+        document.body.appendChild(a);
+        a.click();
+      } finally {
+        a.remove();
+        downloads.set(url, setTimeout(() => {
+          downloads.delete(url);
+          URL.revokeObjectURL(url);
+        }, 1000));
+      }
+      showToast(corrupt ? '已导出原始坏档内容' : '存档已导出', 'success');
+    } catch (err) {
+      showToast(`导出失败：${err?.message || err}`, 'error');
+    }
+  }
+
+  function applyImportSaveText(text) {
+    const prevGameId = getActiveGameId();
+    invalidateSyncEpoch();
+    // Unmount active game FIRST with skipAutoSync so old account never triggers auto-sync.
+    if (prevGameId) {
+      unmountActiveGame({ skipAutoSync: true });
+    }
+    try {
+      storage.importJson(text);
+    } catch (err) {
+      if (prevGameId) {
+        try {
+          launchGame(prevGameId);
+        } catch (_) {}
+      }
+      throw err;
+    }
+    invalidateSyncEpoch();
+    onImported();
+    if (prevGameId) {
+      launchGame(prevGameId);
+    } else {
+      renderLobby();
+    }
+  }
+
+  onDom(fileInputEl, 'change', async () => {
+    const file = fileInputEl.files?.[0];
+    fileInputEl.value = '';
+    if (!file) return;
+    if (Number.isFinite(file.size) && file.size > 1024 * 1024) {
+      showToast('导入失败：文件超过 1MB 上限', 'error');
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (disposed) return;
+      applyImportSaveText(text);
+      showToast('存档导入成功', 'success');
+    } catch (err) {
+      if (disposed) return;
+      showToast(err?.message || '导入失败', 'error');
+    }
+  });
+
+  function handleAction(act, actBtn) {
+    if (act === 'mute') {
+      const nextMuted = !sound.getMuted();
+      sound.setMuted(nextMuted);
+      storage.updatePrefs({ muted: nextMuted });
+      updateMuteIcon();
+      if (!nextMuted) sound.play('tap');
+    } else if (act === 'close-drawer') {
+      setDrawerOpen(false);
+    } else if (act === 'set-theme') {
+      sound.play('tap');
+      setThemePreference(actBtn.dataset.themeVal);
+    } else if (act === 'cycle-theme') {
+      sound.play('tap');
+      cycleThemePreference();
+    } else if (act === 'check-update') {
+      sound.play('tap');
+      checkExtensionUpdate({ silent: false });
+    } else if (act === 'do-update') {
+      sound.play('tap');
+      performHotUpdate();
+    } else if (act === 'export-save' || act === 'export-corrupt-save') {
+      downloadSave(act === 'export-corrupt-save');
+    } else if (act === 'import-save') {
+      fileInputEl.click();
+    } else if (act === 'reset-fab') {
+      fab.resetPosition();
+      showToast('悬浮球位置已重置', 'info');
+    }
+  }
+
+  onDom(drawerEl, 'change', (ev) => {
+    const input = ev.target.closest('input[data-pref]');
+    if (!input) return;
+    const key = input.dataset.pref;
+    storage.updatePrefs({ [key]: Boolean(input.checked) });
+    if (key === 'fabVisible') {
+      applyFabVisibility();
+      syncStSettingsPanel();
+    }
+    if (key === 'autoCheckUpdate') {
+      const autoEnabled = Boolean(input.checked);
+      if (autoEnabled) updater.checkIfDue();
+      else updater.cancelBootCheck();
+      const statusEl = drawerEl.querySelector('[data-role="drawer-update-status"]');
+      if (statusEl) statusEl.textContent = updateStatus(updater.getState().statusText, autoEnabled);
+    }
+    if (key === 'leaderboardEnabled') {
+      const enabled = Boolean(input.checked);
+      onLeaderboardChange(enabled);
+      showToast(
+        enabled
+          ? '已开启全服排行榜'
+          : '已关闭全服排行榜（已停止联网同步；此前上传的云端记录仍保留在榜）',
+        'info',
+      );
+    }
+    const activeInstance = getActiveInstance();
+    if (activeInstance && typeof activeInstance.onPrefsChange === 'function') {
+      try {
+        activeInstance.onPrefsChange(getGamePrefs());
+      } catch (err) {
+        console.warn('[CatCart] onPrefsChange hook error:', err);
+      }
+    }
+  });
+
+  function syncStSettingsPanel() {
+    const updateState = updater.getState();
+    const { isUpdating, isCheckingUpdate } = updateState;
+    const block = document.getElementById(SETTINGS_BLOCK_ID);
+    if (!block) return;
+    const cb = block.querySelector('#spa-st-fab-toggle');
+    if (cb) cb.checked = storage.getPrefs().fabVisible;
+    const themeSel = block.querySelector('#spa-st-theme-select');
+    if (themeSel) themeSel.value = storage.getPrefs().theme || 'tavern';
+    const checkBtn = block.querySelector('#spa-st-check-update');
+    if (checkBtn) {
+      checkBtn.disabled = isUpdating || isCheckingUpdate;
+      checkBtn.textContent = isCheckingUpdate ? '检查中...' : '检查更新';
+    }
+    const doBtn = block.querySelector('#spa-st-do-update');
+    if (doBtn) {
+      doBtn.style.display = updateState.hasUpdate ? 'inline-block' : 'none';
+      doBtn.disabled = isUpdating;
+      doBtn.textContent = updateButtonLabel(updateState);
+    }
+    const statusEl = block.querySelector('#spa-st-update-status');
+    if (statusEl) {
+      statusEl.textContent = updateState.statusText || '';
+    }
+  }
+
+  function mountSettingsPanel() {
+    const panelHost =
+      document.getElementById('extensions_settings2') ||
+      document.getElementById('extensions_settings');
+    if (panelHost && !document.getElementById(SETTINGS_BLOCK_ID)) {
+      const block = document.createElement('div');
+      block.id = SETTINGS_BLOCK_ID;
+      block.className = 'inline-drawer';
+      block.innerHTML = `
+        <div class="inline-drawer-toggle inline-drawer-header">
+          <b>✦ 猫窝卡带</b>
+          <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content">
+          <div class="spa-st-panel-body" style="padding:8px 4px;display:flex;flex-direction:column;gap:8px;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input id="spa-st-fab-toggle" type="checkbox" ${storage.getPrefs().fabVisible ? 'checked' : ''} />
+              <span>显示悬浮入口球</span>
+            </label>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span style="font-size:13px;">外观模式</span>
+              <select id="spa-st-theme-select" class="text_pole" style="width:auto;min-width:112px;margin:0;padding:4px 28px 4px 10px;">
+                <option value="tavern" ${(storage.getPrefs().theme || 'tavern') === 'tavern' ? 'selected' : ''}>跟随酒馆</option>
+                <option value="auto" ${storage.getPrefs().theme === 'auto' ? 'selected' : ''}>跟随系统</option>
+                <option value="dark" ${storage.getPrefs().theme === 'dark' ? 'selected' : ''}>黑夜模式</option>
+                <option value="light" ${storage.getPrefs().theme === 'light' ? 'selected' : ''}>白天模式</option>
+              </select>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+              <button id="spa-st-open-btn" type="button" class="menu_button" style="width:auto;margin:0;">打开猫窝卡带</button>
+              <button id="spa-st-do-update" type="button" class="menu_button" style="display:none;width:auto;margin:0;">立即更新</button>
+              <button id="spa-st-check-update" type="button" class="menu_button" style="width:auto;margin:0;">检查更新</button>
+            </div>
+            <div id="spa-st-update-status" style="font-size:12px;opacity:0.8;"></div>
+          </div>
+        </div>
+      `;
+      panelHost.appendChild(block);
+
+      const fabToggle = block.querySelector('#spa-st-fab-toggle');
+      const themeSelect = block.querySelector('#spa-st-theme-select');
+      const openBtn = block.querySelector('#spa-st-open-btn');
+      const checkBtn = block.querySelector('#spa-st-check-update');
+      const doBtn = block.querySelector('#spa-st-do-update');
+      if (fabToggle) {
+        onDom(fabToggle, 'change', () => {
+          storage.updatePrefs({ fabVisible: Boolean(fabToggle.checked) });
+          applyFabVisibility();
+        });
+      }
+      if (themeSelect) {
+        onDom(themeSelect, 'change', () => {
+          setThemePreference(themeSelect.value);
+        });
+      }
+      if (openBtn) {
+        onDom(openBtn, 'click', () => openArcade());
+      }
+      if (checkBtn) {
+        onDom(checkBtn, 'click', () => checkExtensionUpdate({ silent: false }));
+      }
+      if (doBtn) {
+        onDom(doBtn, 'click', () => performHotUpdate());
+      }
+      syncStSettingsPanel();
+    }
+  }
+
+  function destroy() {
+    disposed = true;
+    hostThemeObserver?.disconnect();
+    for (const [url, timer] of downloads) {
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+    }
+    downloads.clear();
+    document.getElementById(SETTINGS_BLOCK_ID)?.remove();
+  }
+
+  function start() {
+    updateMuteIcon();
+    applyThemeMode();
+    const colorSchemeMql =
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: light)')
+        : null;
+    if (colorSchemeMql && typeof colorSchemeMql.addEventListener === 'function') {
+      onDom(colorSchemeMql, 'change', () => {
+        if (disposed) return;
+        applyThemeMode();
+        const pref = storage.getPrefs().theme || 'tavern';
+        if (isLobbyOpen() && (pref === 'auto' || pref === 'tavern')) {
+          const drawerWasOpen = !drawerEl.hidden;
+          renderLobby();
+          if (drawerWasOpen) renderDataDrawer();
+        }
+      });
+    }
+    if (typeof MutationObserver === 'function' && typeof document !== 'undefined') {
+      try {
+        hostThemeObserver = new MutationObserver(() => {
+          if (disposed || (storage.getPrefs().theme || 'tavern') !== 'tavern') return;
+          applyThemeMode();
+        });
+        if (document.documentElement && typeof document.documentElement.setAttribute === 'function') {
+          hostThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+        }
+        if (document.body && typeof document.body.setAttribute === 'function') {
+          hostThemeObserver.observe(document.body, { attributes: true, attributeFilter: ['class', 'style', 'data-theme'] });
+        }
+      } catch (_) {
+        hostThemeObserver?.disconnect();
+        hostThemeObserver = null;
+      }
+    }
+  }
+
+  return {
+    start, updateMuteIcon, applyThemeMode, setThemePreference, cycleThemePreference, renderDataDrawer,
+    exportSaveText, applyImportSaveText, handleAction, syncStSettingsPanel, mountSettingsPanel, destroy,
+  };
+}

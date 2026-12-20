@@ -6,6 +6,9 @@
  * timeout-guarded leaderboard HTTP helpers.
  */
 
+const shellQuery = new URL(import.meta.url).search;
+const { withRequestSignal } = await import(new URL(`./request.js${shellQuery}`, import.meta.url).href);
+
 export const DEFAULT_LEADERBOARD_API = 'https://rank.catm1.xyz';
 export const RECORDS_VERSION = 1;
 export const MAX_HIGHLIGHTS = 30;
@@ -1296,59 +1299,46 @@ function normalizeApiBase(apiBase) {
   return raw.replace(/\/+$/, '');
 }
 
-async function requestJson(url, options, fetchImpl, timeoutMs) {
+async function requestJson(url, options, fetchImpl, timeoutMs, signal) {
   if (typeof fetchImpl !== 'function') {
     return { ok: false, error: '当前环境不支持网络请求' };
   }
   const safeTimeout = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
     ? Math.floor(Number(timeoutMs))
     : LEADERBOARD_REQUEST_TIMEOUT_MS;
-  const controller = typeof AbortController === 'function' ? new AbortController() : null;
-  let timer = null;
-
   try {
-    if (controller) {
-      timer = setTimeout(() => {
-        try {
-          controller.abort();
-        } catch (_) {}
-      }, safeTimeout);
-    }
-    const res = await fetchImpl(url, {
-      ...options,
-      ...(controller ? { signal: controller.signal } : {}),
-    });
-    let data = null;
-    try {
-      if (typeof res?.json === 'function') {
-        data = await res.json();
-      } else if (typeof res?.text === 'function') {
-        const text = await res.text();
-        data = text ? JSON.parse(text) : null;
+    return await withRequestSignal(signal, safeTimeout, async (requestSignal) => {
+      const res = await fetchImpl(url, { ...options, signal: requestSignal });
+      let data = null;
+      try {
+        if (typeof res?.json === 'function') {
+          data = await res.json();
+        } else if (typeof res?.text === 'function') {
+          const text = await res.text();
+          data = text ? JSON.parse(text) : null;
+        }
+      } catch (_) {
+        data = null;
       }
-    } catch (_) {
-      data = null;
-    }
 
-    if (!res || !res.ok) {
-      const status = Number(res?.status) || 0;
-      const msg = (isPlainObject(data) && (data.error || data.message)) || `请求失败 (${status || 'network'})`;
-      return { ok: false, status, error: String(msg) };
-    }
+      if (!res || !res.ok) {
+        const status = Number(res?.status) || 0;
+        const msg = (isPlainObject(data) && (data.error || data.message)) || `请求失败 (${status || 'network'})`;
+        return { ok: false, status, error: String(msg) };
+      }
 
-    if (data === null) {
-      return { ok: false, status: Number(res.status) || 200, error: '服务端返回数据格式异常' };
-    }
+      if (data === null) {
+        return { ok: false, status: Number(res.status) || 200, error: '服务端返回数据格式异常' };
+      }
 
-    return { ok: true, status: Number(res.status) || 200, data };
+      return { ok: true, status: Number(res.status) || 200, data };
+    });
   } catch (err) {
     const isAbort = err?.name === 'AbortError';
     return {
       ok: false,
       error: isAbort ? '连接全服排行榜超时，请稍后再试' : (err?.message || '网络连接失败'),
     };
-  } finally {
-    if (timer !== null) clearTimeout(timer);
   }
 }
 
@@ -1359,6 +1349,7 @@ export async function syncToLeaderboard(
     apiBase = DEFAULT_LEADERBOARD_API,
     fetchImpl = globalThis.fetch,
     timeoutMs = LEADERBOARD_REQUEST_TIMEOUT_MS,
+    signal,
   } = {},
 ) {
   const payload = buildSyncPayload(records);
@@ -1372,6 +1363,7 @@ export async function syncToLeaderboard(
     },
     fetchImpl,
     timeoutMs,
+    signal,
   );
   if (!result.ok) return result;
   const syncedAt = toNonNegInt(result.data?.syncedAt, Date.now()) || Date.now();
@@ -1388,6 +1380,7 @@ export async function fetchLeaderboardBoards({
   apiBase = DEFAULT_LEADERBOARD_API,
   fetchImpl = globalThis.fetch,
   timeoutMs = LEADERBOARD_REQUEST_TIMEOUT_MS,
+  signal,
   rosterLimit = null,
   compact = false,
 } = {}) {
@@ -1404,5 +1397,6 @@ export async function fetchLeaderboardBoards({
     },
     fetchImpl,
     timeoutMs,
+    signal,
   );
 }

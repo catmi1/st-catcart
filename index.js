@@ -17,6 +17,20 @@ try {
 let activeCleanup = null;
 let lastGoodMount = null;
 let reloadBusy = false;
+let lastBust = 0;
+
+async function hotReload() {
+  if (reloadBusy) return false;
+  reloadBusy = true;
+  try {
+    // Even back-to-back reloads within one clock tick need distinct ESM URLs.
+    lastBust = Math.max(Date.now(), lastBust + 1);
+    await mountVersion(lastBust);
+    return true;
+  } finally {
+    reloadBusy = false;
+  }
+}
 
 function ensureStylesheet(relPath, bust) {
   const links = document.querySelectorAll('link[rel="stylesheet"]');
@@ -128,10 +142,8 @@ async function mountVersion(bust) {
     } catch (_) {}
   }
 
+  const restore = window.__stCatCartHotRestore || activeCleanup?.snapshot?.();
   teardownCurrent();
-
-  // Always ensure both stylesheets exist; busted URLs are applied on hot reload.
-  reloadStylesheet(bust);
 
   const mountArgs = {
     createScheduler: schedulerMod.createScheduler,
@@ -144,26 +156,26 @@ async function mountVersion(bust) {
     baseUrl: baseUrl.href,
     localVersion: manifestVersion,
     updateChannel: manifestChannel,
-    hotReload: async () => {
-      if (reloadBusy) return false;
-      reloadBusy = true;
-      try {
-        await mountVersion(Date.now());
-        return true;
-      } finally {
-        reloadBusy = false;
-      }
-    },
+    hotReload,
   };
 
   try {
+    reloadStylesheet(bust);
+    if (restore) window.__stCatCartHotRestore = { ...restore };
     activeCleanup = appMod.mount(mountArgs);
-    lastGoodMount = { appMod, mountArgs };
+    lastGoodMount = { appMod, mountArgs, registryMod, suffix };
   } catch (err) {
     console.error('[CatCart] 新版本挂载失败，尝试回滚旧版本:', err);
     if (lastGoodMount) {
       try {
-        activeCleanup = lastGoodMount.appMod.mount(lastGoodMount.mountArgs);
+        const previous = lastGoodMount;
+        await previous.registryMod.ensureCatalogStylesheets(baseUrl, previous.mountArgs.GAME_CATALOG, previous.suffix);
+        if (restore) {
+          window.__stCatCartHotRestore = {
+            ...restore, toastKind: 'error', toastText: '热更新失败，已恢复上个版本',
+          };
+        }
+        activeCleanup = previous.appMod.mount(previous.mountArgs);
       } catch (rollbackErr) {
         console.error('[CatCart] 回滚也失败:', rollbackErr);
       }
@@ -174,16 +186,7 @@ async function mountVersion(bust) {
   window.__stCatCart = {
     version: manifestVersion,
     destroy: teardownCurrent,
-    hotReload: async () => {
-      if (reloadBusy) return false;
-      reloadBusy = true;
-      try {
-        await mountVersion(Date.now());
-        return true;
-      } finally {
-        reloadBusy = false;
-      }
-    },
+    hotReload,
   };
 }
 
