@@ -1146,10 +1146,25 @@ test('UI selection highlight and hint mark a run and format helpers stay stable'
   const html = renderMarkup(state, {
     selection: { zone: 'cascade', index: 0, cardPos: 0, count: 3 },
   });
-  assert.equal((html.match(/is-selected/g) || []).length >= 3, true);
-  assert.match(html, /已选 3 张/);
-  assert.match(html, /点目标空当/);
-  assert.match(html, /<div class="spa-fc-hint-slot"><div class="spa-fc-selection-hint"/);
+  // Only the 3 selected cards carry is-selected; column frame never gets a red ring and no push-down hint banner appears
+  assert.equal((html.match(/is-selected/g) || []).length, 3);
+  assert.doesNotMatch(html, /spa-fc-cascade[^"]*is-selected/, 'column wrapper must never receive is-selected');
+  assert.doesNotMatch(html, /spa-fc-hint-slot|spa-fc-selection-hint/, 'selecting cards must never inject a shifting banner');
+
+  // Selecting only the bottom card (cardPos: 2) highlights strictly that 1 card, leaving cards 0 and 1 untouched
+  const singleHtml = renderMarkup(state, {
+    selection: { zone: 'cascade', index: 0, cardPos: 2, count: 1 },
+  });
+  assert.equal((singleHtml.match(/is-selected/g) || []).length, 1, 'single selection marks only that one card');
+  assert.doesNotMatch(singleHtml, /spa-fc-cascade[^"]*is-selected/);
+  assert.doesNotMatch(singleHtml, /spa-fc-hint-slot|spa-fc-selection-hint/);
+
+  const css = fs.readFileSync(new URL('../games/freecell/styles/freecell.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.spa-fc-cascade\.is-selected/, 'CSS never paints a red ring around the entire column');
+  assert.doesNotMatch(css, /\.spa-fc-selection-hint/, 'CSS removes shifting selection hint banner');
+  assert.match(css, /\.spa-fc-card\s*\{[^}]*border:\s*1px solid var\(--fc-card-border\);/);
+  assert.doesNotMatch(css, /--fc-card-border:\s*#20231c;/);
+
   assert.equal(formatElapsed(0), '00:00');
   assert.equal(formatElapsed(61000), '01:01');
   assert.equal(formatElapsed(3661000), '1:01:01');
@@ -1488,7 +1503,9 @@ test('controller smart tap moves a card and manual mode selects then taps a dest
       cardPos: 0,
       count: 1,
     });
-    assert.match(manual.instance.__test.getHtml(), /已选 1 张/);
+    const selectedHtml = manual.instance.__test.getHtml();
+    assert.equal((selectedHtml.match(/is-selected/g) || []).length, 1);
+    assert.doesNotMatch(selectedHtml, /spa-fc-cascade[^"]*is-selected|spa-fc-selection-hint|spa-fc-hint-slot/);
     manual.tap({ zone: 'cascade', index: 1 });
     state = manual.instance.__test.getState();
     assert.equal(state.moves, 1);
@@ -1747,7 +1764,9 @@ test('controller keeps a manual selection after an invalid target and clears it 
     assert.deepEqual(view.instance.__test.getSelection(), selection, 'invalid target keeps the selected run');
     assert.ok(view.sounds.includes('fc_invalid'));
     assert.equal(view.toasts.length, toastsBefore, 'an invalid drop is silent');
-    assert.match(view.instance.__test.getHtml(), /已选 1 张/);
+    const keptHtml = view.instance.__test.getHtml();
+    assert.equal((keptHtml.match(/is-selected/g) || []).length, 1);
+    assert.doesNotMatch(keptHtml, /spa-fc-cascade[^"]*is-selected|spa-fc-selection-hint|spa-fc-hint-slot/);
 
     view.tap({ zone: 'cascade', index: 1 });
     assert.equal(view.instance.__test.getState().moves, 1);

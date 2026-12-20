@@ -193,9 +193,8 @@ export function renderVictory(state) {
   });
 }
 
-export function renderSelectionHint(selection) {
-  if (!selection) return '';
-  return `<div class="spa-fc-selection-hint" data-role="selection-hint">已选 ${selection.count} 张 · 点目标空当 / 收牌区 / 牌列放下</div>`;
+export function renderSelectionHint() {
+  return '';
 }
 
 export function renderCascades(state, selection = null) {
@@ -206,11 +205,9 @@ export function renderCascades(state, selection = null) {
           isCovered: cardPos < cascade.length - 1,
         }))
         .join('');
-      const selectedColumn = selection?.zone === 'cascade' && selection.index === index;
       const classes = [
         'spa-fc-cascade',
         cascade.length === 0 ? 'is-empty' : '',
-        selectedColumn ? 'is-selected' : '',
       ]
         .filter(Boolean)
         .join(' ');
@@ -295,7 +292,6 @@ export function renderMarkup(state, options = {}) {
         ${renderActions(state, { resetArmed, newArmed })}
         ${renderAutoBanner(state)}
         ${renderTopZone(state, selectionForRender)}
-        ${selectionForRender ? `<div class="spa-fc-hint-slot">${renderSelectionHint(selectionForRender)}</div>` : ''}
       </div>
       ${renderCascades(state, selectionForRender)}
       <div class="spa-fc-tip">智能模式点牌自动找位置 · 点选模式先点牌再点目标 · Z 撤回 · M 模式 · A 收牌 · R 新局</div>
