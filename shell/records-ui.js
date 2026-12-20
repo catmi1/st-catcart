@@ -385,7 +385,7 @@ function formatPct(num, den) {
   const d = Number(den) || 0;
   if (d <= 0) return '--';
   const pct = Math.min(100, (n / d) * 100);
-  return `${pct % 1 === 0 ? pct.toFixed(0) : pct.toFixed(1)}%`;
+  return `${Math.round(pct)}%`;
 }
 
 function formatNum(v) {
@@ -686,9 +686,10 @@ function renderMineTab({ rec, uiState = {}, showGlobal, catalogMap, catalogList,
   const gameEntries = Object.entries(rec.games || {});
   let totalWins = 0;
   let playedGamesCount = 0;
-  for (const [, g] of gameEntries) {
+  for (const [gid, g] of gameEntries) {
+    if (gid === 'dice-probe') continue;
     totalWins += g.wins || 0;
-    if (g.playMs > 0 || g.played > 0 || g.wins > 0 || g.bestScore !== null || g.bestTimeSec !== null || g.bestLevel !== null || g.bestStreak !== null) {
+    if (g.playMs > 0 || g.played > 0 || g.wins > 0 || g.bestScore !== null || g.bestTimeSec !== null || g.bestLevel !== null || g.bestStreak !== null || Boolean(g.manor)) {
       playedGamesCount += 1;
     }
   }

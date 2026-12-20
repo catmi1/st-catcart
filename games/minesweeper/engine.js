@@ -549,7 +549,7 @@ export function isValidMinesweeperState(raw) {
   if (raw.status === 'ready') {
     if (mineCount !== 0) return false;
     if (raw.adj.some((value) => value !== 0)) return false;
-    if (raw.revealedCount !== 0 || raw.flagCount !== 0) return false;
+    if (raw.revealedCount !== 0) return false;
     if (raw.elapsedMs !== 0) return false;
   } else {
     if (mineCount !== preset.mines) return false;

@@ -244,7 +244,12 @@ function renderPetsSubList(state, uiState, nowMs) {
         ].map(([careKey, careLabel]) => `
           <button type="button" class="cn-btn cn-btn-sm${uiState.petCareTab === careKey ? ' cn-btn-warn' : ''}" data-act="select-pet-care-tab" data-care="${careKey}">${careLabel}</button>
         `).join('')}
-        ${activePet.sick ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="care-pet" data-uid="${escapeHtml(activePet.uid)}" data-care="heal">治病</button>` : ''}
+        ${activePet.sick ? (() => {
+          const medAvail = getAvailableInventory(state, 'pet_medicine');
+          return medAvail > 0
+            ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="care-pet" data-uid="${escapeHtml(activePet.uid)}" data-care="heal">治病 (药 ${medAvail})</button>`
+            : `<button type="button" class="cn-btn cn-btn-sm" disabled>治病 (缺药剂)</button>`;
+        })() : ''}
       </div>
       ${['feed', 'clean', 'play'].includes(uiState.petCareTab) ? (() => {
         const cTab = uiState.petCareTab;

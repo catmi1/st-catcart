@@ -247,7 +247,7 @@ export const coreActions = {
       ui.readOnlyAlert = { reason: 'invalid_save', backedUp: false, detail: '', exportHint: '' };
     }
     ui.readOnlyAlert.exportHint = rawLen > 0
-      ? `已检测到原始损坏存档文本（约 ${rawLen} 字符），请点击顶部壳层「设置 → 导出存档」保存备份后再清空重开。`
+      ? `已检测到原始损坏存档文本（共 ${rawLen} 字符），请点击顶部壳层「设置 → 导出存档」保存备份后再清空重开。`
       : '请打开顶部壳层「设置 → 导出存档」或检查浏览器本地存储，确认备份后再清空重开。';
   },
   'arm-readonly-reset'(tx) {

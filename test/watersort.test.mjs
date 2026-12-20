@@ -2109,3 +2109,45 @@ test('#09/#10: watersort blocks duplicate win after undo and keeps usedUndo acro
     env.restore();
   }
 });
+
+test('v0.13.2.2 audit fix: watersort reports clearedLevels so replaying Lv.1 cannot inflate records', async () => {
+  const { createDefaultRecords, recordGameResult } = await import('../shell/records.js');
+  const env = createFakeDomEnv();
+  const events = [];
+  try {
+    const almostSolved = makeState({
+      level: 1,
+      seed: 315,
+      bottles: [
+        [1, 1, 1],
+        [1],
+        [2, 2, 2, 2],
+        [3, 3, 3, 3],
+        [],
+      ],
+    });
+    let stored = clone(almostSolved);
+    const inst = watersortGame.mount({
+      container: env.container,
+      storage: {
+        getGameData: () => clone(stored),
+        setGameData: (_id, d) => { stored = clone(d); },
+      },
+      sound: { play() {} },
+      toast() {},
+      getPrefs: () => ({}),
+      onGameEvent: (ev) => events.push(ev),
+    });
+    inst.__test.dispatch({ type: 'POUR', from: 1, to: 0 });
+    assert.equal(events.length, 1);
+    assert.equal(events[0].clearedLevels, 1, 'WON event must carry state.clearedLevels');
+
+    const rec = createDefaultRecords();
+    recordGameResult(rec, events[0]);
+    recordGameResult(rec, events[0]); // Simulate replaying Lv.1 and winning again
+    assert.equal(rec.games.watersort.clearedLevels, 1, 'replaying Lv.1 must not inflate clearedLevels');
+    inst.unmount();
+  } finally {
+    env.restore();
+  }
+});

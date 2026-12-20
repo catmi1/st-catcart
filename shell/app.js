@@ -5,7 +5,8 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.13.2.1';
+export const APP_VERSION = '0.13.2.2';
+export const APP_CHANNEL = 'beta';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -391,7 +392,7 @@ export function mount(host) {
     updateModalEl.hidden = false;
     addSuspendLock('update_modal');
     syncPlaytimeTicker();
-    shellEl?.classList?.add?.('spa-shell-modal-open');
+    shellEl?.classList?.add?.('spa-shell-update-open');
     renderUpdateModal();
   }
 
@@ -401,7 +402,7 @@ export function mount(host) {
     updateModalEl.innerHTML = '';
     removeSuspendLock('update_modal');
     syncPlaytimeTicker();
-    shellEl?.classList?.remove?.('spa-shell-modal-open');
+    shellEl?.classList?.remove?.('spa-shell-update-open');
   }
 
   const updater = createUpdater({
@@ -722,10 +723,12 @@ export function mount(host) {
       isOpen &&
       Boolean(activeGameId) &&
       Boolean(drawerEl?.hidden) &&
+      Boolean(!updateModalEl || updateModalEl.hidden) &&
       !records.isOpen() &&
       !document.hidden &&
       !suspendLocks.has('page_hide') &&
-      !suspendLocks.has('storage_conflict')
+      !suspendLocks.has('storage_conflict') &&
+      !suspendLocks.has('update_modal')
     );
   }
 

@@ -1583,9 +1583,13 @@ export async function syncToLeaderboard(
     fetchImpl = globalThis.fetch,
     timeoutMs = LEADERBOARD_REQUEST_TIMEOUT_MS,
     signal,
+    clientSyncAt,
   } = {},
 ) {
   const payload = buildSyncPayload(records);
+  if (Number.isInteger(clientSyncAt) && clientSyncAt > 0) {
+    payload.clientSyncAt = clientSyncAt;
+  }
   const url = `${normalizeApiBase(apiBase)}/api/sync`;
   const result = await requestJson(
     url,

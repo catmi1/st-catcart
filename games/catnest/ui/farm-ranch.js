@@ -567,7 +567,12 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
                     : '<button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="shop" data-shop-cat="feed">买口粮</button>'}
                   <button type="button" class="cn-btn cn-btn-sm" data-act="clean-animal" data-uid="${escapeHtml(a.uid)}"${a.cleanliness >= 100 ? ' disabled' : ''}>清洁</button>
                   <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="collect-animal" data-uid="${escapeHtml(a.uid)}"${pend === 0 ? ' disabled' : ''}>收产 (${pend})</button>
-                  ${a.sick ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="heal-animal" data-uid="${escapeHtml(a.uid)}">治病</button>` : ''}
+                  ${a.sick ? (() => {
+                    const medAvail = getAvailableInventory(state, 'pet_medicine');
+                    return medAvail > 0
+                      ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="heal-animal" data-uid="${escapeHtml(a.uid)}">治病 (药 ${medAvail})</button>`
+                      : `<button type="button" class="cn-btn cn-btn-sm" disabled>治病 (缺药剂)</button>`;
+                  })() : ''}
                 </div>
                 <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="${escapeHtml(manageKey)}">改名 · 安置<span>${manage ? '收起' : '展开'}</span></button>
                 ${manage ? `
@@ -851,8 +856,8 @@ function renderPondSubpage(state, uiState, nowMs) {
                   <input type="checkbox" data-input="pond-autorepeat" data-field-key="pond-autorepeat"${uiState.pondAutoRepeat ? ' checked' : ''} />
                 </label>
               ` : ''}
-              <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="stock-pond" data-fish-id="${selectedFish.id}" data-bait-id="${selectedBait}"${(fryStock < 1 || baitStock < baitNeed) ? ' disabled' : ''}>
-                投放到 #${activeSlot.id + 1} 养殖位
+              <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="stock-pond" data-fish-id="${selectedFish.id}" data-bait-id="${selectedBait}"${(fryStock < 1 || baitStock < baitNeed || selectedFish.unlockLevel > state.level) ? ' disabled' : ''}>
+                ${selectedFish.unlockLevel > state.level ? `需庄园 Lv.${selectedFish.unlockLevel} 才可投放` : `投放到 #${activeSlot.id + 1} 养殖位`}
               </button>
             </div>
           ` : ''}

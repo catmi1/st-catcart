@@ -255,16 +255,26 @@ export function riichiUraIndicators(state, includeUra) {
   return (state?.deadWall?.ura || []).slice(0, revealed);
 }
 
-/** A concealed kan is only legal for a riichi player when the wait shape is unchanged. */
+/** A concealed kan is only legal for a riichi player when the drawn tile forms the quad and the wait shape is unchanged. */
 export function isRiichiAnGangAllowed(state, seat, tile) {
   const hand = state?.hands?.[seat] || [];
+  const melds = state?.melds?.[seat] || [];
+  if (Number.isInteger(state?.drawnTile) && state.drawnTile !== tile) return false;
   let copies = 0;
   for (const t of hand) if (t === tile) copies += 1;
   if (copies !== 4) return false;
-  const before = new Set(getShapeWaits(hand, state?.melds?.[seat]));
+  const beforeHand = hand.slice();
+  const effectiveLen = beforeHand.length + melds.length * 3;
+  if (effectiveLen === 14) {
+    const dropIdx = beforeHand.indexOf(tile);
+    if (dropIdx < 0) return false;
+    beforeHand.splice(dropIdx, 1);
+  }
+  const before = new Set(getShapeWaits(beforeHand, melds));
+  if (before.size === 0) return false;
   const afterHand = hand.slice();
   for (let i = 0; i < 4; i += 1) afterHand.splice(afterHand.indexOf(tile), 1);
-  const after = new Set(getShapeWaits(afterHand, [...(state?.melds?.[seat] || []), { type: 'an_gang', tiles: [tile, tile, tile, tile] }]));
+  const after = new Set(getShapeWaits(afterHand, [...melds, { type: 'an_gang', tiles: [tile, tile, tile, tile] }]));
   if (before.size !== after.size) return false;
   for (const t of before) if (!after.has(t)) return false;
   return true;

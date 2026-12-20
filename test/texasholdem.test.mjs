@@ -837,3 +837,20 @@ test('showdown settlement uses aligned 4-column grid with empty card placeholder
     env.restore();
   }
 });
+
+test('v0.13.2.2 audit fix: postflop advisor suppresses straight draw when straight is made and detects 10-J-Q-K as OESD', () => {
+  const s = createInitialTexasholdemState({ seed: 42 });
+  s.phase = 'flop';
+  // Made straight 5-6-7-8-9: should NOT report straight draw
+  s.players[0].holeCards = [makeCard(S, 5), makeCard(H, 6)];
+  s.communityCards = [makeCard(C, 7), makeCard(D, 8), makeCard(S, 9)];
+  const madeAdvice = getBeginnerAdvice(s);
+  assert.doesNotMatch(madeAdvice.drawText, /顺/, 'made straight must not report straight draw');
+
+  // 10-J-Q-K open-ended straight draw (needs 9 or A): must report 听两头顺, not 卡顺听牌
+  s.players[0].holeCards = [makeCard(S, 10), makeCard(H, 11)];
+  s.communityCards = [makeCard(C, 12), makeCard(D, 13), makeCard(S, 2)];
+  const broadwayAdvice = getBeginnerAdvice(s);
+  assert.match(broadwayAdvice.drawText, /听两头顺/, '10-J-Q-K must be detected as open-ended straight draw');
+  assert.doesNotMatch(broadwayAdvice.drawText, /卡顺/);
+});

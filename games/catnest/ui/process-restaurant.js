@@ -514,7 +514,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
 
   const prepUsed = (prep.items || []).reduce((s, i) => s + (i.count || 0), 0);
   const prepRows = (prep.items || []).map((it, idx) => {
-    const halfGain = Math.max(1, Math.floor((Number(it.unitPrice) || 0) * 0.5) * (Number(it.count) || 0));
+    const halfGain = Math.max(1, Math.round((Number(it.unitPrice) || 0) * (Number(it.count) || 0) * 0.5));
     return `
       <div data-node-key="prep:${escapeHtml(it.recipeId)}:${escapeHtml(it.quality)}:${idx}" class="cn-row">
         <div class="cn-row-head">
@@ -646,7 +646,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
               const isRec = (trend.recommendedIds || []).includes(r.id);
               const prefOrder = prefQ === 'prime'
                 ? ['prime', 'fine', 'normal']
-                : (prefQ === 'fine' ? ['fine', 'prime', 'normal'] : ['normal', 'fine', 'prime']);
+                : (prefQ === 'fine' ? ['fine', 'normal', 'prime'] : ['normal', 'fine', 'prime']);
               let totalWeight = 0;
               let totalIngs = 0;
               for (const ing of r.ingredients) {
@@ -703,7 +703,10 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                   <div class="cn-actions-wrap">
                     <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="cook-dish" data-recipe-id="${r.id}"${(!canCook || !cookTargetStove) ? ' disabled' : ''}>${!cookTargetStove ? '暂无空灶' : (canCook ? `开锅 (${effBatches}锅)` : '原料不足')}</button>
                     ${!canCook && r.ingredients.some((i) => Boolean(PROCESSED_GOODS[i.id]) && getAvailableInventory(state, i.id) < i.qty * effBatches) ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="jump-recipe-tree" data-recipe-id="${r.id}" data-batches="${effBatches}">反推加工料</button>` : ''}
-                    ${mTier.stars >= 5 && !mast.nameplateBought ? `<button type="button" class="cn-btn cn-btn-sm" data-act="buy-nameplate" data-recipe-id="${r.id}">5★铭牌</button>` : ''}
+                    ${mTier.stars >= 5 && !mast.nameplateBought ? (() => {
+                      const npCost = r.feast ? 8000 : (r.hours >= 24 ? 6000 : 4000);
+                      return `<button type="button" class="cn-btn cn-btn-sm" data-act="buy-nameplate" data-recipe-id="${r.id}"${(state.gold || 0) < npCost ? ' disabled' : ''}>5★铭牌 (${fmtNum(npCost)}金)</button>`;
+                    })() : ''}
                   </div>
                 </div>
               `;

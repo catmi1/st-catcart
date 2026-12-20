@@ -86,6 +86,7 @@ export const farmActions = {
     }
     const empties = tx.gameState.plots.filter((p) => p.status === 'empty');
     let planted = 0;
+    let lastReason = '';
     for (const p of empties) {
       const res = dispatchCatnestCommand(tx.gameState, {
         type: 'plant_crop',
@@ -97,13 +98,16 @@ export const farmActions = {
         autoRepeat: ui.farmAutoRepeat,
       }, now());
       tx.gameState = res.state;
-      if (!res.ok) break;
+      if (!res.ok) {
+        lastReason = res.reason || '';
+        break;
+      }
       planted += 1;
     }
     if (planted > 0) {
       persist(false);
     } else {
-      toast('种子不足或无空闲土地', 'warning');
+      toast(lastReason || '种子不足或无空闲土地', 'warning');
     }
   },
   'harvest-all-plots'(tx) {
@@ -128,7 +132,11 @@ export const farmActions = {
     tx.gameState = r1.state;
     const r2 = dispatchCatnestCommand(tx.gameState, { type: 'debug_all_plots' }, now());
     tx.gameState = r2.state;
-    if (r1.ok || r2.ok) persist(false);
+    if (r1.ok || r2.ok) {
+      persist(false);
+    } else {
+      toast(r1.reason || r2.reason || '当前无法执行全浇除虫', 'warning');
+    }
   },
   'water-plot'(tx, ds) {
     const { runCommand } = tx;

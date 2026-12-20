@@ -1330,3 +1330,52 @@ test('catnest: personal manor archive, monotonic peak sync, 4 leaderboard sub-bo
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('v0.13.2.2 audit fixes: integer win-rate percentage, server clientSyncAt anti-stale-overwrite with legacy compatibility', async () => {
+  // 1) 胜率严格整数展示（3局1胜显示 33% 而非 33.3%）
+  const rec = createDefaultRecords();
+  recordGameResult(rec, { gameId: 'minesweeper', subId: 'beginner', won: true, timeSec: 15 });
+  recordGameResult(rec, { gameId: 'minesweeper', subId: 'beginner', won: false });
+  recordGameResult(rec, { gameId: 'minesweeper', subId: 'beginner', won: false });
+  const html = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: false,
+    uiState: { tab: 'mine', expandedGameIds: ['minesweeper'] },
+    iconSvg,
+    renderBadge: renderGameBadgeSvg,
+  });
+  assert.match(html, /33%/);
+  assert.doesNotMatch(html, /33\.3%/);
+
+  // 2) 后端 clientSyncAt 拒绝晚到的旧同步 (409)，且老客户端无 clientSyncAt 仍可正常同步
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-rank-seq-'));
+  try {
+    const srv = await startRankServer(tmpDir);
+    try {
+      const apiBase = srv.baseUrl;
+      const pRec = createDefaultRecords();
+      pRec.profile.nickname = '新版昵称';
+      const rNew = await syncToLeaderboard(pRec, { apiBase, clientSyncAt: 2000 });
+      assert.equal(rNew.ok, true);
+
+      // Simulate stale older request arriving late
+      pRec.profile.nickname = '旧版回退昵称';
+      const rStale = await syncToLeaderboard(pRec, { apiBase, clientSyncAt: 1000 });
+      assert.equal(rStale.ok, false);
+      assert.equal(rStale.status, 409);
+
+      const boards = await fetchLeaderboardBoards({ apiBase, compact: true });
+      assert.equal(boards.ok, true);
+      assert.equal(boards.data.players[0].nickname, '新版昵称', 'stale sync must not overwrite newer profile');
+
+      // Legacy client without clientSyncAt remains backward-compatible
+      pRec.profile.nickname = '老版本兼容昵称';
+      const rLegacy = await syncToLeaderboard(pRec, { apiBase });
+      assert.equal(rLegacy.ok, true);
+    } finally {
+      await srv.stop();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

@@ -1208,10 +1208,10 @@ export function resolveExpedition(params) {
     });
   }
 
-  // 检查大号行囊与软绒毯被动触发（仅在真正扩容保留额外物资或实际减损时扣耐久）
+  // 检查大号行囊与软绒毯被动触发（若事件已消耗最后 1 点耐久，当趟仍享受其被动加成且不重复扣耐久）
   const baseLootSlots = 6 + (permBonuses.lootSlotBonus || 0);
-  const largePack = equipmentList.find((e) => e.itemId === 'large_pack' && e.durability > 0);
-  const softBlanket = equipmentList.find((e) => e.itemId === 'soft_blanket' && e.durability > 0);
+  const largePack = equipmentList.find((e) => e.itemId === 'large_pack' && (e.durability > 0 || (equipmentUsedCounts[e.uid] || 0) > 0));
+  const softBlanket = equipmentList.find((e) => e.itemId === 'soft_blanket' && (e.durability > 0 || (equipmentUsedCounts[e.uid] || 0) > 0));
   if (softBlanket && totalFatigue > 0) {
     const reducedFatigue = Math.round(totalFatigue * 0.70);
     if (reducedFatigue < totalFatigue) {

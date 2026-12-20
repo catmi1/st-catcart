@@ -250,6 +250,19 @@ function findNextDiscreteEventMs(state, curT, maxT) {
   let nextT = maxT;
   const dayBound = getNextDayBoundaryMs(curT);
   if (dayBound < nextT) nextT = dayBound;
+  if (state.commissions) {
+    let maxCommissionDeadline = 0;
+    for (const group of [state.commissions.basic, state.commissions.pro, state.commissions.weave]) {
+      for (const c of group || []) {
+        if (Number.isFinite(c?.deadlineMs) && c.deadlineMs > maxCommissionDeadline) {
+          maxCommissionDeadline = c.deadlineMs;
+        }
+      }
+    }
+    if (maxCommissionDeadline > curT && maxCommissionDeadline < nextT) {
+      nextT = maxCommissionDeadline;
+    }
+  }
   const effects = getManorFurnitureEffects(state, curT);
 
   // 72h 布品到期边界

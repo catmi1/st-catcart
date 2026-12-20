@@ -47,10 +47,12 @@ function extractDeltaReleaseSections(remoteManifest, localVersion) {
       .filter((entry) => entry.version && entry.notes.length > 0 && compareSemver(entry.version, localVersion) > 0)
       .sort((a, b) => compareSemver(b.version, a.version))
       .slice(0, 8);
-    return {
-      releaseSections: sections,
-      releaseNotes: sections.flatMap((sec) => sec.notes).slice(0, 16),
-    };
+    if (sections.length > 0) {
+      return {
+        releaseSections: sections,
+        releaseNotes: sections.flatMap((sec) => sec.notes).slice(0, 16),
+      };
+    }
   }
   const remoteVer = remoteManifest?.version ? String(remoteManifest.version).trim().replace(/^v/i, '') : '';
   if (remoteVer && compareSemver(remoteVer, localVersion) > 0) {
@@ -173,6 +175,8 @@ export function createUpdater({
       data?.version && (!requireNewerThan || compareSemver(data.version, requireNewerThan) > 0),
     );
 
+    let resolvedFromRealTimeSource = false;
+
     // Commit-SHA raw URLs are immutable and bypass GitHub branch-ref CDN cache.
     if (isValidCommitSha(remoteCommitHash)) {
       const shaData = await fetchManifestByCommitSha(remoteCommitHash);
@@ -189,16 +193,25 @@ export function createUpdater({
       try {
         const data = await fetchWithTimeout(url, options, 10000);
         recordBest(data);
-        if (isFreshEnough(data)) return data;
+        if (isFreshEnough(data)) {
+          // If git knows remote moved ahead and we fell back to a branch-ref CDN mirror
+          // (which can lag behind by 1+ release when local is 2+ versions behind),
+          // verify against the latest commit SHA before returning.
+          if (api || !requireNewerThan) {
+            resolvedFromRealTimeSource = true;
+            return data;
+          }
+          break;
+        }
       } catch (err) {
         if (disposed) throw err;
         lastErr = err?.message || 'network error';
       }
     }
 
-    // If git already knows remote moved ahead, resolve the latest commit SHA to
-    // bypass GitHub's 1~5 minute branch-ref CDN lag and read the true manifest.
-    if (requireNewerThan && !isFreshEnough(bestManifest) && !disposed) {
+    // If git already knows remote moved ahead and we did not get a real-time manifest,
+    // resolve the latest commit SHA to bypass GitHub's 1~5 minute branch-ref CDN lag.
+    if (requireNewerThan && !resolvedFromRealTimeSource && !disposed) {
       try {
         const commitInfo = await fetchWithTimeout(
           `${githubApiLatestCommitUrl}?t=${Date.now()}`,
@@ -209,7 +222,6 @@ export function createUpdater({
         if (isValidCommitSha(sha)) {
           const shaData = await fetchManifestByCommitSha(sha);
           recordBest(shaData);
-          if (isFreshEnough(shaData)) return shaData;
         }
       } catch (err) {
         if (disposed) throw err;

@@ -179,6 +179,7 @@ export const watersortGame = {
               gameId: 'watersort',
               won: true,
               level: Number(state.level) || 1,
+              clearedLevels: Number(state.clearedLevels) || Number(state.level) || 1,
               perfect: !state.usedUndo && !usedUndoThisLevel,
             });
           }

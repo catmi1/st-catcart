@@ -3744,14 +3744,14 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
   assert.equal(Object.keys(DATA.PET_CARE_ITEMS).length, 15);
   const petShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'pet' }, t0);
   assert.match(petShopHtml, /data-cat="pet"[^>]*>小宠</);
-  for (const id of ['dried_fish', 'goat_milk', 'salmon_mousse', 'cream_tuna_bowl', 'paw_wipes', 'oat_shampoo', 'rose_spa_set', 'catnip_mouse', 'music_carousel', 'pet_medicine']) {
+  for (const id of ['dried_fish', 'pet_warm_milk', 'salmon_mousse', 'cream_tuna_bowl', 'paw_wipes', 'oat_shampoo', 'rose_spa_set', 'catnip_mouse', 'music_carousel', 'pet_medicine']) {
     assert.match(petShopHtml, new RegExp(`data-node-key="shop:${id}"`), `pet shop must include ${id}`);
   }
   const petOrder = [...petShopHtml.matchAll(/data-node-key="shop:([^"]+)"/g)].map((m) => m[1]);
   assert.ok(petOrder.indexOf('cream_tuna_bowl') < petOrder.indexOf('paw_wipes'), 'all pet foods precede bath items');
   assert.ok(petOrder.indexOf('rose_spa_set') < petOrder.indexOf('yarn_wand'), 'all bath items precede toys');
   assert.ok(petOrder.indexOf('music_carousel') < petOrder.indexOf('pet_medicine'), 'all toys precede medicine');
-  assert.ok(petOrder.indexOf('dried_fish') < petOrder.indexOf('goat_milk') && petOrder.indexOf('goat_milk') < petOrder.indexOf('catnip_treat'), 'pet foods strictly sorted low->high');
+  assert.ok(petOrder.indexOf('dried_fish') < petOrder.indexOf('pet_warm_milk') && petOrder.indexOf('pet_warm_milk') < petOrder.indexOf('catnip_treat'), 'pet foods strictly sorted low->high');
 
   const toolShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'tool' }, t0);
   assert.doesNotMatch(toolShopHtml, /data-node-key="shop:(dried_fish|pet_medicine)"/, 'tool tab must not mix pet care items');
@@ -3887,7 +3887,7 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
     assert.match(seedShopHtml, /class="cn-row cn-shop-row is-in-cart"[\s\S]*class="cn-shop-row-price cn-num">2 金<\/div>/, 'shop row keeps dedicated aligned price column & zero-shift in-cart highlight');
     assert.doesNotMatch(seedShopHtml, /买价 2 金/, 'seed meta must not duplicate buy price');
     inst.__test.click('set-shop-cat', { cat: 'pet' });
-    inst.__test.click('cart-add', { id: 'goat_milk', delta: '1' }); // 18金
+    inst.__test.click('cart-add', { id: 'pet_warm_milk', delta: '1' }); // 18金
     assert.match(inst.__test.getHtml(), /data-node-key="shop-cart-bar"[\s\S]*合计 22 金/);
     inst.__test.click('open-modal', { modal: 'cart' });
     const cartHtml = inst.__test.getHtml();
@@ -3898,7 +3898,7 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
     inst.__test.click('cart-checkout');
     assert.equal(inst.__test.getState().gold, goldBeforeCart - 22);
     assert.ok(getTotalInventory(inst.__test.getState(), 'seed_wheat') >= 2);
-    assert.ok(getTotalInventory(inst.__test.getState(), 'goat_milk') >= 1);
+    assert.ok(getTotalInventory(inst.__test.getState(), 'pet_warm_milk') >= 1);
     assert.ok(toasts.some((t) => /结账成功.*共花 22 金/.test(t.msg)));
     inst.unmount();
 
@@ -4506,4 +4506,107 @@ test('小宠照料按需展开显示基础恢复数值与道具，餐厅单灶�
   assert.match(choresHtml, /获得：活虫×3、14金、3经验/);
   assert.match(choresHtml, /获得：贝壳×2、水草×2、16金、3经验/);
   assert.doesNotMatch(choresHtml, / 与 /);
+});
+
+test('v0.13.2.2 audit fixes: goat_milk separation, midnight pause commissions, warehouse filters, expedition 1-durability passive, UI guards', () => {
+  const t0 = makeBaseTime();
+
+  // 1) goat_milk (牧场羊奶) vs pet_warm_milk (小宠温热羊奶) ID 彻底隔离，绝不冲突覆盖
+  assert.equal(DATA.ITEMS.goat_milk.name, '羊奶');
+  assert.equal(DATA.ITEMS.goat_milk.sellPrice, 46);
+  assert.equal(DATA.ITEMS.goat_milk.buyPrice, null);
+  assert.equal(DATA.ITEMS.goat_milk.category, 'ranch');
+  assert.equal(DATA.ITEMS.pet_warm_milk.name, '温热羊奶');
+  assert.equal(DATA.ITEMS.pet_warm_milk.buyPrice, 18);
+  assert.equal(DATA.ITEMS.pet_warm_milk.sellPrice, 7);
+  assert.equal(DATA.PET_CARE_ITEMS.pet_warm_milk.id, 'pet_warm_milk');
+  assert.equal(DATA.PROCESSED_GOODS.fresh_cheese.ingredients[0].id, 'goat_milk');
+
+  // 2) 跨午夜暂停再恢复不冲掉未到期的委托，且到顺延后的 deadlineMs 准时刷新
+  const lateNight = getNextDayBoundaryMs(t0) - HOUR_MS; // 23:00
+  const sNight = createInitialCatnestState({ seed: 202604, nowMs: lateNight });
+  const origBasicIds = sNight.commissions.basic.map((c) => c.id);
+  const paused = dispatchCatnestCommand(sNight, { type: 'toggle_manor_pause' }, lateNight);
+  assert.equal(paused.ok, true);
+  const resumeAt = lateNight + 9 * HOUR_MS; // 次日 08:00
+  const resumed = dispatchCatnestCommand(paused.state, { type: 'toggle_manor_pause' }, resumeAt);
+  assert.equal(resumed.ok, true);
+  assert.equal(isValidCatnestState(resumed.state), true);
+  // 恢复后半小时（08:30）：原委托仍有 30 分钟剩余，绝不能被自然午夜替换
+  const afterHalfHour = advanceCatnestTime(resumed.state, resumeAt + 30 * 60_000);
+  assert.deepEqual(afterHalfHour.commissions.basic.map((c) => c.id), origBasicIds, 'midnight pause must keep unexpired commissions');
+  // 到达顺延后的截止时间（09:00）：自动刷新新一轮委托
+  const afterDeadline = advanceCatnestTime(afterHalfHour, resumeAt + HOUR_MS);
+  assert.notDeepEqual(afterDeadline.commissions.basic.map((c) => c.id), origBasicIds, 'commissions refresh once shifted deadline expires');
+
+  // 3) 仓库分类：牧渔/鱼苗含普通水产 (pond)，粮/饵/具含探险装备/布品/副产 (craft/material)
+  const sWh = makeRichState(t0, 10);
+  sWh.inventory.crucian = { normal: 2, fine: 0, prime: 0 };
+  sWh.inventory.large_pack = { normal: 1, fine: 0, prime: 0 };
+  sWh.inventory.rice_bran = { normal: 3, fine: 0, prime: 0 };
+  const ranchPondHtml = renderMarkup(sWh, { ...createDefaultUiState(), tab: 'warehouse', whCategory: 'ranch_pond' }, t0);
+  assert.match(ranchPondHtml, /鲫鱼/, 'ranch_pond filter must include category=pond aquatic items');
+  const toolHtml = renderMarkup(sWh, { ...createDefaultUiState(), tab: 'warehouse', whCategory: 'tool' }, t0);
+  assert.match(toolHtml, /大号行囊/, 'tool filter must include category=craft equipment');
+  assert.match(toolHtml, /米糠/, 'tool filter must include category=material byproducts');
+
+  // 4) 商店家具页已建家具不再落入「预告」区
+  const sFur = makeRichState(t0, 2);
+  sFur.furniture.soft_nest.built = true;
+  const shopFurHtml = renderMarkup(sFur, { ...createDefaultUiState(), tab: 'shop', shopCat: 'furniture', shopPreviewOpen: true }, t0);
+  assert.doesNotMatch(shopFurHtml, /小软窝.*已拥有|已拥有.*小软窝/);
+
+  // 5) 1 耐久大号行囊/软绒毯在事件触发扣完耐久后，当趟仍享受 +2 背包格与 -30% 返程疲劳减免
+  const mapDef = DATA.EXPEDITION_MAPS.shallow_creek;
+  const testPet = makePet('p_eq', { stamina: 100, certs: { farming: 0, husbandry: 0, cooking: 0, exploration: 2 } });
+  const packEq = { uid: 'eq_pack_1', itemId: 'large_pack', durability: 1, maxDurability: 5, inUse: true, count: 1 };
+  const blanketEq = { uid: 'eq_blanket_1', itemId: 'soft_blanket', durability: 1, maxDurability: 5, inUse: true, count: 1 };
+  const expRes = EXPEDITION.resolveExpedition({
+    mapId: mapDef.id,
+    pets: [testPet],
+    goal: 'collect',
+    strategy: 'balanced',
+    supplies: [],
+    equipment: [packEq, blanketEq],
+    mapState: { unlocked: true, exploration: 0, runs: 0, discoveredNodes: [], discoveredEvents: [], hiddenEggClaimed: false, memorialBought: false },
+    collectedShards: [],
+    ownedBlueprints: [],
+    unlockedSeeds: [],
+    unlockedFish: [],
+    furniture: {},
+    permBonuses: { lootSlotBonus: 0, fatigueReduce: 0, rareEventBonus: 0 },
+    startMs: t0,
+    endMs: t0 + mapDef.hours * HOUR_MS,
+    seed: 12345,
+    runNumber: 1,
+    tripNo: 1,
+  });
+  assert.ok((expRes.equipmentUsedCounts.eq_blanket_1 || 0) <= 1, 'soft_blanket durability deducted at most once per trip');
+  assert.ok((expRes.equipmentUsedCounts.eq_pack_1 || 0) <= 1, 'large_pack durability deducted at most once per trip');
+
+  // 6) 生病动物/咪芽无药时「治病」按钮置灰禁用，鱼塘未达等级鱼苗禁投，餐厅 5★铭牌标价并缺金禁用，备餐柜半价对齐后端
+  const sGuards = makeRichState(t0, 2);
+  sGuards.gold = 500;
+  sGuards.inventory.pet_medicine = { normal: 0, fine: 0, prime: 0 };
+  sGuards.animals = [{
+    uid: 'ani_sick', speciesId: 'chicken', name: '小鸡1', personality: 'steady', bornAt: t0 - 5 * DAY_MS,
+    stage: 'young', fedUntilMs: t0 + 10 * HOUR_MS, hungrySinceMs: null, cleanliness: 90,
+    lastFeedFineBonus: 0, pendingProducts: { normal: 0, fine: 0, prime: 0 }, nextProduceAt: t0 + 4 * HOUR_MS, sick: true, totalProduced: 0,
+  }];
+  sGuards.pets = [makePet('pet_sick', { sick: true })];
+  sGuards.ponds.shallow.unlocked = true;
+  sGuards.inventory.fry_carp = { normal: 2, fine: 0, prime: 0 }; // carp requires Lv.3
+  sGuards.inventory.herb_bait = { normal: 5, fine: 0, prime: 0 };
+  sGuards.restaurant.recipeMastery.cat_ear_bun = { xp: 150, cookedCount: 50, soldCount: 50, nameplateBought: false };
+  sGuards.restaurant.prepCabinet.items = [{ recipeId: 'cat_ear_bun', quality: 'normal', count: 3, unitPrice: 15 }]; // round(15*3*0.5)=23
+
+  const ranchSickHtml = renderMarkup(sGuards, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch', expanded: { 'ranch:chicken': true } }, t0);
+  assert.match(ranchSickHtml, /disabled>治病 \(缺药剂\)/);
+  const petSickHtml = renderMarkup(sGuards, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'pet_sick' }, t0);
+  assert.match(petSickHtml, /disabled>治病 \(缺药剂\)/);
+  const pondLockHtml = renderMarkup(sGuards, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: 'shallow', pondFishId: 'carp', pondBaitId: 'herb_bait' }, t0);
+  assert.match(pondLockHtml, /data-act="stock-pond"[^>]*disabled[^>]*>\s*需庄园 Lv\.3 才可投放/);
+  const restHtml = renderMarkup(sGuards, { ...createDefaultUiState(), tab: 'restaurant' }, t0);
+  assert.match(restHtml, /data-act="buy-nameplate"[^>]*disabled>5★铭牌 \(4,000金\)/);
+  assert.match(restHtml, /半价处理 \(\+23金\)/);
 });

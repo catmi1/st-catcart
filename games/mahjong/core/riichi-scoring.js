@@ -268,10 +268,11 @@ function detectCommonYaku(allTiles, pair, sets, ctx, menzen, wait = null) {
     }
   }
 
-  // Chanta / junchan.
+  // Chanta / junchan (must contain at least one sequence; all-triplet hands score honroutou instead).
   const pairTerminalHonor = isTerminalOrHonor(pair);
+  const hasSequence = sets.some((s) => s.kind === 'chi');
   const everySet = sets.every(setContainsTerminalOrHonor) && pairTerminalHonor;
-  if (everySet && sets.length > 0) {
+  if (everySet && sets.length > 0 && hasSequence) {
     if (honors > 0) {
       const def = YAKU_DEFS.chanta;
       out.push(yaku('chanta', menzen ? def.han : def.openHan));

@@ -2330,3 +2330,81 @@ test('#18/#19/#20: AI self-draw tracking, highlight sync/full-30 guard, and Sich
     env.restore();
   }
 });
+
+test('v0.13.2.2 audit fixes: guobiao south-wind save validity, riichi an-gang wait check, honroutou/chanta mutual exclusion, red5 river tracking, 4-kan limit', async () => {
+  const { isRiichiAnGangAllowed } = await import('../games/mahjong/core/riichi.js');
+
+  // 1) 国标半庄战南风圈 (windRound=1) 自摸胡牌：roundWind=1 计入圈风刻且存档校验通过
+  const gbState = createInitialMahjongState({
+    seed: 101,
+    presetId: 'guobiao',
+    matchProgress: createMatchProgress({ mode: 'hanchan', windRound: 1, handInWind: 0 }),
+  });
+  const gbRes = guobiaoPreset.scoring.scoreWin({
+    handTiles: tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 南 南 南 9B 9B'),
+    melds: [],
+    isSelfDraw: true,
+    winTile: tilesFromCodes('9B')[0],
+    seat: 0,
+    dealer: 0,
+    matchProgress: gbState.matchProgress,
+  });
+  assert.equal(gbRes.roundWind, 1, 'guobiao scoreWin must read matchProgress.windRound=1 when windRound omitted');
+  assert.ok(gbRes.patterns.some((f) => f.id === 'quanfengke'), 'South triplet scores 圈风刻 in South wind round');
+
+  // 2) 日麻立直后暗杠合法性：独立暗刻暗杠（听口不变）返回 true，破坏听牌归零返回 false，非刚摸牌返回 false
+  const validRiichiKan = {
+    drawnTile: tilesFromCodes('1W')[0],
+    hands: [tilesFromCodes('1W 1W 1W 1W 2T 3T 4T 5B 6B 7B 9W 9W 2B 3B'), [], [], []],
+    melds: [[], [], [], []],
+  };
+  assert.equal(isRiichiAnGangAllowed(validRiichiKan, 0, tilesFromCodes('1W')[0]), true, 'wait-preserving riichi an-gang must be allowed');
+  assert.equal(isRiichiAnGangAllowed({ ...validRiichiKan, drawnTile: tilesFromCodes('2B')[0] }, 0, tilesFromCodes('1W')[0]), false, 'cannot an-gang a tile other than drawnTile after riichi');
+  // 粘连型 1W×3+2W3W（原本双碰+两面听 1W/4W/8B），暗杠 1W 后失去 8B 听口必须被拒
+  const shapeChangedKan = {
+    drawnTile: tilesFromCodes('1W')[0],
+    hands: [tilesFromCodes('1W 1W 1W 1W 2T 3T 4T 5B 6B 7B 8B 8B 2W 3W'), [], [], []],
+    melds: [[], [], [], []],
+  };
+  assert.equal(isRiichiAnGangAllowed(shapeChangedKan, 0, tilesFromCodes('1W')[0]), false, 'wait-changing riichi an-gang must be rejected');
+  const brokenRiichiKan = {
+    drawnTile: tilesFromCodes('2W')[0],
+    hands: [tilesFromCodes('1W 2W 2W 2W 2W 3W 3W 4W 2T 3T 4T 5B 6B 7B'), [], [], []],
+    melds: [[], [], [], []],
+  };
+  assert.equal(isRiichiAnGangAllowed(brokenRiichiKan, 0, tilesFromCodes('2W')[0]), false, 'wait-destroying riichi an-gang must be rejected');
+
+  // 3) 日麻混老头不与混全带幺九叠加
+  const honroutouRes = scoreWin({
+    handTiles: tilesFromCodes('9W 9W 9W 1T 1T 1T 东 东 东 中 中'),
+    melds: [{ type: 'pong', tiles: tilesFromCodes('1W 1W 1W'), from: 1 }],
+    isSelfDraw: true,
+    winTile: tilesFromCodes('中')[0],
+    seat: 0,
+    dealer: 0,
+  });
+  assert.ok(honroutouRes.patterns.some((f) => f.id === 'honroutou'));
+  assert.equal(honroutouRes.patterns.some((f) => f.id === 'chanta'), false, 'honroutou must not stack with chanta');
+
+  // 4) 日麻岭上牌耗尽后（4杠已开）禁止第 5 杠
+  const s5 = createInitialMahjongState({ seed: 303, presetId: 'riichi' });
+  s5.phase = 'playing';
+  s5.currentTurn = 0;
+  s5.hands[0] = tilesFromCodes('1W 1W 1W 1W 2T 3T 4T 5B 6B 7B 8B 8B 2W 3W');
+  s5.drawnTile = tilesFromCodes('1W')[0];
+  s5.deadWall.rinshan = [];
+  const legal = getTurnLegalActions(s5);
+  assert.equal(legal.some((a) => a.type === 'AN_GANG'), false, 'no 5th kan when rinshan is exhausted');
+
+  // 5) 四川/日麻教程公式标题不再硬编码国标「8 番公式」
+  const { createModalsRenderer } = await import('../games/mahjong/ui/modals.js');
+  const makeGuideHtml = (preset) => createModalsRenderer({
+    getState: () => ({ presetId: preset.id, presetOptions: {}, settings: {} }),
+    getUi: () => ({ guideOpen: true, guideTab: 'tutorial' }),
+    getPreset: () => preset,
+    renderTile: () => '',
+  }).renderPatternGuideModal();
+  assert.doesNotMatch(makeGuideHtml(riichiPreset), /8 番公式/);
+  assert.doesNotMatch(makeGuideHtml(sichuanPreset), /8 番公式/);
+  assert.match(makeGuideHtml(guobiaoPreset), /8 番公式/);
+});

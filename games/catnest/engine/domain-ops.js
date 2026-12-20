@@ -409,7 +409,10 @@ export function harvestPondSlotInternal(state, poolId, slot, nowMs, claimKingMod
   if (slot.eventTriggered === 'pearl_shell') addInventory(state, 'pearl', 1, 'normal');
   if (slot.eventTriggered === 'pond_relic') addInventory(state, 'pond_relic', 1, 'normal');
   if (slot.eventTriggered === 'wild_fry') {
-    const commonPoolFish = Object.values(AQUATICS).filter((f) => f.pool === poolId && !f.rare);
+    const unlockedPoolFish = Object.values(AQUATICS).filter((f) => f.pool === poolId && !f.rare && (f.unlockLevel || 1) <= (state.level || 1));
+    const commonPoolFish = unlockedPoolFish.length > 0
+      ? unlockedPoolFish
+      : Object.values(AQUATICS).filter((f) => f.pool === poolId && !f.rare);
     const gift = rng.pick(commonPoolFish);
     if (gift) addInventory(state, `fry_${gift.id}`, 1, 'normal');
   }

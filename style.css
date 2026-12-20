@@ -358,6 +358,20 @@
   height: 100%;
 }
 
+.spa-shell[data-game="freecell"].spa-shell-update-open,
+.spa-shell[data-game="minesweeper"].spa-shell-update-open,
+.spa-shell[data-game="sudoku"].spa-shell-update-open,
+.spa-shell[data-game="watersort"].spa-shell-update-open,
+.spa-shell[data-game="snake"].spa-shell-update-open,
+.spa-shell[data-game="texasholdem"].spa-shell-update-open,
+.spa-shell[data-game="blackjack"].spa-shell-update-open {
+  height: 100%;
+}
+
+.spa-shell.spa-shell-update-open .spa-body {
+  overflow: hidden;
+}
+
 .spa-shell[data-game="texasholdem"]:has(.spa-th-guide-overlay),
 .spa-shell[data-game="texasholdem"]:has(.spa-th-mode-overlay),
 .spa-shell[data-game="blackjack"]:has(.spa-bj-modal-overlay),

@@ -1830,3 +1830,25 @@ test('win shows celebration dialog while loss stays on revealed minefield with o
     env.restore();
   }
 });
+
+test('v0.13.2.2 audit fix: flagging while ready keeps save valid and preserves bestTimes across reload', () => {
+  const initial = createInitialMinesweeperState({ seed: 77, difficulty: 'beginner' });
+  initial.bestTimes.beginner = 12;
+  initial.bestTimes.expert = 88;
+  const flagged = dispatchMinesweeperCommand(initial, { type: 'TOGGLE_FLAG', index: 5 }).state;
+  assert.equal(flagged.status, 'ready');
+  assert.equal(flagged.flagCount, 1);
+  assert.equal(isValidMinesweeperState(flagged), true, 'ready board with flags must pass save validation');
+
+  const env = createFakeDomEnv();
+  try {
+    const view = mountMinesweeper(env, flagged);
+    assert.deepEqual(view.toasts, [], 'mounting a ready-flagged save must not trigger corrupt-save warning');
+    assert.equal(view.instance.__test.getState().bestTimes.beginner, 12);
+    assert.equal(view.instance.__test.getState().bestTimes.expert, 88);
+    assert.equal(view.instance.__test.getState().flagCount, 1);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});

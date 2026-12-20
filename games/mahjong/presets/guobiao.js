@@ -743,7 +743,7 @@ export function scoreWin({
   winTile,
   seat = 0,
   dealer = 0,
-  windRound = 0,
+  windRound = null,
   matchProgress = null,
   flowers = [],
   visibleCounts = null,
@@ -766,7 +766,7 @@ export function scoreWin({
     hejuezhang = (visible[win] || 0) >= 3;
   }
 
-  const roundWind = Number.isFinite(Number(windRound))
+  const roundWind = windRound !== null && windRound !== undefined && Number.isFinite(Number(windRound))
     ? Number(windRound)
     : Number(matchProgress?.windRound) || 0;
   const resolvedSeatWind = Number.isInteger(seatWind)

@@ -52,8 +52,9 @@ export const warehouseActions = {
     ui.whSellQuality = ['normal', 'fine', 'prime'].find((q) => stack?.[q] > 0) || 'normal';
   },
   'apply-recommended-reserves'(tx) {
-    const { runCommand } = tx;
-    runCommand({ type: 'apply_recommended_reserves' });
+    const { ui, runCommand } = tx;
+    const res = runCommand({ type: 'apply_recommended_reserves' });
+    if (res?.ok) ui.reserveDraftByItem = {};
   },
   'set-wh-rule-mode'(tx, ds) {
     const { ui, runCommand } = tx;

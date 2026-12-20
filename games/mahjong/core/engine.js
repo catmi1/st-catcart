@@ -298,6 +298,7 @@ function scoringContextFor(state, seat, {
     winTile,
     seat,
     dealer: state.dealer,
+    windRound: state.matchProgress?.windRound || 0,
     matchProgress: state.matchProgress,
     flowers: state.flowers?.[seat] || [],
     visibleCounts: buildVisibleCounts(state, { excludeLastDiscard }),
@@ -570,8 +571,10 @@ function getRiichiTurnLegalActions(state, seat) {
     }
   }
 
-  // Concealed kan: only when the wait shape is unchanged for a riichi player.
-  if (drawn !== null && state.wall.length > 0 && supports('AN_GANG')) {
+  // Concealed kan: only when the wait shape is unchanged for a riichi player,
+  // and at least one rinshan replacement tile remains in the dead wall.
+  const hasRinshan = (state.deadWall?.rinshan?.length || 0) > 0;
+  if (drawn !== null && state.wall.length > 0 && hasRinshan && supports('AN_GANG')) {
     const seen = new Set();
     for (const tile of hand) {
       if (seen.has(tile) || countInHand(hand, tile) !== 4) continue;
@@ -582,8 +585,8 @@ function getRiichiTurnLegalActions(state, seat) {
   }
 
   // Add-gang is forbidden after riichi; it also cannot be done by an open hand
-  // that has no pong (there is simply no action).
-  if (!state.riichiSeats?.[seat] && drawn !== null && state.wall.length > 0 && supports('BU_GANG')) {
+  // that has no pong (there is simply no action) or when all 4 rinshan tiles are gone.
+  if (!state.riichiSeats?.[seat] && drawn !== null && state.wall.length > 0 && hasRinshan && supports('BU_GANG')) {
     const seen = new Set();
     for (const meld of melds) {
       if (meld.type !== 'pong') continue;
@@ -721,7 +724,8 @@ function computeDiscardReactionOptions(state, discarder, tile) {
     const sameCount = countInHand(hand, tile);
     // Wall empty forbids chi/pong/ming_gang (RULES.md §2). A riichi player may
     // never chi/pong/ming-gang.
-    const canMingGang = allowMingGang && wallHasTiles && sameCount === 3 && !riichiSeat;
+    const hasRinshan = !riichiMode || (state.deadWall?.rinshan?.length || 0) > 0;
+    const canMingGang = allowMingGang && wallHasTiles && hasRinshan && sameCount === 3 && !riichiSeat;
     const canPong = allowPong && wallHasTiles && sameCount >= 2 && !riichiSeat;
     const chiCombos = allowChi && wallHasTiles && s === next && !riichiSeat ? getChiCombos(hand, tile) : [];
     const canChi = chiCombos.length > 0;
@@ -1232,6 +1236,7 @@ function settleSichuanSelfDrawWin(state, winnerSeat, events) {
     winTile,
     seat: winnerSeat,
     dealer: state.dealer,
+    windRound: state.matchProgress?.windRound || 0,
     matchProgress: state.matchProgress,
     flowers: state.flowers?.[winnerSeat] || [],
     visibleCounts: buildVisibleCounts(state),
@@ -1328,6 +1333,7 @@ function settleSichuanDiscardOrRobWin(state, loserSeat, tile, winnerSeats, { isR
       winTile: tile,
       seat: wSeat,
       dealer: state.dealer,
+      windRound: state.matchProgress?.windRound || 0,
       matchProgress: state.matchProgress,
       flowers: state.flowers?.[wSeat] || [],
       visibleCounts,
@@ -1711,6 +1717,7 @@ function settleSelfDrawWin(state, winnerSeat, events) {
     winTile,
     seat: winnerSeat,
     dealer: state.dealer,
+    windRound: state.matchProgress?.windRound || 0,
     matchProgress: state.matchProgress,
     flowers: state.flowers[winnerSeat],
     visibleCounts: buildVisibleCounts(state),
@@ -1814,6 +1821,7 @@ function settleDiscardOrRobWin(state, loserSeat, tile, winnerSeats, { isRobGang 
       winTile: tile,
       seat: wSeat,
       dealer: state.dealer,
+      windRound: state.matchProgress?.windRound || 0,
       matchProgress: state.matchProgress,
       flowers: state.flowers[wSeat],
       visibleCounts,
@@ -2014,7 +2022,9 @@ function finalizeReactionWindow(state, events) {
     state.hands[mingGangSeat] = removeTilesOnce(state.hands[mingGangSeat], [rx.tile, rx.tile, rx.tile]);
     if (isRiichi(state)) {
       for (let i = 0; i < 3; i += 1) riichiCore.moveRed(state.redFives.hands[mingGangSeat], state.redFives.melds[mingGangSeat], rx.tile);
-      riichiCore.moveRed(state.redFives.rivers[rx.sourceSeat], state.redFives.melds[mingGangSeat], rx.tile);
+      if (claimed.red !== false) {
+        riichiCore.moveRed(state.redFives.rivers[rx.sourceSeat], state.redFives.melds[mingGangSeat], rx.tile);
+      }
       state.tempFuriten[mingGangSeat] = false;
       noteRiichiCall(state);
     }
@@ -2038,7 +2048,9 @@ function finalizeReactionWindow(state, events) {
     state.hands[pongSeat] = removeTilesOnce(state.hands[pongSeat], [rx.tile, rx.tile]);
     if (isRiichi(state)) {
       for (let i = 0; i < 2; i += 1) riichiCore.moveRed(state.redFives.hands[pongSeat], state.redFives.melds[pongSeat], rx.tile);
-      riichiCore.moveRed(state.redFives.rivers[rx.sourceSeat], state.redFives.melds[pongSeat], rx.tile);
+      if (claimed.red !== false) {
+        riichiCore.moveRed(state.redFives.rivers[rx.sourceSeat], state.redFives.melds[pongSeat], rx.tile);
+      }
       state.tempFuriten[pongSeat] = false;
       noteRiichiCall(state);
     }
@@ -2065,7 +2077,9 @@ function finalizeReactionWindow(state, events) {
     state.hands[chiSeat] = removeTilesOnce(state.hands[chiSeat], combo);
     if (isRiichi(state)) {
       for (const t of combo) riichiCore.moveRed(state.redFives.hands[chiSeat], state.redFives.melds[chiSeat], t);
-      riichiCore.moveRed(state.redFives.rivers[rx.sourceSeat], state.redFives.melds[chiSeat], rx.tile);
+      if (claimed.red !== false) {
+        riichiCore.moveRed(state.redFives.rivers[rx.sourceSeat], state.redFives.melds[chiSeat], rx.tile);
+      }
       state.tempFuriten[chiSeat] = false;
       noteRiichiCall(state);
     }
@@ -2094,8 +2108,18 @@ function riichiRedCountForWin(state, seat, { isSelfDraw = false, sourceSeat = nu
   if (!isSelfDraw) {
     if (isRobGang) {
       if ((red.archived?.[tile] || 0) > 0) count += 1;
-    } else if ((red.rivers?.[sourceSeat]?.[tile] || 0) > 0) {
-      count += 1;
+    } else {
+      const lastDiscard = state.discards?.[state.discards.length - 1];
+      const hasExplicitFlag =
+        lastDiscard &&
+        lastDiscard.seat === sourceSeat &&
+        lastDiscard.tile === tile &&
+        typeof lastDiscard.red === 'boolean';
+      if (hasExplicitFlag) {
+        if (lastDiscard.red) count += 1;
+      } else if ((red.rivers?.[sourceSeat]?.[tile] || 0) > 0) {
+        count += 1;
+      }
     }
   }
   return Math.max(0, Math.min(3, count));
@@ -2168,15 +2192,19 @@ function performDiscard(state, seat, tile, options, events) {
   const doubleRiichi = riichiMode && options.riichi ? riichiCore.isDoubleRiichiState(state, seat) : false;
   state.hands[seat] = removeTilesOnce(state.hands[seat], [tile]);
   state.discardSeq += 1;
-  state.discards.push({ seat, tile, seq: state.discardSeq });
   if (riichiMode) {
     state.discardHistoryBySeat[seat].push(tile);
-    if (options.red !== false) riichiCore.moveRed(state.redFives.hands[seat], state.redFives.rivers[seat], tile);
+    const discardedRed = options.red !== false
+      ? riichiCore.moveRed(state.redFives.hands[seat], state.redFives.rivers[seat], tile)
+      : false;
+    state.discards.push({ seat, tile, seq: state.discardSeq, red: discardedRed });
     if (options.riichi) {
       state.pendingRiichi = { seat, tile, double: doubleRiichi };
     } else if (state.riichiSeats[seat]) {
       state.ippatsuEligible[seat] = false;
     }
+  } else {
+    state.discards.push({ seat, tile, seq: state.discardSeq });
   }
   clearDrawnTile(state);
   state.lastDiscardWasAfterGang = wasAfterGang;
@@ -3179,7 +3207,8 @@ function validateRoundState(raw) {
       !isValidTileForPreset(preset, d.tile) ||
       !Number.isInteger(d.seq) ||
       d.seq <= prevSeq ||
-      d.seq > raw.discardSeq
+      d.seq > raw.discardSeq ||
+      (d.red !== undefined && typeof d.red !== 'boolean')
     ) {
       return false;
     }

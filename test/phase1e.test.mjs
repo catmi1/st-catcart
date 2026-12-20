@@ -3382,10 +3382,10 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.13.2.1');
-  assert.equal(pkg.version, '0.13.2.1');
-  assert.match(shellSrc, /APP_VERSION = '0\.13\.2\.1'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.2\.1'/);
+  assert.equal(manifest.version, '0.13.2.2');
+  assert.equal(pkg.version, '0.13.2.2');
+  assert.match(shellSrc, /APP_VERSION = '0\.13\.2\.2'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.2\.2'/);
   assert.ok(Array.isArray(manifest.release_notes) && manifest.release_notes.length > 0, 'manifest includes release_notes');
   assert.ok(Array.isArray(manifest.changelog) && manifest.changelog[0]?.version === manifest.version, 'manifest changelog starts with current version');
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
@@ -4049,6 +4049,98 @@ test('v0.12.0.12 zero-shift in-header ST reply notice: 350ms guard, later->mini 
     }
     if (origNavDesc && !globalThis.navigator) Object.defineProperty(globalThis, 'navigator', origNavDesc);
     globalThis.window.SillyTavern = origST;
+    env.restore();
+  }
+});
+
+test('v0.13.2.2 audit fixes: update modal pauses playtime, uses isolated class, resolves true latest SHA when 2+ versions behind, multi-slot crash backup', async () => {
+  // 1) Multi-slot crash backup preserves catnest backup after another cartridge crashes
+  const mem = createMemoryStorage();
+  const mgr = createStorageManager({ backend: mem, debounceMs: 0 });
+  mgr.setGameData('catnest', { gold: 999 }, { immediate: true });
+  assert.equal(mgr.backupCrashSnapshot('catnest:unsupported_version'), true);
+  mgr.setGameData('2048', { score: 128 }, { immediate: true });
+  assert.equal(mgr.backupCrashSnapshot('game:2048:boom'), true);
+  const backupObj = JSON.parse(mem.getItem('st_catcart_crash_backup_v1'));
+  assert.ok(backupObj.bySlot.catnest, 'catnest backup slot must survive another game crash backup');
+  assert.equal(backupObj.bySlot.catnest.root.games.catnest.gold, 999);
+  assert.ok(backupObj.bySlot.game, 'latest game crash backup slot must also be saved');
+
+  // 2) Update modal pauses playtime ticker, uses .spa-shell-update-open (not .spa-shell-modal-open),
+  //    and fetches latest commit SHA when local is 2+ versions behind and CDN lags by 1 release.
+  const env = createFakeShellDom();
+  let cleanup = null;
+  try {
+    const fakeSha = '1122334455667788990011223344556677889900';
+    const fetchImpl = async (url) => {
+      const u = String(url);
+      if (u === '/api/extensions/discover') return { ok: true, async json() { return []; } };
+      if (u === '/api/extensions/version') return { ok: true, async json() { return { isUpToDate: false }; } };
+      if (u.includes('contents/manifest.json')) return { ok: false, status: 403, async text() { return ''; } };
+      if (u.includes('/commits/beta')) return { ok: true, async json() { return { sha: fakeSha }; } };
+      if (u.includes(`/${fakeSha}/manifest.json`)) {
+        return {
+          ok: true,
+          async json() {
+            return {
+              version: '0.13.2.2',
+              changelog: [
+                { version: '0.13.2.2', notes: ['最新修复'] },
+                { version: '0.13.2.1', notes: ['上一版'] },
+              ],
+            };
+          },
+        };
+      }
+      if (u.includes('manifest.json')) {
+        // Branch CDN mirror lags behind at 0.13.2.1 (newer than local 0.13.2.0, but not latest!)
+        return {
+          ok: true,
+          async json() {
+            return {
+              version: '0.13.2.1',
+              changelog: [{ version: '0.13.2.1', notes: ['上一版'] }],
+            };
+          },
+        };
+      }
+      return { ok: false, status: 404, async text() { return ''; } };
+    };
+    const dummyCatalog = [{
+      id: 'blackjack',
+      name: '21点',
+      status: 'ready',
+      module: {
+        validateState: () => true,
+        mount() { return { unmount() {} }; },
+      },
+    }];
+    cleanup = mountShell({
+      createScheduler, createStorageManager, createSoundEngine,
+      GAME_CATALOG: dummyCatalog, getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
+      folderName: 'st-catcart', localVersion: '0.13.2.0', updateChannel: 'beta',
+      autoCheckUpdate: false, fetchImpl, storageBackend: createMemoryStorage(),
+    });
+    cleanup.__test.openArcade();
+    cleanup.__test.launchGame('blackjack');
+    assert.equal(cleanup.__test.isPlaytimeTickerRunning(), true);
+    const rootEl = document.getElementById('spa-root');
+    const shellEl = rootEl?.querySelector?.('.spa-shell');
+    assert.ok(shellEl, 'shell element must exist');
+    shellEl.classList.add('spa-shell-modal-open');
+
+    const res = await cleanup.__test.checkExtensionUpdate({ silent: false });
+    assert.equal(res.latestRemoteVersion, '0.13.2.2', 'must resolve true latest version via commit SHA even when CDN is newer than local');
+    assert.equal(cleanup.__test.isUpdateModalOpen(), true);
+    assert.equal(cleanup.__test.isPlaytimeTickerRunning(), false, 'update modal must stop playtime ticker');
+    assert.equal(shellEl?.classList?.contains?.('spa-shell-update-open'), true);
+
+    cleanup.__test.closeUpdateModal();
+    assert.equal(shellEl?.classList?.contains?.('spa-shell-update-open'), false);
+    assert.equal(shellEl?.classList?.contains?.('spa-shell-modal-open'), true, 'closing update modal must not strip cartridge modal class');
+    assert.equal(cleanup.__test.isPlaytimeTickerRunning(), true);
+  } finally {
+    cleanup?.();
     env.restore();
   }
 });

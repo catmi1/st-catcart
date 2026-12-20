@@ -1213,6 +1213,8 @@ export function createTableRenderer(bridge) {
         if (preset.canWin(trial, meldList, { ...base, isSelfDraw: true })) return true;
         return preset.canWin(trial, meldList, { ...base, isSelfDraw: false });
       };
+    } else if (preset?.id === 'riichi' && typeof preset?.canWinShape === 'function') {
+      tenpaiOptions.winFilter = (trial, meldList) => preset.canWinShape(trial, meldList);
     }
     if (hintsEnabled && !sichuanWonOut && state.phase !== 'round_over') {
       if (isMyTurn) {

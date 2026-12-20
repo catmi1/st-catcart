@@ -88,8 +88,10 @@ export const game2048 = {
     let gesture = null;
     let runSeq = 0;
     const reportedWinKeys = new Set();
-    const currentWinKey = () => `${state.seed}:${runSeq}`;
+    const reportedGameOverKeys = new Set();
+    const currentWinKey = () => `${runSeq}`;
     if (state.won) reportedWinKeys.add(currentWinKey());
+    if (state.status === 'over') reportedGameOverKeys.add(currentWinKey());
 
     const root = document.createElement('div');
     root.className = 'spa-2048';
@@ -181,17 +183,22 @@ export const game2048 = {
           }
           break;
         }
-        case 'GAME_OVER':
+        case 'GAME_OVER': {
           playSound('g2048_lose');
-          ctx.onGameEvent?.({
-            type: 'game_result',
-            gameId: '2048',
-            won: false,
-            score: Number(state.score) || 0,
-            maxTile: Number(state.maxTile) || 0,
-            bestLabel: Number(state.maxTile) >= 64 ? `最大块 ${Number(state.maxTile)}` : '',
-          });
+          const overKey = currentWinKey();
+          if (!reportedGameOverKeys.has(overKey)) {
+            reportedGameOverKeys.add(overKey);
+            ctx.onGameEvent?.({
+              type: 'game_result',
+              gameId: '2048',
+              won: false,
+              score: Number(state.score) || 0,
+              maxTile: Number(state.maxTile) || 0,
+              bestLabel: Number(state.maxTile) >= 64 ? `最大块 ${Number(state.maxTile)}` : '',
+            });
+          }
           break;
+        }
         case 'UNDONE':
           spawnedIndex = null;
           mergedIndices = [];
@@ -262,6 +269,7 @@ export const game2048 = {
 
     /* ---------------------------------------------------------- clicks */
     function onClick(ev) {
+      if (disposed || paused) return;
       const target = ev?.target;
       const btn =
         target?.closest?.('button[data-act]') ||
@@ -314,6 +322,7 @@ export const game2048 = {
     }
 
     function onPointerDown(ev) {
+      if (disposed || paused) return;
       if (ev?.pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
       if (!targetStartsBoardGesture(ev?.target)) return;
       beginGesture(pointFromEvent(ev).x, pointFromEvent(ev).y);
@@ -341,6 +350,7 @@ export const game2048 = {
     }
 
     function onTouchStart(ev) {
+      if (disposed || paused) return;
       if (!targetStartsBoardGesture(ev?.target)) return;
       const point = pointFromEvent(ev, ev?.touches);
       beginGesture(point.x, point.y);

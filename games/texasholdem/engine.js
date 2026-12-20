@@ -1287,22 +1287,25 @@ function detectPostflopDraws(allCards) {
       if (rankSet.has(r)) hits += 1;
     }
     if (hits === 4) {
-      // Check if both ends are open (e.g., 4 cards consecutive inside 2..13)
+      // Check if both ends are open (4 consecutive ranks in 2..13, including 10-J-Q-K).
       const missingLeft = !rankSet.has(low);
       const missingRight = !rankSet.has(low + 4);
       if (missingLeft || missingRight) {
-        if (low > 1 && low < 10 && (missingLeft || missingRight)) {
-          // 4 consecutive ranks: e.g. 5-6-7-8
-          if (
+        const isOpenEndedRun =
+          (low >= 2 &&
+            low <= 10 &&
             rankSet.has(low) &&
             rankSet.has(low + 1) &&
             rankSet.has(low + 2) &&
-            rankSet.has(low + 3)
-          ) {
-            oesd = true;
-          } else {
-            gutshot = true;
-          }
+            rankSet.has(low + 3)) ||
+          (low + 1 >= 2 &&
+            low + 1 <= 10 &&
+            rankSet.has(low + 1) &&
+            rankSet.has(low + 2) &&
+            rankSet.has(low + 3) &&
+            rankSet.has(low + 4));
+        if (isOpenEndedRun) {
+          oesd = true;
         } else {
           gutshot = true;
         }
@@ -1420,7 +1423,12 @@ export function getBeginnerAdvice(state) {
   const allCards = [...seat0.holeCards, ...state.communityCards];
   const best = evaluateBestHand(allCards);
   const canStillDraw = state.phase === 'flop' || state.phase === 'turn';
-  const draws = canStillDraw ? detectPostflopDraws(allCards) : { flushDraw: false, oesd: false, gutshot: false };
+  const rawDraws = canStillDraw ? detectPostflopDraws(allCards) : { flushDraw: false, oesd: false, gutshot: false };
+  const draws = {
+    flushDraw: best.category < 5 && rawDraws.flushDraw,
+    oesd: best.category < 4 && rawDraws.oesd,
+    gutshot: best.category < 4 && rawDraws.gutshot,
+  };
 
   const drawParts = [];
   if (draws.flushDraw) drawParts.push('听同花');

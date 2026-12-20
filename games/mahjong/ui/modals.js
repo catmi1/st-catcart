@@ -223,9 +223,18 @@ export function createModalsRenderer(bridge) {
 
     const tutorialFormulasHtml = (formulas) => {
       if (!Array.isArray(formulas) || formulas.length === 0) return '';
+      const formulasTitle = tutorial?.formulasTitle || (
+        isGuobiao
+          ? `${formulas.length} 套最无脑的 8 番公式`
+          : isSichuan
+            ? `${formulas.length} 套川麻常用高番套路`
+            : isRiichi
+              ? `${formulas.length} 套日麻新手速成役种`
+              : `${formulas.length} 套实用胡牌套路`
+      );
       return `
         <section class="spa-mj-guide-box" data-role="tutorial-formulas">
-          <div class="spa-mj-guide-sec-title">${formulas.length} 套最无脑的 8 番公式</div>
+          <div class="spa-mj-guide-sec-title">${escapeHtml(formulasTitle)}</div>
           <div class="spa-mj-tutorial-formulas">
             ${formulas.map((f, idx) => `
               <article class="spa-mj-tutorial-formula" data-tutorial-formula="${idx + 1}">

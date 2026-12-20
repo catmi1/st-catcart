@@ -22,13 +22,27 @@ export function completeProduction(state, nextT, effects, briefCtx) {
   const dayKeyAtT = getDayKey(nextT);
   if (state.restaurant.dailyTrend?.dayKey !== dayKeyAtT) {
     state.restaurant.dailyTrend = generateDailyTrend(state, nextT);
-    state.commissions = generateDailyCommissions(state, nextT);
     state.restaurant.salesHistory.todayKey = dayKeyAtT;
     state.restaurant.salesHistory.todayRevenue = 0;
     state.restaurant.salesHistory.todayCost = 0;
     state.restaurant.salesHistory.todayCostCents = 0;
     state.restaurant.salesHistory.todayProfit = 0;
     state.restaurant.salesHistory.todaySold = 0;
+  }
+  let maxCommissionDeadline = 0;
+  if (state.commissions) {
+    for (const group of [state.commissions.basic, state.commissions.pro, state.commissions.weave]) {
+      for (const c of group || []) {
+        if (Number.isFinite(c?.deadlineMs) && c.deadlineMs > maxCommissionDeadline) {
+          maxCommissionDeadline = c.deadlineMs;
+        }
+      }
+    }
+  }
+  const commissionsExpired = !state.commissions
+    || (maxCommissionDeadline > 0 ? nextT >= maxCommissionDeadline : state.commissions.dayKey !== dayKeyAtT);
+  if (commissionsExpired) {
+    state.commissions = generateDailyCommissions(state, nextT);
   }
 
   // 孵化咪芽蛋

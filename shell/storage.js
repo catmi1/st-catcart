@@ -444,11 +444,44 @@ export function createStorageManager({
   }
 
   function backupCrashSnapshot(reason = 'error') {
-    return safeWriteBackup({
+    const reasonText = String(reason || 'error');
+    const slotKey = reasonText.split(':')[0] || 'default';
+    const snapshotEntry = {
       backedUpAt: now(),
-      reason: String(reason),
+      reason: reasonText,
       root: JSON.parse(JSON.stringify(root)),
-    });
+    };
+    let bySlot = {};
+    try {
+      const prevRaw = getBackend().getItem(BACKUP_STORAGE_KEY);
+      if (prevRaw) {
+        const prevParsed = JSON.parse(prevRaw);
+        if (prevParsed && typeof prevParsed === 'object' && !Array.isArray(prevParsed)) {
+          if (prevParsed.bySlot && typeof prevParsed.bySlot === 'object' && !Array.isArray(prevParsed.bySlot)) {
+            bySlot = { ...prevParsed.bySlot };
+          } else if (prevParsed.reason && prevParsed.root) {
+            const prevKey = String(prevParsed.reason).split(':')[0] || 'default';
+            bySlot[prevKey] = {
+              backedUpAt: prevParsed.backedUpAt || 0,
+              reason: String(prevParsed.reason),
+              root: prevParsed.root,
+            };
+          }
+        }
+      }
+    } catch (_) {
+      bySlot = {};
+    }
+    bySlot[slotKey] = snapshotEntry;
+    const entries = Object.entries(bySlot)
+      .sort((a, b) => (Number(b[1]?.backedUpAt) || 0) - (Number(a[1]?.backedUpAt) || 0))
+      .slice(0, 4);
+    const trimmedBySlot = Object.fromEntries(entries);
+    if (safeWriteBackup({ ...snapshotEntry, bySlot: trimmedBySlot })) {
+      return true;
+    }
+    // Quota fallback: write only the latest single snapshot if multi-slot backup exceeds quota
+    return safeWriteBackup(snapshotEntry);
   }
 
   function exportJson() {

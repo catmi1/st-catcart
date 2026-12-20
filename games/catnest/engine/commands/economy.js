@@ -4,7 +4,7 @@ const {
   ITEMS, getItemSellUnitPrice,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, formatClockTime, addInventory, consumeInventory, generateRerollBasicCommission,
+  HOUR_MS, getDayKey, formatClockTime, addInventory, consumeInventory, generateRerollBasicCommission,
   isEmergencySeedEligible,
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { clampReserveInput } = await import(new URL(`../validate.js${query}`, import.meta.url).href);
@@ -398,6 +398,13 @@ export const economyCommands = {
         for (const group of [state.commissions.basic, state.commissions.pro, state.commissions.weave]) {
           for (const c of group || []) shiftTs(c, 'deadlineMs');
         }
+      }
+      const resumeDayKey = getDayKey(resumeMs);
+      if (state.restaurant?.dailyTrend) {
+        state.restaurant.dailyTrend.dayKey = resumeDayKey;
+      }
+      if (state.restaurant?.salesHistory) {
+        state.restaurant.salesHistory.todayKey = resumeDayKey;
       }
     }
     delete state.pausedAtMs;

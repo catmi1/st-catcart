@@ -119,14 +119,20 @@ async function mountVersion(bust) {
 
   const { GAME_CATALOG, degradedGames = [], getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.13.2.1';
-  let manifestChannel = 'main';
+  let manifestVersion = appMod.APP_VERSION || '0.13.2.2';
+  const inferredChannel =
+    appMod.APP_CHANNEL === 'beta' || appMod.APP_CHANNEL === 'main'
+      ? appMod.APP_CHANNEL
+      : (String(manifestVersion).split('.').length >= 4 ? 'beta' : 'main');
+  let manifestChannel = lastGoodMount?.mountArgs?.updateChannel || inferredChannel;
   try {
     const resp = await fetch(new URL(`./manifest.json${suffix}`, baseUrl).href, { cache: 'no-store' });
     if (resp.ok) {
       const m = await resp.json();
       if (m?.version) manifestVersion = String(m.version);
-      if (m?.channel === 'beta') manifestChannel = 'beta';
+      if (m?.channel === 'beta' || m?.channel === 'main') {
+        manifestChannel = m.channel;
+      }
     }
   } catch (_) {}
 

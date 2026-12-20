@@ -46,9 +46,9 @@ export function renderWarehousePage(state, uiState) {
 
   const filtered = allEntries.filter(({ id, item, total }) => {
     if (cat === 'crop' && item.category !== 'crop' && item.category !== 'seed' && !(item.category === 'rare' && (CROPS[id] || id.startsWith('seed_')))) return false;
-    if (cat === 'ranch_pond' && item.category !== 'ranch' && item.category !== 'aquatic' && item.category !== 'fry' && !(item.category === 'rare' && (AQUATICS[id] || id.startsWith('fry_')))) return false;
+    if (cat === 'ranch_pond' && item.category !== 'ranch' && item.category !== 'pond' && item.category !== 'fry' && !(item.category === 'rare' && (AQUATICS[id] || id.startsWith('fry_')))) return false;
     if (cat === 'processed' && item.category !== 'processed') return false;
-    if (cat === 'tool' && !['feed', 'bait', 'tool', 'supply', 'equipment', 'cloth'].includes(item.category)) return false;
+    if (cat === 'tool' && !['feed', 'bait', 'tool', 'supply', 'equipment', 'cloth', 'craft', 'material'].includes(item.category)) return false;
     if (cat === 'rare' && !item.rare) return false;
 
     const rule = state.inventoryRules?.[id] || { mode: 'normal', keepAmount: 0 };
@@ -505,6 +505,7 @@ export function getShopCatalogEntries(state, cat) {
     const tierLabels = { 1: '1 档 · 金币直购', 2: '2 档 · 进阶建造', 3: '3 档 · 高级建造', 4: '4 档 · 典藏建造' };
     for (const f of Object.values(FURNITURE)) {
       const built = Boolean(state.furniture?.[f.id]?.built);
+      if (built) continue;
       const matGold = f.ingredients.reduce((s, i) => s + (ITEMS[i.id]?.sellPrice || 20) * i.qty * 2, 0);
       const directPrice = f.tier === 1 ? f.cost + matGold : f.cost;
       pushByLevel({
@@ -516,9 +517,9 @@ export function getShopCatalogEntries(state, cat) {
         price: directPrice,
         unlockLevel: f.unlockLevel,
         meta: `Lv.${f.unlockLevel} · ${f.desc}${f.tier > 1 ? ' (材料建造)' : ''}`,
-        stock: built ? 1 : 0,
-        unlocked: lv >= f.unlockLevel && !built,
-        lockReason: built ? '已拥有' : `需 Lv.${f.unlockLevel}`,
+        stock: 0,
+        unlocked: lv >= f.unlockLevel,
+        lockReason: `需 Lv.${f.unlockLevel}`,
         kind: f.tier === 1 ? 'furniture_direct' : 'furniture_info',
       });
     }
