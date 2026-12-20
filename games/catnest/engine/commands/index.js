@@ -26,7 +26,8 @@ export function dispatchCatnestCommand(inputState, command, nowMs = Date.now()) 
     : null;
   const prePetsLen = command.type === 'hatch_egg' ? (inputState.pets || []).length : 0;
 
-  const state = advanceCatnestTime(inputState, nowMs);
+  const rawNowMs = Number.isFinite(Number(nowMs)) ? Math.floor(Number(nowMs)) : Date.now();
+  const state = advanceCatnestTime(inputState, rawNowMs);
   const t = state.lastSettledAt;
   const fail = (reason) => ({ state, ok: false, reason });
   const succeed = (message, extra = {}) => {
@@ -36,7 +37,11 @@ export function dispatchCatnestCommand(inputState, command, nowMs = Date.now()) 
     return { state, ok: true, message, ...extra };
   };
 
+  if (state.pausedAtMs && command.type !== 'toggle_manor_pause' && command.type !== 'dismiss_brief') {
+    return fail('庄园已全量暂停，请先点击「恢复运行」再操作');
+  }
+
   const handler = commands.get(command.type);
   if (!handler) return fail(`未实现的指令: ${command.type}`);
-  return handler({ state, command, t, fail, succeed, preEggIds, prePetsLen });
+  return handler({ state, command, t, rawNowMs, fail, succeed, preEggIds, prePetsLen });
 }

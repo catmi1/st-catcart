@@ -1135,6 +1135,8 @@ test('8.1 DOM mount, 7 tabs, 4 modals, landscape toggle, warehouse usages, batch
     // 正常挂载与交互验证（使用与宿主当前钟表对齐的时间戳，避免挂载瞬间跨半年离线）
     const t0 = Date.now();
     const rich = makeRichState(t0, 12);
+    rich.furniture.tool_cabinet.built = true;
+    rich.furniture.paw_basin.built = true;
     rich.plots[0].status = 'mature';
     rich.plots[0].cropId = 'wheat';
     rich.plots[0].batchHours = 1;
@@ -2117,6 +2119,9 @@ test('12.2 P1-22/P1-23 & P2 all UI/engine fixes, CSS media queries & 90-day oper
 
   // 真实多日闭环经营模拟（零免费白送：真实花钱买种/买料/养殖/烹售/打工，验算净收支与消耗）
   let sSim = makeRichState(tEng, 20);
+  sSim.furniture.round_mat.built = true;
+  sSim.furniture.paw_basin.built = true;
+  sSim.furniture.tool_cabinet.built = true;
   const startSimGold = 5000;
   sSim.gold = startSimGold;
   sSim.plots = Array.from({ length: 6 }, (_, id) => ({ ...sSim.plots[0], id }));
@@ -2904,7 +2909,7 @@ test('14.1 UI redesign: 5-step onboarding guide, empty ranch direct-buy, collaps
     inst.unmount();
     saved.inventory.cabbage = { normal: 4, fine: 0, prime: 0 };
     saved.commissions.basic[0] = {
-      id: 'com_guide_5', kind: 'basic', itemId: 'cabbage', qty: 1,
+      id: 'com_guide_5', kind: 'basic', difficulty: 'easy', itemId: 'cabbage', qty: 1,
       rewardGold: 20, rewardXp: 10, deadlineMs: t0 + DAY_MS, completed: false,
     };
 
@@ -3136,6 +3141,8 @@ test('15.5 dom-lite fallback, skipPersist and stale callbacks cannot write over 
 function replay(engine) {
   const nowMs = Date.UTC(2026, 5, 15, 12);
   let state = engine.createInitialCatnestState({ seed: 20260615, nowMs });
+  state.furniture.duty_bed.built = true;
+  state.furniture.tool_cabinet.built = true;
   state.pets.push(
     makePet('farmer', { lastAssignment: { type: 'station', area: 'farm' } }),
     makePet('baker', { lastAssignment: { type: 'job', jobId: 'bakery_helper', hours: 6 } }),
@@ -3169,9 +3176,9 @@ test('15.6 deterministic offline replay matches the complete pre-refactor trace 
     assert.deepEqual(first, second);
     assert.equal(first[1].message, '已按上次安排恢复 2 只咪芽岗位');
     assert.equal(first[3].ok, false);
-    // SHA-256 of all ten command responses (updated for v0.12.0.9 initial-watering farm loop).
+    // SHA-256 of all ten command responses (updated for v0.12.0.10 furniture-gated batch replay).
     assert.equal(createHash('sha256').update(JSON.stringify(first)).digest('hex'),
-      '73fdea799cec7d33fac1d3ce968528acaf2b8c53eebdaca8d6d48bef78e487ed');
+      '57c1457288e448b15a3e759771395da2d33590f27b23183b66455c6ddeee0172');
   } finally {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
@@ -3457,4 +3464,153 @@ test('16.2 3-tier daily commissions + random-difficulty reroll, sprout Tier-1 ac
   sAutoW = dispatchCatnestCommand(sAutoW, { type: 'assign_pet_station', petUid: 'w1', area: 'farm' }, t0).state;
   sAutoW = dispatchCatnestCommand(sAutoW, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1 }, t0).state;
   assert.equal(sAutoW.plots[0].waterLevel, 1, 'stationed Farming Tier-1+ pet auto-waters newly planted crops');
+});
+
+test('16.3 v0.12.0.10 full manor pause, furniture-gated batch ops, pet guide first-visit-only, legacy commission migration & sealed expedition/furniture tabs', async () => {
+  const t0 = Date.UTC(2026, 6, 1, 9, 0, 0);
+
+  // 1) 全量暂停：暂停期间跨 7 天零枯萎、零饿跑、零糊锅、零扣体力；阻断业务指令；恢复后时间戳无损顺延
+  let sPause = makeRichState(t0, 5);
+  sPause = dispatchCatnestCommand(sPause, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1 }, t0).state;
+  sPause = dispatchCatnestCommand(sPause, { type: 'water_plot', plotId: 0 }, t0).state;
+  sPause = dispatchCatnestCommand(sPause, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
+  sPause.pets.push(makePet('p_pause', { stamina: 80 }));
+  sPause = dispatchCatnestCommand(sPause, { type: 'assign_pet_station', petUid: 'p_pause', area: 'farm' }, t0).state;
+  const origReadyAt = sPause.plots[0].readyAt;
+  const origFedUntil = sPause.animals[0].fedUntilMs;
+
+  const pauseRes = dispatchCatnestCommand(sPause, { type: 'toggle_manor_pause' }, t0 + 10 * 60_000);
+  assert.equal(pauseRes.ok, true);
+  assert.equal(pauseRes.state.pausedAtMs, t0 + 10 * 60_000);
+  assert.equal(isValidCatnestState(pauseRes.state), true);
+
+  // 暂停状态下推进 7 天：一切完全冻结
+  const after7d = advanceCatnestTime(pauseRes.state, t0 + 7 * DAY_MS);
+  assert.equal(after7d.plots[0].status, 'growing');
+  assert.equal(after7d.plots[0].grownMs, pauseRes.state.plots[0].grownMs);
+  assert.equal(after7d.animals.length, 1);
+  assert.equal(after7d.animals[0].hungrySinceMs, null);
+  assert.equal(after7d.pets[0].stamina, pauseRes.state.pets[0].stamina);
+  assert.equal(after7d.pendingBrief, null);
+
+  // 暂停期间拒绝业务指令
+  const blocked = dispatchCatnestCommand(after7d, { type: 'plant_crop', plotId: 1, cropId: 'cabbage', batchHours: 1 }, t0 + 7 * DAY_MS);
+  assert.equal(blocked.ok, false);
+  assert.match(blocked.reason, /暂停/);
+
+  // 暂停期间 UI 显示冻结横幅与恢复按钮
+  const pausedHtml = renderMarkup(after7d, createDefaultUiState(), t0 + 7 * DAY_MS);
+  assert.match(pausedHtml, /已暂停/);
+  assert.match(pausedHtml, /恢复运行/);
+
+  // 7 天后恢复运行：所有时间戳顺延 delta，恢复后 50 分钟正常成熟、零枯萎零饿跑
+  const resumeAt = t0 + 7 * DAY_MS;
+  const resumeRes = dispatchCatnestCommand(after7d, { type: 'toggle_manor_pause' }, resumeAt);
+  assert.equal(resumeRes.ok, true);
+  assert.equal(resumeRes.state.pausedAtMs, undefined);
+  assert.equal(isValidCatnestState(resumeRes.state), true);
+  const delta = resumeAt - (t0 + 10 * 60_000);
+  assert.equal(resumeRes.state.plots[0].readyAt, origReadyAt + delta);
+  assert.equal(resumeRes.state.animals[0].fedUntilMs, origFedUntil + delta);
+  const matured = advanceCatnestTime(resumeRes.state, resumeAt + 55 * 60_000);
+  assert.equal(matured.plots[0].status, 'mature');
+  assert.equal(matured.animals.length, 1);
+
+  // 2) 全套一键批量操作必须通过家具解锁（未建时 UI 隐藏且引擎拒绝，建成后解锁）
+  const sFresh = makeRichState(t0, 15);
+  sFresh.animals = [];
+  const sWithAnimal = dispatchCatnestCommand(sFresh, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
+  sWithAnimal.pets.push(makePet('p_batch'));
+  for (const cmdType of ['harvest_all_plots', 'water_all_plots', 'debug_all_plots', 'feed_all_animals', 'clean_all_animals', 'collect_all_animals', 'harvest_all_ponds', 'care_all_pets', 'restore_last_assignments']) {
+    const r = dispatchCatnestCommand(sWithAnimal, { type: cmdType }, t0);
+    assert.equal(r.ok, false, `${cmdType} must be rejected before required furniture is built`);
+    assert.match(r.reason, /家具/);
+  }
+  const uiF = { ...createDefaultUiState(), tab: 'farm' };
+  const farmHtml = renderMarkup(sWithAnimal, uiF, t0);
+  assert.doesNotMatch(farmHtml, /data-act="plant-all-empty"/);
+  assert.doesNotMatch(farmHtml, /data-act="harvest-all-plots"/);
+  assert.doesNotMatch(farmHtml, /data-act="care-all-plots"/);
+  const uiR = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' };
+  const ranchHtml = renderMarkup(sWithAnimal, uiR, t0);
+  assert.doesNotMatch(ranchHtml, /data-act="feed-all-animals"/);
+  assert.doesNotMatch(ranchHtml, /data-act="clean-all-animals"/);
+  assert.doesNotMatch(ranchHtml, /data-act="collect-all-animals"/);
+  const uiP = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list' };
+  const petHtml = renderMarkup(sWithAnimal, uiP, t0);
+  assert.doesNotMatch(petHtml, /data-act="care-all-pets"/);
+  assert.doesNotMatch(petHtml, /data-act="restore-last-assignments"/);
+
+  // 3) 旧版委托自动升级至新版（保留已完成项 + 升级未完成旧项 + 恢复刷新次数 + 支持全部刷新）
+  const sLeg = createInitialCatnestState({ seed: 777, nowMs: t0 });
+  sLeg.commissions.rerollsLeft = 0;
+  sLeg.commissions.basic = [
+    { id: 'old_0', kind: 'basic', itemId: 'rice', qty: 5, rewardGold: 39, rewardXp: 6, deadlineMs: t0 + DAY_MS, completed: false },
+    { id: 'old_1', kind: 'basic', itemId: 'cabbage', qty: 9, rewardGold: 70, rewardXp: 11, deadlineMs: t0 + DAY_MS, completed: false },
+    { id: 'done_2', kind: 'basic', difficulty: 'medium', itemId: 'forage', qty: 3, rewardGold: 30, rewardXp: 8, deadlineMs: t0 + DAY_MS, completed: true },
+  ];
+  const migrated = advanceCatnestTime(sLeg, t0);
+  assert.equal(migrated.commissions.basic[2].completed, true, 'completed commission stays completed');
+  assert.ok(['easy', 'medium', 'hard'].includes(migrated.commissions.basic[0].difficulty));
+  assert.ok(['easy', 'medium', 'hard'].includes(migrated.commissions.basic[1].difficulty));
+  assert.equal(migrated.commissions.rerollsLeft, 1, 'legacy migration restores 1 free reroll');
+  const rerollAll = dispatchCatnestCommand(migrated, { type: 'reroll_commission', all: true }, t0);
+  assert.equal(rerollAll.ok, true);
+  assert.equal(rerollAll.state.commissions.rerollsLeft, 0);
+  assert.equal(rerollAll.state.commissions.basic[2].completed, true);
+
+  // 4) 探险 (Lv.3) 与家具 (Lv.2) 未到等级时统一封印卡片，零误导操作按钮
+  const sLv1 = createInitialCatnestState({ seed: 101, nowMs: t0 });
+  const expSealed = renderMarkup(sLv1, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'expedition' }, t0);
+  assert.match(expSealed, /探险将在庄园 Lv\.3 自动开放/);
+  assert.doesNotMatch(expSealed, /data-act="quick-expedition"|data-act="start-custom-expedition"|data-act="set-exp-goal"/);
+  const furSealed = renderMarkup(sLv1, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'furniture' }, t0);
+  assert.match(furSealed, /共享家具将在庄园 Lv\.2 自动开放/);
+  assert.doesNotMatch(furSealed, /data-act="build-furniture"/);
+
+  // 5) 小宠新手教程仅第一次进入展开，切走或重载后默认收起
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  const prefs = { catnestLandscape: false };
+  try {
+    let saved = createInitialCatnestState({ seed: 102, nowMs: t0 });
+    const instA = catnestGame.mount({
+      container: env.container,
+      scheduler,
+      toast: () => {},
+      getPrefs: () => prefs,
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+        updatePrefs: (patch) => Object.assign(prefs, patch),
+        backupCrashSnapshot: () => true,
+      },
+    });
+    instA.__test.click('switch-tab', { tab: 'pets' });
+    assert.match(instA.__test.getHtml(), /1\. <b>学院上学/, 'first visit expands pet tutorial');
+    assert.equal(prefs.catnestPetGuideSeen, true);
+    instA.__test.click('switch-tab', { tab: 'farm' });
+    instA.__test.click('switch-tab', { tab: 'pets' });
+    assert.doesNotMatch(instA.__test.getHtml(), /1\. <b>学院上学/, 'second visit keeps pet tutorial collapsed');
+    instA.unmount();
+
+    const instB = catnestGame.mount({
+      container: env.container,
+      scheduler,
+      toast: () => {},
+      getPrefs: () => prefs,
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+        updatePrefs: (patch) => Object.assign(prefs, patch),
+        backupCrashSnapshot: () => true,
+      },
+    });
+    instB.__test.click('switch-tab', { tab: 'pets' });
+    assert.doesNotMatch(instB.__test.getHtml(), /1\. <b>学院上学/, 'reloaded session keeps pet tutorial collapsed');
+    instB.unmount();
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
 });

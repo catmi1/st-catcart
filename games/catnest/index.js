@@ -150,6 +150,7 @@ export const catnestGame = {
     const loadRes = attemptLoadSave();
     const initialUi = createDefaultUiState();
     initialUi.landscape = Boolean(ctx.getPrefs?.()?.catnestLandscape);
+    initialUi.petGuideSeen = Boolean(ctx.getPrefs?.()?.catnestPetGuideSeen);
     const session = createCatnestStore({
       gameState: loadRes.state, uiState: initialUi, readOnlyProtected: loadRes.readOnly,
       now, ctx, attemptLoadSave,

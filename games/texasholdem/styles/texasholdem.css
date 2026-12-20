@@ -828,17 +828,20 @@
 }
 
 .spa-th-settle-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 52px 62px minmax(0, 1fr) 52px;
   align-items: center;
   gap: 6px;
-  padding: 4px 6px;
-  border-radius: 5px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
   background: var(--spa-surface-2);
   font-size: 11px;
+  text-align: left;
 }
 
 .spa-th-settle-row-win {
-  border: 1px solid var(--spa-warn-border);
+  border-color: var(--spa-warn-border);
 }
 
 .spa-th-settle-who {
@@ -846,21 +849,37 @@
   align-items: center;
   gap: 4px;
   font-weight: 700;
-  min-width: 48px;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .spa-th-settle-cards {
   display: inline-flex;
-  gap: 2px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 62px;
+}
+
+.spa-th-settle-cards.is-empty {
+  color: var(--spa-muted);
+  opacity: 0.45;
+  font-weight: 600;
 }
 
 .spa-th-settle-hand {
-  flex: 1 1 0;
   min-width: 0;
   color: var(--spa-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: left;
+}
+
+.spa-th-settle-delta {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .spa-th-delta-pos {

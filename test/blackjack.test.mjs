@@ -944,3 +944,53 @@ test('modal open/close and unmount toggle .spa-shell-modal-open and CSS guarante
     env.restore();
   }
 });
+
+test('dealer natural blackjack settlement explains revealed cards and 350ms DOM tap guard blocks accidental double-taps', async () => {
+  // 1) Dealer natural 21 after insurance buy clearly explains dealer BJ & cards
+  let s1 = createInitialBlackjackState({ seed: 202, guideSeen: true });
+  s1 = dispatchBlackjackCommand(s1, { type: 'add_chip', amount: 25 }).state;
+  s1.shoe.push(card(3, 13), card(1, 9), card(2, 1), card(0, 10)); // p=10+9, d=A♦+K♣
+  s1 = dispatchBlackjackCommand(s1, { type: 'deal' }).state;
+  assert.equal(s1.phase, 'insurance');
+  s1 = dispatchBlackjackCommand(s1, { type: 'insurance_buy' }).state;
+  assert.equal(s1.phase, 'round_over');
+  const html = renderMarkup(s1, {});
+  assert.match(html, /庄家黑杰克/);
+  assert.match(html, /庄家天牌/);
+  assert.match(html, /直接结算，无法要牌/);
+
+  // 2) Real DOM click within 350ms of round_over is ignored by anti-misclick guard
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  try {
+    let saved = makePlayingState({
+      phase: 'player_turn',
+      playerCards: [card(0, 10), card(1, 6)],
+      dealerCards: [card(2, 10), card(3, 7)],
+      shoe: [card(0, 10)], // hit busts immediately -> enters round_over
+    });
+    const inst = blackjackGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      toast() {},
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+      },
+    });
+    inst.__test.domClick('hit');
+    assert.equal(inst.__test.getState().phase, 'round_over');
+    // Immediate accidental double-tap on next_round_rebet must be ignored
+    inst.__test.domClick('next_round_rebet');
+    assert.equal(inst.__test.getState().phase, 'round_over', 'tap guard must block accidental click within 350ms');
+    // After 370ms, real DOM click succeeds normally
+    await new Promise((r) => setTimeout(r, 370));
+    inst.__test.domClick('next_round_change');
+    assert.equal(inst.__test.getState().phase, 'betting');
+    inst.unmount();
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
+});

@@ -199,17 +199,41 @@ export const economyCommands = {
 
   reroll_commission({ state, command, t, fail, succeed }) {
     if ((state.commissions?.rerollsLeft || 0) <= 0) return fail('今日免费刷新次数已用完');
-    const idx = (state.commissions?.basic || []).findIndex((c) => c.id === command.commissionId && !c.completed);
+    const basic = state.commissions?.basic || [];
+    if (command.all || !command.commissionId) {
+      const pendingIndices = basic.map((c, i) => (c && !c.completed ? i : -1)).filter((i) => i >= 0);
+      if (pendingIndices.length === 0) return fail('暂无未完成的基础委托可刷新');
+      state.commissions.rerollsLeft -= 1;
+      const excludeIds = basic.map((c) => c?.itemId).filter(Boolean);
+      const takenDiffs = new Set(basic.filter((c) => c && c.completed && c.difficulty).map((c) => c.difficulty));
+      const allDiffs = ['easy', 'medium', 'hard'];
+      const targetDiffs = allDiffs.filter((d) => !takenDiffs.has(d));
+      for (let k = 0; k < pendingIndices.length; k++) {
+        const idx = pendingIndices[k];
+        state.commissions.rerollCount = (state.commissions.rerollCount || 0) + 1;
+        const diff = targetDiffs[k] || allDiffs[k % allDiffs.length];
+        const rep = generateRerollBasicCommission(state, t, {
+          rerollSalt: state.commissions.rerollCount + (state.rngStep || 0) + 1,
+          excludeItemIds: excludeIds,
+          difficulty: diff,
+          id: `${basic[idx].id}_ra${state.commissions.rerollCount}`,
+        });
+        excludeIds.push(rep.itemId);
+        basic[idx] = rep;
+      }
+      return succeed(`已刷新全部 ${pendingIndices.length} 条未完成基础委托`);
+    }
+    const idx = basic.findIndex((c) => c.id === command.commissionId && !c.completed);
     if (idx < 0) return fail('仅可免费更换未完成的基础委托');
     state.commissions.rerollsLeft -= 1;
     state.commissions.rerollCount = (state.commissions.rerollCount || 0) + 1;
-    const excludeItemIds = (state.commissions.basic || []).map((c) => c.itemId).filter(Boolean);
+    const excludeItemIds = basic.map((c) => c.itemId).filter(Boolean);
     const replacement = generateRerollBasicCommission(state, t, {
       rerollSalt: state.commissions.rerollCount + (state.rngStep || 0) + 1,
       excludeItemIds,
       id: `${command.commissionId}_r${state.commissions.rerollCount}`,
     });
-    state.commissions.basic[idx] = replacement;
+    basic[idx] = replacement;
     const diffName = replacement.difficulty === 'hard' ? '困难' : (replacement.difficulty === 'medium' ? '中等' : '简单');
     return succeed(`已刷新为【${diffName}】委托`);
   },
@@ -300,5 +324,87 @@ export const economyCommands = {
     }
     state.pendingBrief = null;
     return succeed(`已安全处理 ${actions} 项待办事项`);
+  },
+
+  toggle_manor_pause({ state, t, rawNowMs, succeed }) {
+    if (!state.pausedAtMs) {
+      state.pausedAtMs = t;
+      return succeed('庄园已全量暂停，生长与倒计时全部冻结');
+    }
+    const resumeMs = Math.max(state.pausedAtMs, Number.isFinite(rawNowMs) ? Math.floor(rawNowMs) : state.pausedAtMs);
+    const delta = Math.max(0, resumeMs - state.pausedAtMs);
+    const shiftTs = (obj, key) => {
+      if (obj && typeof obj[key] === 'number' && Number.isFinite(obj[key]) && obj[key] > 0) {
+        obj[key] += delta;
+      }
+    };
+    if (delta > 0) {
+      shiftTs(state, 'lastSettledAt');
+      for (const plot of state.plots || []) {
+        shiftTs(plot, 'plantedAt');
+        shiftTs(plot, 'lastTickAt');
+        shiftTs(plot, 'readyAt');
+        shiftTs(plot, 'witherAt');
+        shiftTs(plot, 'nextWaterDryAt');
+        shiftTs(plot, 'bugAt');
+      }
+      shiftTs(state.insectBox, 'lastProducedAt');
+      for (const a of state.animals || []) {
+        shiftTs(a, 'bornAt');
+        shiftTs(a, 'fedUntilMs');
+        shiftTs(a, 'hungrySinceMs');
+        shiftTs(a, 'nextProduceAt');
+        shiftTs(a, 'dirtyCheckAt');
+        shiftTs(a, 'sickSinceMs');
+        shiftTs(a, 'sickRecoverAt');
+      }
+      for (const pool of Object.values(state.ponds || {})) {
+        for (const slot of pool?.slots || []) {
+          shiftTs(slot, 'startedAt');
+          shiftTs(slot, 'readyAt');
+          shiftTs(slot, 'spoilAt');
+          shiftTs(slot, 'dirtySinceMs');
+          shiftTs(slot, 'nextDirtyAt');
+        }
+      }
+      for (const line of Object.values(state.processing || {})) {
+        for (const task of line?.tasks || []) {
+          shiftTs(task, 'startedAt');
+          shiftTs(task, 'finishAt');
+        }
+      }
+      for (const stove of state.restaurant?.stoves || []) {
+        shiftTs(stove, 'startedAt');
+        shiftTs(stove, 'readyAt');
+        shiftTs(stove, 'burnAt');
+      }
+      for (const slot of state.restaurant?.showcase?.slots || []) {
+        shiftTs(slot, 'addedAt');
+      }
+      for (const egg of state.petEggs || []) {
+        shiftTs(egg, 'obtainedAt');
+        shiftTs(egg, 'hatchAt');
+      }
+      for (const pet of state.pets || []) {
+        if (pet?.task) {
+          shiftTs(pet.task, 'startedAt');
+          shiftTs(pet.task, 'finishAt');
+        }
+      }
+      for (const exp of state.expeditions?.active || []) {
+        shiftTs(exp, 'startedAt');
+        shiftTs(exp, 'endAt');
+      }
+      shiftTs(state.clothCare, 'beddingUntilMs');
+      shiftTs(state.clothCare, 'cushionUntilMs');
+      shiftTs(state.chores, 'nextRefreshAt');
+      if (state.commissions) {
+        for (const group of [state.commissions.basic, state.commissions.pro, state.commissions.weave]) {
+          for (const c of group || []) shiftTs(c, 'deadlineMs');
+        }
+      }
+    }
+    delete state.pausedAtMs;
+    return succeed('庄园已恢复运行，所有进度无损衔接');
   },
 };

@@ -240,10 +240,26 @@ export const blackjackGame = {
       }
     }
 
+    const RESULT_TAP_GUARD_MS = 350;
+    const INSURANCE_TAP_GUARD_MS = 300;
+    let resultGuardUntil = 0;
+    let insuranceGuardUntil = 0;
+
     function runCommand(command, options = {}) {
       if (disposed) return null;
+      const prevPhase = state.phase;
       const result = dispatchBlackjackCommand(state, command);
       state = result.state;
+      if (state.phase === 'round_over' && (prevPhase !== 'round_over' || command.type === 'next_round' || command.type === 'deal')) {
+        resultGuardUntil = Date.now() + RESULT_TAP_GUARD_MS;
+      } else if (state.phase !== 'round_over') {
+        resultGuardUntil = 0;
+      }
+      if (state.phase === 'insurance' && prevPhase !== 'insurance') {
+        insuranceGuardUntil = Date.now() + INSURANCE_TAP_GUARD_MS;
+      } else if (state.phase !== 'insurance') {
+        insuranceGuardUntil = 0;
+      }
       if (state.phase !== 'round_over' || command.type === 'next_round') resultHidden = false;
       if (!options.preserveArms) clearArms();
       for (const ev of result.events) handleEvent(ev);
@@ -343,6 +359,16 @@ export const blackjackGame = {
       const action = pickAction(target);
       if (!action || action.disabled) return;
       const act = action.dataset?.act;
+      const isSyntheticTest = Boolean(ev?.__isTest);
+      if (!isSyntheticTest) {
+        const nowTs = Date.now();
+        if ((act === 'next_round_rebet' || act === 'next_round_change' || act === 'claim_relief') && nowTs < resultGuardUntil) {
+          return;
+        }
+        if ((act === 'insurance_buy' || act === 'insurance_skip') && nowTs < insuranceGuardUntil) {
+          return;
+        }
+      }
 
       switch (act) {
         case 'view-board':
@@ -488,6 +514,16 @@ export const blackjackGame = {
           return JSON.parse(JSON.stringify(state));
         },
         click: (act, extraDataset = {}) => {
+          const target = {
+            dataset: { act, ...extraDataset },
+            disabled: false,
+            closest(selector) {
+              return selector === '[data-act]' ? target : null;
+            },
+          };
+          onClick({ target, __isTest: true });
+        },
+        domClick: (act, extraDataset = {}) => {
           const target = {
             dataset: { act, ...extraDataset },
             disabled: false,

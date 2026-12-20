@@ -454,13 +454,13 @@ function renderSettlementCard(state, ui) {
       const revealed = sd.revealedSeats?.includes(p.seat);
       const miniCards = revealed && p.holeCards.length === 2
         ? `<span class="spa-th-settle-cards">${p.holeCards.map((c) => renderCardHtml(c, { size: 'mini' })).join('')}</span>`
-        : '';
+        : '<span class="spa-th-settle-cards is-empty" aria-hidden="true">—</span>';
       return `
         <div class="spa-th-settle-row ${sd.winners.includes(p.seat) ? 'spa-th-settle-row-win' : ''}">
           <span class="spa-th-settle-who"><span class="spa-th-dot spa-th-seat-${p.colorSlot}"></span>${escapeHtml(p.name)}</span>
           ${miniCards}
           <span class="spa-th-settle-hand">${escapeHtml(evalInfo ? evalInfo.name : p.folded ? '已弃牌' : '')}</span>
-          <strong class="${deltaCls}">${deltaText}</strong>
+          <strong class="spa-th-settle-delta ${deltaCls}">${deltaText}</strong>
         </div>
       `;
     })

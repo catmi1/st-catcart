@@ -48,6 +48,7 @@ export const farmCommands = {
   },
 
   water_all_plots({ state, command, t, fail, succeed }) {
+    if (!state.furniture?.tool_cabinet?.built) return fail('需先建造家具「四格工具柜」解锁一键全浇');
     let count = 0;
     for (const plot of state.plots) {
       if (plot.status === 'growing' && plot.waterLevel <= 0) {
@@ -85,6 +86,7 @@ export const farmCommands = {
   },
 
   debug_all_plots({ state, command, t, fail, succeed }) {
+    if (!state.furniture?.tool_cabinet?.built) return fail('需先建造家具「四格工具柜」解锁一键除虫');
     let bugs = 0;
     for (const plot of state.plots) {
       if (plot.hasBug) {
@@ -108,6 +110,7 @@ export const farmCommands = {
   },
 
   harvest_all_plots({ state, command, t, fail, succeed }) {
+    if (!state.furniture?.tool_cabinet?.built) return fail('需先建造家具「四格工具柜」解锁菜园一键全收');
     let count = 0;
     for (const plot of state.plots) {
       if (plot.status === 'mature') {
@@ -225,6 +228,7 @@ export const farmCommands = {
   },
 
   feed_all_animals({ state, command, t, fail, succeed }) {
+    if (!state.furniture?.round_mat?.built) return fail('需先建造家具「圆绒食垫」解锁牧场一键全喂');
     let fedCount = 0;
     for (const a of state.animals) {
       if (tryFeedAnimalAtTime(state, a, t, null)) fedCount += 1;
@@ -241,6 +245,7 @@ export const farmCommands = {
   },
 
   clean_all_animals({ state, command, t, fail, succeed }) {
+    if (!state.furniture?.paw_basin?.built) return fail('需先建造家具「浅水洗爪盆」解锁牧场一键全洗');
     for (const a of state.animals) {
       a.cleanliness = 100;
       a.dirtyCheckAt = 0;
@@ -280,6 +285,7 @@ export const farmCommands = {
   },
 
   collect_all_animals({ state, command, t, fail, succeed }) {
+    if (!state.furniture?.tool_cabinet?.built) return fail('需先建造家具「四格工具柜」解锁牧场一键全收');
     let total = 0;
     for (const a of state.animals) {
       const sp = ANIMALS[a.speciesId];
@@ -469,6 +475,7 @@ export const farmCommands = {
   },
 
   harvest_all_ponds({ state, command, t, fail, succeed }) {
+    if (!state.furniture?.tool_cabinet?.built) return fail('需先建造家具「四格工具柜」解锁鱼塘一键全收');
     let count = 0;
     for (const [poolId, pool] of Object.entries(state.ponds)) {
       if (!pool.unlocked) continue;

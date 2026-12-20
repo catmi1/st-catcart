@@ -307,9 +307,11 @@ export function renderFarmPage(state, uiState, nowMs) {
           <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="plant-selected"${seedStock <= 0 ? ' disabled' : ''}>
             种到 #${selectedPlot.id + 1} 地块
           </button>
-          <button type="button" class="cn-btn cn-btn-lg" data-act="plant-all-empty"${plantableCount === 0 ? ' disabled' : ''}>
-            一键播满 (${plantableCount}块)
-          </button>
+          ${state.furniture?.tool_cabinet?.built ? `
+            <button type="button" class="cn-btn cn-btn-lg" data-act="plant-all-empty"${plantableCount === 0 ? ' disabled' : ''}>
+              一键播满 (${plantableCount}块)
+            </button>
+          ` : ''}
         </div>
       `}
     </div>
@@ -324,15 +326,15 @@ export function renderFarmPage(state, uiState, nowMs) {
     </div>
   ` : '';
 
-  const hasBatchCareUnlock = Boolean(state.furniture?.tool_cabinet?.built);
+  const hasToolCabinet = Boolean(state.furniture?.tool_cabinet?.built);
   return `
     <div class="cn-split">
       <div class="cn-col-left">
         <div class="cn-quick-strip">
           <span class="cn-strip-label cn-num">菜地 ${plots.length - emptyPlots.length}/${plots.length} 块</span>
           <div class="cn-strip-btns">
-            <button type="button" class="cn-mini-btn${matureCount > 0 ? ' is-good' : ' is-muted'}" data-act="harvest-all-plots"${matureCount === 0 ? ' disabled' : ''}>全收 ${matureCount}</button>
-            ${hasBatchCareUnlock ? `<button type="button" class="cn-mini-btn${(dryCount + bugCount) > 0 ? ' is-gold' : ' is-muted'}" data-act="care-all-plots"${(dryCount + bugCount) === 0 ? ' disabled' : ''}>全浇除虫</button>` : ''}
+            ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${matureCount > 0 ? ' is-good' : ' is-muted'}" data-act="harvest-all-plots"${matureCount === 0 ? ' disabled' : ''}>全收 ${matureCount}</button>` : ''}
+            ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${(dryCount + bugCount) > 0 ? ' is-gold' : ' is-muted'}" data-act="care-all-plots"${(dryCount + bugCount) === 0 ? ' disabled' : ''}>全浇除虫</button>` : ''}
             <button type="button" class="cn-mini-btn is-gold" data-act="switch-tab" data-tab="shop" data-shop-cat="seed">买种子</button>
           </div>
         </div>
@@ -563,13 +565,17 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
     `;
   }).join('');
 
+  const hasToolCabinet = Boolean(state.furniture?.tool_cabinet?.built);
+  const hasRoundMat = Boolean(state.furniture?.round_mat?.built);
+  const hasPawBasin = Boolean(state.furniture?.paw_basin?.built);
+
   return `
     <div class="cn-quick-strip">
       <span class="cn-strip-label cn-num">最短余粮 ${escapeHtml(formatClockTime(minFedMs, nowMs))}</span>
       <div class="cn-strip-btns">
-        <button type="button" class="cn-mini-btn${pendingTotal > 0 ? ' is-good' : ' is-muted'}" data-act="collect-all-animals"${pendingTotal === 0 ? ' disabled' : ''}>全收 ${pendingTotal}</button>
-        <button type="button" class="cn-mini-btn" data-act="feed-all-animals">全喂</button>
-        <button type="button" class="cn-mini-btn" data-act="clean-all-animals">全洗</button>
+        ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${pendingTotal > 0 ? ' is-good' : ' is-muted'}" data-act="collect-all-animals"${pendingTotal === 0 ? ' disabled' : ''}>全收 ${pendingTotal}</button>` : ''}
+        ${hasRoundMat ? '<button type="button" class="cn-mini-btn" data-act="feed-all-animals">全喂</button>' : ''}
+        ${hasPawBasin ? '<button type="button" class="cn-mini-btn" data-act="clean-all-animals">全洗</button>' : ''}
         <button type="button" class="cn-mini-btn is-gold" data-act="switch-tab" data-tab="shop" data-shop-cat="animal">买动物</button>
       </div>
     </div>
@@ -706,13 +712,15 @@ function renderPondSubpage(state, uiState, nowMs) {
   const baitStock = getAvailableInventory(state, selectedBait);
   const baitRecipes = Object.values(FEED_AND_BAIT_RECIPES).filter((r) => r.category === 'bait' && r.unlockLevel <= state.level);
 
+  const hasPondToolCabinet = Boolean(state.furniture?.tool_cabinet?.built);
+
   return `
     <div class="cn-split">
       <div class="cn-col-left">
         <div class="cn-quick-strip">
           <span class="cn-strip-label cn-num">鱼王记录 ${fishKings.length} 条</span>
           <div class="cn-strip-btns">
-            <button type="button" class="cn-mini-btn${matureCount > 0 ? ' is-good' : ' is-muted'}" data-act="harvest-all-ponds"${matureCount === 0 ? ' disabled' : ''}>全收 ${matureCount}</button>
+            ${hasPondToolCabinet ? `<button type="button" class="cn-mini-btn${matureCount > 0 ? ' is-good' : ' is-muted'}" data-act="harvest-all-ponds"${matureCount === 0 ? ' disabled' : ''}>全收 ${matureCount}</button>` : ''}
             <button type="button" class="cn-mini-btn is-gold" data-act="switch-tab" data-tab="shop" data-shop-cat="fry">买鱼苗</button>
           </div>
         </div>

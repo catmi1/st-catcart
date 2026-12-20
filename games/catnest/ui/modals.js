@@ -190,7 +190,9 @@ export function renderCommissionsModal(state, nowMs) {
               <div class="cn-card-muted">
                 <div class="cn-card-head">
                   <span class="cn-card-title">${g.title}</span>
-                  ${g.rerollable ? '<span class="cn-card-sub">1简单·1中等·1困难 · 换单随机难度</span>' : ''}
+                  ${g.rerollable
+                    ? `<div class="cn-strip-btns"><span class="cn-card-sub">1简单·1中等·1困难</span><button type="button" class="cn-mini-btn" data-act="reroll-commission" data-all="1"${((Number(com.rerollsLeft) || 0) <= 0 || !sorted.some((c) => !c.completed)) ? ' disabled' : ''}>全部刷新</button></div>`
+                    : ''}
                 </div>
                 ${locked
                   ? `<div class="cn-muted">庄园 Lv.${g.unlockLv} 开放</div>`

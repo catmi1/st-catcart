@@ -235,10 +235,19 @@ export const texasholdemGame = {
       }, delay, `th-ai-${seat}`);
     }
 
+    const RESULT_TAP_GUARD_MS = 350;
+    let resultGuardUntil = 0;
+
     function runCommand(command) {
       if (disposed) return null;
+      const prevPhase = state.phase;
       const result = dispatchTexasholdemCommand(state, command);
       state = result.state;
+      if (state.phase === 'hand_over' && prevPhase !== 'hand_over') {
+        resultGuardUntil = Date.now() + RESULT_TAP_GUARD_MS;
+      } else if (state.phase !== 'hand_over') {
+        resultGuardUntil = 0;
+      }
       if (command?.type === 'NEXT_HAND' || command?.type === 'REBUY' || command?.type === 'NEW_TABLE' || command?.type === 'RESTART' || command?.type === 'SET_MODE') {
         ui.raisePreset = 'min';
         ui.resultHidden = false;
@@ -439,6 +448,9 @@ export const texasholdemGame = {
       if (!actionEl || actionEl.disabled) return;
       const act = actionEl.dataset?.act;
       if (!act) return;
+      if (!ev?.__isTest && (act === 'next-hand' || act === 'rebuy' || act === 'new-table') && Date.now() < resultGuardUntil) {
+        return;
+      }
       handleAction(act, actionEl);
     }
 
@@ -526,6 +538,16 @@ export const texasholdemGame = {
           return JSON.parse(JSON.stringify(state));
         },
         click: (act, extraData = {}) => {
+          const target = {
+            dataset: { act, ...extraData },
+            disabled: false,
+            closest(selector) {
+              return selector === '[data-act]' ? target : null;
+            },
+          };
+          onClick({ target, __isTest: true });
+        },
+        domClick: (act, extraData = {}) => {
           const target = {
             dataset: { act, ...extraData },
             disabled: false,

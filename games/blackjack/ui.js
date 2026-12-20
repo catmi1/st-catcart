@@ -410,17 +410,39 @@ function renderActionDock(state, ui) {
 
 function renderRoundResult(state, ui) {
   const totalNet = state.hands.reduce((sum, h) => sum + h.net, 0) + state.insuranceNet;
-  const resultParts = state.hands.map((h, i) => {
+  const dealerEval = evaluateHand(state.dealerHand);
+  const playerHasBj = state.hands.some((h) => h.outcome === 'blackjack' || evaluateHand(h.cards).isBlackjack);
+  const dealerNaturalBj = dealerEval.isBlackjack && !playerHasBj;
+  const dealerCardsText = (state.dealerHand || []).map((c) => formatCardLabel(c)).join(' + ');
+
+  const resultParts = [];
+  if (dealerNaturalBj) {
+    resultParts.push(`庄家天牌 ${dealerCardsText}（直接结算，无法要牌）`);
+  } else if (dealerEval.isBlackjack && playerHasBj) {
+    resultParts.push(`双方起手黑杰克（庄家 ${dealerCardsText}）`);
+  } else if (playerHasBj) {
+    resultParts.push('你起手黑杰克 21 点（直接 3:2 结算）');
+  }
+
+  for (let i = 0; i < state.hands.length; i += 1) {
+    const h = state.hands[i];
     const prefix = state.hands.length > 1 ? `第${i + 1}手 ` : '';
-    return `${prefix}${outcomeBadgeText(h)}`;
-  });
+    resultParts.push(`${prefix}${outcomeBadgeText(h)}`);
+  }
   if (state.insuranceBet > 0) {
     resultParts.push(state.insuranceNet > 0 ? `保险 +${state.insuranceNet}` : `保险 ${state.insuranceNet}`);
   }
   const relief = state.bankroll < MIN_BET;
-  const title = relief
-    ? (state.bankroll ? '筹码不足' : '筹码已归零')
-    : totalNet > 0 ? `本局赢了 +${totalNet}` : totalNet < 0 ? `本局输了 ${totalNet}` : '本局平局';
+  let title;
+  if (relief) {
+    title = state.bankroll ? '筹码不足' : '筹码已归零';
+  } else if (dealerNaturalBj) {
+    title = state.insuranceBet > 0
+      ? (totalNet === 0 ? '庄家黑杰克 · 保险保本' : `庄家黑杰克 (${totalNet})`)
+      : `庄家起手黑杰克 (${totalNet})`;
+  } else {
+    title = totalNet > 0 ? `本局赢了 +${totalNet}` : totalNet < 0 ? `本局输了 ${totalNet}` : '本局平局';
+  }
   const actions = relief
     ? [['claim_relief', '免费领救济金 1,000']]
     : [['next_round_rebet', `续押下一局 (${Math.min(state.lastBet || 50, state.bankroll)})`], ['next_round_change', '改注']];

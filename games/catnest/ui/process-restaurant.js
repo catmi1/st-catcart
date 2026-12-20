@@ -304,12 +304,14 @@ export function renderProcessPage(state, uiState, nowMs) {
     `;
   }
 
+  const hasToolCabinet = Boolean(state.furniture?.tool_cabinet?.built);
+
   return `
     <div class="cn-split">
       <div class="cn-col-left">
         <div class="cn-quick-strip">
           <span class="cn-strip-label cn-num">加工工位 · 已完成 ${totalDone}</span>
-          <button type="button" class="cn-mini-btn${totalDone > 0 ? ' is-good' : ' is-muted'}" data-act="collect-processing"${totalDone === 0 ? ' disabled' : ''}>一键收取 (${totalDone})</button>
+          ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${totalDone > 0 ? ' is-good' : ' is-muted'}" data-act="collect-processing"${totalDone === 0 ? ' disabled' : ''}>一键收取 (${totalDone})</button>` : ''}
         </div>
         ${(state.clothCare?.beddingUntilMs > nowMs || state.clothCare?.cushionUntilMs > nowMs) ? `
           <div class="cn-muted cn-num">

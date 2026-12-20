@@ -20,7 +20,8 @@ const {
 
 export function renderMarkup(state, uiStateInput = null, nowMsInput = null) {
   const uiState = uiStateInput || createDefaultUiState();
-  const nowMs = Number.isFinite(nowMsInput) ? nowMsInput : (state.lastSettledAt || Date.now());
+  const rawNowMs = Number.isFinite(nowMsInput) ? nowMsInput : (state.lastSettledAt || Date.now());
+  const nowMs = state.pausedAtMs || rawNowMs;
   const alerts = getPendingAlerts(state, nowMs);
 
   let mainHtml = '';
@@ -44,8 +45,14 @@ export function renderMarkup(state, uiStateInput = null, nowMsInput = null) {
   else if (uiState.modal === 'codex') modalHtml = renderCodexModal(state, uiState);
   else if (uiState.modal === 'more') modalHtml = renderMoreModal(state, uiState, nowMs);
 
+  const petSub = uiState.petSubtab || 'list';
+  const expUnlocked = (state.level || 1) >= 3 || Object.values(state.expeditions?.maps || {}).some((m) => m?.unlocked);
+  const furUnlocked = (state.level || 1) >= 2 || Object.values(state.furniture || {}).some((f) => f?.built);
+  const petSubSplit = petSub === 'expedition'
+    ? expUnlocked
+    : (petSub === 'furniture' ? furUnlocked : ['list', 'academy', 'jobs'].includes(petSub));
   const hasSplit = (uiState.tab !== 'ranch' || (uiState.ranchSubtab === 'pond' && ((state.level || 1) >= 2 || state.ponds?.shallow?.unlocked)))
-    && (uiState.tab !== 'pets' || ['list', 'academy', 'jobs', 'expedition', 'furniture'].includes(uiState.petSubtab || 'list'));
+    && (uiState.tab !== 'pets' || petSubSplit);
 
   return `
     ${renderHud(state, uiState, alerts, nowMs)}

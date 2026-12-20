@@ -234,6 +234,7 @@ export function isValidCatnestState(state) {
   if (state.v !== SAVE_VERSION) return false;
   if (!isNonNegInt(state.seed) || !isNonNegInt(state.rngStep) || !isNonNegInt(state.uidCounter)) return false;
   if (!isTimeMs(state.createdAt) || !isTimeMs(state.lastSettledAt)) return false;
+  if (state.pausedAtMs !== undefined && state.pausedAtMs !== null && !isTimeMs(state.pausedAtMs)) return false;
   if (!isFiniteNum(state.gold, 0, 1e12) || !isFiniteNum(state.xp, 0, 1e12)) return false;
   if (!Number.isInteger(state.level) || state.level < 1 || state.level > 30) return false;
   if (!isNonNegInt(state.ranchCapacity, 16) || state.ranchCapacity < 4) return false;

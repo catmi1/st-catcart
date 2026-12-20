@@ -97,6 +97,44 @@
   white-space: nowrap;
 }
 
+.spa-cn-host .cn-hud-right {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.spa-cn-host .cn-hud-pause {
+  flex: 0 0 auto;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
+  border-top-color: var(--spa-key-border-top, var(--spa-border-muted));
+  background: var(--spa-key-bg, var(--spa-surface-2));
+  color: var(--spa-muted);
+  box-shadow: var(--spa-key-shadow);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.spa-cn-host .cn-hud-pause:active {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
+.spa-cn-host .cn-hud-pause.is-paused {
+  background: var(--spa-key-warn-bg, var(--spa-gang-bg));
+  border-color: var(--spa-key-warn-border, var(--spa-gold));
+  border-top-color: var(--spa-key-warn-border-top, var(--spa-gold));
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+}
+
 .spa-cn-host .cn-hud-gold {
   flex: 0 0 auto;
   font-size: 15px;
@@ -170,6 +208,42 @@
  * Priority Single Banner: Danger Alert > Unread Brief > Onboarding Guide
  * Uniform 4-sided borders (no clipped left accent bar)
  * -------------------------------------------------------------------------- */
+.spa-cn-host .cn-pause-bar {
+  flex: 0 0 auto;
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--spa-radius, 8px);
+  border: 2px solid var(--spa-gold);
+  background: color-mix(in srgb, var(--spa-gold) 14%, var(--spa-surface));
+  color: var(--spa-gold);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.spa-cn-host .cn-pause-text {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.spa-cn-host .cn-pause-act {
+  flex: 0 0 auto;
+  min-height: 28px;
+  padding: 2px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-gold);
+  background: var(--spa-surface);
+  color: var(--spa-gold);
+  font-size: 11.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
 .spa-cn-host .cn-danger-bar {
   flex: 0 0 auto;
   height: auto;

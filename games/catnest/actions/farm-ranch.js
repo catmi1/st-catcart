@@ -76,6 +76,10 @@ export const farmActions = {
       toast('只读保护模式下禁止写入，请先重试读取或确认清空重开', 'warning');
       return;
     }
+    if (!tx.gameState.furniture?.tool_cabinet?.built) {
+      toast('建造家具【四格工具柜】后解锁菜园「一键播满」', 'warning');
+      return;
+    }
     const empties = tx.gameState.plots.filter((p) => p.status === 'empty');
     let planted = 0;
     for (const p of empties) {

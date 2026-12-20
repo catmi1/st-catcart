@@ -318,9 +318,45 @@ export function generateRerollBasicCommission(state, dayMs, opts = {}) {
   const rng = createSeededRng(seedMix);
   const deadlineMs = getNextDayBoundaryMs(dayMs);
   const excludeIds = new Set(opts.excludeItemIds || []);
-  const diff = rng.pick(COMMISSION_DIFFICULTIES) || 'easy';
+  const diff = COMMISSION_DIFFICULTIES.includes(opts.difficulty)
+    ? opts.difficulty
+    : (rng.pick(COMMISSION_DIFFICULTIES) || 'easy');
   const id = opts.id || `com_b_${dayKey}_r${salt}`;
   return buildBasicCommission(state, dayKey, deadlineMs, rng, diff, id, excludeIds);
+}
+
+/** 自动迁移旧版未分难度的未完成基础委托至新版 1简单+1中等+1困难，保留已完成项 */
+export function migrateLegacyCommissions(state, nowMs) {
+  const basic = state?.commissions?.basic;
+  if (!Array.isArray(basic) || basic.length === 0) return false;
+  const hasLegacyUncompleted = basic.some((c) => c && !c.completed && !c.difficulty);
+  if (!hasLegacyUncompleted) return false;
+
+  const t = Number.isFinite(Number(nowMs)) ? Math.floor(Number(nowMs)) : (state.lastSettledAt || Date.now());
+  const dayKey = state.commissions.dayKey || getDayKey(t);
+  const dayNum = Math.floor((new Date(dayKey + 'T00:00:00').getTime()) / DAY_MS);
+  const seedMix = ((dayNum * 2654435761) ^ (state.seed || 1) ^ 0x51a7b3c9) >>> 0;
+  const rng = createSeededRng(seedMix);
+  const deadlineMs = basic[0]?.deadlineMs || getNextDayBoundaryMs(t);
+
+  const takenDiffs = new Set(
+    basic.filter((c) => c && (c.completed || c.difficulty)).map((c) => c.difficulty).filter(Boolean),
+  );
+  const missingDiffs = COMMISSION_DIFFICULTIES.filter((d) => !takenDiffs.has(d));
+  const excludeIds = new Set(
+    basic.filter((c) => c && (c.completed || c.difficulty)).map((c) => c.itemId).filter(Boolean),
+  );
+
+  let diffCursor = 0;
+  for (let i = 0; i < basic.length; i++) {
+    const c = basic[i];
+    if (!c || c.completed || c.difficulty) continue;
+    const diff = missingDiffs[diffCursor] || COMMISSION_DIFFICULTIES[i % COMMISSION_DIFFICULTIES.length];
+    diffCursor += 1;
+    basic[i] = buildBasicCommission(state, dayKey, deadlineMs, rng, diff, `com_b_${dayKey}_m${i}`, excludeIds);
+  }
+  state.commissions.rerollsLeft = Math.max(Number(state.commissions.rerollsLeft) || 0, 1);
+  return true;
 }
 
 /** 生成某自然日三类委托（3 基础：1 简单 + 1 中等 + 1 困难；1 专业；2 每日织造） */

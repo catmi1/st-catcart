@@ -215,7 +215,11 @@ export const petsActions = {
     else if (ui.expEquipmentUids.length < 2) ui.expEquipmentUids.push(ref);
   },
   'quick-expedition'(tx) {
-    const { ui, runCommand } = tx;
+    const { ui, runCommand, toast } = tx;
+    if (!tx.gameState.furniture?.bento_box?.built) {
+      toast('建造家具【便当保温箱】后解锁探险「一键推荐并出发」', 'warning');
+      return;
+    }
     const rec = recommendExpeditionTeam(tx.gameState, ui.expMapId, ui.expGoal);
     const res = runCommand({
       type: 'start_expedition',

@@ -51,6 +51,7 @@ export function createDefaultUiState() {
     readOnlyResetArmed: false,
     guideDismissed: false,
     visitedPets: false,
+    petGuideSeen: false,
     guideStep5Done: false,
     expanded: {},
     farmPlotId: null,
@@ -381,6 +382,7 @@ export function renderHud(state, uiState, alerts, nowMs) {
   const deliverCount = countDeliverableCommissions(state);
   const todoCount = countActionableTodos(state);
   const hasBrief = Boolean(state.pendingBrief);
+  const isPaused = Boolean(state.pausedAtMs);
   const topAlert = alerts.find((a) => a.level === 'danger') || alerts[0] || null;
 
   const alertAttrs = topAlert
@@ -403,7 +405,10 @@ export function renderHud(state, uiState, alerts, nowMs) {
           <div class="cn-xp-track" aria-hidden="true"><div class="cn-xp-fill" style="width:${xpPct}%"></div></div>
           <span class="cn-xp-txt cn-num">${escapeHtml(xpText)}</span>
         </div>
-        <div class="cn-hud-gold cn-num">${fmtNum(state.gold)}<small>金</small></div>
+        <div class="cn-hud-right">
+          <button type="button" class="cn-hud-pause${isPaused ? ' is-paused' : ''}" data-act="toggle-manor-pause" aria-pressed="${isPaused ? 'true' : 'false'}">${isPaused ? '已暂停' : '暂停'}</button>
+          <div class="cn-hud-gold cn-num">${fmtNum(state.gold)}<small>金</small></div>
+        </div>
       </div>
       <div class="cn-hud-actions">
         <button type="button" class="cn-hud-pill${choreReady ? ' has-alert' : ''}${uiState.modal === 'chores' ? ' is-active' : ''}" data-act="open-modal" data-modal="chores">
@@ -423,7 +428,11 @@ export function renderHud(state, uiState, alerts, nowMs) {
         </button>
       </div>
     </header>
-    <div class="cn-danger-bar"${topAlert ? '' : ' hidden'}>
+    <div class="cn-pause-bar" role="status"${isPaused ? '' : ' hidden'}>
+      <span class="cn-pause-text">庄园已全量暂停 · 生长、消耗与倒计时已冻结</span>
+      <button type="button" class="cn-pause-act" data-act="toggle-manor-pause">恢复运行</button>
+    </div>
+    <div class="cn-danger-bar"${topAlert && !isPaused ? '' : ' hidden'}>
       <span class="cn-danger-text cn-num">${topAlert ? escapeHtml(topAlert.message) : ''}</span>
       <button type="button" class="cn-danger-act" data-act="jump-alert" ${alertAttrs}>前往处理</button>
     </div>

@@ -15,27 +15,54 @@ function toggleLandscape(tx) {
   return next;
 }
 
+function markPetGuideSeen(tx, collapseNow = false) {
+  const { ui, ctx } = tx;
+  try {
+    ctx.storage.updatePrefs?.({ catnestPetGuideSeen: true });
+  } catch (_) {}
+  if (collapseNow) {
+    ui.petGuideSeen = true;
+    ui.expanded.pet_guide = false;
+  }
+}
+
+function transitionTab(tx, nextTab) {
+  const { ui } = tx;
+  const prevTab = ui.tab;
+  if (prevTab === 'pets' && nextTab !== 'pets') {
+    markPetGuideSeen(tx, true);
+  }
+  ui.tab = nextTab;
+  if (nextTab === 'pets') {
+    ui.visitedPets = true;
+    if (!ui.petGuideSeen && ui.expanded.pet_guide === undefined) {
+      ui.expanded.pet_guide = true;
+    }
+    markPetGuideSeen(tx, false);
+  }
+}
+
 function jumpToAlert(tx, kind, ds = {}) {
   const { ui } = tx;
   ui.modal = null;
   if (kind.startsWith('plot_')) {
-    ui.tab = 'farm';
+    transitionTab(tx, 'farm');
     ui.farmFilter = 'all';
     if (ds.plotId !== undefined && ds.plotId !== '') ui.farmPlotId = Number(ds.plotId);
   } else if (kind.startsWith('animal_')) {
-    ui.tab = 'ranch';
+    transitionTab(tx, 'ranch');
     ui.ranchSubtab = 'ranch';
     if (ds.speciesId) ui.expanded[`ranch:${ds.speciesId}`] = true;
   } else if (kind.startsWith('pond_')) {
-    ui.tab = 'ranch';
+    transitionTab(tx, 'ranch');
     ui.ranchSubtab = 'pond';
     if (ds.poolId) ui.pondPoolId = ds.poolId;
     if (ds.slotId !== undefined && ds.slotId !== '') ui.pondSlotId = Number(ds.slotId);
   } else if (kind.startsWith('stove_')) {
-    ui.tab = 'restaurant';
+    transitionTab(tx, 'restaurant');
     if (ds.stoveId !== undefined && ds.stoveId !== '') ui.restStoveId = Number(ds.stoveId);
   } else if (kind.startsWith('pet_')) {
-    ui.tab = 'pets';
+    transitionTab(tx, 'pets');
     ui.petSubtab = 'list';
     ui.petFilter = 'all';
     if (ds.petUid) ui.selectedPetUid = ds.petUid;
@@ -84,6 +111,10 @@ export const coreActions = {
   },
   'toggle-landscape'(tx) {
     toggleLandscape(tx);
+  },
+  'toggle-manor-pause'(tx) {
+    const { runCommand } = tx;
+    runCommand({ type: 'toggle_manor_pause' }, { immediate: true });
   },
   'do-chore'(tx, ds) {
     const { runCommand } = tx;
@@ -202,7 +233,7 @@ export const coreActions = {
   },
   'reroll-commission'(tx, ds) {
     const { runCommand } = tx;
-    runCommand({ type: 'reroll_commission', commissionId: ds.id }, { immediate: true });
+    runCommand({ type: 'reroll_commission', commissionId: ds.id || undefined, all: ds.all === '1' }, { immediate: true });
   },
   'dismiss-guide'(tx) {
     const { ui } = tx;
@@ -210,8 +241,7 @@ export const coreActions = {
   },
   'jump-guide'(tx, ds) {
     const { ui } = tx;
-    ui.tab = ds.tab || 'farm';
-    if (ui.tab === 'pets') ui.visitedPets = true;
+    transitionTab(tx, ds.tab || 'farm');
     if (ds.shopCat) {
       ui.shopCat = ds.shopCat;
       ui.shopSelectedId = null;
@@ -219,8 +249,7 @@ export const coreActions = {
   },
   'switch-tab'(tx, ds) {
     const { ui } = tx;
-    ui.tab = ds.tab || 'farm';
-    if (ui.tab === 'pets') ui.visitedPets = true;
+    transitionTab(tx, ds.tab || 'farm');
     if (ds.shopCat) {
       ui.shopCat = ds.shopCat;
       ui.shopSelectedId = null;
@@ -228,6 +257,13 @@ export const coreActions = {
   },
   'toggle-expand'(tx, ds) {
     const { ui } = tx;
+    if (ds.key === 'pet_guide') {
+      const cur = ui.expanded.pet_guide !== undefined ? Boolean(ui.expanded.pet_guide) : !ui.petGuideSeen;
+      ui.expanded.pet_guide = !cur;
+      ui.petGuideSeen = true;
+      markPetGuideSeen(tx, false);
+      return;
+    }
     if (ds.key) {
       ui.expanded[ds.key] = !ui.expanded[ds.key];
     }

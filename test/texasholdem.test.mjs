@@ -772,3 +772,49 @@ test('modal open/close and unmount toggle .spa-shell-modal-open and CSS guarante
     env.restore();
   }
 });
+
+test('showdown settlement uses aligned 4-column grid with empty card placeholder and 350ms anti-misclick guard', async () => {
+  const thCss = fs.readFileSync(new URL('../games/texasholdem/styles/texasholdem.css', import.meta.url), 'utf8');
+  assert.match(thCss, /\.spa-th-settle-row\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:/);
+
+  let state = createInitialTexasholdemState({ seed: 909, mode: 'standard' });
+  state.phase = 'hand_over';
+  state.players[0].folded = true;
+  state.showdown = {
+    winByFold: false,
+    winners: [2],
+    pots: [{ name: '主池', amount: 264, winners: [2] }],
+    revealedSeats: [2, 3],
+    evaluations: { 2: { name: '顺子 (J高)' }, 3: { name: '一对 (2)' } },
+    deltas: [0, -20, 142, -122],
+    totalPot: 264,
+  };
+  const html = renderMarkup(state, {});
+  assert.match(html, /class="spa-th-settle-cards is-empty"/);
+  assert.match(html, /class="spa-th-settle-delta spa-th-delta-pos"/);
+
+  // Anti-misclick guard on hand_over -> next-hand
+  const env = createFakeDomEnv();
+  try {
+    let live = createInitialTexasholdemState({ seed: 910, mode: 'headsup' });
+    live.currentTurn = 0;
+    live.currentBet = 100;
+    live.players[0].streetBet = 20;
+    live.players[0].chips = 980;
+    env.ctx.storage.getGameData = () => live;
+    env.ctx.storage.setGameData = (_id, d) => { live = JSON.parse(JSON.stringify(d)); };
+    const inst = texasholdemGame.mount(env.ctx);
+    inst.__test.click('close-guide');
+    inst.__test.domClick('action-fold');
+    assert.equal(inst.__test.getState().phase, 'hand_over');
+    // Immediate double-tap on next-hand within 350ms must be ignored
+    inst.__test.domClick('next-hand');
+    assert.equal(inst.__test.getState().phase, 'hand_over', 'tap guard must block accidental next-hand click within 350ms');
+    await new Promise((r) => setTimeout(r, 370));
+    inst.__test.domClick('next-hand');
+    assert.equal(inst.__test.getState().phase, 'preflop');
+    inst.unmount();
+  } finally {
+    env.restore();
+  }
+});

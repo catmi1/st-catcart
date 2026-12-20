@@ -148,6 +148,9 @@ export const processCommands = {
   },
 
   collect_processing({ state, command, t, fail, succeed }) {
+    if (!command.taskUid && !command.line && !state.furniture?.tool_cabinet?.built) {
+      return fail('需先建造家具「四格工具柜」解锁加工坊一键收取');
+    }
     let collected = 0;
     for (const [lineKey, line] of Object.entries(state.processing)) {
       if (command.line && command.line !== lineKey) continue;

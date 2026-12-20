@@ -7,6 +7,7 @@ const {
 const {
   HOUR_MS, DAY_MS, BRIEF_MIN_GAP_MS, SALES_PROGRESS_DENOM, cloneState, getNextDayBoundaryMs,
   formatClockTime, getAvailableInventory, getManorFurnitureEffects, getMapPermBonuses,
+  migrateLegacyCommissions,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 const { getStationedRanchPets, getStationedKitchenPets, canStationHelperFeedAnimal } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
 const { simulatePlaceServings, getStationedFarmAssignments, getStationedKitchenAssignments } = await import(new URL(`./domain-ops.js${query}`, import.meta.url).href);
@@ -86,7 +87,8 @@ export function computeRecipeMaterialTree(state, recipeId, batches = 1) {
 }
 
 /** 查询当前高危提醒 */
-export function getPendingAlerts(state, nowMs = Date.now()) {
+export function getPendingAlerts(state, nowMsInput = Date.now()) {
+  const nowMs = state?.pausedAtMs ? state.pausedAtMs : nowMsInput;
   const alerts = [];
   const soonWindowMs = 2 * HOUR_MS;
 
@@ -482,6 +484,8 @@ function findNextDiscreteEventMs(state, curT, maxT) {
 /** 严格按时间轴推进离线模拟 */
 export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
   const state = cloneState(inputState);
+  migrateLegacyCommissions(state, state.lastSettledAt || nowMs);
+  if (state.pausedAtMs) return state;
   const targetMs = Math.floor(Number(nowMs) || state.lastSettledAt);
   if (targetMs <= state.lastSettledAt) return state;
 

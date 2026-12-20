@@ -108,6 +108,7 @@ export const petsCommands = {
   },
 
   care_all_pets({ state, command, t, fail, succeed }) {
+    if (!state.furniture?.paw_basin?.built) return fail('需先建造家具「浅水洗爪盆」解锁小宠一键喂洗');
     for (const pet of state.pets) {
       if (pet.status === 'resting') continue;
       pet.cleanliness = 100;
@@ -175,6 +176,7 @@ export const petsCommands = {
   start_pet_job: startPetJob,
 
   restore_last_assignments({ state, command, t, fail, succeed }) {
+    if (!state.furniture?.duty_bed?.built) return fail('需先建造家具「值班休息床」解锁一键续派岗位');
     let restored = 0;
     for (const pet of state.pets) {
       if (pet.status !== 'idle' || !pet.lastAssignment) continue;
