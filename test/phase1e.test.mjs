@@ -3382,12 +3382,155 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.13.1.12');
-  assert.equal(pkg.version, '0.13.1.12');
-  assert.match(shellSrc, /APP_VERSION = '0\.13\.1\.12'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.1\.12'/);
+  assert.equal(manifest.version, '0.13.1.13');
+  assert.equal(pkg.version, '0.13.1.13');
+  assert.match(shellSrc, /APP_VERSION = '0\.13\.1\.13'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.1\.13'/);
   assert.ok(Array.isArray(manifest.release_notes) && manifest.release_notes.length > 0, 'manifest includes release_notes');
+  assert.ok(Array.isArray(manifest.changelog) && manifest.changelog[0]?.version === manifest.version, 'manifest changelog starts with current version');
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
+});
+
+test('Update modal filters changelog strictly to delta (> localVersion), bypasses branch CDN lag via commit SHA, and never shows 新提交', async () => {
+  const sampleChangelog = [
+    { version: '0.13.1.13', notes: ['十三版新增增量过滤'] },
+    { version: '0.13.1.12', notes: ['十二版精简饲料槽文案'] },
+    { version: '0.13.1.11', notes: ['十一版新增更新弹窗'] },
+    { version: '0.13.1.10', notes: ['十版商店单行分类（已装旧版）'] },
+  ];
+
+  // Case 1: Multi-version upgrade (0.13.1.10 -> 0.13.1.13) renders grouped 13/12/11 only, never 10
+  {
+    const env = createFakeShellDom();
+    let cleanup = null;
+    try {
+      const fetchImpl = async (url) => {
+        const u = String(url);
+        if (u === '/api/extensions/discover') return { ok: true, async json() { return []; } };
+        if (u === '/api/extensions/version') return { ok: true, async json() { return { isUpToDate: false }; } };
+        if (u.includes('contents/manifest.json')) {
+          return {
+            ok: true,
+            async json() {
+              return { version: '0.13.1.13', release_notes: ['十三版新增增量过滤'], changelog: sampleChangelog };
+            },
+          };
+        }
+        return { ok: false, status: 404, async text() { return ''; } };
+      };
+      cleanup = mountShell({
+        createScheduler, createStorageManager, createSoundEngine,
+        GAME_CATALOG: [], getGameEntry: () => null,
+        folderName: 'st-catcart', localVersion: '0.13.1.10', updateChannel: 'beta',
+        autoCheckUpdate: false, fetchImpl, storageBackend: createMemoryStorage(),
+      });
+      cleanup.__test.openArcade();
+      const res = await cleanup.__test.checkExtensionUpdate({ silent: false });
+      assert.equal(res.latestRemoteVersion, '0.13.1.13');
+      const html = cleanup.__test.getUpdateModalHtml();
+      assert.match(html, /发现新版本 v0\.13\.1\.13/);
+      assert.match(html, /当前版本 v0\.13\.1\.10 → 最新 v0\.13\.1\.13/);
+      assert.match(html, /十三版新增增量过滤/);
+      assert.match(html, /十二版精简饲料槽文案/);
+      assert.match(html, /十一版新增更新弹窗/);
+      assert.match(html, /spa-upd-group-ver">v0\.13\.1\.13/);
+      assert.match(html, /spa-upd-group-ver">v0\.13\.1\.12/);
+      assert.doesNotMatch(html, /十版商店单行分类/);
+      assert.doesNotMatch(html, /新提交/);
+    } finally {
+      cleanup?.();
+      env.restore();
+    }
+  }
+
+  // Case 2: CDN lag right after push (gitOutdated=true, branch mirrors return stale 0.13.1.12 -> commit SHA fetch gets true 0.13.1.13)
+  {
+    const env = createFakeShellDom();
+    let cleanup = null;
+    try {
+      const staleManifest = {
+        version: '0.13.1.12',
+        release_notes: ['十二版精简饲料槽文案'],
+        changelog: sampleChangelog.slice(1),
+      };
+      const freshManifest = {
+        version: '0.13.1.13',
+        release_notes: ['十三版新增增量过滤'],
+        changelog: sampleChangelog,
+      };
+      const fakeSha = 'abcdef1234567890abcdef1234567890abcdef12';
+      const fetchImpl = async (url) => {
+        const u = String(url);
+        if (u === '/api/extensions/discover') return { ok: true, async json() { return []; } };
+        if (u === '/api/extensions/version') return { ok: true, async json() { return { isUpToDate: false }; } };
+        if (u.includes('/commits/beta')) return { ok: true, async json() { return { sha: fakeSha }; } };
+        if (u.includes(`/${fakeSha}/manifest.json`)) return { ok: true, async json() { return freshManifest; } };
+        if (u.includes('manifest.json')) return { ok: true, async json() { return staleManifest; } };
+        return { ok: false, status: 404, async text() { return ''; } };
+      };
+      cleanup = mountShell({
+        createScheduler, createStorageManager, createSoundEngine,
+        GAME_CATALOG: [], getGameEntry: () => null,
+        folderName: 'st-catcart', localVersion: '0.13.1.12', updateChannel: 'beta',
+        autoCheckUpdate: false, fetchImpl, storageBackend: createMemoryStorage(),
+      });
+      cleanup.__test.openArcade();
+      const res = await cleanup.__test.checkExtensionUpdate({ silent: false });
+      assert.equal(res.latestRemoteVersion, '0.13.1.13');
+      const html = cleanup.__test.getUpdateModalHtml();
+      assert.match(html, /发现新版本 v0\.13\.1\.13/);
+      assert.match(html, /当前版本 v0\.13\.1\.12 → 最新 v0\.13\.1\.13/);
+      assert.match(html, /立即更新 v0\.13\.1\.13/);
+      assert.match(html, /十三版新增增量过滤/);
+      assert.doesNotMatch(html, /十二版精简饲料槽文案/, 'Single-version upgrade must exclude already-installed version notes');
+      assert.doesNotMatch(html, /spa-upd-group-ver/, 'Single-version upgrade keeps flat bullet list without redundant group header');
+      assert.doesNotMatch(html, /新提交/);
+    } finally {
+      cleanup?.();
+      env.restore();
+    }
+  }
+
+  // Case 3: Total mirror staleness fallback (gitOutdated=true, even commit API fails -> never leaks stale notes, never prints 新提交)
+  {
+    const env = createFakeShellDom();
+    let cleanup = null;
+    try {
+      const fetchImpl = async (url) => {
+        const u = String(url);
+        if (u === '/api/extensions/discover') return { ok: true, async json() { return []; } };
+        if (u === '/api/extensions/version') return { ok: true, async json() { return { isUpToDate: false }; } };
+        if (u.includes('/commits/beta')) return { ok: false, status: 403, async text() { return ''; } };
+        if (u.includes('manifest.json')) {
+          return {
+            ok: true,
+            async json() {
+              return { version: '0.13.1.12', release_notes: ['十二版旧日志不该泄露'] };
+            },
+          };
+        }
+        return { ok: false, status: 404, async text() { return ''; } };
+      };
+      cleanup = mountShell({
+        createScheduler, createStorageManager, createSoundEngine,
+        GAME_CATALOG: [], getGameEntry: () => null,
+        folderName: 'st-catcart', localVersion: '0.13.1.12', updateChannel: 'beta',
+        autoCheckUpdate: false, fetchImpl, storageBackend: createMemoryStorage(),
+      });
+      cleanup.__test.openArcade();
+      const res = await cleanup.__test.checkExtensionUpdate({ silent: false });
+      assert.equal(res.hasUpdate, true);
+      assert.equal(res.latestRemoteVersion, null);
+      const html = cleanup.__test.getUpdateModalHtml();
+      assert.doesNotMatch(html, /新提交/);
+      assert.doesNotMatch(html, /十二版旧日志不该泄露/);
+      assert.match(html, /已有最新更新/);
+      assert.match(html, /本次更新日志暂未拉取到/);
+    } finally {
+      cleanup?.();
+      env.restore();
+    }
+  }
 });
 
 test('Phase1E P0/P1/P2: #01 syncEpoch & pendingAutoSync, #03 corruptReadOnly, #04 compact export, #05 no ping-pong acceptIncoming', async () => {

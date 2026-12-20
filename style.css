@@ -1493,6 +1493,25 @@
   padding: 10px 12px;
 }
 
+.spa-upd-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.spa-upd-group + .spa-upd-group {
+  padding-top: 8px;
+  border-top: 1px solid var(--spa-border-muted);
+}
+
+.spa-upd-group-ver {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--spa-gold);
+  margin-bottom: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
 .spa-upd-list {
   margin: 0;
   padding-left: 16px;

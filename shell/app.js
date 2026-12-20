@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.13.1.12';
+export const APP_VERSION = '0.13.1.13';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -337,31 +337,49 @@ export function mount(host) {
   function renderUpdateModal() {
     if (!updateModalEl || updateModalEl.hidden) return;
     const st = updater.getState();
-    const verLabel = st.latestRemoteVersion ? `v${st.latestRemoteVersion}` : '新提交';
-    const notes = Array.isArray(st.releaseNotes) && st.releaseNotes.length > 0
-      ? st.releaseNotes
-      : ['本次更新包含体验优化与问题修复，建议升级到最新版本。'];
+    const hasVer = Boolean(st.latestRemoteVersion);
+    const verLabel = hasVer ? `v${st.latestRemoteVersion}` : '';
+    const sections = Array.isArray(st.releaseSections) && st.releaseSections.length > 0
+      ? st.releaseSections
+      : (Array.isArray(st.releaseNotes) && st.releaseNotes.length > 0
+        ? [{ version: st.latestRemoteVersion || '', notes: st.releaseNotes }]
+        : []);
     const channelTag = updateChannel === 'beta' ? '<span class="spa-upd-pill">测试版</span>' : '';
+    const bodyHtml = sections.length > 1
+      ? `<div class="spa-upd-groups">${sections.map((sec) => `
+          <div class="spa-upd-group">
+            <div class="spa-upd-group-ver">v${escapeHtml(sec.version)}</div>
+            <ul class="spa-upd-list">
+              ${sec.notes.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
+            </ul>
+          </div>
+        `).join('')}</div>`
+      : `<ul class="spa-upd-list">
+          ${(sections[0]?.notes || ['本次更新日志暂未拉取到，可直接点下方按钮更新到最新版本。']).map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
+        </ul>`;
+    const titleText = hasVer ? `发现新版本 ${verLabel}` : '发现新版本';
+    const verRowText = hasVer
+      ? `当前版本 v${localVersion} → 最新 ${verLabel}`
+      : `当前版本 v${localVersion} → 已有最新更新`;
+    const actionText = st.isUpdating ? '更新中...' : (hasVer ? `立即更新 ${verLabel}` : '立即更新');
     updateModalEl.innerHTML = `
       <div class="spa-upd-card" role="dialog" aria-modal="true" aria-label="发现新版本">
         <div class="spa-upd-head">
           <div class="spa-upd-title">
             ${iconSvg('sparkle', { size: 15 })}
-            <strong>发现新版本 ${escapeHtml(verLabel)}</strong>
+            <strong>${escapeHtml(titleText)}</strong>
             ${channelTag}
           </div>
           <button type="button" class="spa-icon-btn" data-shell-act="close-update-modal" aria-label="关闭更新说明">${iconSvg('close', { size: 15 })}</button>
         </div>
-        <div class="spa-upd-ver-row spa-muted">当前版本 v${escapeHtml(localVersion)} → 最新 ${escapeHtml(verLabel)}</div>
+        <div class="spa-upd-ver-row spa-muted">${escapeHtml(verRowText)}</div>
         <div class="spa-upd-body">
-          <ul class="spa-upd-list">
-            ${notes.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
-          </ul>
+          ${bodyHtml}
         </div>
         ${st.isUpdating ? `<div class="spa-muted spa-upd-status">${escapeHtml(st.statusText || '正在热更新...')}</div>` : ''}
         <div class="spa-upd-foot">
           <button type="button" class="spa-btn" data-shell-act="close-update-modal" ${st.isUpdating ? 'disabled' : ''}>稍后再说</button>
-          <button type="button" class="spa-btn spa-btn-primary" data-shell-act="do-update" ${st.isUpdating ? 'disabled' : ''}>${st.isUpdating ? '更新中...' : `立即更新 ${escapeHtml(verLabel)}`}</button>
+          <button type="button" class="spa-btn spa-btn-primary" data-shell-act="do-update" ${st.isUpdating ? 'disabled' : ''}>${escapeHtml(actionText)}</button>
         </div>
       </div>
     `;

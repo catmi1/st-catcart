@@ -35,6 +35,40 @@ function normalizeReleaseNotes(raw) {
   return [];
 }
 
+function extractDeltaReleaseSections(remoteManifest, localVersion) {
+  const rawChangelog = remoteManifest?.changelog;
+  if (Array.isArray(rawChangelog) && rawChangelog.length > 0) {
+    const sections = rawChangelog
+      .map((entry) => {
+        const version = String(entry?.version || '').trim().replace(/^v/i, '');
+        const notes = normalizeReleaseNotes(entry?.notes);
+        return { version, notes };
+      })
+      .filter((entry) => entry.version && entry.notes.length > 0 && compareSemver(entry.version, localVersion) > 0)
+      .sort((a, b) => compareSemver(b.version, a.version))
+      .slice(0, 8);
+    return {
+      releaseSections: sections,
+      releaseNotes: sections.flatMap((sec) => sec.notes).slice(0, 16),
+    };
+  }
+  const remoteVer = remoteManifest?.version ? String(remoteManifest.version).trim().replace(/^v/i, '') : '';
+  if (remoteVer && compareSemver(remoteVer, localVersion) > 0) {
+    const notes = normalizeReleaseNotes(remoteManifest?.release_notes);
+    if (notes.length > 0) {
+      return {
+        releaseSections: [{ version: remoteVer, notes }],
+        releaseNotes: notes,
+      };
+    }
+  }
+  return { releaseSections: [], releaseNotes: [] };
+}
+
+function isValidCommitSha(value) {
+  return typeof value === 'string' && /^[0-9a-f]{7,40}$/i.test(value.trim());
+}
+
 export function createUpdater({
   folderName, localVersion, updateChannel, hotReload, fetchImpl, autoCheckUpdate,
   storage, getStContext, getActiveInstance, isOpen, snapshot, syncUpdateUi, notifyUpdate, onShowUpdateModal, showToast,
@@ -43,6 +77,7 @@ export function createUpdater({
   let bootCheckTimer = null;
   const updateBranch = updateChannel === 'beta' ? 'beta' : 'main';
   const githubApiManifestUrl = `https://api.github.com/repos/${REPO_SLUG}/contents/manifest.json?ref=${updateBranch}`;
+  const githubApiLatestCommitUrl = `https://api.github.com/repos/${REPO_SLUG}/commits/${updateBranch}`;
   const updateManifestUrls = [
     `https://raw.githubusercontent.com/${REPO_SLUG}/${updateBranch}/manifest.json`,
     `https://testingcf.jsdelivr.net/gh/${REPO_SLUG}@${updateBranch}/manifest.json`,
@@ -54,6 +89,7 @@ export function createUpdater({
     hasUpdate: false,
     latestRemoteVersion: null,
     releaseNotes: [],
+    releaseSections: [],
     statusText: '',
   };
   let notifiedUpdateVersion = null;
@@ -111,8 +147,39 @@ export function createUpdater({
     }
   }
 
-  async function fetchRemoteManifestNoCache() {
+  async function fetchManifestByCommitSha(sha) {
+    if (!isValidCommitSha(sha) || disposed) return null;
+    const cleanSha = sha.trim();
+    const rawShaUrl = `https://raw.githubusercontent.com/${REPO_SLUG}/${cleanSha}/manifest.json`;
+    try {
+      const data = await fetchWithTimeout(rawShaUrl, { cache: 'no-store' }, 10000);
+      if (data?.version) return data;
+    } catch (err) {
+      if (disposed) throw err;
+    }
+    return null;
+  }
+
+  async function fetchRemoteManifestNoCache({ requireNewerThan = null, remoteCommitHash = null } = {}) {
     let lastErr = '';
+    let bestManifest = null;
+    const recordBest = (data) => {
+      if (!data?.version) return;
+      if (!bestManifest || compareSemver(data.version, bestManifest.version) > 0) {
+        bestManifest = data;
+      }
+    };
+    const isFreshEnough = (data) => Boolean(
+      data?.version && (!requireNewerThan || compareSemver(data.version, requireNewerThan) > 0),
+    );
+
+    // Commit-SHA raw URLs are immutable and bypass GitHub branch-ref CDN cache.
+    if (isValidCommitSha(remoteCommitHash)) {
+      const shaData = await fetchManifestByCommitSha(remoteCommitHash);
+      recordBest(shaData);
+      if (isFreshEnough(shaData)) return shaData;
+    }
+
     for (const source of [githubApiManifestUrl, ...updateManifestUrls]) {
       if (disposed) throw new Error('disposed');
       const api = source === githubApiManifestUrl;
@@ -121,12 +188,36 @@ export function createUpdater({
       if (api) options.headers = { Accept: 'application/vnd.github.raw+json' };
       try {
         const data = await fetchWithTimeout(url, options, 10000);
-        if (data?.version) return data;
+        recordBest(data);
+        if (isFreshEnough(data)) return data;
       } catch (err) {
         if (disposed) throw err;
         lastErr = err?.message || 'network error';
       }
     }
+
+    // If git already knows remote moved ahead, resolve the latest commit SHA to
+    // bypass GitHub's 1~5 minute branch-ref CDN lag and read the true manifest.
+    if (requireNewerThan && !isFreshEnough(bestManifest) && !disposed) {
+      try {
+        const commitInfo = await fetchWithTimeout(
+          `${githubApiLatestCommitUrl}?t=${Date.now()}`,
+          { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } },
+          10000,
+        );
+        const sha = commitInfo?.sha;
+        if (isValidCommitSha(sha)) {
+          const shaData = await fetchManifestByCommitSha(sha);
+          recordBest(shaData);
+          if (isFreshEnough(shaData)) return shaData;
+        }
+      } catch (err) {
+        if (disposed) throw err;
+        if (!lastErr) lastErr = err?.message || 'network error';
+      }
+    }
+
+    if (bestManifest) return bestManifest;
     throw new Error(lastErr || 'network error');
   }
 
@@ -229,6 +320,7 @@ export function createUpdater({
           hasUpdate: false,
           latestRemoteVersion: null,
           releaseNotes: [],
+          releaseSections: [],
           statusText: '更新完成，请刷新页面生效',
         };
         showToast('更新完成，请刷新页面生效', 'success');
@@ -289,6 +381,7 @@ export function createUpdater({
     const ctx = getStContext();
     let gitOutdated = false;
     let gitChecked = false;
+    let remoteCommitHash = null;
     try {
       const isGlobal = await detectExtensionGlobalFlag();
       if (disposed) {
@@ -315,6 +408,10 @@ export function createUpdater({
         gitChecked = true;
         gitOutdated = !vData.isUpToDate;
       }
+      const candidateSha = vData?.remoteCommitHash || vData?.latestCommitHash || vData?.remoteHash;
+      if (isValidCommitSha(candidateSha)) {
+        remoteCommitHash = candidateSha.trim();
+      }
     } catch (_) {}
 
     if (disposed) {
@@ -325,7 +422,10 @@ export function createUpdater({
     let remoteManifest = null;
     let lastErr = '';
     try {
-      remoteManifest = await fetchRemoteManifestNoCache();
+      remoteManifest = await fetchRemoteManifestNoCache({
+        requireNewerThan: gitOutdated ? localVersion : null,
+        remoteCommitHash,
+      });
     } catch (err) {
       lastErr = err?.message || 'network error';
     }
@@ -349,13 +449,15 @@ export function createUpdater({
 
     if (hasUpdate) {
       const latestVer = hasNewerSemver ? remoteVer : '';
-      const releaseNotes = normalizeReleaseNotes(remoteManifest?.release_notes);
-      const label = latestVer ? `v${latestVer}` : '新提交';
-      const msg = `发现更新（${label}，当前 v${localVersion}），点「立即更新」即可热更新`;
+      const { releaseSections, releaseNotes } = extractDeltaReleaseSections(remoteManifest, localVersion);
+      const msg = latestVer
+        ? `发现更新（v${latestVer}，当前 v${localVersion}），点「立即更新」即可热更新`
+        : `发现新版本（当前 v${localVersion}），点「立即更新」即可热更新`;
       updateState = {
         hasUpdate: true,
         latestRemoteVersion: latestVer || null,
         releaseNotes,
+        releaseSections,
         statusText: msg,
       };
       syncUpdateUi();
@@ -373,6 +475,7 @@ export function createUpdater({
       hasUpdate: false,
       latestRemoteVersion: null,
       releaseNotes: [],
+      releaseSections: [],
       statusText: !silent || updateState.hasUpdate ? upToDateMsg : updateState.statusText,
     };
     syncUpdateUi();
