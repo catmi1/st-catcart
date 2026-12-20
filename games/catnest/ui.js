@@ -14,7 +14,7 @@ const { renderProcessPage, renderRestaurantPage } = await import(new URL(`./ui/p
 const { renderPetsPage } = await import(new URL(`./ui/pets.js${query}`, import.meta.url).href);
 const { renderWarehousePage, renderShopPage } = await import(new URL(`./ui/warehouse-shop.js${query}`, import.meta.url).href);
 const {
-  renderBriefModal, renderCommissionsModal, renderCodexModal, renderMoreModal,
+  renderChoresModal, renderBriefModal, renderCommissionsModal, renderCodexModal, renderMoreModal,
   renderReadOnlyBanner,
 } = await import(new URL(`./ui/modals.js${query}`, import.meta.url).href);
 
@@ -38,22 +38,23 @@ export function renderMarkup(state, uiStateInput = null, nowMsInput = null) {
   }
 
   let modalHtml = '';
-  if (uiState.modal === 'brief') modalHtml = renderBriefModal(state, uiState, alerts, nowMs);
+  if (uiState.modal === 'chores') modalHtml = renderChoresModal(state, nowMs);
+  else if (uiState.modal === 'brief') modalHtml = renderBriefModal(state, uiState, alerts, nowMs);
   else if (uiState.modal === 'commissions') modalHtml = renderCommissionsModal(state, nowMs);
   else if (uiState.modal === 'codex') modalHtml = renderCodexModal(state, uiState);
   else if (uiState.modal === 'more') modalHtml = renderMoreModal(state, uiState, nowMs);
 
-  const hasSplit = (uiState.tab !== 'ranch' || uiState.ranchSubtab === 'pond' || (state.animals || []).length > 0 && uiState.ranchTroughOpen)
+  const hasSplit = (uiState.tab !== 'ranch' || (uiState.ranchSubtab === 'pond' && ((state.level || 1) >= 2 || state.ponds?.shallow?.unlocked)))
     && (uiState.tab !== 'pets' || ['list', 'academy', 'jobs', 'expedition', 'furniture'].includes(uiState.petSubtab || 'list'));
 
   return `
     ${renderHud(state, uiState, alerts, nowMs)}
     <main data-node-key="main" class="cn-main${hasSplit ? ' has-split' : ''}">
       ${renderReadOnlyBanner(uiState)}
-      ${renderOnboardingGuide(state, uiState)}
+      ${renderOnboardingGuide(state, uiState, alerts)}
       ${mainHtml}
     </main>
-    ${renderNav(state, uiState, alerts, nowMs)}
+    ${renderNav(state, uiState, alerts)}
     ${modalHtml}
   `;
 }

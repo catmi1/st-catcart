@@ -367,9 +367,18 @@ export const processCommands = {
   },
 
   withdraw_showcase({ state, command, t, fail, succeed }) {
-    const idx = Number(command.slotIndex);
-    const slot = state.restaurant.showcase.slots[idx];
-    if (!slot || slot.count <= 0) return fail('橱窗格为空');
+    const slots = state.restaurant.showcase.slots;
+    let idx = Number(command.slotIndex);
+    if (command.recipeId) {
+      const wantQ = command.quality || 'normal';
+      const wantP = Number(command.unitPrice);
+      const cur = slots[idx];
+      if (!cur || cur.recipeId !== command.recipeId || cur.quality !== wantQ || (Number.isFinite(wantP) && wantP > 0 && cur.unitPrice !== wantP)) {
+        idx = slots.findIndex((s) => s && s.recipeId === command.recipeId && s.quality === wantQ && (!Number.isFinite(wantP) || wantP <= 0 || s.unitPrice === wantP));
+      }
+    }
+    const slot = slots[idx];
+    if (!slot || slot.count <= 0) return fail('橱窗格为空或已售罄');
     const qty = Math.min(slot.count, Math.max(1, Math.floor(Number(command.count) || slot.count)));
     const prep = state.restaurant.prepCabinet;
     const curPrepTotal = prep.items.reduce((s, it) => s + it.count, 0);
@@ -381,13 +390,22 @@ export const processCommands = {
     } else {
       prep.items.push({ recipeId: slot.recipeId, quality: slot.quality, count: qty, unitPrice: slot.unitPrice });
     }
-    if (slot.count <= 0) state.restaurant.showcase.slots.splice(idx, 1);
+    if (slot.count <= 0) slots.splice(idx, 1);
     return succeed(`已撤回 ${RECIPES[slot.recipeId]?.name} ×${qty} 至备餐柜`);
   },
 
   relist_prep({ state, command, t, fail, succeed }) {
-    const idx = Number(command.index);
-    const item = state.restaurant.prepCabinet.items[idx];
+    const items = state.restaurant.prepCabinet.items;
+    let idx = Number(command.index);
+    if (command.recipeId) {
+      const wantQ = command.quality || 'normal';
+      const wantP = Number(command.unitPrice);
+      const cur = items[idx];
+      if (!cur || cur.recipeId !== command.recipeId || (cur.quality || 'normal') !== wantQ || (Number.isFinite(wantP) && wantP > 0 && cur.unitPrice !== wantP)) {
+        idx = items.findIndex((it) => it && it.recipeId === command.recipeId && (it.quality || 'normal') === wantQ && (!Number.isFinite(wantP) || wantP <= 0 || it.unitPrice === wantP));
+      }
+    }
+    const item = items[idx];
     if (!item) return fail('备餐柜无此料理');
     const sim = simulatePlaceServings(state, item.recipeId, item.quality || 'normal', item.count, null, item.unitPrice);
     if (sim.showcaseSpace <= 0) return fail('橱窗格位已满或已为预留灶台保留');
@@ -395,17 +413,26 @@ export const processCommands = {
     const unitCost = computeRecipePricing(item.recipeId).unitCost;
     commitPlaceServings(state, item.recipeId, item.quality || 'normal', moveCount, item.unitPrice, unitCost, t, null);
     item.count -= moveCount;
-    if (item.count <= 0) state.restaurant.prepCabinet.items.splice(idx, 1);
+    if (item.count <= 0) items.splice(idx, 1);
     return succeed(moveCount < (moveCount + item.count) ? `已部分上架 ×${moveCount}，其余保留备餐柜` : '已重新上架');
   },
 
   discard_prep({ state, command, t, fail, succeed }) {
-    const idx = Number(command.index);
-    const item = state.restaurant.prepCabinet.items[idx];
+    const items = state.restaurant.prepCabinet.items;
+    let idx = Number(command.index);
+    if (command.recipeId) {
+      const wantQ = command.quality || 'normal';
+      const wantP = Number(command.unitPrice);
+      const cur = items[idx];
+      if (!cur || cur.recipeId !== command.recipeId || (cur.quality || 'normal') !== wantQ || (Number.isFinite(wantP) && wantP > 0 && cur.unitPrice !== wantP)) {
+        idx = items.findIndex((it) => it && it.recipeId === command.recipeId && (it.quality || 'normal') === wantQ && (!Number.isFinite(wantP) || wantP <= 0 || it.unitPrice === wantP));
+      }
+    }
+    const item = items[idx];
     if (!item) return fail('备餐柜无此料理');
     const gain = Math.max(1, Math.round(item.unitPrice * item.count * 0.5));
     state.gold += gain;
-    state.restaurant.prepCabinet.items.splice(idx, 1);
+    items.splice(idx, 1);
     return succeed(`已折价处理，获得 ${gain} 金`);
   },
 

@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  QUALITIES, CROPS, ANIMALS, ANIMAL_DIET_ITEMS, AQUATICS, RECIPES, EXPANSION_COSTS, CHORES,
+  QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_DIET_ITEMS, AQUATICS, RECIPES, EXPANSION_COSTS, CHORES,
   ITEMS, getItemSellUnitPrice,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
@@ -249,7 +249,8 @@ export const economyCommands = {
       } else if (plot.status === 'growing') {
         if (plot.waterLevel <= 0) {
           plot.waterLevel = 1;
-          plot.nextWaterDryAt = t + Math.max(4, plot.batchHours * 0.5) * HOUR_MS;
+          const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
+          plot.nextWaterDryAt = t + Math.max(4, Math.min(24, plot.batchHours * 0.5) / (fert?.waterNeedFactor || 1)) * HOUR_MS;
           actions += 1;
         }
         if (plot.hasBug) {

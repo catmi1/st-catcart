@@ -892,15 +892,19 @@ function hashString32(str) {
   return h >>> 0;
 }
 
-function isInvAvailableForExp(state, itemId, need = 1) {
+function getAvailableNormalForExp(state, itemId) {
   const stack = state.inventory?.[itemId];
-  if (!stack) return false;
+  if (!stack) return 0;
   const rule = state.inventoryRules?.[itemId];
-  if (rule?.mode === 'lock') return false;
+  if (rule?.mode === 'lock') return 0;
   const keep = rule?.mode === 'keep' ? Math.max(0, Number(rule.keepAmount) || 0) : 0;
   const total = (stack.normal || 0) + (stack.fine || 0) + (stack.prime || 0);
   const availTotal = Math.max(0, total - keep);
-  return Math.min(availTotal, stack.normal || 0) >= need;
+  return Math.min(availTotal, stack.normal || 0);
+}
+
+function isInvAvailableForExp(state, itemId, need = 1) {
+  return getAvailableNormalForExp(state, itemId) >= need;
 }
 
 /** 一键推荐探险队伍、补给与装备 */
@@ -975,7 +979,7 @@ export function previewExpeditionSetup(state, config) {
   if (petCount === 0) return { ok: false, reason: '至少需要选择 1 只咪芽' };
 
   const rationNeeded = petCount * Math.max(1, Math.round(map.hours / 6));
-  const rationAvailable = state.inventory?.ration?.normal || 0;
+  const rationAvailable = getAvailableNormalForExp(state, 'ration');
   const teamEfficiency = TEAM_EFFICIENCY_BY_SIZE[petCount] || 1.0;
 
   const permLootBonus = state.expeditions?.maps?.highland_manor?.exploration >= 100 ? 1 : 0;

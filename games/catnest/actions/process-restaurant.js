@@ -78,6 +78,28 @@ export const processActions = {
     const { ui } = tx;
     ui.restBatches = Number(ds.batches) || 1;
   },
+  'toggle-rest-options'(tx) {
+    const { ui } = tx;
+    ui.restOptionsOpen = !ui.restOptionsOpen;
+  },
+  'toggle-rest-preview'(tx) {
+    const { ui } = tx;
+    ui.restPreviewOpen = !ui.restPreviewOpen;
+  },
+  'toggle-rest-trend'(tx) {
+    const { ui } = tx;
+    ui.restTrendOpen = !ui.restTrendOpen;
+  },
+  'toggle-proc-preview'(tx) {
+    const { ui } = tx;
+    ui.procPreviewOpen = !ui.procPreviewOpen;
+  },
+  'jump-recipe-tree'(tx, ds) {
+    const { ui } = tx;
+    ui.tab = 'process';
+    ui.processSubtab = 'tree';
+    if (ds.recipeId && RECIPES[ds.recipeId]) ui.treeRecipeId = String(ds.recipeId);
+  },
   'cook-dish'(tx, ds) {
     const { ui, runCommand, toast } = tx;
     const idleStove = tx.gameState.restaurant.stoves.find((s) => s.status === 'idle' && s.id === ui.restStoveId)
@@ -105,15 +127,33 @@ export const processActions = {
   },
   'withdraw-showcase'(tx, ds) {
     const { runCommand } = tx;
-    runCommand({ type: 'withdraw_showcase', slotIndex: Number(ds.index) });
+    runCommand({
+      type: 'withdraw_showcase',
+      slotIndex: Number(ds.index),
+      recipeId: ds.recipeId || undefined,
+      quality: ds.quality || undefined,
+      unitPrice: ds.unitPrice ? Number(ds.unitPrice) : undefined,
+    });
   },
   'relist-prep'(tx, ds) {
     const { runCommand } = tx;
-    runCommand({ type: 'relist_prep', index: Number(ds.index) });
+    runCommand({
+      type: 'relist_prep',
+      index: Number(ds.index),
+      recipeId: ds.recipeId || undefined,
+      quality: ds.quality || undefined,
+      unitPrice: ds.unitPrice ? Number(ds.unitPrice) : undefined,
+    });
   },
   'discard-prep'(tx, ds) {
     const { runCommand } = tx;
-    runCommand({ type: 'discard_prep', index: Number(ds.index) });
+    runCommand({
+      type: 'discard_prep',
+      index: Number(ds.index),
+      recipeId: ds.recipeId || undefined,
+      quality: ds.quality || undefined,
+      unitPrice: ds.unitPrice ? Number(ds.unitPrice) : undefined,
+    });
   },
   'buy-nameplate'(tx, ds) {
     const { runCommand } = tx;

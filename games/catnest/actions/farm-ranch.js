@@ -126,6 +126,16 @@ export const farmActions = {
     const { runCommand } = tx;
     runCommand({ type: 'debug_plot', plotId: Number(ds.plotId) });
   },
+  'fertilize-plot'(tx, ds) {
+    const { ui, runCommand } = tx;
+    const fertId = ds.fertId || ui.farmTopFertId || ui.farmFertId || 'basic_compost';
+    const res = runCommand({ type: 'fertilize_plot', plotId: Number(ds.plotId), fertilizerId: fertId });
+    if (res?.ok) ui.farmTopFertPickerOpen = false;
+  },
+  'toggle-farm-top-fert'(tx) {
+    const { ui } = tx;
+    ui.farmTopFertPickerOpen = !ui.farmTopFertPickerOpen;
+  },
   'harvest-plot'(tx, ds) {
     const { runCommand } = tx;
     runCommand({ type: 'harvest_plot', plotId: Number(ds.plotId), replant: ds.replant === '1' });
@@ -140,7 +150,7 @@ export const farmActions = {
   },
   'set-ranch-subtab'(tx, ds) {
     const { ui } = tx;
-    ui.ranchSubtab = ds.sub === 'pond' ? 'pond' : 'ranch';
+    ui.ranchSubtab = ds.sub === 'pond' ? 'pond' : (ds.sub === 'facilities' ? 'facilities' : 'ranch');
   },
   'toggle-ranch-trough'(tx) {
     const { ui } = tx;

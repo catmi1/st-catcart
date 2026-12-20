@@ -1,9 +1,9 @@
 /* ==========================================================================
- * 猫窝物语 (CatNest) · Pure-Text Manor Management UI
+ * 猫窝物语 (CatNest) · V3 Mahjong-Grade Pure-Text Hardware UI
  * Strictly scoped under .spa-cn-host / .cn-* classes.
- * 100% consumes --spa-* shell tokens so Dark G3, Light Classic Grey, Auto OS,
- * and Tavern themes stay readable with zero hardcoded color tokens.
- * Zero images, zero gradients, zero neon glow, zero jitter animations.
+ * 100% consumes --spa-* shell tokens (Dark G3, Classic DMG Light, Auto, Tavern).
+ * Zero hardcoded colors, zero <img>, zero nested cards inside cards,
+ * zero light-mode white top line, zero clipped left border bars.
  * ========================================================================== */
 
 .spa-cn-host {
@@ -14,7 +14,7 @@
   min-height: 0;
   height: 100%;
   width: 100%;
-  gap: 6px;
+  gap: 7px;
   color: var(--spa-text);
   font-size: 13.5px;
   line-height: 1.45;
@@ -37,18 +37,18 @@
 }
 
 /* --------------------------------------------------------------------------
- * Slim Game HUD (no duplicate title, borderless surface hierarchy)
+ * Top Mahjong Hardware HUD Bar (Lv/XP/Gold + 5 Tactile Micro-Keys)
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-hud {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 7px 10px;
-  background: var(--spa-surface);
-  border-bottom: 1px solid var(--spa-border-muted);
-  border-bottom-color: color-mix(in srgb, var(--spa-border) 28%, transparent);
+  padding: 7px 9px;
+  background: var(--spa-dock-bg, var(--spa-surface));
+  border: 2px solid var(--spa-border);
   border-radius: var(--spa-radius, 8px);
+  box-shadow: var(--spa-shadow-card);
   font-variant-numeric: tabular-nums;
 }
 
@@ -78,9 +78,10 @@
 .spa-cn-host .cn-xp-track {
   flex: 1 1 auto;
   max-width: 96px;
-  height: 5px;
+  height: 6px;
   border-radius: 99px;
   background: var(--spa-surface-2);
+  border: 1px solid color-mix(in srgb, var(--spa-border) 35%, transparent);
   overflow: hidden;
 }
 
@@ -113,20 +114,22 @@
 
 .spa-cn-host .cn-hud-actions {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 5px;
   width: 100%;
 }
 
 .spa-cn-host .cn-hud-pill {
-  min-height: 30px;
-  padding: 4px 4px;
+  min-height: 29px;
+  padding: 3px 3px;
   border-radius: 6px;
-  border: 1px solid transparent;
-  background: var(--spa-surface-2);
-  color: var(--spa-text);
+  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
+  border-top-color: var(--spa-key-border-top, var(--spa-border-muted));
+  background: var(--spa-key-bg, var(--spa-surface-2));
+  color: var(--spa-key-fg, var(--spa-text));
+  box-shadow: var(--spa-key-shadow);
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
   display: inline-flex;
@@ -139,31 +142,33 @@
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-}
-
-.spa-cn-host .cn-hud-pill:hover {
-  border-color: var(--spa-border-muted);
+  transition: transform 0.08s ease;
 }
 
 .spa-cn-host .cn-hud-pill:active {
   transform: translateY(1px);
+  box-shadow: none;
 }
 
 .spa-cn-host .cn-hud-pill.has-alert {
-  background: var(--spa-gang-bg);
-  background: color-mix(in srgb, var(--spa-gold) 12%, transparent);
-  color: var(--spa-gold);
-  font-weight: 700;
+  background: var(--spa-key-warn-bg, var(--spa-gang-bg));
+  border-color: var(--spa-key-warn-border, var(--spa-gold));
+  border-top-color: var(--spa-key-warn-border-top, var(--spa-gold));
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+  box-shadow: var(--spa-key-warn-shadow, var(--spa-key-shadow));
 }
 
 .spa-cn-host .cn-hud-pill.is-active {
-  background: var(--spa-accent);
-  border-color: var(--spa-accent-border);
-  color: var(--spa-accent-fg);
+  background: var(--spa-key-on-bg, var(--spa-accent));
+  border-color: var(--spa-key-on-border, var(--spa-accent-border));
+  border-top-color: var(--spa-key-on-border-top, var(--spa-accent-border));
+  color: var(--spa-key-on-fg, var(--spa-accent-fg));
+  box-shadow: var(--spa-key-on-shadow, var(--spa-shadow-accent));
 }
 
 /* --------------------------------------------------------------------------
- * Optional single-line danger bar & 5-step onboarding guide ribbon
+ * Priority Single Banner: Danger Alert > Unread Brief > Onboarding Guide
+ * Uniform 4-sided borders (no clipped left accent bar)
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-danger-bar {
   flex: 0 0 auto;
@@ -172,9 +177,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 9px;
+  padding: 7px 10px;
   border-radius: var(--spa-radius, 8px);
-  border: 1px solid var(--spa-danger-border);
+  border: 2px solid var(--spa-danger-border);
   background: var(--spa-danger-bg);
   color: var(--spa-danger);
   font-size: 12px;
@@ -193,13 +198,13 @@
 .spa-cn-host .cn-danger-act {
   flex: 0 0 auto;
   min-height: 28px;
-  padding: 2px 8px;
-  border-radius: 5px;
+  padding: 2px 9px;
+  border-radius: 6px;
   border: 1px solid var(--spa-danger-border);
   background: var(--spa-surface);
   color: var(--spa-danger);
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 11.5px;
+  font-weight: 800;
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
@@ -208,11 +213,11 @@
 .spa-cn-host .cn-guide-bar {
   flex: 0 0 auto;
   height: auto;
-  padding: 7px 9px;
-  border-radius: 8px;
-  background: var(--spa-onboard-bg, var(--spa-gang-bg));
-  background: color-mix(in srgb, var(--spa-gold) 10%, transparent);
-  border-left: 3px solid var(--spa-gold);
+  padding: 7px 10px;
+  border-radius: var(--spa-radius, 8px);
+  background: color-mix(in srgb, var(--spa-gold) 10%, var(--spa-surface));
+  border: 1.5px solid var(--spa-gold);
+  box-shadow: var(--spa-shadow-card);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -252,7 +257,7 @@
 .spa-cn-host .cn-guide-step {
   font-size: 11px;
   color: var(--spa-gold);
-  font-weight: 700;
+  font-weight: 800;
   white-space: nowrap;
 }
 
@@ -260,7 +265,7 @@
   width: 24px;
   height: 24px;
   border-radius: 5px;
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--spa-muted);
   font-size: 14px;
@@ -278,9 +283,9 @@
 }
 
 /* --------------------------------------------------------------------------
- * Middle scrollable content area & Portrait non-shrink guarantee
- * Portrait strictly enforces flex: 0 0 auto; height: auto on all vertical
- * containers so flex-shrink NEVER squashes upper cards or collides text.
+ * Middle Scrollable Area & Portrait Anti-Overlap Guarantee
+ * Every vertical block inside .cn-main stays flex: 0 0 auto; height: auto;
+ * in portrait so WebView flex-shrink NEVER squashes or overlaps text.
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-main {
   flex: 1 1 0;
@@ -291,7 +296,7 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
-  padding: 2px 2px 6px 0;
+  padding: 1px 2px 6px 0;
 }
 
 .spa-cn-host .cn-split {
@@ -317,6 +322,7 @@
 .spa-cn-host .cn-card,
 .spa-cn-host .cn-sheet,
 .spa-cn-host .cn-entity-card,
+.spa-cn-host .cn-egg-card,
 .spa-cn-host .cn-empty-hero,
 .spa-cn-host .cn-trend-bar,
 .spa-cn-host .cn-plot-tile,
@@ -332,7 +338,7 @@
   min-width: 0;
 }
 
-/* Wide landscape shell or container >= 680px: 42% / 1fr dual-column scroll when .has-split is active */
+/* Landscape dual-column split (42% / 1fr) */
 .spa-shell-landscape .spa-cn-host .cn-main.has-split,
 .spa-cn-host.is-landscape .cn-main.has-split {
   overflow: hidden;
@@ -391,9 +397,6 @@
   }
 }
 
-/* Short-edge landscape (<= 460px height) & rotated portrait shell:
- * Restore single .cn-main vertical scrolling with flex: 0 0 auto blocks so
- * overview, guide bar, and cards never squeeze or overlap. */
 @media (max-height: 460px) {
   .spa-cn-host .cn-main.has-split,
   .spa-cn-host .cn-main:has(.cn-split),
@@ -460,30 +463,30 @@
 }
 
 /* --------------------------------------------------------------------------
- * Bottom fixed 7-tab clean dock (each tab >= 44px height)
+ * Bottom Fixed 7-Tab Mahjong Hardware Dock
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-nav {
   flex: 0 0 auto;
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 2px;
+  gap: 3px;
   padding: 4px;
-  background: var(--spa-surface);
-  border-top: 1px solid var(--spa-border-muted);
-  border-top-color: color-mix(in srgb, var(--spa-border) 28%, transparent);
+  background: var(--spa-dock-bg, var(--spa-surface));
+  border: 2px solid var(--spa-border);
   border-radius: var(--spa-radius, 8px);
+  box-shadow: var(--spa-shadow-card);
 }
 
 .spa-cn-host .cn-nav-btn {
   position: relative;
   min-height: 44px;
   padding: 4px 2px;
-  border-radius: 7px;
+  border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--spa-muted);
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
   line-height: 1.2;
   display: flex;
   flex-direction: column;
@@ -503,9 +506,11 @@
 
 .spa-cn-host .cn-nav-btn.is-active,
 .spa-cn-host .cn-nav-btn[aria-selected="true"] {
-  background: var(--spa-accent);
-  border-color: var(--spa-accent-border);
-  color: var(--spa-accent-fg);
+  background: var(--spa-key-on-bg, var(--spa-accent));
+  border-color: var(--spa-key-on-border, var(--spa-accent-border));
+  border-top-color: var(--spa-key-on-border-top, var(--spa-accent-border));
+  color: var(--spa-key-on-fg, var(--spa-accent-fg));
+  box-shadow: var(--spa-key-on-shadow, var(--spa-shadow-accent));
   font-weight: 800;
 }
 
@@ -524,46 +529,54 @@
   background: var(--spa-danger);
 }
 
+.spa-cn-host .cn-nav-btn.is-active .cn-nav-dot {
+  background: var(--spa-key-on-fg, var(--spa-accent-fg));
+}
+
 .spa-cn-host .cn-nav-badge {
-  font-size: 10px;
+  font-size: 9.5px;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
 /* --------------------------------------------------------------------------
- * Subtabs, segmented tabs, quick action strip & filter chips
+ * Subtabs, Segmented Bars, Quick Strip & Tactile Filter Chips
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-seg-tabs,
 .spa-cn-host .cn-subtabs {
   display: flex;
   align-items: stretch;
   gap: 4px;
-  padding: 3px;
-  border-radius: 9px;
-  background: var(--spa-surface);
+  padding: 4px;
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-dock-bg, var(--spa-surface));
+  border: 2px solid var(--spa-border);
+  box-shadow: var(--spa-shadow-card);
   overflow-x: auto;
   scrollbar-width: none;
 }
 
 .spa-cn-host .cn-seg-tabs {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
 }
 
-.spa-cn-host .cn-subtabs::-webkit-scrollbar {
+.spa-cn-host .cn-subtabs::-webkit-scrollbar,
+.spa-cn-host .cn-chips-scroll::-webkit-scrollbar {
   display: none;
 }
 
 .spa-cn-host .cn-subtab {
   flex: 1 0 auto;
-  min-height: 34px;
+  min-height: 32px;
   padding: 4px 8px;
-  border-radius: 7px;
-  border: none;
+  border-radius: 6px;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--spa-muted);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
   display: inline-flex;
@@ -574,10 +587,18 @@
   touch-action: manipulation;
 }
 
+.spa-cn-host .cn-subtab:hover:not(.is-active) {
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+}
+
 .spa-cn-host .cn-subtab.is-active,
 .spa-cn-host .cn-subtab[aria-selected="true"] {
-  background: var(--spa-accent);
-  color: var(--spa-accent-fg);
+  background: var(--spa-key-on-bg, var(--spa-accent));
+  border-color: var(--spa-key-on-border, var(--spa-accent-border));
+  border-top-color: var(--spa-key-on-border-top, var(--spa-accent-border));
+  color: var(--spa-key-on-fg, var(--spa-accent-fg));
+  box-shadow: var(--spa-key-on-shadow, var(--spa-shadow-accent));
 }
 
 .spa-cn-host .cn-quick-strip {
@@ -590,7 +611,7 @@
 
 .spa-cn-host .cn-strip-label {
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--spa-muted);
   font-variant-numeric: tabular-nums;
 }
@@ -603,11 +624,13 @@
 
 .spa-cn-host .cn-mini-btn {
   min-height: 28px;
-  padding: 4px 9px;
+  padding: 3px 9px;
   border-radius: 6px;
-  border: none;
-  background: var(--spa-surface-2);
-  color: var(--spa-text);
+  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
+  border-top-color: var(--spa-key-border-top, var(--spa-border-muted));
+  background: var(--spa-key-bg, var(--spa-surface-2));
+  color: var(--spa-key-fg, var(--spa-text));
+  box-shadow: var(--spa-key-shadow);
   font-size: 11.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -619,19 +642,30 @@
   touch-action: manipulation;
 }
 
+.spa-cn-host .cn-mini-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
 .spa-cn-host .cn-mini-btn.is-gold {
-  background: var(--spa-gang-bg);
-  background: color-mix(in srgb, var(--spa-gold) 14%, transparent);
-  color: var(--spa-gold);
+  background: var(--spa-key-warn-bg, var(--spa-gang-bg));
+  border-color: var(--spa-key-warn-border, var(--spa-gold));
+  border-top-color: var(--spa-key-warn-border-top, var(--spa-gold));
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+  box-shadow: var(--spa-key-warn-shadow, var(--spa-key-shadow));
 }
 
 .spa-cn-host .cn-mini-btn.is-good {
   background: var(--spa-pill-ready-bg);
+  border-color: var(--spa-good);
+  border-top-color: var(--spa-good);
   color: var(--spa-good);
 }
 
 .spa-cn-host .cn-mini-btn.is-danger {
   background: var(--spa-danger-bg);
+  border-color: var(--spa-danger-border);
+  border-top-color: var(--spa-danger-border);
   color: var(--spa-danger);
 }
 
@@ -639,6 +673,7 @@
 .spa-cn-host .cn-mini-btn.is-muted {
   color: var(--spa-muted);
   opacity: 0.62;
+  box-shadow: none;
 }
 
 .spa-cn-host .cn-mini-btn:disabled {
@@ -651,37 +686,54 @@
   gap: 5px;
 }
 
+.spa-cn-host .cn-chips-scroll {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 5px;
+  padding-bottom: 2px;
+}
+
 .spa-cn-host .cn-chip {
   flex: 0 0 auto;
-  min-height: 30px;
-  padding: 4px 9px;
-  border-radius: 7px;
-  border: 1.5px solid transparent;
-  background: var(--spa-surface-2);
-  color: var(--spa-muted);
-  font-size: 12px;
-  font-weight: 600;
+  min-height: 29px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
+  border-top-color: var(--spa-key-border-top, var(--spa-border-muted));
+  background: var(--spa-key-bg, var(--spa-surface-2));
+  color: var(--spa-key-fg, var(--spa-text));
+  box-shadow: var(--spa-key-shadow);
+  font-size: 11.5px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
 }
 
+.spa-cn-host .cn-chip:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
 .spa-cn-host .cn-chip.is-active {
-  background: var(--spa-gang-bg);
-  background: color-mix(in srgb, var(--spa-gold) 12%, transparent);
-  border-color: var(--spa-gold);
-  color: var(--spa-gold);
-  font-weight: 700;
+  background: var(--spa-key-warn-bg, var(--spa-gang-bg));
+  border-color: var(--spa-key-warn-border, var(--spa-gold));
+  border-top-color: var(--spa-key-warn-border-top, var(--spa-gold));
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+  box-shadow: var(--spa-key-warn-shadow, var(--spa-key-shadow));
 }
 
 .spa-cn-host .cn-chip:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 /* --------------------------------------------------------------------------
- * Tactile 2-column grids: Plot / Stove tiles & Seed / Species chips
+ * Tactile 2-Column Grids: Plot / Stove Tiles & Seed / Species Chips
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-plot-grid {
   display: grid;
@@ -690,15 +742,15 @@
 }
 
 .spa-cn-host .cn-plot-tile {
-  border-radius: 10px;
+  border-radius: var(--spa-radius, 8px);
   padding: 9px 10px;
   background: var(--spa-surface);
-  border: 1px solid var(--spa-border-muted);
-  border-color: color-mix(in srgb, var(--spa-border) 26%, transparent);
+  border: 2px solid var(--spa-border);
+  box-shadow: var(--spa-shadow-card);
   display: flex;
   flex-direction: column;
   gap: 5px;
-  min-height: 84px;
+  min-height: 82px;
   justify-content: space-between;
   text-align: left;
   color: var(--spa-text);
@@ -707,24 +759,33 @@
 }
 
 .spa-cn-host .cn-plot-tile.is-empty {
-  background: transparent;
+  background: color-mix(in srgb, var(--spa-surface-2) 55%, var(--spa-bg));
   border: 1.5px dashed var(--spa-border);
+  box-shadow: none;
 }
 
 .spa-cn-host .cn-plot-tile.is-selected {
-  border: 1.5px solid var(--spa-gold);
-  background: var(--spa-gang-bg);
-  background: color-mix(in srgb, var(--spa-gold) 10%, transparent);
+  border: 2px solid var(--spa-gold);
+  background: color-mix(in srgb, var(--spa-gold) 10%, var(--spa-surface));
+  box-shadow: var(--spa-shadow-card);
 }
 
 .spa-cn-host .cn-plot-tile.is-ready {
-  border: 1.5px solid var(--spa-good);
+  border: 2px solid var(--spa-good);
   background: var(--spa-pill-ready-bg);
 }
 
+.spa-cn-host .cn-plot-tile.is-ready.is-selected {
+  border-color: var(--spa-gold);
+}
+
 .spa-cn-host .cn-plot-tile.is-danger {
-  border: 1.5px solid var(--spa-danger-border);
+  border: 2px solid var(--spa-danger-border);
   background: var(--spa-danger-bg);
+}
+
+.spa-cn-host .cn-plot-tile.is-danger.is-selected {
+  border-color: var(--spa-gold);
 }
 
 .spa-cn-host .cn-plot-top {
@@ -732,14 +793,14 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
 }
 
 .spa-cn-host .cn-plot-id {
   color: var(--spa-muted);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   white-space: nowrap;
 }
 
@@ -757,7 +818,7 @@
 }
 
 .spa-cn-host .cn-plot-prog {
-  height: 4px;
+  height: 5px;
   width: 100%;
   border-radius: 99px;
   background: var(--spa-surface-2);
@@ -779,15 +840,17 @@
 
 .spa-cn-host .cn-seed-chip {
   padding: 7px 9px;
-  border-radius: 8px;
-  background: var(--spa-surface-2);
-  border: 1.5px solid transparent;
-  color: var(--spa-text);
+  border-radius: 6px;
+  background: var(--spa-key-bg, var(--spa-surface-2));
+  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
+  border-top-color: var(--spa-key-border-top, var(--spa-border-muted));
+  box-shadow: var(--spa-key-shadow);
+  color: var(--spa-key-fg, var(--spa-text));
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   text-align: left;
   cursor: pointer;
@@ -795,10 +858,11 @@
 }
 
 .spa-cn-host .cn-seed-chip.is-active {
-  border-color: var(--spa-gold);
-  background: var(--spa-gang-bg);
-  background: color-mix(in srgb, var(--spa-gold) 12%, transparent);
-  color: var(--spa-gold);
+  background: var(--spa-key-warn-bg, var(--spa-gang-bg));
+  border-color: var(--spa-key-warn-border, var(--spa-gold));
+  border-top-color: var(--spa-key-warn-border-top, var(--spa-gold));
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+  box-shadow: var(--spa-key-warn-shadow, var(--spa-key-shadow));
 }
 
 .spa-cn-host .cn-seed-chip .cn-seed-qty {
@@ -809,7 +873,7 @@
 }
 
 .spa-cn-host .cn-seed-chip.is-active .cn-seed-qty {
-  color: var(--spa-gold);
+  color: var(--spa-key-warn-fg, var(--spa-gold));
 }
 
 .spa-cn-host .cn-batch-grid {
@@ -819,11 +883,13 @@
 }
 
 .spa-cn-host .cn-batch-pill {
-  padding: 6px 2px;
-  border-radius: 7px;
-  border: 1.5px solid transparent;
-  background: var(--spa-surface-2);
-  color: var(--spa-text);
+  padding: 5px 2px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
+  border-top-color: var(--spa-key-border-top, var(--spa-border-muted));
+  background: var(--spa-key-bg, var(--spa-surface-2));
+  box-shadow: var(--spa-key-shadow);
+  color: var(--spa-key-fg, var(--spa-text));
   text-align: center;
   font-size: 11px;
   line-height: 1.25;
@@ -842,14 +908,15 @@
 }
 
 .spa-cn-host .cn-batch-pill.is-active {
-  background: var(--spa-gang-bg);
-  background: color-mix(in srgb, var(--spa-gold) 12%, transparent);
-  border-color: var(--spa-gold);
-  color: var(--spa-gold);
+  background: var(--spa-key-warn-bg, var(--spa-gang-bg));
+  border-color: var(--spa-key-warn-border, var(--spa-gold));
+  border-top-color: var(--spa-key-warn-border-top, var(--spa-gold));
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+  box-shadow: var(--spa-key-warn-shadow, var(--spa-key-shadow));
 }
 
 .spa-cn-host .cn-batch-pill.is-active span {
-  color: var(--spa-gold);
+  color: var(--spa-key-warn-fg, var(--spa-gold));
 }
 
 .spa-cn-host .cn-collapse-row {
@@ -859,38 +926,61 @@
   justify-content: space-between;
   gap: 8px;
   padding: 7px 9px;
-  border-radius: 7px;
-  border: none;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--spa-border) 35%, transparent);
   background: var(--spa-surface-2);
   color: var(--spa-muted);
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: 700;
   text-align: left;
   cursor: pointer;
   touch-action: manipulation;
 }
 
+.spa-cn-host .cn-collapse-row > span:last-child {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.spa-cn-host .cn-filter-bar .cn-chips-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .spa-cn-host .cn-collapse-row:hover {
   color: var(--spa-text);
+  border-color: var(--spa-border-muted);
 }
 
 /* --------------------------------------------------------------------------
- * Border-light cards, sheets, entity cards, empty hero & trend banner
+ * Mahjong Hardware Frame Cards (2px solid border + card shadow)
+ * Inner rows use hairline top dividers (ZERO nested cards inside cards)
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-sheet,
 .spa-cn-host .cn-card {
   background: var(--spa-surface);
-  border-radius: 11px;
-  padding: 11px;
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  box-shadow: var(--spa-shadow-card);
+  padding: 10px 11px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
 .spa-cn-host .cn-card-muted {
-  background: var(--spa-surface-2);
-  border-radius: 9px;
-  padding: 9px 10px;
+  background: color-mix(in srgb, var(--spa-surface-2) 65%, var(--spa-surface));
+  border: 1px solid color-mix(in srgb, var(--spa-border) 35%, transparent);
+  border-radius: 7px;
+  box-shadow: none;
+  padding: 8px 9px;
 }
 
 .spa-cn-host .cn-sheet-head,
@@ -899,10 +989,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--spa-border) 28%, transparent);
 }
 
 .spa-cn-host .cn-sheet-head {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 800;
 }
 
@@ -913,7 +1005,7 @@
 }
 
 .spa-cn-host .cn-card-title {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 800;
   color: var(--spa-text);
   min-width: 0;
@@ -926,8 +1018,71 @@
   white-space: nowrap;
 }
 
+/* Fixed 3-row care panel (Water / Pest / Fertilize) */
+.spa-cn-host .cn-care-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.spa-cn-host .cn-care-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid color-mix(in srgb, var(--spa-border) 28%, transparent);
+}
+
+.spa-cn-host .cn-care-row:first-child {
+  border-top: none;
+  padding-top: 2px;
+}
+
+.spa-cn-host .cn-care-info {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spa-cn-host .cn-care-label {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--spa-text);
+}
+
+.spa-cn-host .cn-care-desc {
+  font-size: 11.5px;
+  color: var(--spa-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-cn-host .cn-care-desc.is-danger {
+  color: var(--spa-danger);
+  font-weight: 700;
+}
+
+.spa-cn-host .cn-care-desc.is-ok {
+  color: var(--spa-good);
+}
+
+/* Uniform 2px Gold Hatching Egg Card (no outer outline, no clipped left line) */
+.spa-cn-host .cn-egg-card {
+  background: color-mix(in srgb, var(--spa-gold) 7%, var(--spa-surface));
+  border: 2px solid var(--spa-gold);
+  border-radius: var(--spa-radius, 8px);
+  box-shadow: var(--spa-shadow-card);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .spa-cn-host .cn-empty-hero {
-  border-radius: 11px;
+  border-radius: var(--spa-radius, 8px);
+  border: 2px solid var(--spa-border);
+  box-shadow: var(--spa-shadow-card);
   background: var(--spa-surface);
   padding: 14px 12px;
   display: flex;
@@ -942,7 +1097,7 @@
 }
 
 .spa-cn-host .cn-empty-hero-desc {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--spa-muted);
   line-height: 1.5;
 }
@@ -950,41 +1105,47 @@
 .spa-cn-host .cn-empty-hero-perk {
   font-size: 11.5px;
   color: var(--spa-gold);
-  background: var(--spa-gang-bg);
-  background: color-mix(in srgb, var(--spa-gold) 12%, transparent);
+  background: color-mix(in srgb, var(--spa-gold) 10%, var(--spa-surface));
+  border: 1px solid color-mix(in srgb, var(--spa-gold) 45%, transparent);
   padding: 6px 8px;
-  border-radius: 7px;
-  font-weight: 600;
+  border-radius: 6px;
+  font-weight: 700;
 }
 
-.spa-cn-host .cn-entity-list,
+.spa-cn-host .cn-entity-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .spa-cn-host .cn-list {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 0;
 }
 
 .spa-cn-host .cn-entity-card {
-  border-radius: 10px;
+  border-radius: var(--spa-radius, 8px);
   background: var(--spa-surface);
-  padding: 10px;
+  border: 2px solid var(--spa-border);
+  box-shadow: var(--spa-shadow-card);
+  padding: 9px 10px;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
 .spa-cn-host .cn-entity-card.is-selected {
-  outline: 1.5px solid var(--spa-gold);
-  background: var(--spa-gang-bg);
+  border-color: var(--spa-gold);
   background: color-mix(in srgb, var(--spa-gold) 8%, var(--spa-surface));
 }
 
 .spa-cn-host .cn-entity-card.is-ready {
-  outline: 1.5px solid var(--spa-good);
+  border-color: var(--spa-good);
 }
 
 .spa-cn-host .cn-entity-card.is-danger {
-  outline: 1.5px solid var(--spa-danger-border);
+  border-color: var(--spa-danger-border);
   background: var(--spa-danger-bg);
 }
 
@@ -1026,7 +1187,9 @@
 }
 
 .spa-cn-host .cn-trend-bar {
-  border-radius: 9px;
+  border-radius: var(--spa-radius, 8px);
+  border: 2px solid var(--spa-border);
+  box-shadow: var(--spa-shadow-card);
   background: var(--spa-surface);
   padding: 8px 10px;
   display: flex;
@@ -1056,7 +1219,8 @@
 
 .spa-cn-host .cn-stat {
   background: var(--spa-surface-2);
-  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--spa-border) 30%, transparent);
+  border-radius: 6px;
   padding: 6px 8px;
   display: flex;
   flex-direction: column;
@@ -1084,35 +1248,56 @@
 .spa-cn-host .cn-stat-val.is-ok { color: var(--spa-good); }
 .spa-cn-host .cn-stat-val.is-danger { color: var(--spa-danger); }
 
+/* Hairline Divider Rows inside .cn-list (ZERO nested card clutter) */
 .spa-cn-host .cn-row {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 9px 10px;
-  border-radius: 9px;
-  background: var(--spa-surface-2);
-  border: 1px solid transparent;
+  gap: 5px;
+  padding: 8px 4px;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  border-top: 1px solid color-mix(in srgb, var(--spa-border) 28%, transparent);
+}
+
+.spa-cn-host .cn-list > .cn-row:first-child {
+  border-top: none;
+  padding-top: 3px;
 }
 
 .spa-cn-host .cn-row.is-clickable {
   cursor: pointer;
   touch-action: manipulation;
+  border-radius: 6px;
+  padding: 8px 7px;
+}
+
+.spa-cn-host .cn-row.is-clickable:hover:not(.is-selected) {
+  background: color-mix(in srgb, var(--spa-surface-2) 55%, transparent);
 }
 
 .spa-cn-host .cn-row.is-selected {
-  border-color: var(--spa-gold);
-  background: var(--spa-gang-bg);
-  background: color-mix(in srgb, var(--spa-gold) 10%, var(--spa-surface));
+  border-radius: 6px;
+  padding: 8px 7px;
+  border-top-color: transparent;
+  background: color-mix(in srgb, var(--spa-gold) 12%, var(--spa-surface));
+  box-shadow: inset 0 0 0 1.5px var(--spa-gold);
 }
 
 .spa-cn-host .cn-row.is-ready {
-  border-color: var(--spa-good);
-  background: var(--spa-pill-ready-bg);
+  background: color-mix(in srgb, var(--spa-good) 7%, transparent);
+  border-radius: 6px;
+  padding: 8px 7px;
 }
 
 .spa-cn-host .cn-row.is-danger {
-  border-color: var(--spa-danger-border);
   background: var(--spa-danger-bg);
+  border-radius: 6px;
+  padding: 8px 7px;
+}
+
+.spa-cn-host .cn-row.is-locked {
+  opacity: 0.78;
 }
 
 .spa-cn-host .cn-row-head {
@@ -1125,7 +1310,7 @@
 
 .spa-cn-host .cn-row-title {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--spa-text);
   min-width: 0;
   display: flex;
@@ -1136,8 +1321,8 @@
 
 .spa-cn-host .cn-row-right {
   flex: 0 0 auto;
-  font-size: 12.5px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 800;
   color: var(--spa-gold);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1155,24 +1340,35 @@
 
 .spa-cn-host .cn-row-expand {
   padding-top: 7px;
-  border-top: 1px dashed var(--spa-border-muted);
-  border-top-color: color-mix(in srgb, var(--spa-border) 35%, transparent);
+  border-top: 1px dashed color-mix(in srgb, var(--spa-border) 35%, transparent);
   display: flex;
   flex-direction: column;
   gap: 6px;
   font-size: 12px;
 }
 
+.spa-cn-host .cn-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.spa-cn-host .cn-search-bar .cn-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* --------------------------------------------------------------------------
- * Status tags / pills
+ * Status Tags / Pills
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-tag {
   display: inline-flex;
   align-items: center;
   gap: 3px;
   padding: 1px 6px;
-  border-radius: 99px;
+  border-radius: 5px;
   background: var(--spa-surface-2);
+  border: 1px solid color-mix(in srgb, var(--spa-border) 30%, transparent);
   color: var(--spa-muted);
   font-size: 10.5px;
   font-weight: 700;
@@ -1183,26 +1379,30 @@
 
 .spa-cn-host .cn-tag-ok {
   background: var(--spa-pill-ready-bg);
+  border-color: color-mix(in srgb, var(--spa-good) 45%, transparent);
   color: var(--spa-good);
 }
 
 .spa-cn-host .cn-tag-warn {
   background: var(--spa-warn-bg);
+  border-color: color-mix(in srgb, var(--spa-warn) 45%, transparent);
   color: var(--spa-warn);
 }
 
 .spa-cn-host .cn-tag-danger {
   background: var(--spa-danger-bg);
+  border-color: var(--spa-danger-border);
   color: var(--spa-danger);
 }
 
 .spa-cn-host .cn-tag-rare {
   background: var(--spa-gang-bg);
+  border-color: color-mix(in srgb, var(--spa-gold) 45%, transparent);
   color: var(--spa-gold);
 }
 
 /* --------------------------------------------------------------------------
- * Buttons & CTAs
+ * Mahjong-Tactile Buttons & CTAs (Zero light-mode white top line)
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-cta-row {
   display: grid;
@@ -1227,12 +1427,14 @@
 }
 
 .spa-cn-host .cn-btn {
-  min-height: 38px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: var(--spa-surface-2);
-  color: var(--spa-text);
+  min-height: 36px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
+  border-top-color: var(--spa-key-border-top, var(--spa-border-muted));
+  background: var(--spa-key-bg, var(--spa-surface-2));
+  color: var(--spa-key-fg, var(--spa-text));
+  box-shadow: var(--spa-key-shadow);
   font-size: 12.5px;
   font-weight: 700;
   line-height: 1.25;
@@ -1245,51 +1447,53 @@
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 0.08s ease, background-color 0.1s ease;
-}
-
-.spa-cn-host .cn-btn:hover:not(:disabled) {
-  border-color: var(--spa-border-muted);
+  transition: transform 0.08s ease;
 }
 
 .spa-cn-host .cn-btn:active:not(:disabled) {
   transform: translateY(1px);
+  box-shadow: none;
 }
 
 .spa-cn-host .cn-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .spa-cn-host .cn-btn-lg {
-  min-height: 40px;
+  min-height: 39px;
   font-size: 13px;
 }
 
 .spa-cn-host .cn-btn-sm {
-  min-height: 32px;
-  padding: 4px 9px;
-  font-size: 12px;
+  min-height: 30px;
+  padding: 3px 9px;
+  font-size: 11.5px;
 }
 
 .spa-cn-host .cn-btn-primary {
-  background: var(--spa-accent);
-  border-color: var(--spa-accent-border);
-  color: var(--spa-accent-fg);
+  background: var(--spa-key-on-bg, var(--spa-accent));
+  border-color: var(--spa-key-on-border, var(--spa-accent-border));
+  border-top-color: var(--spa-key-on-border-top, var(--spa-accent-border));
+  color: var(--spa-key-on-fg, var(--spa-accent-fg));
   font-weight: 800;
-  box-shadow: var(--spa-shadow-accent);
+  box-shadow: var(--spa-key-on-shadow, var(--spa-shadow-accent));
 }
 
 .spa-cn-host .cn-btn-warn {
-  background: var(--spa-warn-bg);
-  border-color: var(--spa-warn-border);
-  color: var(--spa-warn);
+  background: var(--spa-key-warn-bg, var(--spa-warn-bg));
+  border-color: var(--spa-key-warn-border, var(--spa-warn-border));
+  border-top-color: var(--spa-key-warn-border-top, var(--spa-warn-border));
+  color: var(--spa-key-warn-fg, var(--spa-warn));
+  box-shadow: var(--spa-key-warn-shadow, var(--spa-key-shadow));
 }
 
 .spa-cn-host .cn-btn-ghost {
   background: transparent;
-  border-color: var(--spa-border-muted);
-  border-color: color-mix(in srgb, var(--spa-border) 35%, transparent);
+  border-color: color-mix(in srgb, var(--spa-border) 40%, transparent);
+  border-top-color: color-mix(in srgb, var(--spa-border) 40%, transparent);
+  box-shadow: none;
   color: var(--spa-muted);
 }
 
@@ -1299,7 +1503,7 @@
 }
 
 /* --------------------------------------------------------------------------
- * Utilities: progress, key-value rows, timeline logs, inputs, empty state
+ * Utilities: Progress, Key-Value Rows, Timeline Logs, Inputs, Empty State
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-progress {
   height: 5px;
@@ -1336,10 +1540,14 @@
 
 .spa-cn-host .cn-kv-v {
   color: var(--spa-text);
-  font-weight: 600;
+  font-weight: 700;
   text-align: right;
   font-variant-numeric: tabular-nums;
   min-width: 0;
+}
+
+.spa-cn-host .cn-kv-v.is-danger {
+  color: var(--spa-danger);
 }
 
 .spa-cn-host .cn-log-list {
@@ -1355,8 +1563,7 @@
   align-items: baseline;
   font-size: 12px;
   padding: 5px 0;
-  border-bottom: 1px dashed var(--spa-border-muted);
-  border-bottom-color: color-mix(in srgb, var(--spa-border) 30%, transparent);
+  border-bottom: 1px dashed color-mix(in srgb, var(--spa-border) 30%, transparent);
 }
 
 .spa-cn-host .cn-log-item:last-child {
@@ -1373,9 +1580,9 @@
 
 .spa-cn-host .cn-input {
   width: 100%;
-  min-height: 36px;
-  padding: 5px 9px;
-  border-radius: 7px;
+  min-height: 34px;
+  padding: 4px 9px;
+  border-radius: 6px;
   border: 1.5px solid var(--spa-border-muted);
   background: var(--spa-bg);
   color: var(--spa-text);
@@ -1392,7 +1599,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 5px 0;
+  padding: 4px 0;
   font-size: 12.5px;
   cursor: pointer;
 }
@@ -1403,16 +1610,16 @@
 }
 
 .spa-cn-host .cn-empty {
-  padding: 14px 10px;
+  padding: 13px 10px;
   text-align: center;
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--spa-muted);
   border: 1px dashed var(--spa-border-muted);
-  border-radius: 9px;
+  border-radius: var(--spa-radius, 8px);
 }
 
 /* --------------------------------------------------------------------------
- * Modal / detail drawer
+ * Mahjong-Grade Modal / Detail Sheet (2px solid border + shell shadow)
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-modal-backdrop {
   position: absolute;
@@ -1434,8 +1641,8 @@
   display: flex;
   flex-direction: column;
   background: var(--spa-surface);
-  border: 1.5px solid var(--spa-border);
-  border-radius: 11px;
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
   box-shadow: var(--spa-shadow-shell);
   overflow: hidden;
 }
@@ -1446,13 +1653,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--spa-divider);
-  background: var(--spa-surface-2);
+  padding: 9px 11px;
+  border-bottom: 1.5px solid var(--spa-border);
+  background: var(--spa-dock-bg, var(--spa-surface-2));
 }
 
 .spa-cn-host .cn-modal-title {
-  font-size: 14.5px;
+  font-size: 14px;
   font-weight: 800;
   color: var(--spa-text);
   min-width: 0;
@@ -1460,13 +1667,15 @@
 
 .spa-cn-host .cn-modal-close {
   min-width: 34px;
-  min-height: 32px;
-  padding: 0 10px;
+  min-height: 30px;
+  padding: 0 9px;
   border-radius: 6px;
-  border: 1px solid var(--spa-border-muted);
-  background: var(--spa-surface);
-  color: var(--spa-text);
-  font-size: 12.5px;
+  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
+  border-top-color: var(--spa-key-border-top, var(--spa-border-muted));
+  background: var(--spa-key-bg, var(--spa-surface));
+  color: var(--spa-key-fg, var(--spa-text));
+  box-shadow: var(--spa-key-shadow);
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
   touch-action: manipulation;
@@ -1478,7 +1687,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 10px 12px;
+  padding: 10px 11px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1486,9 +1695,9 @@
 
 .spa-cn-host .cn-modal-foot {
   flex: 0 0 auto;
-  padding: 8px 12px;
-  border-top: 1px solid var(--spa-divider);
-  background: var(--spa-surface-2);
+  padding: 8px 11px;
+  border-top: 1.5px solid var(--spa-border);
+  background: var(--spa-dock-bg, var(--spa-surface-2));
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
@@ -1499,7 +1708,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spa-cn-host .cn-btn {
+  .spa-cn-host .cn-btn,
+  .spa-cn-host .cn-hud-pill {
     transition: none !important;
   }
 }

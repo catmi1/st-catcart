@@ -171,6 +171,18 @@ export const petsActions = {
     const { ui } = tx;
     ui.expLogsShowAll = !ui.expLogsShowAll;
   },
+  'toggle-map-preview'(tx) {
+    const { ui } = tx;
+    ui.mapPreviewOpen = !ui.mapPreviewOpen;
+  },
+  'toggle-fur-preview'(tx) {
+    const { ui } = tx;
+    ui.furPreviewOpen = !ui.furPreviewOpen;
+  },
+  'toggle-fur-effects'(tx) {
+    const { ui } = tx;
+    ui.furEffectsOpen = !ui.furEffectsOpen;
+  },
   'toggle-exp-pet'(tx, ds) {
     const { ui } = tx;
     sanitizeExpeditionSelection(tx);

@@ -15,22 +15,30 @@ function toggleLandscape(tx) {
   return next;
 }
 
-function jumpToAlert(tx, kind) {
+function jumpToAlert(tx, kind, ds = {}) {
   const { ui } = tx;
   ui.modal = null;
   if (kind.startsWith('plot_')) {
     ui.tab = 'farm';
+    ui.farmFilter = 'all';
+    if (ds.plotId !== undefined && ds.plotId !== '') ui.farmPlotId = Number(ds.plotId);
   } else if (kind.startsWith('animal_')) {
     ui.tab = 'ranch';
     ui.ranchSubtab = 'ranch';
+    if (ds.speciesId) ui.expanded[`ranch:${ds.speciesId}`] = true;
   } else if (kind.startsWith('pond_')) {
     ui.tab = 'ranch';
     ui.ranchSubtab = 'pond';
+    if (ds.poolId) ui.pondPoolId = ds.poolId;
+    if (ds.slotId !== undefined && ds.slotId !== '') ui.pondSlotId = Number(ds.slotId);
   } else if (kind.startsWith('stove_')) {
     ui.tab = 'restaurant';
+    if (ds.stoveId !== undefined && ds.stoveId !== '') ui.restStoveId = Number(ds.stoveId);
   } else if (kind.startsWith('pet_')) {
     ui.tab = 'pets';
     ui.petSubtab = 'list';
+    ui.petFilter = 'all';
+    if (ds.petUid) ui.selectedPetUid = ds.petUid;
   }
 }
 
@@ -46,7 +54,7 @@ export const coreActions = {
     ui.restartArmed = false;
   },
   'jump-alert'(tx, ds) {
-    jumpToAlert(tx, ds.kind || '');
+    jumpToAlert(tx, ds.kind || '', ds);
   },
   'apply-safe-brief'(tx) {
     const { ui, runCommand } = tx;
@@ -61,7 +69,7 @@ export const coreActions = {
   'view-brief-hazards'(tx) {
     const { ui, now } = tx;
     const alerts = getPendingAlerts(tx.gameState, now());
-    if (alerts.length > 0) jumpToAlert(tx, alerts[0].kind);
+    if (alerts.length > 0) jumpToAlert(tx, alerts[0].kind, alerts[0]);
     else {
       ui.modal = null;
     }

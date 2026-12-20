@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  CROPS, ANIMALS, ANIMAL_PERSONALITIES, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
+  CROPS, FERTILIZERS, ANIMALS, ANIMAL_PERSONALITIES, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
   ANIMAL_DIET_ITEMS, POND_POOLS, AQUATICS, BAITS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
@@ -13,11 +13,18 @@ const {
   addXp, resetPlotToEmpty, harvestPlotInternal, plantPlotInternal, harvestPondSlotInternal,
 } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
 
+function getPlotWaterIntervalHours(plot) {
+  const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
+  return Math.max(4, Math.min(24, (plot.batchHours || 1) * 0.5) / (fert?.waterNeedFactor || 1));
+}
+
 export const farmCommands = {
   // 菜园
   plant_crop({ state, command, t, fail, succeed }) {
     const plot = state.plots.find((p) => p.id === command.plotId);
     if (!plot) return fail('地块不存在');
+    const hasFarmingMaster = (state.pets || []).some((p) => (p.certs?.farming || 0) >= 4);
+    const autoRepeat = Boolean(command.autoRepeat) && hasFarmingMaster;
     const res = plantPlotInternal(
       state,
       plot,
@@ -25,7 +32,7 @@ export const farmCommands = {
       Number(command.batchHours) || 0,
       command.fertilizerId || null,
       Boolean(command.antiBug),
-      Boolean(command.autoRepeat),
+      autoRepeat,
       t
     );
     if (!res.ok) return fail(res.reason);
@@ -36,7 +43,7 @@ export const farmCommands = {
     const plot = state.plots.find((p) => p.id === command.plotId);
     if (!plot || plot.status !== 'growing') return fail('无需浇水');
     plot.waterLevel = 1;
-    plot.nextWaterDryAt = t + Math.max(4, plot.batchHours * 0.5) * HOUR_MS;
+    plot.nextWaterDryAt = t + getPlotWaterIntervalHours(plot) * HOUR_MS;
     return succeed('已浇水');
   },
 
@@ -45,11 +52,27 @@ export const farmCommands = {
     for (const plot of state.plots) {
       if (plot.status === 'growing' && plot.waterLevel <= 0) {
         plot.waterLevel = 1;
-        plot.nextWaterDryAt = t + Math.max(4, plot.batchHours * 0.5) * HOUR_MS;
+        plot.nextWaterDryAt = t + getPlotWaterIntervalHours(plot) * HOUR_MS;
         count += 1;
       }
     }
     return succeed(`已浇水 ${count} 块地`);
+  },
+
+  fertilize_plot({ state, command, t, fail, succeed }) {
+    const plot = state.plots.find((p) => p.id === command.plotId);
+    if (!plot || plot.status !== 'growing') return fail('仅生长中的地块可追肥');
+    if (plot.fertilizerId) return fail('本批作物已施过肥');
+    const fertId = String(command.fertilizerId || '');
+    const fert = FERTILIZERS[fertId];
+    if (!fert) return fail('未知肥料');
+    if ((fert.unlockLevel || 1) > state.level) return fail(`需要庄园 Lv.${fert.unlockLevel}`);
+    if (!consumeInventory(state, fert.id, 1, 'normal', false).ok) return fail(`${fert.name}不足或受保护`);
+    plot.fertilizerId = fert.id;
+    if ((fert.waterNeedFactor || 1) < 1 && plot.waterLevel > 0) {
+      plot.nextWaterDryAt = Math.max(plot.nextWaterDryAt || 0, t + getPlotWaterIntervalHours(plot) * HOUR_MS);
+    }
+    return succeed(`已追施 ${fert.name}`);
   },
 
   debug_plot({ state, command, t, fail, succeed }) {
@@ -111,7 +134,12 @@ export const farmCommands = {
   set_plot_auto_repeat({ state, command, t, fail, succeed }) {
     const plot = state.plots.find((p) => p.id === command.plotId);
     if (!plot) return fail('地块不存在');
-    plot.autoRepeat = Boolean(command.autoRepeat);
+    const nextVal = Boolean(command.autoRepeat);
+    if (nextVal) {
+      const hasFarmingMaster = (state.pets || []).some((p) => (p.certs?.farming || 0) >= 4);
+      if (!hasFarmingMaster) return fail('需持有农艺大师证方可开启自动续种');
+    }
+    plot.autoRepeat = nextVal;
     return succeed('已更新续种设置');
   },
 

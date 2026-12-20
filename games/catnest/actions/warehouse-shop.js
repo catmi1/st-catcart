@@ -29,6 +29,20 @@ export const warehouseActions = {
     const { ui } = tx;
     ui.whQuick = ds.quick || 'all';
   },
+  'toggle-wh-filters'(tx) {
+    const { ui } = tx;
+    ui.whFiltersOpen = !ui.whFiltersOpen;
+  },
+  'clear-wh-filters'(tx) {
+    const { ui } = tx;
+    ui.whCat = 'all';
+    ui.whQuick = 'all';
+    ui.whSearch = '';
+  },
+  'toggle-shop-preview'(tx) {
+    const { ui } = tx;
+    ui.shopPreviewOpen = !ui.shopPreviewOpen;
+  },
   'select-wh-item'(tx, ds) {
     const { ui } = tx;
     ui.whSelectedItemId = ds.id || null;
@@ -46,6 +60,8 @@ export const warehouseActions = {
   },
   'save-wh-keep'(tx, ds) {
     const { ui, runCommand } = tx;
+    const curMode = tx.gameState.inventoryRules?.[ds.id]?.mode || 'normal';
+    if (curMode === 'lock') return;
     const draft = ui.reserveDraftByItem?.[ds.id];
     const ruleKeep = tx.gameState.inventoryRules?.[ds.id]?.keepAmount;
     const keepAmt = draft !== undefined ? clampReserveInput(draft) : clampReserveInput(ruleKeep, 5);
@@ -69,6 +85,7 @@ export const warehouseActions = {
   'select-shop-item'(tx, ds) {
     const { ui } = tx;
     ui.shopSelectedId = ds.id || null;
+    ui.shopQty = 1;
   },
   'set-shop-qty'(tx, ds) {
     const { ui } = tx;

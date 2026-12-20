@@ -1267,14 +1267,19 @@ test('9.1 P0-1 shop renders all 15 fry, live_bug feed, all 4 BASIC_PET_EGGS & 11
   assert.equal(getTotalInventory(buyBug.state, 'live_bug'), 3);
   s = buyBug.state;
 
-  // 3) 动物商店与小宠页展示全部 4 种 BASIC_PET_EGGS，且 4 基础 + 7 探险 = 11 种花色全可达
+  // 3) 动物商店展示全部 4 种 BASIC_PET_EGGS（小宠 5 个子页不再重复堆砌购蛋键），且 4 基础 + 7 探险 = 11 种花色全可达
   uiState.shopCat = 'animal';
   const animalShopHtml = renderMarkup(s, uiState, t0);
   uiState.tab = 'pets';
-  const petsHtml = renderMarkup(s, uiState, t0);
+  for (const sub of ['list', 'academy', 'jobs', 'expedition', 'furniture']) {
+    uiState.petSubtab = sub;
+    assert.doesNotMatch(renderMarkup(s, uiState, t0), /data-act="buy-pet-egg"/, `pets/${sub} must not duplicate buy-pet-egg`);
+  }
+  uiState.tab = 'shop';
   for (const eg of Object.values(DATA.BASIC_PET_EGGS)) {
-    assert.match(animalShopHtml, new RegExp(`data-coat-id="${eg.coatId}"`));
-    assert.match(petsHtml, new RegExp(`data-coat-id="${eg.coatId}"`));
+    assert.match(animalShopHtml, new RegExp(`data-id="egg_${eg.coatId}"`));
+    uiState.shopSelectedId = `egg_${eg.coatId}`;
+    assert.match(renderMarkup(s, uiState, t0), new RegExp(`data-coat-id="${eg.coatId}"`));
     const buyEggRes = dispatchCatnestCommand(s, { type: 'buy_pet_egg', coatId: eg.coatId }, t0);
     assert.equal(buyEggRes.ok, true);
     s = buyEggRes.state;
@@ -1597,10 +1602,11 @@ test('10.3 P1-4/P1-5/P1-6 starvation no-backfill, zero budget/reserve, 48h troug
   assert.equal(sRule.animalFeedRules.chicken.minReserveGold, 0);
   const uiState = createDefaultUiState();
   uiState.tab = 'ranch';
+  uiState.ranchSubtab = 'ranch';
   const collapsedRanchHtml = renderMarkup(sRule, uiState, t0);
-  assert.match(collapsedRanchHtml, /data-act="toggle-ranch-trough"/);
+  assert.match(collapsedRanchHtml, /data-act="set-ranch-subtab" data-sub="facilities"/);
   assert.doesNotMatch(collapsedRanchHtml, /data-input="ranch-daily-spend"/);
-  uiState.ranchTroughOpen = true;
+  uiState.ranchSubtab = 'facilities';
   const ranchHtml = renderMarkup(sRule, uiState, t0);
   assert.match(ranchHtml, /value="0"[^>]*data-input="ranch-daily-spend"/);
   assert.match(ranchHtml, /value="0"[^>]*data-input="ranch-min-reserve"/);
@@ -2064,8 +2070,9 @@ test('12.2 P1-22/P1-23 & P2 all UI/engine fixes, CSS media queries & 90-day oper
     inst.__test.click('toggle-exp-logs-all');
     assert.match(inst.__test.getHtml(), /#12/);
 
-    // P2-10: 餐厅菜谱预览区分原料偏好与成菜概率
+    // P2-10: 餐厅菜谱预览区分原料偏好（折叠选项内）与成菜概率
     inst.__test.click('switch-tab', { tab: 'restaurant' });
+    inst.__test.click('toggle-rest-options');
     const restHtml = inst.__test.getHtml();
     assert.match(restHtml, /优先特级料/);
     assert.match(restHtml, /成菜: 普/);
@@ -2851,12 +2858,12 @@ test('14.1 UI redesign: 5-step onboarding guide, empty ranch direct-buy, collaps
     assert.match(html, /新手第 1 步/);
     assert.match(html, /1\/5/);
 
-    // 2) 菜园高级照料默认折叠，点击展开后露出防虫/自动续种/肥料芯片
+    // 2) 菜园高级照料默认折叠，展开后露出防虫/肥料芯片；无农艺大师证时隐藏自动续种
     assert.equal(html.includes('data-input="farm-antibug"'), false, 'farm advanced care must be collapsed by default');
     inst.__test.click('toggle-farm-advanced');
     html = inst.__test.getHtml();
     assert.match(html, /data-input="farm-antibug"/);
-    assert.match(html, /data-input="farm-autorepeat"/);
+    assert.doesNotMatch(html, /data-input="farm-autorepeat"/, 'auto-repeat must be hidden without Farming Master pet');
     assert.match(html, /data-act="select-farm-fert"/);
 
     // 3) 播种小麦后自动推进至第 2 步；访问小宠后推进至第 3 步
@@ -2872,22 +2879,22 @@ test('14.1 UI redesign: 5-step onboarding guide, empty ranch direct-buy, collaps
     assert.match(html, /新手第 3 步/);
     assert.match(html, /3\/5/);
 
-    // 4) 牧场空态展示友好引导卡与买鸡直购，默认隐藏 72h 饲料槽设置；点击买鸡直购后立即出现动物实体卡与槽设置入口
+    // 4) 牧场空态只展示活体引导，诱虫箱与饲料槽独立于【设施】子页；买鸡后立即出现活体卡并推进至第 4 步
     inst.__test.click('switch-tab', { tab: 'ranch' });
     html = inst.__test.getHtml();
-    assert.match(html, /牧场还是空的/);
-    assert.match(html, /data-act="buy-animal" data-id="chicken"/);
-    assert.equal(html.includes('data-input="ranch-daily-spend"'), false, 'trough settings must be collapsed on empty ranch');
+    assert.match(html, /牧场暂无活体动物/);
+    assert.match(html, /data-act="set-ranch-subtab" data-sub="facilities"/);
+    assert.equal(html.includes('data-input="ranch-daily-spend"'), false, 'trough settings must not appear on ranch animals subtab');
 
     inst.__test.click('buy-animal', { id: 'chicken' });
     html = inst.__test.getHtml();
     assert.equal(inst.__test.getState().animals.length, 1);
     assert.match(html, /芦花鸡/);
-    assert.match(html, /data-act="toggle-ranch-trough"/);
     assert.match(html, /新手第 4 步/);
 
-    inst.__test.click('toggle-ranch-trough');
+    inst.__test.click('set-ranch-subtab', { sub: 'facilities' });
     html = inst.__test.getHtml();
+    assert.match(html, /诱虫箱/);
     assert.match(html, /data-input="ranch-daily-spend"/);
     assert.match(html, /data-input="ranch-min-reserve"/);
 
@@ -3200,5 +3207,134 @@ test('15.7 entity keys stay unique and filtering pets cannot transfer a rename d
     inst.unmount({ skipPersist: true });
     scheduler.cancelAll();
     env.restore();
+  }
+});
+
+test('16.1 V3 Mahjong-grade UI & 7-page logic fixes + 100% static data-act coverage', async () => {
+  const { getAction } = await import(new URL('../games/catnest/actions/index.js?v3check', import.meta.url));
+  const uiDir = path.join(catnestDir, 'ui');
+  const uiFiles = fs.readdirSync(uiDir).filter((f) => f.endsWith('.js'));
+  const missingActs = [];
+  for (const file of uiFiles) {
+    const src = fs.readFileSync(path.join(uiDir, file), 'utf8');
+    for (const [, act] of src.matchAll(/data-act="([a-z0-9-]+)"/g)) {
+      if (act === 'close-modal-backdrop') continue;
+      if (typeof getAction(act) !== 'function') missingActs.push(`${file}:${act}`);
+    }
+  }
+  assert.deepEqual(missingActs, [], 'every data-act in ui/*.js must resolve to a real handler');
+
+  const t0 = makeBaseTime();
+  // 1) Lv.1 顶栏直出杂活/横屏；餐厅无“44 道”且仅展示当级 + 后两级预告；商店零“缺货”标
+  const s1 = createInitialCatnestState({ seed: 123, nowMs: t0 });
+  const ui = createDefaultUiState();
+  const farmHtml = renderMarkup(s1, ui, t0);
+  assert.match(farmHtml, /data-modal="chores"/);
+  assert.match(farmHtml, /data-act="toggle-landscape"/);
+
+  ui.tab = 'restaurant';
+  const rest1 = renderMarkup(s1, ui, t0);
+  assert.doesNotMatch(rest1, /44 道/);
+  assert.match(rest1, /Lv\.2~3 菜谱预告/);
+  assert.doesNotMatch(rest1, /山海御膳/);
+
+  ui.tab = 'shop';
+  for (const cat of ['seed', 'animal', 'fry', 'feed', 'tool', 'expand', 'furniture']) {
+    ui.shopCat = cat;
+    ui.shopSelectedId = null;
+    const sh = renderMarkup(s1, ui, t0);
+    assert.doesNotMatch(sh, /缺货|undefined|NaN/, `shop/${cat} must never render 缺货/undefined/NaN`);
+  }
+  ui.shopCat = 'seed';
+  const shop1 = renderMarkup(s1, ui, t0);
+  assert.doesNotMatch(shop1, /缺货/);
+  assert.match(shop1, /Lv\.2~3 预告/);
+
+  // 2) 生长期手动追肥（每批最多 1 次）+ 缓释肥水分周期统一；无农艺大师证禁止开启自动续种
+  let sFarm = createInitialCatnestState({ seed: 123, nowMs: t0 });
+  sFarm.level = 4;
+  addInv(sFarm, 'slow_fert', 2);
+  sFarm = dispatchCatnestCommand(sFarm, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 12 }, t0).state;
+  const noCertAuto = dispatchCatnestCommand(sFarm, { type: 'set_plot_auto_repeat', plotId: 0, autoRepeat: true }, t0);
+  assert.equal(noCertAuto.ok, false, 'auto-repeat must be rejected without Farming Master pet');
+  const fert1 = dispatchCatnestCommand(sFarm, { type: 'fertilize_plot', plotId: 0, fertilizerId: 'slow_fert' }, t0 + HOUR_MS);
+  assert.equal(fert1.ok, true);
+  assert.equal(fert1.state.plots[0].fertilizerId, 'slow_fert');
+  assert.equal(fert1.state.plots[0].nextWaterDryAt, t0 + 13 * HOUR_MS, 'slow_fert must extend water interval 2x (12h for 12h batch)');
+  const fert2 = dispatchCatnestCommand(fert1.state, { type: 'fertilize_plot', plotId: 0, fertilizerId: 'slow_fert' }, t0 + 2 * HOUR_MS);
+  assert.equal(fert2.ok, false, 'cannot fertilize same growing batch twice');
+
+  // 3) 诱虫箱独立于【设施】子页，即使 0 只动物仍可操作
+  let sFac = makeRichState(t0, 5);
+  sFac.animals = [];
+  sFac.insectBox.unlocked = true;
+  sFac.insectBox.count = 4;
+  ui.tab = 'ranch';
+  ui.ranchSubtab = 'facilities';
+  const facHtml = renderMarkup(sFac, ui, t0);
+  assert.match(facHtml, /data-act="collect-insect-box"/);
+  assert.match(facHtml, /存虫 4/);
+
+  // 4) 仓库零结果清空旧详情；锁定模式隐藏保留输入框且 save-wh-keep 不能解除锁定
+  let sWh = makeRichState(t0, 5);
+  addInv(sWh, 'wheat', 10);
+  sWh.inventoryRules.wheat = { mode: 'lock', keepAmount: 5 };
+  ui.tab = 'warehouse';
+  ui.whSelectedItemId = 'wheat';
+  ui.whSearch = 'xyz_no_match';
+  const whZeroHtml = renderMarkup(sWh, ui, t0);
+  assert.doesNotMatch(whZeroHtml, /data-act="sell-item"/);
+  ui.whSearch = '';
+  const whLockHtml = renderMarkup(sWh, ui, t0);
+  assert.doesNotMatch(whLockHtml, /data-act="save-wh-keep"/);
+
+  // 5) 锁定干粮时探险预览与实际可用一致
+  let sExp = makeRichState(t0, 10);
+  sExp.pets.push(makePet('e_adult'));
+  addInv(sExp, 'ration', 3);
+  sExp.inventoryRules.ration = { mode: 'lock', keepAmount: 0 };
+  const expPrev = EXPEDITION.previewExpeditionSetup(sExp, { mapId: 'shallow_creek', petIds: ['e_adult'], equipmentIds: [] });
+  assert.equal(expPrev.ok, false);
+  assert.equal(expPrev.rationAvailable, 0);
+
+  // 6) 餐厅撤菜/重上/半价按批次身份校验防误操作
+  let sRest = makeRichState(t0, 10);
+  sRest.restaurant.showcase.slots = [
+    { recipeId: 'stir_cabbage', quality: 'normal', count: 4, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
+  ];
+  const staleWithdraw = dispatchCatnestCommand(sRest, {
+    type: 'withdraw_showcase', slotIndex: 0, recipeId: 'cat_ear_bun', quality: 'normal', unitPrice: 14,
+  }, t0);
+  assert.equal(staleWithdraw.ok, false, 'stale showcase batch identity must be rejected');
+
+  // 7) 全部 7 页 + 全部子页 + 全部 5 弹窗零 undefined / NaN 渲染泄漏
+  const sSweep = makeRichState(t0, 10);
+  sSweep.insectBox.unlocked = true;
+  const uSweep = createDefaultUiState();
+  uSweep.restTrendOpen = true;
+  uSweep.restOptionsOpen = true;
+  uSweep.furEffectsOpen = true;
+  for (const tab of ['farm', 'ranch', 'process', 'restaurant', 'pets', 'warehouse', 'shop']) {
+    uSweep.tab = tab;
+    assert.doesNotMatch(renderMarkup(sSweep, uSweep, t0), /\bundefined\b|\bNaN\b/, `tab:${tab} leak`);
+  }
+  uSweep.tab = 'ranch';
+  for (const sub of ['ranch', 'pond', 'facilities']) {
+    uSweep.ranchSubtab = sub;
+    assert.doesNotMatch(renderMarkup(sSweep, uSweep, t0), /\bundefined\b|\bNaN\b/, `ranch:${sub} leak`);
+  }
+  uSweep.tab = 'process';
+  for (const sub of ['standard', 'feedbait', 'craft', 'tree']) {
+    uSweep.processSubtab = sub;
+    assert.doesNotMatch(renderMarkup(sSweep, uSweep, t0), /\bundefined\b|\bNaN\b/, `process:${sub} leak`);
+  }
+  uSweep.tab = 'pets';
+  for (const sub of ['list', 'academy', 'jobs', 'expedition', 'furniture']) {
+    uSweep.petSubtab = sub;
+    assert.doesNotMatch(renderMarkup(sSweep, uSweep, t0), /\bundefined\b|\bNaN\b/, `pets:${sub} leak`);
+  }
+  for (const modal of ['chores', 'brief', 'commissions', 'codex', 'more']) {
+    uSweep.modal = modal;
+    assert.doesNotMatch(renderMarkup(sSweep, uSweep, t0), /\bundefined\b|\bNaN\b/, `modal:${modal} leak`);
   }
 });

@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const { LEVEL_XP_THRESHOLDS, CROPS, ANIMAL_DIET_ITEMS, PROCESSED_GOODS, ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
-const { getTotalInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
+const { getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 
 export const HOUR_MS = 3600_000;
 
@@ -30,6 +30,16 @@ export function fmtDuration(ms) {
   return m > 0 ? `${h}小时${m}分` : `${h}小时`;
 }
 
+export function hasFarmingMasterPet(state) {
+  return (state?.pets || []).some((p) => p && (p.certs?.farming || 0) >= 4);
+}
+
+export function hasActiveStationedFarmerMaster(state) {
+  return (state?.pets || []).some(
+    (p) => p && p.status === 'station' && p.stationRole?.area === 'farm' && !p.sick && (p.stamina ?? 0) > 5 && (p.certs?.farming || 0) >= 4,
+  );
+}
+
 export function createDefaultUiState() {
   return {
     tab: 'farm',
@@ -52,6 +62,7 @@ export function createDefaultUiState() {
     farmAutoRepeat: false,
     farmAllCropsOpen: false,
     farmAdvancedOpen: false,
+    farmTopFertPickerOpen: false,
     ranchSubtab: 'ranch',
     ranchTroughOpen: false,
     ranchRuleSpecies: 'chicken',
@@ -65,6 +76,7 @@ export function createDefaultUiState() {
     processSubtab: 'standard',
     processTierFilter: 'all',
     processQuality: 'normal',
+    procPreviewOpen: false,
     treeRecipeId: 'stir_cabbage',
     treeBatches: 1,
     treeAllRecipesOpen: false,
@@ -74,6 +86,9 @@ export function createDefaultUiState() {
     restBatches: 1,
     restStoveId: null,
     restReserveShowcase: true,
+    restOptionsOpen: false,
+    restPreviewOpen: false,
+    restTrendOpen: false,
     restAllRecipesOpen: false,
     petSubtab: 'list',
     petFilter: 'all',
@@ -87,12 +102,16 @@ export function createDefaultUiState() {
     expStrategy: 'safe',
     expAdvancedOpen: false,
     expLogsShowAll: false,
+    mapPreviewOpen: false,
+    furPreviewOpen: false,
+    furEffectsOpen: false,
     expPetIds: [],
     expSupplies: [],
     expEquipmentUids: [],
     whCat: 'all',
     whQuick: 'all',
     whSearch: '',
+    whFiltersOpen: false,
     whSelectedItemId: null,
     whRuleMode: 'normal',
     whKeepAmount: 5,
@@ -102,6 +121,7 @@ export function createDefaultUiState() {
     shopCat: 'seed',
     shopSelectedId: null,
     shopQty: 1,
+    shopPreviewOpen: false,
     landscape: false,
   };
 }
@@ -162,63 +182,39 @@ export function isRecipeUnlocked(state, recipe) {
   return { ok: true, reason: null };
 }
 
-function countActionableTodos(state, nowMs) {
-  let count = 0;
-  for (const p of state.plots || []) {
-    if (!p) continue;
-    if (p.status === 'mature' || p.status === 'withered' || p.hasBug || (p.status === 'growing' && p.waterLevel <= 0)) {
-      count += 1;
-    }
+export function isCommissionDeliverable(state, c) {
+  if (!c || typeof c !== 'object' || c.completed) return false;
+  const needQty = Number(c.qty) || 0;
+  if (c.kind === 'weave') {
+    const reqs = Array.isArray(c.reqs) ? c.reqs.filter((r) => r && typeof r === 'object') : [];
+    return reqs.length > 0 && reqs.every((r) => getAvailableInventory(state, r.id) >= (Number(r.qty) || 0));
   }
-  if (state.insectBox?.unlocked && (state.insectBox.count || 0) > 0) count += 1;
-  for (const a of state.animals || []) {
-    if (!a) continue;
-    const pend = (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
-    if (pend > 0 || a.sick || (a.cleanliness ?? 100) < 60 || a.hungrySinceMs) count += 1;
+  if (c.itemType === 'dish') {
+    const prepStock = (state.restaurant?.prepCabinet?.items || []).filter((i) => i && i.recipeId === c.itemId).reduce((s, i) => s + (Number(i.count) || 0), 0);
+    const showStock = (state.restaurant?.showcase?.slots || []).filter((i) => i && i.recipeId === c.itemId).reduce((s, i) => s + (Number(i.count) || 0), 0);
+    return prepStock + showStock >= needQty;
   }
-  for (const pool of Object.values(state.ponds || {})) {
-    if (!pool?.unlocked) continue;
-    for (const s of pool.slots || []) {
-      if (!s) continue;
-      if (s.status === 'mature' || s.status === 'spoiled' || s.dirtySinceMs) count += 1;
-    }
-  }
-  for (const line of Object.values(state.processing || {})) {
-    for (const t of line?.tasks || []) {
-      if (t && t.status === 'done') count += 1;
-    }
-  }
-  for (const s of state.restaurant?.stoves || []) {
-    if (s && (s.status === 'ready' || s.status === 'burned')) count += 1;
-  }
-  for (const egg of state.petEggs || []) {
-    if (egg && egg.hatchAt <= nowMs) count += 1;
-  }
-  for (const pet of state.pets || []) {
-    if (pet && pet.sick) count += 1;
-  }
-  return count;
+  return getAvailableInventory(state, c.itemId) >= needQty;
 }
 
-function countOpenCommissions(state) {
+export function countDeliverableCommissions(state) {
   const all = [
     ...(state.commissions?.basic || []),
     ...(state.commissions?.pro || []),
     ...(state.commissions?.weave || []),
   ];
-  return all.filter((c) => c && !c.completed).length;
+  return all.filter((c) => isCommissionDeliverable(state, c)).length;
 }
 
-function getTabBadges(state, alerts, nowMs) {
+function getTabBadges(state, alerts) {
   const hasKind = (prefixes) => alerts.some((a) => prefixes.some((p) => a.kind.startsWith(p)));
   const farmReady = (state.plots || []).filter((p) => p && (p.status === 'mature' || p.status === 'withered' || p.hasBug || (p.status === 'growing' && p.waterLevel <= 0))).length;
   const ranchReady =
-    (state.animals || []).filter((a) => a && ((a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0) > 0 || a.sick || a.hungrySinceMs)).length +
-    Object.values(state.ponds || {}).reduce((s, p) => s + (p?.unlocked ? (p.slots || []).filter((sl) => sl && (sl.status === 'mature' || sl.status === 'spoiled' || sl.dirtySinceMs)).length : 0), 0) +
-    (state.insectBox?.unlocked && (state.insectBox.count || 0) > 0 ? 1 : 0);
+    (state.animals || []).filter((a) => a && ((a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0) > 0 || a.sick || (a.cleanliness ?? 100) < 60 || a.hungrySinceMs)).length +
+    Object.values(state.ponds || {}).reduce((s, p) => s + (p?.unlocked ? (p.slots || []).filter((sl) => sl && (sl.status === 'mature' || sl.status === 'spoiled' || sl.dirtySinceMs)).length : 0), 0);
   const processReady = Object.values(state.processing || {}).reduce((s, l) => s + (l?.tasks || []).filter((t) => t && t.status === 'done').length, 0);
   const restReady = (state.restaurant?.stoves || []).filter((s) => s && (s.status === 'ready' || s.status === 'burned')).length;
-  const petReady = (state.petEggs || []).filter((e) => e && e.hatchAt <= nowMs).length + (state.pets || []).filter((p) => p && p.sick).length;
+  const petReady = (state.pets || []).filter((p) => p && p.sick).length;
 
   return {
     farm: { count: farmReady, warn: hasKind(['plot_']) },
@@ -231,8 +227,13 @@ function getTabBadges(state, alerts, nowMs) {
   };
 }
 
+export function countActionableTodos(state) {
+  const b = getTabBadges(state, []);
+  return b.farm.count + b.ranch.count + b.process.count + b.restaurant.count + b.pets.count;
+}
+
 /**
- * 新手 5 步轻指引条（严格只读存档状态，不污染存档 schema）
+ * 新手 5 步轻指引条（严格只读存档状态，避免杂活 XP 误推进）
  */
 function getOnboardingStep(state, uiState) {
   if (uiState.guideDismissed) return null;
@@ -254,7 +255,6 @@ function getOnboardingStep(state, uiState) {
 
   const hasPlanted =
     plots.some((p) => p && p.status !== 'empty')
-    || (state.xp || 0) > 0
     || hasAnyCropInInv
     || hasCookedOrSold
     || hasProcessing
@@ -265,7 +265,7 @@ function getOnboardingStep(state, uiState) {
     return {
       step: 1,
       title: '新手第 1 步',
-      text: '点下方空地，种下小麦和小白菜',
+      text: '点选下方空地，种下小麦和小白菜',
       act: 'jump-guide',
       tab: 'farm',
     };
@@ -276,8 +276,7 @@ function getOnboardingStep(state, uiState) {
     || hasCookedOrSold
     || hasProcessing
     || (state.animals || []).length > 0
-    || (state.unlockedSpecies || []).length > 0
-    || (state.xp || 0) >= 4;
+    || (state.unlockedSpecies || []).length > 0;
 
   const hasEggWaiting = (state.petEggs || []).length > 0 && (state.pets || []).length === 0;
   if (hasEggWaiting && !uiState.visitedPets && (state.level || 1) === 1 && !hasHarvestedOrAnimal && !hasCompletedCommission) {
@@ -291,10 +290,20 @@ function getOnboardingStep(state, uiState) {
   }
 
   if (!hasHarvestedOrAnimal) {
+    const hasMaturePlot = plots.some((p) => p && p.status === 'mature');
+    if (hasMaturePlot) {
+      return {
+        step: 3,
+        title: '新手第 3 步',
+        text: '菜地已成熟，回【菜园】收下第一批作物',
+        act: 'jump-guide',
+        tab: 'farm',
+      };
+    }
     return {
       step: 3,
       title: '新手第 3 步',
-      text: '等待菜熟收获，或在【商店】买首只芦花鸡（送诱虫箱）',
+      text: '去【商店】买首只芦花鸡（送诱虫箱）',
       act: 'jump-guide',
       tab: 'shop',
       shopCat: 'animal',
@@ -305,7 +314,7 @@ function getOnboardingStep(state, uiState) {
     return {
       step: 4,
       title: '新手第 4 步',
-      text: '去【餐厅】炒第一道清炒小白菜，或去【加工】磨面粉',
+      text: '去【餐厅】点单开锅，炒第一道清炒小白菜',
       act: 'jump-guide',
       tab: 'restaurant',
     };
@@ -324,7 +333,21 @@ function getOnboardingStep(state, uiState) {
   return null;
 }
 
-export function renderOnboardingGuide(state, uiState) {
+export function renderOnboardingGuide(state, uiState, alerts = []) {
+  if (uiState.readOnlyAlert) return '';
+  if (alerts.length > 0) return '';
+  if (state.pendingBrief) {
+    return `
+      <div class="cn-guide-bar" role="region" aria-label="未读简报提醒">
+        <button type="button" class="cn-guide-main" data-act="open-modal" data-modal="brief">
+          <span><strong>庄园简报</strong> · 离线期间有新产出与动态，点击查看</span>
+        </button>
+        <div class="cn-guide-side">
+          <button type="button" class="cn-mini-btn is-gold" data-act="open-modal" data-modal="brief">查看</button>
+        </div>
+      </div>
+    `;
+  }
   const step = getOnboardingStep(state, uiState);
   if (!step) return '';
   const dataAttrs = step.act === 'open-modal'
@@ -353,10 +376,23 @@ export function renderHud(state, uiState, alerts, nowMs) {
   const xpPct = nextThresh !== null ? clampPct((xpCur / xpNeed) * 100) : 100;
   const xpText = nextThresh !== null ? `${fmtNum(xpCur)}/${fmtNum(xpNeed)}` : '满级';
 
-  const todoCount = countActionableTodos(state, nowMs);
-  const commCount = countOpenCommissions(state);
-  const topAlert = alerts.find((a) => a.level === 'danger') || alerts[0] || null;
+  const choreReady = nowMs >= (state.chores?.nextRefreshAt || 0);
+  const deliverCount = countDeliverableCommissions(state);
+  const todoCount = countActionableTodos(state);
   const hasBrief = Boolean(state.pendingBrief);
+  const topAlert = alerts.find((a) => a.level === 'danger') || alerts[0] || null;
+
+  const alertAttrs = topAlert
+    ? [
+        `data-kind="${escapeHtml(topAlert.kind || '')}"`,
+        topAlert.plotId !== undefined ? `data-plot-id="${escapeHtml(topAlert.plotId)}"` : '',
+        topAlert.speciesId ? `data-species-id="${escapeHtml(topAlert.speciesId)}"` : '',
+        topAlert.poolId ? `data-pool-id="${escapeHtml(topAlert.poolId)}"` : '',
+        topAlert.slotId !== undefined ? `data-slot-id="${escapeHtml(topAlert.slotId)}"` : '',
+        topAlert.stoveId !== undefined ? `data-stove-id="${escapeHtml(topAlert.stoveId)}"` : '',
+        topAlert.petUid ? `data-pet-uid="${escapeHtml(topAlert.petUid)}"` : '',
+      ].filter(Boolean).join(' ')
+    : 'data-kind=""';
 
   return `
     <header data-node-key="hud" class="cn-hud">
@@ -369,29 +405,32 @@ export function renderHud(state, uiState, alerts, nowMs) {
         <div class="cn-hud-gold cn-num">${fmtNum(state.gold)}<small>金</small></div>
       </div>
       <div class="cn-hud-actions">
-        <button type="button" class="cn-hud-pill${(todoCount > 0 || hasBrief) ? ' has-alert' : ''}${uiState.modal === 'brief' ? ' is-active' : ''}" data-act="open-modal" data-modal="brief">
-          待办 <span class="cn-num">${todoCount}</span>
+        <button type="button" class="cn-hud-pill${choreReady ? ' has-alert' : ''}${uiState.modal === 'chores' ? ' is-active' : ''}" data-act="open-modal" data-modal="chores">
+          杂活
         </button>
-        <button type="button" class="cn-hud-pill${commCount > 0 ? ' has-alert' : ''}${uiState.modal === 'commissions' ? ' is-active' : ''}" data-act="open-modal" data-modal="commissions">
-          委托 <span class="cn-num">${commCount}</span>
+        <button type="button" class="cn-hud-pill${deliverCount > 0 ? ' has-alert' : ''}${uiState.modal === 'commissions' ? ' is-active' : ''}" data-act="open-modal" data-modal="commissions">
+          委托${deliverCount > 0 ? ` <span class="cn-num">${deliverCount}</span>` : ''}
         </button>
         <button type="button" class="cn-hud-pill${uiState.modal === 'codex' ? ' is-active' : ''}" data-act="open-modal" data-modal="codex">
           图鉴
         </button>
-        <button type="button" class="cn-hud-pill${uiState.modal === 'more' ? ' is-active' : ''}" data-act="open-modal" data-modal="more">
+        <button type="button" class="cn-hud-pill${uiState.landscape ? ' is-active' : ''}" data-act="toggle-landscape">
+          ${uiState.landscape ? '竖屏' : '横屏'}
+        </button>
+        <button type="button" class="cn-hud-pill${(hasBrief || todoCount > 0) ? ' has-alert' : ''}${uiState.modal === 'more' || uiState.modal === 'brief' ? ' is-active' : ''}" data-act="open-modal" data-modal="more">
           更多
         </button>
       </div>
     </header>
     <div class="cn-danger-bar"${topAlert ? '' : ' hidden'}>
       <span class="cn-danger-text cn-num">${topAlert ? escapeHtml(topAlert.message) : ''}</span>
-      <button type="button" class="cn-danger-act" data-act="jump-alert" data-kind="${escapeHtml(topAlert?.kind || '')}">前往处理</button>
+      <button type="button" class="cn-danger-act" data-act="jump-alert" ${alertAttrs}>前往处理</button>
     </div>
   `;
 }
 
-export function renderNav(state, uiState, alerts, nowMs) {
-  const badges = getTabBadges(state, alerts, nowMs);
+export function renderNav(state, uiState, alerts) {
+  const badges = getTabBadges(state, alerts);
   const tabs = [
     { id: 'farm', label: '菜园' },
     { id: 'ranch', label: '牧渔' },
