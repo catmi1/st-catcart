@@ -52,20 +52,106 @@ export function renderChoresModal(state, nowMs) {
   `;
 }
 
+function alertLocationLabel(kind = '') {
+  if (kind.startsWith('plot_')) return '菜园';
+  if (kind.startsWith('animal_')) return '牧渔 · 牧场';
+  if (kind.startsWith('pond_')) return '牧渔 · 鱼塘';
+  if (kind.startsWith('stove_')) return '餐厅';
+  if (kind.startsWith('process_')) return '加工坊';
+  if (kind.startsWith('pet_')) return '小宠';
+  return '庄园';
+}
+
+function buildTodoLocationHints(state) {
+  const hints = [];
+  const plots = state.plots || [];
+  const maturePlots = plots.filter((p) => p.status === 'mature').length;
+  const bugPlots = plots.filter((p) => p.hasPest && p.status === 'growing').length;
+  const dryPlots = plots.filter((p) => p.status === 'growing' && p.waterLevel <= 0).length;
+  if (maturePlots > 0 || bugPlots > 0 || dryPlots > 0) {
+    const parts = [];
+    if (maturePlots > 0) parts.push(`${maturePlots} 块作物已成熟待收`);
+    if (dryPlots > 0) parts.push(`${dryPlots} 块缺水`);
+    if (bugPlots > 0) parts.push(`${bugPlots} 块长虫`);
+    hints.push({ kind: 'plot_todo', place: '菜园', text: parts.join('、') });
+  }
+
+  const animals = state.animals || [];
+  const readyAnimals = animals.filter((a) => a.readyProduct > 0).length;
+  const careAnimals = animals.filter((a) => a.hunger <= 30 || a.cleanliness <= 30 || a.sick).length;
+  if (readyAnimals > 0 || careAnimals > 0) {
+    const parts = [];
+    if (readyAnimals > 0) parts.push(`${readyAnimals} 只可收产出`);
+    if (careAnimals > 0) parts.push(`${careAnimals} 只待喂洗/治疗`);
+    hints.push({ kind: 'animal_todo', place: '牧渔 · 牧场', text: parts.join('、') });
+  }
+
+  let pondReady = 0;
+  let pondDirty = 0;
+  for (const pool of Object.values(state.ponds || {})) {
+    if (!pool?.unlocked) continue;
+    for (const slot of pool.slots || []) {
+      if (slot.status === 'ready') pondReady += 1;
+      if (slot.dirtySinceMs || slot.status === 'spoiled') pondDirty += 1;
+    }
+  }
+  if (pondReady > 0 || pondDirty > 0) {
+    const parts = [];
+    if (pondReady > 0) parts.push(`${pondReady} 个鱼塘已可收获`);
+    if (pondDirty > 0) parts.push(`${pondDirty} 个水质异常待清理`);
+    hints.push({ kind: 'pond_todo', place: '牧渔 · 鱼塘', text: parts.join('、') });
+  }
+
+  let procDone = 0;
+  for (const line of Object.values(state.processing || {})) {
+    for (const q of line?.queue || []) {
+      if (q.done) procDone += 1;
+    }
+  }
+  if (procDone > 0) {
+    hints.push({ kind: 'process_todo', place: '加工坊', text: `${procDone} 份加工成品已完成待收取` });
+  }
+
+  const stoves = state.restaurant?.stoves || [];
+  const readyStoves = stoves.filter((s) => s.status === 'ready').length;
+  const burnedStoves = stoves.filter((s) => s.status === 'burned').length;
+  if (readyStoves > 0 || burnedStoves > 0) {
+    const parts = [];
+    if (readyStoves > 0) parts.push(`${readyStoves} 口灶台已出锅待端菜`);
+    if (burnedStoves > 0) parts.push(`${burnedStoves} 口灶台已糊锅待清理`);
+    hints.push({ kind: 'stove_todo', place: '餐厅', text: parts.join('、') });
+  }
+
+  const pets = state.pets || [];
+  const carePets = pets.filter((p) => p.sick || (p.hunger <= 30 && !p.dormant)).length;
+  const readyEggs = (state.petEggs || []).filter((e) => e.ready).length;
+  if (carePets > 0 || readyEggs > 0) {
+    const parts = [];
+    if (readyEggs > 0) parts.push(`${readyEggs} 颗花色蛋可孵化`);
+    if (carePets > 0) parts.push(`${carePets} 只咪芽待照料`);
+    hints.push({ kind: 'pet_todo', place: '小宠', text: parts.join('、') });
+  }
+
+  return hints;
+}
+
 export function renderBriefModal(state, uiState, alerts) {
   const b = state.pendingBrief && typeof state.pendingBrief === 'object' ? state.pendingBrief : null;
   const bHazards = Array.isArray(b?.hazards) ? b.hazards : [];
-  const hazards = [...new Set([...alerts.map((a) => a.message), ...bHazards])];
+  const alertMessages = new Set(alerts.map((a) => a.message));
+  const extraHazards = bHazards.filter((h) => !alertMessages.has(h));
   const completed = Array.isArray(b?.completedItems) ? b.completedItems : [];
   const showAll = Boolean(uiState.briefExpanded);
   const goldDelta = Number(b?.goldDelta) || 0;
-  const safeTodoCount = countActionableTodos(state);
+  const todoHints = buildTodoLocationHints(state);
+  const totalRiskCount = alerts.length + extraHazards.length;
+  const hasExpandable = alerts.length > 4 || extraHazards.length > 4 || completed.length > 5;
 
   return `
     <div data-node-key="brief" class="cn-modal-backdrop" data-act="close-modal-backdrop">
       <div class="cn-modal" role="dialog" aria-label="庄园结算简报">
         <div class="cn-modal-head">
-          <span class="cn-modal-title">庄园结算简报</span>
+          <span class="cn-modal-title">庄园简报与风险提醒</span>
           <button type="button" class="cn-modal-close" data-act="close-modal">稍后</button>
         </div>
         <div class="cn-modal-body">
@@ -76,16 +162,50 @@ export function renderBriefModal(state, uiState, alerts) {
               <div class="cn-stat"><span class="cn-stat-label">餐厅售出/营收</span><span class="cn-stat-val cn-num">${fmtNum(b.restaurantSold)}份 / ${fmtNum(b.restaurantRevenue)}金</span></div>
               <div class="cn-stat"><span class="cn-stat-label">打工 / 自动补买</span><span class="cn-stat-val cn-num">+${fmtNum(b.jobWages)} / -${fmtNum(b.autoBuySpent)}</span></div>
             </div>
-          ` : '<div class="cn-muted">当前无未读离线简报。安全处理只执行免费收获、浇水除虫、清洁与有位端菜，绝不花钱、不用药、不售鱼王。</div>'}
+          ` : ''}
 
-          ${hazards.length > 0 ? `
+          ${(totalRiskCount > 0 || todoHints.length > 0) ? `
             <div class="cn-card-muted">
-              <div class="cn-card-head"><span class="cn-card-title">优先处理风险 (${hazards.length})</span></div>
-              <div class="cn-actions-wrap">
-                ${hazards.slice(0, showAll ? 20 : 4).map((h) => `<span class="cn-tag cn-tag-danger">${escapeHtml(h)}</span>`).join('')}
+              <div class="cn-card-head">
+                <span class="cn-card-title">${totalRiskCount > 0 ? `以下 ${totalRiskCount} 处再不处理要出问题` : `待处理位置清单 (${todoHints.length})`}</span>
+              </div>
+              <div class="cn-muted">请按下方标出的位置前往各区域亲自处理，系统只做提醒与指路。</div>
+              <div class="cn-list">
+                ${alerts.slice(0, showAll ? 20 : 4).map((a, idx) => {
+                  const jumpAttrs = [
+                    `data-kind="${escapeHtml(a.kind || '')}"`,
+                    a.plotId !== undefined ? `data-plot-id="${escapeHtml(a.plotId)}"` : '',
+                    a.speciesId ? `data-species-id="${escapeHtml(a.speciesId)}"` : '',
+                    a.poolId ? `data-pool-id="${escapeHtml(a.poolId)}"` : '',
+                    a.slotId !== undefined ? `data-slot-id="${escapeHtml(a.slotId)}"` : '',
+                    a.stoveId !== undefined ? `data-stove-id="${escapeHtml(a.stoveId)}"` : '',
+                    a.petUid ? `data-pet-uid="${escapeHtml(a.petUid)}"` : '',
+                  ].filter(Boolean).join(' ');
+                  return `
+                    <div data-node-key="brief-alert:${idx}" class="cn-row">
+                      <div class="cn-row-head">
+                        <span class="cn-row-title"><span class="cn-tag cn-tag-danger">${escapeHtml(alertLocationLabel(a.kind))}</span> ${escapeHtml(a.message)}</span>
+                        <button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="jump-alert" ${jumpAttrs}>前往</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+                ${extraHazards.slice(0, showAll ? 20 : 4).map((h, idx) => `
+                  <div data-node-key="brief-hazard:${idx}" class="cn-row">
+                    <span class="cn-tag cn-tag-danger">${escapeHtml(h)}</span>
+                  </div>
+                `).join('')}
+                ${todoHints.map((t) => `
+                  <div data-node-key="brief-todo:${escapeHtml(t.kind)}" class="cn-row">
+                    <div class="cn-row-head">
+                      <span class="cn-row-title"><span class="cn-tag cn-tag-rare">${escapeHtml(t.place)}</span> ${escapeHtml(t.text)}</span>
+                      <button type="button" class="cn-btn cn-btn-sm" data-act="jump-alert" data-kind="${escapeHtml(t.kind)}">前往</button>
+                    </div>
+                  </div>
+                `).join('')}
               </div>
             </div>
-          ` : ''}
+          ` : '<div class="cn-muted">当前庄园各项运转良好，暂无需要紧急处理的位置。</div>'}
 
           ${completed.length > 0 ? `
             <div class="cn-card-muted">
@@ -97,10 +217,10 @@ export function renderBriefModal(state, uiState, alerts) {
           ` : ''}
         </div>
         <div class="cn-modal-foot">
-          ${safeTodoCount > 0 ? '<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="apply-safe-brief">一键处理安全项</button>' : '<button type="button" class="cn-btn cn-btn-sm" data-act="toggle-brief-full">' + (showAll ? '收起记录' : '展开完整记录') + '</button>'}
-          <button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="view-brief-hazards"${alerts.length === 0 ? ' disabled' : ''}>定位风险项</button>
+          ${hasExpandable ? `<button type="button" class="cn-btn cn-btn-sm" data-act="toggle-brief-full">${showAll ? '收起记录' : '展开完整记录'}</button>` : ''}
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="view-brief-hazards"${alerts.length === 0 ? ' disabled' : ''}>定位紧急项</button>
           <button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">稍后</button>
-          <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="dismiss-brief">标为已读</button>
+          ${b ? '<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="dismiss-brief">标为已读</button>' : ''}
         </div>
       </div>
     </div>
@@ -310,11 +430,11 @@ export function renderMoreModal(state, uiState) {
         <div class="cn-modal-body">
           <div class="cn-card-muted">
             <div class="cn-card-head">
-              <span class="cn-card-title">简报与快捷工具</span>
-              <span class="cn-card-sub cn-num">可处理 ${todoCount} 项</span>
+              <span class="cn-card-title">庄园简报与提醒</span>
+              <span class="cn-card-sub cn-num">待关注 ${todoCount} 项</span>
             </div>
             <div class="cn-actions">
-              <button type="button" class="cn-btn cn-btn-sm${hasBrief ? ' cn-btn-primary' : ''}" data-act="open-modal" data-modal="brief">${hasBrief ? '查看未读简报' : '安全待办处理'}</button>
+              <button type="button" class="cn-btn cn-btn-sm${hasBrief ? ' cn-btn-primary' : ''}" data-act="open-modal" data-modal="brief">${hasBrief ? '查看未读简报' : '查看待处理位置'}</button>
               <button type="button" class="cn-btn cn-btn-sm" data-act="toggle-landscape">${uiState.landscape ? '切为竖屏单栏' : '切为横屏双栏'}</button>
             </div>
           </div>

@@ -61,6 +61,9 @@ function jumpToAlert(tx, kind, ds = {}) {
   } else if (kind.startsWith('stove_')) {
     transitionTab(tx, 'restaurant');
     if (ds.stoveId !== undefined && ds.stoveId !== '') ui.restStoveId = Number(ds.stoveId);
+  } else if (kind.startsWith('process_')) {
+    transitionTab(tx, 'process');
+    ui.procSubtab = 'standard';
   } else if (kind.startsWith('pet_')) {
     transitionTab(tx, 'pets');
     ui.petSubtab = 'list';
@@ -82,11 +85,6 @@ export const coreActions = {
   },
   'jump-alert'(tx, ds) {
     jumpToAlert(tx, ds.kind || '', ds);
-  },
-  'apply-safe-brief'(tx) {
-    const { ui, runCommand } = tx;
-    ui.modal = null;
-    runCommand({ type: 'apply_safe_brief' }, { immediate: true });
   },
   'dismiss-brief'(tx) {
     const { ui, runCommand } = tx;

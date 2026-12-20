@@ -3641,3 +3641,52 @@ test('16.3 v0.12.0.10 full manor pause, furniture-gated batch ops, pet guide fir
     env.restore();
   }
 });
+
+test('16.4 v0.12.0.15 shop sorts by level->price and brief modal only alerts with locations (no one-click safe batch)', () => {
+  const t0 = makeBaseTime();
+  const sLv2 = makeRichState(t0, 2);
+
+  // 1) Shop seed list strictly puts all Lv.1 seeds (including 小白菜) before Lv.2 seeds (such as 玉米)
+  const shopSeedHtml = renderMarkup(sLv2, { ...createDefaultUiState(), tab: 'shop', shopCat: 'seed', shopPreviewOpen: true }, t0);
+  const unlockedSeeds = [...shopSeedHtml.matchAll(/data-node-key="shop:(seed_[^"]+)"/g)].map((m) => m[1]);
+  assert.ok(unlockedSeeds.includes('seed_cabbage') && unlockedSeeds.includes('seed_corn'));
+  assert.ok(
+    unlockedSeeds.indexOf('seed_cabbage') < unlockedSeeds.indexOf('seed_corn'),
+    `Lv.1 seed_cabbage must appear before Lv.2 seed_corn, got: ${unlockedSeeds.join(', ')}`,
+  );
+  // Monotonic (unlockLevel, price) across unlocked seeds
+  for (let i = 1; i < unlockedSeeds.length; i += 1) {
+    const prevId = unlockedSeeds[i - 1];
+    const currId = unlockedSeeds[i];
+    const prev = DATA.CROPS[prevId.replace(/^seed_/, '')];
+    const curr = DATA.CROPS[currId.replace(/^seed_/, '')];
+    const prevPrice = Number(DATA.ITEMS[prevId]?.buyPrice ?? prev.seedPrice) || 0;
+    const currPrice = Number(DATA.ITEMS[currId]?.buyPrice ?? curr.seedPrice) || 0;
+    assert.ok(
+      prev.unlockLevel < curr.unlockLevel || (prev.unlockLevel === curr.unlockLevel && prevPrice <= currPrice),
+      `shop seeds out of order at ${prev.id} -> ${curr.id}`,
+    );
+  }
+
+  // 2) Brief modal warns about urgent risks & shows locations with jump buttons, with ZERO one-click safe-apply button
+  sLv2.plots[0] = { ...sLv2.plots[0], status: 'growing', cropId: 'wheat', waterLevel: 0, grownMs: 1000, plantedAt: t0 - HOUR_MS, batchHours: 1 };
+  sLv2.plots[1] = { ...sLv2.plots[1], status: 'mature', cropId: 'wheat', waterLevel: 1, grownMs: HOUR_MS, plantedAt: t0 - HOUR_MS, witherAt: t0 + HOUR_MS, batchHours: 1 };
+  sLv2.pendingBrief = {
+    durationMs: 2 * HOUR_MS,
+    goldDelta: 40,
+    restaurantSold: 2,
+    restaurantRevenue: 40,
+    jobWages: 0,
+    autoBuySpent: 0,
+    hazards: ['土地 #1 缺水停长'],
+    completedItems: ['收获小麦'],
+  };
+  const briefHtml = renderMarkup(sLv2, { ...createDefaultUiState(), modal: 'brief' }, t0);
+  assert.doesNotMatch(briefHtml, /apply-safe-brief|一键处理安全项/, 'brief modal must never expose one-click safe apply');
+  assert.match(briefHtml, /再不处理要出问题/);
+  assert.match(briefHtml, /菜园/);
+  assert.match(briefHtml, /data-act="jump-alert"/);
+
+  const moreHtml = renderMarkup(sLv2, { ...createDefaultUiState(), modal: 'more' }, t0);
+  assert.doesNotMatch(moreHtml, /安全待办处理/);
+});

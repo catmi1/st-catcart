@@ -147,11 +147,18 @@ export function renderFarmPage(state, uiState, nowMs) {
   const selectedPlot = filteredPlots.find((p) => p.id === uiState.farmPlotId) || filteredPlots[0] || null;
   const nextPlotCost = plots.length < 18 ? EXPANSION_COSTS.plots[plots.length] : null;
 
-  const unlockedCrops = Object.values(CROPS).filter((c) => {
-    if (c.unlockLevel > state.level) return false;
-    if (c.rare && !state.expeditions?.permanentDiscoveries?.crops?.includes(c.id) && getTotalInventory(state, `seed_${c.id}`) <= 0) return false;
-    return true;
-  });
+  const unlockedCrops = Object.values(CROPS)
+    .filter((c) => {
+      if (c.unlockLevel > state.level) return false;
+      if (c.rare && !state.expeditions?.permanentDiscoveries?.crops?.includes(c.id) && getTotalInventory(state, `seed_${c.id}`) <= 0) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      if (a.unlockLevel !== b.unlockLevel) return a.unlockLevel - b.unlockLevel;
+      const pa = Number(ITEMS[`seed_${a.id}`]?.buyPrice ?? a.seedPrice) || 0;
+      const pb = Number(ITEMS[`seed_${b.id}`]?.buyPrice ?? b.seedPrice) || 0;
+      return pa - pb;
+    });
   const stockedCrops = unlockedCrops.filter((c) => getAvailableInventory(state, `seed_${c.id}`) > 0);
   const shownCrops = uiState.farmAllCropsOpen
     ? unlockedCrops
@@ -702,7 +709,14 @@ function renderPondSubpage(state, uiState, nowMs) {
     `;
 
   const poolFish = pState.unlocked
-    ? Object.values(AQUATICS).filter((a) => a.pool === poolId && (a.unlockLevel <= state.level || getTotalInventory(state, `fry_${a.id}`) > 0))
+    ? Object.values(AQUATICS)
+        .filter((a) => a.pool === poolId && (a.unlockLevel <= state.level || getTotalInventory(state, `fry_${a.id}`) > 0))
+        .sort((a, b) => {
+          if (a.unlockLevel !== b.unlockLevel) return a.unlockLevel - b.unlockLevel;
+          const pa = Number(ITEMS[`fry_${a.id}`]?.buyPrice ?? a.fryPrice) || 0;
+          const pb = Number(ITEMS[`fry_${b.id}`]?.buyPrice ?? b.fryPrice) || 0;
+          return pa - pb;
+        })
     : [];
   const selectedFish = poolFish.find((f) => f.id === uiState.pondFishId) || poolFish[0] || null;
   const acceptBaits = selectedFish ? selectedFish.acceptBaits : [];

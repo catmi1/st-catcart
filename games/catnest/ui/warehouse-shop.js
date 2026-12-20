@@ -389,6 +389,16 @@ export function renderShopPage(state, uiState) {
     }
   }
 
+  const sortShopEntries = (list) => {
+    list.sort((a, b) => {
+      const lvDiff = (Number(a.unlockLevel) || 0) - (Number(b.unlockLevel) || 0);
+      if (lvDiff !== 0) return lvDiff;
+      return (Number(a.price) || 0) - (Number(b.price) || 0);
+    });
+  };
+  sortShopEntries(unlockedEntries);
+  sortShopEntries(previewEntries);
+
   const selected = unlockedEntries.find((e) => e.id === uiState.shopSelectedId) || unlockedEntries[0] || null;
   const qty = Math.max(1, Number(uiState.shopQty) || 1);
 

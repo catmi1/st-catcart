@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.12.0.14';
+export const APP_VERSION = '0.12.0.15';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -353,17 +353,8 @@ export function mount(host) {
   } = records;
 
   const REPLY_GUARD_MS = 350;
-  const REPLY_AUTO_TUCK_MS = 6000;
   let replyState = 'none';
   let replyGuardUntil = 0;
-  let replyTuckTimer = null;
-
-  function clearReplyTuckTimer() {
-    if (replyTuckTimer !== null) {
-      clearTimeout(replyTuckTimer);
-      replyTuckTimer = null;
-    }
-  }
 
   function syncReplyNoticeDom() {
     if (replyBarEl) replyBarEl.hidden = replyState !== 'bar';
@@ -373,7 +364,6 @@ export function mount(host) {
   syncReplyNoticeDom();
 
   function clearReplyNotice() {
-    clearReplyTuckTimer();
     if (replyState === 'none') return;
     replyState = 'none';
     replyGuardUntil = 0;
@@ -381,7 +371,6 @@ export function mount(host) {
   }
 
   function tuckReplyNotice() {
-    clearReplyTuckTimer();
     if (disposed || !isOpen) {
       clearReplyNotice();
       return;
@@ -394,14 +383,9 @@ export function mount(host) {
   function showReplyNotice() {
     if (disposed || !isOpen) return;
     if (storage.getPrefs().replyNoticeEnabled === false) return;
-    clearReplyTuckTimer();
     replyState = 'bar';
     replyGuardUntil = Date.now() + REPLY_GUARD_MS;
     syncReplyNoticeDom();
-    replyTuckTimer = setTimeout(() => {
-      replyTuckTimer = null;
-      if (!disposed && replyState === 'bar') tuckReplyNotice();
-    }, REPLY_AUTO_TUCK_MS);
   }
 
   const drawer = createDrawer({
@@ -1093,11 +1077,9 @@ export function mount(host) {
         }
         storage.flush();
       });
-      if (eventTypes.GENERATION_STARTED) {
-        bindStEvent(eventSource, eventTypes.GENERATION_STARTED, () => {
-          clearReplyNotice();
-        });
-      }
+      // Do NOT clear on GENERATION_STARTED while arcade is open: background ST extensions
+      // (summary/affection/memory) often fire quiet generations right after MESSAGE_RECEIVED
+      // and would flash-dismiss the notice before the user acts on it.
       const replyEvent = eventTypes.MESSAGE_RECEIVED || eventTypes.GENERATION_ENDED;
       if (replyEvent) {
         bindStEvent(eventSource, replyEvent, () => {
@@ -1175,7 +1157,7 @@ export function mount(host) {
         clearTimeout(toastTimer);
         toastTimer = null;
       }
-      clearReplyTuckTimer();
+      clearReplyNotice();
       stopPlaytimeTicker();
       try {
         unmountActiveGame();

@@ -3371,10 +3371,10 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.12.0.14');
-  assert.equal(pkg.version, '0.12.0.14');
-  assert.match(shellSrc, /APP_VERSION = '0\.12\.0\.14'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0\.14'/);
+  assert.equal(manifest.version, '0.12.0.15');
+  assert.equal(pkg.version, '0.12.0.15');
+  assert.match(shellSrc, /APP_VERSION = '0\.12\.0\.15'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0\.15'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });
 
@@ -3807,12 +3807,21 @@ test('v0.12.0.12 zero-shift in-header ST reply notice: 350ms guard, later->mini 
     assert.equal(replyBar.hidden, true);
     assert.equal(replyMini.hidden, true);
 
-    // Open arcade -> MESSAGE_RECEIVED shows in-header reply bar
+    // Open arcade -> MESSAGE_RECEIVED shows in-header reply bar persistently
     cleanup.__test.openArcade();
     emit('message_received');
     assert.equal(replyBar.hidden, false);
     assert.equal(replyMini.hidden, true);
     assert.doesNotMatch(closeBtn.innerHTML, /reply-dot|green/, 'close button must never carry a green dot');
+
+    // Background extension GENERATION_STARTED must NOT flash-clear the reply bar
+    emit('generation_started');
+    assert.equal(replyBar.hidden, false, 'background GENERATION_STARTED must not dismiss reply bar');
+    assert.equal(replyMini.hidden, true);
+
+    // No auto-hide timer exists in shell/app.js
+    const appSrc = fs.readFileSync(new URL('../shell/app.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(appSrc, /REPLY_AUTO_TUCK_MS|replyTuckTimer/, 'reply bar stays visible until manually dismissed');
 
     // Immediate accidental click within 350ms guard must be ignored
     clickShellAct('reply-later');
