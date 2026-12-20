@@ -497,6 +497,7 @@ export function isValidCatnestState(state) {
     const isValidCommission = (item, groupKey) => {
       if (!isPlainObj(item) || !isSafeId(item.id)) return false;
       if (typeof item.kind !== 'string' || item.kind.length === 0 || item.kind.length > 40) return false;
+      if (item.difficulty !== undefined && !['easy', 'medium', 'hard'].includes(item.difficulty)) return false;
       if (!isFiniteNum(item.rewardGold, 0, MAX_GOLD_INPUT) || !isFiniteNum(item.rewardXp, 0, MAX_GOLD_INPUT)) return false;
       if (!isTimeMs(item.deadlineMs) || typeof item.completed !== 'boolean') return false;
       if (item.kind === 'weave' || groupKey === 'weave') {

@@ -3167,9 +3167,9 @@ test('15.6 deterministic offline replay matches the complete pre-refactor trace 
     assert.deepEqual(first, second);
     assert.equal(first[1].message, '已按上次安排恢复 2 只咪芽岗位');
     assert.equal(first[3].ok, false);
-    // SHA-256 of all ten original command responses, including every intermediate save.
+    // SHA-256 of all ten command responses (updated for v0.12.0.8 3-tier commissions).
     assert.equal(createHash('sha256').update(JSON.stringify(first)).digest('hex'),
-      '156e1d90d3d3bd4146b2f758fc6b2783594475376088422938c309c16606e02d');
+      '69c92dc6154cbf1811df6fec95cb8ba8de6f4e328cc39789468c0c96c3d19ee4');
   } finally {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
@@ -3337,4 +3337,105 @@ test('16.1 V3 Mahjong-grade UI & 7-page logic fixes + 100% static data-act cover
     uSweep.modal = modal;
     assert.doesNotMatch(renderMarkup(sSweep, uSweep, t0), /\bundefined\b|\bNaN\b/, `modal:${modal} leak`);
   }
+});
+
+test('16.2 3-tier daily commissions + random-difficulty reroll, sprout Tier-1 academy & clean warehouse qty', () => {
+  const t0 = makeBaseTime();
+  // 1) Lv.1 每日基础委托严格为 1 简单 + 1 中等 + 1 困难，数量亲民且不重复
+  const s1 = createInitialCatnestState({ seed: 777, nowMs: t0 });
+  const basic = s1.commissions.basic;
+  assert.deepEqual(basic.map((c) => c.difficulty), ['easy', 'medium', 'hard']);
+  assert.equal(basic[0].qty, 2, 'Lv.1 easy commission must be doable in 1 quick batch (qty=2)');
+  assert.ok(basic[1].qty >= 3 && basic[1].qty <= 4, 'Lv.1 medium commission qty must be 3~4');
+  assert.ok(basic[2].qty >= 1 && basic[2].qty <= 6, 'Lv.1 hard commission qty must be reasonable');
+  assert.equal(new Set(basic.map((c) => c.itemId)).size, 3, 'basic commissions should have distinct items');
+
+  // 多次换单覆盖随机难度分布且不换回原物品
+  const seenDiffs = new Set();
+  for (let seed = 1; seed <= 25; seed++) {
+    const sR = createInitialCatnestState({ seed, nowMs: t0 });
+    const orig = sR.commissions.basic[2];
+    const rr = dispatchCatnestCommand(sR, { type: 'reroll_commission', commissionId: orig.id }, t0);
+    assert.equal(rr.ok, true);
+    const next = rr.state.commissions.basic[2];
+    assert.notEqual(next.itemId, orig.itemId);
+    assert.ok(['easy', 'medium', 'hard'].includes(next.difficulty));
+    seenDiffs.add(next.difficulty);
+    assert.equal(isValidCatnestState(rr.state), true);
+  }
+  assert.equal(seenDiffs.size, 3, 'reroll must randomly draw across easy/medium/hard');
+
+  // 2) 学院学习完全不限成长阶段（幼芽期即可逐级报 1 级、2 级课，仍须按序不能跳级），但独自打工仍需卷尾期
+  let sPet = createInitialCatnestState({ seed: 42, nowMs: t0 });
+  sPet.gold = 1000;
+  sPet = advanceCatnestTime(sPet, t0 + 2 * HOUR_MS); // 初始蛋自动孵化成幼芽期
+  assert.equal(sPet.pets.length, 1);
+  assert.equal(sPet.pets[0].stage, 'sprout');
+  const enroll1 = dispatchCatnestCommand(sPet, {
+    type: 'start_academy_course', petUid: sPet.pets[0].uid, branch: 'farming', tier: 1,
+  }, t0 + 2 * HOUR_MS);
+  assert.equal(enroll1.ok, true, 'sprout pet must be able to enroll in Tier-1 academy');
+  const afterSchool = advanceCatnestTime(enroll1.state, t0 + 9 * HOUR_MS);
+  assert.equal(afterSchool.pets[0].certs.farming, 1, 'sprout pet graduates Tier-1 course');
+  const skipTier3 = dispatchCatnestCommand(afterSchool, {
+    type: 'start_academy_course', petUid: afterSchool.pets[0].uid, branch: 'farming', tier: 3,
+  }, t0 + 9 * HOUR_MS);
+  assert.equal(skipTier3.ok, false, 'must still follow sequential tier order');
+  const enroll2 = dispatchCatnestCommand(afterSchool, {
+    type: 'start_academy_course', petUid: afterSchool.pets[0].uid, branch: 'farming', tier: 2,
+  }, t0 + 9 * HOUR_MS);
+  assert.equal(enroll2.ok, true, 'academy learning must have zero stage restriction across tiers');
+  const jobSprout = dispatchCatnestCommand(afterSchool, {
+    type: 'start_pet_job', petUid: afterSchool.pets[0].uid, jobId: 'bakery_helper', hours: 6,
+  }, t0 + 9 * HOUR_MS);
+  assert.equal(jobSprout.ok, false, 'sprout pet still cannot work town jobs');
+
+  // 3) 仓库正常态只显示 ×N（去掉“总 1 / 用 1”），种子用途显示“菜园播种”；委托弹窗显示难度标签；小宠页内嵌新手教程
+  const ui = createDefaultUiState();
+  ui.tab = 'warehouse';
+  ui.whSelectedItemId = 'seed_wheat';
+  const whHtml = renderMarkup(s1, ui, t0);
+  assert.doesNotMatch(whHtml, /总 \d+ \/ 用 \d+/);
+  assert.match(whHtml, /×3/);
+  assert.match(whHtml, /菜园播种/);
+  ui.tab = 'pets';
+  const petGuideHtml = renderMarkup(s1, ui, t0);
+  assert.match(petGuideHtml, /小宠新手教程/);
+  assert.match(petGuideHtml, /学院上学（不限阶段）/);
+  ui.modal = 'commissions';
+  const comHtml = renderMarkup(s1, ui, t0);
+  assert.match(comHtml, /简单/);
+  assert.match(comHtml, /中等/);
+  assert.match(comHtml, /困难/);
+
+  // 4) 小宠三色状态条（绿体力/蓝洁净/粉心情）与 6 件可购买照料道具（喂食/清洁/玩耍 + 成长加速）
+  let sProp = advanceCatnestTime(createInitialCatnestState({ seed: 42, nowMs: t0 }), t0 + 2 * HOUR_MS);
+  sProp.gold = 200;
+  sProp.pets[0].stamina = 40;
+  sProp.pets[0].happiness = 60;
+  const buyFish = dispatchCatnestCommand(sProp, { type: 'buy_item', itemId: 'dried_fish', qty: 1 }, t0 + 2 * HOUR_MS);
+  assert.equal(buyFish.ok, true);
+  const wrongAct = dispatchCatnestCommand(buyFish.state, {
+    type: 'care_pet', petUid: buyFish.state.pets[0].uid, action: 'clean', itemId: 'dried_fish',
+  }, t0 + 2 * HOUR_MS);
+  assert.equal(wrongAct.ok, false, 'feed prop must not be usable for clean');
+  const feedFish = dispatchCatnestCommand(buyFish.state, {
+    type: 'care_pet', petUid: buyFish.state.pets[0].uid, action: 'feed', itemId: 'dried_fish',
+  }, t0 + 2 * HOUR_MS);
+  assert.equal(feedFish.ok, true);
+  assert.equal(feedFish.state.pets[0].stamina, 90);
+  assert.equal(feedFish.state.pets[0].happiness, 75);
+  assert.ok(feedFish.state.pets[0].careAgeMs >= HOUR_MS, 'using pet prop grants +1h growth');
+  assert.equal(getTotalInventory(feedFish.state, 'dried_fish'), 0);
+
+  const uiPet = createDefaultUiState();
+  uiPet.tab = 'pets';
+  uiPet.petCareTab = 'feed';
+  const petBarsHtml = renderMarkup(feedFish.state, uiPet, t0 + 2 * HOUR_MS);
+  assert.match(petBarsHtml, /cn-pet-bars/);
+  assert.match(petBarsHtml, /is-stamina/);
+  assert.match(petBarsHtml, /is-clean/);
+  assert.match(petBarsHtml, /is-mood/);
+  assert.match(petBarsHtml, /小鱼干/);
+  assert.match(petBarsHtml, /猫薄荷冻干/);
 });

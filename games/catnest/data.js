@@ -372,6 +372,16 @@ export const EXPEDITION_SUPPLIES = Object.freeze({
   pet_medicine: Object.freeze({ id: 'pet_medicine', name: '宠物药剂', unlockLevel: 1, buyPrice: 40, sellPrice: 16, desc: '治疗生病咪芽或生病动物' }),
 });
 
+/** 小宠喂食 / 清洁 / 玩耍照料道具（商店购买，额外加速成长） */
+export const PET_CARE_ITEMS = Object.freeze({
+  dried_fish: Object.freeze({ id: 'dried_fish', name: '小鱼干', careAction: 'feed', unlockLevel: 1, buyPrice: 12, sellPrice: 5, stamina: 50, clean: 0, mood: 15, growthHours: 1, desc: '喂食：体力 +50 · 心情 +15 · 成长 +1h' }),
+  catnip_treat: Object.freeze({ id: 'catnip_treat', name: '猫薄荷冻干', careAction: 'feed', unlockLevel: 1, buyPrice: 26, sellPrice: 11, stamina: 100, clean: 0, mood: 25, growthHours: 2, desc: '喂食：体力回满 · 心情 +25 · 成长 +2h' }),
+  herb_bath_salt: Object.freeze({ id: 'herb_bath_salt', name: '香草浴盐', careAction: 'clean', unlockLevel: 1, buyPrice: 14, sellPrice: 6, stamina: 0, clean: 100, mood: 15, growthHours: 1, desc: '洗净：洁净回满 · 心情 +15 · 成长 +1h' }),
+  soft_brush: Object.freeze({ id: 'soft_brush', name: '软毛梳刷', careAction: 'clean', unlockLevel: 1, buyPrice: 24, sellPrice: 10, stamina: 0, clean: 100, mood: 25, growthHours: 2, desc: '洗净：洁净回满 · 心情 +25 · 成长 +2h' }),
+  yarn_wand: Object.freeze({ id: 'yarn_wand', name: '毛线逗猫棒', careAction: 'play', unlockLevel: 1, buyPrice: 14, sellPrice: 6, stamina: 15, clean: 0, mood: 100, growthHours: 1, desc: '逗乐：心情回满 · 体力 +15 · 成长 +1h' }),
+  bell_ball: Object.freeze({ id: 'bell_ball', name: '铃铛绒球', careAction: 'play', unlockLevel: 1, buyPrice: 26, sellPrice: 11, stamina: 30, clean: 0, mood: 100, growthHours: 2, desc: '逗乐：心情回满 · 体力 +30 · 成长 +2h' }),
+});
+
 /** 72h 可选布品养护 */
 export const CLOTH_CARE_ITEMS = Object.freeze({
   soft_bedding: Object.freeze({ id: 'soft_bedding', name: '舒眠替换床品', unlockLevel: 6, hours: 2, durationHours: 72, ingredients: [{ id: 'yarn', qty: 2 }, { id: 'rabbit_fur', qty: 1 }], buyPrice: 220, sellPrice: 90, desc: '72h 全庄园咪芽体力恢复 +8%' }),
@@ -682,10 +692,10 @@ export const ACADEMY_BRANCHES = Object.freeze({
 });
 
 export const ACADEMY_TIERS = Object.freeze([
-  Object.freeze({ tier: 1, name: '初级', hours: 6, cost: 100, minStage: 'curl', payBonus: 0.05 }),
-  Object.freeze({ tier: 2, name: '中级', hours: 12, cost: 350, minStage: 'curl', payBonus: 0.10 }),
-  Object.freeze({ tier: 3, name: '高级', hours: 24, cost: 1200, minStage: 'flower_tail', payBonus: 0.15 }),
-  Object.freeze({ tier: 4, name: '大师', hours: 48, cost: 4000, minStage: 'full_bloom', payBonus: 0.20 }),
+  Object.freeze({ tier: 1, name: '初级', hours: 6, cost: 100, minStage: 'sprout', payBonus: 0.05 }),
+  Object.freeze({ tier: 2, name: '中级', hours: 12, cost: 350, minStage: 'sprout', payBonus: 0.10 }),
+  Object.freeze({ tier: 3, name: '高级', hours: 24, cost: 1200, minStage: 'sprout', payBonus: 0.15 }),
+  Object.freeze({ tier: 4, name: '大师', hours: 48, cost: 4000, minStage: 'sprout', payBonus: 0.20 }),
 ]);
 
 export const ACADEMY_COURSES = Object.freeze({
@@ -971,6 +981,20 @@ function buildItemsCatalog() {
       sourceHint: '商店购买或探险发现',
     });
   }
+  for (const pc of Object.values(PET_CARE_ITEMS)) {
+    map[pc.id] = Object.freeze({
+      id: pc.id,
+      name: pc.name,
+      category: 'tool',
+      subCategory: 'pet_care',
+      sellPrice: pc.sellPrice,
+      buyPrice: pc.buyPrice,
+      unlockLevel: pc.unlockLevel,
+      rare: false,
+      desc: pc.desc,
+      sourceHint: '商店→工具购买',
+    });
+  }
   for (const care of Object.values(CLOTH_CARE_ITEMS)) {
     map[care.id] = Object.freeze({
       id: care.id,
@@ -1161,6 +1185,9 @@ export function getItemUsages(itemId) {
   }
   if (EXPEDITION_SUPPLIES[itemId]) {
     otherUses.push(EXPEDITION_SUPPLIES[itemId].desc);
+  }
+  if (PET_CARE_ITEMS[itemId]) {
+    otherUses.push(`小宠道具：${PET_CARE_ITEMS[itemId].desc}`);
   }
   if (itemId === 'peach_ration') {
     otherUses.push('探险高级补给：提升特殊事件与珍稀收获触发率');

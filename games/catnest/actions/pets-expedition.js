@@ -103,13 +103,20 @@ export const petsActions = {
     const { runCommand } = tx;
     runCommand({ type: 'hatch_egg', eggUid: ds.uid }, { immediate: true });
   },
+  'select-pet-care-tab'(tx, ds) {
+    const { ui } = tx;
+    const next = String(ds.care || '');
+    ui.petCareTab = ui.petCareTab === next ? '' : next;
+  },
   'care-pet'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'care_pet', petUid: ds.uid, action: ds.care });
+    const { runCommand, toast } = tx;
+    const res = runCommand({ type: 'care_pet', petUid: ds.uid, action: ds.care, itemId: ds.itemId || undefined });
+    if (res?.ok && res.message) toast(res.message, 'info');
   },
   'care-all-pets'(tx) {
-    const { runCommand } = tx;
-    runCommand({ type: 'care_all_pets' });
+    const { runCommand, toast } = tx;
+    const res = runCommand({ type: 'care_all_pets' });
+    if (res?.ok && res.message) toast(res.message, 'info');
   },
   'restore-last-assignments'(tx) {
     const { runCommand } = tx;

@@ -92,6 +92,7 @@ export function createDefaultUiState() {
     restAllRecipesOpen: false,
     petSubtab: 'list',
     petFilter: 'all',
+    petCareTab: '',
     selectedPetUid: null,
     petRenameText: '',
     petSecondTalentId: 'soil_affinity',
@@ -283,7 +284,7 @@ function getOnboardingStep(state, uiState) {
     return {
       step: 2,
       title: '新手第 2 步',
-      text: '去【小宠】查看你的第一颗咪芽蛋',
+      text: '去【小宠】看咪芽蛋与小宠教程（上学·驻场·打工·探险）',
       act: 'jump-guide',
       tab: 'pets',
     };

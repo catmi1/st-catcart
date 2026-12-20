@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const {
   QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_DIET_ITEMS, INSECT_BOX_LEVELS,
   FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
-  EXPEDITION_EQUIPMENT, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS,
+  EXPEDITION_EQUIPMENT, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS,
   ITEMS, getItemSellUnitPrice, getItemUsages,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
@@ -48,7 +48,7 @@ export function renderWarehousePage(state, uiState) {
     if (cat === 'crop' && item.category !== 'crop' && item.category !== 'seed' && !(item.category === 'rare' && (CROPS[id] || id.startsWith('seed_')))) return false;
     if (cat === 'ranch_pond' && item.category !== 'ranch' && item.category !== 'aquatic' && item.category !== 'fry' && !(item.category === 'rare' && (AQUATICS[id] || id.startsWith('fry_')))) return false;
     if (cat === 'processed' && item.category !== 'processed') return false;
-    if (cat === 'tool' && !['feed', 'bait', 'tool', 'equipment', 'cloth'].includes(item.category)) return false;
+    if (cat === 'tool' && !['feed', 'bait', 'tool', 'supply', 'equipment', 'cloth'].includes(item.category)) return false;
     if (cat === 'rare' && !item.rare) return false;
 
     const rule = state.inventoryRules?.[id] || { mode: 'normal', keepAmount: 0 };
@@ -73,6 +73,14 @@ export function renderWarehousePage(state, uiState) {
     const rule = state.inventoryRules?.[selectedId] || { mode: 'normal', keepAmount: 0 };
     const usages = getItemUsages(selectedId);
     const usageRows = [];
+    if (selectedId.startsWith('seed_')) {
+      const crop = CROPS[selectedId.slice(5)];
+      if (crop) usageRows.push({ kind: '菜园播种', detail: `种下后产「${crop.name}」（最短 ${crop.baseHours}h）` });
+    }
+    if (selectedId.startsWith('fry_')) {
+      const aq = AQUATICS[selectedId.slice(4)];
+      if (aq) usageRows.push({ kind: '鱼塘投苗', detail: `投放至${POND_POOLS[aq.pool]?.name || '鱼塘'}产「${aq.name}」（${aq.hours}h）` });
+    }
     if (usages?.feedsAnimals?.length) usageRows.push({ kind: '可喂动物', detail: usages.feedsAnimals.map((a) => `${a.name}(+${a.hours}h)`).join('、') });
     if (usages?.feedsPools?.length) usageRows.push({ kind: '可作鱼饵', detail: usages.feedsPools.map((a) => `${a.name}[${a.pool}]`).join('、') });
     if (usages?.craftsProcessed?.length) usageRows.push({ kind: '可加工', detail: usages.craftsProcessed.map((g) => g.name).join('、') });
@@ -80,6 +88,9 @@ export function renderWarehousePage(state, uiState) {
     if (usages?.craftsEquipment?.length) usageRows.push({ kind: '织造/布品', detail: usages.craftsEquipment.map((e) => e.name).join('、') });
     if (usages?.craftsFurniture?.length) usageRows.push({ kind: '可建家具', detail: usages.craftsFurniture.map((f) => f.name).join('、') });
     if (usages?.cooksRecipes?.length) usageRows.push({ kind: '可烹菜谱', detail: usages.cooksRecipes.slice(0, 6).map((r) => r.name).join('、') + (usages.cooksRecipes.length > 6 ? ` 等${usages.cooksRecipes.length}道` : '') });
+    if (usages?.otherUses?.length && usageRows.length === 0) {
+      for (const desc of usages.otherUses.slice(0, 3)) usageRows.push({ kind: '道具用途', detail: desc });
+    }
 
     const sellQ = ['normal', 'fine', 'prime'].includes(uiState.whSellQuality) ? uiState.whSellQuality : 'normal';
     const keepAmt = rule.mode === 'keep' ? (rule.keepAmount || 0) : 0;
@@ -87,10 +98,11 @@ export function renderWarehousePage(state, uiState) {
     const unitPrice = getItemSellUnitPrice(selectedId, sellQ);
     const keepDraft = uiState.reserveDraftByItem?.[selectedId] ?? String(rule.keepAmount ?? 5);
 
+    const availTotal = getAvailableInventory(state, selectedId);
     detailHtml = `
       <div class="cn-sheet-head">
         <span>${escapeHtml(item.name)} · 用途反查</span>
-        <small class="cn-num">持有 ${total} · 可用 ${getAvailableInventory(state, selectedId)}</small>
+        <small class="cn-num">${availTotal === total ? `持有 ${total}` : `持有 ${total} · 可用 ${availTotal}`}</small>
       </div>
       <div class="cn-kv-list">
         <div class="cn-kv"><span class="cn-kv-k">品质明细</span><span class="cn-kv-v cn-num">普 ${stack.normal || 0} · 精 ${stack.fine || 0} · 特 ${stack.prime || 0}</span></div>
@@ -185,11 +197,14 @@ export function renderWarehousePage(state, uiState) {
               ${filtered.map(({ id, item, total }) => {
                 const rule = state.inventoryRules?.[id] || { mode: 'normal', keepAmount: 0 };
                 const avail = getAvailableInventory(state, id);
+                const qtyLabel = rule.mode === 'lock'
+                  ? `×${total} (已锁)`
+                  : (avail < total ? `×${total} (可用 ${avail})` : `×${total}`);
                 return `
                   <div data-node-key="wh:${escapeHtml(id)}" class="cn-row is-clickable${selectedId === id ? ' is-selected' : ''}" data-act="select-wh-item" data-id="${escapeHtml(id)}">
                     <div class="cn-row-head">
                       <span class="cn-row-title">${escapeHtml(item.name)} ${rule.mode === 'lock' ? '<span class="cn-tag cn-tag-danger">锁</span>' : (rule.mode === 'keep' ? `<span class="cn-tag cn-tag-warn">留${rule.keepAmount}</span>` : '')}</span>
-                      <span class="cn-row-right cn-num">总 ${total} / 用 ${avail}</span>
+                      <span class="cn-row-right cn-num">${qtyLabel}</span>
                     </div>
                   </div>
                 `;
@@ -317,7 +332,7 @@ export function renderShopPage(state, uiState) {
       });
     }
   } else if (cat === 'tool') {
-    const toolIds = [...Object.keys(FERTILIZERS), 'anti_bug_powder', 'water_purifier', 'animal_medicine', 'pet_medicine', 'torch', 'herb_trowel', 'peach_ration'];
+    const toolIds = [...Object.keys(PET_CARE_ITEMS), ...Object.keys(FERTILIZERS), 'anti_bug_powder', 'water_purifier', 'animal_medicine', 'pet_medicine', 'torch', 'herb_trowel', 'peach_ration'];
     for (const id of toolIds) {
       const it = ITEMS[id];
       if (!it || !it.buyPrice) continue;

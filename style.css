@@ -18,6 +18,8 @@
   --spa-accent-border: #59101a;
   --spa-gold: #ebd08c;
   --spa-good: #4ade80;
+  --spa-bar-clean: #56b4e9;
+  --spa-bar-mood: #f48fb1;
   --spa-bad: #ff7a8a;
   --spa-danger: #ff7a8a;
   --spa-danger-bg: rgba(255, 122, 138, 0.14);
@@ -1617,6 +1619,8 @@
   --spa-accent-border: #6b1424;
   --spa-gold: #9a5b00;
   --spa-good: #256f3d;
+  --spa-bar-clean: #2b6cb0;
+  --spa-bar-mood: #c44569;
   --spa-bad: #b22e46;
   --spa-danger: #b22e46;
   --spa-danger-bg: rgba(178, 46, 70, 0.12);

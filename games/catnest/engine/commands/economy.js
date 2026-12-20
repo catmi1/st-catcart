@@ -4,7 +4,7 @@ const {
   ITEMS, getItemSellUnitPrice,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, formatClockTime, addInventory, consumeInventory, generateDailyCommissions,
+  HOUR_MS, formatClockTime, addInventory, consumeInventory, generateRerollBasicCommission,
   isEmergencySeedEligible,
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { clampReserveInput } = await import(new URL(`../validate.js${query}`, import.meta.url).href);
@@ -204,13 +204,14 @@ export const economyCommands = {
     state.commissions.rerollsLeft -= 1;
     state.commissions.rerollCount = (state.commissions.rerollCount || 0) + 1;
     const excludeItemIds = (state.commissions.basic || []).map((c) => c.itemId).filter(Boolean);
-    const fresh = generateDailyCommissions(state, t, {
+    const replacement = generateRerollBasicCommission(state, t, {
       rerollSalt: state.commissions.rerollCount + (state.rngStep || 0) + 1,
       excludeItemIds,
+      id: `${command.commissionId}_r${state.commissions.rerollCount}`,
     });
-    const replacement = fresh.basic.find((b) => !excludeItemIds.includes(b.itemId)) || fresh.basic[0];
-    state.commissions.basic[idx] = { ...replacement, id: `${command.commissionId}_r${state.commissions.rerollCount}` };
-    return succeed('已刷新该委托');
+    state.commissions.basic[idx] = replacement;
+    const diffName = replacement.difficulty === 'hard' ? '困难' : (replacement.difficulty === 'medium' ? '中等' : '简单');
+    return succeed(`已刷新为【${diffName}】委托`);
   },
 
   do_chore({ state, command, t, fail, succeed }) {

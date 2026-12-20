@@ -248,7 +248,82 @@ export function generateDailyTrend(state, dayMs) {
   };
 }
 
-/** 生成某自然日三类委托（3 基础 + 1 专业 + 2 每日织造） */
+const COMMISSION_DIFFICULTIES = Object.freeze(['easy', 'medium', 'hard']);
+
+export function buildBasicCommission(state, dayKey, deadlineMs, rng, difficulty, id, excludeIds) {
+  const lv = state.level || 1;
+  const diff = COMMISSION_DIFFICULTIES.includes(difficulty) ? difficulty : 'easy';
+  const basicPoolAll = Object.values(ITEMS).filter(
+    (it) => !it.rare && ['crop', 'ranch', 'pond'].includes(it.category) && it.unlockLevel <= lv
+  );
+  const easyPoolAll = Object.values(ITEMS).filter(
+    (it) => !it.rare && ['crop', 'ranch'].includes(it.category) && it.unlockLevel <= lv
+  );
+  const procPoolAll = Object.values(PROCESSED_GOODS).filter((g) => g.unlockLevel <= lv && g.line !== 'craft');
+
+  const pickFrom = (poolAll) => {
+    const filtered = poolAll.filter((it) => !excludeIds.has(it.id));
+    return rng.pick(filtered.length > 0 ? filtered : poolAll);
+  };
+
+  let useProc = false;
+  let item = null;
+  let qty = 2;
+  let mult = 1.3;
+  let xpBase = 5;
+
+  if (diff === 'easy') {
+    item = pickFrom(easyPoolAll.length > 0 ? easyPoolAll : basicPoolAll) || ITEMS.wheat;
+    qty = lv <= 2 ? 2 : (lv <= 6 ? rng.int(2, 3) : rng.int(3, 4));
+    mult = 1.30;
+    xpBase = 5;
+  } else if (diff === 'medium') {
+    item = pickFrom(basicPoolAll) || ITEMS.wheat;
+    qty = lv <= 2 ? rng.int(3, 4) : (lv <= 6 ? rng.int(4, 5) : rng.int(5, 7));
+    mult = 1.45;
+    xpBase = 8;
+  } else {
+    const procFiltered = procPoolAll.filter((it) => !excludeIds.has(it.id));
+    useProc = procFiltered.length > 0;
+    item = useProc ? (rng.pick(procFiltered) || ITEMS.wheat) : (pickFrom(basicPoolAll) || ITEMS.wheat);
+    qty = useProc
+      ? (lv <= 3 ? rng.int(1, 2) : (lv <= 8 ? rng.int(2, 3) : rng.int(3, 4)))
+      : (lv <= 2 ? rng.int(5, 6) : (lv <= 6 ? rng.int(6, 8) : rng.int(8, 10)));
+    mult = useProc ? 1.65 : 1.70;
+    xpBase = 12;
+  }
+
+  excludeIds.add(item.id);
+  const rewardGold = Math.max(12, Math.round((item.sellPrice || 6) * qty * mult));
+  const rewardXp = Math.max(xpBase, Math.round(xpBase + qty * (diff === 'hard' ? 1.5 : 0.8)));
+
+  return {
+    id,
+    kind: useProc ? 'processed' : 'basic',
+    difficulty: diff,
+    itemId: item.id,
+    qty,
+    rewardGold,
+    rewardXp,
+    deadlineMs,
+    completed: false,
+  };
+}
+
+export function generateRerollBasicCommission(state, dayMs, opts = {}) {
+  const dayKey = getDayKey(dayMs);
+  const dayNum = Math.floor((new Date(dayKey + 'T00:00:00').getTime()) / DAY_MS);
+  const salt = Number(opts.rerollSalt) || 1;
+  const seedMix = ((dayNum * 2654435761) ^ (state.seed || 1) ^ Math.imul(salt, 1597334677)) >>> 0;
+  const rng = createSeededRng(seedMix);
+  const deadlineMs = getNextDayBoundaryMs(dayMs);
+  const excludeIds = new Set(opts.excludeItemIds || []);
+  const diff = rng.pick(COMMISSION_DIFFICULTIES) || 'easy';
+  const id = opts.id || `com_b_${dayKey}_r${salt}`;
+  return buildBasicCommission(state, dayKey, deadlineMs, rng, diff, id, excludeIds);
+}
+
+/** 生成某自然日三类委托（3 基础：1 简单 + 1 中等 + 1 困难；1 专业；2 每日织造） */
 export function generateDailyCommissions(state, dayMs, opts = {}) {
   const dayKey = getDayKey(dayMs);
   const dayNum = Math.floor((new Date(dayKey + 'T00:00:00').getTime()) / DAY_MS);
@@ -259,33 +334,9 @@ export function generateDailyCommissions(state, dayMs, opts = {}) {
   const deadlineMs = getNextDayBoundaryMs(dayMs);
   const excludeIds = new Set(opts.excludeItemIds || []);
 
-  const basicPoolAll = Object.values(ITEMS).filter(
-    (it) => !it.rare && ['crop', 'ranch', 'pond'].includes(it.category) && it.unlockLevel <= lv
+  const basic = COMMISSION_DIFFICULTIES.map((diff, i) =>
+    buildBasicCommission(state, dayKey, deadlineMs, rng, diff, `com_b_${dayKey}_${i}`, excludeIds),
   );
-  const basicPool = basicPoolAll.filter((it) => !excludeIds.has(it.id));
-  const procPoolAll = Object.values(PROCESSED_GOODS).filter((g) => g.unlockLevel <= lv && g.line !== 'craft');
-  const procPool = procPoolAll.filter((g) => !excludeIds.has(g.id));
-
-  const basic = [];
-  for (let i = 0; i < 3; i++) {
-    const useProc = i === 2 && (procPool.length > 0 || procPoolAll.length > 0);
-    const chosenPool = useProc ? (procPool.length > 0 ? procPool : procPoolAll) : (basicPool.length > 0 ? basicPool : basicPoolAll);
-    const item = rng.pick(chosenPool) || ITEMS.wheat;
-    if (excludeIds.size > 0) excludeIds.add(item.id);
-    const qty = useProc ? rng.int(2, 5) : rng.int(4, 10);
-    const mult = useProc ? 1.25 : 1.3;
-    const rewardGold = Math.max(12, Math.round((item.sellPrice || 6) * qty * mult));
-    basic.push({
-      id: `com_b_${dayKey}_${i}`,
-      kind: useProc ? 'processed' : 'basic',
-      itemId: item.id,
-      qty,
-      rewardGold,
-      rewardXp: Math.max(4, Math.round(qty * 1.2)),
-      deadlineMs,
-      completed: false,
-    });
-  }
 
   const pro = [];
   if (lv >= 3) {

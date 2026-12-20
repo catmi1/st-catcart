@@ -138,10 +138,19 @@ export function renderCommissionsModal(state, nowMs) {
       reqText = `${ITEMS[c.itemId]?.name || c.itemId} (当前 ${avail} / 需 ${needQty})`;
     }
 
+    const diffMap = {
+      easy: { label: '简单', cls: 'cn-tag-ok' },
+      medium: { label: '中等', cls: 'cn-tag-rare' },
+      hard: { label: '困难', cls: 'cn-tag-danger' },
+    };
+    const diffBadge = c.difficulty && diffMap[c.difficulty]
+      ? `<span class="cn-tag ${diffMap[c.difficulty].cls}">${diffMap[c.difficulty].label}</span>`
+      : '';
+
     return `
       <div data-node-key="commission:${escapeHtml(c.id)}" class="cn-row${c.completed ? ' is-locked' : (canDeliver ? ' is-ready' : '')}">
         <div class="cn-row-head">
-          <span class="cn-row-title">${escapeHtml(reqText)}</span>
+          <span class="cn-row-title">${diffBadge}${escapeHtml(reqText)}</span>
           <span class="cn-row-right cn-num">${c.completed ? '已交付' : `+${fmtNum(c.rewardGold)}金 +${fmtNum(c.rewardXp)}经验`}</span>
         </div>
         <div class="cn-row-meta cn-num">截止 ${escapeHtml(formatClockTime(Number(c.deadlineMs) || 0, nowMs))}${escapeHtml(extraMeta)}</div>
@@ -165,17 +174,24 @@ export function renderCommissionsModal(state, nowMs) {
         <div class="cn-modal-body">
           ${groups.map((g) => {
             const validItems = (Array.isArray(g.items) ? g.items : []).filter((c) => c && typeof c === 'object');
+            const diffRank = { easy: 0, medium: 1, hard: 2 };
             const sorted = [...validItems].sort((a, b) => {
               if (Boolean(a.completed) !== Boolean(b.completed)) return a.completed ? 1 : -1;
               const ad = isCommissionDeliverable(state, a) ? 0 : 1;
               const bd = isCommissionDeliverable(state, b) ? 0 : 1;
               if (ad !== bd) return ad - bd;
+              const ar = diffRank[a.difficulty] ?? 9;
+              const br = diffRank[b.difficulty] ?? 9;
+              if (ar !== br) return ar - br;
               return (Number(a.deadlineMs) || 0) - (Number(b.deadlineMs) || 0);
             });
             const locked = (state.level || 1) < g.unlockLv && sorted.length === 0;
             return `
               <div class="cn-card-muted">
-                <div class="cn-card-head"><span class="cn-card-title">${g.title}</span></div>
+                <div class="cn-card-head">
+                  <span class="cn-card-title">${g.title}</span>
+                  ${g.rerollable ? '<span class="cn-card-sub">1简单·1中等·1困难 · 换单随机难度</span>' : ''}
+                </div>
                 ${locked
                   ? `<div class="cn-muted">庄园 Lv.${g.unlockLv} 开放</div>`
                   : (sorted.length === 0
@@ -302,13 +318,13 @@ export function renderMoreModal(state, uiState) {
           </div>
 
           <div class="cn-card-muted">
-            <div class="cn-card-head"><span class="cn-card-title">核心机制速查</span></div>
+            <div class="cn-card-head"><span class="cn-card-title">新手教程与核心机制速查</span></div>
             <div class="cn-muted">
-              1. 菜园：缺水停长但不直接枯死；成熟后经同批时长未收才枯萎；农艺大师驻场才解锁自动续种。<br>
-              2. 牧渔：牧场养活体，诱虫箱与自动饲料槽在【设施】独立管理；断粮超 24h 才会离开。<br>
-              3. 鱼塘：水质恶化停长，超 48h 或成熟超同批时长报废；鱼王收获时随机判定。<br>
-              4. 餐厅：完全静默自动售卖；出锅后经同烹制时长未端会糊锅。<br>
-              5. 探险：第 3 次必保底当前地图珍稀种苗，100% 探索度必保底隐藏花色蛋。
+              1. <b>菜园</b>：缺水停长但不直接枯死；成熟后经同批时长未收才枯萎；农艺大师驻场解锁自动续种。<br>
+              2. <b>牧渔</b>：牧场养活体，诱虫箱与自动饲料槽在【设施】独立管理；断粮超 24h 才会离开。<br>
+              3. <b>鱼塘</b>：水质恶化停长，超 48h 或成熟超同批时长报废；鱼王收获时随机判定。<br>
+              4. <b>餐厅</b>：完全静默自动售卖；出锅后经同烹制时长未端会糊锅。<br>
+              5. <b>小宠</b>：开局送 1 颗蛋自动孵化；<b>学院上学不限阶段</b>，可逐级考 1~4 级证；把持证咪芽派去<b>驻场</b>可自动干活；满 24h 进卷尾期可<b>打工</b>赚金币与<b>单宠探险</b>（幼芽期需跟大宠结伴），第 3 次探险必保底当前地图珍稀种苗，100% 探索必得隐藏花色蛋；后期闲置宠可<b>暂存休眠</b>冻结消耗。
             </div>
           </div>
 

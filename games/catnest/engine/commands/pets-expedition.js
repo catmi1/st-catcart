@@ -1,7 +1,8 @@
 const query = new URL(import.meta.url).search;
 const {
   getPetSlotLimits, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
-  BASIC_PET_EGGS, PET_STAGES, PET_TALENTS, ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, ITEMS,
+  BASIC_PET_EGGS, PET_STAGES, getPetStageForCareHours, PET_CARE_ITEMS, PET_TALENTS,
+  ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, nextSeeded, makeUid, addInventory, getAvailableInventory, consumeInventory,
@@ -69,11 +70,39 @@ export const petsCommands = {
       }
       return succeed(`${pet.name} 已恢复健康${savedMed ? '（小药柜节省了 1 份药剂）' : ''}`);
     }
-    if (command.action === 'clean') pet.cleanliness = 100;
-    if (command.action === 'play') pet.happiness = 100;
+    if (command.itemId) {
+      const prop = PET_CARE_ITEMS[command.itemId];
+      if (!prop) return fail('未知小宠照料道具');
+      if (command.action && prop.careAction !== command.action) return fail('该道具不适用于此项照料');
+      if (!consumeInventory(state, prop.id, 1, 'normal', false).ok) return fail(`${prop.name} 不足或已受保护`);
+      if (prop.stamina > 0) pet.stamina = Math.min(pet.maxStamina, (pet.stamina || 0) + prop.stamina);
+      if (prop.clean > 0) pet.cleanliness = Math.min(100, (pet.cleanliness || 0) + prop.clean);
+      if (prop.mood > 0) pet.happiness = Math.min(100, (pet.happiness || 0) + prop.mood);
+      if (prop.growthHours > 0) {
+        pet.careAgeMs = (pet.careAgeMs || 0) + prop.growthHours * HOUR_MS;
+        pet.stage = getPetStageForCareHours(pet.careAgeMs / HOUR_MS);
+      }
+      return succeed(`对 ${pet.name} 使用了「${prop.name}」${prop.growthHours > 0 ? `（成长 +${prop.growthHours}h）` : ''}`);
+    }
+    if (command.action === 'clean') {
+      const wasFull = (pet.cleanliness ?? 100) >= 100;
+      pet.cleanliness = 100;
+      return succeed(wasFull ? `${pet.name} 已经很干净了（清洁 100）` : `已给 ${pet.name} 洗净（清洁 100）`);
+    }
+    if (command.action === 'play') {
+      const wasFull = (pet.happiness ?? 100) >= 100;
+      pet.happiness = 100;
+      return succeed(wasFull ? `${pet.name} 现在心情已经满分（心情 100）` : `陪 ${pet.name} 玩了一会儿（心情 100）`);
+    }
     if (command.action === 'feed' || command.action === 'rest') {
+      const wasFull = (pet.stamina ?? 0) >= pet.maxStamina && (pet.happiness ?? 100) >= 100;
       pet.stamina = Math.min(pet.maxStamina, pet.stamina + 25);
       pet.happiness = Math.min(100, pet.happiness + 10);
+      return succeed(
+        wasFull
+          ? `${pet.name} 精力充沛，现在不用喂食（体力 ${Math.round(pet.stamina)}/${pet.maxStamina}）`
+          : `已喂食 ${pet.name}（体力 ${Math.round(pet.stamina)}/${pet.maxStamina}）`,
+      );
     }
     return succeed(`已照料 ${pet.name}`);
   },
@@ -117,10 +146,6 @@ export const petsCommands = {
     if (targetTier !== curTier + 1 || targetTier > 4) return fail('须按初中高大师逐级考证');
 
     const tierCfg = ACADEMY_TIERS[targetTier - 1];
-    const stageOrder = ['sprout', 'curl', 'flower_tail', 'full_bloom'];
-    if (stageOrder.indexOf(pet.stage) < stageOrder.indexOf(tierCfg.minStage)) {
-      return fail(`需要咪芽达到「${PET_STAGES[tierCfg.minStage].name}」`);
-    }
     const effects = getManorFurnitureEffects(state, t);
     const cost = Math.round(tierCfg.cost * (1 - effects.tuitionDiscount));
     if (state.gold < cost) return fail(`学费不足（需 ${cost} 金）`);

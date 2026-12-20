@@ -832,6 +832,53 @@
   background: var(--spa-good);
 }
 
+.spa-cn-host .cn-pet-bars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.spa-cn-host .cn-pet-bar-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.spa-cn-host .cn-pet-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--spa-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-pet-bar-head.is-stamina b { color: var(--spa-good); }
+.spa-cn-host .cn-pet-bar-head.is-clean b { color: var(--spa-bar-clean, var(--spa-gold)); }
+.spa-cn-host .cn-pet-bar-head.is-mood b { color: var(--spa-bar-mood, var(--spa-accent)); }
+
+.spa-cn-host .cn-pet-bar-track {
+  height: 5px;
+  width: 100%;
+  border-radius: 99px;
+  background: var(--spa-surface-2);
+  overflow: hidden;
+}
+
+.spa-cn-host .cn-pet-bar-track > i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+}
+
+.spa-cn-host .cn-pet-bar-track.is-stamina > i { background: var(--spa-good); }
+.spa-cn-host .cn-pet-bar-track.is-clean > i { background: var(--spa-bar-clean, var(--spa-gold)); }
+.spa-cn-host .cn-pet-bar-track.is-mood > i { background: var(--spa-bar-mood, var(--spa-accent)); }
+
 .spa-cn-host .cn-seed-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
