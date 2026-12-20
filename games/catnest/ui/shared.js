@@ -1,5 +1,5 @@
 const query = new URL(import.meta.url).search;
-const { LEVEL_XP_THRESHOLDS, CROPS, ANIMAL_DIET_ITEMS, PROCESSED_GOODS, ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { LEVEL_XP_THRESHOLDS, CROPS, ANIMAL_DIET_ITEMS, PROCESSED_GOODS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 
 export const HOUR_MS = 3600_000;
@@ -20,6 +20,17 @@ export function clampPct(v) {
 export function fmtNum(n) {
   const v = Math.round(Number(n) || 0);
   return v.toLocaleString('en-US');
+}
+
+// 换成最短的整数小时周期，避免把每小时不足一份的售速显示成一份。
+export function formatSalesRate(baseRate, slots = 1, hot = false) {
+  const units = Math.round(baseRate * 10) * (hot ? 5 : 4);
+  const divisor = 40 * slots;
+  let a = units;
+  let b = divisor;
+  while (b) [a, b] = [b, a % b];
+  const hours = divisor / a;
+  return `${units / a}份/${hours === 1 ? '' : hours}h`;
 }
 
 export function fmtDuration(ms) {
@@ -68,6 +79,7 @@ export function createDefaultUiState() {
     farmAdvancedOpen: false,
     farmTopFertPickerOpen: false,
     ranchSubtab: 'ranch',
+    retireUid: null,
     ranchTroughOpen: false,
     troughFeedId: 'grain_poultry_feed',
     ranchRuleSpecies: 'chicken',
@@ -125,6 +137,7 @@ export function createDefaultUiState() {
     whSellQty: 1,
     whSellQuality: 'normal',
     shopCat: 'seed',
+    shopOrigin: null,
     shopSelectedId: null,
     shopQty: 1,
     shopPreviewOpen: false,
@@ -164,29 +177,6 @@ export function getPetStatusLabel(pet) {
     case 'resting': return '休养';
     default: return pet.status || '在家';
   }
-}
-
-export function isRecipeUnlocked(state, recipe) {
-  if (!recipe) return { ok: false, reason: '未知菜谱' };
-  if (recipe.unlockLevel > state.level) {
-    return { ok: false, reason: `需庄园 Lv.${recipe.unlockLevel}` };
-  }
-  const crops = state.expeditions?.permanentDiscoveries?.crops || [];
-  const fish = state.expeditions?.permanentDiscoveries?.fish || [];
-  for (const reqD of recipe.requiresDiscovery || []) {
-    if (!crops.includes(reqD) && !fish.includes(reqD)) {
-      return { ok: false, reason: `需探险发现「${ITEMS[reqD]?.name || reqD}」` };
-    }
-  }
-  const shards = state.expeditions?.permanentDiscoveries?.shards || [];
-  const totalShards = (recipe.shardsRequired || []).length;
-  if (totalShards > 0) {
-    const haveShards = recipe.shardsRequired.filter((s) => shards.includes(s)).length;
-    if (haveShards < totalShards) {
-      return { ok: false, reason: `宴席残页 ${haveShards}/${totalShards}` };
-    }
-  }
-  return { ok: true, reason: null };
 }
 
 export function isCommissionDeliverable(state, c) {
@@ -248,7 +238,7 @@ export function countActionableTodos(state) {
  */
 function getOnboardingStep(state, uiState) {
   if (uiState.guideDismissed) return null;
-  if ((state.level || 1) >= 4 && uiState.guideStep5Done) return null;
+  if (state.level >= 5 || uiState.guideStep5Done || state.pausedAtMs) return null;
 
   const plots = state.plots || [];
   const hasAnyCropInInv = Object.values(CROPS).some((c) => getTotalInventory(state, c.id) > 0);
@@ -276,7 +266,7 @@ function getOnboardingStep(state, uiState) {
     return {
       step: 1,
       title: '新手第 1 步',
-      text: '点选下方空地，种下小麦和小白菜',
+      text: '到菜园播种，种完浇水',
       act: 'jump-guide',
       tab: 'farm',
     };
@@ -291,10 +281,18 @@ function getOnboardingStep(state, uiState) {
 
   const hasEggWaiting = (state.petEggs || []).length > 0 && (state.pets || []).length === 0;
   if (hasEggWaiting && !uiState.visitedPets && (state.level || 1) === 1 && !hasHarvestedOrAnimal && !hasCompletedCommission) {
+    const dryPlot = plots.find((p) => p.status === 'growing' && p.waterLevel <= 0);
+    if (dryPlot) return {
+      step: 2,
+      title: '新手第 2 步',
+      text: `给 #${dryPlot.id + 1} 浇水，作物才会生长`,
+      act: 'jump-alert',
+      plotId: dryPlot.id,
+    };
     return {
       step: 2,
       title: '新手第 2 步',
-      text: '去【小宠】看咪芽蛋与小宠教程（上学·驻场·打工·探险）',
+      text: '到【小宠】查看咪芽蛋和教程',
       act: 'jump-guide',
       tab: 'pets',
     };
@@ -325,9 +323,10 @@ function getOnboardingStep(state, uiState) {
     return {
       step: 4,
       title: '新手第 4 步',
-      text: '去【餐厅】点单开锅，炒第一道清炒小白菜',
+      text: getAvailableInventory(state, 'cabbage') >= 2 ? '去【餐厅】做清炒小白菜'
+        : getAvailableInventory(state, 'wheat') >= 2 ? '去【餐厅】做猫耳小馒头' : '到【菜园】收两份小白菜或小麦再开锅',
       act: 'jump-guide',
-      tab: 'restaurant',
+      tab: getAvailableInventory(state, 'cabbage') >= 2 || getAvailableInventory(state, 'wheat') >= 2 ? 'restaurant' : 'farm',
     };
   }
 
@@ -363,6 +362,7 @@ export function renderOnboardingGuide(state, uiState, alerts = []) {
   if (!step) return '';
   const dataAttrs = step.act === 'open-modal'
     ? `data-act="open-modal" data-modal="${escapeHtml(step.modal)}"`
+    : step.act === 'jump-alert' ? `data-act="jump-alert" data-kind="plot_dry" data-plot-id="${step.plotId}"`
     : `data-act="jump-guide" data-tab="${escapeHtml(step.tab)}"${step.shopCat ? ` data-shop-cat="${escapeHtml(step.shopCat)}"` : ''}`;
 
   return `
@@ -376,6 +376,13 @@ export function renderOnboardingGuide(state, uiState, alerts = []) {
       </div>
     </div>
   `;
+}
+
+export function alertTargetAttrs(target) {
+  return ['plotId', 'speciesId', 'animalUid', 'poolId', 'slotId', 'stoveId', 'petUid']
+    .filter((key) => target[key] != null)
+    .map((key) => `data-${key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase())}="${escapeHtml(target[key])}"`)
+    .join(' ');
 }
 
 export function renderHud(state, uiState, alerts, nowMs) {
@@ -394,17 +401,7 @@ export function renderHud(state, uiState, alerts, nowMs) {
   const isPaused = Boolean(state.pausedAtMs);
   const topAlert = alerts.find((a) => a.level === 'danger') || alerts[0] || null;
 
-  const alertAttrs = topAlert
-    ? [
-        `data-kind="${escapeHtml(topAlert.kind || '')}"`,
-        topAlert.plotId !== undefined ? `data-plot-id="${escapeHtml(topAlert.plotId)}"` : '',
-        topAlert.speciesId ? `data-species-id="${escapeHtml(topAlert.speciesId)}"` : '',
-        topAlert.poolId ? `data-pool-id="${escapeHtml(topAlert.poolId)}"` : '',
-        topAlert.slotId !== undefined ? `data-slot-id="${escapeHtml(topAlert.slotId)}"` : '',
-        topAlert.stoveId !== undefined ? `data-stove-id="${escapeHtml(topAlert.stoveId)}"` : '',
-        topAlert.petUid ? `data-pet-uid="${escapeHtml(topAlert.petUid)}"` : '',
-      ].filter(Boolean).join(' ')
-    : 'data-kind=""';
+  const alertAttrs = topAlert ? `data-kind="${escapeHtml(topAlert.kind)}" ${alertTargetAttrs(topAlert)}` : '';
 
   return `
     <header data-node-key="hud" class="cn-hud">

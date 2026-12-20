@@ -2,14 +2,14 @@ const query = new URL(import.meta.url).search;
 const {
   QUALITIES, getBatchOutputForHours, ANIMALS, ANIMAL_PERSONALITIES, INSECT_BOX_LEVELS,
   FEED_TROUGH_LEVELS, POND_POOLS, PROCESSED_GOODS, RECIPES, getPetStageForCareHours,
-  EXPANSION_COSTS, computeRecipePricing,
+  EXPANSION_COSTS, computeRecipePricing, getDishSalePrice,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, DAY_MS, BRIEF_MIN_GAP_MS, SALES_PROGRESS_DENOM, cloneState, getNextDayBoundaryMs,
   formatClockTime, getAvailableInventory, getManorFurnitureEffects, getMapPermBonuses,
   migrateLegacyCommissions,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
-const { getStationedRanchPets, getStationedKitchenPets, canStationHelperFeedAnimal } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
+const { getStationedRanchPets, getStationedKitchenPets, canFeedFromTrough, canStationHelperFeedAnimal } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
 const { simulatePlaceServings, getStationedFarmAssignments, getStationedKitchenAssignments } = await import(new URL(`./domain-ops.js${query}`, import.meta.url).href);
 const { completeProduction, applyAutomationAndExpiry } = await import(new URL(`./timeline-step.js${query}`, import.meta.url).href);
 
@@ -159,8 +159,6 @@ function applyShowcaseSalesForInterval(state, curT, dtMs, briefCtx) {
     if (!rec) continue;
     const isHot = rec.cuisine === hotCuisine;
     const isRec = recIds.includes(stack.recipeId);
-    const recMul = isRec ? 1.15 : 1.0;
-    const flavorMul = (hasFlavorKnack && (isHot || isRec)) ? 1.05 : 1.0;
 
     let sold = 0;
     if (useExactUnits) {
@@ -184,7 +182,7 @@ function applyShowcaseSalesForInterval(state, curT, dtMs, briefCtx) {
 
     if (sold > 0) {
       stack.count -= sold;
-      const unitSalePrice = Math.max(1, Math.round(stack.unitPrice * recMul * flavorMul));
+      const unitSalePrice = getDishSalePrice(stack.unitPrice, isRec, isHot, hasFlavorKnack);
       const rev = sold * unitSalePrice;
       const unitCostCents = Math.round((stack.unitCost || 0) * 100);
       state.gold += rev;
@@ -253,6 +251,28 @@ function findNextDiscreteEventMs(state, curT, maxT) {
   }
 
   const activeStationPets = (state.pets || []).filter((p) => p.status === 'station' && !p.sick && p.stamina > 5);
+
+  // 刚派驻、补货、填槽后已有可执行项。先结算这些工作，不能等到下一次产出或刷新。
+  const soon = Math.min(nextT, curT + 1);
+  for (const { pet, plots } of getStationedFarmAssignments(state, activeStationPets)) {
+    const tier = pet.certs.farming;
+    for (const plot of plots) {
+      if (tier >= 4 && plot.status === 'mature') return soon;
+      if (plot.status !== 'growing') continue;
+      if (plot.waterLevel <= 0 || (tier >= 2 && plot.hasBug)) return soon;
+      if (tier >= 2 && !plot.fertilizerId && getAvailableInventory(state, 'basic_compost') >= 1) return soon;
+    }
+  }
+  if (activeStationPets.some((p) => p.stationRole?.area === 'processing' && p.certs?.cooking >= 2)
+    && Object.values(state.processing).some((line) => line.tasks.some((task) => task.status === 'done'))) return soon;
+  const pondKeepers = activeStationPets.filter((p) => p.stationRole?.area === 'pond'
+    || (p.stationRole?.area === 'ranch' && p.certs?.husbandry >= 4));
+  const canCleanPond = pondKeepers.some((p) => p.certs?.husbandry >= 2
+    && (p.stamina >= 8 || getAvailableInventory(state, 'water_purifier') > 0));
+  const canHarvestPond = pondKeepers.some((p) => p.certs?.husbandry >= 3);
+  if ((canCleanPond || canHarvestPond) && Object.values(state.ponds).some((pool) => pool.unlocked
+    && pool.slots.some((slot) => (slot.status === 'growing' && slot.dirtySinceMs && canCleanPond)
+      || (slot.status === 'mature' && canHarvestPond)))) return soon;
 
   // 驻场厨师看管的已出锅灶台：若有空位立刻在 curT + 1 端出，若满窗则收集等待腾位键
   const waitingServeSlots = [];
@@ -324,21 +344,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
     }
   }
 
-  // 作物地块事件与中级农夫自动施肥离散起点
-  if (getAvailableInventory(state, 'basic_compost') >= 1) {
-    for (const { pet, plots: assignedPlots } of getStationedFarmAssignments(state, activeStationPets)) {
-      if ((pet.certs?.farming || 0) < 2) continue;
-      for (const plot of assignedPlots) {
-        if (plot.status === 'growing' && !plot.fertilizerId) {
-          const remMs = Math.max(0, plot.batchHours * HOUR_MS - plot.grownMs);
-          if (remMs > 1 && curT + 1 < nextT) {
-            nextT = curT + 1;
-          }
-        }
-      }
-    }
-  }
-
+  // 作物地块生长与枯萎边界
   for (const plot of state.plots) {
     if (plot.status === 'growing') {
       if (plot.waterLevel > 0 && plot.nextWaterDryAt > curT && plot.nextWaterDryAt < nextT) {
@@ -376,12 +382,17 @@ function findNextDiscreteEventMs(state, curT, maxT) {
   const troughLv = Number(state.feedTroughLevel) || 0;
   const troughHours = (troughLv > 0 ? FEED_TROUGH_LEVELS[troughLv - 1]?.hours : 48) || 48;
   const hasAnimalFriend = ranchPets.some((p) => (p.talents || []).includes('animal_friend'));
+  const hasCollector = ranchHelpers.some((p) => p.certs?.husbandry >= 3);
   const hasCleanKeeper = ranchHelpers.some((p) => (p.certs?.husbandry || 0) >= 2);
   const hasGentleCare = ranchPets.some((p) => (p.talents || []).includes('gentle_care'));
 
   for (const a of state.animals) {
     if (a.removed) continue;
     const sp = ANIMALS[a.speciesId];
+    if ((a.fedUntilMs <= curT && canFeedFromTrough(state, a))
+      || (hasCleanKeeper && a.cleanliness <= 70)
+      || (a.sick && hasGentleCare && !a.sickRecoverAt)
+      || (hasCollector && Object.values(a.pendingProducts).some((n) => n > 0))) return soon;
     if (hasRanchFeedHelper) {
       const tFeed6h = a.fedUntilMs - 6 * HOUR_MS;
       if (tFeed6h > curT && tFeed6h < nextT) {
@@ -469,7 +480,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
     if (stove.status === 'ready' && stove.burnAt > curT && stove.burnAt < nextT) nextT = stove.burnAt;
   }
 
-  // 咪芽蛋、任务与体力耗尽/休养恢复 80% 边界
+  // 咪芽蛋、任务与体力耗尽/休养恢复 35% 边界
   for (const egg of state.petEggs) {
     if (egg.hatchAt > curT && egg.hatchAt < nextT) nextT = egg.hatchAt;
   }
@@ -510,6 +521,10 @@ function findNextDiscreteEventMs(state, curT, maxT) {
 /** 严格按时间轴推进离线模拟 */
 export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
   const state = cloneState(inputState);
+  // 早期免费赠送的一级槽不算购买。二级以上是旧档已付费升级。
+  if (state.feedTroughUnlocked == null) state.feedTroughUnlocked = state.feedTroughLevel > 1;
+  if (!state.feedTroughUnlocked) state.feedTroughLevel = 0;
+  state.feedTroughStock ??= {};
   migrateLegacyCommissions(state, state.lastSettledAt || nowMs);
   if (state.pausedAtMs) return state;
   const targetMs = Math.floor(Number(nowMs) || state.lastSettledAt);
@@ -540,6 +555,10 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
   while (curT < targetMs && guard < MAX_STEPS) {
     guard += 1;
     for (const pet of state.pets) {
+      if (pet.status === 'station' && pet.stamina <= 0) {
+        pet.status = 'recovering';
+        pet.stationRole = null;
+      }
       if (pet.status === 'recovering' && pet.stamina >= pet.maxStamina * 0.35 - 1e-9) {
         pet.status = 'idle';
       }
@@ -597,13 +616,20 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         const happyRegen = pet.status === 'idle' ? 0.3 * effects.idleHappyRegen : 0;
         if (pet.status === 'recovering') {
           const regenPerHour = 12 * (1 + effects.staminaRegen + effects.sleepRegenBonus + effects.healSpeedBonus);
-          pet.stamina = Math.min(pet.maxStamina, pet.stamina + (dt / HOUR_MS) * regenPerHour);
+          pet.stamina = Math.min(pet.maxStamina * 0.35, pet.stamina + (dt / HOUR_MS) * regenPerHour);
           if (pet.stamina >= pet.maxStamina * 0.35 - 1e-9) {
             pet.status = 'idle';
           }
         } else if (drain.stamina > 0) {
           pet.stamina = Math.max(0, pet.stamina - (dt / HOUR_MS) * drain.stamina);
-          if (pet.stamina <= 1e-9) pet.stamina = 0;
+          if (pet.stamina <= 1e-9) {
+            pet.stamina = 0;
+            if (pet.status === 'station') {
+              pet.status = 'recovering';
+              pet.stationRole = null;
+              briefCtx.completedItems.push(`${pet.name} 体力耗尽，已回家休养`);
+            }
+          }
         }
         pet.cleanliness = Math.max(0, pet.cleanliness - (dt / HOUR_MS) * drain.clean);
         pet.happiness = Math.min(100, Math.max(0, pet.happiness + (dt / HOUR_MS) * (happyRegen - drain.happy)));

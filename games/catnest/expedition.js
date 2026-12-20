@@ -11,11 +11,7 @@ const dataMod = await import(new URL(`./data.js${query}`, import.meta.url).href)
 
 const {
   EXPEDITION_MAPS,
-  EXPEDITION_EQUIPMENT,
-  PET_PERSONALITIES,
-  PET_COATS,
   SHARDS,
-  FURNITURE,
   ITEMS,
 } = dataMod;
 
@@ -892,7 +888,7 @@ function hashString32(str) {
   return h >>> 0;
 }
 
-function getAvailableNormalForExp(state, itemId) {
+function getAvailableForExp(state, itemId) {
   const stack = state.inventory?.[itemId];
   if (!stack) return 0;
   const rule = state.inventoryRules?.[itemId];
@@ -900,11 +896,11 @@ function getAvailableNormalForExp(state, itemId) {
   const keep = rule?.mode === 'keep' ? Math.max(0, Number(rule.keepAmount) || 0) : 0;
   const total = (stack.normal || 0) + (stack.fine || 0) + (stack.prime || 0);
   const availTotal = Math.max(0, total - keep);
-  return Math.min(availTotal, stack.normal || 0);
+  return availTotal;
 }
 
 function isInvAvailableForExp(state, itemId, need = 1) {
-  return getAvailableNormalForExp(state, itemId) >= need;
+  return getAvailableForExp(state, itemId) >= need;
 }
 
 /** 一键推荐探险队伍、补给与装备 */
@@ -929,8 +925,11 @@ export function recommendExpeditionTeam(state, mapId, goal = 'balanced') {
   }
 
   adults.sort((a, b) => scorePet(b) - scorePet(a));
-  const chosen = adults.slice(0, 3);
-  if (chosen.length >= 1 && chosen.length < 3 && sprouts.length > 0 && map.hours <= 12) {
+  const affordable = Math.floor(getAvailableForExp(state, 'ration') / Math.max(1, Math.round(map.hours / 6)));
+  // 粮少时优先推荐可出发的队伍。断粮时仍给出最低补粮需求。
+  const teamLimit = Math.max(1, Math.min(3, affordable));
+  const chosen = adults.slice(0, teamLimit);
+  if (chosen.length >= 1 && chosen.length < teamLimit && sprouts.length > 0 && map.hours <= 12) {
     chosen.push(sprouts[0]);
   }
   const petIds = chosen.map((p) => p.uid);
@@ -979,7 +978,7 @@ export function previewExpeditionSetup(state, config) {
   if (petCount === 0) return { ok: false, reason: '至少需要选择 1 只咪芽' };
 
   const rationNeeded = petCount * Math.max(1, Math.round(map.hours / 6));
-  const rationAvailable = getAvailableNormalForExp(state, 'ration');
+  const rationAvailable = getAvailableForExp(state, 'ration');
   const teamEfficiency = TEAM_EFFICIENCY_BY_SIZE[petCount] || 1.0;
 
   const permLootBonus = state.expeditions?.maps?.highland_manor?.exploration >= 100 ? 1 : 0;

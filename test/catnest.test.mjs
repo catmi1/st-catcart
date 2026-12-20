@@ -656,6 +656,7 @@ test('3.5 cross-midnight showcase billing splits Day 1 and Day 2 trends accurate
 test('3.6 pendingBrief is idempotent and apply_safe_brief avoids selling rares/kings/spending gold', () => {
   const t0 = makeBaseTime();
   let s = makeRichState(t0, 10);
+  s.furniture.tool_cabinet.built = true;
   s.gold = 500;
   addInv(s, 'seed_creek_mint', 1); // 唯一稀有种子
   addInv(s, 'creek_mint', 2);      // 珍稀收获物
@@ -1560,7 +1561,7 @@ test('10.1 P1-1/P1-2 4-stove chef 15s stepping vs 2h offline equivalence & step 
   assert.equal(sTrunc.commissions.dayKey, getDayKey(sTrunc.lastSettledAt));
 });
 
-test('10.2 P1-3 pet stamina exhaustion / 80% recovery / clothCare expiration 6h vs 4h+2h equivalence', () => {
+test('10.2 P1-3 pet stamina exhaustion / 35% recovery / clothCare expiration 6h vs 4h+2h equivalence', () => {
   const t0 = makeBaseTime();
   let sBase = makeRichState(t0, 10);
   sBase.clothCare.cushionUntilMs = t0 + 3 * HOUR_MS;
@@ -1685,8 +1686,9 @@ test('11.1 P1-7/P1-8/P1-9 4-batch feast respects 64/24 caps, idempotent safe bri
   assert.ok(prepCount <= 24);
   assert.ok(serveOver.state.restaurant.showcase.slots.every((sl) => sl.count <= 64));
 
-  // P1-8: 橱窗满时连续两次同时间执行 apply_safe_brief，rngStep 与 recipeMastery 不变
+  // P1-8: 橱窗满时连续两次同时间尝试端菜，rngStep 与 recipeMastery 不变
   let sBrief = makeRichState(t0, 10);
+  sBrief.furniture.tool_cabinet.built = true;
   sBrief.restaurant.showcase.slots = [
     { recipeId: 'stir_cabbage', quality: 'normal', count: 50, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
     { recipeId: 'cat_ear_bun', quality: 'normal', count: 50, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
@@ -1695,10 +1697,13 @@ test('11.1 P1-7/P1-8/P1-9 4-batch feast respects 64/24 caps, idempotent safe bri
     id: 0, status: 'ready', recipeId: 'tomato_egg_rice', batches: 1, startedAt: t0 - 2 * HOUR_MS, readyAt: t0, burnAt: t0 + 2 * HOUR_MS,
     reserveShowcase: false, qualityScore: 0, readyQuality: 'normal', readyServings: 4, readyUnitPrice: 20, readyUnitCost: 5.5, readyMasteryXp: 2,
   };
-  const b1 = dispatchCatnestCommand(sBrief, { type: 'apply_safe_brief' }, t0).state;
+  const serve = { type: 'serve_dish', stoveId: 0 };
+  const firstAttempt = dispatchCatnestCommand(sBrief, serve, t0);
+  assert.equal(firstAttempt.ok, false);
+  const b1 = firstAttempt.state;
   const rng1 = b1.rngStep;
   const mast1 = JSON.stringify(b1.restaurant.recipeMastery);
-  const b2 = dispatchCatnestCommand(b1, { type: 'apply_safe_brief' }, t0).state;
+  const b2 = dispatchCatnestCommand(b1, serve, t0).state;
   assert.equal(b2.rngStep, rng1);
   assert.equal(JSON.stringify(b2.restaurant.recipeMastery), mast1);
 
@@ -1739,6 +1744,7 @@ test('11.2 P1-10/P1-11/P1-12/P1-13 atomic commissions, strict lock, waiting_deps
   assert.equal(delFail.state.restaurant.prepCabinet.items[0].count, 1);
 
   // P1-11: 完全锁定不被播种/探险绕过；推荐保留幂等不降级 lock 且含珍稀鱼苗
+  s.furniture.tool_cabinet.built = true;
   addInv(s, 'seed_creek_mint', 2);
   addInv(s, 'ration', 5);
   s.pets.push(makePet('exp_lock'));
@@ -1756,6 +1762,7 @@ test('11.2 P1-10/P1-11/P1-12/P1-13 atomic commissions, strict lock, waiting_deps
 
   // P1-12: queue_material_tree 为焦糖鲜蛋挞一键排入面粉/黄油/白糖 + waiting_deps 起酥面皮，UI 展示缺口与取消排队
   let sTree = makeRichState(t0, 10);
+  sTree.furniture.tool_cabinet.built = true;
   addInv(sTree, 'wheat', 4);
   addInv(sTree, 'milk', 4);
   addInv(sTree, 'sugarcane', 4);
@@ -1781,6 +1788,7 @@ test('11.2 P1-10/P1-11/P1-12/P1-13 atomic commissions, strict lock, waiting_deps
 
   // P1-13: 手动/驻场/安全简报收取同一面粉加工均获且只获 1 次经验
   let sXpBase = makeRichState(t0, 10);
+  sXpBase.furniture.tool_cabinet.built = true;
   addInv(sXpBase, 'wheat', 2);
   sXpBase = dispatchCatnestCommand(sXpBase, { type: 'start_processing', recipeId: 'flour', qty: 1 }, t0).state;
   const sXpDone = advanceCatnestTime(sXpBase, t0 + 1 * HOUR_MS);
@@ -2576,6 +2584,7 @@ test('13.2 Wave3 P1-1 ~ P1-10: discrete event equivalence, rules, waiting_deps, 
 
   // P1-5: 已有手动保留 20 活虫，连续点两次推荐保留始终保持 20
   let sRec = makeRichState(t0, 10);
+  sRec.furniture.tool_cabinet.built = true;
   sRec = dispatchCatnestCommand(sRec, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
   sRec = dispatchCatnestCommand(sRec, { type: 'set_inventory_rule', itemId: 'live_bug', mode: 'keep', keepAmount: 20 }, t0).state;
   sRec = dispatchCatnestCommand(sRec, { type: 'apply_recommended_reserves' }, t0).state;
@@ -2585,6 +2594,7 @@ test('13.2 Wave3 P1-1 ~ P1-10: discrete event equivalence, rules, waiting_deps, 
 
   // P1-6: 收获作物后立即自动拉起 waiting_deps 加工任务
   let sWait = makeRichState(t0, 15);
+  sWait.furniture.tool_cabinet.built = true;
   addInv(sWait, 'wheat', 4);
   addInv(sWait, 'sugarcane', 4);
   sWait = dispatchCatnestCommand(sWait, { type: 'queue_material_tree', recipeId: 'caramel_egg_tart', batches: 1 }, t0).state;
@@ -2904,6 +2914,9 @@ test('14.1 UI redesign: 5-step onboarding guide, empty ranch direct-buy, collaps
     assert.match(html, /新手第 2 步/);
     assert.match(html, /2\/5/);
 
+    assert.match(html, /浇水，作物才会生长/);
+    inst.__test.click('water-plot', { plotId: '0' });
+    assert.match(inst.__test.getHtml(), /到【小宠】查看咪芽蛋/);
     inst.__test.click('jump-guide', { tab: 'pets' });
     assert.equal(inst.__test.getUiState().tab, 'pets');
     html = inst.__test.getHtml();
@@ -4183,4 +4196,231 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   assert.ok(learner.happiness <= 50, `6h study should noticeably drain happiness (got ${learner.happiness})`);
   const afterIdle10h = advanceCatnestTime(afterStudy, t0 + 16 * HOUR_MS);
   assert.ok(afterIdle10h.pets[0].stamina < learner.stamina, 'idle pet must never auto-refill stamina without feeding');
+});
+
+test('批量入口与命令均需家具，手动全喂每只一份，安置可取消', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  for (let i = 0; i < 2; i++) s = dispatchCatnestCommand(s, { type: 'buy_animal', speciesId: 'chicken' }, t).state;
+  s.animals[0].pendingProducts.normal = 2;
+  const before = getTotalInventory(s, 'live_bug');
+  assert.ok(before >= 2);
+  for (const type of ['apply_safe_brief', 'apply_recommended_reserves', 'queue_material_tree', 'feed_all_animals', 'collect_all_animals']) {
+    const res = dispatchCatnestCommand(s, { type, speciesId: 'chicken', recipeId: 'cat_ear_bun' }, t);
+    assert.equal(res.ok, false, type);
+    assert.match(res.reason, /工具柜|食垫/);
+  }
+  const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' };
+  assert.doesNotMatch(renderMarkup(s, ui, t), /data-act="(feed|collect)-species-animals"/);
+  s = dispatchCatnestCommand(s, { type: 'upgrade_feed_trough' }, t).state;
+  s.feedTroughStock.live_bug = 4;
+  s.furniture.round_mat.built = true;
+  s.furniture.tool_cabinet.built = true;
+  assert.match(renderMarkup(s, ui, t), /data-act="feed-species-animals"/);
+  const session = createCatnestStore({ gameState: s, uiState: ui, now: () => t });
+  const click = (act, ds) => session.transact(getAction(act), ds);
+  const current = () => session.store.getState().gameState;
+  click('feed-species-animals', { speciesId: 'chicken' });
+  assert.equal(getTotalInventory(current(), 'live_bug'), before - 2);
+  assert.equal(current().feedTroughStock.live_bug, 4);
+  assert.ok(current().animals.every((a) => a.fedUntilMs > t + 24 * HOUR_MS));
+  click('collect-species-animals', { speciesId: 'chicken' });
+  assert.equal(current().animals[0].pendingProducts.normal, 0);
+  const uid = s.animals[0].uid;
+  click('retire-animal', { uid });
+  click('cancel-retire');
+  click('retire-animal', { uid });
+  assert.equal(current().animals.length, 2);
+  click('retire-animal', { uid });
+  assert.equal(current().animals.length, 1);
+  assert.ok(isValidCatnestState(current()));
+  session.dispose();
+});
+
+test('旧饲料槽迁移，混合品质部分取回、自动喂食、余粮取回均守恒', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  delete s.feedTroughUnlocked;
+  s.feedTroughLevel = 1;
+  assert.equal(advanceCatnestTime(s, t).feedTroughLevel, 0);
+  assert.equal(dispatchCatnestCommand(s, { type: 'fill_feed_trough', itemId: 'forage', qty: 1 }, t).ok, false);
+  s.feedTroughLevel = 2;
+  s = advanceCatnestTime(s, t);
+  assert.ok(s.feedTroughUnlocked);
+  assert.equal(s.feedTroughLevel, 2);
+  s = dispatchCatnestCommand(s, { type: 'buy_animal', speciesId: 'chicken' }, t).state;
+  s.inventory.live_bug = { normal: 1, fine: 1, prime: 2 };
+  const op = (type, qty) => ({ type, itemId: 'live_bug', qty });
+  s = dispatchCatnestCommand(s, op('fill_feed_trough', 4), t).state;
+  assert.ok(isValidCatnestState(s));
+  const bad = structuredClone(s);
+  bad.feedTroughQuality.live_bug.prime = 8;
+  assert.equal(isValidCatnestState(bad), false);
+  s = dispatchCatnestCommand(s, op('empty_feed_trough', 2), t).state;
+  assert.deepEqual(s.inventory.live_bug, { normal: 1, fine: 1, prime: 0 });
+  s = dispatchCatnestCommand(s, op('empty_feed_trough', 1), t).state;
+  assert.equal(s.inventory.live_bug.prime, 1);
+  s.animals[0].fedUntilMs = t;
+  s.animals[0].hungrySinceMs = t;
+  const off = advanceCatnestTime(s, t + HOUR_MS);
+  const online = advanceCatnestTime(advanceCatnestTime(s, t + 15000), t + HOUR_MS);
+  assert.equal(off.animals[0].fedUntilMs, online.animals[0].fedUntilMs);
+  assert.equal(off.animals[0].hungrySinceMs, null);
+  assert.deepEqual(off.feedTroughStock, {});
+  assert.deepEqual(off.feedTroughQuality, {});
+  assert.deepEqual(off.inventory.live_bug, s.inventory.live_bug);
+  assert.equal(off.gold, s.gold);
+  assert.ok(isValidCatnestState(off));
+});
+
+test('派驻时已干的田立即浇水，离线与逐次刷新一致，累趴回家且一口饭即可起身', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  s.petEggs = [];
+  s = dispatchCatnestCommand(s, { type: 'plant_crop', cropId: 'wheat', plotId: 0, batchHours: 1 }, t).state;
+  assert.equal(s.plots[0].waterLevel, 0);
+  const station = { status: 'station', stationRole: { area: 'farm' } };
+  s.pets = [makePet('novice', station), makePet('farmer', station)];
+  s.pets[1].certs.farming = 1;
+  let tick = s;
+  for (let dt = 15000; dt <= HOUR_MS; dt += 15000) tick = advanceCatnestTime(tick, t + dt);
+  const offline = advanceCatnestTime(s, t + HOUR_MS);
+  assert.deepEqual(offline.plots[0], tick.plots[0]);
+  assert.equal(advanceCatnestTime(s, t + HOUR_MS + 1).plots[0].status, 'mature');
+  s.pets[1].stamina = 0;
+  const tired = advanceCatnestTime(s, t + 1);
+  assert.equal(tired.pets[1].stationRole, null);
+  assert.equal(tired.pets[1].status, 'recovering');
+  const rested = advanceCatnestTime(s, t + 3 * HOUR_MS);
+  assert.equal(rested.pets[1].status, 'idle');
+  assert.ok(rested.pets[1].stamina <= 35 && rested.pets[1].stamina > 34);
+  tired.furniture.paw_basin.built = true;
+  for (const type of ['care_pet', 'care_all_pets']) {
+    const fed = dispatchCatnestCommand(tired, { type, petUid: 'farmer', action: 'feed' }, t + 1);
+    assert.equal(fed.state.pets[1].status, 'idle');
+    assert.ok(fed.state.pets[1].stamina < 35);
+  }
+});
+
+test('满值刷新不重复扣费，照料道具成长及橱窗所有档位售速以整数准确展示', async () => {
+  const t = makeBaseTime();
+  const s = makeRichState(t);
+  s.pets = [makePet('full')];
+  s.furniture.paw_basin.built = true;
+  assert.equal(dispatchCatnestCommand(s, { type: 'care_all_pets' }, t + 15000).state.gold, s.gold);
+  for (const prop of Object.values(DATA.PET_CARE_ITEMS)) {
+    addInv(s, prop.id, 1);
+    const res = dispatchCatnestCommand(s, { type: 'care_pet', petUid: 'full', itemId: prop.id }, t);
+    assert.ok(res.ok);
+    assert.doesNotMatch(prop.desc + res.message, /\d+\.\d+/);
+    assert.equal(res.state.pets[0].careAgeMs - s.pets[0].careAgeMs, prop.growthHours * HOUR_MS);
+  }
+  const { formatSalesRate } = await import('../games/catnest/ui/shared.js');
+  for (const { ratePerHour } of DATA.EXPANSION_COSTS.showcaseTiers) {
+    for (const hot of [true, false]) for (let n = 1; n <= 8; n++) {
+      const [, qty, hours] = /^(\d+)份\/(\d*)h$/.exec(formatSalesRate(ratePerHour, n, hot));
+      assert.equal(Number(qty) * n * 4, Number(hours || 1) * ratePerHour * (hot ? 5 : 4));
+    }
+  }
+});
+
+test('探险推荐按可用干粮缩队，保留量和高品质干粮与出发结算一致', () => {
+  const t = makeBaseTime();
+  const s = makeRichState(t);
+  s.pets = [makePet('one'), makePet('two')];
+  s.inventory.ration = { normal: 0, fine: 1, prime: 1 };
+  s.inventoryRules.ration = { mode: 'keep', keepAmount: 1 };
+  const mapId = 'shallow_creek';
+  const team = EXPEDITION.recommendExpeditionTeam(s, mapId);
+  assert.equal(team.petIds.length, 1);
+  const preview = EXPEDITION.previewExpeditionSetup(s, { mapId, ...team });
+  assert.equal(preview.ok, true);
+  assert.equal(preview.rationNeeded, 1);
+  const res = dispatchCatnestCommand(s, { type: 'start_expedition', mapId, ...team }, t);
+  assert.ok(res.ok, res.reason);
+  assert.equal(getTotalInventory(res.state, 'ration'), 1);
+});
+
+test('简报定位到具体养殖位，重开清除旧筛选、购物车和确认态', () => {
+  const t = makeBaseTime();
+  const uiState = { ...createDefaultUiState(), modal: 'brief', petGuideSeen: true, landscape: true,
+    farmFilter: 'care', shopCart: { seed_wheat: 12 }, retireUid: 'past', expanded: { past: true } };
+  const session = createCatnestStore({ gameState: makeRichState(t), uiState, now: () => t, ctx: { storage: { setGameData() {} } } });
+  session.transact(getAction('jump-alert'), { kind: 'pond_dirty', poolId: 'shallow', slotId: '0' });
+  const current = session.store.getState().uiState;
+  assert.equal(current.modal, null);
+  assert.equal(current.ranchSubtab, 'pond');
+  assert.equal(current.pondSlotId, 0);
+  session.transact(getAction('arm-restart'));
+  session.transact(getAction('confirm-restart'));
+  assert.deepEqual(session.store.getState().uiState, { ...createDefaultUiState(), petGuideSeen: true, landscape: true });
+  session.dispose();
+});
+
+test('存档接口抛错时保留进度、重试写入，同一段故障只提醒一次', () => {
+  const t = makeBaseTime();
+  let failed = true;
+  let written;
+  const ctx = { storage: { setGameData(id, state) {
+    if (failed) throw new Error('offline');
+    written = state;
+  } } };
+  const session = createCatnestStore({ gameState: makeRichState(t), ctx, now: () => t });
+  const alerts = [];
+  session.bus.on('toast', (event) => alerts.push(event));
+  const result = session.runCommand({ type: 'buy_item', itemId: 'seed_wheat', qty: 1 });
+  assert.ok(result.ok);
+  session.persist();
+  assert.equal(alerts.length, 1);
+  assert.match(alerts[0].message, /暂未保存/);
+  failed = false;
+  session.persist();
+  assert.equal(written.gold, result.state.gold);
+  failed = true;
+  session.persist();
+  assert.equal(alerts.length, 2);
+  session.dispose();
+});
+
+test('加工队列只够部分前置工序时整单拒绝，缺残页不能绕过菜谱解锁', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  s.furniture.tool_cabinet.built = true;
+  const locked = Object.values(DATA.RECIPES).find((recipe) => recipe.shardsRequired?.length);
+  for (const type of ['cook_dish', 'queue_material_tree']) {
+    const res = dispatchCatnestCommand(s, { type, recipeId: locked.id, stoveId: 0 }, t);
+    assert.equal(res.ok, false);
+    assert.match(res.reason, /探险|残页/);
+  }
+  addInv(s, 'wheat', 100);
+  for (let n = 0; n < 23; n++) {
+    const add = dispatchCatnestCommand(s, { type: 'start_processing', recipeId: 'flour', qty: 1 }, t);
+    assert.ok(add.ok, add.reason);
+    s = add.state;
+  }
+  const denied = dispatchCatnestCommand(s, { type: 'queue_material_tree', recipeId: 'caramel_egg_tart', batches: 1 }, t);
+  assert.equal(denied.ok, false);
+  assert.match(denied.reason, /队列空间不足/);
+  assert.deepEqual(denied.state.processing, s.processing);
+  assert.deepEqual(denied.state.inventory, s.inventory);
+  assert.equal(denied.state.rngStep, s.rngStep);
+});
+
+test('菜园缺默认种子时，实际播种沿用屏幕上可用的种子和时长', () => {
+  const t = makeBaseTime();
+  const s = makeRichState(t);
+  s.inventory = {};
+  addInv(s, 'seed_corn', 2);
+  const ui = createDefaultUiState();
+  const html = renderMarkup(s, ui, t);
+  const [, cropId, hours] = /data-act="plant-selected" data-crop-id="([^"]+)" data-hours="(\d+)"/.exec(html);
+  assert.equal(cropId, 'corn');
+  const session = createCatnestStore({ gameState: s, uiState: ui, now: () => t });
+  session.transact(getAction('plant-selected'), { cropId, hours });
+  const { gameState, uiState } = session.store.getState();
+  assert.equal(gameState.plots[0].cropId, cropId);
+  assert.equal(gameState.plots[0].batchHours, Number(hours));
+  assert.equal(uiState.farmPlotId, 0);
+  assert.equal(getTotalInventory(gameState, 'seed_corn'), 1);
+  session.dispose();
 });

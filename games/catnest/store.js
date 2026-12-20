@@ -15,14 +15,20 @@ export function createCatnestStore({
     gameState, uiState, readOnlyProtected, isComposing: false, paused: false,
   })));
   let disposed = false;
+  let saveException = false;
   const toast = (message, level) => bus.emit('toast', { message, level });
 
   function persist(immediate = false) {
     const current = store.getState();
     if (disposed || current.readOnlyProtected) return;
     try {
-      ctx.storage?.setGameData('catnest', current.gameState, { immediate });
-    } catch (_) {}
+      // 壳层负责报告写盘失败。这里只补充序列化或存储接口抛出的异常，连续失败只提示一次。
+      ctx.storage?.setGameData?.('catnest', current.gameState, { immediate });
+      saveException = false;
+    } catch (_) {
+      if (!saveException) toast('庄园进度暂未保存，请先别退出，稍后会重试', 'warning');
+      saveException = true;
+    }
   }
 
   // 同一动作只发布一次。仅界面使用 Immer 草稿，游戏状态直接接收引擎结算结果。

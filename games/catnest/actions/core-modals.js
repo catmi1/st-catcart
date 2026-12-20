@@ -1,4 +1,5 @@
 const query = new URL(import.meta.url).search;
+const { createDefaultUiState } = await import(new URL(`../ui/shared.js${query}`, import.meta.url).href);
 const { createInitialCatnestState, advanceCatnestTime, getPendingAlerts } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 
 function toggleLandscape(tx) {
@@ -26,13 +27,21 @@ function markPetGuideSeen(tx, collapseNow = false) {
   }
 }
 
+function resetView(ui) {
+  const { landscape, petGuideSeen } = ui;
+  for (const key of Object.keys(ui)) delete ui[key];
+  Object.assign(ui, createDefaultUiState(), { landscape, petGuideSeen });
+}
+
 function transitionTab(tx, nextTab) {
   const { ui } = tx;
   const prevTab = ui.tab;
   if (prevTab === 'pets' && nextTab !== 'pets') {
     markPetGuideSeen(tx, true);
   }
+  if (nextTab !== 'shop') ui.shopOrigin = null;
   ui.tab = nextTab;
+  ui.retireUid = null;
   if (nextTab === 'pets') {
     ui.visitedPets = true;
     if (!ui.petGuideSeen && ui.expanded.pet_guide === undefined) {
@@ -81,6 +90,7 @@ export const coreActions = {
     ui.modal = nextModal;
     ui.restartArmed = false;
     if (nextModal === 'brief') {
+      ui.briefExpanded = false;
       if (tx.gameState.pendingBrief) {
         ui.briefSnapshot = tx.gameState.pendingBrief;
         runCommand({ type: 'dismiss_brief' }, { immediate: true, silent: true });
@@ -111,10 +121,10 @@ export const coreActions = {
   'view-brief-hazards'(tx) {
     const { ui, now } = tx;
     const alerts = getPendingAlerts(tx.gameState, now());
-    if (alerts.length > 0) jumpToAlert(tx, alerts[0].kind, alerts[0]);
-    else {
-      ui.modal = null;
-    }
+    const urgent = alerts.find((a) => a.level === 'danger') || alerts[0];
+    if (urgent) jumpToAlert(tx, urgent.kind, urgent);
+    else ui.modal = null;
+    return urgent;
   },
   'toggle-brief-full'(tx) {
     const { ui } = tx;
@@ -188,9 +198,7 @@ export const coreActions = {
     ui.readOnlyResetArmed = false;
     tx.readOnlyProtected = false;
     ui.modal = null;
-    ui.shopCart = {};
-    ui.briefSnapshot = null;
-    ui.choreRewardText = null;
+    resetView(ui);
     tx.gameState = createInitialCatnestState({ seed: Date.now(), nowMs: now() });
     persist(true);
     toast('已重新开启新庄园', 'info');
@@ -203,9 +211,7 @@ export const coreActions = {
       && (retryRes.status === 'valid' || retryRes.status === 'empty' || retryRes.backedUp);
     if (canUnlock) {
       tx.readOnlyProtected = false;
-      ui.shopCart = {};
-      ui.readOnlyAlert = null;
-      ui.readOnlyResetArmed = false;
+      resetView(ui);
       tx.gameState = retryRes.status === 'valid' ? advanceCatnestTime(retryRes.state, now()) : retryRes.state;
       if (tx.gameState.pendingBrief) {
         ui.briefSnapshot = tx.gameState.pendingBrief;
@@ -268,9 +274,7 @@ export const coreActions = {
     tx.readOnlyProtected = false;
     ui.readOnlyAlert = null;
     ui.readOnlyResetArmed = false;
-    ui.shopCart = {};
-    ui.briefSnapshot = null;
-    ui.choreRewardText = null;
+    resetView(ui);
     tx.gameState = createInitialCatnestState({ seed: Date.now(), nowMs: now() });
     persist(true);
     toast('已确认清空并开启新庄园', 'info');
@@ -293,6 +297,7 @@ export const coreActions = {
   'jump-guide'(tx, ds) {
     const { ui } = tx;
     transitionTab(tx, ds.tab || 'farm');
+    if (ds.processSub) ui.processSubtab = ds.processSub;
     if (ds.shopCat) {
       ui.shopCat = ds.shopCat;
       ui.shopSelectedId = null;
@@ -300,7 +305,11 @@ export const coreActions = {
   },
   'switch-tab'(tx, ds) {
     const { ui } = tx;
+    if (ds.tab === 'shop' && ui.tab !== 'shop') {
+      ui.shopOrigin = ds.shopCat ? { tab: ui.tab, key: ds.returnKey || '' } : null;
+    }
     transitionTab(tx, ds.tab || 'farm');
+    if (ds.processSub) ui.processSubtab = ds.processSub;
     if (ds.shopCat) {
       ui.shopCat = ds.shopCat;
       ui.shopSelectedId = null;
@@ -316,6 +325,7 @@ export const coreActions = {
       return;
     }
     if (ds.key) {
+      ui.retireUid = null;
       ui.expanded[ds.key] = !ui.expanded[ds.key];
     }
   },

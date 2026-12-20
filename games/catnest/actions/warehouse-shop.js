@@ -48,6 +48,8 @@ export const warehouseActions = {
   'select-wh-item'(tx, ds) {
     const { ui } = tx;
     ui.whSelectedItemId = ds.id || null;
+    const stack = tx.gameState.inventory[ds.id];
+    ui.whSellQuality = ['normal', 'fine', 'prime'].find((q) => stack?.[q] > 0) || 'normal';
   },
   'apply-recommended-reserves'(tx) {
     const { runCommand } = tx;
@@ -81,6 +83,7 @@ export const warehouseActions = {
   'set-shop-cat'(tx, ds) {
     const { ui } = tx;
     ui.shopCat = ds.cat || 'seed';
+    ui.shopPreviewOpen = false;
     ui.shopSelectedId = null;
     ui.shopQty = 1;
   },
@@ -143,6 +146,9 @@ export const warehouseActions = {
     const { ui } = tx;
     if (!ds.id || !ui.shopCart) return;
     delete ui.shopCart[ds.id];
+  },
+  'cart-clean-stale'({ gameState, ui }) {
+    for (const id of resolveCartSummary(gameState, ui).staleIds) delete ui.shopCart[id];
   },
   'cart-clear'(tx) {
     const { ui } = tx;

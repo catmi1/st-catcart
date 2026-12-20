@@ -372,8 +372,14 @@ export const EXPEDITION_SUPPLIES = Object.freeze({
   pet_medicine: Object.freeze({ id: 'pet_medicine', name: '宠物药剂', unlockLevel: 1, buyPrice: 40, sellPrice: 16, desc: '治疗生病咪芽或生病动物' }),
 });
 
-/** 小宠喂食 / 清洁 / 玩耍照料道具（商店购买，额外加速成长） */
-/** 小宠基础日常照料收费标准（金币充足时扣费，不足时自动免费兜底） */
+// 付费照料与屏幕整数读数一致，防止刷新一次就再次扣钱。
+export function isPetCareFull(pet, action) {
+  if (action === 'clean') return Math.round(pet.cleanliness) >= 100;
+  const happy = Math.round(pet.happiness) >= 100;
+  return action === 'play' ? happy : happy && Math.round(pet.stamina) >= pet.maxStamina;
+}
+
+/** 小宠基础照料收费，金币不足时免费兜底。 */
 export const PET_BASIC_CARE_COSTS = Object.freeze({
   feed: 8,
   clean: 6,
@@ -384,19 +390,19 @@ export const PET_BASIC_CARE_COSTS = Object.freeze({
 export const PET_CARE_ITEMS = Object.freeze({
   // 美食系（5种）
   dried_fish: Object.freeze({ id: 'dried_fish', name: '小鱼干', careAction: 'feed', unlockLevel: 1, buyPrice: 12, sellPrice: 5, stamina: 50, clean: 0, mood: 15, growthHours: 1, desc: '喂食：体力 +50 · 心情 +15 · 成长 +1h' }),
-  goat_milk: Object.freeze({ id: 'goat_milk', name: '温热羊奶', careAction: 'feed', unlockLevel: 1, buyPrice: 18, sellPrice: 7, stamina: 70, clean: 0, mood: 20, growthHours: 1.5, desc: '喂食：体力 +70 · 心情 +20 · 成长 +1.5h' }),
+  goat_milk: Object.freeze({ id: 'goat_milk', name: '温热羊奶', careAction: 'feed', unlockLevel: 1, buyPrice: 18, sellPrice: 7, stamina: 70, clean: 0, mood: 20, growthHours: 1.5, desc: '喂食：体力 +70 · 心情 +20 · 成长 +90分钟' }),
   catnip_treat: Object.freeze({ id: 'catnip_treat', name: '猫薄荷冻干', careAction: 'feed', unlockLevel: 1, buyPrice: 26, sellPrice: 11, stamina: 100, clean: 0, mood: 25, growthHours: 2, desc: '喂食：体力回满 · 心情 +25 · 成长 +2h' }),
   salmon_mousse: Object.freeze({ id: 'salmon_mousse', name: '三文鱼慕斯罐头', careAction: 'feed', unlockLevel: 2, buyPrice: 36, sellPrice: 15, stamina: 100, clean: 0, mood: 45, growthHours: 3, desc: '喂食：体力回满 · 心情 +45 · 成长 +3h' }),
   cream_tuna_bowl: Object.freeze({ id: 'cream_tuna_bowl', name: '奶油金枪鱼豪华餐', careAction: 'feed', unlockLevel: 4, buyPrice: 58, sellPrice: 24, stamina: 100, clean: 15, mood: 70, growthHours: 4, desc: '喂食：体力回满 · 心情 +70 · 洁净 +15 · 成长 +4h' }),
   // 洗浴系（5种）
-  paw_wipes: Object.freeze({ id: 'paw_wipes', name: '洋甘菊湿巾', careAction: 'clean', unlockLevel: 1, buyPrice: 10, sellPrice: 4, stamina: 0, clean: 65, mood: 10, growthHours: 0.5, desc: '洗浴：洁净 +65 · 心情 +10 · 成长 +0.5h' }),
+  paw_wipes: Object.freeze({ id: 'paw_wipes', name: '洋甘菊湿巾', careAction: 'clean', unlockLevel: 1, buyPrice: 10, sellPrice: 4, stamina: 0, clean: 65, mood: 10, growthHours: 0.5, desc: '洗浴：洁净 +65 · 心情 +10 · 成长 +30分钟' }),
   herb_bath_salt: Object.freeze({ id: 'herb_bath_salt', name: '香草浴盐', careAction: 'clean', unlockLevel: 1, buyPrice: 14, sellPrice: 6, stamina: 0, clean: 100, mood: 15, growthHours: 1, desc: '洗浴：洁净回满 · 心情 +15 · 成长 +1h' }),
   soft_brush: Object.freeze({ id: 'soft_brush', name: '软毛梳刷', careAction: 'clean', unlockLevel: 1, buyPrice: 24, sellPrice: 10, stamina: 0, clean: 100, mood: 25, growthHours: 2, desc: '洗浴：洁净回满 · 心情 +25 · 成长 +2h' }),
   oat_shampoo: Object.freeze({ id: 'oat_shampoo', name: '燕麦泡泡沐浴露', careAction: 'clean', unlockLevel: 2, buyPrice: 34, sellPrice: 14, stamina: 15, clean: 100, mood: 40, growthHours: 3, desc: '洗浴：洁净回满 · 心情 +40 · 体力 +15 · 成长 +3h' }),
   rose_spa_set: Object.freeze({ id: 'rose_spa_set', name: '玫瑰温泉SPA套组', careAction: 'clean', unlockLevel: 4, buyPrice: 54, sellPrice: 22, stamina: 30, clean: 100, mood: 65, growthHours: 4, desc: '洗浴：洁净回满 · 心情 +65 · 体力 +30 · 成长 +4h' }),
   // 玩具系（5种）
   yarn_wand: Object.freeze({ id: 'yarn_wand', name: '毛线逗猫棒', careAction: 'play', unlockLevel: 1, buyPrice: 14, sellPrice: 6, stamina: 15, clean: 0, mood: 100, growthHours: 1, desc: '逗乐：心情回满 · 体力 +15 · 成长 +1h' }),
-  catnip_mouse: Object.freeze({ id: 'catnip_mouse', name: '薄荷绒布鼠', careAction: 'play', unlockLevel: 1, buyPrice: 20, sellPrice: 8, stamina: 22, clean: 0, mood: 100, growthHours: 1.5, desc: '逗乐：心情回满 · 体力 +22 · 成长 +1.5h' }),
+  catnip_mouse: Object.freeze({ id: 'catnip_mouse', name: '薄荷绒布鼠', careAction: 'play', unlockLevel: 1, buyPrice: 20, sellPrice: 8, stamina: 22, clean: 0, mood: 100, growthHours: 1.5, desc: '逗乐：心情回满 · 体力 +22 · 成长 +90分钟' }),
   bell_ball: Object.freeze({ id: 'bell_ball', name: '铃铛绒球', careAction: 'play', unlockLevel: 1, buyPrice: 26, sellPrice: 11, stamina: 30, clean: 0, mood: 100, growthHours: 2, desc: '逗乐：心情回满 · 体力 +30 · 成长 +2h' }),
   feather_teaser: Object.freeze({ id: 'feather_teaser', name: '彩羽弹力杆', careAction: 'play', unlockLevel: 2, buyPrice: 38, sellPrice: 16, stamina: 45, clean: 0, mood: 100, growthHours: 3, desc: '逗乐：心情回满 · 体力 +45 · 成长 +3h' }),
   music_carousel: Object.freeze({ id: 'music_carousel', name: '八音盒转转乐', careAction: 'play', unlockLevel: 4, buyPrice: 56, sellPrice: 23, stamina: 65, clean: 15, mood: 100, growthHours: 4, desc: '逗乐：心情回满 · 体力 +65 · 洁净 +15 · 成长 +4h' }),
@@ -411,7 +417,7 @@ export const CLOTH_CARE_ITEMS = Object.freeze({
 /** 24 件两级共享家具 */
 export const FURNITURE = Object.freeze({
   // 一档 6 件
-  soft_nest: Object.freeze({ id: 'soft_nest', name: '小软窝', tier: 1, unlockLevel: 2, cost: 400, ingredients: [{ id: 'yarn', qty: 1 }, { id: 'rabbit_fur', qty: 2 }], effectKey: 'staminaRegen', baseVal: 0.05, refinedVal: 0.08, desc: '自然体力恢复 +5% → 8%' }),
+  soft_nest: Object.freeze({ id: 'soft_nest', name: '小软窝', tier: 1, unlockLevel: 2, cost: 400, ingredients: [{ id: 'yarn', qty: 1 }, { id: 'rabbit_fur', qty: 2 }], effectKey: 'staminaRegen', baseVal: 0.05, refinedVal: 0.08, desc: '累趴恢复速度 +5% → 8%' }),
   round_mat: Object.freeze({ id: 'round_mat', name: '圆绒食垫', tier: 1, unlockLevel: 2, cost: 400, ingredients: [{ id: 'yarn', qty: 1 }, { id: 'rabbit_fur', qty: 2 }], effectKey: 'hungerDrainReduce', baseVal: 0.03, refinedVal: 0.05, desc: '日常消耗 -3% → 5% · 解锁牧场一键「全喂」' }),
   paw_basin: Object.freeze({ id: 'paw_basin', name: '浅水洗爪盆', tier: 1, unlockLevel: 3, cost: 400, ingredients: [{ id: 'yarn', qty: 1 }, { id: 'rabbit_fur', qty: 2 }], effectKey: 'cleanDrainReduce', baseVal: 0.05, refinedVal: 0.08, desc: '清洁消耗 -5% → 8% · 解锁牧场「全洗」与小宠「一键喂洗」' }),
   cat_climber: Object.freeze({ id: 'cat_climber', name: '小爬架', tier: 1, unlockLevel: 4, cost: 400, ingredients: [{ id: 'yarn', qty: 1 }, { id: 'rabbit_fur', qty: 2 }], effectKey: 'happyDecayReduce', baseVal: 0.05, refinedVal: 0.08, desc: '快乐值衰减 -5% → 8%' }),
@@ -428,7 +434,7 @@ export const FURNITURE = Object.freeze({
 
   // 三档 5 件
   duty_bed: Object.freeze({ id: 'duty_bed', name: '值班休息床', tier: 3, unlockLevel: 13, cost: 3000, ingredients: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 2 }], effectKey: 'stationFatigueReduce', baseVal: 0.05, refinedVal: 0.08, desc: '驻场体力消耗 -5% → 8% · 解锁小宠一键「续派岗位」' }),
-  tool_cabinet: Object.freeze({ id: 'tool_cabinet', name: '四格工具柜', tier: 3, unlockLevel: 15, cost: 3000, ingredients: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 2 }], effectKey: 'toolSaveChance', baseVal: 0.05, refinedVal: 0.10, desc: '驻场消耗品节省概率 +5% → 10% · 解锁一键播满/全收/全浇除虫/加工一键收取' }),
+  tool_cabinet: Object.freeze({ id: 'tool_cabinet', name: '四格工具柜', tier: 3, unlockLevel: 15, cost: 3000, ingredients: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 2 }], effectKey: 'toolSaveChance', baseVal: 0.05, refinedVal: 0.10, desc: '驻场消耗品节省概率 +5% → 10% · 解锁一键播满/全收/全浇除虫、加工排单与收取、仓库推荐保留' }),
   bento_box: Object.freeze({ id: 'bento_box', name: '便当保温箱', tier: 3, unlockLevel: 17, cost: 3000, ingredients: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 2 }], effectKey: 'supplySaveChance', baseVal: 0.05, refinedVal: 0.08, desc: '外出补给消耗期望 -5% → 8% · 解锁探险「一键推荐并出发」' }),
   job_bench: Object.freeze({ id: 'job_bench', name: '职业练习台', tier: 3, unlockLevel: 18, cost: 3000, ingredients: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 2 }], effectKey: 'jobXpBonus', baseVal: 0.08, refinedVal: 0.15, desc: '打工职业经验 +8% → 15%' }),
   coat_rack: Object.freeze({ id: 'coat_rack', name: '整洁衣帽架', tier: 3, unlockLevel: 20, cost: 3000, ingredients: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 2 }], effectKey: 'jobPayBonus', baseVal: 0.02, refinedVal: 0.04, desc: '打工工资 +2% → 4%' }),
@@ -771,6 +777,34 @@ export function getJobProficiencyTier(hours) {
     if (h >= t.minHours) tier = t;
   }
   return tier;
+}
+
+export function isRecipeUnlocked(state, recipe) {
+  if (!recipe) return { ok: false, reason: '未知菜谱' };
+  if (recipe.unlockLevel > state.level) {
+    return { ok: false, reason: `需庄园 Lv.${recipe.unlockLevel}` };
+  }
+  const crops = state.expeditions?.permanentDiscoveries?.crops || [];
+  const fish = state.expeditions?.permanentDiscoveries?.fish || [];
+  for (const reqD of recipe.requiresDiscovery || []) {
+    if (!crops.includes(reqD) && !fish.includes(reqD)) {
+      return { ok: false, reason: `需探险发现「${ITEMS[reqD]?.name || reqD}」` };
+    }
+  }
+  const shards = state.expeditions?.permanentDiscoveries?.shards || [];
+  const totalShards = (recipe.shardsRequired || []).length;
+  if (totalShards > 0) {
+    const haveShards = recipe.shardsRequired.filter((s) => shards.includes(s)).length;
+    if (haveShards < totalShards) {
+      return { ok: false, reason: `宴席残页 ${haveShards}/${totalShards}` };
+    }
+  }
+  return { ok: true, reason: null };
+}
+
+export function getDishSalePrice(unitPrice, isRecommended, isHot, hasFlavorKnack) {
+  const price = unitPrice * (isRecommended ? 1.15 : 1);
+  return Math.max(1, Math.round(price * (hasFlavorKnack && (isHot || isRecommended) ? 1.05 : 1)));
 }
 
 /** 扩建定价 */

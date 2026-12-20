@@ -5,6 +5,7 @@ export const processActions = {
   'set-process-subtab'(tx, ds) {
     const { ui } = tx;
     ui.processSubtab = ds.sub || 'standard';
+    if (ui.processSubtab === 'standard') ui.processTierFilter = 'all';
   },
   'set-proc-filter'(tx, ds) {
     const { ui } = tx;
@@ -56,7 +57,8 @@ export const processActions = {
   },
   'queue-material-tree'(tx) {
     const { ui, runCommand } = tx;
-    runCommand({ type: 'queue_material_tree', recipeId: ui.treeRecipeId, batches: ui.treeBatches });
+    const res = runCommand({ type: 'queue_material_tree', recipeId: ui.treeRecipeId, batches: ui.treeBatches });
+    if (res.ok) tx.toast(res.message, 'info');
   },
   'select-stove'(tx, ds) {
     const { ui } = tx;
@@ -98,7 +100,15 @@ export const processActions = {
     const { ui } = tx;
     ui.tab = 'process';
     ui.processSubtab = 'tree';
+    ui.treeBatches = Number(ds.batches) || 1;
     if (ds.recipeId && RECIPES[ds.recipeId]) ui.treeRecipeId = String(ds.recipeId);
+  },
+  'return-to-recipe'({ ui }, ds) {
+    ui.tab = 'restaurant';
+    ui.restCuisine = RECIPES[ds.recipeId]?.cuisine || 'all';
+    ui.restDuration = 'all';
+    ui.expanded.rest_ready = false;
+    ui.restBatches = ui.treeBatches;
   },
   'cook-dish'(tx, ds) {
     const { ui, runCommand, toast } = tx;

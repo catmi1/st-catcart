@@ -461,7 +461,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
     for (const [poolId, pool] of Object.entries(state.ponds)) {
       if (!pool.unlocked) continue;
       for (const slot of pool.slots) {
-        if (maxPondHCert >= 2 && slot.dirtySinceMs && pondCleanerPet) {
+        if (maxPondHCert >= 2 && slot.status === 'growing' && slot.dirtySinceMs && pondCleanerPet) {
           const hasPurifier = getAvailableInventory(state, 'water_purifier') >= 1;
           let usedPurifier = false;
           if (hasPurifier) {
@@ -564,7 +564,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
         item.slot.waterQuality = 100;
         item.slot.dirtySinceMs = null;
         item.slot.dirtyYieldPenalty = false;
-        item.slot.nextDirtyAt = nextT + Math.max(6, aq.hours * 0.6) * HOUR_MS;
+        item.slot.nextDirtyAt = nextT + Math.round(Math.max(6, aq.hours * 0.6) * HOUR_MS * 1.15);
         item.slot.eventTriggered = null;
         item.slot.autoRepeat = true;
       } else {

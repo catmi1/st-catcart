@@ -2319,3 +2319,67 @@
     transition: none !important;
   }
 }
+
+/* 竖屏单列中允许文字换行，价格、数量与选项不互相挤压。 */
+.spa-cn-host .cn-modal-body > * {
+  flex-shrink: 0;
+}
+
+.spa-cn-host .cn-modal-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  position: sticky;
+  top: -10px;
+  z-index: 1;
+  background: var(--spa-surface);
+  padding: 6px 0;
+}
+
+.spa-cn-host .cn-modal-tabs .cn-chip {
+  padding: 4px 1px;
+  min-width: 0;
+  white-space: normal;
+}
+
+.spa-cn-host .cn-row-title,
+.spa-cn-host .cn-sheet-head > span,
+.spa-cn-host .cn-chips > .cn-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.spa-cn-host .cn-chips > .cn-chip {
+  white-space: normal;
+}
+
+.spa-cn-host .cn-mini-btn:disabled {
+  background: var(--spa-surface-2);
+  border-color: var(--spa-border-muted);
+}
+
+@container cn-host (max-width: 420px) {
+  .spa-cn-host .cn-shop-tabs {
+    grid-auto-flow: row;
+  }
+
+  .spa-cn-host .cn-subtab,
+  .spa-cn-host .cn-btn-sm,
+  .spa-cn-host .cn-chip,
+  .spa-cn-host .cn-mini-btn {
+    min-height: 34px;
+  }
+
+  .spa-cn-host .cn-modal-foot > .cn-btn {
+    padding-inline: 3px;
+    line-height: 1.35;
+  }
+
+  .spa-cn-host .cn-row-head > .cn-btn {
+    flex-shrink: 0;
+  }
+
+  .spa-cn-host .cn-col-left,
+  .spa-cn-host .cn-col-right {
+    width: 100%;
+  }
+}

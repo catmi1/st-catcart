@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
-const { ANIMALS, ANIMAL_PERSONALITIES, FEED_TROUGH_LEVELS, ANIMAL_DIET_ITEMS, ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
-const { HOUR_MS, DAY_MS, getDayKey, getTotalInventory, getAvailableInventory, consumeInventory } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
+const { ANIMALS, ANIMAL_PERSONALITIES, FEED_TROUGH_LEVELS, ANIMAL_DIET_ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { HOUR_MS, DAY_MS, getAvailableInventory, consumeInventory } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 
 /** 计算动物当前生命周期阶段 */
 export function getAnimalCurrentStage(animal, nowMs) {
@@ -21,7 +21,7 @@ export function isAnimalAgedOut(animal, nowMs) {
   return ageDays >= sp.lifeDays[3];
 }
 
-/** 判断是否处于断粮停产状态 */
+/** 该物种吃一份指定饲料可维持的小时数和品质加成 */
 export function getAnimalFeedHours(animal, itemId) {
   const opts = ANIMAL_DIET_ITEMS[ANIMALS[animal.speciesId]?.diet] || [];
   const hit = opts.find((o) => o.itemId === itemId);
@@ -36,19 +36,37 @@ export function getStationedKitchenPets(state) {
   return (state.pets || []).filter((p) => p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && p.stationRole?.area === 'kitchen');
 }
 
+// 旧档只记录总数，未单列的均为普通品质。自动消耗与手动取回都先用普通粮。
+export function takeTroughFeed(state, itemId, qty) {
+  const stock = state.feedTroughStock[itemId];
+  const grades = state.feedTroughQuality?.[itemId];
+  const normal = Math.min(qty, stock - (grades?.fine || 0) - (grades?.prime || 0));
+  const fine = Math.min(qty - normal, grades?.fine || 0);
+  const prime = qty - normal - fine;
+  if (grades) {
+    grades.fine -= fine;
+    grades.prime -= prime;
+    if (!grades.fine && !grades.prime) delete state.feedTroughQuality[itemId];
+  }
+  if (stock === qty) delete state.feedTroughStock[itemId];
+  else state.feedTroughStock[itemId] -= qty;
+  return { normal, fine, prime };
+}
+
+export function canFeedFromTrough(state, animal) {
+  const diet = ANIMALS[animal.speciesId]?.diet;
+  return state.feedTroughUnlocked && state.feedTroughLevel > 0
+    && (ANIMAL_DIET_ITEMS[diet] || []).some(({ itemId }) => state.feedTroughStock?.[itemId] > 0);
+}
+
 export function canStationHelperFeedAnimal(state, animal, nowMs) {
   const sp = ANIMALS[animal.speciesId];
   if (!sp) return false;
   const rule = state.animalFeedRules?.[animal.speciesId] || { allowSubstitute: true };
   const dietOpts = ANIMAL_DIET_ITEMS[sp.diet] || [];
-  if ((Number(state.feedTroughLevel) || 0) > 0 && state.feedTroughStock) {
-    for (const o of dietOpts) {
-      if ((Number(state.feedTroughStock[o.itemId]) || 0) >= 1) return true;
-    }
-  }
+  if (canFeedFromTrough(state, animal)) return true;
   if (
     sp.diet === 'poultry'
-    && getAvailableInventory(state, 'live_bug') < 1
     && state.insectBox?.unlocked
     && (state.insectBox.count || 0) > 0
     && state.inventoryRules?.live_bug?.mode !== 'lock'
@@ -67,7 +85,7 @@ export function tryFeedAnimalAtTime(state, animal, nowMs, briefCtx, opts = {}) {
   if (!sp) return false;
   const troughLv = Number(state.feedTroughLevel) || 0;
   const troughOnly = Boolean(opts.troughOnly);
-  const byStationPet = Boolean(opts.byStationPet || opts.inventoryOnly);
+  const byStationPet = Boolean(opts.byStationPet);
   if (troughOnly && troughLv <= 0) return false;
 
   const troughCfg = troughLv > 0 ? FEED_TROUGH_LEVELS[troughLv - 1] : null;
@@ -130,10 +148,7 @@ export function tryFeedAnimalAtTime(state, animal, nowMs, briefCtx, opts = {}) {
     if (!chosen) break;
 
     if (chosen.source === 'trough') {
-      const cur = Number(state.feedTroughStock[chosen.itemId]) || 0;
-      if (cur < 1) break;
-      if (cur <= 1) delete state.feedTroughStock[chosen.itemId];
-      else state.feedTroughStock[chosen.itemId] = cur - 1;
+      takeTroughFeed(state, chosen.itemId, 1);
     } else if (chosen.source === 'insect_box') {
       if (!state.insectBox || (state.insectBox.count || 0) < 1) break;
       state.insectBox.count -= 1;
