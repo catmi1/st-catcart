@@ -500,16 +500,16 @@ export function renderCartModal(state, uiState) {
                 return `
                   <div data-node-key="cart:${escapeHtml(it.id)}" class="cn-row cn-cart-item-row">
                     <div class="cn-cart-item-info">
-                      <div class="cn-row-head">
-                        <span class="cn-row-title">${escapeHtml(it.name)}</span>
-                        <span class="cn-row-right cn-num">${fmtNum(it.subtotal)} 金</span>
+                      <div class="cn-row-title">${escapeHtml(it.name)}</div>
+                      <div class="cn-row-meta cn-num">
+                        <span>${fmtNum(it.price)} 金 × ${it.qty}</span>
+                        <span class="cn-cart-item-sub">小计 ${fmtNum(it.subtotal)} 金</span>
                       </div>
-                      <div class="cn-row-meta cn-num">单价 ${fmtNum(it.price)} 金 × ${it.qty}</div>
                     </div>
                     <div class="cn-cart-item-acts">
                       ${it.isSingle ? '' : `
                         <button type="button" class="cn-cart-step-btn" data-act="cart-add" data-id="${escapeHtml(it.id)}" data-delta="-1" aria-label="减少 1 个">－</button>
-                        <button type="button" class="cn-cart-step-btn" data-act="cart-add" data-id="${escapeHtml(it.id)}" data-delta="1"${animalFull ? ' disabled' : ''} aria-label="增加 1 个">＋</button>
+                        <button type="button" class="cn-cart-step-btn is-plus" data-act="cart-add" data-id="${escapeHtml(it.id)}" data-delta="1"${animalFull ? ' disabled' : ''} aria-label="增加 1 个">＋</button>
                         ${it.kind === 'item' ? `<button type="button" class="cn-cart-step-btn is-wide" data-act="cart-add" data-id="${escapeHtml(it.id)}" data-delta="5" aria-label="增加 5 个">+5</button>` : ''}
                       `}
                       <button type="button" class="cn-cart-del-btn" data-act="cart-remove" data-id="${escapeHtml(it.id)}" aria-label="移除该商品">删</button>

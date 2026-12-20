@@ -3795,11 +3795,15 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
     const goldBeforeCart = inst.__test.getState().gold;
     inst.__test.click('switch-tab', { tab: 'shop' });
     inst.__test.click('cart-add', { id: 'seed_wheat', delta: '2' }); // 2 * 2 = 4金
+    const seedShopHtml = inst.__test.getHtml();
+    assert.match(seedShopHtml, /class="cn-row cn-shop-row is-in-cart"[\s\S]*class="cn-shop-row-price cn-num">2 金<\/div>/, 'shop row keeps dedicated aligned price column & zero-shift in-cart highlight');
+    assert.doesNotMatch(seedShopHtml, /买价 2 金/, 'seed meta must not duplicate buy price');
     inst.__test.click('set-shop-cat', { cat: 'pet' });
     inst.__test.click('cart-add', { id: 'goat_milk', delta: '1' }); // 18金
     assert.match(inst.__test.getHtml(), /data-node-key="shop-cart-bar"[\s\S]*合计 22 金/);
     inst.__test.click('open-modal', { modal: 'cart' });
     const cartHtml = inst.__test.getHtml();
+    assert.match(cartHtml, /2 金 × 2[\s\S]*小计 4 金/, 'cart row shows clean inline math & subtotal');
     assert.match(cartHtml, /一共需要[\s\S]*22 金/);
     assert.match(cartHtml, new RegExp(`当前拥有[\\s\\S]*${goldBeforeCart} 金`));
     assert.match(cartHtml, new RegExp(`买完还剩[\\s\\S]*${goldBeforeCart - 22} 金`));
@@ -3809,6 +3813,13 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
     assert.ok(getTotalInventory(inst.__test.getState(), 'goat_milk') >= 1);
     assert.ok(toasts.some((t) => /结账成功.*共花 22 金/.test(t.msg)));
     inst.unmount();
+
+    // CSS alignment invariants: 3-column fixed shop track + zero-orphan modal footer & action grids
+    const cnCss = fs.readFileSync(new URL('../games/catnest/styles/catnest.css', import.meta.url), 'utf8');
+    assert.match(cnCss, /\.cn-shop-row[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+88px/);
+    assert.match(cnCss, /\.cn-modal-foot\s*\{[\s\S]*display:\s*flex;/);
+    assert.match(cnCss, /\.cn-modal-foot:has\(>\s*:nth-child\(4\)\)/);
+    assert.match(cnCss, /\.cn-actions\s*>\s*:last-child:nth-child\(odd\)\s*\{\s*grid-column:\s*1\s*\/\s*-1;/);
   } finally {
     scheduler.cancelAll();
     env.restore();

@@ -1552,6 +1552,10 @@
   gap: 6px;
 }
 
+.spa-cn-host .cn-actions > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .spa-cn-host .cn-actions-1 {
   grid-template-columns: 1fr;
 }
@@ -1848,43 +1852,91 @@
   padding: 8px 11px;
   border-top: 1.5px solid var(--spa-border);
   background: var(--spa-dock-bg, var(--spa-surface-2));
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  align-items: stretch;
   gap: 6px;
 }
 
-.spa-cn-host .cn-modal-foot.is-single {
-  grid-template-columns: 1fr;
+.spa-cn-host .cn-modal-foot > .cn-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 7px;
+}
+
+.spa-cn-host .cn-modal-foot > .cn-btn-ghost {
+  flex: 0.72 1 auto;
+}
+
+.spa-cn-host .cn-modal-foot > .cn-btn-primary {
+  flex: 1.55 1 auto;
+}
+
+.spa-cn-host .cn-modal-foot:has(> :nth-child(4)) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.spa-cn-host .cn-modal-foot:has(> :nth-child(4)) > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.spa-cn-host .cn-modal-foot.is-single > .cn-btn {
+  flex: 1 1 auto;
 }
 
 /* --------------------------------------------------------------------------
  * Shop Inline Stepper + Fixed Cart Bar + Checkout Sheet
+ * Fixed 3-column grid (info | aligned price | fixed 88px control track)
+ * keeps every column vertically aligned with zero horizontal jump on add.
  * -------------------------------------------------------------------------- */
-.spa-cn-host .cn-shop-row {
-  flex-direction: row;
+.spa-cn-host .cn-shop-row,
+.spa-cn-host .cn-list > .cn-shop-row:first-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 88px;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
+  padding: 9px 8px;
+}
+
+.spa-cn-host .cn-shop-row.is-in-cart {
+  border-radius: 6px;
+  border-top-color: transparent;
+  background: color-mix(in srgb, var(--spa-gold) 10%, var(--spa-surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--spa-gold) 55%, transparent);
+}
+
+.spa-cn-host .cn-shop-row.is-in-cart + .cn-shop-row {
+  border-top-color: transparent;
 }
 
 .spa-cn-host .cn-shop-row-main {
-  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 
+.spa-cn-host .cn-shop-row-price {
+  min-width: 44px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--spa-gold);
+  white-space: nowrap;
+}
+
 .spa-cn-host .cn-shop-row-act {
-  flex: 0 0 auto;
-  display: inline-flex;
+  width: 88px;
+  justify-self: end;
+  display: flex;
   align-items: center;
+  justify-content: flex-end;
 }
 
 .spa-cn-host .cn-cart-add-btn {
-  min-width: 30px;
+  min-width: 28px;
   height: 28px;
-  padding: 0 9px;
+  padding: 0 7px;
   border-radius: 6px;
   border: 1px solid var(--spa-key-on-border, var(--spa-accent-border));
   background: var(--spa-key-on-bg, var(--spa-accent));
@@ -1902,6 +1954,7 @@
 
 .spa-cn-host .cn-cart-add-btn.is-added {
   font-size: 11px;
+  padding: 0 8px;
   border-color: var(--spa-key-soft-border, var(--spa-call-border));
   background: var(--spa-key-soft-bg, var(--spa-call-bg));
   color: var(--spa-key-soft-fg, var(--spa-accent));
@@ -1916,18 +1969,19 @@
 .spa-cn-host .cn-cart-stepper {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 3px;
 }
 
 .spa-cn-host .cn-cart-step-btn {
-  min-width: 26px;
-  height: 26px;
+  min-width: 28px;
+  height: 28px;
   padding: 0 4px;
-  border-radius: 5px;
+  border-radius: 6px;
   border: 1px solid var(--spa-key-border, var(--spa-border-muted));
   background: var(--spa-key-bg, var(--spa-surface));
   color: var(--spa-key-fg, var(--spa-text));
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 800;
   line-height: 1;
   display: inline-flex;
@@ -1937,17 +1991,23 @@
   touch-action: manipulation;
 }
 
+.spa-cn-host .cn-cart-step-btn.is-plus {
+  border-color: var(--spa-key-on-border, var(--spa-accent-border));
+  background: var(--spa-key-on-bg, var(--spa-accent));
+  color: var(--spa-key-on-fg, var(--spa-accent-fg));
+}
+
 .spa-cn-host .cn-cart-step-btn.is-wide {
-  min-width: 30px;
+  min-width: 32px;
   font-size: 11px;
 }
 
 .spa-cn-host .cn-cart-step-qty {
-  min-width: 22px;
+  min-width: 24px;
   text-align: center;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 800;
-  color: var(--spa-accent);
+  color: var(--spa-text);
 }
 
 .spa-cn-host .cn-cart-bar {
@@ -2003,11 +2063,13 @@
   gap: 5px;
 }
 
-.spa-cn-host .cn-cart-item-row {
+.spa-cn-host .cn-cart-item-row,
+.spa-cn-host .cn-list > .cn-cart-item-row:first-child {
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  padding: 8px 4px;
 }
 
 .spa-cn-host .cn-cart-item-info {
@@ -2015,7 +2077,12 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+}
+
+.spa-cn-host .cn-cart-item-sub {
+  font-weight: 800;
+  color: var(--spa-gold);
 }
 
 .spa-cn-host .cn-cart-item-acts {
@@ -2026,10 +2093,10 @@
 }
 
 .spa-cn-host .cn-cart-del-btn {
-  min-width: 26px;
-  height: 26px;
+  min-width: 28px;
+  height: 28px;
   padding: 0 6px;
-  border-radius: 5px;
+  border-radius: 6px;
   border: 1px solid var(--spa-danger-border);
   background: var(--spa-danger-bg);
   color: var(--spa-danger);

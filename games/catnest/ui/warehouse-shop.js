@@ -265,7 +265,7 @@ export function getShopCatalogEntries(state, cat) {
         name: `${c.name}种子`,
         price: seedPrice,
         unlockLevel: c.unlockLevel,
-        meta: `Lv.${c.unlockLevel} · ${c.baseHours}h · 买价 ${seedPrice} 金`,
+        meta: `Lv.${c.unlockLevel} · ${c.baseHours}h`,
         stock: getTotalInventory(state, seedId),
         unlocked,
         lockReason: !discovered ? '需探险发现后解锁回购' : `需 Lv.${c.unlockLevel}`,
@@ -543,7 +543,7 @@ export function renderShopPage(state, uiState) {
         <div class="cn-cart-stepper">
           <button type="button" class="cn-cart-step-btn" data-act="cart-add" data-id="${escapeHtml(e.id)}" data-delta="-1" aria-label="减少 1 个">－</button>
           <span class="cn-cart-step-qty cn-num">${inCart}</span>
-          <button type="button" class="cn-cart-step-btn" data-act="cart-add" data-id="${escapeHtml(e.id)}" data-delta="1"${animalFull ? ' disabled' : ''} aria-label="增加 1 个">＋</button>
+          <button type="button" class="cn-cart-step-btn is-plus" data-act="cart-add" data-id="${escapeHtml(e.id)}" data-delta="1"${animalFull ? ' disabled' : ''} aria-label="增加 1 个">＋</button>
         </div>
       `;
     }
@@ -566,17 +566,15 @@ export function renderShopPage(state, uiState) {
           ${unlockedEntries.map((e) => {
             const inCart = cartQtyMap.get(e.id) || 0;
             return `
-              <div data-node-key="shop:${escapeHtml(e.id)}" class="cn-row cn-shop-row${inCart > 0 ? ' is-selected' : ''}">
+              <div data-node-key="shop:${escapeHtml(e.id)}" class="cn-row cn-shop-row${inCart > 0 ? ' is-in-cart' : ''}">
                 <div class="cn-shop-row-main">
-                  <div class="cn-row-head">
-                    <span class="cn-row-title">${escapeHtml(e.name)}</span>
-                    <span class="cn-row-right cn-num">${fmtNum(e.price)} 金</span>
-                  </div>
+                  <div class="cn-row-title">${escapeHtml(e.name)}</div>
                   <div class="cn-row-meta">
                     <span>${escapeHtml(e.meta)}</span>
                     ${e.stock !== undefined ? `<span class="cn-num">自有 ${e.stock}</span>` : ''}
                   </div>
                 </div>
+                <div class="cn-shop-row-price cn-num">${fmtNum(e.price)} 金</div>
                 <div class="cn-shop-row-act">
                   ${renderEntryControls(e)}
                 </div>
