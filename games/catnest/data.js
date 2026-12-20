@@ -841,9 +841,9 @@ export const EXPANSION_COSTS = Object.freeze({
 
 /** 零成本破产兜底杂活（共享 2h 刷新） */
 export const CHORES = Object.freeze({
-  weed_garden: Object.freeze({ id: 'weed_garden', name: '除草整理', gold: 14, rewards: [{ id: 'forage', qty: 3 }], desc: '嫩牧草 ×3 · 14金' }),
-  turn_soil: Object.freeze({ id: 'turn_soil', name: '翻土捉虫', gold: 14, rewards: [{ id: 'live_bug', qty: 3 }], desc: '活虫 ×3 · 14金' }),
-  shore_pick: Object.freeze({ id: 'shore_pick', name: '塘边拾取', gold: 16, rewards: [{ id: 'seashell', qty: 2 }, { id: 'waterweed', qty: 2 }], desc: '贝壳 ×2 · 水草 ×2 · 16金' }),
+  weed_garden: Object.freeze({ id: 'weed_garden', name: '除草整理', gold: 14, rewards: [{ id: 'forage', qty: 3 }], desc: '获得：嫩牧草×3、14金、3经验' }),
+  turn_soil: Object.freeze({ id: 'turn_soil', name: '翻土捉虫', gold: 14, rewards: [{ id: 'live_bug', qty: 3 }], desc: '获得：活虫×3、14金、3经验' }),
+  shore_pick: Object.freeze({ id: 'shore_pick', name: '塘边拾取', gold: 16, rewards: [{ id: 'seashell', qty: 2 }, { id: 'waterweed', qty: 2 }], desc: '获得：贝壳×2、水草×2、16金、3经验' }),
 });
 
 /** 统一物品字典 ITEMS（涵盖所有可入仓物品） */

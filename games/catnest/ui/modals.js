@@ -41,7 +41,7 @@ export function renderChoresModal(state, nowMs, uiState = null) {
                   <span class="cn-row-title">${escapeHtml(ch.name)}</span>
                   <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="do-chore" data-id="${ch.id}"${choreReady ? '' : ' disabled'}>去做</button>
                 </div>
-                <div class="cn-row-meta">${escapeHtml(ch.desc)} · +3经验</div>
+                <div class="cn-row-meta">${escapeHtml(ch.desc)}</div>
               </div>
             `).join('')}
           </div>

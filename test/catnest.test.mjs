@@ -3866,8 +3866,8 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
     // Chore execution shows reward banner in modal AND emits reward toast
     inst.__test.click('open-modal', { modal: 'chores' });
     inst.__test.click('do-chore', { id: 'weed_garden' });
-    assert.match(inst.__test.getHtml(), /data-role="chore-reward"[\s\S]*已收获[\s\S]*嫩牧草.*14金.*\+3经验/);
-    assert.ok(toasts.some((t) => /除草整理.*嫩牧草.*\+3经验/.test(t.msg)));
+    assert.match(inst.__test.getHtml(), /data-role="chore-reward"[\s\S]*已收获[\s\S]*获得：嫩牧草×3、14金、3经验/);
+    assert.ok(toasts.some((t) => /除草整理.*获得：嫩牧草×3、14金、3经验/.test(t.msg)));
     inst.__test.click('close-modal');
 
     // Shop cart: add across seed & pet tabs, inspect checkout breakdown (cost/owned/remaining), checkout atomically
@@ -4488,9 +4488,10 @@ test('小宠照料按需展开显示基础恢复数值与道具，餐厅单灶�
   assert.match(feedBaitHtml, /火把 ×1 \+ 绒线 ×1/);
   assert.doesNotMatch(feedBaitHtml, /碾稻制糠|压制干草束|制作基础堆肥|旧物修补拆解/);
 
-  // 4) 杂活奖励文案直接列产物与金币，禁出现「获得 / 与」冗余连接词
+  // 4) 杂活奖励文案统一用「获得：xx、xx、xx」，清晰表意且无「与」字
   const choresHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'chores' }, t);
-  assert.match(choresHtml, /嫩牧草 ×3 · 14金 · \+3经验/);
-  assert.match(choresHtml, /贝壳 ×2 · 水草 ×2 · 16金 · \+3经验/);
-  assert.doesNotMatch(choresHtml, /获得嫩牧草|获得活虫|获得贝壳| 与 /);
+  assert.match(choresHtml, /获得：嫩牧草×3、14金、3经验/);
+  assert.match(choresHtml, /获得：活虫×3、14金、3经验/);
+  assert.match(choresHtml, /获得：贝壳×2、水草×2、16金、3经验/);
+  assert.doesNotMatch(choresHtml, / 与 /);
 });
