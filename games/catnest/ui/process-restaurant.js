@@ -491,7 +491,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
         </div>
         ${isRec && recOpen ? '<div class="cn-muted">今日推荐菜：单份售价 +15%</div>' : ''}
         ${isHot && hotOpen ? '<div class="cn-muted">今日热卖菜系：橱窗售卖速度 +25%</div>' : ''}
-        <div class="cn-row-meta cn-num">约 ${ratePerHour.toFixed(1)}份/h · 预计售罄 ${escapeHtml(formatClockTime(nowMs + etaMs, nowMs))}</div>
+        <div class="cn-row-meta cn-num">${Math.max(1, Math.round(ratePerHour))}份/h · 预计售罄 ${escapeHtml(formatClockTime(nowMs + etaMs, nowMs))}</div>
         <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="withdraw-showcase" data-index="${idx}" data-recipe-id="${escapeHtml(sl.recipeId)}" data-quality="${escapeHtml(sl.quality)}" data-unit-price="${Number(sl.unitPrice) || 0}">撤回备餐柜</button>
       </div>
     `;
@@ -528,7 +528,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
               <div class="cn-kv"><span class="cn-kv-k">今日推荐（售价 +15%）</span><span class="cn-kv-v">${escapeHtml(recNames)}</span></div>
               <div class="cn-kv"><span class="cn-kv-k">明日预告</span><span class="cn-kv-v">${escapeHtml(CUISINES[trend.tomorrowHotCuisine || trend.tomorrowCuisine]?.name || '待定')}</span></div>
               <div class="cn-kv"><span class="cn-kv-k">今日营收 / 净利</span><span class="cn-kv-v cn-num">${fmtNum(hist.todayRevenue)}金 / ${fmtNum((hist.todayRevenue || 0) - (hist.todayCost || 0))}金</span></div>
-              <div class="cn-kv"><span class="cn-kv-k">售卖能力</span><span class="cn-kv-v cn-num">${tierCfg.ratePerHour}份/h · 单格上限 64</span></div>
+              <div class="cn-kv"><span class="cn-kv-k">售卖能力</span><span class="cn-kv-v cn-num">${Math.round(tierCfg.ratePerHour)}份/h · 单格上限 64</span></div>
             </div>
             <div class="cn-actions-wrap">
               ${nextStoveCost !== null ? `<button type="button" class="cn-btn cn-btn-sm" data-act="run-expand" data-expand-id="stove"${state.gold < nextStoveCost ? ' disabled' : ''}>加购灶台 (${fmtNum(nextStoveCost)}金)</button>` : ''}
@@ -671,7 +671,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                       ${isHot ? '<span class="cn-tag cn-tag-warn">热</span>' : ''}
                       ${isRec ? '<span class="cn-tag cn-tag-rare">推</span>' : ''}
                     </span>
-                    <span class="cn-row-right cn-num">约${fmtNum(expPrice)}金</span>
+                    <span class="cn-row-right cn-num">${fmtNum(expPrice)}金</span>
                   </div>
                   <div class="cn-row-meta cn-num">
                     <span>产${outQty} · ${escapeHtml(ingStr)}</span>

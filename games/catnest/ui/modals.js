@@ -375,7 +375,7 @@ export function renderCodexModal(state, uiState) {
         ? '待探险发现'
         : (!lvOk ? `Lv.${a.unlockLevel}解锁` : (poolUnlocked ? '已解锁' : `需开${POND_POOLS[a.pool].name}`));
       return `<div data-node-key="codex-fish:${escapeHtml(a.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(a.name)} (${escapeHtml(POND_POOLS[a.pool].name)} · Lv.${a.unlockLevel} · ${a.hours}h)</span><span class="cn-kv-v">${escapeHtml(status)}</span></div>`;
-    }).join('') + `<div class="cn-card-title">鱼王记录 (${kings.length})</div>` + kings.map((k) => `<div class="cn-muted">${escapeHtml(k.title)} · ${Number(k.weightKg) || 0}kg</div>`).join('');
+    }).join('') + `<div class="cn-card-title">鱼王记录 (${kings.length})</div>` + kings.map((k) => `<div class="cn-muted">${escapeHtml(k.title)} · ${Math.max(1, Math.round(Number(k.weightKg) || 0))}kg</div>`).join('');
   } else if (cTab === 'processed') {
     body = Object.values(PROCESSED_GOODS).map((g) => `<div data-node-key="codex-good:${escapeHtml(g.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(g.name)} (Lv.${g.unlockLevel} · ${g.hours}h)</span><span class="cn-kv-v cn-num">${(state.level || 1) >= g.unlockLevel ? `售价 ${g.sellPrice}金` : `Lv.${g.unlockLevel}解锁`}</span></div>`).join('');
   } else if (cTab === 'recipes') {
@@ -567,7 +567,7 @@ const GUIDE_SECTIONS = Object.freeze([
     what: '养鸡、鸭、牛、兔、蜂等活体动物，源源不断收蛋、奶、毛和蜜。',
     how: [
       '去【商店 → 动物】买动物，首只家禽会免费送你永久诱虫箱。',
-      '动物饿了会先吃你仓库的口粮（家禽优先吃诱虫箱里的活虫），也可以点「喂食」手动补。',
+      '平时需要自己点「喂食」从仓库喂粮；后期花钱解锁【设施 → 自动饲料槽】并手动往槽里填粮，或派持牧渔证的小宠驻场，才会自动续粮。',
       '产出攒够直接点「收产」，环境脏了点个体里的「清洁」，生病吃药治好。',
     ],
     tips: '断粮不会立刻跑，超过 24 小时没吃才会离场；动物有幼年/青年/盛年/老年寿命阶段。',
@@ -586,13 +586,13 @@ const GUIDE_SECTIONS = Object.freeze([
   {
     id: 'facilities',
     name: '设施',
-    what: '管两样自动帮手：「诱虫箱」免费产活虫，「自动饲料槽」帮牧场自动喂粮。',
+    what: '管理「诱虫箱」和须花钱解锁的「自动饲料槽」。',
     how: [
-      '诱虫箱：每 6 小时自动产活虫，家禽饿了会自动优先吃箱里的虫，不用操心，满了点收取进仓库。',
-      '自动饲料槽：不用你手动往槽里塞饲料！动物快饿时系统自动从仓库扣粮续到上限（初始 48h，可升级）。',
-      '下面那一排鸡/鸭/牛按钮：是「分别设置每种动物缺粮时怎么办」。点哪个动物，下面就在改它的规则（比如仓库没粮时要不要自动花钱帮它买、每天最多花多少、金币低于多少就停买）。',
+      '诱虫箱：每 6 小时自动产活虫，手动点收取进仓库，可喂家禽或做虫肉鱼饵。',
+      '自动饲料槽：初始未解锁，庄园 Lv.3 后花 1,200 金解锁。解锁后它绝不会私自翻你仓库或扣金币买粮！',
+      '怎么用槽：在下方选仓库里有的饲料，手动点「填入 1/5/10/填满」装进槽里，动物饿了就会自动吃槽里的对应口粮；多余的随时可以点「取1/全取」退回仓库。',
     ],
-    tips: '前期金币紧张时，把「自动花钱买基础粮」关着就行，动物会乖乖只吃你仓库和诱虫箱里的存粮。',
+    tips: '槽里没放对应口粮或吃空了就不会自动喂，记得定期往槽里补粮。',
   },
   {
     id: 'process',

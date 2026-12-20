@@ -382,18 +382,24 @@ function renderRanchFacilitiesSubpage(state, uiState, nowMs) {
   const boxCap = boxDef.cap + ((state.expeditions?.maps?.shallow_creek?.exploration || 0) >= 100 ? 8 : 0);
   const boxFull = (box.count || 0) >= boxCap;
 
-  const troughLv = state.feedTroughLevel || 1;
-  const troughDef = FEED_TROUGH_LEVELS[troughLv - 1] || FEED_TROUGH_LEVELS[0];
+  const troughLv = Number(state.feedTroughLevel) || 0;
+  const troughDef = troughLv > 0 ? FEED_TROUGH_LEVELS[troughLv - 1] : null;
   const nextTrough = FEED_TROUGH_LEVELS[troughLv] || null;
+  const troughStock = state.feedTroughStock || {};
+  const troughUsed = Object.values(troughStock).reduce((s, n) => s + (Number(n) || 0), 0);
+  const troughCap = troughDef?.cap || 0;
+  const troughRoom = Math.max(0, troughCap - troughUsed);
 
-  const ruleSp = ANIMALS[uiState.ranchRuleSpecies] ? uiState.ranchRuleSpecies : 'chicken';
-  const curRule = state.animalFeedRules?.[ruleSp] || { preferInventory: true, allowSubstitute: true, autoBuy: false, maxDailySpend: 200, minReserveGold: 100 };
-  const dailySpendDraft = uiState.ranchDailySpendDraftBySpecies?.[ruleSp] ?? String(curRule.maxDailySpend ?? 200);
-  const minReserveDraft = uiState.ranchMinReserveDraftBySpecies?.[ruleSp] ?? String(curRule.minReserveGold ?? 100);
-  const dietKey = ANIMALS[ruleSp]?.diet || 'poultry';
-  const dietItems = (ANIMAL_DIET_ITEMS[dietKey] || []).map((o) => `${ITEMS[o.itemId]?.name || o.itemId}(${getAvailableInventory(state, o.itemId)})`).join('、');
+  const allFeedIds = [...new Set(Object.values(ANIMAL_DIET_ITEMS).flat().map((o) => o.itemId))];
+  const stockedFeedIds = allFeedIds.filter((id) => getAvailableInventory(state, id) > 0);
+  const selectableFeedIds = stockedFeedIds.length > 0 ? stockedFeedIds : allFeedIds.slice(0, 6);
+  const selectedFeedId = selectableFeedIds.includes(uiState.troughFeedId)
+    ? uiState.troughFeedId
+    : (selectableFeedIds[0] || 'grain_poultry_feed');
+  const selectedFeedAvail = getAvailableInventory(state, selectedFeedId);
+  const maxCanFill = Math.min(troughRoom, selectedFeedAvail);
+  const filledEntries = Object.entries(troughStock).filter(([, qty]) => (Number(qty) || 0) > 0);
 
-  const ruleSpName = ANIMALS[ruleSp]?.name || ruleSp;
   return `
     <div data-node-key="insect-box" class="cn-sheet">
       <div class="cn-sheet-head">
@@ -401,7 +407,7 @@ function renderRanchFacilitiesSubpage(state, uiState, nowMs) {
         <small class="cn-num">${box.unlocked ? `存虫 ${box.count} / ${boxCap}` : '未解锁'}</small>
       </div>
       ${box.unlocked ? `
-        <div class="cn-muted">自动产活虫，家禽饿了会优先吃箱里的虫。</div>
+        <div class="cn-muted">每 6 小时产活虫，手动收取进仓库喂家禽或制鱼饵。</div>
         <div class="cn-kv-list">
           <div class="cn-kv"><span class="cn-kv-k">下次产虫</span><span class="cn-kv-v cn-num">${boxFull ? '已满，请收取' : `${escapeHtml(formatClockTime(box.lastProducedAt + 6 * HOUR_MS, nowMs))} (+${boxDef.per6h})`}</span></div>
         </div>
@@ -419,39 +425,52 @@ function renderRanchFacilitiesSubpage(state, uiState, nowMs) {
 
     <div data-node-key="trough-sheet" class="cn-sheet">
       <div class="cn-sheet-head">
-        <span class="cn-head-with-help">自动饲料槽 · 最多续 ${troughDef.hours}h <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="facilities" aria-label="饲料槽用法说明">?</button></span>
-        <small class="cn-num">今日补买 ${fmtNum(state.dailyAutoBuySpent)} 金</small>
+        <span class="cn-head-with-help">自动饲料槽${troughDef ? ` Lv.${troughLv}` : ' · 未解锁'} <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="facilities" aria-label="饲料槽用法说明">?</button></span>
+        <small class="cn-num">${troughDef ? `槽内 ${troughUsed}/${troughCap} 份 · ${troughDef.hours}h` : `需 Lv.${nextTrough?.unlockLevel || 3}`}</small>
       </div>
-      <div class="cn-muted">不用手动塞粮：动物快饿时自动从仓库扣粮喂它，升级可延长单次续粮上限。</div>
-      <div class="cn-actions">
-        ${nextTrough
-          ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="upgrade-feed-trough"${state.gold < nextTrough.upgradeCost ? ' disabled' : ''}>升至 ${nextTrough.hours}h (${fmtNum(nextTrough.upgradeCost)}金)</button>`
-          : '<span class="cn-tag cn-tag-ok">最高 120h</span>'}
-        <button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="process">去制饲料</button>
-      </div>
-      <div class="cn-card-title">按动物设置自动喂食规则（当前：${escapeHtml(ruleSpName)}）</div>
-      <div class="cn-chips-scroll">
-        ${Object.values(ANIMALS).filter((a) => a.unlockLevel <= state.level || state.unlockedSpecies.includes(a.id)).map((a) => `
-          <button data-node-key="rule-sp:${escapeHtml(a.id)}" type="button" class="cn-chip${ruleSp === a.id ? ' is-active' : ''}" data-act="select-ranch-rule-species" data-species-id="${escapeHtml(a.id)}">${escapeHtml(a.name)}</button>
-        `).join('')}
-      </div>
-      <div class="cn-muted">${escapeHtml(ruleSpName)}可吃：${escapeHtml(dietItems)}</div>
-      <label class="cn-toggle-row">
-        <span>仓库没粮时自动花钱买基础粮</span>
-        <input type="checkbox" data-input="ranch-autobuy" data-species-id="${escapeHtml(ruleSp)}" data-field-key="ranch-autobuy:${escapeHtml(ruleSp)}"${curRule.autoBuy ? ' checked' : ''} />
-      </label>
-      <label class="cn-toggle-row">
-        <span>允许吃仓库里其他同类粮</span>
-        <input type="checkbox" data-input="ranch-allowsub" data-species-id="${escapeHtml(ruleSp)}" data-field-key="ranch-allowsub:${escapeHtml(ruleSp)}"${curRule.allowSubstitute ? ' checked' : ''} />
-      </label>
-      <div class="cn-kv">
-        <span class="cn-kv-k">每天最多帮它花 (金)</span>
-        <input type="number" class="cn-input" style="max-width:110px;" min="0" max="99999" value="${escapeHtml(dailySpendDraft)}" data-input="ranch-daily-spend" data-species-id="${escapeHtml(ruleSp)}" data-field-key="ranch-daily-spend:${escapeHtml(ruleSp)}" />
-      </div>
-      <div class="cn-kv">
-        <span class="cn-kv-k">金币低于此数就停买 (金)</span>
-        <input type="number" class="cn-input" style="max-width:110px;" min="0" max="99999" value="${escapeHtml(minReserveDraft)}" data-input="ranch-min-reserve" data-species-id="${escapeHtml(ruleSp)}" data-field-key="ranch-min-reserve:${escapeHtml(ruleSp)}" />
-      </div>
+      ${!troughDef ? `
+        <div class="cn-muted">解锁后可手动把饲料填入槽中，动物饿了自动吃槽里的粮（绝不私自翻仓库）。</div>
+        <div class="cn-actions cn-actions-1">
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="upgrade-feed-trough"${((state.level || 1) < (nextTrough?.unlockLevel || 3) || state.gold < (nextTrough?.upgradeCost || 1200)) ? ' disabled' : ''}>花钱解锁自动饲料槽 (${fmtNum(nextTrough?.upgradeCost || 1200)}金)</button>
+        </div>
+      ` : `
+        <div class="cn-muted">动物饿了只吃槽里已填入的对应口粮，不会自动翻仓库或扣金币。</div>
+        <div class="cn-actions">
+          ${nextTrough
+            ? `<button type="button" class="cn-btn cn-btn-sm" data-act="upgrade-feed-trough"${state.gold < nextTrough.upgradeCost ? ' disabled' : ''}>升级 ${nextTrough.cap}份/${nextTrough.hours}h (${fmtNum(nextTrough.upgradeCost)}金)</button>`
+            : '<span class="cn-tag cn-tag-ok">已满级</span>'}
+          <button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="process">去制饲料</button>
+        </div>
+
+        <div class="cn-card-title">当前槽内余粮 (${troughUsed}/${troughCap})</div>
+        ${filledEntries.length === 0
+          ? '<div class="cn-muted">槽里是空的，请在下方选饲料手动填入。</div>'
+          : `<div class="cn-list">${filledEntries.map(([itemId, qty]) => `
+              <div data-node-key="trough-item:${escapeHtml(itemId)}" class="cn-row">
+                <div class="cn-row-head">
+                  <span class="cn-row-title">${escapeHtml(ITEMS[itemId]?.name || itemId)} <span class="cn-tag cn-num">×${Number(qty) || 0}</span></span>
+                  <div class="cn-strip-btns">
+                    <button type="button" class="cn-mini-btn" data-act="empty-feed-trough" data-item-id="${escapeHtml(itemId)}" data-qty="1">取1</button>
+                    <button type="button" class="cn-mini-btn" data-act="empty-feed-trough" data-item-id="${escapeHtml(itemId)}" data-qty="${Number(qty) || 1}">全取</button>
+                  </div>
+                </div>
+              </div>
+            `).join('')}</div>`}
+
+        <div class="cn-card-title">手动选饲料填入（余位 ${troughRoom} 份）</div>
+        <div class="cn-chips-scroll">
+          ${selectableFeedIds.map((id) => {
+            const avail = getAvailableInventory(state, id);
+            return `<button data-node-key="trough-pick:${escapeHtml(id)}" type="button" class="cn-chip${selectedFeedId === id ? ' is-active' : ''}" data-act="select-trough-feed" data-item-id="${escapeHtml(id)}">${escapeHtml(ITEMS[id]?.name || id)} (${avail})</button>`;
+          }).join('')}
+        </div>
+        <div class="cn-actions-wrap">
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="fill-feed-trough" data-item-id="${escapeHtml(selectedFeedId)}" data-qty="1"${maxCanFill < 1 ? ' disabled' : ''}>填入 1 份</button>
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="fill-feed-trough" data-item-id="${escapeHtml(selectedFeedId)}" data-qty="5"${maxCanFill < 1 ? ' disabled' : ''}>填入 ${Math.min(5, Math.max(1, maxCanFill))} 份</button>
+          <button type="button" class="cn-btn cn-btn-sm" data-act="fill-feed-trough" data-item-id="${escapeHtml(selectedFeedId)}" data-qty="10"${maxCanFill < 1 ? ' disabled' : ''}>填入 ${Math.min(10, Math.max(1, maxCanFill))} 份</button>
+          <button type="button" class="cn-btn cn-btn-sm" data-act="fill-feed-trough" data-item-id="${escapeHtml(selectedFeedId)}" data-qty="${Math.max(1, maxCanFill)}"${maxCanFill < 1 ? ' disabled' : ''}>填满 (${maxCanFill})</button>
+        </div>
+      `}
     </div>
   `;
 }
@@ -494,7 +513,8 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
     const spMinNextProd = list.filter((a) => !a.hungrySinceMs).reduce((m, a) => Math.min(m, a.nextProduceAt || Infinity), Infinity);
     const avgClean = Math.round(list.reduce((s, a) => s + (a.cleanliness ?? 100), 0) / Math.max(1, list.length));
     const remainFeedHours = Math.max(0, Math.round((spMinFed - nowMs) / HOUR_MS));
-    const troughHours = (FEED_TROUGH_LEVELS[(state.feedTroughLevel || 1) - 1] || FEED_TROUGH_LEVELS[0]).hours;
+    const troughLvNow = Number(state.feedTroughLevel) || 0;
+    const troughHours = (troughLvNow > 0 ? FEED_TROUGH_LEVELS[troughLvNow - 1]?.hours : 48) || 48;
     const fedPct = clampPct((remainFeedHours / Math.max(24, troughHours)) * 100);
     const expKey = `ranch:${spId}`;
     const isExpanded = Boolean(uiState.expanded[expKey]);
@@ -778,7 +798,7 @@ function renderPondSubpage(state, uiState, nowMs) {
             <button data-node-key="pond-choice:${escapeHtml(p.id)}" type="button" class="cn-chip${poolId === p.id ? ' is-active' : ''}" data-act="select-pond-pool" data-pool-id="${p.id}">${escapeHtml(p.name)}${ponds[p.id]?.unlocked ? '' : ` (Lv.${p.unlockLevel})`}</button>
           `).join('')}
         </div>
-        ${fishKings.length > 0 ? `<div class="cn-muted">最新鱼王：${escapeHtml(fishKings[fishKings.length - 1].title)} (<span class="cn-num">${Number(fishKings[fishKings.length - 1].weightKg) || 0}kg</span>)</div>` : ''}
+        ${fishKings.length > 0 ? `<div class="cn-muted">最新鱼王：${escapeHtml(fishKings[fishKings.length - 1].title)} (<span class="cn-num">${Math.max(1, Math.round(Number(fishKings[fishKings.length - 1].weightKg) || 0))}kg</span>)</div>` : ''}
         ${poolHtml}
       </div>
 

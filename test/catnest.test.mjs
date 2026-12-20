@@ -495,6 +495,7 @@ test('3.3 animal 48h product cache, 12h hungry pause vs >24h runaway, and autoBu
   assert.equal(pend, 24, '48h cache for 2h chicken should cap at 24 eggs');
   // 继续推进到 72h（给足够口粮）也不再超出 48h 上限
   sCache.animals[0].fedUntilMs = t0 + 72 * HOUR_MS;
+  sCache.animals[0].hungrySinceMs = null;
   sCache = advanceCatnestTime(sCache, t0 + 72 * HOUR_MS);
   assert.equal(chickenTotalPending(sCache.animals[0]), 24);
 
@@ -518,32 +519,32 @@ test('3.3 animal 48h product cache, 12h hungry pause vs >24h runaway, and autoBu
   const s48 = advanceCatnestTime(sStarve, t0 + 48 * HOUR_MS);
   assert.equal(s48.animals.length, 0);
 
-  // 3) 自动购买默认关闭绝不擅自花钱；开启并设保底金时严格遵守保底金上限
-  let sAutoOff = makeRichState(t0, 10);
-  sAutoOff.gold = 500;
-  sAutoOff = dispatchCatnestCommand(sAutoOff, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
-  sAutoOff.insectBox.unlocked = false;
-  const goldAfterBuy = sAutoOff.gold;
-  sAutoOff.inventory = {};
-  const sAutoOff48 = advanceCatnestTime(sAutoOff, t0 + 48 * HOUR_MS);
-  assert.equal(sAutoOff48.gold, goldAfterBuy, 'autoBuy off must spend 0 gold');
+  // 3) 自动饲料槽默认封印不自动翻仓库或扣金币；花钱解锁并手动填槽后只消耗槽内余粮
+  let sSealed = makeRichState(t0, 10);
+  sSealed.gold = 500;
+  sSealed = dispatchCatnestCommand(sSealed, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
+  addInv(sSealed, 'grain_poultry_feed', 10);
+  const goldAfterBuy = sSealed.gold;
+  const sSealed48 = advanceCatnestTime(sSealed, t0 + 48 * HOUR_MS);
+  assert.equal(sSealed48.gold, goldAfterBuy, 'sealed trough must spend 0 gold');
+  assert.equal(getTotalInventory(sSealed48, 'grain_poultry_feed'), 10, 'sealed trough must NEVER touch warehouse inventory');
+  assert.equal(sSealed48.animals.length, 0, 'unfed animal with sealed trough should starve after 24h hungry');
 
-  let sAutoOn = makeRichState(t0, 10);
-  sAutoOn.gold = 225; // chicken buyPrice=120 -> 剩 105 金；live_bug buyPrice=10，保底 100 -> 绝不跌破 100
-  sAutoOn = dispatchCatnestCommand(sAutoOn, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
-  sAutoOn.insectBox.unlocked = false;
-  sAutoOn.inventory = {};
-  sAutoOn = dispatchCatnestCommand(sAutoOn, {
-    type: 'set_animal_feed_rule',
-    speciesId: 'chicken',
-    rule: { preferInventory: true, allowSubstitute: true, autoBuy: true, maxDailySpend: 200, minReserveGold: 100 },
-  }, t0).state;
-  // gold = 105，live_bug 10 -> 105 - 10 = 95 < 100，所以不买；加 20 金到 125 可买 2 份留 105 >= 100
-  sAutoOn.gold = 125;
-  sAutoOn = advanceCatnestTime(sAutoOn, t0 + 36 * HOUR_MS);
-  assert.ok(sAutoOn.gold >= 100, `gold ${sAutoOn.gold} must respect minReserveGold=100`);
-  assert.equal(sAutoOn.gold, 105);
-  assert.equal(sAutoOn.animals.length, 1);
+  let sTrough = makeRichState(t0, 10);
+  sTrough.gold = 2000;
+  sTrough = dispatchCatnestCommand(sTrough, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
+  sTrough = dispatchCatnestCommand(sTrough, { type: 'upgrade_feed_trough' }, t0).state;
+  assert.equal(sTrough.feedTroughLevel, 1);
+  addInv(sTrough, 'grain_poultry_feed', 10);
+  sTrough = dispatchCatnestCommand(sTrough, { type: 'fill_feed_trough', itemId: 'grain_poultry_feed', qty: 4 }, t0).state;
+  assert.equal(getTotalInventory(sTrough, 'grain_poultry_feed'), 6);
+  assert.equal(sTrough.feedTroughStock.grain_poultry_feed, 4);
+  const goldBeforeAdv = sTrough.gold;
+  sTrough = advanceCatnestTime(sTrough, t0 + 36 * HOUR_MS);
+  assert.equal(sTrough.gold, goldBeforeAdv, 'trough must never spend gold');
+  assert.equal(getTotalInventory(sTrough, 'grain_poultry_feed'), 6, 'trough must only consume manually filled stock');
+  assert.equal(sTrough.animals.length, 1);
+  assert.ok((sTrough.feedTroughStock.grain_poultry_feed || 0) < 4);
 });
 
 function chickenTotalPending(a) {
@@ -1599,27 +1600,19 @@ test('10.3 P1-4/P1-5/P1-6 starvation no-backfill, zero budget/reserve, 48h troug
   const sAfter1ms = advanceCatnestTime(sFed, t0 + 14 * HOUR_MS + 1);
   assert.equal(sAfter1ms.animals[0].pendingProducts.normal, 0, 'must not backfill hungry-period production');
 
-  // P1-5: 0 预算与 0 保底金保留为 0，UI 不回退 200/100；48h 槽不超装；诱虫箱有虫护鸡
+  // P1-5: 设施页未解锁自动饲料槽显示花钱解锁按钮，解锁后手动填槽与 48h 上限生效；未解锁时诱虫箱不偷喂
   let sRule = makeRichState(t0, 10);
-  sRule = dispatchCatnestCommand(sRule, {
-    type: 'set_animal_feed_rule',
-    speciesId: 'chicken',
-    rule: { preferInventory: true, allowSubstitute: false, autoBuy: true, maxDailySpend: 0, minReserveGold: 0 },
-  }, t0).state;
-  assert.equal(sRule.animalFeedRules.chicken.maxDailySpend, 0);
-  assert.equal(sRule.animalFeedRules.chicken.minReserveGold, 0);
   const uiState = createDefaultUiState();
   uiState.tab = 'ranch';
   uiState.ranchSubtab = 'ranch';
   const collapsedRanchHtml = renderMarkup(sRule, uiState, t0);
   assert.match(collapsedRanchHtml, /data-act="set-ranch-subtab" data-sub="facilities"/);
-  assert.doesNotMatch(collapsedRanchHtml, /data-input="ranch-daily-spend"/);
+  assert.doesNotMatch(collapsedRanchHtml, /data-act="fill-feed-trough"/);
   uiState.ranchSubtab = 'facilities';
-  const ranchHtml = renderMarkup(sRule, uiState, t0);
-  assert.match(ranchHtml, /value="0"[^>]*data-input="ranch-daily-spend"/);
-  assert.match(ranchHtml, /value="0"[^>]*data-input="ranch-min-reserve"/);
+  const sealedFacHtml = renderMarkup(sRule, uiState, t0);
+  assert.match(sealedFacHtml, /花钱解锁自动饲料槽/);
 
-  // 48h 槽反复喂食不超过 48h 上限
+  // 48h 饱食上限不超装
   sRule = dispatchCatnestCommand(sRule, { type: 'buy_animal', speciesId: 'cow' }, t0).state;
   addInv(sRule, 'forage', 20);
   for (let i = 0; i < 12; i++) {
@@ -1629,12 +1622,19 @@ test('10.3 P1-4/P1-5/P1-6 starvation no-backfill, zero budget/reserve, 48h troug
   }
   assert.ok(sRule.animals[0].fedUntilMs <= t0 + 48 * HOUR_MS);
 
-  // 仓库无活虫但诱虫箱有 8 虫时，鸡自动从诱虫箱吃虫不饿跑
+  // 未解锁饲料槽且无驻场牧渔小宠时，即使诱虫箱有虫也不会自动偷喂；解锁并手动填入槽后才会自动续粮
   let sBoxFeed = makeRichState(t0, 10);
   sBoxFeed = dispatchCatnestCommand(sBoxFeed, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
   sBoxFeed.inventory = {};
   sBoxFeed.insectBox.count = 8;
-  const sBox36 = advanceCatnestTime(sBoxFeed, t0 + 36 * HOUR_MS);
+  const sBoxNoTrough = advanceCatnestTime(sBoxFeed, t0 + 48 * HOUR_MS);
+  assert.equal(sBoxNoTrough.animals.length, 0, 'sealed trough must not auto-feed from insectBox');
+  assert.equal(sBoxNoTrough.insectBox.count, 8, 'insectBox keeps producing up to Lv.1 cap for manual collect');
+
+  let sManualTrough = dispatchCatnestCommand(sBoxFeed, { type: 'upgrade_feed_trough' }, t0).state;
+  sManualTrough = dispatchCatnestCommand(sManualTrough, { type: 'collect_insect_box' }, t0).state;
+  sManualTrough = dispatchCatnestCommand(sManualTrough, { type: 'fill_feed_trough', itemId: 'live_bug', qty: 6 }, t0).state;
+  const sBox36 = advanceCatnestTime(sManualTrough, t0 + 36 * HOUR_MS);
   assert.equal(sBox36.animals.length, 1);
 
   // P1-6: 鱼苗自动续投缺饵不白扣鱼苗，且仅 4 级牧渔证生效
@@ -2108,16 +2108,18 @@ test('12.2 P1-22/P1-23 & P2 all UI/engine fixes, CSS media queries & 90-day oper
   assert.equal(rerollRes.ok, true);
   assert.notEqual(rerollRes.state.commissions.basic[0].itemId, origItem);
 
-  let sAutoBuyBrief = makeRichState(tEng, 10);
-  sAutoBuyBrief = dispatchCatnestCommand(sAutoBuyBrief, { type: 'buy_animal', speciesId: 'cow' }, tEng).state;
-  sAutoBuyBrief.inventory = {};
-  sAutoBuyBrief = dispatchCatnestCommand(sAutoBuyBrief, {
-    type: 'set_animal_feed_rule',
-    speciesId: 'cow',
-    rule: { preferInventory: true, allowSubstitute: true, autoBuy: true, maxDailySpend: 500, minReserveGold: 0 },
-  }, tEng).state;
-  sAutoBuyBrief = advanceCatnestTime(sAutoBuyBrief, tEng + 30 * HOUR_MS);
-  assert.ok(sAutoBuyBrief.pendingBrief && sAutoBuyBrief.pendingBrief.autoBuySpent > 0);
+  // 解锁自动饲料槽并手动填槽后离线自动续粮且绝不扣金币买粮
+  let sTroughBrief = makeRichState(tEng, 10);
+  sTroughBrief = dispatchCatnestCommand(sTroughBrief, { type: 'buy_animal', speciesId: 'cow' }, tEng).state;
+  sTroughBrief = dispatchCatnestCommand(sTroughBrief, { type: 'upgrade_feed_trough' }, tEng).state;
+  addInv(sTroughBrief, 'forage', 8);
+  sTroughBrief = dispatchCatnestCommand(sTroughBrief, { type: 'fill_feed_trough', itemId: 'forage', qty: 4 }, tEng).state;
+  const forageAfterFill = getTotalInventory(sTroughBrief, 'forage');
+  const goldBeforeTrough = sTroughBrief.gold;
+  sTroughBrief = advanceCatnestTime(sTroughBrief, tEng + 30 * HOUR_MS);
+  assert.equal(sTroughBrief.gold, goldBeforeTrough, 'auto trough must never auto-buy with gold');
+  assert.equal(sTroughBrief.animals.length, 1);
+  assert.equal(getTotalInventory(sTroughBrief, 'forage'), forageAfterFill, 'warehouse forage remains untouched');
 
   let sBugPlot = makeRichState(tEng, 10);
   sBugPlot.plots[0] = { ...sBugPlot.plots[0], status: 'withered', cropId: 'wheat', hasBug: true };
@@ -2137,6 +2139,7 @@ test('12.2 P1-22/P1-23 & P2 all UI/engine fixes, CSS media queries & 90-day oper
   sSim.restaurant.showcase.salesTier = 2;
   sSim = dispatchCatnestCommand(sSim, { type: 'buy_animal', speciesId: 'chicken' }, tEng).state;
   sSim = dispatchCatnestCommand(sSim, { type: 'buy_animal', speciesId: 'chicken' }, tEng).state;
+  sSim = dispatchCatnestCommand(sSim, { type: 'upgrade_feed_trough' }, tEng).state;
   sSim.pets.push(makePet('sim_chef', { certs: { farming: 0, husbandry: 0, cooking: 4, exploration: 0 } }));
   sSim.pets.push(makePet('sim_farm', { certs: { farming: 4, husbandry: 0, cooking: 0, exploration: 0 } }));
   sSim.pets.push(makePet('sim_worker', { certs: { farming: 1, husbandry: 0, cooking: 0, exploration: 0 } }));
@@ -2175,6 +2178,8 @@ test('12.2 P1-22/P1-23 & P2 all UI/engine fixes, CSS media queries & 90-day oper
         sSim = buyFeedRes.state;
       }
     }
+    sSim = dispatchCatnestCommand(sSim, { type: 'fill_feed_trough', itemId: 'live_bug', qty: 8 }, simT).state;
+    sSim = dispatchCatnestCommand(sSim, { type: 'fill_feed_trough', itemId: 'grain_poultry_feed', qty: 8 }, simT).state;
     sSim = dispatchCatnestCommand(sSim, { type: 'feed_all_animals' }, simT).state;
     sSim = dispatchCatnestCommand(sSim, { type: 'clean_all_animals' }, simT).state;
     sSim = dispatchCatnestCommand(sSim, { type: 'collect_all_animals' }, simT).state;
@@ -2921,8 +2926,8 @@ test('14.1 UI redesign: 5-step onboarding guide, empty ranch direct-buy, collaps
     inst.__test.click('set-ranch-subtab', { sub: 'facilities' });
     html = inst.__test.getHtml();
     assert.match(html, /诱虫箱/);
-    assert.match(html, /data-input="ranch-daily-spend"/);
-    assert.match(html, /data-input="ranch-min-reserve"/);
+    assert.match(html, /自动饲料槽 · 未解锁/);
+    assert.match(html, /data-act="upgrade-feed-trough"/);
 
     // 5) 第 4 步（开锅）与第 5 步（交付委托）完成后引导条自动消失
     inst.unmount();
@@ -4121,12 +4126,13 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   assert.match(pondBaitOpenHtml, /草团素饵\(水草\)/);
   assert.match(pondBaitOpenHtml, /草团素饵\(牧草\)/);
 
-  // 4) 餐厅菜谱默认精简显示星级进度胶囊、价格严格取整零小数，点开后展示熟练度说明与 1~5★ 升星阶梯
+  // 4) 餐厅菜谱价格严格整数、去掉「约」字，且全站所有页面零小数点
   const restUi = { ...createDefaultUiState(), tab: 'restaurant' };
   const restHtml = renderMarkup(s, restUi, t0);
   assert.match(restHtml, /菜谱升星说明/);
   assert.match(restHtml, /1★ 0\/8/);
-  assert.doesNotMatch(restHtml, /约\d+\.\d+金/, 'recipe prices must always be rounded integers');
+  assert.doesNotMatch(restHtml, /约\d+/, 'no approximate prefix on recipe prices or rates');
+  assert.doesNotMatch(restHtml, /\d+\.\d+金|\d+\.\d+份\/h|\d+\.\d+kg/, 'zero decimal numbers anywhere in game');
   assert.doesNotMatch(restHtml, /解锁连做 1~4 锅/, 'star tier guide should be collapsed by default');
   restUi.expanded['recipe_star:stir_cabbage'] = true;
   const recipeStarHtml = renderMarkup(s, restUi, t0);
@@ -4137,10 +4143,23 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   const restGuideHtml = renderMarkup(s, restUi, t0);
   assert.match(restGuideHtml, /精品成菜率 \+8%/);
 
-  // 4b) 饲料槽说明直白、加工坊用料品质默认收纳到「用料:普」、各模块提供 ? 玩法说明弹窗
-  const facHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'facilities', ranchRuleSpecies: 'cow' }, t0);
-  assert.match(facHtml, /不用手动塞粮/);
-  assert.match(facHtml, /按动物设置自动喂食规则（当前：黑斑奶牛）/);
+  // 4b) 自动饲料槽默认封印需花钱解锁，解锁后手动选数量填槽/取出；加工坊用料收纳；全模块 ? 玩法说明弹窗
+  const facSealedHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'facilities' }, t0);
+  assert.match(facSealedHtml, /自动饲料槽 · 未解锁/);
+  assert.match(facSealedHtml, /花钱解锁自动饲料槽/);
+  assert.doesNotMatch(facSealedHtml, /fill-feed-trough/);
+  let sUnlockedTrough = dispatchCatnestCommand(s, { type: 'upgrade_feed_trough' }, t0).state;
+  addInv(sUnlockedTrough, 'forage', 12);
+  sUnlockedTrough = dispatchCatnestCommand(sUnlockedTrough, { type: 'fill_feed_trough', itemId: 'forage', qty: 5 }, t0).state;
+  assert.equal(sUnlockedTrough.feedTroughStock.forage, 5);
+  assert.equal(getTotalInventory(sUnlockedTrough, 'forage'), 7);
+  const facOpenHtml = renderMarkup(sUnlockedTrough, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'facilities' }, t0);
+  assert.match(facOpenHtml, /当前槽内余粮 \(5\/40\)/);
+  assert.match(facOpenHtml, /手动选饲料填入/);
+  sUnlockedTrough = dispatchCatnestCommand(sUnlockedTrough, { type: 'empty_feed_trough', itemId: 'forage', qty: 2 }, t0).state;
+  assert.equal(sUnlockedTrough.feedTroughStock.forage, 3);
+  assert.equal(getTotalInventory(sUnlockedTrough, 'forage'), 9);
+
   const procUi = { ...createDefaultUiState(), tab: 'process', processSubtab: 'standard' };
   const procHtml = renderMarkup(s, procUi, t0);
   assert.match(procHtml, /用料:普/);
@@ -4149,7 +4168,7 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   assert.match(renderMarkup(s, procUi, t0), /优先精选/);
   const guideHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'guide', guideTab: 'facilities' }, t0);
   assert.match(guideHtml, /玩法说明 · 设施/);
-  assert.match(guideHtml, /下面那一排鸡\/鸭\/牛按钮/);
+  assert.match(guideHtml, /绝不会私自翻你仓库/);
 
   // 5) 宠物在家不白嫖自动回满体力，学习 6h 后体力/洁净/心情均大幅消耗；累趴休养最多回至 35% 体力，喂食立刻脱离累趴
   let sStudy = makeRichState(t0, 6);

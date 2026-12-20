@@ -241,6 +241,19 @@ export const farmActions = {
     const { runCommand } = tx;
     runCommand({ type: 'upgrade_feed_trough' }, { immediate: true });
   },
+  'select-trough-feed'(tx, ds) {
+    const { ui } = tx;
+    if (ds.itemId) ui.troughFeedId = String(ds.itemId);
+  },
+  'fill-feed-trough'(tx, ds) {
+    const { ui, runCommand } = tx;
+    const itemId = ds.itemId || ui.troughFeedId || 'grain_poultry_feed';
+    runCommand({ type: 'fill_feed_trough', itemId, qty: Number(ds.qty) || 1 }, { immediate: true });
+  },
+  'empty-feed-trough'(tx, ds) {
+    const { runCommand } = tx;
+    runCommand({ type: 'empty_feed_trough', itemId: ds.itemId, qty: Number(ds.qty) || 1 }, { immediate: true });
+  },
   'feed-animal'(tx, ds) {
     const { runCommand } = tx;
     runCommand({ type: 'feed_animal', animalUid: ds.uid });

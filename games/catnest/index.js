@@ -110,11 +110,24 @@ export const catnestGame = {
       }
 
       if (isValidCatnestState(saved)) {
+        let loadedState = saved;
+        if (loadedState.feedTroughUnlocked === undefined) {
+          loadedState = {
+            ...loadedState,
+            feedTroughStock: loadedState.feedTroughStock && typeof loadedState.feedTroughStock === 'object' ? loadedState.feedTroughStock : {},
+          };
+          if ((loadedState.feedTroughLevel || 0) <= 1) {
+            loadedState.feedTroughLevel = 0;
+            loadedState.feedTroughUnlocked = false;
+          } else {
+            loadedState.feedTroughUnlocked = true;
+          }
+        }
         return {
           status: 'valid',
           readOnly: false,
           backedUp: false,
-          state: saved,
+          state: loadedState,
         };
       }
 

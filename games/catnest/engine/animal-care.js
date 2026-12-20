@@ -39,11 +39,13 @@ export function getStationedKitchenPets(state) {
 export function canStationHelperFeedAnimal(state, animal, nowMs) {
   const sp = ANIMALS[animal.speciesId];
   if (!sp) return false;
-  const rule = state.animalFeedRules?.[animal.speciesId] || {
-    preferInventory: true,
-    allowSubstitute: true,
-  };
-  if (!rule.preferInventory) return false;
+  const rule = state.animalFeedRules?.[animal.speciesId] || { allowSubstitute: true };
+  const dietOpts = ANIMAL_DIET_ITEMS[sp.diet] || [];
+  if ((Number(state.feedTroughLevel) || 0) > 0 && state.feedTroughStock) {
+    for (const o of dietOpts) {
+      if ((Number(state.feedTroughStock[o.itemId]) || 0) >= 1) return true;
+    }
+  }
   if (
     sp.diet === 'poultry'
     && getAvailableInventory(state, 'live_bug') < 1
@@ -51,15 +53,11 @@ export function canStationHelperFeedAnimal(state, animal, nowMs) {
     && (state.insectBox.count || 0) > 0
     && state.inventoryRules?.live_bug?.mode !== 'lock'
   ) {
-    const keepAmt = state.inventoryRules?.live_bug?.mode === 'keep' ? Math.max(0, Number(state.inventoryRules.live_bug.keepAmount) || 0) : 0;
-    const curTot = getTotalInventory(state, 'live_bug');
-    const needToAvail = Math.max(1, keepAmt + 1 - curTot);
-    if (state.insectBox.count >= needToAvail) return true;
+    return true;
   }
-  const dietOpts = ANIMAL_DIET_ITEMS[sp.diet] || [];
   for (const o of dietOpts) {
     if (getAvailableInventory(state, o.itemId) >= 1) return true;
-    if (!rule.allowSubstitute) break;
+    if (rule.allowSubstitute === false) break;
   }
   return false;
 }
@@ -67,22 +65,16 @@ export function canStationHelperFeedAnimal(state, animal, nowMs) {
 export function tryFeedAnimalAtTime(state, animal, nowMs, briefCtx, opts = {}) {
   const sp = ANIMALS[animal.speciesId];
   if (!sp) return false;
-  const troughHours = FEED_TROUGH_LEVELS[(state.feedTroughLevel || 1) - 1]?.hours || 48;
-  const todayKey = getDayKey(nowMs);
-  const rule = state.animalFeedRules[animal.speciesId] || {
-    preferInventory: true,
-    allowSubstitute: true,
-    autoBuy: false,
-    maxDailySpend: 200,
-    minReserveGold: 100,
-    dailySpent: 0,
-    dailySpentDay: todayKey,
-  };
-  if (rule.dailySpentDay !== todayKey) {
-    rule.dailySpent = 0;
-    rule.dailySpentDay = todayKey;
+  const troughLv = Number(state.feedTroughLevel) || 0;
+  const troughOnly = Boolean(opts.troughOnly);
+  const byStationPet = Boolean(opts.byStationPet || opts.inventoryOnly);
+  if (troughOnly && troughLv <= 0) return false;
+
+  const troughCfg = troughLv > 0 ? FEED_TROUGH_LEVELS[troughLv - 1] : null;
+  const troughHours = troughCfg?.hours || 48;
+  if (!state.feedTroughStock || typeof state.feedTroughStock !== 'object') {
+    state.feedTroughStock = {};
   }
-  state.animalFeedRules[animal.speciesId] = rule;
 
   const dietOpts = ANIMAL_DIET_ITEMS[sp.diet] || [];
   const pers = ANIMAL_PERSONALITIES[animal.personality] || {};
@@ -99,8 +91,20 @@ export function tryFeedAnimalAtTime(state, animal, nowMs, briefCtx, opts = {}) {
 
   while (animal.fedUntilMs < targetUntil) {
     let chosen = null;
-    if (rule.preferInventory) {
-      // 禽类且诱虫箱有现货时，优先直接消耗诱虫箱活虫，不先动仓库存货
+
+    // 1) 自动饲料槽（已花钱解锁）：只吃玩家手动填进槽里的对应口粮，绝不自己翻仓库或扣金币
+    if (troughLv > 0) {
+      for (const o of dietOpts) {
+        if ((Number(state.feedTroughStock[o.itemId]) || 0) >= 1) {
+          chosen = { ...o, source: 'trough' };
+          break;
+        }
+      }
+    }
+
+    // 2) 仅持牧渔初级证的驻场小宠（花钱考证解锁）在槽内无粮时，才帮主人从诱虫箱/仓库取粮喂动物
+    if (!chosen && byStationPet && !troughOnly) {
+      const rule = state.animalFeedRules?.[animal.speciesId] || { allowSubstitute: true };
       if (
         sp.diet === 'poultry'
         && state.insectBox?.unlocked
@@ -112,38 +116,29 @@ export function tryFeedAnimalAtTime(state, animal, nowMs, briefCtx, opts = {}) {
           chosen = { ...liveBugOpt, source: 'insect_box' };
         }
       }
-
       if (!chosen) {
         for (const o of dietOpts) {
           if (getAvailableInventory(state, o.itemId) >= 1) {
             chosen = { ...o, source: 'inventory' };
             break;
           }
-          if (!rule.allowSubstitute) break;
+          if (rule.allowSubstitute === false) break;
         }
       }
     }
-    if (!chosen && !opts.inventoryOnly && rule.autoBuy) {
-      for (const o of dietOpts) {
-        const buyPrice = ITEMS[o.itemId]?.buyPrice;
-        if (buyPrice != null && state.gold - buyPrice >= rule.minReserveGold && (rule.dailySpent + buyPrice) <= rule.maxDailySpend) {
-          chosen = { ...o, source: 'shop', cost: buyPrice };
-          break;
-        }
-        if (!rule.allowSubstitute) break;
-      }
-    }
+
     if (!chosen) break;
 
-    if (chosen.source === 'insect_box') {
+    if (chosen.source === 'trough') {
+      const cur = Number(state.feedTroughStock[chosen.itemId]) || 0;
+      if (cur < 1) break;
+      if (cur <= 1) delete state.feedTroughStock[chosen.itemId];
+      else state.feedTroughStock[chosen.itemId] = cur - 1;
+    } else if (chosen.source === 'insect_box') {
       if (!state.insectBox || (state.insectBox.count || 0) < 1) break;
       state.insectBox.count -= 1;
     } else if (chosen.source === 'inventory') {
       if (!consumeInventory(state, chosen.itemId, 1, 'normal', false).ok) break;
-    } else {
-      state.gold -= chosen.cost;
-      rule.dailySpent += chosen.cost;
-      if (briefCtx) briefCtx.autoBuySpent += chosen.cost;
     }
 
     const effectiveHours = (chosen.hours / feedFactor) * saveFactor;

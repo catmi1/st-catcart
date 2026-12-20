@@ -207,11 +207,11 @@ export const INSECT_BOX_LEVELS = Object.freeze([
   Object.freeze({ level: 4, name: '大型诱虫箱', per6h: 8, cap: 48, upgradeCost: 4500 }),
 ]);
 
-/** 牧场自动饲料槽 3 级 */
+/** 牧场自动饲料槽 3 级（须花钱解锁，手动填粮入槽，绝不私自翻仓库） */
 export const FEED_TROUGH_LEVELS = Object.freeze([
-  Object.freeze({ level: 1, name: '基础饲料槽', hours: 48, upgradeCost: 0 }),
-  Object.freeze({ level: 2, name: '扩展饲料槽', hours: 72, upgradeCost: 2400 }),
-  Object.freeze({ level: 3, name: '大型自动槽', hours: 120, upgradeCost: 6000 }),
+  Object.freeze({ level: 1, name: '基础自动槽', hours: 48, cap: 40, unlockLevel: 3, upgradeCost: 1200 }),
+  Object.freeze({ level: 2, name: '扩展自动槽', hours: 72, cap: 80, unlockLevel: 3, upgradeCost: 2400 }),
+  Object.freeze({ level: 3, name: '大型自动槽', hours: 120, cap: 160, unlockLevel: 3, upgradeCost: 6000 }),
 ]);
 
 /** 专属动物饲料选项（每份 = 6h 或 24h） */

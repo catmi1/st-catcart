@@ -468,15 +468,32 @@ export function getShopCatalogEntries(state, cat) {
     const nextStove = state.restaurant.stoves.length < 6 ? EXPANSION_COSTS.stoves[state.restaurant.stoves.length] : null;
     const nextShowcase = EXPANSION_COSTS.showcaseTiers[state.restaurant.showcase.salesTier] || null;
     const nextRanch = EXPANSION_COSTS.ranchCapacitySteps.find((s) => s.cap > state.ranchCapacity) || null;
-    const nextTrough = FEED_TROUGH_LEVELS[state.feedTroughLevel || 1] || null;
+    const troughLv = Number(state.feedTroughLevel) || 0;
+    const nextTrough = FEED_TROUGH_LEVELS[troughLv] || null;
     const nextBox = state.insectBox.unlocked ? (INSECT_BOX_LEVELS[state.insectBox.level] || null) : null;
 
     if (nextPlot !== null) unlockedEntries.push({ id: 'exp_plot', cat: 'expand', sortByPrice: true, orderRank: 0, expandId: 'plot', name: `菜园扩建 (${state.plots.length}→${state.plots.length + 1}块)`, price: nextPlot, meta: '增加 1 块种植地', unlocked: true, kind: 'expand' });
     if (nextRanch) unlockedEntries.push({ id: 'exp_ranch', cat: 'expand', sortByPrice: true, orderRank: 1, expandId: 'ranch', capacity: nextRanch.cap, name: `牧场栏位 (${state.ranchCapacity}→${nextRanch.cap}只)`, price: nextRanch.cost, meta: '增加活体养殖上限', unlocked: true, kind: 'expand' });
     if (nextBox) unlockedEntries.push({ id: 'exp_box', cat: 'expand', sortByPrice: true, orderRank: 2, expandId: 'inbox', name: `诱虫箱 Lv.${state.insectBox.level + 1}`, price: nextBox.upgradeCost, meta: `每6h产${nextBox.per6h} · 上限${nextBox.cap}`, unlocked: true, kind: 'expand' });
-    if (nextTrough) unlockedEntries.push({ id: 'exp_trough', cat: 'expand', sortByPrice: true, orderRank: 3, expandId: 'trough', name: `自动饲料槽 (${nextTrough.hours}h)`, price: nextTrough.upgradeCost, meta: '延长离线续粮保障', unlocked: true, kind: 'expand' });
+    if (nextTrough) {
+      const reqLv = nextTrough.unlockLevel || 3;
+      pushByLevel({
+        id: 'exp_trough',
+        cat: 'expand',
+        sortByPrice: true,
+        orderRank: 3,
+        expandId: 'trough',
+        name: troughLv === 0 ? `解锁自动饲料槽 (${nextTrough.cap}份·${nextTrough.hours}h)` : `自动饲料槽 Lv.${nextTrough.level} (${nextTrough.cap}份·${nextTrough.hours}h)`,
+        price: nextTrough.upgradeCost,
+        unlockLevel: reqLv,
+        meta: troughLv === 0 ? '手动填粮入槽，动物饿了自动吃槽里余粮' : '扩大槽容量与续航上限',
+        unlocked: lv >= reqLv,
+        lockReason: `需 Lv.${reqLv}`,
+        kind: 'expand',
+      });
+    }
     if (nextStove !== null) unlockedEntries.push({ id: 'exp_stove', cat: 'expand', sortByPrice: true, orderRank: 4, expandId: 'stove', name: `餐厅灶台 (${state.restaurant.stoves.length}→${state.restaurant.stoves.length + 1}口)`, price: nextStove, meta: '并行开锅 +1', unlocked: true, kind: 'expand' });
-    if (nextShowcase) unlockedEntries.push({ id: 'exp_showcase', cat: 'expand', sortByPrice: true, orderRank: 5, expandId: 'showcase', name: `橱窗升级 (${nextShowcase.slots}格·${nextShowcase.ratePerHour}份/h)`, price: nextShowcase.cost, meta: `${nextShowcase.name} · 单格上限 64 份`, unlocked: true, kind: 'expand' });
+    if (nextShowcase) unlockedEntries.push({ id: 'exp_showcase', cat: 'expand', sortByPrice: true, orderRank: 5, expandId: 'showcase', name: `橱窗升级 (${nextShowcase.slots}格·${Math.round(nextShowcase.ratePerHour)}份/h)`, price: nextShowcase.cost, meta: `${nextShowcase.name} · 单格上限 64 份`, unlocked: true, kind: 'expand' });
     let procOrd = 6;
     for (const lineKey of ['food', 'compound', 'craft']) {
       const curSlots = state.processing[lineKey].maxSlots;

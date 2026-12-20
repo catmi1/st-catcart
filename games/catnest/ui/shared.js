@@ -69,6 +69,7 @@ export function createDefaultUiState() {
     farmTopFertPickerOpen: false,
     ranchSubtab: 'ranch',
     ranchTroughOpen: false,
+    troughFeedId: 'grain_poultry_feed',
     ranchRuleSpecies: 'chicken',
     ranchDailySpendDraftBySpecies: {},
     ranchMinReserveDraftBySpecies: {},

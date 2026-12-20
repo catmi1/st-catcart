@@ -373,7 +373,8 @@ function findNextDiscreteEventMs(state, curT, maxT) {
     (p) => p.stationRole?.area === 'ranch' || (p.stationRole?.area === 'pond' && (p.certs?.husbandry || 0) >= 4),
   );
   const hasRanchFeedHelper = ranchHelpers.some((p) => (p.certs?.husbandry || 0) >= 1);
-  const troughHours = FEED_TROUGH_LEVELS[(state.feedTroughLevel || 1) - 1]?.hours || 48;
+  const troughLv = Number(state.feedTroughLevel) || 0;
+  const troughHours = (troughLv > 0 ? FEED_TROUGH_LEVELS[troughLv - 1]?.hours : 48) || 48;
   const hasAnimalFriend = ranchPets.some((p) => (p.talents || []).includes('animal_friend'));
   const hasCleanKeeper = ranchHelpers.some((p) => (p.certs?.husbandry || 0) >= 2);
   const hasGentleCare = ranchPets.some((p) => (p.talents || []).includes('gentle_care'));
