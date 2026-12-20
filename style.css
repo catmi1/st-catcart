@@ -2713,9 +2713,9 @@
 
 .spa-rec-sub-tr {
   display: grid;
-  grid-template-columns: 64px repeat(3, minmax(0, 1fr));
+  grid-template-columns: 60px repeat(3, minmax(0, 1fr));
   align-items: center;
-  padding: 4.5px 7px;
+  padding: 5px 8px;
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   border-bottom: 1px dashed var(--spa-river-border);
@@ -2740,7 +2740,13 @@
   min-width: 0;
 }
 
-.spa-rec-sub-tr span:not(:first-child) {
+.spa-rec-sub-tr span:nth-child(2),
+.spa-rec-sub-tr span:nth-child(3) {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.spa-rec-sub-tr span:last-child {
   text-align: right;
   white-space: nowrap;
 }
@@ -3354,15 +3360,16 @@
 
 .spa-rec-player-g-row {
   display: grid;
-  grid-template-columns: 72px 68px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 76px minmax(0, 1.35fr);
   align-items: center;
   gap: 6px;
-  padding: 5px 2px;
+  padding: 6px 2px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
 .spa-rec-pg-name {
+  text-align: left;
   font-weight: 700;
   color: var(--spa-text);
   white-space: nowrap;
@@ -3371,7 +3378,7 @@
 }
 
 .spa-rec-pg-time {
-  text-align: left;
+  text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

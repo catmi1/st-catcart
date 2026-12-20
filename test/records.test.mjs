@@ -1273,10 +1273,10 @@ test('catnest: personal manor archive, monotonic peak sync, 4 leaderboard sub-bo
         renderTileSvg,
         iconSvg,
       });
-      assert.match(mineHtml, /历史最高金币[\s\S]*18,600金/);
-      assert.match(mineHtml, /营收 24,500金/);
-      assert.match(mineHtml, /5★菜谱 2道/);
-      assert.match(mineHtml, /最重 29kg/);
+      assert.match(mineHtml, /最高金币[\s\S]*18,600金/);
+      assert.match(mineHtml, /餐厅营收[\s\S]*24,500金/);
+      assert.match(mineHtml, /5★菜谱[\s\S]*2道/);
+      assert.match(mineHtml, /最重鱼王[\s\S]*29kg/);
 
       const ranksHtml = renderRecordsModalMarkup({
         records: rec,
@@ -1296,11 +1296,15 @@ test('catnest: personal manor archive, monotonic peak sync, 4 leaderboard sub-bo
       assert.match(ranksHtml, /29 kg/);
       assert.match(ranksHtml, /深海蓝鳍王/);
 
-      // CSS alignment invariant: per-row sub-tables and player game rows use fixed column widths so columns align vertically
+      // CatNest sits at the end of leaderboard filters (after snake), never jumping above Mahjong
+      assert.equal(LEADERBOARD_GAME_FILTERS[0].id, 'mahjong');
+      assert.equal(LEADERBOARD_GAME_FILTERS[LEADERBOARD_GAME_FILTERS.length - 1].id, 'catnest');
+
+      // CSS alignment invariant: centered time column & left/center/center/right sub-table alignment
       const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
-      assert.match(css, /\.spa-rec-sub-tr\s*\{[^}]*grid-template-columns:\s*64px repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
-      assert.match(css, /\.spa-rec-player-g-row\s*\{[^}]*grid-template-columns:\s*72px 68px minmax\(0,\s*1fr\);/);
-      assert.match(css, /\.spa-rec-pg-time\s*\{[^}]*text-align:\s*left;/);
+      assert.match(css, /\.spa-rec-sub-tr\s*\{[^}]*grid-template-columns:\s*60px repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
+      assert.match(css, /\.spa-rec-player-g-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) 76px minmax\(0,\s*1\.35fr\);/);
+      assert.match(css, /\.spa-rec-pg-time\s*\{[^}]*text-align:\s*center;/);
     } finally {
       await srv.stop();
     }
