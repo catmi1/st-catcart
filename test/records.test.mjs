@@ -1300,11 +1300,26 @@ test('catnest: personal manor archive, monotonic peak sync, 4 leaderboard sub-bo
       assert.equal(LEADERBOARD_GAME_FILTERS[0].id, 'mahjong');
       assert.equal(LEADERBOARD_GAME_FILTERS[LEADERBOARD_GAME_FILTERS.length - 1].id, 'catnest');
 
-      // CSS alignment invariant: centered time column & left/center/center/right sub-table alignment
+      // Uniform 2-anchor player detail layout: no floating middle column, expandable sub-details default folded via <details>
+      const playersHtml = renderRecordsModalMarkup({
+        records: rec,
+        leaderboardEnabled: true,
+        noticeDismissed: true,
+        uiState: { tab: 'players', expandedPlayerId: rec.profile.playerId },
+        boardsData: boards,
+        catalog: [...TEST_CATALOG, { id: 'catnest', name: '猫窝物语', status: 'ready' }],
+        renderBadge: renderGameBadgeSvg,
+        renderTileSvg,
+        iconSvg,
+      });
+      assert.match(playersHtml, /<details class="spa-rec-player-g-block spa-rec-pg-details">/);
+      assert.doesNotMatch(playersHtml, /<details[^>]*\sopen\b/, 'player sub-details start folded so every game row stays uniform');
+      assert.match(playersHtml, /spa-rec-pg-chev/);
+
       const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
       assert.match(css, /\.spa-rec-sub-tr\s*\{[^}]*grid-template-columns:\s*60px repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
-      assert.match(css, /\.spa-rec-player-g-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) 76px minmax\(0,\s*1\.35fr\);/);
-      assert.match(css, /\.spa-rec-pg-time\s*\{[^}]*text-align:\s*center;/);
+      assert.match(css, /\.spa-rec-player-g-row\s*\{[^}]*display:\s*flex;[^}]*justify-content:\s*space-between;/);
+      assert.match(css, /\.spa-rec-pg-chev\s*\{[^}]*width:\s*12px;/);
     } finally {
       await srv.stop();
     }

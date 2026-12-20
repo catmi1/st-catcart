@@ -1193,21 +1193,34 @@ function renderPlayerDetail(player, { catalogMap, renderTileSvg, escapeHtml }) {
   const gamesHtml = games.length > 0
     ? games
         .map(([gameId, stat]) => {
-          const playText = Number(stat?.playMs) > 0 ? formatDuration(stat.playMs) : '—';
+          const playText = Number(stat?.playMs) > 0 ? formatDuration(stat.playMs) : '';
           const subTable = buildSubTableData(gameId, stat, gameId === 'mahjong' ? highlights : []);
           const subTableHtml = renderSubTableHtml(subTable, escapeHtml, 'is-compact');
           const manorKpiHtml = gameId === 'catnest' && stat?.manor
-            ? `<div style="margin:0 0 6px;">${renderGameKpiGridHtml(buildGameKpiItems('catnest', stat), escapeHtml)}</div>`
+            ? `<div class="spa-rec-pg-manor">${renderGameKpiGridHtml(buildGameKpiItems('catnest', stat), escapeHtml)}</div>`
             : '';
+          const detailContent = subTableHtml || manorKpiHtml;
+          const rowInner = `
+            <span class="spa-rec-pg-left">
+              <span class="spa-rec-pg-name">${escapeHtml(getGameDisplayName(gameId, catalogMap))}</span>
+              ${playText ? `<span class="spa-rec-pg-time spa-muted">${escapeHtml(playText)}</span>` : ''}
+            </span>
+            <span class="spa-rec-pg-right">
+              <strong class="spa-rec-pg-best">${escapeHtml(formatGameBestSummary(gameId, stat))}</strong>
+              <span class="spa-rec-pg-chev${detailContent ? '' : ' is-empty'}" aria-hidden="true">${detailContent ? '▾' : ''}</span>
+            </span>
+          `;
+          if (detailContent) {
+            return `
+              <details class="spa-rec-player-g-block spa-rec-pg-details">
+                <summary class="spa-rec-player-g-row is-expandable">${rowInner}</summary>
+                <div class="spa-rec-pg-body">${detailContent}</div>
+              </details>
+            `;
+          }
           return `
             <div class="spa-rec-player-g-block">
-              <div class="spa-rec-player-g-row">
-                <span class="spa-rec-pg-name">${escapeHtml(getGameDisplayName(gameId, catalogMap))}</span>
-                <span class="spa-rec-pg-time spa-muted">${escapeHtml(playText)}</span>
-                <strong class="spa-rec-pg-best">${escapeHtml(formatGameBestSummary(gameId, stat))}</strong>
-              </div>
-              ${subTableHtml}
-              ${manorKpiHtml}
+              <div class="spa-rec-player-g-row">${rowInner}</div>
             </div>
           `;
         })
