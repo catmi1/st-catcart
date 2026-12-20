@@ -450,6 +450,10 @@ export function renderMoreModal(state, uiState) {
           </div>
 
           <div class="cn-card-muted">
+            <div class="cn-card-head">
+              <span class="cn-card-title">新手与玩法手册</span>
+              <button type="button" class="cn-mini-btn is-gold" data-act="open-guide" data-guide="farm">分章查看</button>
+            </div>
             <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="more_rules">
               <span>玩法机制速查</span>
               <span>${uiState.expanded?.more_rules ? '收起' : '展开'}</span>
@@ -539,6 +543,137 @@ export function renderCartModal(state, uiState) {
           ${cart.items.length > 0 ? '<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="cart-clear">清空</button>' : ''}
           <button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">继续逛</button>
           <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="cart-checkout"${cart.canCheckout ? '' : ' disabled'}>${cart.items.length > 0 ? `确认结账 (${fmtNum(cart.totalCost)}金)` : '确认结账'}</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+const GUIDE_SECTIONS = Object.freeze([
+  {
+    id: 'farm',
+    name: '菜园',
+    what: '种菜拿基础食材和升级经验，是最稳的起点。',
+    how: [
+      '点空地 → 选种子和时长（越久产量越高）→ 播种，刚种下记得浇水才会开始长。',
+      '缺水只是停长不会直接枯死；长虫会减产 20%，除虫白得活虫可喂鸡。',
+      '成熟后在枯萎前点收获，可顺手选「收后再种一次」。',
+    ],
+    tips: '把考过农艺证的小宠派去菜园驻场，会自动浇水/施肥除虫，4 级大师还能自动收菜续种。',
+  },
+  {
+    id: 'ranch',
+    name: '牧场',
+    what: '养鸡、鸭、牛、兔、蜂等活体动物，源源不断收蛋、奶、毛和蜜。',
+    how: [
+      '去【商店 → 动物】买动物，首只家禽会免费送你永久诱虫箱。',
+      '动物饿了会先吃你仓库的口粮（家禽优先吃诱虫箱里的活虫），也可以点「喂食」手动补。',
+      '产出攒够直接点「收产」，环境脏了点个体里的「清洁」，生病吃药治好。',
+    ],
+    tips: '断粮不会立刻跑，超过 24 小时没吃才会离场；动物有幼年/青年/盛年/老年寿命阶段。',
+  },
+  {
+    id: 'pond',
+    name: '鱼塘',
+    what: '养各类河鲜海鲜做高价菜，收获时还有机会钓出永久收藏的「鱼王」。',
+    how: [
+      '先买鱼苗并备好对应鱼饵（草团素饵/虫肉荤饵等，可在鱼塘底部的「快捷制饵」即时做）。',
+      '点空位投苗；「在养 1/1 位 · 可扩至 4 位」表示当前只开了 1 个坑且正在养，想多养点扩建。',
+      '收获时选「留鱼王」进图鉴收藏，选「卖鱼王」直接换大笔金币。',
+    ],
+    tips: '水质变脏会停长，脏水超 24h 减产 30%、超 48h 报废；变脏后点「免费清塘」就能救回来。',
+  },
+  {
+    id: 'facilities',
+    name: '设施',
+    what: '管两样自动帮手：「诱虫箱」免费产活虫，「自动饲料槽」帮牧场自动喂粮。',
+    how: [
+      '诱虫箱：每 6 小时自动产活虫，家禽饿了会自动优先吃箱里的虫，不用操心，满了点收取进仓库。',
+      '自动饲料槽：不用你手动往槽里塞饲料！动物快饿时系统自动从仓库扣粮续到上限（初始 48h，可升级）。',
+      '下面那一排鸡/鸭/牛按钮：是「分别设置每种动物缺粮时怎么办」。点哪个动物，下面就在改它的规则（比如仓库没粮时要不要自动花钱帮它买、每天最多花多少、金币低于多少就停买）。',
+    ],
+    tips: '前期金币紧张时，把「自动花钱买基础粮」关着就行，动物会乖乖只吃你仓库和诱虫箱里的存粮。',
+  },
+  {
+    id: 'process',
+    name: '加工',
+    what: '把初级农牧产做成面粉、黄油、豆腐等高级原料，或做饲料、鱼饵和探险装备。',
+    how: [
+      '标准加工：需要排队耗时（食品/复合/织造 3 条线独立并行），完工点收取。',
+      '右上角「用料:普」：用来选优先消耗普通/精选/特级原料。前期没高品质原料时不用管，保持「普」即可；后期有精选/特级原料时改选高品质，能做出更值钱的高品质成品。',
+      '饲料与饵：即时完成不占工位；「配方反推」选道想做的菜，自动帮你算出还缺哪些前置加工并一键排单。',
+    ],
+    tips: '做加工品卖或进餐厅通常比直接卖原材料赚得多。',
+  },
+  {
+    id: 'restaurant',
+    name: '餐厅',
+    what: '最核心的赚钱引擎！做好菜端上橱窗就会自动静默卖钱。',
+    how: [
+      '选一道原料够的菜点「开锅」→ 煮好点「端出」放进橱窗 → 之后什么都不用管，会自动按小时卖钱。',
+      '菜谱星级（1★~5★）：反复做同一道菜会自动涨熟练度升星！2★售价+3%，3★解锁一次连做 1~4 锅，4★精品率+8%，5★售价+8% 还能买金铭牌。点菜谱的星级胶囊可随时看进度。',
+      '备餐柜：橱窗满时或手动撤下的菜会暂存这里，随时可重新上架或半价处理。',
+    ],
+    tips: '看准顶部「今日趋势」：热卖菜系卖得快 25%，今日推荐菜贵 15%；菜出锅后别忘端，放太久会糊锅。',
+  },
+  {
+    id: 'pets',
+    name: '小宠',
+    what: '你的庄园小帮手，能驻场自动干活、去镇上打工赚钱、外出探险带回珍稀种苗和图纸。',
+    how: [
+      '点「喂食 / 洗净 / 逗乐」照料三值；在家闲着掉得慢，只要出去驻场/学习/打工/探险三值都会大幅消耗，记得及时喂洗。',
+      '去【学院】考 1~4 级证（幼芽期就能学！），考完在详情点开「证书与天赋」就能随时查看具体生效能力。',
+      '照料满 24h 长进卷尾期后，可去镇上打工赚金币或单宠探险；闲置不用的猫可在「改名 · 休眠」里休眠冻结消耗。',
+    ],
+    tips: '幼芽期也能考证和在家驻场，只是不能打工和独自探险（跟着大宠可以一起探险）。',
+  },
+  {
+    id: 'warehouse',
+    name: '仓库与商店',
+    what: '看存货、查某件东西能干嘛用、设置保护防误卖，以及逛商店加购物车一起买。',
+    how: [
+      '仓库点任意物品，能直接看到普/精/特品质明细、它可以做什么菜/喂什么动物，以及按品质卖钱。',
+      '库存保护：「正常」随便用，「保留数量」会至少留下指定数量防误卖误消耗，「锁定」彻底禁止消耗和出售。',
+      '商店按 8 大类整理好了，点 ＋ 加入购物车，底部一点直接算清总价和剩余金币一次结账。',
+    ],
+    tips: '珍稀种子和稀缺原料建议在仓库设个「保留数量」或点一下「推荐保留」，避免做菜或卖货时手滑清空。',
+  },
+]);
+
+export function renderGuideModal(state, uiState) {
+  const curId = GUIDE_SECTIONS.some((s) => s.id === uiState.guideTab) ? uiState.guideTab : 'farm';
+  const sec = GUIDE_SECTIONS.find((s) => s.id === curId) || GUIDE_SECTIONS[0];
+
+  return `
+    <div data-node-key="guide" class="cn-modal-backdrop" data-act="close-modal-backdrop">
+      <div class="cn-modal" role="dialog" aria-label="玩法说明手册">
+        <div class="cn-modal-head">
+          <span class="cn-modal-title">玩法说明 · ${escapeHtml(sec.name)}</span>
+          <button type="button" class="cn-modal-close" data-act="close-modal">关闭</button>
+        </div>
+        <div class="cn-modal-body">
+          <div class="cn-chips">
+            ${GUIDE_SECTIONS.map((s) => `
+              <button type="button" class="cn-chip${s.id === curId ? ' is-active' : ''}" data-act="set-guide-tab" data-tab="${s.id}">${escapeHtml(s.name)}</button>
+            `).join('')}
+          </div>
+          <div class="cn-card-muted">
+            <div class="cn-card-title">这是干嘛的</div>
+            <div class="cn-guide-copy">${escapeHtml(sec.what)}</div>
+          </div>
+          <div class="cn-card-muted">
+            <div class="cn-card-title">怎么操作</div>
+            <div class="cn-guide-steps">
+              ${sec.how.map((line, i) => `<div class="cn-guide-step-row"><b class="cn-num">${i + 1}.</b><span>${escapeHtml(line)}</span></div>`).join('')}
+            </div>
+          </div>
+          <div class="cn-card-muted">
+            <div class="cn-card-title">小提醒</div>
+            <div class="cn-muted">${escapeHtml(sec.tips)}</div>
+          </div>
+        </div>
+        <div class="cn-modal-foot is-single">
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="close-modal">知道了</button>
         </div>
       </div>
     </div>

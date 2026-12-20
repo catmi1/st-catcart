@@ -44,6 +44,7 @@ export function createDefaultUiState() {
   return {
     tab: 'farm',
     modal: null,
+    guideTab: 'farm',
     briefExpanded: false,
     codexTab: 'crops',
     restartArmed: false,

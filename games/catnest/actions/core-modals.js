@@ -124,6 +124,17 @@ export const coreActions = {
     const { ui } = tx;
     ui.codexTab = ds.tab || 'crops';
   },
+  'open-guide'(tx, ds) {
+    const { ui } = tx;
+    const section = ds.guide || 'farm';
+    ui.guideTab = section;
+    ui.modal = 'guide';
+    ui.restartArmed = false;
+  },
+  'set-guide-tab'(tx, ds) {
+    const { ui } = tx;
+    ui.guideTab = ds.tab || 'farm';
+  },
   'toggle-landscape'(tx) {
     toggleLandscape(tx);
   },

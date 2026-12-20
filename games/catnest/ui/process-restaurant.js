@@ -112,15 +112,27 @@ export function renderProcessPage(state, uiState, nowMs) {
       .filter((g) => g.unlockLevel > lv && g.unlockLevel <= lv + 2 && (tierFilter === 'all' || g.tier === tierFilter))
       .sort((a, b) => a.unlockLevel - b.unlockLevel);
 
+    const procOptOpen = Boolean(uiState.expanded?.proc_quality_opts);
+    const prefQShort = prefQ === 'prime' ? '特' : (prefQ === 'fine' ? '精' : '普');
     rightBody = `
-      <div class="cn-chips">
-        <button type="button" class="cn-chip${tierFilter === 'all' ? ' is-active' : ''}" data-act="set-proc-filter" data-filter="all">全部 (${allUnlocked.length})</button>
-        <button type="button" class="cn-chip${tierFilter === 'primary' ? ' is-active' : ''}" data-act="set-proc-filter" data-filter="primary">初级</button>
-        <button type="button" class="cn-chip${tierFilter === 'compound' ? ' is-active' : ''}" data-act="set-proc-filter" data-filter="compound">复合</button>
-        ${['normal', 'fine', 'prime'].map((q) => `
-          <button type="button" class="cn-chip${prefQ === q ? ' is-active' : ''}" data-act="set-proc-quality" data-quality="${q}">优先${QUALITIES[q].name}</button>
-        `).join('')}
+      <div class="cn-filter-bar">
+        <div class="cn-chips">
+          <button type="button" class="cn-chip${tierFilter === 'all' ? ' is-active' : ''}" data-act="set-proc-filter" data-filter="all">全部 (${allUnlocked.length})</button>
+          <button type="button" class="cn-chip${tierFilter === 'primary' ? ' is-active' : ''}" data-act="set-proc-filter" data-filter="primary">初级</button>
+          <button type="button" class="cn-chip${tierFilter === 'compound' ? ' is-active' : ''}" data-act="set-proc-filter" data-filter="compound">复合</button>
+        </div>
+        <button type="button" class="cn-mini-btn${procOptOpen || prefQ !== 'normal' ? ' is-gold' : ''}" data-act="toggle-expand" data-key="proc_quality_opts">用料:${prefQShort}</button>
       </div>
+      ${procOptOpen ? `
+        <div class="cn-row-expand">
+          <div class="cn-muted">原料取用顺序（后期有精选/特级原料时，选高品质更易出高价成品；平时保持普通即可）：</div>
+          <div class="cn-chips">
+            ${['normal', 'fine', 'prime'].map((q) => `
+              <button type="button" class="cn-chip${prefQ === q ? ' is-active' : ''}" data-act="set-proc-quality" data-quality="${q}">优先${QUALITIES[q].name}</button>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
       <div class="cn-list">
         ${goods.map((g) => {
           const ingStr = g.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
@@ -316,7 +328,7 @@ export function renderProcessPage(state, uiState, nowMs) {
     <div class="cn-split">
       <div class="cn-col-left">
         <div class="cn-quick-strip">
-          <span class="cn-strip-label cn-num">加工工位 · 已完成 ${totalDone}</span>
+          <span class="cn-strip-label cn-num cn-head-with-help">加工工位 · 已完成 ${totalDone} <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="process" aria-label="加工坊玩法说明">?</button></span>
           ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${totalDone > 0 ? ' is-good' : ' is-muted'}" data-act="collect-processing"${totalDone === 0 ? ' disabled' : ''}>一键收取 (${totalDone})</button>` : ''}
         </div>
         ${(state.clothCare?.beddingUntilMs > nowMs || state.clothCare?.cushionUntilMs > nowMs) ? `
@@ -475,7 +487,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
       <div data-node-key="showcase:${escapeHtml(sl.recipeId)}:${escapeHtml(sl.quality)}:${idx}" class="cn-row">
         <div class="cn-row-head">
           <span class="cn-row-title">${escapeHtml(rec?.name || sl.recipeId)} [${QUALITIES[sl.quality]?.name || '普'}] ×${sl.count} ${isHot ? `<button type="button" class="cn-tag cn-tag-warn cn-tag-btn" data-act="toggle-expand" data-key="${hotKey}">热卖</button>` : ''} ${isRec ? `<button type="button" class="cn-tag cn-tag-rare cn-tag-btn" data-act="toggle-expand" data-key="${recKey}">推荐</button>` : ''}</span>
-          <span class="cn-row-right cn-num">${sl.unitPrice}金/份</span>
+          <span class="cn-row-right cn-num">${fmtNum(sl.unitPrice)}金/份</span>
         </div>
         ${isRec && recOpen ? '<div class="cn-muted">今日推荐菜：单份售价 +15%</div>' : ''}
         ${isHot && hotOpen ? '<div class="cn-muted">今日热卖菜系：橱窗售卖速度 +25%</div>' : ''}
@@ -492,7 +504,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
       <div data-node-key="prep:${escapeHtml(it.recipeId)}:${escapeHtml(it.quality)}:${idx}" class="cn-row">
         <div class="cn-row-head">
           <span class="cn-row-title">${escapeHtml(RECIPES[it.recipeId]?.name || it.recipeId)} [${QUALITIES[it.quality]?.name || '普'}] ×${it.count}</span>
-          <span class="cn-row-right cn-num">${it.unitPrice}金/份</span>
+          <span class="cn-row-right cn-num">${fmtNum(it.unitPrice)}金/份</span>
         </div>
         <div class="cn-actions">
           <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="relist-prep" data-index="${idx}" data-recipe-id="${escapeHtml(it.recipeId)}" data-quality="${escapeHtml(it.quality)}" data-unit-price="${Number(it.unitPrice) || 0}">重新上架</button>
@@ -546,7 +558,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
       <div class="cn-col-right">
         <div class="cn-sheet">
           <div class="cn-sheet-head">
-            <span>点单开锅</span>
+            <span class="cn-head-with-help">点单开锅 <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="restaurant" aria-label="餐厅玩法说明">?</button></span>
             <small>${cookTargetStove ? `目标: ${cookTargetStove.id + 1}号灶` : '暂无空灶'}</small>
           </div>
           <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="rest_star_guide">
@@ -641,7 +653,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                 flameSense: kitchenPets.some((p) => (p.talents || []).includes('flame_sense')),
                 pastryHand: kitchenPets.some((p) => (p.talents || []).includes('pastry_hand')),
               });
-              const expPrice = isRec ? Math.round(est.expectedUnitPrice * 1.15) : est.expectedUnitPrice;
+              const expPrice = Math.round(isRec ? est.expectedUnitPrice * 1.15 : est.expectedUnitPrice);
               const ingStr = r.ingredients.map((i) => `${ITEMS[i.id]?.name} ${getAvailableInventory(state, i.id)}/${i.qty * effBatches}`).join(' · ');
               const starKey = `recipe_star:${r.id}`;
               const starOpen = Boolean(uiState.expanded?.[starKey]);
@@ -659,7 +671,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                       ${isHot ? '<span class="cn-tag cn-tag-warn">热</span>' : ''}
                       ${isRec ? '<span class="cn-tag cn-tag-rare">推</span>' : ''}
                     </span>
-                    <span class="cn-row-right cn-num">约${expPrice}金</span>
+                    <span class="cn-row-right cn-num">约${fmtNum(expPrice)}金</span>
                   </div>
                   <div class="cn-row-meta cn-num">
                     <span>产${outQty} · ${escapeHtml(ingStr)}</span>

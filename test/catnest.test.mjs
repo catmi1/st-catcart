@@ -4121,11 +4121,12 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   assert.match(pondBaitOpenHtml, /草团素饵\(水草\)/);
   assert.match(pondBaitOpenHtml, /草团素饵\(牧草\)/);
 
-  // 4) 餐厅菜谱默认精简显示星级进度胶囊，点开后展示熟练度说明与 1~5★ 升星阶梯
+  // 4) 餐厅菜谱默认精简显示星级进度胶囊、价格严格取整零小数，点开后展示熟练度说明与 1~5★ 升星阶梯
   const restUi = { ...createDefaultUiState(), tab: 'restaurant' };
   const restHtml = renderMarkup(s, restUi, t0);
   assert.match(restHtml, /菜谱升星说明/);
   assert.match(restHtml, /1★ 0\/8/);
+  assert.doesNotMatch(restHtml, /约\d+\.\d+金/, 'recipe prices must always be rounded integers');
   assert.doesNotMatch(restHtml, /解锁连做 1~4 锅/, 'star tier guide should be collapsed by default');
   restUi.expanded['recipe_star:stir_cabbage'] = true;
   const recipeStarHtml = renderMarkup(s, restUi, t0);
@@ -4135,6 +4136,20 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   restUi.expanded.rest_star_guide = true;
   const restGuideHtml = renderMarkup(s, restUi, t0);
   assert.match(restGuideHtml, /精品成菜率 \+8%/);
+
+  // 4b) 饲料槽说明直白、加工坊用料品质默认收纳到「用料:普」、各模块提供 ? 玩法说明弹窗
+  const facHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'facilities', ranchRuleSpecies: 'cow' }, t0);
+  assert.match(facHtml, /不用手动塞粮/);
+  assert.match(facHtml, /按动物设置自动喂食规则（当前：黑斑奶牛）/);
+  const procUi = { ...createDefaultUiState(), tab: 'process', processSubtab: 'standard' };
+  const procHtml = renderMarkup(s, procUi, t0);
+  assert.match(procHtml, /用料:普/);
+  assert.doesNotMatch(procHtml, /优先精选/, 'quality preference should stay folded by default in processing');
+  procUi.expanded.proc_quality_opts = true;
+  assert.match(renderMarkup(s, procUi, t0), /优先精选/);
+  const guideHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'guide', guideTab: 'facilities' }, t0);
+  assert.match(guideHtml, /玩法说明 · 设施/);
+  assert.match(guideHtml, /下面那一排鸡\/鸭\/牛按钮/);
 
   // 5) 宠物在家不白嫖自动回满体力，学习 6h 后体力/洁净/心情均大幅消耗；累趴休养最多回至 35% 体力，喂食立刻脱离累趴
   let sStudy = makeRichState(t0, 6);

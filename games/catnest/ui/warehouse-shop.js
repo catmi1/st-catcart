@@ -156,7 +156,7 @@ export function renderWarehousePage(state, uiState) {
       <div class="cn-col-left">
         <div class="cn-sheet">
           <div class="cn-sheet-head">
-            <span>仓库清单 (${filtered.length} 种)</span>
+            <span class="cn-head-with-help">仓库清单 (${filtered.length} 种) <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="warehouse" aria-label="仓库玩法说明">?</button></span>
             <button type="button" class="cn-mini-btn" data-act="apply-recommended-reserves">推荐保留</button>
           </div>
           <div class="cn-search-bar">

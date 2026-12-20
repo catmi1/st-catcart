@@ -358,7 +358,7 @@ function renderPetsSubList(state, uiState, nowMs) {
         ` : ''}
         <div class="cn-sheet">
           <div class="cn-sheet-head">
-            <span>咪芽名单 (${pets.length} 只)</span>
+            <span class="cn-head-with-help">咪芽名单 (${pets.length} 只) <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="pets" aria-label="小宠玩法说明">?</button></span>
             <small class="cn-num">驻${countBy('station')}/${limits.station} · 工${countBy('working')}/${limits.job} · 探${(state.expeditions?.active || []).length}/${limits.expeditionTeams}</small>
           </div>
           ${pets.length > 1 && recentHatched.length > 0 ? `
@@ -647,7 +647,7 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
 
         <div class="cn-sheet">
           <div class="cn-sheet-head">
-            <span>选择探险路线</span>
+            <span class="cn-head-with-help">选择探险路线 <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="pets" aria-label="探险与小宠说明">?</button></span>
             <small class="cn-num">队列 ${activeExps.length}/${limits.expeditionTeams}</small>
           </div>
           ${unlockedMaps.length === 0 ? '<div class="cn-muted">首个探险地图「浅溪小径」在庄园 Lv.3 开放。</div>' : `
