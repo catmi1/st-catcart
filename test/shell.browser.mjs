@@ -57,7 +57,7 @@ try {
   async function update() {
     await page.click('.spa-settings-btn');
     await page.click('[data-shell-act="check-update"]');
-    await page.click('[data-shell-act="do-update"]');
+    await page.click('.spa-update-modal-host [data-shell-act="do-update"]');
   }
   for (const next of [6, 7]) {
     await update();
@@ -72,9 +72,10 @@ try {
   }
   failImport = true;
   await update();
-  await page.waitForFunction(() => document.querySelector('.spa-update-status')?.textContent.includes('热重载失败'));
+  await page.waitForFunction(() => document.querySelector('.spa-upd-status')?.textContent.includes('热重载失败'));
   assert.equal(await page.evaluate(() => window.__stCatCart.version), '0.12.0.7');
   assert.equal(pulls.length, 3);
+  await page.click('[data-shell-act="close-update-modal"]');
   await page.click('[data-shell-act="close-drawer"]');
   await page.click('[data-shell-act="back"]');
   await page.waitForSelector('[data-launch-game="catnest"]');

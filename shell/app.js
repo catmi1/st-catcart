@@ -376,7 +376,7 @@ export function mount(host) {
         <div class="spa-upd-body">
           ${bodyHtml}
         </div>
-        ${st.isUpdating ? `<div class="spa-muted spa-upd-status">${escapeHtml(st.statusText || '正在热更新...')}</div>` : ''}
+        ${(st.isUpdating || (st.statusText && /失败|冲突|无法|未落盘|取消|刷新|只读/.test(st.statusText))) ? `<div class="spa-muted spa-upd-status">${escapeHtml(st.statusText || '正在热更新...')}</div>` : ''}
         <div class="spa-upd-foot">
           <button type="button" class="spa-btn" data-shell-act="close-update-modal" ${st.isUpdating ? 'disabled' : ''}>稍后再说</button>
           <button type="button" class="spa-btn spa-btn-primary" data-shell-act="do-update" ${st.isUpdating ? 'disabled' : ''}>${escapeHtml(actionText)}</button>
