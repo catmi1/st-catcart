@@ -177,7 +177,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
     if (pet.status === 'studying' && pet.task && pet.task.finishAt <= nextT) {
       const { branch, tier } = pet.task;
       pet.certs[branch] = Math.max(pet.certs[branch] || 0, tier);
-      pet.status = 'idle';
+      pet.status = pet.stamina < 15 ? 'recovering' : 'idle';
       pet.task = null;
       addXp(state, tier * 20);
       briefCtx.completedItems.push(`${pet.name} 取得学院证书`);

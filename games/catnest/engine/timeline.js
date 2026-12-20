@@ -212,7 +212,7 @@ function applyShowcaseSalesForInterval(state, curT, dtMs, briefCtx) {
   showcase.slots = showcase.slots.filter((s) => s && s.count > 0);
 }
 
-/** 统一计算咪芽各状态下的体力 / 清洁 / 心情每小时衰减率：在家慢，干活（驻场/学习/打工/探险）明显更快 */
+/** 统一计算咪芽各状态下的体力 / 清洁 / 心情每小时衰减率：在家慢，不在家干活（驻场/学习/打工/探险）大幅消耗 */
 export function getPetDrainRates(pet, effects) {
   if (!pet || pet.status === 'resting') {
     return { stamina: 0, clean: 0, happy: 0 };
@@ -222,17 +222,18 @@ export function getPetDrainRates(pet, effects) {
   const happyMult = Math.max(0.5, 1 - (effects?.happyDecayReduce || 0));
   switch (pet.status) {
     case 'station':
-      return { stamina: 6.0 * fatigueMult, clean: 4.0 * cleanMult, happy: 3.0 * happyMult };
+      return { stamina: 7.2 * fatigueMult, clean: 7.5 * cleanMult, happy: 6.5 * happyMult };
     case 'studying':
-      return { stamina: 5.0 * fatigueMult, clean: 3.0 * cleanMult, happy: 3.5 * happyMult };
+      return { stamina: 10.5 * fatigueMult, clean: 7.0 * cleanMult, happy: 9.0 * happyMult };
     case 'working':
-      return { stamina: 6.5 * fatigueMult, clean: 4.5 * cleanMult, happy: 3.5 * happyMult };
+      return { stamina: 11.5 * fatigueMult, clean: 9.0 * cleanMult, happy: 9.0 * happyMult };
     case 'expedition':
-      return { stamina: 8.0 * fatigueMult, clean: 6.0 * cleanMult, happy: 2.5 * happyMult };
-    case 'idle':
+      return { stamina: 13.0 * fatigueMult, clean: 12.0 * cleanMult, happy: 9.5 * happyMult };
     case 'recovering':
+      return { stamina: 0, clean: 0.6 * cleanMult, happy: 0.5 * happyMult };
+    case 'idle':
     default:
-      return { stamina: 0, clean: 0.5 * cleanMult, happy: 0.4 * happyMult };
+      return { stamina: 1.0 * fatigueMult, clean: 0.6 * cleanMult, happy: 0.5 * happyMult };
   }
 }
 
@@ -488,9 +489,9 @@ function findNextDiscreteEventMs(state, curT, maxT) {
         }
       }
     } else if (pet.status === 'recovering') {
-      const targetStam = pet.maxStamina * 0.8;
+      const targetStam = pet.maxStamina * 0.35;
       if (pet.stamina < targetStam) {
-        const regenPerHour = 18 * (1 + effects.staminaRegen + effects.sleepRegenBonus + effects.healSpeedBonus);
+        const regenPerHour = 12 * (1 + effects.staminaRegen + effects.sleepRegenBonus + effects.healSpeedBonus);
         if (regenPerHour > 0) {
           const tRec = curT + Math.max(1, Math.ceil(((targetStam - pet.stamina) / regenPerHour) * HOUR_MS));
           if (tRec > curT && tRec < nextT) nextT = tRec;
@@ -537,6 +538,11 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
 
   while (curT < targetMs && guard < MAX_STEPS) {
     guard += 1;
+    for (const pet of state.pets) {
+      if (pet.status === 'recovering' && pet.stamina >= pet.maxStamina * 0.35 - 1e-9) {
+        pet.status = 'idle';
+      }
+    }
     const nextT = findNextDiscreteEventMs(state, curT, targetMs);
     if (nextT <= curT) break;
     const dt = nextT - curT;
@@ -587,11 +593,11 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         const drain = getPetDrainRates(pet, effects);
         // 课程和有薪班次全程计入成长。驻场与探险仅计入体力耗尽前的时间。
         const grows = !pet.sick && (pet.stamina > 0 || !['station', 'expedition'].includes(pet.status));
-        const happyRegen = pet.status === 'idle' ? 3 * effects.idleHappyRegen : 0;
-        if (pet.status === 'idle' || pet.status === 'recovering') {
-          const regenPerHour = (pet.status === 'recovering' ? 18 : 10) * (1 + effects.staminaRegen + effects.sleepRegenBonus + (pet.status === 'recovering' ? effects.healSpeedBonus : 0));
+        const happyRegen = pet.status === 'idle' ? 0.3 * effects.idleHappyRegen : 0;
+        if (pet.status === 'recovering') {
+          const regenPerHour = 12 * (1 + effects.staminaRegen + effects.sleepRegenBonus + effects.healSpeedBonus);
           pet.stamina = Math.min(pet.maxStamina, pet.stamina + (dt / HOUR_MS) * regenPerHour);
-          if (pet.status === 'recovering' && pet.stamina >= pet.maxStamina * 0.8 - 1e-9) {
+          if (pet.stamina >= pet.maxStamina * 0.35 - 1e-9) {
             pet.status = 'idle';
           }
         } else if (drain.stamina > 0) {

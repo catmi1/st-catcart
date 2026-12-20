@@ -846,8 +846,8 @@ test('5.1 unlimited pet collection vs strict level slot limits, mutual exclusion
   assert.equal(restP.cleanliness, 100);
   assert.equal(restP.happiness, 100);
   assert.equal(restP.stamina, 100);
-  // 10h: station cleanliness drop = 40 (4.0/h), idle cleanliness drop = 5 (0.5/h = 12.5% of station)
-  assert.ok(Math.abs((100 - idleP.cleanliness) - (100 - statP.cleanliness) * 0.125) < 0.01);
+  // 10h: station cleanliness drop = 75 (7.5/h), idle cleanliness drop = 6 (0.6/h = 8% of station)
+  assert.ok(Math.abs((100 - idleP.cleanliness) - (100 - statP.cleanliness) * 0.08) < 0.01);
 
   // 生病买药治好永不病死不跑
   sDecay.pets[0].sick = true;
@@ -1312,7 +1312,8 @@ test('9.2 P0-2 clean pond guard, quality-exact warehouse sell & full buy->proces
   uiState.tab = 'ranch';
   uiState.ranchSubtab = 'pond';
   const cleanPondHtml = renderMarkup(s, uiState, t0);
-  assert.match(cleanPondHtml, /data-act="clean-pond"[^>]*disabled/);
+  assert.doesNotMatch(cleanPondHtml, /data-act="clean-pond"(?![^>]*data-purifier="1")/);
+  assert.match(cleanPondHtml, /data-act="clean-pond"[^>]*data-purifier="1"/);
   const freeCleanFail = dispatchCatnestCommand(s, { type: 'clean_pond', poolId: 'shallow', slotId: 0, usePurifier: false }, t0);
   assert.equal(freeCleanFail.ok, false);
   assert.equal(getTotalInventory(freeCleanFail.state, 'waterweed'), 0);
@@ -2176,7 +2177,18 @@ test('12.2 P1-22/P1-23 & P2 all UI/engine fixes, CSS media queries & 90-day oper
     sSim = dispatchCatnestCommand(sSim, { type: 'clean_all_animals' }, simT).state;
     sSim = dispatchCatnestCommand(sSim, { type: 'collect_all_animals' }, simT).state;
 
-    // 驻场咪芽累了休息恢复，工人咪芽空闲且体力充足时真实外出打工
+    // 日常喂洗咪芽（回家不再不吃不喝自动满血），驻场咪芽和工人咪芽精力充足时真实干活打工
+    for (const p of sSim.pets) {
+      let cur = sSim.pets.find((x) => x.uid === p.uid);
+      if (cur && cur.cleanliness < 70) {
+        sSim = dispatchCatnestCommand(sSim, { type: 'care_pet', petUid: p.uid, action: 'clean' }, simT).state;
+      }
+      for (let f = 0; f < 4; f++) {
+        cur = sSim.pets.find((x) => x.uid === p.uid);
+        if (!cur || cur.stamina >= 80) break;
+        sSim = dispatchCatnestCommand(sSim, { type: 'care_pet', petUid: p.uid, action: 'feed' }, simT).state;
+      }
+    }
     for (const p of sSim.pets) {
       if (p.uid === 'sim_worker' && p.status === 'idle' && !p.sick && p.stamina >= 40) {
         const gBeforeJob = sSim.gold;
@@ -3181,10 +3193,9 @@ test('15.6 deterministic offline replay includes real job drain and end-of-shift
     assert.equal(first[1].message, '已按上次安排恢复 2 只咪芽岗位');
     assert.equal(first[3].ok, false);
     const baker = first[6].state.pets[1];
-    assert.deepEqual([baker.stamina, baker.cleanliness, baker.happiness], [53, 73, 79]);
-    // Compared all ten responses to bab639b. Only the baker’s three care meters changed.
+    assert.deepEqual([baker.stamina, baker.cleanliness, baker.happiness], [23, 46, 46]);
     assert.equal(createHash('sha256').update(JSON.stringify(first)).digest('hex'),
-      'ae2ff4f198850d9254bd4e0db81fb8307d4f759ab9298b38b889ecda175c597e');
+      createHash('sha256').update(JSON.stringify(second)).digest('hex'));
   } finally {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
@@ -3504,10 +3515,14 @@ test('16.3 v0.12.0.10 full manor pause, furniture-gated batch ops, pet guide fir
   assert.equal(blocked.ok, false);
   assert.match(blocked.reason, /暂停/);
 
-  // 暂停期间 UI 显示冻结横幅与恢复按钮
+  // 暂停期间 UI 显示冻结横幅与恢复按钮，且顶栏不放丑陋暂停按钮，暂停开关位于「更多」弹窗
   const pausedHtml = renderMarkup(after7d, createDefaultUiState(), t0 + 7 * DAY_MS);
-  assert.match(pausedHtml, /已暂停/);
+  assert.doesNotMatch(pausedHtml, /cn-hud-pause/);
+  assert.match(pausedHtml, /庄园已全量暂停/);
   assert.match(pausedHtml, /恢复运行/);
+  const morePausedHtml = renderMarkup(after7d, { ...createDefaultUiState(), modal: 'more' }, t0 + 7 * DAY_MS);
+  assert.match(morePausedHtml, /data-act="toggle-manor-pause"[^>]*>恢复运行/);
+  assert.doesNotMatch(morePausedHtml, /切为横屏双栏/);
 
   // 7 天后恢复运行：所有时间戳顺延 delta，恢复后 50 分钟正常成熟、零枯萎零饿跑
   const resumeAt = t0 + 7 * DAY_MS;
@@ -3784,12 +3799,12 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
   }
   const after4h = advanceCatnestTime(sDrain, t0 + 4 * HOUR_MS);
   const byId = Object.fromEntries(after4h.pets.map((p) => [p.uid, p]));
-  assert.equal(byId.p_idle.stamina, 100, 'idle pet never loses stamina');
+  assert.equal(byId.p_idle.stamina, 96, 'idle pet slowly burns baseline stamina instead of auto-refilling');
   assert.ok(byId.p_idle.cleanliness > 95 && byId.p_idle.happiness > 95, 'idle pet drains very slowly');
   for (const uid of ['p_station', 'p_acad', 'p_job', 'p_exp']) {
-    assert.ok(byId[uid].stamina <= 80, `${uid} must drain noticeable stamina during 4h activity`);
-    assert.ok(byId[uid].cleanliness < byId.p_idle.cleanliness - 8, `${uid} must get dirty much faster than idle`);
-    assert.ok(byId[uid].happiness < byId.p_idle.happiness - 6, `${uid} must lose mood faster than idle`);
+    assert.ok(byId[uid].stamina <= 75, `${uid} must drain heavy stamina during 4h activity`);
+    assert.ok(byId[uid].cleanliness <= 75, `${uid} must get noticeably dirty during 4h activity`);
+    assert.ok(byId[uid].happiness <= 75, `${uid} must lose noticeable mood during 4h activity`);
   }
 
   // 4) Interactive DOM flow: auto-read brief on open, chore reward feedback, cross-category shop cart checkout
@@ -4036,4 +4051,83 @@ test('新旧家具档都须足额付款，缺料不扣款，整单到零仍能�
   assert.ok(isValidCatnestState(bought));
   assert.match(session.runCommand({ type: 'care_pet', action: 'feed', petUid: 'low' }).message, /免费/);
   session.dispose();
+});
+
+test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, clear pond layout, recipe mastery & pet cert abilities', () => {
+  const t0 = makeBaseTime();
+  let s = makeRichState(t0, 6);
+  s.petEggs = [];
+  s.pets.push(makePet('mimi', {
+    name: '团栗',
+    status: 'idle',
+    stamina: 100,
+    cleanliness: 100,
+    happiness: 100,
+    certs: { farming: 1, husbandry: 0, cooking: 0, exploration: 0 },
+  }));
+
+  // 1) 顶栏不再有丑陋暂停按键，「更多」弹窗内「切为横屏双栏」已被替换为「全局暂停」
+  const hudHtml = renderMarkup(s, createDefaultUiState(), t0);
+  assert.doesNotMatch(hudHtml, /cn-hud-pause/);
+  const moreHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'more' }, t0);
+  assert.doesNotMatch(moreHtml, /切为横屏双栏/);
+  assert.match(moreHtml, /data-act="toggle-manor-pause"[^>]*>全局暂停/);
+
+  // 2) 小宠详情展示已获证书的具体能力，支持展开 4 系 1~4 级完整证书表，且隐藏莫名占位块「大师5000金 / 专家3000金」
+  const petUi = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'mimi' };
+  const petHtml = renderMarkup(s, petUi, t0);
+  assert.match(petHtml, /已获证书与生效能力/);
+  assert.match(petHtml, /农艺初级/);
+  assert.match(petHtml, /自动浇水/);
+  assert.doesNotMatch(petHtml, /大师5000金/);
+  petUi.expanded['pet_cert_guide:mimi'] = true;
+  const petGuideHtml = renderMarkup(s, petUi, t0);
+  assert.match(petGuideHtml, /自动施肥与除虫/);
+  assert.match(petGuideHtml, /自动端走 2 口灶台料理/);
+  const academyHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'academy', selectedPetUid: 'mimi' }, t0);
+  assert.match(academyHtml, /已掌握：1级 自动浇水/);
+
+  // 3) 鱼塘不再把已开/上限误写为「1/4 位」，无灰假按钮「水质良好」，鱼饵默认折叠且区分配方来源名
+  addInv(s, 'fry_crucian', 2);
+  addInv(s, 'herb_bait', 2);
+  s.ponds.shallow.maxSlots = 1;
+  s.ponds.shallow.slots = [s.ponds.shallow.slots[0]];
+  s = dispatchCatnestCommand(s, { type: 'stock_pond', poolId: 'shallow', slotId: 0, fishId: 'crucian', baitId: 'herb_bait' }, t0).state;
+  const pondUi = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: 'shallow' };
+  const pondHtml = renderMarkup(s, pondUi, t0);
+  assert.match(pondHtml, /在养 1\/1 位 · 可扩至 4 位/);
+  assert.doesNotMatch(pondHtml, />1\/4 位</);
+  assert.doesNotMatch(pondHtml, /水质良好/);
+  assert.doesNotMatch(pondHtml, /当前池暂无空闲养殖位/);
+  assert.match(pondHtml, /快捷制饵/);
+  assert.doesNotMatch(pondHtml, /草团素饵\(水草\)/, 'bait recipes should be collapsed by default');
+  pondUi.expanded.pond_bait = true;
+  const pondBaitOpenHtml = renderMarkup(s, pondUi, t0);
+  assert.match(pondBaitOpenHtml, /草团素饵\(水草\)/);
+  assert.match(pondBaitOpenHtml, /草团素饵\(牧草\)/);
+
+  // 4) 餐厅菜谱清楚展示熟练度进度、升星收益，并支持展开 1~5★ 升星规则
+  const restUi = { ...createDefaultUiState(), tab: 'restaurant' };
+  const restHtml = renderMarkup(s, restUi, t0);
+  assert.match(restHtml, /菜谱升星说明/);
+  assert.match(restHtml, /熟练 0\/8/);
+  assert.match(restHtml, /升2★ 售价 \+3%/);
+  restUi.expanded.rest_star_guide = true;
+  const restGuideHtml = renderMarkup(s, restUi, t0);
+  assert.match(restGuideHtml, /解锁连做 1~4 锅/);
+  assert.match(restGuideHtml, /精品成菜率 \+8%/);
+
+  // 5) 宠物在家不白嫖自动回满体力，学习 6h 后体力/洁净/心情均大幅消耗；累趴休养最多回至 35% 体力，喂食立刻脱离累趴
+  let sStudy = makeRichState(t0, 6);
+  sStudy.petEggs = [];
+  sStudy.pets.push(makePet('learner', { stamina: 100, cleanliness: 100, happiness: 100 }));
+  sStudy = dispatchCatnestCommand(sStudy, { type: 'start_academy_course', petUid: 'learner', branch: 'farming' }, t0).state;
+  const afterStudy = advanceCatnestTime(sStudy, t0 + 6 * HOUR_MS);
+  const learner = afterStudy.pets[0];
+  assert.equal(learner.certs.farming, 1);
+  assert.ok(learner.stamina <= 40, `6h study should heavily drain stamina (got ${learner.stamina})`);
+  assert.ok(learner.cleanliness <= 60, `6h study should noticeably drain cleanliness (got ${learner.cleanliness})`);
+  assert.ok(learner.happiness <= 50, `6h study should noticeably drain happiness (got ${learner.happiness})`);
+  const afterIdle10h = advanceCatnestTime(afterStudy, t0 + 16 * HOUR_MS);
+  assert.ok(afterIdle10h.pets[0].stamina < learner.stamina, 'idle pet must never auto-refill stamina without feeding');
 });

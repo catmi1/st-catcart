@@ -11,7 +11,7 @@ const {
 const { addXp, syncUnlocksForLevel, hatchPetEggInternal, assignPetStation, startPetJob } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
 
 function finishRecovery(pet) {
-  if (pet.status === 'recovering' && pet.stamina >= pet.maxStamina * 0.8) pet.status = 'idle';
+  if (pet.status === 'recovering' && pet.stamina >= pet.maxStamina * 0.35) pet.status = 'idle';
 }
 
 function basicCare(state, pet, action) {

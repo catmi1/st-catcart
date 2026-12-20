@@ -413,7 +413,6 @@ export function renderHud(state, uiState, alerts, nowMs) {
           <span class="cn-xp-txt cn-num">${escapeHtml(xpText)}</span>
         </div>
         <div class="cn-hud-right">
-          <button type="button" class="cn-hud-pause${isPaused ? ' is-paused' : ''}" data-act="toggle-manor-pause" aria-pressed="${isPaused ? 'true' : 'false'}">${isPaused ? '已暂停' : '暂停'}</button>
           <div class="cn-hud-gold cn-num">${fmtNum(state.gold)}<small>金</small></div>
         </div>
       </div>
@@ -430,7 +429,7 @@ export function renderHud(state, uiState, alerts, nowMs) {
         <button type="button" class="cn-hud-pill${uiState.landscape ? ' is-active' : ''}" data-act="toggle-landscape">
           ${uiState.landscape ? '竖屏' : '横屏'}
         </button>
-        <button type="button" class="cn-hud-pill${(hasBrief || todoCount > 0) ? ' has-alert' : ''}${uiState.modal === 'more' || uiState.modal === 'brief' ? ' is-active' : ''}" data-act="open-modal" data-modal="more">
+        <button type="button" class="cn-hud-pill${(hasBrief || todoCount > 0 || isPaused) ? ' has-alert' : ''}${uiState.modal === 'more' || uiState.modal === 'brief' ? ' is-active' : ''}" data-act="open-modal" data-modal="more">
           更多
         </button>
       </div>

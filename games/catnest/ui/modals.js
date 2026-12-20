@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  CROPS, ANIMALS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FURNITURE, getMasteryTier, SHARDS,
+  CROPS, ANIMALS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FURNITURE, RECIPE_MASTERY_TIERS, getMasteryTier, SHARDS,
   RECIPES, EXPEDITION_MAPS, PET_COATS, CHORES, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { formatClockTime, getAvailableInventory, isEmergencySeedEligible } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
@@ -383,7 +383,9 @@ export function renderCodexModal(state, uiState) {
     body = Object.values(RECIPES).map((r) => {
       const m = state.restaurant.recipeMastery?.[r.id] || { xp: 0, nameplateBought: false };
       const tier = getMasteryTier(m.xp);
-      return `<div data-node-key="codex-recipe:${escapeHtml(r.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(r.name)} (Lv.${r.unlockLevel} · ${r.hours}h)</span><span class="cn-kv-v cn-num">${tier.stars}星${m.nameplateBought ? ' · 铭牌√' : ''}</span></div>`;
+      const nextTier = RECIPE_MASTERY_TIERS.find((t) => t.stars === tier.stars + 1) || null;
+      const prog = nextTier ? ` (${m.xp}/${nextTier.minXp})` : ' (满星)';
+      return `<div data-node-key="codex-recipe:${escapeHtml(r.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(r.name)} (Lv.${r.unlockLevel} · ${r.hours}h)</span><span class="cn-kv-v cn-num">${tier.stars}★${prog}${m.nameplateBought ? ' · 铭牌√' : ''}</span></div>`;
     }).join('');
   } else if (cTab === 'expeditions') {
     const shards = state.expeditions.permanentDiscoveries.shards || [];
@@ -427,23 +429,24 @@ export function renderCodexModal(state, uiState) {
 export function renderMoreModal(state, uiState) {
   const todoCount = countActionableTodos(state);
   const hasBrief = Boolean(state.pendingBrief);
+  const isPaused = Boolean(state.pausedAtMs);
 
   return `
     <div data-node-key="more" class="cn-modal-backdrop" data-act="close-modal-backdrop">
       <div class="cn-modal" role="dialog" aria-label="更多功能与规则">
         <div class="cn-modal-head">
-          <span class="cn-modal-title">更多 · 简报、规则与存档</span>
+          <span class="cn-modal-title">更多 · 简报、暂停与存档</span>
           <button type="button" class="cn-modal-close" data-act="close-modal">关闭</button>
         </div>
         <div class="cn-modal-body">
           <div class="cn-card-muted">
             <div class="cn-card-head">
-              <span class="cn-card-title">庄园简报与提醒</span>
-              <span class="cn-card-sub cn-num">待关注 ${todoCount} 项</span>
+              <span class="cn-card-title">庄园简报与运行控制</span>
+              <span class="cn-card-sub cn-num">${isPaused ? '当前已全局暂停' : `待关注 ${todoCount} 项`}</span>
             </div>
             <div class="cn-actions">
               <button type="button" class="cn-btn cn-btn-sm${hasBrief ? ' cn-btn-primary' : ''}" data-act="open-modal" data-modal="brief">${hasBrief ? '查看未读简报' : '查看待处理位置'}</button>
-              <button type="button" class="cn-btn cn-btn-sm" data-act="toggle-landscape">${uiState.landscape ? '切为竖屏单栏' : '切为横屏双栏'}</button>
+              <button type="button" class="cn-btn cn-btn-sm${isPaused ? ' cn-btn-warn' : ''}" data-act="toggle-manor-pause" aria-pressed="${isPaused ? 'true' : 'false'}">${isPaused ? '恢复运行' : '全局暂停'}</button>
             </div>
           </div>
 
@@ -453,8 +456,8 @@ export function renderMoreModal(state, uiState) {
               1. <b>菜园</b>：缺水停长但不直接枯死；成熟后经同批时长未收才枯萎；农艺大师驻场解锁自动续种。<br>
               2. <b>牧渔</b>：牧场养活体，诱虫箱与自动饲料槽在【设施】独立管理；断粮超 24h 才会离开。<br>
               3. <b>鱼塘</b>：水质恶化停长，超 48h 或成熟超同批时长报废；鱼王收获时随机判定。<br>
-              4. <b>餐厅</b>：完全静默自动售卖；出锅后经同烹制时长未端会糊锅。<br>
-              5. <b>小宠</b>：开局送 1 颗蛋自动孵化；<b>学院上学不限阶段</b>，可逐级考 1~4 级证；把持证咪芽派去<b>驻场</b>可自动干活；满 24h 进卷尾期可<b>打工</b>赚金币与<b>单宠探险</b>（幼芽期需跟大宠结伴），第 3 次探险必保底当前地图珍稀种苗，100% 探索必得隐藏花色蛋；后期闲置宠可<b>暂存休眠</b>冻结消耗。
+              4. <b>餐厅</b>：完全静默自动售卖；出锅后经同烹制时长未端会糊锅。<b>菜谱越做越熟练可升至 5★</b>：2★售价+3%，3★解锁连做多锅，4★精品率+8%，5★售价+8%且可藏金铭牌。<br>
+              5. <b>小宠</b>：开局送 1 颗蛋自动孵化；<b>学院考证不限阶段</b>，考得的 1~4 级能力可在小宠详情随时查看；在家闲着三值掉得慢，<b>驻场、学习、打工、探险都会大幅消耗体力、洁净与心情</b>，记得及时喂洗逗乐；满 24h 进卷尾期可打工与独自探险；后期闲置宠可<b>暂存休眠</b>冻结消耗。
             </div>
           </div>
 
