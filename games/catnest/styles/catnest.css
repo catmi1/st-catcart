@@ -604,12 +604,12 @@
 }
 
 .spa-cn-host .cn-shop-tabs {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
 }
 
 .spa-cn-host .cn-shop-tabs .cn-subtab {
-  padding: 0 2px;
-  font-size: 11.5px;
+  padding: 0 1px;
+  font-size: 11px;
 }
 
 .spa-cn-host .cn-subtabs::-webkit-scrollbar,
@@ -2362,10 +2362,6 @@
 }
 
 @container cn-host (max-width: 420px) {
-  .spa-cn-host .cn-shop-tabs {
-    grid-auto-flow: row;
-  }
-
   .spa-cn-host .cn-subtab,
   .spa-cn-host .cn-btn-sm,
   .spa-cn-host .cn-chip,

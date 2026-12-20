@@ -102,6 +102,11 @@ try {
     assert.deepEqual(errors, []);
   };
   await tab('shop');
+  assert.ok(await page.evaluate(() => {
+    const tabs = [...host.querySelectorAll('.cn-shop-tabs .cn-subtab')];
+    const t0 = tabs[0]?.getBoundingClientRect().top;
+    return tabs.length === 8 && tabs.every((el) => Math.abs(el.getBoundingClientRect().top - t0) <= 1 && el.scrollWidth <= el.clientWidth + 1);
+  }), 'shop 8 category tabs stay on one single row');
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => { document.body.dataset.theme = theme; }, theme);
     for (const cat of ['seed', 'animal', 'fry', 'feed', 'pet', 'tool', 'expand', 'furniture']) {
