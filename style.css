@@ -2713,7 +2713,7 @@
 
 .spa-rec-sub-tr {
   display: grid;
-  grid-template-columns: 60px repeat(3, minmax(0, 1fr));
+  grid-template-columns: 64px repeat(3, minmax(0, 1fr));
   align-items: center;
   padding: 5px 8px;
   font-size: 10.5px;
@@ -3363,11 +3363,11 @@
 }
 
 .spa-rec-player-g-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 64px repeat(3, minmax(0, 1fr));
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 2px;
+  gap: 4px;
+  padding: 7px 9px;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   list-style: none;
@@ -3382,32 +3382,29 @@
   user-select: none;
 }
 
-.spa-rec-pg-left {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
 .spa-rec-pg-name {
+  text-align: left;
   font-weight: 700;
   color: var(--spa-text);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .spa-rec-pg-time {
-  font-size: 10px;
+  text-align: center;
+  font-size: 10.5px;
   white-space: nowrap;
-  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .spa-rec-pg-right {
+  grid-column: 3 / 5;
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   gap: 5px;
-  flex: 0 0 auto;
   min-width: 0;
 }
 
