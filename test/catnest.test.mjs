@@ -2,6 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+import { createCatnestStore } from '../games/catnest/store.js';
+import { patchHtml } from '../shell/dom-patch.js';
 
 import * as DATA from '../games/catnest/data.js';
 import * as EXPEDITION from '../games/catnest/expedition.js';
@@ -28,6 +33,10 @@ import { createDefaultUiState, renderMarkup } from '../games/catnest/ui.js';
 import { createScheduler } from '../shell/scheduler.js';
 import { createStorageManager, STORAGE_KEY } from '../shell/storage.js';
 import { createLiteDom } from './dom-lite.mjs';
+
+const rootDir = fileURLToPath(new URL('../', import.meta.url));
+const catnestDir = path.join(rootDir, 'games/catnest');
+const catnestFiles = fs.readdirSync(catnestDir, { recursive: true }).filter((file) => file.endsWith('.js'));
 
 const HOUR_MS = 3600_000;
 const DAY_MS = 86400_000;
@@ -282,9 +291,8 @@ test('1.3 zero waste items, zero forbidden Mole terms, and zero buy->instant-cra
 
   // 无摩尔庄园专有名词或 NPC 对白
   const forbidden = /摩尔庄园|尼克|洛克|丝尔特|花婶|梅森|尤尤|菩提|琦琦|艾米|杰西|瑞琪|么么|RK|对话|NPC|食客说/;
-  const srcFiles = ['data.js', 'expedition.js', 'engine.js', 'ui.js', 'index.js'];
-  for (const file of srcFiles) {
-    const raw = fs.readFileSync(path.join(process.cwd(), 'games/catnest', file), 'utf8');
+  for (const file of catnestFiles) {
+    const raw = fs.readFileSync(path.join(catnestDir, file), 'utf8');
     // 排除注释头中“零 NPC 对话”字样后再扫描字符串内容
     const withoutComments = raw.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     assert.equal(forbidden.test(withoutComments), false, `forbidden term found in ${file}`);
@@ -2960,4 +2968,233 @@ test('14.1 UI redesign: 5-step onboarding guide, empty ranch direct-buy, collaps
   assert.match(css, /@media \(max-height: 460px\)/);
   assert.match(css, /@media \(orientation: portrait\) and \(max-width: 480px\)/);
   assert.equal(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(css), false, 'catnest.css must have 0 hardcoded colors');
+});
+
+test('15.1 vendor files match the MIT inventory and load as standalone ES modules', async () => {
+  const dir = path.join(rootDir, 'vendor');
+  const licenses = fs.readFileSync(path.join(dir, 'THIRD_PARTY_LICENSES.md'), 'utf8');
+  const expected = {
+    'immer.mjs': 'produce',
+    'mitt.mjs': 'default',
+    'morphdom.mjs': 'default',
+    'valibot.mjs': 'is',
+    'zustand-middleware.mjs': 'subscribeWithSelector',
+    'zustand-vanilla.mjs': 'createStore',
+  };
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.mjs')).sort(), Object.keys(expected));
+  for (const [name, entry] of Object.entries(expected)) {
+    const bytes = fs.readFileSync(path.join(dir, name));
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const row = licenses.split('\n').find((line) => line.startsWith('- `' + name + '`'));
+    assert.ok(row?.endsWith('`' + digest + '`'), name);
+    assert.doesNotMatch(bytes.toString(), /\bimport\b(?!\s*\.)|\brequire\s*\(|\bprocess\s*\.\s*env\b|\bexport\s*(?:\*|\{[^}]*\})\s*from\b/, name);
+    const mod = await import(new URL(`../vendor/${name}?standalone`, import.meta.url));
+    assert.equal(typeof mod[entry], 'function', name);
+  }
+});
+
+test('15.2 every Catnest module passes its URL query down an acyclic graph', async () => {
+  const graph = new Map();
+  for (const file of [...catnestFiles.map((f) => path.join(catnestDir, f)), path.join(rootDir, 'shell/dom-patch.js')]) {
+    const source = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(source, /\bimport\s*(?=['"{*\x60\w])|\bexport\s*(?:\*|\{[^}]*\})\s*from\b/, file);
+    const edges = [];
+    const imports = source.match(/\bimport\s*\(/g) || [];
+    if (imports.length) {
+      const query = source.match(/const (\w+) = new URL\(import\.meta\.url\)\.search;/)?.[1];
+      assert.ok(query, file);
+      const urls = /\bimport\(new URL\(`(\.{1,2}\/[^$`]+)\$\{(\w+)\}`, import\.meta\.url\)\.href\)/g;
+      for (const [, relative, suffix] of source.matchAll(urls)) {
+        assert.equal(suffix, query, file);
+        const target = path.resolve(path.dirname(file), relative);
+        assert.ok(fs.existsSync(target), target);
+        edges.push(target);
+      }
+    }
+    assert.equal(edges.length, imports.length, file);
+    graph.set(file, edges);
+  }
+  const seen = new Set();
+  function visit(file, chain) {
+    assert.ok(!chain.includes(file), [...chain, file].join(' -> '));
+    if (seen.has(file)) return;
+    for (const child of graph.get(file) || []) visit(child, [...chain, file]);
+    seen.add(file);
+  }
+  visit(path.join(catnestDir, 'index.js'), []);
+  for (const file of graph.keys()) assert.ok(seen.has(file), 'unreachable module ' + file);
+  let previous = catnestGame;
+  for (const query of ['?wave=1&build=first', '?wave=1&build=second']) {
+    const { catnestGame: game } = await import(new URL('../games/catnest/index.js' + query, import.meta.url));
+    assert.notEqual(game.validateState, previous.validateState);
+    assert.equal(new URL(game.engineModuleUrl).search, query);
+    const engine = await import(game.engineModuleUrl);
+    assert.equal(game.validateState, engine.isValidCatnestState);
+    assert.equal(engine.DATA, await import(new URL('../games/catnest/data.js' + query, import.meta.url)));
+    previous = game;
+  }
+});
+
+test('15.3 selectors observe nested Immer updates once, per-instance notification buses dispose independently', () => {
+  const gameState = makeRichState();
+  const a = createCatnestStore({ gameState });
+  const b = createCatnestStore({ gameState });
+  let updates = 0;
+  const previous = a.store.getState().uiState;
+  const unsubscribe = a.store.subscribe((s) => s.uiState.expanded, (current, old) => {
+    assert.equal(old, previous.expanded);
+    assert.notEqual(current, old);
+    updates++;
+  });
+  const messages = [];
+  a.bus.on('toast', (event) => messages.push(event));
+  b.bus.on('toast', () => assert.fail('cross-instance notification'));
+  a.updateUi((ui) => { ui.expanded.chicken = true; });
+  a.updateUi((ui) => { ui.expanded.chicken = true; });
+  a.updateUi((ui) => { ui.tab = 'pets'; });
+  assert.equal(updates, 1);
+  assert.equal(previous.expanded.chicken, undefined);
+  assert.equal(b.store.getState().uiState.expanded.chicken, undefined);
+  assert.equal(a.store.getState().gameState, gameState);
+  unsubscribe();
+  a.updateUi((ui) => { ui.expanded.chicken = false; });
+  a.bus.emit('toast', 'ok');
+  a.dispose();
+  assert.equal(a.bus.all.size, 0);
+  assert.equal(b.bus.all.size, 1);
+  a.bus.emit('toast', 'disposed');
+  assert.deepEqual(messages, ['ok']);
+  b.dispose();
+});
+
+test('15.4 failed commands settle the clock without writing, success persists once, readonly never writes', () => {
+  const start = makeBaseTime();
+  const gameState = makeRichState(start);
+  gameState.extensionField = { preserved: true };
+  const original = structuredClone(gameState);
+  assert.equal(isValidCatnestState(gameState), true);
+  assert.deepEqual(gameState, original);
+  const writes = [];
+  const ctx = { storage: { setGameData: (...args) => writes.push(args) } };
+  const session = createCatnestStore({ gameState, ctx, now: () => start + HOUR_MS });
+  const failed = session.runCommand({ type: 'water_plot', plotId: -1 });
+  assert.equal(failed.ok, false);
+  assert.equal(failed.state.lastSettledAt, start + HOUR_MS);
+  assert.equal(session.store.getState().gameState, failed.state);
+  assert.equal(writes.length, 0);
+  const success = session.runCommand({ type: 'buy_animal', speciesId: 'chicken' }, { immediate: true });
+  assert.equal(success.ok, true);
+  assert.deepEqual(success.state.extensionField, original.extensionField);
+  assert.deepEqual(writes, [['catnest', success.state, { immediate: true }]]);
+  session.store.setState({ readOnlyProtected: true });
+  assert.equal(session.runCommand({ type: 'buy_animal', speciesId: 'chicken' }).ok, false);
+  session.persist(true);
+  session.dispose();
+  assert.equal(writes.length, 1);
+});
+
+test('15.5 dom-lite fallback, skipPersist and stale callbacks cannot write over a newer tab', () => {
+  const env = createLiteDom();
+  const scheduler = createManualScheduler();
+  try {
+    assert.equal(patchHtml(env.container, '<p>a</p><p>b</p>').mode, 'innerHTML');
+    assert.equal(env.container.children.length, 2);
+    let saved = makeRichState(Date.now());
+    const inst = catnestGame.mount({
+      container: env.container, scheduler,
+      storage: { getGameData: () => saved, setGameData: (_id, data) => { saved = data; } },
+    });
+    assert.equal(inst.__test.getPatchMode(), 'innerHTML');
+    const newer = makeRichState(Date.now() + HOUR_MS);
+    saved = newer;
+    inst.unmount({ skipPersist: true });
+    inst.flush();
+    inst.onResume();
+    scheduler.advanceBy(30000);
+    assert.equal(saved, newer);
+    assert.equal(env.container.children.length, 0);
+    assert.equal(inst.__test.listenerCount(), 0);
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
+});
+
+function replay(engine) {
+  const nowMs = Date.UTC(2026, 5, 15, 12);
+  let state = engine.createInitialCatnestState({ seed: 20260615, nowMs });
+  state.pets.push(
+    makePet('farmer', { lastAssignment: { type: 'station', area: 'farm' } }),
+    makePet('baker', { lastAssignment: { type: 'job', jobId: 'bakery_helper', hours: 6 } }),
+  );
+  const trace = [];
+  for (const [hours, command] of [
+    [0, { type: 'buy_animal', speciesId: 'chicken' }],
+    [0, { type: 'restore_last_assignments' }],
+    [0, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1 }],
+    [0.25, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1 }],
+    [1, { type: 'hatch_egg', eggUid: 'egg_init' }],
+    [2, { type: 'harvest_all_plots' }],
+    [6, { type: 'collect_all_animals' }],
+    [26, { type: 'apply_safe_brief' }],
+    [26, { type: 'start_processing', recipeId: 'flour', qty: 1 }],
+    [72, { type: 'collect_all_animals' }],
+  ]) {
+    const result = engine.dispatchCatnestCommand(state, command, nowMs + hours * HOUR_MS);
+    state = result.state;
+    trace.push(result);
+  }
+  return trace;
+}
+
+test('15.6 deterministic offline replay matches the complete pre-refactor trace (c847bf8)', async () => {
+  const previous = process.env.TZ;
+  try {
+    process.env.TZ = 'UTC';
+    const first = replay(await import('../games/catnest/engine.js?replay=first'));
+    const second = replay(await import('../games/catnest/engine.js?replay=second'));
+    assert.deepEqual(first, second);
+    assert.equal(first[1].message, '已按上次安排恢复 2 只咪芽岗位');
+    assert.equal(first[3].ok, false);
+    // SHA-256 of all ten original command responses, including every intermediate save.
+    assert.equal(createHash('sha256').update(JSON.stringify(first)).digest('hex'),
+      '156e1d90d3d3bd4146b2f758fc6b2783594475376088422938c309c16606e02d');
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+});
+
+test('15.7 entity keys stay unique and filtering pets cannot transfer a rename draft', () => {
+  const env = createLiteDom();
+  const scheduler = createManualScheduler();
+  const state = makeRichState(Date.now());
+  state.pets.push(makePet('happy'), makePet('hungry', { happiness: 30 }));
+  const inst = catnestGame.mount({
+    container: env.container, scheduler,
+    storage: { getGameData: () => state, setGameData: () => {} },
+  });
+  try {
+    const { click, input, getHtml, getState } = inst.__test;
+    for (const tab of ['farm', 'ranch', 'process', 'restaurant', 'warehouse', 'shop', 'pets']) {
+      click('switch-tab', { tab });
+      const html = getHtml();
+      const keys = [...html.matchAll(/data-(node|field)-key="([^"]+)"/g)].map((m) => m[1] + ':' + m[2]);
+      assert.deepEqual(keys, [...new Set(keys)], tab);
+      for (const [field] of html.matchAll(/<input\b[^>]*>/g)) assert.match(field, /data-field-key="[^"]+"/);
+    }
+    assert.match(getHtml(), /data-node-key="pet:happy"/);
+    input('pet-rename', '草稿', { uid: 'happy' });
+    click('set-pet-filter', { filter: 'care' });
+    assert.match(getHtml(), /data-field-key="pet-rename:hungry"/);
+    assert.doesNotMatch(getHtml(), /草稿/);
+    click('rename-pet', { uid: 'hungry' });
+    assert.equal(getState().pets[1].name, '咪芽-hungry');
+    click('set-pet-filter', { filter: 'all' });
+    assert.match(getHtml(), /value="草稿"/);
+  } finally {
+    inst.unmount({ skipPersist: true });
+    scheduler.cancelAll();
+    env.restore();
+  }
 });

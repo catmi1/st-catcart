@@ -1,0 +1,469 @@
+const query = new URL(import.meta.url).search;
+const {
+  CROPS, ANIMALS, ANIMAL_PERSONALITIES, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
+  ANIMAL_DIET_ITEMS, POND_POOLS, AQUATICS, BAITS, ITEMS,
+} = await import(new URL(`../../data.js${query}`, import.meta.url).href);
+const {
+  HOUR_MS, DAY_MS, nextSeeded, getDayKey, makeUid, addInventory, getAvailableInventory,
+  consumeInventory, refundConsumedLog, getManorFurnitureEffects, getMapPermBonuses,
+} = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
+const { clampGoldInput } = await import(new URL(`../validate.js${query}`, import.meta.url).href);
+const { getAnimalFeedHours, getStationedRanchPets, tryFeedAnimalAtTime } = await import(new URL(`../animal-care.js${query}`, import.meta.url).href);
+const {
+  addXp, resetPlotToEmpty, harvestPlotInternal, plantPlotInternal, harvestPondSlotInternal,
+} = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
+
+export const farmCommands = {
+  // 菜园
+  plant_crop({ state, command, t, fail, succeed }) {
+    const plot = state.plots.find((p) => p.id === command.plotId);
+    if (!plot) return fail('地块不存在');
+    const res = plantPlotInternal(
+      state,
+      plot,
+      command.cropId,
+      Number(command.batchHours) || 0,
+      command.fertilizerId || null,
+      Boolean(command.antiBug),
+      Boolean(command.autoRepeat),
+      t
+    );
+    if (!res.ok) return fail(res.reason);
+    return succeed(`已播下${CROPS[command.cropId].name}`);
+  },
+
+  water_plot({ state, command, t, fail, succeed }) {
+    const plot = state.plots.find((p) => p.id === command.plotId);
+    if (!plot || plot.status !== 'growing') return fail('无需浇水');
+    plot.waterLevel = 1;
+    plot.nextWaterDryAt = t + Math.max(4, plot.batchHours * 0.5) * HOUR_MS;
+    return succeed('已浇水');
+  },
+
+  water_all_plots({ state, command, t, fail, succeed }) {
+    let count = 0;
+    for (const plot of state.plots) {
+      if (plot.status === 'growing' && plot.waterLevel <= 0) {
+        plot.waterLevel = 1;
+        plot.nextWaterDryAt = t + Math.max(4, plot.batchHours * 0.5) * HOUR_MS;
+        count += 1;
+      }
+    }
+    return succeed(`已浇水 ${count} 块地`);
+  },
+
+  debug_plot({ state, command, t, fail, succeed }) {
+    const plot = state.plots.find((p) => p.id === command.plotId);
+    if (!plot || !plot.hasBug) return fail('当前无虫害');
+    plot.hasBug = false;
+    plot.bugAt = 0;
+    addInventory(state, 'live_bug', 1, 'normal');
+    return succeed('已除虫并获得活虫 ×1');
+  },
+
+  debug_all_plots({ state, command, t, fail, succeed }) {
+    let bugs = 0;
+    for (const plot of state.plots) {
+      if (plot.hasBug) {
+        plot.hasBug = false;
+        plot.bugAt = 0;
+        bugs += 1;
+      }
+    }
+    if (bugs > 0) addInventory(state, 'live_bug', bugs, 'normal');
+    return succeed(`除虫获得活虫 ×${bugs}`);
+  },
+
+  harvest_plot({ state, command, t, fail, succeed }) {
+    const plot = state.plots.find((p) => p.id === command.plotId);
+    if (!plot || plot.status !== 'mature') return fail('尚未成熟');
+    const res = harvestPlotInternal(state, plot, t);
+    if (command.replant && res) {
+      plantPlotInternal(state, plot, res.cropId, res.prevBatchHours, null, false, res.prevAutoRepeat, t);
+    }
+    return succeed(`收获 ${res.cropName} ×${res.qty}`);
+  },
+
+  harvest_all_plots({ state, command, t, fail, succeed }) {
+    let count = 0;
+    for (const plot of state.plots) {
+      if (plot.status === 'mature') {
+        const res = harvestPlotInternal(state, plot, t);
+        if (res) {
+          count += 1;
+          if (command.replant) {
+            plantPlotInternal(state, plot, res.cropId, res.prevBatchHours, null, false, res.prevAutoRepeat, t);
+          }
+        }
+      }
+    }
+    return succeed(`已收获 ${count} 块地`);
+  },
+
+  clear_withered_plot({ state, command, t, fail, succeed }) {
+    const plot = state.plots.find((p) => p.id === command.plotId);
+    if (!plot || plot.status !== 'withered') return fail('地块未枯萎');
+    resetPlotToEmpty(plot, false);
+    addInventory(state, 'basic_compost', 1, 'normal');
+    return succeed('已清理枯萎作物，回收基础堆肥 ×1');
+  },
+
+  set_plot_auto_repeat({ state, command, t, fail, succeed }) {
+    const plot = state.plots.find((p) => p.id === command.plotId);
+    if (!plot) return fail('地块不存在');
+    plot.autoRepeat = Boolean(command.autoRepeat);
+    return succeed('已更新续种设置');
+  },
+
+  // 牧场 & 诱虫箱
+  buy_animal({ state, command, t, fail, succeed }) {
+    const sp = ANIMALS[command.speciesId];
+    if (!sp) return fail('未知动物');
+    if (sp.unlockLevel > state.level) return fail(`需要庄园 Lv.${sp.unlockLevel}`);
+    if (state.animals.length >= state.ranchCapacity) return fail('牧场栏位已满');
+    if (state.gold < sp.buyPrice) return fail('金币不足');
+
+    state.gold -= sp.buyPrice;
+    const rng = nextSeeded(state);
+    const personality = rng.pick(Object.keys(ANIMAL_PERSONALITIES));
+    const isFirstOfSpecies = !state.unlockedSpecies.includes(sp.id);
+    if (isFirstOfSpecies) state.unlockedSpecies.push(sp.id);
+
+    // 新购买送 24h 口粮，首次购入新物种送 48h 对应口粮（不设万能饲料）
+    const giftHours = isFirstOfSpecies ? 48 : 24;
+    const dietDefaultItem = ANIMAL_DIET_ITEMS[sp.diet][0].itemId;
+    const giftFeedQty = Math.ceil(giftHours / (ANIMAL_DIET_ITEMS[sp.diet][0].hours || 6));
+    if (isFirstOfSpecies) {
+      addInventory(state, dietDefaultItem, giftFeedQty, 'normal');
+    }
+
+    // 首禽免费赠送诱虫箱
+    if (sp.category === 'poultry' && !state.insectBox.unlocked) {
+      state.insectBox.unlocked = true;
+      state.insectBox.level = 1;
+      state.insectBox.lastProducedAt = t;
+    }
+
+    const animal = {
+      uid: makeUid(state, 'ani'),
+      speciesId: sp.id,
+      name: (command.name && String(command.name).trim()) || `${sp.name}#${state.animals.length + 1}`,
+      personality,
+      bornAt: t,
+      stage: 'juvenile',
+      fedUntilMs: t + 24 * HOUR_MS,
+      hungrySinceMs: null,
+      cleanliness: 100,
+      lastFeedFineBonus: 0,
+      pendingProducts: { normal: 0, fine: 0, prime: 0 },
+      nextProduceAt: t + Math.max(sp.lifeDays[0] * DAY_MS, sp.cycleHours * HOUR_MS),
+      sick: false,
+      totalProduced: 0,
+    };
+    state.animals.push(animal);
+    return succeed(`购入 ${animal.name}${isFirstOfSpecies ? `（获赠 48h ${ITEMS[dietDefaultItem].name}）` : ''}`);
+  },
+
+  feed_animal({ state, command, t, fail, succeed }) {
+    const a = state.animals.find((x) => x.uid === command.animalUid);
+    if (!a) return fail('动物不存在');
+    const sp = ANIMALS[a.speciesId];
+    const opts = ANIMAL_DIET_ITEMS[sp.diet] || [];
+    const feedId = command.feedItemId || opts.find((o) => getAvailableInventory(state, o.itemId) > 0)?.itemId;
+    if (!feedId) return fail('仓库暂无对应口粮');
+    const info = getAnimalFeedHours(a, feedId);
+    if (!info) return fail('该物种不吃此饲料');
+    const troughHours = FEED_TROUGH_LEVELS[(state.feedTroughLevel || 1) - 1]?.hours || 48;
+    if (a.fedUntilMs >= t + troughHours * HOUR_MS) return fail('饲料槽已装满');
+    if (!consumeInventory(state, feedId, 1, 'normal', false).ok) return fail('口粮不足或受保护');
+    const pers = ANIMAL_PERSONALITIES[a.personality] || {};
+    const ranchPets = getStationedRanchPets(state);
+    const hasFeedSaver = ranchPets.some((p) => (p.talents || []).includes('feed_saver'));
+    const hasHusbandry1 = ranchPets.some((p) => (p.certs?.husbandry || 0) >= 1);
+    const saveFactor = (hasFeedSaver ? 1 / 0.92 : 1.0) * (hasHusbandry1 ? 1.10 : 1.0);
+    const effHours = (info.hours / (pers.feedFactor || 1.0)) * saveFactor;
+    const wasHungry = a.fedUntilMs <= t || a.hungrySinceMs !== null;
+    a.fedUntilMs = Math.min(t + troughHours * HOUR_MS, Math.max(t, a.fedUntilMs) + effHours * HOUR_MS);
+    a.hungrySinceMs = null;
+    a.lastFeedFineBonus = info.fineBonus;
+    if (wasHungry && a.nextProduceAt <= t) {
+      const rem = (a.produceRemainingMs != null && a.produceRemainingMs > 0)
+        ? a.produceRemainingMs
+        : sp.cycleHours * HOUR_MS;
+      a.nextProduceAt = t + rem;
+    }
+    a.produceRemainingMs = null;
+    return succeed(`已喂食 ${a.name}`);
+  },
+
+  feed_all_animals({ state, command, t, fail, succeed }) {
+    let fedCount = 0;
+    for (const a of state.animals) {
+      if (tryFeedAnimalAtTime(state, a, t, null)) fedCount += 1;
+    }
+    return succeed(`已为 ${fedCount} 只动物补充口粮`);
+  },
+
+  clean_animal({ state, command, t, fail, succeed }) {
+    const a = state.animals.find((x) => x.uid === command.animalUid);
+    if (!a) return fail('动物不存在');
+    a.cleanliness = 100;
+    a.dirtyCheckAt = 0;
+    return succeed(`已清洁 ${a.name}`);
+  },
+
+  clean_all_animals({ state, command, t, fail, succeed }) {
+    for (const a of state.animals) {
+      a.cleanliness = 100;
+      a.dirtyCheckAt = 0;
+    }
+    return succeed('已全部清洁');
+  },
+
+  heal_animal({ state, command, t, fail, succeed }) {
+    const a = state.animals.find((x) => x.uid === command.animalUid);
+    if (!a || !a.sick) return fail('动物当前健康');
+    if (getAvailableInventory(state, 'pet_medicine') < 1) return fail('缺少宠物药剂');
+    const effects = getManorFurnitureEffects(state, t);
+    const savedMed = effects.healSpeedBonus > 0 && nextSeeded(state).chance(effects.healSpeedBonus);
+    if (!savedMed && !consumeInventory(state, 'pet_medicine', 1, 'normal', false).ok) return fail('缺少宠物药剂');
+    a.sick = false;
+    a.sickSinceMs = 0;
+    a.sickRecoverAt = 0;
+    a.dirtyCheckAt = 0;
+    return succeed(`已治愈 ${a.name}${savedMed ? '（小药柜节省了 1 份药剂）' : ''}`);
+  },
+
+  collect_animal({ state, command, t, fail, succeed }) {
+    const a = state.animals.find((x) => x.uid === command.animalUid);
+    if (!a) return fail('动物不存在');
+    const sp = ANIMALS[a.speciesId];
+    let got = 0;
+    for (const q of ['normal', 'fine', 'prime']) {
+      const n = a.pendingProducts[q] || 0;
+      if (n > 0) {
+        addInventory(state, sp.productId, n, q);
+        a.pendingProducts[q] = 0;
+        got += n;
+      }
+    }
+    if (got === 0) return fail('暂无可收产物');
+    return succeed(`收取 ${ITEMS[sp.productId].name} ×${got}`);
+  },
+
+  collect_all_animals({ state, command, t, fail, succeed }) {
+    let total = 0;
+    for (const a of state.animals) {
+      const sp = ANIMALS[a.speciesId];
+      for (const q of ['normal', 'fine', 'prime']) {
+        const n = a.pendingProducts[q] || 0;
+        if (n > 0) {
+          addInventory(state, sp.productId, n, q);
+          a.pendingProducts[q] = 0;
+          total += n;
+        }
+      }
+    }
+    return succeed(`共收取牧场产物 ×${total}`);
+  },
+
+  retire_animal({ state, command, t, fail, succeed }) {
+    const idx = state.animals.findIndex((x) => x.uid === command.animalUid);
+    if (idx < 0) return fail('动物不存在');
+    const a = state.animals[idx];
+    state.animals.splice(idx, 1);
+    addXp(state, 10);
+    return succeed(`已将 ${a.name} 送往镇上牧场安置`);
+  },
+
+  set_animal_feed_rule({ state, command, t, fail, succeed }) {
+    if (!ANIMALS[command.speciesId]) return fail('未知物种');
+    const todayKey = getDayKey(t);
+    const prevRule = state.animalFeedRules[command.speciesId];
+    const prevSpent = prevRule?.dailySpentDay === todayKey ? (prevRule.dailySpent || 0) : 0;
+    const rawMax = command.rule?.maxDailySpend;
+    const rawMin = command.rule?.minReserveGold;
+    const maxDailySpend = rawMax === '' || rawMax == null ? 200 : clampGoldInput(rawMax, 200);
+    const minReserveGold = rawMin === '' || rawMin == null ? 100 : clampGoldInput(rawMin, 100);
+    state.animalFeedRules[command.speciesId] = {
+      preferInventory: Boolean(command.rule?.preferInventory ?? true),
+      allowSubstitute: Boolean(command.rule?.allowSubstitute ?? true),
+      autoBuy: Boolean(command.rule?.autoBuy ?? false),
+      maxDailySpend,
+      minReserveGold,
+      dailySpent: prevSpent,
+      dailySpentDay: todayKey,
+    };
+    return succeed('已保存自动补粮规则');
+  },
+
+  collect_insect_box({ state, command, t, fail, succeed }) {
+    if (!state.insectBox.unlocked) return fail('尚未解锁诱虫箱');
+    const n = state.insectBox.count || 0;
+    if (n <= 0) return fail('诱虫箱暂无活虫');
+    addInventory(state, 'live_bug', n, 'normal');
+    state.insectBox.count = 0;
+    return succeed(`收取活虫 ×${n}`);
+  },
+
+  upgrade_insect_box({ state, command, t, fail, succeed }) {
+    if (!state.insectBox.unlocked) return fail('尚未解锁诱虫箱');
+    const nextLv = (state.insectBox.level || 1) + 1;
+    const cfg = INSECT_BOX_LEVELS[nextLv - 1];
+    if (!cfg) return fail('诱虫箱已满级');
+    if (state.gold < cfg.upgradeCost) return fail('金币不足');
+    state.gold -= cfg.upgradeCost;
+    state.insectBox.level = nextLv;
+    return succeed(`已升级为 ${cfg.name}`);
+  },
+
+  upgrade_feed_trough({ state, command, t, fail, succeed }) {
+    const nextLv = (state.feedTroughLevel || 1) + 1;
+    const cfg = FEED_TROUGH_LEVELS[nextLv - 1];
+    if (!cfg) return fail('饲料槽已满级');
+    if (state.gold < cfg.upgradeCost) return fail('金币不足');
+    state.gold -= cfg.upgradeCost;
+    state.feedTroughLevel = nextLv;
+    return succeed(`已升级为 ${cfg.name}（${cfg.hours}h）`);
+  },
+
+  // 鱼塘
+  unlock_pond_pool({ state, command, t, fail, succeed }) {
+    const poolDef = POND_POOLS[command.poolId];
+    const pool = state.ponds[command.poolId];
+    if (!poolDef || !pool) return fail('未知鱼塘');
+    if (pool.unlocked) return fail('已解锁');
+    if (state.level < poolDef.unlockLevel) return fail(`需要庄园 Lv.${poolDef.unlockLevel}`);
+    if (state.gold < poolDef.unlockCost) return fail('金币不足');
+    state.gold -= poolDef.unlockCost;
+    pool.unlocked = true;
+    return succeed(`已开放 ${poolDef.name}`);
+  },
+
+  expand_pond_slot({ state, command, t, fail, succeed }) {
+    const poolDef = POND_POOLS[command.poolId];
+    const pool = state.ponds[command.poolId];
+    if (!poolDef || !pool || !pool.unlocked) return fail('请先解锁该鱼塘');
+    if (pool.maxSlots >= poolDef.maxSlots) return fail('养殖位已满');
+    const cost = poolDef.slotCosts[pool.maxSlots];
+    if (state.gold < cost) return fail('金币不足');
+    state.gold -= cost;
+    const newId = pool.slots.length;
+    pool.maxSlots += 1;
+    pool.slots.push({ id: newId, status: 'empty', fishId: null, baitId: null, batchHours: 0, startedAt: 0, grownMs: 0, readyAt: 0, spoilAt: 0, waterQuality: 100, dirtySinceMs: null, nextDirtyAt: 0, eventTriggered: null, autoRepeat: false });
+    return succeed(`${poolDef.name} 扩建至 ${pool.maxSlots} 位`);
+  },
+
+  stock_pond({ state, command, t, fail, succeed }) {
+    const pool = state.ponds[command.poolId];
+    if (!pool || !pool.unlocked) return fail('鱼塘未开放');
+    const slot = pool.slots.find((s) => s.id === command.slotId);
+    if (!slot || slot.status !== 'empty') return fail('养殖位非空闲');
+    const aq = AQUATICS[command.fishId];
+    if (!aq || aq.pool !== command.poolId) return fail('池型不匹配');
+    if (aq.unlockLevel > state.level) return fail(`需要庄园 Lv.${aq.unlockLevel}`);
+    const baitId = command.baitId;
+    if (!aq.acceptBaits.includes(baitId)) return fail('鱼饵食性不匹配');
+
+    const fryId = `fry_${aq.id}`;
+    const baitNeed = Math.max(1, Math.round(aq.hours / 6));
+    if (getAvailableInventory(state, fryId) < 1) return fail(`${aq.name}苗不足或受保护`);
+    if (getAvailableInventory(state, baitId) < baitNeed) return fail(`${BAITS[baitId].name}不足（需 ${baitNeed} 份）`);
+
+    const fryRes = consumeInventory(state, fryId, 1, 'normal', false);
+    const baitRes = fryRes.ok ? consumeInventory(state, baitId, baitNeed, 'normal', false) : { ok: false };
+    if (!fryRes.ok || !baitRes.ok) {
+      if (fryRes.ok) refundConsumedLog(state, [{ id: fryId, consumed: fryRes.consumed }]);
+      if (baitRes.ok) refundConsumedLog(state, [{ id: baitId, consumed: baitRes.consumed }]);
+      return fail('鱼苗或鱼饵扣除失败');
+    }
+
+    const hasPondHelper1 = (state.pets || []).some(
+      (p) => p.status === 'station' && !p.sick && p.stamina > 5 && (p.stationRole?.area === 'pond' || p.stationRole?.area === 'ranch') && (p.certs?.husbandry || 0) >= 1
+    );
+    const dirtyBonus = hasPondHelper1 ? 1.15 : 1.0;
+
+    slot.status = 'growing';
+    slot.fishId = aq.id;
+    slot.baitId = baitId;
+    slot.batchHours = aq.hours;
+    slot.startedAt = t;
+    slot.grownMs = 0;
+    slot.readyAt = t + aq.hours * HOUR_MS;
+    slot.spoilAt = 0;
+    slot.waterQuality = 100;
+    slot.dirtySinceMs = null;
+    slot.dirtyYieldPenalty = false;
+    slot.nextDirtyAt = t + Math.round(Math.max(6, aq.hours * 0.6) * HOUR_MS * dirtyBonus);
+    slot.eventTriggered = null;
+    slot.autoRepeat = Boolean(command.autoRepeat);
+    return succeed(`已投放 ${aq.name}苗`);
+  },
+
+  clean_pond({ state, command, t, fail, succeed }) {
+    const pool = state.ponds[command.poolId];
+    const slot = pool?.slots.find((s) => s.id === command.slotId);
+    if (!slot || slot.status !== 'growing') return fail('当前状态无需清塘');
+    const wasDirty = slot.dirtySinceMs !== null;
+    if (!wasDirty && !command.usePurifier) {
+      return fail('当前水质良好，无需免费清塘（可使用净水剂提前保养）');
+    }
+    if (command.usePurifier) {
+      if (!consumeInventory(state, 'water_purifier', 1, 'normal', false).ok) return fail('缺少净水剂或已受保护');
+    }
+    if (wasDirty && t - slot.dirtySinceMs >= 24 * HOUR_MS) {
+      slot.dirtyYieldPenalty = true;
+    }
+    slot.waterQuality = 100;
+    slot.dirtySinceMs = null;
+    const baseDirtyMs = Math.max(6, slot.batchHours * 0.6) * HOUR_MS;
+    const dirtyIntervalMs = command.usePurifier ? Math.max(24 * HOUR_MS, baseDirtyMs * 2) : baseDirtyMs;
+    slot.nextDirtyAt = t + dirtyIntervalMs;
+
+    let weedQty = 0;
+    if (wasDirty) {
+      weedQty = 1 + getMapPermBonuses(state).pondWeedExtra;
+      addInventory(state, 'waterweed', weedQty, 'normal');
+    }
+    return succeed(
+      wasDirty
+        ? `已清塘换水，获得水草 ×${weedQty}${command.usePurifier ? '（净水剂已延长保质周期）' : ''}`
+        : '已使用净水剂提前保养，延长下次变脏周期'
+    );
+  },
+
+  harvest_pond({ state, command, t, fail, succeed }) {
+    const pool = state.ponds[command.poolId];
+    const slot = pool?.slots.find((s) => s.id === command.slotId);
+    if (!slot || slot.status !== 'mature') return fail('尚未成熟');
+    const res = harvestPondSlotInternal(state, command.poolId, slot, t, command.claimKingMode || 'keep');
+    return succeed(`收获 ${res.fishName} ×${res.qty}${res.fishKingRecord ? `（${res.fishKingRecord.title}！）` : ''}`, { fishKing: res.fishKingRecord });
+  },
+
+  harvest_all_ponds({ state, command, t, fail, succeed }) {
+    let count = 0;
+    for (const [poolId, pool] of Object.entries(state.ponds)) {
+      if (!pool.unlocked) continue;
+      for (const slot of pool.slots) {
+        if (slot.status === 'mature') {
+          harvestPondSlotInternal(state, poolId, slot, t, 'keep');
+          count += 1;
+        }
+      }
+    }
+    return succeed(`已收取 ${count} 处水产`);
+  },
+
+  clear_spoiled_pond({ state, command, t, fail, succeed }) {
+    const pool = state.ponds[command.poolId];
+    const slot = pool?.slots.find((s) => s.id === command.slotId);
+    if (!slot || slot.status !== 'spoiled') return fail('该养殖位未报废');
+    slot.status = 'empty';
+    slot.fishId = null;
+    slot.spoilAt = 0;
+    slot.dirtySinceMs = null;
+    slot.dirtyYieldPenalty = false;
+    return succeed('已清理鱼塘');
+  },
+
+};

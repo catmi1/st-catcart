@@ -1,0 +1,227 @@
+const query = new URL(import.meta.url).search;
+const { createInitialCatnestState, advanceCatnestTime, getPendingAlerts } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
+
+function toggleLandscape(tx) {
+  const { ui, ctx } = tx;
+  const next = !ui.landscape;
+  ui.landscape = next;
+  if (typeof ctx.setLandscape === 'function') {
+    ctx.setLandscape(next);
+  } else {
+    try {
+      ctx.storage.updatePrefs?.({ catnestLandscape: next });
+    } catch (_) {}
+  }
+  return next;
+}
+
+function jumpToAlert(tx, kind) {
+  const { ui } = tx;
+  ui.modal = null;
+  if (kind.startsWith('plot_')) {
+    ui.tab = 'farm';
+  } else if (kind.startsWith('animal_')) {
+    ui.tab = 'ranch';
+    ui.ranchSubtab = 'ranch';
+  } else if (kind.startsWith('pond_')) {
+    ui.tab = 'ranch';
+    ui.ranchSubtab = 'pond';
+  } else if (kind.startsWith('stove_')) {
+    ui.tab = 'restaurant';
+  } else if (kind.startsWith('pet_')) {
+    ui.tab = 'pets';
+    ui.petSubtab = 'list';
+  }
+}
+
+export const coreActions = {
+  'open-modal'(tx, ds) {
+    const { ui } = tx;
+    ui.modal = ui.modal === ds.modal ? null : (ds.modal || null);
+    ui.restartArmed = false;
+  },
+  'close-modal'(tx) {
+    const { ui } = tx;
+    ui.modal = null;
+    ui.restartArmed = false;
+  },
+  'jump-alert'(tx, ds) {
+    jumpToAlert(tx, ds.kind || '');
+  },
+  'apply-safe-brief'(tx) {
+    const { ui, runCommand } = tx;
+    ui.modal = null;
+    runCommand({ type: 'apply_safe_brief' }, { immediate: true });
+  },
+  'dismiss-brief'(tx) {
+    const { ui, runCommand } = tx;
+    ui.modal = null;
+    runCommand({ type: 'dismiss_brief' }, { immediate: true, silent: true });
+  },
+  'view-brief-hazards'(tx) {
+    const { ui, now } = tx;
+    const alerts = getPendingAlerts(tx.gameState, now());
+    if (alerts.length > 0) jumpToAlert(tx, alerts[0].kind);
+    else {
+      ui.modal = null;
+    }
+  },
+  'toggle-brief-full'(tx) {
+    const { ui } = tx;
+    ui.briefExpanded = !ui.briefExpanded;
+  },
+  'set-codex-tab'(tx, ds) {
+    const { ui } = tx;
+    ui.codexTab = ds.tab || 'crops';
+  },
+  'toggle-landscape'(tx) {
+    toggleLandscape(tx);
+  },
+  'do-chore'(tx, ds) {
+    const { runCommand } = tx;
+    runCommand({ type: 'do_chore', choreId: ds.id }, { immediate: true });
+  },
+  'claim-emergency-seeds'(tx) {
+    const { runCommand } = tx;
+    runCommand({ type: 'claim_emergency_seeds' }, { immediate: true });
+  },
+  'arm-restart'(tx) {
+    const { ui } = tx;
+    ui.restartArmed = true;
+  },
+  'cancel-restart'(tx) {
+    const { ui } = tx;
+    ui.restartArmed = false;
+  },
+  'confirm-restart'(tx) {
+    const { ui, persist, toast, now, ctx } = tx;
+    if (ctx.storage.isReadOnly?.() || ctx.storage.isCorruptReadOnly?.()) {
+      ui.restartArmed = false;
+      tx.readOnlyProtected = true;
+      if (!ui.readOnlyAlert) {
+        ui.readOnlyAlert = { reason: 'storage_read_error', backedUp: false, detail: '底层存储仍处于只读保护模式，无法写入新存档。', exportHint: null };
+      }
+      ui.readOnlyAlert.exportHint = '底层存储仍处于只读保护，无法写入新庄园；请先通过顶部壳层「设置 → 导出/重置存档」或在存储恢复后再点「重试读取」。';
+      toast('底层存储仍为只读保护，无法覆盖重开', 'warning');
+      return;
+    }
+    ui.restartArmed = false;
+    ui.readOnlyAlert = null;
+    ui.readOnlyResetArmed = false;
+    tx.readOnlyProtected = false;
+    ui.modal = null;
+    tx.gameState = createInitialCatnestState({ seed: Date.now(), nowMs: now() });
+    persist(true);
+    toast('已重新开启新庄园', 'info');
+  },
+  'retry-load-save'(tx) {
+    const { ui, persist, toast, now, attemptLoadSave } = tx;
+    const retryRes = attemptLoadSave({ retry: true });
+    const canUnlock = !retryRes.readOnly
+      && retryRes.status !== 'storage_read_error'
+      && (retryRes.status === 'valid' || retryRes.status === 'empty' || retryRes.backedUp);
+    if (canUnlock) {
+      tx.readOnlyProtected = false;
+      ui.readOnlyAlert = null;
+      ui.readOnlyResetArmed = false;
+      tx.gameState = retryRes.status === 'valid' ? advanceCatnestTime(retryRes.state, now()) : retryRes.state;
+      if (tx.gameState.pendingBrief) ui.modal = 'brief';
+      persist(retryRes.backedUp || retryRes.status === 'empty');
+      toast(
+        retryRes.status === 'valid'
+          ? '已重新读取并恢复庄园存档'
+          : (retryRes.backedUp ? '已自动备份损坏存档并开启新庄园' : '已开启新庄园'),
+        'info',
+      );
+    } else {
+      tx.readOnlyProtected = true;
+      ui.readOnlyAlert = {
+        reason: retryRes.status,
+        backedUp: retryRes.backedUp,
+        detail: retryRes.detail,
+        exportHint: ui.readOnlyAlert?.exportHint || null,
+      };
+      toast('存档仍异常，继续保持只读保护模式', 'warning');
+    }
+  },
+  'export-corrupt-hint'(tx) {
+    const { ui, ctx } = tx;
+    let rawLen = 0;
+    try {
+      const raw = ctx.storage.exportCorruptedRawSave?.() ?? ctx.storage.getCorruptedRawSave?.();
+      if (typeof raw === 'string') rawLen = raw.length;
+    } catch (_) {}
+    if (!ui.readOnlyAlert) {
+      ui.readOnlyAlert = { reason: 'invalid_save', backedUp: false, detail: '', exportHint: '' };
+    }
+    ui.readOnlyAlert.exportHint = rawLen > 0
+      ? `已检测到原始损坏存档文本（约 ${rawLen} 字符），请点击顶部壳层「设置 → 导出存档」保存备份后再清空重开。`
+      : '请打开顶部壳层「设置 → 导出存档」或检查浏览器本地存储，确认备份后再清空重开。';
+  },
+  'arm-readonly-reset'(tx) {
+    const { ui } = tx;
+    ui.readOnlyResetArmed = true;
+  },
+  'cancel-readonly-reset'(tx) {
+    const { ui } = tx;
+    ui.readOnlyResetArmed = false;
+  },
+  'confirm-readonly-reset'(tx) {
+    const { ui, persist, toast, now, ctx } = tx;
+    if (ctx.storage.isReadOnly?.() || ctx.storage.isCorruptReadOnly?.()) {
+      ui.readOnlyResetArmed = false;
+      tx.readOnlyProtected = true;
+      if (!ui.readOnlyAlert) {
+        ui.readOnlyAlert = { reason: 'storage_read_error', backedUp: false, detail: '底层存储仍处于只读保护模式，无法写入新存档。', exportHint: null };
+      }
+      ui.readOnlyAlert.exportHint = '底层存储仍处于只读保护，无法写入新庄园；请先通过顶部壳层「设置 → 导出/重置存档」或在存储恢复后再点「重试读取」。';
+      toast('底层存储仍为只读保护，无法清空重开', 'warning');
+      return;
+    }
+    tx.readOnlyProtected = false;
+    ui.readOnlyAlert = null;
+    ui.readOnlyResetArmed = false;
+    tx.gameState = createInitialCatnestState({ seed: Date.now(), nowMs: now() });
+    persist(true);
+    toast('已确认清空并开启新庄园', 'info');
+  },
+  'deliver-commission'(tx, ds) {
+    const { ui, runCommand } = tx;
+    const res = runCommand({ type: 'deliver_commission', commissionId: ds.id }, { immediate: true });
+    if (res?.ok) {
+      ui.guideStep5Done = true;
+    }
+  },
+  'reroll-commission'(tx, ds) {
+    const { runCommand } = tx;
+    runCommand({ type: 'reroll_commission', commissionId: ds.id }, { immediate: true });
+  },
+  'dismiss-guide'(tx) {
+    const { ui } = tx;
+    ui.guideDismissed = true;
+  },
+  'jump-guide'(tx, ds) {
+    const { ui } = tx;
+    ui.tab = ds.tab || 'farm';
+    if (ui.tab === 'pets') ui.visitedPets = true;
+    if (ds.shopCat) {
+      ui.shopCat = ds.shopCat;
+      ui.shopSelectedId = null;
+    }
+  },
+  'switch-tab'(tx, ds) {
+    const { ui } = tx;
+    ui.tab = ds.tab || 'farm';
+    if (ui.tab === 'pets') ui.visitedPets = true;
+    if (ds.shopCat) {
+      ui.shopCat = ds.shopCat;
+      ui.shopSelectedId = null;
+    }
+  },
+  'toggle-expand'(tx, ds) {
+    const { ui } = tx;
+    if (ds.key) {
+      ui.expanded[ds.key] = !ui.expanded[ds.key];
+    }
+  },
+};
