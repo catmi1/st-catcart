@@ -1328,6 +1328,9 @@ export function createTableRenderer(bridge) {
     const topOverlaysHtml = renderTopOverlays();
     const headOverlay = renderHeadOverlay(discardHintsMap, readyWaits, playerVisibleCounts, legalTurnActions, guobiaoDiffanHint);
     const onboardingHtml = renderOnboardingBanner();
+    const result = !settlementHtml ? '' : ui.resultHidden
+      ? '<button type="button" class="spa-btn spa-btn-primary spa-mj-show-result" data-act="show-result">查看结算</button>'
+      : `<div class="spa-result${landscape ? ' spa-mj-ls-modal' : ''}" role="dialog" aria-modal="true" aria-label="麻将结算">${settlementHtml}</div>`;
 
     if (landscape) {
       root.innerHTML = `
@@ -1348,7 +1351,7 @@ export function createTableRenderer(bridge) {
             <div class="spa-mj-ls-side">${renderOpponentCard(1, { showRiver: true, reserveMeldSlot: true, selectedTileId })}</div>
           </div>
           ${renderPlayerSection(discardHintsMap, readyWaits, true, headOverlay, guobiaoDiffanHint)}
-          ${settlementHtml ? `<div class="spa-mj-ls-modal">${settlementHtml}</div>` : ''}
+          ${result}
           ${guideHtml}
           ${modeModalHtml}
         `;
@@ -1362,7 +1365,7 @@ export function createTableRenderer(bridge) {
           ${onboardingHtml}
           ${renderOpponentsColumns(selectedTileId)}
           ${renderYourRiverRowHtml(selectedTileId)}
-          ${settlementHtml}
+          ${result}
           ${renderPlayerSection(discardHintsMap, readyWaits, false, headOverlay, guobiaoDiffanHint)}
           ${guideHtml}
           ${modeModalHtml}

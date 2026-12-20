@@ -164,12 +164,6 @@ export const snakeGame = {
       } catch (_) {}
     }
 
-    function toast(message, kind = 'info') {
-      try {
-        ctx.toast?.(message, kind);
-      } catch (_) {}
-    }
-
     function persist(immediate = false) {
       try {
         ctx.storage.setGameData('snake', state, { immediate });

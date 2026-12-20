@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.12.0.5';
+export const APP_VERSION = '0.12.0.6';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -148,10 +148,6 @@ export function mount(host) {
   }
 
   function showToast(msg, kind = 'info') {
-    if (globalThis.window?.toastr?.[kind]) {
-      globalThis.window.toastr[kind](msg, '猫窝卡带');
-      return;
-    }
     if (disposed || !toastEl) return;
     toastEl.textContent = msg;
     toastEl.dataset.kind = kind;
@@ -160,7 +156,7 @@ export function mount(host) {
     toastTimer = setTimeout(() => {
       toastTimer = null;
       if (!disposed && toastEl) toastEl.classList.remove('spa-toast-show');
-    }, 2200);
+    }, 2000);
   }
 
   // --- Mount root directly on document.body (never inside #chat) ---
@@ -191,7 +187,7 @@ export function mount(host) {
         <main class="spa-body"></main>
         <div class="spa-drawer" hidden></div>
         <div class="spa-records-host" hidden></div>
-        <div class="spa-toast" aria-live="polite"></div>
+        <div class="spa-toast" role="status" aria-live="polite" aria-atomic="true"></div>
       </div>
     </div>
     <input type="file" class="spa-file-input" accept="application/json,.json" hidden />
@@ -1048,9 +1044,6 @@ export function mount(host) {
           ? `热更新后部分卡带加载降级（${names}），请刷新页面重试`
           : `热更新后可用卡带减少（${currentReadyCount}/${restore.prevReadyCount}），请刷新页面重试`;
         updater.setStatus(warnMsg);
-        if (globalThis.window) {
-          globalThis.window.__stCatCartHotLoadWarning = warnMsg;
-        }
         if (restore) {
           restore.toastText = warnMsg;
           restore.toastKind = 'warning';
@@ -1062,7 +1055,7 @@ export function mount(host) {
           launchGame(restore.activeGameId);
         }
       }
-      if (restore?.toastText && !globalThis.window?.toastr) {
+      if (restore?.toastText) {
         showToast(restore.toastText, restore.toastKind || 'success');
       }
     } else if (degradedList.length > 0) {

@@ -279,7 +279,7 @@ export function renderActions(state, options = {}) {
 export function renderVictory(state) {
   if (state.status !== 'won') return '';
   return `
-    <div class="spa-sp-victory-backdrop" role="status" aria-label="胜利">
+    <div class="spa-sp-victory-backdrop" role="dialog" aria-modal="true" aria-label="胜利">
       <section class="spa-sp-victory">
         <div class="spa-sp-victory-icon">${iconSvg('trophy', { size: 28, strokeWidth: 2 })}</div>
         <h2 class="spa-sp-victory-title">八组收齐！</h2>

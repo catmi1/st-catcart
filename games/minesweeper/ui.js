@@ -4,6 +4,7 @@
  */
 
 const query = new URL(import.meta.url).search;
+const { renderResult } = await import(new URL(`../../shell/result.js${query}`, import.meta.url).href);
 const { iconSvg } = await import(
   new URL(`../../shell/icons.js${query}`, import.meta.url).href
 );
@@ -169,16 +170,19 @@ export function renderActions(state, options = {}) {
 }
 
 export function renderBanner(state) {
-  if (state.status === 'won') {
-    const best = state.bestTimes?.[state.difficulty];
-    return `
-      <div class="spa-ms-banner is-win" data-role="banner" role="status">
-        <strong>${iconSvg('trophy', { size: 16, strokeWidth: 2 })}<span>无猜通关！</span></strong>
-        <span>用时 ${formatElapsed(state.elapsedMs)}${Number.isInteger(best) ? ` · 最佳 ${formatBest(best)}` : ''}</span>
-      </div>
-    `;
-  }
-  return '';
+  const won = state.status === 'won';
+  if (!won && state.status !== 'lost') return '';
+  // finishLost reveals every mine, which also increments revealedCount.
+  const progress = won
+    ? `最佳 ${formatBest(state.bestTimes?.[state.difficulty])}`
+    : `已挖 ${state.revealedCount - state.mines}/${state.rows * state.cols - state.mines} 格`;
+  return renderResult({
+    outcome: state.status,
+    title: won ? '无猜通关！' : '踩到地雷',
+    icon: won ? 'trophy' : 'boom',
+    summary: `用时 ${formatElapsed(state.elapsedMs)} · ${progress}`,
+    actions: [['overlay-new', '再来一局', 'newGame'], ['view-board', '查看雷区']],
+  });
 }
 
 export function renderMarkup(state, options = {}) {
@@ -186,15 +190,16 @@ export function renderMarkup(state, options = {}) {
     state.mode === 'flag'
       ? '短按插旗 · 长按挖雷 · 右键插旗 · 点数字快开'
       : '短按挖雷 · 长按插旗 · 右键插旗 · 点数字快开';
+  const result = options.resultHidden ? '' : renderBanner(state);
   return `
-    <div class="spa-ms" data-mode="${state.mode}">
+    <div class="spa-ms"${result ? ' inert' : ''} data-mode="${state.mode}">
       <div class="spa-ms-top">
         ${renderHud(state)}
         ${renderActions(state, options)}
-        ${renderBanner(state)}
       </div>
       ${renderBoard(state)}
       <div class="spa-ms-tip">${tip}</div>
     </div>
+    ${result}
   `;
 }

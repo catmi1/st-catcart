@@ -249,6 +249,13 @@ function createFakeShellDom() {
       querySelector(sel) {
         if (!el._subEls.has(sel)) {
           const sub = makeEl('div');
+          if (sel === '.spa-toast') {
+            const add = sub.classList.add;
+            sub.classList.add = (name) => {
+              add(name);
+              if (name === 'spa-toast-show') toasts.push({ kind: sub.dataset.kind, m: sub.textContent });
+            };
+          }
           if (['.spa-backdrop', '.spa-conflict-banner', '.spa-pause-banner', '.spa-drawer', '[data-shell-act="back"]', '.spa-update-dot'].includes(sel)) {
             sub.hidden = true;
           }
@@ -294,6 +301,7 @@ function createFakeShellDom() {
   };
 
   const toasts = [];
+  const hostToasts = [];
   const eventSource = {
     on(name, fn) {
       if (!stEventListeners.has(name)) stEventListeners.set(name, new Set());
@@ -336,10 +344,10 @@ function createFakeShellDom() {
       }),
     },
     toastr: {
-      info: (m) => toasts.push({ kind: 'info', m }),
-      success: (m) => toasts.push({ kind: 'success', m }),
-      warning: (m) => toasts.push({ kind: 'warning', m }),
-      error: (m) => toasts.push({ kind: 'error', m }),
+      info: (m) => hostToasts.push({ kind: 'info', m }),
+      success: (m) => hostToasts.push({ kind: 'success', m }),
+      warning: (m) => hostToasts.push({ kind: 'warning', m }),
+      error: (m) => hostToasts.push({ kind: 'error', m }),
     },
     addEventListener(type, fn) {
       if (!winListeners.has(type)) winListeners.set(type, new Set());
@@ -349,7 +357,7 @@ function createFakeShellDom() {
   };
 
   return {
-    toasts,
+    toasts, hostToasts,
     extPanel,
     eventSource,
     eventTypes,
@@ -1152,6 +1160,14 @@ test('Auto update silent boot check while lobby is closed defers a single toast 
     assert.equal(versionToasts().length, 1, 'Opening the lobby surfaces the discovered update exactly once');
     assert.ok(versionToasts()[0].m.includes('v0.2.0'));
     assert.ok(versionToasts()[0].m.includes('点右上角设置即可热更新'));
+    assert.deepEqual(env.hostToasts, []);
+    const notice = globalThis.document.getElementById('spa-root').querySelector('.spa-toast');
+    assert.equal(notice.classList.contains('spa-toast-show'), true);
+    assert.equal(notice.textContent, versionToasts()[0].m);
+    clock.advance(1800);
+    assert.equal(notice.classList.contains('spa-toast-show'), true);
+    clock.advance(400);
+    assert.equal(notice.classList.contains('spa-toast-show'), false);
 
     cleanup.__test.closeArcade();
     cleanup.__test.openArcade();
@@ -1351,6 +1367,7 @@ test('Shell hot-update happy path, legacy pause snapshot discard, live snapshot,
     assert.deepEqual(activeCleanup.__test.getExternalLocks(), []);
     assert.equal(globalThis.window.__stCatCartHotRestore, undefined);
     assert.ok(env.toasts.some((t) => t.kind === 'success' && t.m.includes('0.2.0')));
+    assert.deepEqual(env.hostToasts, []);
 
     // Live snapshot check: user closes arcade while /api/extensions/update is in flight -> reload must NOT reopen it
     onUpdateRequest = async () => {
@@ -3352,10 +3369,10 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.12.0.5');
-  assert.equal(pkg.version, '0.12.0.5');
-  assert.match(shellSrc, /APP_VERSION = '0\.12\.0\.5'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0\.5'/);
+  assert.equal(manifest.version, '0.12.0.6');
+  assert.equal(pkg.version, '0.12.0.6');
+  assert.match(shellSrc, /APP_VERSION = '0\.12\.0\.6'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0\.6'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });
 
@@ -3703,6 +3720,7 @@ test('Phase1E P1/P2: #06 syncPlaytimeTicker, #07 degraded import/hotReload, #14 
     assert.equal(hotRes, true);
     assert.ok(cleanupDegradedAfterReload.__test.getUpdateState().statusText.includes('降级'));
     assert.ok(env.toasts.some((t) => t.kind === 'warning' && t.m.includes('降级')));
+    assert.deepEqual(env.hostToasts, []);
     assert.equal(env.toasts.some((t) => t.kind === 'success'), false, 'degraded hot reload must not toast success');
     cleanupHealthy();
     cleanupDegradedAfterReload();

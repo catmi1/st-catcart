@@ -74,7 +74,6 @@ function handleRenamePet(tx, petUid) {
   pet.name = nextName;
   ui.petRenameText = '';
   persist(true);
-  toast(`已改名为「${nextName}」`, 'info');
 }
 
 export const petsActions = {

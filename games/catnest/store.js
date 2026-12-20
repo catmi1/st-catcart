@@ -48,8 +48,7 @@ export function createCatnestStore({
         // 失败也可能已推进时钟，但不能因此触发写档。
         tx.gameState = res.state;
         if (res.ok) tx.persist(options.immediate);
-        const message = res.ok ? res.message : res.reason;
-        if (message && !options.silent) toast(message, res.ok ? 'info' : 'warning');
+        else if (res.reason && !options.silent) toast(res.reason, 'warning');
         return res;
       },
     };

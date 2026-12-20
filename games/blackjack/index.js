@@ -78,6 +78,7 @@ export const blackjackGame = {
     let guideOpen = !state.guideSeen;
     let guideTab = 'tutorial';
     let modeModalOpen = false;
+    let resultHidden = false;
 
     const root = document.createElement('div');
     root.className = 'spa-bj-host';
@@ -165,6 +166,7 @@ export const blackjackGame = {
       syncShellModalClass(!disposed && (guideOpen || modeModalOpen));
       root.innerHTML = ui.renderMarkup(state, {
         restartArmed,
+        resultHidden,
         guideOpen,
         guideTab,
         modeModalOpen,
@@ -242,6 +244,7 @@ export const blackjackGame = {
       if (disposed) return null;
       const result = dispatchBlackjackCommand(state, command);
       state = result.state;
+      if (state.phase !== 'round_over' || command.type === 'next_round') resultHidden = false;
       if (!options.preserveArms) clearArms();
       for (const ev of result.events) handleEvent(ev);
       persist(Boolean(options.immediate));
@@ -314,7 +317,6 @@ export const blackjackGame = {
           guideOpen = false;
           runCommand({ type: 'dismiss_onboarding' }, { preserveArms: true });
           runCommand({ type: 'set_mode', mode: 'tutorial' }, { immediate: true });
-          ctx.toast?.('已进入教学局：全程实时参谋 + 大白话解说', 'info');
         }
         return;
       }
@@ -343,6 +345,11 @@ export const blackjackGame = {
       const act = action.dataset?.act;
 
       switch (act) {
+        case 'view-board':
+        case 'show-result':
+          resultHidden = act === 'view-board';
+          render();
+          break;
         case 'open-mode-modal':
           openModeModal();
           break;

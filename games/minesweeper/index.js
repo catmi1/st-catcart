@@ -141,6 +141,7 @@ export const minesweeperGame = {
     let timerId = null;
     let lastTickAt = 0;
     let lastTimerPersistAt = Date.now();
+    let resultHidden = false;
     let resetArmed = false;
     let difficultyArmed = null;
     let armTimeout = null;
@@ -152,7 +153,7 @@ export const minesweeperGame = {
     let suppressContextIndex = null;
 
     const root = document.createElement('div');
-    root.className = 'spa-ms';
+    root.className = 'spa-ms-host';
     ctx.container.innerHTML = '';
     ctx.container.appendChild(root);
 
@@ -306,7 +307,7 @@ export const minesweeperGame = {
           scrollTop = viewport.scrollTop || 0;
         }
       }
-      root.innerHTML = ui.renderMarkup(state, { resetArmed, difficultyArmed });
+      root.innerHTML = ui.renderMarkup(state, { resetArmed, difficultyArmed, resultHidden });
       if (typeof root.querySelector === 'function') {
         const nextViewport = root.querySelector('[data-role="viewport"]');
         if (nextViewport) {
@@ -326,6 +327,7 @@ export const minesweeperGame = {
       const isTimerTick = command?.type === 'TICK_ELAPSED';
       const result = dispatchMinesweeperCommand(state, command);
       state = result.state;
+      if (state.status === 'playing' || state.status === 'ready') resultHidden = false;
       if (!options.preserveArms) clearArms();
       for (const ev of result.events) handleEvent(ev);
       if (isTimerTick) {
@@ -393,9 +395,14 @@ export const minesweeperGame = {
       const action = pickAction(target);
       if (action && !action.disabled) {
         const act = action.dataset?.act;
+        if (act === 'view-board') {
+          resultHidden = true;
+          render();
+          return;
+        }
         if (act === 'difficulty') requestDifficulty(action.dataset.difficulty);
         else if (act === 'mode') requestMode(action.dataset.mode);
-        else if (act === 'reset') requestReset();
+        else if (act === 'reset' || act === 'overlay-new') requestReset();
         return;
       }
       const index = pickDataIndex(target);

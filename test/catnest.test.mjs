@@ -3076,6 +3076,8 @@ test('15.4 failed commands settle the clock without writing, success persists on
   const writes = [];
   const ctx = { storage: { setGameData: (...args) => writes.push(args) } };
   const session = createCatnestStore({ gameState, ctx, now: () => start + HOUR_MS });
+  const alerts = [];
+  session.bus.on('toast', (event) => alerts.push(event));
   const failed = session.runCommand({ type: 'water_plot', plotId: -1 });
   assert.equal(failed.ok, false);
   assert.equal(failed.state.lastSettledAt, start + HOUR_MS);
@@ -3084,9 +3086,12 @@ test('15.4 failed commands settle the clock without writing, success persists on
   const success = session.runCommand({ type: 'buy_animal', speciesId: 'chicken' }, { immediate: true });
   assert.equal(success.ok, true);
   assert.deepEqual(success.state.extensionField, original.extensionField);
+  assert.deepEqual(alerts, [{ message: failed.reason, level: 'warning' }]);
   assert.deepEqual(writes, [['catnest', success.state, { immediate: true }]]);
   session.store.setState({ readOnlyProtected: true });
   assert.equal(session.runCommand({ type: 'buy_animal', speciesId: 'chicken' }).ok, false);
+  assert.equal(alerts.length, 2);
+  assert.match(alerts[1].message, /只读保护/);
   session.persist(true);
   session.dispose();
   assert.equal(writes.length, 1);

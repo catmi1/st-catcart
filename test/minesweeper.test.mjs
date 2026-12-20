@@ -815,7 +815,7 @@ test('armed difficulty pill replaces its label cleanly instead of overflowing', 
   assert.doesNotMatch(flag, /短按挖雷 · 长按插旗/);
 });
 
-test('result banner keeps the board inspectable with mine, explosion and wrong-flag glyphs', () => {
+test('result dialog keeps the board inspectable with mine, explosion and wrong-flag glyphs', () => {
   const lost = dispatchMinesweeperCommand(chordState('dig', true), {
     type: 'TAP_CELL',
     index: 0,
@@ -838,7 +838,8 @@ test('result banner keeps the board inspectable with mine, explosion and wrong-f
   const wonHtml = renderMarkup(won);
   assert.match(wonHtml, /无猜通关！/);
   assert.match(wonHtml, /<svg /);
-  assert.match(wonHtml, /spa-ms-banner is-win/);
+  assert.match(wonHtml, /data-overlay="won"[^>]*role="dialog"/);
+  assert.match(wonHtml, /用时 00:05 · 最佳 00:05/);
   assert.match(formatElapsed(125000), /02:05/);
   assert.equal(formatBest(null), '--');
   assert.equal(formatBest(65), '01:05');
@@ -943,8 +944,7 @@ test('minesweeper CSS lives in its own file and is wired for 360px portrait + ho
   assert.match(css, /\.spa-ms-stat-value\s*\{[^}]*font-weight:\s*700/);
   assert.match(css, /\.spa-ms-board\.is-cols-22 \.spa-ms-cell\s*\{[^}]*font-size:\s*15px/);
   assert.doesNotMatch(css, /is-portrait/, 'the retired portrait board branch is gone');
-  // A won round gets the cartridge gold banner; only a loss stays red.
-  assert.match(css, /\.spa-ms-banner\.is-win\s*\{[^}]*border-color:\s*var\(--spa-gold\);[^}]*color:\s*var\(--spa-gold\)/);
+  assert.doesNotMatch(css, /spa-ms-banner/);
   assert.match(preview, /<link rel="stylesheet" href="\.\/games\/minesweeper\/styles\/minesweeper\.css" \/>/);
   assert.match(indexSrc, /ensureStylesheet\('\.\/games\/minesweeper\/styles\/minesweeper\.css', bust\)/);
   for (const preset of ['ms_reveal', 'ms_flag', 'ms_chord', 'ms_win', 'ms_boom']) {
@@ -1788,6 +1788,33 @@ test('controller persists on move/pause/flush/unmount and cleans every listener 
     const stateAfter = view.getStored();
     view.key('f');
     assert.equal(view.getStored().mode, stateAfter.mode);
+  } finally {
+    env.restore();
+  }
+});
+test('win and loss dialogs inspect the final board without changing the save, then restart', () => {
+  const env = createFakeDomEnv();
+  try {
+    for (const [initial, index, title] of [[chordState('dig', true, 8000), 0, '踩到地雷'], [wonState(), 80, '无猜通关！']]) {
+      const view = mountMinesweeper(env, initial);
+      view.tap(index);
+      const finished = view.getStored();
+      assert.ok(view.root.innerHTML.includes(title));
+      assert.match(view.root.innerHTML, /data-act="overlay-new"/);
+      assert.match(view.root.innerHTML, /查看雷区/);
+      if (finished.status === 'lost') assert.match(view.root.innerHTML, /用时 00:08 · 已挖 1\/71 格/);
+      view.click('view-board');
+      assert.doesNotMatch(view.root.innerHTML, /spa-result/);
+      assert.match(view.root.innerHTML, finished.status === 'lost' ? /is-exploded/ : /is-flagged/);
+      assert.deepEqual(view.getStored(), finished);
+      view.instance.unmount();
+      const restored = mountMinesweeper(env, finished);
+      assert.ok(restored.root.innerHTML.includes(title));
+      restored.click('overlay-new');
+      assert.equal(restored.getStored().status, 'ready');
+      assert.deepEqual([...view.toasts, ...restored.toasts], []);
+      restored.instance.unmount();
+    }
   } finally {
     env.restore();
   }

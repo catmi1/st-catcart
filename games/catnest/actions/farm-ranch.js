@@ -18,7 +18,6 @@ function handleRenameAnimal(tx, animalUid) {
   if (!animal) return;
   animal.name = nextName;
   persist(true);
-  toast(`已改名为「${nextName}」`, 'info');
 }
 
 export const farmActions = {
@@ -95,7 +94,6 @@ export const farmActions = {
     }
     if (planted > 0) {
       persist(false);
-      toast(`已批量播种 ${planted} 块土地`, 'info');
     } else {
       toast('种子不足或无空闲土地', 'warning');
     }
@@ -119,7 +117,6 @@ export const farmActions = {
     const r2 = dispatchCatnestCommand(tx.gameState, { type: 'debug_all_plots' }, now());
     tx.gameState = r2.state;
     if (r1.ok || r2.ok) persist(false);
-    toast('已完成全部浇水与除虫', 'info');
   },
   'water-plot'(tx, ds) {
     const { runCommand } = tx;
@@ -173,7 +170,6 @@ export const farmActions = {
     }
     if (collectedCount > 0) {
       persist(false);
-      toast('已收取该物种产物', 'info');
     } else {
       toast('当前暂无待收产物', 'warning');
     }
@@ -199,7 +195,6 @@ export const farmActions = {
     }
     if (fedCount > 0) {
       persist(false);
-      toast(`已喂食 ${fedCount} 只动物`, 'info');
     } else if (lastReason) {
       toast(lastReason, 'warning');
     }

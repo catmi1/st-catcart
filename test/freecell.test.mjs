@@ -18,6 +18,7 @@ import {
   formatCardLabel,
   getMovableTail,
   isTriviallyWinnable,
+  isFreecellStuck,
   isValidFreecellState,
   maxMovableCards,
 } from '../games/freecell/engine.js';
@@ -1002,10 +1003,7 @@ test('FreeCell CSS lives in its own file and is wired for 360px portrait + hot r
   assert.match(css, /prefers-color-scheme: light/);
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-fc/);
-  // Victory banner uses the cartridge gold frame, not the neon --spa-good.
-  assert.match(css, /--fc-victory-border:\s*var\(--spa-gold\)/);
-  assert.doesNotMatch(css, /--fc-victory-border:\s*var\(--spa-good\)/);
-  assert.match(css, /\.spa-fc-victory-title\s*\{[^}]*color:\s*var\(--spa-gold\)/);
+  assert.doesNotMatch(css, /spa-fc-victory/);
   assert.match(preview, /<link rel="stylesheet" href="\.\/games\/freecell\/styles\/freecell\.css" \/>/);
   assert.match(indexSrc, /ensureStylesheet\('\.\/games\/freecell\/styles\/freecell\.css', bust\)/);
   for (const preset of ['fc_move', 'fc_foundation', 'fc_undo', 'fc_win', 'fc_invalid']) {
@@ -1543,6 +1541,15 @@ test('controller auto-complete banner finishes the game and undo works before vi
     assert.equal(state.wins, 3);
     assert.match(view.instance.__test.getHtml(), /清空牌桌/);
     assert.ok(view.sounds.includes('fc_win'));
+    assert.match(view.root.innerHTML, /data-role="victory" role="dialog"/);
+    assert.match(view.root.innerHTML, /查看牌桌/);
+    view.click('view-board');
+    assert.doesNotMatch(view.root.innerHTML, /spa-result/);
+    assert.deepEqual(view.instance.__test.getState(), state);
+    assert.deepEqual(view.toasts, []);
+    view.click('replay');
+    assert.equal(view.instance.__test.getState().dealSeed, trivial.dealSeed);
+    assert.equal(view.instance.__test.getState().status, 'playing');
     view.instance.unmount();
   } finally {
     env.restore();
@@ -1859,7 +1866,7 @@ test('controller deal modal opens, jumps deterministically, and closes via Escap
     html = view.instance.__test.getHtml();
     assert.ok(html.includes('data-role="deal-error"'));
     assert.ok(html.includes('牌局号无效'));
-    assert.equal(view.toasts.at(-1).kind, 'warning');
+    assert.equal(view.toasts.at(-1).msg, '已跳至牌局 #0DBYLZW', 'inline deal error needs no duplicate toast');
 
     view.click('deal-cancel');
     view.instance.unmount();
@@ -1938,6 +1945,52 @@ test('deal modal open/close and unmount toggle .spa-shell-modal-open on parent s
     assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true);
     view.instance.unmount();
     assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false);
+  } finally {
+    env.restore();
+  }
+});
+test('FreeCell deadlock checks every exposed card and allows undo, replay and a new deal', () => {
+  // All four 5s and 9s cover the columns. Moving the last king to a
+  // free cell leaves neither consecutive ranks nor a foundation move.
+  const ranks = (rank) => [0, 1, 2, 3].map((suit) => card(suit, rank));
+  const tops = [...ranks(5), ...ranks(9)];
+  const kings = ranks(13);
+  const initial = makeState({ freecells: kings.slice(0, 3).concat(null) });
+  const cards = initial.cascades.flat().filter((c) => !tops.includes(c) && c !== kings[3]);
+  initial.cascades = tops.map((top, i) => [...cards.slice(5 * i, 5 * i + 5), top]);
+  initial.cascades[0].push(kings[3]);
+  assert.ok(isValidFreecellState(initial));
+  assert.equal(isFreecellStuck(initial), false);
+  const env = createFakeDomEnv();
+  try {
+    const view = mountFreecell(env, initial);
+    view.tap({ zone: 'cascade', index: 0, cardPos: 6 });
+    const stuck = view.getStored();
+    assert.equal(isFreecellStuck(stuck), true);
+    assert.match(view.root.innerHTML, /data-role="stuck" role="dialog"/);
+    assert.match(view.root.innerHTML, /撤回一步/);
+    assert.match(view.root.innerHTML, /重玩本局/);
+    assert.match(view.root.innerHTML, /新开一局/);
+    assert.equal(view.scheduled.size, 0);
+    // A single playable ace in the last free cell prevents a false positive.
+    const live = clone(stuck);
+    [live.freecells[3], live.cascades[0][0]] = [live.cascades[0][0], live.freecells[3]];
+    assert.equal(cardRank(live.freecells[3]), 1);
+    assert.equal(isFreecellStuck(live), false);
+    view.click('undo');
+    assert.deepEqual(view.getStored().cascades, initial.cascades);
+    assert.doesNotMatch(view.root.innerHTML, /spa-result/);
+    assert.equal(view.scheduled.size, 1);
+    assert.deepEqual(view.toasts, []);
+    view.instance.unmount();
+    for (const act of ['replay', 'overlay-new']) {
+      const restored = mountFreecell(env, stuck);
+      restored.click(act);
+      assert.equal(restored.getStored().moves, 0);
+      assert.equal(restored.getStored().dealSeed === stuck.dealSeed, act === 'replay');
+      assert.doesNotMatch(restored.root.innerHTML, /spa-result/);
+      restored.instance.unmount();
+    }
   } finally {
     env.restore();
   }

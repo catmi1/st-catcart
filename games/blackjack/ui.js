@@ -7,6 +7,7 @@
  */
 
 const query = new URL(import.meta.url).search;
+const { renderResult } = await import(new URL(`../../shell/result.js${query}`, import.meta.url).href);
 const { iconSvg } = await import(
   new URL(`../../shell/icons.js${query}`, import.meta.url).href
 );
@@ -325,17 +326,13 @@ function recTag(advice, actionName, advisorEnabled) {
   return '<span class="spa-bj-rec-tag">荐</span>';
 }
 
-function renderActionDock(state) {
+function renderActionDock(state, ui) {
   const legal = new Set(getLegalActions(state));
   const advice = state.advisorEnabled ? getBeginnerAdvice(state) : null;
 
   if (state.phase === 'betting') {
     if (state.bankroll < MIN_BET && state.bet === 0) {
-      return `
-        <div class="spa-bj-action-dock spa-dock" data-role="action-dock">
-          <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="claim_relief">免费领救济金 1,000</button>
-        </div>
-      `;
+      return renderRoundResult(state, ui);
     }
 
     const chipBtns = CHIP_VALUES.map((val) => {
@@ -408,7 +405,10 @@ function renderActionDock(state) {
     `;
   }
 
-  // round_over
+  return renderRoundResult(state, ui);
+}
+
+function renderRoundResult(state, ui) {
   const totalNet = state.hands.reduce((sum, h) => sum + h.net, 0) + state.insuranceNet;
   const resultParts = state.hands.map((h, i) => {
     const prefix = state.hands.length > 1 ? `第${i + 1}手 ` : '';
@@ -417,26 +417,22 @@ function renderActionDock(state) {
   if (state.insuranceBet > 0) {
     resultParts.push(state.insuranceNet > 0 ? `保险 +${state.insuranceNet}` : `保险 ${state.insuranceNet}`);
   }
-  const summaryTone = totalNet > 0 ? 'is-win' : totalNet < 0 ? 'is-lose' : 'is-push';
-
-  if (state.bankroll < MIN_BET) {
-    return `
-      <div class="spa-bj-action-dock spa-dock" data-role="action-dock">
-        <div class="spa-bj-settle-banner ${summaryTone}">${escapeHtml(resultParts.join(' · '))}</div>
-        <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="claim_relief">免费领救济金 1,000</button>
-      </div>
-    `;
-  }
-
-  return `
-    <div class="spa-bj-action-dock spa-dock" data-role="action-dock">
-      <div class="spa-bj-settle-banner ${summaryTone}" data-role="round-summary">${escapeHtml(resultParts.join(' · '))}</div>
-      <div class="spa-bj-main-row">
-        <button type="button" class="spa-bj-key spa-bj-key-lg" data-act="next_round_change">改注</button>
-        <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="next_round_rebet">续押下一局 (${Math.min(state.lastBet || 50, state.bankroll)})</button>
-      </div>
-    </div>
-  `;
+  const relief = state.bankroll < MIN_BET;
+  const title = relief
+    ? (state.bankroll ? '筹码不足' : '筹码已归零')
+    : totalNet > 0 ? `本局赢了 +${totalNet}` : totalNet < 0 ? `本局输了 ${totalNet}` : '本局平局';
+  const actions = relief
+    ? [['claim_relief', '免费领救济金 1,000']]
+    : [['next_round_rebet', `续押下一局 (${Math.min(state.lastBet || 50, state.bankroll)})`], ['next_round_change', '改注']];
+  if (state.phase === 'round_over') actions.push(['view-board', '查看牌桌']);
+  resultParts.push(`剩余筹码 ${state.bankroll}`);
+  return renderResult({
+    collapsed: ui.resultHidden,
+    role: 'action-dock',
+    outcome: relief || totalNet < 0 ? 'lost' : totalNet > 0 ? 'won' : 'push',
+    icon: relief || totalNet < 0 ? 'replay' : totalNet > 0 ? 'trophy' : 'gamepad',
+    title, summary: escapeHtml(resultParts.filter(Boolean).join(' · ')), actions,
+  });
 }
 
 function renderTutorialContent(state) {
@@ -654,7 +650,7 @@ export function renderMarkup(state, ui = {}) {
       ${renderBetGroove(state)}
       ${renderAdvisorStrip(state)}
       ${renderPlayerSection(state)}
-      ${renderActionDock(state)}
+      ${renderActionDock(state, ui)}
       ${renderGuideModal(state, ui)}
       ${renderModeModal(state, ui)}
     </div>

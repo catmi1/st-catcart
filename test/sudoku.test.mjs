@@ -589,10 +589,7 @@ test('all UI selectors are scoped and no external assets are referenced', () => 
   assert.match(css, /\.spa-sd-key-digit\s*\{[^}]*font-size:\s*14\.5px;[^}]*font-weight:\s*600/);
   assert.match(css, /\.spa-sd-key-left\s*\{[^}]*top:\s*2px;[^}]*right:\s*2px;[^}]*font-size:\s*7\.5px/);
   assert.match(css, /@media\s*\(max-width:\s*340px\)[\s\S]*?\.spa-sd-keys\s*\{[^}]*gap:\s*2px/);
-  // Victory banner follows the champagne-gold cartridge palette, never neon green.
-  assert.match(css, /--sd-banner-border:\s*var\(--spa-gold\)/);
-  assert.doesNotMatch(css, /--sd-banner-border:\s*(var\(--spa-good|#256f3d)/);
-  assert.match(css, /--sd-banner-bg:\s*color-mix\(in srgb,\s*var\(--spa-gold\)/);
+  assert.doesNotMatch(css, /spa-sd-banner/);
 });
 
 /* ------------------------------------------------------------------ *
@@ -688,7 +685,7 @@ test('number pad shows remaining counts, disables completed digits and locks on 
   assert.match(renderNumberPad(won), /data-digit="2" disabled/);
 });
 
-test('victory banner and stats format the final result', () => {
+test('victory dialog and stats format the final result', () => {
   const { state, blank } = almostWonState({ difficulty: 'medium', seed: 94, elapsedMs: 125000 });
   const won = place(state, state.solution[blank]).state;
   const banner = renderBanner(won);
@@ -1305,6 +1302,32 @@ test('#09/#10: sudoku blocks duplicate win after undo and keeps hadMistake acros
     assert.equal(inst2.__test.getState().status, 'won');
     assert.equal(events.length, 1);
     inst2.unmount();
+  } finally {
+    env.restore();
+  }
+});
+test('inspect solved Sudoku, undo and win again, then start another puzzle', () => {
+  const env = createFakeDomEnv();
+  try {
+    const { state, blank } = almostWonState();
+    const view = mountSudoku(env, state);
+    const finish = () => view.clickAction('digit', { digit: String(state.solution[blank]) });
+    finish();
+    assert.match(view.root.innerHTML, /data-overlay="won"[^>]*role="dialog"/);
+    assert.match(view.root.innerHTML, /用时 00:05 · 提示 0 次 · 最佳 00:05/);
+    assert.match(view.root.innerHTML, /查看终盘/);
+    const won = view.getStored();
+    view.clickAction('view-board');
+    assert.doesNotMatch(view.root.innerHTML, /spa-result/);
+    assert.deepEqual(view.getStored(), won);
+    view.clickAction('undo');
+    assert.equal(view.getStored().status, 'playing');
+    finish();
+    assert.match(view.root.innerHTML, /data-act="overlay-new"/);
+    view.clickAction('overlay-new');
+    assert.equal(view.getStored().status, 'playing');
+    assert.deepEqual(view.toasts, []);
+    view.instance.unmount();
   } finally {
     env.restore();
   }

@@ -707,6 +707,12 @@ test('DOM mount, tutorial tab switching, betting/dealing/dealer timer and unmoun
     await new Promise((resolve) => setTimeout(resolve, 480));
     assert.equal(inst2.__test.getState().phase, 'round_over');
     assert.ok(playedSounds.includes('bj_win'));
+    assert.match(inst2.__test.getHtml(), /data-overlay="won"[^>]*role="dialog"/);
+    assert.doesNotMatch(inst2.__test.getHtml(), /spa-bj-settle-banner/);
+    inst2.__test.click('view-board');
+    assert.match(inst2.__test.getHtml(), /data-act="show-result"/);
+    inst2.__test.click('show-result');
+    assert.match(inst2.__test.getHtml(), /data-act="next_round_rebet"/);
     assert.match(inst2.__test.getHtml(), /赢 \+50/);
 
     // Verify all 6 required sound cue names exist in SOUND_PRESETS or are triggered appropriately
@@ -792,6 +798,7 @@ test('renderMarkup covers split hands, insurance prompt, and relief state cleanl
   const reliefState = createInitialBlackjackState({ bankroll: 0, guideSeen: true });
   const reliefHtml = renderMarkup(reliefState, { guideOpen: false });
   assert.match(reliefHtml, /免费领救济金 1,000/);
+  assert.match(reliefHtml, /role="dialog"[^>]*aria-label="筹码已归零"/);
 
   assert.equal(BLACKJACK_MODES.classic.decks, 6);
   assert.equal(BLACKJACK_MODES.single.decks, 1);

@@ -13,6 +13,7 @@ const {
   isValidFreecellState,
   getMovableTail,
   isTriviallyWinnable,
+  isFreecellStuck,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 
@@ -116,6 +117,7 @@ export const freecellGame = {
     let lastTimerPersistAt = Date.now();
     let selection = null;
     let lastTapAt = 0;
+    let resultHidden = false;
     let resetArmed = false;
     let newArmed = false;
     let armTimeout = null;
@@ -183,7 +185,7 @@ export const freecellGame = {
     }
 
     function armTimer() {
-      if (disposed || paused || state.status !== 'playing') {
+      if (disposed || paused || state.status !== 'playing' || isFreecellStuck(state)) {
         clearTimer();
         return;
       }
@@ -221,6 +223,7 @@ export const freecellGame = {
     function render() {
       syncShellModalClass(!disposed && dealModalOpen);
       root.innerHTML = ui.renderMarkup(state, {
+        resultHidden,
         selection,
         resetArmed,
         newArmed,
@@ -291,6 +294,7 @@ export const freecellGame = {
       const isTimerTick = command?.type === 'TICK_ELAPSED';
       const result = dispatchFreecellCommand(state, command);
       state = result.state;
+      if (state.status !== 'won') resultHidden = false;
       if (!options.preserveArms) clearArms();
       if (!options.preserveSelection && !isTimerTick) {
         const failed = result.events.some(
@@ -357,7 +361,6 @@ export const freecellGame = {
         dealError = `牌局号无效，请输入 0 ~ 1Z141Z3（如 ${ui.formatDealNumber(state.dealSeed)}）`;
         render();
         root.querySelector?.('[data-role="deal-input"]')?.focus?.();
-        ctx.toast?.(dealError, 'warning');
         return;
       }
       dealModalOpen = false;
@@ -394,7 +397,7 @@ export const freecellGame = {
     }
 
     function requestReplay() {
-      if (state.status === 'playing' && state.moves > 0 && !resetArmed) {
+      if (state.status === 'playing' && state.moves > 0 && !isFreecellStuck(state) && !resetArmed) {
         armTwoTap('replay');
         render();
         return;
@@ -404,7 +407,7 @@ export const freecellGame = {
     }
 
     function requestNewGame() {
-      if (state.status === 'playing' && state.moves > 0 && !newArmed) {
+      if (state.status === 'playing' && state.moves > 0 && !isFreecellStuck(state) && !newArmed) {
         armTwoTap('new');
         render();
         return;
@@ -498,6 +501,11 @@ export const freecellGame = {
       const action = pickAction(target);
       if (action && !action.disabled) {
         const act = action.dataset?.act;
+        if (act === 'view-board') {
+          resultHidden = true;
+          render();
+          return;
+        }
         if (act === 'undo') requestUndo();
         else if (act === 'mode') requestMode(action.dataset?.mode);
         else if (act === 'auto') requestAutoComplete();

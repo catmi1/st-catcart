@@ -217,42 +217,6 @@
   cursor: default;
 }
 
-/* ------------------------------------------------------------------ banner */
-.spa-ms-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: var(--spa-radius, 8px);
-  font-size: 12px;
-  line-height: 1.25;
-  border: 2px solid var(--spa-border);
-  background: var(--spa-surface);
-  box-shadow: var(--spa-shadow-card);
-}
-
-.spa-ms-banner strong {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
-}
-
-.spa-ms-banner strong svg { display: block; flex: 0 0 auto; }
-
-.spa-ms-banner.is-win {
-  background: var(--spa-surface-2);
-  border-color: var(--spa-gold);
-  color: var(--spa-gold);
-}
-
-.spa-ms-banner.is-lose {
-  background: var(--spa-surface-2);
-  border-color: var(--spa-bad);
-  color: var(--spa-bad);
-}
-
 /* ------------------------------------------------------------------- board */
 .spa-ms-viewport {
   width: 100%;

@@ -4,6 +4,7 @@
  */
 
 const query = new URL(import.meta.url).search;
+const { renderResult } = await import(new URL(`../../shell/result.js${query}`, import.meta.url).href);
 const { iconSvg } = await import(
   new URL(`../../shell/icons.js${query}`, import.meta.url).href
 );
@@ -342,7 +343,7 @@ function renderPlayerArea(state, myBestSet) {
 
 function renderActionDock(state, ui, advice) {
   if (state.phase === 'hand_over') {
-    return renderSettlementCard(state);
+    return renderSettlementCard(state, ui);
   }
 
   if (state.currentTurn !== 0) {
@@ -414,7 +415,7 @@ function renderActionDock(state, ui, advice) {
   `;
 }
 
-function renderSettlementCard(state) {
+function renderSettlementCard(state, ui) {
   const sd = state.showdown;
   if (!sd) return '';
 
@@ -465,24 +466,21 @@ function renderSettlementCard(state) {
     })
     .join('');
 
-  let primaryCta = '<button type="button" class="spa-btn spa-btn-primary spa-th-settle-cta" data-act="next-hand">下一局</button>';
-  if (state.playerBusted) {
-    primaryCta = '<button type="button" class="spa-btn spa-btn-primary spa-th-settle-cta" data-act="rebuy">免费补充 1000 筹码</button>';
-  } else if (state.tableChampion) {
-    primaryCta = '<button type="button" class="spa-btn spa-btn-primary spa-th-settle-cta" data-act="new-table">开启新赛桌</button>';
-  }
-
-  return `
-    <div class="spa-th-settlement" data-role="settlement-card">
-      <div class="spa-th-settle-head">
-        <span class="spa-th-settle-title">${iconSvg('trophy', { size: 15, strokeWidth: 2 })}<span>${title}</span></span>
-        <span class="spa-th-settle-pot">总底池 ${sd.totalPot}</span>
-      </div>
-      ${potsHtml}
-      <div class="spa-th-settle-list">${rowsHtml}</div>
-      <div class="spa-th-settle-foot">${primaryCta}</div>
-    </div>
-  `;
+  const primary = state.playerBusted
+    ? ['rebuy', '免费补充 1000 筹码']
+    : state.tableChampion ? ['new-table', '开启新赛桌'] : ['next-hand', '下一局'];
+  const net = sd.deltas[0] || 0;
+  const outcome = state.playerBusted ? 'lost' : state.tableChampion || net > 0 ? 'won' : net < 0 ? 'lost' : 'push';
+  return renderResult({
+    collapsed: ui.resultHidden,
+    role: 'settlement-card',
+    outcome,
+    icon: outcome === 'won' ? 'trophy' : 'replay',
+    title,
+    summary: `总底池 ${sd.totalPot} · 本局净额 ${net > 0 ? '+' : ''}${net}`,
+    details: `${potsHtml}<div class="spa-th-settle-list">${rowsHtml}</div>`,
+    actions: [primary, ['view-board', '查看牌桌']],
+  });
 }
 
 function renderTutorialTabHtml(state) {

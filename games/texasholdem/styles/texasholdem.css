@@ -809,46 +809,8 @@
 }
 
 /* Settlement card */
-.spa-th-settlement {
-  background: var(--spa-surface);
-  border: 2px solid var(--spa-warn-border);
-  border-radius: var(--spa-radius, 8px);
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  box-shadow: var(--spa-shadow-card);
-}
-
-.spa-th-settle-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.spa-th-settle-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
-  font-weight: 800;
-  color: var(--spa-gold);
-}
-
-.spa-th-settle-title svg {
-  flex: 0 0 auto;
-}
-
-.spa-th-settle-pot {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--spa-muted);
-  font-variant-numeric: tabular-nums;
-}
-
 .spa-th-settle-pots {
+  margin-bottom: 5px;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -914,14 +876,6 @@
 .spa-th-delta-zero {
   color: var(--spa-muted);
   font-variant-numeric: tabular-nums;
-}
-
-.spa-th-settle-foot {
-  display: flex;
-}
-
-.spa-th-settle-cta {
-  width: 100%;
 }
 
 /* ------------------------------------------------------------------ *

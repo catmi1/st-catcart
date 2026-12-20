@@ -87,6 +87,7 @@ export const texasholdemGame = {
 
     const ui = {
       raisePreset: 'min',
+      resultHidden: false,
       restartArmed: false,
       guideOpen: !localGuideDismissed,
       guideTab: 'tutorial',
@@ -240,6 +241,7 @@ export const texasholdemGame = {
       state = result.state;
       if (command?.type === 'NEXT_HAND' || command?.type === 'REBUY' || command?.type === 'NEW_TABLE' || command?.type === 'RESTART' || command?.type === 'SET_MODE') {
         ui.raisePreset = 'min';
+        ui.resultHidden = false;
         ui.restartArmed = false;
         clearArmTimer();
       } else if (command?.type === 'ACTION' && command.seat === 0) {
@@ -361,6 +363,11 @@ export const texasholdemGame = {
 
       if (ui.guideOpen || ui.modeModalOpen) return;
 
+      if (act === 'view-board' || act === 'show-result') {
+        ui.resultHidden = act === 'view-board';
+        render();
+        return;
+      }
       if (act === 'preset-raise') {
         const preset = el?.dataset?.preset || 'min';
         ui.raisePreset = preset;

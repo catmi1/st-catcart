@@ -18,6 +18,7 @@ const { iconSvg } = await import(
   new URL(`../../shell/icons.js${query}`, import.meta.url).href
 );
 const {
+  MAX_LEVEL,
   PALETTE,
   CAPACITY,
   colorInfo,
@@ -210,7 +211,9 @@ export function renderOverlay(state) {
         <div class="spa-ws-win-icon" aria-hidden="true">${iconSvg('trophy', { size: 30, strokeWidth: 1.9 })}</div>
         <div class="spa-ws-win-title">第 ${state.level} 关 · 归色完成！</div>
         <div class="spa-ws-win-sub">${state.moves} 步 · ${config.colors} 色全部封口</div>
-        <button type="button" class="spa-btn spa-btn-primary spa-ws-next" data-act="next-level" aria-label="进入下一关">下一关 · ${next.colors} 色 ${next.bottles} 瓶</button>
+        ${state.level === MAX_LEVEL
+          ? '<button type="button" class="spa-btn spa-btn-primary spa-ws-next" data-act="restart">重玩本关</button>'
+          : `<button type="button" class="spa-btn spa-btn-primary spa-ws-next" data-act="next-level" aria-label="进入下一关">下一关 · ${next.colors} 色 ${next.bottles} 瓶</button>`}
       </div>
     </div>`;
 }

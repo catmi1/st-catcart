@@ -189,14 +189,10 @@ export function createUpdater({
           : '热更新完成（如界面异常请刷新）';
         // Capture live UI snapshot right before hotReload()
         const restoreSnapshot = snapshot();
-        // Without ST toastr the old toastEl is destroyed by the reload, so the
-        // newly mounted app.js must show the toast on its own live toastEl.
-        if (!globalThis.window?.toastr) {
-          restoreSnapshot.toastText = toastText;
-          restoreSnapshot.toastKind = 'success';
-        }
+        // Only the newly mounted shell can show the result after teardown.
+        restoreSnapshot.toastText = toastText;
+        restoreSnapshot.toastKind = 'success';
         if (globalThis.window) {
-          delete globalThis.window.__stCatCartHotLoadWarning;
           globalThis.window.__stCatCartHotRestore = restoreSnapshot;
         }
         const res = await hotReload();
@@ -204,19 +200,6 @@ export function createUpdater({
           throw new Error('热重载未执行（可能正在重载中）');
         }
         reloadedOk = true;
-        const hotLoadWarning = globalThis.window?.__stCatCartHotLoadWarning;
-        if (hotLoadWarning) {
-          try {
-            delete globalThis.window.__stCatCartHotLoadWarning;
-          } catch (_) {
-            globalThis.window.__stCatCartHotLoadWarning = undefined;
-          }
-          if (globalThis.window?.toastr) {
-            showToast(hotLoadWarning, 'warning');
-          }
-        } else if (globalThis.window?.toastr) {
-          showToast(toastText, 'success');
-        }
       } else {
         reloadedOk = true;
         updateState = {

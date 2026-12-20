@@ -756,7 +756,10 @@ export function createModalsRenderer(bridge) {
         <div class="spa-mj-settle-scores">${scoresHtml}</div>
         ${statsHtml}
         ${renderRevealHandsHtml(state, st)}
-        <div class="spa-mj-settle-actions">${actions}</div>
+        <div class="spa-mj-settle-actions">
+          ${actions}
+          <button type="button" class="spa-btn" data-act="view-board">查看牌桌</button>
+        </div>
       </div>
     `;
   }

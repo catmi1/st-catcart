@@ -100,6 +100,7 @@ export const sudokuGame = {
     let timerId = null;
     let lastTickAt = 0;
     let lastTimerPersistAt = Date.now();
+    let resultHidden = false;
     let resetArmed = false;
     let difficultyArmed = null;
     let armTimeout = null;
@@ -213,7 +214,7 @@ export const sudokuGame = {
     }
 
     function render() {
-      root.innerHTML = ui.renderMarkup(state, { resetArmed, difficultyArmed });
+      root.innerHTML = ui.renderMarkup(state, { resetArmed, difficultyArmed, resultHidden });
     }
 
     function syncElapsedDisplay() {
@@ -291,6 +292,7 @@ export const sudokuGame = {
       const isTimerTick = command?.type === 'TICK_ELAPSED';
       const result = dispatchSudokuCommand(state, command);
       state = result.state;
+      if (state.status === 'playing' || state.status === 'ready') resultHidden = false;
       if (!options.preserveArms) clearArms();
       for (const ev of result.events) handleEvent(ev);
       if (isTimerTick) {
@@ -395,6 +397,11 @@ export const sudokuGame = {
       const action = pickAction(target);
       if (action && !action.disabled) {
         const act = action.dataset?.act;
+        if (act === 'view-board') {
+          resultHidden = true;
+          render();
+          return;
+        }
         if (act === 'difficulty') {
           requestDifficulty(action.dataset.difficulty);
           return;

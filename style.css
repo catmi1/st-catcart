@@ -1,6 +1,6 @@
 /* ✦ 猫窝卡带 (st-catcart)
  * Scoped .spa-* classes only. Never uses `all: initial`.
- * z-index stays between ST chat layer and ST modal dialogs (#dialogue_popup / toastr).
+ * z-index stays between ST chat layer and ST modal dialogs (#dialogue_popup).
  */
 
 .spa-root {
@@ -65,8 +65,6 @@
   --spa-seat-3: #ef4444;
   --spa-river-tile-w: 21px;
   --spa-river-tile-h: 29px;
-  --spa-toast-bg: #1c1c20;
-  --spa-toast-fg: #fdf6e9;
   --spa-radius: 8px;
   /* Shared cartridge dock + micro-key system. Dark G3 follows design "方案 4
    * · 浅古铜托槽压炭黑键": a lifted warm-grey tray lets the true 2.5px black
@@ -1399,26 +1397,96 @@
   margin: 0;
 }
 
+/* Anchored to the visible shell, outside the game's scrolling playfield. */
+.spa-result {
+  position: absolute;
+  inset: 46px 0 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  background: rgba(12, 12, 16, 0.46);
+  overscroll-behavior: contain;
+}
+
+.spa-shell:has(.spa-result) .spa-body { overflow: hidden; }
+
+.spa-result-card {
+  width: 100%;
+  max-width: 252px;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 12px;
+  background: var(--spa-surface);
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius);
+  box-shadow: var(--spa-shadow-shell);
+  text-align: center;
+}
+
+.spa-result-card.is-detailed { max-width: 344px; }
+.spa-result[data-overlay="won"] .spa-result-card { border-color: var(--spa-gold); }
+.spa-result-icon { color: var(--spa-gold); line-height: 1; }
+.spa-result[data-overlay="lost"] .spa-result-icon { color: var(--spa-bad); }
+.spa-result-title { font-size: 17px; font-weight: 700; line-height: 1.3; }
+.spa-result-summary {
+  margin: 5px 0 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--spa-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-result-actions {
+  display: grid;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.spa-result-actions .spa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 35px;
+  font-size: 12px;
+}
+
+.spa-boot-error {
+  position: fixed;
+  inset: 0;
+  z-index: 3005;
+  pointer-events: none;
+}
+
 .spa-toast {
   position: absolute;
   left: 50%;
-  bottom: 16px;
-  z-index: 30;
-  transform: translate(-50%, 10px);
+  bottom: clamp(48px, 14%, 84px);
+  z-index: 50;
+  transform: translate(-50%, 6px);
   opacity: 0;
   pointer-events: none;
-  background: var(--spa-toast-bg);
-  color: var(--spa-toast-fg);
-  padding: 8px 14px;
-  max-width: calc(100% - 24px);
+  background: var(--spa-surface);
+  color: var(--spa-text);
+  padding: 6px 12px;
+  max-width: min(320px, calc(100% - 24px));
   width: max-content;
+  overflow-wrap: anywhere;
   text-align: center;
-  border-radius: 8px;
+  border-radius: var(--spa-radius);
   font-size: 12px;
-  border: 2px solid var(--spa-border);
+  line-height: 1.45;
+  border: 1px solid var(--spa-border-muted);
   box-shadow: var(--spa-shadow-card);
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
+
+.spa-toast[data-kind="warning"] { border-color: var(--spa-warn-border); }
+.spa-toast[data-kind="error"] { border-color: var(--spa-danger-border); }
 
 .spa-toast-show {
   opacity: 1;
@@ -1589,8 +1657,6 @@
   --spa-seat-1: #15803d;
   --spa-seat-2: #7e22ce;
   --spa-seat-3: #dc2626;
-  --spa-toast-bg: #20231c;
-  --spa-toast-fg: #f4efe4;
   /* Classic day cartridge: flat grey keys on the warm grey tray, unchanged. */
   --spa-dock-bg: var(--spa-surface);
   --spa-key-bg: var(--spa-surface-2);
@@ -1719,8 +1785,6 @@
     --spa-seat-1: #15803d;
     --spa-seat-2: #7e22ce;
     --spa-seat-3: #dc2626;
-    --spa-toast-bg: #20231c;
-    --spa-toast-fg: #f4efe4;
     --spa-radius: 8px;
     --spa-dock-bg: var(--spa-surface);
     --spa-key-bg: var(--spa-surface-2);

@@ -74,6 +74,7 @@ export function renderOverlay(state) {
     return `
       <div class="spa-2048-overlay spa-2048-overlay-lost" data-overlay="lost" role="dialog" aria-modal="true" aria-label="游戏结束">
         <div class="spa-2048-overlay-card">
+          <div class="spa-2048-overlay-emoji" aria-hidden="true">${iconSvg('replay', { size: 28, strokeWidth: 2 })}</div>
           <div class="spa-2048-overlay-title">${title}</div>
           <div class="spa-2048-overlay-sub">本局 ${state.score} 分 · 最高分 ${state.bestScore} · 最大 ${state.maxTile}</div>
           <div class="spa-2048-overlay-btns">

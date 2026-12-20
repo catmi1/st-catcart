@@ -23,8 +23,6 @@
   --fc-empty-fg: #a69f91;
   --fc-watermark: #6c675d;
   --fc-autobar-border: var(--spa-gold);
-  --fc-victory-bg: var(--spa-surface-2);
-  --fc-victory-border: var(--spa-gold);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -253,53 +251,6 @@
   font-size: 10.5px;
   color: var(--spa-muted);
 }
-
-.spa-fc-victory {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 9px 10px;
-  border-radius: var(--spa-radius, 8px);
-  border: 2px solid var(--fc-victory-border);
-  background: var(--fc-victory-bg);
-  box-shadow: var(--spa-shadow-card);
-  text-align: center;
-}
-
-.spa-fc-victory-title {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--spa-gold);
-}
-
-.spa-fc-victory-title svg { display: block; }
-
-.spa-fc-victory-sub {
-  font-size: 11.5px;
-  color: var(--spa-muted);
-}
-
-.spa-fc-victory-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.spa-fc-victory-actions .spa-btn {
-  min-height: 34px;
-  font-size: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-
-.spa-fc-victory-actions svg { display: block; }
 
 /* --------------------------------------------------- freecells & foundations */
 .spa-fc-slots {
@@ -772,8 +723,6 @@
   --fc-empty-fg: #6f7068;
   --fc-watermark: #a3a197;
   --fc-autobar-border: var(--spa-gold);
-  --fc-victory-bg: var(--spa-surface-2);
-  --fc-victory-border: var(--spa-gold);
 }
 
 @media (prefers-color-scheme: light) {
@@ -791,8 +740,6 @@
     --fc-empty-fg: #6f7068;
     --fc-watermark: #a3a197;
     --fc-autobar-border: var(--spa-gold);
-    --fc-victory-bg: var(--spa-surface-2);
-    --fc-victory-border: var(--spa-gold);
   }
 }
 

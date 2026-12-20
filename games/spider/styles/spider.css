@@ -598,6 +598,8 @@
 }
 
 .spa-sp-victory {
+  max-height: 100%;
+  overflow-y: auto;
   width: 100%;
   max-width: 264px;
   padding: 16px 14px;

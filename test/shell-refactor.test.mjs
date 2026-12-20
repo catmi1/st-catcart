@@ -60,6 +60,19 @@ test('runtime modules have no static imports or re-exports, missing queries or c
   for (const file of files) visit(file, []);
 });
 
+test('runtime avoids host toastr and shared result cards stay centered, scrollable and themed', () => {
+  for (const file of ['index.js', ...files]) {
+    assert.doesNotMatch(fs.readFileSync(path.join(root, file), 'utf8'), /\btoastr\b/, file);
+  }
+  const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
+  assert.match(css, /\.spa-result\s*\{[^}]*position: absolute;[^}]*align-items: center;[^}]*justify-content: center;/);
+  assert.match(css, /\.spa-result-card\s*\{[^}]*max-height: 100%;[^}]*overflow-y: auto;[^}]*background: var\(--spa-surface\)/);
+  assert.match(css, /\.spa-result\[data-overlay="won"\] .spa-result-card \{ border-color: var\(--spa-gold\)/);
+  assert.match(css, /\.spa-toast\s*\{[^}]*left: 50%;[^}]*bottom:[^}]*pointer-events: none;[^}]*background: var\(--spa-surface\)/);
+  assert.match(css, /\.spa-toast\[data-kind="warning"\].*var\(--spa-warn-border\)/);
+  assert.match(css, /\.spa-toast\[data-kind="error"\].*var\(--spa-danger-border\)/);
+});
+
 test('beta order uses numeric fourth segments and preserves the app export', async () => {
   const { compareSemver } = await import('../shell/app.js?compat');
   assert.equal(compareSemver, (await import('../shell/updater.js?compat')).compareSemver);

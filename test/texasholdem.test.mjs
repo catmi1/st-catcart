@@ -16,6 +16,7 @@ import {
   getBeginnerAdvice,
   createRedactedView,
 } from '../games/texasholdem/engine.js';
+import { renderMarkup } from '../games/texasholdem/ui.js';
 import { chooseAiAction } from '../games/texasholdem/ai.js';
 import { texasholdemGame } from '../games/texasholdem/index.js';
 import { createLiteDom } from './dom-lite.mjs';
@@ -402,6 +403,10 @@ test('rebuy on player bust and NEW_TABLE on table championship', () => {
   state.playerBusted = true;
   state.showdown = { winByFold: true, winners: [1], pots: [], revealedSeats: [], evaluations: {}, deltas: [-1000, 1000], totalPot: 2000 };
 
+  const busted = renderMarkup(state, {});
+  assert.match(busted, /data-overlay="lost"[^>]*role="dialog"/);
+  assert.match(busted, /筹码已归零/);
+  assert.match(busted, /data-act="rebuy"/);
   const rebought = dispatchTexasholdemCommand(state, { type: 'REBUY' }).state;
   assert.equal(rebought.playerBusted, false);
   assert.equal(rebought.players[0].chips + rebought.players[0].handBet, 1000);
@@ -646,6 +651,13 @@ test('#23: controller emits championship=true when tableChampion is true', () =>
     inst.__test.click('action-check');
     assert.equal(inst.__test.getState().phase, 'hand_over');
     assert.equal(inst.__test.getState().tableChampion, true);
+    assert.match(inst.__test.getHtml(), /data-overlay="won"[^>]*role="dialog"/);
+    assert.match(inst.__test.getHtml(), /整桌夺冠/);
+    assert.deepEqual(env.toasts, []);
+    inst.__test.click('view-board');
+    assert.match(inst.__test.getHtml(), /data-act="show-result"/);
+    inst.__test.click('show-result');
+    assert.match(inst.__test.getHtml(), /data-act="new-table"/);
     const ev = gameEvents.find((e) => e.type === 'game_result');
     assert.ok(ev);
     assert.equal(ev.won, true);

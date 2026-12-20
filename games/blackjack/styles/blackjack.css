@@ -753,8 +753,7 @@
 }
 
 .spa-bj-insurance-msg,
-.spa-bj-dealer-wait,
-.spa-bj-settle-banner {
+.spa-bj-dealer-wait {
   padding: 5px 8px;
   border-radius: 5px;
   border: 1px solid var(--spa-border-muted);
@@ -763,21 +762,6 @@
   font-weight: 700;
   text-align: center;
   color: var(--spa-text);
-}
-
-.spa-bj-settle-banner.is-win {
-  border-color: var(--spa-good);
-  color: var(--spa-good);
-}
-
-.spa-bj-settle-banner.is-lose {
-  border-color: var(--spa-danger-border);
-  color: var(--spa-danger);
-}
-
-.spa-bj-settle-banner.is-push {
-  border-color: var(--spa-warn-border);
-  color: var(--spa-warn);
 }
 
 /* ----------------------------------------------------- Guide & Mode Modals */

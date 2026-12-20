@@ -119,7 +119,7 @@ async function mountVersion(bust) {
 
   const { GAME_CATALOG, degradedGames = [], getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.12.0.5';
+  let manifestVersion = appMod.APP_VERSION || '0.12.0.6';
   let manifestChannel = 'main';
   try {
     const resp = await fetch(new URL(`./manifest.json${suffix}`, baseUrl).href, { cache: 'no-store' });
@@ -193,7 +193,18 @@ async function mountVersion(bust) {
 function boot() {
   mountVersion(0).catch((err) => {
     console.error('[CatCart] 初始加载失败:', err);
-    window.toastr?.error?.(`加载失败：${err?.message || err}`, '猫窝卡带');
+    // The shell failed before mount. Use its local notification style only.
+    const host = document.createElement('div');
+    host.className = 'spa-root spa-boot-error';
+    const notice = document.createElement('div');
+    notice.className = 'spa-toast spa-toast-show';
+    notice.dataset.kind = 'error';
+    notice.setAttribute('role', 'alert');
+    notice.textContent = '猫窝卡带加载失败，请刷新重试';
+    host.appendChild(notice);
+    document.body.appendChild(host);
+    setTimeout(() => notice.classList.remove('spa-toast-show'), 2000);
+    setTimeout(() => host.remove(), 2200);
   });
 }
 
