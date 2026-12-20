@@ -137,12 +137,12 @@ function renderPetsSubList(state, uiState, nowMs) {
         <div class="cn-kv"><span class="cn-kv-k">有效照料时长</span><span class="cn-kv-v cn-num">${Math.floor((activePet.careAgeMs || 0) / HOUR_MS)} 小时</span></div>
         <div class="cn-kv">
           <span class="cn-kv-k">性格</span>
-          <button type="button" class="cn-mini-btn${persOpen ? ' is-gold' : ''}" data-act="toggle-expand" data-key="${escapeHtml(persKey)}">${escapeHtml(pers.name || activePet.personality)}</button>
+          <button type="button" class="cn-tag cn-tag-rare cn-tag-btn" data-act="toggle-expand" data-key="${escapeHtml(persKey)}">${escapeHtml(pers.name || activePet.personality)}</button>
         </div>
         ${persOpen ? `<div class="cn-muted">${escapeHtml(pers.name || activePet.personality)}：${escapeHtml(pers.desc || '')}</div>` : ''}
         <div class="cn-kv">
           <span class="cn-kv-k">天赋</span>
-          <button type="button" class="cn-mini-btn${talentOpen ? ' is-gold' : ''}" data-act="toggle-expand" data-key="${escapeHtml(talentKey)}">${talents.map((t) => escapeHtml(t.name)).join(' · ') || '无'}</button>
+          <button type="button" class="cn-tag cn-tag-rare cn-tag-btn" data-act="toggle-expand" data-key="${escapeHtml(talentKey)}">${talents.map((t) => escapeHtml(t.name)).join(' · ') || '无'}</button>
         </div>
         ${talentOpen ? `<div class="cn-muted">${talents.map((t) => `${escapeHtml(t.name)}：${escapeHtml(t.desc)}`).join('；')}</div>` : ''}
         <div class="cn-kv"><span class="cn-kv-k">4系证书</span><span class="cn-kv-v cn-num">农${activePet.certs?.farming || 0} · 牧${activePet.certs?.husbandry || 0} · 烹${activePet.certs?.cooking || 0} · 探${activePet.certs?.exploration || 0}</span></div>

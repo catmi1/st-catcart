@@ -481,6 +481,7 @@
 }
 
 .spa-header {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -490,6 +491,106 @@
   padding: 9px 0 7px;
   background: var(--spa-bg);
   border-bottom: 2px solid var(--spa-divider);
+}
+
+/* Zero-shift in-header SillyTavern reply notification (overlays .spa-header only) */
+.spa-reply-bar {
+  position: absolute;
+  inset: 4px 0 5px 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 7px 0 10px;
+  border-radius: 8px;
+  background: var(--spa-surface);
+  background: color-mix(in srgb, var(--spa-gold) 15%, var(--spa-surface));
+  border: 1.5px solid var(--spa-key-warn-border, var(--spa-gold));
+  box-shadow: var(--spa-shadow-card);
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+}
+
+.spa-reply-bar[hidden],
+.spa-reply-mini[hidden] {
+  display: none !important;
+}
+
+.spa-reply-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.spa-reply-pulse,
+.spa-reply-mini-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: var(--spa-good);
+}
+
+.spa-reply-txt {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spa-reply-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.spa-reply-go {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-on-border, var(--spa-accent-border));
+  background: var(--spa-key-on-bg, var(--spa-accent));
+  color: var(--spa-key-on-fg, var(--spa-accent-fg));
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-reply-later {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
+  background: var(--spa-key-bg, var(--spa-surface));
+  color: var(--spa-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-reply-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 99px;
+  border: 1.5px solid var(--spa-key-warn-border, var(--spa-gold));
+  background: var(--spa-key-warn-bg, var(--spa-surface-2));
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  cursor: pointer;
+  touch-action: manipulation;
 }
 
 .spa-header-left,

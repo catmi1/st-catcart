@@ -364,7 +364,8 @@
 .spa-cn-host .cn-main {
   flex: 1 1 0;
   min-height: 0;
-  overflow-y: auto;
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   display: flex;
@@ -615,39 +616,30 @@
 }
 
 /* --------------------------------------------------------------------------
- * Subtabs, Segmented Bars, Quick Strip & Tactile Filter Chips
+ * Subtabs, Segmented Bars (aligned with FreeCell smart/manual segmented well)
+ * Zero-jump equal-column grid + soft burgundy active state + 1px well border
  * -------------------------------------------------------------------------- */
 .spa-cn-host .cn-seg-tabs,
 .spa-cn-host .cn-subtabs {
-  display: flex;
-  align-items: stretch;
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--spa-radius, 8px);
-  background: var(--spa-dock-bg, var(--spa-surface));
-  border: 2px solid var(--spa-border);
-  box-shadow: var(--spa-shadow-card);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.spa-cn-host .cn-seg-tabs {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 7px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
+  box-shadow: 0 1px 0 var(--spa-key-border, var(--spa-border-muted));
+  overflow: hidden;
 }
 
 .spa-cn-host .cn-shop-tabs {
-  display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 3px;
-  padding: 4px;
-  overflow-x: visible;
 }
 
 .spa-cn-host .cn-shop-tabs .cn-subtab {
-  min-width: 0;
-  padding: 4px 2px;
+  padding: 0 2px;
   font-size: 11.5px;
 }
 
@@ -657,22 +649,26 @@
 }
 
 .spa-cn-host .cn-subtab {
-  flex: 1 0 auto;
-  min-height: 32px;
-  padding: 4px 8px;
-  border-radius: 6px;
+  min-width: 0;
+  min-height: 28px;
+  padding: 0 4px;
+  border-radius: 5px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--spa-muted);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
+  line-height: 1;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .spa-cn-host .cn-subtab:hover:not(.is-active) {
@@ -682,11 +678,9 @@
 
 .spa-cn-host .cn-subtab.is-active,
 .spa-cn-host .cn-subtab[aria-selected="true"] {
-  background: var(--spa-key-on-bg, var(--spa-accent));
-  border-color: var(--spa-key-on-border, var(--spa-accent-border));
-  border-top-color: var(--spa-key-on-border-top, var(--spa-accent-border));
-  color: var(--spa-key-on-fg, var(--spa-accent-fg));
-  box-shadow: var(--spa-key-on-shadow, var(--spa-shadow-accent));
+  background: var(--spa-key-soft-bg, var(--spa-accent));
+  border-color: var(--spa-key-soft-border, var(--spa-accent-border));
+  color: var(--spa-key-soft-fg, var(--spa-accent-fg));
 }
 
 .spa-cn-host .cn-quick-strip {
@@ -1512,6 +1506,13 @@
   white-space: nowrap;
 }
 
+.spa-cn-host .cn-tag-btn {
+  cursor: pointer;
+  font-family: inherit;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .spa-cn-host .cn-tag-ok {
   background: var(--spa-pill-ready-bg);
   border-color: color-mix(in srgb, var(--spa-good) 45%, transparent);
@@ -1713,19 +1714,33 @@
   white-space: nowrap;
 }
 
-.spa-cn-host .cn-input {
+.spa-cn-host .cn-input,
+.spa-root .spa-cn-host input.cn-input,
+.spa-root .spa-cn-host input.cn-input[type="text"],
+.spa-root .spa-cn-host input.cn-input[type="number"],
+.spa-root .spa-cn-host input.cn-input[type="search"] {
   width: 100%;
   min-height: 34px;
   padding: 4px 9px;
   border-radius: 6px;
   border: 1.5px solid var(--spa-border-muted);
-  background: var(--spa-bg);
-  color: var(--spa-text);
+  background: var(--spa-surface) !important;
+  background-color: var(--spa-surface) !important;
+  color: var(--spa-text) !important;
+  -webkit-text-fill-color: var(--spa-text);
+  caret-color: var(--spa-text);
+  box-shadow: none;
   font-size: 13px;
   outline: none;
 }
 
-.spa-cn-host .cn-input:focus {
+.spa-root .spa-cn-host input.cn-input::placeholder {
+  color: var(--spa-muted) !important;
+  opacity: 0.8;
+}
+
+.spa-cn-host .cn-input:focus,
+.spa-root .spa-cn-host input.cn-input:focus {
   border-color: var(--spa-gold);
 }
 

@@ -930,7 +930,9 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1, rese
     ...legacySave.prefs,
     leftHanded: false,
     autoCheckUpdate: true,
+    replyNoticeEnabled: true,
     texasholdemGuideDismissed: false,
+    catnestPetGuideSeen: false,
     leaderboardEnabled: true,
     leaderboardNoticeDismissed: false,
     spiderLandscape: false,
@@ -3369,10 +3371,10 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.12.0.11');
-  assert.equal(pkg.version, '0.12.0.11');
-  assert.match(shellSrc, /APP_VERSION = '0\.12\.0\.11'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0\.11'/);
+  assert.equal(manifest.version, '0.12.0.12');
+  assert.equal(pkg.version, '0.12.0.12');
+  assert.match(shellSrc, /APP_VERSION = '0\.12\.0\.12'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0\.12'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });
 
@@ -3727,6 +3729,118 @@ test('Phase1E P1/P2: #06 syncPlaytimeTicker, #07 degraded import/hotReload, #14 
   } finally {
     globalThis.fetch = origFetch;
     if (cleanup) cleanup();
+    env.restore();
+  }
+});
+
+test('v0.12.0.12 zero-shift in-header ST reply notice: 350ms guard, later->mini pill (no close dot), go->close, pref toggle & CSS', async () => {
+  const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.spa-header\s*\{[^}]*position:\s*relative;/);
+  assert.match(css, /\.spa-reply-bar\s*\{[^}]*position:\s*absolute;/);
+  assert.doesNotMatch(css, /\.spa-reply-bar\s*\{[^}]*border-top-color:\s*#fff/i);
+
+  const env = createFakeShellDom();
+  const listeners = new Map();
+  const origST = globalThis.window.SillyTavern;
+  globalThis.window.SillyTavern = {
+    getContext: () => ({
+      eventTypes: {
+        CHAT_CHANGED: 'chat_changed',
+        GENERATION_STARTED: 'generation_started',
+        MESSAGE_RECEIVED: 'message_received',
+      },
+      eventSource: {
+        on: (name, fn) => {
+          if (!listeners.has(name)) listeners.set(name, []);
+          listeners.get(name).push(fn);
+        },
+        off: (name, fn) => {
+          const arr = listeners.get(name) || [];
+          const i = arr.indexOf(fn);
+          if (i >= 0) arr.splice(i, 1);
+        },
+      },
+    }),
+  };
+  const emit = (name) => {
+    for (const fn of [...(listeners.get(name) || [])]) fn();
+  };
+
+  let cleanup;
+  try {
+    const backend = createMemoryStorage();
+    const dummyCatalog = [
+      { id: '2048', name: '2048', status: 'ready', module: { validateState: () => true, mount: () => ({ unmount() {} }) } },
+    ];
+    cleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine,
+      GAME_CATALOG: dummyCatalog,
+      getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
+      folderName: 'st-catcart',
+      localVersion: '0.12.0.12',
+      autoCheckUpdate: false,
+      storageBackend: backend,
+    });
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const replyBar = rootEl.querySelector('.spa-reply-bar');
+    const replyMini = rootEl.querySelector('.spa-reply-mini');
+    const closeBtn = rootEl.querySelector('[data-shell-act="close"]');
+    const backdrop = rootEl.querySelector('.spa-backdrop');
+    const drawerEl = rootEl.querySelector('.spa-drawer');
+    const clickShellAct = (act) => {
+      const btn = { dataset: { shellAct: act }, closest: (sel) => (sel === '[data-shell-act]' ? btn : null) };
+      backdrop.dispatch('click', { target: btn });
+    };
+    const changeDrawerPref = (pref, checked) => {
+      const input = {
+        dataset: { pref },
+        checked: Boolean(checked),
+        closest: (sel) => (sel === 'input[data-pref]' ? input : null),
+      };
+      drawerEl.dispatch('change', { target: input });
+    };
+
+    // Closed arcade does NOT show reply bar
+    emit('message_received');
+    assert.equal(replyBar.hidden, true);
+    assert.equal(replyMini.hidden, true);
+
+    // Open arcade -> MESSAGE_RECEIVED shows in-header reply bar
+    cleanup.__test.openArcade();
+    emit('message_received');
+    assert.equal(replyBar.hidden, false);
+    assert.equal(replyMini.hidden, true);
+    assert.doesNotMatch(closeBtn.innerHTML, /reply-dot|green/, 'close button must never carry a green dot');
+
+    // Immediate accidental click within 350ms guard must be ignored
+    clickShellAct('reply-later');
+    assert.equal(replyBar.hidden, false, '350ms guard blocks immediate misclick on 稍后');
+
+    // After 370ms, clicking 稍后 tucks into mini pill with zero close-button indicator
+    await new Promise((r) => setTimeout(r, 370));
+    clickShellAct('reply-later');
+    assert.equal(replyBar.hidden, true);
+    assert.equal(replyMini.hidden, false);
+    assert.equal(backdrop.hidden, false);
+
+    // Clicking mini pill closes arcade and clears reply notice
+    clickShellAct('reply-go');
+    assert.equal(backdrop.hidden, true);
+    assert.equal(replyMini.hidden, true);
+
+    // Disabling replyNoticeEnabled in settings drawer suppresses notifications
+    cleanup.__test.openArcade();
+    clickShellAct('data');
+    assert.match(drawerEl.innerHTML, /data-pref="replyNoticeEnabled"\s+checked/);
+    changeDrawerPref('replyNoticeEnabled', false);
+    emit('message_received');
+    assert.equal(replyBar.hidden, true);
+    assert.equal(replyMini.hidden, true);
+  } finally {
+    if (cleanup) cleanup();
+    globalThis.window.SillyTavern = origST;
     env.restore();
   }
 });

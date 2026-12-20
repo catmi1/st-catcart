@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.12.0.11';
+export const APP_VERSION = '0.12.0.12';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -175,12 +175,23 @@ export function mount(host) {
             <button type="button" class="spa-icon-btn" data-shell-act="back" hidden aria-label="返回大厅">${iconSvg('back', { size: 15, strokeWidth: 2.1 })}</button>
             <span class="spa-title-wrap"><span class="spa-title-led" aria-hidden="true"></span><span class="spa-title">猫窝卡带</span></span>
             <span class="spa-ver">${escapeHtml(versionDisplayText)}</span>
+            <button type="button" class="spa-reply-mini" data-shell-act="reply-go" hidden aria-label="查看酒馆新回复"><span class="spa-reply-mini-dot" aria-hidden="true"></span>新回复</button>
           </div>
           <div class="spa-header-right">
             <button type="button" class="spa-icon-btn spa-header-theme-btn" data-shell-act="cycle-theme" aria-label="切换外观模式" title="切换外观模式"></button>
             <button type="button" class="spa-icon-btn" data-shell-act="mute" aria-label="音效开关"></button>
             <button type="button" class="spa-icon-btn spa-settings-btn" data-shell-act="data" aria-label="存档与设置">${iconSvg('settings', { size: 15, strokeWidth: 2.2, className: 'spa-gear-icon' })}<span class="spa-update-dot" hidden aria-hidden="true"></span></button>
             <button type="button" class="spa-icon-btn" data-shell-act="close" aria-label="收起返回聊天">${iconSvg('close', { size: 15, strokeWidth: 2.2 })}</button>
+          </div>
+          <div class="spa-reply-bar" hidden role="status" aria-live="polite">
+            <div class="spa-reply-left">
+              <span class="spa-reply-pulse" aria-hidden="true"></span>
+              <span class="spa-reply-txt">酒馆已回复</span>
+            </div>
+            <div class="spa-reply-acts">
+              <button type="button" class="spa-reply-go" data-shell-act="reply-go">看回复</button>
+              <button type="button" class="spa-reply-later" data-shell-act="reply-later">稍后</button>
+            </div>
           </div>
         </header>
         <div class="spa-banner spa-conflict-banner" hidden></div>
@@ -203,6 +214,9 @@ export function mount(host) {
   const muteBtn = rootEl.querySelector('[data-shell-act="mute"]');
   const updateDotEl = rootEl.querySelector('.spa-update-dot');
   const titleEl = rootEl.querySelector('.spa-title');
+  const verEl = rootEl.querySelector('.spa-ver');
+  const replyBarEl = rootEl.querySelector('.spa-reply-bar');
+  const replyMiniEl = rootEl.querySelector('.spa-reply-mini');
   const conflictEl = rootEl.querySelector('.spa-conflict-banner');
   const bodyEl = rootEl.querySelector('.spa-body');
   const drawerEl = rootEl.querySelector('.spa-drawer');
@@ -338,12 +352,67 @@ export function mount(host) {
     refreshLeaderboardBoards, renderRecordsModal,
   } = records;
 
+  const REPLY_GUARD_MS = 350;
+  const REPLY_AUTO_TUCK_MS = 6000;
+  let replyState = 'none';
+  let replyGuardUntil = 0;
+  let replyTuckTimer = null;
+
+  function clearReplyTuckTimer() {
+    if (replyTuckTimer !== null) {
+      clearTimeout(replyTuckTimer);
+      replyTuckTimer = null;
+    }
+  }
+
+  function syncReplyNoticeDom() {
+    if (replyBarEl) replyBarEl.hidden = replyState !== 'bar';
+    if (replyMiniEl) replyMiniEl.hidden = replyState !== 'mini';
+    if (verEl) verEl.hidden = replyState === 'mini';
+  }
+  syncReplyNoticeDom();
+
+  function clearReplyNotice() {
+    clearReplyTuckTimer();
+    if (replyState === 'none') return;
+    replyState = 'none';
+    replyGuardUntil = 0;
+    syncReplyNoticeDom();
+  }
+
+  function tuckReplyNotice() {
+    clearReplyTuckTimer();
+    if (disposed || !isOpen) {
+      clearReplyNotice();
+      return;
+    }
+    replyState = 'mini';
+    replyGuardUntil = 0;
+    syncReplyNoticeDom();
+  }
+
+  function showReplyNotice() {
+    if (disposed || !isOpen) return;
+    if (storage.getPrefs().replyNoticeEnabled === false) return;
+    clearReplyTuckTimer();
+    replyState = 'bar';
+    replyGuardUntil = Date.now() + REPLY_GUARD_MS;
+    syncReplyNoticeDom();
+    replyTuckTimer = setTimeout(() => {
+      replyTuckTimer = null;
+      if (!disposed && replyState === 'bar') tuckReplyNotice();
+    }, REPLY_AUTO_TUCK_MS);
+  }
+
   const drawer = createDrawer({
     rootEl, drawerEl, fileInputEl, themeBtn, muteBtn, versionDisplayText, sound, storage,
     onDom, iconSvg, escapeHtml, showToast, fab, updater, openArcade, setDrawerOpen,
     isLobbyOpen: () => !activeGameId && isOpen, renderLobby, getGamePrefs,
     getActiveInstance: () => activeInstance, getActiveGameId: () => activeGameId,
     unmountActiveGame, launchGame, invalidateSyncEpoch, onLeaderboardChange: records.onLeaderboardChange,
+    onReplyNoticeChange(enabled) {
+      if (!enabled) clearReplyNotice();
+    },
     onImported() {
       if (conflictPayload) {
         conflictPayload = null;
@@ -779,6 +848,7 @@ export function mount(host) {
   function closeArcade() {
     if (!isOpen) return;
     lobbyController.cancelDrag();
+    clearReplyNotice();
     flushActivePlaytime();
     stopPlaytimeTicker();
     if (activeGameId) {
@@ -888,6 +958,15 @@ export function mount(host) {
     const act = actBtn.dataset.shellAct;
     if (act === 'close') {
       closeArcade();
+    } else if (act === 'reply-go') {
+      if (replyState === 'bar' && Date.now() < replyGuardUntil) return;
+      sound.play('tap');
+      clearReplyNotice();
+      closeArcade();
+    } else if (act === 'reply-later') {
+      if (replyState === 'bar' && Date.now() < replyGuardUntil) return;
+      sound.play('tap');
+      tuckReplyNotice();
     } else if (act === 'back') {
       sound.play('tap');
       renderLobby();
@@ -1006,6 +1085,7 @@ export function mount(host) {
     const { eventSource, eventTypes } = ctx;
     if (eventSource && eventTypes) {
       bindStEvent(eventSource, eventTypes.CHAT_CHANGED, () => {
+        clearReplyNotice();
         if (activeInstance && typeof activeInstance.flush === 'function') {
           try {
             activeInstance.flush();
@@ -1013,6 +1093,17 @@ export function mount(host) {
         }
         storage.flush();
       });
+      if (eventTypes.GENERATION_STARTED) {
+        bindStEvent(eventSource, eventTypes.GENERATION_STARTED, () => {
+          clearReplyNotice();
+        });
+      }
+      const replyEvent = eventTypes.MESSAGE_RECEIVED || eventTypes.GENERATION_ENDED;
+      if (replyEvent) {
+        bindStEvent(eventSource, replyEvent, () => {
+          showReplyNotice();
+        });
+      }
     }
 
     drawer.mountSettingsPanel();
@@ -1084,6 +1175,7 @@ export function mount(host) {
         clearTimeout(toastTimer);
         toastTimer = null;
       }
+      clearReplyTuckTimer();
       stopPlaytimeTicker();
       try {
         unmountActiveGame();

@@ -3566,12 +3566,34 @@ test('16.3 v0.12.0.10 full manor pause, furniture-gated batch ops, pet guide fir
   assert.doesNotMatch(expSealed, /data-act="quick-expedition"|data-act="start-custom-expedition"|data-act="set-exp-goal"/);
   assert.doesNotMatch(expSealed, />探险 Lv\.3<|>家具 Lv\.2</);
   const ranchLv1 = renderMarkup(sLv1, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond' }, t0);
-  assert.doesNotMatch(ranchLv1, />鱼塘 Lv\.2</);
+  assert.doesNotMatch(ranchLv1, />鱼塘 Lv\.2<|>设施 · 虫|>牧场 \d+\/\d+</);
+  assert.match(ranchLv1, />牧场</);
+  assert.match(ranchLv1, />设施</);
+  const procFeedHtml = renderMarkup(sLv1, { ...createDefaultUiState(), tab: 'process', processSubtab: 'feedbait' }, t0);
+  assert.doesNotMatch(procFeedHtml, /→/, 'feedbait recipe titles must not show redundant arrows');
   const furSealed = renderMarkup(sLv1, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'furniture' }, t0);
   assert.match(furSealed, /共享家具将在庄园 Lv\.2 自动开放/);
   assert.doesNotMatch(furSealed, /data-act="build-furniture"/);
   const shopHtml = renderMarkup(sLv1, { ...createDefaultUiState(), tab: 'shop' }, t0);
   assert.match(shopHtml, /class="cn-subtabs cn-shop-tabs"/);
+  const cnCss = fs.readFileSync(new URL('../games/catnest/styles/catnest.css', import.meta.url), 'utf8');
+  assert.match(cnCss, /\.spa-cn-host \.cn-main\s*\{[^}]*overflow-y:\s*scroll;/);
+  assert.match(cnCss, /\.spa-cn-host \.cn-subtab\.is-active[\s\S]*?var\(--spa-key-soft-bg/);
+  assert.match(cnCss, /input\.cn-input[\s\S]*?background-color:\s*var\(--spa-surface\)\s*!important/);
+
+  // 6) 餐厅明日预告展示真实菜系（不再显示待定），在售橱窗「推荐」点击展开加价说明
+  const sRest = createInitialCatnestState({ seed: 103, nowMs: t0 });
+  const recId = sRest.restaurant.dailyTrend.recommendedIds[0];
+  sRest.restaurant.showcase.slots.push({
+    recipeId: recId, quality: 'normal', count: 2, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0,
+  });
+  const uiRestCollapsed = { ...createDefaultUiState(), tab: 'restaurant', restTrendOpen: true };
+  const restHtml = renderMarkup(sRest, uiRestCollapsed, t0);
+  assert.doesNotMatch(restHtml, /明日预告<\/span><span[^>]*>待定/);
+  assert.match(restHtml, />推荐<\/button>/);
+  assert.doesNotMatch(restHtml, /推荐\+15%价/);
+  const uiRestExpanded = { ...uiRestCollapsed, expanded: { showcase_rec_0: true } };
+  assert.match(renderMarkup(sRest, uiRestExpanded, t0), /今日推荐菜：单份售价 \+15%/);
 
   // 5) 小宠新手教程仅第一次进入展开，切走或重载后默认收起
   const env = createLiteDom();

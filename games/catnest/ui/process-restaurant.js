@@ -122,7 +122,7 @@ export function renderProcessPage(state, uiState, nowMs) {
           return `
             <div data-node-key="good:${escapeHtml(g.id)}" class="cn-row${can1 ? ' is-ready' : ''}">
               <div class="cn-row-head">
-                <span class="cn-row-title">${escapeHtml(g.name)} → ×${g.outputQty} <span class="cn-tag cn-num">${g.hours}h</span></span>
+                <span class="cn-row-title">${escapeHtml(g.name)} ×${g.outputQty} <span class="cn-tag cn-num">${g.hours}h</span></span>
                 <span class="cn-row-right cn-num">存 ${getTotalInventory(state, g.id)}</span>
               </div>
               <div class="cn-row-meta">${escapeHtml(ingStr)}${bpStr ? ` · 副产:${escapeHtml(bpStr)}` : ''}</div>
@@ -160,7 +160,7 @@ export function renderProcessPage(state, uiState, nowMs) {
           return `
             <div data-node-key="craft:${escapeHtml(r.id)}" class="cn-row">
               <div class="cn-row-head">
-                <span class="cn-row-title">${escapeHtml(r.name)} → ${escapeHtml(ITEMS[r.outputId]?.name || r.outputId)} ×${r.outputQty}</span>
+                <span class="cn-row-title">${escapeHtml(ITEMS[r.outputId]?.name || r.name)} ×${r.outputQty}</span>
                 <span class="cn-row-right cn-num">存 ${getTotalInventory(state, r.outputId)}</span>
               </div>
               <div class="cn-row-meta">${escapeHtml(ingStr)}</div>
@@ -175,7 +175,7 @@ export function renderProcessPage(state, uiState, nowMs) {
       ${renderPreviewCollapsible(previewItems, lv, uiState.procPreviewOpen, 'toggle-proc-preview', (r) => `
         <div data-node-key="craft-prev:${escapeHtml(r.id)}" class="cn-row is-locked">
           <div class="cn-row-head">
-            <span class="cn-row-title">${escapeHtml(r.name)}</span>
+            <span class="cn-row-title">${escapeHtml(ITEMS[r.outputId]?.name || r.name)} ×${r.outputQty}</span>
             <span class="cn-tag">Lv.${r.unlockLevel} 解锁</span>
           </div>
         </div>
@@ -461,12 +461,18 @@ export function renderRestaurantPage(state, uiState, nowMs) {
     const activeSlots = Math.max(1, showcase.slots.length);
     const ratePerHour = (tierCfg.ratePerHour / activeSlots) * (isHot ? 1.25 : 1);
     const etaMs = ratePerHour > 0 ? Math.round((sl.count / ratePerHour) * HOUR_MS) : 0;
+    const hotKey = `showcase_hot_${idx}`;
+    const recKey = `showcase_rec_${idx}`;
+    const hotOpen = Boolean(uiState.expanded?.[hotKey]);
+    const recOpen = Boolean(uiState.expanded?.[recKey]);
     return `
       <div data-node-key="showcase:${escapeHtml(sl.recipeId)}:${escapeHtml(sl.quality)}:${idx}" class="cn-row">
         <div class="cn-row-head">
-          <span class="cn-row-title">${escapeHtml(rec?.name || sl.recipeId)} [${QUALITIES[sl.quality]?.name || '普'}] ×${sl.count} ${isHot ? '<span class="cn-tag cn-tag-warn">热卖+25%速</span>' : ''} ${isRec ? '<span class="cn-tag cn-tag-rare">推荐+15%价</span>' : ''}</span>
+          <span class="cn-row-title">${escapeHtml(rec?.name || sl.recipeId)} [${QUALITIES[sl.quality]?.name || '普'}] ×${sl.count} ${isHot ? `<button type="button" class="cn-tag cn-tag-warn cn-tag-btn" data-act="toggle-expand" data-key="${hotKey}">热卖</button>` : ''} ${isRec ? `<button type="button" class="cn-tag cn-tag-rare cn-tag-btn" data-act="toggle-expand" data-key="${recKey}">推荐</button>` : ''}</span>
           <span class="cn-row-right cn-num">${sl.unitPrice}金/份</span>
         </div>
+        ${isRec && recOpen ? '<div class="cn-muted">今日推荐菜：单份售价 +15%</div>' : ''}
+        ${isHot && hotOpen ? '<div class="cn-muted">今日热卖菜系：橱窗售卖速度 +25%</div>' : ''}
         <div class="cn-row-meta cn-num">约 ${ratePerHour.toFixed(1)}份/h · 预计售罄 ${escapeHtml(formatClockTime(nowMs + etaMs, nowMs))}</div>
         <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="withdraw-showcase" data-index="${idx}" data-recipe-id="${escapeHtml(sl.recipeId)}" data-quality="${escapeHtml(sl.quality)}" data-unit-price="${Number(sl.unitPrice) || 0}">撤回备餐柜</button>
       </div>
@@ -502,7 +508,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
             <div class="cn-kv-list">
               <div class="cn-kv"><span class="cn-kv-k">热卖菜系（售速 +25%）</span><span class="cn-kv-v">${escapeHtml(hotCuisineName)}</span></div>
               <div class="cn-kv"><span class="cn-kv-k">今日推荐（售价 +15%）</span><span class="cn-kv-v">${escapeHtml(recNames)}</span></div>
-              <div class="cn-kv"><span class="cn-kv-k">明日预告</span><span class="cn-kv-v">${escapeHtml(CUISINES[trend.tomorrowCuisine]?.name || '待定')}</span></div>
+              <div class="cn-kv"><span class="cn-kv-k">明日预告</span><span class="cn-kv-v">${escapeHtml(CUISINES[trend.tomorrowHotCuisine || trend.tomorrowCuisine]?.name || '待定')}</span></div>
               <div class="cn-kv"><span class="cn-kv-k">今日营收 / 净利</span><span class="cn-kv-v cn-num">${fmtNum(hist.todayRevenue)}金 / ${fmtNum((hist.todayRevenue || 0) - (hist.todayCost || 0))}金</span></div>
               <div class="cn-kv"><span class="cn-kv-k">售卖能力</span><span class="cn-kv-v cn-num">${tierCfg.ratePerHour}份/h · 单格上限 64</span></div>
             </div>

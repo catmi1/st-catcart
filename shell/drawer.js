@@ -13,7 +13,7 @@ export function createDrawer({
   rootEl, drawerEl, fileInputEl, themeBtn, muteBtn, versionDisplayText, sound, storage,
   onDom, iconSvg, escapeHtml, showToast, fab, updater, openArcade, setDrawerOpen,
   isLobbyOpen, renderLobby, getGamePrefs, getActiveInstance, getActiveGameId,
-  unmountActiveGame, launchGame, invalidateSyncEpoch, onLeaderboardChange, onImported,
+  unmountActiveGame, launchGame, invalidateSyncEpoch, onLeaderboardChange, onReplyNoticeChange, onImported,
 }) {
   let disposed = false;
   const { applyFabVisibility } = fab;
@@ -173,6 +173,10 @@ export function createDrawer({
           <input type="checkbox" data-pref="fabVisible" ${prefs.fabVisible ? 'checked' : ''} />
         </label>
         <label class="spa-toggle-row">
+          <span>酒馆回复提醒</span>
+          <input type="checkbox" data-pref="replyNoticeEnabled" ${prefs.replyNoticeEnabled !== false ? 'checked' : ''} />
+        </label>
+        <label class="spa-toggle-row">
           <span>自动检查更新</span>
           <input type="checkbox" data-pref="autoCheckUpdate" ${prefs.autoCheckUpdate !== false ? 'checked' : ''} />
         </label>
@@ -326,6 +330,9 @@ export function createDrawer({
     if (key === 'fabVisible') {
       applyFabVisibility();
       syncStSettingsPanel();
+    }
+    if (key === 'replyNoticeEnabled') {
+      onReplyNoticeChange?.(Boolean(input.checked));
     }
     if (key === 'autoCheckUpdate') {
       const autoEnabled = Boolean(input.checked);

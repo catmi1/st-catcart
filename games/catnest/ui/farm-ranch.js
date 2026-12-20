@@ -779,7 +779,7 @@ function renderPondSubpage(state, uiState, nowMs) {
                 return `
                   <div data-node-key="bait-recipe:${escapeHtml(r.id)}" class="cn-row">
                     <div class="cn-row-head">
-                      <span class="cn-row-title">${escapeHtml(r.name)} → ×${r.outputQty}</span>
+                      <span class="cn-row-title">${escapeHtml(ITEMS[r.outputId]?.name || r.name)} ×${r.outputQty}</span>
                       <span class="cn-row-right cn-num">存 ${getTotalInventory(state, r.outputId)}</span>
                     </div>
                     <div class="cn-row-meta">${escapeHtml(ingStr)}</div>
@@ -797,16 +797,12 @@ function renderPondSubpage(state, uiState, nowMs) {
 
 export function renderRanchPage(state, uiState, nowMs) {
   const sub = uiState.ranchSubtab === 'pond' ? 'pond' : (uiState.ranchSubtab === 'facilities' ? 'facilities' : 'ranch');
-  const animals = state.animals || [];
-  const pondLabel = '鱼塘';
-  const box = state.insectBox;
-  const facLabel = box?.unlocked ? `设施 · 虫${box.count || 0}` : '设施';
 
   return `
     <div class="cn-seg-tabs">
-      <button type="button" class="cn-subtab${sub === 'ranch' ? ' is-active' : ''}" data-act="set-ranch-subtab" data-sub="ranch">牧场 ${animals.length}/${state.ranchCapacity}</button>
-      <button type="button" class="cn-subtab${sub === 'pond' ? ' is-active' : ''}" data-act="set-ranch-subtab" data-sub="pond">${pondLabel}</button>
-      <button type="button" class="cn-subtab${sub === 'facilities' ? ' is-active' : ''}" data-act="set-ranch-subtab" data-sub="facilities">${facLabel}</button>
+      <button type="button" class="cn-subtab${sub === 'ranch' ? ' is-active' : ''}" data-act="set-ranch-subtab" data-sub="ranch">牧场</button>
+      <button type="button" class="cn-subtab${sub === 'pond' ? ' is-active' : ''}" data-act="set-ranch-subtab" data-sub="pond">鱼塘</button>
+      <button type="button" class="cn-subtab${sub === 'facilities' ? ' is-active' : ''}" data-act="set-ranch-subtab" data-sub="facilities">设施</button>
     </div>
     ${sub === 'pond'
       ? renderPondSubpage(state, uiState, nowMs)
