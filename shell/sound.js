@@ -8,6 +8,13 @@ export const SOUND_PRESETS = Object.freeze({
   tap: [
     { freq: 520, endFreq: 380, duration: 0.045, type: 'sine', gain: 0.08, delay: 0 },
   ],
+  // Bright, gentle two-tone chime when SillyTavern finishes a reply while arcade is open
+  st_reply: [
+    { freq: 659.25, duration: 0.09, type: 'sine', gain: 0.15, delay: 0 },
+    { freq: 1318.5, duration: 0.06, type: 'sine', gain: 0.05, delay: 0 },
+    { freq: 987.77, duration: 0.16, type: 'sine', gain: 0.16, delay: 0.095 },
+    { freq: 1975.53, duration: 0.1, type: 'sine', gain: 0.045, delay: 0.095 },
+  ],
   // Crisp two-layer Mahjong tile clack (wood body + porcelain click)
   tile: [
     { freq: 270, endFreq: 115, duration: 0.058, type: 'triangle', gain: 0.16, delay: 0 },

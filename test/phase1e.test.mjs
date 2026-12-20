@@ -3371,10 +3371,10 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.12.0.16');
-  assert.equal(pkg.version, '0.12.0.16');
-  assert.match(shellSrc, /APP_VERSION = '0\.12\.0\.16'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0\.16'/);
+  assert.equal(manifest.version, '0.12.0.17');
+  assert.equal(pkg.version, '0.12.0.17');
+  assert.match(shellSrc, /APP_VERSION = '0\.12\.0\.17'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.0\.17'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });
 
@@ -3737,11 +3737,27 @@ test('v0.12.0.12 zero-shift in-header ST reply notice: 350ms guard, later->mini 
   const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
   assert.match(css, /\.spa-header\s*\{[^}]*position:\s*relative;/);
   assert.match(css, /\.spa-reply-bar\s*\{[^}]*position:\s*absolute;/);
+  assert.match(css, /@keyframes\s+spa-reply-shake/);
+  assert.match(css, /@keyframes\s+spa-reply-pulse/);
   assert.doesNotMatch(css, /\.spa-reply-bar\s*\{[^}]*border-top-color:\s*#fff/i);
+
+  const { SOUND_PRESETS } = await import(new URL('../shell/sound.js', import.meta.url));
+  assert.ok(Array.isArray(SOUND_PRESETS.st_reply) && SOUND_PRESETS.st_reply.length >= 2, 'st_reply chime preset exists');
 
   const env = createFakeShellDom();
   const listeners = new Map();
   const origST = globalThis.window.SillyTavern;
+  const vibrated = [];
+  const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const origVibrate = globalThis.navigator?.vibrate;
+  if (globalThis.navigator) {
+    Object.defineProperty(globalThis.navigator, 'vibrate', {
+      configurable: true,
+      writable: true,
+      value: (pattern) => { vibrated.push(pattern); return true; },
+    });
+  }
+  const playedCues = [];
   globalThis.window.SillyTavern = {
     getContext: () => ({
       eventTypes: {
@@ -3775,11 +3791,17 @@ test('v0.12.0.12 zero-shift in-header ST reply notice: 350ms guard, later->mini 
     cleanup = mountShell({
       createScheduler,
       createStorageManager,
-      createSoundEngine,
+      createSoundEngine: () => ({
+        play: (cue) => playedCues.push(cue),
+        setMuted() {},
+        getMuted: () => false,
+        suspend() {},
+        dispose() {},
+      }),
       GAME_CATALOG: dummyCatalog,
       getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
       folderName: 'st-catcart',
-      localVersion: '0.12.0.12',
+      localVersion: '0.12.0.17',
       autoCheckUpdate: false,
       storageBackend: backend,
     });
@@ -3802,16 +3824,21 @@ test('v0.12.0.12 zero-shift in-header ST reply notice: 350ms guard, later->mini 
       drawerEl.dispatch('change', { target: input });
     };
 
-    // Closed arcade does NOT show reply bar
+    // Closed arcade does NOT show reply bar or chime/vibrate
     emit('message_received');
     assert.equal(replyBar.hidden, true);
     assert.equal(replyMini.hidden, true);
+    assert.deepEqual(playedCues, []);
+    assert.deepEqual(vibrated, []);
 
-    // Open arcade -> MESSAGE_RECEIVED shows in-header reply bar persistently
+    // Open arcade -> MESSAGE_RECEIVED shows in-header reply bar persistently with chime + vibrate + shake
     cleanup.__test.openArcade();
     emit('message_received');
     assert.equal(replyBar.hidden, false);
     assert.equal(replyMini.hidden, true);
+    assert.equal(replyBar.classList.contains('is-alerting'), true, 'reply bar plays attention shake cue');
+    assert.ok(playedCues.includes('st_reply'), 'reply notice plays st_reply chime');
+    assert.deepEqual(vibrated[0], [55, 65, 85], 'reply notice triggers short double vibration');
     assert.doesNotMatch(closeBtn.innerHTML, /reply-dot|green/, 'close button must never carry a green dot');
 
     // Background extension GENERATION_STARTED must NOT flash-clear the reply bar
@@ -3849,6 +3876,14 @@ test('v0.12.0.12 zero-shift in-header ST reply notice: 350ms guard, later->mini 
     assert.equal(replyMini.hidden, true);
   } finally {
     if (cleanup) cleanup();
+    if (globalThis.navigator) {
+      if (origVibrate === undefined) {
+        try { delete globalThis.navigator.vibrate; } catch (_) {}
+      } else {
+        Object.defineProperty(globalThis.navigator, 'vibrate', { configurable: true, writable: true, value: origVibrate });
+      }
+    }
+    if (origNavDesc && !globalThis.navigator) Object.defineProperty(globalThis, 'navigator', origNavDesc);
     globalThis.window.SillyTavern = origST;
     env.restore();
   }

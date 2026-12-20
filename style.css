@@ -516,6 +516,19 @@
   display: none !important;
 }
 
+.spa-reply-bar.is-alerting {
+  animation: spa-reply-shake 0.44s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes spa-reply-shake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-4px); }
+  36% { transform: translateX(4px); }
+  54% { transform: translateX(-2.5px); }
+  72% { transform: translateX(2.5px); }
+  86% { transform: translateX(-1px); }
+}
+
 .spa-reply-left {
   display: inline-flex;
   align-items: center;
@@ -530,6 +543,22 @@
   flex: 0 0 7px;
   border-radius: 50%;
   background: var(--spa-good);
+}
+
+.spa-reply-pulse {
+  animation: spa-reply-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes spa-reply-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spa-reply-bar.is-alerting,
+  .spa-reply-pulse {
+    animation: none;
+  }
 }
 
 .spa-reply-txt {

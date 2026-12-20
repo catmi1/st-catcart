@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.12.0.16';
+export const APP_VERSION = '0.12.0.17';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -353,8 +353,39 @@ export function mount(host) {
   } = records;
 
   const REPLY_GUARD_MS = 350;
+  const REPLY_VIBRATE_PATTERN = [55, 65, 85];
   let replyState = 'none';
   let replyGuardUntil = 0;
+  let replyAlertTimer = null;
+
+  function clearReplyAlertAnim() {
+    if (replyAlertTimer !== null) {
+      clearTimeout(replyAlertTimer);
+      replyAlertTimer = null;
+    }
+    replyBarEl?.classList?.remove?.('is-alerting');
+  }
+
+  function triggerReplyCue() {
+    sound.play('st_reply');
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(REPLY_VIBRATE_PATTERN);
+      }
+    } catch (_) {}
+    if (replyBarEl?.classList) {
+      clearReplyAlertAnim();
+      try {
+        // Force reflow so consecutive replies replay the shake animation cleanly
+        void replyBarEl.offsetWidth;
+      } catch (_) {}
+      replyBarEl.classList.add('is-alerting');
+      replyAlertTimer = setTimeout(() => {
+        replyAlertTimer = null;
+        replyBarEl?.classList?.remove?.('is-alerting');
+      }, 520);
+    }
+  }
 
   function syncReplyNoticeDom() {
     if (replyBarEl) replyBarEl.hidden = replyState !== 'bar';
@@ -364,6 +395,7 @@ export function mount(host) {
   syncReplyNoticeDom();
 
   function clearReplyNotice() {
+    clearReplyAlertAnim();
     if (replyState === 'none') return;
     replyState = 'none';
     replyGuardUntil = 0;
@@ -371,6 +403,7 @@ export function mount(host) {
   }
 
   function tuckReplyNotice() {
+    clearReplyAlertAnim();
     if (disposed || !isOpen) {
       clearReplyNotice();
       return;
@@ -386,6 +419,7 @@ export function mount(host) {
     replyState = 'bar';
     replyGuardUntil = Date.now() + REPLY_GUARD_MS;
     syncReplyNoticeDom();
+    triggerReplyCue();
   }
 
   const drawer = createDrawer({
