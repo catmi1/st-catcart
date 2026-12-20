@@ -3425,7 +3425,7 @@
 }
 
 .spa-rec-pg-chev.is-empty {
-  visibility: hidden;
+  opacity: 0.55;
 }
 
 .spa-rec-pg-details[open] > .spa-rec-player-g-row .spa-rec-pg-chev {

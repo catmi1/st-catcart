@@ -1205,7 +1205,7 @@ function renderPlayerDetail(player, { catalogMap, renderTileSvg, escapeHtml }) {
             <span class="spa-rec-pg-time spa-muted">${escapeHtml(playText)}</span>
             <span class="spa-rec-pg-right">
               <strong class="spa-rec-pg-best">${escapeHtml(formatGameBestSummary(gameId, stat))}</strong>
-              <span class="spa-rec-pg-chev${detailContent ? '' : ' is-empty'}" aria-hidden="true">${detailContent ? '▾' : ''}</span>
+              <span class="spa-rec-pg-chev${detailContent ? '' : ' is-empty'}" aria-hidden="true">${detailContent ? '▾' : '–'}</span>
             </span>
           `;
           if (detailContent) {
