@@ -237,11 +237,59 @@ const SHOP_CATS = Object.freeze([
 
 function sortShopEntries(list) {
   list.sort((a, b) => {
-    const lvDiff = (Number(a.unlockLevel) || 0) - (Number(b.unlockLevel) || 0);
-    if (lvDiff !== 0) return lvDiff;
-    return (Number(a.price) || 0) - (Number(b.price) || 0);
+    const grpDiff = (Number(a.groupRank) || 0) - (Number(b.groupRank) || 0);
+    if (grpDiff !== 0) return grpDiff;
+    if (a.sortByPrice || b.sortByPrice) {
+      const pDiff = (Number(a.price) || 0) - (Number(b.price) || 0);
+      if (pDiff !== 0) return pDiff;
+      const lvDiff = (Number(a.unlockLevel) || 0) - (Number(b.unlockLevel) || 0);
+      if (lvDiff !== 0) return lvDiff;
+    } else {
+      const lvDiff = (Number(a.unlockLevel) || 0) - (Number(b.unlockLevel) || 0);
+      if (lvDiff !== 0) return lvDiff;
+      const hrDiff = (Number(a.sortHours) || 0) - (Number(b.sortHours) || 0);
+      if (hrDiff !== 0) return hrDiff;
+      const pDiff = (Number(a.price) || 0) - (Number(b.price) || 0);
+      if (pDiff !== 0) return pDiff;
+    }
+    const ordDiff = (Number(a.orderRank) || 0) - (Number(b.orderRank) || 0);
+    if (ordDiff !== 0) return ordDiff;
+    return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN');
   });
 }
+
+function sortPreviewEntries(list) {
+  list.sort((a, b) => {
+    const lvDiff = (Number(a.unlockLevel) || 0) - (Number(b.unlockLevel) || 0);
+    if (lvDiff !== 0) return lvDiff;
+    const grpDiff = (Number(a.groupRank) || 0) - (Number(b.groupRank) || 0);
+    if (grpDiff !== 0) return grpDiff;
+    const pDiff = (Number(a.price) || 0) - (Number(b.price) || 0);
+    if (pDiff !== 0) return pDiff;
+    return String(a.name || '').localeCompare(String(b.name || ''), 'zh-Hans-CN');
+  });
+}
+
+const POOL_GROUP_RANK = Object.freeze({ shallow: 0, live: 1, deep: 2 });
+const PET_CARE_GROUP = Object.freeze({
+  feed: { rank: 0, label: '喂食美食' },
+  clean: { rank: 1, label: '洗浴护理' },
+  play: { rank: 2, label: '逗乐玩具' },
+});
+const TOOL_META_DESC = Object.freeze({
+  anti_bug_powder: '菜园播种防虫消耗品',
+  water_purifier: '清理鱼塘异常水质',
+  animal_medicine: '治愈生病的牧场动物',
+  torch: '探险照明补给',
+  herb_trowel: '探险采集补给',
+  peach_ration: '探险高级干粮补给',
+  pet_medicine: '治愈生病的咪芽',
+});
+const FEED_GROUP_INFO = Object.freeze({
+  live_bug: { rank: 0, label: '牧场口粮', desc: '单只禽类续粮 +6h' },
+  herb_bait: { rank: 1, label: '鱼塘诱饵', desc: '浅水池基础素饵' },
+  ration: { rank: 2, label: '探险干粮', desc: '咪芽外出探险基础补给' },
+});
 
 export function getShopCatalogEntries(state, cat) {
   const lv = state.level || 1;
@@ -262,6 +310,9 @@ export function getShopCatalogEntries(state, cat) {
       pushByLevel({
         id: seedId,
         cat: 'seed',
+        groupRank: c.rare ? 1 : 0,
+        groupLabel: c.rare ? '珍稀回购' : '常规种子',
+        sortHours: c.baseHours,
         name: `${c.name}种子`,
         price: seedPrice,
         unlockLevel: c.unlockLevel,
@@ -274,10 +325,13 @@ export function getShopCatalogEntries(state, cat) {
     }
   } else if (cat === 'animal') {
     for (const a of Object.values(ANIMALS)) {
-      const isPoultryFirst = a.category === 'poultry' && !state.insectBox?.unlocked;
+      const isPoultry = a.category === 'poultry';
+      const isPoultryFirst = isPoultry && !state.insectBox?.unlocked;
       pushByLevel({
         id: a.id,
         cat: 'animal',
+        groupRank: isPoultry ? 0 : 1,
+        groupLabel: isPoultry ? '家禽产蛋' : '牧场畜群',
         name: a.name,
         price: a.buyPrice,
         unlockLevel: a.unlockLevel,
@@ -289,12 +343,16 @@ export function getShopCatalogEntries(state, cat) {
       });
     }
     const collectedCoats = state.expeditions?.permanentDiscoveries?.coats || [];
+    let eggIdx = 0;
     for (const eg of Object.values(BASIC_PET_EGGS)) {
       const hatching = (state.petEggs || []).some((e) => e.coatId === eg.coatId);
       const owned = collectedCoats.includes(eg.coatId);
       pushByLevel({
         id: `egg_${eg.coatId}`,
         cat: 'animal',
+        groupRank: 2,
+        groupLabel: '咪芽花色蛋',
+        orderRank: eggIdx++,
         coatId: eg.coatId,
         name: eg.name,
         price: eg.buyPrice,
@@ -312,9 +370,13 @@ export function getShopCatalogEntries(state, cat) {
       const fryPrice = Number(ITEMS[fryId]?.buyPrice ?? a.fryPrice) || 0;
       const discovered = !a.rare || state.expeditions.permanentDiscoveries.fish.includes(a.id);
       const unlocked = lv >= a.unlockLevel && discovered;
+      const poolRank = POOL_GROUP_RANK[a.pool] ?? 9;
       pushByLevel({
         id: fryId,
         cat: 'fry',
+        groupRank: a.rare ? 10 + poolRank : poolRank,
+        groupLabel: a.rare ? '珍稀鱼苗回购' : (POND_POOLS[a.pool]?.name || '鱼塘'),
+        sortHours: a.hours,
         name: `${a.name}苗`,
         price: fryPrice,
         unlockLevel: a.unlockLevel,
@@ -331,13 +393,16 @@ export function getShopCatalogEntries(state, cat) {
       const it = ITEMS[id];
       if (!it || !it.buyPrice) continue;
       const hrs = getFeedHoursForItem(id);
+      const info = FEED_GROUP_INFO[id] || { rank: 3, label: '其他口粮', desc: hrs ? `单只续粮 +${hrs}h` : '基础口粮/探险干粮' };
       pushByLevel({
         id,
         cat: 'feed',
+        groupRank: info.rank,
+        groupLabel: info.label,
         name: it.name,
         price: it.buyPrice,
         unlockLevel: it.unlockLevel || 1,
-        meta: `${hrs ? `单只续粮 +${hrs}h` : '基础口粮/探险干粮'} · Lv.${it.unlockLevel || 1}`,
+        meta: `${info.desc} · Lv.${it.unlockLevel || 1}`,
         stock: getTotalInventory(state, id),
         unlocked: lv >= (it.unlockLevel || 1),
         lockReason: `需 Lv.${it.unlockLevel || 1}`,
@@ -349,13 +414,19 @@ export function getShopCatalogEntries(state, cat) {
     for (const id of petIds) {
       const it = ITEMS[id];
       if (!it || !it.buyPrice) continue;
+      const careDef = PET_CARE_ITEMS[id];
+      const grp = careDef ? (PET_CARE_GROUP[careDef.careAction] || { rank: 3, label: '其他用品' }) : { rank: 3, label: '医疗药品' };
+      const desc = it.desc || TOOL_META_DESC[id] || '';
       pushByLevel({
         id,
         cat: 'pet',
+        groupRank: grp.rank,
+        groupLabel: grp.label,
+        sortByPrice: true,
         name: it.name,
         price: it.buyPrice,
         unlockLevel: it.unlockLevel || 1,
-        meta: it.desc || `Lv.${it.unlockLevel || 1}`,
+        meta: desc ? `${desc} · Lv.${it.unlockLevel || 1}` : `Lv.${it.unlockLevel || 1}`,
         stock: getTotalInventory(state, id),
         unlocked: lv >= (it.unlockLevel || 1),
         lockReason: `需 Lv.${it.unlockLevel || 1}`,
@@ -363,22 +434,35 @@ export function getShopCatalogEntries(state, cat) {
       });
     }
   } else if (cat === 'tool') {
-    const toolIds = [...Object.keys(FERTILIZERS), 'anti_bug_powder', 'water_purifier', 'animal_medicine', 'torch', 'herb_trowel', 'peach_ration'];
-    for (const id of toolIds) {
-      const it = ITEMS[id];
-      if (!it || !it.buyPrice) continue;
-      pushByLevel({
-        id,
-        cat: 'tool',
-        name: it.name,
-        price: it.buyPrice,
-        unlockLevel: it.unlockLevel || 1,
-        meta: it.desc || `Lv.${it.unlockLevel || 1}`,
-        stock: getTotalInventory(state, id),
-        unlocked: lv >= (it.unlockLevel || 1),
-        lockReason: `需 Lv.${it.unlockLevel || 1}`,
-        kind: 'item',
-      });
+    const fertIds = Object.keys(FERTILIZERS);
+    const careIds = ['anti_bug_powder', 'water_purifier', 'animal_medicine'];
+    const expIds = ['torch', 'herb_trowel', 'peach_ration'];
+    const toolGroups = [
+      { rank: 0, label: '菜园肥料', ids: fertIds },
+      { rank: 1, label: '庄园护理', ids: careIds },
+      { rank: 2, label: '探险补给', ids: expIds },
+    ];
+    for (const grp of toolGroups) {
+      for (const id of grp.ids) {
+        const it = ITEMS[id];
+        if (!it || !it.buyPrice) continue;
+        const desc = FERTILIZERS[id]?.desc || it.desc || TOOL_META_DESC[id] || '';
+        pushByLevel({
+          id,
+          cat: 'tool',
+          groupRank: grp.rank,
+          groupLabel: grp.label,
+          sortByPrice: true,
+          name: it.name,
+          price: it.buyPrice,
+          unlockLevel: it.unlockLevel || 1,
+          meta: desc ? `${desc} · Lv.${it.unlockLevel || 1}` : `Lv.${it.unlockLevel || 1}`,
+          stock: getTotalInventory(state, id),
+          unlocked: lv >= (it.unlockLevel || 1),
+          lockReason: `需 Lv.${it.unlockLevel || 1}`,
+          kind: 'item',
+        });
+      }
     }
   } else if (cat === 'expand') {
     const nextPlot = state.plots.length < 18 ? EXPANSION_COSTS.plots[state.plots.length] : null;
@@ -388,21 +472,23 @@ export function getShopCatalogEntries(state, cat) {
     const nextTrough = FEED_TROUGH_LEVELS[state.feedTroughLevel || 1] || null;
     const nextBox = state.insectBox.unlocked ? (INSECT_BOX_LEVELS[state.insectBox.level] || null) : null;
 
-    if (nextPlot !== null) unlockedEntries.push({ id: 'exp_plot', cat: 'expand', expandId: 'plot', name: `菜园扩建 (${state.plots.length}→${state.plots.length + 1}块)`, price: nextPlot, meta: '增加 1 块种植地', unlocked: true, kind: 'expand' });
-    if (nextStove !== null) unlockedEntries.push({ id: 'exp_stove', cat: 'expand', expandId: 'stove', name: `餐厅灶台 (${state.restaurant.stoves.length}→${state.restaurant.stoves.length + 1}口)`, price: nextStove, meta: '并行开锅 +1', unlocked: true, kind: 'expand' });
-    if (nextShowcase) unlockedEntries.push({ id: 'exp_showcase', cat: 'expand', expandId: 'showcase', name: `橱窗升级 (${nextShowcase.slots}格·${nextShowcase.ratePerHour}份/h)`, price: nextShowcase.cost, meta: `${nextShowcase.name} · 单格上限 64 份`, unlocked: true, kind: 'expand' });
-    if (nextRanch) unlockedEntries.push({ id: 'exp_ranch', cat: 'expand', expandId: 'ranch', name: `牧场栏位 (${state.ranchCapacity}→${nextRanch.cap}只)`, price: nextRanch.cost, meta: '增加活体养殖上限', unlocked: true, kind: 'expand' });
-    if (nextTrough) unlockedEntries.push({ id: 'exp_trough', cat: 'expand', expandId: 'trough', name: `自动饲料槽 (${nextTrough.hours}h)`, price: nextTrough.upgradeCost, meta: '延长离线续粮保障', unlocked: true, kind: 'expand' });
-    if (nextBox) unlockedEntries.push({ id: 'exp_box', cat: 'expand', expandId: 'inbox', name: `诱虫箱 Lv.${state.insectBox.level + 1}`, price: nextBox.upgradeCost, meta: `每6h产${nextBox.per6h} · 上限${nextBox.cap}`, unlocked: true, kind: 'expand' });
+    if (nextPlot !== null) unlockedEntries.push({ id: 'exp_plot', cat: 'expand', sortByPrice: true, orderRank: 0, expandId: 'plot', name: `菜园扩建 (${state.plots.length}→${state.plots.length + 1}块)`, price: nextPlot, meta: '增加 1 块种植地', unlocked: true, kind: 'expand' });
+    if (nextRanch) unlockedEntries.push({ id: 'exp_ranch', cat: 'expand', sortByPrice: true, orderRank: 1, expandId: 'ranch', name: `牧场栏位 (${state.ranchCapacity}→${nextRanch.cap}只)`, price: nextRanch.cost, meta: '增加活体养殖上限', unlocked: true, kind: 'expand' });
+    if (nextBox) unlockedEntries.push({ id: 'exp_box', cat: 'expand', sortByPrice: true, orderRank: 2, expandId: 'inbox', name: `诱虫箱 Lv.${state.insectBox.level + 1}`, price: nextBox.upgradeCost, meta: `每6h产${nextBox.per6h} · 上限${nextBox.cap}`, unlocked: true, kind: 'expand' });
+    if (nextTrough) unlockedEntries.push({ id: 'exp_trough', cat: 'expand', sortByPrice: true, orderRank: 3, expandId: 'trough', name: `自动饲料槽 (${nextTrough.hours}h)`, price: nextTrough.upgradeCost, meta: '延长离线续粮保障', unlocked: true, kind: 'expand' });
+    if (nextStove !== null) unlockedEntries.push({ id: 'exp_stove', cat: 'expand', sortByPrice: true, orderRank: 4, expandId: 'stove', name: `餐厅灶台 (${state.restaurant.stoves.length}→${state.restaurant.stoves.length + 1}口)`, price: nextStove, meta: '并行开锅 +1', unlocked: true, kind: 'expand' });
+    if (nextShowcase) unlockedEntries.push({ id: 'exp_showcase', cat: 'expand', sortByPrice: true, orderRank: 5, expandId: 'showcase', name: `橱窗升级 (${nextShowcase.slots}格·${nextShowcase.ratePerHour}份/h)`, price: nextShowcase.cost, meta: `${nextShowcase.name} · 单格上限 64 份`, unlocked: true, kind: 'expand' });
+    let procOrd = 6;
     for (const lineKey of ['food', 'compound', 'craft']) {
       const curSlots = state.processing[lineKey].maxSlots;
       const cost = EXPANSION_COSTS.processingSlots[lineKey][curSlots];
       if (cost !== undefined) {
         const lbl = lineKey === 'food' ? '食品加工位' : (lineKey === 'compound' ? '复合加工位' : '织造手作位');
-        unlockedEntries.push({ id: `exp_proc_${lineKey}`, cat: 'expand', expandId: `proc_${lineKey}`, name: `${lbl} (${curSlots}→${curSlots + 1}位)`, price: cost, meta: '并行加工槽 +1', unlocked: true, kind: 'expand' });
+        unlockedEntries.push({ id: `exp_proc_${lineKey}`, cat: 'expand', sortByPrice: true, orderRank: procOrd++, expandId: `proc_${lineKey}`, name: `${lbl} (${curSlots}→${curSlots + 1}位)`, price: cost, meta: '并行加工槽 +1', unlocked: true, kind: 'expand' });
       }
     }
   } else if (cat === 'furniture') {
+    const tierLabels = { 1: '1 档 · 金币直购', 2: '2 档 · 进阶建造', 3: '3 档 · 高级建造', 4: '4 档 · 典藏建造' };
     for (const f of Object.values(FURNITURE)) {
       const built = Boolean(state.furniture?.[f.id]?.built);
       const matGold = f.ingredients.reduce((s, i) => s + (ITEMS[i.id]?.sellPrice || 20) * i.qty * 2, 0);
@@ -410,10 +496,12 @@ export function getShopCatalogEntries(state, cat) {
       pushByLevel({
         id: f.id,
         cat: 'furniture',
+        groupRank: f.tier,
+        groupLabel: tierLabels[f.tier] || `${f.tier} 档`,
         name: f.name,
         price: directPrice,
         unlockLevel: f.unlockLevel,
-        meta: `${f.tier}档·Lv.${f.unlockLevel} · ${f.desc}${f.tier > 1 ? ' (2-4档请在小宠家具页用材料建造)' : ' (1档可折算金币直购)'}`,
+        meta: `Lv.${f.unlockLevel} · ${f.desc}${f.tier > 1 ? ' (材料建造)' : ''}`,
         stock: built ? 1 : 0,
         unlocked: lv >= f.unlockLevel && !built,
         lockReason: built ? '已拥有' : `需 Lv.${f.unlockLevel}`,
@@ -423,7 +511,7 @@ export function getShopCatalogEntries(state, cat) {
   }
 
   sortShopEntries(unlockedEntries);
-  sortShopEntries(previewEntries);
+  sortPreviewEntries(previewEntries);
   return { unlockedEntries, previewEntries };
 }
 
@@ -561,28 +649,46 @@ export function renderShopPage(state, uiState) {
         <span>${escapeHtml(SHOP_CATS.find((c) => c[0] === cat)?.[1] || '商店')}</span>
         <small class="cn-num">${cat === 'animal' ? `栏位 ${(state.animals || []).length}/${state.ranchCapacity} · ` : ''}余 ${fmtNum(state.gold)} 金</small>
       </div>
-      ${unlockedEntries.length === 0 ? '<div class="cn-empty">当前等级该分类暂无可购项目。</div>' : `
-        <div class="cn-list">
-          ${unlockedEntries.map((e) => {
-            const inCart = cartQtyMap.get(e.id) || 0;
-            return `
-              <div data-node-key="shop:${escapeHtml(e.id)}" class="cn-row cn-shop-row${inCart > 0 ? ' is-in-cart' : ''}">
-                <div class="cn-shop-row-main">
-                  <div class="cn-row-title">${escapeHtml(e.name)}</div>
-                  <div class="cn-row-meta">
-                    <span>${escapeHtml(e.meta)}</span>
-                    ${e.stock !== undefined ? `<span class="cn-num">自有 ${e.stock}</span>` : ''}
+      ${unlockedEntries.length === 0 ? '<div class="cn-empty">当前等级该分类暂无可购项目。</div>' : (() => {
+        const groups = [];
+        for (const e of unlockedEntries) {
+          const gLabel = e.groupLabel || '';
+          const last = groups[groups.length - 1];
+          if (last && last.label === gLabel) last.items.push(e);
+          else groups.push({ label: gLabel, items: [e] });
+        }
+        const showGroupHeaders = cat !== 'feed' && (groups.length > 1 || (cat === 'pet' && groups.length > 0 && Boolean(groups[0].label)));
+        return `
+          <div class="cn-list">
+            ${groups.map((grp) => `
+              ${showGroupHeaders && grp.label ? `
+                <div class="cn-shop-group-head">
+                  <span>${escapeHtml(grp.label)}</span>
+                  <small class="cn-num">${grp.items.length} 项</small>
+                </div>
+              ` : ''}
+              ${grp.items.map((e) => {
+                const inCart = cartQtyMap.get(e.id) || 0;
+                return `
+                  <div data-node-key="shop:${escapeHtml(e.id)}" class="cn-row cn-shop-row${inCart > 0 ? ' is-in-cart' : ''}">
+                    <div class="cn-shop-row-main">
+                      <div class="cn-row-title">${escapeHtml(e.name)}</div>
+                      <div class="cn-row-meta">
+                        <span>${escapeHtml(e.meta)}</span>
+                        ${e.stock !== undefined ? `<span class="cn-num">自有 ${e.stock}</span>` : ''}
+                      </div>
+                    </div>
+                    <div class="cn-shop-row-price cn-num">${fmtNum(e.price)} 金</div>
+                    <div class="cn-shop-row-act">
+                      ${renderEntryControls(e)}
+                    </div>
                   </div>
-                </div>
-                <div class="cn-shop-row-price cn-num">${fmtNum(e.price)} 金</div>
-                <div class="cn-shop-row-act">
-                  ${renderEntryControls(e)}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      `}
+                `;
+              }).join('')}
+            `).join('')}
+          </div>
+        `;
+      })()}
 
       ${previewEntries.length > 0 ? `
         <button type="button" class="cn-collapse-row" data-act="toggle-shop-preview">

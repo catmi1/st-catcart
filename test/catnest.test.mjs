@@ -3692,16 +3692,40 @@ test('16.4 v0.12.0.15 shop sorts by level->price and brief modal only alerts wit
 test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicated pet aisle, paid/free fallback care & faster active pet drain', () => {
   const t0 = makeBaseTime();
 
-  // 1) Dedicated shop "pet" category with 15 care items + pet_medicine; tool category excludes them
-  const sShop = makeRichState(t0, 6);
+  // 1) Dedicated shop "pet" category with 15 care items + pet_medicine; all 8 categories grouped & sorted cleanly
+  const sShop = makeRichState(t0, 20);
   assert.equal(Object.keys(DATA.PET_CARE_ITEMS).length, 15);
   const petShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'pet' }, t0);
   assert.match(petShopHtml, /data-cat="pet"[^>]*>小宠</);
   for (const id of ['dried_fish', 'goat_milk', 'salmon_mousse', 'cream_tuna_bowl', 'paw_wipes', 'oat_shampoo', 'rose_spa_set', 'catnip_mouse', 'music_carousel', 'pet_medicine']) {
     assert.match(petShopHtml, new RegExp(`data-node-key="shop:${id}"`), `pet shop must include ${id}`);
   }
+  const petOrder = [...petShopHtml.matchAll(/data-node-key="shop:([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(petOrder.indexOf('cream_tuna_bowl') < petOrder.indexOf('paw_wipes'), 'all pet foods precede bath items');
+  assert.ok(petOrder.indexOf('rose_spa_set') < petOrder.indexOf('yarn_wand'), 'all bath items precede toys');
+  assert.ok(petOrder.indexOf('music_carousel') < petOrder.indexOf('pet_medicine'), 'all toys precede medicine');
+  assert.ok(petOrder.indexOf('dried_fish') < petOrder.indexOf('goat_milk') && petOrder.indexOf('goat_milk') < petOrder.indexOf('catnip_treat'), 'pet foods strictly sorted low->high');
+
   const toolShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'tool' }, t0);
   assert.doesNotMatch(toolShopHtml, /data-node-key="shop:(dried_fish|pet_medicine)"/, 'tool tab must not mix pet care items');
+  const toolOrder = [...toolShopHtml.matchAll(/data-node-key="shop:([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(toolOrder.indexOf('breeding_fert') < toolOrder.indexOf('anti_bug_powder'), 'all fertilizers precede manor care');
+  assert.ok(toolOrder.indexOf('water_purifier') < toolOrder.indexOf('torch'), 'manor care precedes expedition supplies');
+
+  const animalShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'animal' }, t0);
+  const animalOrder = [...animalShopHtml.matchAll(/data-node-key="shop:([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(animalOrder.indexOf('goose') < animalOrder.indexOf('cow'), 'poultry grouped before livestock');
+  assert.ok(animalOrder.indexOf('alpaca') < animalOrder.indexOf('egg_cream_tabby'), 'livestock grouped before pet eggs');
+
+  const furnShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'furniture' }, t0);
+  const furnOrder = [...furnShopHtml.matchAll(/data-node-key="shop:([^"]+)"/g)].map((m) => m[1]);
+  const furnTiers = furnOrder.map((id) => DATA.FURNITURE[id]?.tier);
+  assert.equal(furnTiers.length, Object.keys(DATA.FURNITURE).length);
+  for (let i = 1; i < furnTiers.length; i++) {
+    assert.ok(furnTiers[i - 1] <= furnTiers[i], `furniture tiers must be non-decreasing at index ${i}`);
+  }
+  assert.ok(furnOrder.indexOf('warm_quilt') >= 0 && furnOrder.indexOf('warm_quilt') < furnOrder.indexOf('study_desk'), 'tier 1 direct-buy furniture precedes tier 2');
+  assert.ok(furnOrder.indexOf('coat_rack') >= 0 && furnOrder.indexOf('coat_rack') < furnOrder.indexOf('creek_bed'), 'tier 3 precedes tier 4');
 
   // 2) Pet care charges gold when affordable and falls back to free only when broke
   let sCare = makeRichState(t0, 4);

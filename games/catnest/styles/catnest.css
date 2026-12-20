@@ -1889,6 +1889,28 @@
  * Fixed 3-column grid (info | aligned price | fixed 88px control track)
  * keeps every column vertically aligned with zero horizontal jump on add.
  * -------------------------------------------------------------------------- */
+.spa-cn-host .cn-shop-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  color: var(--spa-muted);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.spa-cn-host .cn-list > .cn-shop-group-head:first-child {
+  margin-top: 0;
+}
+
+.spa-cn-host .cn-shop-group-head + .cn-shop-row {
+  border-top-color: transparent;
+}
+
 .spa-cn-host .cn-shop-row,
 .spa-cn-host .cn-list > .cn-shop-row:first-child {
   display: grid;
