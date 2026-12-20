@@ -30,6 +30,9 @@ export const NORMAL_FOOD_SCORE = 10;
 export const BONUS_FOOD_SCORE = 50;
 export const BONUS_EVERY_NORMAL_FOODS = 5;
 export const BONUS_TTL_STEPS = 12;
+export const BONUS_MIN_TTL_STEPS = 8;
+export const BONUS_TTL_BUFFER = 4;
+export const BONUS_MAX_TTL_STEPS = CELL_COUNT;
 
 export const DIRECTIONS = Object.freeze(['up', 'down', 'left', 'right']);
 
@@ -194,9 +197,104 @@ function occupiedKeys(snake, skipHead = 0) {
   return keys;
 }
 
+function computeDistanceMapFromHead(state) {
+  const dist = new Int16Array(CELL_COUNT).fill(-1);
+  const snake = state.snake;
+  if (!Array.isArray(snake) || snake.length === 0) return dist;
+
+  // Segment `i` (i >= 1) vacates once the snake has advanced (snake.length - i) steps.
+  const unlockAt = new Int16Array(CELL_COUNT);
+  for (let i = 1; i < snake.length; i += 1) {
+    unlockAt[cellIndex(snake[i].x, snake[i].y)] = snake.length - i;
+  }
+
+  const head = snake[0];
+  const headIdx = cellIndex(head.x, head.y);
+  dist[headIdx] = 0;
+  const queueX = new Int16Array(CELL_COUNT);
+  const queueY = new Int16Array(CELL_COUNT);
+  const queueD = new Int16Array(CELL_COUNT);
+  let qHead = 0;
+  let qTail = 0;
+
+  // Step 1 cannot reverse 180 degrees into the neck.
+  for (const dir of DIRECTIONS) {
+    if (isOppositeDirection(dir, state.dir)) continue;
+    const nxt = getNextHead(head, dir, state.mode);
+    if (!nxt || nxt.outOfBounds) continue;
+    const idx = cellIndex(nxt.x, nxt.y);
+    if (dist[idx] !== -1 || 1 < unlockAt[idx]) continue;
+    dist[idx] = 1;
+    queueX[qTail] = nxt.x;
+    queueY[qTail] = nxt.y;
+    queueD[qTail] = 1;
+    qTail += 1;
+  }
+
+  while (qHead < qTail) {
+    const cx = queueX[qHead];
+    const cy = queueY[qHead];
+    const nextStep = queueD[qHead] + 1;
+    qHead += 1;
+
+    for (const dir of DIRECTIONS) {
+      const nxt = getNextHead({ x: cx, y: cy }, dir, state.mode);
+      if (!nxt || nxt.outOfBounds) continue;
+      const idx = cellIndex(nxt.x, nxt.y);
+      if (dist[idx] !== -1 || nextStep < unlockAt[idx]) continue;
+      dist[idx] = nextStep;
+      queueX[qTail] = nxt.x;
+      queueY[qTail] = nxt.y;
+      queueD[qTail] = nextStep;
+      qTail += 1;
+    }
+  }
+
+  return dist;
+}
+
+/**
+ * Shortest legal step count from the snake head to `target`, accounting for
+ * classic walls vs wrap edges, non-reversal on step 1, and body segments that
+ * vacate as the snake moves forward. Returns null if currently unreachable.
+ */
+export function getShortestStepsToCell(state, target) {
+  if (!target || !isInsideBoard(target.x, target.y)) return null;
+  const distMap = computeDistanceMapFromHead(state);
+  const steps = distMap[cellIndex(target.x, target.y)];
+  return steps >= 0 ? steps : null;
+}
+
+/**
+ * Computes the timed Golden Fruit step budget from the snake head's shortest
+ * reachable path: always reachable with a tight skill buffer (`dist + 4`),
+ * never below `BONUS_MIN_TTL_STEPS`, so far drops test clean routing instead
+ * of being mathematically impossible.
+ */
+export function getBonusFoodTtl(state, cell, precomputedDist = null) {
+  let steps = precomputedDist;
+  if (steps === null || steps === undefined || steps < 0) {
+    steps = getShortestStepsToCell(state, cell);
+  }
+  if (steps === null || steps < 0) {
+    const head = state.snake?.[0];
+    if (!head || !cell) return BONUS_TTL_STEPS;
+    const dx = Math.abs(cell.x - head.x);
+    const dy = Math.abs(cell.y - head.y);
+    const geo =
+      state.mode === 'wrap'
+        ? Math.min(dx, BOARD_SIZE - dx) + Math.min(dy, BOARD_SIZE - dy)
+        : dx + dy;
+    steps = geo + 2;
+  }
+  return Math.min(BONUS_MAX_TTL_STEPS, Math.max(BONUS_MIN_TTL_STEPS, steps + BONUS_TTL_BUFFER));
+}
+
 /**
  * Picks a uniformly random empty cell using the state's PRNG. Returns
  * `{ food, rngState }`; `food` is null when the board has no free cell.
+ * For timed bonus fruit, prefers currently reachable empty cells and scales
+ * TTL to the shortest legal path from the snake head.
  */
 export function spawnFood(state, kind = 'normal') {
   const foodKind = kind === 'bonus' ? 'bonus' : 'normal';
@@ -211,15 +309,27 @@ export function spawnFood(state, kind = 'normal') {
     return { food: null, rngState: state.rngState };
   }
 
+  let distMap = null;
+  let pool = empty;
+  if (foodKind === 'bonus') {
+    distMap = computeDistanceMapFromHead(state);
+    const reachable = empty.filter((c) => distMap[cellIndex(c.x, c.y)] > 0);
+    if (reachable.length > 0) pool = reachable;
+  }
+
   const roll = nextRandom(state.rngState);
-  const index = Math.min(empty.length - 1, Math.floor(roll.value * empty.length));
-  const cell = empty[index];
+  const index = Math.min(pool.length - 1, Math.floor(roll.value * pool.length));
+  const cell = pool[index];
+  const bonusTtl =
+    foodKind === 'bonus'
+      ? getBonusFoodTtl(state, cell, distMap ? distMap[cellIndex(cell.x, cell.y)] : null)
+      : 0;
   return {
     food: {
       x: cell.x,
       y: cell.y,
       kind: foodKind,
-      ttl: foodKind === 'bonus' ? BONUS_TTL_STEPS : 0,
+      ttl: bonusTtl,
       value: foodKind === 'bonus' ? BONUS_FOOD_SCORE : NORMAL_FOOD_SCORE,
     },
     rngState: roll.rngState,
@@ -333,7 +443,7 @@ function isValidFood(food, snakeKeys) {
       food.value === BONUS_FOOD_SCORE &&
       Number.isInteger(food.ttl) &&
       food.ttl > 0 &&
-      food.ttl <= BONUS_TTL_STEPS
+      food.ttl <= BONUS_MAX_TTL_STEPS
     );
   }
   return false;

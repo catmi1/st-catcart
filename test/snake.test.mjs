@@ -6,6 +6,9 @@ import {
   BOARD_SIZE,
   BONUS_EVERY_NORMAL_FOODS,
   BONUS_FOOD_SCORE,
+  BONUS_MAX_TTL_STEPS,
+  BONUS_MIN_TTL_STEPS,
+  BONUS_TTL_BUFFER,
   BONUS_TTL_STEPS,
   CELL_COUNT,
   DIRECTIONS,
@@ -17,8 +20,10 @@ import {
   createInitialSnakeState,
   dispatchSnakeCommand,
   enqueueDirection,
+  getBonusFoodTtl,
   getFacingDirection,
   getNextHead,
+  getShortestStepsToCell,
   getTickDelayMs,
   getTurnRejection,
   isBoardMode,
@@ -211,9 +216,50 @@ test('spawnFood is deterministic, uniform over empty cells and never overlaps th
 
   const bonus = spawnFood({ ...base, rngState: 100 }, 'bonus');
   assert.equal(bonus.food.kind, 'bonus');
-  assert.equal(bonus.food.ttl, BONUS_TTL_STEPS);
+  assert.equal(bonus.food.ttl, getBonusFoodTtl(base, bonus.food));
+  assert.ok(bonus.food.ttl >= BONUS_MIN_TTL_STEPS && bonus.food.ttl <= BONUS_MAX_TTL_STEPS);
   assert.equal(bonus.food.value, BONUS_FOOD_SCORE);
   assert.equal(snakeKeys(base).has(positionKey(bonus.food)), false);
+});
+
+test('golden fruit TTL scales dynamically to shortest reachable steps in classic, wrap, and body-detour boards', () => {
+  // Classic mode: far opposite corner is mathematically reachable with tight buffer (no longer stuck at 12)
+  const classic = withSnake(
+    [
+      [1, 1],
+      [0, 1],
+      [0, 2],
+    ],
+    { dir: 'right', mode: 'classic' },
+  );
+  assert.equal(getShortestStepsToCell(classic, { x: 16, y: 16 }), 30);
+  assert.equal(getBonusFoodTtl(classic, { x: 16, y: 16 }), 30 + BONUS_TTL_BUFFER);
+  // Very close cell respects minimum reaction floor
+  assert.equal(getShortestStepsToCell(classic, { x: 2, y: 1 }), 1);
+  assert.equal(getBonusFoodTtl(classic, { x: 2, y: 1 }), BONUS_MIN_TTL_STEPS);
+  // Directly behind neck requires turning around (2 extra steps)
+  assert.equal(getShortestStepsToCell(classic, { x: 0, y: 0 }), 2);
+
+  // Wrap mode: wall-wrap shortcut gives tighter skill-based TTL than classic long route
+  const wrap = withSnake(
+    [
+      [1, 1],
+      [0, 1],
+      [0, 2],
+    ],
+    { dir: 'right', mode: 'wrap' },
+  );
+  // From (1,1) facing right, going up->up (wrap y:1->0->16) then left->left (wrap x:1->0->16) = 4 steps
+  assert.equal(getShortestStepsToCell(wrap, { x: 16, y: 16 }), 4);
+  assert.equal(getBonusFoodTtl(wrap, { x: 16, y: 16 }), BONUS_MIN_TTL_STEPS);
+  // Mid-far wrap target (x=9, y=9): 8 right + 8 down = 16 steps -> 16 + 4 = 20
+  assert.equal(getShortestStepsToCell(wrap, { x: 9, y: 9 }), 16);
+  assert.equal(getBonusFoodTtl(wrap, { x: 9, y: 9 }), 16 + BONUS_TTL_BUFFER);
+
+  // Save validator accepts a far golden fruit with dynamic TTL > 12
+  const farState = { ...classic, food: foodAt(16, 16, 'bonus', 34) };
+  assert.equal(isValidSnakeState(farState), true);
+  assert.equal(isValidSnakeState({ ...classic, food: foodAt(16, 16, 'bonus', BONUS_MAX_TTL_STEPS + 1) }), false);
 });
 
 test('a completely full board cannot spawn food', () => {
@@ -619,7 +665,8 @@ test('the fifth normal fruit spawns a timed golden bonus worth 50', () => {
   assert.equal(next.bonusCountdown, BONUS_EVERY_NORMAL_FOODS);
   assert.equal(next.food.kind, 'bonus');
   assert.equal(next.food.value, BONUS_FOOD_SCORE);
-  assert.equal(next.food.ttl, BONUS_TTL_STEPS);
+  assert.equal(next.food.ttl, getBonusFoodTtl(next, next.food));
+  assert.ok(next.food.ttl >= BONUS_MIN_TTL_STEPS);
   const spawned = typeOf(result.events, 'BONUS_SPAWNED');
   assert.equal(spawned.kind, 'bonus');
   assert.equal(spawned.food.value, BONUS_FOOD_SCORE);
