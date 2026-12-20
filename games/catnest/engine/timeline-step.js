@@ -177,7 +177,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
     if (pet.status === 'studying' && pet.task && pet.task.finishAt <= nextT) {
       const { branch, tier } = pet.task;
       pet.certs[branch] = Math.max(pet.certs[branch] || 0, tier);
-      pet.status = 'idle';
+      pet.status = pet.stamina < 15 ? 'recovering' : 'idle';
       pet.task = null;
       addXp(state, tier * 20);
       briefCtx.completedItems.push(`${pet.name} 取得学院证书`);
@@ -426,10 +426,10 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
     for (const a of state.animals) {
       if (a.removed) continue;
       if (maxRanchHCert >= 1 && a.fedUntilMs <= nextT + 6 * HOUR_MS) {
-        // 牧渔初级证：复用规则引擎主动从仓库/诱虫箱喂食（严格遵守禁止替代）
+        // 牧渔初级证：持证驻场小宠帮主人照料牧场（优先槽内余粮，其次仓库/诱虫箱）
         tryFeedAnimalAtTime(state, a, nextT, briefCtx, {
           ranchPets: ranchHelpers,
-          inventoryOnly: true,
+          byStationPet: true,
           stopAtHoursAhead: 6,
         });
       }
@@ -461,7 +461,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
     for (const [poolId, pool] of Object.entries(state.ponds)) {
       if (!pool.unlocked) continue;
       for (const slot of pool.slots) {
-        if (maxPondHCert >= 2 && slot.dirtySinceMs && pondCleanerPet) {
+        if (maxPondHCert >= 2 && slot.status === 'growing' && slot.dirtySinceMs && pondCleanerPet) {
           const hasPurifier = getAvailableInventory(state, 'water_purifier') >= 1;
           let usedPurifier = false;
           if (hasPurifier) {
@@ -522,11 +522,11 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
     if (!servedAny) break;
   }
 
-  // --- (3) 自动补充 ---
+  // --- (3) 自动补充（仅已花钱解锁的自动饲料槽且只吃手动填入槽里的粮） ---
   for (const a of state.animals) {
     if (a.removed) continue;
     if (a.fedUntilMs <= nextT) {
-      tryFeedAnimalAtTime(state, a, nextT, briefCtx, { ranchPets: ranchPetsStep1 });
+      tryFeedAnimalAtTime(state, a, nextT, briefCtx, { ranchPets: ranchPetsStep1, troughOnly: true });
       if (a.fedUntilMs <= nextT && !a.hungrySinceMs) {
         a.hungrySinceMs = a.fedUntilMs;
         a.produceRemainingMs = Math.max(1, a.nextProduceAt - nextT);
@@ -564,7 +564,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
         item.slot.waterQuality = 100;
         item.slot.dirtySinceMs = null;
         item.slot.dirtyYieldPenalty = false;
-        item.slot.nextDirtyAt = nextT + Math.max(6, aq.hours * 0.6) * HOUR_MS;
+        item.slot.nextDirtyAt = nextT + Math.round(Math.max(6, aq.hours * 0.6) * HOUR_MS * 1.15);
         item.slot.eventTriggered = null;
         item.slot.autoRepeat = true;
       } else {

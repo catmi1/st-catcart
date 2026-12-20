@@ -299,10 +299,9 @@ export function plantPlotInternal(state, plot, cropId, batchHours, fertilizerId,
     }
   }
 
-  const hasAutoWaterFarmer = Boolean(
-    (stationedFarmer && (stationedFarmer.certs?.farming || 0) >= 1)
-    || (state.pets || []).some((p) => p && p.status === 'station' && !p.sick && p.stamina > 5 && p.stationRole?.area === 'farm' && (p.certs?.farming || 0) >= 1),
-  );
+  const hasAutoWaterFarmer = Boolean(stationedFarmer?.certs?.farming)
+    || getStationedFarmAssignments(state, state.pets.filter((p) => p.status === 'station' && !p.sick && p.stamina > 5))
+      .some(({ plots }) => plots.includes(plot));
   const waterIntervalHours = Math.max(4, Math.min(24, hours * 0.5) / (fert?.waterNeedFactor || 1));
   plot.status = 'growing';
   plot.cropId = cropId;
@@ -626,6 +625,7 @@ export function getStationedFarmAssignments(state, activeStationPets) {
   for (const pet of activeStationPets) {
     if (pet.stationRole?.area !== 'farm') continue;
     const fCert = pet.certs?.farming || 0;
+    if (fCert < 1) continue;
     const maxManage = fCert >= 4 ? 6 : (fCert >= 3 ? 4 : 2);
     const assigned = [];
     for (let idx = 0; idx < state.plots.length && assigned.length < maxManage; idx++) {
@@ -671,7 +671,9 @@ export function assignPetStation({ state, command, t, fail, succeed }) {
     return succeed(`已取消 ${pet.name} 驻场`);
   }
   if (pet.status !== 'idle' && pet.status !== 'station') return fail('咪芽正在忙碌');
+  if (!['farm', 'ranch', 'pond', 'processing', 'kitchen'].includes(command.area)) return fail('未知驻场区域');
   if (pet.sick) return fail('生病中无法驻场');
+  if (pet.stamina <= 5) return fail('体力不足，请先喂食再驻场');
   const limits = getPetSlotLimits(state.level);
   const curStations = state.pets.filter((p) => p.status === 'station' && p.uid !== pet.uid).length;
   if (curStations >= limits.station) return fail(`当前等级最多同时驻场 ${limits.station} 只`);

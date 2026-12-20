@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   getPetSlotLimits, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
-  BASIC_PET_EGGS, PET_STAGES, getPetStageForCareHours, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, PET_TALENTS,
+  BASIC_PET_EGGS, getPetStageForCareHours, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, isPetCareFull, PET_TALENTS,
   ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
@@ -10,13 +10,13 @@ const {
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { addXp, syncUnlocksForLevel, hatchPetEggInternal, assignPetStation, startPetJob } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
 
-function finishRecovery(pet) {
-  if (pet.status === 'recovering' && pet.stamina >= pet.maxStamina * 0.8) pet.status = 'idle';
+function finishRecovery(pet, fed = false) {
+  if (pet.status === 'recovering' && (fed || pet.stamina >= pet.maxStamina * 0.35)) pet.status = 'idle';
 }
 
 function basicCare(state, pet, action) {
   const clean = action === 'clean';
-  if (clean ? pet.cleanliness >= 100 : pet.stamina >= pet.maxStamina && pet.happiness >= 100) return null;
+  if (isPetCareFull(pet, action)) return null;
   const cost = PET_BASIC_CARE_COSTS[action];
   const paid = state.gold >= cost ? cost : 0;
   state.gold -= paid;
@@ -25,7 +25,7 @@ function basicCare(state, pet, action) {
     pet.stamina = Math.min(pet.maxStamina, pet.stamina + 25);
     pet.happiness = Math.min(100, pet.happiness + 10);
   }
-  finishRecovery(pet);
+  finishRecovery(pet, !clean);
   return paid;
 }
 
@@ -102,8 +102,8 @@ export const petsCommands = {
         pet.careAgeMs = (pet.careAgeMs || 0) + prop.growthHours * HOUR_MS;
         pet.stage = getPetStageForCareHours(pet.careAgeMs / HOUR_MS);
       }
-      finishRecovery(pet);
-      return succeed(`对 ${pet.name} 使用了「${prop.name}」${prop.growthHours > 0 ? `（成长 +${prop.growthHours}h）` : ''}`);
+      finishRecovery(pet, prop.careAction === 'feed');
+      return succeed(`对 ${pet.name} 使用了「${prop.name}」${prop.growthHours > 0 ? `（成长 +${Math.round(prop.growthHours * 60)}分钟）` : ''}`);
     }
     if (command.action === 'clean') {
       const paid = basicCare(state, pet, 'clean');
@@ -128,7 +128,7 @@ export const petsCommands = {
           : `金币不足，已免费喂食 ${pet.name}（体力 ${Math.round(pet.stamina)}/${pet.maxStamina}）`,
       );
     }
-    return succeed(`已照料 ${pet.name}`);
+    return fail('未知照料方式');
   },
 
   care_all_pets({ state, command, t, fail, succeed }) {

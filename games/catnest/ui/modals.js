@@ -1,10 +1,10 @@
 const query = new URL(import.meta.url).search;
 const {
-  CROPS, ANIMALS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FURNITURE, getMasteryTier, SHARDS,
+  CROPS, ANIMALS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FURNITURE, RECIPE_MASTERY_TIERS, getMasteryTier, SHARDS,
   RECIPES, EXPEDITION_MAPS, PET_COATS, CHORES, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { formatClockTime, getAvailableInventory, isEmergencySeedEligible } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
-const { escapeHtml, fmtNum, fmtDuration, isCommissionDeliverable, countActionableTodos, needsPetCare } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
+const { alertTargetAttrs, escapeHtml, fmtNum, fmtDuration, isCommissionDeliverable, countActionableTodos, needsPetCare } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 const { resolveCartSummary } = await import(new URL(`./warehouse-shop.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
@@ -31,17 +31,17 @@ export function renderChoresModal(state, nowMs, uiState = null) {
             </div>
           ` : ''}
           <div class="cn-kv">
-            <span class="cn-kv-k">状态（三选一，另加 3 经验）</span>
-            <span class="cn-kv-v cn-num">${choreReady ? '当前可做' : `冷却至 ${escapeHtml(formatClockTime(state.chores.nextRefreshAt, nowMs))}`}</span>
+            <span class="cn-kv-k">状态</span>
+            <span class="cn-kv-v cn-num">${choreReady ? '任选一项' : `冷却至 ${escapeHtml(formatClockTime(state.chores.nextRefreshAt, nowMs))}`}</span>
           </div>
           <div class="cn-list">
             ${Object.values(CHORES).map((ch) => `
               <div data-node-key="chore:${escapeHtml(ch.id)}" class="cn-row">
                 <div class="cn-row-head">
                   <span class="cn-row-title">${escapeHtml(ch.name)}</span>
-                  <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="do-chore" data-id="${ch.id}"${choreReady ? '' : ' disabled'}>执行</button>
+                  <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="do-chore" data-id="${ch.id}"${choreReady ? '' : ' disabled'}>去做</button>
                 </div>
-                <div class="cn-row-meta">${escapeHtml(ch.desc)} · +3经验</div>
+                <div class="cn-row-meta">${escapeHtml(ch.desc)}</div>
               </div>
             `).join('')}
           </div>
@@ -52,9 +52,6 @@ export function renderChoresModal(state, nowMs, uiState = null) {
               <button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="claim-emergency-seeds">领取应急白菜种包 (×3)</button>
             </div>
           ` : ''}
-        </div>
-        <div class="cn-modal-foot is-single">
-          <button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">关闭</button>
         </div>
       </div>
     </div>
@@ -82,7 +79,8 @@ function buildTodoLocationHints(state) {
     if (maturePlots > 0) parts.push(`${maturePlots} 块作物已成熟待收`);
     if (dryPlots > 0) parts.push(`${dryPlots} 块缺水`);
     if (bugPlots > 0) parts.push(`${bugPlots} 块长虫`);
-    hints.push({ kind: 'plot_todo', place: '菜园', text: parts.join('、') });
+    const plot = plots.find((p) => p.status === 'mature' || (p.status === 'growing' && (p.hasBug || p.waterLevel <= 0)));
+    hints.push({ plotId: plot?.id, kind: 'plot_todo', place: '菜园', text: parts.join('、') });
   }
 
   const animals = state.animals || [];
@@ -92,7 +90,8 @@ function buildTodoLocationHints(state) {
     const parts = [];
     if (readyAnimals > 0) parts.push(`${readyAnimals} 只可收产出`);
     if (careAnimals > 0) parts.push(`${careAnimals} 只待喂洗/治疗`);
-    hints.push({ kind: 'animal_todo', place: '牧渔 · 牧场', text: parts.join('、') });
+    const animal = animals.find((a) => a.hungrySinceMs != null || a.cleanliness < 60 || a.sick || Object.values(a.pendingProducts || {}).some((n) => n > 0));
+    hints.push({ speciesId: animal.speciesId, animalUid: animal.uid, kind: 'animal_todo', place: '牧渔 · 牧场', text: parts.join('、') });
   }
 
   let pondReady = 0;
@@ -108,7 +107,9 @@ function buildTodoLocationHints(state) {
     const parts = [];
     if (pondReady > 0) parts.push(`${pondReady} 个鱼塘已可收获`);
     if (pondDirty > 0) parts.push(`${pondDirty} 个水质异常待清理`);
-    hints.push({ kind: 'pond_todo', place: '牧渔 · 鱼塘', text: parts.join('、') });
+    const [poolId, pool] = Object.entries(state.ponds).find(([, p]) => p.unlocked && p.slots.some((s) => s.status === 'mature' || s.status === 'spoiled' || s.dirtySinceMs));
+    const slot = pool.slots.find((s) => s.status === 'mature' || s.status === 'spoiled' || s.dirtySinceMs);
+    hints.push({ poolId, slotId: slot.id, kind: 'pond_todo', place: '牧渔 · 鱼塘', text: parts.join('、') });
   }
 
   let procDone = 0;
@@ -128,7 +129,7 @@ function buildTodoLocationHints(state) {
     const parts = [];
     if (readyStoves > 0) parts.push(`${readyStoves} 口灶台已出锅待端菜`);
     if (burnedStoves > 0) parts.push(`${burnedStoves} 口灶台已糊锅待清理`);
-    hints.push({ kind: 'stove_todo', place: '餐厅', text: parts.join('、') });
+    hints.push({ stoveId: stoves.find((s) => ['ready', 'burned'].includes(s.status)).id, kind: 'stove_todo', place: '餐厅', text: parts.join('、') });
   }
 
   const pets = state.pets || [];
@@ -168,27 +169,18 @@ export function renderBriefModal(state, uiState, alerts) {
               <div class="cn-stat"><span class="cn-stat-label">离开时长</span><span class="cn-stat-val cn-num">${escapeHtml(fmtDuration(Number(b.durationMs) || 0))}</span></div>
               <div class="cn-stat"><span class="cn-stat-label">金币净收支</span><span class="cn-stat-val ${goldDelta >= 0 ? 'is-ok' : 'is-danger'} cn-num">${goldDelta >= 0 ? '+' : ''}${fmtNum(goldDelta)}</span></div>
               <div class="cn-stat"><span class="cn-stat-label">餐厅售出/营收</span><span class="cn-stat-val cn-num">${fmtNum(b.restaurantSold)}份 / ${fmtNum(b.restaurantRevenue)}金</span></div>
-              <div class="cn-stat"><span class="cn-stat-label">打工 / 自动补买</span><span class="cn-stat-val cn-num">+${fmtNum(b.jobWages)} / -${fmtNum(b.autoBuySpent)}</span></div>
+              <div class="cn-stat"><span class="cn-stat-label">打工收入</span><span class="cn-stat-val cn-num">+${fmtNum(b.jobWages)}金</span></div>
             </div>
           ` : ''}
 
           ${(totalRiskCount > 0 || todoHints.length > 0) ? `
             <div class="cn-card-muted">
               <div class="cn-card-head">
-                <span class="cn-card-title">${totalRiskCount > 0 ? `以下 ${totalRiskCount} 处再不处理要出问题` : `待处理位置清单 (${todoHints.length})`}</span>
+                <span class="cn-card-title">${totalRiskCount > 0 ? `需处理 ${totalRiskCount} 处` : `待处理 (${todoHints.length})`}</span>
               </div>
-              <div class="cn-muted">请按下方标出的位置前往各区域亲自处理，系统只做提醒与指路。</div>
               <div class="cn-list">
                 ${alerts.slice(0, showAll ? alerts.length : 4).map((a, idx) => {
-                  const jumpAttrs = [
-                    `data-kind="${escapeHtml(a.kind || '')}"`,
-                    a.plotId !== undefined ? `data-plot-id="${escapeHtml(a.plotId)}"` : '',
-                    a.speciesId ? `data-species-id="${escapeHtml(a.speciesId)}"` : '',
-                    a.poolId ? `data-pool-id="${escapeHtml(a.poolId)}"` : '',
-                    a.slotId !== undefined ? `data-slot-id="${escapeHtml(a.slotId)}"` : '',
-                    a.stoveId !== undefined ? `data-stove-id="${escapeHtml(a.stoveId)}"` : '',
-                    a.petUid ? `data-pet-uid="${escapeHtml(a.petUid)}"` : '',
-                  ].filter(Boolean).join(' ');
+                  const jumpAttrs = `data-kind="${escapeHtml(a.kind)}" ${alertTargetAttrs(a)}`;
                   return `
                     <div data-node-key="brief-alert:${idx}" class="cn-row">
                       <div class="cn-row-head">
@@ -207,7 +199,7 @@ export function renderBriefModal(state, uiState, alerts) {
                   <div data-node-key="brief-todo:${escapeHtml(t.kind)}" class="cn-row">
                     <div class="cn-row-head">
                       <span class="cn-row-title"><span class="cn-tag cn-tag-rare">${escapeHtml(t.place)}</span> ${escapeHtml(t.text)}</span>
-                      <button type="button" class="cn-btn cn-btn-sm" data-act="jump-alert" data-kind="${escapeHtml(t.kind)}">前往</button>
+                      <button type="button" class="cn-btn cn-btn-sm" data-act="jump-alert" data-kind="${escapeHtml(t.kind)}" ${alertTargetAttrs(t)}>前往</button>
                     </div>
                   </div>
                 `).join('')}
@@ -219,7 +211,7 @@ export function renderBriefModal(state, uiState, alerts) {
             <div class="cn-card-muted">
               <div class="cn-card-head"><span class="cn-card-title">已完成动态 (${completed.length})</span></div>
               <div class="cn-list">
-                ${completed.slice(0, showAll ? 30 : 5).map((c) => `<div class="cn-row"><span class="cn-muted">· ${escapeHtml(c)}</span></div>`).join('')}
+                ${completed.slice(0, showAll ? completed.length : 5).map((c) => `<div class="cn-row"><span class="cn-muted">· ${escapeHtml(c)}</span></div>`).join('')}
               </div>
             </div>
           ` : ''}
@@ -314,12 +306,13 @@ export function renderCommissionsModal(state, nowMs) {
               return (Number(a.deadlineMs) || 0) - (Number(b.deadlineMs) || 0);
             });
             const locked = (state.level || 1) < g.unlockLv && sorted.length === 0;
+            if (locked && g.unlockLv > state.level + 2) return '';
             return `
               <div class="cn-card-muted">
                 <div class="cn-card-head">
                   <span class="cn-card-title">${g.title}</span>
                   ${g.rerollable
-                    ? `<div class="cn-strip-btns"><span class="cn-card-sub">1简单·1中等·1困难</span><button type="button" class="cn-mini-btn" data-act="reroll-commission" data-all="1"${((Number(com.rerollsLeft) || 0) <= 0 || !sorted.some((c) => !c.completed)) ? ' disabled' : ''}>全部刷新</button></div>`
+                    ? `<div class="cn-strip-btns"><button type="button" class="cn-mini-btn" data-act="reroll-commission" data-all="1"${((Number(com.rerollsLeft) || 0) <= 0 || !sorted.some((c) => !c.completed)) ? ' disabled' : ''}>全部刷新</button></div>`
                     : ''}
                 </div>
                 ${locked
@@ -330,9 +323,6 @@ export function renderCommissionsModal(state, nowMs) {
               </div>
             `;
           }).join('')}
-        </div>
-        <div class="cn-modal-foot is-single">
-          <button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">关闭</button>
         </div>
       </div>
     </div>
@@ -376,14 +366,16 @@ export function renderCodexModal(state, uiState) {
         ? '待探险发现'
         : (!lvOk ? `Lv.${a.unlockLevel}解锁` : (poolUnlocked ? '已解锁' : `需开${POND_POOLS[a.pool].name}`));
       return `<div data-node-key="codex-fish:${escapeHtml(a.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(a.name)} (${escapeHtml(POND_POOLS[a.pool].name)} · Lv.${a.unlockLevel} · ${a.hours}h)</span><span class="cn-kv-v">${escapeHtml(status)}</span></div>`;
-    }).join('') + `<div class="cn-card-title">鱼王记录 (${kings.length})</div>` + kings.map((k) => `<div class="cn-muted">${escapeHtml(k.title)} · ${Number(k.weightKg) || 0}kg</div>`).join('');
+    }).join('') + `<div class="cn-card-title">鱼王记录 (${kings.length})</div>` + kings.map((k) => `<div class="cn-muted">${escapeHtml(k.title)} · ${Math.max(1, Math.round(Number(k.weightKg) || 0))}kg</div>`).join('');
   } else if (cTab === 'processed') {
     body = Object.values(PROCESSED_GOODS).map((g) => `<div data-node-key="codex-good:${escapeHtml(g.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(g.name)} (Lv.${g.unlockLevel} · ${g.hours}h)</span><span class="cn-kv-v cn-num">${(state.level || 1) >= g.unlockLevel ? `售价 ${g.sellPrice}金` : `Lv.${g.unlockLevel}解锁`}</span></div>`).join('');
   } else if (cTab === 'recipes') {
     body = Object.values(RECIPES).map((r) => {
       const m = state.restaurant.recipeMastery?.[r.id] || { xp: 0, nameplateBought: false };
       const tier = getMasteryTier(m.xp);
-      return `<div data-node-key="codex-recipe:${escapeHtml(r.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(r.name)} (Lv.${r.unlockLevel} · ${r.hours}h)</span><span class="cn-kv-v cn-num">${tier.stars}星${m.nameplateBought ? ' · 铭牌√' : ''}</span></div>`;
+      const nextTier = RECIPE_MASTERY_TIERS.find((t) => t.stars === tier.stars + 1) || null;
+      const prog = nextTier ? ` (${m.xp}/${nextTier.minXp})` : ' (满星)';
+      return `<div data-node-key="codex-recipe:${escapeHtml(r.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(r.name)} (Lv.${r.unlockLevel} · ${r.hours}h)</span><span class="cn-kv-v cn-num">${tier.stars}★${prog}${m.nameplateBought ? ' · 铭牌√' : ''}</span></div>`;
     }).join('');
   } else if (cTab === 'expeditions') {
     const shards = state.expeditions.permanentDiscoveries.shards || [];
@@ -407,17 +399,14 @@ export function renderCodexModal(state, uiState) {
     <div data-node-key="codex" class="cn-modal-backdrop" data-act="close-modal-backdrop">
       <div class="cn-modal" role="dialog" aria-label="庄园图鉴">
         <div class="cn-modal-head">
-          <span class="cn-modal-title">庄园图鉴（全量远期目录）</span>
+          <span class="cn-modal-title">庄园图鉴</span>
           <button type="button" class="cn-modal-close" data-act="close-modal">关闭</button>
         </div>
         <div class="cn-modal-body">
-          <div class="cn-chips">
+          <div class="cn-chips cn-modal-tabs">
             ${tabs.map(([k, lbl]) => `<button type="button" class="cn-chip${cTab === k ? ' is-active' : ''}" data-act="set-codex-tab" data-tab="${k}">${lbl}</button>`).join('')}
           </div>
           <div class="cn-kv-list">${body}</div>
-        </div>
-        <div class="cn-modal-foot is-single">
-          <button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">关闭</button>
         </div>
       </div>
     </div>
@@ -427,35 +416,44 @@ export function renderCodexModal(state, uiState) {
 export function renderMoreModal(state, uiState) {
   const todoCount = countActionableTodos(state);
   const hasBrief = Boolean(state.pendingBrief);
+  const isPaused = Boolean(state.pausedAtMs);
 
   return `
     <div data-node-key="more" class="cn-modal-backdrop" data-act="close-modal-backdrop">
       <div class="cn-modal" role="dialog" aria-label="更多功能与规则">
         <div class="cn-modal-head">
-          <span class="cn-modal-title">更多 · 简报、规则与存档</span>
+          <span class="cn-modal-title">更多 · 简报、暂停与存档</span>
           <button type="button" class="cn-modal-close" data-act="close-modal">关闭</button>
         </div>
         <div class="cn-modal-body">
           <div class="cn-card-muted">
             <div class="cn-card-head">
-              <span class="cn-card-title">庄园简报与提醒</span>
-              <span class="cn-card-sub cn-num">待关注 ${todoCount} 项</span>
+              <span class="cn-card-title">庄园简报与运行控制</span>
+              <span class="cn-card-sub cn-num">${isPaused ? '当前已全局暂停' : `待关注 ${todoCount} 项`}</span>
             </div>
             <div class="cn-actions">
               <button type="button" class="cn-btn cn-btn-sm${hasBrief ? ' cn-btn-primary' : ''}" data-act="open-modal" data-modal="brief">${hasBrief ? '查看未读简报' : '查看待处理位置'}</button>
-              <button type="button" class="cn-btn cn-btn-sm" data-act="toggle-landscape">${uiState.landscape ? '切为竖屏单栏' : '切为横屏双栏'}</button>
+              <button type="button" class="cn-btn cn-btn-sm${isPaused ? ' cn-btn-warn' : ''}" data-act="toggle-manor-pause" aria-pressed="${isPaused ? 'true' : 'false'}">${isPaused ? '恢复运行' : '全局暂停'}</button>
             </div>
           </div>
 
           <div class="cn-card-muted">
-            <div class="cn-card-head"><span class="cn-card-title">新手教程与核心机制速查</span></div>
-            <div class="cn-muted">
-              1. <b>菜园</b>：缺水停长但不直接枯死；成熟后经同批时长未收才枯萎；农艺大师驻场解锁自动续种。<br>
-              2. <b>牧渔</b>：牧场养活体，诱虫箱与自动饲料槽在【设施】独立管理；断粮超 24h 才会离开。<br>
-              3. <b>鱼塘</b>：水质恶化停长，超 48h 或成熟超同批时长报废；鱼王收获时随机判定。<br>
-              4. <b>餐厅</b>：完全静默自动售卖；出锅后经同烹制时长未端会糊锅。<br>
-              5. <b>小宠</b>：开局送 1 颗蛋自动孵化；<b>学院上学不限阶段</b>，可逐级考 1~4 级证；把持证咪芽派去<b>驻场</b>可自动干活；满 24h 进卷尾期可<b>打工</b>赚金币与<b>单宠探险</b>（幼芽期需跟大宠结伴），第 3 次探险必保底当前地图珍稀种苗，100% 探索必得隐藏花色蛋；后期闲置宠可<b>暂存休眠</b>冻结消耗。
+            <div class="cn-card-head">
+              <span class="cn-card-title">新手与玩法手册</span>
+              <button type="button" class="cn-mini-btn is-gold" data-act="open-guide" data-guide="farm">分章查看</button>
             </div>
+            <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="more_rules">
+              <span>玩法机制速查</span>
+              <span>${uiState.expanded?.more_rules ? '收起' : '展开'}</span>
+            </button>
+            ${uiState.expanded?.more_rules ? `
+              <div class="cn-muted">
+                · <b>菜园</b>：缺水停长不枯；熟后超同批时长枯萎；农艺大师解锁自动续种。<br>
+                · <b>牧渔</b>：断粮超 24h 离场；鱼塘脏水停长、超 48h 报废。<br>
+                · <b>餐厅</b>：静默自动售卖；菜谱反复做升星（2★+3%价，3★连做多锅，4★+8%精品，5★+8%价+铭牌）。<br>
+                · <b>小宠</b>：学院不限阶段考证，详情可查能力；外出干活大幅消耗三值，及时喂洗逗乐；闲置可休眠。
+              </div>
+            ` : ''}
           </div>
 
           <div class="cn-card-muted">
@@ -469,9 +467,6 @@ export function renderMoreModal(state, uiState) {
               <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="arm-restart">重开庄园</button>
             `}
           </div>
-        </div>
-        <div class="cn-modal-foot is-single">
-          <button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">关闭</button>
         </div>
       </div>
     </div>
@@ -489,6 +484,7 @@ export function renderCartModal(state, uiState) {
           <button type="button" class="cn-modal-close" data-act="close-modal">关闭</button>
         </div>
         <div class="cn-modal-body">
+          ${cart.staleIds.length ? '<div class="cn-muted" role="alert">有商品已失效或变价，请先移除再结账。<button type="button" class="cn-mini-btn" data-act="cart-clean-stale">移除失效项</button></div>' : ''}
           ${cart.items.length === 0 ? '<div class="cn-empty">购物车是空的，去商店点 ＋ 挑选商品吧。</div>' : `
             <div class="cn-list">
               ${cart.items.map((it) => {
@@ -505,8 +501,8 @@ export function renderCartModal(state, uiState) {
                     <div class="cn-cart-item-acts">
                       ${it.isSingle ? '' : `
                         <button type="button" class="cn-cart-step-btn" data-act="cart-add" data-id="${escapeHtml(it.id)}" data-delta="-1" aria-label="减少 1 个">－</button>
-                        <button type="button" class="cn-cart-step-btn is-plus" data-act="cart-add" data-id="${escapeHtml(it.id)}" data-delta="1"${animalFull ? ' disabled' : ''} aria-label="增加 1 个">＋</button>
-                        ${it.kind === 'item' ? `<button type="button" class="cn-cart-step-btn is-wide" data-act="cart-add" data-id="${escapeHtml(it.id)}" data-delta="5" aria-label="增加 5 个">+5</button>` : ''}
+                        <button type="button" class="cn-cart-step-btn is-plus" data-act="cart-add" data-id="${escapeHtml(it.id)}" data-delta="1"${animalFull || it.qty >= 999 ? ' disabled' : ''} aria-label="增加 1 个">＋</button>
+                        ${it.kind === 'item' ? `<button type="button" class="cn-cart-step-btn is-wide" data-act="cart-add" data-id="${escapeHtml(it.id)}" data-delta="5"${it.qty > 994 ? ' disabled' : ''} aria-label="增加 5 个">+5</button>` : ''}
                       `}
                       <button type="button" class="cn-cart-del-btn" data-act="cart-remove" data-id="${escapeHtml(it.id)}" aria-label="移除该商品">删</button>
                     </div>
@@ -533,6 +529,136 @@ export function renderCartModal(state, uiState) {
           ${cart.items.length > 0 ? '<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="cart-clear">清空</button>' : ''}
           <button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">继续逛</button>
           <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="cart-checkout"${cart.canCheckout ? '' : ' disabled'}>${cart.items.length > 0 ? `确认结账 (${fmtNum(cart.totalCost)}金)` : '确认结账'}</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+const GUIDE_SECTIONS = Object.freeze([
+  {
+    id: 'farm',
+    name: '菜园',
+    what: '种菜拿基础食材和升级经验，是最稳的起点。',
+    how: [
+      '点空地 → 选种子和时长（越久产量越高）→ 播种，刚种下记得浇水才会开始长。',
+      '缺水只是停长不会直接枯死；长虫会减产 20%，除虫白得活虫可喂鸡。',
+      '成熟后要在枯萎前收获。建好四格工具柜可批量照料、收获或收后再种一次。',
+    ],
+    tips: '把考过农艺证的小宠派去菜园驻场，会自动浇水/施肥除虫，4 级大师还能自动收菜续种。',
+  },
+  {
+    id: 'ranch',
+    name: '牧场',
+    what: '养鸡、鸭、牛、兔、蜂等活体动物，源源不断收蛋、奶、毛和蜜。',
+    how: [
+      '去【商店 → 动物】买动物，首只家禽会免费送你永久诱虫箱。',
+      '平时需要自己点「喂食」从仓库喂粮；后期花钱解锁【设施 → 自动饲料槽】并手动往槽里填粮，或派持牧渔证的小宠驻场，才会自动续粮。',
+      '产出攒够直接点「收产」，环境脏了点个体里的「清洁」，生病吃药治好。',
+    ],
+    tips: '断粮不会立刻跑，超过 24 小时没吃才会离场；动物有幼年/青年/盛年/老年寿命阶段。',
+  },
+  {
+    id: 'pond',
+    name: '鱼塘',
+    what: '养各类河鲜海鲜做高价菜，收获时还有机会钓出永久收藏的「鱼王」。',
+    how: [
+      '先买鱼苗并备好对应鱼饵（草团素饵/虫肉荤饵等，可在鱼塘底部的「快捷制饵」即时做）。',
+      '点空位投苗；「在养 1/1 位 · 可扩至 4 位」表示当前只开了 1 个坑且正在养，想多养点扩建。',
+      '收获时选「留鱼王」进图鉴收藏，选「卖鱼王」直接换大笔金币。',
+    ],
+    tips: '水质变脏会停长，脏水超 24h 减产 30%、超 48h 报废；变脏后点「免费清塘」就能救回来。',
+  },
+  {
+    id: 'facilities',
+    name: '设施',
+    what: '管理「诱虫箱」和须花钱解锁的「自动饲料槽」。',
+    how: [
+      '诱虫箱：每 6 小时自动产活虫，手动点收取进仓库，可喂家禽或做虫肉鱼饵。',
+      '自动饲料槽：初始未解锁，庄园 Lv.3 后花 1,200 金解锁。解锁后它绝不会私自翻你仓库或扣金币买粮！',
+      '选饲料和份数填入，动物饿了会吃匹配的粮。优先消耗普通品质，点「取1」或「全取」按原品质退回仓库。',
+    ],
+    tips: '槽空就停。另派持牧渔证的小宠驻场时，小宠会从诱虫箱或仓库取可用粮，遵守库存保护。',
+  },
+  {
+    id: 'process',
+    name: '加工',
+    what: '把初级农牧产做成面粉、黄油、豆腐等高级原料，或做饲料、鱼饵和探险装备。',
+    how: [
+      '标准加工：需要排队耗时（食品/复合/织造 3 条线独立并行），完工点收取。',
+      '右上角「用料:普」：用来选优先消耗普通/精选/特级原料。前期没高品质原料时不用管，保持「普」即可；后期有精选/特级原料时改选高品质，能做出更值钱的高品质成品。',
+      '饲料与饵：即时完成不占工位；「配方反推」选道想做的菜，可查看缺料。建好四格工具柜后能一键排单。',
+    ],
+    tips: '做加工品卖或进餐厅通常比直接卖原材料赚得多。',
+  },
+  {
+    id: 'restaurant',
+    name: '餐厅',
+    what: '最核心的赚钱引擎！做好菜端上橱窗就会自动静默卖钱。',
+    how: [
+      '选一道原料够的菜点「开锅」→ 煮好点「端出」放进橱窗 → 之后什么都不用管，会自动按小时卖钱。',
+      '菜谱星级（1★~5★）：反复做同一道菜会自动涨熟练度升星！2★售价+3%，3★解锁一次连做 1~4 锅，4★精品率+8%，5★售价+8% 还能买金铭牌。点菜谱的星级胶囊可随时看进度。',
+      '备餐柜：橱窗满时或手动撤下的菜会暂存这里，随时可重新上架或半价处理。',
+    ],
+    tips: '看准顶部「今日趋势」：热卖菜系卖得快 25%，今日推荐菜贵 15%；菜出锅后别忘端，放太久会糊锅。',
+  },
+  {
+    id: 'pets',
+    name: '小宠',
+    what: '你的庄园小帮手，能驻场自动干活、去镇上打工赚钱、外出探险带回珍稀种苗和图纸。',
+    how: [
+      '点「喂食 / 洗净 / 逗乐」照料三值；在家闲着掉得慢，只要出去驻场/学习/打工/探险三值都会大幅消耗，记得及时喂洗。',
+      '去【学院】考 1~4 级证（幼芽期就能学！），考完在详情点开「证书与天赋」就能随时查看具体生效能力。',
+      '满 24 小时后可以打工或独自探险，出发需要至少 25 体力。休眠会冻结消耗。',
+    ],
+    tips: '累趴会回家，最多恢复到 35% 体力，喂食可立即结束休养。家具全庄园共享，一档可在商店直接买。',
+  },
+  {
+    id: 'warehouse',
+    name: '仓库与商店',
+    what: '看存货、查某件东西能干嘛用、设置保护防误卖，以及逛商店加购物车一起买。',
+    how: [
+      '仓库点任意物品，能直接看到普/精/特品质明细、它可以做什么菜/喂什么动物，以及按品质卖钱。',
+      '库存保护：「正常」随便用，「保留数量」会至少留下指定数量防误卖误消耗，「锁定」彻底禁止消耗和出售。',
+      '商店按 8 大类整理好了，点 ＋ 加入购物车，底部一点直接算清总价和剩余金币一次结账。',
+    ],
+    tips: '珍稀种子和稀缺原料建议在仓库设个「保留数量」，建好四格工具柜后也能使用「推荐保留」，避免做菜或卖货时手滑清空。',
+  },
+]);
+
+export function renderGuideModal(state, uiState) {
+  const curId = GUIDE_SECTIONS.some((s) => s.id === uiState.guideTab) ? uiState.guideTab : 'farm';
+  const sec = GUIDE_SECTIONS.find((s) => s.id === curId) || GUIDE_SECTIONS[0];
+
+  return `
+    <div data-node-key="guide" class="cn-modal-backdrop" data-act="close-modal-backdrop">
+      <div class="cn-modal" role="dialog" aria-label="玩法说明手册">
+        <div class="cn-modal-head">
+          <span class="cn-modal-title">玩法说明 · ${escapeHtml(sec.name)}</span>
+          <button type="button" class="cn-modal-close" data-act="close-modal">关闭</button>
+        </div>
+        <div class="cn-modal-body">
+          <div class="cn-chips cn-modal-tabs">
+            ${GUIDE_SECTIONS.map((s) => `
+              <button type="button" class="cn-chip${s.id === curId ? ' is-active' : ''}" data-act="set-guide-tab" data-tab="${s.id}">${escapeHtml(s.name)}</button>
+            `).join('')}
+          </div>
+          <div class="cn-card-muted">
+            <div class="cn-guide-copy">${escapeHtml(sec.what)}</div>
+          </div>
+          <div class="cn-card-muted">
+            <div class="cn-card-title">怎么操作</div>
+            <div class="cn-guide-steps">
+              ${sec.how.map((line, i) => `<div class="cn-guide-step-row"><b class="cn-num">${i + 1}.</b><span>${escapeHtml(line)}</span></div>`).join('')}
+            </div>
+          </div>
+          <div class="cn-card-muted">
+            <div class="cn-card-title">小提醒</div>
+            <div class="cn-muted">${escapeHtml(sec.tips)}</div>
+          </div>
+        </div>
+        <div class="cn-modal-foot is-single">
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="close-modal">知道了</button>
         </div>
       </div>
     </div>

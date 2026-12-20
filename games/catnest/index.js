@@ -172,10 +172,6 @@ export const catnestGame = {
         : '检测到损坏的猫窝物语存档，已自动备份并开启新庄园';
       bus.emit('toast', { message, level: 'warning' });
       persist(true);
-    } else if (loadRes.status === 'empty') {
-      try {
-        ctx.storage.setGameData('catnest', loadRes.state);
-      } catch (_) {}
     }
 
     let disposed = false;
@@ -248,6 +244,50 @@ export const catnestGame = {
       }, TICK_INTERVAL_MS, 'catnest-tick');
     }
 
+    // 主动切页才改变滚动位置。时钟刷新和输入仍由 patchHtml 原位保留。
+    function revealSelection(ds) {
+      const main = root.querySelector?.('.cn-main');
+      if (!main?.getBoundingClientRect) return;
+      const { act, kind = '' } = ds;
+      if (act === 'set-codex-tab' || act === 'set-guide-tab') {
+        const body = root.querySelector('.cn-modal-body');
+        if (body) body.scrollTop = 0;
+        return;
+      }
+      if (['switch-tab', 'jump-guide', 'set-shop-cat', 'set-pet-subtab', 'set-ranch-subtab',
+        'jump-alert', 'jump-recipe-tree', 'jump-pet-furniture', 'return-to-recipe', 'confirm-restart'].includes(act)) {
+        main.scrollTop = 0;
+        for (const col of main.querySelectorAll('.cn-col-left, .cn-col-right')) col.scrollTop = 0;
+      }
+      let key = ds.tab === 'shop' ? (ds.shopItem && `shop:${ds.shopItem}`) : ds.returnKey;
+      let target;
+      if (act === 'jump-pet-furniture') key = `furniture:${ds.id}`;
+      if (act === 'return-to-recipe') key = `recipe:${ds.recipeId}`;
+      if (act === 'jump-alert') {
+        if (kind.startsWith('animal_')) key = ds.animalUid ? `animal:${ds.animalUid}` : `species:${ds.speciesId}`;
+        if (kind.startsWith('pond_')) key = `pond-slot:${ds.poolId}:${ds.slotId}`;
+        if (kind.startsWith('stove_')) target = main.querySelector('[data-act="serve-dish"], [data-act="clear-burned-stove"]');
+      }
+      if (key) target = Array.from(main.querySelectorAll('[data-node-key]')).find((el) => el.dataset.nodeKey === key);
+      if (['select-pet', 'select-wh-item', 'select-farm-plot', 'select-pond-slot', 'jump-recipe-tree', 'set-process-subtab'].includes(act)
+          || ds.processSub || (act === 'jump-alert' && /^(pet|plot)_/.test(kind))) {
+        const detail = main.querySelector('.cn-col-right');
+        if (detail) {
+          detail.scrollTop = 0;
+          target = detail;
+        }
+      }
+      if (!target) return;
+      const col = target.closest('.cn-col-left, .cn-col-right');
+      const pane = col && col.scrollHeight > col.clientHeight + 1 ? col : main;
+      if (pane === target) return;
+      const bounds = pane.getBoundingClientRect();
+      const rect = target.getBoundingClientRect();
+      if (rect.top < bounds.top || rect.top + Math.min(200, rect.height) > bounds.bottom) {
+        pane.scrollTop += rect.top - bounds.top - 6;
+      }
+    }
+
     function onClick(ev) {
       if (disposed || getState().paused) return;
       const action = pickAction(ev?.target);
@@ -256,7 +296,12 @@ export const catnestGame = {
       const backdrop = ds.act === 'close-modal-backdrop';
       if (backdrop && ev.target !== action) return;
       const handler = getAction(backdrop ? 'close-modal' : ds.act);
-      if (handler) transact(handler, ds);
+      if (handler) {
+        // morphdom 可能在操作后复用按钮，先保存本次点击的参数。
+        const params = { ...ds };
+        const result = transact(handler, params);
+        revealSelection(params.act === 'view-brief-hazards' && result ? { ...result, act: 'jump-alert' } : params);
+      }
     }
 
     function input(name, value, dataset, live = false) {

@@ -62,7 +62,9 @@ export function createInitialCatnestState(opts = {}) {
       lastProducedAt: nowMs,
     },
     ranchCapacity: 4,
-    feedTroughLevel: 1,
+    feedTroughLevel: 0,
+    feedTroughUnlocked: false,
+    feedTroughStock: {},
     unlockedSpecies: [],
     animals: [],
     animalFeedRules: {},
@@ -242,7 +244,21 @@ export function isValidCatnestState(state) {
   if (!isFiniteNum(state.gold, 0, 1e12) || !isFiniteNum(state.xp, 0, 1e12)) return false;
   if (!Number.isInteger(state.level) || state.level < 1 || state.level > 30) return false;
   if (!isNonNegInt(state.ranchCapacity, 16) || state.ranchCapacity < 4) return false;
-  if (!isPosInt(state.feedTroughLevel, FEED_TROUGH_LEVELS.length)) return false;
+  if (!isNonNegInt(state.feedTroughLevel, FEED_TROUGH_LEVELS.length)) return false;
+  if (state.feedTroughUnlocked !== undefined && typeof state.feedTroughUnlocked !== 'boolean') return false;
+  if (state.feedTroughStock !== undefined) {
+    if (!isPlainObj(state.feedTroughStock)) return false;
+    for (const [id, cnt] of Object.entries(state.feedTroughStock)) {
+      if (!known(ITEMS, id) || !isNonNegInt(cnt, 10000)) return false;
+    }
+  }
+  if (state.feedTroughQuality !== undefined) {
+    if (!isPlainObj(state.feedTroughQuality)) return false;
+    for (const [id, grades] of Object.entries(state.feedTroughQuality)) {
+      if (!known(ITEMS, id) || !isPlainObj(grades) || !isNonNegInt(grades.fine) || !isNonNegInt(grades.prime)) return false;
+      if (grades.fine + grades.prime > (state.feedTroughStock?.[id] || 0)) return false;
+    }
+  }
   if (!Array.isArray(state.unlockedSpecies) || !state.unlockedSpecies.every((s) => typeof s === 'string' && known(ANIMALS, s))) return false;
   if (!isNonNegInt(state.emergencyClaimedCount)) return false;
 

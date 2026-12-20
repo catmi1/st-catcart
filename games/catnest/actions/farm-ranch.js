@@ -52,7 +52,7 @@ export const farmActions = {
     const { ui } = tx;
     ui.farmBatchHours = Number(ds.hours) || 1;
   },
-  'plant-selected'(tx) {
+  'plant-selected'(tx, ds = {}) {
     const { ui, runCommand, toast } = tx;
     const empty = tx.gameState.plots.find((p) => p.status === 'empty' && p.id === ui.farmPlotId)
       || tx.gameState.plots.find((p) => p.status === 'empty');
@@ -60,17 +60,21 @@ export const farmActions = {
       toast('暂无空闲土地', 'warning');
       return;
     }
-    runCommand({
+    const result = runCommand({
       type: 'plant_crop',
       plotId: empty.id,
-      cropId: ui.farmCropId,
-      batchHours: ui.farmBatchHours,
+      cropId: ds.cropId || ui.farmCropId,
+      batchHours: Number(ds.hours) || ui.farmBatchHours,
       fertilizerId: ui.farmFertId || null,
       antiBug: ui.farmAntiBug,
       autoRepeat: ui.farmAutoRepeat,
     });
+    if (result.ok) {
+      ui.farmPlotId = empty.id;
+      if (ui.farmFilter === 'empty' && result.state.plots.every((p) => p.status !== 'empty')) ui.farmFilter = 'all';
+    }
   },
-  'plant-all-empty'(tx) {
+  'plant-all-empty'(tx, ds = {}) {
     const { ui, persist, toast, now } = tx;
     if (tx.readOnlyProtected) {
       toast('只读保护模式下禁止写入，请先重试读取或确认清空重开', 'warning');
@@ -86,8 +90,8 @@ export const farmActions = {
       const res = dispatchCatnestCommand(tx.gameState, {
         type: 'plant_crop',
         plotId: p.id,
-        cropId: ui.farmCropId,
-        batchHours: ui.farmBatchHours,
+        cropId: ds.cropId || ui.farmCropId,
+        batchHours: Number(ds.hours) || ui.farmBatchHours,
         fertilizerId: ui.farmFertId || null,
         antiBug: ui.farmAntiBug,
         autoRepeat: ui.farmAutoRepeat,
@@ -158,6 +162,7 @@ export const farmActions = {
   },
   'set-ranch-subtab'(tx, ds) {
     const { ui } = tx;
+    ui.retireUid = null;
     ui.ranchSubtab = ds.sub === 'pond' ? 'pond' : (ds.sub === 'facilities' ? 'facilities' : 'ranch');
   },
   'toggle-ranch-trough'(tx) {
@@ -169,61 +174,18 @@ export const farmActions = {
     ui.ranchRuleSpecies = ds.speciesId || 'chicken';
   },
   'collect-species-animals'(tx, ds) {
-    const { persist, toast, now } = tx;
-    if (tx.readOnlyProtected) {
-      toast('只读保护模式下禁止写入，请先重试读取或确认清空重开', 'warning');
-      return;
-    }
-    const spId = ds.speciesId;
-    const targets = (tx.gameState.animals || []).filter((a) => a.speciesId === spId);
-    let collectedCount = 0;
-    for (const a of targets) {
-      const pend = (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
-      if (pend <= 0) continue;
-      const res = dispatchCatnestCommand(tx.gameState, { type: 'collect_animal', animalUid: a.uid }, now());
-      tx.gameState = res.state;
-      if (res.ok) {
-        collectedCount += 1;
-      }
-    }
-    if (collectedCount > 0) {
-      persist(false);
-    } else {
-      toast('当前暂无待收产物', 'warning');
-    }
+    farmActions['collect-all-animals'](tx, ds);
   },
   'feed-species-animals'(tx, ds) {
-    const { persist, toast, now } = tx;
-    if (tx.readOnlyProtected) {
-      toast('只读保护模式下禁止写入，请先重试读取或确认清空重开', 'warning');
-      return;
-    }
-    const spId = ds.speciesId;
-    const targets = (tx.gameState.animals || []).filter((a) => a.speciesId === spId);
-    let fedCount = 0;
-    let lastReason = '';
-    for (const a of targets) {
-      const res = dispatchCatnestCommand(tx.gameState, { type: 'feed_animal', animalUid: a.uid }, now());
-      tx.gameState = res.state;
-      if (res.ok) {
-        fedCount += 1;
-      } else if (res.reason) {
-        lastReason = res.reason;
-      }
-    }
-    if (fedCount > 0) {
-      persist(false);
-    } else if (lastReason) {
-      toast(lastReason, 'warning');
-    }
+    farmActions['feed-all-animals'](tx, ds);
   },
-  'collect-all-animals'(tx) {
-    const { runCommand } = tx;
-    runCommand({ type: 'collect_all_animals' });
+  'collect-all-animals'(tx, ds = {}) {
+    const res = tx.runCommand({ type: 'collect_all_animals', speciesId: ds.speciesId });
+    if (res.ok) tx.toast(res.message, 'info');
   },
-  'feed-all-animals'(tx) {
-    const { runCommand } = tx;
-    runCommand({ type: 'feed_all_animals' });
+  'feed-all-animals'(tx, ds = {}) {
+    const res = tx.runCommand({ type: 'feed_all_animals', speciesId: ds.speciesId });
+    if (res.ok) tx.toast(res.message, 'info');
   },
   'clean-all-animals'(tx) {
     const { runCommand } = tx;
@@ -240,6 +202,19 @@ export const farmActions = {
   'upgrade-feed-trough'(tx) {
     const { runCommand } = tx;
     runCommand({ type: 'upgrade_feed_trough' }, { immediate: true });
+  },
+  'select-trough-feed'(tx, ds) {
+    const { ui } = tx;
+    if (ds.itemId) ui.troughFeedId = String(ds.itemId);
+  },
+  'fill-feed-trough'(tx, ds) {
+    const { ui, runCommand } = tx;
+    const itemId = ds.itemId || ui.troughFeedId || 'grain_poultry_feed';
+    runCommand({ type: 'fill_feed_trough', itemId, qty: Number(ds.qty) || 1 }, { immediate: true });
+  },
+  'empty-feed-trough'(tx, ds) {
+    const { runCommand } = tx;
+    runCommand({ type: 'empty_feed_trough', itemId: ds.itemId, qty: Number(ds.qty) || 1 }, { immediate: true });
   },
   'feed-animal'(tx, ds) {
     const { runCommand } = tx;
@@ -258,8 +233,15 @@ export const farmActions = {
     runCommand({ type: 'heal_animal', animalUid: ds.uid });
   },
   'retire-animal'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'retire_animal', animalUid: ds.uid }, { immediate: true });
+    if (tx.ui.retireUid !== ds.uid) {
+      tx.ui.retireUid = ds.uid;
+      return;
+    }
+    const res = tx.runCommand({ type: 'retire_animal', animalUid: ds.uid }, { immediate: true });
+    if (res.ok) tx.ui.retireUid = null;
+  },
+  'cancel-retire'(tx) {
+    tx.ui.retireUid = null;
   },
   'rename-animal'(tx, ds) {
     handleRenameAnimal(tx, ds.uid);
@@ -306,7 +288,7 @@ export const farmActions = {
     const { ui } = tx;
     ui.pondBaitId = String(ds.baitId || 'herb_bait');
   },
-  'stock-pond'(tx) {
+  'stock-pond'(tx, ds = {}) {
     const { ui, runCommand, toast } = tx;
     const pool = tx.gameState.ponds[ui.pondPoolId];
     const slot = pool?.slots.find((s) => s.status === 'empty' && s.id === ui.pondSlotId)
@@ -319,8 +301,8 @@ export const farmActions = {
       type: 'stock_pond',
       poolId: ui.pondPoolId,
       slotId: slot.id,
-      fishId: ui.pondFishId,
-      baitId: ui.pondBaitId,
+      fishId: ds.fishId || ui.pondFishId,
+      baitId: ds.baitId || ui.pondBaitId,
       autoRepeat: ui.pondAutoRepeat,
     });
   },

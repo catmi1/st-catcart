@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   PROCESSED_GOODS, FEED_AND_BAIT_RECIPES, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS,
-  getMasteryTier, RECIPES, ITEMS, computeRecipePricing,
+  getMasteryTier, RECIPES, ITEMS, computeRecipePricing, isRecipeUnlocked,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, MAX_PROCESSING_QUEUE, nextSeeded, makeUid, addInventory, getAvailableInventory,
@@ -84,7 +84,8 @@ export const processCommands = {
       addInventory(state, ex.id, ex.qty * qty, 'normal');
     }
     addXp(state, qty * 2);
-    return succeed(`制成 ${ITEMS[r.outputId].name} ×${r.outputQty * qty + extraCompost}`);
+    const extraText = (r.extraOutputs || []).map((ex) => ` + ${ITEMS[ex.id]?.name || ex.id} ×${ex.qty * qty}`).join('');
+    return succeed(`制成 ${ITEMS[r.outputId].name} ×${r.outputQty * qty + extraCompost}${extraText}`);
   },
 
   craft_equipment({ state, command, t, fail, succeed }) {
@@ -148,7 +149,8 @@ export const processCommands = {
   },
 
   collect_processing({ state, command, t, fail, succeed }) {
-    if (!command.taskUid && !command.line && !state.furniture?.tool_cabinet?.built) {
+    const singleOnLine = command.line && state.processing[command.line]?.tasks?.filter((task) => task.status === 'done').length === 1;
+    if (!command.taskUid && !singleOnLine && !state.furniture?.tool_cabinet?.built) {
       return fail('需先建造家具「四格工具柜」解锁加工坊一键收取');
     }
     let collected = 0;
@@ -192,19 +194,29 @@ export const processCommands = {
   },
 
   queue_material_tree({ state, command, t, fail, succeed }) {
-    const tree = computeRecipeMaterialTree(state, command.recipeId, command.batches || 1);
+    if (!state.furniture?.tool_cabinet?.built) return fail('建造四格工具柜后可一键排入前置加工');
+    const recipe = RECIPES[command.recipeId];
+    const unlock = isRecipeUnlocked(state, recipe);
+    if (!unlock.ok) return fail(unlock.reason);
+    const tree = computeRecipeMaterialTree(state, command.recipeId, Math.min(4, command.batches || 1));
     if (!tree) return fail('未知菜谱');
     const steps = tree.topoSteps || [...tree.stepBreakdown].reverse();
     if (steps.length === 0) return fail('当前无需前置加工');
 
+    const remaining = new Map();
+    for (const step of steps) {
+      const goods = PROCESSED_GOODS[step.itemId];
+      if (!goods || goods.unlockLevel > state.level) return fail('前置加工尚未解锁');
+      const line = state.processing[goods.line];
+      const room = remaining.get(line) ?? MAX_PROCESSING_QUEUE - line.tasks.length;
+      if (room < 1) return fail('加工队列空间不足，本次未排单');
+      remaining.set(line, room - 1);
+    }
     let queuedNow = 0;
     let queuedWaiting = 0;
     for (const step of steps) {
       const g = PROCESSED_GOODS[step.itemId];
-      if (!g) continue;
       const line = state.processing[g.line];
-      if (!line || line.tasks.length >= MAX_PROCESSING_QUEUE) continue;
-      if (g.unlockLevel > state.level) continue;
 
       const qty = Math.max(1, Math.min(20, step.craftsNeeded));
       const consumedLog = [];
@@ -283,18 +295,8 @@ export const processCommands = {
     const stove = state.restaurant.stoves.find((s) => s.id === command.stoveId);
     if (!stove || stove.status !== 'idle') return fail('灶台非空闲');
     const rec = RECIPES[command.recipeId];
-    if (!rec) return fail('未知菜谱');
-    if (rec.unlockLevel > state.level) return fail(`需要庄园 Lv.${rec.unlockLevel}`);
-
-    // 检查珍稀食材首次发现与宴席残页
-    for (const reqD of rec.requiresDiscovery || []) {
-      const foundCrop = state.expeditions.permanentDiscoveries.crops.includes(reqD);
-      const foundFish = state.expeditions.permanentDiscoveries.fish.includes(reqD);
-      if (!foundCrop && !foundFish) return fail(`尚未通过探险发现「${ITEMS[reqD]?.name || reqD}」`);
-    }
-    for (const sId of rec.shardsRequired || []) {
-      if (!state.expeditions.permanentDiscoveries.shards.includes(sId)) return fail('尚未集齐该宴席全部探险残页');
-    }
+    const unlock = isRecipeUnlocked(state, rec);
+    if (!unlock.ok) return fail(unlock.reason);
 
     const mastery = state.restaurant.recipeMastery[rec.id] || { xp: 0, cookedCount: 0, soldCount: 0, nameplateBought: false };
     const tier = getMasteryTier(mastery.xp);

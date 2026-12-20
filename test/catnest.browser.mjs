@@ -74,6 +74,13 @@ try {
     assert.deepEqual(errors, []);
   };
   const tab = (name) => page.click(`.cn-nav [data-tab="${name}"]`);
+  const assertInMain = async (locator) => {
+    assert.ok(await locator.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const main = el.closest('.cn-main').getBoundingClientRect();
+      return box.top >= main.top - 1 && box.bottom <= main.bottom + 1;
+    }));
+  };
   const checkLayout = async () => {
     assert.ok(await page.evaluate(() => {
       const [hud, main, nav] = host.querySelectorAll('.cn-hud, .cn-main, .cn-nav');
@@ -84,6 +91,16 @@ try {
   };
   await checkLayout();
   if (process.env.CATNEST_SCREENSHOT) await page.screenshot({ path: process.env.CATNEST_SCREENSHOT });
+  const checkMobile = async (label) => {
+    await checkLayout();
+    const overflow = await page.evaluate(() => [...host.querySelectorAll(
+      '.cn-card, .cn-modal-body, .cn-sheet, .cn-row, .cn-subtabs, .cn-quick-strip, .cn-modal-foot, .cn-subtab, .cn-btn, .cn-chip'
+    )].filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
+      .map((el) => [el.className, el.innerText.slice(0, 35), el.clientWidth, el.scrollWidth]));
+    assert.deepEqual(overflow, [], label + JSON.stringify(overflow.slice(0, 8)));
+    assert.doesNotMatch(await page.locator('.spa-cn-host').innerText(), /\d+\.\d+|约\s*\d+/, label);
+    assert.deepEqual(errors, []);
+  };
   await tab('shop');
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => { document.body.dataset.theme = theme; }, theme);
@@ -152,6 +169,9 @@ try {
   assert.equal(await page.evaluate(() => inst.__test.getUiState().whSearch), '番茄');
   await tab('ranch');
   await page.click('[data-key="ranch:chicken"]');
+  const manage = page.locator('[data-key^="manage:"]');
+  await manage.first().click();
+  await manage.nth(1).click();
   const names = page.locator('[data-input="animal-rename"]');
   assert.equal(await names.count(), 2);
   await names.first().fill('雪团');
@@ -161,15 +181,27 @@ try {
   await page.locator('[data-act="rename-animal"]').first().click();
   assert.equal(await page.evaluate(() => inst.__test.getState().animals[0].name), '雪团');
   await page.click('[data-act="set-ranch-subtab"][data-sub="facilities"]');
-  const amount = page.locator('[data-input="ranch-daily-spend"]');
+  await page.click('[data-act="upgrade-feed-trough"]');
+  await page.click('[data-act="fill-feed-trough"][data-qty="1"]');
+  await tick();
+  await page.click('[data-act="empty-feed-trough"][data-qty="1"]');
+  assert.deepEqual(await page.evaluate(() => inst.__test.getState().feedTroughStock), {});
+  await tab('warehouse');
+  await search.fill('');
+  await page.click('[data-act="select-wh-item"][data-id="seed_wheat"]');
+  await page.click('[data-act="set-wh-rule-mode"][data-mode="keep"]');
+  const amount = page.locator('[data-input="wh-keep-amount"]');
   await amount.fill('375');
   await tick();
   assert.equal(await amount.inputValue(), '375');
   assert.equal(await page.evaluate(() => numberSelections), 0);
-  await page.click('[data-act="select-ranch-rule-species"][data-species-id="cow"]');
+  await page.click('[data-act="select-wh-item"][data-id="seed_cabbage"]');
+  await page.click('[data-act="set-wh-rule-mode"][data-mode="keep"]');
   assert.notEqual(await amount.inputValue(), '375');
-  await page.click('[data-act="select-ranch-rule-species"][data-species-id="chicken"]');
+  await page.click('[data-act="select-wh-item"][data-id="seed_wheat"]');
   assert.equal(await amount.inputValue(), '375');
+  await page.click('[data-act="set-wh-rule-mode"][data-mode="normal"]');
+  await tab('ranch');
   const scroll = async (selector, prop = 'scrollTop') => {
     const el = page.locator(selector).first();
     const value = await el.evaluate((node, key) => { node[key] = 75; return node[key]; }, prop);
@@ -192,12 +224,23 @@ try {
     return left.width > 0 && right.width > 0 && left.right <= right.left && left.top === right.top;
   }));
   await scroll('.cn-col-left');
+  await page.click('[data-act="toggle-farm-advanced"]');
   await scroll('.cn-col-right');
   await checkLayout();
   await tab('ranch');
-  await page.click('[data-act="set-ranch-subtab"][data-sub="facilities"]');
   await page.setViewportSize({ width: 360, height: 740 });
-  await scroll('.cn-chips-scroll', 'scrollLeft');
+  await page.evaluate(() => inst.onPrefsChange({ catnestLandscape: false }));
+  await tab('restaurant');
+  assert.ok(await page.evaluate(() => {
+    const col = host.querySelector('.cn-col-left').getBoundingClientRect();
+    const stove = host.querySelector('.cn-plot-grid.is-single .cn-plot-tile')?.getBoundingClientRect();
+    const sheet = host.querySelector('.cn-col-right .cn-sheet').getBoundingClientRect();
+    const chipsOk = [...host.querySelectorAll('[data-act="set-rest-cuisine"]')].every((btn) => {
+      const r = btn.getBoundingClientRect();
+      return r.left >= sheet.left - 1 && r.right <= sheet.right + 1;
+    });
+    return Boolean(stove) && Math.abs(stove.width - col.width) <= 2 && chipsOk;
+  }));
   await page.evaluate(() => {
     inst.unmount();
     if (ctx.scheduler.pendingCount() || host.isConnected) throw Error('leaked mount');
@@ -206,6 +249,69 @@ try {
   await tab('process');
   await tick();
   assert.equal(await page.evaluate(() => inst.__test.getUiState().tab), 'process');
+  await page.clock.fastForward(3600000);
+  await page.evaluate(() => { inst.onResume(); inst.__test.click('close-modal'); });
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((theme) => { document.body.dataset.theme = theme; }, theme);
+    for (const name of ['farm', 'ranch', 'process', 'restaurant', 'pets', 'warehouse', 'shop']) {
+      await tab(name);
+      await checkMobile(theme + '/' + name);
+      const subs = { ranch: ['ranch', 'pond', 'facilities'], pets: ['list', 'academy', 'jobs', 'expedition', 'furniture'],
+        process: ['standard', 'feedbait', 'craft', 'tree'] }[name] || [];
+      for (const sub of subs) {
+        await page.click(`[data-act="set-${name === 'pets' ? 'pet' : name}-subtab"][data-sub="${sub}"]`);
+        await checkMobile(theme + '/' + sub);
+      }
+    }
+    for (const modal of ['chores', 'commissions', 'codex', 'more']) {
+      await page.click(`.cn-hud [data-modal="${modal}"]`);
+      await checkMobile(theme + '/' + modal);
+      if (modal === 'more') {
+        await page.click('[data-modal="brief"]');
+        await checkMobile(theme + '/brief');
+      }
+      await page.click('.cn-modal-close');
+    }
+    await page.click('[data-act="open-guide"]');
+    await checkMobile(theme + '/guide');
+    await page.click('.cn-modal-close');
+    await page.click('[data-act="set-shop-cat"][data-cat="seed"]');
+    await seed.locator('[data-act="cart-add"]').click();
+    await page.click('[data-modal="cart"]');
+    await checkMobile(theme + '/cart');
+    await page.click('[data-act="cart-checkout"]');
+  }
+  await tab('restaurant');
+  assert.equal(await page.locator('[data-act="jump-recipe-tree"][data-recipe-id="tomato_egg_rice"]').count(), 0);
+  assert.equal(await page.locator('[data-act="cook-dish"][data-recipe-id="tomato_egg_rice"]').isDisabled(), true);
+  await page.click('[data-act="jump-recipe-tree"][data-recipe-id="corn_crepe"]');
+  assert.equal(await page.evaluate(() => inst.__test.getUiState().treeRecipeId), 'corn_crepe');
+  await page.click('[data-act="return-to-recipe"]');
+  assert.ok(await page.locator('[data-node-key="recipe:corn_crepe"]').evaluate((el) => el.getBoundingClientRect().top < innerHeight));
+  await tab('pets');
+  await page.click('[data-act="set-pet-subtab"][data-sub="list"]');
+  await page.click('[data-act="select-pet-care-tab"][data-care="feed"]');
+  assert.equal(await page.locator('[data-act="care-pet"][data-care="feed"]').isDisabled(), true);
+  assert.ok((await page.locator('.cn-row-expand').textContent()).includes('体力 +25 · 心情 +10'));
+  await page.clock.fastForward(3600000);
+  await page.evaluate(() => { inst.onResume(); inst.__test.click('close-modal'); });
+  const beforeFeed = await page.evaluate(() => inst.__test.getState().gold);
+  await page.click('[data-act="care-pet"][data-care="feed"]');
+  assert.equal(await page.evaluate(() => inst.__test.getState().gold), beforeFeed - 8);
+  await page.click('[data-shop-item="cream_tuna_bowl"]');
+  const bowl = page.locator('[data-node-key="shop:cream_tuna_bowl"]');
+  await assertInMain(bowl);
+  await bowl.locator('[data-act="cart-add"]').click();
+  await page.click('[data-modal="cart"]');
+  await page.click('[data-act="cart-checkout"]');
+  await page.click('.cn-cart-bar [data-tab="pets"]');
+  const prop = page.locator('[data-node-key="pet-prop:cream_tuna_bowl"]');
+  await assertInMain(prop);
+  await prop.locator('[data-act="care-pet"]').click();
+  assert.equal(await page.evaluate(() => inst.__test.getState().inventory.cream_tuna_bowl.normal), 0);
+  await page.click('[data-act="set-pet-subtab"][data-sub="academy"]');
+  await page.click('[data-key="academy_certs"]');
+  await checkMobile('academy certs');
   // Load two independent cartridge versions. A rejected dependency must leave the current one usable.
   for (const version of ['first', 'second']) {
     await page.evaluate(async (version) => {

@@ -104,37 +104,6 @@
   gap: 8px;
 }
 
-.spa-cn-host .cn-hud-pause {
-  flex: 0 0 auto;
-  min-height: 24px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
-  border-top-color: var(--spa-key-border-top, var(--spa-border-muted));
-  background: var(--spa-key-bg, var(--spa-surface-2));
-  color: var(--spa-muted);
-  box-shadow: var(--spa-key-shadow);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.2;
-  white-space: nowrap;
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.spa-cn-host .cn-hud-pause:active {
-  transform: translateY(1px);
-  box-shadow: none;
-}
-
-.spa-cn-host .cn-hud-pause.is-paused {
-  background: var(--spa-key-warn-bg, var(--spa-gang-bg));
-  border-color: var(--spa-key-warn-border, var(--spa-gold));
-  border-top-color: var(--spa-key-warn-border-top, var(--spa-gold));
-  color: var(--spa-key-warn-fg, var(--spa-gold));
-}
-
 .spa-cn-host .cn-hud-gold {
   flex: 0 0 auto;
   font-size: 15px;
@@ -823,6 +792,10 @@
   gap: 8px;
 }
 
+.spa-cn-host .cn-plot-grid.is-single {
+  grid-template-columns: 1fr;
+}
+
 .spa-cn-host .cn-plot-tile {
   border-radius: var(--spa-radius, 8px);
   padding: 9px 10px;
@@ -1054,21 +1027,92 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 9px;
+  padding: 6px 9px;
   border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--spa-border) 35%, transparent);
-  background: var(--spa-surface-2);
+  border: 1px dashed color-mix(in srgb, var(--spa-border) 42%, transparent);
+  background: color-mix(in srgb, var(--spa-surface-2) 65%, transparent);
   color: var(--spa-muted);
   font-size: 11.5px;
   font-weight: 700;
   text-align: left;
   cursor: pointer;
   touch-action: manipulation;
+  transition: border-color 0.12s ease, color 0.12s ease;
 }
 
 .spa-cn-host .cn-collapse-row > span:last-child {
   flex: 0 0 auto;
   white-space: nowrap;
+  font-size: 11px;
+  color: var(--spa-gold);
+}
+
+.spa-cn-host .cn-fold-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spa-cn-host .cn-pet-summary-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.spa-cn-host .cn-head-with-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.spa-cn-host .cn-help-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--spa-gold) 55%, transparent);
+  background: color-mix(in srgb, var(--spa-gold) 12%, var(--spa-surface-2));
+  color: var(--spa-gold);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  flex: 0 0 auto;
+}
+
+.spa-cn-host .cn-help-btn:active {
+  transform: scale(0.94);
+}
+
+.spa-cn-host .cn-guide-copy {
+  font-size: 12.5px;
+  color: var(--spa-text);
+  line-height: 1.5;
+}
+
+.spa-cn-host .cn-guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spa-cn-host .cn-guide-step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--spa-text);
+  line-height: 1.48;
+}
+
+.spa-cn-host .cn-guide-step-row > b {
+  color: var(--spa-gold);
+  flex: 0 0 auto;
 }
 
 .spa-cn-host .cn-filter-bar {
@@ -1660,6 +1704,123 @@
   color: var(--spa-text);
 }
 
+.spa-cn-host .cn-btn-primary:disabled,
+.spa-cn-host .cn-btn-warn:disabled {
+  background: var(--spa-surface-2);
+  border-color: color-mix(in srgb, var(--spa-border) 38%, transparent);
+  border-top-color: color-mix(in srgb, var(--spa-border) 38%, transparent);
+  color: var(--spa-muted);
+  font-weight: 700;
+  box-shadow: none;
+  opacity: 0.62;
+}
+
+.spa-cn-host .cn-cert-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 7px;
+  background: var(--spa-surface-2);
+  border: 1px solid color-mix(in srgb, var(--spa-border) 36%, transparent);
+}
+
+.spa-cn-host .cn-cert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spa-cn-host .cn-cert-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--spa-surface);
+  border: 1px solid color-mix(in srgb, var(--spa-border) 32%, transparent);
+}
+
+.spa-cn-host .cn-cert-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.spa-cn-host .cn-cert-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--spa-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.spa-cn-host .cn-cert-scope {
+  font-size: 11px;
+  color: var(--spa-muted);
+}
+
+.spa-cn-host .cn-cert-desc {
+  font-size: 11.5px;
+  color: var(--spa-text);
+  line-height: 1.4;
+}
+
+.spa-cn-host .cn-cert-ref {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  background: var(--spa-surface);
+  border: 1px solid color-mix(in srgb, var(--spa-border) 30%, transparent);
+}
+
+.spa-cn-host .cn-cert-ref-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.spa-cn-host .cn-cert-ref-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--spa-gold);
+}
+
+.spa-cn-host .cn-cert-ref-head small {
+  font-size: 10.5px;
+  color: var(--spa-muted);
+}
+
+.spa-cn-host .cn-cert-ref-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.spa-cn-host .cn-cert-ref-step {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  color: var(--spa-muted);
+  border: 1px solid color-mix(in srgb, var(--spa-border) 28%, transparent);
+}
+
+.spa-cn-host .cn-cert-ref-step.is-owned {
+  color: var(--spa-good);
+  border-color: color-mix(in srgb, var(--spa-good) 45%, transparent);
+  background: color-mix(in srgb, var(--spa-good) 10%, var(--spa-surface-2));
+  font-weight: 700;
+}
+
 /* --------------------------------------------------------------------------
  * Utilities: Progress, Key-Value Rows, Timeline Logs, Inputs, Empty State
  * -------------------------------------------------------------------------- */
@@ -2160,5 +2321,69 @@
   .spa-cn-host .cn-btn,
   .spa-cn-host .cn-hud-pill {
     transition: none !important;
+  }
+}
+
+/* 竖屏单列中允许文字换行，价格、数量与选项不互相挤压。 */
+.spa-cn-host .cn-modal-body > * {
+  flex-shrink: 0;
+}
+
+.spa-cn-host .cn-modal-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  position: sticky;
+  top: -10px;
+  z-index: 1;
+  background: var(--spa-surface);
+  padding: 6px 0;
+}
+
+.spa-cn-host .cn-modal-tabs .cn-chip {
+  padding: 4px 1px;
+  min-width: 0;
+  white-space: normal;
+}
+
+.spa-cn-host .cn-row-title,
+.spa-cn-host .cn-sheet-head > span,
+.spa-cn-host .cn-chips > .cn-chip {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.spa-cn-host .cn-chips > .cn-chip {
+  white-space: normal;
+}
+
+.spa-cn-host .cn-mini-btn:disabled {
+  background: var(--spa-surface-2);
+  border-color: var(--spa-border-muted);
+}
+
+@container cn-host (max-width: 420px) {
+  .spa-cn-host .cn-shop-tabs {
+    grid-auto-flow: row;
+  }
+
+  .spa-cn-host .cn-subtab,
+  .spa-cn-host .cn-btn-sm,
+  .spa-cn-host .cn-chip,
+  .spa-cn-host .cn-mini-btn {
+    min-height: 34px;
+  }
+
+  .spa-cn-host .cn-modal-foot > .cn-btn {
+    padding-inline: 3px;
+    line-height: 1.35;
+  }
+
+  .spa-cn-host .cn-row-head > .cn-btn {
+    flex-shrink: 0;
+  }
+
+  .spa-cn-host .cn-col-left,
+  .spa-cn-host .cn-col-right {
+    width: 100%;
   }
 }

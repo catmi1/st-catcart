@@ -8,7 +8,7 @@ const {
   consumeInventory, refundConsumedLog, getManorFurnitureEffects, getMapPermBonuses,
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { clampGoldInput } = await import(new URL(`../validate.js${query}`, import.meta.url).href);
-const { getAnimalFeedHours, getStationedRanchPets, tryFeedAnimalAtTime } = await import(new URL(`../animal-care.js${query}`, import.meta.url).href);
+const { getAnimalFeedHours, getStationedRanchPets, takeTroughFeed } = await import(new URL(`../animal-care.js${query}`, import.meta.url).href);
 const {
   addXp, resetPlotToEmpty, harvestPlotInternal, plantPlotInternal, harvestPondSlotInternal,
 } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
@@ -16,6 +16,37 @@ const {
 function getPlotWaterIntervalHours(plot) {
   const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
   return Math.max(4, Math.min(24, (plot.batchHours || 1) * 0.5) / (fert?.waterNeedFactor || 1));
+}
+
+function feedFromInventory(state, a, requestedItemId, t) {
+  const sp = ANIMALS[a.speciesId];
+  const opts = ANIMAL_DIET_ITEMS[sp.diet] || [];
+  const feedId = requestedItemId || opts.find((o) => getAvailableInventory(state, o.itemId) > 0)?.itemId;
+  if (!feedId) return '仓库暂无对应口粮';
+  const info = getAnimalFeedHours(a, feedId);
+  if (!info) return '该物种不吃此饲料';
+  const troughLv = Number(state.feedTroughLevel) || 0;
+  const troughHours = (troughLv > 0 ? FEED_TROUGH_LEVELS[troughLv - 1]?.hours : 48) || 48;
+  if (Math.round((a.fedUntilMs - t) / HOUR_MS) >= troughHours) return '已经吃得很饱了';
+  if (!consumeInventory(state, feedId, 1, 'normal', false).ok) return '口粮不足或受保护';
+  const pers = ANIMAL_PERSONALITIES[a.personality] || {};
+  const ranchPets = getStationedRanchPets(state);
+  const hasFeedSaver = ranchPets.some((p) => (p.talents || []).includes('feed_saver'));
+  const hasHusbandry1 = ranchPets.some((p) => (p.certs?.husbandry || 0) >= 1);
+  const saveFactor = (hasFeedSaver ? 1 / 0.92 : 1.0) * (hasHusbandry1 ? 1.10 : 1.0);
+  const effHours = (info.hours / (pers.feedFactor || 1.0)) * saveFactor;
+  const wasHungry = a.fedUntilMs <= t || a.hungrySinceMs !== null;
+  a.fedUntilMs = Math.min(t + troughHours * HOUR_MS, Math.max(t, a.fedUntilMs) + effHours * HOUR_MS);
+  a.hungrySinceMs = null;
+  a.lastFeedFineBonus = info.fineBonus;
+  if (wasHungry && a.nextProduceAt <= t) {
+    const rem = (a.produceRemainingMs != null && a.produceRemainingMs > 0)
+      ? a.produceRemainingMs
+      : sp.cycleHours * HOUR_MS;
+    a.nextProduceAt = t + rem;
+  }
+  a.produceRemainingMs = null;
+  return null;
 }
 
 export const farmCommands = {
@@ -102,6 +133,7 @@ export const farmCommands = {
   harvest_plot({ state, command, t, fail, succeed }) {
     const plot = state.plots.find((p) => p.id === command.plotId);
     if (!plot || plot.status !== 'mature') return fail('尚未成熟');
+    if (command.replant && !state.furniture?.tool_cabinet?.built) return fail('建造四格工具柜后可收后再种');
     const res = harvestPlotInternal(state, plot, t);
     if (command.replant && res) {
       plantPlotInternal(state, plot, res.cropId, res.prevBatchHours, null, false, res.prevAutoRepeat, t);
@@ -198,42 +230,21 @@ export const farmCommands = {
   feed_animal({ state, command, t, fail, succeed }) {
     const a = state.animals.find((x) => x.uid === command.animalUid);
     if (!a) return fail('动物不存在');
-    const sp = ANIMALS[a.speciesId];
-    const opts = ANIMAL_DIET_ITEMS[sp.diet] || [];
-    const feedId = command.feedItemId || opts.find((o) => getAvailableInventory(state, o.itemId) > 0)?.itemId;
-    if (!feedId) return fail('仓库暂无对应口粮');
-    const info = getAnimalFeedHours(a, feedId);
-    if (!info) return fail('该物种不吃此饲料');
-    const troughHours = FEED_TROUGH_LEVELS[(state.feedTroughLevel || 1) - 1]?.hours || 48;
-    if (a.fedUntilMs >= t + troughHours * HOUR_MS) return fail('饲料槽已装满');
-    if (!consumeInventory(state, feedId, 1, 'normal', false).ok) return fail('口粮不足或受保护');
-    const pers = ANIMAL_PERSONALITIES[a.personality] || {};
-    const ranchPets = getStationedRanchPets(state);
-    const hasFeedSaver = ranchPets.some((p) => (p.talents || []).includes('feed_saver'));
-    const hasHusbandry1 = ranchPets.some((p) => (p.certs?.husbandry || 0) >= 1);
-    const saveFactor = (hasFeedSaver ? 1 / 0.92 : 1.0) * (hasHusbandry1 ? 1.10 : 1.0);
-    const effHours = (info.hours / (pers.feedFactor || 1.0)) * saveFactor;
-    const wasHungry = a.fedUntilMs <= t || a.hungrySinceMs !== null;
-    a.fedUntilMs = Math.min(t + troughHours * HOUR_MS, Math.max(t, a.fedUntilMs) + effHours * HOUR_MS);
-    a.hungrySinceMs = null;
-    a.lastFeedFineBonus = info.fineBonus;
-    if (wasHungry && a.nextProduceAt <= t) {
-      const rem = (a.produceRemainingMs != null && a.produceRemainingMs > 0)
-        ? a.produceRemainingMs
-        : sp.cycleHours * HOUR_MS;
-      a.nextProduceAt = t + rem;
-    }
-    a.produceRemainingMs = null;
+    const error = feedFromInventory(state, a, command.feedItemId, t);
+    if (error) return fail(error);
     return succeed(`已喂食 ${a.name}`);
   },
 
   feed_all_animals({ state, command, t, fail, succeed }) {
     if (!state.furniture?.round_mat?.built) return fail('需先建造家具「圆绒食垫」解锁牧场一键全喂');
     let fedCount = 0;
+    // 玩家主动全喂与逐只手动喂食相同，每只至多用一份仓库口粮，保留槽内储备。
     for (const a of state.animals) {
-      if (tryFeedAnimalAtTime(state, a, t, null)) fedCount += 1;
+      if (command.speciesId && a.speciesId !== command.speciesId) continue;
+      if (!feedFromInventory(state, a, null, t)) fedCount += 1;
     }
-    return succeed(`已为 ${fedCount} 只动物补充口粮`);
+    if (!fedCount) return fail('没有可喂的动物，请检查余粮和仓库保护');
+    return succeed(`已为 ${fedCount} 只动物各喂 1 份仓库口粮`);
   },
 
   clean_animal({ state, command, t, fail, succeed }) {
@@ -288,6 +299,7 @@ export const farmCommands = {
     if (!state.furniture?.tool_cabinet?.built) return fail('需先建造家具「四格工具柜」解锁牧场一键全收');
     let total = 0;
     for (const a of state.animals) {
+      if (command.speciesId && a.speciesId !== command.speciesId) continue;
       const sp = ANIMALS[a.speciesId];
       for (const q of ['normal', 'fine', 'prime']) {
         const n = a.pendingProducts[q] || 0;
@@ -352,13 +364,63 @@ export const farmCommands = {
   },
 
   upgrade_feed_trough({ state, command, t, fail, succeed }) {
-    const nextLv = (state.feedTroughLevel || 1) + 1;
+    const curLv = Number(state.feedTroughLevel) || 0;
+    const nextLv = curLv + 1;
     const cfg = FEED_TROUGH_LEVELS[nextLv - 1];
-    if (!cfg) return fail('饲料槽已满级');
-    if (state.gold < cfg.upgradeCost) return fail('金币不足');
+    if (!cfg) return fail('自动饲料槽已满级');
+    if (cfg.unlockLevel && (state.level || 1) < cfg.unlockLevel) {
+      return fail(`需要庄园 Lv.${cfg.unlockLevel}`);
+    }
+    if (state.gold < cfg.upgradeCost) return fail(`金币不足（需 ${cfg.upgradeCost} 金）`);
     state.gold -= cfg.upgradeCost;
     state.feedTroughLevel = nextLv;
-    return succeed(`已升级为 ${cfg.name}（${cfg.hours}h）`);
+    state.feedTroughUnlocked = true;
+    if (!state.feedTroughStock || typeof state.feedTroughStock !== 'object') {
+      state.feedTroughStock = {};
+    }
+    return succeed(curLv === 0
+      ? `已解锁 ${cfg.name}（容量 ${cfg.cap} 份 · ${cfg.hours}h）`
+      : `已升级为 ${cfg.name}（容量 ${cfg.cap} 份 · ${cfg.hours}h）`);
+  },
+
+  fill_feed_trough({ state, command, t, fail, succeed }) {
+    const lv = Number(state.feedTroughLevel) || 0;
+    const cfg = lv > 0 ? FEED_TROUGH_LEVELS[lv - 1] : null;
+    if (!cfg) return fail('请先花钱解锁自动饲料槽');
+    const itemId = String(command.itemId || '');
+    const allDietIds = new Set(Object.values(ANIMAL_DIET_ITEMS).flat().map((o) => o.itemId));
+    if (!allDietIds.has(itemId)) return fail('该物品不能作为动物饲料');
+    if (!state.feedTroughStock || typeof state.feedTroughStock !== 'object') state.feedTroughStock = {};
+    const used = Object.values(state.feedTroughStock).reduce((s, n) => s + (Number(n) || 0), 0);
+    const room = Math.max(0, cfg.cap - used);
+    if (room <= 0) return fail(`饲料槽已满（${cfg.cap} 份）`);
+    const avail = getAvailableInventory(state, itemId);
+    if (avail <= 0) return fail(`${ITEMS[itemId]?.name || itemId} 仓库可用数量不足`);
+    const reqQty = Math.max(1, Math.floor(Number(command.qty) || 1));
+    const putQty = Math.min(reqQty, room, avail);
+    if (putQty <= 0) return fail('无法填入饲料');
+    const res = consumeInventory(state, itemId, putQty, 'normal', false);
+    if (!res.ok) return fail('仓库饲料不足或已受保护');
+    if (res.consumed.fine || res.consumed.prime) {
+      state.feedTroughQuality ??= {};
+      const grades = state.feedTroughQuality[itemId] ??= { fine: 0, prime: 0 };
+      grades.fine += res.consumed.fine;
+      grades.prime += res.consumed.prime;
+    }
+    state.feedTroughStock[itemId] = (Number(state.feedTroughStock[itemId]) || 0) + putQty;
+    return succeed(`已往饲料槽填入 ${ITEMS[itemId]?.name || itemId} ×${putQty}`);
+  },
+
+  empty_feed_trough({ state, command, t, fail, succeed }) {
+    const lv = Number(state.feedTroughLevel) || 0;
+    if (lv <= 0) return fail('尚未解锁自动饲料槽');
+    const itemId = String(command.itemId || '');
+    if (!state.feedTroughStock || typeof state.feedTroughStock !== 'object') return fail('饲料槽是空的');
+    const cur = Number(state.feedTroughStock[itemId]) || 0;
+    if (cur <= 0) return fail('槽内没有该饲料');
+    const takeQty = Math.min(cur, Math.max(1, Math.floor(Number(command.qty) || 1)));
+    refundConsumedLog(state, [{ id: itemId, consumed: takeTroughFeed(state, itemId, takeQty) }]);
+    return succeed(`已从饲料槽取出 ${ITEMS[itemId]?.name || itemId} ×${takeQty} 回仓库`);
   },
 
   // 鱼塘
@@ -430,7 +492,7 @@ export const farmCommands = {
     slot.dirtyYieldPenalty = false;
     slot.nextDirtyAt = t + Math.round(Math.max(6, aq.hours * 0.6) * HOUR_MS * dirtyBonus);
     slot.eventTriggered = null;
-    slot.autoRepeat = Boolean(command.autoRepeat);
+    slot.autoRepeat = Boolean(command.autoRepeat) && state.pets.some((p) => p.certs?.husbandry >= 4);
     return succeed(`已投放 ${aq.name}苗`);
   },
 

@@ -9,7 +9,7 @@ const {
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { clampReserveInput } = await import(new URL(`../validate.js${query}`, import.meta.url).href);
 const {
-  addXp, tryServeStoveToShowcase, harvestPlotInternal, harvestPondSlotInternal,
+  addXp, harvestPlotInternal, harvestPondSlotInternal,
   collectProcessingJob, pumpProcessingLine,
 } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
 
@@ -37,6 +37,7 @@ export const economyCommands = {
   },
 
   apply_recommended_reserves({ state, command, t, fail, succeed }) {
+    if (!state.furniture?.tool_cabinet?.built) return fail('建造四格工具柜后可批量设置库存保护');
     const recommendedKeep = {};
     for (const a of state.animals) {
       const dietOpt = ANIMAL_DIET_ITEMS[ANIMALS[a.speciesId]?.diet]?.[0];
@@ -249,7 +250,7 @@ export const economyCommands = {
     state.gold += chore.gold;
     for (const rew of chore.rewards) addInventory(state, rew.id, rew.qty, 'normal');
     addXp(state, 3);
-    return succeed(`完成「${chore.name}」：${chore.desc}、+3 经验`);
+    return succeed(`完成「${chore.name}」· ${chore.desc}`);
   },
 
   claim_emergency_seeds({ state, command, t, fail, succeed }) {
@@ -265,7 +266,8 @@ export const economyCommands = {
   },
 
   apply_safe_brief({ state, command, t, fail, succeed }) {
-    // 安全一键处理：收成熟作物/牧场/鱼塘(不动鱼王)/加工/有格可端菜/免费浇水除虫清洁，绝不卖珍稀、不花钱、不动最后稀有种
+    if (!state.furniture?.tool_cabinet?.built) return fail('建造四格工具柜后可批量收取');
+    // 仅保留旧指令兼容。简报只做指路，不能借此自动端菜或绕过家具门槛。
     let actions = 0;
     for (const plot of state.plots) {
       if (plot.status === 'mature') {
@@ -296,7 +298,7 @@ export const economyCommands = {
           actions += 1;
         }
       }
-      if (a.cleanliness < 80) {
+      if (state.furniture?.paw_basin?.built && a.cleanliness < 80) {
         a.cleanliness = 100;
         actions += 1;
       }
@@ -314,12 +316,6 @@ export const economyCommands = {
       const doneTasks = line.tasks.filter((task) => task.status === 'done');
       for (const task of doneTasks) {
         if (collectProcessingJob(state, lineKey, task, t) > 0) actions += 1;
-      }
-    }
-    for (const stove of state.restaurant.stoves) {
-      if (stove.status === 'ready') {
-        const sr = tryServeStoveToShowcase(state, stove, t);
-        if (sr.ok) actions += 1;
       }
     }
     state.pendingBrief = null;
