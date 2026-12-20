@@ -31,8 +31,8 @@ export function renderChoresModal(state, nowMs, uiState = null) {
             </div>
           ` : ''}
           <div class="cn-kv">
-            <span class="cn-kv-k">状态（三选一，另加 3 经验）</span>
-            <span class="cn-kv-v cn-num">${choreReady ? '当前可做' : `冷却至 ${escapeHtml(formatClockTime(state.chores.nextRefreshAt, nowMs))}`}</span>
+            <span class="cn-kv-k">状态</span>
+            <span class="cn-kv-v cn-num">${choreReady ? '可做（+3经验）' : `冷却至 ${escapeHtml(formatClockTime(state.chores.nextRefreshAt, nowMs))}`}</span>
           </div>
           <div class="cn-list">
             ${Object.values(CHORES).map((ch) => `
@@ -175,9 +175,8 @@ export function renderBriefModal(state, uiState, alerts) {
           ${(totalRiskCount > 0 || todoHints.length > 0) ? `
             <div class="cn-card-muted">
               <div class="cn-card-head">
-                <span class="cn-card-title">${totalRiskCount > 0 ? `以下 ${totalRiskCount} 处再不处理要出问题` : `待处理位置清单 (${todoHints.length})`}</span>
+                <span class="cn-card-title">${totalRiskCount > 0 ? `需处理 ${totalRiskCount} 处` : `待处理 (${todoHints.length})`}</span>
               </div>
-              <div class="cn-muted">请按下方标出的位置前往各区域亲自处理，系统只做提醒与指路。</div>
               <div class="cn-list">
                 ${alerts.slice(0, showAll ? alerts.length : 4).map((a, idx) => {
                   const jumpAttrs = [
@@ -451,14 +450,18 @@ export function renderMoreModal(state, uiState) {
           </div>
 
           <div class="cn-card-muted">
-            <div class="cn-card-head"><span class="cn-card-title">新手教程与核心机制速查</span></div>
-            <div class="cn-muted">
-              1. <b>菜园</b>：缺水停长但不直接枯死；成熟后经同批时长未收才枯萎；农艺大师驻场解锁自动续种。<br>
-              2. <b>牧渔</b>：牧场养活体，诱虫箱与自动饲料槽在【设施】独立管理；断粮超 24h 才会离开。<br>
-              3. <b>鱼塘</b>：水质恶化停长，超 48h 或成熟超同批时长报废；鱼王收获时随机判定。<br>
-              4. <b>餐厅</b>：完全静默自动售卖；出锅后经同烹制时长未端会糊锅。<b>菜谱越做越熟练可升至 5★</b>：2★售价+3%，3★解锁连做多锅，4★精品率+8%，5★售价+8%且可藏金铭牌。<br>
-              5. <b>小宠</b>：开局送 1 颗蛋自动孵化；<b>学院考证不限阶段</b>，考得的 1~4 级能力可在小宠详情随时查看；在家闲着三值掉得慢，<b>驻场、学习、打工、探险都会大幅消耗体力、洁净与心情</b>，记得及时喂洗逗乐；满 24h 进卷尾期可打工与独自探险；后期闲置宠可<b>暂存休眠</b>冻结消耗。
-            </div>
+            <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="more_rules">
+              <span>玩法机制速查</span>
+              <span>${uiState.expanded?.more_rules ? '收起' : '展开'}</span>
+            </button>
+            ${uiState.expanded?.more_rules ? `
+              <div class="cn-muted">
+                · <b>菜园</b>：缺水停长不枯；熟后超同批时长枯萎；农艺大师解锁自动续种。<br>
+                · <b>牧渔</b>：断粮超 24h 离场；鱼塘脏水停长、超 48h 报废。<br>
+                · <b>餐厅</b>：静默自动售卖；菜谱反复做升星（2★+3%价，3★连做多锅，4★+8%精品，5★+8%价+铭牌）。<br>
+                · <b>小宠</b>：学院不限阶段考证，详情可查能力；外出干活大幅消耗三值，及时喂洗逗乐；闲置可休眠。
+              </div>
+            ` : ''}
           </div>
 
           <div class="cn-card-muted">

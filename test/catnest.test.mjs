@@ -1174,10 +1174,10 @@ test('8.1 DOM mount, 7 tabs, 4 modals, landscape toggle, warehouse usages, batch
       assert.equal(/说道|客官|对你说/.test(html), false, `${tab} must contain zero NPC dialogue`);
     }
 
-    // 仓库点击物品弹出「用途」反查
+    // 仓库点击物品显示详情与用途反查
     inst.__test.click('switch-tab', { tab: 'warehouse' });
     inst.__test.click('select-wh-item', { id: 'forage' });
-    assert.match(inst.__test.getHtml(), /嫩牧草 · 用途反查/);
+    assert.match(inst.__test.getHtml(), /<span>嫩牧草<\/span>/);
     assert.match(inst.__test.getHtml(), /可喂动物/);
 
     // 顶部 4 弹层开关 + Escape 关闭
@@ -2067,9 +2067,11 @@ test('12.2 P1-22/P1-23 & P2 all UI/engine fixes, CSS media queries & 90-day oper
     assert.equal(inst.__test.getHtml().includes('data-act="hatch-egg"'), false);
     assert.match(inst.__test.getHtml(), /预计.*自动孵化/);
 
-    // P2-6: 手账超过 8 条可展开全部；高岭古宅残页显示 50%/75%/100%
+    // P2-6: 探险手册与手账默认折叠防字墙；展开后可查高岭古宅 50%/75%/100% 残页且手账超过 8 条可展开全部
     inst.__test.click('set-pet-subtab', { sub: 'expedition' });
     inst.__test.click('select-exp-map', { mapId: 'highland_manor' });
+    inst.__test.click('toggle-expand', { key: 'exp_handbook' });
+    inst.__test.click('toggle-expand', { key: 'exp_recent_logs' });
     const hBeforeExpand = inst.__test.getHtml();
     assert.match(hBeforeExpand, /50%/);
     assert.match(hBeforeExpand, /75%/);
@@ -2671,6 +2673,7 @@ test('13.3 Wave3 P2-1 ~ P2-5: second talent discount, real-stock quality preview
   const uis = createDefaultUiState();
   uis.tab = 'pets';
   uis.petSubtab = 'list';
+  uis.expanded['pet_manage:p_2nd'] = true;
   const talHtml = renderMarkup(sTal, uis, t0);
   assert.match(talHtml, /1,425金/);
   assert.doesNotMatch(talHtml, /data-act="train-second-talent"[^>]*disabled/);
@@ -3221,8 +3224,10 @@ test('15.7 entity keys stay unique and filtering pets cannot transfer a rename d
       for (const [field] of html.matchAll(/<input\b[^>]*>/g)) assert.match(field, /data-field-key="[^"]+"/);
     }
     assert.match(getHtml(), /data-node-key="pet:happy"/);
+    click('toggle-expand', { key: 'pet_manage:happy' });
     input('pet-rename', '草稿', { uid: 'happy' });
     click('set-pet-filter', { filter: 'care' });
+    click('toggle-expand', { key: 'pet_manage:hungry' });
     assert.match(getHtml(), /data-field-key="pet-rename:hungry"/);
     assert.doesNotMatch(getHtml(), /草稿/);
     click('rename-pet', { uid: 'hungry' });
@@ -3704,7 +3709,7 @@ test('16.4 v0.12.0.15 shop sorts by level->price and brief modal only alerts wit
   };
   const briefHtml = renderMarkup(sLv2, { ...createDefaultUiState(), modal: 'brief' }, t0);
   assert.doesNotMatch(briefHtml, /apply-safe-brief|一键处理安全项/, 'brief modal must never expose one-click safe apply');
-  assert.match(briefHtml, /再不处理要出问题/);
+  assert.match(briefHtml, /需处理 \d+ 处/);
   assert.match(briefHtml, /菜园/);
   assert.match(briefHtml, /data-act="jump-alert"/);
 
@@ -4066,20 +4071,30 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
     certs: { farming: 1, husbandry: 0, cooking: 0, exploration: 0 },
   }));
 
-  // 1) 顶栏不再有丑陋暂停按键，「更多」弹窗内「切为横屏双栏」已被替换为「全局暂停」
+  // 1) 顶栏不再有丑陋暂停按键，「更多」弹窗内「切为横屏双栏」已被替换为「全局暂停」，且玩法速查默认折叠
   const hudHtml = renderMarkup(s, createDefaultUiState(), t0);
   assert.doesNotMatch(hudHtml, /cn-hud-pause/);
-  const moreHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'more' }, t0);
+  const moreUi = { ...createDefaultUiState(), modal: 'more' };
+  const moreHtml = renderMarkup(s, moreUi, t0);
   assert.doesNotMatch(moreHtml, /切为横屏双栏/);
   assert.match(moreHtml, /data-act="toggle-manor-pause"[^>]*>全局暂停/);
+  assert.match(moreHtml, /玩法机制速查/);
+  assert.doesNotMatch(moreHtml, /断粮超 24h 离场/, 'more rules should be collapsed by default');
+  moreUi.expanded.more_rules = true;
+  assert.match(renderMarkup(s, moreUi, t0), /断粮超 24h 离场/);
 
-  // 2) 小宠详情展示已获证书的具体能力，支持展开 4 系 1~4 级完整证书表，且隐藏莫名占位块「大师5000金 / 专家3000金」
+  // 2) 小宠详情默认极简（证书/天赋详解、改名/休眠均折叠），展开后可查已获证书能力与 4 系 1~4 级全表，隐藏「大师5000金 / 专家3000金」
   const petUi = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'mimi' };
   const petHtml = renderMarkup(s, petUi, t0);
-  assert.match(petHtml, /已获证书与生效能力/);
-  assert.match(petHtml, /农艺初级/);
-  assert.match(petHtml, /自动浇水/);
+  assert.match(petHtml, /证书与天赋 · 农1/);
+  assert.match(petHtml, /改名 · 休眠/);
   assert.doesNotMatch(petHtml, /大师5000金/);
+  assert.doesNotMatch(petHtml, /已获证书与生效能力/, 'cert detail panel should be collapsed by default');
+  petUi.expanded['pet_info:mimi'] = true;
+  const petInfoHtml = renderMarkup(s, petUi, t0);
+  assert.match(petInfoHtml, /已获证书与生效能力/);
+  assert.match(petInfoHtml, /农艺初级/);
+  assert.match(petInfoHtml, /自动浇水/);
   petUi.expanded['pet_cert_guide:mimi'] = true;
   const petGuideHtml = renderMarkup(s, petUi, t0);
   assert.match(petGuideHtml, /自动施肥与除虫/);
@@ -4106,15 +4121,19 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   assert.match(pondBaitOpenHtml, /草团素饵\(水草\)/);
   assert.match(pondBaitOpenHtml, /草团素饵\(牧草\)/);
 
-  // 4) 餐厅菜谱清楚展示熟练度进度、升星收益，并支持展开 1~5★ 升星规则
+  // 4) 餐厅菜谱默认精简显示星级进度胶囊，点开后展示熟练度说明与 1~5★ 升星阶梯
   const restUi = { ...createDefaultUiState(), tab: 'restaurant' };
   const restHtml = renderMarkup(s, restUi, t0);
   assert.match(restHtml, /菜谱升星说明/);
-  assert.match(restHtml, /熟练 0\/8/);
-  assert.match(restHtml, /升2★ 售价 \+3%/);
+  assert.match(restHtml, /1★ 0\/8/);
+  assert.doesNotMatch(restHtml, /解锁连做 1~4 锅/, 'star tier guide should be collapsed by default');
+  restUi.expanded['recipe_star:stir_cabbage'] = true;
+  const recipeStarHtml = renderMarkup(s, restUi, t0);
+  assert.match(recipeStarHtml, /熟练 0\/8/);
+  assert.match(recipeStarHtml, /升2★ 售价 \+3%/);
+  assert.match(recipeStarHtml, /解锁连做 1~4 锅/);
   restUi.expanded.rest_star_guide = true;
   const restGuideHtml = renderMarkup(s, restUi, t0);
-  assert.match(restGuideHtml, /解锁连做 1~4 锅/);
   assert.match(restGuideHtml, /精品成菜率 \+8%/);
 
   // 5) 宠物在家不白嫖自动回满体力，学习 6h 后体力/洁净/心情均大幅消耗；累趴休养最多回至 35% 体力，喂食立刻脱离累趴

@@ -159,7 +159,6 @@ export function renderProcessPage(state, uiState, nowMs) {
       .sort((a, b) => a.unlockLevel - b.unlockLevel);
 
     rightBody = `
-      <div class="cn-muted">以下配方均为即时完成，无需占用加工工位。</div>
       <div class="cn-list">
         ${items.map((r) => {
           const ingStr = r.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
@@ -199,8 +198,8 @@ export function renderProcessPage(state, uiState, nowMs) {
     const used = state.usedEquipment || [];
 
     rightBody = `
-      <div class="cn-card-title">耐久探险装备（排入织造线）</div>
-      ${eqs.length === 0 ? '<div class="cn-muted">当前等级暂无已解锁装备，可展开下方预告查看。</div>' : `
+      <div class="cn-card-title">探险装备（织造线）</div>
+      ${eqs.length === 0 ? '<div class="cn-muted">暂未解锁</div>' : `
         <div class="cn-list">
           ${eqs.map((eq) => {
             const ingStr = eq.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
@@ -226,8 +225,8 @@ export function renderProcessPage(state, uiState, nowMs) {
           `).join('')}
         </div>
       ` : ''}
-      <div class="cn-card-title">72h 布品养护（即时制作，启用覆盖刷新 72h）</div>
-      ${cares.length === 0 ? '<div class="cn-muted">当前等级暂无已解锁布品养护。</div>' : `
+      <div class="cn-card-title">72h 布品养护（即时）</div>
+      ${cares.length === 0 ? '<div class="cn-muted">暂未解锁</div>' : `
         <div class="cn-list">
           ${cares.map((cc) => {
             const ingStr = cc.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
@@ -274,7 +273,6 @@ export function renderProcessPage(state, uiState, nowMs) {
     const steps = tree?.stepBreakdown || [];
 
     rightBody = `
-      <div class="cn-muted">选择当前或近两级菜谱，自动反推所需前置加工与原料缺口：</div>
       <div class="cn-seed-row">
         ${shownRecs.map((r) => `
           <button data-node-key="tree:${escapeHtml(r.id)}" type="button" class="cn-seed-chip${r.id === targetId ? ' is-active' : ''}" data-act="select-tree-recipe" data-recipe-id="${escapeHtml(r.id)}">
@@ -552,12 +550,12 @@ export function renderRestaurantPage(state, uiState, nowMs) {
             <small>${cookTargetStove ? `目标: ${cookTargetStove.id + 1}号灶` : '暂无空灶'}</small>
           </div>
           <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="rest_star_guide">
-            <span>菜谱升星说明（反复烹制涨熟练度，满 5★）</span>
+            <span>菜谱升星说明</span>
             <span>${uiState.expanded?.rest_star_guide ? '收起' : '查看'}</span>
           </button>
           ${uiState.expanded?.rest_star_guide ? `
             <div class="cn-cert-ref">
-              <div class="cn-muted">每次做菜自动增加该菜谱熟练度（1~2h +1、5~6h +2、12h +4、24h +8）：</div>
+              <div class="cn-muted">反复做菜涨熟练度升星（1~2h +1、5~6h +2、12h +4、24h +8）：</div>
               <div class="cn-cert-ref-steps">
                 ${RECIPE_MASTERY_TIERS.map((t) => `<span class="cn-cert-ref-step">${t.stars}★ (${t.minXp}点)：${escapeHtml(MASTERY_STAR_BONUS[t.stars] || '')}</span>`).join('')}
               </div>
@@ -658,21 +656,18 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                       ${escapeHtml(r.name)}
                       <span class="cn-tag cn-num">${r.hours * effBatches}h</span>
                       <button type="button" class="cn-tag cn-tag-rare cn-tag-btn cn-num" data-act="toggle-expand" data-key="${escapeHtml(starKey)}">${mTier.stars}★${nextTier ? ` ${mast.xp}/${nextTier.minXp}` : ''}</button>
-                      ${isHot ? '<span class="cn-tag cn-tag-warn">热卖</span>' : ''}
-                      ${isRec ? '<span class="cn-tag cn-tag-rare">推荐</span>' : ''}
+                      ${isHot ? '<span class="cn-tag cn-tag-warn">热</span>' : ''}
+                      ${isRec ? '<span class="cn-tag cn-tag-rare">推</span>' : ''}
                     </span>
-                    <span class="cn-row-right cn-num">约${expPrice}金/份</span>
+                    <span class="cn-row-right cn-num">约${expPrice}金</span>
                   </div>
                   <div class="cn-row-meta cn-num">
-                    <span>产 ${outQty} 份</span>
-                    <span>${escapeHtml(ingStr)}</span>
-                  </div>
-                  <div class="cn-row-meta cn-num">
-                    <span>${escapeHtml(masteryLine)}</span>
-                    <span>成菜: 普${Math.round(est.normalProb * 100)}% · 精${Math.round(est.fineProb * 100)}% · 特${Math.round(est.primeProb * 100)}%</span>
+                    <span>产${outQty} · ${escapeHtml(ingStr)}</span>
+                    <span>成菜: 普${Math.round(est.normalProb * 100)}%/精${Math.round(est.fineProb * 100)}%/特${Math.round(est.primeProb * 100)}%</span>
                   </div>
                   ${starOpen ? `
                     <div class="cn-cert-ref">
+                      <div class="cn-row-meta cn-num">${escapeHtml(masteryLine)}</div>
                       <div class="cn-cert-ref-steps">
                         ${RECIPE_MASTERY_TIERS.map((t) => `<span class="cn-cert-ref-step${mTier.stars >= t.stars ? ' is-owned' : ''}">${mTier.stars >= t.stars ? '✓ ' : ''}${t.stars}★(${t.minXp}点) ${escapeHtml(MASTERY_STAR_BONUS[t.stars] || '')}</span>`).join('')}
                       </div>
@@ -680,7 +675,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                   ` : ''}
                   <div class="cn-actions-wrap">
                     <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="cook-dish" data-recipe-id="${r.id}"${(!canCook || !cookTargetStove) ? ' disabled' : ''}>${cookTargetStove ? `开锅 (${effBatches}锅)` : '暂无空灶'}</button>
-                    ${!canCook ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="jump-recipe-tree" data-recipe-id="${r.id}">去反推缺料</button>` : ''}
+                    ${!canCook ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="jump-recipe-tree" data-recipe-id="${r.id}">反推缺料</button>` : ''}
                     ${mTier.stars >= 5 && !mast.nameplateBought ? `<button type="button" class="cn-btn cn-btn-sm" data-act="buy-nameplate" data-recipe-id="${r.id}">5★铭牌</button>` : ''}
                   </div>
                 </div>

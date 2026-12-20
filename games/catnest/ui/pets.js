@@ -32,9 +32,10 @@ function getUnlockedBranchAbilities(branchId, tier) {
     .map((c) => `${c.tier}级 ${c.ability}`);
 }
 
-function renderPetCertsSection(activePet, uiState) {
+function renderPetCertsSection(activePet, uiState, pers, talents) {
   const certs = activePet.certs || {};
   const earnedRows = [];
+  const shortBadges = [];
   for (const br of Object.values(ACADEMY_BRANCHES)) {
     const lv = Number(certs[br.id]) || 0;
     if (lv <= 0) continue;
@@ -42,6 +43,7 @@ function renderPetCertsSection(activePet, uiState) {
     const curCourse = courses.find((c) => c.tier === lv) || courses[lv - 1];
     const unlocked = getUnlockedBranchAbilities(br.id, lv);
     const meta = CERT_BRANCH_META[br.id] || { short: br.name, scope: '' };
+    shortBadges.push(`${meta.short[0]}${lv}`);
     earnedRows.push(`
       <div class="cn-cert-item">
         <div class="cn-cert-head">
@@ -53,38 +55,53 @@ function renderPetCertsSection(activePet, uiState) {
     `);
   }
 
+  const infoKey = `pet_info:${activePet.uid}`;
+  const infoOpen = Boolean(uiState.expanded?.[infoKey]);
   const guideKey = `pet_cert_guide:${activePet.uid}`;
   const guideOpen = Boolean(uiState.expanded?.[guideKey]);
+  const summaryLabel = shortBadges.length > 0 ? `证书与天赋 · ${shortBadges.join(' ')}` : '证书与天赋（未考证）';
 
   return `
-    <div class="cn-cert-box">
-      <div class="cn-card-head">
-        <span class="cn-card-title">已获证书与生效能力</span>
-        <button type="button" class="cn-mini-btn is-gold" data-act="set-pet-subtab" data-sub="academy">去学院考证</button>
-      </div>
-      ${earnedRows.length > 0
-        ? `<div class="cn-cert-list">${earnedRows.join('')}</div>`
-        : '<div class="cn-muted">暂未考取证书；去【学院】考 1~4 级证即可解锁自动浇水、收菜、清塘、端菜等能力。</div>'}
-      <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="${escapeHtml(guideKey)}">
-        <span>4系证书能力速查（1~4 级全览）</span>
-        <span>${guideOpen ? '收起' : '展开'}</span>
+    <div class="cn-fold-group">
+      <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="${escapeHtml(infoKey)}">
+        <span>${escapeHtml(summaryLabel)}</span>
+        <span>${infoOpen ? '收起' : '查看'}</span>
       </button>
-      ${guideOpen ? `
-        <div class="cn-cert-ref">
-          ${Object.values(ACADEMY_BRANCHES).map((br) => {
-            const curLv = Number(certs[br.id]) || 0;
-            const meta = CERT_BRANCH_META[br.id] || { short: br.name, scope: '' };
-            const rows = (ACADEMY_COURSES[br.id] || []).map((c) => {
-              const has = curLv >= c.tier;
-              return `<span class="cn-cert-ref-step${has ? ' is-owned' : ''}">${has ? '✓ ' : ''}${c.tier}级 ${escapeHtml(c.ability)}</span>`;
-            }).join('');
-            return `
-              <div class="cn-cert-ref-group">
-                <div class="cn-cert-ref-head"><b>${escapeHtml(br.name)}</b><small>${escapeHtml(meta.scope)}</small></div>
-                <div class="cn-cert-ref-steps">${rows}</div>
-              </div>
-            `;
-          }).join('')}
+      ${infoOpen ? `
+        <div class="cn-cert-box">
+          <div class="cn-kv-list">
+            <div class="cn-kv"><span class="cn-kv-k">性格</span><span class="cn-kv-v">${escapeHtml(pers.name || activePet.personality)}${pers.desc ? ` · ${escapeHtml(pers.desc)}` : ''}</span></div>
+            <div class="cn-kv"><span class="cn-kv-k">天赋</span><span class="cn-kv-v">${talents.length > 0 ? talents.map((t) => `${escapeHtml(t.name)}（${escapeHtml(t.desc)}）`).join('；') : '无'}</span></div>
+          </div>
+          <div class="cn-card-head">
+            <span class="cn-card-title">已获证书与生效能力</span>
+            <button type="button" class="cn-mini-btn is-gold" data-act="set-pet-subtab" data-sub="academy">去学院考证</button>
+          </div>
+          ${earnedRows.length > 0
+            ? `<div class="cn-cert-list">${earnedRows.join('')}</div>`
+            : '<div class="cn-muted">暂未考证，去【学院】可考 1~4 级自动干活能力。</div>'}
+          <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="${escapeHtml(guideKey)}">
+            <span>4系 1~4 级全证书表</span>
+            <span>${guideOpen ? '收起' : '展开'}</span>
+          </button>
+          ${guideOpen ? `
+            <div class="cn-cert-ref">
+              ${Object.values(ACADEMY_BRANCHES).map((br) => {
+                const curLv = Number(certs[br.id]) || 0;
+                const meta = CERT_BRANCH_META[br.id] || { short: br.name, scope: '' };
+                const rows = (ACADEMY_COURSES[br.id] || []).map((c) => {
+                  const has = curLv >= c.tier;
+                  return `<span class="cn-cert-ref-step${has ? ' is-owned' : ''}">${has ? '✓ ' : ''}${c.tier}级 ${escapeHtml(c.ability)}</span>`;
+                }).join('');
+                return `
+                  <div class="cn-cert-ref-group">
+                    <div class="cn-cert-ref-head"><b>${escapeHtml(br.name)}</b><small>${escapeHtml(meta.scope)}</small></div>
+                    <div class="cn-cert-ref-steps">${rows}</div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : ''}
         </div>
       ` : ''}
     </div>
@@ -196,24 +213,22 @@ function renderPetsSubList(state, uiState, nowMs) {
     const canAssignStation = activePet.status === 'idle' || activePet.status === 'station';
     const canToggleRest = activePet.status === 'idle' || activePet.status === 'resting';
     const showMemorialBtn = (hasMaster || hasExpert) && !activePet.memorialBought;
-    const talentSummary = talents.length > 0
-      ? talents.map((t) => `${t.name}（${t.desc}）`).join('；')
-      : '无';
+    const manageKey = `pet_manage:${activePet.uid}`;
+    const manageOpen = Boolean(uiState.expanded?.[manageKey]);
+    const careHours = Math.floor((activePet.careAgeMs || 0) / HOUR_MS);
 
     detailHtml = `
       <div class="cn-sheet-head">
         <span>${escapeHtml(activePet.name)}</span>
-        <small>${escapeHtml(coat.name)} · ${escapeHtml(stg.name)}</small>
+        <small class="cn-num">${escapeHtml(coat.name)} · ${escapeHtml(stg.name)} · ${careHours}h</small>
       </div>
-      <div class="cn-kv-list">
-        <div class="cn-kv"><span class="cn-kv-k">状态</span><span class="cn-kv-v">${escapeHtml(getPetStatusLabel(activePet))}${activePet.task?.finishAt ? ` (${escapeHtml(formatClockTime(activePet.task.finishAt, nowMs))})` : ''}</span></div>
-        <div class="cn-kv"><span class="cn-kv-k">有效照料时长</span><span class="cn-kv-v cn-num">${Math.floor((activePet.careAgeMs || 0) / HOUR_MS)} 小时</span></div>
-        <div class="cn-kv"><span class="cn-kv-k">性格</span><span class="cn-kv-v">${escapeHtml(pers.name || activePet.personality)}${pers.desc ? ` · ${escapeHtml(pers.desc)}` : ''}</span></div>
-        <div class="cn-kv"><span class="cn-kv-k">天赋</span><span class="cn-kv-v">${escapeHtml(talentSummary)}</span></div>
+      <div class="cn-pet-summary-tags">
+        <span class="cn-tag ${activePet.sick ? 'cn-tag-danger' : (activePet.status === 'idle' ? '' : 'cn-tag-ok')}">${escapeHtml(getPetStatusLabel(activePet))}${activePet.task?.finishAt ? ` · ${escapeHtml(formatClockTime(activePet.task.finishAt, nowMs))}` : ''}</span>
+        <span class="cn-tag">${escapeHtml(pers.name || activePet.personality)}</span>
+        ${talents.map((t) => `<span class="cn-tag cn-tag-rare">${escapeHtml(t.name)}</span>`).join('')}
+        ${activePet.memorialBought ? '<span class="cn-tag cn-tag-ok">专属纪念</span>' : ''}
       </div>
-      ${renderPetCertsSection(activePet, uiState)}
-      ${activePet.status === 'recovering' ? '<div class="cn-muted">累趴休养中，体力缓慢回升至 35 后结束；直接喂食可立刻恢复精力。</div>' : ''}
-      ${activePet.stage === 'sprout' ? '<div class="cn-muted">幼芽期可去【学院】考证、在家驻场生效天赋，或随大宠探险；照料满 24h 进卷尾期后可打工与独自探险。</div>' : ''}
+      ${activePet.status === 'recovering' ? '<div class="cn-muted">累趴休养中，喂食可立刻恢复精力。</div>' : ''}
       <div class="cn-actions-wrap">
         ${[
           ['feed', '喂食'],
@@ -222,7 +237,7 @@ function renderPetsSubList(state, uiState, nowMs) {
         ].map(([careKey, careLabel]) => `
           <button type="button" class="cn-btn cn-btn-sm${uiState.petCareTab === careKey ? ' cn-btn-warn' : ''}" data-act="select-pet-care-tab" data-care="${careKey}">${careLabel}</button>
         `).join('')}
-        ${activePet.sick ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="care-pet" data-uid="${escapeHtml(activePet.uid)}" data-care="heal">治病(需药剂)</button>` : ''}
+        ${activePet.sick ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="care-pet" data-uid="${escapeHtml(activePet.uid)}" data-care="heal">治病</button>` : ''}
       </div>
       ${['feed', 'clean', 'play'].includes(uiState.petCareTab) ? (() => {
         const cTab = uiState.petCareTab;
@@ -230,16 +245,14 @@ function renderPetsSubList(state, uiState, nowMs) {
         const baseCost = PET_BASIC_CARE_COSTS[cTab] || 0;
         const canPay = baseCost > 0 && (state.gold || 0) >= baseCost;
         const basicTitle = baseCost > 0
-          ? (canPay ? `基础${cLabel} (${baseCost} 金)` : `免费${cLabel}（金币不足兜底）`)
+          ? (canPay ? `基础${cLabel} (${baseCost}金)` : `免费${cLabel}（兜底）`)
           : `免费${cLabel}`;
         const basicBtn = baseCost > 0
           ? (canPay ? `${cLabel} (${baseCost}金)` : `免费${cLabel}`)
           : `立即${cLabel}`;
         const basicDesc = cTab === 'feed'
-          ? (canPay ? `花费 ${baseCost} 金基础喂食（体力 +25 · 心情 +10）；买商店小宠美食效果更佳` : '当前金币不足，触发免费兜底喂食（体力 +25 · 心情 +10）')
-          : (cTab === 'clean'
-            ? (canPay ? `花费 ${baseCost} 金基础洗浴（洁净回满）；买商店洗浴好物额外涨心情与成长` : '当前金币不足，触发免费兜底洗浴（洁净回满）')
-            : '免费摸头逗乐（心情回满）');
+          ? '体力 +25 · 心情 +10'
+          : (cTab === 'clean' ? '洁净回满' : '心情回满');
         const props = Object.values(PET_CARE_ITEMS)
           .filter((it) => it.careAction === cTab && ((it.unlockLevel || 1) <= (state.level || 1) || getAvailableInventory(state, it.id) > 0))
           .sort((a, b) => ((a.unlockLevel || 1) - (b.unlockLevel || 1)) || (a.buyPrice - b.buyPrice));
@@ -271,43 +284,53 @@ function renderPetsSubList(state, uiState, nowMs) {
           </div>
         `;
       })() : ''}
-      <div class="cn-kv">
-        <input type="text" class="cn-input" maxlength="14" value="${escapeHtml(renameVal)}" data-input="pet-rename" data-uid="${escapeHtml(activePet.uid)}" data-field-key="pet-rename:${escapeHtml(activePet.uid)}" placeholder="输入新名字" />
-        <button type="button" class="cn-btn cn-btn-sm" data-act="rename-pet" data-uid="${escapeHtml(activePet.uid)}">改名</button>
-      </div>
-      <div class="cn-card-title">驻场分配（仅空闲或驻场可调整）</div>
+      <div class="cn-card-title">驻场</div>
       <div class="cn-chips">
         ${[
           ['', '在家'],
           ['farm', '菜园'],
           ['ranch', '牧场'],
           ['pond', '鱼塘'],
-          ['processing', '加工坊'],
-          ['kitchen', '餐厅灶台'],
+          ['processing', '加工'],
+          ['kitchen', '灶台'],
         ].map(([area, lbl]) => {
           const isCur = (activePet.status === 'station' && activePet.stationRole?.area === area) || (!area && activePet.status === 'idle');
           return `<button type="button" class="cn-chip${isCur ? ' is-active' : ''}" data-act="assign-station" data-uid="${escapeHtml(activePet.uid)}" data-area="${area}"${canAssignStation ? '' : ' disabled'}>${lbl}</button>`;
         }).join('')}
       </div>
-      <div class="${showMemorialBtn ? 'cn-actions' : 'cn-actions cn-actions-1'}">
-        <button type="button" class="cn-btn cn-btn-sm" data-act="toggle-pet-rest" data-uid="${escapeHtml(activePet.uid)}" data-resting="${activePet.status === 'resting' ? '0' : '1'}"${canToggleRest ? '' : ' disabled'}>${activePet.status === 'resting' ? '唤回庭院' : '暂存休眠'}</button>
-        ${showMemorialBtn
-          ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="buy-pet-memorial" data-uid="${escapeHtml(activePet.uid)}"${state.gold < memorialCost ? ' disabled' : ''}>定制专属纪念 (${fmtNum(memorialCost)}金)</button>`
-          : ''}
-      </div>
-      ${activePet.memorialBought ? '<div class="cn-tag cn-tag-ok">已收藏专属纪念物</div>' : ''}
-      <div class="cn-muted">暂存休眠：闲置小宠可休眠冻结三值消耗（随时唤回）。</div>
-      ${canTrain2nd ? `
-        <div class="cn-kv-list">
-          <div class="cn-muted">进修第二天赋（花尾/盛放期可学）：</div>
-          <div class="cn-chips">
-            ${availableTalents.map((t) => `
-              <button data-node-key="talent:${escapeHtml(t.id)}" type="button" class="cn-chip${selectedSecondTalent === t.id ? ' is-active' : ''}" data-act="select-pet-second-talent" data-talent-id="${escapeHtml(t.id)}" title="${escapeHtml(t.desc)}">${escapeHtml(t.name)}</button>
-            `).join('')}
+      ${renderPetCertsSection(activePet, uiState, pers, talents)}
+      <div class="cn-fold-group">
+        <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="${escapeHtml(manageKey)}">
+          <span>改名 · 休眠${(canTrain2nd || showMemorialBtn) ? ' · 进阶' : ''}</span>
+          <span>${manageOpen ? '收起' : '展开'}</span>
+        </button>
+        ${manageOpen ? `
+          <div class="cn-row-expand">
+            <div class="cn-kv">
+              <input type="text" class="cn-input" maxlength="14" value="${escapeHtml(renameVal)}" data-input="pet-rename" data-uid="${escapeHtml(activePet.uid)}" data-field-key="pet-rename:${escapeHtml(activePet.uid)}" placeholder="输入新名字" />
+              <button type="button" class="cn-btn cn-btn-sm" data-act="rename-pet" data-uid="${escapeHtml(activePet.uid)}">改名</button>
+            </div>
+            <div class="${showMemorialBtn ? 'cn-actions' : 'cn-actions cn-actions-1'}">
+              <button type="button" class="cn-btn cn-btn-sm" data-act="toggle-pet-rest" data-uid="${escapeHtml(activePet.uid)}" data-resting="${activePet.status === 'resting' ? '0' : '1'}"${canToggleRest ? '' : ' disabled'}>${activePet.status === 'resting' ? '唤回庭院' : '暂存休眠（冻结消耗）'}</button>
+              ${showMemorialBtn
+                ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="buy-pet-memorial" data-uid="${escapeHtml(activePet.uid)}"${state.gold < memorialCost ? ' disabled' : ''}>定制纪念 (${fmtNum(memorialCost)}金)</button>`
+                : ''}
+            </div>
+            ${activePet.stage === 'sprout' ? '<div class="cn-muted">幼芽期可考证、驻场或结伴探险；满 24h 长大后可打工与单宠探险。</div>' : ''}
+            ${canTrain2nd ? `
+              <div class="cn-kv-list">
+                <div class="cn-muted">进修第二天赋：</div>
+                <div class="cn-chips">
+                  ${availableTalents.map((t) => `
+                    <button data-node-key="talent:${escapeHtml(t.id)}" type="button" class="cn-chip${selectedSecondTalent === t.id ? ' is-active' : ''}" data-act="select-pet-second-talent" data-talent-id="${escapeHtml(t.id)}" title="${escapeHtml(t.desc)}">${escapeHtml(t.name)}</button>
+                  `).join('')}
+                </div>
+                <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="train-second-talent" data-uid="${escapeHtml(activePet.uid)}"${state.gold < secondTalentCost ? ' disabled' : ''}>进修第二天赋 (${fmtNum(secondTalentCost)}金)</button>
+              </div>
+            ` : ''}
           </div>
-          <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="train-second-talent" data-uid="${escapeHtml(activePet.uid)}"${state.gold < secondTalentCost ? ' disabled' : ''}>进修第二天赋 (${fmtNum(secondTalentCost)}金)</button>
-        </div>
-      ` : ''}
+        ` : ''}
+      </div>
     `;
   }
 
@@ -319,20 +342,20 @@ function renderPetsSubList(state, uiState, nowMs) {
     <div class="cn-split">
       <div class="cn-col-left">
         ${renderHatchingEggCard(state, nowMs)}
-        <div class="cn-sheet">
-          <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="pet_guide">
-            <span>小宠新手教程（上学 · 驻场 · 打工 · 探险）</span>
-            <span>${guideOpen ? '收起' : '展开'}</span>
-          </button>
-          ${guideOpen ? `
+        <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="pet_guide">
+          <span>小宠新手教程</span>
+          <span>${guideOpen ? '收起' : '展开'}</span>
+        </button>
+        ${guideOpen ? `
+          <div class="cn-sheet">
             <div class="cn-muted">
-              1. <b>学院上学（不限阶段）</b>：任何成长阶段都可逐级考农/牧/烹/探 1~4 级证，解锁自动浇水、除虫、收菜、端菜与自动续种。<br>
-              2. <b>庭院驻场</b>：在下方给咪芽分配菜园/牧场/鱼塘/加工/厨房驻守，按证书自动干活并触发天赋加成。<br>
-              3. <b>打工与探险</b>：照料满 24h 进卷尾期后可去镇上打工赚金币、或独自带队探险拿珍稀种苗与图纸（幼芽期需跟大宠结伴探险）。<br>
-              4. <b>暂存休眠</b>：后期宠物多了岗位不够时，可把闲置宠休眠冻结消耗，随时唤回。
+              1. <b>学院上学（不限阶段）</b>：考 1~4 级证，解锁自动浇水、收菜、清塘、端菜。<br>
+              2. <b>驻场</b>：分配到各区自动干活并生效天赋。<br>
+              3. <b>打工/探险</b>：照料满 24h 进卷尾期解锁（幼芽可随大宠探险）。<br>
+              4. <b>休眠</b>：闲置宠可冻结消耗，随时唤回。
             </div>
-          ` : ''}
-        </div>
+          </div>
+        ` : ''}
         <div class="cn-sheet">
           <div class="cn-sheet-head">
             <span>咪芽名单 (${pets.length} 只)</span>
@@ -477,7 +500,7 @@ function renderPetsSubJobs(state, uiState, nowMs) {
                     <span class="cn-row-title">${escapeHtml(p.name)}</span>
                     <span class="cn-row-right cn-num">${p.status === 'working' ? `归 ${escapeHtml(formatClockTime(p.task?.finishAt, nowMs))}` : escapeHtml(getPetStatusLabel(p))}</span>
                   </div>
-                  <div class="cn-row-meta cn-num">体力 ${Math.round(p.stamina)}/${p.maxStamina}${p.stage === 'sprout' ? ' · 幼芽期先去学院考初级证，满24h长大后可打工' : ''}</div>
+                  <div class="cn-row-meta cn-num">体力 ${Math.round(p.stamina)}/${p.maxStamina}${p.stage === 'sprout' ? ' · 幼芽(满24h可打工)' : ''}</div>
                 </div>
               `).join('')}
             </div>
@@ -497,12 +520,12 @@ function renderPetsSubJobs(state, uiState, nowMs) {
               const wageRes = activePet ? computeJobWage(state, activePet, job.id, hours) : { ok: false, reason: '请先选择咪芽' };
               const canSend = Boolean(activePet && activePet.stage !== 'sprout' && activePet.status === 'idle' && !activePet.sick && activePet.stamina >= 25 && workingCount < limits.job && wageRes.ok);
               return `
-                <div data-node-key="job:${escapeHtml(job.id)}" class="cn-row">
+                <div data-node-key="job:${escapeHtml(job.id)}" class="cn-row${canSend ? ' is-ready' : ''}">
                   <div class="cn-row-head">
                     <span class="cn-row-title">${escapeHtml(job.name)} <span class="cn-tag">${escapeHtml(profTier.name)} (${Math.floor(profHours)}h)</span></span>
-                    <span class="cn-row-right cn-num">${wageRes.ok ? `预计 ${wageRes.wage} 金 (+${Math.round(wageRes.totalBonus * 100)}%)` : `基础 ${job.pay[hours]} 金`}</span>
+                    <span class="cn-row-right cn-num">${wageRes.ok ? `${wageRes.wage} 金` : `基础 ${job.pay[hours]} 金`}</span>
                   </div>
-                  <div class="cn-row-meta">${wageRes.ok ? '满足上岗要求' : escapeHtml(wageRes.reason || '')}</div>
+                  ${!wageRes.ok ? `<div class="cn-row-meta">${escapeHtml(wageRes.reason || '')}</div>` : ''}
                   <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="start-pet-job" data-uid="${escapeHtml(activePet?.uid || '')}" data-job-id="${job.id}"${canSend ? '' : ' disabled'}>派遣 (${hours}h)</button>
                 </div>
               `;
@@ -732,28 +755,33 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
 
       <div class="cn-col-right">
         <div class="cn-sheet">
-          <div class="cn-sheet-head">
-            <span>探险手册 · ${escapeHtml(mapDef.name)}</span>
-            <small class="cn-num">探索 ${mapState.exploration}% · ${mapState.runs} 次</small>
-          </div>
-          <div class="cn-kv-list">
-            <div class="cn-kv"><span class="cn-kv-k">25% / 前3次保底种苗</span><span class="cn-kv-v">${escapeHtml(ITEMS[mapDef.rewardSeedId]?.name || mapDef.rewardSeedId)}</span></div>
-            <div class="cn-kv"><span class="cn-kv-k">50% 家具图纸</span><span class="cn-kv-v">${escapeHtml(FURNITURE[mapDef.furnitureId]?.name || '')} ${ownedBps.includes(mapDef.blueprintId) ? '[已得]' : '[未得]'}</span></div>
-            <div class="cn-kv"><span class="cn-kv-k">宴席残页 (${escapeHtml(shardMilestoneLabel)})</span><span class="cn-kv-v">${mapShards.map((s) => `${escapeHtml(s.name)}[${Number(s.milestone) || 75}%]${collectedShards.includes(s.id) ? '(√)' : ''}`).join('、')}</span></div>
-            <div class="cn-kv"><span class="cn-kv-k">100% 永久增益</span><span class="cn-kv-v">${escapeHtml(mapDef.permBonus.desc)} ${mapState.exploration >= 100 ? '[已生效]' : ''}</span></div>
-            <div class="cn-kv"><span class="cn-kv-k">隐藏花色蛋</span><span class="cn-kv-v">${escapeHtml(PET_COATS[mapDef.hiddenCoatId]?.name || '')} ${mapState.hiddenEggClaimed ? '[已得]' : '[100%保底]'}</span></div>
-          </div>
+          <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="exp_handbook">
+            <span>探险手册 · ${escapeHtml(mapDef.name)} (${mapState.exploration}%)</span>
+            <span>${uiState.expanded?.exp_handbook ? '收起' : '展开'}</span>
+          </button>
+          ${uiState.expanded?.exp_handbook ? `
+            <div class="cn-kv-list">
+              <div class="cn-kv"><span class="cn-kv-k">前3次保底种苗</span><span class="cn-kv-v">${escapeHtml(ITEMS[mapDef.rewardSeedId]?.name || mapDef.rewardSeedId)}</span></div>
+              <div class="cn-kv"><span class="cn-kv-k">50% 家具图纸</span><span class="cn-kv-v">${escapeHtml(FURNITURE[mapDef.furnitureId]?.name || '')} ${ownedBps.includes(mapDef.blueprintId) ? '✓' : ''}</span></div>
+              <div class="cn-kv"><span class="cn-kv-k">宴席残页 (${escapeHtml(shardMilestoneLabel)})</span><span class="cn-kv-v">${mapShards.map((s) => `${escapeHtml(s.name)}${collectedShards.includes(s.id) ? '✓' : ''}`).join('、')}</span></div>
+              <div class="cn-kv"><span class="cn-kv-k">100% 增益</span><span class="cn-kv-v">${escapeHtml(mapDef.permBonus.desc)}</span></div>
+              <div class="cn-kv"><span class="cn-kv-k">隐藏花色蛋</span><span class="cn-kv-v">${escapeHtml(PET_COATS[mapDef.hiddenCoatId]?.name || '')} ${mapState.hiddenEggClaimed ? '✓' : ''}</span></div>
+            </div>
+          ` : ''}
           ${mapState.exploration >= 100 && !mapState.memorialBought ? `
             <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="buy-map-memorial" data-map-id="${escapeHtml(mapDef.id)}"${(state.gold < mapDef.memorialCost || getAvailableInventory(state, 'pearl') < 1) ? ' disabled' : ''}>制作地区纪念 (${fmtNum(mapDef.memorialCost)}金 + 珍珠×1)</button>
           ` : (mapState.memorialBought ? '<div class="cn-tag cn-tag-ok">已收藏地区纪念</div>' : '')}
         </div>
 
         <div class="cn-sheet">
-          <div class="cn-sheet-head"><span>最近探险手账</span><small class="cn-num">${recentLogs.length} 条</small></div>
-          ${recentLogs.length === 0 ? '<div class="cn-empty">暂无归来记录。</div>' : `
+          <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="exp_recent_logs">
+            <span>探险手账 (${recentLogs.length} 条)</span>
+            <span>${uiState.expanded?.exp_recent_logs ? '收起' : '展开'}</span>
+          </button>
+          ${uiState.expanded?.exp_recent_logs ? (recentLogs.length === 0 ? '<div class="cn-empty">暂无归来记录。</div>' : `
             ${recentLogs.length > 8 ? `
               <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="toggle-exp-logs-all">
-                ${uiState.expLogsShowAll ? '收起至最近 8 条' : `展开全部记录 (${recentLogs.length} 条)`}
+                ${uiState.expLogsShowAll ? '收起至最近 8 条' : `展开全部 (${recentLogs.length} 条)`}
               </button>
             ` : ''}
             <div class="cn-list">
@@ -772,7 +800,7 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
                   <div data-node-key="log:${escapeHtml(expKey)}" class="cn-row">
                     <div class="cn-row-head is-clickable" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">
                       <span class="cn-row-title">${escapeHtml(sm.mapName || '')} #${runNo} (${escapeHtml(petNamesStr)})</span>
-                      <span class="cn-row-right cn-num">${expBefore}%→${expAfter}% · ${open ? '收起' : '手账'}</span>
+                      <span class="cn-row-right cn-num">${expBefore}%→${expAfter}% · ${open ? '收起' : '详情'}</span>
                     </div>
                     <div class="cn-row-meta">
                       <span class="cn-num">${escapeHtml(sm.timeRangeLabel || '')}</span>
@@ -796,7 +824,7 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
                 `;
               }).join('')}
             </div>
-          `}
+          `) : ''}
         </div>
       </div>
     </div>

@@ -101,40 +101,39 @@ export function renderWarehousePage(state, uiState) {
     const availTotal = getAvailableInventory(state, selectedId);
     detailHtml = `
       <div class="cn-sheet-head">
-        <span>${escapeHtml(item.name)} · 用途反查</span>
+        <span>${escapeHtml(item.name)}</span>
         <small class="cn-num">${availTotal === total ? `持有 ${total}` : `持有 ${total} · 可用 ${availTotal}`}</small>
       </div>
       <div class="cn-kv-list">
-        <div class="cn-kv"><span class="cn-kv-k">品质明细</span><span class="cn-kv-v cn-num">普 ${stack.normal || 0} · 精 ${stack.fine || 0} · 特 ${stack.prime || 0}</span></div>
-        <div class="cn-kv"><span class="cn-kv-k">出售单价</span><span class="cn-kv-v cn-num">${QUALITIES[sellQ].name}单价 ${unitPrice} 金</span></div>
+        <div class="cn-kv"><span class="cn-kv-k">品质</span><span class="cn-kv-v cn-num">普 ${stack.normal || 0} · 精 ${stack.fine || 0} · 特 ${stack.prime || 0}</span></div>
+        <div class="cn-kv"><span class="cn-kv-k">出售</span><span class="cn-kv-v cn-num">${QUALITIES[sellQ].name}单价 ${unitPrice} 金</span></div>
       </div>
 
       ${usageRows.length > 0 ? `
-        <div class="cn-card-title">用途去向</div>
         <div class="cn-kv-list">
           ${usageRows.map((u) => `
             <div class="cn-kv"><span class="cn-kv-k">${escapeHtml(u.kind)}</span><span class="cn-kv-v">${escapeHtml(u.detail)}</span></div>
           `).join('')}
         </div>
-      ` : '<div class="cn-muted">主要用途：直接出售或提交庄园委托。</div>'}
+      ` : ''}
 
-      <div class="cn-card-title">库存保护规则</div>
+      <div class="cn-card-title">库存保护</div>
       <div class="cn-chips">
         <button type="button" class="cn-chip${rule.mode === 'normal' ? ' is-active' : ''}" data-act="set-wh-rule-mode" data-id="${escapeHtml(selectedId)}" data-mode="normal">正常</button>
         <button type="button" class="cn-chip${rule.mode === 'keep' ? ' is-active' : ''}" data-act="set-wh-rule-mode" data-id="${escapeHtml(selectedId)}" data-mode="keep">保留数量</button>
-        <button type="button" class="cn-chip${rule.mode === 'lock' ? ' is-active' : ''}" data-act="set-wh-rule-mode" data-id="${escapeHtml(selectedId)}" data-mode="lock">完全锁定</button>
+        <button type="button" class="cn-chip${rule.mode === 'lock' ? ' is-active' : ''}" data-act="set-wh-rule-mode" data-id="${escapeHtml(selectedId)}" data-mode="lock">锁定</button>
       </div>
       ${rule.mode === 'keep' ? `
         <div class="cn-kv">
-          <span class="cn-kv-k">保留线（高于此数才可用/可售）</span>
+          <span class="cn-kv-k">保留线</span>
           <div style="display:flex;gap:5px;align-items:center;">
             <input type="number" class="cn-input" style="width:76px;" min="0" max="999" value="${escapeHtml(keepDraft)}" data-input="wh-keep-amount" data-id="${escapeHtml(selectedId)}" data-field-key="wh-keep:${escapeHtml(selectedId)}" />
             <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="save-wh-keep" data-id="${escapeHtml(selectedId)}">保存</button>
           </div>
         </div>
-      ` : (rule.mode === 'lock' ? '<div class="cn-muted">当前已完全锁定（禁止出售和作为原料消耗）。如需改保留线请先切到「保留数量」。</div>' : '')}
+      ` : (rule.mode === 'lock' ? '<div class="cn-muted">已锁定，禁止出售和消耗。</div>' : '')}
 
-      <div class="cn-card-title">出售该物品</div>
+      <div class="cn-card-title">出售</div>
       <div class="cn-chips">
         ${['normal', 'fine', 'prime'].map((q) => `
           <button type="button" class="cn-chip${sellQ === q ? ' is-active' : ''}" data-act="set-wh-sell-q" data-quality="${q}">${QUALITIES[q].name} (${stack[q] || 0})</button>
@@ -142,12 +141,12 @@ export function renderWarehousePage(state, uiState) {
       </div>
       <div class="cn-kv">
         <span class="cn-kv-k cn-num">预留后可售 ${availForQ} 件</span>
-        <span class="cn-kv-v cn-num">${QUALITIES[sellQ].name}单价 ${unitPrice} 金</span>
+        <span class="cn-kv-v cn-num">${unitPrice} 金/件</span>
       </div>
       <div class="cn-actions-wrap">
         <button type="button" class="cn-btn cn-btn-sm${(item.rare || sellQ !== 'normal') ? ' cn-btn-warn' : ' cn-btn-primary'}" data-act="sell-item" data-id="${escapeHtml(selectedId)}" data-qty="1"${availForQ < 1 ? ' disabled' : ''}>卖 1 (${fmtNum(unitPrice)}金)</button>
         <button type="button" class="cn-btn cn-btn-sm" data-act="sell-item" data-id="${escapeHtml(selectedId)}" data-qty="5"${availForQ < 5 ? ' disabled' : ''}>卖 5 (${fmtNum(unitPrice * 5)}金)</button>
-        <button type="button" class="cn-btn cn-btn-sm${(item.rare || sellQ !== 'normal') ? ' cn-btn-warn' : ''}" data-act="sell-item" data-id="${escapeHtml(selectedId)}" data-qty="${Math.max(1, availForQ)}"${availForQ < 1 ? ' disabled' : ''}>卖全部可售 (${availForQ} · ${fmtNum(unitPrice * availForQ)}金)</button>
+        <button type="button" class="cn-btn cn-btn-sm${(item.rare || sellQ !== 'normal') ? ' cn-btn-warn' : ''}" data-act="sell-item" data-id="${escapeHtml(selectedId)}" data-qty="${Math.max(1, availForQ)}"${availForQ < 1 ? ' disabled' : ''}>卖全可售 (${availForQ} · ${fmtNum(unitPrice * availForQ)}金)</button>
       </div>
     `;
   }
