@@ -1,0 +1,670 @@
+const query = new URL(import.meta.url).search;
+const {
+  QUALITIES, getBatchOutputForHours, ANIMALS, ANIMAL_PERSONALITIES, INSECT_BOX_LEVELS,
+  FEED_TROUGH_LEVELS, POND_POOLS, PROCESSED_GOODS, RECIPES, getPetStageForCareHours,
+  EXPANSION_COSTS, computeRecipePricing,
+} = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const {
+  HOUR_MS, DAY_MS, BRIEF_MIN_GAP_MS, SALES_PROGRESS_DENOM, cloneState, getNextDayBoundaryMs,
+  formatClockTime, getAvailableInventory, getManorFurnitureEffects, getMapPermBonuses,
+  migrateLegacyCommissions,
+} = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
+const { getStationedRanchPets, getStationedKitchenPets, canStationHelperFeedAnimal } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
+const { simulatePlaceServings, getStationedFarmAssignments, getStationedKitchenAssignments } = await import(new URL(`./domain-ops.js${query}`, import.meta.url).href);
+const { completeProduction, applyAutomationAndExpiry } = await import(new URL(`./timeline-step.js${query}`, import.meta.url).href);
+
+/** 计算菜谱目标反推缺料树 */
+export function computeRecipeMaterialTree(state, recipeId, batches = 1) {
+  const recipe = RECIPES[recipeId];
+  if (!recipe) return null;
+  const count = Math.max(1, Math.floor(Number(batches) || 1));
+  const missingRaw = {};
+  const missingProcessed = {};
+  const stepMap = new Map();
+  const tempHave = {};
+
+  function getTempAvail(id) {
+    if (tempHave[id] === undefined) {
+      tempHave[id] = getAvailableInventory(state, id);
+    }
+    return tempHave[id];
+  }
+
+  function resolveNeed(itemId, qtyNeeded, depth = 0) {
+    const have = getTempAvail(itemId);
+    const use = Math.min(have, qtyNeeded);
+    tempHave[itemId] = have - use;
+    const deficit = qtyNeeded - use;
+    if (deficit <= 0) return;
+
+    const proc = PROCESSED_GOODS[itemId];
+    if (proc && depth < 4) {
+      const crafts = Math.ceil(deficit / proc.outputQty);
+      missingProcessed[itemId] = (missingProcessed[itemId] || 0) + deficit;
+      // 递归解析原料后再登记本层（天然形成拓扑顺序：底层在前、高层在后）
+      for (const ing of proc.ingredients) {
+        resolveNeed(ing.id, ing.qty * crafts, depth + 1);
+      }
+      const existing = stepMap.get(itemId);
+      if (existing) {
+        existing.deficit += deficit;
+        existing.craftsNeeded = Math.ceil(existing.deficit / proc.outputQty);
+      } else {
+        stepMap.set(itemId, {
+          itemId,
+          name: proc.name,
+          deficit,
+          craftsNeeded: crafts,
+          hoursPerCraft: proc.hours,
+          line: proc.line,
+          depth,
+        });
+      }
+    } else {
+      missingRaw[itemId] = (missingRaw[itemId] || 0) + deficit;
+    }
+  }
+
+  for (const ing of recipe.ingredients) {
+    resolveNeed(ing.id, ing.qty * count, 0);
+  }
+
+  // 保持向后兼容的展示顺序（顶层优先）与拓扑排序供入队使用
+  const topoSteps = Array.from(stepMap.values());
+  const stepBreakdown = [...topoSteps].sort((a, b) => a.depth - b.depth);
+  const batchOut = getBatchOutputForHours(recipe.hours) * count;
+  return {
+    recipeId,
+    recipeName: recipe.name,
+    batches: count,
+    expectedServings: batchOut,
+    canCookNow: Object.keys(missingRaw).length === 0 && Object.keys(missingProcessed).length === 0,
+    missingProcessed,
+    missingRaw,
+    stepBreakdown,
+    topoSteps,
+  };
+}
+
+/** 查询当前高危提醒 */
+export function getPendingAlerts(state, nowMsInput = Date.now()) {
+  const nowMs = state?.pausedAtMs ? state.pausedAtMs : nowMsInput;
+  const alerts = [];
+  const soonWindowMs = 2 * HOUR_MS;
+
+  for (const stove of state.restaurant?.stoves || []) {
+    if (stove.status === 'burned') {
+      alerts.push({ level: 'danger', kind: 'stove_burned', stoveId: stove.id, message: `灶台 ${stove.id + 1} 已糊锅，请清理` });
+    } else if (stove.status === 'ready' && stove.burnAt - nowMs <= soonWindowMs) {
+      alerts.push({ level: 'warn', kind: 'stove_soon', stoveId: stove.id, deadlineMs: stove.burnAt, message: `灶台 ${stove.id + 1} 将在 ${formatClockTime(stove.burnAt, nowMs)} 前糊锅` });
+    }
+  }
+
+  for (const plot of state.plots || []) {
+    if (plot.status === 'withered') {
+      alerts.push({ level: 'danger', kind: 'plot_withered', plotId: plot.id, message: `土地 #${plot.id + 1} 已枯萎` });
+    } else if (plot.status === 'mature' && plot.witherAt - nowMs <= soonWindowMs) {
+      alerts.push({ level: 'warn', kind: 'plot_wither_soon', plotId: plot.id, deadlineMs: plot.witherAt, message: `土地 #${plot.id + 1} 将在 ${formatClockTime(plot.witherAt, nowMs)} 枯萎` });
+    } else if (plot.status === 'growing' && plot.waterLevel <= 0 && (plot.grownMs > 0 || (nowMs - (plot.plantedAt || 0)) >= 10 * 60_000)) {
+      alerts.push({ level: 'warn', kind: 'plot_dry', plotId: plot.id, message: plot.grownMs <= 0 ? `土地 #${plot.id + 1} 刚种下，请浇水开始生长` : `土地 #${plot.id + 1} 缺水停长` });
+    }
+  }
+
+  for (const animal of state.animals || []) {
+    if (animal.hungrySinceMs && animal.hungrySinceMs + 24 * HOUR_MS - nowMs <= 6 * HOUR_MS) {
+      alerts.push({ level: 'danger', kind: 'animal_starve', animalUid: animal.uid, speciesId: animal.speciesId, message: `${animal.name} 断粮临近饿跑期限` });
+    }
+    if (animal.sick) {
+      alerts.push({ level: 'warn', kind: 'animal_sick', animalUid: animal.uid, speciesId: animal.speciesId, message: `${animal.name} 生病需要治疗` });
+    }
+  }
+
+  for (const [poolId, pool] of Object.entries(state.ponds || {})) {
+    if (!pool.unlocked) continue;
+    for (const slot of pool.slots || []) {
+      if (slot.status === 'spoiled') {
+        alerts.push({ level: 'danger', kind: 'pond_spoiled', poolId, slotId: slot.id, message: `${POND_POOLS[poolId].name} #${slot.id + 1} 已报废` });
+      } else if (slot.dirtySinceMs) {
+        alerts.push({ level: 'warn', kind: 'pond_dirty', poolId, slotId: slot.id, message: `${POND_POOLS[poolId].name} #${slot.id + 1} 水质恶化，请清塘` });
+      }
+    }
+  }
+
+  for (const pet of state.pets || []) {
+    if (pet.sick) {
+      alerts.push({ level: 'warn', kind: 'pet_sick', petUid: pet.uid, message: `${pet.name} 生病需要宠物药剂` });
+    }
+  }
+
+  return alerts;
+}
+
+/** 内部核心：推进连续销量（只处理到 dtMs，且不跨越天边界） */
+function applyShowcaseSalesForInterval(state, curT, dtMs, briefCtx) {
+  if (dtMs <= 0) return;
+  const showcase = state.restaurant.showcase;
+  const nonEmpty = showcase.slots.filter((s) => s && s.count > 0);
+  if (nonEmpty.length === 0) return;
+
+  const tierCfg = EXPANSION_COSTS.showcaseTiers[(showcase.salesTier || 1) - 1] || EXPANSION_COSTS.showcaseTiers[0];
+  const rate10 = Math.round(tierCfg.ratePerHour * 10);
+  const nSlots = nonEmpty.length;
+  const useExactUnits = nSlots >= 1 && nSlots <= 8 && (840 % nSlots === 0);
+  const hotCuisine = state.restaurant.dailyTrend?.hotCuisine;
+  const recIds = state.restaurant.dailyTrend?.recommendedIds || [];
+  const hasFlavorKnack = getStationedKitchenPets(state).some((p) => (p.talents || []).includes('flavor_knack'));
+
+  for (const stack of nonEmpty) {
+    const rec = RECIPES[stack.recipeId];
+    if (!rec) continue;
+    const isHot = rec.cuisine === hotCuisine;
+    const isRec = recIds.includes(stack.recipeId);
+    const recMul = isRec ? 1.15 : 1.0;
+    const flavorMul = (hasFlavorKnack && (isHot || isRec)) ? 1.05 : 1.0;
+
+    let sold = 0;
+    if (useExactUnits) {
+      const hot4 = isHot ? 5 : 4;
+      const baseUnits = stack.salesUnits !== undefined
+        ? stack.salesUnits
+        : Math.round((stack.salesProgress || 0) * SALES_PROGRESS_DENOM);
+      const deltaUnits = dtMs * (840 / nSlots) * rate10 * hot4;
+      const nextUnits = baseUnits + deltaUnits;
+      sold = Math.min(stack.count, Math.floor(nextUnits / SALES_PROGRESS_DENOM));
+      const remUnits = Math.max(0, nextUnits - sold * SALES_PROGRESS_DENOM);
+      stack.salesUnits = stack.count - sold > 0 ? remUnits : 0;
+      stack.salesProgress = Math.round((stack.salesUnits / SALES_PROGRESS_DENOM) * 1e9) / 1e9;
+    } else {
+      const perStackBasePerMs = (tierCfg.ratePerHour / nSlots) / HOUR_MS;
+      const ratePerMs = perStackBasePerMs * (isHot ? 1.25 : 1.0);
+      stack.salesProgress = (stack.salesProgress || 0) + dtMs * ratePerMs;
+      sold = Math.min(stack.count, Math.floor(stack.salesProgress));
+      stack.salesProgress -= sold;
+    }
+
+    if (sold > 0) {
+      stack.count -= sold;
+      const unitSalePrice = Math.max(1, Math.round(stack.unitPrice * recMul * flavorMul));
+      const rev = sold * unitSalePrice;
+      const unitCostCents = Math.round((stack.unitCost || 0) * 100);
+      state.gold += rev;
+
+      const hist = state.restaurant.salesHistory;
+      hist.todayRevenue += rev;
+      hist.todayCostCents = (hist.todayCostCents ?? Math.round((hist.todayCost || 0) * 100)) + unitCostCents * sold;
+      hist.todayCost = Math.round(hist.todayCostCents / 100);
+      hist.todayProfit = Math.round((hist.todayRevenue * 100 - hist.todayCostCents) / 100);
+      hist.todaySold += sold;
+      hist.totalSold += sold;
+      hist.totalRevenue += rev;
+      hist.byRecipe[stack.recipeId] = (hist.byRecipe[stack.recipeId] || 0) + sold;
+
+      const m = state.restaurant.recipeMastery[stack.recipeId];
+      if (m) m.soldCount = (m.soldCount || 0) + sold;
+
+      if (briefCtx) {
+        briefCtx.restaurantSold += sold;
+        briefCtx.restaurantRevenue += rev;
+      }
+    }
+  }
+  // 清理已售空槽位
+  showcase.slots = showcase.slots.filter((s) => s && s.count > 0);
+}
+
+/** 统一计算咪芽各状态下的体力 / 清洁 / 心情每小时衰减率：在家慢，干活（驻场/学习/打工/探险）明显更快 */
+export function getPetDrainRates(pet, effects) {
+  if (!pet || pet.status === 'resting') {
+    return { stamina: 0, clean: 0, happy: 0 };
+  }
+  const fatigueMult = Math.max(0.4, 1 - (pet.status === 'station' ? effects?.stationFatigueReduce || 0 : 0) - (effects?.hungerDrainReduce || 0));
+  const cleanMult = Math.max(0.5, 1 - (effects?.cleanDrainReduce || 0));
+  const happyMult = Math.max(0.5, 1 - (effects?.happyDecayReduce || 0));
+  switch (pet.status) {
+    case 'station':
+      return { stamina: 6.0 * fatigueMult, clean: 4.0 * cleanMult, happy: 3.0 * happyMult };
+    case 'studying':
+      return { stamina: 5.0 * fatigueMult, clean: 3.0 * cleanMult, happy: 3.5 * happyMult };
+    case 'working':
+      return { stamina: 6.5 * fatigueMult, clean: 4.5 * cleanMult, happy: 3.5 * happyMult };
+    case 'expedition':
+      return { stamina: 8.0 * fatigueMult, clean: 6.0 * cleanMult, happy: 2.5 * happyMult };
+    case 'idle':
+    case 'recovering':
+    default:
+      return { stamina: 0, clean: 0.5 * cleanMult, happy: 0.4 * happyMult };
+  }
+}
+
+/** 计算给定时间点下一个离散事件时间戳 */
+function findNextDiscreteEventMs(state, curT, maxT) {
+  let nextT = maxT;
+  const dayBound = getNextDayBoundaryMs(curT);
+  if (dayBound < nextT) nextT = dayBound;
+  const effects = getManorFurnitureEffects(state, curT);
+
+  // 72h 布品到期边界
+  if ((state.clothCare?.beddingUntilMs || 0) > curT && state.clothCare.beddingUntilMs < nextT) {
+    nextT = state.clothCare.beddingUntilMs;
+  }
+  if ((state.clothCare?.cushionUntilMs || 0) > curT && state.clothCare.cushionUntilMs < nextT) {
+    nextT = state.clothCare.cushionUntilMs;
+  }
+
+  const activeStationPets = (state.pets || []).filter((p) => p.status === 'station' && !p.sick && p.stamina > 5);
+
+  // 驻场厨师看管的已出锅灶台：若有空位立刻在 curT + 1 端出，若满窗则收集等待腾位键
+  const waitingServeSlots = [];
+  for (const { stoves: assignedStoves } of getStationedKitchenAssignments(state, activeStationPets)) {
+    for (const stove of assignedStoves) {
+      if (stove.status !== 'ready' || !stove.recipeId) continue;
+      const rec = RECIPES[stove.recipeId];
+      if (!rec) continue;
+      const existingMastery = state.restaurant.recipeMastery[rec.id];
+      const masteryXp = existingMastery?.xp || 0;
+      const quality = QUALITIES[stove.readyQuality] ? stove.readyQuality : 'normal';
+      const pricing = computeRecipePricing(rec.id, masteryXp, quality);
+      const servings = stove.readyServings > 0 ? stove.readyServings : pricing.batchOutput * (stove.batches || 1);
+      const unitPrice = stove.readyUnitPrice > 0 ? stove.readyUnitPrice : pricing.unitPrice;
+      const sim = simulatePlaceServings(state, rec.id, quality, servings, stove, unitPrice);
+      if (sim.ok) {
+        if (curT + 1 < nextT) nextT = curT + 1;
+      } else {
+        waitingServeSlots.push({ recipeId: rec.id, quality, unitPrice });
+      }
+    }
+  }
+
+  // 橱窗售罄时刻 & 等待端菜灶台的腾位时刻
+  const showcase = state.restaurant.showcase;
+  const nonEmpty = showcase.slots.filter((s) => s && s.count > 0);
+  if (nonEmpty.length > 0) {
+    const tierCfg = EXPANSION_COSTS.showcaseTiers[(showcase.salesTier || 1) - 1] || EXPANSION_COSTS.showcaseTiers[0];
+    const rate10 = Math.round(tierCfg.ratePerHour * 10);
+    const nSlots = nonEmpty.length;
+    const useExactUnits = nSlots >= 1 && nSlots <= 8 && (840 % nSlots === 0);
+    const hotCuisine = state.restaurant.dailyTrend?.hotCuisine;
+
+    for (const s of nonEmpty) {
+      const rec = RECIPES[s.recipeId];
+      const isHot = rec?.cuisine === hotCuisine;
+      let sellOutT = maxT;
+      let nextUnitSaleT = maxT;
+      const needUnitCheck = waitingServeSlots.some(
+        (w) => w.recipeId === s.recipeId && w.quality === s.quality && w.unitPrice === s.unitPrice,
+      );
+      if (useExactUnits) {
+        const hot4 = isHot ? 5 : 4;
+        const baseUnits = s.salesUnits !== undefined
+          ? s.salesUnits
+          : Math.round((s.salesProgress || 0) * SALES_PROGRESS_DENOM);
+        const remainUnits = Math.max(1, s.count * SALES_PROGRESS_DENOM - baseUnits);
+        const unitRatePerMs = (840 / nSlots) * rate10 * hot4;
+        if (unitRatePerMs > 0) {
+          sellOutT = curT + Math.ceil(remainUnits / unitRatePerMs);
+          if (needUnitCheck) {
+            const oneUnitNeeded = Math.max(1, SALES_PROGRESS_DENOM - baseUnits);
+            nextUnitSaleT = curT + Math.ceil(oneUnitNeeded / unitRatePerMs);
+          }
+        }
+      } else {
+        const rate = ((tierCfg.ratePerHour / nSlots) / HOUR_MS) * (isHot ? 1.25 : 1.0);
+        if (rate > 0) {
+          const remain = Math.max(0.0001, s.count - (s.salesProgress || 0));
+          sellOutT = Math.ceil(curT + remain / rate);
+          if (needUnitCheck) {
+            const oneRemain = Math.max(0.0001, 1 - (s.salesProgress || 0));
+            nextUnitSaleT = Math.ceil(curT + oneRemain / rate);
+          }
+        }
+      }
+      if (sellOutT > curT && sellOutT < nextT) nextT = sellOutT;
+      if (nextUnitSaleT > curT && nextUnitSaleT < nextT) nextT = nextUnitSaleT;
+    }
+  }
+
+  // 作物地块事件与中级农夫自动施肥离散起点
+  if (getAvailableInventory(state, 'basic_compost') >= 1) {
+    for (const { pet, plots: assignedPlots } of getStationedFarmAssignments(state, activeStationPets)) {
+      if ((pet.certs?.farming || 0) < 2) continue;
+      for (const plot of assignedPlots) {
+        if (plot.status === 'growing' && !plot.fertilizerId) {
+          const remMs = Math.max(0, plot.batchHours * HOUR_MS - plot.grownMs);
+          if (remMs > 1 && curT + 1 < nextT) {
+            nextT = curT + 1;
+          }
+        }
+      }
+    }
+  }
+
+  for (const plot of state.plots) {
+    if (plot.status === 'growing') {
+      if (plot.waterLevel > 0 && plot.nextWaterDryAt > curT && plot.nextWaterDryAt < nextT) {
+        nextT = plot.nextWaterDryAt;
+      }
+      if (!plot.hasBug && !plot.antiBug && plot.bugAt > curT && plot.bugAt < nextT) {
+        nextT = plot.bugAt;
+      }
+      if (plot.waterLevel > 0) {
+        const remMs = Math.max(1, plot.batchHours * HOUR_MS - plot.grownMs);
+        const estReady = curT + remMs;
+        if (estReady < nextT) nextT = estReady;
+      }
+    } else if (plot.status === 'mature') {
+      if (plot.witherAt > curT && plot.witherAt < nextT) nextT = plot.witherAt;
+    }
+  }
+
+  // 诱虫箱
+  if (state.insectBox?.unlocked) {
+    const boxDef = INSECT_BOX_LEVELS[(state.insectBox.level || 1) - 1] || INSECT_BOX_LEVELS[0];
+    const perm = getMapPermBonuses(state);
+    if (state.insectBox.count < boxDef.cap + perm.insectBoxCap) {
+      const boxTick = state.insectBox.lastProducedAt + 6 * HOUR_MS;
+      if (boxTick > curT && boxTick < nextT) nextT = boxTick;
+    }
+  }
+
+  // 牧场动物（口粮、生产、寿命分界、清洁阈值与生病检查、治愈）
+  const ranchPets = getStationedRanchPets(state);
+  const ranchHelpers = activeStationPets.filter(
+    (p) => p.stationRole?.area === 'ranch' || (p.stationRole?.area === 'pond' && (p.certs?.husbandry || 0) >= 4),
+  );
+  const hasRanchFeedHelper = ranchHelpers.some((p) => (p.certs?.husbandry || 0) >= 1);
+  const troughHours = FEED_TROUGH_LEVELS[(state.feedTroughLevel || 1) - 1]?.hours || 48;
+  const hasAnimalFriend = ranchPets.some((p) => (p.talents || []).includes('animal_friend'));
+  const hasCleanKeeper = ranchHelpers.some((p) => (p.certs?.husbandry || 0) >= 2);
+  const hasGentleCare = ranchPets.some((p) => (p.talents || []).includes('gentle_care'));
+
+  for (const a of state.animals) {
+    if (a.removed) continue;
+    const sp = ANIMALS[a.speciesId];
+    if (hasRanchFeedHelper) {
+      const tFeed6h = a.fedUntilMs - 6 * HOUR_MS;
+      if (tFeed6h > curT && tFeed6h < nextT) {
+        nextT = tFeed6h;
+      } else if (tFeed6h <= curT && a.fedUntilMs < curT + troughHours * HOUR_MS && canStationHelperFeedAnimal(state, a, curT)) {
+        if (curT + 1 < nextT) nextT = curT + 1;
+      }
+    }
+    if (a.fedUntilMs > curT && a.fedUntilMs < nextT) nextT = a.fedUntilMs;
+    const starveBase = a.hungrySinceMs || (a.fedUntilMs <= curT ? a.fedUntilMs : null);
+    if (starveBase !== null) {
+      const starveAt = starveBase + 24 * HOUR_MS;
+      if (starveAt > curT && starveAt < nextT) nextT = starveAt;
+    }
+    if (!a.sick && a.fedUntilMs > curT && a.nextProduceAt > curT && a.nextProduceAt < nextT) {
+      nextT = a.nextProduceAt;
+    }
+    // 寿命阶段切换边界
+    if (sp) {
+      for (const d of sp.lifeDays) {
+        const lifeT = a.bornAt + d * DAY_MS;
+        if (lifeT > curT && lifeT < nextT) nextT = lifeT;
+      }
+    }
+    // 清洁度衰减边界（70 自动清洁、30 触发脏乱生病检查）
+    const pers = ANIMAL_PERSONALITIES[a.personality] || {};
+    const cleanDecayPerHour = 1.2 * (pers.cleanDecayFactor || 1.0) * (hasAnimalFriend ? 0.85 : 1.0);
+    if (cleanDecayPerHour > 0) {
+      if (hasCleanKeeper && a.cleanliness > 70) {
+        const tClean70 = curT + Math.ceil(((a.cleanliness - 70) / cleanDecayPerHour) * HOUR_MS);
+        if (tClean70 > curT && tClean70 < nextT) nextT = tClean70;
+      }
+      if (!a.sick && a.cleanliness > 30) {
+        const tDirty30 = curT + Math.ceil(((a.cleanliness - 30) / cleanDecayPerHour) * HOUR_MS);
+        if (tDirty30 > curT && tDirty30 < nextT) nextT = tDirty30;
+      }
+    }
+    if (!a.sick && (a.cleanliness ?? 100) <= 30 && a.dirtyCheckAt > curT && a.dirtyCheckAt < nextT) {
+      nextT = a.dirtyCheckAt;
+    }
+    if (a.sick && hasGentleCare && a.sickRecoverAt > curT && a.sickRecoverAt < nextT) {
+      nextT = a.sickRecoverAt;
+    }
+  }
+
+  // 鱼塘
+  for (const pool of Object.values(state.ponds)) {
+    if (!pool.unlocked) continue;
+    for (const slot of pool.slots) {
+      if (slot.status === 'growing') {
+        if (!slot.dirtySinceMs && slot.nextDirtyAt > curT && slot.nextDirtyAt < nextT) {
+          nextT = slot.nextDirtyAt;
+        }
+        if (!slot.dirtySinceMs) {
+          const remMs = Math.max(1, slot.batchHours * HOUR_MS - slot.grownMs);
+          const estReady = curT + remMs;
+          if (estReady < nextT) nextT = estReady;
+        }
+        if (slot.dirtySinceMs) {
+          if (!slot.dirtyYieldPenalty) {
+            const penaltyAt = slot.dirtySinceMs + 24 * HOUR_MS;
+            if (penaltyAt > curT && penaltyAt < nextT) nextT = penaltyAt;
+          }
+          const spoilDirty = slot.dirtySinceMs + 48 * HOUR_MS;
+          if (spoilDirty > curT && spoilDirty < nextT) nextT = spoilDirty;
+        }
+      } else if (slot.status === 'mature') {
+        if (slot.spoilAt > curT && slot.spoilAt < nextT) nextT = slot.spoilAt;
+      }
+    }
+  }
+
+  // 加工任务
+  for (const line of Object.values(state.processing)) {
+    for (const t of line.tasks) {
+      if (t.status === 'running' && t.finishAt > curT && t.finishAt < nextT) {
+        nextT = t.finishAt;
+      }
+    }
+  }
+
+  // 灶台
+  for (const stove of state.restaurant.stoves) {
+    if (stove.status === 'cooking' && stove.readyAt > curT && stove.readyAt < nextT) nextT = stove.readyAt;
+    if (stove.status === 'ready' && stove.burnAt > curT && stove.burnAt < nextT) nextT = stove.burnAt;
+  }
+
+  // 咪芽蛋、任务与体力耗尽/休养恢复 80% 边界
+  for (const egg of state.petEggs) {
+    if (egg.hatchAt > curT && egg.hatchAt < nextT) nextT = egg.hatchAt;
+  }
+  for (const pet of state.pets) {
+    if (pet.task?.finishAt && pet.task.finishAt > curT && pet.task.finishAt < nextT) {
+      nextT = pet.task.finishAt;
+    }
+    if (pet.status === 'station' || pet.status === 'expedition') {
+      const drainPerHour = getPetDrainRates(pet, effects).stamina;
+      if (drainPerHour > 0) {
+        if (pet.status === 'station' && pet.stamina > 5) {
+          const t5 = curT + Math.max(1, Math.ceil(((pet.stamina - 5) / drainPerHour) * HOUR_MS));
+          if (t5 > curT && t5 < nextT) nextT = t5;
+        }
+        if (pet.stamina > 0) {
+          const t0 = curT + Math.max(1, Math.ceil((pet.stamina / drainPerHour) * HOUR_MS));
+          if (t0 > curT && t0 < nextT) nextT = t0;
+        }
+      }
+    } else if (pet.status === 'recovering') {
+      const targetStam = pet.maxStamina * 0.8;
+      if (pet.stamina < targetStam) {
+        const regenPerHour = 18 * (1 + effects.staminaRegen + effects.sleepRegenBonus + effects.healSpeedBonus);
+        if (regenPerHour > 0) {
+          const tRec = curT + Math.max(1, Math.ceil(((targetStam - pet.stamina) / regenPerHour) * HOUR_MS));
+          if (tRec > curT && tRec < nextT) nextT = tRec;
+        }
+      }
+    }
+  }
+  for (const exp of state.expeditions.active) {
+    if (exp.endAt > curT && exp.endAt < nextT) nextT = exp.endAt;
+  }
+
+  return nextT;
+}
+
+/** 严格按时间轴推进离线模拟 */
+export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
+  const state = cloneState(inputState);
+  migrateLegacyCommissions(state, state.lastSettledAt || nowMs);
+  if (state.pausedAtMs) return state;
+  const targetMs = Math.floor(Number(nowMs) || state.lastSettledAt);
+  if (targetMs <= state.lastSettledAt) return state;
+
+  const startMs = state.lastSettledAt;
+  const elapsedMs = targetMs - startMs;
+  const makeBrief = elapsedMs >= BRIEF_MIN_GAP_MS;
+
+  const briefCtx = {
+    fromMs: startMs,
+    toMs: targetMs,
+    durationMs: elapsedMs,
+    goldBefore: state.gold,
+    restaurantSold: 0,
+    restaurantRevenue: 0,
+    jobWages: 0,
+    autoBuySpent: 0,
+    completedItems: [],
+    hazards: [],
+    timelineEvents: [],
+  };
+
+  let curT = startMs;
+  let guard = 0;
+  const MAX_STEPS = Math.max(1, Math.floor(Number(opts.maxSteps) || 50000));
+
+  while (curT < targetMs && guard < MAX_STEPS) {
+    guard += 1;
+    const nextT = findNextDiscreteEventMs(state, curT, targetMs);
+    if (nextT <= curT) break;
+    const dt = nextT - curT;
+    const effects = getManorFurnitureEffects(state, curT);
+
+    // 1. 推进连续进程 [curT, nextT]
+    if (dt > 0) {
+      applyShowcaseSalesForInterval(state, curT, dt, briefCtx);
+
+      for (const plot of state.plots) {
+        if (plot.status === 'growing' && plot.waterLevel > 0) {
+          plot.grownMs += dt;
+          if (plot.nextWaterDryAt <= nextT && plot.nextWaterDryAt > 0) {
+            plot.waterLevel = 0;
+          }
+        }
+      }
+
+      for (const pool of Object.values(state.ponds)) {
+        if (!pool.unlocked) continue;
+        for (const slot of pool.slots) {
+          if (slot.status === 'growing' && !slot.dirtySinceMs) {
+            slot.grownMs += dt;
+          }
+        }
+      }
+
+      const ranchPetsPre = getStationedRanchPets(state);
+      const hasAnimalFriend = ranchPetsPre.some((p) => (p.talents || []).includes('animal_friend'));
+
+      for (const a of state.animals) {
+        if (a.removed) continue;
+        const pers = ANIMAL_PERSONALITIES[a.personality] || {};
+        const cleanLoss = (dt / HOUR_MS) * 1.2 * (pers.cleanDecayFactor || 1.0) * (hasAnimalFriend ? 0.85 : 1.0);
+        a.cleanliness = Math.max(0, (a.cleanliness ?? 100) - cleanLoss);
+        if (a.cleanliness <= 30 && !a.sick && !a.dirtyCheckAt) {
+          a.dirtyCheckAt = nextT + 6 * HOUR_MS;
+        }
+        // 断粮或生病期间冻结生产进度时钟（顺延 nextProduceAt，绝不补粮追发）
+        if (a.sick || a.fedUntilMs <= curT || a.hungrySinceMs !== null) {
+          a.nextProduceAt += dt;
+          a.produceRemainingMs = Math.max(1, a.nextProduceAt - nextT);
+        }
+      }
+
+      for (const pet of state.pets) {
+        if (pet.status === 'resting') continue;
+        const drain = getPetDrainRates(pet, effects);
+        // 课程和有薪班次全程计入成长。驻场与探险仅计入体力耗尽前的时间。
+        const grows = !pet.sick && (pet.stamina > 0 || !['station', 'expedition'].includes(pet.status));
+        const happyRegen = pet.status === 'idle' ? 3 * effects.idleHappyRegen : 0;
+        if (pet.status === 'idle' || pet.status === 'recovering') {
+          const regenPerHour = (pet.status === 'recovering' ? 18 : 10) * (1 + effects.staminaRegen + effects.sleepRegenBonus + (pet.status === 'recovering' ? effects.healSpeedBonus : 0));
+          pet.stamina = Math.min(pet.maxStamina, pet.stamina + (dt / HOUR_MS) * regenPerHour);
+          if (pet.status === 'recovering' && pet.stamina >= pet.maxStamina * 0.8 - 1e-9) {
+            pet.status = 'idle';
+          }
+        } else if (drain.stamina > 0) {
+          pet.stamina = Math.max(0, pet.stamina - (dt / HOUR_MS) * drain.stamina);
+          if (pet.stamina <= 1e-9) pet.stamina = 0;
+        }
+        pet.cleanliness = Math.max(0, pet.cleanliness - (dt / HOUR_MS) * drain.clean);
+        pet.happiness = Math.min(100, Math.max(0, pet.happiness + (dt / HOUR_MS) * (happyRegen - drain.happy)));
+        if (grows) {
+          pet.careAgeMs = (pet.careAgeMs || 0) + dt * (1 + effects.talentSpeedBonus);
+          pet.stage = getPetStageForCareHours(pet.careAgeMs / HOUR_MS);
+        }
+      }
+    }
+
+    // 2. 在精确时刻 nextT 执行严格五步顺序：
+    //    (1) 完成生产 → (2) 自动收取与端菜 → (3) 自动补充 → (4) 恢复生产 → (5) 判定逾期损失
+    const ranchPets = completeProduction(state, nextT, effects, briefCtx);
+    applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchPets);
+
+    curT = nextT;
+  }
+
+  // 触及安全步数上限时只提交实际推进到的 curT，绝不跳标未处理时间
+  state.lastSettledAt = curT;
+  if (curT < targetMs) {
+    state.settlementIncomplete = true;
+  } else {
+    delete state.settlementIncomplete;
+  }
+
+  const hasBriefContent = briefCtx.restaurantSold > 0
+    || briefCtx.jobWages > 0
+    || briefCtx.autoBuySpent > 0
+    || briefCtx.completedItems.length > 0
+    || briefCtx.hazards.length > 0;
+
+  if (makeBrief && hasBriefContent) {
+    const prev = state.pendingBrief;
+    if (prev && typeof prev === 'object') {
+      const fromMs = Math.min(prev.fromMs ?? startMs, startMs);
+      const toMs = Math.max(prev.toMs ?? curT, curT);
+      state.pendingBrief = {
+        fromMs,
+        toMs,
+        durationMs: Math.max(0, toMs - fromMs),
+        goldBefore: prev.goldBefore ?? briefCtx.goldBefore,
+        goldAfter: state.gold,
+        goldDelta: state.gold - (prev.goldBefore ?? briefCtx.goldBefore),
+        restaurantSold: (prev.restaurantSold || 0) + briefCtx.restaurantSold,
+        restaurantRevenue: (prev.restaurantRevenue || 0) + briefCtx.restaurantRevenue,
+        jobWages: (prev.jobWages || 0) + briefCtx.jobWages,
+        autoBuySpent: (prev.autoBuySpent || 0) + briefCtx.autoBuySpent,
+        completedItems: [...(prev.completedItems || []), ...briefCtx.completedItems].slice(-20),
+        hazards: [...(prev.hazards || []), ...briefCtx.hazards].slice(-12),
+      };
+    } else {
+      state.pendingBrief = {
+        fromMs: startMs,
+        toMs: curT,
+        durationMs: Math.max(0, curT - startMs),
+        goldBefore: briefCtx.goldBefore,
+        goldAfter: state.gold,
+        goldDelta: state.gold - briefCtx.goldBefore,
+        restaurantSold: briefCtx.restaurantSold,
+        restaurantRevenue: briefCtx.restaurantRevenue,
+        jobWages: briefCtx.jobWages,
+        autoBuySpent: briefCtx.autoBuySpent,
+        completedItems: briefCtx.completedItems.slice(-20),
+        hazards: briefCtx.hazards.slice(-12),
+      };
+    }
+  }
+
+  return state;
+}

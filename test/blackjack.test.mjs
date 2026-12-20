@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 import {
   BLACKJACK_MODES,
@@ -534,6 +535,72 @@ test('isValidBlackjackState rejects malformed states and mount backs up corrupt 
   }
 });
 
+test('modal open/close and unmount toggle .spa-shell-modal-open and CSS guarantees full-height mobile layout', () => {
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  const shellEl = env.document.createElement('div');
+  shellEl.className = 'spa-shell';
+  shellEl.dataset.game = 'blackjack';
+  shellEl.appendChild(env.container);
+
+  let saved = null;
+  try {
+    // 1. First entry auto-opens guide modal -> .spa-shell-modal-open must be set immediately
+    const inst = blackjackGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      toast() {},
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+      },
+    });
+    assert.equal(inst.__test.isGuideOpen(), true);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true, 'auto-opened guide sets .spa-shell-modal-open');
+
+    // Closing guide removes .spa-shell-modal-open
+    inst.__test.click('close-guide');
+    assert.equal(inst.__test.isGuideOpen(), false);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'closing guide clears .spa-shell-modal-open');
+
+    // Opening mode modal sets .spa-shell-modal-open, closing clears it
+    inst.__test.click('open-mode-modal');
+    assert.equal(inst.__test.isModeModalOpen(), true);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true, 'opening mode modal sets .spa-shell-modal-open');
+    inst.__test.click('close-mode-modal');
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'closing mode modal clears .spa-shell-modal-open');
+
+    // Re-open guide then unmount -> unmount must clean up .spa-shell-modal-open
+    inst.__test.click('open-guide', { tab: 'tutorial' });
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true);
+    inst.unmount();
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'unmount clears .spa-shell-modal-open');
+
+    // 2. Verify CSS rules: standalone class fallback + :has() fallback + shell-anchored full-height sheet
+    const shellCss = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const bjCss = fs.readFileSync(new URL('../games/blackjack/styles/blackjack.css', import.meta.url), 'utf8');
+
+    const classRules = [...shellCss.matchAll(/([^{}]*\.spa-shell-modal-open[^{}]*)\{([^{}]*)\}/g)];
+    const bjModalClassRule = classRules.find((r) => r[1].includes('[data-game="blackjack"]') && /height:\s*100%/.test(r[2]));
+    assert.ok(bjModalClassRule, 'style.css declares standalone .spa-shell[data-game="blackjack"].spa-shell-modal-open { height: 100%; }');
+    assert.equal(bjModalClassRule[1].includes(':has('), false, '.spa-shell-modal-open fallback never depends on :has()');
+
+    const hasRules = [...shellCss.matchAll(/([^{}]*:has\([^{}]*)\{([^{}]*)\}/g)];
+    const bjHasRule = hasRules.find((r) => r[1].includes('[data-game="blackjack"]') && r[1].includes('.spa-bj-modal-overlay') && /height:\s*100%/.test(r[2]));
+    assert.ok(bjHasRule, 'style.css declares :has(.spa-bj-modal-overlay) { height: 100%; }');
+
+    const bjBlock = bjCss.match(/\.spa-bj\s*\{([^}]*)\}/)?.[1] || '';
+    assert.equal(/position:\s*relative/.test(bjBlock), false, '.spa-bj must not trap modal overlay inside shrink-wrapped table');
+    assert.match(bjCss, /\.spa-bj-modal-overlay\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;/);
+    assert.match(bjCss, /\.spa-bj-modal-sheet\s*\{[^}]*max-height:\s*94%;[^}]*overflow:\s*hidden;/);
+    assert.match(bjCss, /\.spa-bj-modal-body\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/);
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
+});
+
 /* ------------------------------------------------------------------ *
  * 7. DOM Integration, Guide Tabs, Sound Cues & Timer Cleanup
  * ------------------------------------------------------------------ */
@@ -628,6 +695,12 @@ test('DOM mount, tutorial tab switching, betting/dealing/dealer timer and unmoun
     assert.equal(inst2.__test.isDealerTimerArmed(), true);
     assert.equal(scheduler.pendingCount(), 1);
 
+    for (const modal of ['guide', 'mode-modal']) {
+      inst2.__test.click('open-' + modal);
+      assert.equal(scheduler.pendingCount(), 0);
+      inst2.__test.click('close-' + modal);
+      assert.equal(scheduler.pendingCount(), 1);
+    }
     // Pause cancels dealer timer; resume re-arms it
     inst2.pause();
     assert.equal(inst2.__test.isDealerTimerArmed(), false);
@@ -636,10 +709,27 @@ test('DOM mount, tutorial tab switching, betting/dealing/dealer timer and unmoun
     assert.equal(inst2.__test.isDealerTimerArmed(), true);
     assert.equal(scheduler.pendingCount(), 1);
 
-    // Wait for dealer timer to fire and settle round
+    // Wait for dealer timer to fire -> enters round_over without auto-popping modal
     await new Promise((resolve) => setTimeout(resolve, 480));
     assert.equal(inst2.__test.getState().phase, 'round_over');
     assert.ok(playedSounds.includes('bj_win'));
+    assert.equal(inst2.__test.isResultOpen(), false, 'round_over stays on board without auto-popping dialog');
+    assert.match(inst2.__test.getHtml(), /data-act="show-result"/);
+    assert.match(inst2.__test.getHtml(), /data-act="next_round_rebet"/);
+    assert.doesNotMatch(inst2.__test.getHtml(), /data-overlay="won"[^>]*role="dialog"/);
+
+    // Clicking "查看结算" opens the settlement dialog with mini-card comparison details
+    inst2.__test.click('show-result');
+    assert.equal(inst2.__test.isResultOpen(), true);
+    assert.match(inst2.__test.getHtml(), /data-overlay="won"[^>]*role="dialog"/);
+    assert.match(inst2.__test.getHtml(), /data-role="settle-cards"/);
+    assert.doesNotMatch(inst2.__test.getHtml(), /spa-bj-settle-banner/);
+    inst2.__test.click('view-board');
+    assert.equal(inst2.__test.isResultOpen(), false);
+    assert.match(inst2.__test.getHtml(), /data-act="show-result"/);
+    assert.match(inst2.__test.getHtml(), /data-act="next_round_rebet"/);
+    inst2.__test.click('show-result');
+    assert.match(inst2.__test.getHtml(), /data-act="next_round_rebet"/);
     assert.match(inst2.__test.getHtml(), /赢 \+50/);
 
     // Verify all 6 required sound cue names exist in SOUND_PRESETS or are triggered appropriately
@@ -653,27 +743,33 @@ test('DOM mount, tutorial tab switching, betting/dealing/dealer timer and unmoun
     const afterRebetPhase = inst2.__test.getState().phase;
     assert.ok(['insurance', 'player_turn', 'round_over'].includes(afterRebetPhase));
 
-    // Mid-hand mode switch is blocked (#25), then settle the hand to switch safely
+    // Mid-hand mode switch uses two-tap confirmation instead of blocking the user
     if (afterRebetPhase === 'insurance' || afterRebetPhase === 'player_turn') {
+      const bankrollMidHand = inst2.__test.getState().bankroll;
       inst2.__test.click('open-mode-modal');
+      assert.equal(inst2.__test.isModeModalOpen(), true);
+      // First click arms confirmation and keeps modal open
       inst2.__test.click('select-mode', { mode: 'single' });
-      assert.equal(inst2.__test.getState().mode, 'tutorial', 'mid-hand mode switch must be rejected');
-      assert.ok(toasts.some((t) => t.level === 'warning' && /牌局进行中/.test(t.msg)));
-      if (inst2.__test.getState().phase === 'insurance') {
-        inst2.__test.click('insurance_skip');
-      }
-      if (inst2.__test.getState().phase === 'player_turn') {
-        inst2.__test.click('surrender');
-      }
+      assert.equal(inst2.__test.getState().mode, 'tutorial', 'first tap arms confirmation without switching yet');
+      assert.equal(inst2.__test.isModeModalOpen(), true, 'modal stays open for second tap confirmation');
+      assert.equal(inst2.__test.getModeArmed(), 'single');
+      assert.match(inst2.__test.getHtml(), /再点确认/);
+      // Second click confirms and switches immediately without refunding mid-hand chips
+      inst2.__test.click('select-mode', { mode: 'single' });
+      assert.equal(inst2.__test.isModeModalOpen(), false);
+      assert.equal(inst2.__test.getModeArmed(), null);
+      assert.equal(inst2.__test.getState().mode, 'single');
+      assert.equal(inst2.__test.getState().bankroll, bankrollMidHand);
+      assert.equal(inst2.__test.getState().shoe.length, 52);
+    } else {
+      // If natural blackjack ended the hand immediately, verify direct switch from mode modal
+      inst2.__test.click('open-mode-modal');
+      assert.equal(inst2.__test.isModeModalOpen(), true);
+      inst2.__test.click('select-mode', { mode: 'single' });
+      assert.equal(inst2.__test.isModeModalOpen(), false);
+      assert.equal(inst2.__test.getState().mode, 'single');
+      assert.equal(inst2.__test.getState().shoe.length, 52);
     }
-
-    // Mode modal switching to single-deck & toggle-advisor
-    inst2.__test.click('open-mode-modal');
-    assert.equal(inst2.__test.isModeModalOpen(), true);
-    inst2.__test.click('select-mode', { mode: 'single' });
-    assert.equal(inst2.__test.isModeModalOpen(), false);
-    assert.equal(inst2.__test.getState().mode, 'single');
-    assert.equal(inst2.__test.getState().shoe.length, 52);
 
     inst2.__test.click('toggle-advisor');
     assert.equal(inst2.__test.getState().advisorEnabled, false);
@@ -725,6 +821,7 @@ test('renderMarkup covers split hands, insurance prompt, and relief state cleanl
   const reliefState = createInitialBlackjackState({ bankroll: 0, guideSeen: true });
   const reliefHtml = renderMarkup(reliefState, { guideOpen: false });
   assert.match(reliefHtml, /免费领救济金 1,000/);
+  assert.match(reliefHtml, /role="dialog"[^>]*aria-label="筹码已归零"/);
 
   assert.equal(BLACKJACK_MODES.classic.decks, 6);
   assert.equal(BLACKJACK_MODES.single.decks, 1);
@@ -749,7 +846,8 @@ test('#25: sub-MIN_BET bankroll (1-9 chips) allows relief and set_mode protects 
     dealerHoleRevealed: true,
   };
   assert.deepEqual(getLegalActions(stuckRoundOver), ['claim_relief']);
-  assert.match(renderMarkup(stuckRoundOver, { guideOpen: false }), /免费领救济金 1,000/);
+  assert.match(renderMarkup(stuckRoundOver, { guideOpen: false }), /领救济金 1,000/);
+  assert.match(renderMarkup(stuckRoundOver, { guideOpen: false, resultOpen: true }), /免费领救济金 1,000/);
   assert.equal(dispatchBlackjackCommand(stuckRoundOver, { type: 'claim_relief' }).state.bankroll, RELIEF_AMOUNT);
 
   // 2. set_mode refunds pending bet in betting, preserves 0 bankroll, and rejects mid-hand
@@ -799,6 +897,198 @@ test('#26: natural Blackjack with seed 24 emits playerBlackjack and reports blac
     assert.equal(winEv.won, true);
     assert.equal(winEv.blackjack, true);
     inst.unmount();
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
+});
+
+test('modal open/close and unmount toggle .spa-shell-modal-open and CSS guarantees full-height mobile layout', () => {
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  const shellEl = env.document.createElement('div');
+  shellEl.className = 'spa-shell';
+  shellEl.dataset.game = 'blackjack';
+  shellEl.appendChild(env.container);
+
+  let saved = null;
+  try {
+    // 1. First entry auto-opens guide modal -> .spa-shell-modal-open must be set immediately
+    const inst = blackjackGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      toast() {},
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+      },
+    });
+    assert.equal(inst.__test.isGuideOpen(), true);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true, 'auto-opened guide sets .spa-shell-modal-open');
+
+    // Closing guide removes .spa-shell-modal-open
+    inst.__test.click('close-guide');
+    assert.equal(inst.__test.isGuideOpen(), false);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'closing guide clears .spa-shell-modal-open');
+
+    // Opening mode modal sets .spa-shell-modal-open, closing clears it
+    inst.__test.click('open-mode-modal');
+    assert.equal(inst.__test.isModeModalOpen(), true);
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true, 'opening mode modal sets .spa-shell-modal-open');
+    inst.__test.click('close-mode-modal');
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'closing mode modal clears .spa-shell-modal-open');
+
+    // Re-open guide then unmount -> unmount must clean up .spa-shell-modal-open
+    inst.__test.click('open-guide', { tab: 'tutorial' });
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true);
+    inst.unmount();
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false, 'unmount clears .spa-shell-modal-open');
+
+    // 2. Verify CSS rules: standalone class fallback + :has() fallback + shell-anchored full-height sheet
+    const shellCss = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const bjCss = fs.readFileSync(new URL('../games/blackjack/styles/blackjack.css', import.meta.url), 'utf8');
+
+    const classRules = [...shellCss.matchAll(/([^{}]*\.spa-shell-modal-open[^{}]*)\{([^{}]*)\}/g)];
+    const bjModalClassRule = classRules.find((r) => r[1].includes('[data-game="blackjack"]') && /height:\s*100%/.test(r[2]));
+    assert.ok(bjModalClassRule, 'style.css declares standalone .spa-shell[data-game="blackjack"].spa-shell-modal-open { height: 100%; }');
+    assert.equal(bjModalClassRule[1].includes(':has('), false, '.spa-shell-modal-open fallback never depends on :has()');
+
+    const hasRules = [...shellCss.matchAll(/([^{}]*:has\([^{}]*)\{([^{}]*)\}/g)];
+    const bjHasRule = hasRules.find((r) => r[1].includes('[data-game="blackjack"]') && r[1].includes('.spa-bj-modal-overlay') && /height:\s*100%/.test(r[2]));
+    assert.ok(bjHasRule, 'style.css declares :has(.spa-bj-modal-overlay) { height: 100%; }');
+
+    const bjBlock = bjCss.match(/\.spa-bj\s*\{([^}]*)\}/)?.[1] || '';
+    assert.equal(/position:\s*relative/.test(bjBlock), false, '.spa-bj must not trap modal overlay inside shrink-wrapped table');
+    assert.match(bjCss, /\.spa-bj-modal-overlay\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;/);
+    assert.match(bjCss, /\.spa-bj-modal-sheet\s*\{[^}]*max-height:\s*94%;[^}]*overflow:\s*hidden;/);
+    assert.match(bjCss, /\.spa-bj-modal-body\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/);
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
+});
+
+test('dealer natural blackjack settlement explains revealed cards and 350ms DOM tap guard blocks accidental double-taps', async () => {
+  // 1) Dealer natural 21 after insurance buy clearly explains dealer BJ & cards
+  let s1 = createInitialBlackjackState({ seed: 202, guideSeen: true });
+  s1 = dispatchBlackjackCommand(s1, { type: 'add_chip', amount: 25 }).state;
+  s1.shoe.push(card(3, 13), card(1, 9), card(2, 1), card(0, 10)); // p=10+9, d=A♦+K♣
+  s1 = dispatchBlackjackCommand(s1, { type: 'deal' }).state;
+  assert.equal(s1.phase, 'insurance');
+  s1 = dispatchBlackjackCommand(s1, { type: 'insurance_buy' }).state;
+  assert.equal(s1.phase, 'round_over');
+  const html = renderMarkup(s1, { resultOpen: true });
+  assert.match(html, /庄家黑杰克/);
+  assert.match(html, /庄家天牌/);
+  assert.match(html, /直接结算，无法要牌/);
+
+  // 2) Real DOM click within 350ms of round_over is ignored by anti-misclick guard
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  try {
+    let saved = makePlayingState({
+      phase: 'player_turn',
+      playerCards: [card(0, 10), card(1, 6)],
+      dealerCards: [card(2, 10), card(3, 7)],
+      shoe: [card(0, 10)], // hit busts immediately -> enters round_over
+    });
+    const inst = blackjackGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      toast() {},
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+      },
+    });
+    inst.__test.domClick('hit');
+    assert.equal(inst.__test.getState().phase, 'round_over');
+    assert.equal(inst.__test.isResultOpen(), false, 'bust stays on board without popping modal');
+    // Immediate accidental double-tap on next_round_rebet within 350ms is ignored
+    inst.__test.domClick('next_round_rebet');
+    assert.equal(inst.__test.getState().phase, 'round_over', 'tap guard must block accidental click within 350ms');
+    // After 370ms, real DOM click succeeds normally directly from board dock
+    await new Promise((r) => setTimeout(r, 370));
+    inst.__test.domClick('next_round_change');
+    assert.equal(inst.__test.getState().phase, 'betting');
+    inst.unmount();
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
+});
+
+test('v0.12.0.16 polish: thin card border, 2+3 aligned action grid, mid-hand two-tap mode switch & manual-only settlement modal with inline next-round', async () => {
+  // 1) CSS uses refined 1px card border (no heavy 2px #20231c frame) and 2+3 symmetric action rows
+  const bjCss = fs.readFileSync(new URL('../games/blackjack/styles/blackjack.css', import.meta.url), 'utf8');
+  assert.match(bjCss, /\.spa-bj-card\s*\{[^}]*border:\s*1px solid var\(--bj-card-border\);/);
+  assert.doesNotMatch(bjCss, /--bj-card-border:\s*#20231c;/);
+  assert.match(bjCss, /\.spa-bj-play-primary\s*\{[^}]*grid-template-columns:\s*repeat\(2,/);
+  assert.match(bjCss, /\.spa-bj-play-secondary\s*\{[^}]*grid-template-columns:\s*repeat\(3,/);
+  assert.doesNotMatch(bjCss, /\.spa-bj-aux-row\b/);
+
+  // 2) Player turn renders 2 primary buttons + 3 symmetric secondary buttons (including surrender)
+  const playState = makePlayingState({
+    playerCards: [card(0, 10), card(1, 6)],
+    dealerCards: [card(2, 7), card(3, 10)],
+  });
+  const playHtml = renderMarkup(playState, { guideOpen: false });
+  assert.match(playHtml, /class="spa-bj-play-primary"/);
+  assert.match(playHtml, /class="spa-bj-play-secondary"[\s\S]*data-act="double"[\s\S]*data-act="split"[\s\S]*data-act="surrender"/);
+  assert.doesNotMatch(playHtml, /spa-bj-aux-row/);
+
+  // 3) Engine set_mode allows mid-hand switch only with force:true and never refunds mid-hand chips
+  const mid = makePlayingState({ bankroll: 850, handBet: 50 });
+  const forced = dispatchBlackjackCommand(mid, { type: 'set_mode', mode: 'single', force: true });
+  assert.equal(forced.state.mode, 'single');
+  assert.equal(forced.state.phase, 'betting');
+  assert.equal(forced.state.bankroll, 850, 'forfeiting mid-hand must not refund wagered chips');
+  assert.equal(forced.events[0].type, 'MODE_CHANGED');
+  assert.equal(forced.events[0].forfeitedMidHand, true);
+
+  // 4) Natural Blackjack NEVER auto-pops modal; keeps board visible with inline 改注 / 查看结算 / 下一局 buttons
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  let saved = createInitialBlackjackState({ seed: 24, guideSeen: true });
+  try {
+    const inst = blackjackGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      toast() {},
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+      },
+    });
+    inst.__test.click('add_chip', { amount: '50' });
+    inst.__test.click('deal');
+    assert.equal(inst.__test.getState().phase, 'round_over');
+    assert.equal(inst.__test.getState().hands[0].outcome, 'blackjack');
+    assert.equal(inst.__test.isResultOpen(), false);
+    assert.equal(scheduler.pendingCount(), 0, 'no auto-popup timer should be scheduled');
+    const boardHtml = inst.__test.getHtml();
+    assert.match(boardHtml, /天生黑杰克 21 点/);
+    assert.match(boardHtml, /data-act="show-result"[^>]*>查看结算</);
+    assert.match(boardHtml, /data-act="next_round_rebet"[^>]*>下一局 \(50\)</);
+    assert.doesNotMatch(boardHtml, /data-overlay="won"/);
+    assert.doesNotMatch(boardHtml, /data-role="advisor-strip"|直接用上局注码开下一手/, 'settled board must not render redundant click-next-round filler');
+
+    // Only clicking "查看结算" opens the settlement modal with mini-card comparison details
+    inst.__test.click('show-result');
+    assert.equal(inst.__test.isResultOpen(), true);
+    assert.match(inst.__test.getHtml(), /data-overlay="won"[^>]*role="dialog"/);
+    assert.match(inst.__test.getHtml(), /data-role="settle-cards"/);
+    assert.match(inst.__test.getHtml(), /spa-bj-card-mini/);
+
+    // Clicking "查看牌桌" returns to board dock with 下一局 right next to 查看结算
+    inst.__test.click('view-board');
+    assert.equal(inst.__test.isResultOpen(), false);
+    assert.match(inst.__test.getHtml(), /data-act="next_round_rebet"/);
+    inst.unmount();
+    assert.equal(scheduler.pendingCount(), 0);
   } finally {
     scheduler.cancelAll();
     env.restore();

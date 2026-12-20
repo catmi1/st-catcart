@@ -1100,6 +1100,9 @@ test('the win overlay is a gold-bordered apothecary card with a crimson CTA', ()
   assert.match(html, /第 1 关 · 归色完成！/);
   assert.match(html, /1 步 · 3 色全部封口/);
   assert.match(html, /下一关 · 4 色 6 瓶/);
+  const final = renderMarkup({ ...won, level: MAX_LEVEL });
+  assert.doesNotMatch(final, /data-act="next-level"/);
+  assert.match(final, /重玩本关/);
   assert.match(html, /spa-btn-primary/);
   assert.match(html, /is-complete/);
   assert.doesNotMatch(html, /累计通关/);

@@ -1,0 +1,700 @@
+const query = new URL(import.meta.url).search;
+const {
+  getLevelForXp, getPetSlotLimits, QUALITIES, getBatchOutputForHours, CROPS, FERTILIZERS,
+  AQUATICS, BAITS, PROCESSED_GOODS, getMasteryXpForHours, RECIPES, EXPEDITION_MAPS, PET_COATS,
+  PET_PERSONALITIES, PET_TALENTS, TOWN_JOBS, computeRecipePricing, estimateCookQualityOutcome,
+} = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const {
+  HOUR_MS, MAX_FISH_KINGS, nextSeeded, makeUid, addInventory, getAvailableInventory,
+  consumeInventory, refundConsumedLog, flattenConsumedLog, getManorFurnitureEffects,
+  getMapPermBonuses, computeJobWage,
+} = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
+const { getStationedKitchenPets } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
+
+export function addXp(state, amount) {
+  const add = Math.max(0, Math.floor(Number(amount) || 0));
+  if (add <= 0) return;
+  state.xp = (Number(state.xp) || 0) + add;
+  const newLevel = getLevelForXp(state.xp);
+  if (newLevel > state.level) {
+    state.level = newLevel;
+    syncUnlocksForLevel(state);
+  }
+}
+
+export function syncUnlocksForLevel(state) {
+  // 浅水池在 Lv.2 自动开放
+  if (state.level >= 2 && state.ponds?.shallow && !state.ponds.shallow.unlocked) {
+    state.ponds.shallow.unlocked = true;
+  }
+  // 地图按等级 + 前图首通同步解锁
+  for (const map of Object.values(EXPEDITION_MAPS)) {
+    const mState = state.expeditions.maps[map.id];
+    if (!mState) continue;
+    const prevDone = !map.prevMapId || (state.expeditions.maps[map.prevMapId]?.runs || 0) > 0;
+    if (state.level >= map.unlockLevel && prevDone) {
+      mState.unlocked = true;
+    }
+  }
+}
+
+/** 统计其他高优先级灶台预留的橱窗格数 */
+function countReservedShowcaseSlots(state, forStove = null) {
+  let reserved = 0;
+  const slotCap = state.restaurant?.showcase?.slotCapacity || 64;
+  for (const s of state.restaurant?.stoves || []) {
+    if (s.status !== 'cooking' && s.status !== 'ready') continue;
+    if (!s.reserveShowcase) continue;
+    if (forStove) {
+      if (s.id === forStove.id) continue;
+      if (forStove.reserveShowcase) {
+        if (s.readyAt > forStove.readyAt) continue;
+        if (s.readyAt === forStove.readyAt && s.id > forStove.id) continue;
+      }
+    }
+    const rec = s.recipeId ? RECIPES[s.recipeId] : null;
+    const expectedServings = s.readyServings > 0
+      ? s.readyServings
+      : (rec ? getBatchOutputForHours(rec.hours) * (s.batches || 1) : 1);
+    reserved += Math.max(1, Math.ceil(expectedServings / slotCap));
+  }
+  return reserved;
+}
+
+/** 模拟将一定份数菜品放入橱窗/备餐柜（严格遵守单格<=64、槽位数<=上限及预留、备餐柜<=24，且仅合并同价槽位） */
+export function simulatePlaceServings(state, recipeId, quality, servings, forStove = null, unitPrice = null) {
+  const showcase = state.restaurant.showcase;
+  const slotCap = showcase.slotCapacity || 64;
+  let existingSpace = 0;
+  for (const s of showcase.slots) {
+    if (s.recipeId === recipeId && s.quality === quality && (unitPrice === null || s.unitPrice === unitPrice) && s.count < slotCap) {
+      existingSpace += slotCap - s.count;
+    }
+  }
+  const effectiveMaxSlots = Math.max(0, showcase.maxSlots - countReservedShowcaseSlots(state, forStove));
+  const freeNewSlots = Math.max(0, effectiveMaxSlots - showcase.slots.length);
+  const showcaseSpace = existingSpace + freeNewSlots * slotCap;
+  if (showcaseSpace <= 0) {
+    return { ok: false, reason: '橱窗已满', showcaseSpace: 0, toShowcase: 0, toPrep: 0 };
+  }
+  const toShowcase = Math.min(servings, showcaseSpace);
+  const toPrep = servings - toShowcase;
+  if (toPrep > 0) {
+    const prep = state.restaurant.prepCabinet;
+    const prepUsed = (prep.items || []).reduce((sum, it) => sum + (it.count || 0), 0);
+    const prepFree = Math.max(0, (prep.maxItems || 24) - prepUsed);
+    if (toPrep > prepFree) {
+      return { ok: false, reason: '橱窗与备餐柜容量不足', showcaseSpace, toShowcase: 0, toPrep: 0 };
+    }
+  }
+  return { ok: true, showcaseSpace, toShowcase, toPrep };
+}
+
+export function commitPlaceServings(state, recipeId, quality, servings, unitPrice, unitCost, nowMs, forStove = null) {
+  const showcase = state.restaurant.showcase;
+  const slotCap = showcase.slotCapacity || 64;
+  let remaining = servings;
+
+  for (const s of showcase.slots) {
+    if (remaining <= 0) break;
+    if (s.recipeId === recipeId && s.quality === quality && s.unitPrice === unitPrice && s.count < slotCap) {
+      const add = Math.min(remaining, slotCap - s.count);
+      s.count += add;
+      remaining -= add;
+    }
+  }
+
+  const effectiveMaxSlots = Math.max(0, showcase.maxSlots - countReservedShowcaseSlots(state, forStove));
+  while (remaining > 0 && showcase.slots.length < effectiveMaxSlots) {
+    const put = Math.min(remaining, slotCap);
+    showcase.slots.push({
+      recipeId,
+      quality,
+      count: put,
+      unitPrice,
+      unitCost,
+      addedAt: nowMs,
+      salesProgress: 0,
+      salesUnits: 0,
+    });
+    remaining -= put;
+  }
+
+  if (remaining > 0) {
+    const prep = state.restaurant.prepCabinet;
+    const match = prep.items.find((it) => it.recipeId === recipeId && it.quality === quality && it.unitPrice === unitPrice);
+    if (match) {
+      match.count += remaining;
+    } else {
+      prep.items.push({ recipeId, quality, count: remaining, unitPrice });
+    }
+  }
+}
+
+/** 内部：锁定出锅料理品质与收益（只在出锅时刻触发一次） */
+export function finalizeStoveReadyOutcome(state, stove, nowMs) {
+  const recipe = RECIPES[stove.recipeId];
+  if (!recipe) return;
+  const mastery = state.restaurant.recipeMastery[recipe.id] || { xp: 0, cookedCount: 0, soldCount: 0, nameplateBought: false };
+  const kitchenPets = getStationedKitchenPets(state);
+  const hasFlameSense = kitchenPets.some((p) => (p.talents || []).includes('flame_sense'));
+  const hasPastryHand = kitchenPets.some((p) => (p.talents || []).includes('pastry_hand'));
+  const hasFlavorKnack = kitchenPets.some((p) => (p.talents || []).includes('flavor_knack'));
+  const hasCooking1 = kitchenPets.some((p) => (p.certs?.cooking || 0) >= 1);
+
+  const dist = estimateCookQualityOutcome(recipe.id, mastery.xp, stove.qualityScore || 0, {
+    flameSense: hasFlameSense,
+    pastryHand: hasPastryHand,
+  });
+  const rng = nextSeeded(state);
+  const roll = rng.next();
+  const quality = roll < dist.primeProb
+    ? 'prime'
+    : (roll < dist.primeProb + dist.fineProb ? 'fine' : 'normal');
+  const pricing = computeRecipePricing(recipe.id, mastery.xp, quality);
+  const servings = pricing.batchOutput * (stove.batches || 1);
+  const baseMastery = getMasteryXpForHours(recipe.hours) * (stove.batches || 1);
+  const masteryGain = Math.ceil(baseMastery * (hasFlavorKnack ? 1.25 : 1)) + (hasCooking1 ? 1 : 0);
+
+  const cookMs = recipe.hours * (stove.batches || 1) * HOUR_MS;
+  stove.status = 'ready';
+  stove.readyQuality = quality;
+  stove.readyServings = servings;
+  stove.readyUnitPrice = pricing.unitPrice;
+  stove.readyUnitCost = pricing.unitCost;
+  stove.readyMasteryXp = masteryGain;
+  stove.burnAt = nowMs + (hasCooking1 ? Math.round(cookMs * 1.25) : cookMs);
+}
+
+/** 内部：把炉灶成菜放入橱窗（严格幂等，容量不足时不修改随机数或熟练度） */
+export function tryServeStoveToShowcase(state, stove, nowMs) {
+  if (stove.status !== 'ready' || !stove.recipeId) return { ok: false, reason: '灶台未出锅' };
+  const recipe = RECIPES[stove.recipeId];
+  if (!recipe) return { ok: false, reason: '未知菜谱' };
+
+  const existingMastery = state.restaurant.recipeMastery[recipe.id];
+  const masteryXp = existingMastery?.xp || 0;
+  const quality = QUALITIES[stove.readyQuality] ? stove.readyQuality : 'normal';
+  const pricing = computeRecipePricing(recipe.id, masteryXp, quality);
+  const servings = stove.readyServings > 0 ? stove.readyServings : pricing.batchOutput * (stove.batches || 1);
+  const unitPrice = stove.readyUnitPrice > 0 ? stove.readyUnitPrice : pricing.unitPrice;
+  const unitCost = stove.readyUnitCost > 0 ? stove.readyUnitCost : pricing.unitCost;
+  const gainedMastery = stove.readyMasteryXp > 0
+    ? stove.readyMasteryXp
+    : getMasteryXpForHours(recipe.hours) * (stove.batches || 1);
+
+  const sim = simulatePlaceServings(state, recipe.id, quality, servings, stove, unitPrice);
+  if (!sim.ok) {
+    return { ok: false, reason: sim.reason };
+  }
+
+  commitPlaceServings(state, recipe.id, quality, servings, unitPrice, unitCost, nowMs, stove);
+
+  const mastery = state.restaurant.recipeMastery[recipe.id] || { xp: 0, cookedCount: 0, soldCount: 0, nameplateBought: false };
+  state.restaurant.recipeMastery[recipe.id] = mastery;
+  mastery.xp += gainedMastery;
+  mastery.cookedCount = (mastery.cookedCount || 0) + (stove.batches || 1);
+  addXp(state, Math.max(4, recipe.hours * 3 * (stove.batches || 1)));
+
+  stove.status = 'idle';
+  stove.recipeId = null;
+  stove.batches = 1;
+  stove.startedAt = 0;
+  stove.readyAt = 0;
+  stove.burnAt = 0;
+  stove.qualityScore = 0;
+  stove.readyQuality = null;
+  stove.readyServings = 0;
+  stove.readyUnitPrice = 0;
+  stove.readyUnitCost = 0;
+  stove.readyMasteryXp = 0;
+
+  return { ok: true, served: servings, recipeName: recipe.name, quality };
+}
+
+export function resetPlotToEmpty(plot, preserveAutoRepeat = false) {
+  plot.status = 'empty';
+  plot.cropId = null;
+  plot.batchHours = 0;
+  plot.plantedAt = 0;
+  plot.grownMs = 0;
+  plot.lastTickAt = 0;
+  plot.readyAt = 0;
+  plot.witherAt = 0;
+  plot.waterLevel = 1;
+  plot.nextWaterDryAt = 0;
+  plot.bugAt = 0;
+  plot.hasBug = false;
+  plot.antiBug = false;
+  plot.fertilizerId = null;
+  if (!preserveAutoRepeat) plot.autoRepeat = false;
+}
+
+/** 内部：收获成熟地块 */
+export function harvestPlotInternal(state, plot, nowMs, stationedPet = null) {
+  if (plot.status !== 'mature' || !plot.cropId) return null;
+  const crop = CROPS[plot.cropId];
+  const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
+  const perm = getMapPermBonuses(state);
+  const rng = nextSeeded(state);
+
+  let qty = getBatchOutputForHours(plot.batchHours);
+  if (fert?.yieldBonus) qty = Math.round(qty * (1 + fert.yieldBonus));
+  if (plot.hasBug) qty = Math.max(1, Math.round(qty * 0.8));
+  if (stationedPet?.talents?.includes('harvest_hand')) qty = Math.round(qty * 1.08);
+
+  let fineProb = 0.08 + (fert?.fineBonus || 0) + (stationedPet?.talents?.includes('soil_affinity') ? 0.08 : 0);
+  let primeProb = 0.02 + (fert?.primeBonus || 0);
+  const roll = rng.next();
+  const quality = roll < primeProb ? 'prime' : (roll < primeProb + fineProb ? 'fine' : 'normal');
+
+  addInventory(state, crop.id, qty, quality);
+
+  // 珍稀作物首次收获解锁留种 + 保底返还 1 份种子
+  if (crop.rare) {
+    if (!state.expeditions.permanentDiscoveries.crops.includes(crop.id)) {
+      state.expeditions.permanentDiscoveries.crops.push(crop.id);
+    }
+    let seedsBack = 1;
+    const extraSeedProb = (fert?.rareSeedBonus || 0) + perm.rareSeedBonus + (stationedPet?.talents?.includes('seed_keeper') ? 0.10 : 0);
+    if (rng.chance(extraSeedProb)) seedsBack += 1;
+    addInventory(state, `seed_${crop.id}`, seedsBack, 'normal');
+  }
+
+  addXp(state, Math.max(2, plot.batchHours * 2));
+
+  const prevCropId = plot.cropId;
+  const prevBatchHours = plot.batchHours;
+  const prevAutoRepeat = plot.autoRepeat;
+
+  resetPlotToEmpty(plot, true);
+
+  return { cropId: prevCropId, cropName: crop.name, qty, quality, prevBatchHours, prevAutoRepeat };
+}
+
+/** 内部：种植地块 */
+export function plantPlotInternal(state, plot, cropId, batchHours, fertilizerId, antiBug, autoRepeat, nowMs, stationedFarmer = null) {
+  const crop = CROPS[cropId];
+  if (!crop) return { ok: false, reason: '未知作物' };
+  if (crop.unlockLevel > state.level) return { ok: false, reason: `需要庄园 Lv.${crop.unlockLevel}` };
+  if (plot.status !== 'empty') return { ok: false, reason: '土地非空闲' };
+  const hours = crop.batches.includes(batchHours) ? batchHours : crop.baseHours;
+  const seedId = `seed_${cropId}`;
+  const seedRes = consumeInventory(state, seedId, 1, 'normal', false);
+  if (!seedRes.ok) return { ok: false, reason: `${crop.name}种子不足或受保护` };
+
+  let fert = null;
+  if (fertilizerId && FERTILIZERS[fertilizerId]) {
+    if (consumeInventory(state, fertilizerId, 1, 'normal', false).ok) {
+      fert = FERTILIZERS[fertilizerId];
+    }
+  }
+  let useAntiBug = false;
+  if (antiBug) {
+    const hasLeafSense = stationedFarmer?.talents?.includes('leaf_bug_sense')
+      || (state.pets || []).some((p) => p.status === 'station' && !p.sick && p.stamina > 5 && p.stationRole?.area === 'farm' && p.talents?.includes('leaf_bug_sense'));
+    const savedByTalent = hasLeafSense && nextSeeded(state).chance(0.25);
+    if (savedByTalent || consumeInventory(state, 'anti_bug_powder', 1, 'normal', false).ok) {
+      useAntiBug = true;
+    }
+  }
+
+  const hasAutoWaterFarmer = Boolean(
+    (stationedFarmer && (stationedFarmer.certs?.farming || 0) >= 1)
+    || (state.pets || []).some((p) => p && p.status === 'station' && !p.sick && p.stamina > 5 && p.stationRole?.area === 'farm' && (p.certs?.farming || 0) >= 1),
+  );
+  const waterIntervalHours = Math.max(4, Math.min(24, hours * 0.5) / (fert?.waterNeedFactor || 1));
+  plot.status = 'growing';
+  plot.cropId = cropId;
+  plot.batchHours = hours;
+  plot.plantedAt = nowMs;
+  plot.grownMs = 0;
+  plot.lastTickAt = nowMs;
+  plot.readyAt = nowMs + hours * HOUR_MS;
+  plot.witherAt = 0;
+  plot.waterLevel = hasAutoWaterFarmer ? 1 : 0;
+  plot.nextWaterDryAt = hasAutoWaterFarmer ? (nowMs + waterIntervalHours * HOUR_MS) : nowMs;
+  plot.hasBug = false;
+  plot.antiBug = useAntiBug;
+  plot.bugAt = useAntiBug ? 0 : (nowMs + Math.round(hours * 0.45 * HOUR_MS));
+  plot.fertilizerId = fert ? fert.id : null;
+  plot.autoRepeat = Boolean(autoRepeat);
+  return { ok: true };
+}
+
+/** 内部：收获成熟鱼塘槽位 */
+export function harvestPondSlotInternal(state, poolId, slot, nowMs, claimKingMode = 'keep', stationedPet = null) {
+  if (slot.status !== 'mature' || !slot.fishId) return null;
+  const aq = AQUATICS[slot.fishId];
+  const bait = BAITS[slot.baitId];
+  const rng = nextSeeded(state);
+  const perm = getMapPermBonuses(state);
+  const effects = getManorFurnitureEffects(state, nowMs);
+
+  let qty = Math.max(1, Math.round(getBatchOutputForHours(slot.batchHours) * 0.5));
+  if (slot.dirtyYieldPenalty || (slot.dirtySinceMs && nowMs - slot.dirtySinceMs >= 24 * HOUR_MS)) {
+    // 脏水持续超过 24h 减产 30%
+    qty = Math.max(1, Math.round(qty * 0.7));
+  }
+  if (slot.eventTriggered === 'feeding_frenzy') qty += 1;
+
+  // 体型（普通 / 巨型 +50% / 鱼王）
+  let giantProb = 0.08 + (bait?.giantBonus || 0) + (stationedPet?.talents?.includes('water_listener') ? 0.06 : 0) + (effects.expWaterFindBonus || 0);
+  let kingProb = 0.015 + (bait?.kingBonus || 0);
+  if (slot.eventTriggered === 'giant_shadow' && !slot.dirtySinceMs) {
+    giantProb += 0.25;
+    kingProb += 0.04;
+  }
+
+  let sizeType = 'normal';
+  let fishKingRecord = null;
+  const roll = rng.next();
+  if (roll < kingProb) {
+    sizeType = 'king';
+    const pd = state.expeditions.permanentDiscoveries;
+    const kingNo = Math.max(pd.fishKingTotalCount || 0, pd.fishKings.length || 0) + 1;
+    pd.fishKingTotalCount = kingNo;
+    if (!Array.isArray(pd.fishKingSpecies)) pd.fishKingSpecies = [];
+    if (!pd.fishKingSpecies.includes(aq.id)) pd.fishKingSpecies.push(aq.id);
+
+    const weight = Math.round((aq.baseWeightKg * (2.6 + rng.next() * 1.4)) * 100) / 100;
+    fishKingRecord = {
+      uid: makeUid(state, 'fk'),
+      fishId: aq.id,
+      fishName: aq.name,
+      number: kingNo,
+      weightKg: weight,
+      title: aq.isFish ? `${aq.name}王·#${kingNo}` : `珍品${aq.name}·#${kingNo}`,
+      caughtAt: nowMs,
+      action: claimKingMode,
+    };
+    pd.fishKings.push(fishKingRecord);
+    if (pd.fishKings.length > MAX_FISH_KINGS) {
+      // 保留每个物种最重一条 + 最新记录至上限 60 条
+      const bestBySpecies = new Map();
+      for (const rec of pd.fishKings) {
+        const prev = bestBySpecies.get(rec.fishId);
+        if (!prev || rec.weightKg > prev.weightKg) bestBySpecies.set(rec.fishId, rec);
+      }
+      const keepSet = new Set(bestBySpecies.values());
+      for (let idx = pd.fishKings.length - 1; idx >= 0 && keepSet.size < MAX_FISH_KINGS; idx--) {
+        keepSet.add(pd.fishKings[idx]);
+      }
+      pd.fishKings = Array.from(keepSet).sort((a, b) => a.caughtAt - b.caughtAt).slice(-MAX_FISH_KINGS);
+    }
+
+    if (claimKingMode === 'sell') {
+      state.gold += aq.sellPrice * 4;
+    } else if (claimKingMode === 'release') {
+      addXp(state, 35);
+    }
+    // 基础份依然给玩家一份食材
+    addInventory(state, aq.id, qty, 'prime');
+  } else if (roll < kingProb + giantProb) {
+    sizeType = 'giant';
+    qty = Math.max(qty + 1, Math.round(qty * 1.5));
+    addInventory(state, aq.id, qty, 'fine');
+  } else {
+    addInventory(state, aq.id, qty, 'normal');
+  }
+
+  // 珍稀水产首次收获解锁繁育 + 返还 1 鱼苗
+  if (aq.rare) {
+    if (!state.expeditions.permanentDiscoveries.fish.includes(aq.id)) {
+      state.expeditions.permanentDiscoveries.fish.push(aq.id);
+    }
+    addInventory(state, `fry_${aq.id}`, 1, 'normal');
+  }
+
+  // 池塘随机事件副产物
+  if (slot.eventTriggered === 'pearl_shell') addInventory(state, 'pearl', 1, 'normal');
+  if (slot.eventTriggered === 'pond_relic') addInventory(state, 'pond_relic', 1, 'normal');
+  if (slot.eventTriggered === 'wild_fry') {
+    const commonPoolFish = Object.values(AQUATICS).filter((f) => f.pool === poolId && !f.rare);
+    const gift = rng.pick(commonPoolFish);
+    if (gift) addInventory(state, `fry_${gift.id}`, 1, 'normal');
+  }
+  if (slot.eventTriggered === 'weed_bloom') addInventory(state, 'waterweed', 2, 'normal');
+  if (perm.pondWeedExtra > 0) addInventory(state, 'waterweed', perm.pondWeedExtra, 'normal');
+
+  addXp(state, Math.max(3, slot.batchHours * 2));
+
+  const prevFishId = slot.fishId;
+  const prevBaitId = slot.baitId;
+  const prevAuto = slot.autoRepeat;
+
+  slot.status = 'empty';
+  slot.fishId = null;
+  slot.baitId = null;
+  slot.batchHours = 0;
+  slot.startedAt = 0;
+  slot.grownMs = 0;
+  slot.readyAt = 0;
+  slot.spoilAt = 0;
+  slot.waterQuality = 100;
+  slot.dirtySinceMs = null;
+  slot.dirtyYieldPenalty = false;
+  slot.nextDirtyAt = 0;
+  slot.eventTriggered = null;
+
+  return { fishId: prevFishId, fishName: aq.name, qty, sizeType, fishKingRecord, prevBaitId, prevAuto };
+}
+
+/** 内部：孵化一枚咪芽蛋 */
+export function hatchPetEggInternal(state, egg, customName, nowMs) {
+  const rng = nextSeeded(state);
+  const persKeys = Object.keys(PET_PERSONALITIES);
+  const talentKeys = Object.keys(PET_TALENTS);
+  const personality = rng.pick(persKeys);
+  const innateTalent = rng.pick(talentKeys);
+  const coat = PET_COATS[egg.coatId] || PET_COATS.cream_tabby;
+
+  if (!state.expeditions.permanentDiscoveries.coats.includes(coat.id)) {
+    state.expeditions.permanentDiscoveries.coats.push(coat.id);
+  }
+
+  const defaultNames = ['团栗', '豆包', '糯米', '奶泡', '栗子', '芝麻', '棉球', '小柑', '云团', '麦芽'];
+  const name = (customName && String(customName).trim()) || `${defaultNames[state.pets.length % defaultNames.length]}${state.pets.length >= defaultNames.length ? state.pets.length + 1 : ''}`;
+
+  const pet = {
+    uid: makeUid(state, 'pet'),
+    name,
+    coatId: coat.id,
+    personality,
+    talents: [innateTalent],
+    bornAt: nowMs,
+    careAgeMs: 0,
+    stage: 'sprout',
+    stamina: 100,
+    maxStamina: 100,
+    cleanliness: 100,
+    happiness: 100,
+    sick: false,
+    certs: { farming: 0, husbandry: 0, cooking: 0, exploration: 0 },
+    jobHours: {},
+    status: 'idle',
+    stationRole: null,
+    task: null,
+    lastAssignment: null,
+    memorialBought: false,
+    totalExpeditions: 0,
+  };
+  state.pets.push(pet);
+  if (!Array.isArray(state.recentHatched)) state.recentHatched = [];
+  state.recentHatched.unshift({
+    uid: pet.uid,
+    name: pet.name,
+    coatId: pet.coatId,
+    personality: pet.personality,
+    talent: innateTalent,
+    hatchedAt: nowMs,
+  });
+  if (state.recentHatched.length > 5) state.recentHatched.length = 5;
+  return pet;
+}
+
+/** 构造已扣料加工任务的输出列表 */
+export function buildProcessedOutputs(state, g, qty, avgWeight) {
+  const rng = nextSeeded(state);
+  const outQuality = rng.chance(Math.min(0.5, avgWeight * 0.25)) ? 'fine' : 'normal';
+  const perm = getMapPermBonuses(state);
+  const extraOut = g.id === 'dried_fruit' ? perm.driedFruitExtra * qty : 0;
+  const outputs = [{ id: g.id, qty: g.outputQty * qty + extraOut, quality: outQuality }];
+  for (const bp of g.byproducts || []) {
+    outputs.push({ id: bp.id, qty: bp.qty * qty, quality: 'normal' });
+  }
+  return outputs;
+}
+
+/** 计算加工时长（含烹饪初级证备料加速） */
+export function getProcessingDurationMs(state, baseHours, qty) {
+  const hasCooking1Proc = (state.pets || []).some(
+    (p) => p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && p.stationRole?.area === 'processing' && (p.certs?.cooking || 0) >= 1
+  );
+  const speedMul = hasCooking1Proc ? 0.92 : 1.0;
+  return Math.max(60000, Math.round(baseHours * qty * HOUR_MS * speedMul));
+}
+
+/** 检查是否存在依赖等待中的加工任务 */
+export function hasWaitingProcessingTasks(state) {
+  for (const line of Object.values(state.processing || {})) {
+    if ((line.tasks || []).some((t) => t.status === 'waiting_deps')) return true;
+  }
+  return false;
+}
+
+/** 将依赖等待中的任务拉起进入队列（当所需原料齐备时原子扣料并入列） */
+export function promoteWaitingProcessingTasks(state, nowMs) {
+  let promoted = 0;
+  // 多轮扫描以支持同刻连环拉起（仅当库存已存在前置产物时）
+  let changed = true;
+  let iter = 0;
+  while (changed && iter < 8) {
+    changed = false;
+    iter += 1;
+    for (const [lineKey, line] of Object.entries(state.processing || {})) {
+      for (const t of line.tasks) {
+        if (t.status !== 'waiting_deps') continue;
+        const g = PROCESSED_GOODS[t.recipeId];
+        if (!g) continue;
+        const prefQ = t.useQuality || 'normal';
+        const consumedLog = [];
+        let totalWeight = 0;
+        let totalIngCount = 0;
+        const missingDeps = [];
+
+        for (const ing of g.ingredients) {
+          const need = ing.qty * t.qty;
+          const avail = getAvailableInventory(state, ing.id);
+          if (avail < need) {
+            missingDeps.push({ id: ing.id, need: need - avail });
+          }
+        }
+        if (missingDeps.length > 0) {
+          t.missingDeps = missingDeps;
+          continue;
+        }
+
+        let failed = false;
+        for (const ing of g.ingredients) {
+          const res = consumeInventory(state, ing.id, ing.qty * t.qty, prefQ, false);
+          if (!res.ok) {
+            refundConsumedLog(state, consumedLog);
+            failed = true;
+            break;
+          }
+          consumedLog.push({ id: ing.id, consumed: res.consumed });
+          totalWeight += res.qualityWeightSum;
+          totalIngCount += ing.qty * t.qty;
+        }
+        if (failed) continue;
+
+        const avgWeight = totalIngCount > 0 ? totalWeight / totalIngCount : 0;
+        t.consumedInputs = flattenConsumedLog(consumedLog);
+        t.outputs = buildProcessedOutputs(state, g, t.qty, avgWeight);
+        t.durationMs = getProcessingDurationMs(state, g.hours, t.qty);
+        t.status = 'queued';
+        delete t.missingDeps;
+        promoted += 1;
+        changed = true;
+      }
+      pumpProcessingLine(state, lineKey, nowMs);
+    }
+  }
+  return promoted;
+}
+
+/** 统一收取单个已完成加工任务（发且只发一次庄园经验，并推进依赖等待队列） */
+export function collectProcessingJob(state, lineKey, task, nowMs) {
+  if (!task || task.status !== 'done' || task.collected) return 0;
+  task.collected = true;
+  let qty = 0;
+  for (const out of task.outputs || []) {
+    addInventory(state, out.id, out.qty, out.quality || 'normal');
+    qty += out.qty;
+  }
+  addXp(state, 4);
+  const line = state.processing[lineKey];
+  if (line) {
+    line.tasks = line.tasks.filter((t) => t !== task);
+  }
+  promoteWaitingProcessingTasks(state, nowMs);
+  pumpProcessingLine(state, lineKey, nowMs);
+  return qty;
+}
+
+/** 内部：启动已排队加工任务 */
+export function pumpProcessingLine(state, lineKey, nowMs) {
+  const line = state.processing[lineKey];
+  if (!line) return;
+  let runningCount = line.tasks.filter((t) => t.status === 'running').length;
+  for (const t of line.tasks) {
+    if (runningCount >= line.maxSlots) break;
+    if (t.status === 'queued') {
+      t.status = 'running';
+      t.startedAt = nowMs;
+      t.finishAt = nowMs + t.durationMs;
+      runningCount += 1;
+    }
+  }
+}
+
+/** 为驻场农夫分配确定性固定地块索引 */
+export function getStationedFarmAssignments(state, activeStationPets) {
+  const assignments = [];
+  const usedPlots = new Set();
+  for (const pet of activeStationPets) {
+    if (pet.stationRole?.area !== 'farm') continue;
+    const fCert = pet.certs?.farming || 0;
+    const maxManage = fCert >= 4 ? 6 : (fCert >= 3 ? 4 : 2);
+    const assigned = [];
+    for (let idx = 0; idx < state.plots.length && assigned.length < maxManage; idx++) {
+      if (!usedPlots.has(idx)) {
+        usedPlots.add(idx);
+        assigned.push(state.plots[idx]);
+      }
+    }
+    assignments.push({ pet, plots: assigned });
+  }
+  return assignments;
+}
+
+/** 为驻场厨师分配确定性固定灶台索引（高级 1 口，大师 2 口） */
+export function getStationedKitchenAssignments(state, activeStationPets) {
+  const assignments = [];
+  const usedStoves = new Set();
+  for (const pet of activeStationPets) {
+    if (pet.stationRole?.area !== 'kitchen') continue;
+    const cCert = pet.certs?.cooking || 0;
+    const maxServe = cCert >= 4 ? 2 : (cCert >= 3 ? 1 : 0);
+    if (maxServe <= 0) continue;
+    const assigned = [];
+    for (let idx = 0; idx < state.restaurant.stoves.length && assigned.length < maxServe; idx++) {
+      if (!usedStoves.has(idx)) {
+        usedStoves.add(idx);
+        assigned.push(state.restaurant.stoves[idx]);
+      }
+    }
+    assignments.push({ pet, stoves: assigned });
+  }
+  return assignments;
+}
+
+export function assignPetStation({ state, command, t, fail, succeed }) {
+  const pet = state.pets.find((p) => p.uid === command.petUid);
+  if (!pet) return fail('咪芽不存在');
+  if (!command.area) {
+    if (pet.status === 'station') {
+      pet.status = 'idle';
+      pet.stationRole = null;
+    }
+    return succeed(`已取消 ${pet.name} 驻场`);
+  }
+  if (pet.status !== 'idle' && pet.status !== 'station') return fail('咪芽正在忙碌');
+  if (pet.sick) return fail('生病中无法驻场');
+  const limits = getPetSlotLimits(state.level);
+  const curStations = state.pets.filter((p) => p.status === 'station' && p.uid !== pet.uid).length;
+  if (curStations >= limits.station) return fail(`当前等级最多同时驻场 ${limits.station} 只`);
+  pet.status = 'station';
+  pet.stationRole = { area: command.area };
+  pet.lastAssignment = { type: 'station', area: command.area };
+  return succeed(`${pet.name} 已驻守 ${command.area}`);
+}
+
+export function startPetJob({ state, command, t, fail, succeed }) {
+  const pet = state.pets.find((p) => p.uid === command.petUid);
+  if (!pet || pet.status !== 'idle') return fail('咪芽当前不可派遣打工');
+  if (pet.sick || pet.stamina < 25) return fail('状态或体力不足');
+  const limits = getPetSlotLimits(state.level);
+  const activeJobs = state.pets.filter((p) => p.status === 'working').length;
+  if (activeJobs >= limits.job) return fail(`同时打工名额已达上限（${limits.job}）`);
+
+  const hours = Number(command.hours) || 6;
+  const wageRes = computeJobWage(state, pet, command.jobId, hours);
+  if (!wageRes.ok) return fail(wageRes.reason);
+
+  pet.status = 'working';
+  pet.task = { type: 'job', jobId: command.jobId, hours, wage: wageRes.wage, startedAt: t, finishAt: t + hours * HOUR_MS };
+  pet.lastAssignment = { type: 'job', jobId: command.jobId, hours };
+  return succeed(`${pet.name} 前往「${TOWN_JOBS[command.jobId].name}」（${hours}h，预计 ${wageRes.wage} 金）`);
+}

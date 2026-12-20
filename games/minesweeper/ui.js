@@ -4,6 +4,7 @@
  */
 
 const query = new URL(import.meta.url).search;
+const { renderResult } = await import(new URL(`../../shell/result.js${query}`, import.meta.url).href);
 const { iconSvg } = await import(
   new URL(`../../shell/icons.js${query}`, import.meta.url).href
 );
@@ -154,11 +155,12 @@ export function renderHud(state) {
 export function renderActions(state, options = {}) {
   const { resetArmed = false } = options;
   const canAct = state.status === 'ready' || state.status === 'playing';
+  const isLost = state.status === 'lost';
   return `
     <div class="spa-ms-toolbars">
       ${renderDifficultyPills(state, options)}
       <div class="spa-ms-actions spa-dock" role="group" aria-label="扫雷工具栏">
-        <button type="button" class="spa-key spa-ms-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始">${iconSvg('replay', { size: 13, strokeWidth: 2 })}<span>${resetArmed ? '再点确认' : '重开'}</span></button>
+        <button type="button" class="spa-key spa-ms-reset ${resetArmed ? 'is-armed' : ''}${isLost ? ' is-on' : ''}" data-act="reset" aria-label="${isLost ? '再来一局' : '重新开始'}">${iconSvg('replay', { size: 13, strokeWidth: 2 })}<span>${resetArmed ? '再点确认' : isLost ? '再来一局' : '重开'}</span></button>
         <div class="spa-ms-mode" role="group" aria-label="挖雷或插旗模式">
           <button type="button" class="spa-ms-mode-btn ${state.mode === 'dig' ? 'is-active' : ''}" data-act="mode" data-mode="dig" aria-pressed="${state.mode === 'dig' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>${iconSvg('pick', { size: 13, strokeWidth: 2 })}<span>挖雷</span></button>
           <button type="button" class="spa-ms-mode-btn ${state.mode === 'flag' ? 'is-active' : ''}" data-act="mode" data-mode="flag" aria-pressed="${state.mode === 'flag' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>${iconSvg('flag', { size: 13, strokeWidth: 2 })}<span>插旗</span></button>
@@ -169,16 +171,16 @@ export function renderActions(state, options = {}) {
 }
 
 export function renderBanner(state) {
-  if (state.status === 'won') {
-    const best = state.bestTimes?.[state.difficulty];
-    return `
-      <div class="spa-ms-banner is-win" data-role="banner" role="status">
-        <strong>${iconSvg('trophy', { size: 16, strokeWidth: 2 })}<span>无猜通关！</span></strong>
-        <span>用时 ${formatElapsed(state.elapsedMs)}${Number.isInteger(best) ? ` · 最佳 ${formatBest(best)}` : ''}</span>
-      </div>
-    `;
-  }
-  return '';
+  // Only celebrate wins with a modal; losing stays on the revealed minefield with top "再来一局" ready
+  if (state.status !== 'won') return '';
+  const progress = `最佳 ${formatBest(state.bestTimes?.[state.difficulty])}`;
+  return renderResult({
+    outcome: 'won',
+    title: '无猜通关！',
+    icon: 'trophy',
+    summary: `用时 ${formatElapsed(state.elapsedMs)} · ${progress}`,
+    actions: [['overlay-new', '再来一局', 'newGame'], ['view-board', '查看雷区']],
+  });
 }
 
 export function renderMarkup(state, options = {}) {
@@ -186,15 +188,16 @@ export function renderMarkup(state, options = {}) {
     state.mode === 'flag'
       ? '短按插旗 · 长按挖雷 · 右键插旗 · 点数字快开'
       : '短按挖雷 · 长按插旗 · 右键插旗 · 点数字快开';
+  const result = options.resultHidden ? '' : renderBanner(state);
   return `
-    <div class="spa-ms" data-mode="${state.mode}">
+    <div class="spa-ms"${result ? ' inert' : ''} data-mode="${state.mode}">
       <div class="spa-ms-top">
         ${renderHud(state)}
         ${renderActions(state, options)}
-        ${renderBanner(state)}
       </div>
       ${renderBoard(state)}
       <div class="spa-ms-tip">${tip}</div>
     </div>
+    ${result}
   `;
 }

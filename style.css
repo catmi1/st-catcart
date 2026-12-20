@@ -1,6 +1,6 @@
 /* ✦ 猫窝卡带 (st-catcart)
  * Scoped .spa-* classes only. Never uses `all: initial`.
- * z-index stays between ST chat layer and ST modal dialogs (#dialogue_popup / toastr).
+ * z-index stays between ST chat layer and ST modal dialogs (#dialogue_popup).
  */
 
 .spa-root {
@@ -18,6 +18,8 @@
   --spa-accent-border: #59101a;
   --spa-gold: #ebd08c;
   --spa-good: #4ade80;
+  --spa-bar-clean: #56b4e9;
+  --spa-bar-mood: #f48fb1;
   --spa-bad: #ff7a8a;
   --spa-danger: #ff7a8a;
   --spa-danger-bg: rgba(255, 122, 138, 0.14);
@@ -65,8 +67,6 @@
   --spa-seat-3: #ef4444;
   --spa-river-tile-w: 21px;
   --spa-river-tile-h: 29px;
-  --spa-toast-bg: #1c1c20;
-  --spa-toast-fg: #fdf6e9;
   --spa-radius: 8px;
   /* Shared cartridge dock + micro-key system. Dark G3 follows design "方案 4
    * · 浅古铜托槽压炭黑键": a lifted warm-grey tray lets the true 2.5px black
@@ -348,6 +348,34 @@
   height: 100%;
 }
 
+/* Standalone class fallback for WebViews without :has(): opening an inner
+ * cartridge modal (guide, mode picker, deal jumper) grows the shrink-wrapped
+ * shell back to full height so the overlay never collapses to half-screen.
+ * Kept separate from the :has() rule below for the same reason. */
+.spa-shell[data-game="freecell"].spa-shell-modal-open,
+.spa-shell[data-game="texasholdem"].spa-shell-modal-open,
+.spa-shell[data-game="blackjack"].spa-shell-modal-open {
+  height: 100%;
+}
+
+.spa-shell[data-game="texasholdem"]:has(.spa-th-guide-overlay),
+.spa-shell[data-game="texasholdem"]:has(.spa-th-mode-overlay),
+.spa-shell[data-game="blackjack"]:has(.spa-bj-modal-overlay),
+.spa-shell[data-game="freecell"]:has([data-role="deal-backdrop"]) {
+  height: 100%;
+}
+
+.spa-shell.spa-shell-modal-open .spa-body {
+  overflow: hidden;
+}
+
+.spa-shell:has(.spa-th-guide-overlay) .spa-body,
+.spa-shell:has(.spa-th-mode-overlay) .spa-body,
+.spa-shell:has(.spa-bj-modal-overlay) .spa-body,
+.spa-shell:has([data-role="deal-backdrop"]) .spa-body {
+  overflow: hidden;
+}
+
 /* Landscape Big-Table Mode (shared by Mahjong and Spider). In portrait the
  * whole shell rotates 90deg around its centre so a phone held upright still
  * gets a wide table; on a native landscape screen it grows to the viewport.
@@ -415,7 +443,45 @@
   height: var(--spa-spider-landscape-h);
 }
 
+/* CatNest (pure-text manor sim) always runs full-height and delegates scrolling
+ * to its internal content pane/columns so the top HUD and 7-tab bottom bar
+ * stay pinned without clipping in both portrait and landscape modes. */
+.spa-shell[data-game="catnest"]:not(.spa-shell-landscape) {
+  height: 100%;
+}
+
+.spa-shell[data-game="catnest"] .spa-body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+  padding: 6px 8px 8px;
+}
+
+.spa-shell[data-game="catnest"].spa-shell-landscape .spa-header {
+  margin: 0;
+  padding: 4px 10px;
+}
+
+.spa-shell[data-game="catnest"].spa-shell-landscape .spa-body {
+  padding: 4px 8px 6px;
+}
+
+.spa-shell[data-game="catnest"].spa-shell-landscape .spa-drawer {
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.spa-shell[data-game="catnest"].spa-shell-landscape .spa-drawer-card {
+  max-width: 460px;
+  max-height: 94%;
+  overflow-y: auto;
+  margin-top: auto;
+  margin-bottom: auto;
+}
+
 .spa-header {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -425,6 +491,135 @@
   padding: 9px 0 7px;
   background: var(--spa-bg);
   border-bottom: 2px solid var(--spa-divider);
+}
+
+/* Zero-shift in-header SillyTavern reply notification (overlays .spa-header only) */
+.spa-reply-bar {
+  position: absolute;
+  inset: 4px 0 5px 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 7px 0 10px;
+  border-radius: 8px;
+  background: var(--spa-surface);
+  background: color-mix(in srgb, var(--spa-gold) 15%, var(--spa-surface));
+  border: 1.5px solid var(--spa-key-warn-border, var(--spa-gold));
+  box-shadow: var(--spa-shadow-card);
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+}
+
+.spa-reply-bar[hidden],
+.spa-reply-mini[hidden] {
+  display: none !important;
+}
+
+.spa-reply-bar.is-alerting {
+  animation: spa-reply-shake 0.44s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes spa-reply-shake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-4px); }
+  36% { transform: translateX(4px); }
+  54% { transform: translateX(-2.5px); }
+  72% { transform: translateX(2.5px); }
+  86% { transform: translateX(-1px); }
+}
+
+.spa-reply-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.spa-reply-pulse,
+.spa-reply-mini-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: var(--spa-good);
+}
+
+.spa-reply-pulse {
+  animation: spa-reply-pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes spa-reply-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.82); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spa-reply-bar.is-alerting,
+  .spa-reply-pulse {
+    animation: none;
+  }
+}
+
+.spa-reply-txt {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spa-reply-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.spa-reply-go {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-on-border, var(--spa-accent-border));
+  background: var(--spa-key-on-bg, var(--spa-accent));
+  color: var(--spa-key-on-fg, var(--spa-accent-fg));
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-reply-later {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
+  background: var(--spa-key-bg, var(--spa-surface));
+  color: var(--spa-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-reply-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 99px;
+  border: 1.5px solid var(--spa-key-warn-border, var(--spa-gold));
+  background: var(--spa-key-warn-bg, var(--spa-surface-2));
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  cursor: pointer;
+  touch-action: manipulation;
 }
 
 .spa-header-left,
@@ -860,6 +1055,15 @@
   background: var(--spa-badge-bg, #4c2128);
   border-color: #280e13;
   border-color: var(--spa-badge-border, #280e13);
+}
+
+.spa-game-card[data-game-badge="catnest"] .spa-game-icon {
+  --spa-badge-bg: #2e4a38;
+  --spa-badge-border: #16271c;
+  background: #2e4a38;
+  background: var(--spa-badge-bg, #2e4a38);
+  border-color: #16271c;
+  border-color: var(--spa-badge-border, #16271c);
 }
 
 .spa-game-meta {
@@ -1325,26 +1529,96 @@
   margin: 0;
 }
 
+/* Anchored to the visible shell, outside the game's scrolling playfield. */
+.spa-result {
+  position: absolute;
+  inset: 46px 0 0;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  background: rgba(12, 12, 16, 0.46);
+  overscroll-behavior: contain;
+}
+
+.spa-shell:has(.spa-result) .spa-body { overflow: hidden; }
+
+.spa-result-card {
+  width: 100%;
+  max-width: 252px;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 12px;
+  background: var(--spa-surface);
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius);
+  box-shadow: var(--spa-shadow-shell);
+  text-align: center;
+}
+
+.spa-result-card.is-detailed { max-width: 344px; }
+.spa-result[data-overlay="won"] .spa-result-card { border-color: var(--spa-gold); }
+.spa-result-icon { color: var(--spa-gold); line-height: 1; }
+.spa-result[data-overlay="lost"] .spa-result-icon { color: var(--spa-bad); }
+.spa-result-title { font-size: 17px; font-weight: 700; line-height: 1.3; }
+.spa-result-summary {
+  margin: 5px 0 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--spa-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-result-actions {
+  display: grid;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.spa-result-actions .spa-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 100%;
+  min-height: 35px;
+  font-size: 12px;
+}
+
+.spa-boot-error {
+  position: fixed;
+  inset: 0;
+  z-index: 3005;
+  pointer-events: none;
+}
+
 .spa-toast {
   position: absolute;
   left: 50%;
-  bottom: 16px;
-  z-index: 30;
-  transform: translate(-50%, 10px);
+  bottom: clamp(48px, 14%, 84px);
+  z-index: 50;
+  transform: translate(-50%, 6px);
   opacity: 0;
   pointer-events: none;
-  background: var(--spa-toast-bg);
-  color: var(--spa-toast-fg);
-  padding: 8px 14px;
-  max-width: calc(100% - 24px);
+  background: var(--spa-surface);
+  color: var(--spa-text);
+  padding: 6px 12px;
+  max-width: min(320px, calc(100% - 24px));
   width: max-content;
+  overflow-wrap: anywhere;
   text-align: center;
-  border-radius: 8px;
+  border-radius: var(--spa-radius);
   font-size: 12px;
-  border: 2px solid var(--spa-border);
+  line-height: 1.45;
+  border: 1px solid var(--spa-border-muted);
   box-shadow: var(--spa-shadow-card);
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
+
+.spa-toast[data-kind="warning"] { border-color: var(--spa-warn-border); }
+.spa-toast[data-kind="error"] { border-color: var(--spa-danger-border); }
 
 .spa-toast-show {
   opacity: 1;
@@ -1475,6 +1749,8 @@
   --spa-accent-border: #6b1424;
   --spa-gold: #9a5b00;
   --spa-good: #256f3d;
+  --spa-bar-clean: #2b6cb0;
+  --spa-bar-mood: #c44569;
   --spa-bad: #b22e46;
   --spa-danger: #b22e46;
   --spa-danger-bg: rgba(178, 46, 70, 0.12);
@@ -1515,8 +1791,6 @@
   --spa-seat-1: #15803d;
   --spa-seat-2: #7e22ce;
   --spa-seat-3: #dc2626;
-  --spa-toast-bg: #20231c;
-  --spa-toast-fg: #f4efe4;
   /* Classic day cartridge: flat grey keys on the warm grey tray, unchanged. */
   --spa-dock-bg: var(--spa-surface);
   --spa-key-bg: var(--spa-surface-2);
@@ -1645,8 +1919,6 @@
     --spa-seat-1: #15803d;
     --spa-seat-2: #7e22ce;
     --spa-seat-3: #dc2626;
-    --spa-toast-bg: #20231c;
-    --spa-toast-fg: #f4efe4;
     --spa-radius: 8px;
     --spa-dock-bg: var(--spa-surface);
     --spa-key-bg: var(--spa-surface-2);

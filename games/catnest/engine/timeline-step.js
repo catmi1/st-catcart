@@ -1,0 +1,607 @@
+const query = new URL(import.meta.url).search;
+const {
+  CROPS, FERTILIZERS, ANIMALS, ANIMAL_STAGES, ANIMAL_AGED_OUT, ANIMAL_PERSONALITIES,
+  INSECT_BOX_LEVELS, POND_POOLS, AQUATICS, POND_EVENTS, RECIPES, EXPEDITION_MAPS,
+} = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { resolveExpedition } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
+const {
+  HOUR_MS, nextSeeded, getDayKey, makeUid, addInventory, getAvailableInventory,
+  consumeInventory, refundConsumedLog, getPetJobHours, getMapPermBonuses, generateDailyTrend,
+  generateDailyCommissions,
+} = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
+const { getAnimalCurrentStage, isAnimalAgedOut, getStationedRanchPets, tryFeedAnimalAtTime } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
+const {
+  addXp, syncUnlocksForLevel, finalizeStoveReadyOutcome, tryServeStoveToShowcase,
+  harvestPlotInternal, plantPlotInternal, harvestPondSlotInternal, hatchPetEggInternal,
+  hasWaitingProcessingTasks, promoteWaitingProcessingTasks, collectProcessingJob,
+  pumpProcessingLine, getStationedFarmAssignments, getStationedKitchenAssignments,
+} = await import(new URL(`./domain-ops.js${query}`, import.meta.url).href);
+
+export function completeProduction(state, nextT, effects, briefCtx) {
+  // --- (1) 完成生产 ---
+  const dayKeyAtT = getDayKey(nextT);
+  if (state.restaurant.dailyTrend?.dayKey !== dayKeyAtT) {
+    state.restaurant.dailyTrend = generateDailyTrend(state, nextT);
+    state.commissions = generateDailyCommissions(state, nextT);
+    state.restaurant.salesHistory.todayKey = dayKeyAtT;
+    state.restaurant.salesHistory.todayRevenue = 0;
+    state.restaurant.salesHistory.todayCost = 0;
+    state.restaurant.salesHistory.todayCostCents = 0;
+    state.restaurant.salesHistory.todayProfit = 0;
+    state.restaurant.salesHistory.todaySold = 0;
+  }
+
+  // 孵化咪芽蛋
+  const remainingEggs = [];
+  for (const egg of state.petEggs) {
+    if (egg.hatchAt <= nextT) {
+      const hatched = hatchPetEggInternal(state, egg, null, nextT);
+      briefCtx.completedItems.push(`咪芽「${hatched.name}」破壳孵化`);
+    } else {
+      remainingEggs.push(egg);
+    }
+  }
+  state.petEggs = remainingEggs;
+
+  // 探险归来结算
+  const remainingExps = [];
+  for (const exp of state.expeditions.active) {
+    if (exp.endAt <= nextT) {
+      const expPets = exp.petIds.map((id) => state.pets.find((p) => p.uid === id)).filter(Boolean);
+      const eqObjs = (exp.equipmentUids || []).map((uid) => state.usedEquipment.find((e) => e.uid === uid)).filter(Boolean);
+      const mapState = state.expeditions.maps[exp.mapId];
+      const permBonuses = getMapPermBonuses(state);
+      const res = resolveExpedition({
+        mapId: exp.mapId,
+        pets: expPets,
+        goal: exp.goal,
+        strategy: exp.strategy,
+        supplies: exp.supplies,
+        equipment: eqObjs,
+        mapState,
+        collectedShards: state.expeditions.permanentDiscoveries.shards,
+        ownedBlueprints: state.expeditions.permanentDiscoveries.blueprints,
+        unlockedSeeds: state.expeditions.permanentDiscoveries.crops.map((c) => `seed_${c}`),
+        unlockedFish: state.expeditions.permanentDiscoveries.fish.map((f) => `fry_${f}`),
+        furniture: state.furniture,
+        permBonuses,
+        startMs: exp.startedAt,
+        endMs: exp.endAt,
+        seed: state.seed,
+        runNumber: exp.runNumber,
+        tripNo: exp.tripNo || exp.runNumber,
+      });
+
+      // 写回探险结果
+      mapState.runs += 1;
+      mapState.exploration = res.explorationAfter;
+      for (const n of res.newNodes) {
+        if (!mapState.discoveredNodes.includes(n)) mapState.discoveredNodes.push(n);
+      }
+      for (const evId of res.triggeredEvents) {
+        if (!mapState.discoveredEvents.includes(evId)) mapState.discoveredEvents.push(evId);
+      }
+      if (res.blueprintFound && !state.expeditions.permanentDiscoveries.blueprints.includes(res.blueprintFound)) {
+        state.expeditions.permanentDiscoveries.blueprints.push(res.blueprintFound);
+      }
+      for (const sId of res.shardsGained) {
+        if (!state.expeditions.permanentDiscoveries.shards.includes(sId)) {
+          state.expeditions.permanentDiscoveries.shards.push(sId);
+        }
+      }
+      if (res.hiddenEggFound) {
+        mapState.hiddenEggClaimed = true;
+        state.petEggs.push({
+          uid: makeUid(state, 'egg'),
+          coatId: res.hiddenEggFound,
+          sourceMapId: exp.mapId,
+          obtainedAt: nextT,
+          hatchAt: nextT + 2 * HOUR_MS,
+        });
+      }
+      for (const [itemId, qty] of Object.entries(res.loot)) {
+        addInventory(state, itemId, qty, 'normal');
+        if (itemId.startsWith('seed_')) {
+          const cropId = itemId.slice(5);
+          if (CROPS[cropId]?.rare && !state.expeditions.permanentDiscoveries.crops.includes(cropId)) {
+            state.expeditions.permanentDiscoveries.crops.push(cropId);
+          }
+        }
+        if (itemId.startsWith('fry_')) {
+          const fId = itemId.slice(4);
+          if (AQUATICS[fId]?.rare && !state.expeditions.permanentDiscoveries.fish.includes(fId)) {
+            state.expeditions.permanentDiscoveries.fish.push(fId);
+          }
+        }
+      }
+      for (const [sId, used] of Object.entries(res.consumedSupplies)) {
+        const carried = exp.supplies.filter((x) => x === sId).length;
+        const refund = Math.max(0, carried - used);
+        if (refund > 0) addInventory(state, sId, refund, 'normal');
+      }
+      for (const sId of new Set(exp.supplies)) {
+        if (!res.consumedSupplies[sId]) {
+          const carried = exp.supplies.filter((x) => x === sId).length;
+          if (carried > 0) addInventory(state, sId, carried, 'normal');
+        }
+      }
+      // 扣装备实际触发耐久并按 (itemId, durability) 规范归并、耗尽清除
+      for (const eq of eqObjs) {
+        const usedDur = res.equipmentUsedCounts[eq.uid] || 0;
+        eq.durability = Math.max(0, eq.durability - usedDur);
+        eq.inUse = false;
+      }
+      const mergedUsed = [];
+      const eqGroupMap = new Map();
+      for (const eq of state.usedEquipment) {
+        if (eq.durability <= 0) continue;
+        if (eq.inUse) {
+          mergedUsed.push(eq);
+          continue;
+        }
+        const gKey = `${eq.itemId}|${eq.durability}|${eq.maxDurability}`;
+        const existing = eqGroupMap.get(gKey);
+        if (existing) {
+          existing.count = (existing.count || 1) + (eq.count || 1);
+        } else {
+          const copy = { ...eq, count: eq.count || 1 };
+          eqGroupMap.set(gKey, copy);
+          mergedUsed.push(copy);
+        }
+      }
+      state.usedEquipment = mergedUsed;
+
+      for (const pet of expPets) {
+        const fat = res.petFatigueById[pet.uid] || 10;
+        pet.stamina = Math.max(0, pet.stamina - fat);
+        pet.totalExpeditions = (pet.totalExpeditions || 0) + 1;
+        if (res.sickPetIds.includes(pet.uid)) pet.sick = true;
+        pet.status = pet.stamina < 15 ? 'recovering' : 'idle';
+        pet.task = null;
+      }
+
+      addXp(state, res.xpGained);
+      state.expeditions.recentLogs.unshift({ summary: res.summary, logEntries: res.logEntries });
+      if (state.expeditions.recentLogs.length > 30) state.expeditions.recentLogs.length = 30;
+      syncUnlocksForLevel(state);
+
+      briefCtx.completedItems.push(`探险「${EXPEDITION_MAPS[exp.mapId].name}」归来（探索度 ${res.explorationAfter}%）`);
+    } else {
+      remainingExps.push(exp);
+    }
+  }
+  state.expeditions.active = remainingExps;
+
+  // 学院毕业与打工结算
+  for (const pet of state.pets) {
+    if (pet.status === 'studying' && pet.task && pet.task.finishAt <= nextT) {
+      const { branch, tier } = pet.task;
+      pet.certs[branch] = Math.max(pet.certs[branch] || 0, tier);
+      pet.status = 'idle';
+      pet.task = null;
+      addXp(state, tier * 20);
+      briefCtx.completedItems.push(`${pet.name} 取得学院证书`);
+    } else if (pet.status === 'working' && pet.task && pet.task.finishAt <= nextT) {
+      const { jobId, hours, wage } = pet.task;
+      state.gold += wage;
+      briefCtx.jobWages += wage;
+      const thriftyMul = (pet.talents || []).includes('thrifty_cook') ? 1.10 : 1.0;
+      const jobHoursGain = hours * (1 + effects.jobXpBonus) * thriftyMul;
+      if (!pet.jobHours) pet.jobHours = {};
+      if (pet.jobHours[jobId] === undefined) {
+        const migrated = getPetJobHours(pet, jobId);
+        if (migrated > 0 || pet.jobXp?.[jobId] !== undefined) {
+          pet.jobHours[jobId] = migrated;
+        }
+      }
+      if (pet.jobXp && jobId in pet.jobXp) {
+        delete pet.jobXp[jobId];
+        if (Object.keys(pet.jobXp).length === 0) delete pet.jobXp;
+      }
+      pet.jobHours[jobId] = (pet.jobHours[jobId] || 0) + jobHoursGain;
+      const fatigue = Math.round(hours * 1.4 * Math.max(0.5, 1 - effects.jobFatigueReduce - effects.hungerDrainReduce));
+      pet.stamina = Math.max(0, pet.stamina - fatigue);
+      pet.status = pet.stamina < 15 ? 'recovering' : 'idle';
+      pet.task = null;
+      addXp(state, Math.round(hours * 1.5));
+      briefCtx.completedItems.push(`${pet.name} 打工归来 +${wage} 金`);
+    }
+  }
+
+  // 地块成熟与生虫
+  for (const plot of state.plots) {
+    if (plot.status === 'growing') {
+      if (!plot.hasBug && !plot.antiBug && plot.bugAt > 0 && plot.bugAt <= nextT) {
+        plot.hasBug = true;
+        plot.bugAt = 0;
+      }
+      if (plot.grownMs >= plot.batchHours * HOUR_MS) {
+        plot.status = 'mature';
+        plot.witherAt = nextT + plot.batchHours * HOUR_MS;
+        briefCtx.completedItems.push(`土地 #${plot.id + 1}（${CROPS[plot.cropId]?.name}）已成熟`);
+      }
+    }
+  }
+
+  // 诱虫箱产虫（O(1) 数学除法，禁止无界循环）
+  if (state.insectBox?.unlocked) {
+    const boxDef = INSECT_BOX_LEVELS[(state.insectBox.level || 1) - 1] || INSECT_BOX_LEVELS[0];
+    const cap = boxDef.cap + getMapPermBonuses(state).insectBoxCap;
+    const stepMs = 6 * HOUR_MS;
+    if (nextT >= state.insectBox.lastProducedAt + stepMs) {
+      const cycles = Math.floor((nextT - state.insectBox.lastProducedAt) / stepMs);
+      if (cycles > 0) {
+        state.insectBox.lastProducedAt += cycles * stepMs;
+        if (state.insectBox.count < cap) {
+          state.insectBox.count = Math.min(cap, state.insectBox.count + cycles * boxDef.per6h);
+        }
+      }
+    }
+  }
+
+  // 牧场动物寿命、生病、康复与产出
+  const ranchPetsStep1 = getStationedRanchPets(state);
+  const hasAnimalFriendStep1 = ranchPetsStep1.some((p) => (p.talents || []).includes('animal_friend'));
+  const hasGentleCareStep1 = ranchPetsStep1.some((p) => (p.talents || []).includes('gentle_care'));
+
+  for (const a of state.animals) {
+    if (a.removed) continue;
+    const stage = getAnimalCurrentStage(a, nextT);
+    const agedOut = isAnimalAgedOut(a, nextT);
+    a.stage = stage;
+    a.agedOut = agedOut;
+    const sp = ANIMALS[a.speciesId];
+    const pers = ANIMAL_PERSONALITIES[a.personality] || {};
+
+    // 温柔照护自然康复
+    if (a.sick && hasGentleCareStep1) {
+      if (!a.sickRecoverAt) {
+        a.sickRecoverAt = nextT + Math.round((12 * HOUR_MS) / (1 + effects.healSpeedBonus));
+      } else if (a.sickRecoverAt <= nextT) {
+        a.sick = false;
+        a.sickRecoverAt = 0;
+        a.dirtyCheckAt = 0;
+        briefCtx.completedItems.push(`${a.name} 经温柔照护已康复`);
+      }
+    }
+
+    // 长期脏乱触发确定性周期生病检查
+    if (!a.sick && (a.cleanliness ?? 100) <= 30 && a.dirtyCheckAt > 0 && a.dirtyCheckAt <= nextT) {
+      const sickProb = Math.min(0.6, 0.20 * (pers.sickFactor || 1.0) * (1 - effects.sickChanceRelReduce) * (hasAnimalFriendStep1 ? 0.85 : 1.0));
+      if (nextSeeded(state).chance(sickProb)) {
+        a.sick = true;
+        a.sickSinceMs = nextT;
+        if (hasGentleCareStep1) {
+          a.sickRecoverAt = nextT + Math.round((12 * HOUR_MS) / (1 + effects.healSpeedBonus));
+        }
+        briefCtx.hazards.push(`${a.name} 因环境脏乱生病`);
+      }
+      a.dirtyCheckAt = nextT + 6 * HOUR_MS;
+    }
+
+    if (a.sick) continue;
+    if (stage === 'juvenile') {
+      if (a.nextProduceAt <= nextT) a.nextProduceAt = nextT + sp.cycleHours * HOUR_MS;
+      continue;
+    }
+
+    const cycleMs = sp.cycleHours * HOUR_MS;
+    const maxCacheCycles = Math.max(1, Math.floor(48 / sp.cycleHours));
+    const maxCacheQty = maxCacheCycles * sp.qtyPerCycle;
+    let prodIter = 0;
+    const maxProdIter = maxCacheCycles + 2;
+
+    while (a.nextProduceAt <= nextT && a.fedUntilMs >= a.nextProduceAt && prodIter < maxProdIter) {
+      prodIter += 1;
+      const cachedTotal = (a.pendingProducts.normal || 0) + (a.pendingProducts.fine || 0) + (a.pendingProducts.prime || 0);
+      if (cachedTotal >= maxCacheQty) {
+        const endLimit = Math.min(nextT, a.fedUntilMs);
+        const skipCycles = Math.floor((endLimit - a.nextProduceAt) / cycleMs) + 1;
+        a.nextProduceAt += Math.max(1, skipCycles) * cycleMs;
+        break;
+      }
+      const rng = nextSeeded(state);
+      const stg = ANIMAL_STAGES[stage] || ANIMAL_STAGES.young;
+      // 老年期（75%）与养老期（超寿命上限 agedOut=true，50%）
+      let stageFactor = agedOut ? ANIMAL_AGED_OUT.yieldFactor : (stg.yieldFactor || 1.0);
+      if (stage === 'young' && pers.youngFactor) stageFactor *= pers.youngFactor;
+      const affBonus = (a.personality === 'affectionate' && ranchPetsStep1.length > 0) ? (pers.yieldBonus || 0) : (a.personality === 'affectionate' ? 0 : (pers.yieldBonus || 0));
+      const exactQty = sp.qtyPerCycle * stageFactor * (1 + affBonus);
+
+      a.yieldCarry = (a.yieldCarry || 0) + exactQty;
+      const qty = Math.floor(a.yieldCarry + 1e-9);
+      a.yieldCarry = Math.max(0, Math.round((a.yieldCarry - qty) * 1e6) / 1e6);
+
+      if (qty > 0) {
+        const room = Math.max(0, maxCacheQty - cachedTotal);
+        const added = Math.min(qty, room);
+        if (added > 0) {
+          let fineProb = 0.06 + stg.fineBonus + (a.lastFeedFineBonus || 0);
+          if (a.cleanliness >= 60 && pers.fineWhenCleanBonus) fineProb += pers.fineWhenCleanBonus;
+          if (stage === 'prime' && pers.primeFineBonus) fineProb += pers.primeFineBonus;
+
+          const q = rng.chance(Math.min(0.6, fineProb)) ? 'fine' : 'normal';
+          a.pendingProducts[q] = (a.pendingProducts[q] || 0) + added;
+          a.totalProduced = (a.totalProduced || 0) + added;
+        }
+      }
+      a.nextProduceAt += cycleMs;
+    }
+  }
+
+  // 鱼塘水质恶化与成熟
+  for (const [poolId, pool] of Object.entries(state.ponds)) {
+    if (!pool.unlocked) continue;
+    for (const slot of pool.slots) {
+      if (slot.status === 'growing') {
+        if (!slot.dirtySinceMs && slot.grownMs >= slot.batchHours * HOUR_MS) {
+          slot.status = 'mature';
+          slot.spoilAt = nextT + slot.batchHours * HOUR_MS;
+          if (!slot.eventTriggered) {
+            const rng = nextSeeded(state);
+            if (rng.chance(0.45 + (effects.expWaterFindBonus || 0))) {
+              slot.eventTriggered = rng.pick(POND_EVENTS).id;
+            }
+          }
+          briefCtx.completedItems.push(`${POND_POOLS[poolId].name} #${slot.id + 1}（${AQUATICS[slot.fishId]?.name}）已成熟`);
+        } else if (!slot.dirtySinceMs && slot.nextDirtyAt > 0 && slot.nextDirtyAt <= nextT) {
+          slot.waterQuality = 25;
+          slot.dirtySinceMs = nextT;
+        } else if (slot.dirtySinceMs && !slot.dirtyYieldPenalty && nextT - slot.dirtySinceMs >= 24 * HOUR_MS) {
+          slot.dirtyYieldPenalty = true;
+        }
+      }
+    }
+  }
+
+  // 加工任务完成
+  for (const [lineKey, line] of Object.entries(state.processing)) {
+    for (const t of line.tasks) {
+      if (t.status === 'running' && t.finishAt <= nextT) {
+        t.status = 'done';
+        briefCtx.completedItems.push(`加工「${t.name}×${t.qty}」已完成`);
+      }
+    }
+    pumpProcessingLine(state, lineKey, nextT);
+  }
+
+  // 灶台出锅（出锅时刻一次性锁定品质与份数）
+  for (const stove of state.restaurant.stoves) {
+    if (stove.status === 'cooking' && stove.readyAt <= nextT) {
+      const rec = RECIPES[stove.recipeId];
+      finalizeStoveReadyOutcome(state, stove, nextT);
+      briefCtx.completedItems.push(`灶台 ${stove.id + 1}「${rec?.name}」出锅待端`);
+    }
+  }
+  return ranchPetsStep1;
+}
+
+export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchPetsStep1) {
+  // --- (2) 自动收取与端菜 (驻场咪芽，按确定性固定槽位分配，完全独立于刷新粒度) ---
+  const activeStationPets = state.pets.filter((p) => p.status === 'station' && !p.sick && p.stamina > 5);
+  const farmAutoReplantList = [];
+  const pondAutoRestockList = [];
+
+  // 2a. 农田固定地块分配
+  for (const { pet, plots: assignedPlots } of getStationedFarmAssignments(state, activeStationPets)) {
+    const fCert = pet.certs?.farming || 0;
+    const hasLeafSense = (pet.talents || []).includes('leaf_bug_sense');
+    for (const plot of assignedPlots) {
+      if (plot.status === 'growing') {
+        if (fCert >= 1 && plot.waterLevel <= 0) {
+          plot.waterLevel = 1;
+          const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
+          plot.nextWaterDryAt = nextT + Math.max(4, Math.min(24, plot.batchHours * 0.5) / (fert?.waterNeedFactor || 1)) * HOUR_MS;
+        }
+        if (fCert >= 2 && !plot.fertilizerId && getAvailableInventory(state, 'basic_compost') >= 1) {
+          const savedTool = effects.toolSaveChance > 0 && nextSeeded(state).chance(effects.toolSaveChance);
+          if (savedTool || consumeInventory(state, 'basic_compost', 1, 'normal', false).ok) {
+            plot.fertilizerId = 'basic_compost';
+          }
+        }
+        if (fCert >= 2 && plot.hasBug) {
+          plot.hasBug = false;
+          plot.bugAt = 0;
+          addInventory(state, 'live_bug', hasLeafSense ? 2 : 1, 'normal');
+        }
+      } else if (plot.status === 'mature' && fCert >= 4) {
+        const res = harvestPlotInternal(state, plot, nextT, pet);
+        if (res) {
+          briefCtx.completedItems.push(`${pet.name} 自动收获 ${res.cropName}×${res.qty}`);
+          if (res.prevAutoRepeat) {
+            farmAutoReplantList.push({ plot, cropId: res.cropId, batchHours: res.prevBatchHours, pet });
+          }
+        }
+      }
+    }
+  }
+
+  // 2b. 牧场与鱼塘（按岗位汇总最高牧渔证书等级，完全独立于咪芽排列顺序）
+  const ranchHelpers = activeStationPets
+    .filter((p) => p.stationRole?.area === 'ranch' || (p.stationRole?.area === 'pond' && (p.certs?.husbandry || 0) >= 4))
+    .sort((a, b) => (b.certs?.husbandry || 0) - (a.certs?.husbandry || 0));
+  const maxRanchHCert = ranchHelpers.length > 0 ? (ranchHelpers[0].certs?.husbandry || 0) : 0;
+
+  if (maxRanchHCert > 0) {
+    for (const a of state.animals) {
+      if (a.removed) continue;
+      if (maxRanchHCert >= 1 && a.fedUntilMs <= nextT + 6 * HOUR_MS) {
+        // 牧渔初级证：复用规则引擎主动从仓库/诱虫箱喂食（严格遵守禁止替代）
+        tryFeedAnimalAtTime(state, a, nextT, briefCtx, {
+          ranchPets: ranchHelpers,
+          inventoryOnly: true,
+          stopAtHoursAhead: 6,
+        });
+      }
+      if (maxRanchHCert >= 2 && a.cleanliness <= 70 + 1e-9) {
+        a.cleanliness = 100;
+        a.dirtyCheckAt = 0;
+      }
+      if (maxRanchHCert >= 3) {
+        const sp = ANIMALS[a.speciesId];
+        for (const q of ['normal', 'fine', 'prime']) {
+          const cnt = a.pendingProducts[q] || 0;
+          if (cnt > 0) {
+            addInventory(state, sp.productId, cnt, q);
+            a.pendingProducts[q] = 0;
+          }
+        }
+      }
+    }
+  }
+
+  const pondHelpers = activeStationPets
+    .filter((p) => p.stationRole?.area === 'pond' || (p.stationRole?.area === 'ranch' && (p.certs?.husbandry || 0) >= 4))
+    .sort((a, b) => (b.certs?.husbandry || 0) - (a.certs?.husbandry || 0));
+  const maxPondHCert = pondHelpers.length > 0 ? (pondHelpers[0].certs?.husbandry || 0) : 0;
+  const bestPondHarvester = pondHelpers.find((p) => (p.talents || []).includes('water_listener')) || pondHelpers[0] || null;
+  const pondCleanerPet = pondHelpers.find((p) => (p.certs?.husbandry || 0) >= 2 && p.stamina >= 8) || pondHelpers[0] || null;
+
+  if (maxPondHCert > 0) {
+    for (const [poolId, pool] of Object.entries(state.ponds)) {
+      if (!pool.unlocked) continue;
+      for (const slot of pool.slots) {
+        if (maxPondHCert >= 2 && slot.dirtySinceMs && pondCleanerPet) {
+          const hasPurifier = getAvailableInventory(state, 'water_purifier') >= 1;
+          let usedPurifier = false;
+          if (hasPurifier) {
+            const savedTool = effects.toolSaveChance > 0 && nextSeeded(state).chance(effects.toolSaveChance);
+            usedPurifier = savedTool || consumeInventory(state, 'water_purifier', 1, 'normal', false).ok;
+          }
+          if (usedPurifier || pondCleanerPet.stamina >= 8) {
+            if (!usedPurifier) pondCleanerPet.stamina = Math.max(0, pondCleanerPet.stamina - 4);
+            if (nextT - slot.dirtySinceMs >= 24 * HOUR_MS) slot.dirtyYieldPenalty = true;
+            slot.waterQuality = 100;
+            slot.dirtySinceMs = null;
+            const baseDirtyMs = Math.max(6, slot.batchHours * 0.6) * HOUR_MS;
+            slot.nextDirtyAt = nextT + (usedPurifier ? Math.max(24 * HOUR_MS, baseDirtyMs * 2) : baseDirtyMs);
+          }
+        }
+        if (maxPondHCert >= 3 && slot.status === 'mature') {
+          const res = harvestPondSlotInternal(state, poolId, slot, nextT, 'keep', bestPondHarvester);
+          if (res && res.prevAuto && maxPondHCert >= 4) {
+            pondAutoRestockList.push({ poolId, slot, fishId: res.fishId, baitId: res.prevBaitId });
+          }
+        }
+      }
+    }
+  }
+
+  // 2c. 加工自动收取与依赖拉起
+  for (const pet of activeStationPets) {
+    if (pet.stationRole?.area !== 'processing') continue;
+    const cCert = pet.certs?.cooking || 0;
+    if (cCert >= 2) {
+      for (const [lineKey, line] of Object.entries(state.processing)) {
+        const doneTasks = line.tasks.filter((t) => t.status === 'done');
+        for (const t of doneTasks) {
+          collectProcessingJob(state, lineKey, t, nextT);
+        }
+      }
+    }
+  }
+  if (hasWaitingProcessingTasks(state)) {
+    promoteWaitingProcessingTasks(state, nextT);
+  }
+
+  // 2d. 厨房固定灶台分配（高级 1 口，大师 2 口）
+  const kitchenAssignments = getStationedKitchenAssignments(state, activeStationPets);
+  for (let pass = 0; pass < state.restaurant.stoves.length; pass++) {
+    let servedAny = false;
+    for (const { pet, stoves: assignedStoves } of kitchenAssignments) {
+      for (const stove of assignedStoves) {
+        if (stove.status === 'ready') {
+          const sr = tryServeStoveToShowcase(state, stove, nextT);
+          if (sr.ok) {
+            briefCtx.completedItems.push(`${pet.name} 自动端出「${sr.recipeName}」`);
+            servedAny = true;
+          }
+        }
+      }
+    }
+    if (!servedAny) break;
+  }
+
+  // --- (3) 自动补充 ---
+  for (const a of state.animals) {
+    if (a.removed) continue;
+    if (a.fedUntilMs <= nextT) {
+      tryFeedAnimalAtTime(state, a, nextT, briefCtx, { ranchPets: ranchPetsStep1 });
+      if (a.fedUntilMs <= nextT && !a.hungrySinceMs) {
+        a.hungrySinceMs = a.fedUntilMs;
+        a.produceRemainingMs = Math.max(1, a.nextProduceAt - nextT);
+      }
+    }
+  }
+
+  // --- (4) 恢复生产 ---
+  for (const item of farmAutoReplantList) {
+    const crop = CROPS[item.cropId];
+    const keepMin = crop?.rare ? 1 : 0;
+    if (getAvailableInventory(state, `seed_${item.cropId}`) > keepMin) {
+      const useAntiBug = Boolean(item.pet?.talents?.includes('leaf_bug_sense'));
+      plantPlotInternal(state, item.plot, item.cropId, item.batchHours, null, useAntiBug, true, nextT, item.pet);
+    }
+  }
+  for (const item of pondAutoRestockList) {
+    const aq = AQUATICS[item.fishId];
+    if (!aq) continue;
+    const keepMin = aq.rare ? 1 : 0;
+    const fryId = `fry_${item.fishId}`;
+    const baitNeed = Math.max(1, Math.round(aq.hours / 6));
+    if (getAvailableInventory(state, fryId) > keepMin && getAvailableInventory(state, item.baitId) >= baitNeed) {
+      const fryRes = consumeInventory(state, fryId, 1, 'normal', false);
+      const baitRes = fryRes.ok ? consumeInventory(state, item.baitId, baitNeed, 'normal', false) : { ok: false };
+      if (fryRes.ok && baitRes.ok) {
+        item.slot.status = 'growing';
+        item.slot.fishId = aq.id;
+        item.slot.baitId = item.baitId;
+        item.slot.batchHours = aq.hours;
+        item.slot.startedAt = nextT;
+        item.slot.grownMs = 0;
+        item.slot.readyAt = nextT + aq.hours * HOUR_MS;
+        item.slot.spoilAt = 0;
+        item.slot.waterQuality = 100;
+        item.slot.dirtySinceMs = null;
+        item.slot.dirtyYieldPenalty = false;
+        item.slot.nextDirtyAt = nextT + Math.max(6, aq.hours * 0.6) * HOUR_MS;
+        item.slot.eventTriggered = null;
+        item.slot.autoRepeat = true;
+      } else {
+        if (fryRes.ok) refundConsumedLog(state, [{ id: fryId, consumed: fryRes.consumed }]);
+        if (baitRes.ok) refundConsumedLog(state, [{ id: item.baitId, consumed: baitRes.consumed }]);
+      }
+    }
+  }
+
+  // --- (5) 判定逾期损失（严格晚于保护动作） ---
+  for (const plot of state.plots) {
+    if (plot.status === 'mature' && plot.witherAt <= nextT) {
+      plot.status = 'withered';
+      briefCtx.hazards.push(`土地 #${plot.id + 1} 成熟超时枯萎`);
+    }
+  }
+  for (const a of state.animals) {
+    if (!a.removed && a.hungrySinceMs && a.hungrySinceMs + 24 * HOUR_MS <= nextT) {
+      a.removed = true;
+      briefCtx.hazards.push(`${a.name}（${ANIMALS[a.speciesId]?.name}）断粮超 24 小时已离场`);
+    }
+  }
+  state.animals = state.animals.filter((a) => !a.removed);
+
+  for (const [poolId, pool] of Object.entries(state.ponds)) {
+    if (!pool.unlocked) continue;
+    for (const slot of pool.slots) {
+      if ((slot.status === 'mature' && slot.spoilAt <= nextT) || (slot.status === 'growing' && slot.dirtySinceMs && slot.dirtySinceMs + 48 * HOUR_MS <= nextT)) {
+        slot.status = 'spoiled';
+        briefCtx.hazards.push(`${POND_POOLS[poolId].name} #${slot.id + 1} 逾期报废`);
+      }
+    }
+  }
+  for (const stove of state.restaurant.stoves) {
+    if (stove.status === 'ready' && stove.burnAt <= nextT) {
+      stove.status = 'burned';
+      briefCtx.hazards.push(`灶台 ${stove.id + 1} 出锅超时糊锅`);
+    }
+  }
+}

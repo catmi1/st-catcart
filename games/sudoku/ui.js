@@ -9,6 +9,7 @@
  */
 
 const query = new URL(import.meta.url).search;
+const { renderResult } = await import(new URL(`../../shell/result.js${query}`, import.meta.url).href);
 const { iconSvg } = await import(
   new URL(`../../shell/icons.js${query}`, import.meta.url).href
 );
@@ -220,23 +221,22 @@ export function renderBanner(state) {
   if (state.status !== 'won') return '';
   const preset = DIFFICULTIES[state.difficulty] || DIFFICULTIES.easy;
   const best = state.bestTimes?.[state.difficulty];
-  return `
-    <div class="spa-sd-banner" data-role="banner" role="status" aria-live="polite">
-      <div class="spa-sd-banner-main">${iconSvg('trophy', { size: 17, strokeWidth: 2 })}<strong>${preset.name}难度完成！</strong></div>
-      <div class="spa-sd-banner-sub">用时 ${formatElapsed(state.elapsedMs)} · 提示 ${state.hints} 次${Number.isInteger(best) ? ` · 最佳 ${formatBest(best)}` : ''}</div>
-      <button type="button" class="spa-btn spa-btn-primary spa-btn-sm spa-sd-banner-btn" data-act="overlay-new">${iconSvg('newGame', { size: 14, strokeWidth: 2 })}<span>再来一局</span></button>
-    </div>
-  `;
+  return renderResult({
+    outcome: 'won',
+    title: `${preset.name}难度完成！`,
+    summary: `用时 ${formatElapsed(state.elapsedMs)} · 提示 ${state.hints} 次 · 最佳 ${formatBest(best)}`,
+    actions: [['overlay-new', '再来一局', 'newGame'], ['view-board', '查看终盘']],
+  });
 }
 
 export function renderMarkup(state, options = {}) {
   const { resetArmed = false, difficultyArmed = null } = options;
+  const result = options.resultHidden ? '' : renderBanner(state);
   return `
-    <div class="spa-sd" data-note-mode="${state.noteMode ? 'on' : 'off'}" data-status="${state.status}">
+    <div class="spa-sd"${result ? ' inert' : ''} data-note-mode="${state.noteMode ? 'on' : 'off'}" data-status="${state.status}">
       <div class="spa-sd-top">
         ${renderDifficultyPills(state, { difficultyArmed })}
         ${renderHud(state)}
-        ${renderBanner(state)}
       </div>
       <div class="spa-sd-stage">
         ${renderBoard(state)}
@@ -247,6 +247,7 @@ export function renderMarkup(state, options = {}) {
       </div>
       <div class="spa-sd-tip">点格选中高亮十字与九宫 · 同数亮金提示 · N 笔记 · Z 撤回 · 方向键移动</div>
     </div>
+    ${result}
   `;
 }
 

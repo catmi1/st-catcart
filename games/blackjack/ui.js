@@ -7,6 +7,7 @@
  */
 
 const query = new URL(import.meta.url).search;
+const { renderResult } = await import(new URL(`../../shell/result.js${query}`, import.meta.url).href);
 const { iconSvg } = await import(
   new URL(`../../shell/icons.js${query}`, import.meta.url).href
 );
@@ -204,14 +205,15 @@ function renderTutorialCommentary(state) {
     tip = '教学提示：轮到你操作！注意看牌面点数和下方参谋高亮的「荐」字按键，按提示点最稳。';
   } else if (state.phase === 'dealer_turn') {
     tip = '教学提示：你的牌已定，现在看庄家亮暗牌补牌——庄家只要不到 17 点就必须抽牌，很容易自己抽爆！';
-  } else if (state.phase === 'round_over') {
-    tip = '教学提示：胜负已分！看清每手盈亏后，点「续押下一局」就能直接按上局注码再玩一手。';
   }
+  if (!tip) return '';
   return `<div class="spa-bj-tutorial-note" data-role="tutorial-commentary">${escapeHtml(tip)}</div>`;
 }
 
 function renderAdvisorStrip(state) {
   if (!state.advisorEnabled) return '';
+  // Suppress redundant "click next round to play next round" filler when a hand is settled with enough chips
+  if (state.phase === 'round_over' && state.bankroll >= MIN_BET) return '';
   const advice = getBeginnerAdvice(state);
   if (!advice) return '';
 
@@ -325,17 +327,13 @@ function recTag(advice, actionName, advisorEnabled) {
   return '<span class="spa-bj-rec-tag">荐</span>';
 }
 
-function renderActionDock(state) {
+function renderActionDock(state, ui) {
   const legal = new Set(getLegalActions(state));
   const advice = state.advisorEnabled ? getBeginnerAdvice(state) : null;
 
   if (state.phase === 'betting') {
     if (state.bankroll < MIN_BET && state.bet === 0) {
-      return `
-        <div class="spa-bj-action-dock spa-dock" data-role="action-dock">
-          <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="claim_relief">免费领救济金 1,000</button>
-        </div>
-      `;
+      return renderRoundResult(state, { ...ui, resultOpen: true });
     }
 
     const chipBtns = CHIP_VALUES.map((val) => {
@@ -385,17 +383,15 @@ function renderActionDock(state) {
 
     return `
       <div class="spa-bj-action-dock spa-dock" data-role="action-dock">
-        <div class="spa-bj-play-grid">
+        <div class="spa-bj-play-primary">
           <button type="button" class="spa-bj-key spa-bj-key-lg ${isRec('hit') ? 'is-on' : ''}" data-act="hit" ${canHit ? '' : 'disabled'}>要牌${recTag(advice, 'hit', state.advisorEnabled)}</button>
           <button type="button" class="spa-bj-key spa-bj-key-lg ${isRec('stand') ? 'is-on' : ''}" data-act="stand" ${canStand ? '' : 'disabled'}>停牌${recTag(advice, 'stand', state.advisorEnabled)}</button>
-          <button type="button" class="spa-bj-key spa-bj-key-lg ${isRec('double') ? 'is-on' : ''}" data-act="double" ${canDouble ? '' : 'disabled'}>双倍 ×2${recTag(advice, 'double', state.advisorEnabled)}</button>
-          <button type="button" class="spa-bj-key spa-bj-key-lg ${isRec('split') ? 'is-on' : ''}" data-act="split" ${canSplit ? '' : 'disabled'}>分牌${recTag(advice, 'split', state.advisorEnabled)}</button>
         </div>
-        ${canSurrender ? `
-          <div class="spa-bj-aux-row">
-            <button type="button" class="spa-bj-key spa-bj-key-sm" data-act="surrender" title="前两张未分牌时投降，退回一半下注">投降 (退一半)</button>
-          </div>
-        ` : ''}
+        <div class="spa-bj-play-secondary">
+          <button type="button" class="spa-bj-key spa-bj-key-md ${isRec('double') ? 'is-on' : ''}" data-act="double" ${canDouble ? '' : 'disabled'}>双倍 ×2${recTag(advice, 'double', state.advisorEnabled)}</button>
+          <button type="button" class="spa-bj-key spa-bj-key-md ${isRec('split') ? 'is-on' : ''}" data-act="split" ${canSplit ? '' : 'disabled'}>分牌${recTag(advice, 'split', state.advisorEnabled)}</button>
+          <button type="button" class="spa-bj-key spa-bj-key-md" data-act="surrender" ${canSurrender ? '' : 'disabled'} title="前两张未分牌时投降，退回一半下注">投降·退半</button>
+        </div>
       </div>
     `;
   }
@@ -408,42 +404,165 @@ function renderActionDock(state) {
     `;
   }
 
-  // round_over
+  if (state.phase === 'round_over' && !ui.resultOpen) {
+    return renderRoundOverDock(state);
+  }
+
+  return renderRoundResult(state, ui);
+}
+
+function getRevealSummary(state) {
   const totalNet = state.hands.reduce((sum, h) => sum + h.net, 0) + state.insuranceNet;
-  const resultParts = state.hands.map((h, i) => {
-    const prefix = state.hands.length > 1 ? `第${i + 1}手 ` : '';
-    return `${prefix}${outcomeBadgeText(h)}`;
-  });
-  if (state.insuranceBet > 0) {
-    resultParts.push(state.insuranceNet > 0 ? `保险 +${state.insuranceNet}` : `保险 ${state.insuranceNet}`);
-  }
-  const summaryTone = totalNet > 0 ? 'is-win' : totalNet < 0 ? 'is-lose' : 'is-push';
+  const dealerEval = evaluateHand(state.dealerHand);
+  const playerHasBj = state.hands.some((h) => h.outcome === 'blackjack' || (!h.isSplit && evaluateHand(h.cards).isBlackjack));
+  const dealerCardsText = (state.dealerHand || []).map((c) => formatCardLabel(c)).join(' + ');
 
-  if (state.bankroll < MIN_BET) {
-    return `
-      <div class="spa-bj-action-dock spa-dock" data-role="action-dock">
-        <div class="spa-bj-settle-banner ${summaryTone}">${escapeHtml(resultParts.join(' · '))}</div>
-        <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="claim_relief">免费领救济金 1,000</button>
-      </div>
-    `;
+  if (dealerEval.isBlackjack && playerHasBj) {
+    return { tone: 'warn', text: `双方起手黑杰克（庄家 ${dealerCardsText}）· 平局退回` };
   }
+  if (dealerEval.isBlackjack) {
+    return { tone: 'bad', text: `庄家起手黑杰克（${dealerCardsText}）· 直接结算` };
+  }
+  if (playerHasBj) {
+    return { tone: 'gold', text: `天生黑杰克 21 点！3:2 结算 +${totalNet}` };
+  }
+  if (state.hands.length === 1 && state.hands[0].outcome === 'surrender') {
+    return { tone: 'warn', text: `已投降 · 退回一半下注 +${state.hands[0].payout}` };
+  }
+  if (state.hands.length === 1 && state.hands[0].outcome === 'bust') {
+    const pEval = evaluateHand(state.hands[0].cards);
+    return { tone: 'bad', text: `爆牌 ${pEval.total} 点 · 本局结束 (${totalNet})` };
+  }
+  if (totalNet > 0) {
+    return { tone: 'good', text: `庄家 ${dealerEval.label} · 本局赢 +${totalNet}` };
+  }
+  if (totalNet < 0) {
+    return { tone: 'bad', text: `庄家 ${dealerEval.label} · 本局负 ${totalNet}` };
+  }
+  return { tone: 'warn', text: `庄家 ${dealerEval.label} · 本局平局退回` };
+}
 
+function renderRoundOverDock(state) {
+  const info = getRevealSummary(state);
+  const relief = state.bankroll < MIN_BET;
+  const nextBet = Math.min(state.lastBet || 50, state.bankroll);
   return `
-    <div class="spa-bj-action-dock spa-dock" data-role="action-dock">
-      <div class="spa-bj-settle-banner ${summaryTone}" data-role="round-summary">${escapeHtml(resultParts.join(' · '))}</div>
-      <div class="spa-bj-main-row">
-        <button type="button" class="spa-bj-key spa-bj-key-lg" data-act="next_round_change">改注</button>
-        <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="next_round_rebet">续押下一局 (${Math.min(state.lastBet || 50, state.bankroll)})</button>
-      </div>
+    <div class="spa-bj-action-dock spa-dock spa-bj-reveal-dock" data-role="action-dock">
+      <div class="spa-bj-reveal-banner is-${info.tone}" data-role="round-summary">${escapeHtml(info.text)}</div>
+      ${relief ? `
+        <div class="spa-bj-main-row">
+          <button type="button" class="spa-bj-key spa-bj-key-lg" data-act="show-result">查看结算</button>
+          <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="claim_relief">领救济金 1,000</button>
+        </div>
+      ` : `
+        <div class="spa-bj-roundover-grid">
+          <button type="button" class="spa-bj-key spa-bj-key-lg" data-act="next_round_change">改注</button>
+          <button type="button" class="spa-bj-key spa-bj-key-lg" data-act="show-result">查看结算</button>
+          <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="next_round_rebet">下一局 (${nextBet})</button>
+        </div>
+      `}
     </div>
   `;
 }
 
-function renderTutorialContent(state) {
+function renderSettleDetails(state) {
+  if (!state.dealerHand?.length && !state.hands?.length) return '';
+  const dealerEval = evaluateHand(state.dealerHand);
+  const dealerCardsHtml = (state.dealerHand || [])
+    .map((c) => renderPlayingCard(c, { mini: true }))
+    .join('');
+
+  const handRowsHtml = (state.hands || [])
+    .map((hand, idx) => {
+      const pEval = evaluateHand(hand.cards);
+      const who = state.hands.length > 1 ? `第${idx + 1}手` : '你';
+      const cardsHtml = hand.cards.map((c) => renderPlayingCard(c, { mini: true })).join('');
+      const netText = hand.net > 0 ? `+${hand.net}` : hand.net < 0 ? String(hand.net) : '平局';
+      const netCls = hand.net > 0 ? 'is-pos' : hand.net < 0 ? 'is-neg' : 'is-zero';
+      return `
+        <div class="spa-bj-settle-row">
+          <span class="spa-bj-settle-who"><span class="spa-bj-dot spa-bj-dot-player" aria-hidden="true"></span>${escapeHtml(who)}</span>
+          <span class="spa-bj-settle-cards">${cardsHtml}</span>
+          <span class="spa-bj-settle-pts">${escapeHtml(pEval.label)}</span>
+          <strong class="spa-bj-settle-net ${netCls}">${escapeHtml(netText)}</strong>
+        </div>
+      `;
+    })
+    .join('');
+
+  return `
+    <div class="spa-bj-settle-list" data-role="settle-cards">
+      ${state.dealerHand?.length ? `
+        <div class="spa-bj-settle-row">
+          <span class="spa-bj-settle-who"><span class="spa-bj-dot spa-bj-dot-dealer" aria-hidden="true"></span>庄家</span>
+          <span class="spa-bj-settle-cards">${dealerCardsHtml}</span>
+          <span class="spa-bj-settle-pts">${escapeHtml(dealerEval.label)}</span>
+          <span class="spa-bj-settle-net is-muted">亮牌</span>
+        </div>
+      ` : ''}
+      ${handRowsHtml}
+    </div>
+  `;
+}
+
+function renderRoundResult(state, ui) {
+  const totalNet = state.hands.reduce((sum, h) => sum + h.net, 0) + state.insuranceNet;
+  const dealerEval = evaluateHand(state.dealerHand);
+  const playerHasBj = state.hands.some((h) => h.outcome === 'blackjack' || (!h.isSplit && evaluateHand(h.cards).isBlackjack));
+  const dealerNaturalBj = dealerEval.isBlackjack && !playerHasBj;
+  const dealerCardsText = (state.dealerHand || []).map((c) => formatCardLabel(c)).join(' + ');
+
+  const resultParts = [];
+  if (dealerNaturalBj) {
+    resultParts.push(`庄家天牌 ${dealerCardsText}（直接结算，无法要牌）`);
+  } else if (dealerEval.isBlackjack && playerHasBj) {
+    resultParts.push(`双方起手黑杰克（庄家 ${dealerCardsText}）`);
+  } else if (playerHasBj) {
+    resultParts.push('你起手黑杰克 21 点（直接 3:2 结算）');
+  }
+
+  for (let i = 0; i < state.hands.length; i += 1) {
+    const h = state.hands[i];
+    const prefix = state.hands.length > 1 ? `第${i + 1}手 ` : '';
+    resultParts.push(`${prefix}${outcomeBadgeText(h)}`);
+  }
+  if (state.insuranceBet > 0) {
+    resultParts.push(state.insuranceNet > 0 ? `保险 +${state.insuranceNet}` : `保险 ${state.insuranceNet}`);
+  }
+  const relief = state.bankroll < MIN_BET;
+  let title;
+  if (relief) {
+    title = state.bankroll ? '筹码不足' : '筹码已归零';
+  } else if (dealerNaturalBj) {
+    title = state.insuranceBet > 0
+      ? (totalNet === 0 ? '庄家黑杰克 · 保险保本' : `庄家黑杰克 (${totalNet})`)
+      : `庄家起手黑杰克 (${totalNet})`;
+  } else {
+    title = totalNet > 0 ? `本局赢了 +${totalNet}` : totalNet < 0 ? `本局输了 ${totalNet}` : '本局平局';
+  }
+  const actions = relief
+    ? [['claim_relief', '免费领救济金 1,000']]
+    : [['next_round_rebet', `续押下一局 (${Math.min(state.lastBet || 50, state.bankroll)})`], ['next_round_change', '改注']];
+  if (state.phase === 'round_over') actions.push(['view-board', '查看牌桌']);
+  resultParts.push(`剩余筹码 ${state.bankroll}`);
+  return renderResult({
+    collapsed: false,
+    role: 'action-dock',
+    outcome: relief || totalNet < 0 ? 'lost' : totalNet > 0 ? 'won' : 'push',
+    icon: relief || totalNet < 0 ? 'replay' : totalNet > 0 ? 'trophy' : 'gamepad',
+    title,
+    summary: escapeHtml(resultParts.filter(Boolean).join(' · ')),
+    details: renderSettleDetails(state),
+    actions,
+  });
+}
+
+function renderTutorialContent(state, ui = {}) {
   // Visual card examples: A♠ + K♥, A♦ + 6♣, 10♠ + 7♥ + 8♦
   const bjPair = [0, 25];
   const softPair = [39, 31];
   const bustCards = [9, 19, 46];
+  const switchArmed = Boolean(ui.tutorialSwitchArmed);
 
   return `
     <div class="spa-bj-guide-intro">目标很纯粹：凑出手牌点数尽量接近 <strong>21 点</strong> 并超过庄家，但<strong>超过 21 点会直接爆牌输掉</strong>。</div>
@@ -504,7 +623,7 @@ function renderTutorialContent(state) {
 
     ${state.mode !== 'tutorial' ? `
       <div class="spa-bj-guide-cta">
-        <button type="button" class="spa-bj-key spa-bj-key-lg is-soft" data-act="start-tutorial-mode">一键切入「教学局」（实时参谋+解说）</button>
+        <button type="button" class="spa-bj-key spa-bj-key-lg ${switchArmed ? 'is-warn' : 'is-soft'}" data-act="start-tutorial-mode">${switchArmed ? '再点确认：放弃本手切入「教学局」' : '一键切入「教学局」（实时参谋+解说）'}</button>
       </div>
     ` : '<div class="spa-bj-guide-note">你当前就在「教学局」，实时参谋与大白话解说已全程开启！</div>'}
   `;
@@ -601,7 +720,7 @@ function renderGuideModal(state, ui) {
           <button type="button" role="tab" class="spa-bj-guide-tab ${tab === 'cheatsheet' ? 'spa-bj-guide-tab-on' : ''}" data-act="open-guide" data-tab="cheatsheet" aria-selected="${tab === 'cheatsheet' ? 'true' : 'false'}">口诀与操作</button>
         </div>
         <div class="spa-bj-modal-body" data-guide-tab="${tab}">
-          ${tab === 'cheatsheet' ? renderCheatsheetContent() : renderTutorialContent(state)}
+          ${tab === 'cheatsheet' ? renderCheatsheetContent() : renderTutorialContent(state, ui)}
         </div>
         <div class="spa-bj-modal-foot">
           <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="close-guide">知道了 · 开始玩</button>
@@ -614,6 +733,11 @@ function renderGuideModal(state, ui) {
 function renderModeModal(state, ui) {
   if (!ui.modeModalOpen) return '';
   const modes = [BLACKJACK_MODES.classic, BLACKJACK_MODES.single, BLACKJACK_MODES.tutorial];
+  const midHand =
+    state.phase === 'insurance' ||
+    state.phase === 'player_turn' ||
+    state.phase === 'dealer_turn';
+  const armedMode = ui.modeArmed || null;
 
   return `
     <div class="spa-bj-modal-overlay" data-role="mode-modal" role="dialog" aria-modal="true" aria-label="选择21点玩法模式" tabindex="-1">
@@ -623,18 +747,21 @@ function renderModeModal(state, ui) {
           <button type="button" class="spa-icon-btn" data-act="close-mode-modal" aria-label="关闭模式选择">${iconSvg('close', { size: 16, strokeWidth: 2 })}</button>
         </div>
         <div class="spa-bj-modal-body">
+          ${midHand ? '<div class="spa-bj-mode-notice">当前手牌进行中：点击其他模式后再点一次确认，即可直接放弃本手并切换。</div>' : ''}
           <div class="spa-bj-mode-list">
             ${modes
               .map((m) => {
                 const active = state.mode === m.id;
+                const armed = !active && armedMode === m.id;
                 return `
-                  <button type="button" class="spa-bj-mode-card ${active ? 'is-active' : ''}" data-act="select-mode" data-mode="${m.id}">
+                  <button type="button" class="spa-bj-mode-card ${active ? 'is-active' : ''}${armed ? ' is-armed' : ''}" data-act="select-mode" data-mode="${m.id}">
                     <div class="spa-bj-mode-card-top">
                       <strong>${escapeHtml(m.name)}</strong>
                       <span class="spa-bj-mode-decks">${m.decks}副牌 (${m.decks * 52}张)</span>
                       ${active ? '<span class="spa-bj-mode-check">✓</span>' : ''}
+                      ${armed ? '<span class="spa-bj-mode-confirm">再点确认</span>' : ''}
                     </div>
-                    <div class="spa-bj-mode-desc">${escapeHtml(m.description)}</div>
+                    <div class="spa-bj-mode-desc">${armed ? '再点一次确认：放弃当前手牌并切换到此模式' : escapeHtml(m.description)}</div>
                   </button>
                 `;
               })
@@ -654,7 +781,7 @@ export function renderMarkup(state, ui = {}) {
       ${renderBetGroove(state)}
       ${renderAdvisorStrip(state)}
       ${renderPlayerSection(state)}
-      ${renderActionDock(state)}
+      ${renderActionDock(state, ui)}
       ${renderGuideModal(state, ui)}
       ${renderModeModal(state, ui)}
     </div>

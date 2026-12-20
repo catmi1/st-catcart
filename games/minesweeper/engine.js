@@ -7,10 +7,11 @@
  * same no-guess board.
  */
 
-import {
+const query = new URL(import.meta.url).search;
+const {
   computeMinesweeperAdjacency,
   generateNoGuessBoard,
-} from './solver.js';
+} = await import(new URL(`./solver.js${query}`, import.meta.url).href);
 
 export const CELL_HIDDEN = 0;
 export const CELL_REVEALED = 1;

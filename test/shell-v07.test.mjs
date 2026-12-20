@@ -938,6 +938,7 @@ const READY_IDS_V08 = [
   'snake',
   'texasholdem',
   'blackjack',
+  'catnest',
 ];
 
 test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and declarative badge colours', async () => {
@@ -965,6 +966,7 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
     './games/snake/styles/snake.css',
     './games/texasholdem/styles/texasholdem.css',
     './games/blackjack/styles/blackjack.css',
+    './games/catnest/styles/catnest.css',
   ];
   assert.deepEqual(ready.map((entry) => entry.stylesheet), stylesheets);
 
@@ -976,6 +978,7 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
     snake: ['#344733', '#1a261a'],
     texasholdem: ['#1d4034', '#0e221b'],
     blackjack: ['#4c2128', '#280e13'],
+    catnest: ['#2e4a38', '#16271c'],
   };
   for (const id of READY_IDS_V08) {
     const entry = getGameEntry(id);
@@ -997,9 +1000,10 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
     renderBadge,
     icon,
   });
-  assert.equal((html.match(/class="spa-cart-code">CAT-\d{2}<\/span>/g) || []).length, 11, 'CAT-01..CAT-11 cover all ready cartridges');
+  assert.equal((html.match(/class="spa-cart-code">CAT-\d{2}<\/span>/g) || []).length, 12, 'CAT-01..CAT-12 cover all ready cartridges');
   assert.match(html, /class="spa-cart-code">CAT-10<\/span>/, 'the tenth cartridge uses CAT-10');
   assert.match(html, /class="spa-cart-code">CAT-11<\/span>/, 'the eleventh cartridge uses CAT-11');
+  assert.match(html, /class="spa-cart-code">CAT-12<\/span>/, 'the twelfth cartridge uses CAT-12');
   assert.equal(html.includes('CAT-010'), false, 'two-digit codes never grow a third digit');
   for (const [id, [bg, border]] of Object.entries(badgePalettes)) {
     assert.ok(html.includes(`data-game-badge="${id}"`), `${id} renders through the lobby`);
@@ -1034,6 +1038,7 @@ test('v0.8 badges: eleven unified enamel cartridges keep bespoke zero-emoji 40x4
     snake: ['#d2d7bc', '#1e2618', '#c93247', '#f7b7c0'],
     texasholdem: ['#f8f4ea', '#b8293d', '#ebd08c', '>A</text>'],
     blackjack: ['#f8f4ea', '#ebd08c', '>21</text>', '>K</text>'],
+    catnest: ['#f6efe0', '#3a6b4e', '#ebd08c', '#b8293d'],
   };
   for (const [id, fragments] of Object.entries(expected)) {
     const svg = renderGameBadgeSvg(id);
@@ -1066,6 +1071,7 @@ test('v0.7 lobby chrome: nine enamel badge plates and a champagne-gold resume pi
     snake: ['#344733', '#1a261a'],
     texasholdem: ['#1d4034', '#0e221b'],
     blackjack: ['#4c2128', '#280e13'],
+    catnest: ['#2e4a38', '#16271c'],
   };
   for (const [id, [bg, border]] of Object.entries(palettes)) {
     const blockRe = new RegExp(
@@ -1118,6 +1124,7 @@ test('v0.7 lobby names: mahjong keeps its catalogue name and all nine titles sta
     snake: '贪吃蛇',
     texasholdem: '德州扑克',
     blackjack: '21点',
+    catnest: '猫窝物语',
   };
   for (const [id, name] of Object.entries(names)) {
     assert.equal(getGameEntry(id).name, name, `${id} keeps its catalogue title`);

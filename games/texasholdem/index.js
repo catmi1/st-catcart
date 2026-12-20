@@ -38,7 +38,7 @@ export const texasholdemGame = {
   id: 'texasholdem',
   name: '德州扑克',
   icon: '♠️',
-  subtitle: '4人标准桌 · 实时新手参谋 · 零基础图文教程',
+  subtitle: '4人无限注牌桌 · 边池结算 · 实时胜率参谋',
   engineModuleUrl: new URL(`./engine.js${query}`, import.meta.url).href,
   validateState: isValidTexasholdemState,
 
@@ -87,7 +87,10 @@ export const texasholdemGame = {
 
     const ui = {
       raisePreset: 'min',
+      resultOpen: false,
+      resultHidden: false,
       restartArmed: false,
+      modeArmed: null,
       guideOpen: !localGuideDismissed,
       guideTab: 'tutorial',
       modeModalOpen: false,
@@ -155,11 +158,12 @@ export const texasholdemGame = {
       }
     }
 
-    function armRestartTimeout() {
+    function armConfirmTimeout() {
       clearArmTimer();
       armTimer = scheduleTask(() => {
         armTimer = null;
-        if (disposed || !ui.restartArmed) return;
+        if (disposed) return;
+        ui.modeArmed = null;
         ui.restartArmed = false;
         render();
       }, ARM_TIMEOUT_MS, 'th-restart-arm');
@@ -200,8 +204,23 @@ export const texasholdemGame = {
       }
     }
 
+    function syncShellModalClass(open) {
+      const shellEl =
+        (typeof root.closest === 'function' && root.closest('.spa-shell')) ||
+        (typeof ctx.container?.closest === 'function' && ctx.container.closest('.spa-shell')) ||
+        null;
+      if (!shellEl?.classList) return;
+      if (open) shellEl.classList.add('spa-shell-modal-open');
+      else shellEl.classList.remove('spa-shell-modal-open');
+    }
+
     function render() {
+      syncShellModalClass(!disposed && (ui.guideOpen || ui.modeModalOpen));
+      const scroll = ui.guideOpen ? '.spa-th-guide-body' : ui.modeModalOpen ? '.spa-th-mode-list' : null;
+      const top = scroll && root.querySelector?.(scroll)?.scrollTop;
       root.innerHTML = uiMod.renderMarkup(state, ui);
+      const next = top && root.querySelector?.(scroll);
+      if (next) next.scrollTop = top;
     }
 
     function scheduleAiTurn() {
@@ -223,12 +242,27 @@ export const texasholdemGame = {
       }, delay, `th-ai-${seat}`);
     }
 
+    const RESULT_TAP_GUARD_MS = 350;
+    let resultGuardUntil = 0;
+
     function runCommand(command) {
       if (disposed) return null;
       const result = dispatchTexasholdemCommand(state, command);
       state = result.state;
+      if (result.events.some((event) => event.type === 'HAND_OVER')) {
+        resultGuardUntil = Date.now() + RESULT_TAP_GUARD_MS;
+        // Routine hands stay on the table; only full-table outcomes (champion / busted) auto-open the modal
+        ui.resultOpen = Boolean(state.tableChampion || state.playerBusted);
+        ui.resultHidden = false;
+      } else if (state.phase !== 'hand_over') {
+        resultGuardUntil = 0;
+        ui.resultOpen = false;
+        ui.resultHidden = false;
+      }
       if (command?.type === 'NEXT_HAND' || command?.type === 'REBUY' || command?.type === 'NEW_TABLE' || command?.type === 'RESTART' || command?.type === 'SET_MODE') {
         ui.raisePreset = 'min';
+        ui.resultOpen = false;
+        ui.resultHidden = false;
         ui.restartArmed = false;
         clearArmTimer();
       } else if (command?.type === 'ACTION' && command.seat === 0) {
@@ -241,7 +275,27 @@ export const texasholdemGame = {
       return result;
     }
 
+    function clearConfirmation() {
+      clearArmTimer();
+      ui.modeArmed = null;
+      ui.restartArmed = false;
+    }
+
+    function confirmSwitch(mode) {
+      if (state.phase === 'hand_over' || ui.modeArmed === mode) {
+        clearConfirmation();
+        return true;
+      }
+      ui.restartArmed = false;
+      ui.modeArmed = mode;
+      armConfirmTimeout();
+      playSound('tap');
+      render();
+      return false;
+    }
+
     function closeGuide() {
+      clearConfirmation();
       ui.guideOpen = false;
       markGuideDismissed();
       playSound('tap');
@@ -250,6 +304,7 @@ export const texasholdemGame = {
     }
 
     function closeModeModal() {
+      clearConfirmation();
       ui.modeModalOpen = false;
       playSound('tap');
       render();
@@ -266,6 +321,7 @@ export const texasholdemGame = {
       if (act === 'switch-guide-tab') {
         const tab = el?.dataset?.tab === 'hands' ? 'hands' : 'tutorial';
         if (ui.guideTab !== tab) {
+          clearConfirmation();
           ui.guideTab = tab;
           playSound('tap');
           render();
@@ -273,6 +329,7 @@ export const texasholdemGame = {
         return;
       }
       if (act === 'enter-tutorial') {
+        if (!ui.guideOpen || !confirmSwitch('tutorial')) return;
         ui.guideOpen = false;
         markGuideDismissed();
         runCommand({ type: 'SET_MODE', mode: 'tutorial', seed: nextSeedFrom(state.seed) });
@@ -280,6 +337,7 @@ export const texasholdemGame = {
       }
       if (act === 'open-tutorial') {
         clearAiTimer();
+        clearConfirmation();
         ui.modeModalOpen = false;
         ui.guideOpen = true;
         ui.guideTab = 'tutorial';
@@ -289,6 +347,7 @@ export const texasholdemGame = {
       }
       if (act === 'open-hands') {
         clearAiTimer();
+        clearConfirmation();
         ui.modeModalOpen = false;
         ui.guideOpen = true;
         ui.guideTab = 'hands';
@@ -298,6 +357,7 @@ export const texasholdemGame = {
       }
       if (act === 'open-mode-modal') {
         clearAiTimer();
+        clearConfirmation();
         ui.guideOpen = false;
         ui.modeModalOpen = true;
         playSound('tap');
@@ -310,6 +370,9 @@ export const texasholdemGame = {
       }
       if (act === 'select-mode') {
         const mode = el?.dataset?.mode;
+        if (!ui.modeModalOpen) return;
+        if (mode && mode !== state.mode && !confirmSwitch(mode)) return;
+        clearConfirmation();
         ui.modeModalOpen = false;
         if (mode && mode !== state.mode) {
           runCommand({ type: 'SET_MODE', mode, seed: nextSeedFrom(state.seed) });
@@ -324,7 +387,7 @@ export const texasholdemGame = {
         if (!ui.restartArmed && state.phase !== 'hand_over') {
           ui.restartArmed = true;
           playSound('tap');
-          armRestartTimeout();
+          armConfirmTimeout();
           render();
           return;
         }
@@ -350,6 +413,18 @@ export const texasholdemGame = {
 
       if (ui.guideOpen || ui.modeModalOpen) return;
 
+      if (act === 'view-board') {
+        ui.resultOpen = false;
+        ui.resultHidden = true;
+        render();
+        return;
+      }
+      if (act === 'show-result') {
+        ui.resultOpen = true;
+        ui.resultHidden = false;
+        render();
+        return;
+      }
       if (act === 'preset-raise') {
         const preset = el?.dataset?.preset || 'min';
         ui.raisePreset = preset;
@@ -421,6 +496,9 @@ export const texasholdemGame = {
       if (!actionEl || actionEl.disabled) return;
       const act = actionEl.dataset?.act;
       if (!act) return;
+      if (!ev?.__isTest && (act === 'next-hand' || act === 'rebuy' || act === 'new-table') && Date.now() < resultGuardUntil) {
+        return;
+      }
       handleAction(act, actionEl);
     }
 
@@ -444,6 +522,10 @@ export const texasholdemGame = {
         ev.stopPropagation?.();
         ev.stopImmediatePropagation?.();
         closeModeModal();
+      } else if (state.phase === 'hand_over' && !ui.resultHidden && (ui.resultOpen || state.tableChampion || state.playerBusted)) {
+        ev.preventDefault?.();
+        ev.stopPropagation?.();
+        handleAction('view-board');
       }
     }
 
@@ -470,8 +552,8 @@ export const texasholdemGame = {
         paused = true;
         clearAiTimer();
         clearArmTimer();
-        if (ui.restartArmed) {
-          ui.restartArmed = false;
+        if (ui.restartArmed || ui.modeArmed) {
+          clearConfirmation();
           render();
         }
         persist(true);
@@ -488,6 +570,7 @@ export const texasholdemGame = {
         clearArmTimer();
         ui.guideOpen = false;
         ui.modeModalOpen = false;
+        syncShellModalClass(false);
         for (const [target, type, fn, listenerOpts] of bound) {
           try {
             target.removeEventListener(type, fn, listenerOpts);
@@ -507,6 +590,16 @@ export const texasholdemGame = {
           return JSON.parse(JSON.stringify(state));
         },
         click: (act, extraData = {}) => {
+          const target = {
+            dataset: { act, ...extraData },
+            disabled: false,
+            closest(selector) {
+              return selector === '[data-act]' ? target : null;
+            },
+          };
+          onClick({ target, __isTest: true });
+        },
+        domClick: (act, extraData = {}) => {
           const target = {
             dataset: { act, ...extraData },
             disabled: false,

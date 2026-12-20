@@ -4,6 +4,7 @@
  */
 
 const query = new URL(import.meta.url).search;
+const { renderResult } = await import(new URL(`../../shell/result.js${query}`, import.meta.url).href);
 const { iconSvg } = await import(
   new URL(`../../shell/icons.js${query}`, import.meta.url).href
 );
@@ -295,6 +296,10 @@ function renderBoardWell(state, myBestSet, advice) {
 
 function renderAdvisorStrip(state, advice) {
   if (!state.settings.showAdvice || !advice) return '';
+  // Suppress redundant "click next hand to deal" filler after routine hands settle
+  if ((state.phase === 'hand_over' || state.phase === 'showdown') && !state.playerBusted && !state.tableChampion) {
+    return '';
+  }
   return `
     <div class="spa-th-advisor" data-role="beginner-advisor">
       <div class="spa-th-advisor-top">
@@ -342,7 +347,7 @@ function renderPlayerArea(state, myBestSet) {
 
 function renderActionDock(state, ui, advice) {
   if (state.phase === 'hand_over') {
-    return renderSettlementCard(state);
+    return renderSettlementCard(state, ui);
   }
 
   if (state.currentTurn !== 0) {
@@ -414,7 +419,7 @@ function renderActionDock(state, ui, advice) {
   `;
 }
 
-function renderSettlementCard(state) {
+function renderSettlementCard(state, ui) {
   const sd = state.showdown;
   if (!sd) return '';
 
@@ -453,39 +458,56 @@ function renderSettlementCard(state) {
       const revealed = sd.revealedSeats?.includes(p.seat);
       const miniCards = revealed && p.holeCards.length === 2
         ? `<span class="spa-th-settle-cards">${p.holeCards.map((c) => renderCardHtml(c, { size: 'mini' })).join('')}</span>`
-        : '';
+        : '<span class="spa-th-settle-cards is-empty" aria-hidden="true">—</span>';
       return `
         <div class="spa-th-settle-row ${sd.winners.includes(p.seat) ? 'spa-th-settle-row-win' : ''}">
           <span class="spa-th-settle-who"><span class="spa-th-dot spa-th-seat-${p.colorSlot}"></span>${escapeHtml(p.name)}</span>
           ${miniCards}
           <span class="spa-th-settle-hand">${escapeHtml(evalInfo ? evalInfo.name : p.folded ? '已弃牌' : '')}</span>
-          <strong class="${deltaCls}">${deltaText}</strong>
+          <strong class="spa-th-settle-delta ${deltaCls}">${deltaText}</strong>
         </div>
       `;
     })
     .join('');
 
-  let primaryCta = '<button type="button" class="spa-btn spa-btn-primary spa-th-settle-cta" data-act="next-hand">下一局</button>';
-  if (state.playerBusted) {
-    primaryCta = '<button type="button" class="spa-btn spa-btn-primary spa-th-settle-cta" data-act="rebuy">免费补充 1000 筹码</button>';
-  } else if (state.tableChampion) {
-    primaryCta = '<button type="button" class="spa-btn spa-btn-primary spa-th-settle-cta" data-act="new-table">开启新赛桌</button>';
+  const primary = state.playerBusted
+    ? ['rebuy', '免费补充 1000 筹码']
+    : state.tableChampion ? ['new-table', '开启新赛桌'] : ['next-hand', '下一局'];
+  const net = sd.deltas[0] || 0;
+  const outcome = state.playerBusted ? 'lost' : state.tableChampion || net > 0 ? 'won' : net < 0 ? 'lost' : 'push';
+  const isTerminal = Boolean(state.playerBusted || state.tableChampion);
+  const showModal = isTerminal ? !ui.resultHidden : Boolean(ui.resultOpen);
+
+  if (!showModal) {
+    const netText = net > 0 ? `+${net}` : net < 0 ? String(net) : '0';
+    const toneClass = outcome === 'won' ? 'is-won' : outcome === 'lost' ? 'is-lost' : 'is-push';
+    return `
+      <div class="spa-th-action-dock spa-th-handover-dock" data-role="settlement-card">
+        <div class="spa-th-handover-summary ${toneClass}">
+          <span class="spa-th-handover-title">${title}</span>
+          <strong class="spa-th-handover-net">${netText}</strong>
+        </div>
+        <div class="spa-th-handover-row">
+          <button type="button" class="spa-th-act-btn spa-th-act-fold" data-act="show-result">查看结算</button>
+          <button type="button" class="spa-th-act-btn spa-th-act-raise" data-act="${primary[0]}">${primary[1]}</button>
+        </div>
+      </div>
+    `;
   }
 
-  return `
-    <div class="spa-th-settlement" data-role="settlement-card">
-      <div class="spa-th-settle-head">
-        <span class="spa-th-settle-title">${iconSvg('trophy', { size: 15, strokeWidth: 2 })}<span>${title}</span></span>
-        <span class="spa-th-settle-pot">总底池 ${sd.totalPot}</span>
-      </div>
-      ${potsHtml}
-      <div class="spa-th-settle-list">${rowsHtml}</div>
-      <div class="spa-th-settle-foot">${primaryCta}</div>
-    </div>
-  `;
+  return renderResult({
+    collapsed: false,
+    role: 'settlement-card',
+    outcome,
+    icon: outcome === 'won' ? 'trophy' : 'replay',
+    title,
+    summary: `总底池 ${sd.totalPot} · 本局净额 ${net > 0 ? '+' : ''}${net}`,
+    details: `${potsHtml}<div class="spa-th-settle-list">${rowsHtml}</div>`,
+    actions: [primary, ['view-board', '查看牌桌']],
+  });
 }
 
-function renderTutorialTabHtml(state) {
+function renderTutorialTabHtml(state, ui) {
   const steps = [
     {
       n: '1',
@@ -572,7 +594,7 @@ function renderTutorialTabHtml(state) {
     ${state.mode !== 'tutorial'
       ? `
         <div class="spa-th-tutorial-entry">
-          <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-act="enter-tutorial">切入新手引导局（带全程解说）</button>
+          <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-act="enter-tutorial">${ui.modeArmed === 'tutorial' ? '确认放弃本手，切入引导局？' : '切入新手引导局（带全程解说）'}</button>
         </div>
       `
       : ''}
@@ -621,7 +643,7 @@ function renderGuideModal(state, ui) {
           <button type="button" role="tab" class="spa-th-guide-tab ${activeTab === 'hands' ? 'spa-th-guide-tab-on' : ''}" data-act="switch-guide-tab" data-tab="hands" aria-selected="${activeTab === 'hands' ? 'true' : 'false'}">牌型大小表</button>
         </div>
         <div class="spa-th-guide-body" data-guide-tab-body="${activeTab}">
-          ${activeTab === 'hands' ? renderHandsTabHtml() : renderTutorialTabHtml(state)}
+          ${activeTab === 'hands' ? renderHandsTabHtml() : renderTutorialTabHtml(state, ui)}
         </div>
         <div class="spa-th-guide-foot">
           <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-act="close-guide">知道了，开始打牌</button>
@@ -648,7 +670,7 @@ function renderModeModal(state, ui) {
               return `
                 <button type="button" class="spa-th-mode-card ${active ? 'spa-th-mode-card-active' : ''}" data-act="select-mode" data-mode="${m.id}">
                   <div class="spa-th-mode-card-top">
-                    <strong>${escapeHtml(m.name)}</strong>
+                    <strong>${ui.modeArmed === m.id ? '确认放弃本手并切换？' : escapeHtml(m.name)}</strong>
                     ${active ? '<span class="spa-th-mode-check">当前</span>' : ''}
                   </div>
                   <div class="spa-th-mode-card-desc">${escapeHtml(m.description)}</div>

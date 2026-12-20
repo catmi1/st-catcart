@@ -28,8 +28,6 @@
   --sd-key-bg: var(--spa-surface-2, #242329);
   --sd-key-border: var(--spa-border, #8f7358);
   --sd-key-left: var(--spa-muted, #a69f91);
-  --sd-banner-bg: color-mix(in srgb, var(--spa-gold) 12%, transparent);
-  --sd-banner-border: var(--spa-gold, #ebd08c);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -416,60 +414,6 @@
   cursor: default;
 }
 
-/* ---------------------------------------------------------------- victory */
-.spa-sd-banner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 7px 8px;
-  border: 2px solid var(--sd-banner-border);
-  border-radius: 8px;
-  background: var(--sd-banner-bg);
-  color: var(--spa-text);
-  text-align: center;
-  box-shadow: var(--spa-shadow-card);
-}
-
-.spa-sd-banner-main {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 13px;
-  line-height: 1.2;
-}
-
-.spa-sd-banner-main svg {
-  display: block;
-  flex: 0 0 auto;
-  color: var(--spa-gold);
-}
-
-.spa-sd-banner-main strong {
-  font-weight: 600;
-}
-
-.spa-sd-banner-sub {
-  font-size: 10.5px;
-  line-height: 1.25;
-  color: var(--spa-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.spa-sd-banner-btn {
-  min-height: 32px;
-  padding: 4px 12px;
-  font-size: 11.5px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-
-.spa-sd-banner-btn svg {
-  display: block;
-}
-
 /* -------------------------------------------------------------------- tip */
 .spa-sd-tip {
   padding: 0 2px;
@@ -505,8 +449,6 @@
   --sd-key-bg: #ece9df;
   --sd-key-border: #494b45;
   --sd-key-left: #4b4e45;
-  --sd-banner-bg: color-mix(in srgb, var(--spa-gold) 12%, transparent);
-  --sd-banner-border: var(--spa-gold);
 }
 
 .spa-root[data-theme="light"] .spa-sd-key-erase,
@@ -539,8 +481,6 @@
     --sd-key-bg: #ece9df;
     --sd-key-border: #494b45;
     --sd-key-left: #4b4e45;
-    --sd-banner-bg: color-mix(in srgb, var(--spa-gold) 12%, transparent);
-    --sd-banner-border: var(--spa-gold);
   }
 }
 

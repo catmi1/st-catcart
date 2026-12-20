@@ -16,6 +16,10 @@ const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 export const DEALER_STEP_DELAY_MS = 420;
 export const TWO_TAP_CONFIRM_MS = 3000;
 
+function isMidHandPhase(phase) {
+  return phase === 'insurance' || phase === 'player_turn' || phase === 'dealer_turn';
+}
+
 function pickAction(target) {
   if (!target) return null;
   if (typeof target.closest === 'function') {
@@ -29,7 +33,7 @@ export const blackjackGame = {
   id: 'blackjack',
   name: '21点',
   icon: '🂡',
-  subtitle: '经典3:2赔付 · 实时策略参谋 · 零基础图文教程',
+  subtitle: '经典3:2赔付 · 分牌加倍投降 · 实时策略参谋',
   engineModuleUrl: new URL(`./engine.js${query}`, import.meta.url).href,
   validateState: isValidBlackjackState,
 
@@ -75,9 +79,12 @@ export const blackjackGame = {
     let dealerTimerId = null;
     let armTimeout = null;
     let restartArmed = false;
+    let modeArmed = null;
+    let tutorialSwitchArmed = false;
     let guideOpen = !state.guideSeen;
     let guideTab = 'tutorial';
     let modeModalOpen = false;
+    let resultOpen = false;
 
     const root = document.createElement('div');
     root.className = 'spa-bj-host';
@@ -120,22 +127,46 @@ export const blackjackGame = {
 
     function clearArms() {
       restartArmed = false;
+      modeArmed = null;
+      tutorialSwitchArmed = false;
       clearArmTimer();
     }
 
-    function armRestart() {
+    function scheduleArmReset() {
       clearArmTimer();
-      restartArmed = true;
       armTimeout = setTimeout(() => {
         armTimeout = null;
         if (disposed) return;
         restartArmed = false;
+        modeArmed = null;
+        tutorialSwitchArmed = false;
         render();
       }, TWO_TAP_CONFIRM_MS);
     }
 
+    function armRestart() {
+      modeArmed = null;
+      tutorialSwitchArmed = false;
+      restartArmed = true;
+      scheduleArmReset();
+    }
+
+    function armModeSwitch(modeId) {
+      restartArmed = false;
+      tutorialSwitchArmed = false;
+      modeArmed = modeId;
+      scheduleArmReset();
+    }
+
+    function armTutorialSwitch() {
+      restartArmed = false;
+      modeArmed = null;
+      tutorialSwitchArmed = true;
+      scheduleArmReset();
+    }
+
     function armDealerTimer() {
-      if (disposed || paused || state.phase !== 'dealer_turn') {
+      if (disposed || paused || guideOpen || modeModalOpen || state.phase !== 'dealer_turn') {
         clearDealerTimer();
         return;
       }
@@ -143,7 +174,7 @@ export const blackjackGame = {
       dealerTimerId = ctx.scheduler.schedule(
         () => {
           dealerTimerId = null;
-          if (disposed || paused || state.phase !== 'dealer_turn') return;
+          if (disposed || paused || guideOpen || modeModalOpen || state.phase !== 'dealer_turn') return;
           runCommand({ type: 'dealer_step' }, { preserveArms: true });
         },
         DEALER_STEP_DELAY_MS,
@@ -151,9 +182,23 @@ export const blackjackGame = {
       );
     }
 
+    function syncShellModalClass(open) {
+      const shellEl =
+        (typeof root.closest === 'function' && root.closest('.spa-shell')) ||
+        (typeof ctx.container?.closest === 'function' && ctx.container.closest('.spa-shell')) ||
+        null;
+      if (!shellEl?.classList) return;
+      if (open) shellEl.classList.add('spa-shell-modal-open');
+      else shellEl.classList.remove('spa-shell-modal-open');
+    }
+
     function render() {
+      syncShellModalClass(!disposed && (guideOpen || modeModalOpen));
       root.innerHTML = ui.renderMarkup(state, {
         restartArmed,
+        modeArmed,
+        tutorialSwitchArmed,
+        resultOpen,
         guideOpen,
         guideTab,
         modeModalOpen,
@@ -227,10 +272,31 @@ export const blackjackGame = {
       }
     }
 
+    const RESULT_TAP_GUARD_MS = 350;
+    const INSURANCE_TAP_GUARD_MS = 300;
+    let resultGuardUntil = 0;
+    let insuranceGuardUntil = 0;
+
     function runCommand(command, options = {}) {
       if (disposed) return null;
+      const prevPhase = state.phase;
       const result = dispatchBlackjackCommand(state, command);
       state = result.state;
+      const settledEv = result.events.find((ev) => ev.type === 'ROUND_SETTLED');
+      if (state.phase === 'round_over' && settledEv) {
+        // Never auto-pop the settlement modal; keep the board visible with inline controls
+        // until the player explicitly taps "查看结算".
+        resultOpen = false;
+        resultGuardUntil = Date.now() + RESULT_TAP_GUARD_MS;
+      } else if (state.phase !== 'round_over') {
+        resultOpen = false;
+        resultGuardUntil = 0;
+      }
+      if (state.phase === 'insurance' && prevPhase !== 'insurance') {
+        insuranceGuardUntil = Date.now() + INSURANCE_TAP_GUARD_MS;
+      } else if (state.phase !== 'insurance') {
+        insuranceGuardUntil = 0;
+      }
       if (!options.preserveArms) clearArms();
       for (const ev of result.events) handleEvent(ev);
       persist(Boolean(options.immediate));
@@ -241,40 +307,45 @@ export const blackjackGame = {
 
     function closeGuide() {
       guideOpen = false;
+      if (tutorialSwitchArmed) clearArms();
       if (!state.guideSeen) {
         runCommand({ type: 'dismiss_onboarding' }, { immediate: true, preserveArms: true });
       } else {
         render();
+        armDealerTimer();
       }
     }
 
     function openGuide(tab = 'tutorial') {
+      clearDealerTimer();
       guideOpen = true;
       guideTab = tab === 'cheatsheet' ? 'cheatsheet' : 'tutorial';
       modeModalOpen = false;
+      clearArms();
       playSound('tap');
       render();
     }
 
     function closeModeModal() {
       modeModalOpen = false;
+      if (modeArmed !== null) clearArms();
       render();
+      armDealerTimer();
     }
 
     function openModeModal() {
+      clearDealerTimer();
       modeModalOpen = true;
       guideOpen = false;
+      clearArms();
       playSound('tap');
       render();
     }
 
     function handleRestart() {
-      const midHand =
-        state.phase === 'insurance' ||
-        state.phase === 'player_turn' ||
-        state.phase === 'dealer_turn';
-      if (midHand && !restartArmed) {
+      if (isMidHandPhase(state.phase) && !restartArmed) {
         armRestart();
+        playSound('tap');
         render();
         return;
       }
@@ -300,10 +371,17 @@ export const blackjackGame = {
         } else if (act === 'open-guide') {
           openGuide(action.dataset?.tab || 'tutorial');
         } else if (act === 'start-tutorial-mode') {
+          if (isMidHandPhase(state.phase) && !tutorialSwitchArmed) {
+            armTutorialSwitch();
+            playSound('tap');
+            render();
+            return;
+          }
           guideOpen = false;
+          clearDealerTimer();
+          clearArms();
           runCommand({ type: 'dismiss_onboarding' }, { preserveArms: true });
-          runCommand({ type: 'set_mode', mode: 'tutorial' }, { immediate: true });
-          ctx.toast?.('已进入教学局：全程实时参谋 + 大白话解说', 'info');
+          runCommand({ type: 'set_mode', mode: 'tutorial', force: true }, { immediate: true });
         }
         return;
       }
@@ -320,9 +398,21 @@ export const blackjackGame = {
           closeModeModal();
         } else if (act === 'select-mode') {
           const nextMode = action.dataset?.mode;
+          if (!nextMode || nextMode === state.mode) {
+            closeModeModal();
+            playSound('tap');
+            return;
+          }
+          if (isMidHandPhase(state.phase) && modeArmed !== nextMode) {
+            armModeSwitch(nextMode);
+            playSound('tap');
+            render();
+            return;
+          }
           modeModalOpen = false;
           clearDealerTimer();
-          runCommand({ type: 'set_mode', mode: nextMode }, { immediate: true });
+          clearArms();
+          runCommand({ type: 'set_mode', mode: nextMode, force: true }, { immediate: true });
         }
         return;
       }
@@ -330,8 +420,29 @@ export const blackjackGame = {
       const action = pickAction(target);
       if (!action || action.disabled) return;
       const act = action.dataset?.act;
+      const isSyntheticTest = Boolean(ev?.__isTest);
+      if (!isSyntheticTest) {
+        const nowTs = Date.now();
+        if (
+          (act === 'next_round_rebet' || act === 'next_round_change' || act === 'claim_relief') &&
+          nowTs < resultGuardUntil
+        ) {
+          return;
+        }
+        if ((act === 'insurance_buy' || act === 'insurance_skip') && nowTs < insuranceGuardUntil) {
+          return;
+        }
+      }
 
       switch (act) {
+        case 'view-board':
+          resultOpen = false;
+          render();
+          break;
+        case 'show-result':
+          resultOpen = true;
+          render();
+          break;
         case 'open-mode-modal':
           openModeModal();
           break;
@@ -394,6 +505,7 @@ export const blackjackGame = {
     function onKeyDown(ev) {
       if (!ev || disposed || paused) return;
       if (ev.key === 'Escape') {
+        if (document.querySelector?.('.spa-drawer:not([hidden])')) return;
         if (guideOpen) {
           ev.preventDefault?.();
           ev.stopPropagation?.();
@@ -404,6 +516,11 @@ export const blackjackGame = {
           ev.preventDefault?.();
           ev.stopPropagation?.();
           closeModeModal();
+        } else if (resultOpen) {
+          ev.preventDefault?.();
+          ev.stopPropagation?.();
+          resultOpen = false;
+          render();
         }
       }
     }
@@ -430,8 +547,7 @@ export const blackjackGame = {
       pause() {
         paused = true;
         clearDealerTimer();
-        clearArmTimer();
-        restartArmed = false;
+        clearArms();
         render();
         persist(true);
       },
@@ -444,10 +560,11 @@ export const blackjackGame = {
         disposed = true;
         paused = true;
         clearDealerTimer();
-        clearArmTimer();
-        restartArmed = false;
+        clearArms();
+        resultOpen = false;
         guideOpen = false;
         modeModalOpen = false;
+        syncShellModalClass(false);
         for (const [target, type, fn, listenerOpts] of bound) {
           try {
             target.removeEventListener(type, fn, listenerOpts);
@@ -463,12 +580,25 @@ export const blackjackGame = {
         getGuideTab: () => guideTab,
         isModeModalOpen: () => modeModalOpen,
         isRestartArmed: () => restartArmed,
+        getModeArmed: () => modeArmed,
+        isTutorialSwitchArmed: () => tutorialSwitchArmed,
         isDealerTimerArmed: () => dealerTimerId !== null,
+        isResultOpen: () => resultOpen,
         dispatch: (command) => {
           runCommand(command);
           return JSON.parse(JSON.stringify(state));
         },
         click: (act, extraDataset = {}) => {
+          const target = {
+            dataset: { act, ...extraDataset },
+            disabled: false,
+            closest(selector) {
+              return selector === '[data-act]' ? target : null;
+            },
+          };
+          onClick({ target, __isTest: true });
+        },
+        domClick: (act, extraDataset = {}) => {
           const target = {
             dataset: { act, ...extraDataset },
             disabled: false,

@@ -861,12 +861,20 @@ test('Phase 1d E2E: First-time onboarding banner dismisses in 1 tap, persists ac
         games: { mahjong: settled },
       }),
     );
-    s2.toasts.length = 0;
     s2.getMjRoot().clickButton({ act: 'toggle-guide' });
     s2.getMjRoot().clickButton({ act: 'reopen-onboarding' });
     assert.equal(s2.getMjRoot().innerHTML.includes('data-role="pattern-guide"'), false);
     assert.equal(s2.getMjRoot().innerHTML.includes('data-role="onboarding-guide"'), false, 'Onboarding must not obstruct settlement ledger');
-    assert.ok(s2.toasts.some(([, msg]) => msg.includes('下一局自动显示')), 'Reopening on settlement must toast clear feedback');
+    assert.deepEqual(s2.toasts, [], 'Host notifications stay silent');
+    const notice = globalThis.document.getElementById('spa-root').querySelector('.spa-toast');
+    assert.match(notice.textContent, /下一局自动显示/);
+    assert.equal(notice.dataset.kind, 'info');
+    assert.match(s2.getMjRoot().innerHTML, /class="spa-result" role="dialog"/);
+    s2.getMjRoot().clickButton({ act: 'view-board' });
+    assert.doesNotMatch(s2.getMjRoot().innerHTML, /data-role="settlement"/);
+    assert.match(s2.getMjRoot().innerHTML, /data-act="show-result"/);
+    s2.getMjRoot().clickButton({ act: 'show-result' });
+    assert.match(s2.getMjRoot().innerHTML, /data-role="settlement"/);
     assert.equal(JSON.parse(backend.getItem(STORAGE_KEY)).prefs.mahjongGuideDismissed, false);
 
     // Start next round -> reopened onboarding appears immediately!
@@ -884,10 +892,11 @@ test('Phase 1d E2E: First-time onboarding banner dismisses in 1 tap, persists ac
     backend.setItem(STORAGE_KEY, remoteJson);
     s2.win.dispatch('storage', { key: STORAGE_KEY, newValue: remoteJson });
     assert.equal(s2.cleanup.__test.isConflictLocked(), true);
-    s2.toasts.length = 0;
     s2.getMjRoot().clickButton({ act: 'dismiss-onboarding' });
     assert.equal(backend.getItem(STORAGE_KEY), remoteJson, 'Dismissing onboarding under conflict lock must not clobber remote save');
-    assert.ok(s2.toasts.some(([kind, msg]) => kind === 'warning' && msg.includes('冲突')));
+    assert.deepEqual(s2.toasts, []);
+    assert.equal(notice.dataset.kind, 'warning');
+    assert.match(notice.textContent, /冲突/);
     assert.equal(s2.cleanup.__test.keepConflictCurrent(), true);
     assert.equal(JSON.parse(backend.getItem(STORAGE_KEY)).prefs.mahjongGuideDismissed, true);
 

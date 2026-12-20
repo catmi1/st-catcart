@@ -8,8 +8,6 @@
  *   the shell already owns the cartridge border and shadow.
  */
 
-import { iconSvg } from '../../shell/icons.js';
-
 const query = new URL(import.meta.url).search;
 const {
   BOARD_COLS,
@@ -41,9 +39,6 @@ export const PIECE_GLYPHS = Object.freeze({
   T: '·▪·|▪▪▪',
   Z: '▪▪·|·▪▪',
 });
-
-const PAUSE_ICON = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M8 5v14M16 5v14"/></svg>`;
-const PLAY_ICON = `<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false"><path d="M8 5.2v13.6L18.6 12 8 5.2Z" fill="currentColor" stroke="none"/></svg>`;
 
 function escapeHtml(value) {
   return String(value)

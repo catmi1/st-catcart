@@ -3,9 +3,9 @@
  * error isolation so one broken game module cannot break the lobby.
  */
 
-async function safeLoadModule(baseUrl, relPath, exportName, suffix) {
+async function safeLoadModule(baseUrl, relPath, exportName, shellQuery) {
   try {
-    const mod = await import(new URL(`${relPath}${suffix}`, baseUrl).href);
+    const mod = await import(new URL(`${relPath}${shellQuery}`, baseUrl).href);
     return mod?.[exportName] || null;
   } catch (err) {
     console.warn(`[CatCart] 加载游戏模块失败 (${relPath}):`, err);
@@ -114,7 +114,7 @@ export async function ensureCatalogStylesheets(baseUrl, catalog, suffix = '') {
   await Promise.all(waiters);
 }
 
-export async function loadGameCatalog(baseUrl, suffix = '') {
+export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.url).search) {
   const [
     mahjongGame,
     game2048,
@@ -127,20 +127,22 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
     snakeGame,
     texasholdemGame,
     blackjackGame,
+    catnestGame,
     diceProbeGame,
   ] = await Promise.all([
-    safeLoadModule(baseUrl, './games/mahjong/index.js', 'mahjongGame', suffix),
-    safeLoadModule(baseUrl, './games/2048/index.js', 'game2048', suffix),
-    safeLoadModule(baseUrl, './games/minesweeper/index.js', 'minesweeperGame', suffix),
-    safeLoadModule(baseUrl, './games/freecell/index.js', 'freecellGame', suffix),
-    safeLoadModule(baseUrl, './games/sudoku/index.js', 'sudokuGame', suffix),
-    safeLoadModule(baseUrl, './games/spider/index.js', 'spiderGame', suffix),
-    safeLoadModule(baseUrl, './games/tetris/index.js', 'tetrisGame', suffix),
-    safeLoadModule(baseUrl, './games/watersort/index.js', 'watersortGame', suffix),
-    safeLoadModule(baseUrl, './games/snake/index.js', 'snakeGame', suffix),
-    safeLoadModule(baseUrl, './games/texasholdem/index.js', 'texasholdemGame', suffix),
-    safeLoadModule(baseUrl, './games/blackjack/index.js', 'blackjackGame', suffix),
-    safeLoadModule(baseUrl, './games/dice-probe/index.js', 'diceProbeGame', suffix),
+    safeLoadModule(baseUrl, './games/mahjong/index.js', 'mahjongGame', shellQuery),
+    safeLoadModule(baseUrl, './games/2048/index.js', 'game2048', shellQuery),
+    safeLoadModule(baseUrl, './games/minesweeper/index.js', 'minesweeperGame', shellQuery),
+    safeLoadModule(baseUrl, './games/freecell/index.js', 'freecellGame', shellQuery),
+    safeLoadModule(baseUrl, './games/sudoku/index.js', 'sudokuGame', shellQuery),
+    safeLoadModule(baseUrl, './games/spider/index.js', 'spiderGame', shellQuery),
+    safeLoadModule(baseUrl, './games/tetris/index.js', 'tetrisGame', shellQuery),
+    safeLoadModule(baseUrl, './games/watersort/index.js', 'watersortGame', shellQuery),
+    safeLoadModule(baseUrl, './games/snake/index.js', 'snakeGame', shellQuery),
+    safeLoadModule(baseUrl, './games/texasholdem/index.js', 'texasholdemGame', shellQuery),
+    safeLoadModule(baseUrl, './games/blackjack/index.js', 'blackjackGame', shellQuery),
+    safeLoadModule(baseUrl, './games/catnest/index.js', 'catnestGame', shellQuery),
+    safeLoadModule(baseUrl, './games/dice-probe/index.js', 'diceProbeGame', shellQuery),
   ]);
 
   const catalog = [
@@ -263,7 +265,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       name: texasholdemGame?.name || '德州扑克',
       icon: texasholdemGame?.icon || '♠️',
       subtitle:
-        texasholdemGame?.subtitle || '4人标准桌 · 实时新手参谋 · 零基础图文教程',
+        texasholdemGame?.subtitle || '4人无限注牌桌 · 边池结算 · 实时胜率参谋',
       status: texasholdemGame ? 'ready' : 'planned',
       degraded: !texasholdemGame,
       phase: 'Phase 10',
@@ -277,7 +279,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       name: blackjackGame?.name || '21点',
       icon: blackjackGame?.icon || '🂡',
       subtitle:
-        blackjackGame?.subtitle || '经典3:2赔付 · 实时策略参谋 · 零基础图文教程',
+        blackjackGame?.subtitle || '经典3:2赔付 · 分牌加倍投降 · 实时策略参谋',
       status: blackjackGame ? 'ready' : 'planned',
       degraded: !blackjackGame,
       phase: 'Phase 11',
@@ -285,6 +287,20 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
       badgeBg: '#4c2128',
       badgeBorder: '#280e13',
       module: blackjackGame || null,
+    },
+    {
+      id: 'catnest',
+      name: catnestGame?.name || '猫窝物语',
+      icon: catnestGame?.icon || '🌾',
+      subtitle:
+        catnestGame?.subtitle || '纯文字慢节奏庄园 · 种养烹探 · 咪芽养成',
+      status: catnestGame ? 'ready' : 'planned',
+      degraded: !catnestGame,
+      phase: 'Phase 12',
+      stylesheet: './games/catnest/styles/catnest.css',
+      badgeBg: '#2e4a38',
+      badgeBorder: '#16271c',
+      module: catnestGame || null,
     },
     {
       id: 'monopoly',
@@ -328,7 +344,7 @@ export async function loadGameCatalog(baseUrl, suffix = '') {
     });
   }
 
-  await ensureCatalogStylesheets(baseUrl, catalog, suffix);
+  await ensureCatalogStylesheets(baseUrl, catalog, shellQuery);
 
   const degradedGames = catalog.filter((item) => item.degraded).map((item) => ({ id: item.id, name: item.name }));
 

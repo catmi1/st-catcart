@@ -1,0 +1,487 @@
+const query = new URL(import.meta.url).search;
+const {
+  QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
+  getJobProficiencyTier, ITEMS, computeRecipePricing,
+} = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { createSeededRng } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
+
+export const HOUR_MS = 3600_000;
+export const DAY_MS = 86400_000;
+export const BRIEF_MIN_GAP_MS = 10 * 60 * 1000;
+export const MAX_PROCESSING_QUEUE = 24;
+export const MAX_FISH_KINGS = 60;
+export const SALES_PROGRESS_DENOM = 840 * 40 * HOUR_MS;
+
+export function cloneState(obj) {
+  if (typeof structuredClone === 'function') return structuredClone(obj);
+  return JSON.parse(JSON.stringify(obj));
+}
+
+export function nextSeeded(state) {
+  state.rngStep = (Number(state.rngStep) || 0) + 1;
+  const rng = createSeededRng(((Number(state.seed) || 1) ^ (state.rngStep * 2654435761)) >>> 0);
+  return rng;
+}
+
+/** 获取本地自然日键 YYYY-MM-DD */
+export function getDayKey(ms) {
+  const d = new Date(ms);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/** 获取下一个自然日 00:00:00 时间戳 */
+export function getNextDayBoundaryMs(ms) {
+  const d = new Date(ms);
+  const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 0).getTime();
+  return next > ms ? next : ms + DAY_MS;
+}
+
+/** 格式化真实钟表时间 */
+export function formatClockTime(targetMs, nowMs = Date.now()) {
+  if (!Number.isFinite(targetMs)) return '--:--';
+  const d = new Date(targetMs);
+  const n = new Date(nowMs);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const tDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const nDay = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+  const diffDays = Math.round((tDay - nDay) / DAY_MS);
+  if (diffDays === 0) return `今日 ${hh}:${mm}`;
+  if (diffDays === 1) return `明日 ${hh}:${mm}`;
+  if (diffDays === 2) return `后日 ${hh}:${mm}`;
+  if (diffDays === -1) return `昨日 ${hh}:${mm}`;
+  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
+}
+
+export function makeUid(state, prefix) {
+  state.uidCounter = (Number(state.uidCounter) || 0) + 1;
+  return `${prefix}_${state.uidCounter}`;
+}
+
+export function addInventory(state, itemId, qty, quality = 'normal') {
+  if (!itemId || !ITEMS[itemId] || qty <= 0) return;
+  if (!state.inventory[itemId]) {
+    state.inventory[itemId] = { normal: 0, fine: 0, prime: 0 };
+  }
+  const q = QUALITIES[quality] ? quality : 'normal';
+  state.inventory[itemId][q] = (state.inventory[itemId][q] || 0) + Math.floor(qty);
+}
+
+export function getTotalInventory(state, itemId) {
+  const stack = state.inventory?.[itemId];
+  if (!stack) return 0;
+  return (stack.normal || 0) + (stack.fine || 0) + (stack.prime || 0);
+}
+
+export function getAvailableInventory(state, itemId, quality = null) {
+  const stack = state.inventory?.[itemId];
+  if (!stack) return 0;
+  const rule = state.inventoryRules?.[itemId];
+  if (rule?.mode === 'lock') return 0;
+  const keep = rule?.mode === 'keep' ? Math.max(0, Number(rule.keepAmount) || 0) : 0;
+  const total = getTotalInventory(state, itemId);
+  const availTotal = Math.max(0, total - keep);
+  if (!quality) return availTotal;
+  return Math.min(availTotal, stack[quality] || 0);
+}
+
+export function consumeInventory(state, itemId, qty, preferQuality = 'normal', _ignoreRule = false, exactQuality = false) {
+  const qNeeded = Math.floor(qty);
+  if (qNeeded <= 0) return { ok: true, qualityWeightSum: 0, consumed: { normal: 0, fine: 0, prime: 0 } };
+  const q = QUALITIES[preferQuality] ? preferQuality : 'normal';
+  const avail = exactQuality ? getAvailableInventory(state, itemId, q) : getAvailableInventory(state, itemId);
+  if (avail < qNeeded) return { ok: false, qualityWeightSum: 0, consumed: { normal: 0, fine: 0, prime: 0 } };
+
+  const stack = state.inventory[itemId];
+  const order = exactQuality
+    ? [q]
+    : (q === 'prime'
+      ? ['prime', 'fine', 'normal']
+      : q === 'fine'
+        ? ['fine', 'normal', 'prime']
+        : ['normal', 'fine', 'prime']);
+
+  let remain = qNeeded;
+  let weightSum = 0;
+  const consumed = { normal: 0, fine: 0, prime: 0 };
+  for (const qual of order) {
+    if (remain <= 0) break;
+    const have = stack[qual] || 0;
+    const take = Math.min(have, remain);
+    if (take > 0) {
+      stack[qual] = have - take;
+      remain -= take;
+      consumed[qual] = take;
+      weightSum += take * (QUALITIES[qual]?.weight || 0);
+    }
+  }
+  return { ok: true, qualityWeightSum: weightSum, consumed };
+}
+
+export function refundConsumedLog(state, consumedLog) {
+  for (const prev of consumedLog) {
+    for (const [q, n] of Object.entries(prev.consumed || {})) {
+      if (n > 0) addInventory(state, prev.id, n, q);
+    }
+  }
+}
+
+export function flattenConsumedLog(consumedLog) {
+  const flat = [];
+  for (const prev of consumedLog || []) {
+    for (const [q, n] of Object.entries(prev.consumed || {})) {
+      if (n > 0) flat.push({ itemId: prev.id, quality: q, qty: n });
+    }
+  }
+  return flat;
+}
+
+/** 读取咪芽职业熟练小时数（统一以小时为单位，兼容旧档毫秒字段） */
+export function getPetJobHours(pet, jobId) {
+  if (!pet) return 0;
+  if (pet.jobHours && pet.jobHours[jobId] !== undefined) {
+    return Math.max(0, Number(pet.jobHours[jobId]) || 0);
+  }
+  const legacy = pet.jobXp?.[jobId];
+  if (legacy === undefined) return 0;
+  const n = Math.max(0, Number(legacy) || 0);
+  return n > 10000 ? n / HOUR_MS : n;
+}
+
+/** 汇总已建成家具 + 72h 布品 + 地图永久增益 */
+export function getManorFurnitureEffects(state, nowMs = state.lastSettledAt) {
+  const effects = {
+    staminaRegen: 0,
+    hungerDrainReduce: 0,
+    cleanDrainReduce: 0,
+    happyDecayReduce: 0,
+    jobFatigueReduce: 0,
+    sickChanceRelReduce: 0,
+    studySpeedBonus: 0,
+    tuitionDiscount: 0,
+    sleepRegenBonus: 0,
+    talentSpeedBonus: 0,
+    idleHappyRegen: 0,
+    healSpeedBonus: 0,
+    stationFatigueReduce: 0,
+    toolSaveChance: 0,
+    supplySaveChance: 0,
+    jobXpBonus: 0,
+    jobPayBonus: 0,
+    expReturnRegen: 0,
+    expGatherBonus: 0,
+    expWaterFindBonus: 0,
+    expColdReduce: 0,
+    expSurveyBonus: 0,
+    expRareBonus: 0,
+    expHiddenRouteBonus: 0,
+  };
+  for (const [fId, fState] of Object.entries(state.furniture || {})) {
+    if (!fState?.built) continue;
+    const def = FURNITURE[fId];
+    if (!def) continue;
+    const val = fState.refined ? def.refinedVal : def.baseVal;
+    effects[def.effectKey] = (effects[def.effectKey] || 0) + val;
+  }
+  if ((state.clothCare?.beddingUntilMs || 0) > nowMs) {
+    effects.staminaRegen += 0.08;
+  }
+  if ((state.clothCare?.cushionUntilMs || 0) > nowMs) {
+    effects.stationFatigueReduce += 0.08;
+  }
+  return effects;
+}
+
+export function getMapPermBonuses(state) {
+  const maps = state.expeditions?.maps || {};
+  return {
+    insectBoxCap: (maps.shallow_creek?.exploration || 0) >= 100 ? 8 : 0,
+    driedFruitExtra: (maps.red_orchard?.exploration || 0) >= 100 ? 1 : 0,
+    pondWeedExtra: (maps.stone_bridge?.exploration || 0) >= 100 ? 1 : 0,
+    compostExtra: (maps.pine_forest?.exploration || 0) >= 100 ? 1 : 0,
+    rareSeedBonus: (maps.cloud_terrace?.exploration || 0) >= 100 ? 0.05 : 0,
+    netDurabilityBonus: (maps.distant_bay?.exploration || 0) >= 100 ? 1 : 0,
+    lootSlotBonus: (maps.highland_manor?.exploration || 0) >= 100 ? 1 : 0,
+  };
+}
+
+/** 生成某自然日的每日热门菜系、2 道推荐菜与明日预告 */
+export function generateDailyTrend(state, dayMs) {
+  const dayKey = getDayKey(dayMs);
+  const cuisineIds = Object.keys(CUISINES);
+  // 用固定日期哈希保证同一天内稳定且与明日预告衔接！
+  const dayNum = Math.floor((new Date(dayKey + 'T00:00:00').getTime()) / DAY_MS);
+  const idxToday = Math.abs((dayNum * 7 + (state.seed || 1)) % cuisineIds.length);
+  const idxTomorrow = Math.abs(((dayNum + 1) * 7 + (state.seed || 1)) % cuisineIds.length);
+  const hotCuisine = cuisineIds[idxToday];
+  const tomorrowHotCuisine = cuisineIds[idxTomorrow];
+
+  // 从已解锁且满足探险前置的菜谱中挑选 2 道推荐菜
+  const unlockedSeeds = state.expeditions?.permanentDiscoveries?.crops || [];
+  const unlockedFish = state.expeditions?.permanentDiscoveries?.fish || [];
+  const collectedShards = state.expeditions?.permanentDiscoveries?.shards || [];
+
+  const eligible = Object.values(RECIPES).filter((r) => {
+    if (r.unlockLevel > state.level) return false;
+    if (r.requiresDiscovery?.some((d) => !unlockedSeeds.includes(d) && !unlockedFish.includes(d))) return false;
+    if (r.shardsRequired?.some((s) => !collectedShards.includes(s))) return false;
+    return true;
+  });
+
+  const rng = createSeededRng(((dayNum * 1315423911) ^ (state.seed || 1)) >>> 0);
+  const pool = [...eligible];
+  const recIds = [];
+  while (recIds.length < 2 && pool.length > 0) {
+    const pickIdx = Math.floor(rng.next() * pool.length);
+    recIds.push(pool[pickIdx].id);
+    pool.splice(pickIdx, 1);
+  }
+
+  return {
+    dayKey,
+    hotCuisine,
+    recommendedIds: recIds,
+    tomorrowHotCuisine,
+  };
+}
+
+const COMMISSION_DIFFICULTIES = Object.freeze(['easy', 'medium', 'hard']);
+
+export function buildBasicCommission(state, dayKey, deadlineMs, rng, difficulty, id, excludeIds) {
+  const lv = state.level || 1;
+  const diff = COMMISSION_DIFFICULTIES.includes(difficulty) ? difficulty : 'easy';
+  const basicPoolAll = Object.values(ITEMS).filter(
+    (it) => !it.rare && ['crop', 'ranch', 'pond'].includes(it.category) && it.unlockLevel <= lv
+  );
+  const easyPoolAll = Object.values(ITEMS).filter(
+    (it) => !it.rare && ['crop', 'ranch'].includes(it.category) && it.unlockLevel <= lv
+  );
+  const procPoolAll = Object.values(PROCESSED_GOODS).filter((g) => g.unlockLevel <= lv && g.line !== 'craft');
+
+  const pickFrom = (poolAll) => {
+    const filtered = poolAll.filter((it) => !excludeIds.has(it.id));
+    return rng.pick(filtered.length > 0 ? filtered : poolAll);
+  };
+
+  let useProc = false;
+  let item = null;
+  let qty = 2;
+  let mult = 1.3;
+  let xpBase = 5;
+
+  if (diff === 'easy') {
+    item = pickFrom(easyPoolAll.length > 0 ? easyPoolAll : basicPoolAll) || ITEMS.wheat;
+    qty = lv <= 2 ? 2 : (lv <= 6 ? rng.int(2, 3) : rng.int(3, 4));
+    mult = 1.30;
+    xpBase = 5;
+  } else if (diff === 'medium') {
+    item = pickFrom(basicPoolAll) || ITEMS.wheat;
+    qty = lv <= 2 ? rng.int(3, 4) : (lv <= 6 ? rng.int(4, 5) : rng.int(5, 7));
+    mult = 1.45;
+    xpBase = 8;
+  } else {
+    const procFiltered = procPoolAll.filter((it) => !excludeIds.has(it.id));
+    useProc = procFiltered.length > 0;
+    item = useProc ? (rng.pick(procFiltered) || ITEMS.wheat) : (pickFrom(basicPoolAll) || ITEMS.wheat);
+    qty = useProc
+      ? (lv <= 3 ? rng.int(1, 2) : (lv <= 8 ? rng.int(2, 3) : rng.int(3, 4)))
+      : (lv <= 2 ? rng.int(5, 6) : (lv <= 6 ? rng.int(6, 8) : rng.int(8, 10)));
+    mult = useProc ? 1.65 : 1.70;
+    xpBase = 12;
+  }
+
+  excludeIds.add(item.id);
+  const rewardGold = Math.max(12, Math.round((item.sellPrice || 6) * qty * mult));
+  const rewardXp = Math.max(xpBase, Math.round(xpBase + qty * (diff === 'hard' ? 1.5 : 0.8)));
+
+  return {
+    id,
+    kind: useProc ? 'processed' : 'basic',
+    difficulty: diff,
+    itemId: item.id,
+    qty,
+    rewardGold,
+    rewardXp,
+    deadlineMs,
+    completed: false,
+  };
+}
+
+export function generateRerollBasicCommission(state, dayMs, opts = {}) {
+  const dayKey = getDayKey(dayMs);
+  const dayNum = Math.floor((new Date(dayKey + 'T00:00:00').getTime()) / DAY_MS);
+  const salt = Number(opts.rerollSalt) || 1;
+  const seedMix = ((dayNum * 2654435761) ^ (state.seed || 1) ^ Math.imul(salt, 1597334677)) >>> 0;
+  const rng = createSeededRng(seedMix);
+  const deadlineMs = getNextDayBoundaryMs(dayMs);
+  const excludeIds = new Set(opts.excludeItemIds || []);
+  const diff = COMMISSION_DIFFICULTIES.includes(opts.difficulty)
+    ? opts.difficulty
+    : (rng.pick(COMMISSION_DIFFICULTIES) || 'easy');
+  const id = opts.id || `com_b_${dayKey}_r${salt}`;
+  return buildBasicCommission(state, dayKey, deadlineMs, rng, diff, id, excludeIds);
+}
+
+/** 自动迁移旧版未分难度的未完成基础委托至新版 1简单+1中等+1困难，保留已完成项 */
+export function migrateLegacyCommissions(state, nowMs) {
+  const basic = state?.commissions?.basic;
+  if (!Array.isArray(basic) || basic.length === 0) return false;
+  const hasLegacyUncompleted = basic.some((c) => c && !c.completed && !c.difficulty);
+  if (!hasLegacyUncompleted) return false;
+
+  const t = Number.isFinite(Number(nowMs)) ? Math.floor(Number(nowMs)) : (state.lastSettledAt || Date.now());
+  const dayKey = state.commissions.dayKey || getDayKey(t);
+  const dayNum = Math.floor((new Date(dayKey + 'T00:00:00').getTime()) / DAY_MS);
+  const seedMix = ((dayNum * 2654435761) ^ (state.seed || 1) ^ 0x51a7b3c9) >>> 0;
+  const rng = createSeededRng(seedMix);
+  const deadlineMs = basic[0]?.deadlineMs || getNextDayBoundaryMs(t);
+
+  const takenDiffs = new Set(
+    basic.filter((c) => c && (c.completed || c.difficulty)).map((c) => c.difficulty).filter(Boolean),
+  );
+  const missingDiffs = COMMISSION_DIFFICULTIES.filter((d) => !takenDiffs.has(d));
+  const excludeIds = new Set(
+    basic.filter((c) => c && (c.completed || c.difficulty)).map((c) => c.itemId).filter(Boolean),
+  );
+
+  let diffCursor = 0;
+  for (let i = 0; i < basic.length; i++) {
+    const c = basic[i];
+    if (!c || c.completed || c.difficulty) continue;
+    const diff = missingDiffs[diffCursor] || COMMISSION_DIFFICULTIES[i % COMMISSION_DIFFICULTIES.length];
+    diffCursor += 1;
+    basic[i] = buildBasicCommission(state, dayKey, deadlineMs, rng, diff, `com_b_${dayKey}_m${i}`, excludeIds);
+  }
+  state.commissions.rerollsLeft = Math.max(Number(state.commissions.rerollsLeft) || 0, 1);
+  return true;
+}
+
+/** 生成某自然日三类委托（3 基础：1 简单 + 1 中等 + 1 困难；1 专业；2 每日织造） */
+export function generateDailyCommissions(state, dayMs, opts = {}) {
+  const dayKey = getDayKey(dayMs);
+  const dayNum = Math.floor((new Date(dayKey + 'T00:00:00').getTime()) / DAY_MS);
+  const salt = Number(opts.rerollSalt) || 0;
+  const seedMix = ((dayNum * 2654435761) ^ (state.seed || 1) ^ Math.imul(salt, 1597334677)) >>> 0;
+  const rng = createSeededRng(seedMix);
+  const lv = state.level || 1;
+  const deadlineMs = getNextDayBoundaryMs(dayMs);
+  const excludeIds = new Set(opts.excludeItemIds || []);
+
+  const basic = COMMISSION_DIFFICULTIES.map((diff, i) =>
+    buildBasicCommission(state, dayKey, deadlineMs, rng, diff, `com_b_${dayKey}_${i}`, excludeIds),
+  );
+
+  const pro = [];
+  if (lv >= 3) {
+    const proChoices = [];
+    for (const r of Object.values(RECIPES)) {
+      if (r.unlockLevel <= lv && !r.shardsRequired?.length && !r.requiresDiscovery?.length) {
+        proChoices.push({ type: 'dish', id: r.id, val: computeRecipePricing(r.id).baseUnitPrice });
+      }
+    }
+    const pick = rng.pick(proChoices);
+    if (pick) {
+      const qty = rng.int(2, 6);
+      pro.push({
+        id: `com_p_${dayKey}_0`,
+        kind: 'pro',
+        itemId: pick.id,
+        itemType: 'dish',
+        qty,
+        rewardGold: Math.round(pick.val * qty * 1.35),
+        rewardXp: 15,
+        deadlineMs,
+        completed: false,
+      });
+    }
+  }
+
+  const weave = [];
+  if (lv >= 5) {
+    const weaveTemplates = [
+      { reqs: [{ id: 'rabbit_fur', qty: 2 }, { id: 'cabbage', qty: 4 }], minLv: 5 },
+      { reqs: [{ id: 'wool', qty: 4 }, { id: 'rabbit_fur', qty: 2 }], minLv: 6 },
+      { reqs: [{ id: 'cashmere', qty: 3 }, { id: 'yarn', qty: 2 }], minLv: 8 },
+      { reqs: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 1 }], minLv: 9 },
+    ].filter((w) => w.minLv <= lv);
+
+    for (let i = 0; i < Math.min(2, weaveTemplates.length); i++) {
+      const tpl = weaveTemplates[(dayNum + i) % weaveTemplates.length];
+      const baseVal = tpl.reqs.reduce((s, r) => s + (ITEMS[r.id]?.sellPrice || 10) * r.qty, 0);
+      weave.push({
+        id: `com_w_${dayKey}_${i}`,
+        kind: 'weave',
+        reqs: tpl.reqs,
+        rewardGold: Math.round(baseVal * 1.35) + 30,
+        rewardXp: 18,
+        deadlineMs,
+        completed: false,
+      });
+    }
+  }
+
+  return {
+    dayKey,
+    rerollsLeft: 1,
+    rerollCount: 0,
+    basic,
+    pro,
+    weave,
+  };
+}
+
+/** 破产防死档条件检查 */
+export function isEmergencySeedEligible(state) {
+  const minSeedCost = CROPS.cabbage.seedBuyPrice;
+  if (state.gold >= minSeedCost) return false;
+  // 仓库是否有可用种子
+  for (const crop of Object.values(CROPS)) {
+    if (getTotalInventory(state, `seed_${crop.id}`) > 0) return false;
+  }
+  // 是否有可出售普通物资
+  for (const [id, item] of Object.entries(ITEMS)) {
+    if (!item.rare && (item.sellPrice || 0) > 0 && getTotalInventory(state, id) > 0) return false;
+  }
+  // 是否有进行中生产
+  if (state.plots.some((p) => p.status === 'growing' || p.status === 'mature')) return false;
+  if (state.restaurant.stoves.some((s) => s.status === 'cooking' || s.status === 'ready')) return false;
+  if (state.restaurant.showcase.slots.length > 0) return false;
+  if (state.pets.some((p) => p.status === 'working' || p.status === 'expedition')) return false;
+  return true;
+}
+
+/** 计算咪芽打工加成工资（证书+性格+天赋+熟练度+家具加法封顶 40%） */
+export function computeJobWage(state, pet, jobId, hours) {
+  const job = TOWN_JOBS[jobId];
+  if (!job) return { ok: false, reason: '未知职业' };
+  if (pet.stage === 'sprout') return { ok: false, reason: '幼芽期尚不能外出打工' };
+
+  // 证书检查
+  let certTier = 0;
+  if (job.reqBranch === 'dual_3') {
+    const qualifiedBranches = Object.values(pet.certs || {}).filter((t) => t >= 3);
+    if (qualifiedBranches.length < 2) return { ok: false, reason: '需要两个不同专业达到高级证' };
+    certTier = Math.min(...qualifiedBranches);
+  } else {
+    certTier = pet.certs?.[job.reqBranch] || 0;
+    if (certTier < job.reqTier) return { ok: false, reason: `需要对应专业 ${ACADEMY_TIERS[job.reqTier - 1]?.name}证` };
+  }
+
+  const basePay = job.pay[hours];
+  if (!basePay) return { ok: false, reason: '无效班次时长' };
+
+  const certBonus = certTier > 0 ? (ACADEMY_TIERS[certTier - 1]?.payBonus || 0) : 0;
+  const persBonus = job.goodPersonalities.includes(pet.personality) ? 0.05 : 0;
+  const talentBonus = job.goodTalents.some((t) => (pet.talents || []).includes(t)) ? 0.05 : 0;
+  const profHours = getPetJobHours(pet, jobId);
+  const profBonus = getJobProficiencyTier(profHours).payBonus;
+  const furEffects = getManorFurnitureEffects(state);
+  const furBonus = furEffects.jobPayBonus || 0;
+
+  const totalBonus = Math.min(0.40, certBonus + persBonus + talentBonus + profBonus + furBonus);
+  const wage = Math.round(basePay * (1 + totalBonus));
+  return { ok: true, basePay, totalBonus, wage };
+}

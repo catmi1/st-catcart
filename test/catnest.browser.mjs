@@ -1,0 +1,232 @@
+// Run separately with Playwright available to Node. Intercept local assets without starting a server.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+try {
+  const page = await browser.newPage({ viewport: { width: 360, height: 740 } });
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  const modules = new Set();
+  page.on('pageerror', (err) => errors.push(String(err)));
+  await page.route('**/*', async (route) => {
+    const { origin, pathname, search } = new URL(route.request().url());
+    if (origin !== 'https://catnest.test') return route.abort();
+    if (pathname === '/') {
+      return route.fulfill({ contentType: 'text/html', body: `<!doctype html><meta charset="utf-8">
+        <link rel="stylesheet" href="/style.css">
+        <link rel="stylesheet" href="/games/catnest/styles/catnest.css">
+        <body class="spa-root" style="margin:0;height:100vh;background:var(--spa-bg)">
+        <script type="module">import { catnestGame } from '/games/catnest/index.js?browser';
+          window.game = catnestGame;</script></body>` });
+    }
+    if (!/^\/(?:games\/catnest\/[\w/-]+\.js|shell\/(?:scheduler|dom-patch)\.js|vendor\/[\w-]+\.mjs|style\.css|games\/catnest\/styles\/catnest\.css)$/.test(pathname)) {
+      return route.abort();
+    }
+    if (pathname === '/vendor/immer.mjs' && search === '?broken') return route.abort();
+    const css = pathname.endsWith('.css');
+    if (!css) modules.add(pathname + search);
+    await route.fulfill({
+      contentType: css ? 'text/css' : 'text/javascript',
+      body: await fs.readFile(new URL('..' + pathname, import.meta.url)),
+    });
+  });
+  await page.clock.install();
+  await page.goto('https://catnest.test/');
+  assert.deepEqual(errors, []);
+  await page.waitForFunction(() => window.game);
+  await page.evaluate(async () => {
+    const { createScheduler } = await import('/shell/scheduler.js');
+    const engine = await import(game.engineModuleUrl);
+    const nowMs = Date.now();
+    let saved = engine.createInitialCatnestState({ nowMs, seed: 20260615 });
+    saved.gold = 20000;
+    saved.level = 10;
+    saved.xp = engine.DATA.LEVEL_XP_THRESHOLDS[9];
+    for (let i = 0; i < 4; i++) {
+      saved = engine.dispatchCatnestCommand(saved, { type: 'expand_facility', target: 'plot' }, nowMs).state;
+    }
+    for (const speciesId of ['chicken', 'chicken', 'cow']) {
+      saved = engine.dispatchCatnestCommand(saved, { type: 'buy_animal', speciesId }, nowMs).state;
+    }
+    if (!engine.isValidCatnestState(saved)) throw Error('invalid fixture');
+    window.ctx = {
+      scheduler: createScheduler(), container: document.body,
+      storage: { getGameData: () => saved, setGameData: (_, value) => { saved = value; } },
+    };
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    window.numberSelections = 0;
+    const select = HTMLInputElement.prototype.setSelectionRange;
+    HTMLInputElement.prototype.setSelectionRange = function (...args) {
+      if (this.type === 'number') numberSelections++;
+      return select.apply(this, args);
+    };
+  });
+  assert.equal(await page.evaluate(() => inst.__test.getPatchMode()), 'morphdom');
+  assert.equal([...modules].filter((url) => url.startsWith('/vendor/')).length, 6);
+  for (const url of modules) assert.ok(url === '/shell/scheduler.js' || url.endsWith('?browser'), url);
+  const tick = async () => {
+    const before = await page.evaluate(() => inst.__test.getState().lastSettledAt);
+    await page.clock.fastForward(15000);
+    assert.ok(await page.evaluate(() => inst.__test.getState().lastSettledAt) > before);
+    assert.deepEqual(errors, []);
+  };
+  const tab = (name) => page.click(`.cn-nav [data-tab="${name}"]`);
+  const checkLayout = async () => {
+    assert.ok(await page.evaluate(() => {
+      const [hud, main, nav] = host.querySelectorAll('.cn-hud, .cn-main, .cn-nav');
+      const rect = (el) => el.getBoundingClientRect();
+      return rect(hud).bottom <= rect(main).top && rect(main).bottom <= rect(nav).top && rect(nav).bottom <= innerHeight + 1
+        && host.scrollWidth <= host.clientWidth + 1 && main.scrollWidth <= main.clientWidth + 1;
+    }));
+  };
+  await checkLayout();
+  if (process.env.CATNEST_SCREENSHOT) await page.screenshot({ path: process.env.CATNEST_SCREENSHOT });
+  await tab('shop');
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((theme) => { document.body.dataset.theme = theme; }, theme);
+    for (const cat of ['seed', 'animal', 'fry', 'feed', 'pet', 'tool', 'expand', 'furniture']) {
+      await page.click(`[data-act="set-shop-cat"][data-cat="${cat}"]`);
+      await checkLayout();
+      assert.ok(await page.evaluate(() => {
+        const rows = [...document.querySelectorAll('.cn-shop-row')];
+        return rows.length && rows.every((row) => row.scrollWidth <= row.clientWidth + 1 &&
+          row.querySelector('.cn-shop-row-act').getBoundingClientRect().width === 88);
+      }), theme + '/' + cat);
+    }
+  }
+  await page.click('[data-act="set-shop-cat"][data-cat="seed"]');
+  const seed = page.locator('[data-node-key="shop:seed_wheat"]');
+  const geometry = () => seed.evaluate((row) => [...row.children].map((el) => {
+    const { left, width } = el.getBoundingClientRect();
+    return [left, width];
+  }));
+  const track = await geometry();
+  await seed.locator('[data-act="cart-add"]').click();
+  assert.deepEqual(await geometry(), track);
+  await page.click('[data-modal="cart"]');
+  await page.click('[data-act="cart-checkout"]');
+  assert.equal(await page.locator('.cn-modal-backdrop').count(), 0);
+  assert.deepEqual(await page.evaluate(() => {
+    const mistakes = [];
+    for (const cls of ['cn-modal-foot', 'cn-actions', 'cn-actions-wrap']) {
+      const group = document.createElement('div');
+      group.className = cls;
+      host.appendChild(group);
+      for (let count = 1; count <= 7; count++) {
+        group.insertAdjacentHTML('beforeend', '<button class="cn-btn cn-btn-sm">确认操作</button>');
+        const rects = Array.from(group.children, (el) => el.getBoundingClientRect());
+        const rows = new Set(rects.map((r) => r.top));
+        if (rows.size !== (count <= 3 ? 1 : Math.ceil(count / 2)) ||
+            (count >= 5 && count % 2 && rects.at(-1).width < rects[0].width * 2)) mistakes.push([cls, count]);
+      }
+      group.remove();
+    }
+    return mistakes;
+  }), []);
+  await tab('warehouse');
+  const search = page.locator('[data-input="wh-search"]');
+  await search.fill('小麦');
+  await search.evaluate((el) => {
+    window.field = el;
+    el.setSelectionRange(0, 1, 'backward');
+  });
+  await tick();
+  assert.deepEqual(await search.evaluate((el) => [
+    el === field, document.activeElement === el, el.value, el.selectionStart, el.selectionEnd, el.selectionDirection,
+  ]), [true, true, '小麦', 0, 1, 'backward']);
+  await search.dispatchEvent('compositionstart');
+  await search.evaluate((el) => {
+    window.beforeIME = host.innerHTML;
+    el.value = '番';
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
+  });
+  await tick();
+  assert.equal(await page.evaluate(() => host.innerHTML === beforeIME && inst.__test.isComposing()), true);
+  await search.evaluate((el) => {
+    el.value = '番茄';
+    el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+  });
+  assert.equal(await page.evaluate(() => inst.__test.getUiState().whSearch), '番茄');
+  await tab('ranch');
+  await page.click('[data-key="ranch:chicken"]');
+  const names = page.locator('[data-input="animal-rename"]');
+  assert.equal(await names.count(), 2);
+  await names.first().fill('雪团');
+  await tick();
+  assert.equal(await names.first().inputValue(), '雪团');
+  assert.notEqual(await names.nth(1).inputValue(), '雪团');
+  await page.locator('[data-act="rename-animal"]').first().click();
+  assert.equal(await page.evaluate(() => inst.__test.getState().animals[0].name), '雪团');
+  await page.click('[data-act="set-ranch-subtab"][data-sub="facilities"]');
+  const amount = page.locator('[data-input="ranch-daily-spend"]');
+  await amount.fill('375');
+  await tick();
+  assert.equal(await amount.inputValue(), '375');
+  assert.equal(await page.evaluate(() => numberSelections), 0);
+  await page.click('[data-act="select-ranch-rule-species"][data-species-id="cow"]');
+  assert.notEqual(await amount.inputValue(), '375');
+  await page.click('[data-act="select-ranch-rule-species"][data-species-id="chicken"]');
+  assert.equal(await amount.inputValue(), '375');
+  const scroll = async (selector, prop = 'scrollTop') => {
+    const el = page.locator(selector).first();
+    const value = await el.evaluate((node, key) => { node[key] = 75; return node[key]; }, prop);
+    assert.ok(value > 0, selector);
+    await tick();
+    assert.equal(await el.evaluate((node, key) => node[key], prop), value);
+  };
+  await page.click('[data-act="set-ranch-subtab"][data-sub="ranch"]');
+  await scroll('.cn-main');
+  await page.click('.cn-hud [data-modal="codex"]');
+  await page.click('[data-act="set-codex-tab"][data-tab="recipes"]');
+  await scroll('.cn-modal-body');
+  await page.click('.cn-modal-close');
+  assert.equal(await page.locator('.cn-modal-backdrop').count(), 0);
+  await tab('farm');
+  await page.setViewportSize({ width: 740, height: 370 });
+  await page.evaluate(() => inst.onPrefsChange({ catnestLandscape: true }));
+  assert.ok(await page.evaluate(() => {
+    const [left, right] = [...host.querySelectorAll('.cn-col-left, .cn-col-right')].map((el) => el.getBoundingClientRect());
+    return left.width > 0 && right.width > 0 && left.right <= right.left && left.top === right.top;
+  }));
+  await scroll('.cn-col-left');
+  await scroll('.cn-col-right');
+  await checkLayout();
+  await tab('ranch');
+  await page.click('[data-act="set-ranch-subtab"][data-sub="facilities"]');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await scroll('.cn-chips-scroll', 'scrollLeft');
+  await page.evaluate(() => {
+    inst.unmount();
+    if (ctx.scheduler.pendingCount() || host.isConnected) throw Error('leaked mount');
+    window.inst = game.mount(ctx);
+  });
+  await tab('process');
+  await tick();
+  assert.equal(await page.evaluate(() => inst.__test.getUiState().tab), 'process');
+  // Load two independent cartridge versions. A rejected dependency must leave the current one usable.
+  for (const version of ['first', 'second']) {
+    await page.evaluate(async (version) => {
+      const next = await import('/games/catnest/index.js?' + version);
+      if (next.catnestGame === game) throw Error('stale module');
+      inst.unmount();
+      window.game = next.catnestGame;
+      window.inst = game.mount(ctx);
+    }, version);
+    for (const url of [...modules].filter((src) => src.endsWith('?browser'))) {
+      assert.ok(modules.has(url.replace('?browser', '?' + version)), url);
+    }
+  }
+  await assert.rejects(page.evaluate(async () => { await import('/games/catnest/index.js?broken'); }),
+    /Failed to fetch dynamically imported module/);
+  await tab('warehouse');
+  await tick();
+  assert.equal(await page.evaluate(() => inst.__test.getUiState().tab), 'warehouse');
+  await page.evaluate(() => inst.unmount());
+  assert.deepEqual(errors, []);
+  console.log('Chromium passed: native ESM, query propagation, morphdom, 15s ticks, IME, focus, drafts, scroll, remount');
+} finally {
+  await browser.close();
+}

@@ -4,7 +4,6 @@
  * ========================================================================== */
 
 .spa-th {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -809,47 +808,57 @@
   line-height: 1;
 }
 
-/* Settlement card */
-.spa-th-settlement {
-  background: var(--spa-surface);
-  border: 2px solid var(--spa-warn-border);
-  border-radius: var(--spa-radius, 8px);
-  padding: 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  box-shadow: var(--spa-shadow-card);
+.spa-th-handover-dock {
+  gap: 6px;
 }
 
-.spa-th-settle-head {
+.spa-th-handover-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.spa-th-settle-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12.5px;
-  font-weight: 800;
-  color: var(--spa-gold);
-}
-
-.spa-th-settle-title svg {
-  flex: 0 0 auto;
-}
-
-.spa-th-settle-pot {
-  font-size: 11px;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--spa-border-muted);
+  background: var(--spa-surface);
+  font-size: 11.5px;
   font-weight: 700;
-  color: var(--spa-muted);
+  color: var(--spa-text);
+}
+
+.spa-th-handover-summary.is-won {
+  border-color: var(--spa-good);
+  background: var(--spa-tenpai-bg, rgba(74, 222, 128, 0.12));
+  color: var(--spa-good);
+}
+
+.spa-th-handover-summary.is-lost {
+  border-color: var(--spa-danger-border);
+  background: var(--spa-danger-bg);
+  color: var(--spa-danger);
+}
+
+.spa-th-handover-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spa-th-handover-net {
+  flex: 0 0 auto;
   font-variant-numeric: tabular-nums;
 }
 
+.spa-th-handover-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* Settlement card */
 .spa-th-settle-pots {
+  margin-bottom: 5px;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -867,17 +876,20 @@
 }
 
 .spa-th-settle-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 52px 62px minmax(0, 1fr) 52px;
   align-items: center;
   gap: 6px;
-  padding: 4px 6px;
-  border-radius: 5px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
   background: var(--spa-surface-2);
   font-size: 11px;
+  text-align: left;
 }
 
 .spa-th-settle-row-win {
-  border: 1px solid var(--spa-warn-border);
+  border-color: var(--spa-warn-border);
 }
 
 .spa-th-settle-who {
@@ -885,21 +897,37 @@
   align-items: center;
   gap: 4px;
   font-weight: 700;
-  min-width: 48px;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .spa-th-settle-cards {
   display: inline-flex;
-  gap: 2px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 62px;
+}
+
+.spa-th-settle-cards.is-empty {
+  color: var(--spa-muted);
+  opacity: 0.45;
+  font-weight: 600;
 }
 
 .spa-th-settle-hand {
-  flex: 1 1 0;
   min-width: 0;
   color: var(--spa-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: left;
+}
+
+.spa-th-settle-delta {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .spa-th-delta-pos {
@@ -917,35 +945,26 @@
   font-variant-numeric: tabular-nums;
 }
 
-.spa-th-settle-foot {
-  display: flex;
-}
-
-.spa-th-settle-cta {
-  width: 100%;
-}
-
 /* ------------------------------------------------------------------ *
  * Modals: Tutorial & Hand Rankings (aligned with Mahjong guide style)
  * ------------------------------------------------------------------ */
 .spa-th-guide-overlay,
 .spa-th-mode-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 3050;
+  z-index: 15;
   background: rgba(19, 19, 22, 0.78);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 10px;
 }
 
 .spa-th-guide-sheet,
 .spa-th-mode-sheet {
   width: 100%;
   max-width: 420px;
-  max-height: 86vh;
-  max-height: 86dvh;
+  max-height: 94%;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -954,9 +973,11 @@
   border: 2px solid var(--spa-border);
   border-radius: var(--spa-radius, 8px);
   box-shadow: var(--spa-shadow-shell);
+  overflow: hidden;
 }
 
 .spa-th-guide-head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1001,6 +1022,8 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1145,9 +1168,15 @@
 
 /* Mode picker modal */
 .spa-th-mode-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   display: flex;
   flex-direction: column;
   gap: 7px;
+  padding-right: 2px;
 }
 
 .spa-th-mode-card {

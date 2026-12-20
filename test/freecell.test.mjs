@@ -18,6 +18,7 @@ import {
   formatCardLabel,
   getMovableTail,
   isTriviallyWinnable,
+  isFreecellStuck,
   isValidFreecellState,
   maxMovableCards,
 } from '../games/freecell/engine.js';
@@ -936,7 +937,7 @@ test('registry moves ready FreeCell right after Minesweeper and keeps planned ga
   const { GAME_CATALOG, getGameEntry } = await loadGameCatalog(baseUrl, '?v=fcshot');
   assert.deepEqual(
     GAME_CATALOG.map((entry) => entry.id),
-    ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack', 'monopoly', 'bubble', 'breakout', 'dice-probe'],
+    ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack', 'catnest', 'monopoly', 'bubble', 'breakout', 'dice-probe'],
   );
 
   const entry = getGameEntry('freecell');
@@ -1002,10 +1003,7 @@ test('FreeCell CSS lives in its own file and is wired for 360px portrait + hot r
   assert.match(css, /prefers-color-scheme: light/);
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(css, /\.spa-root\[data-theme="light"\] \.spa-fc/);
-  // Victory banner uses the cartridge gold frame, not the neon --spa-good.
-  assert.match(css, /--fc-victory-border:\s*var\(--spa-gold\)/);
-  assert.doesNotMatch(css, /--fc-victory-border:\s*var\(--spa-good\)/);
-  assert.match(css, /\.spa-fc-victory-title\s*\{[^}]*color:\s*var\(--spa-gold\)/);
+  assert.doesNotMatch(css, /spa-fc-victory/);
   assert.match(preview, /<link rel="stylesheet" href="\.\/games\/freecell\/styles\/freecell\.css" \/>/);
   assert.match(indexSrc, /ensureStylesheet\('\.\/games\/freecell\/styles\/freecell\.css', bust\)/);
   for (const preset of ['fc_move', 'fc_foundation', 'fc_undo', 'fc_win', 'fc_invalid']) {
@@ -1148,10 +1146,25 @@ test('UI selection highlight and hint mark a run and format helpers stay stable'
   const html = renderMarkup(state, {
     selection: { zone: 'cascade', index: 0, cardPos: 0, count: 3 },
   });
-  assert.equal((html.match(/is-selected/g) || []).length >= 3, true);
-  assert.match(html, /已选 3 张/);
-  assert.match(html, /点目标空当/);
-  assert.match(html, /<div class="spa-fc-hint-slot"><div class="spa-fc-selection-hint"/);
+  // Only the 3 selected cards carry is-selected; column frame never gets a red ring and no push-down hint banner appears
+  assert.equal((html.match(/is-selected/g) || []).length, 3);
+  assert.doesNotMatch(html, /spa-fc-cascade[^"]*is-selected/, 'column wrapper must never receive is-selected');
+  assert.doesNotMatch(html, /spa-fc-hint-slot|spa-fc-selection-hint/, 'selecting cards must never inject a shifting banner');
+
+  // Selecting only the bottom card (cardPos: 2) highlights strictly that 1 card, leaving cards 0 and 1 untouched
+  const singleHtml = renderMarkup(state, {
+    selection: { zone: 'cascade', index: 0, cardPos: 2, count: 1 },
+  });
+  assert.equal((singleHtml.match(/is-selected/g) || []).length, 1, 'single selection marks only that one card');
+  assert.doesNotMatch(singleHtml, /spa-fc-cascade[^"]*is-selected/);
+  assert.doesNotMatch(singleHtml, /spa-fc-hint-slot|spa-fc-selection-hint/);
+
+  const css = fs.readFileSync(new URL('../games/freecell/styles/freecell.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(css, /\.spa-fc-cascade\.is-selected/, 'CSS never paints a red ring around the entire column');
+  assert.doesNotMatch(css, /\.spa-fc-selection-hint/, 'CSS removes shifting selection hint banner');
+  assert.match(css, /\.spa-fc-card\s*\{[^}]*border:\s*1px solid var\(--fc-card-border\);/);
+  assert.doesNotMatch(css, /--fc-card-border:\s*#20231c;/);
+
   assert.equal(formatElapsed(0), '00:00');
   assert.equal(formatElapsed(61000), '01:01');
   assert.equal(formatElapsed(3661000), '1:01:01');
@@ -1247,6 +1260,14 @@ function createFakeDomEnv({ drawerOpen = false } = {}) {
       querySelector(selector) {
         if (!el._subEls.has(selector)) el._subEls.set(selector, makeEl('div'));
         return el._subEls.get(selector);
+      },
+      closest(selector) {
+        let node = el;
+        while (node) {
+          if (selector.startsWith('.') && node.classList?.contains?.(selector.slice(1))) return node;
+          node = node.parentNode || null;
+        }
+        return null;
       },
       listenerCount(type) {
         if (type) return listeners.get(type)?.size || 0;
@@ -1482,7 +1503,9 @@ test('controller smart tap moves a card and manual mode selects then taps a dest
       cardPos: 0,
       count: 1,
     });
-    assert.match(manual.instance.__test.getHtml(), /已选 1 张/);
+    const selectedHtml = manual.instance.__test.getHtml();
+    assert.equal((selectedHtml.match(/is-selected/g) || []).length, 1);
+    assert.doesNotMatch(selectedHtml, /spa-fc-cascade[^"]*is-selected|spa-fc-selection-hint|spa-fc-hint-slot/);
     manual.tap({ zone: 'cascade', index: 1 });
     state = manual.instance.__test.getState();
     assert.equal(state.moves, 1);
@@ -1535,6 +1558,15 @@ test('controller auto-complete banner finishes the game and undo works before vi
     assert.equal(state.wins, 3);
     assert.match(view.instance.__test.getHtml(), /清空牌桌/);
     assert.ok(view.sounds.includes('fc_win'));
+    assert.match(view.root.innerHTML, /data-role="victory" role="dialog"/);
+    assert.match(view.root.innerHTML, /查看牌桌/);
+    view.click('view-board');
+    assert.doesNotMatch(view.root.innerHTML, /spa-result/);
+    assert.deepEqual(view.instance.__test.getState(), state);
+    assert.deepEqual(view.toasts, []);
+    view.click('replay');
+    assert.equal(view.instance.__test.getState().dealSeed, trivial.dealSeed);
+    assert.equal(view.instance.__test.getState().status, 'playing');
     view.instance.unmount();
   } finally {
     env.restore();
@@ -1732,7 +1764,9 @@ test('controller keeps a manual selection after an invalid target and clears it 
     assert.deepEqual(view.instance.__test.getSelection(), selection, 'invalid target keeps the selected run');
     assert.ok(view.sounds.includes('fc_invalid'));
     assert.equal(view.toasts.length, toastsBefore, 'an invalid drop is silent');
-    assert.match(view.instance.__test.getHtml(), /已选 1 张/);
+    const keptHtml = view.instance.__test.getHtml();
+    assert.equal((keptHtml.match(/is-selected/g) || []).length, 1);
+    assert.doesNotMatch(keptHtml, /spa-fc-cascade[^"]*is-selected|spa-fc-selection-hint|spa-fc-hint-slot/);
 
     view.tap({ zone: 'cascade', index: 1 });
     assert.equal(view.instance.__test.getState().moves, 1);
@@ -1851,7 +1885,7 @@ test('controller deal modal opens, jumps deterministically, and closes via Escap
     html = view.instance.__test.getHtml();
     assert.ok(html.includes('data-role="deal-error"'));
     assert.ok(html.includes('牌局号无效'));
-    assert.equal(view.toasts.at(-1).kind, 'warning');
+    assert.equal(view.toasts.at(-1).msg, '已跳至牌局 #0DBYLZW', 'inline deal error needs no duplicate toast');
 
     view.click('deal-cancel');
     view.instance.unmount();
@@ -1907,6 +1941,75 @@ test('controller persists on commands/pause/flush/unmount and cleans every liste
     const stateAfter = view.getStored();
     view.key('m');
     assert.equal(view.getStored().mode, stateAfter.mode);
+  } finally {
+    env.restore();
+  }
+});
+
+test('deal modal open/close and unmount toggle .spa-shell-modal-open on parent shell', () => {
+  const env = createFakeDomEnv();
+  const shellEl = env.document.createElement('div');
+  shellEl.className = 'spa-shell';
+  shellEl.dataset.game = 'freecell';
+  shellEl.appendChild(env.container);
+
+  try {
+    const view = mountFreecell(env, manualStackState());
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false);
+    view.click('deal-modal');
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true);
+    view.click('deal-cancel');
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false);
+    view.click('deal-modal');
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), true);
+    view.instance.unmount();
+    assert.equal(shellEl.classList.contains('spa-shell-modal-open'), false);
+  } finally {
+    env.restore();
+  }
+});
+test('FreeCell deadlock checks every exposed card and allows undo, replay and a new deal', () => {
+  // All four 5s and 9s cover the columns. Moving the last king to a
+  // free cell leaves neither consecutive ranks nor a foundation move.
+  const ranks = (rank) => [0, 1, 2, 3].map((suit) => card(suit, rank));
+  const tops = [...ranks(5), ...ranks(9)];
+  const kings = ranks(13);
+  const initial = makeState({ freecells: kings.slice(0, 3).concat(null) });
+  const cards = initial.cascades.flat().filter((c) => !tops.includes(c) && c !== kings[3]);
+  initial.cascades = tops.map((top, i) => [...cards.slice(5 * i, 5 * i + 5), top]);
+  initial.cascades[0].push(kings[3]);
+  assert.ok(isValidFreecellState(initial));
+  assert.equal(isFreecellStuck(initial), false);
+  const env = createFakeDomEnv();
+  try {
+    const view = mountFreecell(env, initial);
+    view.tap({ zone: 'cascade', index: 0, cardPos: 6 });
+    const stuck = view.getStored();
+    assert.equal(isFreecellStuck(stuck), true);
+    assert.match(view.root.innerHTML, /data-role="stuck" role="dialog"/);
+    assert.match(view.root.innerHTML, /撤回一步/);
+    assert.match(view.root.innerHTML, /重玩本局/);
+    assert.match(view.root.innerHTML, /新开一局/);
+    assert.equal(view.scheduled.size, 0);
+    // A single playable ace in the last free cell prevents a false positive.
+    const live = clone(stuck);
+    [live.freecells[3], live.cascades[0][0]] = [live.cascades[0][0], live.freecells[3]];
+    assert.equal(cardRank(live.freecells[3]), 1);
+    assert.equal(isFreecellStuck(live), false);
+    view.click('undo');
+    assert.deepEqual(view.getStored().cascades, initial.cascades);
+    assert.doesNotMatch(view.root.innerHTML, /spa-result/);
+    assert.equal(view.scheduled.size, 1);
+    assert.deepEqual(view.toasts, []);
+    view.instance.unmount();
+    for (const act of ['replay', 'overlay-new']) {
+      const restored = mountFreecell(env, stuck);
+      restored.click(act);
+      assert.equal(restored.getStored().moves, 0);
+      assert.equal(restored.getStored().dealSeed === stuck.dealSeed, act === 'replay');
+      assert.doesNotMatch(restored.root.innerHTML, /spa-result/);
+      restored.instance.unmount();
+    }
   } finally {
     env.restore();
   }

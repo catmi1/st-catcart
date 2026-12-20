@@ -605,6 +605,7 @@ test('loadGameCatalog injects and hot-updates every catalog stylesheet including
       './games/snake/styles/snake.css',
       './games/texasholdem/styles/texasholdem.css',
       './games/blackjack/styles/blackjack.css',
+      './games/catnest/styles/catnest.css',
     ];
     const hrefs = head.children.map((link) => link.getAttribute('href'));
     assert.equal(hostLink.getAttribute('href'), 'style.css', 'host SillyTavern style.css must NEVER be modified');
@@ -626,8 +627,8 @@ test('loadGameCatalog injects and hot-updates every catalog stylesheet including
     );
     assert.deepEqual(
       readyIds,
-      ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack'],
-      'v0.8 registers eleven ready cartridges in lobby order',
+      ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack', 'catnest'],
+      'v0.8 registers twelve ready cartridges in lobby order',
     );
     for (const id of readyIds) {
       assert.ok(getGameEntry(id)?.module, `${id} module must load independently`);
@@ -784,4 +785,52 @@ test('v0.6.0 shell icon contract: zero-dependency SVG chrome and game badges', (
   }
   assert.match(renderGameBadgeSvg('minesweeper'), /<circle /);
   assert.equal(renderGameBadgeSvg('minesweeper').includes('polygon'), false, 'Mine is circular, never a star');
+});
+
+test('same-millisecond tab writes lock storage and stale decisions cannot replace newer conflicts', () => {
+  let decision;
+  const mgr = createStorageManager({
+    backend: createMemoryStorage(), now: () => 2000, tabId: 'a',
+    onConflict(payload) { decision = payload; },
+  });
+  mgr.setGameData('example', { score: 10 }, { immediate: true });
+  const remote = (score) => mgr.handleStorageEvent({ key: STORAGE_KEY, newValue: JSON.stringify({
+    ...mgr.getSnapshot(), writerTabId: 'b', updatedAt: 2000 + score - 11, games: { example: { score } },
+  }) });
+  assert.ok(remote(11));
+  assert.equal(mgr.isConflictLocked(), true);
+  const old = decision;
+  assert.ok(remote(12));
+  assert.equal(old.acceptIncoming(), false);
+  assert.equal(old.keepCurrent({ force: true }), false);
+  assert.equal(decision.acceptIncoming(), true);
+  assert.equal(mgr.getGameData('example').score, 12);
+  assert.equal(decision.keepCurrent({ force: true }), false);
+  assert.equal(remote(12), false);
+  mgr.dispose();
+});
+
+test('blocked localStorage property enters read-only mode and retries without overwriting the save', (t) => {
+  const prior = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  t.after(() => {
+    if (prior) Object.defineProperty(globalThis, 'localStorage', prior);
+    else delete globalThis.localStorage;
+  });
+  const mem = createMemoryStorage();
+  const raw = JSON.stringify({ version: 1, games: { legacy: { score: 123 } } });
+  mem.setItem(STORAGE_KEY, raw);
+  let denied = true;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() {
+    if (denied) throw new Error('access blocked');
+    return mem;
+  } });
+  t.mock.method(console, 'warn', () => {});
+  const mgr = createStorageManager();
+  assert.ok(mgr.isReadOnly());
+  assert.equal(mgr.setGameData('legacy', {}, { immediate: true }), false);
+  denied = false;
+  mgr.load();
+  assert.equal(mgr.getGameData('legacy').score, 123);
+  assert.equal(mem.getItem(STORAGE_KEY), raw);
+  mgr.dispose();
 });

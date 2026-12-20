@@ -618,6 +618,20 @@ function chooseSmartDestination(state, source) {
   return null;
 }
 
+// With a free slot or an empty column there is always a legal single-card
+// move. Once both are full, supermove capacity is exactly one. Check every
+// exposed card with the same destination rules used by smart taps.
+export function isFreecellStuck(state) {
+  if (state.status !== 'playing' || emptyFreeCellCount(state) || emptyCascadeCount(state)) return false;
+  for (const [zone, slots] of [['cascade', state.cascades], ['freecell', state.freecells]]) {
+    for (let index = 0; index < slots.length; index++) {
+      const source = getMovableTail(state, { zone, index });
+      if (chooseSmartDestination(state, source)) return false;
+    }
+  }
+  return true;
+}
+
 function dispatchSmartTap(state, command) {
   if (state.status === 'won') return { state, events: [] };
 

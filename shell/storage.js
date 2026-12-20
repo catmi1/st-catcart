@@ -23,12 +23,15 @@ export function createDefaultRoot() {
       lastGameId: null,
       leftHanded: false,
       autoCheckUpdate: true,
+      replyNoticeEnabled: true,
       mahjongGuideDismissed: false,
       texasholdemGuideDismissed: false,
+      catnestPetGuideSeen: false,
       leaderboardEnabled: true,
       leaderboardNoticeDismissed: false,
       mahjongLandscape: false,
       spiderLandscape: false,
+      catnestLandscape: false,
       theme: 'tavern',
       gameOrder: [],
     },
@@ -134,12 +137,15 @@ export function validateAndMigrateRoot(raw) {
     // Force it off for every player instead of preserving the stale value.
     leftHanded: false,
     autoCheckUpdate: typeof prefs.autoCheckUpdate === 'boolean' ? prefs.autoCheckUpdate : true,
+    replyNoticeEnabled: typeof prefs.replyNoticeEnabled === 'boolean' ? prefs.replyNoticeEnabled : true,
     mahjongGuideDismissed: typeof prefs.mahjongGuideDismissed === 'boolean' ? prefs.mahjongGuideDismissed : false,
     texasholdemGuideDismissed: typeof prefs.texasholdemGuideDismissed === 'boolean' ? prefs.texasholdemGuideDismissed : false,
+    catnestPetGuideSeen: typeof prefs.catnestPetGuideSeen === 'boolean' ? prefs.catnestPetGuideSeen : false,
     leaderboardEnabled: typeof prefs.leaderboardEnabled === 'boolean' ? prefs.leaderboardEnabled : true,
     leaderboardNoticeDismissed: typeof prefs.leaderboardNoticeDismissed === 'boolean' ? prefs.leaderboardNoticeDismissed : false,
     mahjongLandscape: typeof prefs.mahjongLandscape === 'boolean' ? prefs.mahjongLandscape : false,
     spiderLandscape: typeof prefs.spiderLandscape === 'boolean' ? prefs.spiderLandscape : false,
+    catnestLandscape: typeof prefs.catnestLandscape === 'boolean' ? prefs.catnestLandscape : false,
     theme:
       prefs.theme === 'tavern' || prefs.theme === 'dark' || prefs.theme === 'light' || prefs.theme === 'auto'
         ? prefs.theme
@@ -191,7 +197,7 @@ export function createMemoryStorage() {
 }
 
 export function createStorageManager({
-  backend = typeof globalThis.localStorage !== 'undefined' ? globalThis.localStorage : createMemoryStorage(),
+  backend,
   debounceMs = 800,
   now = () => Date.now(),
   tabId = `tab_${Math.random().toString(36).slice(2, 10)}`,
@@ -199,10 +205,15 @@ export function createStorageManager({
   onError = null,
   validateGameData = null,
 } = {}) {
+  // 部分隐私模式在访问 localStorage 属性时就抛错。让 load() 捕获并支持后续重试。
+  const memory = createMemoryStorage();
+  const getBackend = () => backend ?? globalThis.localStorage ?? memory;
   let root = createDefaultRoot();
   let dirty = false;
   let conflictLocked = false;
+  let conflictRevision = 0;
   let corruptReadOnly = false;
+  let readOnlyError = null;
   let corruptedRawText = null;
   let timer = null;
   let lastError = null;
@@ -224,7 +235,7 @@ export function createStorageManager({
 
   function safeWriteBackup(payload) {
     try {
-      backend.setItem(BACKUP_STORAGE_KEY, JSON.stringify(payload));
+      getBackend().setItem(BACKUP_STORAGE_KEY, JSON.stringify(payload));
       return true;
     } catch (_) {
       return false;
@@ -234,24 +245,36 @@ export function createStorageManager({
   function load() {
     let rawText = null;
     let sourceKey = STORAGE_KEY;
+    let readThrew = false;
     try {
-      rawText = backend.getItem(STORAGE_KEY);
-      if (!rawText) {
-        // One-time rename migration: read the pre-CatCart key, validate it, then
-        // copy it to STORAGE_KEY. The legacy key is intentionally kept so a
-        // rollback to the old build can still recover the same save.
-        sourceKey = LEGACY_STORAGE_KEY;
-        rawText = backend.getItem(LEGACY_STORAGE_KEY);
+      try {
+        rawText = getBackend().getItem(STORAGE_KEY);
+        if (!rawText) {
+          // One-time rename migration: read the pre-CatCart key, validate it, then
+          // copy it to STORAGE_KEY. The legacy key is intentionally kept so a
+          // rollback to the old build can still recover the same save.
+          sourceKey = LEGACY_STORAGE_KEY;
+          rawText = getBackend().getItem(LEGACY_STORAGE_KEY);
+        }
+      } catch (readErr) {
+        readThrew = true;
+        throw readErr;
       }
       if (!rawText) {
+        corruptedRawText = null;
+        corruptReadOnly = false;
+        readOnlyError = null;
         root = createDefaultRoot();
         return root;
       }
       const parsed = JSON.parse(rawText);
       root = validateAndMigrateRoot(parsed);
+      corruptedRawText = null;
+      corruptReadOnly = false;
+      readOnlyError = null;
       if (sourceKey === LEGACY_STORAGE_KEY) {
         try {
-          backend.setItem(STORAGE_KEY, JSON.stringify(root));
+          getBackend().setItem(STORAGE_KEY, JSON.stringify(root));
         } catch (err) {
           // Migration still succeeded in memory; the next flush retries the write.
           dirty = true;
@@ -260,8 +283,14 @@ export function createStorageManager({
       }
       return root;
     } catch (err) {
+      lastError = err;
       console.warn('[CatCart] 读取存档失败，尝试备份原始数据并重置默认存档:', err);
-      if (typeof rawText === 'string' && rawText.length > 0) {
+      if (readThrew) {
+        corruptedRawText = null;
+        corruptReadOnly = true;
+        readOnlyError = err;
+        console.warn('[CatCart] 底层读取存档抛异常，已进入只读保护模式防止覆盖原存档');
+      } else if (typeof rawText === 'string' && rawText.length > 0) {
         const backedUp = safeWriteBackup({
           backedUpAt: now(),
           reason: `corrupted_load:${err?.message || err}`,
@@ -270,10 +299,12 @@ export function createStorageManager({
         if (!backedUp) {
           corruptedRawText = rawText;
           corruptReadOnly = true;
+          readOnlyError = err;
           console.warn('[CatCart] 坏档备份失败，已进入只读保护模式防止覆盖原存档');
         } else {
           corruptedRawText = null;
           corruptReadOnly = false;
+          readOnlyError = null;
         }
       }
       root = createDefaultRoot();
@@ -301,7 +332,7 @@ export function createStorageManager({
         writerTabId: tabId,
       };
       assertPureJson(candidate, 'root');
-      backend.setItem(STORAGE_KEY, JSON.stringify(candidate));
+      getBackend().setItem(STORAGE_KEY, JSON.stringify(candidate));
       root = candidate;
       dirty = false;
       lastError = null;
@@ -394,6 +425,9 @@ export function createStorageManager({
   }
 
   function setRecords(data, { immediate = false } = {}) {
+    if (corruptReadOnly) {
+      return false;
+    }
     if (data === null || data === undefined) {
       delete root.records;
     } else {
@@ -402,9 +436,10 @@ export function createStorageManager({
     }
     if (immediate) {
       dirty = true;
-      flush();
+      return flush();
     } else {
       scheduleWrite();
+      return true;
     }
   }
 
@@ -446,17 +481,20 @@ export function createStorageManager({
     const prevDirty = dirty;
     const prevLocked = conflictLocked;
     const prevCorruptReadOnly = corruptReadOnly;
+    const prevReadOnlyError = readOnlyError;
     const prevCorruptedRawText = corruptedRawText;
     root = validated;
     dirty = true;
     conflictLocked = false;
     corruptReadOnly = false;
+    readOnlyError = null;
     const ok = flush({ bypassConflictLock: true });
     if (!ok) {
       root = prevRoot;
       dirty = prevDirty;
       conflictLocked = prevLocked;
       corruptReadOnly = prevCorruptReadOnly;
+      readOnlyError = prevReadOnlyError;
       corruptedRawText = prevCorruptedRawText;
       if (prevDirty && !prevLocked && !prevCorruptReadOnly && debounceMs > 0) {
         scheduleWrite();
@@ -477,12 +515,15 @@ export function createStorageManager({
       const incoming = validateAndMigrateRoot(JSON.parse(event.newValue));
       if (!incoming.writerTabId || incoming.writerTabId === tabId) return false;
 
-      const incomingIsNewer = incoming.updatedAt > (root.updatedAt || 0);
+      // 两个标签可能在同一毫秒写出不同存档。只忽略已接收过的同一写入。
+      const simultaneous = incoming.updatedAt === root.updatedAt && incoming.writerTabId !== root.writerTabId;
+      const incomingIsNewer = incoming.updatedAt > (root.updatedAt || 0) || simultaneous;
       // Ignore stale remote writes unless local has unsaved edits to reconcile
       if (!incomingIsNewer && !dirty) return false;
 
       // Freeze local backend writes while conflict is unresolved so newer remote save cannot be clobbered
       conflictLocked = true;
+      const revision = ++conflictRevision;
       if (timer) {
         clearTimeout(timer);
         timer = null;
@@ -495,6 +536,7 @@ export function createStorageManager({
           incomingIsNewer,
           localDirty: dirty,
           acceptIncoming: () => {
+            if (!conflictLocked || revision !== conflictRevision) return false;
             assertValidGames(incoming.games, '同步存档失败');
             if (timer) {
               clearTimeout(timer);
@@ -504,11 +546,13 @@ export function createStorageManager({
             dirty = false;
             conflictLocked = false;
             corruptReadOnly = false;
+            readOnlyError = null;
             corruptedRawText = null;
             lastError = null;
             return true;
           },
           keepCurrent: ({ force = false } = {}) => {
+            if (!conflictLocked || revision !== conflictRevision) return false;
             // Only overwrite a newer remote save when explicitly confirmed by caller
             if (incomingIsNewer && !force) return false;
             const prevUpdatedAt = root.updatedAt;
@@ -546,6 +590,14 @@ export function createStorageManager({
     return corruptReadOnly;
   }
 
+  function isReadOnly() {
+    return corruptReadOnly;
+  }
+
+  function getReadOnlyError() {
+    return readOnlyError;
+  }
+
   function getCorruptedRawSave() {
     return corruptedRawText;
   }
@@ -572,6 +624,8 @@ export function createStorageManager({
     isDirty,
     isConflictLocked,
     isCorruptReadOnly,
+    isReadOnly,
+    getReadOnlyError,
     getCorruptedRawSave,
     exportCorruptedRawSave,
     getLastError,

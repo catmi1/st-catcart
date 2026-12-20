@@ -15,7 +15,9 @@
   --fc-column-border: #3c3a44;
   --fc-card-bg: #f8f4ea;
   --fc-card-bg-2: #f8f4ea;
-  --fc-card-border: #20231c;
+  --fc-card-border: #5f584b;
+  --fc-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.34);
+  --fc-select-bg: #fff1f3;
   --fc-black: #151d2b;
   --fc-red: #b22e46;
   --fc-slot-bg: #1c1c20;
@@ -23,9 +25,6 @@
   --fc-empty-fg: #a69f91;
   --fc-watermark: #6c675d;
   --fc-autobar-border: var(--spa-gold);
-  --fc-victory-bg: var(--spa-surface-2);
-  --fc-victory-border: var(--spa-gold);
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -255,53 +254,6 @@
   color: var(--spa-muted);
 }
 
-.spa-fc-victory {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 9px 10px;
-  border-radius: var(--spa-radius, 8px);
-  border: 2px solid var(--fc-victory-border);
-  background: var(--fc-victory-bg);
-  box-shadow: var(--spa-shadow-card);
-  text-align: center;
-}
-
-.spa-fc-victory-title {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--spa-gold);
-}
-
-.spa-fc-victory-title svg { display: block; }
-
-.spa-fc-victory-sub {
-  font-size: 11.5px;
-  color: var(--spa-muted);
-}
-
-.spa-fc-victory-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  margin-top: 2px;
-}
-
-.spa-fc-victory-actions .spa-btn {
-  min-height: 34px;
-  font-size: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-}
-
-.spa-fc-victory-actions svg { display: block; }
-
 /* --------------------------------------------------- freecells & foundations */
 .spa-fc-slots {
   display: grid;
@@ -340,10 +292,11 @@
 }
 
 .spa-fc-slot.is-filled {
+  border-width: 1px;
   border-style: solid;
   background: var(--fc-card-bg);
   border-color: var(--fc-card-border);
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.24);
+  box-shadow: var(--fc-card-shadow);
 }
 
 .spa-fc-slot.is-red {
@@ -355,8 +308,10 @@
 }
 
 .spa-fc-slot.is-selected {
+  background: var(--fc-select-bg);
+  border-color: var(--spa-accent);
   outline: 2px solid var(--spa-accent);
-  outline-offset: 1px;
+  outline-offset: -2px;
   z-index: 4;
 }
 
@@ -390,27 +345,6 @@
   border: 1px solid currentColor;
   opacity: 0.18;
   pointer-events: none;
-}
-
-/* -------------------------------------------------------------- selection */
-.spa-fc-hint-slot {
-  display: flex;
-  align-items: center;
-}
-
-.spa-fc-hint-slot .spa-fc-selection-hint {
-  width: 100%;
-}
-
-.spa-fc-selection-hint {
-  padding: 4px 8px;
-  border-radius: 5px;
-  border: 2px solid var(--spa-call-border);
-  background: var(--spa-call-bg);
-  color: var(--spa-accent);
-  font-size: 11px;
-  line-height: 1.25;
-  text-align: center;
 }
 
 /* ---------------------------------------------------------------- cascades */
@@ -447,11 +381,8 @@
   border-style: dashed;
 }
 
-.spa-fc-cascade.is-selected {
-  border-color: var(--spa-accent);
-  background: var(--spa-call-bg);
-  box-shadow: 0 0 0 1px var(--spa-accent);
-}
+/* Selection ring is painted strictly on selected cards only; column containers
+ * never take a selection border so unselected cards above stay untouched. */
 
 .spa-fc-empty-cascade {
   display: flex;
@@ -481,14 +412,14 @@
   padding: 1px 2px 2px;
   overflow: hidden;
   border-radius: 4px;
-  border: 2px solid var(--fc-card-border);
+  border: 1px solid var(--fc-card-border);
   background: var(--fc-card-bg);
   color: var(--fc-black);
   font: inherit;
   line-height: 1;
   text-align: center;
   cursor: pointer;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.24);
+  box-shadow: var(--fc-card-shadow);
   touch-action: manipulation;
 }
 
@@ -543,10 +474,11 @@
 }
 
 .spa-fc-card.is-selected {
+  background: var(--fc-select-bg);
   border-color: var(--spa-accent);
   outline: 2px solid var(--spa-accent);
   outline-offset: -2px;
-  box-shadow: 0 2px 0 var(--spa-accent-border);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, 0.22);
   z-index: 5;
 }
 
@@ -570,9 +502,9 @@
 
 /* --------------------------------------------------------------- deal modal */
 .spa-fc-modal-backdrop {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 80;
+  z-index: 15;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -583,8 +515,9 @@
 .spa-fc-modal {
   width: 100%;
   max-width: 320px;
-  max-height: calc(100dvh - 32px);
+  max-height: 94%;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 14px;
   border: 2px solid var(--spa-border);
   border-radius: var(--spa-radius, 8px);
@@ -764,7 +697,9 @@
   --fc-column-border: #b5b2a6;
   --fc-card-bg: #fffdf7;
   --fc-card-bg-2: #fffdf7;
-  --fc-card-border: #20231c;
+  --fc-card-border: #a89d88;
+  --fc-card-shadow: 0 1px 2px rgba(32, 26, 18, 0.14);
+  --fc-select-bg: #fff1f3;
   --fc-black: #151d2b;
   --fc-red: #b22e46;
   --fc-slot-bg: #d5d1c5;
@@ -772,8 +707,6 @@
   --fc-empty-fg: #6f7068;
   --fc-watermark: #a3a197;
   --fc-autobar-border: var(--spa-gold);
-  --fc-victory-bg: var(--spa-surface-2);
-  --fc-victory-border: var(--spa-gold);
 }
 
 @media (prefers-color-scheme: light) {
@@ -783,7 +716,9 @@
     --fc-column-border: #b5b2a6;
     --fc-card-bg: #fffdf7;
     --fc-card-bg-2: #fffdf7;
-    --fc-card-border: #20231c;
+    --fc-card-border: #a89d88;
+    --fc-card-shadow: 0 1px 2px rgba(32, 26, 18, 0.14);
+    --fc-select-bg: #fff1f3;
     --fc-black: #151d2b;
     --fc-red: #b22e46;
     --fc-slot-bg: #d5d1c5;
@@ -791,8 +726,6 @@
     --fc-empty-fg: #6f7068;
     --fc-watermark: #a3a197;
     --fc-autobar-border: var(--spa-gold);
-    --fc-victory-bg: var(--spa-surface-2);
-    --fc-victory-border: var(--spa-gold);
   }
 }
 

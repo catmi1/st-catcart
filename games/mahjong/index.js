@@ -136,6 +136,7 @@ export const mahjongGame = {
 
     // Transient UI-only state (never persisted)
     const ui = {
+      resultHidden: false,
       selectedTileIndex: null,
       chiPickerOpen: false,
       gangPickerOpen: false,
@@ -610,6 +611,7 @@ export const mahjongGame = {
       ui.resetArmed = false;
       ui.riichiPopOpen = false;
       if (state.phase !== 'round_over') {
+        ui.resultHidden = false;
         ui.favHighlightPayload = null;
         ui.favHighlightSaved = false;
         ui.favPromptDismissed = false;
@@ -785,6 +787,11 @@ export const mahjongGame = {
       const btn = ev.target.closest('button[data-act]');
       if (!btn || btn.disabled) return;
       const act = btn.dataset.act;
+      if (act === 'view-board' || act === 'show-result') {
+        ui.resultHidden = act === 'view-board';
+        render();
+        return;
+      }
       if (act === 'toggle-tenpai-pop') {
         ui.tenpaiPopupOpen = !ui.tenpaiPopupOpen;
         ui.riichiPopOpen = false;
@@ -899,10 +906,6 @@ export const mahjongGame = {
         }
         ui.favHighlightSaved = wantAdd;
         if (ui.favHighlightSaved) ui.favPromptDismissed = true;
-        ctx.toast?.(
-          ui.favHighlightSaved ? '已收藏到战绩馆大胡纪念册 ★' : '已从大胡纪念册取消收藏',
-          'info',
-        );
         render();
         return;
       }

@@ -249,6 +249,13 @@ function createFakeShellDom() {
       querySelector(sel) {
         if (!el._subEls.has(sel)) {
           const sub = makeEl('div');
+          if (sel === '.spa-toast') {
+            const add = sub.classList.add;
+            sub.classList.add = (name) => {
+              add(name);
+              if (name === 'spa-toast-show') toasts.push({ kind: sub.dataset.kind, m: sub.textContent });
+            };
+          }
           if (['.spa-backdrop', '.spa-conflict-banner', '.spa-pause-banner', '.spa-drawer', '[data-shell-act="back"]', '.spa-update-dot'].includes(sel)) {
             sub.hidden = true;
           }
@@ -294,6 +301,7 @@ function createFakeShellDom() {
   };
 
   const toasts = [];
+  const hostToasts = [];
   const eventSource = {
     on(name, fn) {
       if (!stEventListeners.has(name)) stEventListeners.set(name, new Set());
@@ -336,10 +344,10 @@ function createFakeShellDom() {
       }),
     },
     toastr: {
-      info: (m) => toasts.push({ kind: 'info', m }),
-      success: (m) => toasts.push({ kind: 'success', m }),
-      warning: (m) => toasts.push({ kind: 'warning', m }),
-      error: (m) => toasts.push({ kind: 'error', m }),
+      info: (m) => hostToasts.push({ kind: 'info', m }),
+      success: (m) => hostToasts.push({ kind: 'success', m }),
+      warning: (m) => hostToasts.push({ kind: 'warning', m }),
+      error: (m) => hostToasts.push({ kind: 'error', m }),
     },
     addEventListener(type, fn) {
       if (!winListeners.has(type)) winListeners.set(type, new Set());
@@ -349,7 +357,7 @@ function createFakeShellDom() {
   };
 
   return {
-    toasts,
+    toasts, hostToasts,
     extPanel,
     eventSource,
     eventTypes,
@@ -922,10 +930,13 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1, rese
     ...legacySave.prefs,
     leftHanded: false,
     autoCheckUpdate: true,
+    replyNoticeEnabled: true,
     texasholdemGuideDismissed: false,
+    catnestPetGuideSeen: false,
     leaderboardEnabled: true,
     leaderboardNoticeDismissed: false,
     spiderLandscape: false,
+    catnestLandscape: false,
     gameOrder: [],
   };
 
@@ -1151,6 +1162,14 @@ test('Auto update silent boot check while lobby is closed defers a single toast 
     assert.equal(versionToasts().length, 1, 'Opening the lobby surfaces the discovered update exactly once');
     assert.ok(versionToasts()[0].m.includes('v0.2.0'));
     assert.ok(versionToasts()[0].m.includes('点右上角设置即可热更新'));
+    assert.deepEqual(env.hostToasts, []);
+    const notice = globalThis.document.getElementById('spa-root').querySelector('.spa-toast');
+    assert.equal(notice.classList.contains('spa-toast-show'), true);
+    assert.equal(notice.textContent, versionToasts()[0].m);
+    clock.advance(1800);
+    assert.equal(notice.classList.contains('spa-toast-show'), true);
+    clock.advance(400);
+    assert.equal(notice.classList.contains('spa-toast-show'), false);
 
     cleanup.__test.closeArcade();
     cleanup.__test.openArcade();
@@ -1350,6 +1369,7 @@ test('Shell hot-update happy path, legacy pause snapshot discard, live snapshot,
     assert.deepEqual(activeCleanup.__test.getExternalLocks(), []);
     assert.equal(globalThis.window.__stCatCartHotRestore, undefined);
     assert.ok(env.toasts.some((t) => t.kind === 'success' && t.m.includes('0.2.0')));
+    assert.deepEqual(env.hostToasts, []);
 
     // Live snapshot check: user closes arcade while /api/extensions/update is in flight -> reload must NOT reopen it
     onUpdateRequest = async () => {
@@ -3351,10 +3371,10 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.12.1');
-  assert.equal(pkg.version, '0.12.1');
-  assert.match(shellSrc, /APP_VERSION = '0\.12\.1'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.12\.1'/);
+  assert.equal(manifest.version, '0.13.0');
+  assert.equal(pkg.version, '0.13.0');
+  assert.match(shellSrc, /APP_VERSION = '0\.13\.0'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.0'/);
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });
 
@@ -3702,12 +3722,178 @@ test('Phase1E P1/P2: #06 syncPlaytimeTicker, #07 degraded import/hotReload, #14 
     assert.equal(hotRes, true);
     assert.ok(cleanupDegradedAfterReload.__test.getUpdateState().statusText.includes('降级'));
     assert.ok(env.toasts.some((t) => t.kind === 'warning' && t.m.includes('降级')));
+    assert.deepEqual(env.hostToasts, []);
     assert.equal(env.toasts.some((t) => t.kind === 'success'), false, 'degraded hot reload must not toast success');
     cleanupHealthy();
     cleanupDegradedAfterReload();
   } finally {
     globalThis.fetch = origFetch;
     if (cleanup) cleanup();
+    env.restore();
+  }
+});
+
+test('v0.12.0.12 zero-shift in-header ST reply notice: 350ms guard, later->mini pill (no close dot), go->close, pref toggle & CSS', async () => {
+  const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  assert.match(css, /\.spa-header\s*\{[^}]*position:\s*relative;/);
+  assert.match(css, /\.spa-reply-bar\s*\{[^}]*position:\s*absolute;/);
+  assert.match(css, /@keyframes\s+spa-reply-shake/);
+  assert.match(css, /@keyframes\s+spa-reply-pulse/);
+  assert.doesNotMatch(css, /\.spa-reply-bar\s*\{[^}]*border-top-color:\s*#fff/i);
+
+  const { SOUND_PRESETS } = await import(new URL('../shell/sound.js', import.meta.url));
+  assert.ok(Array.isArray(SOUND_PRESETS.st_reply) && SOUND_PRESETS.st_reply.length >= 2, 'st_reply chime preset exists');
+
+  const env = createFakeShellDom();
+  const listeners = new Map();
+  const origST = globalThis.window.SillyTavern;
+  const vibrated = [];
+  const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const origVibrate = globalThis.navigator?.vibrate;
+  if (globalThis.navigator) {
+    Object.defineProperty(globalThis.navigator, 'vibrate', {
+      configurable: true,
+      writable: true,
+      value: (pattern) => { vibrated.push(pattern); return true; },
+    });
+  }
+  const playedCues = [];
+  globalThis.window.SillyTavern = {
+    getContext: () => ({
+      eventTypes: {
+        CHAT_CHANGED: 'chat_changed',
+        GENERATION_STARTED: 'generation_started',
+        MESSAGE_RECEIVED: 'message_received',
+      },
+      eventSource: {
+        on: (name, fn) => {
+          if (!listeners.has(name)) listeners.set(name, []);
+          listeners.get(name).push(fn);
+        },
+        off: (name, fn) => {
+          const arr = listeners.get(name) || [];
+          const i = arr.indexOf(fn);
+          if (i >= 0) arr.splice(i, 1);
+        },
+      },
+    }),
+  };
+  const emit = (name, ...args) => {
+    for (const fn of [...(listeners.get(name) || [])]) fn(...args);
+  };
+
+  let cleanup;
+  try {
+    const backend = createMemoryStorage();
+    const dummyCatalog = [
+      { id: '2048', name: '2048', status: 'ready', module: { validateState: () => true, mount: () => ({ unmount() {} }) } },
+    ];
+    cleanup = mountShell({
+      createScheduler,
+      createStorageManager,
+      createSoundEngine: () => ({
+        play: (cue) => playedCues.push(cue),
+        setMuted() {},
+        getMuted: () => false,
+        suspend() {},
+        dispose() {},
+      }),
+      GAME_CATALOG: dummyCatalog,
+      getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
+      folderName: 'st-catcart',
+      localVersion: '0.12.0.17',
+      autoCheckUpdate: false,
+      storageBackend: backend,
+    });
+    const rootEl = globalThis.document.getElementById('spa-root');
+    const replyBar = rootEl.querySelector('.spa-reply-bar');
+    const replyMini = rootEl.querySelector('.spa-reply-mini');
+    const closeBtn = rootEl.querySelector('[data-shell-act="close"]');
+    const backdrop = rootEl.querySelector('.spa-backdrop');
+    const drawerEl = rootEl.querySelector('.spa-drawer');
+    const clickShellAct = (act) => {
+      const btn = { dataset: { shellAct: act }, closest: (sel) => (sel === '[data-shell-act]' ? btn : null) };
+      backdrop.dispatch('click', { target: btn });
+    };
+    const changeDrawerPref = (pref, checked) => {
+      const input = {
+        dataset: { pref },
+        checked: Boolean(checked),
+        closest: (sel) => (sel === 'input[data-pref]' ? input : null),
+      };
+      drawerEl.dispatch('change', { target: input });
+    };
+
+    // Closed arcade does NOT show reply bar or chime/vibrate
+    emit('message_received');
+    assert.equal(replyBar.hidden, true);
+    assert.equal(replyMini.hidden, true);
+    assert.deepEqual(playedCues, []);
+    assert.deepEqual(vibrated, []);
+
+    // Open arcade -> MESSAGE_RECEIVED shows in-header reply bar persistently with chime + vibrate + shake
+    cleanup.__test.openArcade();
+    clickShellAct('reply-later');
+    clickShellAct('reply-go');
+    assert.equal(backdrop.hidden, false);
+    assert.equal(replyMini.hidden, true);
+    emit('message_received', 0);
+    emit('message_received', 0);
+    assert.equal(vibrated.length, 1);
+    assert.equal(playedCues.filter((cue) => cue === 'st_reply').length, 1);
+    emit('message_received', 1);
+    assert.equal(vibrated.length, 2);
+    assert.equal(replyBar.hidden, false);
+    assert.equal(replyMini.hidden, true);
+    assert.equal(replyBar.classList.contains('is-alerting'), true, 'reply bar plays attention shake cue');
+    assert.ok(playedCues.includes('st_reply'), 'reply notice plays st_reply chime');
+    assert.deepEqual(vibrated[0], [55, 65, 85], 'reply notice triggers short double vibration');
+    assert.doesNotMatch(closeBtn.innerHTML, /reply-dot|green/, 'close button must never carry a green dot');
+
+    // Background extension GENERATION_STARTED must NOT flash-clear the reply bar
+    emit('generation_started');
+    assert.equal(replyBar.hidden, false, 'background GENERATION_STARTED must not dismiss reply bar');
+    assert.equal(replyMini.hidden, true);
+
+    // No auto-hide timer exists in shell/app.js
+    const appSrc = fs.readFileSync(new URL('../shell/app.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(appSrc, /REPLY_AUTO_TUCK_MS|replyTuckTimer/, 'reply bar stays visible until manually dismissed');
+
+    // Immediate accidental click within 350ms guard must be ignored
+    clickShellAct('reply-later');
+    assert.equal(replyBar.hidden, false, '350ms guard blocks immediate misclick on 稍后');
+
+    // After 370ms, clicking 稍后 tucks into mini pill with zero close-button indicator
+    await new Promise((r) => setTimeout(r, 370));
+    clickShellAct('reply-later');
+    assert.equal(replyBar.hidden, true);
+    assert.equal(replyMini.hidden, false);
+    assert.equal(backdrop.hidden, false);
+
+    // Clicking mini pill closes arcade and clears reply notice
+    clickShellAct('reply-go');
+    assert.equal(backdrop.hidden, true);
+    assert.equal(replyMini.hidden, true);
+
+    // Disabling replyNoticeEnabled in settings drawer suppresses notifications
+    cleanup.__test.openArcade();
+    clickShellAct('data');
+    assert.match(drawerEl.innerHTML, /data-pref="replyNoticeEnabled"\s+checked/);
+    changeDrawerPref('replyNoticeEnabled', false);
+    emit('message_received');
+    assert.equal(replyBar.hidden, true);
+    assert.equal(replyMini.hidden, true);
+  } finally {
+    if (cleanup) cleanup();
+    if (globalThis.navigator) {
+      if (origVibrate === undefined) {
+        try { delete globalThis.navigator.vibrate; } catch (_) {}
+      } else {
+        Object.defineProperty(globalThis.navigator, 'vibrate', { configurable: true, writable: true, value: origVibrate });
+      }
+    }
+    if (origNavDesc && !globalThis.navigator) Object.defineProperty(globalThis, 'navigator', origNavDesc);
+    globalThis.window.SillyTavern = origST;
     env.restore();
   }
 });

@@ -7,6 +7,7 @@
  */
 
 const query = new URL(import.meta.url).search;
+const { renderResult } = await import(new URL(`../../shell/result.js${query}`, import.meta.url).href);
 const { iconSvg } = await import(
   new URL(`../../shell/icons.js${query}`, import.meta.url).href
 );
@@ -19,6 +20,7 @@ const {
   cardSuit,
   formatCardLabel,
   isTriviallyWinnable,
+  isFreecellStuck,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 
 const SUIT_GLYPHS = ['♠', '♥', '♣', '♦'];
@@ -175,22 +177,24 @@ export function renderAutoBanner(state) {
 }
 
 export function renderVictory(state) {
-  if (state.status !== 'won') return '';
-  return `
-    <div class="spa-fc-victory" data-role="victory" role="status">
-      <div class="spa-fc-victory-title">${iconSvg('trophy', { size: 18, strokeWidth: 2 })}<span>清空牌桌！</span></div>
-      <div class="spa-fc-victory-sub">${state.moves} 步 · ${formatElapsed(state.elapsedMs)} · 累计胜局 ${state.wins}</div>
-      <div class="spa-fc-victory-actions">
-        <button type="button" class="spa-btn spa-btn-primary spa-btn-sm" data-act="overlay-new">${iconSvg('newGame', { size: 14, strokeWidth: 2 })}<span>再来一局</span></button>
-        <button type="button" class="spa-btn spa-btn-sm" data-act="replay">${iconSvg('replay', { size: 14, strokeWidth: 2 })}<span>重玩本局</span></button>
-      </div>
-    </div>
-  `;
+  const won = state.status === 'won';
+  if (!won && !isFreecellStuck(state)) return '';
+  const replay = ['replay', '重玩本局', 'replay'];
+  const undo = state.undoStack.length ? [['undo', '撤回一步', 'undo']] : [];
+  return renderResult({
+    outcome: won ? 'won' : 'stuck',
+    role: won ? 'victory' : 'stuck',
+    icon: won ? 'trophy' : 'undo',
+    title: won ? '清空牌桌！' : '没有可走的牌了',
+    summary: `${state.moves} 步 · 用时 ${formatElapsed(state.elapsedMs)} · 累计胜局 ${state.wins}`,
+    actions: won
+      ? [['overlay-new', '再来一局', 'newGame'], replay, ['view-board', '查看牌桌']]
+      : [...undo, replay, ['overlay-new', '新开一局', 'newGame']],
+  });
 }
 
-export function renderSelectionHint(selection) {
-  if (!selection) return '';
-  return `<div class="spa-fc-selection-hint" data-role="selection-hint">已选 ${selection.count} 张 · 点目标空当 / 收牌区 / 牌列放下</div>`;
+export function renderSelectionHint() {
+  return '';
 }
 
 export function renderCascades(state, selection = null) {
@@ -201,11 +205,9 @@ export function renderCascades(state, selection = null) {
           isCovered: cardPos < cascade.length - 1,
         }))
         .join('');
-      const selectedColumn = selection?.zone === 'cascade' && selection.index === index;
       const classes = [
         'spa-fc-cascade',
         cascade.length === 0 ? 'is-empty' : '',
-        selectedColumn ? 'is-selected' : '',
       ]
         .filter(Boolean)
         .join(' ');
@@ -282,20 +284,20 @@ export function renderMarkup(state, options = {}) {
           count: selection.count || 1,
         }
       : null;
+  const result = options.resultHidden || options.dealModalOpen ? '' : renderVictory(state);
   return `
-    <div class="spa-fc">
+    <div class="spa-fc"${result ? ' inert' : ''}>
       <div class="spa-fc-top">
         ${renderMeta(state)}
         ${renderActions(state, { resetArmed, newArmed })}
         ${renderAutoBanner(state)}
-        ${renderVictory(state)}
         ${renderTopZone(state, selectionForRender)}
-        ${selectionForRender ? `<div class="spa-fc-hint-slot">${renderSelectionHint(selectionForRender)}</div>` : ''}
       </div>
       ${renderCascades(state, selectionForRender)}
       <div class="spa-fc-tip">智能模式点牌自动找位置 · 点选模式先点牌再点目标 · Z 撤回 · M 模式 · A 收牌 · R 新局</div>
       ${renderDealModal(state, { dealModalOpen, dealInput, dealError })}
     </div>
+    ${result}
   `;
 }
 

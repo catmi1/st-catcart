@@ -17,6 +17,20 @@ try {
 let activeCleanup = null;
 let lastGoodMount = null;
 let reloadBusy = false;
+let lastBust = 0;
+
+async function hotReload() {
+  if (reloadBusy) return false;
+  reloadBusy = true;
+  try {
+    // Even back-to-back reloads within one clock tick need distinct ESM URLs.
+    lastBust = Math.max(Date.now(), lastBust + 1);
+    await mountVersion(lastBust);
+    return true;
+  } finally {
+    reloadBusy = false;
+  }
+}
 
 function ensureStylesheet(relPath, bust) {
   const links = document.querySelectorAll('link[rel="stylesheet"]');
@@ -105,7 +119,7 @@ async function mountVersion(bust) {
 
   const { GAME_CATALOG, degradedGames = [], getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.12.1';
+  let manifestVersion = appMod.APP_VERSION || '0.13.0';
   let manifestChannel = 'main';
   try {
     const resp = await fetch(new URL(`./manifest.json${suffix}`, baseUrl).href, { cache: 'no-store' });
@@ -128,10 +142,20 @@ async function mountVersion(bust) {
     } catch (_) {}
   }
 
+  // 模块、样式和清单加载期间仍可操作游戏，卸载前再次核对存档并取最新界面状态。
+  try {
+    activeCleanup?.prepareReload?.();
+  } catch (err) {
+    if (lastGoodMount) {
+      const previous = lastGoodMount;
+      await previous.registryMod.ensureCatalogStylesheets(baseUrl, previous.mountArgs.GAME_CATALOG, previous.suffix);
+    }
+    throw err;
+  }
+  const restore = activeCleanup
+    ? { ...window.__stCatCartHotRestore, ...activeCleanup.snapshot() }
+    : window.__stCatCartHotRestore;
   teardownCurrent();
-
-  // Always ensure both stylesheets exist; busted URLs are applied on hot reload.
-  reloadStylesheet(bust);
 
   const mountArgs = {
     createScheduler: schedulerMod.createScheduler,
@@ -144,26 +168,26 @@ async function mountVersion(bust) {
     baseUrl: baseUrl.href,
     localVersion: manifestVersion,
     updateChannel: manifestChannel,
-    hotReload: async () => {
-      if (reloadBusy) return false;
-      reloadBusy = true;
-      try {
-        await mountVersion(Date.now());
-        return true;
-      } finally {
-        reloadBusy = false;
-      }
-    },
+    hotReload,
   };
 
   try {
+    reloadStylesheet(bust);
+    if (restore) window.__stCatCartHotRestore = { ...restore };
     activeCleanup = appMod.mount(mountArgs);
-    lastGoodMount = { appMod, mountArgs };
+    lastGoodMount = { appMod, mountArgs, registryMod, suffix };
   } catch (err) {
     console.error('[CatCart] 新版本挂载失败，尝试回滚旧版本:', err);
     if (lastGoodMount) {
       try {
-        activeCleanup = lastGoodMount.appMod.mount(lastGoodMount.mountArgs);
+        const previous = lastGoodMount;
+        await previous.registryMod.ensureCatalogStylesheets(baseUrl, previous.mountArgs.GAME_CATALOG, previous.suffix);
+        if (restore) {
+          window.__stCatCartHotRestore = {
+            ...restore, toastKind: 'error', toastText: '热更新失败，已恢复上个版本',
+          };
+        }
+        activeCleanup = previous.appMod.mount(previous.mountArgs);
       } catch (rollbackErr) {
         console.error('[CatCart] 回滚也失败:', rollbackErr);
       }
@@ -174,23 +198,25 @@ async function mountVersion(bust) {
   window.__stCatCart = {
     version: manifestVersion,
     destroy: teardownCurrent,
-    hotReload: async () => {
-      if (reloadBusy) return false;
-      reloadBusy = true;
-      try {
-        await mountVersion(Date.now());
-        return true;
-      } finally {
-        reloadBusy = false;
-      }
-    },
+    hotReload,
   };
 }
 
 function boot() {
   mountVersion(0).catch((err) => {
     console.error('[CatCart] 初始加载失败:', err);
-    window.toastr?.error?.(`加载失败：${err?.message || err}`, '猫窝卡带');
+    // The shell failed before mount. Use its local notification style only.
+    const host = document.createElement('div');
+    host.className = 'spa-root spa-boot-error';
+    const notice = document.createElement('div');
+    notice.className = 'spa-toast spa-toast-show';
+    notice.dataset.kind = 'error';
+    notice.setAttribute('role', 'alert');
+    notice.textContent = '猫窝卡带加载失败，请刷新重试';
+    host.appendChild(notice);
+    document.body.appendChild(host);
+    setTimeout(() => notice.classList.remove('spa-toast-show'), 2000);
+    setTimeout(() => host.remove(), 2200);
   });
 }
 
