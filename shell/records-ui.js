@@ -13,6 +13,17 @@ const { MAX_HIGHLIGHTS, formatDuration, formatSeconds, normalizeRecords } = awai
 
 export const LEADERBOARD_GAME_FILTERS = Object.freeze([
   Object.freeze({
+    id: 'catnest',
+    label: '猫窝物语',
+    metric: 'manor',
+    subs: Object.freeze([
+      Object.freeze({ id: 'level', label: '庄园等级' }),
+      Object.freeze({ id: 'wealth', label: '财富经营' }),
+      Object.freeze({ id: 'chef', label: '大厨' }),
+      Object.freeze({ id: 'fishking', label: '鱼王' }),
+    ]),
+  }),
+  Object.freeze({
     id: 'mahjong',
     label: '麻将',
     metric: 'fan',
@@ -205,6 +216,16 @@ function resolveWatersortCleared(entry) {
 
 function formatGameBestSummary(gameId, entry) {
   if (!entry) return '暂无纪录';
+  if (gameId === 'catnest') {
+    const m = entry.manor;
+    const lv = Number(m?.level ?? entry.bestLevel) || 0;
+    const gold = Number(m?.peakGold ?? entry.bestScore) || 0;
+    if (lv > 0 && gold > 0) return `Lv.${lv} · 最高 ${formatNum(gold)}金`;
+    if (lv > 0) return `Lv.${lv}`;
+    if (gold > 0) return `最高 ${formatNum(gold)}金`;
+    if (entry.bestLabel) return entry.bestLabel;
+    return '暂无纪录';
+  }
   if (gameId === 'watersort') {
     const cleared = resolveWatersortCleared(entry);
     if (cleared > 0) return `已通 ${cleared} 关`;
@@ -380,6 +401,21 @@ function buildSubTableData(gameId, stat, highlights = []) {
   const hlList = Array.isArray(highlights) ? highlights : [];
   const rows = [];
 
+  if (gameId === 'catnest') {
+    const m = stat?.manor;
+    if (!m || typeof m !== 'object') return null;
+    return {
+      headers: ['庄园档案', '核心进度', '进阶统计', '里程碑'],
+      rows: [
+        ['经营大厨', `营收 ${formatNum(m.totalRevenue)}金`, `售菜 ${formatNum(m.totalSold)}份`, `5★菜谱 ${m.fiveStarRecipes || 0}道`],
+        ['咪芽建设', `咪芽 ${m.petCount || 0}只`, `证书 ${m.certCount || 0}张`, `家具 ${m.furnitureBuilt || 0}建/${m.furnitureRefined || 0}精`],
+        ['探险图鉴', `探险 ${m.expeditionRuns || 0}次`, `残页 ${m.shardCount || 0}/9`, `花色 ${m.coatCount || 0}/11`],
+        ['鱼王开荒', `鱼王 ${m.fishKingCount || 0}条`, m.heaviestKingKg > 0 ? `最重 ${m.heaviestKingKg}kg` : '最重 --', `开荒 ${m.daysPlayed || 1}天`],
+      ],
+      goldCol: 1,
+    };
+  }
+
   if (gameId === 'mahjong') {
     for (const sm of filterMeta.subs) {
       const sub = subsObj[sm.id];
@@ -524,6 +560,19 @@ function buildGameKpiItems(gameId, stat, highlights = []) {
   const s = stat || {};
   const wins = Number(s.wins) || 0;
   const played = Number(s.played) || 0;
+  if (gameId === 'catnest') {
+    const m = s.manor || {};
+    const lv = Number(m.level ?? s.bestLevel) || 0;
+    const gold = Number(m.peakGold ?? s.bestScore) || 0;
+    const rev = Number(m.totalRevenue) || 0;
+    const kingKg = Number(m.heaviestKingKg) || 0;
+    return [
+      { k: '庄园等级', v: lv > 0 ? `Lv.${lv}` : '--', gold: lv >= 2 },
+      { k: '历史最高金币', v: gold > 0 ? `${formatNum(gold)}金` : '--', gold: gold > 300 },
+      { k: '餐厅总营收', v: rev > 0 ? `${formatNum(rev)}金` : '0金', gold: rev > 0 },
+      { k: '最重鱼王', v: kingKg > 0 ? `${kingKg}kg` : '--', gold: kingKg > 0 },
+    ];
+  }
   if (gameId === 'mahjong') {
     const bestFan = Math.max(
       Number(s.bestFan) || 0,
@@ -708,12 +757,13 @@ function renderMineTab({ rec, uiState = {}, showGlobal, catalogMap, catalogList,
   const gamesHtml = gameRows
     .map(({ id, name, stat }) => {
       const playText = stat && stat.playMs > 0 ? formatDuration(stat.playMs) : '0分';
-      const winsText = stat && stat.wins > 0 ? `${stat.wins}胜` : '';
-      const playedText = stat && stat.played > 0 ? `${stat.played}局` : '';
+      const winsText = id !== 'catnest' && stat && stat.wins > 0 ? `${stat.wins}胜` : '';
+      const playedText = id !== 'catnest' && stat && stat.played > 0 ? `${stat.played}局` : '';
+      const manorDaysText = id === 'catnest' && stat?.manor?.daysPlayed > 0 ? `开荒 ${stat.manor.daysPlayed}天` : '';
       const rateText = stat && stat.played > 0 && ['mahjong', 'minesweeper', 'spider', 'freecell', 'texasholdem', 'blackjack'].includes(id)
         ? `${id === 'mahjong' ? '胡率' : '胜率'} ${formatPct(stat.wins, stat.played)}`
         : '';
-      const countParts = [playText, winsText, playedText, rateText].filter(Boolean).join(' · ');
+      const countParts = [playText, manorDaysText, winsText, playedText, rateText].filter(Boolean).join(' · ');
       const bestText = formatGameBestSummary(id, stat);
       const isOpen = expandedSet.has(id);
       const kpiHtml = renderGameKpiGridHtml(
@@ -1130,7 +1180,7 @@ function renderFunTab({ rec, uiState, boardsData, catalogMap, renderBadge, rende
 }
 
 const PLAYER_DETAIL_ORDER = Object.freeze([
-  'mahjong', '2048', 'minesweeper', 'freecell', 'sudoku',
+  'catnest', 'mahjong', '2048', 'minesweeper', 'freecell', 'sudoku',
   'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack',
 ]);
 

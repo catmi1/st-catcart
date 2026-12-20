@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.13.1.1';
+export const APP_VERSION = '0.13.1.2';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -708,6 +708,9 @@ export function mount(host) {
         }
       } else if (ev.type === 'game_result' && ev.gameId) {
         recordGameResult(rec, ev);
+        saveRecords(rec, false);
+        maybeAutoSyncLeaderboard();
+      } else if (ev.type === 'catnest_sync') {
         saveRecords(rec, false);
         maybeAutoSyncLeaderboard();
       }

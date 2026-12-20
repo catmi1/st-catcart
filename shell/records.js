@@ -125,6 +125,7 @@ function createEmptySubRecord() {
     wins: 0,
     played: 0,
     bestScore: null,
+    bestLevel: null,
     bestTimeSec: null,
     bestRankedTimeSec: null,
     slowestTimeSec: null,
@@ -142,6 +143,7 @@ function hasSubActivity(sub) {
     sub.wins > 0 ||
     sub.played > 0 ||
     sub.bestScore !== null ||
+    sub.bestLevel !== null ||
     sub.bestTimeSec !== null ||
     sub.bestRankedTimeSec !== null ||
     sub.slowestTimeSec !== null ||
@@ -150,6 +152,71 @@ function hasSubActivity(sub) {
     sub.bestLength !== null ||
     Boolean(sub.bestHand)
   );
+}
+
+function normalizeManorStats(raw) {
+  if (!isPlainObject(raw)) return null;
+  const m = {
+    level: toNonNegInt(raw.level, 0),
+    xp: toNonNegInt(raw.xp, 0),
+    peakGold: toNonNegInt(raw.peakGold, 0),
+    totalRevenue: toNonNegInt(raw.totalRevenue, 0),
+    totalSold: toNonNegInt(raw.totalSold, 0),
+    fiveStarRecipes: toNonNegInt(raw.fiveStarRecipes, 0),
+    petCount: toNonNegInt(raw.petCount, 0),
+    certCount: toNonNegInt(raw.certCount, 0),
+    furnitureBuilt: toNonNegInt(raw.furnitureBuilt, 0),
+    furnitureRefined: toNonNegInt(raw.furnitureRefined, 0),
+    expeditionRuns: toNonNegInt(raw.expeditionRuns, 0),
+    shardCount: toNonNegInt(raw.shardCount, 0),
+    coatCount: toNonNegInt(raw.coatCount, 0),
+    fishKingCount: toNonNegInt(raw.fishKingCount, 0),
+    heaviestKingKg: toNonNegInt(raw.heaviestKingKg, 0),
+    heaviestKingTitle: cleanText(raw.heaviestKingTitle, 36, ''),
+    daysPlayed: toNonNegInt(raw.daysPlayed, 0),
+  };
+  if (
+    m.level === 0 &&
+    m.xp === 0 &&
+    m.peakGold === 0 &&
+    m.totalRevenue === 0 &&
+    m.totalSold === 0 &&
+    m.fiveStarRecipes === 0 &&
+    m.petCount === 0 &&
+    m.fishKingCount === 0 &&
+    m.heaviestKingKg === 0 &&
+    m.daysPlayed === 0
+  ) {
+    return null;
+  }
+  return m;
+}
+
+function mergeManorStats(prev, next) {
+  const a = normalizeManorStats(prev);
+  const b = normalizeManorStats(next);
+  if (!a) return b;
+  if (!b) return a;
+  const pickHeavier = b.heaviestKingKg > a.heaviestKingKg || (b.heaviestKingKg === a.heaviestKingKg && !a.heaviestKingTitle && b.heaviestKingTitle);
+  return {
+    level: Math.max(a.level, b.level),
+    xp: Math.max(a.xp, b.xp),
+    peakGold: Math.max(a.peakGold, b.peakGold),
+    totalRevenue: Math.max(a.totalRevenue, b.totalRevenue),
+    totalSold: Math.max(a.totalSold, b.totalSold),
+    fiveStarRecipes: Math.max(a.fiveStarRecipes, b.fiveStarRecipes),
+    petCount: Math.max(a.petCount, b.petCount),
+    certCount: Math.max(a.certCount, b.certCount),
+    furnitureBuilt: Math.max(a.furnitureBuilt, b.furnitureBuilt),
+    furnitureRefined: Math.max(a.furnitureRefined, b.furnitureRefined),
+    expeditionRuns: Math.max(a.expeditionRuns, b.expeditionRuns),
+    shardCount: Math.max(a.shardCount, b.shardCount),
+    coatCount: Math.max(a.coatCount, b.coatCount),
+    fishKingCount: Math.max(a.fishKingCount, b.fishKingCount),
+    heaviestKingKg: Math.max(a.heaviestKingKg, b.heaviestKingKg),
+    heaviestKingTitle: pickHeavier ? b.heaviestKingTitle : a.heaviestKingTitle,
+    daysPlayed: Math.max(a.daysPlayed, b.daysPlayed),
+  };
 }
 
 function normalizeSubRecord(raw, gameId = '') {
@@ -173,6 +240,7 @@ function normalizeSubRecord(raw, gameId = '') {
     wins: toNonNegInt(src.wins, 0),
     played: toNonNegInt(src.played, 0),
     bestScore: toNullableNonNegNumber(src.bestScore),
+    bestLevel: toNullableNonNegInt(src.bestLevel),
     bestTimeSec,
     bestRankedTimeSec,
     slowestTimeSec,
@@ -209,6 +277,7 @@ function createEmptyGameRecord() {
     tetrises: 0,
     bestLength: null,
     bestLabel: '',
+    manor: null,
     subs: {},
   };
 }
@@ -266,6 +335,7 @@ function normalizeGameRecord(raw, gameId = '') {
     tetrises: toNonNegInt(src.tetrises, 0),
     bestLength: toNullableNonNegInt(src.bestLength),
     bestLabel: cleanText(src.bestLabel, 48, ''),
+    manor: normalizeManorStats(src.manor),
     subs,
   };
 }
@@ -919,6 +989,166 @@ export function migrateLegacyGameStats(records, gamesMap) {
     target.migratedLegacy.blackjack = true;
   }
 
+  // CatNest Story: persistent manor save, synced monotonically on every merge
+  if (isPlainObject(gamesMap.catnest)) {
+    syncCatnestRecordFromSave(target, gamesMap.catnest);
+  }
+
+  return target;
+}
+
+/**
+ * Sync CatNest Story manor milestones & 4 leaderboard sub-tracks directly from
+ * the live save, preserving monotonic historical peaks (peakGold, heaviestKing, etc.).
+ */
+export function syncCatnestRecordFromSave(records, save, nowMs = Date.now()) {
+  const target = ensureMutableRecords(records);
+  if (!isPlainObject(save)) return target;
+
+  const existing = isPlainObject(target.games?.catnest) ? normalizeGameRecord(target.games.catnest, 'catnest') : null;
+  const level = Math.max(1, toNonNegInt(save.level, 1));
+  const xp = toNonNegInt(save.xp, 0);
+  const gold = toNonNegInt(save.gold, 0);
+  const sales = isPlainObject(save.restaurant?.salesHistory) ? save.restaurant.salesHistory : {};
+  const totalRevenue = toNonNegInt(sales.totalRevenue, 0);
+  const totalSold = toNonNegInt(sales.totalSold, 0);
+
+  let fiveStarRecipes = 0;
+  if (isPlainObject(save.restaurant?.recipeMastery)) {
+    for (const m of Object.values(save.restaurant.recipeMastery)) {
+      if (isPlainObject(m) && toNonNegInt(m.xp, 0) >= 120) fiveStarRecipes += 1;
+    }
+  }
+
+  const pets = Array.isArray(save.pets) ? save.pets : [];
+  const petCount = pets.length;
+  let certCount = 0;
+  for (const p of pets) {
+    if (isPlainObject(p?.certs)) {
+      for (const lv of Object.values(p.certs)) certCount += toNonNegInt(lv, 0);
+    }
+  }
+
+  let furnitureBuilt = 0;
+  let furnitureRefined = 0;
+  if (isPlainObject(save.furniture)) {
+    for (const f of Object.values(save.furniture)) {
+      if (f?.built) furnitureBuilt += 1;
+      if (f?.refined) furnitureRefined += 1;
+    }
+  }
+
+  let expeditionRuns = toNonNegInt(save.expeditions?.tripSeq, 0);
+  if (isPlainObject(save.expeditions?.maps)) {
+    let mapRuns = 0;
+    for (const mp of Object.values(save.expeditions.maps)) mapRuns += toNonNegInt(mp?.runs, 0);
+    expeditionRuns = Math.max(expeditionRuns, mapRuns);
+  }
+
+  const pd = isPlainObject(save.expeditions?.permanentDiscoveries) ? save.expeditions.permanentDiscoveries : {};
+  const shardCount = Array.isArray(pd.shards) ? pd.shards.length : 0;
+  const coatCount = Array.isArray(pd.coats) ? pd.coats.length : 0;
+  const kings = Array.isArray(pd.fishKings) ? pd.fishKings : [];
+  const fishKingCount = Math.max(toNonNegInt(pd.fishKingTotalCount, 0), kings.length);
+  let heaviestKingKg = 0;
+  let heaviestKingTitle = '';
+  for (const fk of kings) {
+    const w = Number(fk?.weightKg);
+    if (!Number.isFinite(w) || w <= 0) continue;
+    const rounded = Math.max(1, Math.round(w));
+    if (rounded > heaviestKingKg) {
+      heaviestKingKg = rounded;
+      heaviestKingTitle = cleanText(fk?.title, 36, '');
+    }
+  }
+
+  const hasPlotActivity = Array.isArray(save.plots) && save.plots.some((pl) => pl && pl.status && pl.status !== 'empty');
+  const hasAnimalActivity = Array.isArray(save.animals) && save.animals.length > 0;
+  const hasRealProgress = Boolean(
+    existing?.manor ||
+    (existing?.playMs || 0) > 0 ||
+    level > 1 ||
+    xp > 0 ||
+    gold !== 300 ||
+    totalRevenue > 0 ||
+    totalSold > 0 ||
+    fiveStarRecipes > 0 ||
+    petCount > 0 ||
+    furnitureBuilt > 0 ||
+    expeditionRuns > 0 ||
+    fishKingCount > 0 ||
+    hasPlotActivity ||
+    hasAnimalActivity,
+  );
+  if (!hasRealProgress) return target;
+
+  const createdAt = toNonNegInt(save.createdAt, 0);
+  const settledAt = Math.max(toNonNegInt(save.lastSettledAt, 0), toNonNegInt(nowMs, 0));
+  const daysPlayed = createdAt > 0 && settledAt >= createdAt
+    ? Math.max(1, Math.floor((settledAt - createdAt) / 86_400_000) + 1)
+    : 1;
+
+  const entry = ensureGameSlot(target, 'catnest');
+  const merged = mergeManorStats(entry.manor, {
+    level,
+    xp,
+    peakGold: gold,
+    totalRevenue,
+    totalSold,
+    fiveStarRecipes,
+    petCount,
+    certCount,
+    furnitureBuilt,
+    furnitureRefined,
+    expeditionRuns,
+    shardCount,
+    coatCount,
+    fishKingCount,
+    heaviestKingKg,
+    heaviestKingTitle,
+    daysPlayed,
+  });
+  entry.manor = merged;
+  entry.bestLevel = Math.max(entry.bestLevel ?? 0, merged.level);
+  raiseBestScore(entry, merged.peakGold, `Lv.${merged.level} · 最高 ${merged.peakGold.toLocaleString('en-US')}金`);
+  entry.bestLabel = `Lv.${merged.level} · 最高 ${merged.peakGold.toLocaleString('en-US')}金`;
+
+  const subLevel = ensureSubSlot(entry, 'level', 'catnest');
+  if (subLevel) {
+    subLevel.bestLevel = Math.max(subLevel.bestLevel ?? 0, merged.level);
+    subLevel.bestScore = Math.max(subLevel.bestScore ?? 0, merged.xp);
+    subLevel.bestLabel = `开荒 ${merged.daysPlayed}天 · 咪芽 ${merged.petCount}只`;
+  }
+
+  const subWealth = ensureSubSlot(entry, 'wealth', 'catnest');
+  if (subWealth) {
+    subWealth.bestScore = Math.max(subWealth.bestScore ?? 0, merged.peakGold);
+    subWealth.bestLevel = Math.max(subWealth.bestLevel ?? 0, merged.level);
+    subWealth.bestLabel = merged.totalRevenue > 0
+      ? `餐厅总营收 ${merged.totalRevenue.toLocaleString('en-US')}金`
+      : '庄园财富纪录';
+  }
+
+  if (merged.totalSold > 0 || merged.fiveStarRecipes > 0) {
+    const subChef = ensureSubSlot(entry, 'chef', 'catnest');
+    if (subChef) {
+      subChef.bestLevel = Math.max(subChef.bestLevel ?? 0, merged.fiveStarRecipes);
+      subChef.bestScore = Math.max(subChef.bestScore ?? 0, merged.totalSold);
+      subChef.bestLabel = merged.fiveStarRecipes > 0
+        ? `累计售出 ${merged.totalSold.toLocaleString('en-US')} 份`
+        : (merged.totalRevenue > 0 ? `累计营收 ${merged.totalRevenue.toLocaleString('en-US')}金` : '冲刺首道 5★ 菜谱');
+    }
+  }
+
+  if (merged.heaviestKingKg > 0 || merged.fishKingCount > 0) {
+    const subKing = ensureSubSlot(entry, 'fishking', 'catnest');
+    if (subKing) {
+      subKing.bestScore = Math.max(subKing.bestScore ?? 0, merged.heaviestKingKg);
+      subKing.bestLevel = Math.max(subKing.bestLevel ?? 0, merged.fishKingCount);
+      subKing.bestLabel = merged.heaviestKingTitle || '鱼王纪录';
+    }
+  }
+
   return target;
 }
 
@@ -1214,7 +1444,8 @@ function hasAnyGameActivity(entry) {
     entry.slowestTimeSec !== null ||
     entry.bestLevel !== null ||
     (entry.clearedLevels !== null && entry.clearedLevels > 0) ||
-    entry.bestStreak !== null
+    entry.bestStreak !== null ||
+    Boolean(entry.manor)
   );
 }
 
@@ -1240,8 +1471,10 @@ export function buildSyncPayload(records) {
     }
     activeGames[gameId] = {
       ...entry,
+      ...(entry.manor ? { manor: { ...entry.manor } } : {}),
       ...(Object.keys(cleanSubs).length > 0 ? { subs: cleanSubs } : {}),
     };
+    if (!entry.manor) delete activeGames[gameId].manor;
     if (Object.keys(cleanSubs).length === 0) delete activeGames[gameId].subs;
     totalWins += entry.wins;
     playedGamesCount += 1;

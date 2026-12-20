@@ -531,7 +531,7 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
     iconSvg,
   });
   assert.ok(!htmlRanks.includes('data-rec-act="dismiss-notice"'));
-  assert.equal(LEADERBOARD_GAME_FILTERS.length, 11);
+  assert.equal(LEADERBOARD_GAME_FILTERS.length, 12);
   for (const g of LEADERBOARD_GAME_FILTERS) {
     assert.ok(htmlRanks.includes(g.label), `missing filter label ${g.label}`);
   }
@@ -1147,6 +1147,154 @@ test('#18/#20/#23: records migration excludes AI mahjong selfDraws, avoids holde
       const sichuanEntry = boards.games.mahjong.subs.sichuan[0];
       assert.equal(sichuanEntry.scoreDelta, -24);
       assert.equal(sichuanEntry.valSub, '-24分');
+    } finally {
+      await srv.stop();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('catnest: personal manor archive, monotonic peak sync, 4 leaderboard sub-boards & server E2E', async () => {
+  const rec = createDefaultRecords();
+  rec.profile.nickname = '庄园主阿橘';
+  rec.profile.avatarGameId = 'catnest';
+  rec.profile.favoriteGameId = 'catnest';
+
+  // 1) Untouched brand-new save should NOT pollute records
+  const nowMs = Date.now();
+  migrateLegacyGameStats(rec, {
+    catnest: {
+      level: 1,
+      xp: 0,
+      gold: 300,
+      createdAt: nowMs,
+      lastSettledAt: nowMs,
+      plots: [{ status: 'empty' }],
+      animals: [],
+      pets: [],
+      restaurant: { salesHistory: { totalRevenue: 0, totalSold: 0 }, recipeMastery: {} },
+      expeditions: { tripSeq: 0, maps: {}, permanentDiscoveries: { shards: [], coats: [], fishKings: [] } },
+    },
+  });
+  assert.equal(rec.games.catnest, undefined);
+
+  // 2) Active manor save populates manor archive & all 4 sub-boards
+  const richSave = {
+    level: 6,
+    xp: 2850,
+    gold: 18600,
+    createdAt: nowMs - 4 * 86_400_000,
+    lastSettledAt: nowMs,
+    plots: [{ status: 'growing' }],
+    animals: [{ uid: 'a1' }],
+    pets: [
+      { uid: 'p1', certs: { farm: 2, kitchen: 1 } },
+      { uid: 'p2', certs: { ranch: 1 } },
+    ],
+    furniture: {
+      f1: { built: true, refined: true },
+      f2: { built: true, refined: false },
+    },
+    restaurant: {
+      salesHistory: { totalRevenue: 24500, totalSold: 420 },
+      recipeMastery: {
+        r1: { xp: 120 },
+        r2: { xp: 150 },
+        r3: { xp: 60 },
+      },
+    },
+    expeditions: {
+      tripSeq: 12,
+      maps: { m1: { runs: 12 } },
+      permanentDiscoveries: {
+        shards: ['s1', 's2', 's3'],
+        coats: ['c1', 'c2', 'c3', 'c4'],
+        fishKingTotalCount: 3,
+        fishKings: [
+          { uid: 'fk1', fishId: 'carp', title: '金鳞锦鲤王', weightKg: 9.4 },
+          { uid: 'fk2', fishId: 'tuna', title: '深海蓝鳍王', weightKg: 28.6 },
+        ],
+      },
+    },
+  };
+  migrateLegacyGameStats(rec, { catnest: richSave });
+  assert.equal(rec.games.catnest.manor.level, 6);
+  assert.equal(rec.games.catnest.manor.peakGold, 18600);
+  assert.equal(rec.games.catnest.manor.totalRevenue, 24500);
+  assert.equal(rec.games.catnest.manor.totalSold, 420);
+  assert.equal(rec.games.catnest.manor.fiveStarRecipes, 2);
+  assert.equal(rec.games.catnest.manor.petCount, 2);
+  assert.equal(rec.games.catnest.manor.certCount, 4);
+  assert.equal(rec.games.catnest.manor.furnitureBuilt, 2);
+  assert.equal(rec.games.catnest.manor.furnitureRefined, 1);
+  assert.equal(rec.games.catnest.manor.expeditionRuns, 12);
+  assert.equal(rec.games.catnest.manor.shardCount, 3);
+  assert.equal(rec.games.catnest.manor.coatCount, 4);
+  assert.equal(rec.games.catnest.manor.fishKingCount, 3);
+  assert.equal(rec.games.catnest.manor.heaviestKingKg, 29);
+  assert.equal(rec.games.catnest.manor.heaviestKingTitle, '深海蓝鳍王');
+  assert.equal(rec.games.catnest.manor.daysPlayed, 5);
+  assert.equal(rec.games.catnest.wins, 0);
+
+  // 3) Spending gold never reduces historical peakGold
+  migrateLegacyGameStats(rec, { catnest: { ...richSave, gold: 420 } });
+  assert.equal(rec.games.catnest.manor.peakGold, 18600);
+  assert.equal(rec.games.catnest.subs.wealth.bestScore, 18600);
+
+  // 4) E2E sync & boards on isolated rank server + UI render check
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'catcart-rank-catnest-'));
+  try {
+    const srv = await startRankServer(tmpDir);
+    try {
+      const payload = buildSyncPayload(rec);
+      assert.equal(payload.games.catnest.manor.peakGold, 18600);
+      const syncRes = await fetch(`${srv.baseUrl}/api/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      assert.equal(syncRes.status, 200);
+      const boards = await (await fetch(`${srv.baseUrl}/api/boards`)).json();
+      assert.equal(boards.games.catnest.subs.level[0].displayValue, 'Lv.6');
+      assert.equal(boards.games.catnest.subs.wealth[0].displayValue, '18,600 金');
+      assert.equal(boards.games.catnest.subs.chef[0].displayValue, '5★ ×2');
+      assert.equal(boards.games.catnest.subs.fishking[0].displayValue, '29 kg');
+      assert.match(boards.games.catnest.subs.fishking[0].subLabel, /深海蓝鳍王/);
+
+      const mineHtml = renderRecordsModalMarkup({
+        records: rec,
+        leaderboardEnabled: true,
+        noticeDismissed: true,
+        uiState: { tab: 'mine', expandedGameIds: ['catnest'] },
+        boardsData: boards,
+        catalog: [...TEST_CATALOG, { id: 'catnest', name: '猫窝物语', status: 'ready' }],
+        renderBadge: renderGameBadgeSvg,
+        renderTileSvg,
+        iconSvg,
+      });
+      assert.match(mineHtml, /历史最高金币[\s\S]*18,600金/);
+      assert.match(mineHtml, /营收 24,500金/);
+      assert.match(mineHtml, /5★菜谱 2道/);
+      assert.match(mineHtml, /最重 29kg/);
+
+      const ranksHtml = renderRecordsModalMarkup({
+        records: rec,
+        leaderboardEnabled: true,
+        noticeDismissed: true,
+        uiState: { tab: 'ranks', rankGameId: 'catnest', rankSubId: 'fishking' },
+        boardsData: boards,
+        catalog: [...TEST_CATALOG, { id: 'catnest', name: '猫窝物语', status: 'ready' }],
+        renderBadge: renderGameBadgeSvg,
+        renderTileSvg,
+        iconSvg,
+      });
+      assert.match(ranksHtml, /庄园等级/);
+      assert.match(ranksHtml, /财富经营/);
+      assert.match(ranksHtml, /大厨/);
+      assert.match(ranksHtml, /鱼王/);
+      assert.match(ranksHtml, /29 kg/);
+      assert.match(ranksHtml, /深海蓝鳍王/);
     } finally {
       await srv.stop();
     }

@@ -382,11 +382,19 @@ export const catnestGame = {
 
     armTickTimer();
 
+    function notifyManorSync() {
+      if (getState().readOnlyProtected) return;
+      try {
+        ctx.onGameEvent?.({ type: 'catnest_sync' });
+      } catch (_) {}
+    }
+
     function pauseInternal() {
       if (disposed) return;
       store.setState({ paused: true });
       clearTickTimer();
       persist(true);
+      notifyManorSync();
       bus.emit('lifecycle', 'pause');
     }
 
@@ -400,7 +408,10 @@ export const catnestGame = {
 
     function teardown(opts) {
       if (disposed) return;
-      if (!opts?.skipPersist) persist(true);
+      if (!opts?.skipPersist) {
+        persist(true);
+        notifyManorSync();
+      }
       disposed = true;
       clearTickTimer();
       unsubscribe();
