@@ -433,13 +433,13 @@ export function renderShopPage(state, uiState) {
   }
 
   return `
+    <div class="cn-subtabs cn-shop-tabs">
+      ${cats.map(([k, lbl]) => `
+        <button type="button" class="cn-subtab${cat === k ? ' is-active' : ''}" data-act="set-shop-cat" data-cat="${k}">${lbl}</button>
+      `).join('')}
+    </div>
     <div class="cn-split">
       <div class="cn-col-left">
-        <div class="cn-chips-scroll">
-          ${cats.map(([k, lbl]) => `
-            <button type="button" class="cn-chip${cat === k ? ' is-active' : ''}" data-act="set-shop-cat" data-cat="${k}">${lbl}</button>
-          `).join('')}
-        </div>
 
         <div class="cn-sheet">
           <div class="cn-sheet-head">

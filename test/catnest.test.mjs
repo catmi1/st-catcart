@@ -3559,14 +3559,19 @@ test('16.3 v0.12.0.10 full manor pause, furniture-gated batch ops, pet guide fir
   assert.equal(rerollAll.state.commissions.rerollsLeft, 0);
   assert.equal(rerollAll.state.commissions.basic[2].completed, true);
 
-  // 4) 探险 (Lv.3) 与家具 (Lv.2) 未到等级时统一封印卡片，零误导操作按钮
+  // 4) 探险 (Lv.3) 与家具 (Lv.2) 未到等级时统一封印卡片，零误导操作按钮，且子标签简洁无 Lv 后缀；商店分类栏 7 列等宽对称
   const sLv1 = createInitialCatnestState({ seed: 101, nowMs: t0 });
   const expSealed = renderMarkup(sLv1, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'expedition' }, t0);
   assert.match(expSealed, /探险将在庄园 Lv\.3 自动开放/);
   assert.doesNotMatch(expSealed, /data-act="quick-expedition"|data-act="start-custom-expedition"|data-act="set-exp-goal"/);
+  assert.doesNotMatch(expSealed, />探险 Lv\.3<|>家具 Lv\.2</);
+  const ranchLv1 = renderMarkup(sLv1, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond' }, t0);
+  assert.doesNotMatch(ranchLv1, />鱼塘 Lv\.2</);
   const furSealed = renderMarkup(sLv1, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'furniture' }, t0);
   assert.match(furSealed, /共享家具将在庄园 Lv\.2 自动开放/);
   assert.doesNotMatch(furSealed, /data-act="build-furniture"/);
+  const shopHtml = renderMarkup(sLv1, { ...createDefaultUiState(), tab: 'shop' }, t0);
+  assert.match(shopHtml, /class="cn-subtabs cn-shop-tabs"/);
 
   // 5) 小宠新手教程仅第一次进入展开，切走或重载后默认收起
   const env = createLiteDom();

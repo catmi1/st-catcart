@@ -798,7 +798,7 @@ function renderPondSubpage(state, uiState, nowMs) {
 export function renderRanchPage(state, uiState, nowMs) {
   const sub = uiState.ranchSubtab === 'pond' ? 'pond' : (uiState.ranchSubtab === 'facilities' ? 'facilities' : 'ranch');
   const animals = state.animals || [];
-  const pondLabel = (state.level || 1) < 2 && !state.ponds?.shallow?.unlocked ? '鱼塘 Lv.2' : '鱼塘';
+  const pondLabel = '鱼塘';
   const box = state.insectBox;
   const facLabel = box?.unlocked ? `设施 · 虫${box.count || 0}` : '设施';
 

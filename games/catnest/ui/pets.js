@@ -815,17 +815,13 @@ export function renderPetsPage(state, uiState, nowMs) {
   else if (sub === 'furniture') body = renderPetsSubFurniture(state, uiState, nowMs);
   else body = renderPetsSubList(state, uiState, nowMs);
 
-  const lv = state.level || 1;
-  const expLocked = lv < 3 && !Object.values(state.expeditions?.maps || {}).some((m) => m?.unlocked);
-  const furLocked = lv < 2 && !Object.values(state.furniture || {}).some((f) => f?.built);
-
   return `
     <div class="cn-subtabs">
       <button type="button" class="cn-subtab${sub === 'list' ? ' is-active' : ''}" data-act="set-pet-subtab" data-sub="list">名单</button>
       <button type="button" class="cn-subtab${sub === 'academy' ? ' is-active' : ''}" data-act="set-pet-subtab" data-sub="academy">学院</button>
       <button type="button" class="cn-subtab${sub === 'jobs' ? ' is-active' : ''}" data-act="set-pet-subtab" data-sub="jobs">打工</button>
-      <button type="button" class="cn-subtab${sub === 'expedition' ? ' is-active' : ''}" data-act="set-pet-subtab" data-sub="expedition">${expLocked ? '探险 Lv.3' : '探险'}</button>
-      <button type="button" class="cn-subtab${sub === 'furniture' ? ' is-active' : ''}" data-act="set-pet-subtab" data-sub="furniture">${furLocked ? '家具 Lv.2' : '家具'}</button>
+      <button type="button" class="cn-subtab${sub === 'expedition' ? ' is-active' : ''}" data-act="set-pet-subtab" data-sub="expedition">探险</button>
+      <button type="button" class="cn-subtab${sub === 'furniture' ? ' is-active' : ''}" data-act="set-pet-subtab" data-sub="furniture">家具</button>
     </div>
     ${body}
   `;
