@@ -1321,7 +1321,7 @@ test('catnest: personal manor archive, monotonic peak sync, 4 leaderboard sub-bo
       assert.match(css, /\.spa-rec-player-g-row\s*\{[^}]*grid-template-columns:\s*64px repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
       assert.match(css, /\.spa-rec-pg-time\s*\{[^}]*text-align:\s*center;/);
       assert.match(css, /\.spa-rec-pg-chev\s*\{[^}]*width:\s*12px;/);
-      assert.match(css, /\.spa-rec-pg-chev\.is-empty\s*\{[^}]*opacity:/);
+      assert.match(css, /\.spa-rec-pg-chev\.is-empty::after\s*\{[^}]*border-radius:\s*50%/);
       assert.doesNotMatch(css, /\.spa-rec-pg-chev\.is-empty\s*\{[^}]*visibility:\s*hidden/);
     } finally {
       await srv.stop();

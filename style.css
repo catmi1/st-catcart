@@ -3417,15 +3417,24 @@
 
 .spa-rec-pg-chev {
   width: 12px;
+  height: 12px;
   flex: 0 0 12px;
-  text-align: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-size: 10px;
+  line-height: 1;
   color: var(--spa-muted);
   transition: transform 0.14s ease;
 }
 
-.spa-rec-pg-chev.is-empty {
-  opacity: 0.55;
+.spa-rec-pg-chev.is-empty::after {
+  content: '';
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: var(--spa-muted);
+  opacity: 0.48;
 }
 
 .spa-rec-pg-details[open] > .spa-rec-player-g-row .spa-rec-pg-chev {
