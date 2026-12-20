@@ -12,7 +12,7 @@ const {
   formatClockTime, getAvailableInventory, getPetJobHours,
   getManorFurnitureEffects, computeJobWage,
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
-const { HOUR_MS, escapeHtml, clampPct, fmtNum, getPetStatusLabel } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
+const { HOUR_MS, escapeHtml, clampPct, fmtNum, getPetStatusLabel, needsPetCare } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
  * Page 5: 小宠 (V3 无重复购蛋键 · 均匀 2px 金框蛋卡 · 探险/家具后两级预告)
@@ -73,7 +73,7 @@ function renderPetsSubList(state, uiState, nowMs) {
   const countBy = (st) => pets.filter((p) => p.status === st).length;
 
   const filtered = uiState.petFilter === 'care'
-    ? pets.filter((p) => p.sick || p.stamina < 60 || p.cleanliness < 60 || p.happiness < 60)
+    ? pets.filter(needsPetCare)
     : pets;
   const activePet = filtered.find((p) => p.uid === uiState.selectedPetUid) || filtered[0] || null;
   const ownDraft = !uiState.petRenameUid || uiState.petRenameUid === activePet?.uid;

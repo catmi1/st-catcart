@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const {
   getBatchOutputForHours, CROPS, FERTILIZERS, ANIMALS, ANIMAL_DIET_ITEMS, INSECT_BOX_LEVELS,
   FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, BAITS, POND_EVENTS, FEED_AND_BAIT_RECIPES,
-  EXPANSION_COSTS, PET_PERSONALITIES, ITEMS,
+  EXPANSION_COSTS, ANIMAL_PERSONALITIES, ANIMAL_STAGES, ANIMAL_AGED_OUT, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
   formatClockTime, getTotalInventory, getAvailableInventory,
@@ -145,7 +145,7 @@ export function renderFarmPage(state, uiState, nowMs) {
   });
 
   const selectedPlot = filteredPlots.find((p) => p.id === uiState.farmPlotId) || filteredPlots[0] || null;
-  const nextPlotCost = plots.length < 18 ? EXPANSION_COSTS.plots[plots.length] : null;
+  const nextPlotCost = EXPANSION_COSTS.plots[plots.length] ?? null;
 
   const unlockedCrops = Object.values(CROPS)
     .filter((c) => {
@@ -329,7 +329,7 @@ export function renderFarmPage(state, uiState, nowMs) {
       <span class="cn-strip-label">全部 ${plots.length} 块地均有作物</span>
       ${nextPlotCost !== null ? `
         <button type="button" class="cn-mini-btn is-gold" data-act="run-expand" data-expand-id="plot"${state.gold < nextPlotCost ? ' disabled' : ''}>扩建第 ${plots.length + 1} 块地 (${fmtNum(nextPlotCost)}金)</button>
-      ` : '<span class="cn-tag cn-tag-ok">已满 18 块</span>'}
+      ` : `<span class="cn-tag cn-tag-ok">已满 ${EXPANSION_COSTS.plots.length} 块</span>`}
     </div>
   ` : '';
 
@@ -362,7 +362,7 @@ export function renderFarmPage(state, uiState, nowMs) {
         ${allOccupiedFooter}
         ${emptyPlots.length > 0 && nextPlotCost !== null ? `
           <div class="cn-quick-strip">
-            <span class="cn-strip-label">菜园扩建（上限 18 块）</span>
+            <span class="cn-strip-label">菜园扩建（上限 ${EXPANSION_COSTS.plots.length} 块）</span>
             <button type="button" class="cn-mini-btn is-gold" data-act="run-expand" data-expand-id="plot"${state.gold < nextPlotCost ? ' disabled' : ''}>开垦第 ${plots.length + 1} 块 (${fmtNum(nextPlotCost)}金)</button>
           </div>
         ` : ''}
@@ -502,8 +502,9 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
         <div class="cn-list">
           ${list.map((a) => {
             const pend = (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
-            const stageLabel = a.agedOut ? '养老期(50%)' : (a.stage === 'juvenile' ? '幼年期' : (a.stage === 'elder' ? '老年期(75%)' : '成年期'));
-            const pers = PET_PERSONALITIES[a.personality] || {};
+            const stage = a.agedOut ? ANIMAL_AGED_OUT : ANIMAL_STAGES[a.stage];
+            const stageLabel = stage.yieldFactor ? `${stage.name}(${Math.round(stage.yieldFactor * 100)}%)` : stage.name;
+            const pers = ANIMAL_PERSONALITIES[a.personality] || {};
             const renameDraft = uiState.animalRenameMap?.[a.uid] ?? a.name;
             const produceLabel = a.hungrySinceMs
               ? '断粮停产'

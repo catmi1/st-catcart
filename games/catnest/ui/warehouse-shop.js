@@ -1,8 +1,8 @@
 const query = new URL(import.meta.url).search;
 const {
-  QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_DIET_ITEMS, INSECT_BOX_LEVELS,
+  QUALITIES, CROPS, FERTILIZERS, ANIMALS, BAITS, INSECT_BOX_LEVELS,
   FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
-  EXPEDITION_EQUIPMENT, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS,
+  EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS,
   ITEMS, getItemSellUnitPrice, getItemUsages,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
@@ -270,7 +270,7 @@ function sortPreviewEntries(list) {
   });
 }
 
-const POOL_GROUP_RANK = Object.freeze({ shallow: 0, live: 1, deep: 2 });
+const POOL_GROUP_RANK = new Map(Object.keys(POND_POOLS).map((id, rank) => [id, rank]));
 const PET_CARE_GROUP = Object.freeze({
   feed: { rank: 0, label: '喂食美食' },
   clean: { rank: 1, label: '洗浴护理' },
@@ -279,17 +279,13 @@ const PET_CARE_GROUP = Object.freeze({
 const TOOL_META_DESC = Object.freeze({
   anti_bug_powder: '菜园播种防虫消耗品',
   water_purifier: '清理鱼塘异常水质',
-  animal_medicine: '治愈生病的牧场动物',
   torch: '探险照明补给',
   herb_trowel: '探险采集补给',
   peach_ration: '探险高级干粮补给',
   pet_medicine: '治愈生病的咪芽',
 });
-const FEED_GROUP_INFO = Object.freeze({
-  live_bug: { rank: 0, label: '牧场口粮', desc: '单只禽类续粮 +6h' },
-  herb_bait: { rank: 1, label: '鱼塘诱饵', desc: '浅水池基础素饵' },
-  ration: { rank: 2, label: '探险干粮', desc: '咪芽外出探险基础补给' },
-});
+const FEED_ITEMS = Object.values(ITEMS).filter((it) =>
+  it.buyPrice && (it.subCategory === 'animal_feed' || it.subCategory === 'bait' || it.id === 'ration'));
 
 export function getShopCatalogEntries(state, cat) {
   const lv = state.level || 1;
@@ -304,7 +300,7 @@ export function getShopCatalogEntries(state, cat) {
   if (cat === 'seed') {
     for (const c of Object.values(CROPS)) {
       const seedId = `seed_${c.id}`;
-      const seedPrice = Number(ITEMS[seedId]?.buyPrice ?? c.seedPrice) || 0;
+      const seedPrice = Number(ITEMS[seedId]?.buyPrice ?? c.seedBuyPrice) || 0;
       const discovered = !c.rare || state.expeditions.permanentDiscoveries.crops.includes(c.id);
       const unlocked = lv >= c.unlockLevel && discovered;
       pushByLevel({
@@ -367,17 +363,17 @@ export function getShopCatalogEntries(state, cat) {
   } else if (cat === 'fry') {
     for (const a of Object.values(AQUATICS)) {
       const fryId = `fry_${a.id}`;
-      const fryPrice = Number(ITEMS[fryId]?.buyPrice ?? a.fryPrice) || 0;
+      const fryPrice = Number(ITEMS[fryId]?.buyPrice ?? a.fryBuyPrice) || 0;
       const discovered = !a.rare || state.expeditions.permanentDiscoveries.fish.includes(a.id);
       const unlocked = lv >= a.unlockLevel && discovered;
-      const poolRank = POOL_GROUP_RANK[a.pool] ?? 9;
+      const poolRank = POOL_GROUP_RANK.get(a.pool);
       pushByLevel({
         id: fryId,
         cat: 'fry',
-        groupRank: a.rare ? 10 + poolRank : poolRank,
-        groupLabel: a.rare ? '珍稀鱼苗回购' : (POND_POOLS[a.pool]?.name || '鱼塘'),
+        groupRank: poolRank,
+        groupLabel: POND_POOLS[a.pool].name,
         sortHours: a.hours,
-        name: `${a.name}苗`,
+        name: `${a.name}苗${a.rare ? '（珍稀回购）' : ''}`,
         price: fryPrice,
         unlockLevel: a.unlockLevel,
         meta: `${POND_POOLS[a.pool].name} · Lv.${a.unlockLevel} · ${a.hours}h`,
@@ -388,12 +384,15 @@ export function getShopCatalogEntries(state, cat) {
       });
     }
   } else if (cat === 'feed') {
-    const feedIds = ['live_bug', 'forage', 'grain_feed', 'mixed_feed', 'fresh_veg_feed', 'herb_bait', 'fishmeal_bait', 'shell_bait', 'ration'];
-    for (const id of feedIds) {
-      const it = ITEMS[id];
-      if (!it || !it.buyPrice) continue;
+    for (const it of FEED_ITEMS) {
+      const id = it.id;
       const hrs = getFeedHoursForItem(id);
-      const info = FEED_GROUP_INFO[id] || { rank: 3, label: '其他口粮', desc: hrs ? `单只续粮 +${hrs}h` : '基础口粮/探险干粮' };
+      const bait = BAITS[id];
+      const info = id === 'ration'
+        ? { rank: 2, label: '探险干粮', desc: '咪芽外出探险基础补给' }
+        : bait
+          ? { rank: 1, label: '鱼塘诱饵', desc: { herb: '素饵', meat: '荤饵', seafood: '海鲜饵' }[bait.baitType] }
+          : { rank: 0, label: '牧场口粮', desc: `单只续粮 +${hrs}h` };
       pushByLevel({
         id,
         cat: 'feed',
@@ -435,18 +434,19 @@ export function getShopCatalogEntries(state, cat) {
     }
   } else if (cat === 'tool') {
     const fertIds = Object.keys(FERTILIZERS);
-    const careIds = ['anti_bug_powder', 'water_purifier', 'animal_medicine'];
+    const careIds = ['anti_bug_powder', 'water_purifier', ...Object.keys(CLOTH_CARE_ITEMS)];
     const expIds = ['torch', 'herb_trowel', 'peach_ration'];
     const toolGroups = [
       { rank: 0, label: '菜园肥料', ids: fertIds },
       { rank: 1, label: '庄园护理', ids: careIds },
       { rank: 2, label: '探险补给', ids: expIds },
+      { rank: 3, label: '探险装备', ids: Object.keys(EXPEDITION_EQUIPMENT) },
     ];
     for (const grp of toolGroups) {
       for (const id of grp.ids) {
         const it = ITEMS[id];
         if (!it || !it.buyPrice) continue;
-        const desc = FERTILIZERS[id]?.desc || it.desc || TOOL_META_DESC[id] || '';
+        const desc = FERTILIZERS[id]?.desc || CLOTH_CARE_ITEMS[id]?.desc || EXPEDITION_EQUIPMENT[id]?.desc || it.desc || TOOL_META_DESC[id] || '';
         pushByLevel({
           id,
           cat: 'tool',
@@ -465,7 +465,7 @@ export function getShopCatalogEntries(state, cat) {
       }
     }
   } else if (cat === 'expand') {
-    const nextPlot = state.plots.length < 18 ? EXPANSION_COSTS.plots[state.plots.length] : null;
+    const nextPlot = EXPANSION_COSTS.plots[state.plots.length] ?? null;
     const nextStove = state.restaurant.stoves.length < 6 ? EXPANSION_COSTS.stoves[state.restaurant.stoves.length] : null;
     const nextShowcase = EXPANSION_COSTS.showcaseTiers[state.restaurant.showcase.salesTier] || null;
     const nextRanch = EXPANSION_COSTS.ranchCapacitySteps.find((s) => s.cap > state.ranchCapacity) || null;
@@ -473,7 +473,7 @@ export function getShopCatalogEntries(state, cat) {
     const nextBox = state.insectBox.unlocked ? (INSECT_BOX_LEVELS[state.insectBox.level] || null) : null;
 
     if (nextPlot !== null) unlockedEntries.push({ id: 'exp_plot', cat: 'expand', sortByPrice: true, orderRank: 0, expandId: 'plot', name: `菜园扩建 (${state.plots.length}→${state.plots.length + 1}块)`, price: nextPlot, meta: '增加 1 块种植地', unlocked: true, kind: 'expand' });
-    if (nextRanch) unlockedEntries.push({ id: 'exp_ranch', cat: 'expand', sortByPrice: true, orderRank: 1, expandId: 'ranch', name: `牧场栏位 (${state.ranchCapacity}→${nextRanch.cap}只)`, price: nextRanch.cost, meta: '增加活体养殖上限', unlocked: true, kind: 'expand' });
+    if (nextRanch) unlockedEntries.push({ id: 'exp_ranch', cat: 'expand', sortByPrice: true, orderRank: 1, expandId: 'ranch', capacity: nextRanch.cap, name: `牧场栏位 (${state.ranchCapacity}→${nextRanch.cap}只)`, price: nextRanch.cost, meta: '增加活体养殖上限', unlocked: true, kind: 'expand' });
     if (nextBox) unlockedEntries.push({ id: 'exp_box', cat: 'expand', sortByPrice: true, orderRank: 2, expandId: 'inbox', name: `诱虫箱 Lv.${state.insectBox.level + 1}`, price: nextBox.upgradeCost, meta: `每6h产${nextBox.per6h} · 上限${nextBox.cap}`, unlocked: true, kind: 'expand' });
     if (nextTrough) unlockedEntries.push({ id: 'exp_trough', cat: 'expand', sortByPrice: true, orderRank: 3, expandId: 'trough', name: `自动饲料槽 (${nextTrough.hours}h)`, price: nextTrough.upgradeCost, meta: '延长离线续粮保障', unlocked: true, kind: 'expand' });
     if (nextStove !== null) unlockedEntries.push({ id: 'exp_stove', cat: 'expand', sortByPrice: true, orderRank: 4, expandId: 'stove', name: `餐厅灶台 (${state.restaurant.stoves.length}→${state.restaurant.stoves.length + 1}口)`, price: nextStove, meta: '并行开锅 +1', unlocked: true, kind: 'expand' });
@@ -537,11 +537,16 @@ export function resolveCartSummary(state, uiState) {
   const items = [];
   let totalQty = 0;
   let totalCost = 0;
+  const staleIds = [];
   let animalQty = 0;
   for (const [id, rawQty] of Object.entries(rawCart)) {
     const entry = entryMap.get(id);
-    const qtyNum = Math.floor(Number(rawQty) || 0);
-    if (!entry || qtyNum <= 0) continue;
+    const quote = entry?.kind === 'expand' && typeof rawQty === 'object' && rawQty;
+    const qtyNum = quote ? 1 : Math.floor(Number(rawQty) || 0);
+    if (!entry || qtyNum <= 0 || (quote && (quote.price !== entry.price || quote.name !== entry.name))) {
+      staleIds.push(id);
+      continue;
+    }
     const isSingle = entry.kind === 'pet_egg' || entry.kind === 'expand' || entry.kind === 'furniture_direct';
     const qty = isSingle ? 1 : Math.min(999, qtyNum);
     const subtotal = entry.price * qty;
@@ -554,11 +559,13 @@ export function resolveCartSummary(state, uiState) {
   const gold = Number(state.gold) || 0;
   const remainingGold = gold - totalCost;
   const shortBy = Math.max(0, totalCost - gold);
-  const ranchFree = Math.max(0, (state.ranchCapacity || 0) - (state.animals || []).length);
+  const capacity = items.find((item) => item.expandId === 'ranch')?.capacity ?? state.ranchCapacity;
+  const ranchFree = Math.max(0, capacity - (state.animals || []).length);
   const ranchOver = Math.max(0, animalQty - ranchFree);
 
   return {
     items,
+    staleIds,
     kindCount: items.length,
     totalQty,
     totalCost,
@@ -657,7 +664,7 @@ export function renderShopPage(state, uiState) {
           if (last && last.label === gLabel) last.items.push(e);
           else groups.push({ label: gLabel, items: [e] });
         }
-        const showGroupHeaders = cat !== 'feed' && (groups.length > 1 || (cat === 'pet' && groups.length > 0 && Boolean(groups[0].label)));
+        const showGroupHeaders = groups.length > 1 || (cat === 'pet' && Boolean(groups[0]?.label));
         return `
           <div class="cn-list">
             ${groups.map((grp) => `

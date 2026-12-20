@@ -31,7 +31,7 @@ export function dispatchCatnestCommand(inputState, command, nowMs = Date.now()) 
   const t = state.lastSettledAt;
   const fail = (reason) => ({ state, ok: false, reason });
   const succeed = (message, extra = {}) => {
-    if (command.type !== 'queue_material_tree' && hasWaitingProcessingTasks(state)) {
+    if (command.type !== 'queue_material_tree' && command.type !== 'dismiss_brief' && hasWaitingProcessingTasks(state)) {
       promoteWaitingProcessingTasks(state, t);
     }
     return { state, ok: true, message, ...extra };

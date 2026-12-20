@@ -1561,9 +1561,27 @@
 }
 
 .spa-cn-host .cn-actions-wrap {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
+}
+
+.spa-cn-host :is(.cn-actions, .cn-actions-wrap):has(> :nth-child(3):last-child) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.spa-cn-host .cn-actions-wrap > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.spa-cn-host :is(.cn-actions, .cn-actions-wrap) > :nth-child(3):last-child {
+  grid-column: auto;
+}
+
+.spa-cn-host :is(.cn-modal-foot, .cn-actions, .cn-actions-wrap) > .cn-btn {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .spa-cn-host .cn-btn {

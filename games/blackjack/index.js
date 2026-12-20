@@ -166,7 +166,7 @@ export const blackjackGame = {
     }
 
     function armDealerTimer() {
-      if (disposed || paused || state.phase !== 'dealer_turn') {
+      if (disposed || paused || guideOpen || modeModalOpen || state.phase !== 'dealer_turn') {
         clearDealerTimer();
         return;
       }
@@ -174,7 +174,7 @@ export const blackjackGame = {
       dealerTimerId = ctx.scheduler.schedule(
         () => {
           dealerTimerId = null;
-          if (disposed || paused || state.phase !== 'dealer_turn') return;
+          if (disposed || paused || guideOpen || modeModalOpen || state.phase !== 'dealer_turn') return;
           runCommand({ type: 'dealer_step' }, { preserveArms: true });
         },
         DEALER_STEP_DELAY_MS,
@@ -312,10 +312,12 @@ export const blackjackGame = {
         runCommand({ type: 'dismiss_onboarding' }, { immediate: true, preserveArms: true });
       } else {
         render();
+        armDealerTimer();
       }
     }
 
     function openGuide(tab = 'tutorial') {
+      clearDealerTimer();
       guideOpen = true;
       guideTab = tab === 'cheatsheet' ? 'cheatsheet' : 'tutorial';
       modeModalOpen = false;
@@ -328,9 +330,11 @@ export const blackjackGame = {
       modeModalOpen = false;
       if (modeArmed !== null) clearArms();
       render();
+      armDealerTimer();
     }
 
     function openModeModal() {
+      clearDealerTimer();
       modeModalOpen = true;
       guideOpen = false;
       clearArms();
@@ -501,6 +505,7 @@ export const blackjackGame = {
     function onKeyDown(ev) {
       if (!ev || disposed || paused) return;
       if (ev.key === 'Escape') {
+        if (document.querySelector?.('.spa-drawer:not([hidden])')) return;
         if (guideOpen) {
           ev.preventDefault?.();
           ev.stopPropagation?.();
@@ -511,6 +516,11 @@ export const blackjackGame = {
           ev.preventDefault?.();
           ev.stopPropagation?.();
           closeModeModal();
+        } else if (resultOpen) {
+          ev.preventDefault?.();
+          ev.stopPropagation?.();
+          resultOpen = false;
+          render();
         }
       }
     }

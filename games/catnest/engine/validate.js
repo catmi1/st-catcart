@@ -197,6 +197,10 @@ function isTimeMs(x) {
   return isFiniteNum(x, 0, MAX_VALID_TIME_MS);
 }
 
+function known(table, key) {
+  return typeof key === 'string' && Object.hasOwn(table, key);
+}
+
 function isSafeId(x) {
   return v.is(safeId, x);
 }
@@ -239,20 +243,20 @@ export function isValidCatnestState(state) {
   if (!Number.isInteger(state.level) || state.level < 1 || state.level > 30) return false;
   if (!isNonNegInt(state.ranchCapacity, 16) || state.ranchCapacity < 4) return false;
   if (!isPosInt(state.feedTroughLevel, FEED_TROUGH_LEVELS.length)) return false;
-  if (!Array.isArray(state.unlockedSpecies) || !state.unlockedSpecies.every((s) => typeof s === 'string' && Boolean(ANIMALS[s]))) return false;
+  if (!Array.isArray(state.unlockedSpecies) || !state.unlockedSpecies.every((s) => typeof s === 'string' && known(ANIMALS, s))) return false;
   if (!isNonNegInt(state.emergencyClaimedCount)) return false;
 
   // inventory & inventoryRules
   if (!isPlainObj(state.inventory)) return false;
   for (const [id, stack] of Object.entries(state.inventory)) {
-    if (!ITEMS[id] || !isPlainObj(stack)) return false;
+    if (!known(ITEMS, id) || !isPlainObj(stack)) return false;
     for (const [q, cnt] of Object.entries(stack)) {
-      if (!QUALITIES[q] || !isNonNegInt(cnt)) return false;
+      if (!known(QUALITIES, q) || !isNonNegInt(cnt)) return false;
     }
   }
   if (!isPlainObj(state.inventoryRules)) return false;
   for (const [id, rule] of Object.entries(state.inventoryRules)) {
-    if (!ITEMS[id] || !isPlainObj(rule)) return false;
+    if (!known(ITEMS, id) || !isPlainObj(rule)) return false;
     if (!v.is(ruleChoices, rule.mode)) return false;
     if (!isNonNegInt(rule.keepAmount, MAX_RESERVE_KEEP)) return false;
   }
@@ -260,7 +264,7 @@ export function isValidCatnestState(state) {
   // usedEquipment
   if (!Array.isArray(state.usedEquipment)) return false;
   for (const eq of state.usedEquipment) {
-    if (!isPlainObj(eq) || !isSafeId(eq.uid) || !EXPEDITION_EQUIPMENT[eq.itemId]) return false;
+    if (!isPlainObj(eq) || !isSafeId(eq.uid) || !known(EXPEDITION_EQUIPMENT, eq.itemId)) return false;
     if (!isNonNegInt(eq.durability, 100) || !isPosInt(eq.maxDurability, 100)) return false;
     if (typeof eq.inUse !== 'boolean') return false;
     if (eq.count !== undefined && !isPosInt(eq.count, 100000)) return false;
@@ -271,12 +275,12 @@ export function isValidCatnestState(state) {
   for (const plot of state.plots) {
     if (!isPlainObj(plot) || !isNonNegInt(plot.id, EXPANSION_COSTS.plots.length)) return false;
     if (!v.is(plotChoices, plot.status)) return false;
-    if (plot.cropId !== null && !CROPS[plot.cropId]) return false;
+    if (plot.cropId !== null && !known(CROPS, plot.cropId)) return false;
     if (!isFiniteNum(plot.batchHours, 0, 1000) || !isTimeMs(plot.plantedAt) || !isFiniteNum(plot.grownMs, 0, 1e13)) return false;
     if (!isTimeMs(plot.lastTickAt) || !isTimeMs(plot.readyAt) || !isTimeMs(plot.witherAt)) return false;
     if (!isFiniteNum(plot.waterLevel, 0, 10) || !isTimeMs(plot.nextWaterDryAt) || !isTimeMs(plot.bugAt)) return false;
     if (typeof plot.hasBug !== 'boolean' || typeof plot.antiBug !== 'boolean' || typeof plot.autoRepeat !== 'boolean') return false;
-    if (plot.fertilizerId !== null && !FERTILIZERS[plot.fertilizerId]) return false;
+    if (plot.fertilizerId !== null && !known(FERTILIZERS, plot.fertilizerId)) return false;
   }
 
   // insectBox
@@ -288,28 +292,28 @@ export function isValidCatnestState(state) {
   // animals & animalFeedRules
   if (!Array.isArray(state.animals) || state.animals.length > 32) return false;
   for (const a of state.animals) {
-    if (!isPlainObj(a) || !isSafeId(a.uid) || !ANIMALS[a.speciesId]) return false;
-    if (typeof a.name !== 'string' || a.name.length > 60 || !ANIMAL_PERSONALITIES[a.personality]) return false;
-    if (!isTimeMs(a.bornAt) || !ANIMAL_STAGES[a.stage] || !isTimeMs(a.fedUntilMs)) return false;
+    if (!isPlainObj(a) || !isSafeId(a.uid) || !known(ANIMALS, a.speciesId)) return false;
+    if (typeof a.name !== 'string' || a.name.length > 60 || !known(ANIMAL_PERSONALITIES, a.personality)) return false;
+    if (!isTimeMs(a.bornAt) || !known(ANIMAL_STAGES, a.stage) || !isTimeMs(a.fedUntilMs)) return false;
     if (a.hungrySinceMs !== null && !isTimeMs(a.hungrySinceMs)) return false;
     if (!isFiniteNum(a.cleanliness, 0, 100) || !isTimeMs(a.nextProduceAt) || typeof a.sick !== 'boolean') return false;
     if (!isPlainObj(a.pendingProducts)) return false;
     for (const [q, cnt] of Object.entries(a.pendingProducts)) {
-      if (!QUALITIES[q] || !isNonNegInt(cnt)) return false;
+      if (!known(QUALITIES, q) || !isNonNegInt(cnt)) return false;
     }
     if (a.yieldCarry !== undefined && !isFiniteNum(a.yieldCarry, 0, 100)) return false;
     if (a.agedOut !== undefined && typeof a.agedOut !== 'boolean') return false;
   }
   if (!isPlainObj(state.animalFeedRules)) return false;
   for (const [spId, rule] of Object.entries(state.animalFeedRules)) {
-    if (!ANIMALS[spId] || !isPlainObj(rule)) return false;
+    if (!known(ANIMALS, spId) || !isPlainObj(rule)) return false;
     if (typeof rule.preferInventory !== 'boolean' || typeof rule.allowSubstitute !== 'boolean' || typeof rule.autoBuy !== 'boolean') return false;
     if (!isFiniteNum(rule.maxDailySpend, 0, MAX_GOLD_INPUT) || !isFiniteNum(rule.minReserveGold, 0, MAX_GOLD_INPUT) || !isFiniteNum(rule.dailySpent, 0, MAX_GOLD_INPUT)) return false;
     if (typeof rule.dailySpentDay !== 'string') return false;
   }
 
   // ponds
-  if (!isPlainObj(state.ponds)) return false;
+  if (!isPlainObj(state.ponds) || Object.keys(state.ponds).length !== 3) return false;
   for (const poolId of ['shallow', 'flowing', 'deep_sea']) {
     const pool = state.ponds[poolId];
     if (!isPlainObj(pool) || typeof pool.unlocked !== 'boolean') return false;
@@ -317,8 +321,8 @@ export function isValidCatnestState(state) {
     for (const slot of pool.slots) {
       if (!isPlainObj(slot) || !isNonNegInt(slot.id, 4)) return false;
       if (!v.is(slotChoices, slot.status)) return false;
-      if (slot.fishId !== null && !AQUATICS[slot.fishId]) return false;
-      if (slot.baitId !== null && !BAITS[slot.baitId]) return false;
+      if (slot.fishId !== null && !known(AQUATICS, slot.fishId)) return false;
+      if (slot.baitId !== null && !known(BAITS, slot.baitId)) return false;
       if (!isFiniteNum(slot.batchHours, 0, 1000) || !isTimeMs(slot.startedAt) || !isFiniteNum(slot.grownMs, 0, 1e13)) return false;
       if (!isTimeMs(slot.readyAt) || !isTimeMs(slot.spoilAt) || !isFiniteNum(slot.waterQuality, 0, 100)) return false;
       if (slot.dirtySinceMs !== null && !isTimeMs(slot.dirtySinceMs)) return false;
@@ -328,7 +332,7 @@ export function isValidCatnestState(state) {
   }
 
   // processing
-  if (!isPlainObj(state.processing)) return false;
+  if (!isPlainObj(state.processing) || Object.keys(state.processing).length !== 3) return false;
   for (const lineKey of ['food', 'compound', 'craft']) {
     const line = state.processing[lineKey];
     if (!isPlainObj(line) || !isPosInt(line.maxSlots, 3) || !Array.isArray(line.tasks) || line.tasks.length > 100) return false;
@@ -338,13 +342,13 @@ export function isValidCatnestState(state) {
       if (!v.is(taskChoices, task.status)) return false;
       if (!Array.isArray(task.outputs)) return false;
       for (const out of task.outputs) {
-        if (!isPlainObj(out) || !ITEMS[out.id] || !isPosInt(out.qty)) return false;
-        if (out.quality !== undefined && !QUALITIES[out.quality]) return false;
+        if (!isPlainObj(out) || !known(ITEMS, out.id) || !isPosInt(out.qty)) return false;
+        if (out.quality !== undefined && !known(QUALITIES, out.quality)) return false;
       }
       if (task.consumedInputs !== undefined) {
         if (!Array.isArray(task.consumedInputs)) return false;
         for (const ci of task.consumedInputs) {
-          if (!isPlainObj(ci) || !ITEMS[ci.itemId] || !QUALITIES[ci.quality] || !isPosInt(ci.qty, MAX_RESERVE_KEEP)) return false;
+          if (!isPlainObj(ci) || !known(ITEMS, ci.itemId) || !known(QUALITIES, ci.quality) || !isPosInt(ci.qty, MAX_RESERVE_KEEP)) return false;
         }
       }
     }
@@ -356,77 +360,94 @@ export function isValidCatnestState(state) {
   for (const stove of rest.stoves) {
     if (!isPlainObj(stove) || !isNonNegInt(stove.id, EXPANSION_COSTS.stoves.length)) return false;
     if (!v.is(stoveChoices, stove.status)) return false;
-    if (stove.recipeId !== null && !RECIPES[stove.recipeId]) return false;
+    if (stove.recipeId !== null && !known(RECIPES, stove.recipeId)) return false;
     if (!isPosInt(stove.batches, 10) || !isTimeMs(stove.startedAt) || !isTimeMs(stove.readyAt) || !isTimeMs(stove.burnAt)) return false;
     if (typeof stove.reserveShowcase !== 'boolean' || !isFiniteNum(stove.qualityScore, 0, 10)) return false;
-    if (stove.readyQuality != null && !QUALITIES[stove.readyQuality]) return false;
+    if (stove.status !== 'idle' && !stove.recipeId) return false;
+    if (stove.readyServings !== undefined && !isNonNegInt(stove.readyServings)) return false;
+    for (const key of ['readyUnitPrice', 'readyUnitCost', 'readyMasteryXp']) {
+      if (stove[key] !== undefined && !isFiniteNum(stove[key], 0, 1e9)) return false;
+    }
+    if (stove.readyQuality != null && !known(QUALITIES, stove.readyQuality)) return false;
   }
   if (!isPlainObj(rest.showcase) || !isPosInt(rest.showcase.salesTier, 6) || !isPosInt(rest.showcase.maxSlots, 8)) return false;
   if (!isPosInt(rest.showcase.slotCapacity, 64) || !Array.isArray(rest.showcase.slots) || rest.showcase.slots.length > 8) return false;
   for (const slot of rest.showcase.slots) {
-    if (!isPlainObj(slot) || !RECIPES[slot.recipeId] || !QUALITIES[slot.quality]) return false;
+    if (!isPlainObj(slot) || !known(RECIPES, slot.recipeId) || !known(QUALITIES, slot.quality)) return false;
     if (!isPosInt(slot.count, 64) || !isFiniteNum(slot.unitPrice, 0, 1e9) || !isFiniteNum(slot.unitCost, 0, 1e9)) return false;
+    if (slot.salesUnits !== undefined && !isNonNegInt(slot.salesUnits)) return false;
     if (!isTimeMs(slot.addedAt) || !isFiniteNum(slot.salesProgress, 0, 64)) return false;
   }
   if (!isPlainObj(rest.prepCabinet) || !isPosInt(rest.prepCabinet.maxItems, 100) || !Array.isArray(rest.prepCabinet.items)) return false;
   let prepTotal = 0;
   for (const item of rest.prepCabinet.items) {
-    if (!isPlainObj(item) || !RECIPES[item.recipeId] || !QUALITIES[item.quality]) return false;
+    if (!isPlainObj(item) || !known(RECIPES, item.recipeId) || !known(QUALITIES, item.quality)) return false;
     if (!isPosInt(item.count, rest.prepCabinet.maxItems) || !isFiniteNum(item.unitPrice, 0, 1e9)) return false;
     prepTotal += item.count;
   }
   if (prepTotal > rest.prepCabinet.maxItems) return false;
   if (!isPlainObj(rest.salesHistory) || typeof rest.salesHistory.todayKey !== 'string') return false;
+  if (rest.salesHistory.todayCostCents !== undefined && !isNonNegInt(rest.salesHistory.todayCostCents)) return false;
   if (!isFiniteNum(rest.salesHistory.todayRevenue, 0, 1e12) || !isFiniteNum(rest.salesHistory.todayCost, 0, 1e12)) return false;
   if (!isFiniteNum(rest.salesHistory.todayProfit, -1e12, 1e12) || !isNonNegInt(rest.salesHistory.todaySold)) return false;
   if (!isNonNegInt(rest.salesHistory.totalSold) || !isFiniteNum(rest.salesHistory.totalRevenue, 0, 1e12) || !isPlainObj(rest.salesHistory.byRecipe)) return false;
   if (!isPlainObj(rest.recipeMastery)) return false;
   for (const [rId, m] of Object.entries(rest.recipeMastery)) {
-    if (!RECIPES[rId] || !isPlainObj(m)) return false;
+    if (!known(RECIPES, rId) || !isPlainObj(m)) return false;
     if (!isFiniteNum(m.xp, 0, 1e9) || !isNonNegInt(m.cookedCount) || !isNonNegInt(m.soldCount) || typeof m.nameplateBought !== 'boolean') return false;
   }
   if (rest.dailyTrend !== null) {
     if (!isPlainObj(rest.dailyTrend) || typeof rest.dailyTrend.dayKey !== 'string') return false;
-    if (!CUISINES[rest.dailyTrend.hotCuisine] || !CUISINES[rest.dailyTrend.tomorrowHotCuisine]) return false;
-    if (!Array.isArray(rest.dailyTrend.recommendedIds) || !rest.dailyTrend.recommendedIds.every((id) => Boolean(RECIPES[id]))) return false;
+    if (!known(CUISINES, rest.dailyTrend.hotCuisine) || !known(CUISINES, rest.dailyTrend.tomorrowHotCuisine)) return false;
+    if (!Array.isArray(rest.dailyTrend.recommendedIds) || !rest.dailyTrend.recommendedIds.every((id) => known(RECIPES, id))) return false;
   }
 
   // pets, petEggs, furniture, clothCare
   if (!Array.isArray(state.pets)) return false;
   for (const p of state.pets) {
     if (!isPlainObj(p) || !isSafeId(p.uid) || typeof p.name !== 'string' || p.name.length > 60) return false;
-    if (!PET_COATS[p.coatId] || !PET_PERSONALITIES[p.personality] || !PET_STAGES[p.stage]) return false;
-    if (!Array.isArray(p.talents) || !p.talents.every((tl) => Boolean(PET_TALENTS[tl]))) return false;
+    if (!known(PET_COATS, p.coatId) || !known(PET_PERSONALITIES, p.personality) || !known(PET_STAGES, p.stage)) return false;
+    if (!Array.isArray(p.talents) || !p.talents.every((tl) => known(PET_TALENTS, tl))) return false;
     if (!isTimeMs(p.bornAt) || !isFiniteNum(p.careAgeMs, 0, 1e14)) return false;
     if (!isFiniteNum(p.stamina, 0, 200) || !isFiniteNum(p.maxStamina, 1, 200)) return false;
     if (!isFiniteNum(p.cleanliness, 0, 100) || !isFiniteNum(p.happiness, 0, 100) || typeof p.sick !== 'boolean') return false;
     if (!isPlainObj(p.certs)) return false;
     for (const [br, lv] of Object.entries(p.certs)) {
-      if (!ACADEMY_COURSES[br] || !isNonNegInt(lv, 4)) return false;
+      if (!known(ACADEMY_COURSES, br) || !isNonNegInt(lv, 4)) return false;
     }
     if (p.jobHours !== undefined) {
       if (!isPlainObj(p.jobHours)) return false;
       for (const [jId, hrs] of Object.entries(p.jobHours)) {
-        if (!TOWN_JOBS[jId] || !isFiniteNum(hrs, 0, 1e9)) return false;
+        if (!known(TOWN_JOBS, jId) || !isFiniteNum(hrs, 0, 1e9)) return false;
       }
     }
     if (p.jobXp !== undefined) {
       if (!isPlainObj(p.jobXp)) return false;
       for (const [jId, hrs] of Object.entries(p.jobXp)) {
-        if (!TOWN_JOBS[jId] || !isFiniteNum(hrs, 0, 1e14)) return false;
+        if (!known(TOWN_JOBS, jId) || !isFiniteNum(hrs, 0, 1e14)) return false;
       }
     }
     if (!v.is(petChoices, p.status)) return false;
+    const task = p.task;
+    if (['working', 'studying', 'expedition'].includes(p.status)) {
+      if (!isPlainObj(task) || !isTimeMs(task.startedAt) || !isTimeMs(task.finishAt) || task.finishAt <= task.startedAt) return false;
+      if (p.status === 'working' && (task.type !== 'job' || !known(TOWN_JOBS, task.jobId)
+          || ![6, 12, 24].includes(task.hours) || !isNonNegInt(task.wage, MAX_GOLD_INPUT))) return false;
+      if (p.status === 'studying' && (task.type !== 'study' || !known(ACADEMY_COURSES, task.branch) || !isPosInt(task.tier, 4))) return false;
+      if (p.status === 'expedition' && (task.type !== 'expedition' || !known(EXPEDITION_MAPS, task.mapId))) return false;
+    }
   }
+  if (state.recentHatched !== undefined && (!Array.isArray(state.recentHatched)
+      || !state.recentHatched.every((h) => isPlainObj(h) && isSafeId(h.uid) && typeof h.name === 'string'))) return false;
   if (!Array.isArray(state.petEggs)) return false;
   for (const egg of state.petEggs) {
-    if (!isPlainObj(egg) || !isSafeId(egg.uid) || !PET_COATS[egg.coatId]) return false;
-    if (egg.sourceMapId !== null && !EXPEDITION_MAPS[egg.sourceMapId]) return false;
+    if (!isPlainObj(egg) || !isSafeId(egg.uid) || !known(PET_COATS, egg.coatId)) return false;
+    if (egg.sourceMapId !== null && !known(EXPEDITION_MAPS, egg.sourceMapId)) return false;
     if (!isTimeMs(egg.obtainedAt) || !isTimeMs(egg.hatchAt)) return false;
   }
   if (!isPlainObj(state.furniture)) return false;
   for (const [fId, fSt] of Object.entries(state.furniture)) {
-    if (!FURNITURE[fId] || !isPlainObj(fSt) || typeof fSt.built !== 'boolean' || typeof fSt.refined !== 'boolean') return false;
+    if (!known(FURNITURE, fId) || !isPlainObj(fSt) || typeof fSt.built !== 'boolean' || typeof fSt.refined !== 'boolean') return false;
   }
   if (!isPlainObj(state.clothCare) || !isTimeMs(state.clothCare.beddingUntilMs) || !isTimeMs(state.clothCare.cushionUntilMs)) return false;
 
@@ -434,15 +455,22 @@ export function isValidCatnestState(state) {
   const exp = state.expeditions;
   if (!isPlainObj(exp) || !Array.isArray(exp.active) || !isPlainObj(exp.maps) || !Array.isArray(exp.recentLogs) || !isPlainObj(exp.permanentDiscoveries)) return false;
   if (exp.tripSeq !== undefined && !isNonNegInt(exp.tripSeq)) return false;
+  const away = new Set(state.pets.filter((p) => p.status === 'expedition').map((p) => p.uid));
   for (const act of exp.active) {
-    if (!isPlainObj(act) || !isSafeId(act.uid) || !EXPEDITION_MAPS[act.mapId]) return false;
-    if (!Array.isArray(act.petIds) || !act.petIds.every(isSafeId)) return false;
-    if (!EXPEDITION_GOALS[act.goal] || !EXPEDITION_STRATEGIES[act.strategy]) return false;
+    if (!isPlainObj(act) || !isSafeId(act.uid) || !known(EXPEDITION_MAPS, act.mapId)) return false;
+    if (!Array.isArray(act.petIds) || act.petIds.length < 1 || act.petIds.length > 3) return false;
+    for (const uid of act.petIds) {
+      if (!away.delete(uid)) return false;
+      const task = state.pets.find((p) => p.uid === uid)?.task;
+      if (task?.mapId !== act.mapId || task.finishAt !== act.endAt) return false;
+    }
+    if (!known(EXPEDITION_GOALS, act.goal) || !known(EXPEDITION_STRATEGIES, act.strategy)) return false;
     if (!Array.isArray(act.supplies) || !act.supplies.every((s) => typeof s === 'string')) return false;
     if (!Array.isArray(act.equipmentUids) || !act.equipmentUids.every((u) => typeof u === 'string')) return false;
     if (!isTimeMs(act.startedAt) || !isTimeMs(act.endAt) || !isPosInt(act.runNumber)) return false;
     if (act.tripNo !== undefined && !isPosInt(act.tripNo)) return false;
   }
+  if (away.size) return false;
   for (const mapId of Object.keys(EXPEDITION_MAPS)) {
     const ms = exp.maps[mapId];
     if (!isPlainObj(ms) || typeof ms.unlocked !== 'boolean' || !isFiniteNum(ms.exploration, 0, 100) || !isNonNegInt(ms.runs)) return false;
@@ -485,7 +513,7 @@ export function isValidCatnestState(state) {
   if (pd.fishKingTotalCount !== undefined && !isNonNegInt(pd.fishKingTotalCount)) return false;
   if (pd.fishKingSpecies !== undefined && (!Array.isArray(pd.fishKingSpecies) || !pd.fishKingSpecies.every((x) => typeof x === 'string'))) return false;
   for (const fk of pd.fishKings) {
-    if (!isPlainObj(fk) || !isSafeId(fk.uid) || !AQUATICS[fk.fishId]) return false;
+    if (!isPlainObj(fk) || !isSafeId(fk.uid) || !known(AQUATICS, fk.fishId)) return false;
     if (typeof fk.title !== 'string' || !isFiniteNum(fk.weightKg, 0, 1e6) || !isTimeMs(fk.caughtAt)) return false;
   }
 
@@ -503,15 +531,15 @@ export function isValidCatnestState(state) {
       if (!isTimeMs(item.deadlineMs) || typeof item.completed !== 'boolean') return false;
       if (item.kind === 'weave' || groupKey === 'weave') {
         if (!Array.isArray(item.reqs) || item.reqs.length === 0) return false;
-        return item.reqs.every((r) => isPlainObj(r) && Boolean(ITEMS[r.id]) && isPosInt(r.qty, MAX_RESERVE_KEEP));
+        return item.reqs.every((r) => isPlainObj(r) && known(ITEMS, r.id) && isPosInt(r.qty, MAX_RESERVE_KEEP));
       }
       if (item.reqs !== undefined) {
-        if (!Array.isArray(item.reqs) || !item.reqs.every((r) => isPlainObj(r) && Boolean(ITEMS[r.id]) && isPosInt(r.qty, MAX_RESERVE_KEEP))) {
+        if (!Array.isArray(item.reqs) || !item.reqs.every((r) => isPlainObj(r) && known(ITEMS, r.id) && isPosInt(r.qty, MAX_RESERVE_KEEP))) {
           return false;
         }
       }
       if (typeof item.itemId !== 'string' || item.itemId.length === 0) return false;
-      if (item.itemType === 'dish' ? !RECIPES[item.itemId] : !ITEMS[item.itemId]) return false;
+      if (item.itemType === 'dish' ? !known(RECIPES, item.itemId) : !known(ITEMS, item.itemId)) return false;
       return isPosInt(item.qty, MAX_RESERVE_KEEP);
     };
     if (!c.basic.every((it) => isValidCommission(it, 'basic'))) return false;
@@ -519,7 +547,7 @@ export function isValidCatnestState(state) {
     if (!c.weave.every((it) => isValidCommission(it, 'weave'))) return false;
   }
   if (!isPlainObj(state.chores) || !isTimeMs(state.chores.nextRefreshAt)) return false;
-  if (state.chores.lastChoreId !== null && !CHORES[state.chores.lastChoreId]) return false;
+  if (state.chores.lastChoreId !== null && !known(CHORES, state.chores.lastChoreId)) return false;
 
   if (state.pendingBrief !== null) {
     const pb = state.pendingBrief;

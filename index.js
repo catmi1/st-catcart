@@ -142,7 +142,19 @@ async function mountVersion(bust) {
     } catch (_) {}
   }
 
-  const restore = window.__stCatCartHotRestore || activeCleanup?.snapshot?.();
+  // 模块、样式和清单加载期间仍可操作游戏，卸载前再次核对存档并取最新界面状态。
+  try {
+    activeCleanup?.prepareReload?.();
+  } catch (err) {
+    if (lastGoodMount) {
+      const previous = lastGoodMount;
+      await previous.registryMod.ensureCatalogStylesheets(baseUrl, previous.mountArgs.GAME_CATALOG, previous.suffix);
+    }
+    throw err;
+  }
+  const restore = activeCleanup
+    ? { ...window.__stCatCartHotRestore, ...activeCleanup.snapshot() }
+    : window.__stCatCartHotRestore;
   teardownCurrent();
 
   const mountArgs = {

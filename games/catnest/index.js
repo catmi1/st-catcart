@@ -313,6 +313,7 @@ export const catnestGame = {
 
     function onKeyDown(ev) {
       if (disposed || getState().paused || !getState().uiState.modal || ev?.key !== 'Escape') return;
+      if (document.querySelector?.('.spa-drawer:not([hidden])')) return;
       ev.preventDefault?.();
       ev.stopPropagation?.();
       transact(getAction('close-modal'));

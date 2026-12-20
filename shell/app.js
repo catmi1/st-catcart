@@ -357,6 +357,7 @@ export function mount(host) {
   let replyState = 'none';
   let replyGuardUntil = 0;
   let replyAlertTimer = null;
+  let lastReplyId = null;
 
   function clearReplyAlertAnim() {
     if (replyAlertTimer !== null) {
@@ -367,7 +368,7 @@ export function mount(host) {
   }
 
   function triggerReplyCue() {
-    sound.play('st_reply');
+    try { sound.play('st_reply'); } catch (_) {}
     try {
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         navigator.vibrate(REPLY_VIBRATE_PATTERN);
@@ -396,6 +397,7 @@ export function mount(host) {
 
   function clearReplyNotice() {
     clearReplyAlertAnim();
+    lastReplyId = null;
     if (replyState === 'none') return;
     replyState = 'none';
     replyGuardUntil = 0;
@@ -413,9 +415,13 @@ export function mount(host) {
     syncReplyNoticeDom();
   }
 
-  function showReplyNotice() {
+  function showReplyNotice(id) {
     if (disposed || !isOpen) return;
     if (storage.getPrefs().replyNoticeEnabled === false) return;
+    // 同一条消息短时重复派发时，保持原防误触截止时间，也不重复播放提示。
+    const messageId = typeof id === 'string' || Number.isInteger(id) ? id : null;
+    if (replyState === 'bar' && messageId === lastReplyId && Date.now() < replyGuardUntil) return;
+    lastReplyId = messageId;
     replyState = 'bar';
     replyGuardUntil = Date.now() + REPLY_GUARD_MS;
     syncReplyNoticeDom();
@@ -470,6 +476,7 @@ export function mount(host) {
 
   function syncUiFromPrefs() {
     const prefs = storage.getPrefs();
+    if (prefs.replyNoticeEnabled === false) clearReplyNotice();
     sound.setMuted(prefs.muted);
     updateMuteIcon();
     applyThemeMode();
@@ -977,12 +984,12 @@ export function mount(host) {
     if (act === 'close') {
       closeArcade();
     } else if (act === 'reply-go') {
-      if (replyState === 'bar' && Date.now() < replyGuardUntil) return;
+      if (replyState === 'none' || Date.now() < replyGuardUntil) return;
       sound.play('tap');
       clearReplyNotice();
       closeArcade();
     } else if (act === 'reply-later') {
-      if (replyState === 'bar' && Date.now() < replyGuardUntil) return;
+      if (replyState !== 'bar' || Date.now() < replyGuardUntil) return;
       sound.play('tap');
       tuckReplyNotice();
     } else if (act === 'back') {
@@ -1116,9 +1123,7 @@ export function mount(host) {
       // and would flash-dismiss the notice before the user acts on it.
       const replyEvent = eventTypes.MESSAGE_RECEIVED || eventTypes.GENERATION_ENDED;
       if (replyEvent) {
-        bindStEvent(eventSource, replyEvent, () => {
-          showReplyNotice();
-        });
+        bindStEvent(eventSource, replyEvent, showReplyNotice);
       }
     }
 
@@ -1158,6 +1163,11 @@ export function mount(host) {
       }
       if (restore?.wasOpen) {
         openArcade();
+        if (['bar', 'mini'].includes(restore.replyState) && storage.getPrefs().replyNoticeEnabled !== false) {
+          replyState = restore.replyState;
+          replyGuardUntil = replyState === 'bar' ? Date.now() + REPLY_GUARD_MS : 0;
+          syncReplyNoticeDom();
+        }
         if (restore.activeGameId && getGameEntry(restore.activeGameId)?.status === 'ready') {
           launchGame(restore.activeGameId);
         }
@@ -1239,9 +1249,19 @@ export function mount(host) {
   }
 
   function snapshot() {
-    return { wasOpen: isOpen, activeGameId, prevReadyCount: currentReadyCount };
+    return { wasOpen: isOpen, activeGameId, prevReadyCount: currentReadyCount, replyState };
   }
   cleanup.snapshot = snapshot;
+  cleanup.prepareReload = () => {
+    if (!storage.isConflictLocked() && !storage.isReadOnly?.()) {
+      flushActivePlaytime();
+      activeInstance?.flush?.();
+      storage.flush();
+    }
+    if (storage.isConflictLocked() || storage.isReadOnly?.() || storage.isDirty()) {
+      throw new Error('存档只读、冲突或未能写入，已保留当前游戏，请先处理存档');
+    }
+  };
 
   // Expose minimal inspection hooks for automated lifecycle tests
   cleanup.__test = {

@@ -507,7 +507,7 @@ function renderSettlementCard(state, ui) {
   });
 }
 
-function renderTutorialTabHtml(state) {
+function renderTutorialTabHtml(state, ui) {
   const steps = [
     {
       n: '1',
@@ -594,7 +594,7 @@ function renderTutorialTabHtml(state) {
     ${state.mode !== 'tutorial'
       ? `
         <div class="spa-th-tutorial-entry">
-          <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-act="enter-tutorial">切入新手引导局（带全程解说）</button>
+          <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-act="enter-tutorial">${ui.modeArmed === 'tutorial' ? '确认放弃本手，切入引导局？' : '切入新手引导局（带全程解说）'}</button>
         </div>
       `
       : ''}
@@ -643,7 +643,7 @@ function renderGuideModal(state, ui) {
           <button type="button" role="tab" class="spa-th-guide-tab ${activeTab === 'hands' ? 'spa-th-guide-tab-on' : ''}" data-act="switch-guide-tab" data-tab="hands" aria-selected="${activeTab === 'hands' ? 'true' : 'false'}">牌型大小表</button>
         </div>
         <div class="spa-th-guide-body" data-guide-tab-body="${activeTab}">
-          ${activeTab === 'hands' ? renderHandsTabHtml() : renderTutorialTabHtml(state)}
+          ${activeTab === 'hands' ? renderHandsTabHtml() : renderTutorialTabHtml(state, ui)}
         </div>
         <div class="spa-th-guide-foot">
           <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-act="close-guide">知道了，开始打牌</button>
@@ -670,7 +670,7 @@ function renderModeModal(state, ui) {
               return `
                 <button type="button" class="spa-th-mode-card ${active ? 'spa-th-mode-card-active' : ''}" data-act="select-mode" data-mode="${m.id}">
                   <div class="spa-th-mode-card-top">
-                    <strong>${escapeHtml(m.name)}</strong>
+                    <strong>${ui.modeArmed === m.id ? '确认放弃本手并切换？' : escapeHtml(m.name)}</strong>
                     ${active ? '<span class="spa-th-mode-check">当前</span>' : ''}
                   </div>
                   <div class="spa-th-mode-card-desc">${escapeHtml(m.description)}</div>

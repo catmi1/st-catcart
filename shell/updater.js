@@ -111,8 +111,11 @@ export function createUpdater({
   }
 
   function flushAndVerifySafeForReload({ postGitPull = false } = {}) {
+    if (storage.isReadOnly?.()) return { ok: false, msg: '存档处于只读保护，请先恢复存档再更新' };
     if (!storage.isConflictLocked()) {
-      try { getActiveInstance()?.flush?.(); } catch (_) {}
+      try { getActiveInstance()?.flush?.(); } catch (_) {
+        return { ok: false, msg: '游戏存档写入失败，请先导出存档再更新' };
+      }
       storage.flush();
     }
     if (storage.isConflictLocked()) {

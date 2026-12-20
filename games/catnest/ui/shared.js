@@ -211,6 +211,10 @@ export function countDeliverableCommissions(state) {
   return all.filter((c) => isCommissionDeliverable(state, c)).length;
 }
 
+export function needsPetCare(pet) {
+  return pet.sick || (pet.status !== 'resting' && (pet.stamina < 60 || pet.cleanliness < 60 || pet.happiness < 60));
+}
+
 function getTabBadges(state, alerts) {
   const hasKind = (prefixes) => alerts.some((a) => prefixes.some((p) => a.kind.startsWith(p)));
   const farmReady = (state.plots || []).filter((p) => p && (p.status === 'mature' || p.status === 'withered' || p.hasBug || (p.status === 'growing' && p.waterLevel <= 0))).length;
@@ -219,7 +223,7 @@ function getTabBadges(state, alerts) {
     Object.values(state.ponds || {}).reduce((s, p) => s + (p?.unlocked ? (p.slots || []).filter((sl) => sl && (sl.status === 'mature' || sl.status === 'spoiled' || sl.dirtySinceMs)).length : 0), 0);
   const processReady = Object.values(state.processing || {}).reduce((s, l) => s + (l?.tasks || []).filter((t) => t && t.status === 'done').length, 0);
   const restReady = (state.restaurant?.stoves || []).filter((s) => s && (s.status === 'ready' || s.status === 'burned')).length;
-  const petReady = (state.pets || []).filter((p) => p && p.sick).length;
+  const petReady = (state.pets || []).filter(needsPetCare).length;
 
   return {
     farm: { count: farmReady, warn: hasKind(['plot_']) },

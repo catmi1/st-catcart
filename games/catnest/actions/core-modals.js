@@ -65,11 +65,11 @@ function jumpToAlert(tx, kind, ds = {}) {
     if (ds.stoveId !== undefined && ds.stoveId !== '') ui.restStoveId = Number(ds.stoveId);
   } else if (kind.startsWith('process_')) {
     transitionTab(tx, 'process');
-    ui.procSubtab = 'standard';
+    ui.processSubtab = 'standard';
   } else if (kind.startsWith('pet_')) {
     transitionTab(tx, 'pets');
     ui.petSubtab = 'list';
-    ui.petFilter = 'all';
+    ui.petFilter = kind === 'pet_todo' ? 'care' : 'all';
     if (ds.petUid) ui.selectedPetUid = ds.petUid;
   }
 }
@@ -156,6 +156,11 @@ export const coreActions = {
     ui.restartArmed = false;
   },
   'confirm-restart'(tx) {
+    if (tx.readOnlyProtected) {
+      tx.toast('只读保护中，请先重试读取或从只读提示确认清空重开', 'warning');
+      return;
+    }
+    if (!tx.ui.restartArmed) return;
     const { ui, persist, toast, now, ctx } = tx;
     if (ctx.storage.isReadOnly?.() || ctx.storage.isCorruptReadOnly?.()) {
       ui.restartArmed = false;
@@ -172,6 +177,9 @@ export const coreActions = {
     ui.readOnlyResetArmed = false;
     tx.readOnlyProtected = false;
     ui.modal = null;
+    ui.shopCart = {};
+    ui.briefSnapshot = null;
+    ui.choreRewardText = null;
     tx.gameState = createInitialCatnestState({ seed: Date.now(), nowMs: now() });
     persist(true);
     toast('已重新开启新庄园', 'info');
@@ -184,6 +192,7 @@ export const coreActions = {
       && (retryRes.status === 'valid' || retryRes.status === 'empty' || retryRes.backedUp);
     if (canUnlock) {
       tx.readOnlyProtected = false;
+      ui.shopCart = {};
       ui.readOnlyAlert = null;
       ui.readOnlyResetArmed = false;
       tx.gameState = retryRes.status === 'valid' ? advanceCatnestTime(retryRes.state, now()) : retryRes.state;
@@ -233,6 +242,7 @@ export const coreActions = {
     ui.readOnlyResetArmed = false;
   },
   'confirm-readonly-reset'(tx) {
+    if (!tx.ui.readOnlyResetArmed || !tx.readOnlyProtected) return;
     const { ui, persist, toast, now, ctx } = tx;
     if (ctx.storage.isReadOnly?.() || ctx.storage.isCorruptReadOnly?.()) {
       ui.readOnlyResetArmed = false;
@@ -247,6 +257,9 @@ export const coreActions = {
     tx.readOnlyProtected = false;
     ui.readOnlyAlert = null;
     ui.readOnlyResetArmed = false;
+    ui.shopCart = {};
+    ui.briefSnapshot = null;
+    ui.choreRewardText = null;
     tx.gameState = createInitialCatnestState({ seed: Date.now(), nowMs: now() });
     persist(true);
     toast('已确认清空并开启新庄园', 'info');

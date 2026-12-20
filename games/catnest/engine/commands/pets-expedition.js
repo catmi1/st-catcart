@@ -10,6 +10,25 @@ const {
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { addXp, syncUnlocksForLevel, hatchPetEggInternal, assignPetStation, startPetJob } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
 
+function finishRecovery(pet) {
+  if (pet.status === 'recovering' && pet.stamina >= pet.maxStamina * 0.8) pet.status = 'idle';
+}
+
+function basicCare(state, pet, action) {
+  const clean = action === 'clean';
+  if (clean ? pet.cleanliness >= 100 : pet.stamina >= pet.maxStamina && pet.happiness >= 100) return null;
+  const cost = PET_BASIC_CARE_COSTS[action];
+  const paid = state.gold >= cost ? cost : 0;
+  state.gold -= paid;
+  if (clean) pet.cleanliness = 100;
+  else {
+    pet.stamina = Math.min(pet.maxStamina, pet.stamina + 25);
+    pet.happiness = Math.min(100, pet.happiness + 10);
+  }
+  finishRecovery(pet);
+  return paid;
+}
+
 export const petsCommands = {
   // 咪芽、学院、打工、家具、探险
   hatch_egg({ state, command, t, fail, succeed, preEggIds, prePetsLen }) {
@@ -68,6 +87,7 @@ export const petsCommands = {
       if (effects.healSpeedBonus > 0) {
         pet.stamina = Math.min(pet.maxStamina, pet.stamina + Math.round(100 * effects.healSpeedBonus));
       }
+      finishRecovery(pet);
       return succeed(`${pet.name} 已恢复健康${savedMed ? '（小药柜节省了 1 份药剂）' : ''}`);
     }
     if (command.itemId) {
@@ -82,15 +102,12 @@ export const petsCommands = {
         pet.careAgeMs = (pet.careAgeMs || 0) + prop.growthHours * HOUR_MS;
         pet.stage = getPetStageForCareHours(pet.careAgeMs / HOUR_MS);
       }
+      finishRecovery(pet);
       return succeed(`对 ${pet.name} 使用了「${prop.name}」${prop.growthHours > 0 ? `（成长 +${prop.growthHours}h）` : ''}`);
     }
     if (command.action === 'clean') {
-      const wasFull = (pet.cleanliness ?? 100) >= 100;
-      if (wasFull) return succeed(`${pet.name} 已经很干净了（清洁 100）`);
-      const cost = PET_BASIC_CARE_COSTS.clean || 6;
-      const paid = state.gold >= cost ? cost : 0;
-      if (paid > 0) state.gold -= paid;
-      pet.cleanliness = 100;
+      const paid = basicCare(state, pet, 'clean');
+      if (paid === null) return succeed(`${pet.name} 已经很干净了（清洁 100）`);
       return succeed(
         paid > 0
           ? `已给 ${pet.name} 洗浴（花费 ${paid} 金 · 清洁 100）`
@@ -103,13 +120,8 @@ export const petsCommands = {
       return succeed(wasFull ? `${pet.name} 现在心情已经满分（心情 100）` : `陪 ${pet.name} 玩了一会儿（心情 100）`);
     }
     if (command.action === 'feed' || command.action === 'rest') {
-      const wasFull = (pet.stamina ?? 0) >= pet.maxStamina && (pet.happiness ?? 100) >= 100;
-      if (wasFull) return succeed(`${pet.name} 精力充沛，现在不用喂食（体力 ${Math.round(pet.stamina)}/${pet.maxStamina}）`);
-      const cost = PET_BASIC_CARE_COSTS.feed || 8;
-      const paid = state.gold >= cost ? cost : 0;
-      if (paid > 0) state.gold -= paid;
-      pet.stamina = Math.min(pet.maxStamina, pet.stamina + 25);
-      pet.happiness = Math.min(100, pet.happiness + 10);
+      const paid = basicCare(state, pet, 'feed');
+      if (paid === null) return succeed(`${pet.name} 精力充沛，现在不用喂食（体力 ${Math.round(pet.stamina)}/${pet.maxStamina}）`);
       return succeed(
         paid > 0
           ? `已喂食 ${pet.name}（花费 ${paid} 金 · 体力 ${Math.round(pet.stamina)}/${pet.maxStamina}）`
@@ -121,36 +133,17 @@ export const petsCommands = {
 
   care_all_pets({ state, command, t, fail, succeed }) {
     if (!state.furniture?.paw_basin?.built) return fail('需先建造家具「浅水洗爪盆」解锁小宠一键喂洗');
-    const cleanCost = PET_BASIC_CARE_COSTS.clean || 6;
-    const feedCost = PET_BASIC_CARE_COSTS.feed || 8;
     let totalSpent = 0;
     let freeFallbackCount = 0;
     let caredCount = 0;
     for (const pet of state.pets) {
       if (pet.status === 'resting') continue;
       let touched = false;
-      if ((pet.cleanliness ?? 100) < 100) {
-        if (state.gold >= cleanCost) {
-          state.gold -= cleanCost;
-          totalSpent += cleanCost;
-        } else {
-          freeFallbackCount += 1;
-        }
-        pet.cleanliness = 100;
-        touched = true;
-      }
-      if ((pet.happiness ?? 100) < 100) {
-        pet.happiness = Math.min(100, pet.happiness + 20);
-        touched = true;
-      }
-      if ((pet.status === 'idle' || pet.status === 'recovering') && (pet.stamina ?? 0) < pet.maxStamina) {
-        if (state.gold >= feedCost) {
-          state.gold -= feedCost;
-          totalSpent += feedCost;
-        } else {
-          freeFallbackCount += 1;
-        }
-        pet.stamina = Math.min(pet.maxStamina, pet.stamina + 15);
+      for (const action of ['clean', 'feed']) {
+        const paid = basicCare(state, pet, action);
+        if (paid === null) continue;
+        if (paid === 0) freeFallbackCount += 1;
+        totalSpent += paid;
         touched = true;
       }
       if (touched) caredCount += 1;
@@ -235,7 +228,7 @@ export const petsCommands = {
     const fur = FURNITURE[command.furnitureId];
     if (!fur) return fail('未知家具');
     const fState = state.furniture[fur.id];
-    if (fState.built) return fail('已建造');
+    if (fState?.built) return fail('已建造');
     if (fur.unlockLevel > state.level) return fail(`需要庄园 Lv.${fur.unlockLevel}`);
     if (fur.blueprintId && !state.expeditions.permanentDiscoveries.blueprints.includes(fur.blueprintId)) {
       return fail('尚未获得该限定家具图纸');
@@ -257,11 +250,7 @@ export const petsCommands = {
         for (const prev of consumedLog) {
           for (const [q, n] of Object.entries(prev.consumed)) if (n > 0) addInventory(state, prev.id, n, q);
         }
-        if (fur.tier === 1 && !command.useMaterials) {
-          // fallback covered below
-        } else {
-          return fail('织造材料不足');
-        }
+        return fail('织造材料不足');
       }
     } else if (fur.tier > 1) {
       return fail('二档以上家具须消耗对应织造材料');
@@ -272,7 +261,7 @@ export const petsCommands = {
     }
 
     state.gold -= fur.cost;
-    fState.built = true;
+    state.furniture[fur.id] = { built: true, refined: false };
     addXp(state, 25);
     return succeed(`已购置共享家具「${fur.name}」`);
   },

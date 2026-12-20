@@ -313,3 +313,49 @@ test('cleanup cancels leaderboard and update body reads, releases the FAB and re
   assert.equal(cleanup.__test.getPrefs().theme, before);
   assert.equal(cleanup.__test.getSyncEpoch(), 1);
 });
+
+test('a conflict that arrives during hot preload prevents teardown', async (t) => {
+  const { STORAGE_KEY } = await import('../shell/storage.js');
+  const cleanup = await mountShell(t);
+  cleanup.__test.openArcade();
+  cleanup.prepareReload();
+  const incoming = { ...cleanup.__test.getStorageSnapshot(), writerTabId: 'other', updatedAt: Date.now() + 500 };
+  assert.ok(cleanup.__test.handleStorageEvent({ key: STORAGE_KEY, newValue: JSON.stringify(incoming) }));
+  assert.throws(() => cleanup.prepareReload(), /冲突/);
+  assert.ok(cleanup.__test.isOpen());
+  assert.ok(cleanup.__test.isConflictLocked());
+});
+
+test('generation fallback preserves pending replies over reload without replaying the cue', async (t) => {
+  const events = new Map();
+  const cues = [];
+  const win = setupHost(t);
+  win.SillyTavern = { getContext: () => ({
+    eventTypes: { GENERATION_ENDED: 'end', CHAT_CHANGED: 'chat' },
+    eventSource: {
+      on: (key, fn) => events.set(key, fn),
+      off: (key, fn) => { if (events.get(key) === fn) events.delete(key); },
+    },
+  }) };
+  const { mount } = await import('../shell/app.js?notice');
+  const { createScheduler } = await import('../shell/scheduler.js?notice');
+  const { createStorageManager } = await import('../shell/storage.js?notice');
+  const boot = () => mount({
+    createScheduler, createStorageManager, GAME_CATALOG: [], getGameEntry: () => null, autoCheckUpdate: false,
+    createSoundEngine: () => ({ play: (cue) => cues.push(cue), dispose() {}, setMuted() {}, getMuted: () => false, suspend() {} }),
+  });
+  const first = boot();
+  t.after(first);
+  first.__test.openArcade();
+  events.get('end')(42);
+  events.get('end')(42);
+  win.__stCatCartHotRestore = first.snapshot();
+  first();
+  assert.equal(events.size, 0);
+  const second = boot();
+  t.after(second);
+  assert.equal(second.snapshot().replyState, 'bar');
+  assert.equal(cues.filter((cue) => cue === 'st_reply').length, 1);
+  events.get('chat')();
+  assert.equal(second.snapshot().replyState, 'none');
+});

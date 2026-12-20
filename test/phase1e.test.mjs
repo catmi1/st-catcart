@@ -3778,8 +3778,8 @@ test('v0.12.0.12 zero-shift in-header ST reply notice: 350ms guard, later->mini 
       },
     }),
   };
-  const emit = (name) => {
-    for (const fn of [...(listeners.get(name) || [])]) fn();
+  const emit = (name, ...args) => {
+    for (const fn of [...(listeners.get(name) || [])]) fn(...args);
   };
 
   let cleanup;
@@ -3833,7 +3833,16 @@ test('v0.12.0.12 zero-shift in-header ST reply notice: 350ms guard, later->mini 
 
     // Open arcade -> MESSAGE_RECEIVED shows in-header reply bar persistently with chime + vibrate + shake
     cleanup.__test.openArcade();
-    emit('message_received');
+    clickShellAct('reply-later');
+    clickShellAct('reply-go');
+    assert.equal(backdrop.hidden, false);
+    assert.equal(replyMini.hidden, true);
+    emit('message_received', 0);
+    emit('message_received', 0);
+    assert.equal(vibrated.length, 1);
+    assert.equal(playedCues.filter((cue) => cue === 'st_reply').length, 1);
+    emit('message_received', 1);
+    assert.equal(vibrated.length, 2);
     assert.equal(replyBar.hidden, false);
     assert.equal(replyMini.hidden, true);
     assert.equal(replyBar.classList.contains('is-alerting'), true, 'reply bar plays attention shake cue');

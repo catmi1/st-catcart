@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
+import { getAction } from '../games/catnest/actions/index.js';
 import { createCatnestStore } from '../games/catnest/store.js';
 import { patchHtml } from '../shell/dom-patch.js';
 
@@ -1477,6 +1478,11 @@ test('9.3 P0-3 & P0-4 strict save validation, XSS sanitization & read-only prote
       // 触发 15s tick、命令、导出提示、pause、unmount 均不可覆盖磁盘存档
       scheduler.advanceBy(15000);
       inst.__test.dispatch({ type: 'do_chore', choreId: 'weed_garden' });
+      inst.__test.click('arm-restart');
+      inst.__test.click('confirm-restart');
+      inst.__test.click('confirm-readonly-reset');
+      inst.__test.click('open-modal', { modal: 'brief' });
+      assert.equal(inst.__test.isReadOnlyProtected(), true);
       inst.__test.click('export-corrupt-hint');
       assert.match(inst.__test.getHtml(), /导出存档/);
       inst.pause();
@@ -3165,7 +3171,7 @@ function replay(engine) {
   return trace;
 }
 
-test('15.6 deterministic offline replay matches the complete pre-refactor trace (c847bf8)', async () => {
+test('15.6 deterministic offline replay includes real job drain and end-of-shift fatigue', async () => {
   const previous = process.env.TZ;
   try {
     process.env.TZ = 'UTC';
@@ -3174,9 +3180,11 @@ test('15.6 deterministic offline replay matches the complete pre-refactor trace 
     assert.deepEqual(first, second);
     assert.equal(first[1].message, '已按上次安排恢复 2 只咪芽岗位');
     assert.equal(first[3].ok, false);
-    // SHA-256 of all ten command responses (updated for v0.12.0.18 active pet stat drain rates).
+    const baker = first[6].state.pets[1];
+    assert.deepEqual([baker.stamina, baker.cleanliness, baker.happiness], [53, 73, 79]);
+    // Compared all ten responses to bab639b. Only the baker’s three care meters changed.
     assert.equal(createHash('sha256').update(JSON.stringify(first)).digest('hex'),
-      '2a15aadf72a053f5db35ce04f6d1b5fa89bcc372ef8e35dfcdc310570279d4c7');
+      'ae2ff4f198850d9254bd4e0db81fb8307d4f759ab9298b38b889ecda175c597e');
   } finally {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
@@ -3761,10 +3769,19 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
   sDrain.pets.push(
     makePet('p_idle', { status: 'idle', stamina: 100, cleanliness: 100, happiness: 100 }),
     makePet('p_station', { status: 'station', stationRole: { area: 'farm' }, stamina: 100, cleanliness: 100, happiness: 100 }),
-    makePet('p_acad', { status: 'academy', task: { type: 'academy', branch: 'farming', tier: 1, finishAt: t0 + 10 * HOUR_MS }, stamina: 100, cleanliness: 100, happiness: 100 }),
-    makePet('p_job', { status: 'job', task: { type: 'job', jobId: 'bakery_helper', hours: 10, finishAt: t0 + 10 * HOUR_MS }, stamina: 100, cleanliness: 100, happiness: 100 }),
-    makePet('p_exp', { status: 'expedition', task: { type: 'expedition', mapId: 'meadow', finishAt: t0 + 10 * HOUR_MS }, stamina: 100, cleanliness: 100, happiness: 100 }),
+    makePet('p_acad'), makePet('p_job'), makePet('p_exp'),
   );
+  addInv(sDrain, 'ration', 5);
+  for (const command of [
+    { type: 'start_academy_course', petUid: 'p_acad', branch: 'farming' },
+    { type: 'start_pet_job', petUid: 'p_job', jobId: 'bakery_helper', hours: 6 },
+    { type: 'start_expedition', mapId: 'shallow_creek', petIds: ['p_exp'] },
+  ]) {
+    const res = dispatchCatnestCommand(sDrain, command, t0);
+    assert.ok(res.ok, res.reason);
+    sDrain = res.state;
+    assert.ok(isValidCatnestState(sDrain), command.type);
+  }
   const after4h = advanceCatnestTime(sDrain, t0 + 4 * HOUR_MS);
   const byId = Object.fromEntries(after4h.pets.map((p) => [p.uid, p]));
   assert.equal(byId.p_idle.stamina, 100, 'idle pet never loses stamina');
@@ -3848,4 +3865,175 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
     scheduler.cancelAll();
     env.restore();
   }
+});
+
+test('一键喂洗与逐只洗浴喂食一致，跳过休养，零金和不足时不透支', () => {
+  const t = makeBaseTime();
+  for (const gold of [0, 5, 6, 8, 14, 50]) {
+    const s = makeRichState(t);
+    s.gold = gold;
+    s.furniture.paw_basin.built = true;
+    s.pets.push(makePet('work', { status: 'station', stamina: 45, cleanliness: 10, happiness: 25 }),
+      makePet('home', { happiness: 50 }), makePet('skip', { status: 'resting', stamina: 15 }));
+    let manual = s;
+    for (const petUid of ['work', 'home']) {
+      for (const action of ['clean', 'feed']) {
+        manual = dispatchCatnestCommand(manual, { type: 'care_pet', petUid, action }, t).state;
+      }
+    }
+    const result = dispatchCatnestCommand(s, { type: 'care_all_pets' }, t);
+    assert.deepEqual(result.state, manual);
+    assert.equal(result.state.pets[0].stamina, 70);
+    assert.equal(result.state.pets[2].stamina, 15);
+    assert.ok(result.state.gold >= 0);
+    if (!gold) assert.match(result.message, /免费/);
+  }
+});
+
+test('休养结束与窗台心情恢复按各自时间段结算，零心情不随步长改变', () => {
+  const t = makeBaseTime();
+  const s = makeRichState(t);
+  s.petEggs = [];
+  s.furniture.sunny_sill.built = true;
+  s.pets.push(makePet('rest', { status: 'recovering', stamina: 62, happiness: 50 }),
+    makePet('empty', { happiness: 0 }));
+  const once = advanceCatnestTime(s, t + 3 * HOUR_MS);
+  let stepped = s;
+  for (let i = 1; i <= 12; i++) stepped = advanceCatnestTime(stepped, t + i * HOUR_MS / 4);
+  assert.equal(once.pets[0].status, 'idle');
+  assert.equal(once.pets[1].happiness, 0);
+  assert.ok(Math.abs(once.pets[0].happiness - stepped.pets[0].happiness) < 1e-8);
+});
+
+test('校验拒绝会破坏结算的坏字段，兼容旧档缺少可选字段', () => {
+  const t = makeBaseTime();
+  const state = makeRichState(t);
+  delete state.recentHatched;
+  delete state.restaurant.salesHistory.todayCostCents;
+  state.pets.push(makePet('worker'));
+  const job = dispatchCatnestCommand(state, { type: 'start_pet_job', petUid: 'worker', jobId: 'bakery_helper' }, t);
+  assert.ok(job.ok && isValidCatnestState(job.state));
+  for (const mutate of [
+    (s) => { s.pets[0].task.wage = '999'; },
+    (s) => { s.pets[0].task = null; },
+    (s) => { s.pets[0].task.jobId = 'constructor'; },
+    (s) => { s.recentHatched = [null]; },
+    (s) => { s.inventory.toString = { normal: 2 }; },
+    (s) => { s.restaurant.salesHistory.todayCostCents = '5'; },
+    (s) => { s.restaurant.stoves[0].readyUnitPrice = '10'; },
+  ]) {
+    const bad = structuredClone(job.state);
+    mutate(bad);
+    assert.equal(isValidCatnestState(bad), false);
+  }
+});
+
+test('购物车先扩牧场再购动物，跨类整单一次扣款，扩建变价和满级不误买', () => {
+  const t = makeBaseTime();
+  const gameState = makeRichState(t);
+  const writes = [];
+  const session = createCatnestStore({ gameState, now: () => t,
+    ctx: { storage: { setGameData: (_, value) => writes.push(value) } } });
+  const act = (name, ds = {}) => session.transact(getAction(name), ds);
+  const add = (id, delta = 1) => act('cart-add', { id, delta });
+  const get = session.store.getState;
+  add('chicken', 4);
+  add('exp_ranch');
+  add('chicken', 5);
+  add('seed_wheat');
+  assert.equal(get().uiState.shopCart.chicken, 6);
+  act('cart-checkout');
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].animals.length, 6);
+  assert.equal(writes[0].gold, gameState.gold - 800 - DATA.ANIMALS.chicken.buyPrice * 6 - 2);
+  assert.ok(isValidCatnestState(writes[0]));
+  add('exp_plot');
+  add('seed_wheat');
+  act('run-expand', { expandId: 'plot' });
+  const before = get().gameState;
+  act('cart-checkout');
+  assert.deepEqual(get().gameState, before);
+  assert.equal(writes.length, 2);
+  assert.deepEqual(get().uiState.shopCart, { seed_wheat: 1 });
+  while (get().gameState.plots.length < DATA.EXPANSION_COSTS.plots.length) {
+    assert.ok(session.runCommand({ type: 'expand_facility', target: 'plot' }).ok);
+  }
+  assert.doesNotMatch(renderMarkup(get().gameState, { ...get().uiState, tab: 'shop', shopCat: 'expand' }, t), /shop:exp_plot/);
+  assert.doesNotMatch(renderMarkup(get().gameState, { ...get().uiState, tab: 'farm' }, t), /data-expand-id="plot"/);
+  session.dispose();
+});
+
+test('简报与实际收获、虫害和照料一致，读简报不代替玩家操作', () => {
+  const t = makeBaseTime();
+  let state = makeRichState(t);
+  state = dispatchCatnestCommand(state, { type: 'buy_animal', speciesId: 'chicken' }, t).state;
+  state.animals[0].pendingProducts.fine = 1;
+  state.animals[0].personality = 'hardy';
+  state.animals[0].stage = 'prime';
+  state.pets.push(makePet('low', { stamina: 25 }));
+  Object.assign(state.plots[0], { status: 'growing', cropId: 'wheat', hasBug: true });
+  Object.assign(state.ponds.shallow.slots[0], { status: 'mature', fishId: Object.keys(DATA.AQUATICS)[0] });
+  state.processing.food.tasks.push({
+    uid: 'done', name: '面粉', recipeId: 'flour', qty: 1, durationMs: HOUR_MS, startedAt: t - HOUR_MS,
+    finishAt: t, status: 'done', outputs: [{ id: 'flour', qty: 1, quality: 'normal' }],
+  });
+  assert.ok(isValidCatnestState(state));
+  const ui = { ...createDefaultUiState(), tab: 'ranch', modal: 'brief', expanded: { 'ranch:chicken': true } };
+  const html = renderMarkup(state, ui, t);
+  for (const label of ['健壮', '盛年期(115%)', '块长虫', '只可收产出', '个鱼塘已可收获', '份加工成品已完成待收取', '只咪芽待照料']) {
+    assert.ok(html.includes(label), label);
+  }
+  const session = createCatnestStore({ gameState: state, uiState: { ...ui, processSubtab: 'tree' }, now: () => t });
+  session.transact(getAction('jump-alert'), { kind: 'process_todo' });
+  assert.equal(session.store.getState().uiState.processSubtab, 'standard');
+  assert.equal(session.store.getState().gameState, state);
+  session.dispose();
+});
+
+test('逐项核对商店与引擎的定价和可购范围，并跨类一次结账', async () => {
+  const { getShopCatalogEntries } = await import('../games/catnest/ui/warehouse-shop.js');
+  const t = makeBaseTime();
+  const state = makeRichState(t);
+  state.expeditions.permanentDiscoveries.crops = Object.keys(DATA.CROPS);
+  state.expeditions.permanentDiscoveries.fish = Object.keys(DATA.AQUATICS);
+  const entries = ['seed', 'fry', 'feed', 'tool', 'pet'].flatMap((cat) => getShopCatalogEntries(state, cat).unlockedEntries);
+  const items = Object.values(DATA.ITEMS).filter((it) => it.buyPrice > 0);
+  assert.deepEqual(entries.map((it) => it.id).sort(), items.map((it) => it.id).sort());
+  const fryPools = entries.filter((it) => it.cat === 'fry').map((it) => it.groupLabel);
+  assert.deepEqual(fryPools, Object.values(DATA.POND_POOLS).flatMap((pool) => Array(5).fill(pool.name)));
+  const feed = renderMarkup(state, { ...createDefaultUiState(), tab: 'shop', shopCat: 'feed' }, t);
+  assert.match(feed, /牧场口粮[\s\S]+谷物禽料[\s\S]+鱼塘诱饵[\s\S]+深海特级饵[\s\S]+探险干粮/);
+  const uiState = createDefaultUiState();
+  uiState.shopCart = Object.fromEntries(entries.map(({ id }) => [id, 1]));
+  const session = createCatnestStore({ gameState: state, uiState, now: () => t });
+  session.transact(getAction('cart-checkout'));
+  const result = session.store.getState().gameState;
+  assert.equal(result.gold, state.gold - items.reduce((sum, it) => sum + it.buyPrice, 0));
+  for (const item of items) assert.equal(getTotalInventory(result, item.id), getTotalInventory(state, item.id) + 1, item.id);
+  assert.ok(isValidCatnestState(result));
+  session.dispose();
+});
+
+test('新旧家具档都须足额付款，缺料不扣款，整单到零仍能照料', () => {
+  const t = makeBaseTime();
+  const state = makeRichState(t);
+  const furniture = Object.values(DATA.FURNITURE).find((f) => f.tier === 1 && f.ingredients.length);
+  delete state.furniture[furniture.id];
+  assert.ok(isValidCatnestState(state));
+  const command = { type: 'build_furniture', furnitureId: furniture.id };
+  const failed = dispatchCatnestCommand(state, command, t);
+  assert.equal(failed.ok, false);
+  assert.equal(failed.state.gold, state.gold);
+  const price = furniture.cost + furniture.ingredients.reduce((sum, ing) => sum + DATA.ITEMS[ing.id].sellPrice * ing.qty * 2, 0);
+  state.gold = price + 2;
+  state.pets.push(makePet('low', { stamina: 20 }));
+  const session = createCatnestStore({ gameState: state, now: () => t });
+  for (const id of ['seed_wheat', furniture.id]) session.transact(getAction('cart-add'), { id });
+  session.transact(getAction('cart-checkout'));
+  const bought = session.store.getState().gameState;
+  assert.equal(bought.gold, 0);
+  assert.ok(bought.furniture[furniture.id].built);
+  assert.ok(isValidCatnestState(bought));
+  assert.match(session.runCommand({ type: 'care_pet', action: 'feed', petUid: 'low' }).message, /免费/);
+  session.dispose();
 });

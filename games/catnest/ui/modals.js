@@ -4,7 +4,7 @@ const {
   RECIPES, EXPEDITION_MAPS, PET_COATS, CHORES, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { formatClockTime, getAvailableInventory, isEmergencySeedEligible } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
-const { escapeHtml, fmtNum, fmtDuration, isCommissionDeliverable, countActionableTodos } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
+const { escapeHtml, fmtNum, fmtDuration, isCommissionDeliverable, countActionableTodos, needsPetCare } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 const { resolveCartSummary } = await import(new URL(`./warehouse-shop.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
@@ -75,7 +75,7 @@ function buildTodoLocationHints(state) {
   const hints = [];
   const plots = state.plots || [];
   const maturePlots = plots.filter((p) => p.status === 'mature').length;
-  const bugPlots = plots.filter((p) => p.hasPest && p.status === 'growing').length;
+  const bugPlots = plots.filter((p) => p.hasBug && p.status === 'growing').length;
   const dryPlots = plots.filter((p) => p.status === 'growing' && p.waterLevel <= 0).length;
   if (maturePlots > 0 || bugPlots > 0 || dryPlots > 0) {
     const parts = [];
@@ -86,8 +86,8 @@ function buildTodoLocationHints(state) {
   }
 
   const animals = state.animals || [];
-  const readyAnimals = animals.filter((a) => a.readyProduct > 0).length;
-  const careAnimals = animals.filter((a) => a.hunger <= 30 || a.cleanliness <= 30 || a.sick).length;
+  const readyAnimals = animals.filter((a) => Object.values(a.pendingProducts || {}).some((qty) => qty > 0)).length;
+  const careAnimals = animals.filter((a) => a.hungrySinceMs != null || a.cleanliness < 60 || a.sick).length;
   if (readyAnimals > 0 || careAnimals > 0) {
     const parts = [];
     if (readyAnimals > 0) parts.push(`${readyAnimals} 只可收产出`);
@@ -100,7 +100,7 @@ function buildTodoLocationHints(state) {
   for (const pool of Object.values(state.ponds || {})) {
     if (!pool?.unlocked) continue;
     for (const slot of pool.slots || []) {
-      if (slot.status === 'ready') pondReady += 1;
+      if (slot.status === 'mature') pondReady += 1;
       if (slot.dirtySinceMs || slot.status === 'spoiled') pondDirty += 1;
     }
   }
@@ -113,8 +113,8 @@ function buildTodoLocationHints(state) {
 
   let procDone = 0;
   for (const line of Object.values(state.processing || {})) {
-    for (const q of line?.queue || []) {
-      if (q.done) procDone += 1;
+    for (const q of line?.tasks || []) {
+      if (q.status === 'done') procDone += 1;
     }
   }
   if (procDone > 0) {
@@ -132,13 +132,9 @@ function buildTodoLocationHints(state) {
   }
 
   const pets = state.pets || [];
-  const carePets = pets.filter((p) => p.sick || (p.hunger <= 30 && !p.dormant)).length;
-  const readyEggs = (state.petEggs || []).filter((e) => e.ready).length;
-  if (carePets > 0 || readyEggs > 0) {
-    const parts = [];
-    if (readyEggs > 0) parts.push(`${readyEggs} 颗花色蛋可孵化`);
-    if (carePets > 0) parts.push(`${carePets} 只咪芽待照料`);
-    hints.push({ kind: 'pet_todo', place: '小宠', text: parts.join('、') });
+  const carePets = pets.filter(needsPetCare).length;
+  if (carePets > 0) {
+    hints.push({ kind: 'pet_todo', place: '小宠', text: `${carePets} 只咪芽待照料` });
   }
 
   return hints;
@@ -183,7 +179,7 @@ export function renderBriefModal(state, uiState, alerts) {
               </div>
               <div class="cn-muted">请按下方标出的位置前往各区域亲自处理，系统只做提醒与指路。</div>
               <div class="cn-list">
-                ${alerts.slice(0, showAll ? 20 : 4).map((a, idx) => {
+                ${alerts.slice(0, showAll ? alerts.length : 4).map((a, idx) => {
                   const jumpAttrs = [
                     `data-kind="${escapeHtml(a.kind || '')}"`,
                     a.plotId !== undefined ? `data-plot-id="${escapeHtml(a.plotId)}"` : '',

@@ -695,6 +695,12 @@ test('DOM mount, tutorial tab switching, betting/dealing/dealer timer and unmoun
     assert.equal(inst2.__test.isDealerTimerArmed(), true);
     assert.equal(scheduler.pendingCount(), 1);
 
+    for (const modal of ['guide', 'mode-modal']) {
+      inst2.__test.click('open-' + modal);
+      assert.equal(scheduler.pendingCount(), 0);
+      inst2.__test.click('close-' + modal);
+      assert.equal(scheduler.pendingCount(), 1);
+    }
     // Pause cancels dealer timer; resume re-arms it
     inst2.pause();
     assert.equal(inst2.__test.isDealerTimerArmed(), false);

@@ -518,7 +518,11 @@ test('DOM integration: tutorial tabs switching, mode switch, actions, sounds, an
     assert.match(html, /data-guide-tab-body="tutorial"/);
     assert.match(html, /4 个动作人话速懂/);
 
-    // Enter tutorial mode directly from tutorial tab
+    // Both mode entry points protect a live hand, including a resumed one.
+    const beforeSwitch = instance.__test.getState();
+    instance.__test.click('enter-tutorial');
+    assert.deepEqual(instance.__test.getState(), beforeSwitch);
+    assert.match(instance.__test.getHtml(), /确认放弃本手/);
     instance.__test.click('enter-tutorial');
     assert.equal(instance.__test.getState().mode, 'tutorial');
     assert.equal(instance.__test.getUi().guideOpen, false);
@@ -527,6 +531,13 @@ test('DOM integration: tutorial tabs switching, mode switch, actions, sounds, an
     // Switch back to standard via mode modal
     instance.__test.click('open-mode-modal');
     assert.match(instance.__test.getHtml(), /data-role="mode-modal"/);
+    instance.__test.click('select-mode', { mode: 'headsup' });
+    assert.equal(instance.__test.getState().mode, 'tutorial');
+    assert.match(instance.__test.getHtml(), /确认放弃本手/);
+    instance.__test.click('close-mode-modal');
+    instance.__test.click('open-mode-modal');
+    instance.__test.click('select-mode', { mode: 'headsup' });
+    assert.equal(instance.__test.getState().mode, 'tutorial');
     instance.__test.click('select-mode', { mode: 'headsup' });
     assert.equal(instance.__test.getState().mode, 'headsup');
     assert.equal(instance.__test.getUi().modeModalOpen, false);

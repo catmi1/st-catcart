@@ -217,15 +217,15 @@ export function getPetDrainRates(pet, effects) {
   if (!pet || pet.status === 'resting') {
     return { stamina: 0, clean: 0, happy: 0 };
   }
-  const fatigueMult = Math.max(0.4, 1 - (effects?.stationFatigueReduce || 0) - (effects?.hungerDrainReduce || 0));
+  const fatigueMult = Math.max(0.4, 1 - (pet.status === 'station' ? effects?.stationFatigueReduce || 0 : 0) - (effects?.hungerDrainReduce || 0));
   const cleanMult = Math.max(0.5, 1 - (effects?.cleanDrainReduce || 0));
   const happyMult = Math.max(0.5, 1 - (effects?.happyDecayReduce || 0));
   switch (pet.status) {
     case 'station':
       return { stamina: 6.0 * fatigueMult, clean: 4.0 * cleanMult, happy: 3.0 * happyMult };
-    case 'academy':
+    case 'studying':
       return { stamina: 5.0 * fatigueMult, clean: 3.0 * cleanMult, happy: 3.5 * happyMult };
-    case 'job':
+    case 'working':
       return { stamina: 6.5 * fatigueMult, clean: 4.5 * cleanMult, happy: 3.5 * happyMult };
     case 'expedition':
       return { stamina: 8.0 * fatigueMult, clean: 6.0 * cleanMult, happy: 2.5 * happyMult };
@@ -475,10 +475,10 @@ function findNextDiscreteEventMs(state, curT, maxT) {
     if (pet.task?.finishAt && pet.task.finishAt > curT && pet.task.finishAt < nextT) {
       nextT = pet.task.finishAt;
     }
-    if (pet.status === 'station') {
+    if (pet.status === 'station' || pet.status === 'expedition') {
       const drainPerHour = getPetDrainRates(pet, effects).stamina;
       if (drainPerHour > 0) {
-        if (pet.stamina > 5) {
+        if (pet.status === 'station' && pet.stamina > 5) {
           const t5 = curT + Math.max(1, Math.ceil(((pet.stamina - 5) / drainPerHour) * HOUR_MS));
           if (t5 > curT && t5 < nextT) nextT = t5;
         }
@@ -585,7 +585,9 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
       for (const pet of state.pets) {
         if (pet.status === 'resting') continue;
         const drain = getPetDrainRates(pet, effects);
-        const wasPositiveStam = pet.stamina > 0;
+        // 课程和有薪班次全程计入成长。驻场与探险仅计入体力耗尽前的时间。
+        const grows = !pet.sick && (pet.stamina > 0 || !['station', 'expedition'].includes(pet.status));
+        const happyRegen = pet.status === 'idle' ? 3 * effects.idleHappyRegen : 0;
         if (pet.status === 'idle' || pet.status === 'recovering') {
           const regenPerHour = (pet.status === 'recovering' ? 18 : 10) * (1 + effects.staminaRegen + effects.sleepRegenBonus + (pet.status === 'recovering' ? effects.healSpeedBonus : 0));
           pet.stamina = Math.min(pet.maxStamina, pet.stamina + (dt / HOUR_MS) * regenPerHour);
@@ -597,11 +599,8 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
           if (pet.stamina <= 1e-9) pet.stamina = 0;
         }
         pet.cleanliness = Math.max(0, pet.cleanliness - (dt / HOUR_MS) * drain.clean);
-        pet.happiness = Math.max(0, pet.happiness - (dt / HOUR_MS) * drain.happy);
-        if (pet.status === 'idle' && effects.idleHappyRegen > 0) {
-          pet.happiness = Math.min(100, pet.happiness + (dt / HOUR_MS) * 3 * effects.idleHappyRegen);
-        }
-        if (!pet.sick && (pet.status === 'idle' || pet.status === 'recovering' || wasPositiveStam)) {
+        pet.happiness = Math.min(100, Math.max(0, pet.happiness + (dt / HOUR_MS) * (happyRegen - drain.happy)));
+        if (grows) {
           pet.careAgeMs = (pet.careAgeMs || 0) + dt * (1 + effects.talentSpeedBonus);
           pet.stage = getPetStageForCareHours(pet.careAgeMs / HOUR_MS);
         }
