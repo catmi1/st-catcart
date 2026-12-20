@@ -205,14 +205,15 @@ function renderTutorialCommentary(state) {
     tip = '教学提示：轮到你操作！注意看牌面点数和下方参谋高亮的「荐」字按键，按提示点最稳。';
   } else if (state.phase === 'dealer_turn') {
     tip = '教学提示：你的牌已定，现在看庄家亮暗牌补牌——庄家只要不到 17 点就必须抽牌，很容易自己抽爆！';
-  } else if (state.phase === 'round_over') {
-    tip = '教学提示：胜负已分！看清每手盈亏后，点「续押下一局」就能直接按上局注码再玩一手。';
   }
+  if (!tip) return '';
   return `<div class="spa-bj-tutorial-note" data-role="tutorial-commentary">${escapeHtml(tip)}</div>`;
 }
 
 function renderAdvisorStrip(state) {
   if (!state.advisorEnabled) return '';
+  // Suppress redundant "click next round to play next round" filler when a hand is settled with enough chips
+  if (state.phase === 'round_over' && state.bankroll >= MIN_BET) return '';
   const advice = getBeginnerAdvice(state);
   if (!advice) return '';
 
@@ -332,7 +333,7 @@ function renderActionDock(state, ui) {
 
   if (state.phase === 'betting') {
     if (state.bankroll < MIN_BET && state.bet === 0) {
-      return renderRoundResult(state, ui);
+      return renderRoundResult(state, { ...ui, resultOpen: true });
     }
 
     const chipBtns = CHIP_VALUES.map((val) => {
@@ -403,8 +404,8 @@ function renderActionDock(state, ui) {
     `;
   }
 
-  if (state.phase === 'round_over' && ui.resultRevealing && !ui.resultHidden) {
-    return renderRevealDock(state);
+  if (state.phase === 'round_over' && !ui.resultOpen) {
+    return renderRoundOverDock(state);
   }
 
   return renderRoundResult(state, ui);
@@ -441,14 +442,25 @@ function getRevealSummary(state) {
   return { tone: 'warn', text: `庄家 ${dealerEval.label} · 本局平局退回` };
 }
 
-function renderRevealDock(state) {
+function renderRoundOverDock(state) {
   const info = getRevealSummary(state);
+  const relief = state.bankroll < MIN_BET;
+  const nextBet = Math.min(state.lastBet || 50, state.bankroll);
   return `
-    <div class="spa-bj-action-dock spa-dock spa-bj-reveal-dock" data-role="reveal-dock">
-      <div class="spa-bj-reveal-row">
-        <span class="spa-bj-reveal-msg is-${info.tone}">${escapeHtml(info.text)}</span>
-        <button type="button" class="spa-bj-key spa-bj-key-sm is-on" data-act="show-result">查看结算</button>
-      </div>
+    <div class="spa-bj-action-dock spa-dock spa-bj-reveal-dock" data-role="action-dock">
+      <div class="spa-bj-reveal-banner is-${info.tone}" data-role="round-summary">${escapeHtml(info.text)}</div>
+      ${relief ? `
+        <div class="spa-bj-main-row">
+          <button type="button" class="spa-bj-key spa-bj-key-lg" data-act="show-result">查看结算</button>
+          <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="claim_relief">领救济金 1,000</button>
+        </div>
+      ` : `
+        <div class="spa-bj-roundover-grid">
+          <button type="button" class="spa-bj-key spa-bj-key-lg" data-act="next_round_change">改注</button>
+          <button type="button" class="spa-bj-key spa-bj-key-lg" data-act="show-result">查看结算</button>
+          <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="next_round_rebet">下一局 (${nextBet})</button>
+        </div>
+      `}
     </div>
   `;
 }
@@ -534,7 +546,7 @@ function renderRoundResult(state, ui) {
   if (state.phase === 'round_over') actions.push(['view-board', '查看牌桌']);
   resultParts.push(`剩余筹码 ${state.bankroll}`);
   return renderResult({
-    collapsed: ui.resultHidden,
+    collapsed: false,
     role: 'action-dock',
     outcome: relief || totalNet < 0 ? 'lost' : totalNet > 0 ? 'won' : 'push',
     icon: relief || totalNet < 0 ? 'replay' : totalNet > 0 ? 'trophy' : 'gamepad',

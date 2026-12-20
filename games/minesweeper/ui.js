@@ -155,11 +155,12 @@ export function renderHud(state) {
 export function renderActions(state, options = {}) {
   const { resetArmed = false } = options;
   const canAct = state.status === 'ready' || state.status === 'playing';
+  const isLost = state.status === 'lost';
   return `
     <div class="spa-ms-toolbars">
       ${renderDifficultyPills(state, options)}
       <div class="spa-ms-actions spa-dock" role="group" aria-label="扫雷工具栏">
-        <button type="button" class="spa-key spa-ms-reset ${resetArmed ? 'is-armed' : ''}" data-act="reset" aria-label="重新开始">${iconSvg('replay', { size: 13, strokeWidth: 2 })}<span>${resetArmed ? '再点确认' : '重开'}</span></button>
+        <button type="button" class="spa-key spa-ms-reset ${resetArmed ? 'is-armed' : ''}${isLost ? ' is-on' : ''}" data-act="reset" aria-label="${isLost ? '再来一局' : '重新开始'}">${iconSvg('replay', { size: 13, strokeWidth: 2 })}<span>${resetArmed ? '再点确认' : isLost ? '再来一局' : '重开'}</span></button>
         <div class="spa-ms-mode" role="group" aria-label="挖雷或插旗模式">
           <button type="button" class="spa-ms-mode-btn ${state.mode === 'dig' ? 'is-active' : ''}" data-act="mode" data-mode="dig" aria-pressed="${state.mode === 'dig' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>${iconSvg('pick', { size: 13, strokeWidth: 2 })}<span>挖雷</span></button>
           <button type="button" class="spa-ms-mode-btn ${state.mode === 'flag' ? 'is-active' : ''}" data-act="mode" data-mode="flag" aria-pressed="${state.mode === 'flag' ? 'true' : 'false'}" ${canAct ? '' : 'disabled'}>${iconSvg('flag', { size: 13, strokeWidth: 2 })}<span>插旗</span></button>
@@ -170,16 +171,13 @@ export function renderActions(state, options = {}) {
 }
 
 export function renderBanner(state) {
-  const won = state.status === 'won';
-  if (!won && state.status !== 'lost') return '';
-  // finishLost reveals every mine, which also increments revealedCount.
-  const progress = won
-    ? `最佳 ${formatBest(state.bestTimes?.[state.difficulty])}`
-    : `已挖 ${state.revealedCount - state.mines}/${state.rows * state.cols - state.mines} 格`;
+  // Only celebrate wins with a modal; losing stays on the revealed minefield with top "再来一局" ready
+  if (state.status !== 'won') return '';
+  const progress = `最佳 ${formatBest(state.bestTimes?.[state.difficulty])}`;
   return renderResult({
-    outcome: state.status,
-    title: won ? '无猜通关！' : '踩到地雷',
-    icon: won ? 'trophy' : 'boom',
+    outcome: 'won',
+    title: '无猜通关！',
+    icon: 'trophy',
     summary: `用时 ${formatElapsed(state.elapsedMs)} · ${progress}`,
     actions: [['overlay-new', '再来一局', 'newGame'], ['view-board', '查看雷区']],
   });

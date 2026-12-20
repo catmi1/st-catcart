@@ -808,6 +808,54 @@
   line-height: 1;
 }
 
+.spa-th-handover-dock {
+  gap: 6px;
+}
+
+.spa-th-handover-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--spa-border-muted);
+  background: var(--spa-surface);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--spa-text);
+}
+
+.spa-th-handover-summary.is-won {
+  border-color: var(--spa-good);
+  background: var(--spa-tenpai-bg, rgba(74, 222, 128, 0.12));
+  color: var(--spa-good);
+}
+
+.spa-th-handover-summary.is-lost {
+  border-color: var(--spa-danger-border);
+  background: var(--spa-danger-bg);
+  color: var(--spa-danger);
+}
+
+.spa-th-handover-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spa-th-handover-net {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-th-handover-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
 /* Settlement card */
 .spa-th-settle-pots {
   margin-bottom: 5px;

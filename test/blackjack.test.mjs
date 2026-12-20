@@ -703,22 +703,25 @@ test('DOM mount, tutorial tab switching, betting/dealing/dealer timer and unmoun
     assert.equal(inst2.__test.isDealerTimerArmed(), true);
     assert.equal(scheduler.pendingCount(), 1);
 
-    // Wait for dealer timer to fire -> enters round_over with reveal pause (no instant modal hijack)
+    // Wait for dealer timer to fire -> enters round_over without auto-popping modal
     await new Promise((resolve) => setTimeout(resolve, 480));
     assert.equal(inst2.__test.getState().phase, 'round_over');
     assert.ok(playedSounds.includes('bj_win'));
-    assert.equal(inst2.__test.isResultRevealing(), true, 'round_over starts with brief board reveal pause');
-    assert.match(inst2.__test.getHtml(), /data-role="reveal-dock"/);
+    assert.equal(inst2.__test.isResultOpen(), false, 'round_over stays on board without auto-popping dialog');
+    assert.match(inst2.__test.getHtml(), /data-act="show-result"/);
+    assert.match(inst2.__test.getHtml(), /data-act="next_round_rebet"/);
     assert.doesNotMatch(inst2.__test.getHtml(), /data-overlay="won"[^>]*role="dialog"/);
 
-    // Clicking "查看结算" opens the settlement dialog immediately with mini-card comparison details
+    // Clicking "查看结算" opens the settlement dialog with mini-card comparison details
     inst2.__test.click('show-result');
-    assert.equal(inst2.__test.isResultRevealing(), false);
+    assert.equal(inst2.__test.isResultOpen(), true);
     assert.match(inst2.__test.getHtml(), /data-overlay="won"[^>]*role="dialog"/);
     assert.match(inst2.__test.getHtml(), /data-role="settle-cards"/);
     assert.doesNotMatch(inst2.__test.getHtml(), /spa-bj-settle-banner/);
     inst2.__test.click('view-board');
+    assert.equal(inst2.__test.isResultOpen(), false);
     assert.match(inst2.__test.getHtml(), /data-act="show-result"/);
+    assert.match(inst2.__test.getHtml(), /data-act="next_round_rebet"/);
     inst2.__test.click('show-result');
     assert.match(inst2.__test.getHtml(), /data-act="next_round_rebet"/);
     assert.match(inst2.__test.getHtml(), /赢 \+50/);
@@ -837,7 +840,8 @@ test('#25: sub-MIN_BET bankroll (1-9 chips) allows relief and set_mode protects 
     dealerHoleRevealed: true,
   };
   assert.deepEqual(getLegalActions(stuckRoundOver), ['claim_relief']);
-  assert.match(renderMarkup(stuckRoundOver, { guideOpen: false }), /免费领救济金 1,000/);
+  assert.match(renderMarkup(stuckRoundOver, { guideOpen: false }), /领救济金 1,000/);
+  assert.match(renderMarkup(stuckRoundOver, { guideOpen: false, resultOpen: true }), /免费领救济金 1,000/);
   assert.equal(dispatchBlackjackCommand(stuckRoundOver, { type: 'claim_relief' }).state.bankroll, RELIEF_AMOUNT);
 
   // 2. set_mode refunds pending bet in betting, preserves 0 bankroll, and rejects mid-hand
@@ -968,7 +972,7 @@ test('dealer natural blackjack settlement explains revealed cards and 350ms DOM 
   assert.equal(s1.phase, 'insurance');
   s1 = dispatchBlackjackCommand(s1, { type: 'insurance_buy' }).state;
   assert.equal(s1.phase, 'round_over');
-  const html = renderMarkup(s1, {});
+  const html = renderMarkup(s1, { resultOpen: true });
   assert.match(html, /庄家黑杰克/);
   assert.match(html, /庄家天牌/);
   assert.match(html, /直接结算，无法要牌/);
@@ -995,16 +999,11 @@ test('dealer natural blackjack settlement explains revealed cards and 350ms DOM 
     });
     inst.__test.domClick('hit');
     assert.equal(inst.__test.getState().phase, 'round_over');
-    assert.equal(inst.__test.isResultRevealing(), true, 'bust shows reveal pause before popping modal');
-    // Immediate accidental double-tap on next_round_rebet during reveal is ignored
-    inst.__test.domClick('next_round_rebet');
-    assert.equal(inst.__test.getState().phase, 'round_over', 'reveal pause blocks accidental next_round click');
-    // Open settlement early -> 350ms anti-misclick guard applies from popup reveal
-    inst.__test.domClick('show-result');
-    assert.equal(inst.__test.isResultRevealing(), false);
+    assert.equal(inst.__test.isResultOpen(), false, 'bust stays on board without popping modal');
+    // Immediate accidental double-tap on next_round_rebet within 350ms is ignored
     inst.__test.domClick('next_round_rebet');
     assert.equal(inst.__test.getState().phase, 'round_over', 'tap guard must block accidental click within 350ms');
-    // After 370ms, real DOM click succeeds normally
+    // After 370ms, real DOM click succeeds normally directly from board dock
     await new Promise((r) => setTimeout(r, 370));
     inst.__test.domClick('next_round_change');
     assert.equal(inst.__test.getState().phase, 'betting');
@@ -1015,7 +1014,7 @@ test('dealer natural blackjack settlement explains revealed cards and 350ms DOM 
   }
 });
 
-test('v0.12.0.13 polish: thin card border, 2+3 aligned action grid, mid-hand two-tap mode switch & natural BJ reveal pause', async () => {
+test('v0.12.0.16 polish: thin card border, 2+3 aligned action grid, mid-hand two-tap mode switch & manual-only settlement modal with inline next-round', async () => {
   // 1) CSS uses refined 1px card border (no heavy 2px #20231c frame) and 2+3 symmetric action rows
   const bjCss = fs.readFileSync(new URL('../games/blackjack/styles/blackjack.css', import.meta.url), 'utf8');
   assert.match(bjCss, /\.spa-bj-card\s*\{[^}]*border:\s*1px solid var\(--bj-card-border\);/);
@@ -1043,7 +1042,7 @@ test('v0.12.0.13 polish: thin card border, 2+3 aligned action grid, mid-hand two
   assert.equal(forced.events[0].type, 'MODE_CHANGED');
   assert.equal(forced.events[0].forfeitedMidHand, true);
 
-  // 4) Natural Blackjack shows board + reveal banner first, then auto-opens settlement modal with mini cards
+  // 4) Natural Blackjack NEVER auto-pops modal; keeps board visible with inline 改注 / 查看结算 / 下一局 buttons
   const env = createLiteDom();
   const scheduler = createScheduler();
   let saved = createInitialBlackjackState({ seed: 24, guideSeen: true });
@@ -1062,24 +1061,26 @@ test('v0.12.0.13 polish: thin card border, 2+3 aligned action grid, mid-hand two
     inst.__test.click('deal');
     assert.equal(inst.__test.getState().phase, 'round_over');
     assert.equal(inst.__test.getState().hands[0].outcome, 'blackjack');
-    assert.equal(inst.__test.isResultRevealing(), true);
-    assert.equal(inst.__test.isResultTimerArmed(), true);
-    assert.match(inst.__test.getHtml(), /data-role="reveal-dock"/);
-    assert.match(inst.__test.getHtml(), /天生黑杰克 21 点/);
-    assert.doesNotMatch(inst.__test.getHtml(), /data-overlay="won"/);
+    assert.equal(inst.__test.isResultOpen(), false);
+    assert.equal(scheduler.pendingCount(), 0, 'no auto-popup timer should be scheduled');
+    const boardHtml = inst.__test.getHtml();
+    assert.match(boardHtml, /天生黑杰克 21 点/);
+    assert.match(boardHtml, /data-act="show-result"[^>]*>查看结算</);
+    assert.match(boardHtml, /data-act="next_round_rebet"[^>]*>下一局 \(50\)</);
+    assert.doesNotMatch(boardHtml, /data-overlay="won"/);
+    assert.doesNotMatch(boardHtml, /data-role="advisor-strip"|直接用上局注码开下一手/, 'settled board must not render redundant click-next-round filler');
 
-    // Pause cancels reveal timer cleanly, resume re-arms it
-    inst.pause();
-    assert.equal(inst.__test.isResultTimerArmed(), false);
-    inst.resume();
-    assert.equal(inst.__test.isResultTimerArmed(), true);
-
-    // After natural reveal pause elapses, modal pops up with both sides' mini cards
-    await new Promise((r) => setTimeout(r, 1460));
-    assert.equal(inst.__test.isResultRevealing(), false);
+    // Only clicking "查看结算" opens the settlement modal with mini-card comparison details
+    inst.__test.click('show-result');
+    assert.equal(inst.__test.isResultOpen(), true);
     assert.match(inst.__test.getHtml(), /data-overlay="won"[^>]*role="dialog"/);
     assert.match(inst.__test.getHtml(), /data-role="settle-cards"/);
     assert.match(inst.__test.getHtml(), /spa-bj-card-mini/);
+
+    // Clicking "查看牌桌" returns to board dock with 下一局 right next to 查看结算
+    inst.__test.click('view-board');
+    assert.equal(inst.__test.isResultOpen(), false);
+    assert.match(inst.__test.getHtml(), /data-act="next_round_rebet"/);
     inst.unmount();
     assert.equal(scheduler.pendingCount(), 0);
   } finally {

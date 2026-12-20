@@ -87,6 +87,7 @@ export const texasholdemGame = {
 
     const ui = {
       raisePreset: 'min',
+      resultOpen: false,
       resultHidden: false,
       restartArmed: false,
       guideOpen: !localGuideDismissed,
@@ -245,11 +246,17 @@ export const texasholdemGame = {
       state = result.state;
       if (state.phase === 'hand_over' && prevPhase !== 'hand_over') {
         resultGuardUntil = Date.now() + RESULT_TAP_GUARD_MS;
+        // Routine hands stay on the table; only full-table outcomes (champion / busted) auto-open the modal
+        ui.resultOpen = Boolean(state.tableChampion || state.playerBusted);
+        ui.resultHidden = false;
       } else if (state.phase !== 'hand_over') {
         resultGuardUntil = 0;
+        ui.resultOpen = false;
+        ui.resultHidden = false;
       }
       if (command?.type === 'NEXT_HAND' || command?.type === 'REBUY' || command?.type === 'NEW_TABLE' || command?.type === 'RESTART' || command?.type === 'SET_MODE') {
         ui.raisePreset = 'min';
+        ui.resultOpen = false;
         ui.resultHidden = false;
         ui.restartArmed = false;
         clearArmTimer();
@@ -372,8 +379,15 @@ export const texasholdemGame = {
 
       if (ui.guideOpen || ui.modeModalOpen) return;
 
-      if (act === 'view-board' || act === 'show-result') {
-        ui.resultHidden = act === 'view-board';
+      if (act === 'view-board') {
+        ui.resultOpen = false;
+        ui.resultHidden = true;
+        render();
+        return;
+      }
+      if (act === 'show-result') {
+        ui.resultOpen = true;
+        ui.resultHidden = false;
         render();
         return;
       }

@@ -789,7 +789,15 @@ test('showdown settlement uses aligned 4-column grid with empty card placeholder
     deltas: [0, -20, 142, -122],
     totalPot: 264,
   };
-  const html = renderMarkup(state, {});
+  // Routine hand_over stays on board with 查看结算 + 下一局 (no auto-modal, no click-next-hand filler)
+  const boardHtml = renderMarkup(state, {});
+  assert.doesNotMatch(boardHtml, /data-overlay=/, 'routine hand_over must not auto-open modal');
+  assert.match(boardHtml, /data-act="show-result"[^>]*>查看结算</);
+  assert.match(boardHtml, /data-act="next-hand"[^>]*>下一局</);
+  assert.doesNotMatch(boardHtml, /点「下一局」继续发牌/, 'routine hand_over suppresses redundant next-hand advisor filler');
+
+  // Opening settlement modal via resultOpen shows aligned 4-column grid with empty card placeholder
+  const html = renderMarkup(state, { resultOpen: true });
   assert.match(html, /class="spa-th-settle-cards is-empty"/);
   assert.match(html, /class="spa-th-settle-delta spa-th-delta-pos"/);
 

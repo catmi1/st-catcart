@@ -296,6 +296,10 @@ function renderBoardWell(state, myBestSet, advice) {
 
 function renderAdvisorStrip(state, advice) {
   if (!state.settings.showAdvice || !advice) return '';
+  // Suppress redundant "click next hand to deal" filler after routine hands settle
+  if ((state.phase === 'hand_over' || state.phase === 'showdown') && !state.playerBusted && !state.tableChampion) {
+    return '';
+  }
   return `
     <div class="spa-th-advisor" data-role="beginner-advisor">
       <div class="spa-th-advisor-top">
@@ -471,8 +475,28 @@ function renderSettlementCard(state, ui) {
     : state.tableChampion ? ['new-table', '开启新赛桌'] : ['next-hand', '下一局'];
   const net = sd.deltas[0] || 0;
   const outcome = state.playerBusted ? 'lost' : state.tableChampion || net > 0 ? 'won' : net < 0 ? 'lost' : 'push';
+  const isTerminal = Boolean(state.playerBusted || state.tableChampion);
+  const showModal = isTerminal ? !ui.resultHidden : Boolean(ui.resultOpen);
+
+  if (!showModal) {
+    const netText = net > 0 ? `+${net}` : net < 0 ? String(net) : '0';
+    const toneClass = outcome === 'won' ? 'is-won' : outcome === 'lost' ? 'is-lost' : 'is-push';
+    return `
+      <div class="spa-th-action-dock spa-th-handover-dock" data-role="settlement-card">
+        <div class="spa-th-handover-summary ${toneClass}">
+          <span class="spa-th-handover-title">${title}</span>
+          <strong class="spa-th-handover-net">${netText}</strong>
+        </div>
+        <div class="spa-th-handover-row">
+          <button type="button" class="spa-th-act-btn spa-th-act-fold" data-act="show-result">查看结算</button>
+          <button type="button" class="spa-th-act-btn spa-th-act-raise" data-act="${primary[0]}">${primary[1]}</button>
+        </div>
+      </div>
+    `;
+  }
+
   return renderResult({
-    collapsed: ui.resultHidden,
+    collapsed: false,
     role: 'settlement-card',
     outcome,
     icon: outcome === 'won' ? 'trophy' : 'replay',

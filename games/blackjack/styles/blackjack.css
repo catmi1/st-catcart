@@ -763,45 +763,49 @@
 }
 
 .spa-bj-reveal-dock {
-  justify-content: center;
-  min-height: 44px;
+  gap: 6px;
 }
 
-.spa-bj-reveal-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.spa-bj-reveal-msg {
-  flex: 1 1 auto;
-  min-width: 0;
+.spa-bj-reveal-banner {
+  padding: 5px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--spa-border-muted);
+  background: var(--spa-surface);
   font-size: 11.5px;
   font-weight: 800;
   line-height: 1.3;
+  text-align: center;
   color: var(--spa-text);
 }
 
-.spa-bj-reveal-msg.is-gold {
+.spa-bj-reveal-banner.is-gold {
   color: var(--spa-gold);
+  border-color: var(--spa-warn-border);
+  background: var(--spa-warn-bg);
 }
 
-.spa-bj-reveal-msg.is-good {
+.spa-bj-reveal-banner.is-good {
   color: var(--spa-good);
+  border-color: var(--spa-good);
+  background: var(--spa-tenpai-bg, rgba(74, 222, 128, 0.12));
 }
 
-.spa-bj-reveal-msg.is-bad {
+.spa-bj-reveal-banner.is-bad {
   color: var(--spa-danger);
+  border-color: var(--spa-danger-border);
+  background: var(--spa-danger-bg);
 }
 
-.spa-bj-reveal-msg.is-warn {
+.spa-bj-reveal-banner.is-warn {
   color: var(--spa-warn);
+  border-color: var(--spa-warn-border);
+  background: var(--spa-warn-bg);
 }
 
-.spa-bj-reveal-row .spa-bj-key-sm {
-  flex: 0 0 auto;
-  color: var(--spa-key-on-fg, var(--spa-accent-fg));
+.spa-bj-roundover-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.72fr) minmax(0, 1fr) minmax(0, 1.28fr);
+  gap: 5px;
 }
 
 /* Settlement modal mini-card comparison list */

@@ -15,8 +15,6 @@ const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 
 export const DEALER_STEP_DELAY_MS = 420;
 export const TWO_TAP_CONFIRM_MS = 3000;
-export const NATURAL_REVEAL_DELAY_MS = 1400;
-export const SETTLE_REVEAL_DELAY_MS = 900;
 
 function isMidHandPhase(phase) {
   return phase === 'insurance' || phase === 'player_turn' || phase === 'dealer_turn';
@@ -79,9 +77,6 @@ export const blackjackGame = {
     let disposed = false;
     let paused = false;
     let dealerTimerId = null;
-    let resultTimerId = null;
-    let resultRevealing = false;
-    let resultRevealDelayMs = SETTLE_REVEAL_DELAY_MS;
     let armTimeout = null;
     let restartArmed = false;
     let modeArmed = null;
@@ -89,7 +84,7 @@ export const blackjackGame = {
     let guideOpen = !state.guideSeen;
     let guideTab = 'tutorial';
     let modeModalOpen = false;
-    let resultHidden = false;
+    let resultOpen = false;
 
     const root = document.createElement('div');
     root.className = 'spa-bj-host';
@@ -120,15 +115,6 @@ export const blackjackGame = {
           ctx.scheduler.cancel(dealerTimerId);
         } catch (_) {}
         dealerTimerId = null;
-      }
-    }
-
-    function clearResultTimer() {
-      if (resultTimerId !== null) {
-        try {
-          ctx.scheduler.cancel(resultTimerId);
-        } catch (_) {}
-        resultTimerId = null;
       }
     }
 
@@ -179,26 +165,6 @@ export const blackjackGame = {
       scheduleArmReset();
     }
 
-    function armResultRevealTimer(delayMs = resultRevealDelayMs) {
-      if (disposed || paused || state.phase !== 'round_over' || !resultRevealing || resultHidden) {
-        clearResultTimer();
-        return;
-      }
-      if (resultTimerId !== null) return;
-      const waitMs = Math.max(200, Number(delayMs) || SETTLE_REVEAL_DELAY_MS);
-      resultTimerId = ctx.scheduler.schedule(
-        () => {
-          resultTimerId = null;
-          if (disposed || paused || state.phase !== 'round_over') return;
-          resultRevealing = false;
-          resultGuardUntil = Date.now() + RESULT_TAP_GUARD_MS;
-          render();
-        },
-        waitMs,
-        'blackjack-result-reveal',
-      );
-    }
-
     function armDealerTimer() {
       if (disposed || paused || state.phase !== 'dealer_turn') {
         clearDealerTimer();
@@ -232,8 +198,7 @@ export const blackjackGame = {
         restartArmed,
         modeArmed,
         tutorialSwitchArmed,
-        resultHidden,
-        resultRevealing,
+        resultOpen,
         guideOpen,
         guideTab,
         modeModalOpen,
@@ -319,21 +284,12 @@ export const blackjackGame = {
       state = result.state;
       const settledEv = result.events.find((ev) => ev.type === 'ROUND_SETTLED');
       if (state.phase === 'round_over' && settledEv) {
-        clearResultTimer();
-        resultHidden = false;
-        const isImmediateNatural =
-          command.type === 'deal' ||
-          command.type === 'next_round' ||
-          command.type === 'rebet' ||
-          command.type === 'insurance_buy' ||
-          command.type === 'insurance_skip';
-        resultRevealDelayMs = isImmediateNatural ? NATURAL_REVEAL_DELAY_MS : SETTLE_REVEAL_DELAY_MS;
-        resultRevealing = true;
+        // Never auto-pop the settlement modal; keep the board visible with inline controls
+        // until the player explicitly taps "查看结算".
+        resultOpen = false;
         resultGuardUntil = Date.now() + RESULT_TAP_GUARD_MS;
       } else if (state.phase !== 'round_over') {
-        clearResultTimer();
-        resultRevealing = false;
-        resultHidden = false;
+        resultOpen = false;
         resultGuardUntil = 0;
       }
       if (state.phase === 'insurance' && prevPhase !== 'insurance') {
@@ -346,7 +302,6 @@ export const blackjackGame = {
       persist(Boolean(options.immediate));
       render();
       armDealerTimer();
-      armResultRevealTimer(resultRevealDelayMs);
       return result;
     }
 
@@ -391,7 +346,6 @@ export const blackjackGame = {
         return;
       }
       clearDealerTimer();
-      clearResultTimer();
       clearArms();
       runCommand({ type: 'restart' }, { immediate: true });
     }
@@ -421,7 +375,6 @@ export const blackjackGame = {
           }
           guideOpen = false;
           clearDealerTimer();
-          clearResultTimer();
           clearArms();
           runCommand({ type: 'dismiss_onboarding' }, { preserveArms: true });
           runCommand({ type: 'set_mode', mode: 'tutorial', force: true }, { immediate: true });
@@ -454,7 +407,6 @@ export const blackjackGame = {
           }
           modeModalOpen = false;
           clearDealerTimer();
-          clearResultTimer();
           clearArms();
           runCommand({ type: 'set_mode', mode: nextMode, force: true }, { immediate: true });
         }
@@ -469,7 +421,7 @@ export const blackjackGame = {
         const nowTs = Date.now();
         if (
           (act === 'next_round_rebet' || act === 'next_round_change' || act === 'claim_relief') &&
-          (resultRevealing || nowTs < resultGuardUntil)
+          nowTs < resultGuardUntil
         ) {
           return;
         }
@@ -480,16 +432,11 @@ export const blackjackGame = {
 
       switch (act) {
         case 'view-board':
-          clearResultTimer();
-          resultRevealing = false;
-          resultHidden = true;
+          resultOpen = false;
           render();
           break;
         case 'show-result':
-          clearResultTimer();
-          resultRevealing = false;
-          resultHidden = false;
-          resultGuardUntil = Date.now() + RESULT_TAP_GUARD_MS;
+          resultOpen = true;
           render();
           break;
         case 'open-mode-modal':
@@ -590,7 +537,6 @@ export const blackjackGame = {
       pause() {
         paused = true;
         clearDealerTimer();
-        clearResultTimer();
         clearArms();
         render();
         persist(true);
@@ -598,16 +544,14 @@ export const blackjackGame = {
       resume() {
         paused = false;
         armDealerTimer();
-        armResultRevealTimer(resultRevealDelayMs);
       },
       unmount(opts) {
         if (!opts?.skipPersist) persist(true);
         disposed = true;
         paused = true;
         clearDealerTimer();
-        clearResultTimer();
         clearArms();
-        resultRevealing = false;
+        resultOpen = false;
         guideOpen = false;
         modeModalOpen = false;
         syncShellModalClass(false);
@@ -629,8 +573,7 @@ export const blackjackGame = {
         getModeArmed: () => modeArmed,
         isTutorialSwitchArmed: () => tutorialSwitchArmed,
         isDealerTimerArmed: () => dealerTimerId !== null,
-        isResultRevealing: () => resultRevealing,
-        isResultTimerArmed: () => resultTimerId !== null,
+        isResultOpen: () => resultOpen,
         dispatch: (command) => {
           runCommand(command);
           return JSON.parse(JSON.stringify(state));

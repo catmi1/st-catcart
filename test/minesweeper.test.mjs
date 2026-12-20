@@ -1792,29 +1792,40 @@ test('controller persists on move/pause/flush/unmount and cleans every listener 
     env.restore();
   }
 });
-test('win and loss dialogs inspect the final board without changing the save, then restart', () => {
+test('win shows celebration dialog while loss stays on revealed minefield with one-tap restart', () => {
   const env = createFakeDomEnv();
   try {
-    for (const [initial, index, title] of [[chordState('dig', true, 8000), 0, '踩到地雷'], [wonState(), 80, '无猜通关！']]) {
-      const view = mountMinesweeper(env, initial);
-      view.tap(index);
-      const finished = view.getStored();
-      assert.ok(view.root.innerHTML.includes(title));
-      assert.match(view.root.innerHTML, /data-act="overlay-new"/);
-      assert.match(view.root.innerHTML, /查看雷区/);
-      if (finished.status === 'lost') assert.match(view.root.innerHTML, /用时 00:08 · 已挖 1\/71 格/);
-      view.click('view-board');
-      assert.doesNotMatch(view.root.innerHTML, /spa-result/);
-      assert.match(view.root.innerHTML, finished.status === 'lost' ? /is-exploded/ : /is-flagged/);
-      assert.deepEqual(view.getStored(), finished);
-      view.instance.unmount();
-      const restored = mountMinesweeper(env, finished);
-      assert.ok(restored.root.innerHTML.includes(title));
-      restored.click('overlay-new');
-      assert.equal(restored.getStored().status, 'ready');
-      assert.deepEqual([...view.toasts, ...restored.toasts], []);
-      restored.instance.unmount();
-    }
+    // Loss: stays on board (no blocking modal), top reset highlights as "再来一局" for immediate restart
+    const lossView = mountMinesweeper(env, chordState('dig', true, 8000));
+    lossView.tap(0);
+    const lostSaved = lossView.getStored();
+    assert.equal(lostSaved.status, 'lost');
+    assert.doesNotMatch(lossView.root.innerHTML, /spa-result|data-overlay="lost"/, 'loss must not cover minefield with a modal');
+    assert.match(lossView.root.innerHTML, /is-exploded/);
+    assert.match(lossView.root.innerHTML, /data-act="reset"[^>]*>[\s\S]*再来一局/);
+    lossView.click('reset');
+    assert.equal(lossView.getStored().status, 'ready');
+    assert.deepEqual(lossView.toasts, []);
+    lossView.instance.unmount();
+
+    // Win: shows celebration dialog with view-board + overlay-new
+    const winView = mountMinesweeper(env, wonState());
+    winView.tap(80);
+    const wonSaved = winView.getStored();
+    assert.ok(winView.root.innerHTML.includes('无猜通关！'));
+    assert.match(winView.root.innerHTML, /data-act="overlay-new"/);
+    assert.match(winView.root.innerHTML, /查看雷区/);
+    winView.click('view-board');
+    assert.doesNotMatch(winView.root.innerHTML, /spa-result/);
+    assert.match(winView.root.innerHTML, /is-flagged/);
+    assert.deepEqual(winView.getStored(), wonSaved);
+    winView.instance.unmount();
+    const restored = mountMinesweeper(env, wonSaved);
+    assert.ok(restored.root.innerHTML.includes('无猜通关！'));
+    restored.click('overlay-new');
+    assert.equal(restored.getStored().status, 'ready');
+    assert.deepEqual([...winView.toasts, ...restored.toasts], []);
+    restored.instance.unmount();
   } finally {
     env.restore();
   }
