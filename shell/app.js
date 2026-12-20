@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.13.1.10';
+export const APP_VERSION = '0.13.1.11';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
@@ -198,6 +198,7 @@ export function mount(host) {
         <main class="spa-body"></main>
         <div class="spa-drawer" hidden></div>
         <div class="spa-records-host" hidden></div>
+        <div class="spa-update-modal-host" hidden></div>
         <div class="spa-toast" role="status" aria-live="polite" aria-atomic="true"></div>
       </div>
     </div>
@@ -221,6 +222,8 @@ export function mount(host) {
   const bodyEl = rootEl.querySelector('.spa-body');
   const drawerEl = rootEl.querySelector('.spa-drawer');
   const recordsHostEl = rootEl.querySelector('.spa-records-host');
+  const updateModalEl = rootEl.querySelector('.spa-update-modal-host');
+  if (updateModalEl) updateModalEl.hidden = true;
   const toastEl = rootEl.querySelector('.spa-toast');
   const fileInputEl = rootEl.querySelector('.spa-file-input');
   const avatarFileInputEl = rootEl.querySelector('.spa-avatar-file-input');
@@ -331,11 +334,64 @@ export function mount(host) {
   const fab = createFab({ fabEl, storage, isOpen: () => isOpen, openArcade, onDom });
   const { applyFabVisibility, applyFabPosition, resetFabIdleTimer } = fab;
 
+  function renderUpdateModal() {
+    if (!updateModalEl || updateModalEl.hidden) return;
+    const st = updater.getState();
+    const verLabel = st.latestRemoteVersion ? `v${st.latestRemoteVersion}` : '新提交';
+    const notes = Array.isArray(st.releaseNotes) && st.releaseNotes.length > 0
+      ? st.releaseNotes
+      : ['本次更新包含体验优化与问题修复，建议升级到最新版本。'];
+    const channelTag = updateChannel === 'beta' ? '<span class="spa-upd-pill">测试版</span>' : '';
+    updateModalEl.innerHTML = `
+      <div class="spa-upd-card" role="dialog" aria-modal="true" aria-label="发现新版本">
+        <div class="spa-upd-head">
+          <div class="spa-upd-title">
+            ${iconSvg('sparkle', { size: 15 })}
+            <strong>发现新版本 ${escapeHtml(verLabel)}</strong>
+            ${channelTag}
+          </div>
+          <button type="button" class="spa-icon-btn" data-shell-act="close-update-modal" aria-label="关闭更新说明">${iconSvg('close', { size: 15 })}</button>
+        </div>
+        <div class="spa-upd-ver-row spa-muted">当前版本 v${escapeHtml(localVersion)} → 最新 ${escapeHtml(verLabel)}</div>
+        <div class="spa-upd-body">
+          <ul class="spa-upd-list">
+            ${notes.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}
+          </ul>
+        </div>
+        ${st.isUpdating ? `<div class="spa-muted spa-upd-status">${escapeHtml(st.statusText || '正在热更新...')}</div>` : ''}
+        <div class="spa-upd-foot">
+          <button type="button" class="spa-btn" data-shell-act="close-update-modal" ${st.isUpdating ? 'disabled' : ''}>稍后再说</button>
+          <button type="button" class="spa-btn spa-btn-primary" data-shell-act="do-update" ${st.isUpdating ? 'disabled' : ''}>${st.isUpdating ? '更新中...' : `立即更新 ${escapeHtml(verLabel)}`}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function openUpdateModal() {
+    if (!updateModalEl || disposed || !isOpen) return;
+    if (!updater.getState().hasUpdate) return;
+    updateModalEl.hidden = false;
+    addSuspendLock('update_modal');
+    syncPlaytimeTicker();
+    shellEl?.classList?.add?.('spa-shell-modal-open');
+    renderUpdateModal();
+  }
+
+  function closeUpdateModal() {
+    if (!updateModalEl || updateModalEl.hidden) return;
+    updateModalEl.hidden = true;
+    updateModalEl.innerHTML = '';
+    removeSuspendLock('update_modal');
+    syncPlaytimeTicker();
+    shellEl?.classList?.remove?.('spa-shell-modal-open');
+  }
+
   const updater = createUpdater({
     folderName, localVersion, updateChannel, hotReload, fetchImpl, autoCheckUpdate,
     storage, getStContext, getActiveInstance: () => activeInstance, isOpen: () => isOpen,
     showToast, syncUpdateUi,
     notifyUpdate: (versionLabel) => showToast(`发现新版本${versionLabel}，点右上角设置即可热更新`, 'info'),
+    onShowUpdateModal: () => openUpdateModal(),
     snapshot,
   });
   const { scheduleBootUpdateCheck, checkExtensionUpdate, performHotUpdate, clearHotRestoreFlag } = updater;
@@ -884,6 +940,7 @@ export function mount(host) {
       maybeAutoSyncLeaderboard();
     }
     closeRecordsModal({ refresh: false });
+    closeUpdateModal();
     if (activeGameId) {
       addSuspendLock('modal_closed');
     } else {
@@ -964,6 +1021,10 @@ export function mount(host) {
     if (!drawerEl.hidden) {
       renderDataDrawer();
     }
+    if (updateModalEl && !updateModalEl.hidden) {
+      if (!updater.getState().hasUpdate) closeUpdateModal();
+      else renderUpdateModal();
+    }
     syncStSettingsPanel();
   }
 
@@ -971,6 +1032,10 @@ export function mount(host) {
   onDom(backdropEl, 'click', (ev) => {
     if (ev.target === backdropEl) {
       closeArcade();
+      return;
+    }
+    if (updateModalEl && ev.target === updateModalEl && !updater.getState().isUpdating) {
+      closeUpdateModal();
       return;
     }
 
@@ -1007,6 +1072,14 @@ export function mount(host) {
       } else {
         setDrawerOpen(false);
       }
+    } else if (act === 'open-update-modal') {
+      sound.play('tap');
+      openUpdateModal();
+    } else if (act === 'close-update-modal') {
+      if (!updater.getState().isUpdating) {
+        sound.play('tap');
+        closeUpdateModal();
+      }
     } else if (act === 'open-records') {
       lobbyController.cancelDrag();
       sound.play('tap');
@@ -1037,7 +1110,9 @@ export function mount(host) {
   onDom(document, 'keydown', (ev) => {
     if (ev.key !== 'Escape' || !isOpen) return;
     if (ev.defaultPrevented) return;
-    if (records.isOpen()) {
+    if (updateModalEl && !updateModalEl.hidden) {
+      if (!updater.getState().isUpdating) closeUpdateModal();
+    } else if (records.isOpen()) {
       closeRecordsModal();
     } else if (!drawerEl.hidden) {
       setDrawerOpen(false);
@@ -1308,6 +1383,10 @@ export function mount(host) {
     checkExtensionUpdate,
     performHotUpdate,
     getUpdateState: updater.getState,
+    openUpdateModal,
+    closeUpdateModal,
+    isUpdateModalOpen: () => Boolean(updateModalEl && !updateModalEl.hidden),
+    getUpdateModalHtml: () => updateModalEl?.innerHTML || '',
     isOpen: () => isOpen,
     isLandscapeMode: () => Boolean(shellEl?.classList?.contains?.('spa-shell-landscape')),
     syncBackdropViewport,

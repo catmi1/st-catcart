@@ -848,8 +848,9 @@ test('5.1 unlimited pet collection vs strict level slot limits, mutual exclusion
   assert.equal(restP.cleanliness, 100);
   assert.equal(restP.happiness, 100);
   assert.equal(restP.stamina, 100);
-  // 10h: station cleanliness drop = 75 (7.5/h), idle cleanliness drop = 6 (0.6/h = 8% of station)
-  assert.ok(Math.abs((100 - idleP.cleanliness) - (100 - statP.cleanliness) * 0.08) < 0.01);
+  // 10h: idle cleanliness drains slowly (0.8/h), far below outdoor station (11.5/h)
+  assert.ok(idleP.cleanliness > 90 && idleP.cleanliness < 95);
+  assert.ok(statP.cleanliness < 10 && idleP.cleanliness > statP.cleanliness + 80);
 
   // 生病买药治好永不病死不跑
   sDecay.pets[0].sick = true;
@@ -3214,7 +3215,7 @@ test('15.6 deterministic offline replay includes real job drain and end-of-shift
     assert.equal(first[1].message, '已按上次安排恢复 2 只咪芽岗位');
     assert.equal(first[3].ok, false);
     const baker = first[6].state.pets[1];
-    assert.deepEqual([baker.stamina, baker.cleanliness, baker.happiness], [23, 46, 46]);
+    assert.deepEqual([baker.stamina, baker.cleanliness, baker.happiness], [17, 67, 34]);
     assert.equal(createHash('sha256').update(JSON.stringify(first)).digest('hex'),
       createHash('sha256').update(JSON.stringify(second)).digest('hex'));
   } finally {
@@ -3822,13 +3823,21 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
   }
   const after4h = advanceCatnestTime(sDrain, t0 + 4 * HOUR_MS);
   const byId = Object.fromEntries(after4h.pets.map((p) => [p.uid, p]));
-  assert.equal(byId.p_idle.stamina, 96, 'idle pet slowly burns baseline stamina instead of auto-refilling');
-  assert.ok(byId.p_idle.cleanliness > 95 && byId.p_idle.happiness > 95, 'idle pet drains very slowly');
-  for (const uid of ['p_station', 'p_acad', 'p_job', 'p_exp']) {
-    assert.ok(byId[uid].stamina <= 75, `${uid} must drain heavy stamina during 4h activity`);
-    assert.ok(byId[uid].cleanliness <= 75, `${uid} must get noticeably dirty during 4h activity`);
-    assert.ok(byId[uid].happiness <= 75, `${uid} must lose noticeable mood during 4h activity`);
-  }
+  // 在家缓慢掉三值且三速率错开（体力 > 洁净 > 心情）
+  assert.ok(byId.p_idle.stamina < byId.p_idle.cleanliness && byId.p_idle.cleanliness < byId.p_idle.happiness, 'idle pet drains at distinct slow rates');
+  assert.ok(byId.p_idle.stamina > 90 && byId.p_idle.cleanliness > 95 && byId.p_idle.happiness > 97);
+  // 菜园驻场：最易弄脏，体力次之，心情掉得慢
+  assert.ok(byId.p_station.cleanliness < byId.p_station.stamina && byId.p_station.stamina < byId.p_station.happiness);
+  assert.ok(byId.p_station.cleanliness <= 60 && byId.p_station.stamina <= 75);
+  // 学习：心情掉最狠、体力第二、清洁几乎不掉
+  assert.ok(byId.p_acad.happiness < byId.p_acad.stamina && byId.p_acad.stamina < byId.p_acad.cleanliness);
+  assert.ok(byId.p_acad.happiness <= 50 && byId.p_acad.stamina <= 65 && byId.p_acad.cleanliness >= 90);
+  // 打工：体力与心情掉得狠、洁净中等
+  assert.ok(byId.p_job.stamina < byId.p_job.happiness && byId.p_job.happiness < byId.p_job.cleanliness);
+  assert.ok(byId.p_job.stamina <= 55 && byId.p_job.happiness <= 60);
+  // 探险：体力与清洁掉得最厉害、心情掉很少
+  assert.ok(byId.p_exp.stamina < byId.p_exp.cleanliness && byId.p_exp.cleanliness < byId.p_exp.happiness);
+  assert.ok(byId.p_exp.stamina <= 50 && byId.p_exp.cleanliness <= 55 && byId.p_exp.happiness >= 85);
 
   // 4) Interactive DOM flow: auto-read brief on open, chore reward feedback, cross-category shop cart checkout
   const env = createLiteDom();
@@ -4191,9 +4200,10 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   const afterStudy = advanceCatnestTime(sStudy, t0 + 6 * HOUR_MS);
   const learner = afterStudy.pets[0];
   assert.equal(learner.certs.farming, 1);
-  assert.ok(learner.stamina <= 40, `6h study should heavily drain stamina (got ${learner.stamina})`);
-  assert.ok(learner.cleanliness <= 60, `6h study should noticeably drain cleanliness (got ${learner.cleanliness})`);
-  assert.ok(learner.happiness <= 50, `6h study should noticeably drain happiness (got ${learner.happiness})`);
+  assert.ok(learner.happiness <= 20, `6h study should drain happiness hardest (got ${learner.happiness})`);
+  assert.ok(learner.stamina <= 40, `6h study should heavily drain stamina second (got ${learner.stamina})`);
+  assert.ok(learner.cleanliness >= 85, `6h study should barely drain cleanliness (got ${learner.cleanliness})`);
+  assert.ok(learner.happiness < learner.stamina && learner.stamina < learner.cleanliness);
   const afterIdle10h = advanceCatnestTime(afterStudy, t0 + 16 * HOUR_MS);
   assert.ok(afterIdle10h.pets[0].stamina < learner.stamina, 'idle pet must never auto-refill stamina without feeding');
 });

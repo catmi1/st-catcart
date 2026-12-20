@@ -1134,7 +1134,7 @@ test('Auto update silent boot check while lobby is closed defers a single toast 
         return { ok: true, async json() { return { isUpToDate: false }; } };
       }
       if (u.includes('api.github.com/repos/catmi1/st-catcart/contents/manifest.json')) {
-        return { ok: true, async json() { return { version: '0.2.0' }; } };
+        return { ok: true, async json() { return { version: '0.2.0', release_notes: ['修复测试问题', '新增更新说明弹窗'] }; } };
       }
       return { ok: false, status: 404, async text() { return ''; } };
     };
@@ -1162,6 +1162,11 @@ test('Auto update silent boot check while lobby is closed defers a single toast 
     assert.equal(versionToasts().length, 1, 'Opening the lobby surfaces the discovered update exactly once');
     assert.ok(versionToasts()[0].m.includes('v0.2.0'));
     assert.ok(versionToasts()[0].m.includes('点右上角设置即可热更新'));
+    assert.equal(cleanup.__test.isUpdateModalOpen(), true, 'Auto-detected update opens release notes modal once on lobby open');
+    assert.match(cleanup.__test.getUpdateModalHtml(), /发现新版本 v0\.2\.0/);
+    assert.match(cleanup.__test.getUpdateModalHtml(), /修复测试问题[\s\S]*新增更新说明弹窗/);
+    cleanup.__test.closeUpdateModal();
+    assert.equal(cleanup.__test.isUpdateModalOpen(), false);
     assert.deepEqual(env.hostToasts, []);
     const notice = globalThis.document.getElementById('spa-root').querySelector('.spa-toast');
     assert.equal(notice.classList.contains('spa-toast-show'), true);
@@ -1179,6 +1184,12 @@ test('Auto update silent boot check while lobby is closed defers a single toast 
     const sameVersion = await cleanup.__test.checkExtensionUpdate({ silent: true });
     assert.equal(sameVersion.hasUpdate, true);
     assert.equal(versionToasts().length, 1, 'Repeated silent checks for the same version stay quiet');
+    assert.equal(cleanup.__test.isUpdateModalOpen(), false, 'Repeated silent checks do not re-open dismissed modal');
+
+    const manualCheck = await cleanup.__test.checkExtensionUpdate({ silent: false });
+    assert.equal(manualCheck.hasUpdate, true);
+    assert.equal(cleanup.__test.isUpdateModalOpen(), true, 'Manual check opens release notes modal immediately');
+    cleanup.__test.closeUpdateModal();
 
     networkFail = true;
     const failed = await cleanup.__test.checkExtensionUpdate({ silent: true });
@@ -1211,7 +1222,7 @@ test('Auto update check while the lobby is already open toasts immediately, then
         return { ok: true, async json() { return { isUpToDate: true }; } };
       }
       if (u.includes('api.github.com/repos/catmi1/st-catcart/contents/manifest.json')) {
-        return { ok: true, async json() { return { version: '0.2.0' }; } };
+        return { ok: true, async json() { return { version: '0.2.0', release_notes: ['修复测试问题', '新增更新说明弹窗'] }; } };
       }
       return { ok: false, status: 404, async text() { return ''; } };
     };
@@ -3371,10 +3382,11 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.13.1.10');
-  assert.equal(pkg.version, '0.13.1.10');
-  assert.match(shellSrc, /APP_VERSION = '0\.13\.1\.10'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.1\.10'/);
+  assert.equal(manifest.version, '0.13.1.11');
+  assert.equal(pkg.version, '0.13.1.11');
+  assert.match(shellSrc, /APP_VERSION = '0\.13\.1\.11'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.1\.11'/);
+  assert.ok(Array.isArray(manifest.release_notes) && manifest.release_notes.length > 0, 'manifest includes release_notes');
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
 });
 

@@ -16,9 +16,28 @@ export function compareSemver(a, b) {
   return 0;
 }
 
+function normalizeReleaseNotes(raw) {
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => String(item ?? '').trim())
+      .filter(Boolean)
+      .slice(0, 12)
+      .map((line) => line.slice(0, 120));
+  }
+  if (typeof raw === 'string') {
+    return raw
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^\s*[-*•]\s*/, '').trim())
+      .filter(Boolean)
+      .slice(0, 12)
+      .map((line) => line.slice(0, 120));
+  }
+  return [];
+}
+
 export function createUpdater({
   folderName, localVersion, updateChannel, hotReload, fetchImpl, autoCheckUpdate,
-  storage, getStContext, getActiveInstance, isOpen, snapshot, syncUpdateUi, notifyUpdate, showToast,
+  storage, getStContext, getActiveInstance, isOpen, snapshot, syncUpdateUi, notifyUpdate, onShowUpdateModal, showToast,
 }) {
   let disposed = false;
   let bootCheckTimer = null;
@@ -34,6 +53,7 @@ export function createUpdater({
   let updateState = {
     hasUpdate: false,
     latestRemoteVersion: null,
+    releaseNotes: [],
     statusText: '',
   };
   let notifiedUpdateVersion = null;
@@ -208,6 +228,7 @@ export function createUpdater({
         updateState = {
           hasUpdate: false,
           latestRemoteVersion: null,
+          releaseNotes: [],
           statusText: '更新完成，请刷新页面生效',
         };
         showToast('更新完成，请刷新页面生效', 'success');
@@ -246,6 +267,7 @@ export function createUpdater({
       ? ` v${updateState.latestRemoteVersion}`
       : '';
     notifyUpdate(versionLabel);
+    onShowUpdateModal?.({ manual: false });
     return true;
   }
 
@@ -327,11 +349,13 @@ export function createUpdater({
 
     if (hasUpdate) {
       const latestVer = hasNewerSemver ? remoteVer : '';
+      const releaseNotes = normalizeReleaseNotes(remoteManifest?.release_notes);
       const label = latestVer ? `v${latestVer}` : '新提交';
       const msg = `发现更新（${label}，当前 v${localVersion}），点「立即更新」即可热更新`;
       updateState = {
         hasUpdate: true,
         latestRemoteVersion: latestVer || null,
+        releaseNotes,
         statusText: msg,
       };
       syncUpdateUi();
@@ -339,6 +363,7 @@ export function createUpdater({
         maybeToastAutoUpdate();
       } else {
         showToast(msg, 'info');
+        if (isOpen()) onShowUpdateModal?.({ manual: true });
       }
       return { hasUpdate: true, latestRemoteVersion: latestVer || null };
     }
@@ -347,6 +372,7 @@ export function createUpdater({
     updateState = {
       hasUpdate: false,
       latestRemoteVersion: null,
+      releaseNotes: [],
       statusText: !silent || updateState.hasUpdate ? upToDateMsg : updateState.statusText,
     };
     syncUpdateUi();

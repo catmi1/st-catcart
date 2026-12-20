@@ -188,6 +188,7 @@ export function createDrawer({
           <div class="spa-update-head">
             <span>扩展版本 <strong>${escapeHtml(versionDisplayText)}</strong></span>
             <div class="spa-update-btns">
+              <button type="button" class="spa-btn spa-btn-sm" data-shell-act="open-update-modal" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>更新说明</button>
               <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="do-update" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>${escapeHtml(updateButtonLabel(updateState))}</button>
               <button type="button" class="spa-btn spa-btn-sm" data-shell-act="check-update" ${isUpdating || isCheckingUpdate ? 'disabled' : ''}>${isCheckingUpdate ? '检查中...' : '检查更新'}</button>
             </div>

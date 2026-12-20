@@ -219,19 +219,29 @@ export function getPetDrainRates(pet, effects) {
   const cleanMult = Math.max(0.5, 1 - (effects?.cleanDrainReduce || 0));
   const happyMult = Math.max(0.5, 1 - (effects?.happyDecayReduce || 0));
   switch (pet.status) {
-    case 'station':
-      return { stamina: 7.2 * fatigueMult, clean: 7.5 * cleanMult, happy: 6.5 * happyMult };
+    case 'station': {
+      const area = pet.stationRole?.area || 'farm';
+      if (area === 'kitchen' || area === 'processing') {
+        // 室内守灶/加工：耗体力和心情为主，洁净掉得较慢
+        return { stamina: 9.5 * fatigueMult, clean: 5.5 * cleanMult, happy: 7.5 * happyMult };
+      }
+      // 室外菜园/牧场/鱼塘：泥土与水塘最易弄脏，体力次之，心情掉得慢
+      return { stamina: 7.2 * fatigueMult, clean: 11.5 * cleanMult, happy: 4.5 * happyMult };
+    }
     case 'studying':
-      return { stamina: 10.5 * fatigueMult, clean: 7.0 * cleanMult, happy: 9.0 * happyMult };
+      // 学习：烧脑心情掉最狠，体力第二，坐教室几乎不脏
+      return { stamina: 10.5 * fatigueMult, clean: 1.8 * cleanMult, happy: 14.5 * happyMult };
     case 'working':
-      return { stamina: 11.5 * fatigueMult, clean: 9.0 * cleanMult, happy: 9.0 * happyMult };
+      // 打工：干活累且上班较闷，洁净中等消耗
+      return { stamina: 12.5 * fatigueMult, clean: 5.5 * cleanMult, happy: 11.0 * happyMult };
     case 'expedition':
-      return { stamina: 13.0 * fatigueMult, clean: 12.0 * cleanMult, happy: 9.5 * happyMult };
+      // 探险：翻山越岭最累最脏，但出门玩心情几乎不掉
+      return { stamina: 14.5 * fatigueMult, clean: 13.0 * cleanMult, happy: 3.0 * happyMult };
     case 'recovering':
-      return { stamina: 0, clean: 0.6 * cleanMult, happy: 0.5 * happyMult };
+      return { stamina: 0, clean: 0.8 * cleanMult, happy: 0.4 * happyMult };
     case 'idle':
     default:
-      return { stamina: 1.0 * fatigueMult, clean: 0.6 * cleanMult, happy: 0.5 * happyMult };
+      return { stamina: 1.4 * fatigueMult, clean: 0.8 * cleanMult, happy: 0.4 * happyMult };
   }
 }
 
