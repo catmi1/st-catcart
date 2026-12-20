@@ -897,11 +897,11 @@ export function dispatchBlackjackCommand(prevState, command) {
         events.push({ type: 'INVALID_ACTION', reason: '无效模式' });
         break;
       }
-      if (
+      const isMidHand =
         state.phase === 'insurance' ||
         state.phase === 'player_turn' ||
-        state.phase === 'dealer_turn'
-      ) {
+        state.phase === 'dealer_turn';
+      if (isMidHand && !command.force) {
         events.push({ type: 'INVALID_ACTION', reason: '牌局进行中，请先完成本手后再切换模式' });
         break;
       }
@@ -910,6 +910,7 @@ export function dispatchBlackjackCommand(prevState, command) {
         : ((state.seed + 101) >>> 0);
       const keepStats = state.stats;
       const keepGuide = state.guideSeen;
+      // Only refund un-dealt table chips in betting phase; mid-hand forfeit keeps remaining bankroll (no chip exploit)
       const refundedBankroll = state.phase === 'betting' ? state.bankroll + state.bet : state.bankroll;
       const fresh = createInitialBlackjackState({
         seed: nextSeed,
@@ -920,7 +921,7 @@ export function dispatchBlackjackCommand(prevState, command) {
       });
       fresh.stats = keepStats;
       Object.assign(state, fresh);
-      events.push({ type: 'MODE_CHANGED', mode: nextMode });
+      events.push({ type: 'MODE_CHANGED', mode: nextMode, forfeitedMidHand: isMidHand });
       break;
     }
 

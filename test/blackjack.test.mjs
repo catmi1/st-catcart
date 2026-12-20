@@ -703,11 +703,19 @@ test('DOM mount, tutorial tab switching, betting/dealing/dealer timer and unmoun
     assert.equal(inst2.__test.isDealerTimerArmed(), true);
     assert.equal(scheduler.pendingCount(), 1);
 
-    // Wait for dealer timer to fire and settle round
+    // Wait for dealer timer to fire -> enters round_over with reveal pause (no instant modal hijack)
     await new Promise((resolve) => setTimeout(resolve, 480));
     assert.equal(inst2.__test.getState().phase, 'round_over');
     assert.ok(playedSounds.includes('bj_win'));
+    assert.equal(inst2.__test.isResultRevealing(), true, 'round_over starts with brief board reveal pause');
+    assert.match(inst2.__test.getHtml(), /data-role="reveal-dock"/);
+    assert.doesNotMatch(inst2.__test.getHtml(), /data-overlay="won"[^>]*role="dialog"/);
+
+    // Clicking "查看结算" opens the settlement dialog immediately with mini-card comparison details
+    inst2.__test.click('show-result');
+    assert.equal(inst2.__test.isResultRevealing(), false);
     assert.match(inst2.__test.getHtml(), /data-overlay="won"[^>]*role="dialog"/);
+    assert.match(inst2.__test.getHtml(), /data-role="settle-cards"/);
     assert.doesNotMatch(inst2.__test.getHtml(), /spa-bj-settle-banner/);
     inst2.__test.click('view-board');
     assert.match(inst2.__test.getHtml(), /data-act="show-result"/);
@@ -726,27 +734,33 @@ test('DOM mount, tutorial tab switching, betting/dealing/dealer timer and unmoun
     const afterRebetPhase = inst2.__test.getState().phase;
     assert.ok(['insurance', 'player_turn', 'round_over'].includes(afterRebetPhase));
 
-    // Mid-hand mode switch is blocked (#25), then settle the hand to switch safely
+    // Mid-hand mode switch uses two-tap confirmation instead of blocking the user
     if (afterRebetPhase === 'insurance' || afterRebetPhase === 'player_turn') {
+      const bankrollMidHand = inst2.__test.getState().bankroll;
       inst2.__test.click('open-mode-modal');
+      assert.equal(inst2.__test.isModeModalOpen(), true);
+      // First click arms confirmation and keeps modal open
       inst2.__test.click('select-mode', { mode: 'single' });
-      assert.equal(inst2.__test.getState().mode, 'tutorial', 'mid-hand mode switch must be rejected');
-      assert.ok(toasts.some((t) => t.level === 'warning' && /牌局进行中/.test(t.msg)));
-      if (inst2.__test.getState().phase === 'insurance') {
-        inst2.__test.click('insurance_skip');
-      }
-      if (inst2.__test.getState().phase === 'player_turn') {
-        inst2.__test.click('surrender');
-      }
+      assert.equal(inst2.__test.getState().mode, 'tutorial', 'first tap arms confirmation without switching yet');
+      assert.equal(inst2.__test.isModeModalOpen(), true, 'modal stays open for second tap confirmation');
+      assert.equal(inst2.__test.getModeArmed(), 'single');
+      assert.match(inst2.__test.getHtml(), /再点确认/);
+      // Second click confirms and switches immediately without refunding mid-hand chips
+      inst2.__test.click('select-mode', { mode: 'single' });
+      assert.equal(inst2.__test.isModeModalOpen(), false);
+      assert.equal(inst2.__test.getModeArmed(), null);
+      assert.equal(inst2.__test.getState().mode, 'single');
+      assert.equal(inst2.__test.getState().bankroll, bankrollMidHand);
+      assert.equal(inst2.__test.getState().shoe.length, 52);
+    } else {
+      // If natural blackjack ended the hand immediately, verify direct switch from mode modal
+      inst2.__test.click('open-mode-modal');
+      assert.equal(inst2.__test.isModeModalOpen(), true);
+      inst2.__test.click('select-mode', { mode: 'single' });
+      assert.equal(inst2.__test.isModeModalOpen(), false);
+      assert.equal(inst2.__test.getState().mode, 'single');
+      assert.equal(inst2.__test.getState().shoe.length, 52);
     }
-
-    // Mode modal switching to single-deck & toggle-advisor
-    inst2.__test.click('open-mode-modal');
-    assert.equal(inst2.__test.isModeModalOpen(), true);
-    inst2.__test.click('select-mode', { mode: 'single' });
-    assert.equal(inst2.__test.isModeModalOpen(), false);
-    assert.equal(inst2.__test.getState().mode, 'single');
-    assert.equal(inst2.__test.getState().shoe.length, 52);
 
     inst2.__test.click('toggle-advisor');
     assert.equal(inst2.__test.getState().advisorEnabled, false);
@@ -981,7 +995,13 @@ test('dealer natural blackjack settlement explains revealed cards and 350ms DOM 
     });
     inst.__test.domClick('hit');
     assert.equal(inst.__test.getState().phase, 'round_over');
-    // Immediate accidental double-tap on next_round_rebet must be ignored
+    assert.equal(inst.__test.isResultRevealing(), true, 'bust shows reveal pause before popping modal');
+    // Immediate accidental double-tap on next_round_rebet during reveal is ignored
+    inst.__test.domClick('next_round_rebet');
+    assert.equal(inst.__test.getState().phase, 'round_over', 'reveal pause blocks accidental next_round click');
+    // Open settlement early -> 350ms anti-misclick guard applies from popup reveal
+    inst.__test.domClick('show-result');
+    assert.equal(inst.__test.isResultRevealing(), false);
     inst.__test.domClick('next_round_rebet');
     assert.equal(inst.__test.getState().phase, 'round_over', 'tap guard must block accidental click within 350ms');
     // After 370ms, real DOM click succeeds normally
@@ -989,6 +1009,79 @@ test('dealer natural blackjack settlement explains revealed cards and 350ms DOM 
     inst.__test.domClick('next_round_change');
     assert.equal(inst.__test.getState().phase, 'betting');
     inst.unmount();
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
+});
+
+test('v0.12.0.13 polish: thin card border, 2+3 aligned action grid, mid-hand two-tap mode switch & natural BJ reveal pause', async () => {
+  // 1) CSS uses refined 1px card border (no heavy 2px #20231c frame) and 2+3 symmetric action rows
+  const bjCss = fs.readFileSync(new URL('../games/blackjack/styles/blackjack.css', import.meta.url), 'utf8');
+  assert.match(bjCss, /\.spa-bj-card\s*\{[^}]*border:\s*1px solid var\(--bj-card-border\);/);
+  assert.doesNotMatch(bjCss, /--bj-card-border:\s*#20231c;/);
+  assert.match(bjCss, /\.spa-bj-play-primary\s*\{[^}]*grid-template-columns:\s*repeat\(2,/);
+  assert.match(bjCss, /\.spa-bj-play-secondary\s*\{[^}]*grid-template-columns:\s*repeat\(3,/);
+  assert.doesNotMatch(bjCss, /\.spa-bj-aux-row\b/);
+
+  // 2) Player turn renders 2 primary buttons + 3 symmetric secondary buttons (including surrender)
+  const playState = makePlayingState({
+    playerCards: [card(0, 10), card(1, 6)],
+    dealerCards: [card(2, 7), card(3, 10)],
+  });
+  const playHtml = renderMarkup(playState, { guideOpen: false });
+  assert.match(playHtml, /class="spa-bj-play-primary"/);
+  assert.match(playHtml, /class="spa-bj-play-secondary"[\s\S]*data-act="double"[\s\S]*data-act="split"[\s\S]*data-act="surrender"/);
+  assert.doesNotMatch(playHtml, /spa-bj-aux-row/);
+
+  // 3) Engine set_mode allows mid-hand switch only with force:true and never refunds mid-hand chips
+  const mid = makePlayingState({ bankroll: 850, handBet: 50 });
+  const forced = dispatchBlackjackCommand(mid, { type: 'set_mode', mode: 'single', force: true });
+  assert.equal(forced.state.mode, 'single');
+  assert.equal(forced.state.phase, 'betting');
+  assert.equal(forced.state.bankroll, 850, 'forfeiting mid-hand must not refund wagered chips');
+  assert.equal(forced.events[0].type, 'MODE_CHANGED');
+  assert.equal(forced.events[0].forfeitedMidHand, true);
+
+  // 4) Natural Blackjack shows board + reveal banner first, then auto-opens settlement modal with mini cards
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  let saved = createInitialBlackjackState({ seed: 24, guideSeen: true });
+  try {
+    const inst = blackjackGame.mount({
+      container: env.container,
+      scheduler,
+      sound: { play() {} },
+      toast() {},
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+      },
+    });
+    inst.__test.click('add_chip', { amount: '50' });
+    inst.__test.click('deal');
+    assert.equal(inst.__test.getState().phase, 'round_over');
+    assert.equal(inst.__test.getState().hands[0].outcome, 'blackjack');
+    assert.equal(inst.__test.isResultRevealing(), true);
+    assert.equal(inst.__test.isResultTimerArmed(), true);
+    assert.match(inst.__test.getHtml(), /data-role="reveal-dock"/);
+    assert.match(inst.__test.getHtml(), /天生黑杰克 21 点/);
+    assert.doesNotMatch(inst.__test.getHtml(), /data-overlay="won"/);
+
+    // Pause cancels reveal timer cleanly, resume re-arms it
+    inst.pause();
+    assert.equal(inst.__test.isResultTimerArmed(), false);
+    inst.resume();
+    assert.equal(inst.__test.isResultTimerArmed(), true);
+
+    // After natural reveal pause elapses, modal pops up with both sides' mini cards
+    await new Promise((r) => setTimeout(r, 1460));
+    assert.equal(inst.__test.isResultRevealing(), false);
+    assert.match(inst.__test.getHtml(), /data-overlay="won"[^>]*role="dialog"/);
+    assert.match(inst.__test.getHtml(), /data-role="settle-cards"/);
+    assert.match(inst.__test.getHtml(), /spa-bj-card-mini/);
+    inst.unmount();
+    assert.equal(scheduler.pendingCount(), 0);
   } finally {
     scheduler.cancelAll();
     env.restore();
