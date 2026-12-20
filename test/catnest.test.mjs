@@ -845,8 +845,8 @@ test('5.1 unlimited pet collection vs strict level slot limits, mutual exclusion
   assert.equal(restP.cleanliness, 100);
   assert.equal(restP.happiness, 100);
   assert.equal(restP.stamina, 100);
-  // 10h: station cleanliness drop = 10, idle cleanliness drop = 2.5 (25%)
-  assert.ok(Math.abs((100 - idleP.cleanliness) - (100 - statP.cleanliness) * 0.25) < 0.01);
+  // 10h: station cleanliness drop = 40 (4.0/h), idle cleanliness drop = 5 (0.5/h = 12.5% of station)
+  assert.ok(Math.abs((100 - idleP.cleanliness) - (100 - statP.cleanliness) * 0.125) < 0.01);
 
   // 生病买药治好永不病死不跑
   sDecay.pets[0].sick = true;
@@ -1284,8 +1284,6 @@ test('9.1 P0-1 shop renders all 15 fry, live_bug feed, all 4 BASIC_PET_EGGS & 11
   uiState.tab = 'shop';
   for (const eg of Object.values(DATA.BASIC_PET_EGGS)) {
     assert.match(animalShopHtml, new RegExp(`data-id="egg_${eg.coatId}"`));
-    uiState.shopSelectedId = `egg_${eg.coatId}`;
-    assert.match(renderMarkup(s, uiState, t0), new RegExp(`data-coat-id="${eg.coatId}"`));
     const buyEggRes = dispatchCatnestCommand(s, { type: 'buy_pet_egg', coatId: eg.coatId }, t0);
     assert.equal(buyEggRes.ok, true);
     s = buyEggRes.state;
@@ -2467,13 +2465,13 @@ test('13.2 Wave3 P1-1 ~ P1-10: discrete event equivalence, rules, waiting_deps, 
   assert.equal(getTotalInventory(sFertOff, 'basic_compost'), getTotalInventory(sFertStep, 'basic_compost'));
   assert.equal(getTotalInventory(sFertOff, 'basic_compost'), 4);
 
-  // P1-2b: 7h 剩粮 + 10 体力咪芽推进 4h 在 15s 与一次性推进下均剩 7 份牧草
+  // P1-2b: 7h 剩粮 + 25 体力咪芽推进 4h 在 15s 与一次性推进下均剩 7 份牧草
   let sFeedBase = makeRichState(t0, 15);
   sFeedBase = dispatchCatnestCommand(sFeedBase, { type: 'buy_animal', speciesId: 'cow' }, t0).state;
   sFeedBase.animals[0].fedUntilMs = t0 + 7 * HOUR_MS;
   sFeedBase.animals[0].bornAt = t0 - 5 * DAY_MS;
   sFeedBase.animals[0].stage = 'young';
-  sFeedBase.pets.push(makePet('r1', { stamina: 10, certs: { farming: 0, husbandry: 1, cooking: 0, exploration: 0 } }));
+  sFeedBase.pets.push(makePet('r1', { stamina: 25, certs: { farming: 0, husbandry: 1, cooking: 0, exploration: 0 } }));
   sFeedBase = dispatchCatnestCommand(sFeedBase, { type: 'assign_pet_station', petUid: 'r1', area: 'ranch' }, t0).state;
   sFeedBase.inventory = {};
   addInv(sFeedBase, 'forage', 8);
@@ -3176,9 +3174,9 @@ test('15.6 deterministic offline replay matches the complete pre-refactor trace 
     assert.deepEqual(first, second);
     assert.equal(first[1].message, '已按上次安排恢复 2 只咪芽岗位');
     assert.equal(first[3].ok, false);
-    // SHA-256 of all ten command responses (updated for v0.12.0.10 furniture-gated batch replay).
+    // SHA-256 of all ten command responses (updated for v0.12.0.18 active pet stat drain rates).
     assert.equal(createHash('sha256').update(JSON.stringify(first)).digest('hex'),
-      '57c1457288e448b15a3e759771395da2d33590f27b23183b66455c6ddeee0172');
+      '2a15aadf72a053f5db35ce04f6d1b5fa89bcc372ef8e35dfcdc310570279d4c7');
   } finally {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
@@ -3689,4 +3687,130 @@ test('16.4 v0.12.0.15 shop sorts by level->price and brief modal only alerts wit
 
   const moreHtml = renderMarkup(sLv2, { ...createDefaultUiState(), modal: 'more' }, t0);
   assert.doesNotMatch(moreHtml, /安全待办处理/);
+});
+
+test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicated pet aisle, paid/free fallback care & faster active pet drain', () => {
+  const t0 = makeBaseTime();
+
+  // 1) Dedicated shop "pet" category with 15 care items + pet_medicine; tool category excludes them
+  const sShop = makeRichState(t0, 6);
+  assert.equal(Object.keys(DATA.PET_CARE_ITEMS).length, 15);
+  const petShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'pet' }, t0);
+  assert.match(petShopHtml, /data-cat="pet"[^>]*>小宠</);
+  for (const id of ['dried_fish', 'goat_milk', 'salmon_mousse', 'cream_tuna_bowl', 'paw_wipes', 'oat_shampoo', 'rose_spa_set', 'catnip_mouse', 'music_carousel', 'pet_medicine']) {
+    assert.match(petShopHtml, new RegExp(`data-node-key="shop:${id}"`), `pet shop must include ${id}`);
+  }
+  const toolShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'tool' }, t0);
+  assert.doesNotMatch(toolShopHtml, /data-node-key="shop:(dried_fish|pet_medicine)"/, 'tool tab must not mix pet care items');
+
+  // 2) Pet care charges gold when affordable and falls back to free only when broke
+  let sCare = makeRichState(t0, 4);
+  sCare.gold = 20;
+  sCare.pets.push(makePet('mimi', { stamina: 50, cleanliness: 40, happiness: 50 }));
+  const feedPaid = dispatchCatnestCommand(sCare, { type: 'care_pet', petUid: 'mimi', action: 'feed' }, t0);
+  assert.equal(feedPaid.ok, true);
+  assert.equal(feedPaid.state.gold, 12, 'feed charges 8 gold when affordable');
+  assert.match(feedPaid.message, /花费 8 金/);
+
+  const cleanPaid = dispatchCatnestCommand(feedPaid.state, { type: 'care_pet', petUid: 'mimi', action: 'clean' }, t0);
+  assert.equal(cleanPaid.ok, true);
+  assert.equal(cleanPaid.state.gold, 6, 'clean charges 6 gold when affordable');
+  assert.match(cleanPaid.message, /花费 6 金/);
+
+  // Broke (< 8 gold for feed, < 6 gold for clean) -> falls back to free
+  let sBroke = cleanPaid.state;
+  sBroke.gold = 4;
+  sBroke.pets[0].stamina = 40;
+  sBroke.pets[0].cleanliness = 50;
+  const feedFree = dispatchCatnestCommand(sBroke, { type: 'care_pet', petUid: 'mimi', action: 'feed' }, t0);
+  assert.equal(feedFree.ok, true);
+  assert.equal(feedFree.state.gold, 4);
+  assert.match(feedFree.message, /免费喂食/);
+  const cleanFree = dispatchCatnestCommand(feedFree.state, { type: 'care_pet', petUid: 'mimi', action: 'clean' }, t0);
+  assert.equal(cleanFree.ok, true);
+  assert.equal(cleanFree.state.gold, 4);
+  assert.match(cleanFree.message, /免费给.*洗浴/);
+
+  // 3) Pet stat drain: idle decays slowly while academy / job / expedition / station all drain stamina + clean + happy much faster
+  let sDrain = makeRichState(t0, 10);
+  sDrain.petEggs = [];
+  sDrain.pets.push(
+    makePet('p_idle', { status: 'idle', stamina: 100, cleanliness: 100, happiness: 100 }),
+    makePet('p_station', { status: 'station', stationRole: { area: 'farm' }, stamina: 100, cleanliness: 100, happiness: 100 }),
+    makePet('p_acad', { status: 'academy', task: { type: 'academy', branch: 'farming', tier: 1, finishAt: t0 + 10 * HOUR_MS }, stamina: 100, cleanliness: 100, happiness: 100 }),
+    makePet('p_job', { status: 'job', task: { type: 'job', jobId: 'bakery_helper', hours: 10, finishAt: t0 + 10 * HOUR_MS }, stamina: 100, cleanliness: 100, happiness: 100 }),
+    makePet('p_exp', { status: 'expedition', task: { type: 'expedition', mapId: 'meadow', finishAt: t0 + 10 * HOUR_MS }, stamina: 100, cleanliness: 100, happiness: 100 }),
+  );
+  const after4h = advanceCatnestTime(sDrain, t0 + 4 * HOUR_MS);
+  const byId = Object.fromEntries(after4h.pets.map((p) => [p.uid, p]));
+  assert.equal(byId.p_idle.stamina, 100, 'idle pet never loses stamina');
+  assert.ok(byId.p_idle.cleanliness > 95 && byId.p_idle.happiness > 95, 'idle pet drains very slowly');
+  for (const uid of ['p_station', 'p_acad', 'p_job', 'p_exp']) {
+    assert.ok(byId[uid].stamina <= 80, `${uid} must drain noticeable stamina during 4h activity`);
+    assert.ok(byId[uid].cleanliness < byId.p_idle.cleanliness - 8, `${uid} must get dirty much faster than idle`);
+    assert.ok(byId[uid].happiness < byId.p_idle.happiness - 6, `${uid} must lose mood faster than idle`);
+  }
+
+  // 4) Interactive DOM flow: auto-read brief on open, chore reward feedback, cross-category shop cart checkout
+  const env = createLiteDom();
+  const scheduler = createScheduler();
+  const toasts = [];
+  try {
+    let saved = makeRichState(t0, 6);
+    saved.gold = 100;
+    saved.chores.nextRefreshAt = 0;
+    saved.pendingBrief = {
+      fromMs: t0 - 2 * HOUR_MS, toMs: t0,
+      durationMs: 2 * HOUR_MS, goldBefore: 70, goldAfter: 100, goldDelta: 30,
+      restaurantSold: 2, restaurantRevenue: 30,
+      jobWages: 0, autoBuySpent: 0, hazards: [], completedItems: ['收获小麦'],
+    };
+    assert.equal(isValidCatnestState(saved), true, 'test save fixture must be schema-valid');
+    const inst = catnestGame.mount({
+      container: env.container,
+      scheduler,
+      now: () => t0,
+      toast: (msg, level) => toasts.push({ msg, level }),
+      storage: {
+        getGameData: () => saved,
+        setGameData: (_id, d) => { saved = JSON.parse(JSON.stringify(d)); },
+      },
+    });
+
+    // Brief auto-opens on mount, automatically marks pendingBrief read, still shows snapshot & hides "标为已读"
+    assert.equal(inst.__test.getState().pendingBrief, null, 'opening brief auto-marks it as read');
+    const briefHtml = inst.__test.getHtml();
+    assert.match(briefHtml, /收获小麦/);
+    assert.doesNotMatch(briefHtml, /data-act="dismiss-brief"/, 'no manual dismiss button once auto-marked read');
+    inst.__test.click('close-modal');
+
+    // Chore execution shows reward banner in modal AND emits reward toast
+    inst.__test.click('open-modal', { modal: 'chores' });
+    inst.__test.click('do-chore', { id: 'weed_garden' });
+    assert.match(inst.__test.getHtml(), /data-role="chore-reward"[\s\S]*已收获[\s\S]*嫩牧草.*14 金.*\+3 经验/);
+    assert.ok(toasts.some((t) => /除草整理.*嫩牧草.*\+3 经验/.test(t.msg)));
+    inst.__test.click('close-modal');
+
+    // Shop cart: add across seed & pet tabs, inspect checkout breakdown (cost/owned/remaining), checkout atomically
+    const goldBeforeCart = inst.__test.getState().gold;
+    inst.__test.click('switch-tab', { tab: 'shop' });
+    inst.__test.click('cart-add', { id: 'seed_wheat', delta: '2' }); // 2 * 2 = 4金
+    inst.__test.click('set-shop-cat', { cat: 'pet' });
+    inst.__test.click('cart-add', { id: 'goat_milk', delta: '1' }); // 18金
+    assert.match(inst.__test.getHtml(), /data-node-key="shop-cart-bar"[\s\S]*合计 22 金/);
+    inst.__test.click('open-modal', { modal: 'cart' });
+    const cartHtml = inst.__test.getHtml();
+    assert.match(cartHtml, /一共需要[\s\S]*22 金/);
+    assert.match(cartHtml, new RegExp(`当前拥有[\\s\\S]*${goldBeforeCart} 金`));
+    assert.match(cartHtml, new RegExp(`买完还剩[\\s\\S]*${goldBeforeCart - 22} 金`));
+    inst.__test.click('cart-checkout');
+    assert.equal(inst.__test.getState().gold, goldBeforeCart - 22);
+    assert.ok(getTotalInventory(inst.__test.getState(), 'seed_wheat') >= 2);
+    assert.ok(getTotalInventory(inst.__test.getState(), 'goat_milk') >= 1);
+    assert.ok(toasts.some((t) => /结账成功.*共花 22 金/.test(t.msg)));
+    inst.unmount();
+  } finally {
+    scheduler.cancelAll();
+    env.restore();
+  }
 });

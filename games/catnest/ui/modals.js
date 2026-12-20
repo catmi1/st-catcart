@@ -5,13 +5,15 @@ const {
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { formatClockTime, getAvailableInventory, isEmergencySeedEligible } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const { escapeHtml, fmtNum, fmtDuration, isCommissionDeliverable, countActionableTodos } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
+const { resolveCartSummary } = await import(new URL(`./warehouse-shop.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
  * Modals: 杂活 | 简报 | 三类委托 | 图鉴 | 更多 | 只读横幅
  * ========================================================================== */
-export function renderChoresModal(state, nowMs) {
+export function renderChoresModal(state, nowMs, uiState = null) {
   const choreReady = nowMs >= (state.chores?.nextRefreshAt || 0);
   const emergencyOk = isEmergencySeedEligible(state);
+  const rewardText = uiState?.choreRewardText || '';
 
   return `
     <div data-node-key="chores" class="cn-modal-backdrop" data-act="close-modal-backdrop">
@@ -21,6 +23,13 @@ export function renderChoresModal(state, nowMs) {
           <button type="button" class="cn-modal-close" data-act="close-modal">关闭</button>
         </div>
         <div class="cn-modal-body">
+          ${rewardText ? `
+            <div class="cn-card-muted" role="status" data-role="chore-reward">
+              <div class="cn-row-head">
+                <span class="cn-row-title"><span class="cn-tag cn-tag-ok">已收获</span> ${escapeHtml(rewardText)}</span>
+              </div>
+            </div>
+          ` : ''}
           <div class="cn-kv">
             <span class="cn-kv-k">状态（三选一，另加 3 经验）</span>
             <span class="cn-kv-v cn-num">${choreReady ? '当前可做' : `冷却至 ${escapeHtml(formatClockTime(state.chores.nextRefreshAt, nowMs))}`}</span>
@@ -136,7 +145,10 @@ function buildTodoLocationHints(state) {
 }
 
 export function renderBriefModal(state, uiState, alerts) {
-  const b = state.pendingBrief && typeof state.pendingBrief === 'object' ? state.pendingBrief : null;
+  const stillUnread = Boolean(state.pendingBrief && typeof state.pendingBrief === 'object');
+  const b = stillUnread
+    ? state.pendingBrief
+    : (uiState?.briefSnapshot && typeof uiState.briefSnapshot === 'object' ? uiState.briefSnapshot : null);
   const bHazards = Array.isArray(b?.hazards) ? b.hazards : [];
   const alertMessages = new Set(alerts.map((a) => a.message));
   const extraHazards = bHazards.filter((h) => !alertMessages.has(h));
@@ -152,7 +164,7 @@ export function renderBriefModal(state, uiState, alerts) {
       <div class="cn-modal" role="dialog" aria-label="庄园结算简报">
         <div class="cn-modal-head">
           <span class="cn-modal-title">庄园简报与风险提醒</span>
-          <button type="button" class="cn-modal-close" data-act="close-modal">稍后</button>
+          <button type="button" class="cn-modal-close" data-act="close-modal">关闭</button>
         </div>
         <div class="cn-modal-body">
           ${b ? `
@@ -218,9 +230,9 @@ export function renderBriefModal(state, uiState, alerts) {
         </div>
         <div class="cn-modal-foot">
           ${hasExpandable ? `<button type="button" class="cn-btn cn-btn-sm" data-act="toggle-brief-full">${showAll ? '收起记录' : '展开完整记录'}</button>` : ''}
-          <button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="view-brief-hazards"${alerts.length === 0 ? ' disabled' : ''}>定位紧急项</button>
-          <button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">稍后</button>
-          ${b ? '<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="dismiss-brief">标为已读</button>' : ''}
+          ${alerts.length > 0 ? '<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="view-brief-hazards">定位紧急项</button>' : ''}
+          ${stillUnread ? '<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="dismiss-brief">标为已读</button>' : ''}
+          <button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">关闭</button>
         </div>
       </div>
     </div>
@@ -464,6 +476,67 @@ export function renderMoreModal(state, uiState) {
         </div>
         <div class="cn-modal-foot is-single">
           <button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">关闭</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderCartModal(state, uiState) {
+  const cart = resolveCartSummary(state, uiState);
+
+  return `
+    <div data-node-key="cart" class="cn-modal-backdrop" data-act="close-modal-backdrop">
+      <div class="cn-modal" role="dialog" aria-label="购物车结账">
+        <div class="cn-modal-head">
+          <span class="cn-modal-title">购物车结账</span>
+          <button type="button" class="cn-modal-close" data-act="close-modal">关闭</button>
+        </div>
+        <div class="cn-modal-body">
+          ${cart.items.length === 0 ? '<div class="cn-empty">购物车是空的，去商店点 ＋ 挑选商品吧。</div>' : `
+            <div class="cn-list">
+              ${cart.items.map((it) => {
+                const animalFull = it.kind === 'animal' && cart.animalQty >= cart.ranchFree;
+                return `
+                  <div data-node-key="cart:${escapeHtml(it.id)}" class="cn-row cn-cart-item-row">
+                    <div class="cn-cart-item-info">
+                      <div class="cn-row-head">
+                        <span class="cn-row-title">${escapeHtml(it.name)}</span>
+                        <span class="cn-row-right cn-num">${fmtNum(it.subtotal)} 金</span>
+                      </div>
+                      <div class="cn-row-meta cn-num">单价 ${fmtNum(it.price)} 金 × ${it.qty}</div>
+                    </div>
+                    <div class="cn-cart-item-acts">
+                      ${it.isSingle ? '' : `
+                        <button type="button" class="cn-cart-step-btn" data-act="cart-add" data-id="${escapeHtml(it.id)}" data-delta="-1" aria-label="减少 1 个">－</button>
+                        <button type="button" class="cn-cart-step-btn" data-act="cart-add" data-id="${escapeHtml(it.id)}" data-delta="1"${animalFull ? ' disabled' : ''} aria-label="增加 1 个">＋</button>
+                        ${it.kind === 'item' ? `<button type="button" class="cn-cart-step-btn is-wide" data-act="cart-add" data-id="${escapeHtml(it.id)}" data-delta="5" aria-label="增加 5 个">+5</button>` : ''}
+                      `}
+                      <button type="button" class="cn-cart-del-btn" data-act="cart-remove" data-id="${escapeHtml(it.id)}" aria-label="移除该商品">删</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <div class="cn-card-muted cn-cart-summary" data-role="cart-summary">
+              <div class="cn-kv-list">
+                <div class="cn-kv"><span class="cn-kv-k">购买清单</span><span class="cn-kv-v cn-num">${cart.kindCount} 种 · 共 ${cart.totalQty} 件</span></div>
+                <div class="cn-kv"><span class="cn-kv-k">一共需要</span><span class="cn-kv-v cn-num">${fmtNum(cart.totalCost)} 金</span></div>
+                <div class="cn-kv"><span class="cn-kv-k">当前拥有</span><span class="cn-kv-v cn-num">${fmtNum(cart.gold)} 金</span></div>
+                <div class="cn-kv">
+                  <span class="cn-kv-k">买完还剩</span>
+                  <span class="cn-kv-v ${cart.canAfford ? 'is-ok' : 'is-danger'} cn-num">${cart.canAfford ? `${fmtNum(cart.remainingGold)} 金` : `还差 ${fmtNum(cart.shortBy)} 金`}</span>
+                </div>
+                ${cart.ranchOver > 0 ? `<div class="cn-kv"><span class="cn-kv-k">牧场栏位</span><span class="cn-kv-v is-danger cn-num">超出 ${cart.ranchOver} 只（当前空余 ${cart.ranchFree} 位）</span></div>` : ''}
+              </div>
+            </div>
+          `}
+        </div>
+        <div class="cn-modal-foot">
+          ${cart.items.length > 0 ? '<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="cart-clear">清空</button>' : ''}
+          <button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">继续逛</button>
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="cart-checkout"${cart.canCheckout ? '' : ' disabled'}>${cart.items.length > 0 ? `确认结账 (${fmtNum(cart.totalCost)}金)` : '确认结账'}</button>
         </div>
       </div>
     </div>

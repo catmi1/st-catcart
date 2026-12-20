@@ -1,5 +1,6 @@
 const query = new URL(import.meta.url).search;
 const { clampReserveInput } = await import(new URL(`../engine/validate.js${query}`, import.meta.url).href);
+const { findShopEntryById, resolveCartSummary } = await import(new URL(`../ui/warehouse-shop.js${query}`, import.meta.url).href);
 
 function runExpansionById(tx, expandId) {
   const { runCommand } = tx;
@@ -110,5 +111,115 @@ export const warehouseActions = {
     const { ui } = tx;
     ui.tab = 'pets';
     ui.petSubtab = 'furniture';
+  },
+  'cart-add'(tx, ds) {
+    const { ui, toast } = tx;
+    const id = ds.id;
+    const delta = Math.trunc(Number(ds.delta) || 1);
+    if (!id || !delta) return;
+    if (!ui.shopCart || typeof ui.shopCart !== 'object') ui.shopCart = {};
+    const entry = findShopEntryById(tx.gameState, id);
+    if (!entry || entry.kind === 'furniture_info') return;
+
+    const isSingle = entry.kind === 'pet_egg' || entry.kind === 'expand' || entry.kind === 'furniture_direct';
+    const curQty = Math.max(0, Math.floor(Number(ui.shopCart[id]) || 0));
+    if (delta > 0 && entry.kind === 'animal') {
+      const cart = resolveCartSummary(tx.gameState, ui);
+      if (cart.animalQty >= cart.ranchFree) {
+        toast(`牧场栏位不足（当前空余 ${cart.ranchFree} 位）`, 'warning');
+        return;
+      }
+      const addable = Math.min(delta, cart.ranchFree - cart.animalQty);
+      ui.shopCart[id] = curQty + addable;
+      return;
+    }
+
+    const nextQty = isSingle ? (delta > 0 ? 1 : 0) : Math.max(0, Math.min(999, curQty + delta));
+    if (nextQty <= 0) delete ui.shopCart[id];
+    else ui.shopCart[id] = nextQty;
+  },
+  'cart-remove'(tx, ds) {
+    const { ui } = tx;
+    if (!ds.id || !ui.shopCart) return;
+    delete ui.shopCart[ds.id];
+  },
+  'cart-clear'(tx) {
+    const { ui } = tx;
+    ui.shopCart = {};
+  },
+  'cart-checkout'(tx) {
+    const { ui, runCommand, toast } = tx;
+    if (tx.readOnlyProtected) {
+      toast('只读保护模式下禁止写入，请先重试读取或确认清空重开', 'warning');
+      return;
+    }
+    const cart = resolveCartSummary(tx.gameState, ui);
+    if (cart.items.length === 0) {
+      toast('购物车是空的', 'warning');
+      return;
+    }
+    if (cart.ranchOver > 0) {
+      toast(`牧场栏位不足，超出 ${cart.ranchOver} 只`, 'warning');
+      return;
+    }
+    if (!cart.canAfford) {
+      toast(`金币不足，还差 ${cart.shortBy} 金`, 'warning');
+      return;
+    }
+
+    const goldBefore = tx.gameState.gold;
+    let boughtKinds = 0;
+    let boughtQty = 0;
+    let failedReason = null;
+
+    for (const item of cart.items) {
+      let okCount = 0;
+      if (item.kind === 'item') {
+        const res = runCommand({ type: 'buy_item', itemId: item.id, qty: item.qty }, { immediate: true, silent: true });
+        if (res?.ok) okCount = item.qty;
+        else failedReason = res?.reason || failedReason;
+      } else if (item.kind === 'animal') {
+        for (let i = 0; i < item.qty; i += 1) {
+          const res = runCommand({ type: 'buy_animal', speciesId: item.id }, { immediate: true, silent: true });
+          if (res?.ok) okCount += 1;
+          else {
+            failedReason = res?.reason || failedReason;
+            break;
+          }
+        }
+      } else if (item.kind === 'pet_egg') {
+        const res = runCommand({ type: 'buy_pet_egg', coatId: item.coatId }, { immediate: true, silent: true });
+        if (res?.ok) okCount = 1;
+        else failedReason = res?.reason || failedReason;
+      } else if (item.kind === 'expand') {
+        const res = runExpansionById(tx, item.expandId || '');
+        if (res?.ok) okCount = 1;
+        else failedReason = res?.reason || failedReason;
+      } else if (item.kind === 'furniture_direct') {
+        const res = runCommand({ type: 'build_furniture', furnitureId: item.id, useMaterials: false }, { immediate: true, silent: true });
+        if (res?.ok) okCount = 1;
+        else failedReason = res?.reason || failedReason;
+      }
+
+      if (okCount > 0) {
+        boughtKinds += 1;
+        boughtQty += okCount;
+        if (okCount >= item.qty) delete ui.shopCart[item.id];
+        else ui.shopCart[item.id] = item.qty - okCount;
+      }
+    }
+
+    const spent = Math.max(0, goldBefore - tx.gameState.gold);
+    if (boughtQty > 0) {
+      if (Object.keys(ui.shopCart || {}).length === 0) ui.modal = null;
+      toast(
+        failedReason
+          ? `已购入 ${boughtKinds} 种共 ${boughtQty} 件（花 ${spent} 金，余 ${tx.gameState.gold} 金）；部分未购：${failedReason}`
+          : `结账成功：购入 ${boughtKinds} 种共 ${boughtQty} 件，共花 ${spent} 金，余 ${tx.gameState.gold} 金`,
+        failedReason ? 'warning' : 'info',
+      );
+    } else {
+      toast(failedReason || '结账失败，请检查余额与栏位', 'warning');
+    }
   },
 };

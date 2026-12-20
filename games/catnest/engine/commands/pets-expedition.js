@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   getPetSlotLimits, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
-  BASIC_PET_EGGS, PET_STAGES, getPetStageForCareHours, PET_CARE_ITEMS, PET_TALENTS,
+  BASIC_PET_EGGS, PET_STAGES, getPetStageForCareHours, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, PET_TALENTS,
   ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
@@ -86,8 +86,16 @@ export const petsCommands = {
     }
     if (command.action === 'clean') {
       const wasFull = (pet.cleanliness ?? 100) >= 100;
+      if (wasFull) return succeed(`${pet.name} 已经很干净了（清洁 100）`);
+      const cost = PET_BASIC_CARE_COSTS.clean || 6;
+      const paid = state.gold >= cost ? cost : 0;
+      if (paid > 0) state.gold -= paid;
       pet.cleanliness = 100;
-      return succeed(wasFull ? `${pet.name} 已经很干净了（清洁 100）` : `已给 ${pet.name} 洗净（清洁 100）`);
+      return succeed(
+        paid > 0
+          ? `已给 ${pet.name} 洗浴（花费 ${paid} 金 · 清洁 100）`
+          : `金币不足，已免费给 ${pet.name} 洗浴（清洁 100）`,
+      );
     }
     if (command.action === 'play') {
       const wasFull = (pet.happiness ?? 100) >= 100;
@@ -96,12 +104,16 @@ export const petsCommands = {
     }
     if (command.action === 'feed' || command.action === 'rest') {
       const wasFull = (pet.stamina ?? 0) >= pet.maxStamina && (pet.happiness ?? 100) >= 100;
+      if (wasFull) return succeed(`${pet.name} 精力充沛，现在不用喂食（体力 ${Math.round(pet.stamina)}/${pet.maxStamina}）`);
+      const cost = PET_BASIC_CARE_COSTS.feed || 8;
+      const paid = state.gold >= cost ? cost : 0;
+      if (paid > 0) state.gold -= paid;
       pet.stamina = Math.min(pet.maxStamina, pet.stamina + 25);
       pet.happiness = Math.min(100, pet.happiness + 10);
       return succeed(
-        wasFull
-          ? `${pet.name} 精力充沛，现在不用喂食（体力 ${Math.round(pet.stamina)}/${pet.maxStamina}）`
-          : `已喂食 ${pet.name}（体力 ${Math.round(pet.stamina)}/${pet.maxStamina}）`,
+        paid > 0
+          ? `已喂食 ${pet.name}（花费 ${paid} 金 · 体力 ${Math.round(pet.stamina)}/${pet.maxStamina}）`
+          : `金币不足，已免费喂食 ${pet.name}（体力 ${Math.round(pet.stamina)}/${pet.maxStamina}）`,
       );
     }
     return succeed(`已照料 ${pet.name}`);
@@ -109,15 +121,45 @@ export const petsCommands = {
 
   care_all_pets({ state, command, t, fail, succeed }) {
     if (!state.furniture?.paw_basin?.built) return fail('需先建造家具「浅水洗爪盆」解锁小宠一键喂洗');
+    const cleanCost = PET_BASIC_CARE_COSTS.clean || 6;
+    const feedCost = PET_BASIC_CARE_COSTS.feed || 8;
+    let totalSpent = 0;
+    let freeFallbackCount = 0;
+    let caredCount = 0;
     for (const pet of state.pets) {
       if (pet.status === 'resting') continue;
-      pet.cleanliness = 100;
-      pet.happiness = Math.min(100, pet.happiness + 20);
-      if (pet.status === 'idle' || pet.status === 'recovering') {
-        pet.stamina = Math.min(pet.maxStamina, pet.stamina + 15);
+      let touched = false;
+      if ((pet.cleanliness ?? 100) < 100) {
+        if (state.gold >= cleanCost) {
+          state.gold -= cleanCost;
+          totalSpent += cleanCost;
+        } else {
+          freeFallbackCount += 1;
+        }
+        pet.cleanliness = 100;
+        touched = true;
       }
+      if ((pet.happiness ?? 100) < 100) {
+        pet.happiness = Math.min(100, pet.happiness + 20);
+        touched = true;
+      }
+      if ((pet.status === 'idle' || pet.status === 'recovering') && (pet.stamina ?? 0) < pet.maxStamina) {
+        if (state.gold >= feedCost) {
+          state.gold -= feedCost;
+          totalSpent += feedCost;
+        } else {
+          freeFallbackCount += 1;
+        }
+        pet.stamina = Math.min(pet.maxStamina, pet.stamina + 15);
+        touched = true;
+      }
+      if (touched) caredCount += 1;
     }
-    return succeed('已完成全员基础照料');
+    if (caredCount === 0) return succeed('所有活跃咪芽状态都很充沛，暂无需喂洗');
+    const costNote = totalSpent > 0
+      ? (freeFallbackCount > 0 ? `（花费 ${totalSpent} 金，余项金币不足已免费兜底）` : `（共花费 ${totalSpent} 金）`)
+      : '（金币不足，已免费兜底照料）';
+    return succeed(`已为 ${caredCount} 只活跃咪芽完成基础照料${costNote}`);
   },
 
   toggle_pet_resting({ state, command, t, fail, succeed }) {

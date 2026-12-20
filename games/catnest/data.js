@@ -373,13 +373,33 @@ export const EXPEDITION_SUPPLIES = Object.freeze({
 });
 
 /** 小宠喂食 / 清洁 / 玩耍照料道具（商店购买，额外加速成长） */
+/** 小宠基础日常照料收费标准（金币充足时扣费，不足时自动免费兜底） */
+export const PET_BASIC_CARE_COSTS = Object.freeze({
+  feed: 8,
+  clean: 6,
+  play: 0,
+});
+
+/** 小宠专属好物（吃 / 洗 / 玩三系共 15 种，商店→小宠栏购买） */
 export const PET_CARE_ITEMS = Object.freeze({
+  // 美食系（5种）
   dried_fish: Object.freeze({ id: 'dried_fish', name: '小鱼干', careAction: 'feed', unlockLevel: 1, buyPrice: 12, sellPrice: 5, stamina: 50, clean: 0, mood: 15, growthHours: 1, desc: '喂食：体力 +50 · 心情 +15 · 成长 +1h' }),
+  goat_milk: Object.freeze({ id: 'goat_milk', name: '温热羊奶', careAction: 'feed', unlockLevel: 1, buyPrice: 18, sellPrice: 7, stamina: 70, clean: 0, mood: 20, growthHours: 1.5, desc: '喂食：体力 +70 · 心情 +20 · 成长 +1.5h' }),
   catnip_treat: Object.freeze({ id: 'catnip_treat', name: '猫薄荷冻干', careAction: 'feed', unlockLevel: 1, buyPrice: 26, sellPrice: 11, stamina: 100, clean: 0, mood: 25, growthHours: 2, desc: '喂食：体力回满 · 心情 +25 · 成长 +2h' }),
-  herb_bath_salt: Object.freeze({ id: 'herb_bath_salt', name: '香草浴盐', careAction: 'clean', unlockLevel: 1, buyPrice: 14, sellPrice: 6, stamina: 0, clean: 100, mood: 15, growthHours: 1, desc: '洗净：洁净回满 · 心情 +15 · 成长 +1h' }),
-  soft_brush: Object.freeze({ id: 'soft_brush', name: '软毛梳刷', careAction: 'clean', unlockLevel: 1, buyPrice: 24, sellPrice: 10, stamina: 0, clean: 100, mood: 25, growthHours: 2, desc: '洗净：洁净回满 · 心情 +25 · 成长 +2h' }),
+  salmon_mousse: Object.freeze({ id: 'salmon_mousse', name: '三文鱼慕斯罐头', careAction: 'feed', unlockLevel: 2, buyPrice: 36, sellPrice: 15, stamina: 100, clean: 0, mood: 45, growthHours: 3, desc: '喂食：体力回满 · 心情 +45 · 成长 +3h' }),
+  cream_tuna_bowl: Object.freeze({ id: 'cream_tuna_bowl', name: '奶油金枪鱼豪华餐', careAction: 'feed', unlockLevel: 4, buyPrice: 58, sellPrice: 24, stamina: 100, clean: 15, mood: 70, growthHours: 4, desc: '喂食：体力回满 · 心情 +70 · 洁净 +15 · 成长 +4h' }),
+  // 洗浴系（5种）
+  paw_wipes: Object.freeze({ id: 'paw_wipes', name: '洋甘菊湿巾', careAction: 'clean', unlockLevel: 1, buyPrice: 10, sellPrice: 4, stamina: 0, clean: 65, mood: 10, growthHours: 0.5, desc: '洗浴：洁净 +65 · 心情 +10 · 成长 +0.5h' }),
+  herb_bath_salt: Object.freeze({ id: 'herb_bath_salt', name: '香草浴盐', careAction: 'clean', unlockLevel: 1, buyPrice: 14, sellPrice: 6, stamina: 0, clean: 100, mood: 15, growthHours: 1, desc: '洗浴：洁净回满 · 心情 +15 · 成长 +1h' }),
+  soft_brush: Object.freeze({ id: 'soft_brush', name: '软毛梳刷', careAction: 'clean', unlockLevel: 1, buyPrice: 24, sellPrice: 10, stamina: 0, clean: 100, mood: 25, growthHours: 2, desc: '洗浴：洁净回满 · 心情 +25 · 成长 +2h' }),
+  oat_shampoo: Object.freeze({ id: 'oat_shampoo', name: '燕麦泡泡沐浴露', careAction: 'clean', unlockLevel: 2, buyPrice: 34, sellPrice: 14, stamina: 15, clean: 100, mood: 40, growthHours: 3, desc: '洗浴：洁净回满 · 心情 +40 · 体力 +15 · 成长 +3h' }),
+  rose_spa_set: Object.freeze({ id: 'rose_spa_set', name: '玫瑰温泉SPA套组', careAction: 'clean', unlockLevel: 4, buyPrice: 54, sellPrice: 22, stamina: 30, clean: 100, mood: 65, growthHours: 4, desc: '洗浴：洁净回满 · 心情 +65 · 体力 +30 · 成长 +4h' }),
+  // 玩具系（5种）
   yarn_wand: Object.freeze({ id: 'yarn_wand', name: '毛线逗猫棒', careAction: 'play', unlockLevel: 1, buyPrice: 14, sellPrice: 6, stamina: 15, clean: 0, mood: 100, growthHours: 1, desc: '逗乐：心情回满 · 体力 +15 · 成长 +1h' }),
+  catnip_mouse: Object.freeze({ id: 'catnip_mouse', name: '薄荷绒布鼠', careAction: 'play', unlockLevel: 1, buyPrice: 20, sellPrice: 8, stamina: 22, clean: 0, mood: 100, growthHours: 1.5, desc: '逗乐：心情回满 · 体力 +22 · 成长 +1.5h' }),
   bell_ball: Object.freeze({ id: 'bell_ball', name: '铃铛绒球', careAction: 'play', unlockLevel: 1, buyPrice: 26, sellPrice: 11, stamina: 30, clean: 0, mood: 100, growthHours: 2, desc: '逗乐：心情回满 · 体力 +30 · 成长 +2h' }),
+  feather_teaser: Object.freeze({ id: 'feather_teaser', name: '彩羽弹力杆', careAction: 'play', unlockLevel: 2, buyPrice: 38, sellPrice: 16, stamina: 45, clean: 0, mood: 100, growthHours: 3, desc: '逗乐：心情回满 · 体力 +45 · 成长 +3h' }),
+  music_carousel: Object.freeze({ id: 'music_carousel', name: '八音盒转转乐', careAction: 'play', unlockLevel: 4, buyPrice: 56, sellPrice: 23, stamina: 65, clean: 15, mood: 100, growthHours: 4, desc: '逗乐：心情回满 · 体力 +65 · 洁净 +15 · 成长 +4h' }),
 });
 
 /** 72h 可选布品养护 */
@@ -992,7 +1012,7 @@ function buildItemsCatalog() {
       unlockLevel: pc.unlockLevel,
       rare: false,
       desc: pc.desc,
-      sourceHint: '商店→工具购买',
+      sourceHint: '商店→小宠购买',
     });
   }
   for (const care of Object.values(CLOTH_CARE_ITEMS)) {

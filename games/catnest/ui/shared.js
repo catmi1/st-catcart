@@ -49,6 +49,8 @@ export function createDefaultUiState() {
     restartArmed: false,
     readOnlyAlert: null,
     readOnlyResetArmed: false,
+    briefSnapshot: null,
+    choreRewardText: null,
     guideDismissed: false,
     visitedPets: false,
     petGuideSeen: false,
@@ -124,6 +126,7 @@ export function createDefaultUiState() {
     shopSelectedId: null,
     shopQty: 1,
     shopPreviewOpen: false,
+    shopCart: {},
     landscape: false,
   };
 }

@@ -222,21 +222,29 @@ export function renderWarehousePage(state, uiState) {
 }
 
 /* ==========================================================================
- * Page 7: 商店 (V3 零“缺货”标 · 自然排序 · 当级+后两级预告 · 无负余额)
+ * Page 7: 商店 (V4 行内加减购物车 + 底部固定结账条 + 结账明细弹窗)
  * ========================================================================== */
-export function renderShopPage(state, uiState) {
-  const lv = state.level || 1;
-  const cat = uiState.shopCat || 'seed';
-  const cats = [
-    ['seed', '种子'],
-    ['animal', '动物'],
-    ['fry', '鱼苗'],
-    ['feed', '饲料'],
-    ['tool', '工具'],
-    ['expand', '扩建'],
-    ['furniture', '家具'],
-  ];
+const SHOP_CATS = Object.freeze([
+  ['seed', '种子'],
+  ['animal', '动物'],
+  ['fry', '鱼苗'],
+  ['feed', '饲料'],
+  ['pet', '小宠'],
+  ['tool', '工具'],
+  ['expand', '扩建'],
+  ['furniture', '家具'],
+]);
 
+function sortShopEntries(list) {
+  list.sort((a, b) => {
+    const lvDiff = (Number(a.unlockLevel) || 0) - (Number(b.unlockLevel) || 0);
+    if (lvDiff !== 0) return lvDiff;
+    return (Number(a.price) || 0) - (Number(b.price) || 0);
+  });
+}
+
+export function getShopCatalogEntries(state, cat) {
+  const lv = state.level || 1;
   const unlockedEntries = [];
   const previewEntries = [];
   const pushByLevel = (entry) => {
@@ -253,6 +261,7 @@ export function renderShopPage(state, uiState) {
       const unlocked = lv >= c.unlockLevel && discovered;
       pushByLevel({
         id: seedId,
+        cat: 'seed',
         name: `${c.name}种子`,
         price: seedPrice,
         unlockLevel: c.unlockLevel,
@@ -268,6 +277,7 @@ export function renderShopPage(state, uiState) {
       const isPoultryFirst = a.category === 'poultry' && !state.insectBox?.unlocked;
       pushByLevel({
         id: a.id,
+        cat: 'animal',
         name: a.name,
         price: a.buyPrice,
         unlockLevel: a.unlockLevel,
@@ -284,6 +294,7 @@ export function renderShopPage(state, uiState) {
       const owned = collectedCoats.includes(eg.coatId);
       pushByLevel({
         id: `egg_${eg.coatId}`,
+        cat: 'animal',
         coatId: eg.coatId,
         name: eg.name,
         price: eg.buyPrice,
@@ -303,6 +314,7 @@ export function renderShopPage(state, uiState) {
       const unlocked = lv >= a.unlockLevel && discovered;
       pushByLevel({
         id: fryId,
+        cat: 'fry',
         name: `${a.name}苗`,
         price: fryPrice,
         unlockLevel: a.unlockLevel,
@@ -321,6 +333,7 @@ export function renderShopPage(state, uiState) {
       const hrs = getFeedHoursForItem(id);
       pushByLevel({
         id,
+        cat: 'feed',
         name: it.name,
         price: it.buyPrice,
         unlockLevel: it.unlockLevel || 1,
@@ -331,13 +344,32 @@ export function renderShopPage(state, uiState) {
         kind: 'item',
       });
     }
+  } else if (cat === 'pet') {
+    const petIds = [...Object.keys(PET_CARE_ITEMS), 'pet_medicine'];
+    for (const id of petIds) {
+      const it = ITEMS[id];
+      if (!it || !it.buyPrice) continue;
+      pushByLevel({
+        id,
+        cat: 'pet',
+        name: it.name,
+        price: it.buyPrice,
+        unlockLevel: it.unlockLevel || 1,
+        meta: it.desc || `Lv.${it.unlockLevel || 1}`,
+        stock: getTotalInventory(state, id),
+        unlocked: lv >= (it.unlockLevel || 1),
+        lockReason: `需 Lv.${it.unlockLevel || 1}`,
+        kind: 'item',
+      });
+    }
   } else if (cat === 'tool') {
-    const toolIds = [...Object.keys(PET_CARE_ITEMS), ...Object.keys(FERTILIZERS), 'anti_bug_powder', 'water_purifier', 'animal_medicine', 'pet_medicine', 'torch', 'herb_trowel', 'peach_ration'];
+    const toolIds = [...Object.keys(FERTILIZERS), 'anti_bug_powder', 'water_purifier', 'animal_medicine', 'torch', 'herb_trowel', 'peach_ration'];
     for (const id of toolIds) {
       const it = ITEMS[id];
       if (!it || !it.buyPrice) continue;
       pushByLevel({
         id,
+        cat: 'tool',
         name: it.name,
         price: it.buyPrice,
         unlockLevel: it.unlockLevel || 1,
@@ -356,18 +388,18 @@ export function renderShopPage(state, uiState) {
     const nextTrough = FEED_TROUGH_LEVELS[state.feedTroughLevel || 1] || null;
     const nextBox = state.insectBox.unlocked ? (INSECT_BOX_LEVELS[state.insectBox.level] || null) : null;
 
-    if (nextPlot !== null) unlockedEntries.push({ id: 'exp_plot', expandId: 'plot', name: `菜园扩建 (${state.plots.length}→${state.plots.length + 1}块)`, price: nextPlot, meta: '增加 1 块种植地', unlocked: true, kind: 'expand' });
-    if (nextStove !== null) unlockedEntries.push({ id: 'exp_stove', expandId: 'stove', name: `餐厅灶台 (${state.restaurant.stoves.length}→${state.restaurant.stoves.length + 1}口)`, price: nextStove, meta: '并行开锅 +1', unlocked: true, kind: 'expand' });
-    if (nextShowcase) unlockedEntries.push({ id: 'exp_showcase', expandId: 'showcase', name: `橱窗升级 (${nextShowcase.slots}格·${nextShowcase.ratePerHour}份/h)`, price: nextShowcase.cost, meta: `${nextShowcase.name} · 单格上限 64 份`, unlocked: true, kind: 'expand' });
-    if (nextRanch) unlockedEntries.push({ id: 'exp_ranch', expandId: 'ranch', name: `牧场栏位 (${state.ranchCapacity}→${nextRanch.cap}只)`, price: nextRanch.cost, meta: '增加活体养殖上限', unlocked: true, kind: 'expand' });
-    if (nextTrough) unlockedEntries.push({ id: 'exp_trough', expandId: 'trough', name: `自动饲料槽 (${nextTrough.hours}h)`, price: nextTrough.upgradeCost, meta: '延长离线续粮保障', unlocked: true, kind: 'expand' });
-    if (nextBox) unlockedEntries.push({ id: 'exp_box', expandId: 'inbox', name: `诱虫箱 Lv.${state.insectBox.level + 1}`, price: nextBox.upgradeCost, meta: `每6h产${nextBox.per6h} · 上限${nextBox.cap}`, unlocked: true, kind: 'expand' });
+    if (nextPlot !== null) unlockedEntries.push({ id: 'exp_plot', cat: 'expand', expandId: 'plot', name: `菜园扩建 (${state.plots.length}→${state.plots.length + 1}块)`, price: nextPlot, meta: '增加 1 块种植地', unlocked: true, kind: 'expand' });
+    if (nextStove !== null) unlockedEntries.push({ id: 'exp_stove', cat: 'expand', expandId: 'stove', name: `餐厅灶台 (${state.restaurant.stoves.length}→${state.restaurant.stoves.length + 1}口)`, price: nextStove, meta: '并行开锅 +1', unlocked: true, kind: 'expand' });
+    if (nextShowcase) unlockedEntries.push({ id: 'exp_showcase', cat: 'expand', expandId: 'showcase', name: `橱窗升级 (${nextShowcase.slots}格·${nextShowcase.ratePerHour}份/h)`, price: nextShowcase.cost, meta: `${nextShowcase.name} · 单格上限 64 份`, unlocked: true, kind: 'expand' });
+    if (nextRanch) unlockedEntries.push({ id: 'exp_ranch', cat: 'expand', expandId: 'ranch', name: `牧场栏位 (${state.ranchCapacity}→${nextRanch.cap}只)`, price: nextRanch.cost, meta: '增加活体养殖上限', unlocked: true, kind: 'expand' });
+    if (nextTrough) unlockedEntries.push({ id: 'exp_trough', cat: 'expand', expandId: 'trough', name: `自动饲料槽 (${nextTrough.hours}h)`, price: nextTrough.upgradeCost, meta: '延长离线续粮保障', unlocked: true, kind: 'expand' });
+    if (nextBox) unlockedEntries.push({ id: 'exp_box', cat: 'expand', expandId: 'inbox', name: `诱虫箱 Lv.${state.insectBox.level + 1}`, price: nextBox.upgradeCost, meta: `每6h产${nextBox.per6h} · 上限${nextBox.cap}`, unlocked: true, kind: 'expand' });
     for (const lineKey of ['food', 'compound', 'craft']) {
       const curSlots = state.processing[lineKey].maxSlots;
       const cost = EXPANSION_COSTS.processingSlots[lineKey][curSlots];
       if (cost !== undefined) {
         const lbl = lineKey === 'food' ? '食品加工位' : (lineKey === 'compound' ? '复合加工位' : '织造手作位');
-        unlockedEntries.push({ id: `exp_proc_${lineKey}`, expandId: `proc_${lineKey}`, name: `${lbl} (${curSlots}→${curSlots + 1}位)`, price: cost, meta: '并行加工槽 +1', unlocked: true, kind: 'expand' });
+        unlockedEntries.push({ id: `exp_proc_${lineKey}`, cat: 'expand', expandId: `proc_${lineKey}`, name: `${lbl} (${curSlots}→${curSlots + 1}位)`, price: cost, meta: '并行加工槽 +1', unlocked: true, kind: 'expand' });
       }
     }
   } else if (cat === 'furniture') {
@@ -377,6 +409,7 @@ export function renderShopPage(state, uiState) {
       const directPrice = f.tier === 1 ? f.cost + matGold : f.cost;
       pushByLevel({
         id: f.id,
+        cat: 'furniture',
         name: f.name,
         price: directPrice,
         unlockLevel: f.unlockLevel,
@@ -389,77 +422,152 @@ export function renderShopPage(state, uiState) {
     }
   }
 
-  const sortShopEntries = (list) => {
-    list.sort((a, b) => {
-      const lvDiff = (Number(a.unlockLevel) || 0) - (Number(b.unlockLevel) || 0);
-      if (lvDiff !== 0) return lvDiff;
-      return (Number(a.price) || 0) - (Number(b.price) || 0);
-    });
-  };
   sortShopEntries(unlockedEntries);
   sortShopEntries(previewEntries);
+  return { unlockedEntries, previewEntries };
+}
 
-  const selected = unlockedEntries.find((e) => e.id === uiState.shopSelectedId) || unlockedEntries[0] || null;
-  const qty = Math.max(1, Number(uiState.shopQty) || 1);
-
-  let detailHtml = '<div class="cn-empty">当前分类下暂无可购项目。</div>';
-  if (selected) {
-    const isMulti = selected.kind === 'item';
-    const totalCost = selected.price * (isMulti ? qty : 1);
-    const shortBy = Math.max(0, totalCost - state.gold);
-    const canAfford = shortBy === 0;
-
-    detailHtml = `
-      <div class="cn-sheet-head">
-        <span>${escapeHtml(selected.name)}</span>
-        <small class="cn-num">${fmtNum(selected.price)} 金</small>
-      </div>
-      <div class="cn-muted">${escapeHtml(selected.meta)}</div>
-      <div class="cn-kv-list">
-        <div class="cn-kv"><span class="cn-kv-k">当前拥有</span><span class="cn-kv-v cn-num">${selected.stock ?? 0}</span></div>
-        <div class="cn-kv"><span class="cn-kv-k">本次合计</span><span class="cn-kv-v cn-num">${fmtNum(totalCost)} 金</span></div>
-        <div class="cn-kv"><span class="cn-kv-k">当前余额</span><span class="cn-kv-v ${canAfford ? '' : 'is-danger'} cn-num">${canAfford ? `${fmtNum(state.gold)} 金（购后余 ${fmtNum(state.gold - totalCost)} 金）` : `${fmtNum(state.gold)} 金（还差 ${fmtNum(shortBy)} 金）`}</span></div>
-      </div>
-      ${isMulti ? `
-        <div class="cn-chips">
-          ${[1, 5, 10, 20].map((n) => `
-            <button type="button" class="cn-chip${qty === n ? ' is-active' : ''}" data-act="set-shop-qty" data-qty="${n}">×${n}</button>
-          `).join('')}
-        </div>
-        <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="buy-item" data-id="${escapeHtml(selected.id)}" data-qty="${qty}"${!canAfford ? ' disabled' : ''}>购买 ×${qty} (${fmtNum(totalCost)} 金)</button>
-      ` : (selected.kind === 'animal' ? `
-        <div class="cn-kv"><span class="cn-kv-k">牧场栏位</span><span class="cn-kv-v cn-num">${(state.animals || []).length}/${state.ranchCapacity}</span></div>
-        <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="buy-animal" data-id="${escapeHtml(selected.id)}"${(!canAfford || (state.animals || []).length >= state.ranchCapacity) ? ' disabled' : ''}>购入 1 只 (${fmtNum(selected.price)} 金)</button>
-      ` : (selected.kind === 'pet_egg' ? `
-        <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="buy-pet-egg" data-coat-id="${escapeHtml(selected.coatId)}"${!canAfford ? ' disabled' : ''}>领养花色蛋 (${fmtNum(selected.price)} 金)</button>
-      ` : (selected.kind === 'expand' ? `
-        <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="run-expand" data-expand-id="${escapeHtml(selected.expandId)}"${!canAfford ? ' disabled' : ''}>确认扩建 (${fmtNum(selected.price)} 金)</button>
-      ` : (selected.kind === 'furniture_direct' ? `
-        <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="buy-furniture-gold" data-id="${escapeHtml(selected.id)}"${!canAfford ? ' disabled' : ''}>金币直购 (${fmtNum(selected.price)} 金)</button>
-      ` : `
-        <button type="button" class="cn-btn cn-btn-lg" data-act="jump-pet-furniture">前往【小宠→家具】用材料建造</button>
-      `))))}
-    `;
+export function findShopEntryById(state, entryId) {
+  for (const [cat] of SHOP_CATS) {
+    const { unlockedEntries } = getShopCatalogEntries(state, cat);
+    const found = unlockedEntries.find((e) => e.id === entryId);
+    if (found) return found;
   }
+  return null;
+}
+
+export function resolveCartSummary(state, uiState) {
+  const rawCart = uiState?.shopCart && typeof uiState.shopCart === 'object' ? uiState.shopCart : {};
+  const entryMap = new Map();
+  for (const [cat] of SHOP_CATS) {
+    const { unlockedEntries } = getShopCatalogEntries(state, cat);
+    for (const entry of unlockedEntries) {
+      if (entry.kind !== 'furniture_info') entryMap.set(entry.id, entry);
+    }
+  }
+
+  const items = [];
+  let totalQty = 0;
+  let totalCost = 0;
+  let animalQty = 0;
+  for (const [id, rawQty] of Object.entries(rawCart)) {
+    const entry = entryMap.get(id);
+    const qtyNum = Math.floor(Number(rawQty) || 0);
+    if (!entry || qtyNum <= 0) continue;
+    const isSingle = entry.kind === 'pet_egg' || entry.kind === 'expand' || entry.kind === 'furniture_direct';
+    const qty = isSingle ? 1 : Math.min(999, qtyNum);
+    const subtotal = entry.price * qty;
+    items.push({ ...entry, qty, isSingle, subtotal });
+    totalQty += qty;
+    totalCost += subtotal;
+    if (entry.kind === 'animal') animalQty += qty;
+  }
+
+  const gold = Number(state.gold) || 0;
+  const remainingGold = gold - totalCost;
+  const shortBy = Math.max(0, totalCost - gold);
+  const ranchFree = Math.max(0, (state.ranchCapacity || 0) - (state.animals || []).length);
+  const ranchOver = Math.max(0, animalQty - ranchFree);
+
+  return {
+    items,
+    kindCount: items.length,
+    totalQty,
+    totalCost,
+    gold,
+    remainingGold,
+    shortBy,
+    canAfford: shortBy === 0,
+    animalQty,
+    ranchFree,
+    ranchOver,
+    canCheckout: items.length > 0 && shortBy === 0 && ranchOver === 0,
+  };
+}
+
+export function renderShopCartBar(state, uiState) {
+  const cart = resolveCartSummary(state, uiState);
+  const hasItems = cart.totalQty > 0;
+  return `
+    <div data-node-key="shop-cart-bar" class="cn-cart-bar" role="region" aria-label="商店购物车">
+      <div class="cn-cart-bar-info">
+        ${hasItems ? `
+          <div class="cn-cart-bar-top">
+            <strong>购物车 <span class="cn-num">${cart.kindCount}</span> 种 · <span class="cn-num">${cart.totalQty}</span> 件</strong>
+            <span class="cn-cart-bar-sum ${cart.canAfford ? '' : 'is-danger'} cn-num">合计 ${fmtNum(cart.totalCost)} 金</span>
+          </div>
+          <div class="cn-cart-bar-sub cn-num">
+            ${cart.ranchOver > 0
+              ? `<span class="is-danger">牧场栏位不足（空余 ${cart.ranchFree} 位）</span>`
+              : (cart.canAfford
+                ? `现有 ${fmtNum(cart.gold)} 金 · 买完余 ${fmtNum(cart.remainingGold)} 金`
+                : `<span class="is-danger">现有 ${fmtNum(cart.gold)} 金 · 还差 ${fmtNum(cart.shortBy)} 金</span>`)}
+          </div>
+        ` : `
+          <div class="cn-cart-bar-top">
+            <span>点商品右侧 <strong>＋</strong> 加入购物车</span>
+          </div>
+          <div class="cn-cart-bar-sub cn-num">现有 ${fmtNum(cart.gold)} 金</div>
+        `}
+      </div>
+      <div class="cn-cart-bar-acts">
+        ${hasItems ? '<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="cart-clear">清空</button>' : ''}
+        <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="open-modal" data-modal="cart"${hasItems ? '' : ' disabled'}>${hasItems ? `去结账 (${fmtNum(cart.totalCost)}金)` : '去结账'}</button>
+      </div>
+    </div>
+  `;
+}
+
+export function renderShopPage(state, uiState) {
+  const lv = state.level || 1;
+  const cat = uiState.shopCat || 'seed';
+  const { unlockedEntries, previewEntries } = getShopCatalogEntries(state, cat);
+  const cart = resolveCartSummary(state, uiState);
+  const cartQtyMap = new Map(cart.items.map((it) => [it.id, it.qty]));
+
+  const renderEntryControls = (e) => {
+    const inCart = cartQtyMap.get(e.id) || 0;
+    if (e.kind === 'furniture_info') {
+      return '<button type="button" class="cn-btn cn-btn-sm" data-act="jump-pet-furniture">去建造</button>';
+    }
+    const isSingle = e.kind === 'pet_egg' || e.kind === 'expand' || e.kind === 'furniture_direct';
+    if (isSingle) {
+      if (inCart > 0) {
+        return `<button type="button" class="cn-cart-add-btn is-added" data-act="cart-remove" data-id="${escapeHtml(e.id)}" aria-label="移出购物车">已选 ✓</button>`;
+      }
+      return `<button type="button" class="cn-cart-add-btn" data-act="cart-add" data-id="${escapeHtml(e.id)}" data-delta="1" aria-label="加入购物车">＋</button>`;
+    }
+    const animalFull = e.kind === 'animal' && cart.animalQty >= cart.ranchFree;
+    if (inCart > 0) {
+      return `
+        <div class="cn-cart-stepper">
+          <button type="button" class="cn-cart-step-btn" data-act="cart-add" data-id="${escapeHtml(e.id)}" data-delta="-1" aria-label="减少 1 个">－</button>
+          <span class="cn-cart-step-qty cn-num">${inCart}</span>
+          <button type="button" class="cn-cart-step-btn" data-act="cart-add" data-id="${escapeHtml(e.id)}" data-delta="1"${animalFull ? ' disabled' : ''} aria-label="增加 1 个">＋</button>
+        </div>
+      `;
+    }
+    return `<button type="button" class="cn-cart-add-btn" data-act="cart-add" data-id="${escapeHtml(e.id)}" data-delta="1"${animalFull ? ' disabled' : ''} aria-label="加入购物车">＋</button>`;
+  };
 
   return `
     <div class="cn-subtabs cn-shop-tabs">
-      ${cats.map(([k, lbl]) => `
+      ${SHOP_CATS.map(([k, lbl]) => `
         <button type="button" class="cn-subtab${cat === k ? ' is-active' : ''}" data-act="set-shop-cat" data-cat="${k}">${lbl}</button>
       `).join('')}
     </div>
-    <div class="cn-split">
-      <div class="cn-col-left">
-
-        <div class="cn-sheet">
-          <div class="cn-sheet-head">
-            <span>${escapeHtml(cats.find((c) => c[0] === cat)?.[1] || '商店')}</span>
-            <small class="cn-num">余 ${fmtNum(state.gold)} 金</small>
-          </div>
-          ${unlockedEntries.length === 0 ? '<div class="cn-empty">当前等级该分类暂无可购项目。</div>' : `
-            <div class="cn-list">
-              ${unlockedEntries.map((e) => `
-                <div data-node-key="shop:${escapeHtml(e.id)}" class="cn-row is-clickable${selected?.id === e.id ? ' is-selected' : ''}" data-act="select-shop-item" data-id="${escapeHtml(e.id)}">
+    <div class="cn-sheet">
+      <div class="cn-sheet-head">
+        <span>${escapeHtml(SHOP_CATS.find((c) => c[0] === cat)?.[1] || '商店')}</span>
+        <small class="cn-num">${cat === 'animal' ? `栏位 ${(state.animals || []).length}/${state.ranchCapacity} · ` : ''}余 ${fmtNum(state.gold)} 金</small>
+      </div>
+      ${unlockedEntries.length === 0 ? '<div class="cn-empty">当前等级该分类暂无可购项目。</div>' : `
+        <div class="cn-list">
+          ${unlockedEntries.map((e) => {
+            const inCart = cartQtyMap.get(e.id) || 0;
+            return `
+              <div data-node-key="shop:${escapeHtml(e.id)}" class="cn-row cn-shop-row${inCart > 0 ? ' is-selected' : ''}">
+                <div class="cn-shop-row-main">
                   <div class="cn-row-head">
                     <span class="cn-row-title">${escapeHtml(e.name)}</span>
                     <span class="cn-row-right cn-num">${fmtNum(e.price)} 金</span>
@@ -469,35 +577,34 @@ export function renderShopPage(state, uiState) {
                     ${e.stock !== undefined ? `<span class="cn-num">自有 ${e.stock}</span>` : ''}
                   </div>
                 </div>
-              `).join('')}
-            </div>
-          `}
-
-          ${previewEntries.length > 0 ? `
-            <button type="button" class="cn-collapse-row" data-act="toggle-shop-preview">
-              <span>Lv.${lv + 1}~${lv + 2} 预告 (${previewEntries.length} 项 · 全量看图鉴)</span>
-              <span>${uiState.shopPreviewOpen ? '收起' : '展开'}</span>
-            </button>
-            ${uiState.shopPreviewOpen ? `
-              <div class="cn-list">
-                ${previewEntries.map((e) => `
-                  <div data-node-key="shop-prev:${escapeHtml(e.id)}" class="cn-row is-locked">
-                    <div class="cn-row-head">
-                      <span class="cn-row-title">${escapeHtml(e.name)}</span>
-                      <span class="cn-tag">${escapeHtml(e.lockReason || `Lv.${e.unlockLevel}`)}</span>
-                    </div>
-                    <div class="cn-row-meta">${escapeHtml(e.meta)} · ${fmtNum(e.price)} 金</div>
-                  </div>
-                `).join('')}
+                <div class="cn-shop-row-act">
+                  ${renderEntryControls(e)}
+                </div>
               </div>
-            ` : ''}
-          ` : ''}
+            `;
+          }).join('')}
         </div>
-      </div>
+      `}
 
-      <div class="cn-col-right">
-        <div class="cn-sheet">${detailHtml}</div>
-      </div>
+      ${previewEntries.length > 0 ? `
+        <button type="button" class="cn-collapse-row" data-act="toggle-shop-preview">
+          <span>Lv.${lv + 1}~${lv + 2} 预告 (${previewEntries.length} 项 · 全量看图鉴)</span>
+          <span>${uiState.shopPreviewOpen ? '收起' : '展开'}</span>
+        </button>
+        ${uiState.shopPreviewOpen ? `
+          <div class="cn-list">
+            ${previewEntries.map((e) => `
+              <div data-node-key="shop-prev:${escapeHtml(e.id)}" class="cn-row is-locked">
+                <div class="cn-row-head">
+                  <span class="cn-row-title">${escapeHtml(e.name)}</span>
+                  <span class="cn-tag">${escapeHtml(e.lockReason || `Lv.${e.unlockLevel}`)}</span>
+                </div>
+                <div class="cn-row-meta">${escapeHtml(e.meta)} · ${fmtNum(e.price)} 金</div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      ` : ''}
     </div>
   `;
 }

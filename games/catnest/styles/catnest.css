@@ -635,7 +635,7 @@
 }
 
 .spa-cn-host .cn-shop-tabs {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .spa-cn-host .cn-shop-tabs .cn-subtab {
@@ -1855,6 +1855,198 @@
 
 .spa-cn-host .cn-modal-foot.is-single {
   grid-template-columns: 1fr;
+}
+
+/* --------------------------------------------------------------------------
+ * Shop Inline Stepper + Fixed Cart Bar + Checkout Sheet
+ * -------------------------------------------------------------------------- */
+.spa-cn-host .cn-shop-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spa-cn-host .cn-shop-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.spa-cn-host .cn-shop-row-act {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+}
+
+.spa-cn-host .cn-cart-add-btn {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-on-border, var(--spa-accent-border));
+  background: var(--spa-key-on-bg, var(--spa-accent));
+  color: var(--spa-key-on-fg, var(--spa-accent-fg));
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-cart-add-btn.is-added {
+  font-size: 11px;
+  border-color: var(--spa-key-soft-border, var(--spa-call-border));
+  background: var(--spa-key-soft-bg, var(--spa-call-bg));
+  color: var(--spa-key-soft-fg, var(--spa-accent));
+}
+
+.spa-cn-host .cn-cart-add-btn:disabled,
+.spa-cn-host .cn-cart-step-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.spa-cn-host .cn-cart-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.spa-cn-host .cn-cart-step-btn {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 4px;
+  border-radius: 5px;
+  border: 1px solid var(--spa-key-border, var(--spa-border-muted));
+  background: var(--spa-key-bg, var(--spa-surface));
+  color: var(--spa-key-fg, var(--spa-text));
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-cn-host .cn-cart-step-btn.is-wide {
+  min-width: 30px;
+  font-size: 11px;
+}
+
+.spa-cn-host .cn-cart-step-qty {
+  min-width: 22px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--spa-accent);
+}
+
+.spa-cn-host .cn-cart-bar {
+  flex: 0 0 auto;
+  height: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--spa-radius, 8px);
+  border: 2px solid var(--spa-border);
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-cn-host .cn-cart-bar-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spa-cn-host .cn-cart-bar-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--spa-text);
+}
+
+.spa-cn-host .cn-cart-bar-sum {
+  font-weight: 800;
+  color: var(--spa-gold);
+}
+
+.spa-cn-host .cn-cart-bar-sum.is-danger,
+.spa-cn-host .cn-cart-bar-sub .is-danger {
+  color: var(--spa-danger);
+}
+
+.spa-cn-host .cn-cart-bar-sub {
+  font-size: 11px;
+  color: var(--spa-muted);
+}
+
+.spa-cn-host .cn-cart-bar-acts {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.spa-cn-host .cn-cart-item-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.spa-cn-host .cn-cart-item-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.spa-cn-host .cn-cart-item-acts {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.spa-cn-host .cn-cart-del-btn {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--spa-danger-border);
+  background: var(--spa-danger-bg);
+  color: var(--spa-danger);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-cn-host .cn-cart-summary .cn-kv-v.is-ok {
+  color: var(--spa-good);
+  font-weight: 800;
+}
+
+.spa-cn-host .cn-cart-summary .cn-kv-v.is-danger {
+  color: var(--spa-danger);
+  font-weight: 800;
 }
 
 @media (prefers-reduced-motion: reduce) {

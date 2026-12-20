@@ -45,6 +45,8 @@ function transitionTab(tx, nextTab) {
 function jumpToAlert(tx, kind, ds = {}) {
   const { ui } = tx;
   ui.modal = null;
+  ui.briefSnapshot = null;
+  ui.choreRewardText = null;
   if (kind.startsWith('plot_')) {
     transitionTab(tx, 'farm');
     ui.farmFilter = 'all';
@@ -74,13 +76,27 @@ function jumpToAlert(tx, kind, ds = {}) {
 
 export const coreActions = {
   'open-modal'(tx, ds) {
-    const { ui } = tx;
-    ui.modal = ui.modal === ds.modal ? null : (ds.modal || null);
+    const { ui, runCommand } = tx;
+    const nextModal = ui.modal === ds.modal ? null : (ds.modal || null);
+    ui.modal = nextModal;
     ui.restartArmed = false;
+    if (nextModal === 'brief') {
+      if (tx.gameState.pendingBrief) {
+        ui.briefSnapshot = tx.gameState.pendingBrief;
+        runCommand({ type: 'dismiss_brief' }, { immediate: true, silent: true });
+      }
+    } else {
+      ui.briefSnapshot = null;
+    }
+    if (nextModal === 'chores' || nextModal === null) {
+      ui.choreRewardText = null;
+    }
   },
   'close-modal'(tx) {
     const { ui } = tx;
     ui.modal = null;
+    ui.briefSnapshot = null;
+    ui.choreRewardText = null;
     ui.restartArmed = false;
   },
   'jump-alert'(tx, ds) {
@@ -89,6 +105,7 @@ export const coreActions = {
   'dismiss-brief'(tx) {
     const { ui, runCommand } = tx;
     ui.modal = null;
+    ui.briefSnapshot = null;
     runCommand({ type: 'dismiss_brief' }, { immediate: true, silent: true });
   },
   'view-brief-hazards'(tx) {
@@ -115,12 +132,20 @@ export const coreActions = {
     runCommand({ type: 'toggle_manor_pause' }, { immediate: true });
   },
   'do-chore'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'do_chore', choreId: ds.id }, { immediate: true });
+    const { ui, runCommand, toast } = tx;
+    const res = runCommand({ type: 'do_chore', choreId: ds.id }, { immediate: true });
+    if (res?.ok && res.message) {
+      ui.choreRewardText = res.message;
+      toast(res.message, 'info');
+    }
   },
   'claim-emergency-seeds'(tx) {
-    const { runCommand } = tx;
-    runCommand({ type: 'claim_emergency_seeds' }, { immediate: true });
+    const { ui, runCommand, toast } = tx;
+    const res = runCommand({ type: 'claim_emergency_seeds' }, { immediate: true });
+    if (res?.ok && res.message) {
+      ui.choreRewardText = res.message;
+      toast(res.message, 'info');
+    }
   },
   'arm-restart'(tx) {
     const { ui } = tx;
@@ -162,7 +187,11 @@ export const coreActions = {
       ui.readOnlyAlert = null;
       ui.readOnlyResetArmed = false;
       tx.gameState = retryRes.status === 'valid' ? advanceCatnestTime(retryRes.state, now()) : retryRes.state;
-      if (tx.gameState.pendingBrief) ui.modal = 'brief';
+      if (tx.gameState.pendingBrief) {
+        ui.briefSnapshot = tx.gameState.pendingBrief;
+        ui.modal = 'brief';
+        tx.runCommand({ type: 'dismiss_brief' }, { silent: true });
+      }
       persist(retryRes.backedUp || retryRes.status === 'empty');
       toast(
         retryRes.status === 'valid'

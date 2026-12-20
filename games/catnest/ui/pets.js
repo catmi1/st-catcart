@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   getPetSlotLimits, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, SHARDS,
-  EXPEDITION_MAPS, PET_COATS, PET_STAGES, PET_CARE_ITEMS, PET_PERSONALITIES, PET_TALENTS,
+  EXPEDITION_MAPS, PET_COATS, PET_STAGES, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, PET_PERSONALITIES, PET_TALENTS,
   ACADEMY_BRANCHES, ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, getJobProficiencyTier, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
@@ -160,18 +160,32 @@ function renderPetsSubList(state, uiState, nowMs) {
       </div>
       ${['feed', 'clean', 'play'].includes(uiState.petCareTab) ? (() => {
         const cTab = uiState.petCareTab;
-        const cLabel = cTab === 'feed' ? '喂食' : (cTab === 'clean' ? '洗净' : '逗乐');
-        const freeDesc = cTab === 'feed' ? '免费顺手喂（体力 +25 · 心情 +10）' : (cTab === 'clean' ? '免费基础擦洗（洁净回满）' : '免费摸头逗乐（心情回满）');
-        const props = Object.values(PET_CARE_ITEMS).filter((it) => it.careAction === cTab);
+        const cLabel = cTab === 'feed' ? '喂食' : (cTab === 'clean' ? '洗浴' : '逗乐');
+        const baseCost = PET_BASIC_CARE_COSTS[cTab] || 0;
+        const canPay = baseCost > 0 && (state.gold || 0) >= baseCost;
+        const basicTitle = baseCost > 0
+          ? (canPay ? `基础${cLabel} (${baseCost} 金)` : `免费${cLabel}（金币不足兜底）`)
+          : `免费${cLabel}`;
+        const basicBtn = baseCost > 0
+          ? (canPay ? `${cLabel} (${baseCost}金)` : `免费${cLabel}`)
+          : `立即${cLabel}`;
+        const basicDesc = cTab === 'feed'
+          ? (canPay ? `花费 ${baseCost} 金基础喂食（体力 +25 · 心情 +10）；买商店小宠美食效果更佳` : '当前金币不足，触发免费兜底喂食（体力 +25 · 心情 +10）')
+          : (cTab === 'clean'
+            ? (canPay ? `花费 ${baseCost} 金基础洗浴（洁净回满）；买商店洗浴好物额外涨心情与成长` : '当前金币不足，触发免费兜底洗浴（洁净回满）')
+            : '免费摸头逗乐（心情回满）');
+        const props = Object.values(PET_CARE_ITEMS)
+          .filter((it) => it.careAction === cTab && ((it.unlockLevel || 1) <= (state.level || 1) || getAvailableInventory(state, it.id) > 0))
+          .sort((a, b) => ((a.unlockLevel || 1) - (b.unlockLevel || 1)) || (a.buyPrice - b.buyPrice));
         return `
           <div class="cn-row-expand">
             <div class="cn-list">
               <div class="cn-row">
                 <div class="cn-row-head">
-                  <span class="cn-row-title">免费${cLabel}</span>
-                  <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="care-pet" data-uid="${escapeHtml(activePet.uid)}" data-care="${cTab}">立即${cLabel}</button>
+                  <span class="cn-row-title">${escapeHtml(basicTitle)}</span>
+                  <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="care-pet" data-uid="${escapeHtml(activePet.uid)}" data-care="${cTab}">${escapeHtml(basicBtn)}</button>
                 </div>
-                <div class="cn-row-meta">${freeDesc}</div>
+                <div class="cn-row-meta">${escapeHtml(basicDesc)}</div>
               </div>
               ${props.map((pr) => {
                 const cnt = getAvailableInventory(state, pr.id);
@@ -181,7 +195,7 @@ function renderPetsSubList(state, uiState, nowMs) {
                       <span class="cn-row-title">${escapeHtml(pr.name)} <span class="cn-tag cn-num">存 ${cnt}</span></span>
                       ${cnt > 0
                         ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="care-pet" data-uid="${escapeHtml(activePet.uid)}" data-care="${cTab}" data-item-id="${escapeHtml(pr.id)}">使用</button>`
-                        : `<button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="shop" data-shop-cat="tool">去买 (${pr.buyPrice}金)</button>`}
+                        : `<button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="shop" data-shop-cat="pet">去买 (${pr.buyPrice}金)</button>`}
                     </div>
                     <div class="cn-row-meta">${escapeHtml(pr.desc)}</div>
                   </div>

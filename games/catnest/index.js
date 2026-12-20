@@ -199,7 +199,9 @@ export const catnestGame = {
       const previous = tx.gameState.pendingBrief;
       tx.gameState = advanceCatnestTime(tx.gameState, now());
       if (tx.gameState.pendingBrief && (reason === 'test' || (!tx.ui.modal && (reason !== 'tick' || !previous)))) {
+        tx.ui.briefSnapshot = tx.gameState.pendingBrief;
         tx.ui.modal = 'brief';
+        tx.runCommand({ type: 'dismiss_brief' }, { silent: true });
       }
       tx.persist();
     }
