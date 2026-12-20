@@ -103,8 +103,8 @@ export function getPendingAlerts(state, nowMs = Date.now()) {
       alerts.push({ level: 'danger', kind: 'plot_withered', plotId: plot.id, message: `土地 #${plot.id + 1} 已枯萎` });
     } else if (plot.status === 'mature' && plot.witherAt - nowMs <= soonWindowMs) {
       alerts.push({ level: 'warn', kind: 'plot_wither_soon', plotId: plot.id, deadlineMs: plot.witherAt, message: `土地 #${plot.id + 1} 将在 ${formatClockTime(plot.witherAt, nowMs)} 枯萎` });
-    } else if (plot.status === 'growing' && plot.waterLevel <= 0) {
-      alerts.push({ level: 'warn', kind: 'plot_dry', plotId: plot.id, message: `土地 #${plot.id + 1} 缺水停长` });
+    } else if (plot.status === 'growing' && plot.waterLevel <= 0 && (plot.grownMs > 0 || (nowMs - (plot.plantedAt || 0)) >= 10 * 60_000)) {
+      alerts.push({ level: 'warn', kind: 'plot_dry', plotId: plot.id, message: plot.grownMs <= 0 ? `土地 #${plot.id + 1} 刚种下，请浇水开始生长` : `土地 #${plot.id + 1} 缺水停长` });
     }
   }
 

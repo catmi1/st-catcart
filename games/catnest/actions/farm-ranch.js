@@ -112,6 +112,10 @@ export const farmActions = {
       toast('只读保护模式下禁止写入，请先重试读取或确认清空重开', 'warning');
       return;
     }
+    if (!tx.gameState.furniture?.tool_cabinet?.built) {
+      toast('建造家具【四格工具柜】后解锁菜园一键「全浇除虫」', 'warning');
+      return;
+    }
     const r1 = dispatchCatnestCommand(tx.gameState, { type: 'water_all_plots' }, now());
     tx.gameState = r1.state;
     const r2 = dispatchCatnestCommand(tx.gameState, { type: 'debug_all_plots' }, now());

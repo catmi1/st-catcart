@@ -296,22 +296,21 @@ const BADGE_ART = {
     <text x="20" y="32.1" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.6" font-weight="900" fill="#221316">21</text>
   `,
   catnest: `
-    <rect x="3.5" y="3.5" width="33" height="33" rx="5" fill="#f5ecd6" stroke="#16271c" stroke-width="1.6"/>
-    <rect x="5" y="29" width="30" height="6" rx="2" fill="#2e4a38"/>
-    <path d="M7.5 32h25" stroke="#4f9473" stroke-width="1.2" stroke-linecap="round"/>
-    <rect x="9.5" y="17.8" width="18" height="11.6" rx="1.6" fill="#fffaf0" stroke="#16271c" stroke-width="1.4"/>
-    <path d="M7 18.5 11.2 14.5V9.2l3.8 3.2h7l3.8-3.2v5.3l4.2 4Z" fill="#2e4a38" stroke="#16271c" stroke-width="1.4" stroke-linejoin="round"/>
-    <path d="M12.4 13.5v-2.1l1.7 1.4ZM24.6 13.5v-2.1l-1.7 1.4Z" fill="#ebd08c"/>
-    <circle cx="15.3" cy="22.4" r="1.05" fill="#b8293d"/>
-    <circle cx="18.5" cy="21.4" r="1.1" fill="#b8293d"/>
-    <circle cx="21.7" cy="22.4" r="1.05" fill="#b8293d"/>
-    <ellipse cx="18.5" cy="25.2" rx="2.6" ry="1.9" fill="#b8293d"/>
-    <path d="M32.4 31V15.2" stroke="#9a5b00" stroke-width="1.5" stroke-linecap="round"/>
-    <ellipse cx="30.6" cy="23.5" rx="1.55" ry="2.3" transform="rotate(-28 30.6 23.5)" fill="#ebd08c" stroke="#16271c" stroke-width="1"/>
-    <ellipse cx="34.2" cy="21.5" rx="1.55" ry="2.3" transform="rotate(28 34.2 21.5)" fill="#d99f32" stroke="#16271c" stroke-width="1"/>
-    <ellipse cx="30.6" cy="18.4" rx="1.45" ry="2.1" transform="rotate(-28 30.6 18.4)" fill="#ebd08c" stroke="#16271c" stroke-width="1"/>
-    <ellipse cx="34.2" cy="16.4" rx="1.45" ry="2.1" transform="rotate(28 34.2 16.4)" fill="#d99f32" stroke="#16271c" stroke-width="1"/>
-    <ellipse cx="32.4" cy="13.2" rx="1.35" ry="2.2" fill="#ebd08c" stroke="#16271c" stroke-width="1"/>
+    <circle cx="19.5" cy="18.5" r="13.5" fill="#172c21" opacity=".55"/>
+    <path d="M5.5 31.8c4.8-2.4 10.6-3.2 14.5-3.2 4.2 0 9.8.8 14.5 3.2v2.4H5.5Z" fill="#3a6b4e" stroke="#122119" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M9.5 19.6V30h16.4V19.6Z" fill="#f6efe0" stroke="#15241b" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M7.2 20.3 11.4 15V9.5l4.1 3.3h4.4l4.1-3.3V15l4.2 5.3Z" fill="#b8293d" stroke="#15241b" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M12.7 13.7v-2l1.6 1.3Zm10 0v-2l-1.6 1.3Z" fill="#ebd08c"/>
+    <rect x="14.3" y="22.4" width="6.8" height="7.6" rx="3.4" fill="#2c241e" stroke="#15241b" stroke-width="1.3"/>
+    <circle cx="17.7" cy="25.2" r="2" fill="#f3cf7a"/>
+    <path d="M17.7 23.2v4M15.7 25.2h4" stroke="#2c241e" stroke-width=".9"/>
+    <path d="M29.8 31.6c-.4-5.4.6-11.2 2.4-16.4" fill="none" stroke="#d8a23e" stroke-width="1.6" stroke-linecap="round"/>
+    <ellipse cx="28.3" cy="24.2" rx="1.7" ry="2.7" transform="rotate(-32 28.3 24.2)" fill="#ebd08c" stroke="#15241b" stroke-width="1.1"/>
+    <ellipse cx="32.8" cy="22.8" rx="1.7" ry="2.7" transform="rotate(26 32.8 22.8)" fill="#d8a23e" stroke="#15241b" stroke-width="1.1"/>
+    <ellipse cx="29.3" cy="19.2" rx="1.6" ry="2.5" transform="rotate(-30 29.3 19.2)" fill="#f3dc9e" stroke="#15241b" stroke-width="1.1"/>
+    <ellipse cx="33.5" cy="18" rx="1.6" ry="2.5" transform="rotate(26 33.5 18)" fill="#ebd08c" stroke="#15241b" stroke-width="1.1"/>
+    <ellipse cx="32.2" cy="13.8" rx="1.5" ry="2.5" transform="rotate(14 32.2 13.8)" fill="#f7e4b2" stroke="#15241b" stroke-width="1.1"/>
+    <path d="M26.5 30.8c1.2-2.6 3-3.8 5.2-4.2" fill="none" stroke="#4ade80" stroke-width="1.4" stroke-linecap="round"/>
   `,
   monopoly: `
     <rect x="6.6" y="6.6" width="26.8" height="26.8" rx="5" fill="#f7f2e2" stroke="#20231c" stroke-width="2"/>

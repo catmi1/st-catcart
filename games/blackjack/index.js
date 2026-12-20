@@ -29,7 +29,7 @@ export const blackjackGame = {
   id: 'blackjack',
   name: '21点',
   icon: '🂡',
-  subtitle: '经典3:2赔付 · 实时策略参谋 · 零基础图文教程',
+  subtitle: '经典3:2赔付 · 分牌加倍投降 · 实时策略参谋',
   engineModuleUrl: new URL(`./engine.js${query}`, import.meta.url).href,
   validateState: isValidBlackjackState,
 

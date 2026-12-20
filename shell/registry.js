@@ -265,7 +265,7 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
       name: texasholdemGame?.name || '德州扑克',
       icon: texasholdemGame?.icon || '♠️',
       subtitle:
-        texasholdemGame?.subtitle || '4人标准桌 · 实时新手参谋 · 零基础图文教程',
+        texasholdemGame?.subtitle || '4人无限注牌桌 · 边池结算 · 实时胜率参谋',
       status: texasholdemGame ? 'ready' : 'planned',
       degraded: !texasholdemGame,
       phase: 'Phase 10',
@@ -279,7 +279,7 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
       name: blackjackGame?.name || '21点',
       icon: blackjackGame?.icon || '🂡',
       subtitle:
-        blackjackGame?.subtitle || '经典3:2赔付 · 实时策略参谋 · 零基础图文教程',
+        blackjackGame?.subtitle || '经典3:2赔付 · 分牌加倍投降 · 实时策略参谋',
       status: blackjackGame ? 'ready' : 'planned',
       degraded: !blackjackGame,
       phase: 'Phase 11',

@@ -38,7 +38,7 @@ export const texasholdemGame = {
   id: 'texasholdem',
   name: '德州扑克',
   icon: '♠️',
-  subtitle: '4人标准桌 · 实时新手参谋 · 零基础图文教程',
+  subtitle: '4人无限注牌桌 · 边池结算 · 实时胜率参谋',
   engineModuleUrl: new URL(`./engine.js${query}`, import.meta.url).href,
   validateState: isValidTexasholdemState,
 

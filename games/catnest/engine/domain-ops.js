@@ -299,6 +299,10 @@ export function plantPlotInternal(state, plot, cropId, batchHours, fertilizerId,
     }
   }
 
+  const hasAutoWaterFarmer = Boolean(
+    (stationedFarmer && (stationedFarmer.certs?.farming || 0) >= 1)
+    || (state.pets || []).some((p) => p && p.status === 'station' && !p.sick && p.stamina > 5 && p.stationRole?.area === 'farm' && (p.certs?.farming || 0) >= 1),
+  );
   const waterIntervalHours = Math.max(4, Math.min(24, hours * 0.5) / (fert?.waterNeedFactor || 1));
   plot.status = 'growing';
   plot.cropId = cropId;
@@ -308,8 +312,8 @@ export function plantPlotInternal(state, plot, cropId, batchHours, fertilizerId,
   plot.lastTickAt = nowMs;
   plot.readyAt = nowMs + hours * HOUR_MS;
   plot.witherAt = 0;
-  plot.waterLevel = 1;
-  plot.nextWaterDryAt = nowMs + waterIntervalHours * HOUR_MS;
+  plot.waterLevel = hasAutoWaterFarmer ? 1 : 0;
+  plot.nextWaterDryAt = hasAutoWaterFarmer ? (nowMs + waterIntervalHours * HOUR_MS) : nowMs;
   plot.hasBug = false;
   plot.antiBug = useAntiBug;
   plot.bugAt = useAntiBug ? 0 : (nowMs + Math.round(hours * 0.45 * HOUR_MS));

@@ -37,7 +37,7 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasSta
           <div class="cn-care-row">
             <div class="cn-care-info">
               <span class="cn-care-label">水分</span>
-              <span class="cn-care-desc${isDry ? ' is-danger' : ''}">${isDry ? '缺水已停长，浇水后立即恢复' : `水分充足 · 下次需水 ${escapeHtml(formatClockTime(plot.nextWaterDryAt, nowMs))}`}</span>
+              <span class="cn-care-desc${isDry ? ' is-danger' : ''}">${isDry ? (plot.grownMs <= 0 ? '刚种下待浇水，浇水后开始生长' : '缺水已停长，浇水后立即恢复') : `水分充足 · 下次需水 ${escapeHtml(formatClockTime(plot.nextWaterDryAt, nowMs))}`}</span>
             </div>
             <button type="button" class="cn-btn cn-btn-sm${isDry ? ' cn-btn-primary' : ''}" data-act="water-plot" data-plot-id="${plot.id}"${isDry ? '' : ' disabled'}>${isDry ? '浇水' : '已浇'}</button>
           </div>
@@ -324,6 +324,7 @@ export function renderFarmPage(state, uiState, nowMs) {
     </div>
   ` : '';
 
+  const hasBatchCareUnlock = Boolean(state.furniture?.tool_cabinet?.built);
   return `
     <div class="cn-split">
       <div class="cn-col-left">
@@ -331,7 +332,7 @@ export function renderFarmPage(state, uiState, nowMs) {
           <span class="cn-strip-label cn-num">菜地 ${plots.length - emptyPlots.length}/${plots.length} 块</span>
           <div class="cn-strip-btns">
             <button type="button" class="cn-mini-btn${matureCount > 0 ? ' is-good' : ' is-muted'}" data-act="harvest-all-plots"${matureCount === 0 ? ' disabled' : ''}>全收 ${matureCount}</button>
-            <button type="button" class="cn-mini-btn${(dryCount + bugCount) > 0 ? ' is-gold' : ' is-muted'}" data-act="care-all-plots"${(dryCount + bugCount) === 0 ? ' disabled' : ''}>全浇除虫</button>
+            ${hasBatchCareUnlock ? `<button type="button" class="cn-mini-btn${(dryCount + bugCount) > 0 ? ' is-gold' : ' is-muted'}" data-act="care-all-plots"${(dryCount + bugCount) === 0 ? ' disabled' : ''}>全浇除虫</button>` : ''}
             <button type="button" class="cn-mini-btn is-gold" data-act="switch-tab" data-tab="shop" data-shop-cat="seed">买种子</button>
           </div>
         </div>

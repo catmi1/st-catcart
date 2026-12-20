@@ -1038,7 +1038,7 @@ test('v0.8 badges: eleven unified enamel cartridges keep bespoke zero-emoji 40x4
     snake: ['#d2d7bc', '#1e2618', '#c93247', '#f7b7c0'],
     texasholdem: ['#f8f4ea', '#b8293d', '#ebd08c', '>A</text>'],
     blackjack: ['#f8f4ea', '#ebd08c', '>21</text>', '>K</text>'],
-    catnest: ['#f5ecd6', '#2e4a38', '#ebd08c', '#b8293d'],
+    catnest: ['#f6efe0', '#3a6b4e', '#ebd08c', '#b8293d'],
   };
   for (const [id, fragments] of Object.entries(expected)) {
     const svg = renderGameBadgeSvg(id);

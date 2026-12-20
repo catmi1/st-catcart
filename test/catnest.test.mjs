@@ -458,9 +458,11 @@ test('3.1 chef auto-serve prevents false burn across 6h/12h offline; unserved st
 
 test('3.2 farmer auto-care/harvest vs 1h crop withering in 3h offline', () => {
   const t0 = makeBaseTime();
-  // 无驻场：1h 作物离线 3h 必枯萎
+  // 无驻场：1h 作物播后浇水，离线 3h 必枯萎
   let sNoFarmer = makeRichState(t0, 10);
   sNoFarmer = dispatchCatnestCommand(sNoFarmer, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1 }, t0).state;
+  assert.equal(sNoFarmer.plots[0].waterLevel, 0, 'newly planted plot starts needing water without stationed farmer');
+  sNoFarmer = dispatchCatnestCommand(sNoFarmer, { type: 'water_plot', plotId: 0 }, t0).state;
   sNoFarmer = advanceCatnestTime(sNoFarmer, t0 + 3 * HOUR_MS);
   assert.equal(sNoFarmer.plots[0].status, 'withered');
 
@@ -665,8 +667,10 @@ test('3.6 pendingBrief is idempotent and apply_safe_brief avoids selling rares/k
   addInv(s, 'slow_fert', 1);
   addInv(s, 'anti_bug_powder', 1);
   s = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 0, cropId: 'eggplant', batchHours: 12, fertilizerId: 'slow_fert', antiBug: true }, t0).state;
+  s = dispatchCatnestCommand(s, { type: 'water_plot', plotId: 0 }, t0).state;
   addInv(s, 'seed_buckwheat', 1);
   s = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 1, cropId: 'buckwheat', batchHours: 24, antiBug: false }, t0).state;
+  s = dispatchCatnestCommand(s, { type: 'water_plot', plotId: 1 }, t0).state;
 
   const s12 = advanceCatnestTime(s, t0 + 12 * HOUR_MS);
   assert.ok(s12.pendingBrief);
@@ -1360,12 +1364,9 @@ test('9.2 P0-2 clean pond guard, quality-exact warehouse sell & full buy->proces
     sChain = bRes.state;
     const pRes = dispatchCatnestCommand(sChain, { type: 'plant_crop', plotId: 0, cropId: ch.cropId, batchHours: cropHours }, t0);
     assert.equal(pRes.ok, true);
-    let tCrop = t0;
+    sChain = dispatchCatnestCommand(pRes.state, { type: 'water_plot', plotId: 0 }, t0).state;
     if (cropHours > 4) {
-      tCrop += 4 * HOUR_MS;
-      sChain = dispatchCatnestCommand(pRes.state, { type: 'water_plot', plotId: 0 }, tCrop).state;
-    } else {
-      sChain = pRes.state;
+      sChain = dispatchCatnestCommand(sChain, { type: 'water_plot', plotId: 0 }, t0 + 4 * HOUR_MS).state;
     }
     sChain = advanceCatnestTime(sChain, t0 + cropHours * HOUR_MS);
     const hRes = dispatchCatnestCommand(sChain, { type: 'harvest_plot', plotId: 0 }, t0 + cropHours * HOUR_MS);
@@ -2573,6 +2574,7 @@ test('13.2 Wave3 P1-1 ~ P1-10: discrete event equivalence, rules, waiting_deps, 
   });
   addInv(sWaitCrop, 'seed_wheat', 1);
   sWaitCrop = dispatchCatnestCommand(sWaitCrop, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1 }, t0).state;
+  sWaitCrop = dispatchCatnestCommand(sWaitCrop, { type: 'water_plot', plotId: 0 }, t0).state;
   sWaitCrop = advanceCatnestTime(sWaitCrop, t0 + 1 * HOUR_MS);
   sWaitCrop = dispatchCatnestCommand(sWaitCrop, { type: 'harvest_plot', plotId: 0 }, t0 + 1 * HOUR_MS).state;
   assert.equal(sWaitCrop.processing.food.tasks[0].status, 'running', 'harvest_plot must immediately promote waiting_deps task');
@@ -3167,9 +3169,9 @@ test('15.6 deterministic offline replay matches the complete pre-refactor trace 
     assert.deepEqual(first, second);
     assert.equal(first[1].message, '已按上次安排恢复 2 只咪芽岗位');
     assert.equal(first[3].ok, false);
-    // SHA-256 of all ten command responses (updated for v0.12.0.8 3-tier commissions).
+    // SHA-256 of all ten command responses (updated for v0.12.0.9 initial-watering farm loop).
     assert.equal(createHash('sha256').update(JSON.stringify(first)).digest('hex'),
-      '69c92dc6154cbf1811df6fec95cb8ba8de6f4e328cc39789468c0c96c3d19ee4');
+      '73fdea799cec7d33fac1d3ce968528acaf2b8c53eebdaca8d6d48bef78e487ed');
   } finally {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
@@ -3255,6 +3257,7 @@ test('16.1 V3 Mahjong-grade UI & 7-page logic fixes + 100% static data-act cover
   sFarm.level = 4;
   addInv(sFarm, 'slow_fert', 2);
   sFarm = dispatchCatnestCommand(sFarm, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 12 }, t0).state;
+  sFarm = dispatchCatnestCommand(sFarm, { type: 'water_plot', plotId: 0 }, t0).state;
   const noCertAuto = dispatchCatnestCommand(sFarm, { type: 'set_plot_auto_repeat', plotId: 0, autoRepeat: true }, t0);
   assert.equal(noCertAuto.ok, false, 'auto-repeat must be rejected without Farming Master pet');
   const fert1 = dispatchCatnestCommand(sFarm, { type: 'fertilize_plot', plotId: 0, fertilizerId: 'slow_fert' }, t0 + HOUR_MS);
@@ -3438,4 +3441,20 @@ test('16.2 3-tier daily commissions + random-difficulty reroll, sprout Tier-1 ac
   assert.match(petBarsHtml, /is-mood/);
   assert.match(petBarsHtml, /小鱼干/);
   assert.match(petBarsHtml, /猫薄荷冻干/);
+  assert.equal((petBarsHtml.match(/class="cn-pet-bars"/g) || []).length, 1, 'pet detail must not duplicate the 3-color bar row');
+
+  // 5) 全浇除虫需建成「四格工具柜」家具才解锁显示；无农夫驻场播种需浇水，有农艺1级驻场自动浇水
+  const uiFarm = createDefaultUiState();
+  uiFarm.tab = 'farm';
+  const farmLockedHtml = renderMarkup(s1, uiFarm, t0);
+  assert.doesNotMatch(farmLockedHtml, /data-act="care-all-plots"/, 'batch water/debug must stay hidden before tool_cabinet');
+  const sWithCab = JSON.parse(JSON.stringify(s1));
+  sWithCab.furniture.tool_cabinet.built = true;
+  assert.match(renderMarkup(sWithCab, uiFarm, t0), /data-act="care-all-plots"/);
+
+  let sAutoW = makeRichState(t0, 5);
+  sAutoW.pets.push(makePet('w1', { certs: { farming: 1, husbandry: 0, cooking: 0, exploration: 0 } }));
+  sAutoW = dispatchCatnestCommand(sAutoW, { type: 'assign_pet_station', petUid: 'w1', area: 'farm' }, t0).state;
+  sAutoW = dispatchCatnestCommand(sAutoW, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1 }, t0).state;
+  assert.equal(sAutoW.plots[0].waterLevel, 1, 'stationed Farming Tier-1+ pet auto-waters newly planted crops');
 });

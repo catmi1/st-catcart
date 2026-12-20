@@ -132,7 +132,6 @@ function renderPetsSubList(state, uiState, nowMs) {
         <span>${escapeHtml(activePet.name)}</span>
         <small>${escapeHtml(coat.name)} · ${escapeHtml(stg.name)}</small>
       </div>
-      ${renderPetStatBars(activePet)}
       <div class="cn-kv-list">
         <div class="cn-kv"><span class="cn-kv-k">状态</span><span class="cn-kv-v">${escapeHtml(getPetStatusLabel(activePet))}${activePet.task?.finishAt ? ` (${escapeHtml(formatClockTime(activePet.task.finishAt, nowMs))})` : ''}</span></div>
         <div class="cn-kv"><span class="cn-kv-k">有效照料时长</span><span class="cn-kv-v cn-num">${Math.floor((activePet.careAgeMs || 0) / HOUR_MS)} 小时</span></div>
