@@ -250,7 +250,7 @@ export const economyCommands = {
     state.gold += chore.gold;
     for (const rew of chore.rewards) addInventory(state, rew.id, rew.qty, 'normal');
     addXp(state, 3);
-    return succeed(`完成「${chore.name}」：${chore.desc}、+3 经验`);
+    return succeed(`完成「${chore.name}」：${chore.desc} · +3经验`);
   },
 
   claim_emergency_seeds({ state, command, t, fail, succeed }) {
