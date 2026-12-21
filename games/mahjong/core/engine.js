@@ -2583,6 +2583,9 @@ export function dispatchMahjongCommand(state, command) {
       if (typeof patch.showTenpaiHint === 'boolean') {
         next.settings.showTenpaiHint = patch.showTenpaiHint;
       }
+      if (typeof patch.showAdvisor === 'boolean') {
+        next.settings.showAdvisor = patch.showAdvisor;
+      }
       return { state: next, events };
     }
 
@@ -3172,6 +3175,7 @@ function validateRoundState(raw) {
   if (!isPlainObj(raw.settings)) return false;
   if (!['fast', 'normal', 'slow'].includes(raw.settings.aiSpeed)) return false;
   if (typeof raw.settings.showTenpaiHint !== 'boolean') return false;
+  if (raw.settings.showAdvisor !== undefined && typeof raw.settings.showAdvisor !== 'boolean') return false;
   if (!isPlainObj(raw.turnFlags)) return false;
   if (typeof raw.turnFlags.afterGang !== 'boolean' || typeof raw.turnFlags.lastDrawWasWallEmpty !== 'boolean') {
     return false;

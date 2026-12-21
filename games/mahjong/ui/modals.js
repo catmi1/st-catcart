@@ -20,6 +20,9 @@ const { renderTileSvg } = await import(
 const { SEAT_NAMES, escapeHtml, renderMeldGroupHtml, formatSettlementTitle } = await import(
   new URL(`./table.js${query}`, import.meta.url).href
 );
+const { resolveFanCatalogEntry, MAHJONG_BASICS_EXAMPLES } = await import(
+  new URL(`./fan-catalog.js${query}`, import.meta.url).href
+);
 const match = await import(new URL(`../core/match.js${query}`, import.meta.url).href);
 
 function patternNameMap(patterns) {
@@ -112,72 +115,86 @@ export function renderMatchRankings(state) {
   `;
 }
 
-const EXTRA_FAN_DESCRIPTIONS = Object.freeze({
-  flower: '每摸到 1 张花牌（春夏秋冬 / 梅兰竹菊）并补花，胡牌时额外 +1 番（不计入 8 番起胡门槛）。',
-  gen: '手牌与副露中每凑齐 4 张相同的牌（含明暗杠或手牌暗抱 4 张）算 1 根，每根额外 +1 番。',
-  zimo: '自己从牌墙摸进和牌张胡牌，额外加番或加倍。',
-  gangshangkaihua: '杠牌后从杠尾补牌直接自摸胡牌。',
-  gang_flower: '杠牌后从杠尾补牌直接自摸胡牌。',
-  qiangganghu: '别家补杠时，恰好抢胡那张补杠牌。',
-  rob_gang: '别家补杠时，恰好抢胡那张补杠牌。',
-  gangshangpao: '别家杠后打出的牌恰好点炮胡牌。',
-  haidilaoyue: '牌墙摸到最后一张牌时自摸或胡该轮点炮牌。',
-  sea_bottom: '牌墙摸到最后一张牌时自摸或胡该轮点炮牌。',
-  an_gang: '手牌中自己凑齐 4 张相同牌扣下开暗杠，胡牌时额外加分。',
-  ming_gang: '碰出后补杠或接别家打出的第 4 张开明杠，胡牌时额外加分。',
-  missing_1: '整副手牌缺少万、条、筒中的 1 门花色。',
-  missing_2: '整副手牌缺少 2 门花色（仅余 1 门序数牌或全字牌）。',
-  dora: '宝牌指示牌的下一张即为宝牌，每持有 1 张额外 +1 番（不作为起胡役种）。',
-  aka_dora: '红五万 / 红五筒 / 红五条，每持有 1 张额外 +1 番（不作为起胡役种）。',
-  ura_dora: '立直和牌时翻开里宝牌指示牌对应的宝牌，每持有 1 张额外 +1 番。',
-  mult_menqing_zimo: '未吃、未碰、未明杠（门前清）且自己摸到胡牌张，结算倍率 ×4。',
-  mult_menqing: '整局未吃、未碰、未明杠（暗杠不破门清），结算倍率 ×2。',
-  mult_zimo: '自己摸到胡牌张自摸和牌，结算倍率 ×2。',
-});
-
 function resolveFanExplain(preset, fanInfo) {
-  if (!fanInfo || (!fanInfo.id && !fanInfo.name)) return null;
-  const id = String(fanInfo.id || '');
-  const rawName = String(fanInfo.name || '');
-  const cleanName = rawName.replace(/×\d+$/, '').trim();
-  const pts = String(fanInfo.pts || '');
-  const guide = preset?.guide || {};
-  const patterns = Array.isArray(guide.patterns) ? guide.patterns : PATTERN_TABLE;
-  const hit = patterns.find((p) => (id && p.id === id) || p.name === rawName || p.name === cleanName)
-    || PATTERN_TABLE.find((p) => (id && p.id === id) || p.name === rawName || p.name === cleanName);
-
-  if (hit) {
-    const supNote = formatSupersedesNote(hit, patterns);
-    return {
-      name: rawName || hit.name,
-      pts: pts || `${hit.base}番`,
-      description: hit.description || '符合该番型牌型条件即可计入结算。',
-      supersedesNote: supNote || '',
-    };
-  }
-
-  let desc = EXTRA_FAN_DESCRIPTIONS[id] || '';
-  if (!desc) {
-    if (rawName.includes('花牌')) desc = EXTRA_FAN_DESCRIPTIONS.flower;
-    else if (rawName.startsWith('根')) desc = EXTRA_FAN_DESCRIPTIONS.gen;
-    else if (rawName.includes('里宝')) desc = EXTRA_FAN_DESCRIPTIONS.ura_dora;
-    else if (rawName.includes('红宝') || rawName.includes('赤宝')) desc = EXTRA_FAN_DESCRIPTIONS.aka_dora;
-    else if (rawName.includes('宝牌')) desc = EXTRA_FAN_DESCRIPTIONS.dora;
-    else if (rawName.includes('缺1门') || rawName.includes('缺一门')) desc = EXTRA_FAN_DESCRIPTIONS.missing_1;
-    else if (rawName.includes('缺2门') || rawName.includes('缺两门') || rawName.includes('全字')) desc = EXTRA_FAN_DESCRIPTIONS.missing_2;
-    else if (rawName.includes('暗杠')) desc = EXTRA_FAN_DESCRIPTIONS.an_gang;
-    else if (rawName.includes('明杠')) desc = EXTRA_FAN_DESCRIPTIONS.ming_gang;
-    else if (rawName.includes('门清自摸')) desc = EXTRA_FAN_DESCRIPTIONS.mult_menqing_zimo;
-    else if (rawName.includes('门清')) desc = EXTRA_FAN_DESCRIPTIONS.mult_menqing;
-    else if (rawName.includes('自摸')) desc = EXTRA_FAN_DESCRIPTIONS.mult_zimo;
-    else desc = '该加分项已计入本局结算总番/总分。';
-  }
+  const entry = resolveFanCatalogEntry(preset, fanInfo, PATTERN_TABLE);
+  if (!entry) return null;
+  const supNote = entry.hit ? formatSupersedesNote(entry.hit, entry.guidePatterns) : '';
   return {
-    name: rawName || id,
-    pts,
-    description: desc,
-    supersedesNote: '',
+    id: entry.id,
+    name: entry.name,
+    pts: entry.pts,
+    ruleDef: entry.ruleDef,
+    description: entry.plain,
+    countNote: entry.countNote,
+    groups: entry.groups,
+    caption: entry.caption,
+    tip: entry.tip,
+    supersedesNote: supNote || '',
   };
+}
+
+function renderFanExplainTileGroups(groups) {
+  if (!Array.isArray(groups) || groups.length === 0) return '';
+  return groups
+    .map((group) => {
+      if (group.arrow) {
+        return '<span class="spa-mj-fan-ex-arrow" aria-hidden="true">→</span>';
+      }
+      const tilesHtml = (group.tiles || [])
+        .map((item) => {
+          const id = typeof item === 'number' ? item : item.tile;
+          const red = typeof item === 'object' && Boolean(item.red);
+          const mark = typeof item === 'object' ? item.mark || '' : '';
+          const markCls = mark === '胡' ? 'is-win' : mark === '宝' ? 'is-dora' : 'is-ind';
+          return `
+            <span class="spa-mj-fan-ex-tile${mark ? ' has-mark' : ''}" data-tile-id="${id}" title="${escapeHtml(tileName(id))}${red ? '（赤五）' : ''}">
+              ${mark ? `<span class="spa-mj-fan-ex-mark ${markCls}">${escapeHtml(mark)}</span>` : ''}
+              ${renderTileSvg(id, { size: 'mini', red })}
+            </span>
+          `;
+        })
+        .join('');
+      return `
+        <span class="spa-mj-fan-ex-group">
+          ${group.label ? `<span class="spa-mj-fan-ex-glabel">${escapeHtml(group.label)}</span>` : ''}
+          <span class="spa-mj-fan-ex-gtiles">${tilesHtml}</span>
+        </span>
+      `;
+    })
+    .join('');
+}
+
+function renderFanExplainModalHtml(preset, fanExplain) {
+  const info = fanExplain ? resolveFanExplain(preset, fanExplain) : null;
+  if (!info) return '';
+  const groupsHtml = renderFanExplainTileGroups(info.groups);
+  const showRuleDef = info.ruleDef && info.ruleDef !== info.description;
+  return `
+    <div class="spa-mj-fan-explain-mask" data-role="fan-explain-mask">
+      <div class="spa-mj-fan-explain-card" role="dialog" aria-modal="true" aria-label="${escapeHtml(info.name)}番种说明" data-role="fan-explain-card">
+        <div class="spa-mj-fan-explain-head">
+          <div class="spa-mj-fan-explain-title-wrap">
+            <strong class="spa-mj-fan-explain-name">${escapeHtml(info.name)}</strong>
+            ${info.pts ? `<span class="spa-mj-fan-pill spa-mj-fan-base">${escapeHtml(info.pts)}</span>` : ''}
+          </div>
+          <button type="button" class="spa-icon-btn" data-act="close-fan-explain" aria-label="关闭番种说明">${iconSvg('close', { size: 15, strokeWidth: 2 })}</button>
+        </div>
+        ${showRuleDef ? `<div class="spa-mj-fan-explain-def">规则：${escapeHtml(info.ruleDef)}</div>` : ''}
+        <div class="spa-mj-fan-explain-desc">${escapeHtml(info.description)}</div>
+        ${info.countNote ? `<div class="spa-mj-fan-explain-count">${escapeHtml(info.countNote)}</div>` : ''}
+        ${groupsHtml ? `
+          <div class="spa-mj-fan-explain-example" data-role="fan-explain-example">
+            <div class="spa-mj-fan-ex-title">牌例图解</div>
+            <div class="spa-mj-fan-ex-row">${groupsHtml}</div>
+            ${info.caption ? `<div class="spa-mj-fan-ex-caption">${escapeHtml(info.caption)}</div>` : ''}
+          </div>
+        ` : ''}
+        ${info.tip ? `<div class="spa-mj-fan-explain-tip">提示：${escapeHtml(info.tip)}</div>` : ''}
+        ${info.supersedesNote ? `<div class="spa-muted spa-mj-fan-explain-sup">${escapeHtml(info.supersedesNote)}</div>` : ''}
+        <button type="button" class="spa-btn spa-btn-sm spa-btn-primary spa-mj-fan-explain-close" data-act="close-fan-explain">知道了</button>
+      </div>
+    </div>
+  `;
 }
 
 function renderFanPillBtn({ id = '', name = '', label = '', pts = '', cls = '' }) {
@@ -206,11 +223,15 @@ export function createModalsRenderer(bridge) {
 
     const patternRowHtml = (p) => {
       const supNote = formatSupersedesNote(p, patterns);
+      const ptsLabel = `${p.base}${isSichuan || isRiichi || isGuobiao ? '番' : '分'}`;
       return `
           <div class="spa-mj-guide-row" data-pattern-id="${escapeHtml(p.id)}">
             <div class="spa-mj-guide-row-main">
               <strong>${escapeHtml(p.name)}</strong>
-              <span class="spa-mj-guide-pts">${p.base}${isSichuan || isRiichi ? '番' : '分'}</span>
+              <span class="spa-mj-guide-row-right">
+                <span class="spa-mj-guide-pts">${ptsLabel}</span>
+                <button type="button" class="spa-mj-guide-ex-btn" data-act="inspect-fan" data-fan-id="${escapeHtml(p.id)}" data-fan-name="${escapeHtml(p.name)}" data-fan-pts="${escapeHtml(ptsLabel)}" title="查看${escapeHtml(p.name)}牌例图解">牌例</button>
+              </span>
             </div>
             <div class="spa-muted">${escapeHtml(p.description || '')}${supNote ? ` · ${escapeHtml(supNote)}` : ''}</div>
           </div>
@@ -373,20 +394,72 @@ export function createModalsRenderer(bridge) {
       </div>
     `;
 
+    const renderBasicsBlockHtml = () => {
+      const isHometown = !isGuobiao && !isSichuan && !isRiichi;
+      const winGroupsHtml = MAHJONG_BASICS_EXAMPLES.winFormula
+        .map((g) => `
+          <span class="spa-mj-fan-ex-group">
+            <span class="spa-mj-fan-ex-glabel">${escapeHtml(g.label)}</span>
+            <span class="spa-mj-fan-ex-gtiles">${g.tiles.map((t) => `<span class="spa-mj-tutorial-tile" data-tile-id="${t}">${renderTileSvg(t, { size: 'mini' })}</span>`).join('')}</span>
+          </span>
+        `)
+        .join('');
+      const suitRowsHtml = MAHJONG_BASICS_EXAMPLES.suits
+        .filter((s) => !(isSichuan && s.label.includes('风牌')))
+        .map((s) => `
+          <div class="spa-mj-basics-suit-row">
+            <span class="spa-mj-basics-suit-lbl">${escapeHtml(s.label)}</span>
+            <span class="spa-mj-basics-suit-tiles">${s.tiles.map((t) => `<span class="spa-mj-tutorial-tile" data-tile-id="${t}">${renderTileSvg(t, { size: 'mini' })}</span>`).join('')}</span>
+          </div>
+        `)
+        .join('');
+      const sevenPairsHtml = MAHJONG_BASICS_EXAMPLES.sevenPairs
+        .map((t) => `<span class="spa-mj-tutorial-tile" data-tile-id="${t}">${renderTileSvg(t, { size: 'mini' })}</span>`)
+        .join('');
+      return `
+        <details class="spa-mj-guide-box spa-mj-tutorial-basics" data-role="tutorial-basics"${isHometown ? ' open' : ''}>
+          <summary class="spa-mj-basics-summary">
+            <span class="spa-mj-guide-sec-title">零基础速懂：牌长啥样、怎样算胡、吃碰杠区别</span>
+            <span class="spa-mj-basics-toggle-hint">点按展开/收起</span>
+          </summary>
+          <div class="spa-mj-basics-body">
+            <div class="spa-mj-basics-sub">1. 怎么才算胡牌？记住万能公式：<strong>4 副成组 + 1 对将（共 14 张）</strong></div>
+            <div class="spa-mj-fan-ex-row spa-mj-basics-formula-row">${winGroupsHtml}</div>
+            <div class="spa-mj-tutorial-note">特例「七对子」：不吃不碰直接凑 7 个对子也能胡：</div>
+            <div class="spa-mj-tutorial-tiles">${sevenPairsHtml}</div>
+            <div class="spa-mj-basics-sub">2. 麻将有哪些牌？</div>
+            <div class="spa-mj-basics-suits">${suitRowsHtml}</div>
+            <div class="spa-mj-basics-sub">3. 吃 / 碰 / 杠 / 门清 一句话分清</div>
+            <div class="spa-mj-basics-actions">
+              <div><strong>吃</strong>：只能吃上家（左家）打出的牌凑成 3 张顺子${isSichuan ? '（四川麻将禁吃）' : ''}。</div>
+              <div><strong>碰</strong>：任意一家打出的牌，手里已有 2 张相同的就能碰成刻子。</div>
+              <div><strong>杠</strong>：4 张一样的牌（暗杠自己摸齐、明杠接别人、补杠碰后再摸），杠完多摸 1 张。</div>
+              <div><strong>门清</strong>：全程不吃、不碰、不明杠（暗杠不破门清），往往能加番或翻倍。</div>
+              <div><strong>操作</strong>：轮到你时，点击一张手牌选中，再点一次打出；顶栏可随时开关「参谋」给实时建议。</div>
+            </div>
+          </div>
+        </details>
+      `;
+    };
+
     const tutorialTabHtml = tutorial
       ? `
         <div class="spa-mj-tutorial-lead">${escapeHtml(tutorial.lead || '')}</div>
+        ${renderBasicsBlockHtml()}
         ${tutorialCoreHtml(tutorial.core)}
         ${tutorialStepsHtml(tutorial.steps)}
         ${tutorialFormulasHtml(tutorial.formulas)}
         ${tutorialPitfallsHtml(tutorial.pitfalls)}
       `
       : `
+        ${renderBasicsBlockHtml()}
         <div class="spa-mj-guide-box">
           <div class="spa-mj-guide-sec-title">教程准备中</div>
           <div class="spa-muted">该玩法的新手教程还未配置，先看「番型速查」。</div>
         </div>
       `;
+
+    const guideFanExplainHtml = renderFanExplainModalHtml(preset, ui.fanExplain);
 
     return `
       <div class="spa-mj-guide-overlay" data-role="pattern-guide" role="dialog" aria-modal="true" aria-label="${activeTab === 'tutorial' ? '麻将新手教程' : '麻将番型速查表'}" tabindex="-1">
@@ -407,6 +480,7 @@ export function createModalsRenderer(bridge) {
             <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-act="close-guide">关闭</button>
           </div>
         </div>
+        ${guideFanExplainHtml}
       </div>
     `;
   }
@@ -822,22 +896,7 @@ export function createModalsRenderer(bridge) {
       `
       : '';
 
-    const fanExplainInfo = ui.fanExplain ? resolveFanExplain(bridge.getPreset(), ui.fanExplain) : null;
-    const fanExplainHtml = fanExplainInfo
-      ? `
-        <div class="spa-mj-fan-explain-mask" data-role="fan-explain-mask">
-          <div class="spa-mj-fan-explain-card" role="dialog" aria-label="${escapeHtml(fanExplainInfo.name)}番种说明" data-role="fan-explain-card">
-            <div class="spa-mj-fan-explain-head">
-              <strong class="spa-mj-fan-explain-name">${escapeHtml(fanExplainInfo.name)}</strong>
-              ${fanExplainInfo.pts ? `<span class="spa-mj-fan-pill spa-mj-fan-base">${escapeHtml(fanExplainInfo.pts)}</span>` : ''}
-            </div>
-            <div class="spa-mj-fan-explain-desc">${escapeHtml(fanExplainInfo.description)}</div>
-            ${fanExplainInfo.supersedesNote ? `<div class="spa-muted spa-mj-fan-explain-sup">${escapeHtml(fanExplainInfo.supersedesNote)}</div>` : ''}
-            <button type="button" class="spa-btn spa-btn-primary spa-mj-fan-explain-close" data-act="close-fan-explain">知道了</button>
-          </div>
-        </div>
-      `
-      : '';
+    const fanExplainHtml = renderFanExplainModalHtml(bridge.getPreset(), ui.fanExplain);
 
     return `
       <div class="spa-card spa-mj-settlement" data-role="settlement">

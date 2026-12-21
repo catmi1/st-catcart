@@ -1,0 +1,299 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { createLiteDom } from './dom-lite.mjs';
+import { createScheduler } from '../shell/scheduler.js';
+import { isValidAllTileId } from '../games/mahjong/tiles.js';
+import { FAN_TABLE as GUOBIAO_FANS, preset as guobiaoPreset } from '../games/mahjong/presets/guobiao.js';
+import { PATTERN_TABLE as HOMETOWN_FANS, preset as hometownPreset } from '../games/mahjong/presets/hometown.js';
+import {
+  SICHUAN_PATTERN_TABLE,
+  SICHUAN_EXTRA_TABLE,
+  preset as sichuanPreset,
+} from '../games/mahjong/presets/sichuan.js';
+import { preset as riichiPreset } from '../games/mahjong/presets/riichi.js';
+import { resolveFanCatalogEntry, FAN_CATALOG } from '../games/mahjong/ui/fan-catalog.js';
+import { createModalsRenderer } from '../games/mahjong/ui/modals.js';
+import { getMahjongAdvice } from '../games/mahjong/core/advisor.js';
+import {
+  createInitialMahjongState,
+  dispatchMahjongCommand,
+  isValidMahjongState,
+  getTurnLegalActions,
+} from '../games/mahjong/engine.js';
+import { mahjongGame } from '../games/mahjong/index.js';
+import { blackjackGame } from '../games/blackjack/index.js';
+import { texasholdemGame } from '../games/texasholdem/index.js';
+
+function createFakeClock(start = 1000) {
+  let now = start;
+  let seq = 0;
+  const timers = new Map();
+  return {
+    now: () => now,
+    setTimeoutFn: (fn, ms) => {
+      const id = ++seq;
+      timers.set(id, { at: now + Math.max(0, ms), fn });
+      return id;
+    },
+    clearTimeoutFn: (id) => { timers.delete(id); },
+  };
+}
+
+function makeMjMountDom() {
+  const dom = createLiteDom();
+  return {
+    dom,
+    container: dom.container,
+    clickBtn(root, dataset) {
+      const btn = {
+        disabled: false,
+        dataset,
+        closest(sel) { return sel === 'button[data-act]' ? btn : null; },
+      };
+      root.dispatch('click', { target: btn });
+    },
+  };
+}
+
+test('Fan catalog provides 100% plain-language explanations & valid SVG tile examples across all 4 presets', () => {
+  const checks = [
+    ...GUOBIAO_FANS.map((p) => ({ preset: guobiaoPreset, id: p.id, name: p.name, pts: `${p.fan}番` })),
+    ...HOMETOWN_FANS.map((p) => ({ preset: hometownPreset, id: p.id, name: p.name, pts: `${p.base}分` })),
+    ...SICHUAN_PATTERN_TABLE.map((p) => ({ preset: sichuanPreset, id: p.id, name: p.name, pts: `${p.base}番` })),
+    ...SICHUAN_EXTRA_TABLE.map((p) => ({ preset: sichuanPreset, id: p.id, name: p.name, pts: `+${p.fan}番` })),
+    ...riichiPreset.guide.patterns.map((p) => ({ preset: riichiPreset, id: p.id, name: p.name, pts: `${p.base}番` })),
+    { preset: guobiaoPreset, id: 'flower', name: '花牌×1', pts: '+1番' },
+    { preset: riichiPreset, id: 'dora', name: '宝牌×2', pts: '+2番' },
+    { preset: riichiPreset, id: 'aka_dora', name: '赤宝牌×1', pts: '+1番' },
+    { preset: riichiPreset, id: 'ura_dora', name: '里宝牌×1', pts: '+1番' },
+    { preset: hometownPreset, id: 'missing_suit', name: '缺一门', pts: '+1分' },
+    { preset: hometownPreset, id: 'missing_suit', name: '缺两门', pts: '+2分' },
+    { preset: hometownPreset, id: 'an_gang', name: '暗杠×1', pts: '+2分' },
+    { preset: hometownPreset, id: 'ming_gang', name: '明杠×1', pts: '+1分' },
+    { preset: hometownPreset, id: 'gang_flower', name: '杠上开花', pts: '+2分' },
+    { preset: hometownPreset, id: 'rob_gang', name: '抢杠胡', pts: '+2分' },
+    { preset: hometownPreset, id: 'sea_bottom', name: '海底捞月', pts: '+2分' },
+    { preset: hometownPreset, id: 'mult_menqing_zimo', name: '门清自摸', pts: '×4' },
+    { preset: hometownPreset, id: 'mult_menqing', name: '门清', pts: '×2' },
+    { preset: hometownPreset, id: 'mult_zimo', name: '自摸', pts: '×2' },
+  ];
+
+  for (const c of checks) {
+    const entry = resolveFanCatalogEntry(c.preset, { id: c.id, name: c.name, pts: c.pts });
+    assert.ok(entry, `missing entry for ${c.preset.id}:${c.id}`);
+    assert.ok(entry.plain.length >= 16, `plain explanation too short for ${c.preset.id}:${c.id}: ${entry.plain}`);
+    assert.ok(entry.groups.length >= 1, `missing visual tile groups for ${c.preset.id}:${c.id}`);
+    const tiles = entry.groups.flatMap((g) => g.tiles || []);
+    assert.ok(tiles.length >= 2, `too few example tiles for ${c.preset.id}:${c.id}`);
+    for (const item of tiles) {
+      assert.equal(isValidAllTileId(item.tile), true, `invalid tile id ${item.tile} in ${c.preset.id}:${c.id}`);
+    }
+    assert.ok(entry.caption.length >= 6, `missing caption for ${c.preset.id}:${c.id}`);
+  }
+
+  // Spot-check Yaojiuke 1x3 (from user screenshot) renders rich tile groups + ×3 multiplier note
+  const yaoEntry = resolveFanCatalogEntry(guobiaoPreset, { id: 'yaojiuke', name: '幺九刻', pts: '1×3番' });
+  assert.ok(yaoEntry.countNote.includes('3'));
+  assert.ok(yaoEntry.groups.length >= 3);
+  assert.ok(Object.keys(FAN_CATALOG).length >= 130);
+});
+
+test('Settlement fan modal renders SVG tile examples, caption, and count note for 幺九刻 1×3番', () => {
+  const base = createInitialMahjongState({ seed: 12, presetId: 'guobiao' });
+  const fakeSettled = {
+    ...base,
+    phase: 'round_over',
+    lastSettlement: {
+      kind: 'self_draw',
+      roundNo: 1,
+      dealer: 0,
+      nextDealer: 0,
+      loserSeat: null,
+      winTile: 32,
+      robbedTile: null,
+      winners: [
+        {
+          seat: 0,
+          hand: [0, 0, 0, 27, 27, 27, 32, 32, 32, 33, 33],
+          melds: [{ type: 'pong', tiles: [29, 29, 29], from: 1 }],
+          totalWon: 102,
+          breakdown: {
+            presetId: 'guobiao',
+            patterns: [{ id: 'yaojiuke', name: '幺九刻', base: 1, count: 3, points: 3 }],
+            extras: [],
+            totalFan: 26,
+            mainFan: 25,
+            flowerFan: 1,
+          },
+        },
+      ],
+      transfers: [],
+      scoreDeltas: [102, -34, -34, -34],
+      scoresAfter: [302, 166, 166, 166],
+      finalHands: [],
+      playerWaits: [],
+    },
+  };
+
+  const modals = createModalsRenderer({
+    getState: () => fakeSettled,
+    getUi: () => ({ resetArmed: false, fanExplain: { id: 'yaojiuke', name: '幺九刻', pts: '1×3番' } }),
+    getPrefs: () => ({}),
+    getPreset: () => guobiaoPreset,
+  });
+
+  const html = modals.renderSettlementCard();
+  assert.ok(html.includes('data-role="fan-explain-card"'));
+  assert.ok(html.includes('data-role="fan-explain-example"'));
+  assert.ok(html.includes('牌例图解'));
+  assert.ok(html.includes('spa-mj-tile-svg-mini'));
+  assert.ok(html.includes('×3'));
+  assert.ok(html.includes('1万、9条、东风'));
+});
+
+test('All 4 Mahjong presets ship complete zero-base tutorials with core, steps, SVG formulas & pitfalls', () => {
+  const presets = [
+    { preset: hometownPreset, minFormulas: 4 },
+    { preset: guobiaoPreset, minFormulas: 4 },
+    { preset: sichuanPreset, minFormulas: 3 },
+    { preset: riichiPreset, minFormulas: 3 },
+  ];
+
+  for (const { preset, minFormulas } of presets) {
+    const tut = preset.guide?.tutorial;
+    assert.ok(tut, `${preset.id} missing tutorial`);
+    assert.ok(tut.core?.title && tut.core?.text, `${preset.id} missing core`);
+    assert.ok(Array.isArray(tut.steps) && tut.steps.length >= 3, `${preset.id} missing 3+ steps`);
+    assert.ok(Array.isArray(tut.formulas) && tut.formulas.length >= minFormulas, `${preset.id} formulas < ${minFormulas}`);
+    assert.ok(Array.isArray(tut.pitfalls) && tut.pitfalls.length >= 3, `${preset.id} missing 3+ pitfalls`);
+    for (const f of tut.formulas) {
+      assert.ok(Array.isArray(f.tiles) && f.tiles.length >= 13, `${preset.id} formula ${f.title} missing SVG tiles`);
+      for (const t of f.tiles) assert.equal(isValidAllTileId(t), true);
+    }
+
+    const modals = createModalsRenderer({
+      getState: () => createInitialMahjongState({ seed: 1, presetId: preset.id }),
+      getUi: () => ({ guideOpen: true, guideTab: 'tutorial' }),
+      getPrefs: () => ({}),
+      getPreset: () => preset,
+    });
+    const html = modals.renderPatternGuideModal();
+    assert.ok(html.includes('data-role="tutorial-basics"'), `${preset.id} tutorial missing basics block`);
+    assert.ok(html.includes('4 副成组 + 1 对将'), `${preset.id} tutorial missing win formula`);
+    assert.ok(html.includes('data-role="tutorial-steps"'), `${preset.id} tutorial missing steps`);
+    assert.ok(html.includes('data-role="tutorial-formulas"'), `${preset.id} tutorial missing formulas`);
+    assert.ok(html.includes('data-role="tutorial-pitfalls"'), `${preset.id} tutorial missing pitfalls`);
+    if (preset.id === 'hometown') {
+      assert.ok(html.includes('data-role="tutorial-basics" open'), 'hometown defaults basics open');
+    }
+  }
+});
+
+test('Mahjong advisor gives actionable redacted advice across turn, dingque, reaction, and hides on round_over', () => {
+  // 1. Hometown player turn
+  const htState = createInitialMahjongState({ seed: 7, dealer: 0, presetId: 'hometown' });
+  const legal = getTurnLegalActions(htState);
+  const advice = getMahjongAdvice(htState, hometownPreset, { legalTurnActions: legal });
+  assert.ok(advice);
+  assert.ok(advice.actionLabel.length > 0);
+  assert.ok(advice.reason.length > 8);
+  assert.ok(Number.isInteger(advice.recommendTile) || Boolean(advice.recommendAct));
+
+  // 2. Sichuan opening dingque
+  const scState = createInitialMahjongState({ seed: 9, dealer: 0, presetId: 'sichuan' });
+  assert.equal(scState.phase, 'awaiting_dingque');
+  const dqAdvice = getMahjongAdvice(scState, sichuanPreset, {});
+  assert.ok(dqAdvice);
+  assert.equal(dqAdvice.recommendAct, 'pick-dingque');
+  assert.ok([0, 1, 2].includes(dqAdvice.recommendSuit));
+  assert.ok(dqAdvice.reason.includes('万') && dqAdvice.reason.includes('条') && dqAdvice.reason.includes('筒'));
+
+  // 3. Round over returns null (no filler advice)
+  const ended = { ...htState, phase: 'round_over' };
+  assert.equal(getMahjongAdvice(ended, hometownPreset, {}), null);
+});
+
+test('Mahjong, Blackjack & Texas Holdem all expose explicit 参谋:开/关 toggle switches that work', () => {
+  // 1. Mahjong DOM toggle & tutorial button
+  const mjEnv = makeMjMountDom();
+  const clock = createFakeClock();
+  const scheduler = createScheduler({
+    now: clock.now,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+  });
+  let mjSaved = null;
+  const mjInst = mahjongGame.mount({
+    container: mjEnv.container,
+    scheduler,
+    sound: { play() {} },
+    storage: {
+      getGameData: () => (mjSaved ? JSON.parse(JSON.stringify(mjSaved)) : null),
+      setGameData: (_id, d) => { mjSaved = JSON.parse(JSON.stringify(d)); },
+      updatePrefs: () => {},
+    },
+    toast() {},
+    getPrefs: () => ({ mahjongGuideDismissed: false }),
+  });
+  const mjRoot = mjEnv.container.children[0];
+  assert.ok(mjRoot.innerHTML.includes('data-act="toggle-advisor"'));
+  assert.ok(mjRoot.innerHTML.includes('>参谋:开</button>'));
+  assert.ok(mjRoot.innerHTML.includes('data-role="advisor-strip"'));
+  assert.ok(mjRoot.innerHTML.includes('data-act="open-tutorial"'));
+  assert.ok(mjRoot.innerHTML.includes('看图文教程'), 'hometown onboarding also shows tutorial CTA');
+
+  // Toggle Mahjong advisor off
+  mjEnv.clickBtn(mjRoot, { act: 'toggle-advisor' });
+  assert.ok(mjRoot.innerHTML.includes('>参谋:关</button>'));
+  assert.equal(mjRoot.innerHTML.includes('data-role="advisor-strip"'), false);
+  assert.equal(mjRoot.innerHTML.includes('spa-mj-badge-rec'), false);
+  assert.equal(isValidMahjongState(mjSaved), true, 'saved state with showAdvisor=false stays valid');
+
+  // Toggle back on
+  mjEnv.clickBtn(mjRoot, { act: 'toggle-advisor' });
+  assert.ok(mjRoot.innerHTML.includes('>参谋:开</button>'));
+  assert.ok(mjRoot.innerHTML.includes('data-role="advisor-strip"'));
+
+  // Direct top-bar tutorial button opens tutorial tab immediately
+  mjEnv.clickBtn(mjRoot, { act: 'open-tutorial', guideTab: 'tutorial', tab: 'tutorial' });
+  assert.ok(mjRoot.innerHTML.includes('data-guide-tab-body="tutorial"'));
+  mjInst.unmount();
+  mjEnv.dom.restore();
+
+  // 2. Blackjack DOM toggle text & behavior
+  const bjDom = createLiteDom();
+  const bjInst = blackjackGame.mount({
+    container: bjDom.container,
+    scheduler,
+    sound: { play() {} },
+    storage: { getGameData: () => null, setGameData: () => {} },
+    toast() {},
+  });
+  bjInst.__test.click('close-guide');
+  assert.ok(bjInst.__test.getHtml().includes('>参谋:开</button>'));
+  assert.ok(bjInst.__test.getHtml().includes('data-role="advisor-strip"'));
+  bjInst.__test.click('toggle-advisor');
+  assert.ok(bjInst.__test.getHtml().includes('>参谋:关</button>'));
+  assert.equal(bjInst.__test.getHtml().includes('data-role="advisor-strip"'), false);
+  bjInst.unmount();
+  bjDom.restore();
+
+  // 3. Texas Hold'em DOM toggle text & behavior
+  const thDom = createLiteDom();
+  const thInst = texasholdemGame.mount({
+    container: thDom.container,
+    scheduler,
+    sound: { play() {} },
+    storage: { getGameData: () => null, setGameData: () => {}, updatePrefs: () => {} },
+    getPrefs: () => ({ texasholdemGuideDismissed: true }),
+    toast() {},
+  });
+  assert.match(thInst.__test.getHtml(), /参谋:开/);
+  assert.ok(thInst.__test.getHtml().includes('data-role="beginner-advisor"'));
+  thInst.__test.click('toggle-advice');
+  assert.match(thInst.__test.getHtml(), /参谋:关/);
+  assert.equal(thInst.__test.getHtml().includes('data-role="beginner-advisor"'), false);
+  thInst.unmount();
+  thDom.restore();
+});

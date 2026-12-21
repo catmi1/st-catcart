@@ -781,6 +781,7 @@ export const mahjongGame = {
       }
       if (ui.guideOpen && ev.target?.dataset?.role === 'pattern-guide') {
         ui.guideOpen = false;
+        ui.fanExplain = null;
         ctx.sound.play('tap');
         render();
         driveLoop();
@@ -898,8 +899,12 @@ export const mahjongGame = {
       }
 
       if (act === 'switch-guide-tab' || act === 'open-guide-tutorial' || act === 'open-tutorial') {
-        ui.guideTab = (btn.dataset.guideTab || btn.dataset.tab) === 'tutorial' ? 'tutorial' : 'patterns';
+        const nextTab = (btn.dataset.guideTab || btn.dataset.tab) === 'tutorial' || act === 'open-tutorial' || act === 'open-guide-tutorial'
+          ? 'tutorial'
+          : 'patterns';
+        ui.guideTab = nextTab;
         ui.guideOpen = true;
+        ui.fanExplain = null;
         ui.modeModalOpen = false;
         ui.tenpaiPopupOpen = false;
         ui.offTurnHintText = '';
@@ -1045,6 +1050,7 @@ export const mahjongGame = {
       if (act === 'toggle-guide') {
         ui.guideOpen = !ui.guideOpen;
         if (ui.guideOpen) ui.guideTab = 'patterns';
+        ui.fanExplain = null;
         ui.modeModalOpen = false;
         ctx.sound.play('tap');
         render();
@@ -1058,6 +1064,7 @@ export const mahjongGame = {
       if (act === 'close-guide') {
         if (ui.guideOpen) {
           ui.guideOpen = false;
+          ui.fanExplain = null;
           ctx.sound.play('tap');
           render();
           driveLoop();
@@ -1105,6 +1112,13 @@ export const mahjongGame = {
         ui.tenpaiPopupOpen = false;
         ctx.sound.play('tap');
         runCommand({ type: 'UPDATE_SETTINGS', settings: { showTenpaiHint: !state.settings.showTenpaiHint } });
+        return;
+      }
+
+      if (act === 'toggle-advisor') {
+        const nextAdvisor = state.settings.showAdvisor === false;
+        ctx.sound.play('tap');
+        runCommand({ type: 'UPDATE_SETTINGS', settings: { showAdvisor: nextAdvisor } });
         return;
       }
 

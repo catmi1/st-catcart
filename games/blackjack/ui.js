@@ -92,7 +92,7 @@ function renderStatusDock(state, ui) {
           <button type="button" class="spa-bj-key ${ui.restartArmed ? 'is-warn' : ''}" data-act="restart" ${canRestart ? '' : 'disabled'} title="重新开始本桌">${ui.restartArmed ? '确认?' : '重开'}</button>
           <button type="button" class="spa-bj-key is-gold ${guideOpen && guideTab === 'tutorial' ? 'is-on' : ''}" data-act="open-guide" data-tab="tutorial" title="3步上手图文教程">教程</button>
           <button type="button" class="spa-bj-key ${guideOpen && guideTab === 'cheatsheet' ? 'is-on' : ''}" data-act="open-guide" data-tab="cheatsheet" title="新手必背3句口诀">口诀</button>
-          <button type="button" class="spa-bj-key ${state.advisorEnabled ? 'is-on' : ''}" data-act="toggle-advisor" aria-pressed="${state.advisorEnabled ? 'true' : 'false'}" title="${advisorLocked ? '教学局强制开启实时参谋' : '开关新手基本策略参谋'}">提:${state.advisorEnabled ? '开' : '关'}</button>
+          <button type="button" class="spa-bj-key ${state.advisorEnabled ? 'is-on' : ''}" data-act="toggle-advisor" aria-pressed="${state.advisorEnabled ? 'true' : 'false'}" title="${advisorLocked ? '教学局强制开启实时参谋' : '开关新手基本策略参谋'}">参谋:${state.advisorEnabled ? '开' : '关'}</button>
         </div>
       </div>
     </div>

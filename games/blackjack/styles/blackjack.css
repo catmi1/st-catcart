@@ -1334,15 +1334,39 @@
   }
 }
 
-@media (max-width: 350px) {
+@media (max-width: 380px) {
+  .spa-bj-dock {
+    padding: 4px 5px;
+  }
+
+  .spa-bj-dock-row {
+    gap: 3px;
+  }
+
   .spa-bj-key {
-    padding: 0 4px;
+    padding: 0 4.5px;
     font-size: 10px;
   }
 
   .spa-bj-mode-pill {
-    padding: 0 5px;
-    font-size: 10px;
+    padding: 0 5.5px;
+    font-size: 10.5px;
+  }
+
+  .spa-bj-shoe-chip {
+    font-size: 9.5px;
+  }
+}
+
+@media (max-width: 350px) {
+  .spa-bj-key {
+    padding: 0 3.5px;
+    font-size: 9.5px;
+  }
+
+  .spa-bj-mode-pill {
+    padding: 0 4.5px;
+    font-size: 9.5px;
   }
 }
 

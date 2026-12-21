@@ -176,7 +176,7 @@ function renderStatusDock(state, ui) {
           速:${speedLabel}
         </button>
         <button type="button" class="spa-th-mini-btn ${adviceOn ? 'spa-th-mini-btn-on' : ''}" data-act="toggle-advice" aria-pressed="${adviceOn ? 'true' : 'false'}" title="开关实时新手参谋提示">
-          提:${adviceOn ? '开' : '关'}
+          参谋:${adviceOn ? '开' : '关'}
         </button>
       </div>
     </div>

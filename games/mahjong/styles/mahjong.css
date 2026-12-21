@@ -4326,3 +4326,414 @@ button.spa-mj-riichi-badge-btn:active {
   border-color: var(--spa-accent-border);
   color: var(--spa-accent-fg);
 }
+
+/* ==========================================================================
+ * Rich Fan/Yaku Example Modal, Zero-Base Basics Tutorial, & Real-Time Advisor
+ * ========================================================================== */
+.spa-mj-fan-explain-card {
+  width: min(344px, 100%);
+  max-height: 82vh;
+  overflow-y: auto;
+  padding: 13px 14px;
+  gap: 8px;
+}
+
+.spa-mj-fan-explain-title-wrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.spa-mj-fan-explain-def {
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--spa-surface-2);
+  border: 1px solid var(--spa-border-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--spa-muted);
+}
+
+.spa-mj-fan-explain-desc {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--spa-text);
+}
+
+.spa-mj-fan-explain-count {
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--spa-warn-bg);
+  border: 1px solid var(--spa-warn-border);
+  color: var(--spa-warn);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.spa-mj-fan-explain-example {
+  padding: 8px 9px;
+  border-radius: 8px;
+  background: var(--spa-surface-2);
+  border: 1px solid var(--spa-border-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.spa-mj-fan-ex-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--spa-gold);
+  letter-spacing: 0.02em;
+}
+
+.spa-mj-fan-ex-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 8px;
+}
+
+.spa-mj-fan-ex-group {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 4px 5px;
+  border-radius: 6px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border-muted);
+  max-width: 100%;
+}
+
+.spa-mj-fan-ex-glabel {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--spa-muted);
+  line-height: 1.1;
+}
+
+.spa-mj-fan-ex-gtiles {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.spa-mj-fan-ex-tile {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.spa-mj-fan-ex-tile .spa-mj-tile-svg-mini {
+  width: 22px;
+  height: 30px;
+}
+
+.spa-mj-fan-ex-tile.has-mark {
+  margin-top: 8px;
+}
+
+.spa-mj-fan-ex-mark {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1.3;
+  white-space: nowrap;
+  z-index: 2;
+}
+
+.spa-mj-fan-ex-mark.is-win {
+  background: var(--spa-accent);
+  color: var(--spa-accent-fg, #fff);
+}
+
+.spa-mj-fan-ex-mark.is-dora {
+  background: var(--spa-warn-bg);
+  border: 1px solid var(--spa-warn-border);
+  color: var(--spa-gold);
+}
+
+.spa-mj-fan-ex-mark.is-ind {
+  background: var(--spa-surface-2);
+  border: 1px solid var(--spa-border-muted);
+  color: var(--spa-muted);
+}
+
+.spa-mj-fan-ex-arrow {
+  align-self: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--spa-gold);
+}
+
+.spa-mj-fan-ex-caption {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--spa-muted);
+}
+
+.spa-mj-fan-explain-tip {
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--spa-tenpai-bg, rgba(52, 199, 133, 0.12));
+  border: 1px solid var(--spa-tenpai-border, rgba(52, 199, 133, 0.35));
+  color: var(--spa-text);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.spa-mj-guide-row-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.spa-mj-guide-ex-btn {
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--spa-border-muted);
+  background: var(--spa-surface-2);
+  color: var(--spa-gold);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.spa-mj-guide-ex-btn:hover {
+  border-color: var(--spa-gold);
+}
+
+/* Zero-base Mahjong basics collapsible card inside Tutorial tab */
+.spa-mj-tutorial-basics {
+  padding: 7px 8px;
+}
+
+.spa-mj-basics-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.spa-mj-basics-summary::-webkit-details-marker {
+  display: none;
+}
+
+.spa-mj-basics-toggle-hint {
+  flex: 0 0 auto;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--spa-gold);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--spa-warn-bg);
+  border: 1px solid var(--spa-warn-border);
+}
+
+.spa-mj-basics-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--spa-border-muted);
+}
+
+.spa-mj-basics-sub {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--spa-text);
+  line-height: 1.35;
+}
+
+.spa-mj-basics-sub strong {
+  color: var(--spa-gold);
+}
+
+.spa-mj-basics-formula-row .spa-mj-fan-ex-group {
+  padding: 3px 4px;
+}
+
+.spa-mj-basics-suits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.spa-mj-basics-suit-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border-muted);
+}
+
+.spa-mj-basics-suit-lbl {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--spa-text);
+  white-space: nowrap;
+}
+
+.spa-mj-basics-suit-tiles {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.spa-mj-basics-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 7px;
+  border-radius: 7px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border-muted);
+  font-size: 10.5px;
+  line-height: 1.45;
+  color: var(--spa-text);
+}
+
+.spa-mj-basics-actions strong {
+  color: var(--spa-gold);
+}
+
+/* Real-time Mahjong Beginner Advisor Strip (matches Blackjack / Hold'em family) */
+.spa-mj-advisor {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px;
+  border: 1.5px solid var(--spa-border-muted);
+  border-left: 3.5px solid var(--spa-gold);
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-mj-advisor.is-good,
+.spa-mj-advisor.is-safe {
+  border-left-color: var(--spa-good);
+}
+
+.spa-mj-advisor.is-warn {
+  border-left-color: var(--spa-warn);
+}
+
+.spa-mj-advisor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.spa-mj-advisor-tag {
+  font-size: 11px;
+  color: var(--spa-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spa-mj-advisor-tag strong {
+  color: var(--spa-gold);
+  font-weight: 800;
+}
+
+.spa-mj-advisor-badge {
+  flex: 0 0 auto;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--spa-border-muted);
+  background: var(--spa-surface-2);
+  color: var(--spa-muted);
+  white-space: nowrap;
+}
+
+.spa-mj-advisor-badge.is-good,
+.spa-mj-advisor-badge.is-safe {
+  background: var(--spa-tenpai-bg, rgba(52, 199, 133, 0.14));
+  border-color: var(--spa-tenpai-border, rgba(52, 199, 133, 0.4));
+  color: var(--spa-good);
+}
+
+.spa-mj-advisor-badge.is-warn {
+  background: var(--spa-warn-bg);
+  border-color: var(--spa-warn-border);
+  color: var(--spa-warn);
+}
+
+.spa-mj-advisor-reason {
+  font-size: 10.5px;
+  line-height: 1.38;
+  color: var(--spa-muted);
+}
+
+/* Recommended discard tile & action button badges */
+.spa-mj-hand-rec {
+  box-shadow: 0 0 0 1.5px var(--spa-gold);
+  border-radius: 5px;
+}
+
+.spa-mj-badge-rec {
+  position: absolute;
+  top: -6px;
+  right: -2px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--spa-gold, #e5b74e);
+  color: #1a1610;
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 1.3;
+  z-index: 4;
+  pointer-events: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.spa-mj-btn-rec {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 3px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--spa-gold, #e5b74e);
+  color: #1a1610;
+  font-size: 8.5px;
+  font-weight: 900;
+  line-height: 1.3;
+  vertical-align: middle;
+}
+
+.spa-mj-landscape .spa-mj-advisor {
+  padding: 3px 7px;
+}
+
+.spa-mj-landscape .spa-mj-advisor-reason {
+  font-size: 10px;
+  line-height: 1.25;
+}
