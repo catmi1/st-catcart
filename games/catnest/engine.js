@@ -16,6 +16,7 @@ const {
 } = await import(new URL(`./engine/helpers.js${query}`, import.meta.url).href);
 const { MAX_GOLD_INPUT, MAX_RESERVE_KEEP, createInitialCatnestState, isValidCatnestState } = await import(new URL(`./engine/validate.js${query}`, import.meta.url).href);
 const { getAnimalJuvenileRemainMs } = await import(new URL(`./engine/animal-care.js${query}`, import.meta.url).href);
+const { getStationedFarmAssignments } = await import(new URL(`./engine/domain-ops.js${query}`, import.meta.url).href);
 const { computeRecipeMaterialTree, getPendingAlerts, advanceCatnestTime } = await import(new URL(`./engine/timeline.js${query}`, import.meta.url).href);
 const { dispatchCatnestCommand } = await import(new URL(`./engine/commands/index.js${query}`, import.meta.url).href);
 
@@ -24,5 +25,5 @@ export {
   getNextDayBoundaryMs, formatClockTime, getTotalInventory, getAvailableInventory,
   getPetJobHours, getManorFurnitureEffects, createInitialCatnestState, isValidCatnestState,
   computeRecipeMaterialTree, getPendingAlerts, advanceCatnestTime, isEmergencySeedEligible,
-  computeJobWage, dispatchCatnestCommand, getAnimalJuvenileRemainMs,
+  computeJobWage, dispatchCatnestCommand, getAnimalJuvenileRemainMs, getStationedFarmAssignments,
 };

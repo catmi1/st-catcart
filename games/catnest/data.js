@@ -804,8 +804,8 @@ export const ACADEMY_TIERS = Object.freeze([
 
 export const ACADEMY_COURSES = Object.freeze({
   farming: Object.freeze([
-    { tier: 1, id: 'farming_1', name: '农艺初级', ability: '自动浇水' },
-    { tier: 2, id: 'farming_2', name: '农艺中级', ability: '自动施肥与除虫' },
+    { tier: 1, id: 'farming_1', name: '农艺初级', ability: '自动浇水（最多管 2 块地）' },
+    { tier: 2, id: 'farming_2', name: '农艺中级', ability: '自动施肥与除虫（最多管 2 块地）' },
     { tier: 3, id: 'farming_3', name: '农艺高级', ability: '同时管理 4 块土地' },
     { tier: 4, id: 'farming_4', name: '农艺大师', ability: '管理 6 块地并自动收获续种' },
   ]),

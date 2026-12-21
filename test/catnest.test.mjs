@@ -5100,3 +5100,31 @@ test('v0.13.4.4 杀虫剂加入加工自制、未喷概率生虫并非必生虫�
   assert.equal(dbgRes.state.plots[0].hasBug, false);
   assert.equal(getTotalInventory(dbgRes.state, 'live_bug'), bugsBefore + 1);
 });
+
+test('v0.13.5.3 农1/农2管地上限清晰展示：3块地驻守1只农1显示托管2/3并标明第3块超限原因', () => {
+  const t0 = makeBaseTime();
+  assert.match(DATA.ACADEMY_COURSES.farming[0].ability, /2 块地/);
+  assert.match(DATA.ACADEMY_COURSES.farming[1].ability, /2 块地/);
+
+  let s = makeRichState(t0, 2);
+  s.petEggs = [];
+  s = dispatchCatnestCommand(s, { type: 'expand_facility', target: 'plot' }, t0).state;
+  assert.equal(s.plots.length, 3);
+  s.pets = [makePet('f1', { name: '小田', status: 'station', stationRole: { area: 'farm' }, certs: { farming: 1 } })];
+  addInv(s, 'seed_wheat', 3);
+  s = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1 }, t0).state;
+  s = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 1, cropId: 'wheat', batchHours: 1 }, t0).state;
+  s = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 2, cropId: 'wheat', batchHours: 1 }, t0).state;
+
+  assert.equal(s.plots[0].waterLevel, 1, 'plot #1 managed by farming-1 pet auto-waters');
+  assert.equal(s.plots[1].waterLevel, 1, 'plot #2 managed by farming-1 pet auto-waters');
+  assert.equal(s.plots[2].waterLevel, 0, 'plot #3 exceeds single farming-1 pet 2-plot cap');
+
+  const htmlPlot1 = renderMarkup(s, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 0 }, t0);
+  assert.match(htmlPlot1, /托管 2\/3/);
+  assert.match(htmlPlot1, /小田 照看中（自动浇水）/);
+
+  const htmlPlot3 = renderMarkup(s, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 2 }, t0);
+  assert.match(htmlPlot3, /超出管地上限，需手动浇水/);
+  assert.match(htmlPlot3, /农3管4块/);
+});

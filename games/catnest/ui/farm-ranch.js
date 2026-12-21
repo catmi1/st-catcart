@@ -7,6 +7,7 @@ const {
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
   formatClockTime, getTotalInventory, getAvailableInventory, getAnimalJuvenileRemainMs,
+  getStationedFarmAssignments,
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, escapeHtml, clampPct, fmtNum, hasFarmingMasterPet, hasActiveStationedFarmerMaster,
@@ -16,7 +17,18 @@ const {
 /* ==========================================================================
  * Page 1: 菜园 (V3 点选不误触 · 三行固定照料 · 无大师证不露自动续种 · 满地无表单)
  * ========================================================================== */
-function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasStationedMaster) {
+function renderPlotManagerNote(plot, managedByPlotId, hasActiveFarmHelpers) {
+  if (!hasActiveFarmHelpers) return '';
+  const keeper = managedByPlotId.get(plot.id);
+  if (keeper) {
+    const cert = keeper.certs?.farming || 1;
+    const duties = cert >= 4 ? '自动浇水/施肥除虫/收种' : (cert >= 2 ? '自动浇水/施肥除虫' : '自动浇水');
+    return `<div class="cn-kv"><span class="cn-kv-k">驻场托管</span><span class="cn-kv-v is-ok">${escapeHtml(keeper.name)} 照看中（${duties}）</span></div>`;
+  }
+  return '<div class="cn-kv"><span class="cn-kv-k">驻场托管</span><span class="cn-kv-v is-warn">超出管地上限，需手动浇水（农1/2管2块、农3管4块、农4管6块，可升证或增派小宠）</span></div>';
+}
+
+function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasStationedMaster, managedByPlotId, hasActiveFarmHelpers) {
   if (!plot) return '';
 
   if (plot.status === 'growing') {
@@ -39,6 +51,7 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasSta
           <small class="cn-num">${isDry ? '缺水停长' : `预计 ${escapeHtml(formatClockTime(nowMs + remMs, nowMs))} 熟${plot.hasBug ? '（生虫减速）' : ''}`}</small>
         </div>
         <div class="cn-plot-prog"><i style="width:${pct}%"></i></div>
+        ${renderPlotManagerNote(plot, managedByPlotId, hasActiveFarmHelpers)}
         <div class="cn-care-rows">
           <div class="cn-care-row">
             <div class="cn-care-info">
@@ -138,6 +151,14 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasSta
 
 export function renderFarmPage(state, uiState, nowMs) {
   const plots = state.plots || [];
+  const activeStationPets = (state.pets || []).filter((p) => p.status === 'station' && !p.sick && p.stamina > 5);
+  const farmAssignments = getStationedFarmAssignments(state, activeStationPets);
+  const managedByPlotId = new Map();
+  for (const { pet, plots: assignedPlots } of farmAssignments) {
+    for (const p of assignedPlots) managedByPlotId.set(p.id, pet);
+  }
+  const hasActiveFarmHelpers = farmAssignments.length > 0;
+  const managedPlotCount = managedByPlotId.size;
   const canAutoRepeat = hasFarmingMasterPet(state);
   const hasStationedMaster = hasActiveStationedFarmerMaster(state);
   const matureCount = plots.filter((p) => p && p.status === 'mature').length;
@@ -272,6 +293,7 @@ export function renderFarmPage(state, uiState, nowMs) {
         <span>播种到 #${selectedPlot.id + 1} 地块</span>
         <small class="cn-num">${escapeHtml(formatClockTime(nowMs + batchHours * HOUR_MS, nowMs))} 熟 · 产${getBatchOutputForHours(batchHours)}</small>
       </div>
+      ${renderPlotManagerNote(selectedPlot, managedByPlotId, hasActiveFarmHelpers)}
       ${stockedCrops.length === 0 ? `
         <div class="cn-empty">暂无可用种子（检查仓库保护或前往商店补种）。</div>
         <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="switch-tab" data-tab="shop" data-shop-cat="seed">去商店买种子</button>
@@ -359,7 +381,7 @@ export function renderFarmPage(state, uiState, nowMs) {
     <div class="cn-split">
       <div class="cn-col-left">
         <div class="cn-quick-strip">
-          <span class="cn-strip-label cn-num cn-head-with-help">菜地 ${plots.length - emptyPlots.length}/${plots.length} 块${farmSpeedPct > 0 ? ` <span class="cn-tag cn-tag-ok">驻守 +${farmSpeedPct}%</span>` : ''} <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="farm" aria-label="菜园玩法说明">?</button></span>
+          <span class="cn-strip-label cn-num cn-head-with-help">菜地 ${plots.length - emptyPlots.length}/${plots.length} 块${farmSpeedPct > 0 ? ` <span class="cn-tag cn-tag-ok">驻守 +${farmSpeedPct}%</span>` : ''}${hasActiveFarmHelpers ? ` <span class="cn-tag ${managedPlotCount >= plots.length ? 'cn-tag-ok' : 'cn-tag-warn'}" title="农1/农2每只管2块地、农3管4块、农4管6块">托管 ${managedPlotCount}/${plots.length}</span>` : ''} <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="farm" aria-label="菜园玩法说明">?</button></span>
           <div class="cn-strip-btns">
             ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${matureCount > 0 ? ' is-good' : ' is-muted'}" data-act="harvest-all-plots"${matureCount === 0 ? ' disabled' : ''}>全收 ${matureCount}</button>` : ''}
             ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${(dryCount + bugCount) > 0 ? ' is-gold' : ' is-muted'}" data-act="care-all-plots"${(dryCount + bugCount) === 0 ? ' disabled' : ''}>全浇除虫</button>` : ''}
@@ -378,7 +400,7 @@ export function renderFarmPage(state, uiState, nowMs) {
       </div>
 
       <div class="cn-col-right">
-        ${selectedPlot && selectedPlot.status !== 'empty' ? renderPlotActionCard(state, uiState, selectedPlot, nowMs, canAutoRepeat, hasStationedMaster) : ''}
+        ${selectedPlot && selectedPlot.status !== 'empty' ? renderPlotActionCard(state, uiState, selectedPlot, nowMs, canAutoRepeat, hasStationedMaster, managedByPlotId, hasActiveFarmHelpers) : ''}
         ${plantingSheetHtml}
         ${allOccupiedFooter}
         ${emptyPlots.length > 0 && nextPlotCost !== null ? `
