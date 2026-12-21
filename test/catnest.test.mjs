@@ -848,9 +848,9 @@ test('5.1 unlimited pet collection vs strict level slot limits, mutual exclusion
   assert.equal(restP.cleanliness, 100);
   assert.equal(restP.happiness, 100);
   assert.equal(restP.stamina, 100);
-  // 10h: idle cleanliness drains slowly (0.8/h), far below outdoor station (11.5/h)
-  assert.ok(idleP.cleanliness > 90 && idleP.cleanliness < 95);
-  assert.ok(statP.cleanliness < 10 && idleP.cleanliness > statP.cleanliness + 80);
+  // 10h: idle cleanliness drains slowly (0.5/h), far below outdoor station (5.75/h)
+  assert.ok(idleP.cleanliness >= 94 && idleP.cleanliness <= 96);
+  assert.ok(statP.cleanliness <= 45 && idleP.cleanliness > statP.cleanliness + 45);
 
   // 生病买药治好永不病死不跑
   sDecay.pets[0].sick = true;
@@ -1373,13 +1373,14 @@ test('9.2 P0-2 clean pond guard, quality-exact warehouse sell & full buy->proces
     if (cropHours > 4) {
       sChain = dispatchCatnestCommand(sChain, { type: 'water_plot', plotId: 0 }, t0 + 4 * HOUR_MS).state;
     }
-    sChain = advanceCatnestTime(sChain, t0 + cropHours * HOUR_MS);
-    const hRes = dispatchCatnestCommand(sChain, { type: 'harvest_plot', plotId: 0 }, t0 + cropHours * HOUR_MS);
+    const harvestAt = t0 + Math.ceil(cropHours * 1.25 * HOUR_MS);
+    sChain = advanceCatnestTime(sChain, harvestAt);
+    const hRes = dispatchCatnestCommand(sChain, { type: 'harvest_plot', plotId: 0 }, harvestAt);
     assert.equal(hRes.ok, true);
     sChain = hRes.state;
-    const prRes = dispatchCatnestCommand(sChain, { type: 'start_processing', recipeId: ch.procId, qty: 1 }, t0 + cropHours * HOUR_MS);
+    const prRes = dispatchCatnestCommand(sChain, { type: 'start_processing', recipeId: ch.procId, qty: 1 }, harvestAt);
     assert.equal(prRes.ok, true);
-    const tDone = t0 + (cropHours + gDef.hours) * HOUR_MS;
+    const tDone = harvestAt + gDef.hours * HOUR_MS;
     sChain = advanceCatnestTime(prRes.state, tDone);
     const cRes = dispatchCatnestCommand(sChain, { type: 'collect_processing', line: gDef.line }, tDone);
     assert.equal(cRes.ok, true);
@@ -2612,7 +2613,8 @@ test('13.2 Wave3 P1-1 ~ P1-10: discrete event equivalence, rules, waiting_deps, 
     missingDeps: [{ id: 'wheat', need: 2 }], outputs: [{ id: 'flour', qty: 2, quality: 'normal' }],
   });
   addInv(sWaitCrop, 'seed_wheat', 1);
-  sWaitCrop = dispatchCatnestCommand(sWaitCrop, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1 }, t0).state;
+  addInv(sWaitCrop, 'anti_bug_powder', 1);
+  sWaitCrop = dispatchCatnestCommand(sWaitCrop, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1, antiBug: true }, t0).state;
   sWaitCrop = dispatchCatnestCommand(sWaitCrop, { type: 'water_plot', plotId: 0 }, t0).state;
   sWaitCrop = advanceCatnestTime(sWaitCrop, t0 + 1 * HOUR_MS);
   sWaitCrop = dispatchCatnestCommand(sWaitCrop, { type: 'harvest_plot', plotId: 0 }, t0 + 1 * HOUR_MS).state;
@@ -3215,7 +3217,7 @@ test('15.6 deterministic offline replay includes real job drain and end-of-shift
     assert.equal(first[1].message, '已按上次安排恢复 2 只咪芽岗位');
     assert.equal(first[3].ok, false);
     const baker = first[6].state.pets[1];
-    assert.deepEqual([baker.stamina, baker.cleanliness, baker.happiness], [17, 67, 34]);
+    assert.deepEqual([baker.stamina, baker.cleanliness, baker.happiness], [58.5, 83.5, 67]);
     assert.equal(createHash('sha256').update(JSON.stringify(first)).digest('hex'),
       createHash('sha256').update(JSON.stringify(second)).digest('hex'));
   } finally {
@@ -3557,7 +3559,7 @@ test('16.3 v0.12.0.10 full manor pause, furniture-gated batch ops, pet guide fir
   const delta = resumeAt - (t0 + 10 * 60_000);
   assert.equal(resumeRes.state.plots[0].readyAt, origReadyAt + delta);
   assert.equal(resumeRes.state.animals[0].fedUntilMs, origFedUntil + delta);
-  const matured = advanceCatnestTime(resumeRes.state, resumeAt + 55 * 60_000);
+  const matured = advanceCatnestTime(resumeRes.state, resumeAt + 70 * 60_000);
   assert.equal(matured.plots[0].status, 'mature');
   assert.equal(matured.animals.length, 1);
 
@@ -3825,19 +3827,19 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
   const byId = Object.fromEntries(after4h.pets.map((p) => [p.uid, p]));
   // 在家缓慢掉三值且三速率错开（体力 > 洁净 > 心情）
   assert.ok(byId.p_idle.stamina < byId.p_idle.cleanliness && byId.p_idle.cleanliness < byId.p_idle.happiness, 'idle pet drains at distinct slow rates');
-  assert.ok(byId.p_idle.stamina > 90 && byId.p_idle.cleanliness > 95 && byId.p_idle.happiness > 97);
+  assert.ok(byId.p_idle.stamina > 95 && byId.p_idle.cleanliness > 97 && byId.p_idle.happiness > 98);
   // 菜园驻场：最易弄脏，体力次之，心情掉得慢
   assert.ok(byId.p_station.cleanliness < byId.p_station.stamina && byId.p_station.stamina < byId.p_station.happiness);
-  assert.ok(byId.p_station.cleanliness <= 60 && byId.p_station.stamina <= 75);
+  assert.ok(byId.p_station.cleanliness <= 80 && byId.p_station.stamina <= 88);
   // 学习：心情掉最狠、体力第二、清洁几乎不掉
   assert.ok(byId.p_acad.happiness < byId.p_acad.stamina && byId.p_acad.stamina < byId.p_acad.cleanliness);
-  assert.ok(byId.p_acad.happiness <= 50 && byId.p_acad.stamina <= 65 && byId.p_acad.cleanliness >= 90);
+  assert.ok(byId.p_acad.happiness <= 75 && byId.p_acad.stamina <= 82 && byId.p_acad.cleanliness >= 95);
   // 打工：体力与心情掉得狠、洁净中等
   assert.ok(byId.p_job.stamina < byId.p_job.happiness && byId.p_job.happiness < byId.p_job.cleanliness);
-  assert.ok(byId.p_job.stamina <= 55 && byId.p_job.happiness <= 60);
+  assert.ok(byId.p_job.stamina <= 78 && byId.p_job.happiness <= 80);
   // 探险：体力与清洁掉得最厉害、心情掉很少
   assert.ok(byId.p_exp.stamina < byId.p_exp.cleanliness && byId.p_exp.cleanliness < byId.p_exp.happiness);
-  assert.ok(byId.p_exp.stamina <= 50 && byId.p_exp.cleanliness <= 55 && byId.p_exp.happiness >= 85);
+  assert.ok(byId.p_exp.stamina <= 75 && byId.p_exp.cleanliness <= 78 && byId.p_exp.happiness >= 92);
 
   // 4) Interactive DOM flow: auto-read brief on open, chore reward feedback, cross-category shop cart checkout
   const env = createLiteDom();
@@ -4202,9 +4204,9 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   const afterStudy = advanceCatnestTime(sStudy, t0 + 6 * HOUR_MS);
   const learner = afterStudy.pets[0];
   assert.equal(learner.certs.farming, 1);
-  assert.ok(learner.happiness <= 20, `6h study should drain happiness hardest (got ${learner.happiness})`);
-  assert.ok(learner.stamina <= 40, `6h study should heavily drain stamina second (got ${learner.stamina})`);
-  assert.ok(learner.cleanliness >= 85, `6h study should barely drain cleanliness (got ${learner.cleanliness})`);
+  assert.ok(learner.happiness <= 60, `6h study should drain happiness hardest (got ${learner.happiness})`);
+  assert.ok(learner.stamina <= 70, `6h study should drain stamina second (got ${learner.stamina})`);
+  assert.ok(learner.cleanliness >= 92, `6h study should barely drain cleanliness (got ${learner.cleanliness})`);
   assert.ok(learner.happiness < learner.stamina && learner.stamina < learner.cleanliness);
   const afterIdle10h = advanceCatnestTime(afterStudy, t0 + 16 * HOUR_MS);
   assert.ok(afterIdle10h.pets[0].stamina < learner.stamina, 'idle pet must never auto-refill stamina without feeding');
@@ -4298,7 +4300,10 @@ test('派驻时已干的田立即浇水，离线与逐次刷新一致，累趴�
   for (let dt = 15000; dt <= HOUR_MS; dt += 15000) tick = advanceCatnestTime(tick, t + dt);
   const offline = advanceCatnestTime(s, t + HOUR_MS);
   assert.deepEqual(offline.plots[0], tick.plots[0]);
-  assert.equal(advanceCatnestTime(s, t + HOUR_MS + 1).plots[0].status, 'mature');
+  // 农艺 1 级只自动浇水不自动除虫，生虫后减缓 25% 生长但绝不停长，约 71 分钟成熟
+  assert.equal(offline.plots[0].hasBug, true);
+  assert.ok(offline.plots[0].grownMs > 0.85 * HOUR_MS && offline.plots[0].grownMs < HOUR_MS);
+  assert.equal(advanceCatnestTime(s, t + Math.ceil(1.2 * HOUR_MS)).plots[0].status, 'mature');
   s.pets[1].stamina = 0;
   const tired = advanceCatnestTime(s, t + 1);
   assert.equal(tired.pets[1].stationRole, null);
@@ -4609,4 +4614,87 @@ test('v0.13.2.2 audit fixes: goat_milk separation, midnight pause commissions, w
   const restHtml = renderMarkup(sGuards, { ...createDefaultUiState(), tab: 'restaurant' }, t0);
   assert.match(restHtml, /data-act="buy-nameplate"[^>]*disabled>5★铭牌 \(4,000金\)/);
   assert.match(restHtml, /半价处理 \(\+23金\)/);
+});
+
+test('v0.13.3.2 生虫减缓生长不停长、小宠消耗减半、动物促长道具与性格点按显效', () => {
+  const t0 = makeBaseTime();
+
+  // 1) 生虫只减缓 25% 生长速度，绝不停止生长；除虫后立刻恢复全速，且步进与离线完全等价
+  let sBug = makeRichState(t0, 5);
+  sBug.petEggs = [];
+  addInv(sBug, 'seed_wheat', 2);
+  addInv(sBug, 'anti_bug_powder', 1);
+  sBug = dispatchCatnestCommand(sBug, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1, antiBug: false }, t0).state;
+  sBug = dispatchCatnestCommand(sBug, { type: 'water_plot', plotId: 0 }, t0).state;
+  sBug = dispatchCatnestCommand(sBug, { type: 'plant_crop', plotId: 1, cropId: 'wheat', batchHours: 1, antiBug: true }, t0).state;
+  sBug = dispatchCatnestCommand(sBug, { type: 'water_plot', plotId: 1 }, t0).state;
+
+  const at1h = advanceCatnestTime(sBug, t0 + HOUR_MS);
+  assert.equal(at1h.plots[1].status, 'mature', 'anti-bug plot matures in 1h');
+  assert.equal(at1h.plots[0].hasBug, true, 'unprotected plot gets bug at 45%');
+  assert.equal(at1h.plots[0].status, 'growing', 'bug slows growth instead of instant maturity');
+  // 0.45h 正常 + 0.55h * 0.75 = 0.8625h，仍在继续生长而非停在 0.45h
+  assert.ok(Math.abs(at1h.plots[0].grownMs - (0.45 + 0.55 * 0.75) * HOUR_MS) < 1000);
+  const bugFarmHtml = renderMarkup(at1h, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 0 }, t0 + HOUR_MS);
+  assert.match(bugFarmHtml, /有虫·减速/);
+  assert.match(bugFarmHtml, /生虫（生长 -25% · 减产 20%，除虫得活虫）/);
+  // 不除虫继续推进也会正常成熟，绝不永久停长
+  const maturedWithBug = advanceCatnestTime(at1h, t0 + Math.ceil(1.2 * HOUR_MS));
+  assert.equal(maturedWithBug.plots[0].status, 'mature');
+
+  // 2) 商店→工具→庄园护理上架幼崽促长剂(Lv.1/30金/+12h)与强效促长膏(Lv.3/75金/+36h)，可买可用且不透支成年寿命
+  let sAni = makeRichState(t0, 4);
+  sAni.gold = 2000;
+  sAni.petEggs = [];
+  sAni = dispatchCatnestCommand(sAni, { type: 'buy_animal', speciesId: 'cow' }, t0).state; // 48h juvenile, 6h cycle
+  sAni.animals[0].personality = 'gentle';
+  const cowUid = sAni.animals[0].uid;
+  assert.equal(sAni.animals[0].stage, 'juvenile');
+  const toolShopHtml = renderMarkup(sAni, { ...createDefaultUiState(), tab: 'shop', shopCat: 'tool' }, t0);
+  assert.match(toolShopHtml, /幼崽促长剂/);
+  assert.match(toolShopHtml, /强效促长膏/);
+
+  // 购买并用 1 份幼崽促长剂(+12h) + 1 份强效促长膏(+36h) -> 直接成年并按周期产出
+  sAni = dispatchCatnestCommand(sAni, { type: 'buy_item', itemId: 'animal_growth_tonic', qty: 1 }, t0).state;
+  sAni = dispatchCatnestCommand(sAni, { type: 'buy_item', itemId: 'animal_growth_elixir', qty: 2 }, t0).state;
+  const whToolHtml = renderMarkup(sAni, { ...createDefaultUiState(), tab: 'warehouse', whCat: 'tool' }, t0);
+  assert.match(whToolHtml, /幼崽促长剂/);
+  assert.match(whToolHtml, /强效促长膏/);
+
+  const boost1 = dispatchCatnestCommand(sAni, { type: 'boost_animal_growth', animalUid: cowUid, itemId: 'animal_growth_tonic' }, t0);
+  assert.equal(boost1.ok, true);
+  assert.equal(boost1.state.animals[0].stage, 'juvenile');
+  assert.match(boost1.message, /还需 36h 成年/);
+  const boost2 = dispatchCatnestCommand(boost1.state, { type: 'boost_animal_growth', animalUid: cowUid, itemId: 'animal_growth_elixir' }, t0);
+  assert.equal(boost2.ok, true);
+  assert.equal(boost2.state.animals[0].stage, 'young');
+  assert.equal(isValidCatnestState(boost2.state), true);
+  // 成年后再用促长道具须被拒绝且不扣库存
+  const elixirBefore = getTotalInventory(boost2.state, 'animal_growth_elixir');
+  const boostAdult = dispatchCatnestCommand(boost2.state, { type: 'boost_animal_growth', animalUid: cowUid, itemId: 'animal_growth_elixir' }, t0);
+  assert.equal(boostAdult.ok, false);
+  assert.equal(getTotalInventory(boostAdult.state, 'animal_growth_elixir'), elixirBefore);
+  // 成年后推进 6h 即可产出第一份牛奶，无需死等 48h
+  const after6h = advanceCatnestTime(boost2.state, t0 + 6 * HOUR_MS);
+  assert.equal(after6h.animals[0].pendingProducts.normal + after6h.animals[0].pendingProducts.fine, 1);
+
+  // 3) 牧场动物性格与小宠性格标签支持点击展开具体效果
+  const sPers = makeRichState(t0, 4);
+  sPers.animals = [
+    {
+      uid: 'ani_aff', speciesId: 'chicken', name: '芦花鸡#1', personality: 'affectionate', bornAt: t0,
+      stage: 'juvenile', fedUntilMs: t0 + 24 * HOUR_MS, hungrySinceMs: null, cleanliness: 100,
+      lastFeedFineBonus: 0, pendingProducts: { normal: 0, fine: 0, prime: 0 }, nextProduceAt: t0 + 24 * HOUR_MS, sick: false, totalProduced: 0,
+    },
+  ];
+  sPers.pets = [makePet('pet_p1', { personality: 'steady' })];
+  const ranchCollapsed = renderMarkup(sPers, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch', expanded: { 'ranch:chicken': true } }, t0);
+  assert.match(ranchCollapsed, /data-act="toggle-expand" data-key="ani_pers:ani_aff"[^>]*>亲人<\/button>/);
+  assert.doesNotMatch(ranchCollapsed, /性格「亲人」：/);
+  assert.match(ranchCollapsed, /买促长剂/);
+  const ranchExpanded = renderMarkup(sPers, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch', expanded: { 'ranch:chicken': true, 'ani_pers:ani_aff': true } }, t0);
+  assert.match(ranchExpanded, /性格「亲人」：有小宠驻场牧场时产量 \+6%，清洁 ≥60% 时精选率 \+5%/);
+  const petExpanded = renderMarkup(sPers, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'pet_p1', expanded: { 'pet_pers:pet_p1': true } }, t0);
+  assert.match(petExpanded, /data-act="toggle-expand" data-key="pet_pers:pet_p1"/);
+  assert.match(petExpanded, /性格「稳重」：/);
 });

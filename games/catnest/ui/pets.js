@@ -224,6 +224,8 @@ function renderPetsSubList(state, uiState, nowMs) {
     const manageOpen = Boolean(uiState.expanded?.[manageKey]);
     const careHours = Math.floor((activePet.careAgeMs || 0) / HOUR_MS);
 
+    const petPersKey = `pet_pers:${activePet.uid}`;
+    const petPersOpen = Boolean(uiState.expanded?.[petPersKey]);
     detailHtml = `
       <div class="cn-sheet-head">
         <span>${escapeHtml(activePet.name)}</span>
@@ -231,10 +233,11 @@ function renderPetsSubList(state, uiState, nowMs) {
       </div>
       <div class="cn-pet-summary-tags">
         <span class="cn-tag ${activePet.sick ? 'cn-tag-danger' : (activePet.status === 'idle' ? '' : 'cn-tag-ok')}">${escapeHtml(getPetStatusLabel(activePet))}${activePet.task?.finishAt ? ` · ${escapeHtml(formatClockTime(activePet.task.finishAt, nowMs))}` : ''}</span>
-        <span class="cn-tag">${escapeHtml(pers.name || activePet.personality)}</span>
+        <button type="button" class="cn-tag cn-tag-btn${petPersOpen ? ' cn-tag-rare' : ''}" data-act="toggle-expand" data-key="${escapeHtml(petPersKey)}" aria-expanded="${petPersOpen ? 'true' : 'false'}">${escapeHtml(pers.name || activePet.personality)}</button>
         ${talents.map((t) => `<span class="cn-tag cn-tag-rare">${escapeHtml(t.name)}</span>`).join('')}
         ${activePet.memorialBought ? '<span class="cn-tag cn-tag-ok">专属纪念</span>' : ''}
       </div>
+      ${petPersOpen ? `<div class="cn-muted">性格「${escapeHtml(pers.name || activePet.personality)}」：${escapeHtml(pers.desc || '无额外效果')}</div>` : ''}
       ${activePet.status === 'recovering' ? '<div class="cn-muted">休养最多恢复至 35% 体力，喂食可立刻结束休养。</div>' : ''}
       <div class="cn-actions-wrap">
         ${[

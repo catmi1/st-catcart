@@ -295,6 +295,10 @@ try {
   assert.ok(await page.locator('[data-node-key="recipe:corn_crepe"]').evaluate((el) => el.getBoundingClientRect().top < innerHeight));
   await tab('pets');
   await page.click('[data-act="set-pet-subtab"][data-sub="list"]');
+  const petPersBtn = page.locator('[data-act="toggle-expand"][data-key^="pet_pers:"]').first();
+  await petPersBtn.click();
+  await checkMobile('pet personality expand');
+  assert.ok((await page.locator('.spa-cn-host').innerText()).includes('性格「'));
   await page.click('[data-act="select-pet-care-tab"][data-care="feed"]');
   assert.equal(await page.locator('[data-act="care-pet"][data-care="feed"]').isDisabled(), true);
   assert.ok((await page.locator('.cn-row-expand').textContent()).includes('体力 +25 · 心情 +10'));
@@ -317,6 +321,25 @@ try {
   await page.click('[data-act="set-pet-subtab"][data-sub="academy"]');
   await page.click('[data-key="academy_certs"]');
   await checkMobile('academy certs');
+  // 牧场：点击动物性格标签显示效果 + 商店购入幼崽促长剂并直接加速幼年奶牛成年
+  await tab('shop');
+  await page.click('[data-act="set-shop-cat"][data-cat="tool"]');
+  const tonicRow = page.locator('[data-node-key="shop:animal_growth_tonic"]');
+  await tonicRow.locator('[data-act="cart-add"]').click();
+  await page.click('[data-modal="cart"]');
+  await page.click('[data-act="cart-checkout"]');
+  await tab('ranch');
+  await page.click('[data-act="set-ranch-subtab"][data-sub="ranch"]');
+  await page.click('[data-act="toggle-expand"][data-key="ranch:cow"]');
+  const aniPersBtn = page.locator('[data-act="toggle-expand"][data-key^="ani_pers:"]').first();
+  await aniPersBtn.click();
+  await checkMobile('ranch animal personality & growth tonic');
+  assert.ok((await page.locator('.spa-cn-host').innerText()).includes('性格「'));
+  const boostBefore = await page.evaluate(() => inst.__test.getState().animals.find((a) => a.speciesId === 'cow').growthBoostMs || 0);
+  await page.click('[data-act="boost-animal-growth"][data-item-id="animal_growth_tonic"]');
+  const boostAfter = await page.evaluate(() => inst.__test.getState().animals.find((a) => a.speciesId === 'cow').growthBoostMs || 0);
+  assert.ok(boostAfter > boostBefore, 'growth tonic must advance juvenile cow growthBoostMs');
+  await checkMobile('ranch after growth tonic');
   // Load two independent cartridge versions. A rejected dependency must leave the current one usable.
   for (const version of ['first', 'second']) {
     await page.evaluate(async (version) => {

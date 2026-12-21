@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  CROPS, FERTILIZERS, ANIMALS, ANIMAL_PERSONALITIES, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
+  CROPS, FERTILIZERS, ANIMALS, ANIMAL_PERSONALITIES, ANIMAL_GROWTH_ITEMS, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
   ANIMAL_DIET_ITEMS, POND_POOLS, AQUATICS, BAITS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
@@ -8,7 +8,9 @@ const {
   consumeInventory, refundConsumedLog, getManorFurnitureEffects, getMapPermBonuses,
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { clampGoldInput } = await import(new URL(`../validate.js${query}`, import.meta.url).href);
-const { getAnimalFeedHours, getStationedRanchPets, takeTroughFeed } = await import(new URL(`../animal-care.js${query}`, import.meta.url).href);
+const {
+  getAnimalCurrentStage, getAnimalJuvenileRemainMs, getAnimalFeedHours, getStationedRanchPets, takeTroughFeed,
+} = await import(new URL(`../animal-care.js${query}`, import.meta.url).href);
 const {
   addXp, resetPlotToEmpty, harvestPlotInternal, plantPlotInternal, harvestPondSlotInternal,
 } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
@@ -276,6 +278,38 @@ export const farmCommands = {
     a.sickRecoverAt = 0;
     a.dirtyCheckAt = 0;
     return succeed(`已治愈 ${a.name}${savedMed ? '（小药柜节省了 1 份药剂）' : ''}`);
+  },
+
+  boost_animal_growth({ state, command, t, fail, succeed }) {
+    const a = state.animals.find((x) => x.uid === command.animalUid);
+    if (!a) return fail('动物不存在');
+    const sp = ANIMALS[a.speciesId];
+    if (!sp) return fail('未知动物');
+    const item = ANIMAL_GROWTH_ITEMS[String(command.itemId || '')];
+    if (!item) return fail('未知促长道具');
+    const remainBefore = getAnimalJuvenileRemainMs(a, t);
+    if (remainBefore <= 0) {
+      a.stage = getAnimalCurrentStage(a, t);
+      return fail('该动物已成年，无需使用促长道具');
+    }
+    if (!consumeInventory(state, item.id, 1, 'normal', false).ok) {
+      return fail(`${item.name}不足或已受保护`);
+    }
+    const juvMs = sp.lifeDays[0] * DAY_MS;
+    const addMs = Math.min(remainBefore, item.growthHours * HOUR_MS);
+    a.growthBoostMs = Math.min(juvMs, (Number(a.growthBoostMs) || 0) + addMs);
+    const remainAfter = getAnimalJuvenileRemainMs(a, t);
+    a.stage = getAnimalCurrentStage(a, t);
+    if (remainAfter > 0) {
+      a.nextProduceAt = t + remainAfter;
+      if (a.hungrySinceMs !== null) a.produceRemainingMs = Math.max(1, remainAfter);
+      const remHours = Math.ceil(remainAfter / HOUR_MS);
+      return succeed(`${a.name} 成长加速 +${item.growthHours}h（还需 ${remHours}h 成年）`);
+    }
+    a.stage = 'young';
+    a.nextProduceAt = Math.min(a.nextProduceAt || (t + sp.cycleHours * HOUR_MS), t + sp.cycleHours * HOUR_MS);
+    if (a.hungrySinceMs !== null) a.produceRemainingMs = Math.max(1, a.nextProduceAt - t);
+    return succeed(`${a.name} 已成年进入青年期，开始按周期产出`);
   },
 
   collect_animal({ state, command, t, fail, succeed }) {

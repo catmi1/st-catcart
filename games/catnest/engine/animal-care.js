@@ -2,11 +2,28 @@ const query = new URL(import.meta.url).search;
 const { ANIMALS, ANIMAL_PERSONALITIES, FEED_TROUGH_LEVELS, ANIMAL_DIET_ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { HOUR_MS, DAY_MS, getAvailableInventory, consumeInventory } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 
+/** 计算动物有效成长毫秒数（促长只缩减幼年期，不透支成年后寿命） */
+export function getAnimalEffectiveAgeMs(animal, nowMs) {
+  const sp = ANIMALS[animal.speciesId];
+  const rawMs = Math.max(0, nowMs - animal.bornAt);
+  const boostCapMs = sp ? sp.lifeDays[0] * DAY_MS : 0;
+  const boostMs = Math.min(boostCapMs, Math.max(0, Number(animal.growthBoostMs) || 0));
+  return rawMs + boostMs;
+}
+
+/** 计算幼年动物距离成年的剩余毫秒数（已成年返回 0） */
+export function getAnimalJuvenileRemainMs(animal, nowMs) {
+  const sp = ANIMALS[animal.speciesId];
+  if (!sp) return 0;
+  const juvMs = sp.lifeDays[0] * DAY_MS;
+  return Math.max(0, juvMs - getAnimalEffectiveAgeMs(animal, nowMs));
+}
+
 /** 计算动物当前生命周期阶段 */
 export function getAnimalCurrentStage(animal, nowMs) {
   const sp = ANIMALS[animal.speciesId];
   if (!sp) return 'young';
-  const ageDays = Math.max(0, (nowMs - animal.bornAt) / DAY_MS);
+  const ageDays = getAnimalEffectiveAgeMs(animal, nowMs) / DAY_MS;
   const [juv, young, prime] = sp.lifeDays;
   if (ageDays < juv) return 'juvenile';
   if (ageDays < young) return 'young';
@@ -17,7 +34,7 @@ export function getAnimalCurrentStage(animal, nowMs) {
 export function isAnimalAgedOut(animal, nowMs) {
   const sp = ANIMALS[animal.speciesId];
   if (!sp) return false;
-  const ageDays = Math.max(0, (nowMs - animal.bornAt) / DAY_MS);
+  const ageDays = getAnimalEffectiveAgeMs(animal, nowMs) / DAY_MS;
   return ageDays >= sp.lifeDays[3];
 }
 

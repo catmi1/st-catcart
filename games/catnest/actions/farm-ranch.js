@@ -240,6 +240,10 @@ export const farmActions = {
     const { runCommand } = tx;
     runCommand({ type: 'heal_animal', animalUid: ds.uid });
   },
+  'boost-animal-growth'(tx, ds) {
+    const res = tx.runCommand({ type: 'boost_animal_growth', animalUid: ds.uid, itemId: ds.itemId });
+    if (res.ok && res.message) tx.toast(res.message, 'info');
+  },
   'retire-animal'(tx, ds) {
     if (tx.ui.retireUid !== ds.uid) {
       tx.ui.retireUid = ds.uid;

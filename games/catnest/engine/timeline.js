@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  QUALITIES, getBatchOutputForHours, ANIMALS, ANIMAL_PERSONALITIES, INSECT_BOX_LEVELS,
+  QUALITIES, PLOT_BUG_GROWTH_RATE, getBatchOutputForHours, ANIMALS, ANIMAL_PERSONALITIES, INSECT_BOX_LEVELS,
   FEED_TROUGH_LEVELS, POND_POOLS, PROCESSED_GOODS, RECIPES, getPetStageForCareHours,
   EXPANSION_COSTS, computeRecipePricing, getDishSalePrice,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
@@ -223,25 +223,25 @@ export function getPetDrainRates(pet, effects) {
       const area = pet.stationRole?.area || 'farm';
       if (area === 'kitchen' || area === 'processing') {
         // 室内守灶/加工：耗体力和心情为主，洁净掉得较慢
-        return { stamina: 9.5 * fatigueMult, clean: 5.5 * cleanMult, happy: 7.5 * happyMult };
+        return { stamina: 4.75 * fatigueMult, clean: 2.75 * cleanMult, happy: 3.75 * happyMult };
       }
       // 室外菜园/牧场/鱼塘：泥土与水塘最易弄脏，体力次之，心情掉得慢
-      return { stamina: 7.2 * fatigueMult, clean: 11.5 * cleanMult, happy: 4.5 * happyMult };
+      return { stamina: 3.5 * fatigueMult, clean: 5.75 * cleanMult, happy: 2.25 * happyMult };
     }
     case 'studying':
       // 学习：烧脑心情掉最狠，体力第二，坐教室几乎不脏
-      return { stamina: 10.5 * fatigueMult, clean: 1.8 * cleanMult, happy: 14.5 * happyMult };
+      return { stamina: 5.25 * fatigueMult, clean: 1.0 * cleanMult, happy: 7.25 * happyMult };
     case 'working':
       // 打工：干活累且上班较闷，洁净中等消耗
-      return { stamina: 12.5 * fatigueMult, clean: 5.5 * cleanMult, happy: 11.0 * happyMult };
+      return { stamina: 6.25 * fatigueMult, clean: 2.75 * cleanMult, happy: 5.5 * happyMult };
     case 'expedition':
       // 探险：翻山越岭最累最脏，但出门玩心情几乎不掉
-      return { stamina: 14.5 * fatigueMult, clean: 13.0 * cleanMult, happy: 3.0 * happyMult };
+      return { stamina: 7.25 * fatigueMult, clean: 6.5 * cleanMult, happy: 1.5 * happyMult };
     case 'recovering':
-      return { stamina: 0, clean: 0.8 * cleanMult, happy: 0.4 * happyMult };
+      return { stamina: 0, clean: 0.5 * cleanMult, happy: 0.25 * happyMult };
     case 'idle':
     default:
-      return { stamina: 1.4 * fatigueMult, clean: 0.8 * cleanMult, happy: 0.4 * happyMult };
+      return { stamina: 0.75 * fatigueMult, clean: 0.5 * cleanMult, happy: 0.25 * happyMult };
   }
 }
 
@@ -377,8 +377,9 @@ function findNextDiscreteEventMs(state, curT, maxT) {
         nextT = plot.bugAt;
       }
       if (plot.waterLevel > 0) {
+        const rate = plot.hasBug ? PLOT_BUG_GROWTH_RATE : 1;
         const remMs = Math.max(1, plot.batchHours * HOUR_MS - plot.grownMs);
-        const estReady = curT + remMs;
+        const estReady = curT + Math.ceil(remMs / rate);
         if (estReady < nextT) nextT = estReady;
       }
     } else if (plot.status === 'mature') {
@@ -435,8 +436,9 @@ function findNextDiscreteEventMs(state, curT, maxT) {
     }
     // 寿命阶段切换边界
     if (sp) {
+      const boostMs = Math.min(sp.lifeDays[0] * DAY_MS, Math.max(0, Number(a.growthBoostMs) || 0));
       for (const d of sp.lifeDays) {
-        const lifeT = a.bornAt + d * DAY_MS;
+        const lifeT = a.bornAt + d * DAY_MS - boostMs;
         if (lifeT > curT && lifeT < nextT) nextT = lifeT;
       }
     }
@@ -597,7 +599,8 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
 
       for (const plot of state.plots) {
         if (plot.status === 'growing' && plot.waterLevel > 0) {
-          plot.grownMs += dt;
+          const rate = plot.hasBug ? PLOT_BUG_GROWTH_RATE : 1;
+          plot.grownMs += dt * rate;
           if (plot.nextWaterDryAt <= nextT && plot.nextWaterDryAt > 0) {
             plot.waterLevel = 0;
           }

@@ -1,11 +1,11 @@
 const query = new URL(import.meta.url).search;
 const {
-  getBatchOutputForHours, CROPS, FERTILIZERS, ANIMALS, ANIMAL_DIET_ITEMS, INSECT_BOX_LEVELS,
-  FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, BAITS, POND_EVENTS, FEED_AND_BAIT_RECIPES,
-  EXPANSION_COSTS, ANIMAL_PERSONALITIES, ANIMAL_STAGES, ANIMAL_AGED_OUT, ITEMS,
+  PLOT_BUG_GROWTH_RATE, getBatchOutputForHours, CROPS, FERTILIZERS, ANIMALS, ANIMAL_DIET_ITEMS,
+  ANIMAL_GROWTH_ITEMS, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, BAITS, POND_EVENTS,
+  FEED_AND_BAIT_RECIPES, EXPANSION_COSTS, ANIMAL_PERSONALITIES, ANIMAL_STAGES, ANIMAL_AGED_OUT, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
-  formatClockTime, getTotalInventory, getAvailableInventory,
+  formatClockTime, getTotalInventory, getAvailableInventory, getAnimalJuvenileRemainMs,
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, escapeHtml, clampPct, fmtNum, hasFarmingMasterPet, hasActiveStationedFarmerMaster,
@@ -21,7 +21,8 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasSta
     const crop = CROPS[plot.cropId];
     const totalMs = Math.max(1, (plot.batchHours || 1) * HOUR_MS);
     const pct = clampPct(((plot.grownMs || 0) / totalMs) * 100);
-    const remMs = Math.max(0, totalMs - (plot.grownMs || 0));
+    const rawRemMs = Math.max(0, totalMs - (plot.grownMs || 0));
+    const remMs = plot.hasBug ? Math.ceil(rawRemMs / PLOT_BUG_GROWTH_RATE) : rawRemMs;
     const isDry = plot.waterLevel <= 0;
     const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
     const availFerts = Object.values(FERTILIZERS).filter((f) => f.unlockLevel <= state.level);
@@ -30,7 +31,7 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasSta
       <div data-node-key="plot-care:${plot.id}" class="cn-sheet">
         <div class="cn-sheet-head">
           <span>#${plot.id + 1} ${escapeHtml(crop?.name || plot.cropId)} · 生长中 (${plot.batchHours}h)</span>
-          <small class="cn-num">${isDry ? '缺水停长' : `预计 ${escapeHtml(formatClockTime(nowMs + remMs, nowMs))} 熟`}</small>
+          <small class="cn-num">${isDry ? '缺水停长' : `预计 ${escapeHtml(formatClockTime(nowMs + remMs, nowMs))} 熟${plot.hasBug ? '（生虫减速）' : ''}`}</small>
         </div>
         <div class="cn-plot-prog"><i style="width:${pct}%"></i></div>
         <div class="cn-care-rows">
@@ -46,7 +47,7 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasSta
           <div class="cn-care-row">
             <div class="cn-care-info">
               <span class="cn-care-label">虫害</span>
-              <span class="cn-care-desc${plot.hasBug ? ' is-danger' : ''}">${plot.hasBug ? '生虫（-20%产，除虫得活虫）' : (plot.antiBug ? '防虫粉生效中' : '无虫')}</span>
+              <span class="cn-care-desc${plot.hasBug ? ' is-danger' : ''}">${plot.hasBug ? '生虫（生长 -25% · 减产 20%，除虫得活虫）' : (plot.antiBug ? '防虫粉生效中' : '无虫')}</span>
             </div>
             ${plot.hasBug
               ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="debug-plot" data-plot-id="${plot.id}">除虫</button>`
@@ -203,22 +204,23 @@ export function renderFarmPage(state, uiState, nowMs) {
             const crop = CROPS[p.cropId];
             const totalMs = Math.max(1, (p.batchHours || 1) * HOUR_MS);
             const pct = clampPct(((p.grownMs || 0) / totalMs) * 100);
-            const remMs = Math.max(0, totalMs - (p.grownMs || 0));
+            const rawRemMs = Math.max(0, totalMs - (p.grownMs || 0));
+            const remMs = p.hasBug ? Math.ceil(rawRemMs / PLOT_BUG_GROWTH_RATE) : rawRemMs;
             const isDry = p.waterLevel <= 0;
             name = `${crop?.name || p.cropId} (${p.batchHours}h)`;
             progHtml = `<div class="cn-plot-prog"><i style="width:${pct}%"></i></div>`;
             if (isDry && p.hasBug) {
               cls = ' is-danger';
               tag = '<span class="cn-tag cn-tag-danger">缺水·有虫</span>';
-              sub = '停长且减产 · 点选照料';
+              sub = '缺水停长 · 生虫减速减产';
             } else if (isDry) {
               cls = ' is-danger';
               tag = '<span class="cn-tag cn-tag-danger">缺水停长</span>';
               sub = '点选下方浇水恢复';
             } else if (p.hasBug) {
               cls = ' is-danger';
-              tag = '<span class="cn-tag cn-tag-warn">有虫害</span>';
-              sub = `点选除虫 · ${formatClockTime(nowMs + remMs, nowMs)}熟`;
+              tag = '<span class="cn-tag cn-tag-warn">有虫·减速</span>';
+              sub = `减速25% · ${formatClockTime(nowMs + remMs, nowMs)}熟`;
             } else {
               tag = `<span class="cn-tag">${p.fertilizerId ? '已施肥' : '生长中'}</span>`;
               sub = `${formatClockTime(nowMs + remMs, nowMs)} 熟`;
@@ -528,6 +530,11 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
     const single = list.length === 1 ? list[0] : null;
     const feed = ANIMAL_DIET_ITEMS[sp.diet].find((o) => getAvailableInventory(state, o.itemId) > 0);
     const feedLabel = feed ? `喂${ITEMS[feed.itemId].name}` : '买口粮';
+    const growthItems = Object.values(ANIMAL_GROWTH_ITEMS).map((it) => ({
+      item: it,
+      avail: getAvailableInventory(state, it.id),
+    }));
+    const ownedGrowthItems = growthItems.filter((g) => g.avail > 0);
 
     const detailHtml = isExpanded ? `
       <div class="cn-row-expand">
@@ -537,24 +544,31 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
             const stage = a.agedOut ? ANIMAL_AGED_OUT : ANIMAL_STAGES[a.stage];
             const stageLabel = stage.yieldFactor ? `${stage.name}(${Math.round(stage.yieldFactor * 100)}%)` : stage.name;
             const pers = ANIMAL_PERSONALITIES[a.personality] || {};
+            const persKey = `ani_pers:${a.uid}`;
+            const persOpen = Boolean(uiState.expanded[persKey]);
             const manageKey = `manage:${a.uid}`;
             const manage = uiState.expanded[manageKey];
             const renameDraft = uiState.animalRenameMap?.[a.uid] ?? a.name;
+            const juvRemainMs = a.stage === 'juvenile' ? getAnimalJuvenileRemainMs(a, nowMs) : 0;
+            const juvRemainLabel = juvRemainMs > 0
+              ? (juvRemainMs < HOUR_MS ? '不足 1h 成年' : `还需 ${Math.ceil(juvRemainMs / HOUR_MS)}h 成年`)
+              : '';
             const produceLabel = a.sick ? '生病停产' : a.hungrySinceMs
               ? '断粮停产'
               : (a.stage === 'juvenile'
-                ? `首产预计 ${formatClockTime(a.nextProduceAt, nowMs)}`
+                ? `${juvRemainLabel ? `${juvRemainLabel} · ` : ''}首产预计 ${formatClockTime(a.nextProduceAt, nowMs)}`
                 : `下次产出 ${formatClockTime(a.nextProduceAt, nowMs)}`);
             return `
               <div data-node-key="animal:${escapeHtml(a.uid)}" class="cn-row${a.sick || a.hungrySinceMs ? ' is-danger' : ''}">
                 <div class="cn-row-head">
-                  <span class="cn-row-title">${escapeHtml(a.name)} <span class="cn-tag">${escapeHtml(stageLabel)}</span> <span class="cn-tag">${escapeHtml(pers.name || a.personality)}</span></span>
+                  <span class="cn-row-title">${escapeHtml(a.name)} <span class="cn-tag">${escapeHtml(stageLabel)}</span> <button type="button" class="cn-tag cn-tag-btn${persOpen ? ' cn-tag-rare' : ''}" data-act="toggle-expand" data-key="${escapeHtml(persKey)}" aria-expanded="${persOpen ? 'true' : 'false'}">${escapeHtml(pers.name || a.personality)}</button></span>
                   <div class="cn-strip-btns">
                     ${a.sick ? '<span class="cn-tag cn-tag-danger">生病</span>' : ''}
                     ${a.hungrySinceMs ? '<span class="cn-tag cn-tag-danger">断粮</span>' : ''}
                     ${(!a.sick && !a.hungrySinceMs) ? '<span class="cn-tag cn-tag-ok">健康</span>' : ''}
                   </div>
                 </div>
+                ${persOpen ? `<div class="cn-muted">性格「${escapeHtml(pers.name || a.personality)}」：${escapeHtml(pers.desc || '无额外效果')}</div>` : ''}
                 <div class="cn-row-meta cn-num">
                   <span>清洁 ${Math.round(a.cleanliness ?? 100)}%</span>
                   <span>待收 ${pend}</span>
@@ -567,6 +581,9 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
                     : '<button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="shop" data-shop-cat="feed">买口粮</button>'}
                   <button type="button" class="cn-btn cn-btn-sm" data-act="clean-animal" data-uid="${escapeHtml(a.uid)}"${a.cleanliness >= 100 ? ' disabled' : ''}>清洁</button>
                   <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="collect-animal" data-uid="${escapeHtml(a.uid)}"${pend === 0 ? ' disabled' : ''}>收产 (${pend})</button>
+                  ${a.stage === 'juvenile' ? (ownedGrowthItems.length > 0
+                    ? ownedGrowthItems.map(({ item, avail }) => `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="boost-animal-growth" data-uid="${escapeHtml(a.uid)}" data-item-id="${escapeHtml(item.id)}">${escapeHtml(item.name)} +${item.growthHours}h (${avail})</button>`).join('')
+                    : '<button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="shop" data-shop-cat="tool">买促长剂</button>') : ''}
                   ${a.sick ? (() => {
                     const medAvail = getAvailableInventory(state, 'pet_medicine');
                     return medAvail > 0
@@ -616,6 +633,9 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
               ${spPending ? `<button type="button" class="cn-mini-btn is-good" data-act="collect-animal" data-uid="${escapeHtml(single.uid)}">收${escapeHtml(prodName)}</button>` : ''}
               ${feed ? `<button type="button" class="cn-mini-btn" data-act="feed-animal" data-uid="${escapeHtml(single.uid)}"${remainFeedHours >= troughHours ? ' disabled' : ''}>${escapeHtml(feedLabel)}</button>`
                 : '<button type="button" class="cn-mini-btn" data-act="switch-tab" data-tab="shop" data-shop-cat="feed">买口粮</button>'}
+              ${single.stage === 'juvenile' ? (ownedGrowthItems.length > 0
+                ? `<button type="button" class="cn-mini-btn is-gold" data-act="boost-animal-growth" data-uid="${escapeHtml(single.uid)}" data-item-id="${escapeHtml(ownedGrowthItems[0].item.id)}">促长 +${ownedGrowthItems[0].item.growthHours}h</button>`
+                : '<button type="button" class="cn-mini-btn" data-act="switch-tab" data-tab="shop" data-shop-cat="tool">买促长剂</button>') : ''}
             ` : ''}
             ${!single && hasToolCabinet && spPending ? `<button type="button" class="cn-mini-btn is-good" data-act="collect-species-animals" data-species-id="${escapeHtml(spId)}">收${escapeHtml(prodName)}</button>` : ''}
             ${!single && hasRoundMat && feed && remainFeedHours < troughHours ? `<button type="button" class="cn-mini-btn" data-act="feed-species-animals" data-species-id="${escapeHtml(spId)}">各喂1份</button>` : ''}

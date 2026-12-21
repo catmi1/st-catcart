@@ -213,7 +213,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
         if (Object.keys(pet.jobXp).length === 0) delete pet.jobXp;
       }
       pet.jobHours[jobId] = (pet.jobHours[jobId] || 0) + jobHoursGain;
-      const fatigue = Math.round(hours * 1.4 * Math.max(0.5, 1 - effects.jobFatigueReduce - effects.hungerDrainReduce));
+      const fatigue = Math.round(hours * 0.7 * Math.max(0.5, 1 - effects.jobFatigueReduce - effects.hungerDrainReduce));
       pet.stamina = Math.max(0, pet.stamina - fatigue);
       pet.status = pet.stamina < 15 ? 'recovering' : 'idle';
       pet.task = null;
@@ -229,7 +229,8 @@ export function completeProduction(state, nextT, effects, briefCtx) {
         plot.hasBug = true;
         plot.bugAt = 0;
       }
-      if (plot.grownMs >= plot.batchHours * HOUR_MS) {
+      if (plot.grownMs >= plot.batchHours * HOUR_MS - 1e-6) {
+        plot.grownMs = plot.batchHours * HOUR_MS;
         plot.status = 'mature';
         plot.witherAt = nextT + plot.batchHours * HOUR_MS;
         briefCtx.completedItems.push(`土地 #${plot.id + 1}（${CROPS[plot.cropId]?.name}）已成熟`);

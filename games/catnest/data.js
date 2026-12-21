@@ -137,6 +137,9 @@ export const CROPS = Object.freeze({
 });
 
 /** 5 种肥料 */
+/** 作物生虫时的生长速度倍率（不停长，仅减缓 25%） */
+export const PLOT_BUG_GROWTH_RATE = 0.75;
+
 export const FERTILIZERS = Object.freeze({
   basic_compost: Object.freeze({ id: 'basic_compost', name: '基础堆肥', unlockLevel: 1, buyPrice: 8, sellPrice: 4, yieldBonus: 0.10, fineBonus: 0, primeBonus: 0, waterNeedFactor: 1.0, rareSeedBonus: 0, desc: '本批产量 +10%' }),
   harvest_fert: Object.freeze({ id: 'harvest_fert', name: '丰收肥', unlockLevel: 2, buyPrice: 16, sellPrice: 8, yieldBonus: 0.25, fineBonus: 0, primeBonus: 0, waterNeedFactor: 1.0, rareSeedBonus: 0, desc: '本批产量 +25%' }),
@@ -191,12 +194,34 @@ export const ANIMAL_AGED_OUT = Object.freeze({
 });
 
 export const ANIMAL_PERSONALITIES = Object.freeze({
-  greedy: Object.freeze({ id: 'greedy', name: '贪吃', feedFactor: 1.10, yieldBonus: 0.12, cleanDecayFactor: 1.0, fineWhenCleanBonus: 0, sickFactor: 1.0, desc: '多消耗 10% 饲料，产量 +12%' }),
-  gentle: Object.freeze({ id: 'gentle', name: '温顺', feedFactor: 1.0, yieldBonus: 0, cleanDecayFactor: 0.80, fineWhenCleanBonus: 0, sickFactor: 0.90, desc: '清洁与状态下降较慢' }),
-  tidy: Object.freeze({ id: 'tidy', name: '爱干净', feedFactor: 1.0, yieldBonus: 0, cleanDecayFactor: 1.0, fineWhenCleanBonus: 0.12, sickFactor: 1.0, desc: '环境清洁时精选率 +12%' }),
-  hardy: Object.freeze({ id: 'hardy', name: '健壮', feedFactor: 1.0, yieldBonus: 0, cleanDecayFactor: 1.0, fineWhenCleanBonus: 0, sickFactor: 0.55, desc: '生病概率明显降低' }),
-  slow_bloom: Object.freeze({ id: 'slow_bloom', name: '慢热', feedFactor: 1.0, yieldBonus: 0, cleanDecayFactor: 1.0, fineWhenCleanBonus: 0, sickFactor: 1.0, youngFactor: 0.9, primeFineBonus: 0.18, desc: '青年期略慢，盛年期精选率 +18%' }),
-  affectionate: Object.freeze({ id: 'affectionate', name: '亲人', feedFactor: 1.0, yieldBonus: 0.06, cleanDecayFactor: 1.0, fineWhenCleanBonus: 0.05, sickFactor: 1.0, desc: '手动照料和咪芽驻场额外增收' }),
+  greedy: Object.freeze({ id: 'greedy', name: '贪吃', feedFactor: 1.10, yieldBonus: 0.12, cleanDecayFactor: 1.0, fineWhenCleanBonus: 0, sickFactor: 1.0, desc: '多消耗 10% 口粮，产量 +12%' }),
+  gentle: Object.freeze({ id: 'gentle', name: '温顺', feedFactor: 1.0, yieldBonus: 0, cleanDecayFactor: 0.80, fineWhenCleanBonus: 0, sickFactor: 0.90, desc: '清洁下降慢 20%，生病概率 -10%' }),
+  tidy: Object.freeze({ id: 'tidy', name: '爱干净', feedFactor: 1.0, yieldBonus: 0, cleanDecayFactor: 1.0, fineWhenCleanBonus: 0.12, sickFactor: 1.0, desc: '清洁 ≥60% 时精选率 +12%' }),
+  hardy: Object.freeze({ id: 'hardy', name: '健壮', feedFactor: 1.0, yieldBonus: 0, cleanDecayFactor: 1.0, fineWhenCleanBonus: 0, sickFactor: 0.55, desc: '生病概率 -45%' }),
+  slow_bloom: Object.freeze({ id: 'slow_bloom', name: '慢热', feedFactor: 1.0, yieldBonus: 0, cleanDecayFactor: 1.0, fineWhenCleanBonus: 0, sickFactor: 1.0, youngFactor: 0.9, primeFineBonus: 0.18, desc: '青年期产量 90%，盛年期精选率 +18%' }),
+  affectionate: Object.freeze({ id: 'affectionate', name: '亲人', feedFactor: 1.0, yieldBonus: 0.06, cleanDecayFactor: 1.0, fineWhenCleanBonus: 0.05, sickFactor: 1.0, desc: '有小宠驻场牧场时产量 +6%，清洁 ≥60% 时精选率 +5%' }),
+});
+
+/** 牧场动物幼年促长道具（商店→工具→庄园护理） */
+export const ANIMAL_GROWTH_ITEMS = Object.freeze({
+  animal_growth_tonic: Object.freeze({
+    id: 'animal_growth_tonic',
+    name: '幼崽促长剂',
+    unlockLevel: 1,
+    buyPrice: 30,
+    sellPrice: 12,
+    growthHours: 12,
+    desc: '幼年动物成长推进 12 小时，加快成年产出',
+  }),
+  animal_growth_elixir: Object.freeze({
+    id: 'animal_growth_elixir',
+    name: '强效促长膏',
+    unlockLevel: 3,
+    buyPrice: 75,
+    sellPrice: 30,
+    growthHours: 36,
+    desc: '幼年动物成长推进 36 小时，大幅缩短成年等待',
+  }),
 });
 
 /** 诱虫箱 4 级（独立于防虫剂） */
@@ -368,7 +393,7 @@ export const EXPEDITION_SUPPLIES = Object.freeze({
   torch: Object.freeze({ id: 'torch', name: '火把', unlockLevel: 3, buyPrice: 24, sellPrice: 10, desc: '探索暗道、洞穴与夜间岔路' }),
   herb_trowel: Object.freeze({ id: 'herb_trowel', name: '采药铲', unlockLevel: 3, buyPrice: 28, sellPrice: 12, desc: '挖掘完整珍稀植株与种苗' }),
   water_purifier: Object.freeze({ id: 'water_purifier', name: '净水剂', unlockLevel: 2, buyPrice: 14, sellPrice: 6, desc: '恢复鱼塘水质，延长清塘周期' }),
-  anti_bug_powder: Object.freeze({ id: 'anti_bug_powder', name: '防虫粉', unlockLevel: 2, buyPrice: 12, sellPrice: 5, desc: '防止本批作物生虫减产' }),
+  anti_bug_powder: Object.freeze({ id: 'anti_bug_powder', name: '防虫粉', unlockLevel: 2, buyPrice: 12, sellPrice: 5, desc: '防止本批作物生虫减速与减产' }),
   pet_medicine: Object.freeze({ id: 'pet_medicine', name: '宠物药剂', unlockLevel: 1, buyPrice: 40, sellPrice: 16, desc: '治疗生病咪芽或生病动物' }),
 });
 
@@ -1035,6 +1060,20 @@ function buildItemsCatalog() {
       sourceHint: '商店购买或探险发现',
     });
   }
+  for (const ag of Object.values(ANIMAL_GROWTH_ITEMS)) {
+    map[ag.id] = Object.freeze({
+      id: ag.id,
+      name: ag.name,
+      category: 'tool',
+      subCategory: 'ranch_care',
+      sellPrice: ag.sellPrice,
+      buyPrice: ag.buyPrice,
+      unlockLevel: ag.unlockLevel,
+      rare: false,
+      desc: ag.desc,
+      sourceHint: '商店→工具购买',
+    });
+  }
   for (const pc of Object.values(PET_CARE_ITEMS)) {
     map[pc.id] = Object.freeze({
       id: pc.id,
@@ -1239,6 +1278,9 @@ export function getItemUsages(itemId) {
   }
   if (EXPEDITION_SUPPLIES[itemId]) {
     otherUses.push(EXPEDITION_SUPPLIES[itemId].desc);
+  }
+  if (ANIMAL_GROWTH_ITEMS[itemId]) {
+    otherUses.push(`牧场促长：${ANIMAL_GROWTH_ITEMS[itemId].desc}`);
   }
   if (PET_CARE_ITEMS[itemId]) {
     otherUses.push(`小宠道具：${PET_CARE_ITEMS[itemId].desc}`);

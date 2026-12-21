@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  QUALITIES, CROPS, FERTILIZERS, ANIMALS, BAITS, INSECT_BOX_LEVELS,
+  QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_GROWTH_ITEMS, BAITS, INSECT_BOX_LEVELS,
   FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
   EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS,
   ITEMS, getItemSellUnitPrice, getItemUsages,
@@ -431,7 +431,7 @@ export function getShopCatalogEntries(state, cat) {
     }
   } else if (cat === 'tool') {
     const fertIds = Object.keys(FERTILIZERS);
-    const careIds = ['anti_bug_powder', 'water_purifier', ...Object.keys(CLOTH_CARE_ITEMS)];
+    const careIds = ['anti_bug_powder', 'water_purifier', ...Object.keys(ANIMAL_GROWTH_ITEMS), ...Object.keys(CLOTH_CARE_ITEMS)];
     const expIds = ['torch', 'herb_trowel', 'peach_ration'];
     const toolGroups = [
       { rank: 0, label: '菜园肥料', ids: fertIds },
@@ -443,7 +443,7 @@ export function getShopCatalogEntries(state, cat) {
       for (const id of grp.ids) {
         const it = ITEMS[id];
         if (!it || !it.buyPrice) continue;
-        const desc = FERTILIZERS[id]?.desc || CLOTH_CARE_ITEMS[id]?.desc || EXPEDITION_EQUIPMENT[id]?.desc || it.desc || TOOL_META_DESC[id] || '';
+        const desc = FERTILIZERS[id]?.desc || ANIMAL_GROWTH_ITEMS[id]?.desc || CLOTH_CARE_ITEMS[id]?.desc || EXPEDITION_EQUIPMENT[id]?.desc || it.desc || TOOL_META_DESC[id] || '';
         pushByLevel({
           id,
           cat: 'tool',

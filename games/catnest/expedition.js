@@ -1351,7 +1351,7 @@ export function resolveExpedition(params) {
   const warmQuiltReduce = furniture.warm_quilt?.built ? (furniture.warm_quilt.refined ? 0.08 : 0.05) : 0;
 
   for (const pet of pets) {
-    const rawLoss = Math.max(4, Math.round(totalFatigue * clingyBonus * (1 - creekRegen)));
+    const rawLoss = Math.max(2, Math.round(totalFatigue * 0.5 * clingyBonus * (1 - creekRegen)));
     petFatigueById[pet.uid] = rawLoss;
     const baseSick = strategy === 'safe' ? 0.02 : 0.04;
     const sickProb = Math.max(0.005, baseSick * (1 - warmQuiltReduce));

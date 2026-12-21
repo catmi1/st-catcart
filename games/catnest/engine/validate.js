@@ -319,6 +319,7 @@ export function isValidCatnestState(state) {
     }
     if (a.yieldCarry !== undefined && !isFiniteNum(a.yieldCarry, 0, 100)) return false;
     if (a.agedOut !== undefined && typeof a.agedOut !== 'boolean') return false;
+    if (a.growthBoostMs !== undefined && !isFiniteNum(a.growthBoostMs, 0, 1e12)) return false;
   }
   if (!isPlainObj(state.animalFeedRules)) return false;
   for (const [spId, rule] of Object.entries(state.animalFeedRules)) {
