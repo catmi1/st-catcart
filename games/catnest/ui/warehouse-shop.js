@@ -99,11 +99,13 @@ export function renderWarehousePage(state, uiState) {
     const keepDraft = uiState.reserveDraftByItem?.[selectedId] ?? String(rule.keepAmount ?? 5);
 
     const availTotal = getAvailableInventory(state, selectedId);
+    const sourceLine = usages?.sourceHint || item.sourceHint || '';
     detailHtml = `
       <div class="cn-sheet-head">
         <span>${escapeHtml(item.name)}</span>
         <small class="cn-num">${availTotal === total ? `持有 ${total}` : `持有 ${total} · 可用 ${availTotal}`}</small>
       </div>
+      ${sourceLine ? `<div class="cn-kv"><span class="cn-kv-k">获取方式</span><span class="cn-kv-v">${escapeHtml(sourceLine)}</span></div>` : ''}
 
       ${usageRows.length > 2 ? `
         <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="usage:${escapeHtml(selectedId)}">物品用途 (${usageRows.length})<span>${uiState.expanded['usage:' + selectedId] ? '收起' : '展开'}</span></button>` : ''}

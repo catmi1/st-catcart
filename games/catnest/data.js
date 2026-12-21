@@ -928,6 +928,8 @@ function buildItemsCatalog() {
 
   // 1. 作物产物 & 种子
   for (const crop of Object.values(CROPS)) {
+    const mapName = crop.rare ? (EXPEDITION_MAPS[crop.sourceMapId]?.name || '探险地图') : '';
+    const choreCrop = Object.values(CHORES).find((ch) => (ch.rewards || []).some((rw) => rw.id === crop.id));
     map[crop.id] = Object.freeze({
       id: crop.id,
       name: crop.name,
@@ -937,7 +939,9 @@ function buildItemsCatalog() {
       buyPrice: null,
       unlockLevel: crop.unlockLevel,
       rare: crop.rare,
-      sourceHint: crop.rare ? `${EXPEDITION_MAPS[crop.sourceMapId].name}探险发现` : '菜园种植收获',
+      sourceHint: crop.rare
+        ? `探险「${mapName}」发现种子后，在菜园种植收获（Lv.${crop.unlockLevel}）`
+        : `菜园种「${crop.name}」收获（商店→种子买种，Lv.${crop.unlockLevel}）${choreCrop ? `，或杂活「${choreCrop.name}」免费领` : ''}`,
     });
     const seedId = `seed_${crop.id}`;
     map[seedId] = Object.freeze({
@@ -950,12 +954,18 @@ function buildItemsCatalog() {
       buyPrice: crop.seedBuyPrice,
       unlockLevel: crop.unlockLevel,
       rare: crop.rare,
-      sourceHint: crop.rare ? `${EXPEDITION_MAPS[crop.sourceMapId].name}发现或商店回购` : '商店购买',
+      sourceHint: crop.rare
+        ? `探险「${mapName}」发现后解锁，可在商店→种子回购（${crop.seedBuyPrice}金）`
+        : `商店→种子购买（${crop.seedBuyPrice}金，Lv.${crop.unlockLevel}）`,
     });
   }
 
   // 2. 牧场产物
   for (const prod of Object.values(ANIMAL_PRODUCTS)) {
+    const producers = Object.values(ANIMALS).filter((a) => a.productId === prod.id);
+    const producerStr = producers.length > 0
+      ? producers.map((a) => `「${a.name}」(Lv.${a.unlockLevel})`).join(' / ')
+      : '牧场动物';
     map[prod.id] = Object.freeze({
       id: prod.id,
       name: prod.name,
@@ -965,12 +975,14 @@ function buildItemsCatalog() {
       buyPrice: null,
       unlockLevel: prod.unlockLevel,
       rare: false,
-      sourceHint: '牧场动物产出',
+      sourceHint: `牧场养${producerStr}成年产出（商店→动物购入）`,
     });
   }
 
   // 3. 水产与鱼苗
   for (const aq of Object.values(AQUATICS)) {
+    const poolName = POND_POOLS[aq.pool]?.name || '鱼塘';
+    const mapName = aq.rare ? (EXPEDITION_MAPS[aq.sourceMapId]?.name || '探险地图') : '';
     map[aq.id] = Object.freeze({
       id: aq.id,
       name: aq.name,
@@ -980,7 +992,9 @@ function buildItemsCatalog() {
       buyPrice: null,
       unlockLevel: aq.unlockLevel,
       rare: aq.rare,
-      sourceHint: aq.rare ? `${EXPEDITION_MAPS[aq.sourceMapId].name}得苗并在鱼塘养殖` : `${POND_POOLS[aq.pool].name}养殖`,
+      sourceHint: aq.rare
+        ? `探险「${mapName}」得苗后在鱼塘「${poolName}」养殖（Lv.${aq.unlockLevel}）`
+        : `牧渔→鱼塘「${poolName}」投苗养殖（商店→鱼苗买苗，Lv.${aq.unlockLevel}）`,
     });
     const fryId = `fry_${aq.id}`;
     map[fryId] = Object.freeze({
@@ -994,7 +1008,9 @@ function buildItemsCatalog() {
       buyPrice: aq.fryBuyPrice,
       unlockLevel: aq.unlockLevel,
       rare: aq.rare,
-      sourceHint: aq.rare ? `${EXPEDITION_MAPS[aq.sourceMapId].name}发现或商店回购` : '商店购买',
+      sourceHint: aq.rare
+        ? `探险「${mapName}」发现后解锁，可在商店→鱼苗回购（${aq.fryBuyPrice}金）`
+        : `商店→鱼苗购买（${aq.fryBuyPrice}金，Lv.${aq.unlockLevel}）`,
     });
   }
 
@@ -1009,11 +1025,23 @@ function buildItemsCatalog() {
       buyPrice: g.buyPrice ?? null,
       unlockLevel: g.unlockLevel,
       rare: false,
-      sourceHint: '加工坊制作',
+      sourceHint: g.buyPrice
+        ? `加工→标准加工制作（Lv.${g.unlockLevel}，${g.hours}h），或商店→工具购买（${g.buyPrice}金）`
+        : `加工→标准加工制作（Lv.${g.unlockLevel}，${g.hours}h）`,
     });
   }
 
   // 5. 副产物（活虫归属饲料大类以开放商店购买）
+  const BYPRODUCT_SOURCE_HINTS = {
+    wheat_bran: '加工→标准加工做「面粉」副产（小麦×2 → 面粉×2 + 麦麸×1）',
+    rice_bran: '加工→饲料与饵用香稻×2制取（即时得米糠×4），或探险拾得',
+    shrimp_crumbs: '加工→标准加工做「虾干」副产（Lv.4，河虾×2 → 虾干×2 + 虾干碎×1）',
+    seashell: '杂活「塘边拾取」免费得（×2）；加工「贝干」副产（Lv.7）；或探险拾得',
+    waterweed: '杂活「塘边拾取」免费得（×2）；鱼塘清塘/收获事件；或探险拾得',
+    live_bug: '杂活「翻土捉虫」免费得（×3）；设施「诱虫箱」收取；菜园除虫；或商店→饲料购买（10金）',
+    pearl: '鱼塘收获触发「贝壳藏珠」事件，或探险（松林古井/远湾礁岸/寒潭古院）拾得',
+    pond_relic: '鱼塘收获触发「塘底旧物」事件，或探险（松林古井/旧梯田/远湾礁岸/寒潭古院）拾得',
+  };
   for (const b of Object.values(BYPRODUCTS)) {
     const isBug = b.id === 'live_bug';
     map[b.id] = Object.freeze({
@@ -1025,7 +1053,7 @@ function buildItemsCatalog() {
       buyPrice: b.buyPrice ?? null,
       unlockLevel: b.unlockLevel,
       rare: b.id === 'pearl' || b.id === 'pond_relic',
-      sourceHint: isBug ? '诱虫箱 / 除虫 / 翻土 / 商店' : '加工副产或鱼塘/拾取获得',
+      sourceHint: BYPRODUCT_SOURCE_HINTS[b.id] || '加工副产或鱼塘/探险获得',
     });
   }
 
@@ -1050,7 +1078,7 @@ function buildItemsCatalog() {
       buyPrice: f.buyPrice,
       unlockLevel: f.unlockLevel,
       rare: false,
-      sourceHint: '饲料台加工或商店购买',
+      sourceHint: `加工→饲料与饵即时制作，或商店→饲料购买（${f.buyPrice}金）`,
     });
   }
 
@@ -1065,12 +1093,13 @@ function buildItemsCatalog() {
       buyPrice: bait.buyPrice,
       unlockLevel: bait.unlockLevel,
       rare: false,
-      sourceHint: '饲料台制饵或商店购买',
+      sourceHint: `加工→饲料与饵（或鱼塘快捷制饵）即时制作，或商店→饲料购买（${bait.buyPrice}金）`,
     });
   }
 
   // 8. 肥料
   for (const fert of Object.values(FERTILIZERS)) {
+    const canCraft = Object.values(FEED_AND_BAIT_RECIPES).some((r) => r.outputId === fert.id);
     map[fert.id] = Object.freeze({
       id: fert.id,
       name: fert.name,
@@ -1080,7 +1109,9 @@ function buildItemsCatalog() {
       buyPrice: fert.buyPrice,
       unlockLevel: fert.unlockLevel,
       rare: false,
-      sourceHint: fert.id === 'basic_compost' ? '堆肥制作或商店购买' : '商店购买或堆肥合成',
+      sourceHint: canCraft
+        ? `加工→饲料与饵即时制作，或商店→工具购买（${fert.buyPrice}金）`
+        : `商店→工具购买（${fert.buyPrice}金，Lv.${fert.unlockLevel}）`,
     });
   }
 
@@ -1095,10 +1126,12 @@ function buildItemsCatalog() {
       buyPrice: eq.buyPrice,
       unlockLevel: eq.unlockLevel,
       rare: false,
-      sourceHint: '织造工坊或商店购买',
+      sourceHint: `加工→织造手作制作（${eq.hours}h），或商店→工具购买（${eq.buyPrice}金）`,
     });
   }
   for (const sup of Object.values(EXPEDITION_SUPPLIES)) {
+    const shopLabel = sup.id === 'ration' ? '商店→饲料' : (sup.id === 'pet_medicine' ? '商店→小宠' : '商店→工具');
+    const extraCraft = sup.id === 'torch' ? '，或在加工→饲料与饵拆解「塘底旧物」获得' : '';
     map[sup.id] = Object.freeze({
       id: sup.id,
       name: sup.name,
@@ -1108,7 +1141,7 @@ function buildItemsCatalog() {
       buyPrice: sup.buyPrice,
       unlockLevel: sup.unlockLevel,
       rare: false,
-      sourceHint: '商店购买或探险发现',
+      sourceHint: `${shopLabel}购买（${sup.buyPrice}金，Lv.${sup.unlockLevel}）${extraCraft}`,
     });
   }
   for (const ag of Object.values(ANIMAL_GROWTH_ITEMS)) {
@@ -1122,7 +1155,7 @@ function buildItemsCatalog() {
       unlockLevel: ag.unlockLevel,
       rare: false,
       desc: ag.desc,
-      sourceHint: '商店→工具购买',
+      sourceHint: `商店→工具购买（${ag.buyPrice}金，Lv.${ag.unlockLevel}）`,
     });
   }
   for (const pc of Object.values(PET_CARE_ITEMS)) {
@@ -1136,7 +1169,7 @@ function buildItemsCatalog() {
       unlockLevel: pc.unlockLevel,
       rare: false,
       desc: pc.desc,
-      sourceHint: '商店→小宠购买',
+      sourceHint: `商店→小宠购买（${pc.buyPrice}金，Lv.${pc.unlockLevel}）`,
     });
   }
   for (const care of Object.values(CLOTH_CARE_ITEMS)) {
@@ -1149,7 +1182,7 @@ function buildItemsCatalog() {
       buyPrice: care.buyPrice,
       unlockLevel: care.unlockLevel,
       rare: false,
-      sourceHint: '织造工坊或商店购买',
+      sourceHint: `加工→织造手作即时制作，或商店→工具购买（${care.buyPrice}金）`,
     });
   }
 
@@ -1363,5 +1396,225 @@ export function getItemUsages(itemId) {
     cooksRecipes,
     otherUses,
     sourceHint: item.sourceHint,
+  };
+}
+
+function fmtIngredientsInline(ingredients = []) {
+  return ingredients.map((i) => `${ITEMS[i.id]?.name || i.id}×${i.qty}`).join(' + ');
+}
+
+function resolveShopCatForItem(itemId) {
+  if (itemId.startsWith('seed_')) return { cat: 'seed', label: '商店→种子' };
+  if (itemId.startsWith('fry_')) return { cat: 'fry', label: '商店→鱼苗' };
+  if (PET_CARE_ITEMS[itemId] || itemId === 'pet_medicine') return { cat: 'pet', label: '商店→小宠' };
+  if (FERTILIZERS[itemId] || ANIMAL_GROWTH_ITEMS[itemId] || CLOTH_CARE_ITEMS[itemId] || EXPEDITION_EQUIPMENT[itemId]
+    || itemId === 'torch' || itemId === 'herb_trowel' || itemId === 'peach_ration'
+    || itemId === 'anti_bug_powder' || itemId === 'water_purifier') {
+    return { cat: 'tool', label: '商店→工具' };
+  }
+  if (BAITS[itemId] || itemId === 'ration' || itemId === 'live_bug' || ITEMS[itemId]?.subCategory === 'animal_feed') {
+    return { cat: 'feed', label: '商店→饲料' };
+  }
+  return null;
+}
+
+/**
+ * 全物品「精准获取方式」结构化反查（数据单一真源，自动推导所有真实途径与直达入口）
+ */
+export function getItemSourceDetail(itemId) {
+  const item = ITEMS[itemId] || null;
+  if (!item) return null;
+
+  const methods = [];
+  const pushMethod = (label, detail, jump = null) => {
+    methods.push({ label, detail, jump });
+  };
+
+  // 1. 菜园作物
+  if (CROPS[itemId]) {
+    const c = CROPS[itemId];
+    if (c.rare) {
+      const mapName = EXPEDITION_MAPS[c.sourceMapId]?.name || '探险地图';
+      pushMethod(
+        '探险发现',
+        `派小宠去「${mapName}」探险发现「${c.name}种子」（Lv.${c.unlockLevel}），之后可在菜园种植或在商店→种子回购（${c.seedBuyPrice}金）`,
+        { tab: 'pets', sub: 'expedition', label: '去探险' },
+      );
+      pushMethod(
+        '菜园种植',
+        `拿到种子后在菜园播种收获（最短 ${c.baseHours}h）`,
+        { tab: 'farm', cropId: c.id, label: '去菜园' },
+      );
+    } else {
+      pushMethod(
+        '菜园种植',
+        `在菜园种「${c.name}」收获（Lv.${c.unlockLevel}，最短 ${c.baseHours}h；种子在商店→种子买，${c.seedBuyPrice}金/颗）`,
+        { tab: 'farm', cropId: c.id, label: '去菜园种植' },
+      );
+    }
+  }
+
+  // 2. 种子 / 鱼苗
+  if (itemId.startsWith('seed_') && CROPS[itemId.slice(5)]) {
+    const c = CROPS[itemId.slice(5)];
+    if (c.rare) {
+      const mapName = EXPEDITION_MAPS[c.sourceMapId]?.name || '探险地图';
+      pushMethod('探险发现', `派小宠去「${mapName}」探险首次发现`, { tab: 'pets', sub: 'expedition', label: '去探险' });
+      pushMethod('商店回购', `发现后可在商店→种子回购（${c.seedBuyPrice}金，Lv.${c.unlockLevel}）`, { tab: 'shop', shopCat: 'seed', label: '去商店→种子' });
+    } else {
+      pushMethod('商店购买', `商店→种子直接购买（${c.seedBuyPrice}金，Lv.${c.unlockLevel}）`, { tab: 'shop', shopCat: 'seed', label: '去商店→种子' });
+    }
+  }
+  if (itemId.startsWith('fry_') && AQUATICS[itemId.slice(4)]) {
+    const aq = AQUATICS[itemId.slice(4)];
+    if (aq.rare) {
+      const mapName = EXPEDITION_MAPS[aq.sourceMapId]?.name || '探险地图';
+      pushMethod('探险发现', `派小宠去「${mapName}」探险首次发现`, { tab: 'pets', sub: 'expedition', label: '去探险' });
+      pushMethod('商店回购', `发现后可在商店→鱼苗回购（${aq.fryBuyPrice}金，Lv.${aq.unlockLevel}）`, { tab: 'shop', shopCat: 'fry', label: '去商店→鱼苗' });
+    } else {
+      pushMethod('商店购买', `商店→鱼苗直接购买（${aq.fryBuyPrice}金，Lv.${aq.unlockLevel}）`, { tab: 'shop', shopCat: 'fry', label: '去商店→鱼苗' });
+    }
+  }
+
+  // 3. 牧场动物产出
+  const animalProducers = Object.values(ANIMALS).filter((a) => a.productId === itemId);
+  for (const a of animalProducers) {
+    pushMethod(
+      '牧场养殖',
+      `在牧场养「${a.name}」（商店→动物 ${a.buyPrice}金，Lv.${a.unlockLevel}），成年后每 ${a.cycleHours}h 产出 ×${a.qtyPerCycle}`,
+      { tab: 'ranch', sub: 'ranch', label: '去牧场' },
+    );
+  }
+
+  // 4. 鱼塘水产
+  if (AQUATICS[itemId]) {
+    const aq = AQUATICS[itemId];
+    const poolName = POND_POOLS[aq.pool]?.name || '鱼塘';
+    if (aq.rare) {
+      const mapName = EXPEDITION_MAPS[aq.sourceMapId]?.name || '探险地图';
+      pushMethod('探险得苗', `先派小宠去「${mapName}」探险发现「${aq.name}苗」`, { tab: 'pets', sub: 'expedition', label: '去探险' });
+    }
+    pushMethod(
+      '鱼塘养殖',
+      `在牧渔→鱼塘「${poolName}」投放「${aq.name}苗」养殖（Lv.${aq.unlockLevel}，${aq.hours}h；商店→鱼苗 ${aq.fryBuyPrice}金）`,
+      { tab: 'ranch', sub: 'pond', poolId: aq.pool, label: '去鱼塘' },
+    );
+  }
+
+  // 5. 标准加工主产
+  if (PROCESSED_GOODS[itemId]) {
+    const g = PROCESSED_GOODS[itemId];
+    const bpText = (g.byproducts || []).length > 0
+      ? `，附带副产 ${g.byproducts.map((b) => `${ITEMS[b.id]?.name || b.id}×${b.qty}`).join('、')}`
+      : '';
+    pushMethod(
+      '标准加工',
+      `加工→标准加工制作：${fmtIngredientsInline(g.ingredients)} → ${g.name}×${g.outputQty}（Lv.${g.unlockLevel}，${g.hours}h${bpText}）`,
+      { tab: 'process', sub: 'standard', label: `去加工做${g.name}` },
+    );
+  }
+
+  // 6. 标准加工副产（如 麦麸 ← 面粉、虾干碎 ← 虾干、贝壳 ← 贝干）
+  for (const g of Object.values(PROCESSED_GOODS)) {
+    const bp = (g.byproducts || []).find((b) => b.id === itemId);
+    if (bp) {
+      pushMethod(
+        `加工「${g.name}」副产`,
+        `去【加工 → 标准加工】做「${g.name}」（${fmtIngredientsInline(g.ingredients)}，${g.hours}h，Lv.${g.unlockLevel}），收成品时同时得 ${g.name}×${g.outputQty} + ${item.name}×${bp.qty}`,
+        { tab: 'process', sub: 'standard', label: `去加工做${g.name}` },
+      );
+    }
+  }
+
+  // 7. 饲料/鱼饵/肥料/副产回收（即时制作）
+  for (const r of Object.values(FEED_AND_BAIT_RECIPES)) {
+    const isMain = r.outputId === itemId;
+    const extraHit = (r.extraOutputs || []).find((ex) => ex.id === itemId);
+    if (isMain || extraHit) {
+      const outQty = isMain ? r.outputQty : extraHit.qty;
+      pushMethod(
+        '加工→饲料与饵',
+        `在【加工 → 饲料与饵】即时制作：${fmtIngredientsInline(r.ingredients)} → ${item.name}×${outQty}（Lv.${r.unlockLevel}）`,
+        { tab: 'process', sub: 'feedbait', label: '去加工→饲料与饵' },
+      );
+    }
+  }
+
+  // 8. 织造手作（装备 & 72h 布品）
+  if (EXPEDITION_EQUIPMENT[itemId]) {
+    const eq = EXPEDITION_EQUIPMENT[itemId];
+    pushMethod(
+      '织造手作',
+      `加工→织造手作制作：${fmtIngredientsInline(eq.ingredients)}（Lv.${eq.unlockLevel}，${eq.hours}h）`,
+      { tab: 'process', sub: 'craft', label: '去织造手作' },
+    );
+  }
+  if (CLOTH_CARE_ITEMS[itemId]) {
+    const cc = CLOTH_CARE_ITEMS[itemId];
+    pushMethod(
+      '织造手作',
+      `加工→织造手作即时制作：${fmtIngredientsInline(cc.ingredients)}（Lv.${cc.unlockLevel}）`,
+      { tab: 'process', sub: 'craft', label: '去织造手作' },
+    );
+  }
+
+  // 9. 零成本杂活（嫩牧草、活虫、贝壳、水草）
+  for (const ch of Object.values(CHORES)) {
+    const rw = (ch.rewards || []).find((x) => x.id === itemId);
+    if (rw) {
+      pushMethod(
+        `免费杂活·${ch.name}`,
+        `点顶部「杂活」选「${ch.name}」，零成本得 ${item.name}×${rw.qty}（2h 冷却）`,
+        { modal: 'chores', label: '去顶部做杂活' },
+      );
+    }
+  }
+
+  // 10. 特殊场景来源（诱虫箱/除虫、鱼塘清塘与收获事件、探险常见拾取）
+  if (itemId === 'live_bug') {
+    pushMethod('设施·诱虫箱', '买首只家禽赠送诱虫箱，在【牧渔 → 设施】每 6h 定期收取活虫', { tab: 'ranch', sub: 'facilities', label: '去诱虫箱' });
+    pushMethod('菜园除虫', '菜园作物长虫时点「除虫」，每块地免费得活虫×1', { tab: 'farm', label: '去菜园' });
+  }
+  if (itemId === 'waterweed') {
+    pushMethod('鱼塘清塘/收获', '在【牧渔 → 鱼塘】清理脏水或收获触发「水草疯长」事件获得', { tab: 'ranch', sub: 'pond', label: '去鱼塘' });
+    pushMethod('外出探险', '石桥河滩、旧梯田、远湾礁岸等路线探险时可顺带拾得', { tab: 'pets', sub: 'expedition', label: '去探险' });
+  }
+  if (itemId === 'seashell') {
+    pushMethod('外出探险', '石桥河滩、远湾礁岸、寒潭古院等路线探险时可拾得', { tab: 'pets', sub: 'expedition', label: '去探险' });
+  }
+  if (itemId === 'rice_bran') {
+    pushMethod('外出探险', '旧梯田等路线探险时可顺带拾得', { tab: 'pets', sub: 'expedition', label: '去探险' });
+  }
+  if (itemId === 'pearl') {
+    pushMethod('鱼塘收获事件', '在【牧渔 → 鱼塘】收获水产时触发「贝壳藏珠」额外得珍珠×1', { tab: 'ranch', sub: 'pond', label: '去鱼塘' });
+    pushMethod('外出探险', '松林古井、远湾礁岸、寒潭古院探险拾得', { tab: 'pets', sub: 'expedition', label: '去探险' });
+  }
+  if (itemId === 'pond_relic') {
+    pushMethod('鱼塘收获事件', '在【牧渔 → 鱼塘】收获水产时触发「塘底旧物」捞得×1', { tab: 'ranch', sub: 'pond', label: '去鱼塘' });
+    pushMethod('外出探险', '松林古井、旧梯田、远湾礁岸、寒潭古院探险拾得', { tab: 'pets', sub: 'expedition', label: '去探险' });
+  }
+
+  // 11. 商店直接购买（非种子/鱼苗类，避免与上面重复）
+  if (item.buyPrice && !itemId.startsWith('seed_') && !itemId.startsWith('fry_')) {
+    const shopInfo = resolveShopCatForItem(itemId);
+    if (shopInfo) {
+      pushMethod(
+        shopInfo.label,
+        `在【${shopInfo.label}】直接购买（${item.buyPrice}金，Lv.${item.unlockLevel || 1}）`,
+        { tab: 'shop', shopCat: shopInfo.cat, label: `去${shopInfo.label}` },
+      );
+    }
+  }
+
+  // 挑选最顺手的一键直达按钮（若某原料本身可种植/做加工/免费杂活/买，优先第一个最直接的）
+  const primaryJump = methods.find((m) => m.jump)?.jump || null;
+  const secondaryJump = methods.find((m) => m.jump && m.jump.label !== primaryJump?.label)?.jump || null;
+
+  return {
+    item,
+    summary: item.sourceHint || (methods[0]?.detail || '庄园经营获得'),
+    methods,
+    primaryJump,
+    secondaryJump,
   };
 }

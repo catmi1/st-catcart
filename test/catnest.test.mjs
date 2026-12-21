@@ -4814,3 +4814,117 @@ test('v0.13.3.3 小宠驻守按证书等级与成长阶段温和提速（全5区
   assert.doesNotMatch(cookAcademyHtml, /厨房与备料值守/);
   assert.match(cookAcademyHtml, /加工提速，驻灶台防糊时间 \+25% 且做菜熟练度 \+1/);
 });
+
+test('v0.13.4.2 全物品精准来源反查、原料点按查来源直达与仓库/图鉴/说明补齐', () => {
+  const t0 = makeBaseTime();
+
+  // 1) 全仓 ITEMS 100% 都有非空且具体的来源说明，不含模糊泛称或小数
+  const vaguePatterns = [
+    /^加工副产或鱼塘\/拾取获得$/,
+    /^牧场动物产出$/,
+    /^加工坊制作$/,
+    /^饲料台加工或商店购买$/,
+    /^饲料台制饵或商店购买$/,
+    /^商店购买$/,
+  ];
+  for (const [id, item] of Object.entries(DATA.ITEMS)) {
+    const detail = DATA.getItemSourceDetail(id);
+    assert.ok(detail && detail.methods.length >= 1, `${id} (${item.name}) must have at least one source method`);
+    assert.ok(item.sourceHint && item.sourceHint.length >= 6, `${id} must have concrete sourceHint`);
+    for (const pat of vaguePatterns) {
+      assert.doesNotMatch(item.sourceHint, pat, `${id} sourceHint must not be vague: ${item.sourceHint}`);
+    }
+    assert.doesNotMatch(item.sourceHint, /\d+\.\d+/, `${id} sourceHint must not contain decimals`);
+    for (const m of detail.methods) {
+      assert.doesNotMatch(m.detail, /\d+\.\d+/, `${id} method detail must not contain decimals: ${m.detail}`);
+    }
+  }
+
+  // 2) 重点核对麦麸及全部 8 种副产物的具体来源与直达入口
+  const bran = DATA.getItemSourceDetail('wheat_bran');
+  assert.match(bran.summary, /面粉/);
+  assert.match(bran.methods[0].detail, /小麦×2/);
+  assert.deepEqual(bran.primaryJump, { tab: 'process', sub: 'standard', label: '去加工做面粉' });
+  assert.match(DATA.getItemSourceDetail('shrimp_crumbs').summary, /虾干/);
+  assert.match(DATA.getItemSourceDetail('seashell').summary, /塘边拾取/);
+  assert.match(DATA.getItemSourceDetail('seashell').summary, /贝干/);
+  assert.match(DATA.getItemSourceDetail('rice_bran').summary, /香稻/);
+  assert.match(DATA.getItemSourceDetail('waterweed').summary, /塘边拾取/);
+  assert.match(DATA.getItemSourceDetail('live_bug').summary, /诱虫箱/);
+  assert.match(DATA.getItemSourceDetail('pearl').summary, /贝壳藏珠/);
+  assert.match(DATA.getItemSourceDetail('pond_relic').summary, /塘底旧物/);
+
+  // 3) 覆盖全部 7 处展示原料的界面：加工(标准/饲料与饵/织造/反推)、餐厅、鱼塘快捷制饵、家具、委托
+  const s = makeRichState(t0, 8);
+  s.inventory.wheat_bran = { normal: 0, fine: 0, prime: 0 };
+  s.inventory.wheat = { normal: 0, fine: 0, prime: 0 };
+  const feedBaitHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'process', processSubtab: 'feedbait' }, t0);
+  assert.match(feedBaitHtml, /data-act="open-item-source" data-item-id="wheat_bran"[^>]*>麦麸×1\(0\)<\/button>/);
+  const stdHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'process', processSubtab: 'standard' }, t0);
+  assert.match(stdHtml, /data-act="open-item-source" data-item-id="wheat_bran"[^>]*>麦麸×1<\/button>/);
+  const craftHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'process', processSubtab: 'craft' }, t0);
+  assert.match(craftHtml, /data-act="open-item-source" data-item-id="yarn"/);
+  const treeHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'process', processSubtab: 'tree', treeRecipeId: 'cat_ear_bun' }, t0);
+  assert.match(treeHtml, /data-act="open-item-source" data-item-id="wheat"/);
+  const restHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'restaurant' }, t0);
+  assert.match(restHtml, /data-act="open-item-source" data-item-id="wheat"/);
+  const pondHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', expanded: { pond_bait: true } }, t0);
+  assert.match(pondHtml, /data-act="open-item-source" data-item-id="wheat_bran"/);
+  const furHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'furniture' }, t0);
+  assert.match(furHtml, /data-act="open-item-source" data-item-id="yarn"/);
+  const commHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'commissions' }, t0);
+  assert.match(commHtml, /data-act="open-item-source"/);
+
+  // 4) 仓库详情显示获取方式、图鉴新增「材料/副产」页签、加工说明写入副产提示
+  addInv(s, 'wheat_bran', 2);
+  const whHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'warehouse', whSelectedItemId: 'wheat_bran' }, t0);
+  assert.match(whHtml, /获取方式/);
+  assert.match(whHtml, /面粉/);
+  const codexMatHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'codex', codexTab: 'materials' }, t0);
+  assert.match(codexMatHtml, /材料\/副产8/);
+  assert.match(codexMatHtml, /麦麸/);
+  assert.match(codexMatHtml, /面粉/);
+  const codexProcHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'codex', codexTab: 'processed' }, t0);
+  assert.match(codexProcHtml, /副产:麦麸×1/);
+  const guideProcHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'guide', guideTab: 'process' }, t0);
+  assert.match(guideProcHtml, /面粉.*副产麦麸/);
+
+  // 5) 真实交互动线：点麦麸 → 看来源与前置小麦 → 链式点小麦 → 回点麦麸一键跳转【加工→标准加工】；图鉴点材料可返回图鉴
+  const env = createLiteDom();
+  const scheduler = createManualScheduler();
+  const inst = catnestGame.mount({
+    container: env.container,
+    scheduler,
+    storage: { getGameData: () => s, setGameData: () => {} },
+  });
+  try {
+    const { click, getHtml } = inst.__test;
+    click('switch-tab', { tab: 'process', processSub: 'feedbait' });
+    click('open-item-source', { itemId: 'wheat_bran' });
+    assert.match(getHtml(), /麦麸 · 获取方式/);
+    assert.match(getHtml(), /加工「面粉」副产/);
+    assert.match(getHtml(), /去加工做面粉/);
+
+    // 链式点前置原料「小麦」
+    click('open-item-source', { itemId: 'wheat' });
+    assert.match(getHtml(), /小麦 · 获取方式/);
+    assert.match(getHtml(), /去菜园种植/);
+
+    // 回到麦麸并一键直达加工做面粉
+    click('open-item-source', { itemId: 'wheat_bran' });
+    click('jump-item-source', { jumpTab: 'process', jumpSub: 'standard' });
+    assert.doesNotMatch(getHtml(), /麦麸 · 获取方式/);
+    assert.match(getHtml(), /面粉 ×2/);
+
+    // 从图鉴点麦麸后点关闭可返回图鉴，不丢失位置
+    click('open-modal', { modal: 'codex' });
+    click('set-codex-tab', { tab: 'materials' });
+    click('open-item-source', { itemId: 'wheat_bran' });
+    assert.match(getHtml(), /麦麸 · 获取方式/);
+    click('close-modal', {});
+    assert.match(getHtml(), /庄园图鉴/);
+  } finally {
+    inst.unmount({ skipPersist: true });
+    scheduler.cancelAll();
+  }
+});

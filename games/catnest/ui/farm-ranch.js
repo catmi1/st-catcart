@@ -10,6 +10,7 @@ const {
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, escapeHtml, clampPct, fmtNum, hasFarmingMasterPet, hasActiveStationedFarmerMaster,
+  renderIngredientLinks,
 } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
@@ -911,7 +912,7 @@ function renderPondSubpage(state, uiState, nowMs) {
               ${baitOpen ? `
                 <div class="cn-list">
                   ${baitRecipes.map((r) => {
-                    const ingStr = r.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
+                    const ingHtml = renderIngredientLinks(state, r.ingredients);
                     const can1 = r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty);
                     return `
                       <div data-node-key="bait-recipe:${escapeHtml(r.id)}" class="cn-row${can1 ? ' is-ready' : ''}">
@@ -919,7 +920,7 @@ function renderPondSubpage(state, uiState, nowMs) {
                           <span class="cn-row-title">${escapeHtml(r.name || ITEMS[r.outputId]?.name)} ×${r.outputQty}</span>
                           <span class="cn-row-right cn-num">存 ${getTotalInventory(state, r.outputId)}</span>
                         </div>
-                        <div class="cn-row-meta">${escapeHtml(ingStr)}</div>
+                        <div class="cn-row-meta">${ingHtml}</div>
                         <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="craft-feed-bait" data-id="${r.id}" data-qty="1"${can1 ? '' : ' disabled'}>${can1 ? '制作 1 批' : '材料不足'}</button>
                       </div>
                     `;

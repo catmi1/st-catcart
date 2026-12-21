@@ -88,6 +88,8 @@ export const coreActions = {
     const { ui, runCommand } = tx;
     const nextModal = ui.modal === ds.modal ? null : (ds.modal || null);
     ui.modal = nextModal;
+    ui.sourceItemId = null;
+    ui.sourceReturnModal = null;
     ui.restartArmed = false;
     if (nextModal === 'brief') {
       ui.briefExpanded = false;
@@ -104,10 +106,57 @@ export const coreActions = {
   },
   'close-modal'(tx) {
     const { ui } = tx;
+    if (ui.modal === 'item_source' && ui.sourceReturnModal) {
+      ui.modal = ui.sourceReturnModal;
+      ui.sourceItemId = null;
+      ui.sourceReturnModal = null;
+      return;
+    }
     ui.modal = null;
+    ui.sourceItemId = null;
+    ui.sourceReturnModal = null;
     ui.briefSnapshot = null;
     ui.choreRewardText = null;
     ui.restartArmed = false;
+  },
+  'open-item-source'(tx, ds) {
+    const { ui } = tx;
+    const itemId = String(ds.itemId || '').trim();
+    if (!itemId) return;
+    if (ui.modal && ui.modal !== 'item_source') {
+      ui.sourceReturnModal = ui.modal;
+    }
+    ui.sourceItemId = itemId;
+    ui.modal = 'item_source';
+    ui.restartArmed = false;
+  },
+  'jump-item-source'(tx, ds) {
+    const { ui } = tx;
+    ui.modal = null;
+    ui.sourceItemId = null;
+    ui.sourceReturnModal = null;
+    ui.briefSnapshot = null;
+    ui.choreRewardText = null;
+    if (ds.jumpModal) {
+      ui.modal = ds.jumpModal;
+      return;
+    }
+    const targetTab = ds.jumpTab || 'farm';
+    transitionTab(tx, targetTab);
+    if (targetTab === 'farm' && ds.cropId) {
+      ui.farmCropId = ds.cropId;
+    } else if (targetTab === 'ranch') {
+      if (ds.jumpSub) ui.ranchSubtab = ds.jumpSub;
+      if (ds.poolId) ui.pondPoolId = ds.poolId;
+    } else if (targetTab === 'process') {
+      if (ds.jumpSub) ui.processSubtab = ds.jumpSub;
+      if (ds.jumpSub === 'standard') ui.processTierFilter = 'all';
+    } else if (targetTab === 'pets') {
+      if (ds.jumpSub) ui.petSubtab = ds.jumpSub;
+    } else if (targetTab === 'shop' && ds.shopCat) {
+      ui.shopCat = ds.shopCat;
+      ui.shopSelectedId = null;
+    }
   },
   'jump-alert'(tx, ds) {
     jumpToAlert(tx, ds.kind || '', ds);

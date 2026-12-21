@@ -1,5 +1,5 @@
 const query = new URL(import.meta.url).search;
-const { LEVEL_XP_THRESHOLDS, CROPS, ANIMAL_DIET_ITEMS, PROCESSED_GOODS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { LEVEL_XP_THRESHOLDS, CROPS, ANIMAL_DIET_ITEMS, PROCESSED_GOODS, ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 
 export const HOUR_MS = 3600_000;
@@ -55,6 +55,8 @@ export function createDefaultUiState() {
   return {
     tab: 'farm',
     modal: null,
+    sourceItemId: null,
+    sourceReturnModal: null,
     guideTab: 'farm',
     briefExpanded: false,
     codexTab: 'crops',
@@ -152,6 +154,42 @@ export function getFeedHoursForItem(itemId) {
     if (hit) return hit.hours || 6;
   }
   return null;
+}
+
+/**
+ * 渲染可点查来源的单个物品内联按钮（用于原料、副产、缺口、委托等）
+ */
+export function renderItemSourceLink(itemId, label, opts = {}) {
+  const isShort = Boolean(opts.short);
+  const extraCls = opts.extraClass ? ` ${opts.extraClass}` : '';
+  const safeId = escapeHtml(itemId);
+  const safeLabel = escapeHtml(label);
+  return `<button type="button" class="cn-ing-btn${isShort ? ' is-short' : ''}${extraCls}" data-act="open-item-source" data-item-id="${safeId}" title="点按查看获取方式">${safeLabel}</button>`;
+}
+
+/**
+ * 渲染一组可点按查来源的原料胶囊（保留原有数量/库存文字，缺料自动标示）
+ * @param {object} state
+ * @param {Array<{id:string, qty:number}>} ingredients
+ * @param {{ mult?: number, style?: 'paren'|'slash'|'plain', sep?: string }} opts
+ */
+export function renderIngredientLinks(state, ingredients = [], opts = {}) {
+  const mult = Math.max(1, Number(opts.mult) || 1);
+  const style = opts.style || 'paren';
+  const sep = opts.sep ?? ' + ';
+  return ingredients.map((i) => {
+    const name = ITEMS[i.id]?.name || i.id;
+    const need = (Number(i.qty) || 0) * mult;
+    if (style === 'plain') {
+      return renderItemSourceLink(i.id, `${name}×${need}`);
+    }
+    const avail = getAvailableInventory(state, i.id);
+    const short = avail < need;
+    const text = style === 'slash'
+      ? `${name} ${avail}/${need}`
+      : `${name}×${need}(${avail})`;
+    return renderItemSourceLink(i.id, text, { short });
+  }).join(`<span class="cn-ing-sep">${escapeHtml(sep)}</span>`);
 }
 
 function getStationAreaLabel(area) {

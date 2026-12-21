@@ -1,10 +1,11 @@
 const query = new URL(import.meta.url).search;
 const {
-  CROPS, ANIMALS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FURNITURE, RECIPE_MASTERY_TIERS, getMasteryTier, SHARDS,
-  RECIPES, EXPEDITION_MAPS, PET_COATS, CHORES, ITEMS,
+  CROPS, ANIMALS, ANIMAL_PRODUCTS, POND_POOLS, AQUATICS, BYPRODUCTS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
+  EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPE_MASTERY_TIERS, getMasteryTier, SHARDS,
+  RECIPES, EXPEDITION_MAPS, PET_COATS, CHORES, ITEMS, getItemSourceDetail, getItemUsages,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
-const { formatClockTime, getAvailableInventory, isEmergencySeedEligible } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
-const { alertTargetAttrs, escapeHtml, fmtNum, fmtDuration, isCommissionDeliverable, countActionableTodos, needsPetCare } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
+const { formatClockTime, getTotalInventory, getAvailableInventory, isEmergencySeedEligible } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
+const { alertTargetAttrs, escapeHtml, fmtNum, fmtDuration, isCommissionDeliverable, countActionableTodos, needsPetCare, renderItemSourceLink, renderIngredientLinks } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 const { resolveCartSummary } = await import(new URL(`./warehouse-shop.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
@@ -244,18 +245,22 @@ export function renderCommissionsModal(state, nowMs) {
 
     if (c.kind === 'weave') {
       const reqs = Array.isArray(c.reqs) ? c.reqs.filter((r) => r && typeof r === 'object') : [];
-      reqText = reqs.map((r) => `${ITEMS[r.id]?.name || r.id} (当前 ${getAvailableInventory(state, r.id)} / 需 ${Number(r.qty) || 0})`).join(' + ');
+      reqText = reqs.map((r) => {
+        const avail = getAvailableInventory(state, r.id);
+        const need = Number(r.qty) || 0;
+        return renderItemSourceLink(r.id, `${ITEMS[r.id]?.name || r.id} (当前 ${avail} / 需 ${need})`, { short: !c.completed && avail < need });
+      }).join('<span class="cn-ing-sep"> + </span>');
     } else if (c.itemType === 'dish') {
       const prepStock = (state.restaurant?.prepCabinet?.items || []).filter((i) => i && i.recipeId === c.itemId).reduce((s, i) => s + (Number(i.count) || 0), 0);
       const showStock = (state.restaurant?.showcase?.slots || []).filter((i) => i && i.recipeId === c.itemId).reduce((s, i) => s + (Number(i.count) || 0), 0);
       const dishStock = prepStock + showStock;
-      reqText = `${RECIPES[c.itemId]?.name || c.itemId} (当前 ${dishStock} / 需 ${needQty})`;
+      reqText = renderItemSourceLink(`recipe:${c.itemId}`, `${RECIPES[c.itemId]?.name || c.itemId} (当前 ${dishStock} / 需 ${needQty})`, { short: !c.completed && dishStock < needQty });
       if (!c.completed && canDeliver && prepStock < needQty) {
         extraMeta = ` · 将从在售橱窗扣 ${needQty - prepStock} 份`;
       }
     } else {
       const avail = getAvailableInventory(state, c.itemId);
-      reqText = `${ITEMS[c.itemId]?.name || c.itemId} (当前 ${avail} / 需 ${needQty})`;
+      reqText = renderItemSourceLink(c.itemId, `${ITEMS[c.itemId]?.name || c.itemId} (当前 ${avail} / 需 ${needQty})`, { short: !c.completed && avail < needQty });
     }
 
     const diffMap = {
@@ -270,7 +275,7 @@ export function renderCommissionsModal(state, nowMs) {
     return `
       <div data-node-key="commission:${escapeHtml(c.id)}" class="cn-row${c.completed ? ' is-locked' : (canDeliver ? ' is-ready' : '')}">
         <div class="cn-row-head">
-          <span class="cn-row-title">${diffBadge}${escapeHtml(reqText)}</span>
+          <span class="cn-row-title">${diffBadge}${reqText}</span>
           <span class="cn-row-right cn-num">${c.completed ? '已交付' : `+${fmtNum(c.rewardGold)}金 +${fmtNum(c.rewardXp)}经验`}</span>
         </div>
         <div class="cn-row-meta cn-num">截止 ${escapeHtml(formatClockTime(Number(c.deadlineMs) || 0, nowMs))}${escapeHtml(extraMeta)}</div>
@@ -336,6 +341,7 @@ export function renderCodexModal(state, uiState) {
     ['animals', `动物${Object.keys(ANIMALS).length}`],
     ['aquatics', `水产${Object.keys(AQUATICS).length}`],
     ['processed', `加工${Object.keys(PROCESSED_GOODS).length}`],
+    ['materials', `材料/副产${Object.keys(BYPRODUCTS).length}`],
     ['recipes', `菜谱${Object.keys(RECIPES).length}`],
     ['expeditions', `探险${Object.keys(EXPEDITION_MAPS).length}`],
     ['pets', `花色${Object.keys(PET_COATS).length}`],
@@ -348,13 +354,14 @@ export function renderCodexModal(state, uiState) {
       const unlocked = c.rare
         ? state.expeditions.permanentDiscoveries.crops.includes(c.id)
         : (state.level || 1) >= c.unlockLevel;
-      return `<div data-node-key="codex-crop:${escapeHtml(c.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(c.name)} (Lv.${c.unlockLevel} · ${c.baseHours}h)</span><span class="cn-kv-v">${unlocked ? (c.rare ? '已发现' : '已解锁') : (c.rare ? '待探险发现' : `Lv.${c.unlockLevel}解锁`)}</span></div>`;
+      return `<div data-node-key="codex-crop:${escapeHtml(c.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(c.id, c.name)} (Lv.${c.unlockLevel} · ${c.baseHours}h)</span><span class="cn-kv-v">${unlocked ? (c.rare ? '已发现' : '已解锁') : (c.rare ? '待探险发现' : `Lv.${c.unlockLevel}解锁`)}</span></div>`;
     }).join('');
   } else if (cTab === 'animals') {
     body = Object.values(ANIMALS).map((a) => {
       const owned = state.unlockedSpecies.includes(a.id);
       const lvOk = (state.level || 1) >= a.unlockLevel;
-      return `<div data-node-key="codex-animal:${escapeHtml(a.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(a.name)} (Lv.${a.unlockLevel})</span><span class="cn-kv-v">${owned ? '已养过' : (lvOk ? '可购入' : `Lv.${a.unlockLevel}解锁`)}</span></div>`;
+      const prodName = ANIMAL_PRODUCTS[a.productId]?.name || '';
+      return `<div data-node-key="codex-animal:${escapeHtml(a.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(a.name)}${prodName ? ` → ${renderItemSourceLink(a.productId, prodName)}` : ''} (Lv.${a.unlockLevel})</span><span class="cn-kv-v">${owned ? '已养过' : (lvOk ? '可购入' : `Lv.${a.unlockLevel}解锁`)}</span></div>`;
     }).join('');
   } else if (cTab === 'aquatics') {
     const kings = state.expeditions.permanentDiscoveries.fishKings || [];
@@ -365,10 +372,27 @@ export function renderCodexModal(state, uiState) {
       const status = !discOk
         ? '待探险发现'
         : (!lvOk ? `Lv.${a.unlockLevel}解锁` : (poolUnlocked ? '已解锁' : `需开${POND_POOLS[a.pool].name}`));
-      return `<div data-node-key="codex-fish:${escapeHtml(a.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(a.name)} (${escapeHtml(POND_POOLS[a.pool].name)} · Lv.${a.unlockLevel} · ${a.hours}h)</span><span class="cn-kv-v">${escapeHtml(status)}</span></div>`;
+      return `<div data-node-key="codex-fish:${escapeHtml(a.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(a.id, a.name)} (${escapeHtml(POND_POOLS[a.pool].name)} · Lv.${a.unlockLevel} · ${a.hours}h)</span><span class="cn-kv-v">${escapeHtml(status)}</span></div>`;
     }).join('') + `<div class="cn-card-title">鱼王记录 (${kings.length})</div>` + kings.map((k) => `<div class="cn-muted">${escapeHtml(k.title)} · ${Math.max(1, Math.round(Number(k.weightKg) || 0))}kg</div>`).join('');
   } else if (cTab === 'processed') {
-    body = Object.values(PROCESSED_GOODS).map((g) => `<div data-node-key="codex-good:${escapeHtml(g.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(g.name)} (Lv.${g.unlockLevel} · ${g.hours}h)</span><span class="cn-kv-v cn-num">${(state.level || 1) >= g.unlockLevel ? `售价 ${g.sellPrice}金` : `Lv.${g.unlockLevel}解锁`}</span></div>`).join('');
+    body = Object.values(PROCESSED_GOODS).map((g) => {
+      const bpText = (g.byproducts || []).map((b) => `${ITEMS[b.id]?.name || b.id}×${b.qty}`).join('、');
+      return `<div data-node-key="codex-good:${escapeHtml(g.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(g.id, g.name)} (Lv.${g.unlockLevel} · ${g.hours}h${bpText ? ` · 副产:${escapeHtml(bpText)}` : ''})</span><span class="cn-kv-v cn-num">${(state.level || 1) >= g.unlockLevel ? `售价 ${g.sellPrice}金` : `Lv.${g.unlockLevel}解锁`}</span></div>`;
+    }).join('');
+  } else if (cTab === 'materials') {
+    body = Object.values(BYPRODUCTS).map((b) => {
+      const src = ITEMS[b.id]?.sourceHint || '';
+      const stock = getTotalInventory(state, b.id);
+      return `
+        <div data-node-key="codex-mat:${escapeHtml(b.id)}" class="cn-row">
+          <div class="cn-row-head">
+            <span class="cn-row-title">${renderItemSourceLink(b.id, b.name)} <span class="cn-tag cn-num">Lv.${b.unlockLevel}</span></span>
+            <span class="cn-row-right cn-num">存 ${stock}</span>
+          </div>
+          <div class="cn-row-meta">${escapeHtml(src)}</div>
+        </div>
+      `;
+    }).join('');
   } else if (cTab === 'recipes') {
     body = Object.values(RECIPES).map((r) => {
       const m = state.restaurant.recipeMastery?.[r.id] || { xp: 0, nameplateBought: false };
@@ -406,7 +430,7 @@ export function renderCodexModal(state, uiState) {
           <div class="cn-chips cn-modal-tabs">
             ${tabs.map(([k, lbl]) => `<button type="button" class="cn-chip${cTab === k ? ' is-active' : ''}" data-act="set-codex-tab" data-tab="${k}">${lbl}</button>`).join('')}
           </div>
-          <div class="cn-kv-list">${body}</div>
+          <div class="${cTab === 'materials' ? 'cn-list' : 'cn-kv-list'}">${body}</div>
         </div>
       </div>
     </div>
@@ -585,11 +609,11 @@ const GUIDE_SECTIONS = Object.freeze([
     name: '加工',
     what: '把初级农牧产做成面粉、黄油、豆腐等高级原料，或做饲料、鱼饵和探险装备。',
     how: [
-      '标准加工：需要排队耗时（食品/复合/织造 3 条线独立并行），完工点收取。',
+      '标准加工：需要排队耗时（食品/复合/织造 3 条线独立并行），完工点收取。做「面粉」会副产麦麸、「虾干」副产虾干碎、「贝干」副产贝壳。',
       '右上角「用料:普」：用来选优先消耗普通/精选/特级原料。前期没高品质原料时不用管，保持「普」即可；后期有精选/特级原料时改选高品质，能做出更值钱的高品质成品。',
-      '饲料与饵：即时完成不占工位；「配方反推」选道想做的菜，可查看缺料。建好四格工具柜后能一键排单。',
+      '饲料与饵：即时完成不占工位；任何配方里点按原料名都能立刻查看获取方式并一键直达。「配方反推」选道想做的菜，可查看缺料，建好四格工具柜后能一键排单。',
     ],
-    tips: '做加工品卖或进餐厅通常比直接卖原材料赚得多。',
+    tips: '遇到不知道哪来的材料，直接点材料名就能看来源；做加工品卖或进餐厅通常比直接卖原材料赚得多。',
   },
   {
     id: 'restaurant',
@@ -660,6 +684,147 @@ export function renderGuideModal(state, uiState) {
         </div>
         <div class="cn-modal-foot is-single">
           <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="close-modal">知道了</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderJumpBtn(jump, isPrimary = false) {
+  if (!jump) return '';
+  const attrs = [
+    jump.modal ? `data-jump-modal="${escapeHtml(jump.modal)}"` : '',
+    jump.tab ? `data-jump-tab="${escapeHtml(jump.tab)}"` : '',
+    jump.sub ? `data-jump-sub="${escapeHtml(jump.sub)}"` : '',
+    jump.shopCat ? `data-shop-cat="${escapeHtml(jump.shopCat)}"` : '',
+    jump.cropId ? `data-crop-id="${escapeHtml(jump.cropId)}"` : '',
+    jump.poolId ? `data-pool-id="${escapeHtml(jump.poolId)}"` : '',
+  ].filter(Boolean).join(' ');
+  return `<button type="button" class="cn-btn cn-btn-sm${isPrimary ? ' cn-btn-primary' : ''}" data-act="jump-item-source" ${attrs}>${escapeHtml(jump.label || '前往获取')}</button>`;
+}
+
+export function renderItemSourceModal(state, uiState) {
+  const rawId = String(uiState.sourceItemId || '');
+  const closeLabel = uiState.sourceReturnModal ? '返回' : '关闭';
+
+  if (rawId.startsWith('recipe:')) {
+    const rec = RECIPES[rawId.slice(7)];
+    if (!rec) return '';
+    return `
+      <div data-node-key="item-source" class="cn-modal-backdrop" data-act="close-modal-backdrop">
+        <div class="cn-modal" role="dialog" aria-label="${escapeHtml(rec.name)}获取方式">
+          <div class="cn-modal-head">
+            <span class="cn-modal-title">${escapeHtml(rec.name)} · 获取方式</span>
+            <button type="button" class="cn-modal-close" data-act="close-modal">${closeLabel}</button>
+          </div>
+          <div class="cn-modal-body">
+            <div class="cn-card-muted">
+              <div class="cn-card-head">
+                <span class="cn-card-title">怎么获得</span>
+                <span class="cn-tag cn-num">Lv.${rec.unlockLevel} · ${rec.hours}h</span>
+              </div>
+              <div class="cn-muted">在【餐厅 → 点单开锅】烹饪出锅后端出即可获得。</div>
+            </div>
+            <div class="cn-card-muted">
+              <div class="cn-card-title">所需原料（点原料名可查来源）</div>
+              <div class="cn-row-meta">${renderIngredientLinks(state, rec.ingredients, { style: 'slash', sep: ' · ' })}</div>
+            </div>
+          </div>
+          <div class="cn-modal-foot">
+            ${renderJumpBtn({ tab: 'restaurant', label: '去餐厅开锅' }, true)}
+            <button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">${closeLabel}</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const detail = getItemSourceDetail(rawId);
+  if (!detail) return '';
+  const { item, methods, primaryJump, secondaryJump } = detail;
+  const total = getTotalInventory(state, rawId);
+  const avail = getAvailableInventory(state, rawId);
+  const usages = getItemUsages(rawId);
+
+  // 收集可直接点链查看的前置原料（如标准加工品原料、副产对应主产物的原料、饲料/装备原料）
+  const prereqList = [];
+  const seenPrereq = new Set();
+  const addPrereqs = (ings) => {
+    for (const ing of ings || []) {
+      if (!ing?.id || seenPrereq.has(ing.id) || ing.id === rawId) continue;
+      seenPrereq.add(ing.id);
+      prereqList.push(ing);
+    }
+  };
+  if (PROCESSED_GOODS[rawId]) addPrereqs(PROCESSED_GOODS[rawId].ingredients);
+  for (const g of Object.values(PROCESSED_GOODS)) {
+    if ((g.byproducts || []).some((b) => b.id === rawId)) addPrereqs(g.ingredients);
+  }
+  for (const r of Object.values(FEED_AND_BAIT_RECIPES)) {
+    if (r.outputId === rawId || (r.extraOutputs || []).some((ex) => ex.id === rawId)) addPrereqs(r.ingredients);
+  }
+  if (EXPEDITION_EQUIPMENT[rawId]) addPrereqs(EXPEDITION_EQUIPMENT[rawId].ingredients);
+  if (CLOTH_CARE_ITEMS[rawId]) addPrereqs(CLOTH_CARE_ITEMS[rawId].ingredients);
+
+  const usageLines = [];
+  if (usages?.feedsAnimals?.length) usageLines.push(`喂动物：${usages.feedsAnimals.map((a) => a.name).join('、')}`);
+  if (usages?.feedsPools?.length) usageLines.push(`作鱼饵：${usages.feedsPools.slice(0, 5).map((a) => a.name).join('、')}${usages.feedsPools.length > 5 ? ' 等' : ''}`);
+  if (usages?.craftsProcessed?.length) usageLines.push(`可加工：${usages.craftsProcessed.map((g) => g.name).join('、')}`);
+  if (usages?.craftsFeedsAndTools?.length) usageLines.push(`可制粮/饵/肥：${usages.craftsFeedsAndTools.map((r) => r.name).join('、')}`);
+  if (usages?.craftsEquipment?.length) usageLines.push(`织造/布品：${usages.craftsEquipment.map((e) => e.name).join('、')}`);
+  if (usages?.craftsFurniture?.length) usageLines.push(`建家具：${usages.craftsFurniture.slice(0, 4).map((f) => f.name).join('、')}${usages.craftsFurniture.length > 4 ? ` 等${usages.craftsFurniture.length}件` : ''}`);
+  if (usages?.cooksRecipes?.length) usageLines.push(`可做菜：${usages.cooksRecipes.slice(0, 5).map((r) => r.name).join('、')}${usages.cooksRecipes.length > 5 ? ` 等${usages.cooksRecipes.length}道` : ''}`);
+  if (usageLines.length === 0 && usages?.otherUses?.length) usageLines.push(usages.otherUses[0]);
+
+  const footBtns = [
+    primaryJump ? renderJumpBtn(primaryJump, true) : '',
+    secondaryJump ? renderJumpBtn(secondaryJump, false) : '',
+    `<button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">${closeLabel}</button>`,
+  ].filter(Boolean);
+
+  return `
+    <div data-node-key="item-source" class="cn-modal-backdrop" data-act="close-modal-backdrop">
+      <div class="cn-modal" role="dialog" aria-label="${escapeHtml(item.name)}获取方式">
+        <div class="cn-modal-head">
+          <span class="cn-modal-title">${escapeHtml(item.name)} · 获取方式</span>
+          <button type="button" class="cn-modal-close" data-act="close-modal">${closeLabel}</button>
+        </div>
+        <div class="cn-modal-body">
+          <div class="cn-kv">
+            <span class="cn-kv-k">解锁等级 · 当前持有</span>
+            <span class="cn-kv-v cn-num">Lv.${item.unlockLevel || 1} · ${avail === total ? `存 ${total}` : `存 ${total} (可用 ${avail})`}</span>
+          </div>
+
+          <div class="cn-card-muted">
+            <div class="cn-card-title">怎么获得</div>
+            <div class="cn-list">
+              ${methods.map((m, idx) => `
+                <div data-node-key="src-method:${idx}" class="cn-row">
+                  <div class="cn-row-head">
+                    <span class="cn-row-title"><span class="cn-tag cn-tag-rare">${escapeHtml(m.label)}</span></span>
+                  </div>
+                  <div class="cn-row-meta">${escapeHtml(m.detail)}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          ${prereqList.length > 0 ? `
+            <div class="cn-card-muted">
+              <div class="cn-card-title">前置原料（点按继续查来源）</div>
+              <div class="cn-row-meta">${renderIngredientLinks(state, prereqList)}</div>
+            </div>
+          ` : ''}
+
+          ${usageLines.length > 0 ? `
+            <div class="cn-card-muted">
+              <div class="cn-card-title">主要用途</div>
+              <div class="cn-muted">${usageLines.map((line) => `· ${escapeHtml(line)}`).join('<br>')}</div>
+            </div>
+          ` : ''}
+        </div>
+        <div class="cn-modal-foot${footBtns.length === 1 ? ' is-single' : ''}">
+          ${footBtns.join('')}
         </div>
       </div>
     </div>

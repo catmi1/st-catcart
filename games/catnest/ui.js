@@ -15,7 +15,7 @@ const { renderPetsPage } = await import(new URL(`./ui/pets.js${query}`, import.m
 const { renderWarehousePage, renderShopPage, renderShopCartBar } = await import(new URL(`./ui/warehouse-shop.js${query}`, import.meta.url).href);
 const {
   renderChoresModal, renderBriefModal, renderCommissionsModal, renderCodexModal, renderMoreModal,
-  renderCartModal, renderGuideModal, renderReadOnlyBanner,
+  renderCartModal, renderGuideModal, renderItemSourceModal, renderReadOnlyBanner,
 } = await import(new URL(`./ui/modals.js${query}`, import.meta.url).href);
 
 export function renderMarkup(state, uiStateInput = null, nowMsInput = null) {
@@ -46,6 +46,7 @@ export function renderMarkup(state, uiStateInput = null, nowMsInput = null) {
   else if (uiState.modal === 'more') modalHtml = renderMoreModal(state, uiState, nowMs);
   else if (uiState.modal === 'cart') modalHtml = renderCartModal(state, uiState);
   else if (uiState.modal === 'guide') modalHtml = renderGuideModal(state, uiState);
+  else if (uiState.modal === 'item_source') modalHtml = renderItemSourceModal(state, uiState);
 
   const petSub = uiState.petSubtab || 'list';
   const expUnlocked = (state.level || 1) >= 3 || Object.values(state.expeditions?.maps || {}).some((m) => m?.unlocked);

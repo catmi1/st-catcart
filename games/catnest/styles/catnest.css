@@ -1557,6 +1557,41 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+.spa-cn-host .cn-ing-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px dashed color-mix(in srgb, var(--spa-border) 55%, transparent);
+  background: color-mix(in srgb, var(--spa-surface-2) 70%, transparent);
+  color: var(--spa-text);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.spa-cn-host .cn-ing-btn:hover {
+  border-color: var(--spa-gold);
+  color: var(--spa-gold);
+}
+
+.spa-cn-host .cn-ing-btn.is-short {
+  border-color: color-mix(in srgb, var(--spa-warn) 60%, transparent);
+  background: color-mix(in srgb, var(--spa-warn-bg) 65%, transparent);
+  color: var(--spa-warn);
+}
+
+.spa-cn-host .cn-ing-sep {
+  color: var(--spa-muted);
+  font-size: 10.5px;
+}
+
 .spa-cn-host .cn-tag-ok {
   background: var(--spa-pill-ready-bg);
   border-color: color-mix(in srgb, var(--spa-good) 45%, transparent);

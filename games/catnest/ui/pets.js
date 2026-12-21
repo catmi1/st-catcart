@@ -13,7 +13,7 @@ const {
   formatClockTime, getAvailableInventory, getPetJobHours,
   getManorFurnitureEffects, computeJobWage,
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
-const { HOUR_MS, escapeHtml, fmtDuration, clampPct, fmtNum, getPetStatusLabel, needsPetCare } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
+const { HOUR_MS, escapeHtml, fmtDuration, clampPct, fmtNum, getPetStatusLabel, needsPetCare, renderIngredientLinks } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
  * Page 5: 小宠 (V3 无重复购蛋键 · 均匀 2px 金框蛋卡 · 探险/家具后两级预告)
@@ -883,7 +883,7 @@ function renderPetsSubFurniture(state, uiState, nowMs) {
 
   const unlockedFur = allFur.filter((f) => f.unlockLevel <= lv || fMap[f.id]?.built);
   const previewFur = allFur.filter((f) => f.unlockLevel > lv && f.unlockLevel <= lv + 2 && !fMap[f.id]?.built);
-  const refineIngStr = FURNITURE_REFINED_COST.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
+  const refineIngHtml = renderIngredientLinks(state, FURNITURE_REFINED_COST.ingredients);
 
   return `
     <div class="cn-split">
@@ -911,7 +911,7 @@ function renderPetsSubFurniture(state, uiState, nowMs) {
             ${unlockedFur.length === 0 ? '<div class="cn-empty">当前等级暂无可建家具。</div>' : unlockedFur.map((f) => {
               const fs = fMap[f.id] || { built: false, refined: false };
               const bpOk = !f.blueprintId || ownedBps.includes(f.blueprintId);
-              const ingStr = f.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
+              const ingHtml = renderIngredientLinks(state, f.ingredients);
               const hasMats = f.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty);
               const canBuild = !fs.built && lv >= f.unlockLevel && bpOk && state.gold >= f.cost && hasMats;
               const canRefine = fs.built && !fs.refined && state.gold >= FURNITURE_REFINED_COST.gold && FURNITURE_REFINED_COST.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty);
@@ -921,7 +921,7 @@ function renderPetsSubFurniture(state, uiState, nowMs) {
                     <span class="cn-row-title">${escapeHtml(f.name)} <span class="cn-tag cn-num">${f.tier}档·Lv.${f.unlockLevel}</span></span>
                     <span class="cn-row-right cn-num">${fs.refined ? '已精装' : (fs.built ? `精装 ${fmtNum(FURNITURE_REFINED_COST.gold)}金` : `${fmtNum(f.cost)} 金`)}</span>
                   </div>
-                  <div class="cn-row-meta">${escapeHtml(f.desc)}${fs.refined ? '' : (fs.built ? ` · 精装料:${escapeHtml(refineIngStr)}` : ` · 料:${escapeHtml(ingStr)}`)}${!bpOk ? ' · 需探险图纸' : ''}</div>
+                  <div class="cn-row-meta"><span>${escapeHtml(f.desc)}</span>${fs.refined ? '' : (fs.built ? `<span>· 精装料:</span>${refineIngHtml}` : `<span>· 料:</span>${ingHtml}`)}${!bpOk ? '<span>· 需探险图纸</span>' : ''}</div>
                   <div class="cn-actions-wrap">
                     ${!fs.built ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="build-furniture" data-id="${f.id}"${canBuild ? '' : ' disabled'}>建造</button>` : ''}
                     ${fs.built && !fs.refined ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="refine-furniture" data-id="${f.id}"${canRefine ? '' : ' disabled'}>精装 (${fmtNum(FURNITURE_REFINED_COST.gold)}金)</button>` : ''}

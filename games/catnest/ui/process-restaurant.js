@@ -13,7 +13,7 @@ const MASTERY_STAR_BONUS = Object.freeze({
   5: '售价 +8% · 解锁金铭牌',
 });
 const { formatClockTime, getTotalInventory, getAvailableInventory, computeRecipeMaterialTree } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
-const { HOUR_MS, escapeHtml, clampPct, fmtNum, formatSalesRate } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
+const { HOUR_MS, escapeHtml, clampPct, fmtNum, formatSalesRate, renderIngredientLinks, renderItemSourceLink } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
  * Page 3: 加工 (V3 紧凑工位队列 · 后两级预告 · 清晰取消与即时区分)
@@ -137,17 +137,17 @@ export function renderProcessPage(state, uiState, nowMs) {
       ` : ''}
       <div class="cn-list">
         ${goods.map((g) => {
-          const ingStr = g.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
+          const ingHtml = renderIngredientLinks(state, g.ingredients);
           const can1 = g.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty);
           const can3 = g.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * 3);
-          const bpStr = (g.byproducts || []).map((b) => `${ITEMS[b.id]?.name}×${b.qty}`).join('、');
+          const bpHtml = (g.byproducts || []).map((b) => renderItemSourceLink(b.id, `${ITEMS[b.id]?.name || b.id}×${b.qty}`)).join('、');
           return `
             <div data-node-key="good:${escapeHtml(g.id)}" class="cn-row${can1 ? ' is-ready' : ''}">
               <div class="cn-row-head">
                 <span class="cn-row-title">${escapeHtml(g.name)} ×${g.outputQty} <span class="cn-tag cn-num">${g.hours}h</span></span>
                 <span class="cn-row-right cn-num">存 ${getTotalInventory(state, g.id)}</span>
               </div>
-              <div class="cn-row-meta">${escapeHtml(ingStr)}${bpStr ? ` · 副产:${escapeHtml(bpStr)}` : ''}</div>
+              <div class="cn-row-meta">${ingHtml}${bpHtml ? `<span>· 副产:</span>${bpHtml}` : ''}</div>
               <div class="cn-actions">
                 <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="start-processing" data-id="${g.id}" data-qty="1"${can1 ? '' : ' disabled'}>排单 ×1</button>
                 <button type="button" class="cn-btn cn-btn-sm" data-act="start-processing" data-id="${g.id}" data-qty="3"${can3 ? '' : ' disabled'}>排单 ×3</button>
@@ -162,7 +162,7 @@ export function renderProcessPage(state, uiState, nowMs) {
             <span class="cn-row-title">${escapeHtml(g.name)} <span class="cn-tag cn-num">${g.hours}h</span></span>
             <span class="cn-tag">Lv.${g.unlockLevel} 解锁</span>
           </div>
-          <div class="cn-row-meta">${escapeHtml(g.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}`).join(' + '))}</div>
+          <div class="cn-row-meta">${renderIngredientLinks(state, g.ingredients, { style: 'plain' })}</div>
         </div>
       `)}
     `;
@@ -173,9 +173,10 @@ export function renderProcessPage(state, uiState, nowMs) {
       .sort((a, b) => a.unlockLevel - b.unlockLevel);
 
     rightBody = `
+      <div class="cn-muted">点按任意原料可查获取方式（缺料高亮显示）</div>
       <div class="cn-list">
         ${items.map((r) => {
-          const ingStr = r.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
+          const ingHtml = renderIngredientLinks(state, r.ingredients);
           const extraOut = (r.extraOutputs || []).map((ex) => ` + ${ITEMS[ex.id]?.name || ex.id} ×${ex.qty}`).join('');
           const can1 = r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty);
           const can5 = r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * 5);
@@ -185,7 +186,7 @@ export function renderProcessPage(state, uiState, nowMs) {
                 <span class="cn-row-title">${escapeHtml(r.name || ITEMS[r.outputId]?.name)} ×${r.outputQty}${escapeHtml(extraOut)}</span>
                 <span class="cn-row-right cn-num">存 ${getTotalInventory(state, r.outputId)}</span>
               </div>
-              <div class="cn-row-meta">${escapeHtml(ingStr)}</div>
+              <div class="cn-row-meta">${ingHtml}</div>
               <div class="cn-actions">
                 <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="craft-feed-bait" data-id="${r.id}" data-qty="1"${can1 ? '' : ' disabled'}>制 1 批</button>
                 <button type="button" class="cn-btn cn-btn-sm" data-act="craft-feed-bait" data-id="${r.id}" data-qty="5"${can5 ? '' : ' disabled'}>制 5 批</button>
@@ -202,6 +203,7 @@ export function renderProcessPage(state, uiState, nowMs) {
             <span class="cn-row-title">${escapeHtml(ITEMS[r.outputId]?.name || r.name)} ×${r.outputQty}${escapeHtml(extraOut)}</span>
             <span class="cn-tag">Lv.${r.unlockLevel} 解锁</span>
           </div>
+          <div class="cn-row-meta">${renderIngredientLinks(state, r.ingredients, { style: 'plain' })}</div>
         </div>
       `;
       })}
@@ -220,7 +222,7 @@ export function renderProcessPage(state, uiState, nowMs) {
       ${eqs.length === 0 ? '<div class="cn-muted">暂未解锁</div>' : `
         <div class="cn-list">
           ${eqs.map((eq) => {
-            const ingStr = eq.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
+            const ingHtml = renderIngredientLinks(state, eq.ingredients);
             const can = eq.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty);
             return `
               <div data-node-key="equipment:${escapeHtml(eq.id)}" class="cn-row">
@@ -228,7 +230,7 @@ export function renderProcessPage(state, uiState, nowMs) {
                   <span class="cn-row-title">${escapeHtml(eq.name)} <span class="cn-tag cn-num">耐久 ${eq.maxDurability} · ${eq.hours}h</span></span>
                   <span class="cn-row-right cn-num">新件 ${getAvailableInventory(state, eq.id)}</span>
                 </div>
-                <div class="cn-row-meta">${escapeHtml(eq.desc)} · 料:${escapeHtml(ingStr)}</div>
+                <div class="cn-row-meta"><span>${escapeHtml(eq.desc)} · 料:</span>${ingHtml}</div>
                 <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="craft-equipment" data-id="${eq.id}"${can ? '' : ' disabled'}>排入织造</button>
               </div>
             `;
@@ -247,7 +249,7 @@ export function renderProcessPage(state, uiState, nowMs) {
       ${cares.length === 0 ? '<div class="cn-muted">暂未解锁</div>' : `
         <div class="cn-list">
           ${cares.map((cc) => {
-            const ingStr = cc.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}(${getAvailableInventory(state, i.id)})`).join(' + ');
+            const ingHtml = renderIngredientLinks(state, cc.ingredients);
             const can = cc.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty);
             const avail = getAvailableInventory(state, cc.id);
             return `
@@ -256,7 +258,7 @@ export function renderProcessPage(state, uiState, nowMs) {
                   <span class="cn-row-title">${escapeHtml(cc.name)}</span>
                   <span class="cn-row-right cn-num">可用 ${avail}</span>
                 </div>
-                <div class="cn-row-meta">${escapeHtml(cc.desc)} · 料:${escapeHtml(ingStr)}</div>
+                <div class="cn-row-meta"><span>${escapeHtml(cc.desc)} · 料:</span>${ingHtml}</div>
                 <div class="cn-actions">
                   <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="craft-cloth-care" data-id="${cc.id}"${can ? '' : ' disabled'}>即时制作</button>
                   <button type="button" class="cn-btn cn-btn-sm" data-act="use-cloth-care" data-id="${cc.id}"${avail <= 0 ? ' disabled' : ''}>启用 72h</button>
@@ -317,9 +319,9 @@ export function renderProcessPage(state, uiState, nowMs) {
         </div>
         <div class="cn-kv-list">
           <div class="cn-kv"><span class="cn-kv-k">前置加工缺口</span><span class="cn-kv-v cn-num">${steps.length} 项</span></div>
-          ${steps.map((s) => `<div class="cn-kv"><span class="cn-kv-k">需加工：${escapeHtml(s.name)}</span><span class="cn-kv-v cn-num">缺 ${s.deficit} (排 ${s.craftsNeeded} 批 · ${s.hoursPerCraft * s.craftsNeeded}h)</span></div>`).join('')}
+          ${steps.map((s) => `<div class="cn-kv"><span class="cn-kv-k">需加工：${renderItemSourceLink(s.id, s.name)}</span><span class="cn-kv-v cn-num">缺 ${s.deficit} (排 ${s.craftsNeeded} 批 · ${s.hoursPerCraft * s.craftsNeeded}h)</span></div>`).join('')}
           <div class="cn-kv"><span class="cn-kv-k">原始材料缺口</span><span class="cn-kv-v cn-num">${missingRawEntries.length} 项</span></div>
-          ${missingRawEntries.map(([id, qty]) => `<div class="cn-kv"><span class="cn-kv-k">缺原料：${escapeHtml(ITEMS[id]?.name || id)}</span><span class="cn-kv-v is-danger cn-num">缺 ${qty}</span></div>`).join('')}
+          ${missingRawEntries.map(([id, qty]) => `<div class="cn-kv"><span class="cn-kv-k">缺原料：${renderItemSourceLink(id, ITEMS[id]?.name || id, { short: true })}</span><span class="cn-kv-v is-danger cn-num">缺 ${qty}</span></div>`).join('')}
         </div>
         ${steps.length && targetUnlock.ok ? (state.furniture?.tool_cabinet?.built
           ? `<button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="queue-material-tree">排入前置加工队列 (${steps.length} 项)</button>`
@@ -670,7 +672,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                 pastryHand: kitchenPets.some((p) => (p.talents || []).includes('pastry_hand')),
               });
               const expPrice = getDishSalePrice(est.expectedUnitPrice, isRec, isHot, flavorKnack);
-              const ingStr = r.ingredients.map((i) => `${ITEMS[i.id]?.name} ${getAvailableInventory(state, i.id)}/${i.qty * effBatches}`).join(' · ');
+              const ingHtml = renderIngredientLinks(state, r.ingredients, { mult: effBatches, style: 'slash', sep: ' · ' });
               const starKey = `recipe_star:${r.id}`;
               const starOpen = Boolean(uiState.expanded?.[starKey]);
               const masteryLine = nextTier
@@ -690,7 +692,8 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                     <span class="cn-row-right cn-num">${fmtNum(expPrice)}金</span>
                   </div>
                   <div class="cn-row-meta cn-num">
-                    <span>产${outQty} · ${escapeHtml(ingStr)}</span>
+                    <span>产${outQty} ·</span>
+                    ${ingHtml}
                     ${canCook || starOpen || uiState.restOptionsOpen ? `<span>成菜: 普${100 - Math.round(est.fineProb * 100) - Math.round(est.primeProb * 100)}%/精${Math.round(est.fineProb * 100)}%/特${Math.round(est.primeProb * 100)}%</span>` : ''}
                   </div>
                   ${starOpen ? `
@@ -727,7 +730,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                       <span class="cn-row-title">${escapeHtml(r.name)} <span class="cn-tag cn-num">${r.hours}h</span></span>
                       <span class="cn-tag">${escapeHtml(reason || `Lv.${r.unlockLevel}`)}</span>
                     </div>
-                    <div class="cn-row-meta">${escapeHtml(r.ingredients.map((i) => `${ITEMS[i.id]?.name}×${i.qty}`).join(' · '))}</div>
+                    <div class="cn-row-meta">${renderIngredientLinks(state, r.ingredients, { style: 'plain', sep: ' · ' })}</div>
                   </div>
                 `).join('')}
               </div>
