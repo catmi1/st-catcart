@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 
 import { createLiteDom } from './dom-lite.mjs';
@@ -296,4 +297,15 @@ test('Mahjong, Blackjack & Texas Holdem all expose explicit 参谋:开/关 toggl
   assert.equal(thInst.__test.getHtml().includes('data-role="beginner-advisor"'), false);
   thInst.unmount();
   thDom.restore();
+});
+
+test('Fan example CSS uses one unified tile tray without per-group boxes or uneven tile top margins', () => {
+  const css = fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
+  const groupBlock = css.match(/\.spa-mj-fan-ex-group\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(groupBlock, /border:\s*0/);
+  assert.match(groupBlock, /background:\s*transparent/);
+  const rowBlock = css.match(/\.spa-mj-fan-ex-row\s*\{([^}]*)\}/)?.[1] || '';
+  assert.match(rowBlock, /background:\s*var\(--spa-surface\)/);
+  assert.match(rowBlock, /align-items:\s*flex-end/);
+  assert.doesNotMatch(css, /\.spa-mj-fan-ex-tile\.has-mark\s*\{[^}]*margin-top/, 'marked winning tile must never drop lower than sibling tiles');
 });

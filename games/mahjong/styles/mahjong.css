@@ -4394,54 +4394,57 @@ button.spa-mj-riichi-badge-btn:active {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 6px 8px;
+  gap: 10px 12px;
+  padding: 12px 10px 8px;
+  border-radius: 7px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-border-muted);
 }
 
 .spa-mj-fan-ex-group {
   display: inline-flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 3px;
-  padding: 4px 5px;
-  border-radius: 6px;
-  background: var(--spa-surface);
-  border: 1px solid var(--spa-border-muted);
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   max-width: 100%;
 }
 
 .spa-mj-fan-ex-glabel {
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
   color: var(--spa-muted);
-  line-height: 1.1;
+  line-height: 1.2;
+  margin-bottom: 10px;
 }
 
 .spa-mj-fan-ex-gtiles {
   display: inline-flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   gap: 2px;
 }
 
 .spa-mj-fan-ex-tile {
   position: relative;
   display: inline-flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
+  height: 30px;
 }
 
 .spa-mj-fan-ex-tile .spa-mj-tile-svg-mini {
   width: 22px;
   height: 30px;
-}
-
-.spa-mj-fan-ex-tile.has-mark {
-  margin-top: 8px;
+  display: block;
 }
 
 .spa-mj-fan-ex-mark {
   position: absolute;
-  top: -10px;
+  top: -12px;
   left: 50%;
   transform: translateX(-50%);
   padding: 0 3px;
@@ -4471,7 +4474,9 @@ button.spa-mj-riichi-badge-btn:active {
 }
 
 .spa-mj-fan-ex-arrow {
-  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
   font-size: 13px;
   font-weight: 800;
   color: var(--spa-gold);
@@ -4565,8 +4570,13 @@ button.spa-mj-riichi-badge-btn:active {
   color: var(--spa-gold);
 }
 
-.spa-mj-basics-formula-row .spa-mj-fan-ex-group {
-  padding: 3px 4px;
+.spa-mj-basics-formula-row {
+  padding: 8px 8px;
+  gap: 8px 10px;
+}
+
+.spa-mj-basics-formula-row .spa-mj-fan-ex-glabel {
+  margin-bottom: 0;
 }
 
 .spa-mj-basics-suits {
