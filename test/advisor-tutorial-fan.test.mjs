@@ -409,9 +409,10 @@ test('All three advisor cards (BJ / Holdem / Mahjong) share unified Holdem frame
     assert.match(reasonBody, /line-height:\s*15px/, `${name} advisor reason must lock exact 2-line height`);
   }
 
-  // Portrait Mahjong top bar uses a 2-row non-scrolling layout with 5 equal full-width tool buttons
+  // Portrait Mahjong top bar stays strictly single-row with floating More settings menu (zero 2-row block, zero scroll)
   const mjCss = fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
-  assert.match(mjCss, /\.spa-mj-status-tools\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(mjCss, /\.spa-mj-more-menu\s*\{[^}]*position:\s*absolute;/);
+  assert.doesNotMatch(mjCss, /\.spa-mj-status-tools\s*\{/);
 });
 
 test('Guobiao advisor breaks out of 6-fan diffan trap via 混一色/箭刻 & blocks off-suit reactions', () => {

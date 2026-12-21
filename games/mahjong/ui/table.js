@@ -580,16 +580,22 @@ export function createTableRenderer(bridge) {
         </div>
       `;
     }
+    const moreOpen = Boolean(ui.moreMenuOpen);
     return `
         <div class="spa-mj-status-bar">
           <div class="spa-mj-status-pills">
             <button type="button" class="spa-mj-mode-pill" data-act="open-mode-modal" data-role="mode-pill" aria-haspopup="dialog" title="切换玩法与局制">${escapeHtml(modeLabel)}</button>
             <span class="spa-mj-chip">第${state.roundNo}局·余<strong>${state.wall.length}</strong></span>
-            ${canRestart ? `<button type="button" class="spa-mj-mini-btn ${ui.restartArmed ? 'spa-mj-mini-btn-warn' : ''}" data-act="restart-round" title="重新发本局牌（保留累计积分与战绩）">${ui.restartArmed ? '确认重开?' : '重开'}</button>` : ''}
-            <button type="button" class="spa-mj-mini-btn" data-act="toggle-landscape" aria-pressed="false" title="切换横屏大牌桌（单排14张大牌）">横屏</button>
+            <button type="button" class="spa-mj-mini-btn ${advisorOn ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-advisor" aria-pressed="${advisorOn ? 'true' : 'false'}" title="开关实时新手打牌参谋">参谋:${advisorOn ? '开' : '关'}</button>
+            <button type="button" class="spa-mj-mini-btn ${ui.guideOpen ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-guide" aria-expanded="${ui.guideOpen ? 'true' : 'false'}" title="查看番型速查与新手教程">攻略</button>
+            <button type="button" class="spa-mj-mini-btn ${moreOpen ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-more-menu" aria-haspopup="menu" aria-expanded="${moreOpen ? 'true' : 'false'}" title="重开、教程、听牌提示、出牌速度与横屏">更多</button>
           </div>
-          <div class="spa-mj-status-tools" data-role="status-tools">
-            ${toolBtnsHtml}
+          <div class="spa-mj-more-menu ${moreOpen ? 'is-open' : ''}" data-role="more-menu" role="menu"${moreOpen ? '' : ' hidden'}>
+            ${canRestart ? `<button type="button" class="spa-mj-more-item ${ui.restartArmed ? 'is-warn' : ''}" data-act="restart-round" role="menuitem"><span>${ui.restartArmed ? '再点确认重开' : '重开本局'}</span><span class="spa-mj-more-val">${ui.restartArmed ? '确认?' : '发新牌'}</span></button>` : ''}
+            <button type="button" class="spa-mj-more-item" data-act="open-tutorial" data-guide-tab="tutorial" data-tab="tutorial" role="menuitem"><span>新手教程</span><span class="spa-mj-more-val">图文</span></button>
+            <button type="button" class="spa-mj-more-item ${state.settings.showTenpaiHint ? 'is-on' : ''}" data-act="toggle-hint" role="menuitem"><span>听牌提示</span><span class="spa-mj-more-val">${state.settings.showTenpaiHint ? '开' : '关'}</span></button>
+            <button type="button" class="spa-mj-more-item" data-act="cycle-speed" role="menuitem"><span>出牌速度</span><span class="spa-mj-more-val">${AI_SPEED_LABELS[state.settings.aiSpeed] || '中'}</span></button>
+            <button type="button" class="spa-mj-more-item" data-act="toggle-landscape" aria-pressed="false" role="menuitem"><span>牌桌方向</span><span class="spa-mj-more-val">切横屏</span></button>
           </div>
           <span class="spa-sr-only" data-role="notice" aria-live="polite">${escapeHtml(ui.lastNotice)}</span>
         </div>

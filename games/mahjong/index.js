@@ -149,6 +149,7 @@ export const mahjongGame = {
       restartArmed: false,
       resetArmed: false,
       modeModalOpen: false,
+      moreMenuOpen: false,
       riichiPopOpen: false,
       favHighlightPayload: null,
       favHighlightSaved: false,
@@ -794,8 +795,25 @@ export const mahjongGame = {
         return;
       }
       const btn = ev.target.closest('button[data-act]');
-      if (!btn || btn.disabled) return;
+      if (!btn || btn.disabled) {
+        if (ui.moreMenuOpen && !ev.target.closest?.('[data-role="more-menu"]')) {
+          ui.moreMenuOpen = false;
+          render();
+        }
+        return;
+      }
       const act = btn.dataset.act;
+      if (act === 'toggle-more-menu') {
+        ui.moreMenuOpen = !ui.moreMenuOpen;
+        if (!ui.moreMenuOpen) ui.restartArmed = false;
+        ctx.sound.play('tap');
+        render();
+        return;
+      }
+      // Keep the More popover open for quick in-menu toggles (hint, speed, arming restart); close on everything else.
+      if (ui.moreMenuOpen && act !== 'toggle-hint' && act !== 'cycle-speed' && act !== 'restart-round') {
+        ui.moreMenuOpen = false;
+      }
       if (act === 'inspect-fan') {
         ui.fanExplain = {
           id: btn.dataset.fanId || '',
@@ -1385,6 +1403,13 @@ export const mahjongGame = {
         ctx.sound.play('tap');
         render();
         driveLoop();
+      } else if (ui.moreMenuOpen) {
+        ev.stopImmediatePropagation?.();
+        ev.stopPropagation?.();
+        ui.moreMenuOpen = false;
+        ui.restartArmed = false;
+        ctx.sound.play('tap');
+        render();
       } else if (ui.riichiPopOpen) {
         ev.stopImmediatePropagation?.();
         ev.stopPropagation?.();
