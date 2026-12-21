@@ -3030,6 +3030,7 @@ test('15.1 vendor files match the MIT inventory and load as standalone ES module
   const licenses = fs.readFileSync(path.join(dir, 'THIRD_PARTY_LICENSES.md'), 'utf8');
   const expected = {
     'immer.mjs': 'produce',
+    'majiang-ai.mjs': 'MajiangAI',
     'mitt.mjs': 'default',
     'morphdom.mjs': 'default',
     'valibot.mjs': 'is',

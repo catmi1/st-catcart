@@ -559,18 +559,37 @@ export function createTableRenderer(bridge) {
     const canRestart = state.phase !== 'round_over';
     const modeLabel = bridge.getModeLabel();
     const advisorOn = state.settings.showAdvisor !== false;
+    const toolBtnsHtml = `
+            <button type="button" class="spa-mj-mini-btn ${ui.guideOpen && ui.guideTab === 'tutorial' ? 'spa-mj-mini-btn-on' : ''}" data-act="open-tutorial" data-guide-tab="tutorial" data-tab="tutorial" aria-expanded="${ui.guideOpen && ui.guideTab === 'tutorial' ? 'true' : 'false'}" title="零基础图文新手教程">教程</button>
+            <button type="button" class="spa-mj-mini-btn ${ui.guideOpen && ui.guideTab !== 'tutorial' ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-guide" aria-expanded="${ui.guideOpen && ui.guideTab !== 'tutorial' ? 'true' : 'false'}" title="查看番型与算分规则">番型</button>
+            <button type="button" class="spa-mj-mini-btn ${advisorOn ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-advisor" aria-pressed="${advisorOn ? 'true' : 'false'}" title="开关实时新手打牌参谋">参谋:${advisorOn ? '开' : '关'}</button>
+            <button type="button" class="spa-mj-mini-btn ${state.settings.showTenpaiHint ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-hint" title="开关听牌提示">听:${state.settings.showTenpaiHint ? '开' : '关'}</button>
+            <button type="button" class="spa-mj-mini-btn" data-act="cycle-speed" title="切换电脑出牌速度">速:${AI_SPEED_LABELS[state.settings.aiSpeed] || '中'}</button>
+    `;
+    if (landscape) {
+      return `
+        <div class="spa-mj-status-bar">
+          <div class="spa-mj-status-pills">
+            <button type="button" class="spa-mj-mode-pill" data-act="open-mode-modal" data-role="mode-pill" aria-haspopup="dialog" title="切换玩法与局制">${escapeHtml(modeLabel)}</button>
+            <span class="spa-mj-chip">第${state.roundNo}局·余<strong>${state.wall.length}</strong></span>
+            ${canRestart ? `<button type="button" class="spa-mj-mini-btn ${ui.restartArmed ? 'spa-mj-mini-btn-warn' : ''}" data-act="restart-round" title="重新发本局牌（保留累计积分与战绩）">${ui.restartArmed ? '确认重开?' : '重开'}</button>` : ''}
+            ${toolBtnsHtml}
+            <button type="button" class="spa-mj-mini-btn spa-mj-mini-btn-on" data-act="toggle-landscape" aria-pressed="true" title="切回竖屏布局">竖屏</button>
+          </div>
+          <span class="spa-sr-only" data-role="notice" aria-live="polite">${escapeHtml(ui.lastNotice)}</span>
+        </div>
+      `;
+    }
     return `
         <div class="spa-mj-status-bar">
           <div class="spa-mj-status-pills">
             <button type="button" class="spa-mj-mode-pill" data-act="open-mode-modal" data-role="mode-pill" aria-haspopup="dialog" title="切换玩法与局制">${escapeHtml(modeLabel)}</button>
             <span class="spa-mj-chip">第${state.roundNo}局·余<strong>${state.wall.length}</strong></span>
             ${canRestart ? `<button type="button" class="spa-mj-mini-btn ${ui.restartArmed ? 'spa-mj-mini-btn-warn' : ''}" data-act="restart-round" title="重新发本局牌（保留累计积分与战绩）">${ui.restartArmed ? '确认重开?' : '重开'}</button>` : ''}
-            <button type="button" class="spa-mj-mini-btn ${ui.guideOpen && ui.guideTab === 'tutorial' ? 'spa-mj-mini-btn-on' : ''}" data-act="open-tutorial" data-guide-tab="tutorial" data-tab="tutorial" aria-expanded="${ui.guideOpen && ui.guideTab === 'tutorial' ? 'true' : 'false'}" title="零基础图文新手教程">教程</button>
-            <button type="button" class="spa-mj-mini-btn ${advisorOn ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-advisor" aria-pressed="${advisorOn ? 'true' : 'false'}" title="开关实时新手打牌参谋">参谋:${advisorOn ? '开' : '关'}</button>
-            <button type="button" class="spa-mj-mini-btn ${ui.guideOpen && ui.guideTab !== 'tutorial' ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-guide" aria-expanded="${ui.guideOpen && ui.guideTab !== 'tutorial' ? 'true' : 'false'}" title="查看番型与算分规则">番型</button>
-            <button type="button" class="spa-mj-mini-btn ${state.settings.showTenpaiHint ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-hint" title="开关听牌提示">听:${state.settings.showTenpaiHint ? '开' : '关'}</button>
-            <button type="button" class="spa-mj-mini-btn" data-act="cycle-speed" title="切换电脑出牌速度">速:${AI_SPEED_LABELS[state.settings.aiSpeed] || '中'}</button>
-            <button type="button" class="spa-mj-mini-btn ${landscape ? 'spa-mj-mini-btn-on' : ''}" data-act="toggle-landscape" aria-pressed="${landscape ? 'true' : 'false'}" title="${landscape ? '切回竖屏布局' : '切换横屏大牌桌（单排14张大牌）'}">${landscape ? '竖屏' : '横屏'}</button>
+            <button type="button" class="spa-mj-mini-btn" data-act="toggle-landscape" aria-pressed="false" title="切换横屏大牌桌（单排14张大牌）">横屏</button>
+          </div>
+          <div class="spa-mj-status-tools" data-role="status-tools">
+            ${toolBtnsHtml}
           </div>
           <span class="spa-sr-only" data-role="notice" aria-live="polite">${escapeHtml(ui.lastNotice)}</span>
         </div>

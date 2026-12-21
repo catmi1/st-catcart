@@ -408,4 +408,99 @@ test('All three advisor cards (BJ / Holdem / Mahjong) share unified Holdem frame
     assert.match(reasonBody, /height:\s*30px/, `${name} advisor reason must lock fixed height to prevent layout jump`);
     assert.match(reasonBody, /line-height:\s*15px/, `${name} advisor reason must lock exact 2-line height`);
   }
+
+  // Portrait Mahjong top bar uses a 2-row non-scrolling layout with 5 equal full-width tool buttons
+  const mjCss = fs.readFileSync(new URL('../games/mahjong/styles/mahjong.css', import.meta.url), 'utf8');
+  assert.match(mjCss, /\.spa-mj-status-tools\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/);
+});
+
+test('Guobiao advisor breaks out of 6-fan diffan trap via 混一色/箭刻 & blocks off-suit reactions', () => {
+  // Exact screenshot hand: open chi 1B-2B-3B + hand 2W 3W 3B 4B 5B 6B 6B 发 发 发 1B
+  // Discarding 1B yields an unwinnable 6-fan diffan tenpai; advisor must discard 2W or 3W for 筒混一色 (8+ fan)!
+  const base = createInitialMahjongState({ seed: 5, dealer: 1, presetId: 'guobiao' });
+  const hand11 = tilesFromCodes('2W 3W 3B 4B 5B 6B 6B 发 发 发 1B');
+  const oneDot = tilesFromCodes('1B')[0];
+  const twoWan = tilesFromCodes('2W')[0];
+  const threeWan = tilesFromCodes('3W')[0];
+  const turnState = {
+    ...base,
+    phase: 'playing',
+    currentTurn: 0,
+    hands: [hand11, base.hands[1], base.hands[2], base.hands[3]],
+    melds: [[{ type: 'chi', tiles: tilesFromCodes('1B 2B 3B'), from: 3 }], [], [], []],
+    drawnTile: oneDot,
+  };
+  const legal = getTurnLegalActions(turnState);
+  const adv = getMahjongAdvice(turnState, guobiaoPreset, {
+    legalTurnActions: legal,
+    discardHintsMap: new Map(),
+    diffanHint: { kind: 'discard', maxFan: 6, byDiscard: new Map([[oneDot, 6]]) },
+  });
+  assert.ok(adv);
+  assert.notEqual(adv.recommendTile, oneDot, `must NOT recommend discarding 1B into 6-fan diffan: ${adv.reason}`);
+  assert.ok(
+    adv.recommendTile === twoWan || adv.recommendTile === threeWan,
+    `expected discarding off-suit 2W or 3W, got ${adv.actionLabel} (${adv.reason})`,
+  );
+  assert.match(adv.badge, /混一色/);
+  assert.match(adv.reason, /混一色|差番/);
+
+  // Reaction guard: with 门清 七对 (6 pairs, already 0-shanten 24-fan tenpai!), rival discarding a tile
+  // that can be ponged would destroy 七对 and drop EV to 0 -> kobalab/majiang-ai must advise rx-pass!
+  const rxState = {
+    ...turnState,
+    phase: 'awaiting_reaction',
+    currentTurn: 3,
+    hands: [tilesFromCodes('2W 2W 5W 5W 3B 3B 6B 6B 8B 8B 发 发 9T'), base.hands[1], base.hands[2], base.hands[3]],
+    melds: [[], [], [], []],
+    drawnTile: null,
+    pendingReaction: {
+      kind: 'discard',
+      tile: tilesFromCodes('2W')[0],
+      sourceSeat: 3,
+      optionsBySeat: {
+        0: {
+          canHu: false,
+          canMingGang: false,
+          canPong: true,
+          canChi: false,
+          chiCombos: [],
+        },
+      },
+      choicesBySeat: {},
+    },
+  };
+  const rxAdv = getMahjongAdvice(rxState, guobiaoPreset, {});
+  assert.ok(rxAdv);
+  assert.equal(rxAdv.recommendAct, 'rx-pass', `must pass ponging 2W to protect 24-fan 七对, got ${rxAdv.recommendAct}: ${rxAdv.reason}`);
+});
+
+test('Riichi advisor (kobalab/majiang-ai) protects Red-5 (赤宝5条) early and cuts isolated 发财', () => {
+  // Exact screenshot hand: 2W 2W 3W | 2T 2T 赤5T 8T 9T | 4B 7B 7B 8B 9B | 发, indicator 9W (-> 1W dora)
+  const base = createInitialMahjongState({ seed: 12, dealer: 0, presetId: 'riichi' });
+  const hand14 = tilesFromCodes('2W 2W 3W 2T 5T 8T 9T 4B 7B 7B 8B 9B 发 2T');
+  const redFiveTiao = tilesFromCodes('5T')[0];
+  const faTile = tilesFromCodes('发')[0];
+  const twoTiao = tilesFromCodes('2T')[0];
+  const nineWan = tilesFromCodes('9W')[0];
+  const turnState = {
+    ...base,
+    phase: 'playing',
+    currentTurn: 0,
+    hands: [hand14, base.hands[1], base.hands[2], base.hands[3]],
+    melds: [[], [], [], []],
+    drawnTile: twoTiao,
+    doraRevealed: 1,
+    deadWall: { ...base.deadWall, dora: [nineWan, ...(base.deadWall?.dora?.slice(1) || [])] },
+    redFives: {
+      ...base.redFives,
+      enabled: true,
+      hands: [{ [redFiveTiao]: 1 }, {}, {}, {}],
+    },
+  };
+  const legal = getTurnLegalActions(turnState);
+  const adv = getMahjongAdvice(turnState, riichiPreset, { legalTurnActions: legal });
+  assert.ok(adv);
+  assert.notEqual(adv.recommendTile, redFiveTiao, `must NOT recommend discarding 赤5条 early: ${adv.reason}`);
+  assert.equal(adv.recommendTile, faTile, `kobalab/majiang-ai should cut isolated 发财, got ${adv.actionLabel} (${adv.reason})`);
 });
