@@ -5,8 +5,8 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.13.3.3';
-export const APP_CHANNEL = 'beta';
+export const APP_VERSION = '0.13.4';
+export const APP_CHANNEL = 'main';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
