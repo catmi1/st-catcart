@@ -878,7 +878,32 @@ test('Batch1 reveal: settlement exposes finalHands + playerWaits and highlights 
   assert.ok(html.includes('data-reveal-seat="2"'));
   assert.ok(html.includes('data-reveal-seat="1"'));
   assert.ok(html.includes('spa-mj-tile-blocked'));
-  assert.ok(html.includes('抓着你的【五万】不放！'));
+  assert.ok(html.includes('spa-mj-tile-blocked-badge">听</span>'));
+  assert.equal(html.includes('抓着你的'), false);
+
+  // Clicking fan pills opens fan-explain popover with description
+  const playerWinBase = makeSelfDrawState({ winnerSeat: 0, dealer: 0 });
+  const playerWonSample = dispatchMahjongCommand(playerWinBase, { type: 'SELF_HU', seat: 0 }).state;
+  const fanBtnHtml = createModalsRenderer({
+    getState: () => playerWonSample,
+    getUi: () => ({ resetArmed: false, fanExplain: { id: 'qinglong', name: '清龙', pts: '16番' } }),
+    getPrefs: () => ({}),
+    getPreset: () => ({
+      id: 'guobiao',
+      name: '国标麻将',
+      subtitle: '144张',
+      guide: {
+        patterns: [
+          { id: 'qinglong', name: '清龙', base: 16, description: '同一花色 123、456、789 三副顺子', supersedes: ['lianliu'] },
+          { id: 'lianliu', name: '连六', base: 1, description: '同花色六张相连顺子', supersedes: [] },
+        ],
+      },
+    }),
+  }).renderSettlementCard();
+  assert.ok(fanBtnHtml.includes('data-act="inspect-fan"'));
+  assert.ok(fanBtnHtml.includes('data-role="fan-explain-card"'));
+  assert.ok(fanBtnHtml.includes('同一花色 123、456、789 三副顺子'));
+  assert.ok(fanBtnHtml.includes('连六'));
 
   // When seat 0 wins, playerWaits is [] and no tile is marked blocked
   const playerWinState = makeSelfDrawState({ winnerSeat: 0, dealer: 0 });

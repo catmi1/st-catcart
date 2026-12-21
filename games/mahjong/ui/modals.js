@@ -112,6 +112,79 @@ export function renderMatchRankings(state) {
   `;
 }
 
+const EXTRA_FAN_DESCRIPTIONS = Object.freeze({
+  flower: '每摸到 1 张花牌（春夏秋冬 / 梅兰竹菊）并补花，胡牌时额外 +1 番（不计入 8 番起胡门槛）。',
+  gen: '手牌与副露中每凑齐 4 张相同的牌（含明暗杠或手牌暗抱 4 张）算 1 根，每根额外 +1 番。',
+  zimo: '自己从牌墙摸进和牌张胡牌，额外加番或加倍。',
+  gangshangkaihua: '杠牌后从杠尾补牌直接自摸胡牌。',
+  gang_flower: '杠牌后从杠尾补牌直接自摸胡牌。',
+  qiangganghu: '别家补杠时，恰好抢胡那张补杠牌。',
+  rob_gang: '别家补杠时，恰好抢胡那张补杠牌。',
+  gangshangpao: '别家杠后打出的牌恰好点炮胡牌。',
+  haidilaoyue: '牌墙摸到最后一张牌时自摸或胡该轮点炮牌。',
+  sea_bottom: '牌墙摸到最后一张牌时自摸或胡该轮点炮牌。',
+  an_gang: '手牌中自己凑齐 4 张相同牌扣下开暗杠，胡牌时额外加分。',
+  ming_gang: '碰出后补杠或接别家打出的第 4 张开明杠，胡牌时额外加分。',
+  missing_1: '整副手牌缺少万、条、筒中的 1 门花色。',
+  missing_2: '整副手牌缺少 2 门花色（仅余 1 门序数牌或全字牌）。',
+  dora: '宝牌指示牌的下一张即为宝牌，每持有 1 张额外 +1 番（不作为起胡役种）。',
+  aka_dora: '红五万 / 红五筒 / 红五条，每持有 1 张额外 +1 番（不作为起胡役种）。',
+  ura_dora: '立直和牌时翻开里宝牌指示牌对应的宝牌，每持有 1 张额外 +1 番。',
+  mult_menqing_zimo: '未吃、未碰、未明杠（门前清）且自己摸到胡牌张，结算倍率 ×4。',
+  mult_menqing: '整局未吃、未碰、未明杠（暗杠不破门清），结算倍率 ×2。',
+  mult_zimo: '自己摸到胡牌张自摸和牌，结算倍率 ×2。',
+});
+
+function resolveFanExplain(preset, fanInfo) {
+  if (!fanInfo || (!fanInfo.id && !fanInfo.name)) return null;
+  const id = String(fanInfo.id || '');
+  const rawName = String(fanInfo.name || '');
+  const cleanName = rawName.replace(/×\d+$/, '').trim();
+  const pts = String(fanInfo.pts || '');
+  const guide = preset?.guide || {};
+  const patterns = Array.isArray(guide.patterns) ? guide.patterns : PATTERN_TABLE;
+  const hit = patterns.find((p) => (id && p.id === id) || p.name === rawName || p.name === cleanName)
+    || PATTERN_TABLE.find((p) => (id && p.id === id) || p.name === rawName || p.name === cleanName);
+
+  if (hit) {
+    const supNote = formatSupersedesNote(hit, patterns);
+    return {
+      name: rawName || hit.name,
+      pts: pts || `${hit.base}番`,
+      description: hit.description || '符合该番型牌型条件即可计入结算。',
+      supersedesNote: supNote || '',
+    };
+  }
+
+  let desc = EXTRA_FAN_DESCRIPTIONS[id] || '';
+  if (!desc) {
+    if (rawName.includes('花牌')) desc = EXTRA_FAN_DESCRIPTIONS.flower;
+    else if (rawName.startsWith('根')) desc = EXTRA_FAN_DESCRIPTIONS.gen;
+    else if (rawName.includes('里宝')) desc = EXTRA_FAN_DESCRIPTIONS.ura_dora;
+    else if (rawName.includes('红宝') || rawName.includes('赤宝')) desc = EXTRA_FAN_DESCRIPTIONS.aka_dora;
+    else if (rawName.includes('宝牌')) desc = EXTRA_FAN_DESCRIPTIONS.dora;
+    else if (rawName.includes('缺1门') || rawName.includes('缺一门')) desc = EXTRA_FAN_DESCRIPTIONS.missing_1;
+    else if (rawName.includes('缺2门') || rawName.includes('缺两门') || rawName.includes('全字')) desc = EXTRA_FAN_DESCRIPTIONS.missing_2;
+    else if (rawName.includes('暗杠')) desc = EXTRA_FAN_DESCRIPTIONS.an_gang;
+    else if (rawName.includes('明杠')) desc = EXTRA_FAN_DESCRIPTIONS.ming_gang;
+    else if (rawName.includes('门清自摸')) desc = EXTRA_FAN_DESCRIPTIONS.mult_menqing_zimo;
+    else if (rawName.includes('门清')) desc = EXTRA_FAN_DESCRIPTIONS.mult_menqing;
+    else if (rawName.includes('自摸')) desc = EXTRA_FAN_DESCRIPTIONS.mult_zimo;
+    else desc = '该加分项已计入本局结算总番/总分。';
+  }
+  return {
+    name: rawName || id,
+    pts,
+    description: desc,
+    supersedesNote: '',
+  };
+}
+
+function renderFanPillBtn({ id = '', name = '', label = '', pts = '', cls = '' }) {
+  const extraCls = cls ? ` ${cls}` : '';
+  return `<button type="button" class="spa-mj-fan-pill spa-mj-fan-pill-btn${extraCls}" data-act="inspect-fan" data-fan-id="${escapeHtml(id)}" data-fan-name="${escapeHtml(name)}" data-fan-pts="${escapeHtml(pts)}" title="点按查看番种说明">${escapeHtml(label)}</button>`;
+}
+
 export function createModalsRenderer(bridge) {
   function renderPatternGuideModal() {
     const ui = bridge.getUi();
@@ -358,8 +431,14 @@ export function createModalsRenderer(bridge) {
           const handHtml = (w.hand || []).map((t) => renderTileSvg(t, { size: 'mini' })).join('');
           const meldsHtml = (w.melds || []).map((m) => renderMeldGroupHtml(m, { hideConcealed: false })).join('');
           const tags = [
-            ...(bd.patterns || []).map((p) => `<span class="spa-mj-fan-pill spa-mj-fan-base">${escapeHtml(p.name)} ${p.base}番${p.count > 1 ? `×${p.count}` : ''}</span>`),
-            ...(bd.extras || []).map((e) => `<span class="spa-mj-fan-pill">${escapeHtml(e.name)} +${e.points}</span>`),
+            ...(bd.patterns || []).map((p) => {
+              const pts = `${p.base}番${p.count > 1 ? `×${p.count}` : ''}`;
+              return renderFanPillBtn({ id: p.id || '', name: p.name, label: `${p.name} ${pts}`, pts, cls: 'spa-mj-fan-base' });
+            }),
+            ...(bd.extras || []).map((e) => {
+              const pts = `+${e.points}番`;
+              return renderFanPillBtn({ id: e.id || '', name: e.name, label: `${e.name} +${e.points}`, pts });
+            }),
           ];
           return `
             <div class="spa-mj-settle-winner spa-mj-sichuan-win" data-sichuan-win-seat="${w.seat}" data-sichuan-win-kind="${w.kind}">
@@ -521,27 +600,19 @@ export function createModalsRenderer(bridge) {
         };
         const hand = Array.isArray(entry.hand) ? entry.hand : [];
         const melds = Array.isArray(entry.melds) ? entry.melds : [];
-        const blockedTiles = [];
-        for (const t of hand) {
-          if (waitSet.has(t) && !blockedTiles.includes(t)) blockedTiles.push(t);
-        }
-        const blockedTip = blockedTiles.length > 0
-          ? `<span class="spa-mj-reveal-blocked-tip">抓着你的【${blockedTiles.map((t) => escapeHtml(tileName(t))).join('、')}】不放！</span>`
-          : '';
         const meldsHtml = melds
           .map((m) => renderMeldGroupHtml(m, { hideConcealed: false }))
           .join('');
         const handHtml = hand
           .map((t) => {
             const isBlocked = waitSet.has(t);
-            return `<span class="spa-mj-reveal-tile${isBlocked ? ' spa-mj-tile-blocked' : ''}" data-tile-id="${t}">${renderTileSvg(t, { size: 'mini' })}${isBlocked ? '<span class="spa-mj-tile-blocked-badge">卡</span>' : ''}</span>`;
+            return `<span class="spa-mj-reveal-tile${isBlocked ? ' spa-mj-tile-blocked' : ''}" data-tile-id="${t}">${renderTileSvg(t, { size: 'mini' })}${isBlocked ? '<span class="spa-mj-tile-blocked-badge">听</span>' : ''}</span>`;
           })
           .join('');
         return `
           <div class="spa-mj-reveal-row" data-reveal-seat="${seat}">
             <div class="spa-mj-reveal-head">
               <span class="spa-mj-reveal-seat"><span class="spa-mj-dot spa-mj-seat-${seat}"></span> ${SEAT_NAMES[seat]}</span>
-              ${blockedTip}
             </div>
             <div class="spa-mj-reveal-tiles">
               ${meldsHtml ? `<span class="spa-mj-settle-melds">${meldsHtml}</span>` : ''}
@@ -587,17 +658,21 @@ export function createModalsRenderer(bridge) {
                 .map((m) => renderMeldGroupHtml(m, { hideConcealed: false }))
                 .join('');
               const isGb = bridge.getPreset()?.id === 'guobiao' || bd.presetId === 'guobiao';
+              const unit = isGb || isRiichi ? '番' : '分';
               const tags = [
-                ...bd.patterns.map((p) => `<span class="spa-mj-fan-pill spa-mj-fan-base">${escapeHtml(p.name)} ${p.base}${p.count > 1 ? `×${p.count}` : ''}</span>`),
-                ...bd.extras.map((e) => `<span class="spa-mj-fan-pill">${escapeHtml(e.name)} +${e.points}</span>`),
+                ...bd.patterns.map((p) => {
+                  const ptsText = `${p.base}${p.count > 1 ? `×${p.count}` : ''}`;
+                  return renderFanPillBtn({ id: p.id || '', name: p.name, label: `${p.name} ${ptsText}`, pts: `${ptsText}${unit}`, cls: 'spa-mj-fan-base' });
+                }),
+                ...bd.extras.map((e) => renderFanPillBtn({ id: e.id || '', name: e.name, label: `${e.name} +${e.points}`, pts: `+${e.points}${unit}` })),
               ];
               if (!isGb && !isRiichi) {
                 if (bd.isMenQing && bd.isSelfDraw) {
-                  tags.push('<span class="spa-mj-fan-pill spa-mj-fan-mult">门清自摸 ×4</span>');
+                  tags.push(renderFanPillBtn({ id: 'mult_menqing_zimo', name: '门清自摸', label: '门清自摸 ×4', pts: '×4', cls: 'spa-mj-fan-mult' }));
                 } else if (bd.isMenQing) {
-                  tags.push('<span class="spa-mj-fan-pill spa-mj-fan-mult">门清 ×2</span>');
+                  tags.push(renderFanPillBtn({ id: 'mult_menqing', name: '门清', label: '门清 ×2', pts: '×2', cls: 'spa-mj-fan-mult' }));
                 } else if (bd.isSelfDraw) {
-                  tags.push('<span class="spa-mj-fan-pill spa-mj-fan-mult">自摸 ×2</span>');
+                  tags.push(renderFanPillBtn({ id: 'mult_zimo', name: '自摸', label: '自摸 ×2', pts: '×2', cls: 'spa-mj-fan-mult' }));
                 }
               }
               const dealerTag = w.seat === st.dealer ? '<span class="spa-mj-wind spa-mj-dealer">庄</span>' : '';
@@ -747,6 +822,23 @@ export function createModalsRenderer(bridge) {
       `
       : '';
 
+    const fanExplainInfo = ui.fanExplain ? resolveFanExplain(bridge.getPreset(), ui.fanExplain) : null;
+    const fanExplainHtml = fanExplainInfo
+      ? `
+        <div class="spa-mj-fan-explain-mask" data-role="fan-explain-mask">
+          <div class="spa-mj-fan-explain-card" role="dialog" aria-label="${escapeHtml(fanExplainInfo.name)}番种说明" data-role="fan-explain-card">
+            <div class="spa-mj-fan-explain-head">
+              <strong class="spa-mj-fan-explain-name">${escapeHtml(fanExplainInfo.name)}</strong>
+              ${fanExplainInfo.pts ? `<span class="spa-mj-fan-pill spa-mj-fan-base">${escapeHtml(fanExplainInfo.pts)}</span>` : ''}
+            </div>
+            <div class="spa-mj-fan-explain-desc">${escapeHtml(fanExplainInfo.description)}</div>
+            ${fanExplainInfo.supersedesNote ? `<div class="spa-muted spa-mj-fan-explain-sup">${escapeHtml(fanExplainInfo.supersedesNote)}</div>` : ''}
+            <button type="button" class="spa-btn spa-btn-primary spa-mj-fan-explain-close" data-act="close-fan-explain">知道了</button>
+          </div>
+        </div>
+      `
+      : '';
+
     return `
       <div class="spa-card spa-mj-settlement" data-role="settlement">
         <div class="spa-mj-settle-head-bar">
@@ -769,6 +861,7 @@ export function createModalsRenderer(bridge) {
           ${actions}
           <button type="button" class="spa-btn" data-act="view-board">查看牌桌</button>
         </div>
+        ${fanExplainHtml}
       </div>
     `;
   }

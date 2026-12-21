@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  getLevelForXp, getPetSlotLimits, QUALITIES, getBatchOutputForHours, CROPS, FERTILIZERS,
+  getLevelForXp, getPetSlotLimits, QUALITIES, getBatchOutputForHours, CROPS, PLOT_BUG_CHANCE, FERTILIZERS,
   AQUATICS, BAITS, PROCESSED_GOODS, getMasteryXpForHours, RECIPES, EXPEDITION_MAPS, PET_COATS,
   PET_PERSONALITIES, PET_TALENTS, TOWN_JOBS, STATION_AREA_NAMES, getPetStationSpeedPct,
   getStationSpeedBonus, computeRecipePricing, estimateCookQualityOutcome,
@@ -316,7 +316,8 @@ export function plantPlotInternal(state, plot, cropId, batchHours, fertilizerId,
   plot.nextWaterDryAt = hasAutoWaterFarmer ? (nowMs + waterIntervalHours * HOUR_MS) : nowMs;
   plot.hasBug = false;
   plot.antiBug = useAntiBug;
-  plot.bugAt = useAntiBug ? 0 : (nowMs + Math.round(hours * 0.45 * HOUR_MS));
+  const willGetBug = !useAntiBug && nextSeeded(state).chance(PLOT_BUG_CHANCE);
+  plot.bugAt = willGetBug ? (nowMs + Math.round(hours * 0.45 * HOUR_MS)) : 0;
   plot.fertilizerId = fert ? fert.id : null;
   plot.autoRepeat = Boolean(autoRepeat);
   return { ok: true };

@@ -352,10 +352,11 @@ test('2.2 anti-bug powder + certified farmer + 4-level insect box & forage subst
   s = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1, antiBug: true }, t0).state;
   assert.equal(s.plots[0].antiBug, true);
 
-  // 未喷防虫粉的地块 + 农艺中级证咪芽驻场自动除虫得活虫
+  // 未喷防虫粉的地块 + 农艺中级证咪芽驻场自动除虫得活虫（显式触发该地块生虫以验证自动除虫）
   s.pets.push(makePet('farmer1', { certs: { farming: 2, husbandry: 0, cooking: 0, exploration: 0 } }));
   s = dispatchCatnestCommand(s, { type: 'assign_pet_station', petUid: 'farmer1', area: 'farm' }, t0).state;
   s = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 1, cropId: 'wheat', batchHours: 1, antiBug: false }, t0).state;
+  s.plots[1].bugAt = t0 + Math.round(0.45 * HOUR_MS);
 
   const bugsBefore = getTotalInventory(s, 'live_bug');
   s = advanceCatnestTime(s, t0 + 1 * HOUR_MS);
@@ -674,6 +675,7 @@ test('3.6 pendingBrief is idempotent and apply_safe_brief avoids selling rares/k
   addInv(s, 'seed_buckwheat', 1);
   s = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 1, cropId: 'buckwheat', batchHours: 24, antiBug: false }, t0).state;
   s = dispatchCatnestCommand(s, { type: 'water_plot', plotId: 1 }, t0).state;
+  s.plots[1].bugAt = t0 + Math.round(24 * 0.45 * HOUR_MS);
 
   const s12 = advanceCatnestTime(s, t0 + 12 * HOUR_MS);
   assert.ok(s12.pendingBrief);
@@ -4292,6 +4294,7 @@ test('派驻时已干的田立即浇水，离线与逐次刷新一致，累趴�
   let s = makeRichState(t);
   s.petEggs = [];
   s = dispatchCatnestCommand(s, { type: 'plant_crop', cropId: 'wheat', plotId: 0, batchHours: 1 }, t).state;
+  s.plots[0].bugAt = t + Math.round(0.45 * HOUR_MS);
   assert.equal(s.plots[0].waterLevel, 0);
   const station = { status: 'station', stationRole: { area: 'farm' } };
   s.pets = [makePet('novice', station), makePet('farmer', station)];
@@ -4626,6 +4629,7 @@ test('v0.13.3.2 生虫减缓生长不停长、小宠消耗减半、动物促长�
   addInv(sBug, 'anti_bug_powder', 1);
   sBug = dispatchCatnestCommand(sBug, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1, antiBug: false }, t0).state;
   sBug = dispatchCatnestCommand(sBug, { type: 'water_plot', plotId: 0 }, t0).state;
+  sBug.plots[0].bugAt = t0 + Math.round(0.45 * HOUR_MS);
   sBug = dispatchCatnestCommand(sBug, { type: 'plant_crop', plotId: 1, cropId: 'wheat', batchHours: 1, antiBug: true }, t0).state;
   sBug = dispatchCatnestCommand(sBug, { type: 'water_plot', plotId: 1 }, t0).state;
 
@@ -4963,9 +4967,11 @@ test('v0.13.4.3 杀虫剂生长中随时可喷、带虫成熟禁除虫直接减�
   // 地块 1：种下不喷，生虫后喷杀虫剂 -> 清除虫害且不掉活虫，后续不再长虫
   s = dispatchCatnestCommand(spray0.state, { type: 'plant_crop', plotId: 1, cropId: 'wheat', batchHours: 2, antiBug: false }, t0).state;
   s = dispatchCatnestCommand(s, { type: 'water_plot', plotId: 1 }, t0).state;
+  s.plots[1].bugAt = t0 + Math.round(2 * 0.45 * HOUR_MS);
   // 地块 2：种下不喷且不除虫，一路放到成熟 -> 成熟后不能再除虫，直接减产 20%
   s = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 2, cropId: 'wheat', batchHours: 1, antiBug: false }, t0).state;
   s = dispatchCatnestCommand(s, { type: 'water_plot', plotId: 2 }, t0).state;
+  s.plots[2].bugAt = t0 + Math.round(0.45 * HOUR_MS);
 
   // 推进 1h：地块 0 满产成熟无虫；地块 1（2h）在 0.9h 已生虫；地块 2（1h）生虫减速仍在生长
   const s1h = advanceCatnestTime(s, t0 + HOUR_MS);
@@ -5042,4 +5048,55 @@ test('v0.13.4.3 杀虫剂生长中随时可喷、带虫成熟禁除虫直接减�
   assert.match(ranchHtml, /饱食 50% \(24\/48h/);
   assert.match(ranchHtml, /已吃饱<\/button>/);
   assert.match(ranchHtml, /喂活虫 \+6h<\/button>/);
+});
+
+test('v0.13.4.4 杀虫剂加入加工自制、未喷概率生虫并非必生虫、生虫期保留手动除虫', () => {
+  const t0 = makeBaseTime();
+
+  // 1) 杀虫剂可在【加工→饲料与饵】自制（水草×1 + 嫩牧草×1 → 杀虫剂×2），Lv.1 解锁且来源含加工与商店
+  const craftDef = DATA.FEED_AND_BAIT_RECIPES.anti_bug_powder_craft;
+  assert.ok(craftDef, 'anti_bug_powder_craft recipe must exist');
+  assert.equal(craftDef.outputId, 'anti_bug_powder');
+  assert.equal(craftDef.outputQty, 2);
+  const src = DATA.getItemSourceDetail('anti_bug_powder');
+  assert.ok(src.methods.some((m) => m.label.includes('饲料与饵')));
+  assert.ok(src.methods.some((m) => m.label.includes('商店→工具')));
+
+  let s = makeRichState(t0, 1);
+  s.inventory.anti_bug_powder = { normal: 0, fine: 0, prime: 0 };
+  addInv(s, 'waterweed', 2);
+  addInv(s, 'forage', 2);
+  const craftRes = dispatchCatnestCommand(s, { type: 'craft_feed_or_bait', recipeId: 'anti_bug_powder_craft', qty: 1 }, t0);
+  assert.equal(craftRes.ok, true);
+  assert.equal(getTotalInventory(craftRes.state, 'anti_bug_powder'), 2);
+  const feedBaitHtml = renderMarkup(craftRes.state, { ...createDefaultUiState(), tab: 'process', processSubtab: 'feedbait' }, t0);
+  assert.match(feedBaitHtml, /杀虫剂 ×2/);
+
+  // 2) 未喷杀虫剂按概率生虫（40%），并非 100% 必生虫
+  let buggedCount = 0;
+  let cleanCount = 0;
+  let sProb = makeRichState(t0, 2);
+  addInv(sProb, 'seed_wheat', 50);
+  for (let i = 0; i < 40; i += 1) {
+    sProb.plots[0].status = 'empty';
+    sProb = dispatchCatnestCommand(sProb, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1, antiBug: false }, t0 + i * 1000).state;
+    if (sProb.plots[0].bugAt > 0) buggedCount += 1;
+    else cleanCount += 1;
+  }
+  assert.ok(buggedCount > 0 && cleanCount > 0, `unsprayed plots must have both buggy (${buggedCount}) and clean (${cleanCount}) outcomes`);
+
+  // 3) 生长中生虫即使 0 瓶杀虫剂也始终保留手动「除虫」按钮并得活虫 ×1
+  let sMan = makeRichState(t0, 1);
+  sMan.inventory.anti_bug_powder = { normal: 0, fine: 0, prime: 0 };
+  addInv(sMan, 'seed_wheat', 1);
+  sMan = dispatchCatnestCommand(sMan, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 2, antiBug: false }, t0).state;
+  sMan = dispatchCatnestCommand(sMan, { type: 'water_plot', plotId: 0 }, t0).state;
+  sMan.plots[0].hasBug = true;
+  const manHtml = renderMarkup(sMan, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 0 }, t0 + HOUR_MS);
+  assert.match(manHtml, /data-act="debug-plot" data-plot-id="0"[^>]*>除虫<\/button>/);
+  const bugsBefore = getTotalInventory(sMan, 'live_bug');
+  const dbgRes = dispatchCatnestCommand(sMan, { type: 'debug_plot', plotId: 0 }, t0 + HOUR_MS);
+  assert.equal(dbgRes.ok, true);
+  assert.equal(dbgRes.state.plots[0].hasBug, false);
+  assert.equal(getTotalInventory(dbgRes.state, 'live_bug'), bugsBefore + 1);
 });

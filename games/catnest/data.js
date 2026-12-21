@@ -137,8 +137,9 @@ export const CROPS = Object.freeze({
 });
 
 /** 5 种肥料 */
-/** 作物生虫时的生长速度倍率（不停长，仅减缓 25%） */
+/** 作物生虫时的生长速度倍率（不停长，仅减缓 25%）与未喷杀虫剂时的生虫概率 */
 export const PLOT_BUG_GROWTH_RATE = 0.75;
+export const PLOT_BUG_CHANCE = 0.4;
 
 export const FERTILIZERS = Object.freeze({
   basic_compost: Object.freeze({ id: 'basic_compost', name: '基础堆肥', unlockLevel: 1, buyPrice: 8, sellPrice: 4, yieldBonus: 0.10, fineBonus: 0, primeBonus: 0, waterNeedFactor: 1.0, rareSeedBonus: 0, desc: '本批产量 +10%' }),
@@ -376,6 +377,7 @@ export const FEED_AND_BAIT_RECIPES = Object.freeze({
   seafood_bait: Object.freeze({ id: 'seafood_bait', name: '深海特级饵', category: 'bait', unlockLevel: 7, hours: 0.5, outputId: 'seafood_bait', outputQty: 6, ingredients: [{ id: 'dried_shrimp', qty: 1 }, { id: 'dried_clam', qty: 1 }, { id: 'corn_grits', qty: 1 }] }),
   basic_compost_craft: Object.freeze({ id: 'basic_compost_craft', name: '基础堆肥', category: 'fertilizer', unlockLevel: 1, hours: 0.25, outputId: 'basic_compost', outputQty: 2, ingredients: [{ id: 'waterweed', qty: 1 }, { id: 'wheat_bran', qty: 1 }] }),
   harvest_fert_craft: Object.freeze({ id: 'harvest_fert_craft', name: '丰收肥', category: 'fertilizer', unlockLevel: 2, hours: 0.5, outputId: 'harvest_fert', outputQty: 2, ingredients: [{ id: 'seashell', qty: 1 }, { id: 'forage', qty: 2 }, { id: 'wheat_bran', qty: 1 }] }),
+  anti_bug_powder_craft: Object.freeze({ id: 'anti_bug_powder_craft', name: '杀虫剂', category: 'tool', unlockLevel: 1, hours: 0.25, outputId: 'anti_bug_powder', outputQty: 2, ingredients: [{ id: 'waterweed', qty: 1 }, { id: 'forage', qty: 1 }] }),
   relic_dismantle: Object.freeze({ id: 'relic_dismantle', name: '火把', category: 'byproduct', unlockLevel: 2, hours: 0.5, outputId: 'torch', outputQty: 1, extraOutputs: [{ id: 'yarn', qty: 1 }], ingredients: [{ id: 'pond_relic', qty: 1 }] }),
 });
 
@@ -1131,7 +1133,9 @@ function buildItemsCatalog() {
   }
   for (const sup of Object.values(EXPEDITION_SUPPLIES)) {
     const shopLabel = sup.id === 'ration' ? '商店→饲料' : (sup.id === 'pet_medicine' ? '商店→小宠' : '商店→工具');
-    const extraCraft = sup.id === 'torch' ? '，或在加工→饲料与饵拆解「塘底旧物」获得' : '';
+    const extraCraft = sup.id === 'torch'
+      ? '，或在加工→饲料与饵拆解「塘底旧物」获得'
+      : (sup.id === 'anti_bug_powder' ? '，或在加工→饲料与饵即时制作（水草×1 + 嫩牧草×1 → ×2）' : '');
     map[sup.id] = Object.freeze({
       id: sup.id,
       name: sup.name,

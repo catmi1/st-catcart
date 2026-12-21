@@ -153,6 +153,7 @@ export const mahjongGame = {
       favHighlightPayload: null,
       favHighlightSaved: false,
       favPromptDismissed: false,
+      fanExplain: null,
       pendingShake: { rx: false, wait: false, tileIdx: null },
       lastNotice: `第 ${state.roundNo} 局 · ${SEAT_NAMES[state.dealer]}坐庄`,
     };
@@ -615,6 +616,7 @@ export const mahjongGame = {
         ui.favHighlightPayload = null;
         ui.favHighlightSaved = false;
         ui.favPromptDismissed = false;
+        ui.fanExplain = null;
       }
     }
 
@@ -784,11 +786,34 @@ export const mahjongGame = {
         driveLoop();
         return;
       }
+      if (ui.fanExplain && ev.target?.dataset?.role === 'fan-explain-mask') {
+        ui.fanExplain = null;
+        ctx.sound.play('tap');
+        render();
+        return;
+      }
       const btn = ev.target.closest('button[data-act]');
       if (!btn || btn.disabled) return;
       const act = btn.dataset.act;
+      if (act === 'inspect-fan') {
+        ui.fanExplain = {
+          id: btn.dataset.fanId || '',
+          name: btn.dataset.fanName || '',
+          pts: btn.dataset.fanPts || '',
+        };
+        ctx.sound.play('tap');
+        render();
+        return;
+      }
+      if (act === 'close-fan-explain') {
+        ui.fanExplain = null;
+        ctx.sound.play('tap');
+        render();
+        return;
+      }
       if (act === 'view-board' || act === 'show-result') {
         ui.resultHidden = act === 'view-board';
+        if (ui.resultHidden) ui.fanExplain = null;
         render();
         return;
       }
@@ -1329,7 +1354,13 @@ export const mahjongGame = {
       if (ev?.key !== 'Escape') return;
       // Shell settings drawer owns Escape while open; never swallow it here.
       if (globalThis.document?.querySelector?.('.spa-drawer:not([hidden])')) return;
-      if (ui.modeModalOpen) {
+      if (ui.fanExplain) {
+        ev.stopImmediatePropagation?.();
+        ev.stopPropagation?.();
+        ui.fanExplain = null;
+        ctx.sound.play('tap');
+        render();
+      } else if (ui.modeModalOpen) {
         ev.stopImmediatePropagation?.();
         ev.stopPropagation?.();
         closeModeModal();
