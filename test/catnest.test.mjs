@@ -3029,10 +3029,13 @@ test('15.1 vendor files match the MIT inventory and load as standalone ES module
   const dir = path.join(rootDir, 'vendor');
   const licenses = fs.readFileSync(path.join(dir, 'THIRD_PARTY_LICENSES.md'), 'utf8');
   const expected = {
+    'gomoku-ai.mjs': 'GomokuSolution',
     'immer.mjs': 'produce',
     'majiang-ai.mjs': 'MajiangAI',
     'mitt.mjs': 'default',
     'morphdom.mjs': 'default',
+    'sabaki-go-board.mjs': 'GoBoard',
+    'sabaki-influence.mjs': 'map',
     'valibot.mjs': 'is',
     'zustand-middleware.mjs': 'subscribeWithSelector',
     'zustand-vanilla.mjs': 'createStore',

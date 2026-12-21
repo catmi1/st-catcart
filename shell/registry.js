@@ -128,6 +128,8 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
     texasholdemGame,
     blackjackGame,
     catnestGame,
+    goGame,
+    gomokuGame,
     diceProbeGame,
   ] = await Promise.all([
     safeLoadModule(baseUrl, './games/mahjong/index.js', 'mahjongGame', shellQuery),
@@ -142,6 +144,8 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
     safeLoadModule(baseUrl, './games/texasholdem/index.js', 'texasholdemGame', shellQuery),
     safeLoadModule(baseUrl, './games/blackjack/index.js', 'blackjackGame', shellQuery),
     safeLoadModule(baseUrl, './games/catnest/index.js', 'catnestGame', shellQuery),
+    safeLoadModule(baseUrl, './games/go/index.js', 'goGame', shellQuery),
+    safeLoadModule(baseUrl, './games/gomoku/index.js', 'gomokuGame', shellQuery),
     safeLoadModule(baseUrl, './games/dice-probe/index.js', 'diceProbeGame', shellQuery),
   ]);
 
@@ -301,6 +305,34 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
       badgeBg: '#2e4a38',
       badgeBorder: '#16271c',
       module: catnestGame || null,
+    },
+    {
+      id: 'go',
+      name: goGame?.name || '围棋',
+      icon: goGame?.icon || '⚪',
+      subtitle:
+        goGame?.subtitle || '9/13/19路 · GNU Go 三档AI · 零基础教程与参谋',
+      status: goGame ? 'ready' : 'planned',
+      degraded: !goGame,
+      phase: 'Phase 13',
+      stylesheet: './games/go/styles/go.css',
+      badgeBg: '#4c3720',
+      badgeBorder: '#281b0d',
+      module: goGame || null,
+    },
+    {
+      id: 'gomoku',
+      name: gomokuGame?.name || '五子棋',
+      icon: gomokuGame?.icon || '⚫',
+      subtitle:
+        gomokuGame?.subtitle || '标准/连珠禁手 · 三档算杀AI · 实时参谋',
+      status: gomokuGame ? 'ready' : 'planned',
+      degraded: !gomokuGame,
+      phase: 'Phase 14',
+      stylesheet: './games/gomoku/styles/gomoku.css',
+      badgeBg: '#463222',
+      badgeBorder: '#24180e',
+      module: gomokuGame || null,
     },
     {
       id: 'monopoly',

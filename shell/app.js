@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.13.5.8';
+export const APP_VERSION = '0.13.5.9';
 export const APP_CHANNEL = 'beta';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
@@ -41,6 +41,8 @@ const KNOWN_VALIDATED_GAME_IDS = new Set([
   'texasholdem',
   'blackjack',
   'catnest',
+  'go',
+  'gomoku',
   'dice-probe',
 ]);
 

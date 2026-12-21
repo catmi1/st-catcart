@@ -93,6 +93,8 @@ function reloadStylesheet(bust) {
   ensureStylesheet('./games/tetris/styles/tetris.css', bust);
   ensureStylesheet('./games/watersort/styles/watersort.css', bust);
   ensureStylesheet('./games/snake/styles/snake.css', bust);
+  ensureStylesheet('./games/go/styles/go.css', bust);
+  ensureStylesheet('./games/gomoku/styles/gomoku.css', bust);
 }
 
 function teardownCurrent() {
@@ -119,7 +121,7 @@ async function mountVersion(bust) {
 
   const { GAME_CATALOG, degradedGames = [], getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.13.5.8';
+  let manifestVersion = appMod.APP_VERSION || '0.13.5.9';
   const inferredChannel =
     appMod.APP_CHANNEL === 'beta' || appMod.APP_CHANNEL === 'main'
       ? appMod.APP_CHANNEL

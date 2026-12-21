@@ -939,6 +939,8 @@ const READY_IDS_V08 = [
   'texasholdem',
   'blackjack',
   'catnest',
+  'go',
+  'gomoku',
 ];
 
 test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and declarative badge colours', async () => {
@@ -967,6 +969,8 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
     './games/texasholdem/styles/texasholdem.css',
     './games/blackjack/styles/blackjack.css',
     './games/catnest/styles/catnest.css',
+    './games/go/styles/go.css',
+    './games/gomoku/styles/gomoku.css',
   ];
   assert.deepEqual(ready.map((entry) => entry.stylesheet), stylesheets);
 
@@ -979,6 +983,8 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
     texasholdem: ['#1d4034', '#0e221b'],
     blackjack: ['#4c2128', '#280e13'],
     catnest: ['#2e4a38', '#16271c'],
+    go: ['#4c3720', '#281b0d'],
+    gomoku: ['#463222', '#24180e'],
   };
   for (const id of READY_IDS_V08) {
     const entry = getGameEntry(id);
@@ -1000,10 +1006,12 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
     renderBadge,
     icon,
   });
-  assert.equal((html.match(/class="spa-cart-code">CAT-\d{2}<\/span>/g) || []).length, 12, 'CAT-01..CAT-12 cover all ready cartridges');
+  assert.equal((html.match(/class="spa-cart-code">CAT-\d{2}<\/span>/g) || []).length, 14, 'CAT-01..CAT-14 cover all ready cartridges');
   assert.match(html, /class="spa-cart-code">CAT-10<\/span>/, 'the tenth cartridge uses CAT-10');
   assert.match(html, /class="spa-cart-code">CAT-11<\/span>/, 'the eleventh cartridge uses CAT-11');
   assert.match(html, /class="spa-cart-code">CAT-12<\/span>/, 'the twelfth cartridge uses CAT-12');
+  assert.match(html, /class="spa-cart-code">CAT-13<\/span>/, 'the thirteenth cartridge uses CAT-13');
+  assert.match(html, /class="spa-cart-code">CAT-14<\/span>/, 'the fourteenth cartridge uses CAT-14');
   assert.equal(html.includes('CAT-010'), false, 'two-digit codes never grow a third digit');
   for (const [id, [bg, border]] of Object.entries(badgePalettes)) {
     assert.ok(html.includes(`data-game-badge="${id}"`), `${id} renders through the lobby`);
@@ -1072,6 +1080,8 @@ test('v0.7 lobby chrome: nine enamel badge plates and a champagne-gold resume pi
     texasholdem: ['#1d4034', '#0e221b'],
     blackjack: ['#4c2128', '#280e13'],
     catnest: ['#2e4a38', '#16271c'],
+    go: ['#4c3720', '#281b0d'],
+    gomoku: ['#463222', '#24180e'],
   };
   for (const [id, [bg, border]] of Object.entries(palettes)) {
     const blockRe = new RegExp(

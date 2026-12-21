@@ -1,0 +1,211 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+import {
+  EMPTY,
+  BLACK,
+  WHITE,
+  createInitialGoState,
+  dispatchGoCommand,
+  isValidGoState,
+  findAtariStones,
+  analyzeGoSituation,
+  scoreGoGame,
+  formatGoCoord,
+  formatHalfPoints,
+} from '../games/go/engine.js';
+import {
+  isOwnEye,
+  chooseTacticalGoMove,
+  getQuickGoAdvice,
+} from '../games/go/ai.js';
+import { GO_TUTORIAL_LESSONS, renderTutorialMiniBoardSvg } from '../games/go/tutorial.js';
+import { renderGoMarkup } from '../games/go/ui.js';
+
+test('Go rules: capture, suicide prevention, Ko prevention, and undo', () => {
+  let s = createInitialGoState({ size: 9, difficulty: 'easy', playerColor: BLACK });
+  assert.equal(isValidGoState(s), true);
+
+  // Set up capture of a white stone at (2, 2)
+  const seq = [
+    { row: 1, col: 2, color: BLACK },
+    { row: 2, col: 2, color: WHITE },
+    { row: 2, col: 1, color: BLACK },
+    { row: 7, col: 7, color: WHITE },
+    { row: 2, col: 3, color: BLACK },
+    { row: 7, col: 6, color: WHITE },
+  ];
+  for (const m of seq) {
+    const r = dispatchGoCommand(s, { type: 'place', ...m });
+    assert.equal(r.ok, true);
+    s = r.state;
+  }
+
+  // White at (2,2) should be detected in Atari with liberty (3,2)
+  const atari = findAtariStones(s.board);
+  assert.equal(atari.some((a) => a.row === 2 && a.col === 2 && a.color === WHITE && a.liberty[0] === 3 && a.liberty[1] === 2), true);
+
+  // Black captures at (3, 2)
+  const cap = dispatchGoCommand(s, { type: 'place', row: 3, col: 2, color: BLACK });
+  assert.equal(cap.ok, true);
+  assert.equal(cap.event, 'capture');
+  assert.equal(cap.capturedCount, 1);
+  assert.equal(cap.state.board[2][2], EMPTY);
+  assert.equal(cap.state.captures.black, 1);
+
+  // White cannot commit suicide at (2, 2)
+  const sui = dispatchGoCommand(cap.state, { type: 'place', row: 2, col: 2, color: WHITE });
+  assert.equal(sui.ok, false);
+  assert.equal(sui.error, 'suicide');
+
+  // Undo restores captured stone and capture count
+  const u = dispatchGoCommand(cap.state, { type: 'undo' });
+  assert.equal(u.ok, true);
+  assert.equal(u.state.board[2][2], WHITE);
+  assert.equal(u.state.captures.black, 0);
+});
+
+test('Go Ko rule strictly blocks immediate recapture until another move is played', () => {
+  let s = createInitialGoState({ size: 9, difficulty: 'easy', playerColor: BLACK });
+  // Classic Ko shape:
+  //   . B W .
+  //   B W . W
+  //   . B W .
+  s.board[1][2] = BLACK;
+  s.board[2][1] = BLACK;
+  s.board[3][2] = BLACK;
+  s.board[1][3] = WHITE;
+  s.board[2][2] = WHITE;
+  s.board[2][4] = WHITE;
+  s.board[3][3] = WHITE;
+  s.turn = BLACK;
+
+  // Black captures white at (2,2) by playing (2,3)
+  const r1 = dispatchGoCommand(s, { type: 'place', row: 2, col: 3, color: BLACK });
+  assert.equal(r1.ok, true);
+  assert.equal(r1.capturedCount, 1);
+  assert.equal(r1.state.board[2][2], EMPTY);
+
+  // White tries immediate recapture at (2,2) -> Ko forbidden!
+  const r2 = dispatchGoCommand(r1.state, { type: 'place', row: 2, col: 2, color: WHITE });
+  assert.equal(r2.ok, false);
+  assert.equal(r2.error, 'ko');
+
+  // After a Ko threat elsewhere & response, recapture becomes legal
+  const r3 = dispatchGoCommand(r1.state, { type: 'place', row: 7, col: 7, color: WHITE });
+  assert.equal(r3.ok, true);
+  const r4 = dispatchGoCommand(r3.state, { type: 'place', row: 7, col: 6, color: BLACK });
+  assert.equal(r4.ok, true);
+  const r5 = dispatchGoCommand(r4.state, { type: 'place', row: 2, col: 2, color: WHITE });
+  assert.equal(r5.ok, true);
+  assert.equal(r5.capturedCount, 1);
+});
+
+test('Go scoring, two-pass ending, and zero-decimal labels', () => {
+  let s = createInitialGoState({ size: 9, difficulty: 'easy', playerColor: BLACK });
+  // Build clear black wall on left half
+  for (let r = 0; r < 9; r += 1) s.board[r][4] = BLACK;
+  const sit = analyzeGoSituation(s);
+  assert.ok(sit.blackWinPct >= 50 && Number.isInteger(sit.blackWinPct));
+  assert.ok(!sit.leadLabel.includes('.'), 'Lead label must not contain decimal points');
+  assert.equal(formatHalfPoints(5.5), '5目半');
+  assert.equal(formatGoCoord(0, 0, 9), 'A9');
+
+  const p1 = dispatchGoCommand(s, { type: 'pass', color: BLACK });
+  assert.equal(p1.ok, true);
+  assert.equal(p1.state.status, 'playing');
+  const p2 = dispatchGoCommand(p1.state, { type: 'pass', color: WHITE });
+  assert.equal(p2.ok, true);
+  assert.equal(p2.state.status, 'ended');
+  assert.equal(p2.state.winner, BLACK);
+  assert.ok(!p2.state.scoreResult.summary.includes('.'));
+  assert.equal(scoreGoGame(s).winner, BLACK);
+});
+
+test('Go tactical AI captures Atari, protects own eyes, and advisor explains in plain Chinese', () => {
+  const s = createInitialGoState({ size: 9, difficulty: 'hard', playerColor: BLACK });
+  // White stone in Atari at (4,4), last liberty at (5,4)
+  s.board[4][4] = WHITE;
+  s.board[3][4] = BLACK;
+  s.board[4][3] = BLACK;
+  s.board[4][5] = BLACK;
+  s.turn = BLACK;
+
+  const move = chooseTacticalGoMove(s, { difficulty: 'hard', color: BLACK });
+  assert.equal(move.row, 5);
+  assert.equal(move.col, 4);
+
+  const adv = getQuickGoAdvice(s);
+  assert.equal(adv.row, 5);
+  assert.equal(adv.col, 4);
+  assert.ok(adv.title.includes('提吃'));
+
+  // Own eye check: corner (0,0) surrounded by Black at (0,1), (1,0), (1,1)
+  const sEye = createInitialGoState({ size: 9 });
+  sEye.board[0][1] = BLACK;
+  sEye.board[1][0] = BLACK;
+  sEye.board[1][1] = BLACK;
+  assert.equal(isOwnEye(sEye.board, 0, 0, BLACK), true);
+});
+
+test('Vendored GNU Go 3.8 runs cleanly and generates legal moves on 9x9', async () => {
+  const src = fs.readFileSync(new URL('../vendor/gnugo.js', import.meta.url), 'utf8');
+  const reply = await new Promise((resolve, reject) => {
+    const ctx = {
+      console, setTimeout, clearTimeout, Math, Date, Int8Array, Uint8Array, Int16Array, Uint16Array,
+      Int32Array, Uint32Array, Float32Array, Float64Array, ArrayBuffer, DataView, WebAssembly,
+      TextDecoder, TextEncoder, Buffer, process, __dirname: '/tmp', __filename: '/tmp/gnugo.js',
+      Module: {
+        print() {},
+        printErr() {},
+        onRuntimeInitialized() {
+          try {
+            const M = ctx.Module;
+            M._initializeGoGame(9, 6, 0, 42);
+            assert.equal(M._moveTo(4, 4), 0);
+            M._genNextStep();
+            let found = null;
+            for (let r = 0; r < 9; r += 1) {
+              for (let c = 0; c < 9; c += 1) {
+                if (M._isLastMove(r, c)) found = { row: r, col: c };
+              }
+            }
+            M._finalizeGoGame();
+            resolve(found);
+          } catch (err) {
+            reject(err);
+          }
+        },
+      },
+    };
+    ctx.global = ctx;
+    vm.runInNewContext(src, ctx);
+  });
+  assert.ok(reply && reply.row >= 0 && reply.row < 9 && reply.col >= 0 && reply.col < 9);
+  assert.notDeepEqual([reply.row, reply.col], [4, 4]);
+});
+
+test('Go zero-base interactive tutorial & UI markup (zero "More" button)', () => {
+  assert.equal(GO_TUTORIAL_LESSONS.length, 4);
+  for (const lesson of GO_TUTORIAL_LESSONS) {
+    const svg0 = renderTutorialMiniBoardSvg(lesson, false);
+    const svg1 = renderTutorialMiniBoardSvg(lesson, true);
+    assert.ok(svg0.includes('<svg') && svg1.includes('<svg'));
+  }
+
+  const s = createInitialGoState({ size: 9, difficulty: 'easy', playerColor: BLACK });
+  const sit = analyzeGoSituation(s);
+  const adv = getQuickGoAdvice(s, sit);
+  const html = renderGoMarkup(
+    s,
+    { advisorOn: true, showTerritory: false, showAtari: true, confirmTap: false, pendingMove: null, tutorialOpen: false, modeModalOpen: false, resultOpen: false },
+    sit,
+    adv,
+  );
+  assert.ok(html.includes('参谋:开'));
+  assert.ok(html.includes('教程'));
+  assert.ok(html.includes('重开'));
+  assert.ok(!html.includes('>更多<'), 'Go dock must not hide controls behind a "More" button');
+});

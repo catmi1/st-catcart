@@ -606,6 +606,8 @@ test('loadGameCatalog injects and hot-updates every catalog stylesheet including
       './games/texasholdem/styles/texasholdem.css',
       './games/blackjack/styles/blackjack.css',
       './games/catnest/styles/catnest.css',
+      './games/go/styles/go.css',
+      './games/gomoku/styles/gomoku.css',
     ];
     const hrefs = head.children.map((link) => link.getAttribute('href'));
     assert.equal(hostLink.getAttribute('href'), 'style.css', 'host SillyTavern style.css must NEVER be modified');
@@ -627,7 +629,7 @@ test('loadGameCatalog injects and hot-updates every catalog stylesheet including
     );
     assert.deepEqual(
       readyIds,
-      ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack', 'catnest'],
+      ['mahjong', '2048', 'minesweeper', 'freecell', 'sudoku', 'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack', 'catnest', 'go', 'gomoku'],
       'v0.8 registers twelve ready cartridges in lobby order',
     );
     for (const id of readyIds) {

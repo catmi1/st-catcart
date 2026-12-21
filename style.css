@@ -319,7 +319,9 @@
 .spa-shell[data-game="watersort"],
 .spa-shell[data-game="snake"],
 .spa-shell[data-game="texasholdem"],
-.spa-shell[data-game="blackjack"] {
+.spa-shell[data-game="blackjack"],
+.spa-shell[data-game="go"],
+.spa-shell[data-game="gomoku"] {
   height: auto;
 }
 
@@ -333,7 +335,9 @@
 .spa-shell[data-game="watersort"].spa-shell-drawer-open,
 .spa-shell[data-game="snake"].spa-shell-drawer-open,
 .spa-shell[data-game="texasholdem"].spa-shell-drawer-open,
-.spa-shell[data-game="blackjack"].spa-shell-drawer-open {
+.spa-shell[data-game="blackjack"].spa-shell-drawer-open,
+.spa-shell[data-game="go"].spa-shell-drawer-open,
+.spa-shell[data-game="gomoku"].spa-shell-drawer-open {
   height: 100%;
 }
 
@@ -344,7 +348,9 @@
 .spa-shell[data-game="watersort"]:has(.spa-drawer:not([hidden])),
 .spa-shell[data-game="snake"]:has(.spa-drawer:not([hidden])),
 .spa-shell[data-game="texasholdem"]:has(.spa-drawer:not([hidden])),
-.spa-shell[data-game="blackjack"]:has(.spa-drawer:not([hidden])) {
+.spa-shell[data-game="blackjack"]:has(.spa-drawer:not([hidden])),
+.spa-shell[data-game="go"]:has(.spa-drawer:not([hidden])),
+.spa-shell[data-game="gomoku"]:has(.spa-drawer:not([hidden])) {
   height: 100%;
 }
 
@@ -354,7 +360,9 @@
  * Kept separate from the :has() rule below for the same reason. */
 .spa-shell[data-game="freecell"].spa-shell-modal-open,
 .spa-shell[data-game="texasholdem"].spa-shell-modal-open,
-.spa-shell[data-game="blackjack"].spa-shell-modal-open {
+.spa-shell[data-game="blackjack"].spa-shell-modal-open,
+.spa-shell[data-game="go"].spa-shell-modal-open,
+.spa-shell[data-game="gomoku"].spa-shell-modal-open {
   height: 100%;
 }
 
@@ -364,7 +372,9 @@
 .spa-shell[data-game="watersort"].spa-shell-update-open,
 .spa-shell[data-game="snake"].spa-shell-update-open,
 .spa-shell[data-game="texasholdem"].spa-shell-update-open,
-.spa-shell[data-game="blackjack"].spa-shell-update-open {
+.spa-shell[data-game="blackjack"].spa-shell-update-open,
+.spa-shell[data-game="go"].spa-shell-update-open,
+.spa-shell[data-game="gomoku"].spa-shell-update-open {
   height: 100%;
 }
 
@@ -375,6 +385,8 @@
 .spa-shell[data-game="texasholdem"]:has(.spa-th-guide-overlay),
 .spa-shell[data-game="texasholdem"]:has(.spa-th-mode-overlay),
 .spa-shell[data-game="blackjack"]:has(.spa-bj-modal-overlay),
+.spa-shell[data-game="go"]:has(.spa-go-modal-overlay),
+.spa-shell[data-game="gomoku"]:has(.spa-gm-modal-overlay),
 .spa-shell[data-game="freecell"]:has([data-role="deal-backdrop"]) {
   height: 100%;
 }
@@ -386,6 +398,8 @@
 .spa-shell:has(.spa-th-guide-overlay) .spa-body,
 .spa-shell:has(.spa-th-mode-overlay) .spa-body,
 .spa-shell:has(.spa-bj-modal-overlay) .spa-body,
+.spa-shell:has(.spa-go-modal-overlay) .spa-body,
+.spa-shell:has(.spa-gm-modal-overlay) .spa-body,
 .spa-shell:has([data-role="deal-backdrop"]) .spa-body {
   overflow: hidden;
 }
@@ -1078,6 +1092,24 @@
   background: var(--spa-badge-bg, #2e4a38);
   border-color: #16271c;
   border-color: var(--spa-badge-border, #16271c);
+}
+
+.spa-game-card[data-game-badge="go"] .spa-game-icon {
+  --spa-badge-bg: #4c3720;
+  --spa-badge-border: #281b0d;
+  background: #4c3720;
+  background: var(--spa-badge-bg, #4c3720);
+  border-color: #281b0d;
+  border-color: var(--spa-badge-border, #281b0d);
+}
+
+.spa-game-card[data-game-badge="gomoku"] .spa-game-icon {
+  --spa-badge-bg: #463222;
+  --spa-badge-border: #24180e;
+  background: #463222;
+  background: var(--spa-badge-bg, #463222);
+  border-color: #24180e;
+  border-color: var(--spa-badge-border, #24180e);
 }
 
 .spa-game-meta {

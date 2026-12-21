@@ -112,6 +112,8 @@ const DEFAULT_GAME_NAMES = Object.freeze({
   texasholdem: '德州扑克',
   blackjack: '21点',
   catnest: '猫窝物语',
+  go: '围棋',
+  gomoku: '五子棋',
 });
 
 const GAME_BADGE_PLATES = Object.freeze({
@@ -127,6 +129,8 @@ const GAME_BADGE_PLATES = Object.freeze({
   texasholdem: ['#1d4034', '#0e221b'],
   blackjack: ['#4c2128', '#280e13'],
   catnest: ['#2e4a38', '#16271c'],
+  go: ['#4c3720', '#281b0d'],
+  gomoku: ['#463222', '#24180e'],
 });
 
 function badgePlateStyle(gameId) {
@@ -757,7 +761,7 @@ function renderMineTab({ rec, uiState = {}, showGlobal, catalogMap, catalogList,
       const winsText = id !== 'catnest' && stat && stat.wins > 0 ? `${stat.wins}胜` : '';
       const playedText = id !== 'catnest' && stat && stat.played > 0 ? `${stat.played}局` : '';
       const manorDaysText = id === 'catnest' && stat?.manor?.daysPlayed > 0 ? `开荒 ${stat.manor.daysPlayed}天` : '';
-      const rateText = stat && stat.played > 0 && ['mahjong', 'minesweeper', 'spider', 'freecell', 'texasholdem', 'blackjack'].includes(id)
+      const rateText = stat && stat.played > 0 && ['mahjong', 'minesweeper', 'spider', 'freecell', 'texasholdem', 'blackjack', 'go', 'gomoku'].includes(id)
         ? `${id === 'mahjong' ? '胡率' : '胜率'} ${formatPct(stat.wins, stat.played)}`
         : '';
       const countParts = [playText, manorDaysText, winsText, playedText, rateText].filter(Boolean).join(' · ');
@@ -1178,7 +1182,7 @@ function renderFunTab({ rec, uiState, boardsData, catalogMap, renderBadge, rende
 
 const PLAYER_DETAIL_ORDER = Object.freeze([
   'mahjong', '2048', 'minesweeper', 'freecell', 'sudoku',
-  'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack', 'catnest',
+  'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack', 'catnest', 'go', 'gomoku',
 ]);
 
 function renderPlayerDetail(player, { catalogMap, renderTileSvg, escapeHtml }) {

@@ -312,6 +312,30 @@ const BADGE_ART = {
     <ellipse cx="32.2" cy="13.8" rx="1.5" ry="2.5" transform="rotate(14 32.2 13.8)" fill="#f7e4b2" stroke="#15241b" stroke-width="1.1"/>
     <path d="M26.5 30.8c1.2-2.6 3-3.8 5.2-4.2" fill="none" stroke="#4ade80" stroke-width="1.4" stroke-linecap="round"/>
   `,
+  go: `
+    <rect x="3.5" y="3.5" width="33" height="33" rx="5" fill="#c79a58" stroke="#472f14" stroke-width="1.5"/>
+    <path d="M10 10h20M10 20h20M10 30h20M10 10v20M20 10v20M30 10v20" stroke="#4f3314" stroke-width="1.2"/>
+    <circle cx="20" cy="20" r="1.4" fill="#4f3314"/>
+    <circle cx="14.5" cy="14.5" r="5" fill="#18191e" stroke="#444" stroke-width="0.8"/>
+    <circle cx="13" cy="13" r="1.4" fill="#6d717d" opacity="0.65"/>
+    <circle cx="25.5" cy="14.5" r="5" fill="#f7f1e1" stroke="#6c5838" stroke-width="0.8"/>
+    <circle cx="24" cy="13" r="1.3" fill="#ffffff"/>
+    <circle cx="25.5" cy="25.5" r="5" fill="#18191e" stroke="#444" stroke-width="0.8"/>
+    <circle cx="25.5" cy="25.5" r="1.6" fill="none" stroke="#ebd08c" stroke-width="1.2"/>
+    <circle cx="14.5" cy="25.5" r="5" fill="#f7f1e1" stroke="#6c5838" stroke-width="0.8"/>
+  `,
+  gomoku: `
+    <rect x="3.5" y="3.5" width="33" height="33" rx="5" fill="#c79a58" stroke="#472f14" stroke-width="1.5"/>
+    <path d="M9 11h22M9 20h22M9 29h22M11 9v22M20 9v22M29 9v22" stroke="#4f3314" stroke-width="1.15"/>
+    <line x1="10.5" y1="29.5" x2="29.5" y2="10.5" stroke="#b8293d" stroke-width="2.4" stroke-linecap="round"/>
+    <circle cx="11" cy="29" r="3.6" fill="#18191e"/>
+    <circle cx="15.5" cy="24.5" r="3.6" fill="#18191e"/>
+    <circle cx="20" cy="20" r="3.6" fill="#18191e"/>
+    <circle cx="24.5" cy="15.5" r="3.6" fill="#18191e"/>
+    <circle cx="29" cy="11" r="3.6" fill="#18191e" stroke="#ebd08c" stroke-width="1.1"/>
+    <circle cx="11" cy="11" r="3.4" fill="#f7f1e1" stroke="#6c5838" stroke-width="0.8"/>
+    <circle cx="29" cy="29" r="3.4" fill="#f7f1e1" stroke="#6c5838" stroke-width="0.8"/>
+  `,
   monopoly: `
     <rect x="6.6" y="6.6" width="26.8" height="26.8" rx="5" fill="#f7f2e2" stroke="#20231c" stroke-width="2"/>
     <circle cx="13.4" cy="13.4" r="2.2" fill="#b22e46"/>
