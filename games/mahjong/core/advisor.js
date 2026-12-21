@@ -34,13 +34,13 @@ const {
 const SEAT_NAMES = ['你', '右家', '对家', '左家'];
 const SUIT_NAMES = ['万', '条', '筒'];
 
-function shantenLabel(sh) {
-  if (sh <= -1) return '可胡牌';
-  if (sh === 0) return '已听牌';
+function shantenLabel(sh, canActuallyWin = false) {
+  if (canActuallyWin) return '可胡牌';
+  if (sh <= 0) return '已听牌';
   if (sh === 1) return '差1张听';
   if (sh === 2) return '差2张听';
   if (sh === 3) return '差3张听';
-  return '理牌期';
+  return `差${sh}张听`;
 }
 
 function calcShanten(presetId, counts, openCount) {
@@ -56,9 +56,50 @@ function formatWaitsBrief(waits, maxShow = 3) {
   return `${names.join('、')}${suffix}`;
 }
 
-function summarizeHandDirection(hand, melds, presetId, dingqueSuit = null) {
+/**
+ * Counts how many unseen tiles strictly reduce shanten (Ukeire).
+ * Fast (~0.3ms) and strictly redacted using visibleCounts.
+ */
+function computeEffectiveDraws(presetId, countsAfterDiscard, openCount, baseSh, visibleCounts) {
+  if (baseSh < 0) return { total: 0, kinds: 0 };
+  const work = countsAfterDiscard.slice();
+  let total = 0;
+  let kinds = 0;
+  for (let id = 0; id < TILE_KINDS; id += 1) {
+    const avail = visibleCounts ? Math.max(0, 4 - (visibleCounts[id] || 0)) : Math.max(0, 4 - work[id]);
+    if (avail <= 0 || work[id] >= 4) continue;
+    // Quick relevance prune for far-away isolated tiles when shanten >= 1
+    if (baseSh >= 1 && work[id] === 0) {
+      if (isNumberTile(id)) {
+        const r = tileRank(id);
+        const near =
+          (r >= 2 && work[id - 1] > 0) ||
+          (r >= 3 && work[id - 2] > 0) ||
+          (r <= 8 && work[id + 1] > 0) ||
+          (r <= 7 && work[id + 2] > 0);
+        if (!near) continue;
+      } else {
+        continue;
+      }
+    }
+    work[id] += 1;
+    const nextSh = calcShanten(presetId, work, openCount);
+    work[id] -= 1;
+    if (nextSh < baseSh) {
+      total += avail;
+      kinds += 1;
+    }
+  }
+  return { total, kinds };
+}
+
+function summarizeHandDirection(hand, melds, presetId, dingqueSuit = null, wallRem = 50) {
+  const menQing = isMenQingMelds(melds);
+  const hasChiMeld = (melds || []).some((m) => m.type === 'chi');
   const suitCounts = [0, 0, 0];
   let honors = 0;
+  let dragonPairs = 0;
+  let dragonTriplets = 0;
   let pairs = 0;
   let triplets = 0;
   const counts = countsFromTiles(hand);
@@ -69,6 +110,10 @@ function summarizeHandDirection(hand, melds, presetId, dingqueSuit = null) {
     else honors += c;
     if (c >= 2) pairs += 1;
     if (c >= 3) triplets += 1;
+    if (isDragonTile(id)) {
+      if (c >= 3) dragonTriplets += 1;
+      else if (c === 2) dragonPairs += 1;
+    }
   }
   for (const m of melds || []) {
     if (m.type === 'chi') {
@@ -79,6 +124,7 @@ function summarizeHandDirection(hand, melds, presetId, dingqueSuit = null) {
       if (isNumberTile(t)) suitCounts[tileSuit(t)] += 3;
       else honors += 3;
       triplets += 1;
+      if (isDragonTile(t)) dragonTriplets += 1;
     }
   }
   const maxSuitCnt = Math.max(...suitCounts);
@@ -91,89 +137,119 @@ function summarizeHandDirection(hand, melds, presetId, dingqueSuit = null) {
     const dqCnt = suitCounts[dingqueSuit];
     if (dqCnt > 0) {
       return {
-        short: `清缺${SUIT_NAMES[dingqueSuit]}`,
-        tip: `手里还有 ${dqCnt} 张${SUIT_NAMES[dingqueSuit]}（缺门），优先打完才能碰杠胡。`,
+        short: `先清缺${SUIT_NAMES[dingqueSuit]}`,
+        tip: `手里还有 ${dqCnt} 张缺门${SUIT_NAMES[dingqueSuit]}，先全部打光再做牌。`,
       };
     }
+  }
+  if (wallRem <= 8) {
+    return {
+      short: '牌墙见底',
+      tip: `余牌仅剩 ${wallRem} 张，优先稳打牌河熟张防点炮，有听就抢听。`,
+    };
   }
   if (maxSuitCnt >= 9 && honors === 0) {
     return {
       short: `冲${SUIT_NAMES[maxSuitIdx]}清一色`,
-      tip: `${SUIT_NAMES[maxSuitIdx]}子特别集中，有机会直接做清一色大牌。`,
+      tip: `${SUIT_NAMES[maxSuitIdx]}子占绝对大头，专注留${SUIT_NAMES[maxSuitIdx]}冲清一色。`,
     };
   }
   if (maxSuitCnt >= 7 && honors > 0 && presetId !== 'sichuan') {
     return {
-      short: `可做${SUIT_NAMES[maxSuitIdx]}混一色`,
-      tip: `${SUIT_NAMES[maxSuitIdx]}子加字牌占大头，往混一色方向留牌很稳。`,
+      short: `做${SUIT_NAMES[maxSuitIdx]}混一色`,
+      tip: `${SUIT_NAMES[maxSuitIdx]}子加字牌集中，清理其余两门往混一色靠。`,
     };
   }
-  if (triplets >= 3 || (pairs >= 4 && melds.length > 0)) {
+  if (!hasChiMeld && (triplets >= 3 || (pairs >= 4 && melds.length > 0))) {
     return {
-      short: '可走碰碰胡',
-      tip: '手里对子/刻子偏多，见到对子可留意碰出走碰碰胡。',
+      short: '走碰碰胡',
+      tip: '对子与刻子偏多，见对子可碰，顺势凑碰碰胡。',
     };
   }
-  if (pairs >= 5 && melds.length === 0) {
+  if (pairs >= 5 && menQing) {
     return {
       short: '留意七对',
-      tip: '门清已有 5 个对子，别乱吃碰，很接近七对子！',
+      tip: '门清已有 5 个对子，先别乱吃碰，很接近七对子。',
     };
   }
   if (presetId === 'hometown' && minSuitCnt > 0 && minSuitCnt <= 2 && total >= 10) {
     return {
-      short: `可打缺${SUIT_NAMES[minSuitIdx]}`,
-      tip: `${SUIT_NAMES[minSuitIdx]}子最少，顺手清掉可白拿缺一门 +1 分。`,
+      short: `顺手缺${SUIT_NAMES[minSuitIdx]}`,
+      tip: `${SUIT_NAMES[minSuitIdx]}子最少，清掉可拿缺一门 +1 分，尽量保门清。`,
     };
   }
   if (presetId === 'guobiao') {
+    if (!menQing) {
+      if (dragonTriplets > 0 || dragonPairs > 0) {
+        return {
+          short: '副露凑8番',
+          tip: '已副露破门清，靠中发白箭刻配合混一色/花龙/三色同顺凑满 8 番。',
+        };
+      }
+      if (hasChiMeld) {
+        return {
+          short: '顺子凑8番',
+          tip: '已吃副露，优先往清龙/花龙/三色三同顺或混一色方向凑满 8 番。',
+        };
+      }
+      return {
+        short: '副露凑8番',
+        tip: '已副露破门清，优先做碰碰胡(6)+箭刻(2)或混一色(6)达标 8 番。',
+      };
+    }
     return {
-      short: '保门清凑8番',
-      tip: '国标须满 8 番起胡，优先保门清或留中发白/同花色凑番。',
+      short: '门清凑8番',
+      tip: '保门清(2)配合混一色(6)/清龙/七对，或留中发白箭刻稳过 8 番。',
     };
   }
   if (presetId === 'riichi') {
-    const menQing = isMenQingMelds(melds);
     return {
-      short: menQing ? '保门清争立直' : '确保有真役',
+      short: menQing ? '保门清立直' : '确保有真役',
       tip: menQing
-        ? '保持门清最省心，听牌立直即可拿真役，也能留意断幺九/平和。'
-        : '已经副露，注意保住断幺九（全2~8）或役牌，避免无役。',
+        ? '保持门清最稳，凑听直接立直拿真役，兼顾断幺九/平和。'
+        : '已破门清，注意守住断幺九（全2~8）或役牌，别落成无役。',
     };
   }
   return {
-    short: '整理搭子',
-    tip: '先打孤张、留顺子与对子，尽量把进张面做宽。',
+    short: '理牌留好搭',
+    tip: '先甩孤张与边张，保留两面顺子搭和对子扩大进张。',
   };
 }
 
-function explainDiscardReason(tile, hand, melds, nextSh, presetId, visibleCounts) {
+function explainDiscardReason(tile, hand, melds, nextSh, presetId, visibleCounts, wallRem) {
   const counts = countsFromTiles(hand);
   const name = tileName(tile);
-  const dir = summarizeHandDirection(hand, melds, presetId);
+  const nextCounts = counts.slice();
+  if (nextCounts[tile] > 0) nextCounts[tile] -= 1;
+  const draws = computeEffectiveDraws(presetId, nextCounts, melds.length, nextSh, visibleCounts);
+  const drawHint = draws.total > 0 ? `，有效进张 ${draws.total} 张` : '';
   const isSingle = counts[tile] === 1;
 
+  if (wallRem <= 8 && visibleCounts && visibleCounts[tile] >= 2) {
+    return `牌墙余 ${wallRem} 张，${name}场上已见 ${visibleCounts[tile]} 张较安全${drawHint}。`;
+  }
   if (isHonorTile(tile) && isSingle) {
-    return `${name}是手里孤张字牌，凑不了顺子，先打掉最不伤牌形（${shantenLabel(nextSh)}）。`;
+    return `${name}是孤张字牌无法组顺子，先打最不伤搭子${drawHint}。`;
   }
   if (isNumberTile(tile) && isSingle) {
     const r = tileRank(tile);
-    const hasLeft1 = r >= 2 && counts[tile - 1] > 0;
-    const hasLeft2 = r >= 3 && counts[tile - 2] > 0;
-    const hasRight1 = r <= 8 && counts[tile + 1] > 0;
-    const hasRight2 = r <= 7 && counts[tile + 2] > 0;
-    const isolated = !hasLeft1 && !hasLeft2 && !hasRight1 && !hasRight2;
+    const isolated =
+      !(r >= 2 && counts[tile - 1] > 0) &&
+      !(r >= 3 && counts[tile - 2] > 0) &&
+      !(r <= 8 && counts[tile + 1] > 0) &&
+      !(r <= 7 && counts[tile + 2] > 0);
     if (isolated) {
-      return `${name}前后都不靠张，打掉它进张效率最高（${shantenLabel(nextSh)}）。`;
+      return `${name}前后均无靠张，甩掉它保留主干搭子${drawHint}。`;
     }
     if (r === 1 || r === 9) {
-      return `${name}是边张牌，靠张面窄；打掉它保留中间好搭子（${shantenLabel(nextSh)}）。`;
+      return `${name}是边张靠张面窄，留中间好搭子进张更宽${drawHint}。`;
     }
   }
   if (visibleCounts && visibleCounts[tile] >= 3) {
-    return `场上已现多张${name}、后续难再摸到，打掉它进张更顺（${shantenLabel(nextSh)}）。`;
+    return `场上已现 ${visibleCounts[tile]} 张${name}难再凑对，打出最不亏${drawHint}。`;
   }
-  return `打${name}后牌形最顺（${shantenLabel(nextSh)}）；${dir.tip}`;
+  const dir = summarizeHandDirection(hand, melds, presetId, null, wallRem);
+  return `打${name}后牌形最顺${drawHint}；${dir.tip}`;
 }
 
 /**
@@ -196,6 +272,7 @@ export function getMahjongAdvice(
   const presetId = preset?.id || state.presetId || 'hometown';
   const hand = state.hands?.[0] || [];
   const melds = state.melds?.[0] || [];
+  const wallRem = state.wall?.length ?? 50;
 
   // Sichuan xuezhan already won & spectating
   const sichuanWonOut = presetId === 'sichuan'
@@ -254,11 +331,11 @@ export function getMahjongAdvice(
         const isRob = rx.kind === 'rob_gang';
         return {
           tone: 'good',
-          badge: isRob ? '抢杠机会' : '直接胡牌',
+          badge: isRob ? '抢杠机会' : '可胡牌',
           actionLabel: isRob ? `抢杠胡 ${tName}` : `胡 ${tName}`,
           reason: isRob
             ? `对手补杠的${tName}正好是你听的牌，直接抢杠胡拿下！`
-            : `这张${tName}已经满足胡牌条件，别犹豫直接点「胡」！`,
+            : `这张${tName}已满足胡牌条件，别犹豫直接点「胡」！`,
           recommendTile: null,
           recommendAct: 'rx-hu',
           recommendSuit: null,
@@ -271,7 +348,7 @@ export function getMahjongAdvice(
           actionLabel: `杠 ${tName}`,
           reason: presetId === 'sichuan'
             ? `直杠${tName}当场收刮风下雨杠分，还能补摸 1 张不拖进度。`
-            : `明杠${tName}既加分又能补摸 1 张，当前手牌结构不亏。`,
+            : `明杠${tName}加分并补摸 1 张，当前进牌节奏不亏。`,
           recommendTile: null,
           recommendAct: 'rx-ming-gang',
           recommendSuit: null,
@@ -284,8 +361,8 @@ export function getMahjongAdvice(
           badge: '建议碰牌',
           actionLabel: `碰 ${tName}`,
           reason: isDragon
-            ? `碰出箭牌${tName}直接锁定番数/真役，同时加快听牌进度！`
-            : `碰掉${tName}能明显缩短离听牌的步数，果断拿下。`,
+            ? `碰出箭牌${tName}稳拿番/役，还能直接缩短离听牌的步数。`
+            : `碰掉${tName}能让手牌离听牌更近一步，果断拿下。`,
           recommendTile: null,
           recommendAct: 'rx-pong',
           recommendSuit: null,
@@ -297,24 +374,23 @@ export function getMahjongAdvice(
           tone: 'good',
           badge: '建议吃牌',
           actionLabel: `吃 ${tName}（用${comboText}）`,
-          reason: `吃进${tName}配${comboText}成顺子，能直接推进听牌节奏。`,
+          reason: `吃进${tName}配${comboText}成顺子，离听牌更近一步。`,
           recommendTile: null,
           recommendAct: 'rx-chi',
           recommendSuit: null,
         };
       }
-      // Recommend pass
       const dqSuit = state.dingqueSuits?.[0];
       const hasDq = presetId === 'sichuan' && Number.isInteger(dqSuit)
         && hand.some((t) => isNumberTile(t) && tileSuit(t) === dqSuit);
       const menQing = isMenQingMelds(melds);
-      let passReason = `这手吃/碰${tName}帮不到加快听牌，还容易拆搭子，先点「过」更稳。`;
+      let passReason = `吃/碰${tName}无法加快听牌，还容易拆散搭子，先点「过」更稳。`;
       if (hasDq) {
-        passReason = `手里还有缺门${SUIT_NAMES[dqSuit]}没打完，清完前不能碰杠胡，先点「过」。`;
+        passReason = `手里还有缺门${SUIT_NAMES[dqSuit]}未打完，清完前不能碰杠胡，先点「过」。`;
       } else if (menQing && (presetId === 'hometown' || presetId === 'riichi')) {
         passReason = presetId === 'riichi'
-          ? `现在门清能冲立直，吃/碰${tName}会破门清且不能立刻听牌，先点「过」更划算。`
-          : `现在是门清（胡牌 ×2），吃/碰${tName}会丢掉门清翻倍且没立刻听牌，先「过」更值。`;
+          ? `现在门清能立直，吃/碰${tName}会破门清且不立刻听牌，先「过」更划算。`
+          : `现在门清（×2），吃/碰${tName}会丢翻倍且未立刻听牌，先「过」更值。`;
       }
       return {
         tone: 'neutral',
@@ -332,14 +408,13 @@ export function getMahjongAdvice(
   if (state.phase === 'playing' && state.currentTurn === 0) {
     const cmd = legalTurnActions.length > 0 ? chooseTurnAction(view, legalTurnActions) : null;
 
-    // Riichi locked auto-mochi / tsumo / an_gang
     if (presetId === 'riichi' && state.riichiSeats?.[0]) {
       if (cmd?.type === 'SELF_HU') {
         return {
           tone: 'good',
-          badge: '立直自摸',
+          badge: '可胡牌',
           actionLabel: '自摸胡',
-          reason: '立直自摸胡牌！点「自摸胡」直接收割并翻里宝牌。',
+          reason: '立直自摸成功！点「自摸胡」直接收割并翻里宝牌。',
           recommendTile: null,
           recommendAct: 'self-hu',
           recommendSuit: null,
@@ -350,7 +425,7 @@ export function getMahjongAdvice(
           tone: 'good',
           badge: '可暗杠',
           actionLabel: `暗杠 ${tileName(cmd.tile)}`,
-          reason: `立直后可合法暗杠${tileName(cmd.tile)}，不改听口还能多翻宝牌、补摸岭上牌！`,
+          reason: `立直后可合法暗杠${tileName(cmd.tile)}，不改听口还能多翻宝牌、补摸岭上牌。`,
           recommendTile: null,
           recommendAct: 'turn-gang',
           recommendSuit: null,
@@ -370,9 +445,9 @@ export function getMahjongAdvice(
     if (cmd?.type === 'SELF_HU') {
       return {
         tone: 'good',
-        badge: '自摸成型',
+        badge: '可胡牌',
         actionLabel: '自摸胡',
-        reason: '恭喜自摸成型且已达起胡要求，直接点「自摸胡」拿下这一局！',
+        reason: '自摸成型且已达起胡条件，直接点「自摸胡」拿下这一局！',
         recommendTile: null,
         recommendAct: 'self-hu',
         recommendSuit: null,
@@ -382,12 +457,12 @@ export function getMahjongAdvice(
     if (cmd?.type === 'RIICHI_DECLARE') {
       const waits = discardHintsMap.get(cmd.tile) || [];
       const rem = waits.reduce((s, w) => s + (w.remaining || 0), 0);
-      const waitStr = waits.length ? `（听 ${formatWaitsBrief(waits)}，余${rem}张）` : '';
+      const waitStr = waits.length ? `听 ${formatWaitsBrief(waits)}（余${rem}张）` : '直接听牌';
       return {
         tone: 'good',
         badge: '可立直',
         actionLabel: `立直 · 打 ${tileName(cmd.tile)}`,
-        reason: `点「立直」再打${tileName(cmd.tile)}即可门清听牌${waitStr}，稳锁 1 番真役还能翻里宝牌！`,
+        reason: `点「立直」打${tileName(cmd.tile)}即可${waitStr}，稳锁 1 番真役还能翻里宝牌。`,
         recommendTile: cmd.tile,
         recommendAct: 'declare-riichi',
         recommendSuit: null,
@@ -399,11 +474,11 @@ export function getMahjongAdvice(
       const tName = tileName(cmd.tile);
       return {
         tone: 'good',
-        badge: isAn ? '建议暗杠' : '建议补杠',
+        badge: isAn ? '可暗杠' : '可补杠',
         actionLabel: `${isAn ? '暗杠' : '补杠'} ${tName}`,
         reason: isAn
-          ? `暗杠${tName}既能加分/多摸 1 张，还不会破坏门清，放心开杠！`
-          : `补杠${tName}能多摸 1 张并加分${presetId === 'sichuan' ? '（当场收刮风下雨分）' : ''}，不拖慢听牌。`,
+          ? `暗杠${tName}既加分多摸 1 张，又不破门清，放心开杠。`
+          : `补杠${tName}多摸 1 张并加分${presetId === 'sichuan' ? '（当场收杠分）' : ''}，不拖慢进度。`,
         recommendTile: null,
         recommendAct: 'turn-gang',
         recommendSuit: null,
@@ -422,7 +497,7 @@ export function getMahjongAdvice(
           tone: 'warn',
           badge: `先打缺${SUIT_NAMES[dqSuit]}`,
           actionLabel: `打 ${tName}`,
-          reason: `手里还有 ${dqTiles.length} 张缺门（${SUIT_NAMES[dqSuit]}），必须先全部打完才能碰、杠和胡牌。`,
+          reason: `手里还有 ${dqTiles.length} 张缺门（${SUIT_NAMES[dqSuit]}），清完前不能碰杠胡。`,
           recommendTile: tile,
           recommendAct: null,
           recommendSuit: null,
@@ -435,11 +510,11 @@ export function getMahjongAdvice(
         const riichiNoYaku = presetId === 'riichi' && riichiStatus?.noYaku;
         return {
           tone: riichiNoYaku ? 'warn' : 'good',
-          badge: riichiNoYaku ? '听牌·注意无役' : '打即听牌',
+          badge: riichiNoYaku ? '听牌·无役' : '打即听牌',
           actionLabel: `打 ${tName}`,
           reason: riichiNoYaku
-            ? `打${tName}虽然听牌（${formatWaitsBrief(waits)}），但暂时无役！留意能否立直或换做断幺/役牌。`
-            : `打掉${tName}立刻听牌！可胡 ${formatWaitsBrief(waits)}（场上共余 ${rem} 张）。`,
+            ? `打${tName}虽听 ${formatWaitsBrief(waits)} 但暂时无役，留意立直或转断幺/役牌。`
+            : `打${tName}立刻听牌！可胡 ${formatWaitsBrief(waits)}（场上共余 ${rem} 张）。`,
           recommendTile: tile,
           recommendAct: null,
           recommendSuit: null,
@@ -447,26 +522,26 @@ export function getMahjongAdvice(
       }
 
       if (diffanHint && presetId === 'guobiao') {
+        const menQing = isMenQingMelds(melds);
         return {
           tone: 'warn',
           badge: `差番 ${diffanHint.maxFan}/8`,
           actionLabel: `打 ${tName}`,
-          reason: `牌型已听但还不够国标 8 番门槛（最高 ${diffanHint.maxFan} 番），建议打${tName}继续保门清或往混一色/碰碰胡/清龙凑番。`,
+          reason: `牌型已听但最高仅 ${diffanHint.maxFan} 番（缺8番），打${tName}尝试改凑高番${menQing ? '或保门清' : ''}。`,
           recommendTile: tile,
           recommendAct: null,
           recommendSuit: null,
         };
       }
 
-      // Compute shanten after discarding recommended tile
       const nextCounts = countsFromTiles(hand);
       if (nextCounts[tile] > 0) nextCounts[tile] -= 1;
-      const nextSh = calcShanten(presetId, nextCounts, melds.length);
+      const nextSh = Math.max(0, calcShanten(presetId, nextCounts, melds.length));
       return {
         tone: nextSh <= 1 ? 'safe' : 'neutral',
-        badge: shantenLabel(nextSh),
+        badge: shantenLabel(nextSh, false),
         actionLabel: `打 ${tName}`,
-        reason: explainDiscardReason(tile, hand, melds, nextSh, presetId, visibleCounts),
+        reason: explainDiscardReason(tile, hand, melds, nextSh, presetId, visibleCounts, wallRem),
         recommendTile: tile,
         recommendAct: null,
         recommendSuit: null,
@@ -474,19 +549,19 @@ export function getMahjongAdvice(
     }
   }
 
-  // 4. Waiting on other seats (keep strip steady without vertical jump)
+  // 4. Waiting on other seats
   if (readyWaits.length > 0) {
     const rem = readyWaits.reduce((s, t) => s + Math.max(0, 4 - (visibleCounts?.[t] || 0)), 0);
     const waitNames = formatWaitsBrief(readyWaits);
-    let extra = '，静候自摸或别家点炮！';
+    let extra = '，静候自摸或他家点炮。';
     let tone = 'good';
     let badge = '已听牌';
     if (presetId === 'riichi' && riichiStatus?.furiten) {
-      extra = '（处于振听状态，不能点炮胡，只能等自摸）';
+      extra = '（振听仅能自摸，不能点炮胡）';
       tone = 'warn';
       badge = '听牌·振听';
     } else if (presetId === 'riichi' && riichiStatus?.noYaku) {
-      extra = '（当前无役，记得下轮改做立直/断幺/役牌）';
+      extra = '（当前无役，下轮留意立直/断幺/役牌）';
       tone = 'warn';
       badge = '听牌·无役';
     }
@@ -505,8 +580,8 @@ export function getMahjongAdvice(
     return {
       tone: 'warn',
       badge: `差番 ${diffanHint.maxFan}/8`,
-      actionLabel: '等待摸牌凑番',
-      reason: `牌型已听但最高仅 ${diffanHint.maxFan} 番（不足 8 番），下轮摸牌尝试转混一色/碰碰胡/清龙或留门清。`,
+      actionLabel: '等待换张凑番',
+      reason: `牌型已听但最高仅 ${diffanHint.maxFan} 番（不足 8 番），下轮摸牌尝试凑高番。`,
       recommendTile: null,
       recommendAct: null,
       recommendSuit: null,
@@ -514,14 +589,15 @@ export function getMahjongAdvice(
   }
 
   const counts = countsFromTiles(hand);
-  const sh = calcShanten(presetId, counts, melds.length);
-  const dir = summarizeHandDirection(hand, melds, presetId, state.dingqueSuits?.[0]);
+  // 13-tile hand waiting on others can NEVER be "可胡牌" (canActuallyWin = false)
+  const sh = Math.max(0, calcShanten(presetId, counts, melds.length));
+  const dir = summarizeHandDirection(hand, melds, presetId, state.dingqueSuits?.[0], wallRem);
   const actor = SEAT_NAMES[state.currentTurn] || '对手';
   return {
     tone: 'neutral',
-    badge: shantenLabel(sh),
+    badge: shantenLabel(sh, false),
     actionLabel: dir.short,
-    reason: `等待${actor}出牌 · ${dir.tip}`,
+    reason: `${actor}思考中 · ${dir.tip}`,
     recommendTile: null,
     recommendAct: null,
     recommendSuit: null,

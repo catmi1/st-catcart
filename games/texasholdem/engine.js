@@ -1326,7 +1326,109 @@ const STREET_TUTORIAL_TIPS = Object.freeze({
 });
 
 /**
- * Plain-language beginner advisor for seat 0.
+ * Bill Chen's authoritative Texas Hold'em starting hand strength formula (0..20).
+ */
+function chenPreflopScore(holeCards) {
+  if (!Array.isArray(holeCards) || holeCards.length < 2) return 0;
+  const r1 = cardRank(holeCards[0]);
+  const r2 = cardRank(holeCards[1]);
+  const hi = Math.max(r1, r2);
+  const lo = Math.min(r1, r2);
+  const suited = cardSuit(holeCards[0]) === cardSuit(holeCards[1]);
+  const pair = hi === lo;
+
+  const baseMap = { 14: 10, 13: 8, 12: 7, 11: 6 };
+  let score = baseMap[hi] ?? (hi / 2);
+  if (pair) {
+    score = Math.max(5, score * 2);
+    if (hi === 5) score += 1;
+  } else {
+    if (suited) score += 2;
+    const gap = hi - lo - 1;
+    if (gap === 1) score -= 1;
+    else if (gap === 2) score -= 2;
+    else if (gap === 3) score -= 4;
+    else if (gap >= 4) score -= 5;
+    if (gap <= 1 && hi < 12) score += 1;
+  }
+  return Math.ceil(score);
+}
+
+/**
+ * Deterministic fast Monte Carlo equity estimator (~1ms for 96 rollouts).
+ * Strictly redacted: uses only seat 0's hole cards + public community cards.
+ */
+function estimatePostflopEquityPct(holeCards, communityCards, activeOpponents) {
+  const oppCount = Math.max(1, Math.min(3, activeOpponents));
+  const used = new Set([...holeCards, ...communityCards]);
+  const pool = [];
+  for (let c = 0; c < 52; c += 1) {
+    if (!used.has(c)) pool.push(c);
+  }
+  const needBoard = Math.max(0, 5 - communityCards.length);
+  const needTotal = needBoard + oppCount * 2;
+  if (pool.length < needTotal) return 50;
+
+  let seed = 2166136261;
+  for (const c of holeCards) seed = Math.imul(seed ^ (c + 11), 16777619) >>> 0;
+  for (const c of communityCards) seed = Math.imul(seed ^ (c + 37), 16777619) >>> 0;
+  seed = Math.imul(seed ^ oppCount, 16777619) >>> 0;
+  const rng = createRng(seed || 1);
+
+  const TRIALS = 96;
+  let winScore = 0;
+  const work = pool.slice();
+  const len = work.length;
+
+  for (let t = 0; t < TRIALS; t += 1) {
+    for (let i = 0; i < needTotal; i += 1) {
+      const j = i + Math.floor(rng() * (len - i));
+      const tmp = work[i];
+      work[i] = work[j];
+      work[j] = tmp;
+    }
+    const board = communityCards.slice();
+    for (let b = 0; b < needBoard; b += 1) board.push(work[b]);
+    const myBest = evaluateBestHand([...holeCards, ...board]);
+    let beaten = false;
+    let ties = 0;
+    for (let o = 0; o < oppCount; o += 1) {
+      const idx = needBoard + o * 2;
+      const oppBest = evaluateBestHand([work[idx], work[idx + 1], ...board]);
+      const cmp = compareHands(myBest, oppBest);
+      if (cmp < 0) {
+        beaten = true;
+        break;
+      }
+      if (cmp === 0) ties += 1;
+    }
+    if (!beaten) {
+      winScore += ties === 0 ? 1 : 1 / (ties + 1);
+    }
+  }
+  return Math.round((winScore / TRIALS) * 100);
+}
+
+/**
+ * Classifies one-pair strength relative to the community board (overpair/top/mid/low/board).
+ */
+function classifyOnePairContext(holeCards, communityCards, best) {
+  if (best.category !== 1) return null;
+  const boardRanks = communityCards.map(cardRank).sort((a, b) => b - a);
+  const pairRank = best.tiebreakers[0];
+  const r0 = cardRank(holeCards[0]);
+  const r1 = cardRank(holeCards[1]);
+  const pocketPair = r0 === r1 && r0 === pairRank;
+  const boardPairHits = boardRanks.filter((r) => r === pairRank).length;
+  if (boardPairHits >= 2 && r0 !== pairRank && r1 !== pairRank) return 'board_pair';
+  if (pocketPair && pairRank > boardRanks[0]) return 'overpair';
+  if (pairRank >= boardRanks[0]) return 'top_pair';
+  if (boardRanks.length >= 2 && pairRank >= boardRanks[1]) return 'mid_pair';
+  return 'low_pair';
+}
+
+/**
+ * Plain-language beginner advisor for seat 0 (Chen preflop + equity vs pot-odds postflop).
  */
 export function getBeginnerAdvice(state) {
   const seat0 = state?.players?.[0];
@@ -1369,50 +1471,64 @@ export function getBeginnerAdvice(state) {
   const canCheck = toCall === 0;
   const legal = state.currentTurn === 0 ? getLegalActions(state, 0) : [];
   const hasRaise = legal.some((a) => a.action === 'raise');
+  const activeOpponents = Math.max(
+    1,
+    (state.players || []).filter((p) => p.seat !== 0 && !p.folded && !p.eliminated).length,
+  );
+  const isHeadsUp = activeOpponents === 1;
+  const potOddsPct = toCall > 0 ? Math.round((toCall / Math.max(1, state.pot + toCall)) * 100) : 0;
 
   if (state.phase === 'preflop') {
     const info = classifyPreflopHand(seat0.holeCards);
-    let recommendedAction = canCheck ? 'check' : 'fold';
+    const chen = chenPreflopScore(seat0.holeCards);
+    // Short-handed (4-max / heads-up) plays meaningfully wider than 9-max
+    const effectiveChen = chen + (isHeadsUp ? 2 : activeOpponents <= 2 ? 1 : 0);
+    const callBBs = toCall / Math.max(1, state.bigBlind);
+
+    let recommendedAction = canCheck ? 'check' : 'call';
     let reason = '';
-    if (info.tier === 'premium') {
-      recommendedAction = hasRaise && state.currentBet <= state.bigBlind * 4 ? 'raise' : canCheck ? 'check' : 'call';
-      reason = '起手就是顶级大牌，主动加注把底池做大。';
-    } else if (info.tier === 'playable') {
+    if (info.tier === 'premium' || effectiveChen >= 11) {
+      recommendedAction = hasRaise && state.currentBet <= state.bigBlind * 5 ? 'raise' : canCheck ? 'check' : 'call';
+      reason = '顶级起手牌，主动加注抢底池建立优势。';
+    } else if (info.tier === 'playable' || effectiveChen >= 8) {
       if (canCheck) {
         recommendedAction = hasRaise ? 'raise' : 'check';
-        reason = '起手牌不错，可以试探加注抢先手。';
-      } else if (toCall <= state.bigBlind * 4) {
+        reason = '中上起手牌，可以加注施压或拿先手看翻牌。';
+      } else if (callBBs <= 5 || potOddsPct <= 36) {
         recommendedAction = state.currentBet <= state.bigBlind && hasRaise ? 'raise' : 'call';
-        reason = '起手质量在线，这个价格跟注看翻牌很划算。';
+        reason = `起手不错且补注不大（赔率 ${potOddsPct}%），放心跟注看翻牌。`;
       } else {
         recommendedAction = 'fold';
-        reason = '对手加注太重，这手牌硬拼不划算。';
+        reason = `对手重注压迫（需补 ${toCall}），这手牌硬拼风险偏高。`;
       }
-    } else if (info.tier === 'speculative') {
+    } else if (info.tier === 'speculative' || effectiveChen >= 6) {
       if (canCheck) {
         recommendedAction = 'check';
-        reason = '不用花钱就能免费看翻牌，先过牌看运气。';
-      } else if (toCall <= state.bigBlind * 2) {
+        reason = '免费过牌看翻牌，中两对/顺子/同花收益高。';
+      } else if (callBBs <= 3 || potOddsPct <= 30) {
         recommendedAction = 'call';
-        reason = '小代价赌翻牌凑成同花/顺子/暗三条。';
+        reason = `有连张/同花/对子潜力且赔率划算（${potOddsPct}%），跟注搏翻牌。`;
       } else {
         recommendedAction = 'fold';
-        reason = '投机牌遇到较大加注，直接弃牌保住筹码。';
+        reason = `对手加注较重（赔率 ${potOddsPct}%），投机牌先弃不吃亏。`;
       }
     } else {
       if (canCheck) {
         recommendedAction = 'check';
-        reason = '牌偏弱但免费看牌，过牌碰碰运气。';
+        reason = '起手偏弱但不用掏筹码，免费过牌看翻牌碰运气。';
+      } else if (callBBs <= 1 && potOddsPct <= 24) {
+        recommendedAction = 'call';
+        reason = `仅需补少量盲注（赔率 ${potOddsPct}%），小代价跟注看翻牌。`;
       } else {
         recommendedAction = 'fold';
-        reason = '起手牌偏弱，果断弃牌省下筹码等好牌。';
+        reason = `起手牌偏弱且需补 ${toCall}（赔率 ${potOddsPct}%），果断弃牌等好牌。`;
       }
     }
 
     return {
       street: 'preflop',
       handLabel: info.label,
-      drawText: '',
+      drawText: toCall > 0 ? `赔率${potOddsPct}%` : '免费看牌',
       strength: info.tier,
       recommendedAction,
       reason,
@@ -1430,70 +1546,74 @@ export function getBeginnerAdvice(state) {
     gutshot: best.category < 4 && rawDraws.gutshot,
   };
 
+  const equityPct = estimatePostflopEquityPct(seat0.holeCards, state.communityCards, activeOpponents);
+  const pairCtx = classifyOnePairContext(seat0.holeCards, state.communityCards, best);
+
   const drawParts = [];
   if (draws.flushDraw) drawParts.push('听同花');
   if (draws.oesd) drawParts.push('听两头顺');
   else if (draws.gutshot) drawParts.push('卡顺听牌');
-  const drawText = drawParts.join(' · ');
-
-  const boardOnly = state.communityCards.length >= 5 ? evaluateBestHand(state.communityCards) : null;
-  const boardHasSamePair =
-    best.category === 1 &&
-    boardOnly &&
-    boardOnly.category === 1 &&
-    boardOnly.tiebreakers[0] === best.tiebreakers[0];
-  const effectiveCategory = boardHasSamePair ? 0 : best.category;
+  const drawText = [drawParts.join('·'), `胜率${equityPct}%`].filter(Boolean).join(' · ');
 
   let strength = 'weak';
-  if (effectiveCategory >= 3) strength = 'strong';
-  else if (effectiveCategory === 2) strength = 'strong';
-  else if (effectiveCategory === 1) strength = best.tiebreakers[0] >= 10 ? 'medium' : 'marginal';
+  if (best.category >= 2) strength = 'strong';
+  else if (pairCtx === 'overpair' || pairCtx === 'top_pair') strength = 'strong';
+  else if (pairCtx === 'mid_pair' || draws.flushDraw || draws.oesd) strength = 'medium';
+  else if (pairCtx === 'low_pair' || draws.gutshot) strength = 'marginal';
+
+  const pairTag =
+    pairCtx === 'overpair'
+      ? '超对'
+      : pairCtx === 'top_pair'
+        ? '顶对'
+        : pairCtx === 'mid_pair'
+          ? '中对'
+          : pairCtx === 'low_pair'
+            ? '底对'
+            : '';
+  const handNameText = pairTag ? `${best.name}(${pairTag})` : best.name;
 
   let recommendedAction = canCheck ? 'check' : 'fold';
   let reason = '';
 
-  if (strength === 'strong') {
-    recommendedAction = hasRaise && toCall <= state.pot ? 'raise' : canCheck ? 'check' : 'call';
-    reason = `当前已成「${best.name}」，牌力很强，大胆下注/跟注拿价值。`;
-  } else if (strength === 'medium' || draws.flushDraw || draws.oesd) {
-    if (canCheck) {
-      recommendedAction = 'check';
-      reason = drawText
-        ? `目前「${best.name}」且${drawText}，过牌控池免费看下一张。`
-        : `已有一定摊牌价值，过牌控制底池大小更稳。`;
-    } else if (toCall <= Math.max(state.bigBlind * 2, Math.floor(state.pot * 0.6))) {
-      recommendedAction = 'call';
-      reason = drawText
-        ? `${drawText}补牌多，当前跟注赔率合适，继续看牌。`
-        : `成牌强度中等且跟注代价不大，可以跟注。`;
+  const valueRaiseThreshold = isHeadsUp ? 64 : 52;
+  const strongDraw = draws.flushDraw || draws.oesd;
+
+  if (best.category >= 2 || equityPct >= valueRaiseThreshold) {
+    if (hasRaise && (canCheck || toCall <= state.pot)) {
+      recommendedAction = 'raise';
+      reason = `已成「${handNameText}」（胜率约 ${equityPct}%），主动下注/加注拿价值！`;
     } else {
-      recommendedAction = 'fold';
-      reason = '对手下注太重，中等牌/听牌继续跟注风险偏高。';
+      recommendedAction = canCheck ? 'check' : 'call';
+      reason = `已成「${handNameText}」（胜率约 ${equityPct}%），牌力领先稳稳跟注到底。`;
     }
-  } else if (strength === 'marginal' || draws.gutshot) {
-    if (canCheck) {
+  } else if (canCheck) {
+    if (strongDraw && hasRaise && state.phase === 'flop' && equityPct >= 42) {
+      recommendedAction = 'raise';
+      reason = `${drawParts.join('、')}补牌极多（胜率 ${equityPct}%），可小额下注半诈唬或看牌。`;
+    } else if (strength === 'strong' || strength === 'medium') {
       recommendedAction = 'check';
-      reason = '小对子或听卡顺，不花钱就过牌看看。';
-    } else if (toCall <= state.bigBlind) {
-      recommendedAction = 'call';
-      reason = '只需要补一点点筹码，可以跟注碰运气。';
+      reason = `「${handNameText}」胜率约 ${equityPct}%，过牌控池稳妥看下一张。`;
     } else {
-      recommendedAction = 'fold';
-      reason = '牌力偏弱，面对较大下注果断弃牌不恋战。';
+      recommendedAction = 'check';
+      reason = `当前胜率约 ${equityPct}%，免费过牌看下一张不花冤枉钱。`;
     }
+  } else if (equityPct + (strongDraw ? 6 : 0) >= potOddsPct) {
+    recommendedAction = 'call';
+    reason = strongDraw
+      ? `${drawParts.join('、')}胜率约 ${equityPct}% 高于赔率 ${potOddsPct}%，跟注很划算！`
+      : `胜率约 ${equityPct}% 跑赢跟注赔率 ${potOddsPct}%，值得跟注继续看牌。`;
+  } else if (toCall <= state.bigBlind && equityPct >= 22) {
+    recommendedAction = 'call';
+    reason = `只需补极少筹码（${toCall}），跟注看牌性价比不错。`;
   } else {
-    if (canCheck) {
-      recommendedAction = 'check';
-      reason = '目前只有高牌，过牌看看有没有免费机会。';
-    } else {
-      recommendedAction = 'fold';
-      reason = '没中牌也没好听牌，别用筹码硬撑，果断弃牌。';
-    }
+    recommendedAction = 'fold';
+    reason = `胜率仅约 ${equityPct}%，明显低于跟注赔率 ${potOddsPct}%，果断弃牌止损。`;
   }
 
   return {
     street: state.phase,
-    handLabel: `当前成牌：${best.name}`,
+    handLabel: `成牌：${handNameText}`,
     drawText,
     strength,
     recommendedAction,

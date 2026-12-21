@@ -371,7 +371,7 @@ export function calculateSpecialShanten(counts, openMeldCount = 0) {
         else missingSlots += 1;
       }
       const remSh = calculateStandardShanten(rem, openMeldCount + 3);
-      const sh = remSh < 0 ? -1 : Math.max(0, missingSlots) + remSh;
+      const sh = missingSlots + remSh;
       if (sh < best) best = sh;
     }
   }

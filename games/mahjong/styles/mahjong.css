@@ -4628,66 +4628,67 @@ button.spa-mj-riichi-badge-btn:active {
   color: var(--spa-gold);
 }
 
-/* Real-time Mahjong Beginner Advisor Strip (matches Blackjack / Hold'em family) */
+/* Real-time Mahjong Beginner Advisor Strip (unified Hold'em style, fixed height zero layout shift) */
 .spa-mj-advisor {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 5px 8px;
-  border: 1.5px solid var(--spa-border-muted);
-  border-left: 3.5px solid var(--spa-gold);
+  gap: 3px;
+  padding: 6px 8px;
+  border: 1.5px solid var(--spa-warn-border);
   border-radius: var(--spa-radius, 8px);
   background: var(--spa-surface);
-  box-shadow: var(--spa-shadow-card);
-}
-
-.spa-mj-advisor.is-good,
-.spa-mj-advisor.is-safe {
-  border-left-color: var(--spa-good);
-}
-
-.spa-mj-advisor.is-warn {
-  border-left-color: var(--spa-warn);
+  box-shadow: none;
+  flex: 0 0 auto;
 }
 
 .spa-mj-advisor-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  flex-wrap: nowrap;
+  gap: 5px;
   min-width: 0;
+  height: 18px;
 }
 
-.spa-mj-advisor-tag {
-  font-size: 11px;
+.spa-mj-advisor-pill {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--spa-warn-bg);
+  border: 1px solid var(--spa-warn-border);
+  color: var(--spa-gold);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.spa-mj-advisor-action {
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 800;
   color: var(--spa-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.spa-mj-advisor-tag strong {
-  color: var(--spa-gold);
-  font-weight: 800;
-}
-
 .spa-mj-advisor-badge {
+  margin-left: auto;
   flex: 0 0 auto;
   font-size: 9.5px;
   font-weight: 800;
   padding: 1px 5px;
   border-radius: 4px;
-  border: 1px solid var(--spa-border-muted);
-  background: var(--spa-surface-2);
-  color: var(--spa-muted);
+  border: 1px solid var(--spa-tenpai-border, rgba(52, 199, 133, 0.4));
+  background: var(--spa-tenpai-bg, rgba(52, 199, 133, 0.14));
+  color: var(--spa-good);
   white-space: nowrap;
 }
 
-.spa-mj-advisor-badge.is-good,
-.spa-mj-advisor-badge.is-safe {
-  background: var(--spa-tenpai-bg, rgba(52, 199, 133, 0.14));
-  border-color: var(--spa-tenpai-border, rgba(52, 199, 133, 0.4));
-  color: var(--spa-good);
+.spa-mj-advisor-badge.is-neutral {
+  background: var(--spa-surface-2);
+  border-color: var(--spa-border-muted);
+  color: var(--spa-muted);
 }
 
 .spa-mj-advisor-badge.is-warn {
@@ -4697,9 +4698,14 @@ button.spa-mj-riichi-badge-btn:active {
 }
 
 .spa-mj-advisor-reason {
-  font-size: 10.5px;
-  line-height: 1.38;
+  font-size: 11px;
+  line-height: 15px;
+  height: 30px;
   color: var(--spa-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 /* Recommended discard tile & action button badges */
@@ -4740,10 +4746,13 @@ button.spa-mj-riichi-badge-btn:active {
 }
 
 .spa-mj-landscape .spa-mj-advisor {
-  padding: 3px 7px;
+  padding: 4px 7px;
+  gap: 2px;
 }
 
 .spa-mj-landscape .spa-mj-advisor-reason {
   font-size: 10px;
-  line-height: 1.25;
+  line-height: 14px;
+  height: 14px;
+  -webkit-line-clamp: 1;
 }

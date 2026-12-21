@@ -218,9 +218,10 @@ function renderAdvisorStrip(state) {
   if (!advice) return '';
 
   return `
-    <div class="spa-bj-advisor is-${escapeHtml(advice.tone)}" data-role="advisor-strip" aria-live="polite">
+    <div class="spa-bj-advisor" data-role="advisor-strip" aria-live="polite">
       <div class="spa-bj-advisor-head">
-        <span class="spa-bj-advisor-tag">参谋 · 推荐 <strong>${escapeHtml(advice.actionLabel)}</strong></span>
+        <span class="spa-bj-advisor-pill">参谋</span>
+        <strong class="spa-bj-advisor-tag">推荐 ${escapeHtml(advice.actionLabel)}</strong>
         <span class="spa-bj-advisor-badge is-${escapeHtml(advice.tone)}">${escapeHtml(advice.badge)}</span>
       </div>
       <div class="spa-bj-advisor-reason">${escapeHtml(advice.reason)}</div>

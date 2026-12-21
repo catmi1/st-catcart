@@ -4,7 +4,8 @@ import test from 'node:test';
 
 import { createLiteDom } from './dom-lite.mjs';
 import { createScheduler } from '../shell/scheduler.js';
-import { isValidAllTileId } from '../games/mahjong/tiles.js';
+import { isValidAllTileId, tilesFromCodes, countsFromTiles } from '../games/mahjong/tiles.js';
+import { calculateGuobiaoShanten } from '../games/mahjong/core/shanten.js';
 import { FAN_TABLE as GUOBIAO_FANS, preset as guobiaoPreset } from '../games/mahjong/presets/guobiao.js';
 import { PATTERN_TABLE as HOMETOWN_FANS, preset as hometownPreset } from '../games/mahjong/presets/hometown.js';
 import {
@@ -25,6 +26,11 @@ import {
 import { mahjongGame } from '../games/mahjong/index.js';
 import { blackjackGame } from '../games/blackjack/index.js';
 import { texasholdemGame } from '../games/texasholdem/index.js';
+import {
+  createInitialTexasholdemState,
+  getBeginnerAdvice as getHoldemAdvice,
+  makeCard,
+} from '../games/texasholdem/engine.js';
 
 function createFakeClock(start = 1000) {
   let now = start;
@@ -308,4 +314,98 @@ test('Fan example CSS uses one unified tile tray without per-group boxes or unev
   assert.match(rowBlock, /background:\s*var\(--spa-surface\)/);
   assert.match(rowBlock, /align-items:\s*flex-end/);
   assert.doesNotMatch(css, /\.spa-mj-fan-ex-tile\.has-mark\s*\{[^}]*margin-top/, 'marked winning tile must never drop lower than sibling tiles');
+});
+
+test('Guobiao shanten & advisor fix: 1 open chi + pair never falsely reports 可胡牌 or 保门清', () => {
+  // Exact hand from user screenshot: open chi 4W-5W-6W + 2W 3W 8W 2B 5B 5B 东 南 中 发
+  const hand10 = tilesFromCodes('2W 3W 8W 2B 5B 5B 东 南 中 发');
+  const sh = calculateGuobiaoShanten(countsFromTiles(hand10), 1);
+  assert.ok(sh >= 2, `10-tile scattered hand + 1 open chi must not be shanten ${sh}`);
+
+  const base = createInitialMahjongState({ seed: 3, dealer: 0, presetId: 'guobiao' });
+  const waitingState = {
+    ...base,
+    currentTurn: 2,
+    hands: [hand10, base.hands[1], base.hands[2], base.hands[3]],
+    melds: [[{ type: 'chi', tiles: tilesFromCodes('4W 5W 6W'), from: 3 }], [], [], []],
+    drawnTile: null,
+  };
+  const waitAdv = getMahjongAdvice(waitingState, guobiaoPreset, {});
+  assert.ok(waitAdv);
+  assert.notEqual(waitAdv.badge, '可胡牌', 'must never report 可胡牌 on non-winning hand');
+  assert.doesNotMatch(waitAdv.actionLabel, /保门清/, 'must never suggest 保门清 after open chi');
+  assert.doesNotMatch(waitAdv.reason, /保门清/, 'must never suggest 保门清 after open chi');
+
+  // 11-tile turn (drew 白): still not winning
+  const hand11 = tilesFromCodes('2W 3W 8W 2B 5B 5B 东 南 中 发 白');
+  const turnState = {
+    ...waitingState,
+    currentTurn: 0,
+    hands: [hand11, base.hands[1], base.hands[2], base.hands[3]],
+    drawnTile: tilesFromCodes('白')[0],
+  };
+  const legal = getTurnLegalActions(turnState);
+  const turnAdv = getMahjongAdvice(turnState, guobiaoPreset, { legalTurnActions: legal });
+  assert.ok(turnAdv);
+  assert.notEqual(turnAdv.badge, '可胡牌');
+  assert.doesNotMatch(turnAdv.reason, /可胡牌/);
+});
+
+test('Texas Holdem advisor uses Chen preflop + Monte Carlo equity vs pot odds instead of blind folding', () => {
+  // 1) Preflop: suited connectors 8♠ 7♠ facing a normal 2.5BB open should call, not blindly fold
+  const pre = createInitialTexasholdemState({ seed: 11, mode: 'standard' });
+  pre.phase = 'preflop';
+  pre.currentTurn = 0;
+  pre.bigBlind = 20;
+  pre.currentBet = 50;
+  pre.pot = 80;
+  pre.players[0].streetBet = 0;
+  pre.players[0].holeCards = [makeCard(0, 8), makeCard(0, 7)];
+  const preAdv = getHoldemAdvice(pre);
+  assert.equal(preAdv.recommendedAction, 'call', `suited connectors facing 2.5BB should call, got ${preAdv.recommendedAction}: ${preAdv.reason}`);
+
+  // 2) Postflop: top pair (A♣ 8♣ on 8♠ 6♦ 2♥) must be recognized as 顶对 with strong equity (raise/call, never fold!)
+  const flopTop = createInitialTexasholdemState({ seed: 11, mode: 'standard' });
+  flopTop.phase = 'flop';
+  flopTop.currentTurn = 0;
+  flopTop.pot = 100;
+  flopTop.currentBet = 40;
+  flopTop.players[0].streetBet = 0;
+  flopTop.players[0].holeCards = [makeCard(2, 14), makeCard(2, 8)];
+  flopTop.communityCards = [makeCard(0, 8), makeCard(3, 6), makeCard(1, 2)];
+  const topAdv = getHoldemAdvice(flopTop);
+  assert.match(topAdv.handLabel, /顶对/);
+  assert.match(topAdv.drawText, /胜率\d+%/);
+  assert.notEqual(topAdv.recommendedAction, 'fold', `top pair A8 on 8-6-2 must not fold: ${topAdv.reason}`);
+
+  // 3) Postflop trash (7♣ 2♦ on A♠ K♥ Q♦) facing heavy pot bet should fold with equity/odds explanation
+  const flopTrash = createInitialTexasholdemState({ seed: 11, mode: 'standard' });
+  flopTrash.phase = 'flop';
+  flopTrash.currentTurn = 0;
+  flopTrash.pot = 100;
+  flopTrash.currentBet = 120;
+  flopTrash.players[0].streetBet = 0;
+  flopTrash.players[0].holeCards = [makeCard(2, 7), makeCard(3, 2)];
+  flopTrash.communityCards = [makeCard(0, 14), makeCard(1, 13), makeCard(3, 12)];
+  const trashAdv = getHoldemAdvice(flopTrash);
+  assert.equal(trashAdv.recommendedAction, 'fold');
+  assert.match(trashAdv.reason, /胜率.*赔率/);
+});
+
+test('All three advisor cards (BJ / Holdem / Mahjong) share unified Holdem frame without side stripe & lock fixed height', () => {
+  const files = [
+    ['blackjack', '../games/blackjack/styles/blackjack.css', '.spa-bj-advisor', '.spa-bj-advisor-reason'],
+    ['texasholdem', '../games/texasholdem/styles/texasholdem.css', '.spa-th-advisor', '.spa-th-advisor-reason'],
+    ['mahjong', '../games/mahjong/styles/mahjong.css', '.spa-mj-advisor', '.spa-mj-advisor-reason'],
+  ];
+  for (const [name, rel, cardSel, reasonSel] of files) {
+    const css = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const cardBody = css.match(new RegExp(`${esc(cardSel)}\\s*\\{([^}]*)\\}`))?.[1] || '';
+    const reasonBody = css.match(new RegExp(`${esc(reasonSel)}\\s*\\{([^}]*)\\}`))?.[1] || '';
+    assert.match(cardBody, /border:\s*1\.5px solid var\(--spa-warn-border\)/, `${name} advisor must use unified border`);
+    assert.doesNotMatch(cardBody, /border-left:/, `${name} advisor must not have an abrupt colored left stripe`);
+    assert.match(reasonBody, /height:\s*30px/, `${name} advisor reason must lock fixed height to prevent layout jump`);
+    assert.match(reasonBody, /line-height:\s*15px/, `${name} advisor reason must lock exact 2-line height`);
+  }
 });

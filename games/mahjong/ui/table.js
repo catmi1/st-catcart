@@ -580,9 +580,10 @@ export function createTableRenderer(bridge) {
   function renderAdvisorStrip(advice) {
     if (!advice) return '';
     return `
-      <div class="spa-mj-advisor is-${escapeHtml(advice.tone || 'neutral')}" data-role="advisor-strip" aria-live="polite">
+      <div class="spa-mj-advisor" data-role="advisor-strip" aria-live="polite">
         <div class="spa-mj-advisor-head">
-          <span class="spa-mj-advisor-tag">参谋 · <strong>${escapeHtml(advice.actionLabel)}</strong></span>
+          <span class="spa-mj-advisor-pill">参谋</span>
+          <strong class="spa-mj-advisor-action">${escapeHtml(advice.actionLabel)}</strong>
           <span class="spa-mj-advisor-badge is-${escapeHtml(advice.tone || 'neutral')}">${escapeHtml(advice.badge)}</span>
         </div>
         <div class="spa-mj-advisor-reason">${escapeHtml(advice.reason)}</div>
