@@ -4127,7 +4127,7 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   petUi.expanded['pet_cert_guide:mimi'] = true;
   const petGuideHtml = renderMarkup(s, petUi, t0);
   assert.match(petGuideHtml, /自动施肥与除虫/);
-  assert.match(petGuideHtml, /自动端走 2 口灶台料理/);
+  assert.match(petGuideHtml, /自动将 2 口灶台出锅菜端上橱窗/);
   const academyHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'academy', selectedPetUid: 'mimi' }, t0);
   assert.match(academyHtml, /已掌握：1级 自动浇水/);
 
@@ -4697,4 +4697,120 @@ test('v0.13.3.2 生虫减缓生长不停长、小宠消耗减半、动物促长�
   const petExpanded = renderMarkup(sPers, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'pet_p1', expanded: { 'pet_pers:pet_p1': true } }, t0);
   assert.match(petExpanded, /data-act="toggle-expand" data-key="pet_pers:pet_p1"/);
   assert.match(petExpanded, /性格「稳重」：/);
+});
+
+test('v0.13.3.3 小宠驻守按证书等级与成长阶段温和提速（全5区）与烹饪系直白说明', () => {
+  const t0 = makeBaseTime();
+
+  // 1) 提速梯度验证：无证幼芽 4% -> 1/2/3/4 级逐步递增，盛花期 +3%，单宠最高 15%，多宠同区封顶 20%
+  const sprout0 = makePet('s0', { stage: 'sprout', careAgeMs: 0, certs: { farming: 0, husbandry: 0, cooking: 0, exploration: 0 } });
+  const sprout1 = makePet('s1', { stage: 'sprout', careAgeMs: 0, certs: { farming: 1, husbandry: 0, cooking: 0, exploration: 0 } });
+  const sprout4 = makePet('s4', { stage: 'sprout', careAgeMs: 0, certs: { farming: 4, husbandry: 0, cooking: 0, exploration: 0 } });
+  const bloom4 = makePet('b4', { stage: 'full_bloom', careAgeMs: 400 * HOUR_MS, certs: { farming: 4, husbandry: 4, cooking: 4, exploration: 0 } });
+  assert.equal(DATA.getPetStationSpeedPct(sprout0, 'farm'), 4);
+  assert.equal(DATA.getPetStationSpeedPct(sprout1, 'farm'), 6);
+  assert.equal(DATA.getPetStationSpeedPct(sprout4, 'farm'), 12);
+  assert.equal(DATA.getPetStationSpeedPct(bloom4, 'farm'), 15);
+  assert.ok(DATA.getPetStationSpeedPct(sprout0, 'farm') < DATA.getPetStationSpeedPct(sprout1, 'farm'));
+  assert.ok(DATA.getPetStationSpeedPct(sprout1, 'farm') < DATA.getPetStationSpeedPct(sprout4, 'farm'));
+  assert.ok(DATA.getPetStationSpeedPct(sprout4, 'farm') < DATA.getPetStationSpeedPct(bloom4, 'farm'));
+
+  const sCap = makeRichState(t0, 30);
+  sCap.pets = [
+    makePet('c1', { status: 'station', stationRole: { area: 'farm' }, stage: 'full_bloom', certs: { farming: 4 } }),
+    makePet('c2', { status: 'station', stationRole: { area: 'farm' }, stage: 'full_bloom', certs: { farming: 4 } }),
+    makePet('c3', { status: 'station', stationRole: { area: 'farm' }, stage: 'full_bloom', certs: { farming: 4 } }),
+    makePet('c4', { status: 'station', stationRole: { area: 'farm' }, stage: 'full_bloom', certs: { farming: 4 } }),
+  ];
+  assert.equal(DATA.getStationSpeedBonusPct(sCap, 'farm'), 20, 'multi-pet same-area speed bonus caps at 20%');
+
+  // 2) 全 5 区真实生效 + 15s 步进与离线等价
+  // 2a) 菜园：有驻守宠比无驻守宠长得快，且离线与 15s 步进一致
+  const sFarm0 = makeRichState(t0, 10);
+  sFarm0.petEggs = [];
+  addInv(sFarm0, 'seed_wheat', 1);
+  addInv(sFarm0, 'anti_bug_powder', 1);
+  let sfNoPet = dispatchCatnestCommand(sFarm0, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1, antiBug: true }, t0).state;
+  sfNoPet = dispatchCatnestCommand(sfNoPet, { type: 'water_plot', plotId: 0 }, t0).state;
+  let sfWithPet = JSON.parse(JSON.stringify(sfNoPet));
+  sfWithPet.pets = [makePet('pf', { stage: 'full_bloom', certs: { farming: 4 } })];
+  const stFarmRes = dispatchCatnestCommand(sfWithPet, { type: 'assign_pet_station', petUid: 'pf', area: 'farm' }, t0);
+  assert.equal(stFarmRes.ok, true);
+  assert.match(stFarmRes.message, /已驻守菜园（\+15% 速度）/);
+  sfWithPet = stFarmRes.state;
+  const fNo40 = advanceCatnestTime(sfNoPet, t0 + 40 * 60_000);
+  const fPet40 = advanceCatnestTime(sfWithPet, t0 + 40 * 60_000);
+  assert.ok(fPet40.plots[0].grownMs > fNo40.plots[0].grownMs, 'stationed farm pet accelerates crop growth');
+  let fStepped = JSON.parse(JSON.stringify(sfWithPet));
+  for (let dt = 15000; dt <= 40 * 60_000; dt += 15000) fStepped = advanceCatnestTime(fStepped, t0 + dt);
+  assert.ok(Math.abs(fStepped.plots[0].grownMs - fPet40.plots[0].grownMs) < 1, 'farm station speedup matches 15s stepping');
+
+  // 2b) 牧场：有驻守宠比无驻守宠更早产出（含幼年加速与成年周期提速），离线与步进一致
+  let sRanchNo = makeRichState(t0, 10);
+  sRanchNo.petEggs = [];
+  sRanchNo = dispatchCatnestCommand(sRanchNo, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
+  sRanchNo.animals[0].personality = 'gentle';
+  sRanchNo.animals[0].bornAt = t0 - 2 * DAY_MS;
+  sRanchNo.animals[0].stage = 'young';
+  sRanchNo.animals[0].nextProduceAt = t0 + 2 * HOUR_MS;
+  let sRanchPet = JSON.parse(JSON.stringify(sRanchNo));
+  sRanchPet.pets = [makePet('pr', { stage: 'full_bloom', certs: { husbandry: 2 } })]; // +11%
+  sRanchPet = dispatchCatnestCommand(sRanchPet, { type: 'assign_pet_station', petUid: 'pr', area: 'ranch' }, t0).state;
+  const rNo110m = advanceCatnestTime(sRanchNo, t0 + 110 * 60_000);
+  const rPet110m = advanceCatnestTime(sRanchPet, t0 + 110 * 60_000);
+  assert.equal(rNo110m.animals[0].pendingProducts.normal + rNo110m.animals[0].pendingProducts.fine, 0);
+  assert.equal(rPet110m.animals[0].pendingProducts.normal + rPet110m.animals[0].pendingProducts.fine, 1, 'stationed ranch pet speeds up animal production');
+  let rStepped = JSON.parse(JSON.stringify(sRanchPet));
+  for (let dt = 15000; dt <= 110 * 60_000; dt += 15000) rStepped = advanceCatnestTime(rStepped, t0 + dt);
+  assert.equal(rStepped.animals[0].pendingProducts.normal + rStepped.animals[0].pendingProducts.fine, 1);
+
+  // 2c) 鱼塘：有驻守宠比无驻守宠养殖更快
+  let sPondNo = makeRichState(t0, 10);
+  sPondNo.petEggs = [];
+  addInv(sPondNo, 'fry_crucian', 1);
+  addInv(sPondNo, 'herb_bait', 2);
+  sPondNo = dispatchCatnestCommand(sPondNo, { type: 'stock_pond', poolId: 'shallow', slotId: 0, fishId: 'crucian', baitId: 'herb_bait' }, t0).state;
+  let sPondPet = JSON.parse(JSON.stringify(sPondNo));
+  sPondPet.pets = [makePet('pp', { stage: 'full_bloom', certs: { husbandry: 4 } })]; // +15%
+  sPondPet = dispatchCatnestCommand(sPondPet, { type: 'assign_pet_station', petUid: 'pp', area: 'pond' }, t0).state;
+  const pNo105m = advanceCatnestTime(sPondNo, t0 + 105 * 60_000);
+  const pPet105m = advanceCatnestTime(sPondPet, t0 + 105 * 60_000);
+  assert.equal(pNo105m.ponds.shallow.slots[0].status, 'growing');
+  assert.ok(getTotalInventory(pPet105m, 'crucian') > 0, 'stationed pond pet speeds up aquaculture and auto-harvests once mature');
+
+  // 2d) 加工 & 灶台：驻守宠缩短加工和开锅耗时，等级越高越快
+  let sProc0 = makeRichState(t0, 10);
+  addInv(sProc0, 'wheat', 4);
+  sProc0 = dispatchCatnestCommand(sProc0, { type: 'start_processing', recipeId: 'flour', qty: 1 }, t0).state;
+  let sProcLv1 = makeRichState(t0, 10);
+  addInv(sProcLv1, 'wheat', 4);
+  sProcLv1.pets = [makePet('pc1', { stage: 'sprout', careAgeMs: 0, certs: { cooking: 1 } })];
+  sProcLv1 = dispatchCatnestCommand(sProcLv1, { type: 'assign_pet_station', petUid: 'pc1', area: 'processing' }, t0).state;
+  sProcLv1 = dispatchCatnestCommand(sProcLv1, { type: 'start_processing', recipeId: 'flour', qty: 1 }, t0).state;
+  let sProcLv4 = makeRichState(t0, 10);
+  addInv(sProcLv4, 'wheat', 4);
+  sProcLv4.pets = [makePet('pc4', { stage: 'full_bloom', certs: { cooking: 4 } })];
+  sProcLv4 = dispatchCatnestCommand(sProcLv4, { type: 'assign_pet_station', petUid: 'pc4', area: 'processing' }, t0).state;
+  sProcLv4 = dispatchCatnestCommand(sProcLv4, { type: 'start_processing', recipeId: 'flour', qty: 1 }, t0).state;
+  assert.ok(sProcLv4.processing.food.tasks[0].durationMs < sProcLv1.processing.food.tasks[0].durationMs);
+  assert.ok(sProcLv1.processing.food.tasks[0].durationMs < sProc0.processing.food.tasks[0].durationMs);
+
+  let sCook0 = makeRichState(t0, 10);
+  addInv(sCook0, 'cabbage', 2);
+  sCook0 = dispatchCatnestCommand(sCook0, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage' }, t0).state;
+  let sCookPet = makeRichState(t0, 10);
+  addInv(sCookPet, 'cabbage', 2);
+  sCookPet.pets = [makePet('pk4', { stage: 'full_bloom', certs: { cooking: 4 } })];
+  sCookPet = dispatchCatnestCommand(sCookPet, { type: 'assign_pet_station', petUid: 'pk4', area: 'kitchen' }, t0).state;
+  sCookPet = dispatchCatnestCommand(sCookPet, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage' }, t0).state;
+  assert.ok(sCookPet.restaurant.stoves[0].readyAt < sCook0.restaurant.stoves[0].readyAt, 'stationed kitchen pet speeds up cooking');
+
+  // 3) UI 展示驻守提速标签 & 烹饪初级文案不再含晦涩「厨房与备料值守」
+  const farmSpeedHtml = renderMarkup(sfWithPet, { ...createDefaultUiState(), tab: 'farm' }, t0);
+  assert.match(farmSpeedHtml, /驻守 \+15%/);
+  const petStationHtml = renderMarkup(sfWithPet, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'pf' }, t0);
+  assert.match(petStationHtml, /驻场 · 为菜园提速 \+15%/);
+  const cookAcademyHtml = renderMarkup(sCookPet, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'academy', selectedPetUid: 'pk4', expanded: { academy_certs: true } }, t0);
+  assert.doesNotMatch(cookAcademyHtml, /厨房与备料值守/);
+  assert.match(cookAcademyHtml, /加工提速，驻灶台防糊时间 \+25% 且做菜熟练度 \+1/);
 });

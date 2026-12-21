@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  QUALITIES, getBatchOutputForHours, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
+  QUALITIES, getBatchOutputForHours, getStationSpeedBonusPct, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
   EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, CUISINES, RECIPE_MASTERY_TIERS, getMasteryTier, getMasteryXpForHours, RECIPES, EXPANSION_COSTS,
   ITEMS, estimateCookQualityOutcome, getDishSalePrice, isRecipeUnlocked,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
@@ -330,12 +330,13 @@ export function renderProcessPage(state, uiState, nowMs) {
   }
 
   const hasToolCabinet = Boolean(state.furniture?.tool_cabinet?.built);
+  const procSpeedPct = getStationSpeedBonusPct(state, 'processing');
 
   return `
     <div class="cn-split">
       <div class="cn-col-left">
         <div class="cn-quick-strip">
-          <span class="cn-strip-label cn-num cn-head-with-help">加工工位 · 已完成 ${totalDone} <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="process" aria-label="加工坊玩法说明">?</button></span>
+          <span class="cn-strip-label cn-num cn-head-with-help">加工工位 · 已完成 ${totalDone}${procSpeedPct > 0 ? ` <span class="cn-tag cn-tag-ok">驻守 +${procSpeedPct}%</span>` : ''} <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="process" aria-label="加工坊玩法说明">?</button></span>
           ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${totalDone > 0 ? ' is-good' : ' is-muted'}" data-act="collect-processing"${totalDone === 0 ? ' disabled' : ''}>一键收取 (${totalDone})</button>` : ''}
         </div>
         ${(state.clothCare?.beddingUntilMs > nowMs || state.clothCare?.cushionUntilMs > nowMs) ? `
@@ -573,7 +574,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
       <div class="cn-col-right">
         <div class="cn-sheet">
           <div class="cn-sheet-head">
-            <span class="cn-head-with-help">点单开锅 <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="restaurant" aria-label="餐厅玩法说明">?</button></span>
+            <span class="cn-head-with-help">点单开锅${(() => { const kPct = getStationSpeedBonusPct(state, 'kitchen'); return kPct > 0 ? ` <span class="cn-tag cn-tag-ok">驻守 +${kPct}%</span>` : ''; })()} <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="restaurant" aria-label="餐厅玩法说明">?</button></span>
             <small>${cookTargetStove ? `目标: ${cookTargetStove.id + 1}号灶` : '暂无空灶'}</small>
           </div>
           <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="rest_star_guide">

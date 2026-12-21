@@ -349,7 +349,8 @@ export function completeProduction(state, nextT, effects, briefCtx) {
     if (!pool.unlocked) continue;
     for (const slot of pool.slots) {
       if (slot.status === 'growing') {
-        if (!slot.dirtySinceMs && slot.grownMs >= slot.batchHours * HOUR_MS) {
+        if (!slot.dirtySinceMs && slot.grownMs >= slot.batchHours * HOUR_MS - 1e-6) {
+          slot.grownMs = slot.batchHours * HOUR_MS;
           slot.status = 'mature';
           slot.spoilAt = nextT + slot.batchHours * HOUR_MS;
           if (!slot.eventTriggered) {

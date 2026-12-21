@@ -2,7 +2,8 @@ const query = new URL(import.meta.url).search;
 const {
   getLevelForXp, getPetSlotLimits, QUALITIES, getBatchOutputForHours, CROPS, FERTILIZERS,
   AQUATICS, BAITS, PROCESSED_GOODS, getMasteryXpForHours, RECIPES, EXPEDITION_MAPS, PET_COATS,
-  PET_PERSONALITIES, PET_TALENTS, TOWN_JOBS, computeRecipePricing, estimateCookQualityOutcome,
+  PET_PERSONALITIES, PET_TALENTS, TOWN_JOBS, STATION_AREA_NAMES, getPetStationSpeedPct,
+  getStationSpeedBonus, computeRecipePricing, estimateCookQualityOutcome,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, MAX_FISH_KINGS, nextSeeded, makeUid, addInventory, getAvailableInventory,
@@ -508,13 +509,10 @@ export function buildProcessedOutputs(state, g, qty, avgWeight) {
   return outputs;
 }
 
-/** 计算加工时长（含烹饪初级证备料加速） */
+/** 计算加工时长（含驻守加工坊小宠提速） */
 export function getProcessingDurationMs(state, baseHours, qty) {
-  const hasCooking1Proc = (state.pets || []).some(
-    (p) => p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && p.stationRole?.area === 'processing' && (p.certs?.cooking || 0) >= 1
-  );
-  const speedMul = hasCooking1Proc ? 0.92 : 1.0;
-  return Math.max(60000, Math.round(baseHours * qty * HOUR_MS * speedMul));
+  const speed = 1 + getStationSpeedBonus(state, 'processing');
+  return Math.max(60000, Math.round((baseHours * qty * HOUR_MS) / speed));
 }
 
 /** 检查是否存在依赖等待中的加工任务 */
@@ -683,7 +681,9 @@ export function assignPetStation({ state, command, t, fail, succeed }) {
   pet.status = 'station';
   pet.stationRole = { area: command.area };
   pet.lastAssignment = { type: 'station', area: command.area };
-  return succeed(`${pet.name} 已驻守 ${command.area}`);
+  const areaName = STATION_AREA_NAMES[command.area] || command.area;
+  const speedPct = getPetStationSpeedPct(pet, command.area);
+  return succeed(`${pet.name} 已驻守${areaName}（+${speedPct}% 速度）`);
 }
 
 export function startPetJob({ state, command, t, fail, succeed }) {

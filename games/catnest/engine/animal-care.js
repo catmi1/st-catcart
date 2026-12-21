@@ -16,16 +16,18 @@ export function getAnimalJuvenileRemainMs(animal, nowMs) {
   const sp = ANIMALS[animal.speciesId];
   if (!sp) return 0;
   const juvMs = sp.lifeDays[0] * DAY_MS;
-  return Math.max(0, juvMs - getAnimalEffectiveAgeMs(animal, nowMs));
+  const remain = juvMs - getAnimalEffectiveAgeMs(animal, nowMs);
+  return remain <= 1 ? 0 : remain;
 }
 
 /** 计算动物当前生命周期阶段 */
 export function getAnimalCurrentStage(animal, nowMs) {
   const sp = ANIMALS[animal.speciesId];
   if (!sp) return 'young';
-  const ageDays = getAnimalEffectiveAgeMs(animal, nowMs) / DAY_MS;
+  const effMs = getAnimalEffectiveAgeMs(animal, nowMs);
   const [juv, young, prime] = sp.lifeDays;
-  if (ageDays < juv) return 'juvenile';
+  if (juv * DAY_MS - effMs > 1) return 'juvenile';
+  const ageDays = effMs / DAY_MS;
   if (ageDays < young) return 'young';
   if (ageDays < prime) return 'prime';
   return 'elder';

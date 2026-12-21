@@ -1,8 +1,9 @@
 const query = new URL(import.meta.url).search;
 const {
-  getPetSlotLimits, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, SHARDS,
-  EXPEDITION_MAPS, PET_COATS, PET_STAGES, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, isPetCareFull, PET_PERSONALITIES, PET_TALENTS,
-  ACADEMY_BRANCHES, ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, getJobProficiencyTier, ITEMS,
+  getPetSlotLimits, getPetStationSpeedPct, STATION_AREA_NAMES, EXPEDITION_EQUIPMENT, FURNITURE,
+  FURNITURE_REFINED_COST, SHARDS, EXPEDITION_MAPS, PET_COATS, PET_STAGES, PET_CARE_ITEMS,
+  PET_BASIC_CARE_COSTS, isPetCareFull, PET_PERSONALITIES, PET_TALENTS, ACADEMY_BRANCHES,
+  ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, getJobProficiencyTier, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
   EXPEDITION_GOALS, EXPEDITION_STRATEGIES, isPetEligibleForExpedition, recommendExpeditionTeam,
@@ -300,7 +301,9 @@ function renderPetsSubList(state, uiState, nowMs) {
           </div>
         `;
       })() : ''}
-      <div class="cn-card-title">驻场</div>
+      <div class="cn-card-title">${activePet.status === 'station' && activePet.stationRole?.area
+        ? `驻场 · 为${escapeHtml(STATION_AREA_NAMES[activePet.stationRole.area] || activePet.stationRole.area)}提速 +${getPetStationSpeedPct(activePet, activePet.stationRole.area)}%`
+        : '驻场（按证书与阶段提速 +4%~15%）'}</div>
       ${!canAssignStation && activePet.status === 'idle' ? `<div class="cn-muted">${activePet.sick ? '治病后才能驻场' : activePet.stamina <= 5 ? '先喂食再驻场' : '驻场名额已满'}</div>` : ''}
       <div class="cn-chips">
         ${[
@@ -367,7 +370,7 @@ function renderPetsSubList(state, uiState, nowMs) {
           <div class="cn-sheet">
             <div class="cn-muted">
               1. <b>学院上学（不限阶段）</b>：考 1~4 级证，解锁自动浇水、收菜、清塘、端菜。<br>
-              2. <b>驻场</b>：先考对应证书，再派到岗位自动干活。<br>
+              2. <b>驻场</b>：派去各区即可提供 +4%~15% 提速（证书与成长越高越快），考对应证还解锁自动干活。<br>
               3. <b>打工/探险</b>：照料满 24h 进卷尾期解锁（幼芽可随大宠探险）。<br>
               4. <b>休眠</b>：闲置宠可冻结消耗，随时唤回。
             </div>

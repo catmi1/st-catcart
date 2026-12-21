@@ -2,14 +2,17 @@ const query = new URL(import.meta.url).search;
 const {
   QUALITIES, PLOT_BUG_GROWTH_RATE, getBatchOutputForHours, ANIMALS, ANIMAL_PERSONALITIES, INSECT_BOX_LEVELS,
   FEED_TROUGH_LEVELS, POND_POOLS, PROCESSED_GOODS, RECIPES, getPetStageForCareHours,
-  EXPANSION_COSTS, computeRecipePricing, getDishSalePrice,
+  getStationSpeedBonus, EXPANSION_COSTS, computeRecipePricing, getDishSalePrice,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, DAY_MS, BRIEF_MIN_GAP_MS, SALES_PROGRESS_DENOM, cloneState, getNextDayBoundaryMs,
   formatClockTime, getAvailableInventory, getManorFurnitureEffects, getMapPermBonuses,
   migrateLegacyCommissions,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
-const { getStationedRanchPets, getStationedKitchenPets, canFeedFromTrough, canStationHelperFeedAnimal } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
+const {
+  getAnimalJuvenileRemainMs, getStationedRanchPets, getStationedKitchenPets,
+  canFeedFromTrough, canStationHelperFeedAnimal,
+} = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
 const { simulatePlaceServings, getStationedFarmAssignments, getStationedKitchenAssignments } = await import(new URL(`./domain-ops.js${query}`, import.meta.url).href);
 const { completeProduction, applyAutomationAndExpiry } = await import(new URL(`./timeline-step.js${query}`, import.meta.url).href);
 
@@ -368,6 +371,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
   }
 
   // 作物地块生长与枯萎边界
+  const farmSpeed = 1 + getStationSpeedBonus(state, 'farm');
   for (const plot of state.plots) {
     if (plot.status === 'growing') {
       if (plot.waterLevel > 0 && plot.nextWaterDryAt > curT && plot.nextWaterDryAt < nextT) {
@@ -377,7 +381,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
         nextT = plot.bugAt;
       }
       if (plot.waterLevel > 0) {
-        const rate = plot.hasBug ? PLOT_BUG_GROWTH_RATE : 1;
+        const rate = (plot.hasBug ? PLOT_BUG_GROWTH_RATE : 1) * farmSpeed;
         const remMs = Math.max(1, plot.batchHours * HOUR_MS - plot.grownMs);
         const estReady = curT + Math.ceil(remMs / rate);
         if (estReady < nextT) nextT = estReady;
@@ -409,6 +413,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
   const hasCollector = ranchHelpers.some((p) => p.certs?.husbandry >= 3);
   const hasCleanKeeper = ranchHelpers.some((p) => (p.certs?.husbandry || 0) >= 2);
   const hasGentleCare = ranchPets.some((p) => (p.talents || []).includes('gentle_care'));
+  const ranchSpeed = 1 + getStationSpeedBonus(state, 'ranch');
 
   for (const a of state.animals) {
     if (a.removed) continue;
@@ -431,11 +436,17 @@ function findNextDiscreteEventMs(state, curT, maxT) {
       const starveAt = starveBase + 24 * HOUR_MS;
       if (starveAt > curT && starveAt < nextT) nextT = starveAt;
     }
-    if (!a.sick && a.fedUntilMs > curT && a.nextProduceAt > curT && a.nextProduceAt < nextT) {
-      nextT = a.nextProduceAt;
+    if (!a.sick && a.fedUntilMs > curT && a.nextProduceAt > curT) {
+      const prodT = curT + Math.ceil((a.nextProduceAt - curT) / ranchSpeed);
+      if (prodT > curT && prodT < nextT) nextT = prodT;
     }
-    // 寿命阶段切换边界
+    // 寿命阶段切换边界（幼年期受驻守提速影响）
     if (sp) {
+      const juvRem = getAnimalJuvenileRemainMs(a, curT);
+      if (juvRem > 0 && !a.sick && a.fedUntilMs > curT) {
+        const juvDoneT = curT + Math.ceil(juvRem / ranchSpeed);
+        if (juvDoneT > curT && juvDoneT < nextT) nextT = juvDoneT;
+      }
       const boostMs = Math.min(sp.lifeDays[0] * DAY_MS, Math.max(0, Number(a.growthBoostMs) || 0));
       for (const d of sp.lifeDays) {
         const lifeT = a.bornAt + d * DAY_MS - boostMs;
@@ -464,6 +475,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
   }
 
   // 鱼塘
+  const pondSpeed = 1 + getStationSpeedBonus(state, 'pond');
   for (const pool of Object.values(state.ponds)) {
     if (!pool.unlocked) continue;
     for (const slot of pool.slots) {
@@ -473,7 +485,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
         }
         if (!slot.dirtySinceMs) {
           const remMs = Math.max(1, slot.batchHours * HOUR_MS - slot.grownMs);
-          const estReady = curT + remMs;
+          const estReady = curT + Math.ceil(remMs / pondSpeed);
           if (estReady < nextT) nextT = estReady;
         }
         if (slot.dirtySinceMs) {
@@ -523,6 +535,18 @@ function findNextDiscreteEventMs(state, curT, maxT) {
         if (pet.stamina > 0) {
           const t0 = curT + Math.max(1, Math.ceil((pet.stamina / drainPerHour) * HOUR_MS));
           if (t0 > curT && t0 < nextT) nextT = t0;
+        }
+      }
+      if (pet.status === 'station' && !pet.sick && pet.stamina > 5) {
+        const curAgeMs = pet.careAgeMs || 0;
+        const ageRate = 1 + (effects.talentSpeedBonus || 0);
+        for (const h of [24, 120, 360]) {
+          const thrMs = h * HOUR_MS;
+          if (curAgeMs < thrMs) {
+            const tStage = curT + Math.max(1, Math.ceil((thrMs - curAgeMs) / ageRate));
+            if (tStage > curT && tStage < nextT) nextT = tStage;
+            break;
+          }
         }
       }
     } else if (pet.status === 'recovering') {
@@ -596,10 +620,13 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
     // 1. 推进连续进程 [curT, nextT]
     if (dt > 0) {
       applyShowcaseSalesForInterval(state, curT, dt, briefCtx);
+      const farmSpeed = 1 + getStationSpeedBonus(state, 'farm');
+      const pondSpeed = 1 + getStationSpeedBonus(state, 'pond');
+      const ranchBonus = getStationSpeedBonus(state, 'ranch');
 
       for (const plot of state.plots) {
         if (plot.status === 'growing' && plot.waterLevel > 0) {
-          const rate = plot.hasBug ? PLOT_BUG_GROWTH_RATE : 1;
+          const rate = (plot.hasBug ? PLOT_BUG_GROWTH_RATE : 1) * farmSpeed;
           plot.grownMs += dt * rate;
           if (plot.nextWaterDryAt <= nextT && plot.nextWaterDryAt > 0) {
             plot.waterLevel = 0;
@@ -611,7 +638,7 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         if (!pool.unlocked) continue;
         for (const slot of pool.slots) {
           if (slot.status === 'growing' && !slot.dirtySinceMs) {
-            slot.grownMs += dt;
+            slot.grownMs += dt * pondSpeed;
           }
         }
       }
@@ -631,6 +658,13 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         if (a.sick || a.fedUntilMs <= curT || a.hungrySinceMs !== null) {
           a.nextProduceAt += dt;
           a.produceRemainingMs = Math.max(1, a.nextProduceAt - nextT);
+        } else if (ranchBonus > 0) {
+          const sp = ANIMALS[a.speciesId];
+          if (sp && getAnimalJuvenileRemainMs(a, curT) > 0) {
+            const juvMs = sp.lifeDays[0] * DAY_MS;
+            a.growthBoostMs = Math.min(juvMs, (Number(a.growthBoostMs) || 0) + dt * ranchBonus);
+          }
+          a.nextProduceAt -= dt * ranchBonus;
         }
       }
 

@@ -1,8 +1,9 @@
 const query = new URL(import.meta.url).search;
 const {
-  PLOT_BUG_GROWTH_RATE, getBatchOutputForHours, CROPS, FERTILIZERS, ANIMALS, ANIMAL_DIET_ITEMS,
-  ANIMAL_GROWTH_ITEMS, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, BAITS, POND_EVENTS,
-  FEED_AND_BAIT_RECIPES, EXPANSION_COSTS, ANIMAL_PERSONALITIES, ANIMAL_STAGES, ANIMAL_AGED_OUT, ITEMS,
+  PLOT_BUG_GROWTH_RATE, getStationSpeedBonusPct, getBatchOutputForHours, CROPS, FERTILIZERS,
+  ANIMALS, ANIMAL_DIET_ITEMS, ANIMAL_GROWTH_ITEMS, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
+  POND_POOLS, AQUATICS, BAITS, POND_EVENTS, FEED_AND_BAIT_RECIPES, EXPANSION_COSTS,
+  ANIMAL_PERSONALITIES, ANIMAL_STAGES, ANIMAL_AGED_OUT, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
   formatClockTime, getTotalInventory, getAvailableInventory, getAnimalJuvenileRemainMs,
@@ -22,7 +23,9 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasSta
     const totalMs = Math.max(1, (plot.batchHours || 1) * HOUR_MS);
     const pct = clampPct(((plot.grownMs || 0) / totalMs) * 100);
     const rawRemMs = Math.max(0, totalMs - (plot.grownMs || 0));
-    const remMs = plot.hasBug ? Math.ceil(rawRemMs / PLOT_BUG_GROWTH_RATE) : rawRemMs;
+    const farmSpeed = 1 + getStationSpeedBonusPct(state, 'farm') / 100;
+    const growthRate = (plot.hasBug ? PLOT_BUG_GROWTH_RATE : 1) * farmSpeed;
+    const remMs = Math.ceil(rawRemMs / growthRate);
     const isDry = plot.waterLevel <= 0;
     const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
     const availFerts = Object.values(FERTILIZERS).filter((f) => f.unlockLevel <= state.level);
@@ -205,7 +208,9 @@ export function renderFarmPage(state, uiState, nowMs) {
             const totalMs = Math.max(1, (p.batchHours || 1) * HOUR_MS);
             const pct = clampPct(((p.grownMs || 0) / totalMs) * 100);
             const rawRemMs = Math.max(0, totalMs - (p.grownMs || 0));
-            const remMs = p.hasBug ? Math.ceil(rawRemMs / PLOT_BUG_GROWTH_RATE) : rawRemMs;
+            const farmSpeed = 1 + getStationSpeedBonusPct(state, 'farm') / 100;
+            const growthRate = (p.hasBug ? PLOT_BUG_GROWTH_RATE : 1) * farmSpeed;
+            const remMs = Math.ceil(rawRemMs / growthRate);
             const isDry = p.waterLevel <= 0;
             name = `${crop?.name || p.cropId} (${p.batchHours}h)`;
             progHtml = `<div class="cn-plot-prog"><i style="width:${pct}%"></i></div>`;
@@ -342,11 +347,12 @@ export function renderFarmPage(state, uiState, nowMs) {
   ` : '';
 
   const hasToolCabinet = Boolean(state.furniture?.tool_cabinet?.built);
+  const farmSpeedPct = getStationSpeedBonusPct(state, 'farm');
   return `
     <div class="cn-split">
       <div class="cn-col-left">
         <div class="cn-quick-strip">
-          <span class="cn-strip-label cn-num cn-head-with-help">菜地 ${plots.length - emptyPlots.length}/${plots.length} 块 <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="farm" aria-label="菜园玩法说明">?</button></span>
+          <span class="cn-strip-label cn-num cn-head-with-help">菜地 ${plots.length - emptyPlots.length}/${plots.length} 块${farmSpeedPct > 0 ? ` <span class="cn-tag cn-tag-ok">驻守 +${farmSpeedPct}%</span>` : ''} <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="farm" aria-label="菜园玩法说明">?</button></span>
           <div class="cn-strip-btns">
             ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${matureCount > 0 ? ' is-good' : ' is-muted'}" data-act="harvest-all-plots"${matureCount === 0 ? ' disabled' : ''}>全收 ${matureCount}</button>` : ''}
             ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${(dryCount + bugCount) > 0 ? ' is-gold' : ' is-muted'}" data-act="care-all-plots"${(dryCount + bugCount) === 0 ? ' disabled' : ''}>全浇除虫</button>` : ''}
@@ -511,6 +517,9 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
   const hasToolCabinet = Boolean(state.furniture?.tool_cabinet?.built);
   const hasRoundMat = Boolean(state.furniture?.round_mat?.built);
   const hasPawBasin = Boolean(state.furniture?.paw_basin?.built);
+  const ranchSpeedPct = getStationSpeedBonusPct(state, 'ranch');
+  const ranchSpeed = 1 + ranchSpeedPct / 100;
+  const etaForRanch = (ts) => nowMs + Math.ceil(Math.max(0, (ts || nowMs) - nowMs) / ranchSpeed);
   const speciesHtml = [...groups.entries()].map(([spId, list]) => {
     const sp = ANIMALS[spId];
     const prodName = ITEMS[sp?.productId]?.name || '产物';
@@ -549,15 +558,16 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
             const manageKey = `manage:${a.uid}`;
             const manage = uiState.expanded[manageKey];
             const renameDraft = uiState.animalRenameMap?.[a.uid] ?? a.name;
-            const juvRemainMs = a.stage === 'juvenile' ? getAnimalJuvenileRemainMs(a, nowMs) : 0;
+            const juvRemainMs = a.stage === 'juvenile' ? Math.ceil(getAnimalJuvenileRemainMs(a, nowMs) / ranchSpeed) : 0;
             const juvRemainLabel = juvRemainMs > 0
               ? (juvRemainMs < HOUR_MS ? '不足 1h 成年' : `还需 ${Math.ceil(juvRemainMs / HOUR_MS)}h 成年`)
               : '';
+            const etaProdAt = etaForRanch(a.nextProduceAt);
             const produceLabel = a.sick ? '生病停产' : a.hungrySinceMs
               ? '断粮停产'
               : (a.stage === 'juvenile'
-                ? `${juvRemainLabel ? `${juvRemainLabel} · ` : ''}首产预计 ${formatClockTime(a.nextProduceAt, nowMs)}`
-                : `下次产出 ${formatClockTime(a.nextProduceAt, nowMs)}`);
+                ? `${juvRemainLabel ? `${juvRemainLabel} · ` : ''}首产预计 ${formatClockTime(etaProdAt, nowMs)}`
+                : `下次产出 ${formatClockTime(etaProdAt, nowMs)}`);
             return `
               <div data-node-key="animal:${escapeHtml(a.uid)}" class="cn-row${a.sick || a.hungrySinceMs ? ' is-danger' : ''}">
                 <div class="cn-row-head">
@@ -625,7 +635,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
         <div class="cn-plot-prog"><i style="width:${fedPct}%"></i></div>
         <div class="cn-entity-meta cn-num">
           <span>余粮 ${remainFeedHours}h · ${escapeHtml(formatClockTime(spMinFed, nowMs))}</span>
-          <span>清洁 ${avgClean}%${spMinNextProd < Infinity ? ` · ${spJuvenile === list.length ? '首产' : '下次'} ${escapeHtml(formatClockTime(spMinNextProd, nowMs))}` : ''}</span>
+          <span>清洁 ${avgClean}%${spMinNextProd < Infinity ? ` · ${spJuvenile === list.length ? '首产' : '下次'} ${escapeHtml(formatClockTime(etaForRanch(spMinNextProd), nowMs))}` : ''}</span>
         </div>
         <div class="cn-entity-foot">
           <div class="cn-strip-btns">
@@ -649,7 +659,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
 
   return `
     <div class="cn-quick-strip">
-      <span class="cn-strip-label cn-num cn-head-with-help">牧栏 ${animals.length}/${state.ranchCapacity} <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="ranch" aria-label="牧场玩法说明">?</button></span>
+      <span class="cn-strip-label cn-num cn-head-with-help">牧栏 ${animals.length}/${state.ranchCapacity}${ranchSpeedPct > 0 ? ` <span class="cn-tag cn-tag-ok">驻守 +${ranchSpeedPct}%</span>` : ''} <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="ranch" aria-label="牧场玩法说明">?</button></span>
       <div class="cn-strip-btns">
         ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${pendingTotal > 0 ? ' is-good' : ' is-muted'}" data-act="collect-all-animals"${pendingTotal === 0 ? ' disabled' : ''}>全收 ${pendingTotal}</button>` : ''}
         ${hasRoundMat ? '<button type="button" class="cn-mini-btn" data-act="feed-all-animals">全喂 · 各1份</button>' : ''}
@@ -692,6 +702,8 @@ function renderPondSubpage(state, uiState, nowMs) {
   const usedSlotCount = allSlots.length - emptySlots.length;
   const activeSlot = emptySlots.find((s) => s.id === uiState.pondSlotId) || emptySlots[0] || null;
   const canPondAutoRepeat = (state.pets || []).some((p) => p && (p.certs?.husbandry || 0) >= 4);
+  const pondSpeedPct = getStationSpeedBonusPct(state, 'pond');
+  const pondSpeed = 1 + pondSpeedPct / 100;
 
   const slotCapText = pState.maxSlots < def.maxSlots
     ? `在养 ${usedSlotCount}/${pState.maxSlots} 位 · 可扩至 ${def.maxSlots} 位`
@@ -708,7 +720,7 @@ function renderPondSubpage(state, uiState, nowMs) {
     : `
       <div data-node-key="pool:${escapeHtml(def.id)}" class="cn-sheet">
         <div class="cn-sheet-head">
-          <span>${escapeHtml(def.name)}</span>
+          <span>${escapeHtml(def.name)}${pondSpeedPct > 0 ? ` <span class="cn-tag cn-tag-ok">驻守 +${pondSpeedPct}%</span>` : ''}</span>
           <small class="cn-num">${escapeHtml(slotCapText)}</small>
         </div>
         <div class="cn-list">
@@ -739,7 +751,8 @@ function renderPondSubpage(state, uiState, nowMs) {
                     : `停长中 · 减产 ${formatClockTime(penaltyAt, nowMs)}`,
                 );
               } else {
-                const remMs = Math.max(0, totalMs - (Number(slot.grownMs) || 0));
+                const rawRemMs = Math.max(0, totalMs - (Number(slot.grownMs) || 0));
+                const remMs = Math.ceil(rawRemMs / pondSpeed);
                 badgeHtml = `<span class="cn-tag cn-tag-ok cn-num">水质 ${waterPct}%</span>`;
                 metaParts.push(`熟 ${formatClockTime(nowMs + remMs, nowMs)}`);
                 metaParts.push(`净水至 ${formatClockTime(slot.nextDirtyAt, nowMs)}`);

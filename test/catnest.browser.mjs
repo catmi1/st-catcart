@@ -321,6 +321,16 @@ try {
   await page.click('[data-act="set-pet-subtab"][data-sub="academy"]');
   await page.click('[data-key="academy_certs"]');
   await checkMobile('academy certs');
+  assert.ok((await page.locator('.spa-cn-host').innerText()).includes('驻灶台防糊时间 +25%'));
+  await page.click('[data-act="set-pet-subtab"][data-sub="list"]');
+  await page.click('[data-act="assign-station"][data-area="farm"]');
+  await checkMobile('pet stationed farm');
+  assert.ok((await page.locator('.spa-cn-host').innerText()).includes('为菜园提速 +'));
+  await tab('farm');
+  await checkMobile('farm with stationed pet speed tag');
+  assert.ok((await page.locator('.spa-cn-host').innerText()).includes('驻守 +'));
+  await tab('pets');
+  await page.click('[data-act="assign-station"][data-area=""]');
   // 牧场：点击动物性格标签显示效果 + 商店购入幼崽促长剂并直接加速幼年奶牛成年
   await tab('shop');
   await page.click('[data-act="set-shop-cat"][data-cat="tool"]');

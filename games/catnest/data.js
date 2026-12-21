@@ -694,6 +694,57 @@ export function getPetStageForCareHours(hours) {
   return 'sprout';
 }
 
+export const STATION_AREA_BRANCH = Object.freeze({
+  farm: 'farming',
+  ranch: 'husbandry',
+  pond: 'husbandry',
+  processing: 'cooking',
+  kitchen: 'cooking',
+});
+
+export const STATION_AREA_NAMES = Object.freeze({
+  farm: '菜园',
+  ranch: '牧场',
+  pond: '鱼塘',
+  processing: '加工坊',
+  kitchen: '灶台',
+});
+
+const PET_STAGE_SPEED_PCT = Object.freeze({
+  sprout: 0,
+  curl: 1,
+  flower_tail: 2,
+  full_bloom: 3,
+});
+
+/** 计算单只咪芽在指定区域的驻守提速百分比（基础 4% + 对应证书每级 2% + 成长阶段 0~3%，范围 4%~15%） */
+export function getPetStationSpeedPct(pet, area) {
+  if (!pet || !STATION_AREA_BRANCH[area]) return 0;
+  const branch = STATION_AREA_BRANCH[area];
+  const certTier = Math.max(0, Math.min(4, Number(pet.certs?.[branch]) || 0));
+  const stageId = PET_STAGE_SPEED_PCT[pet.stage] !== undefined
+    ? pet.stage
+    : getPetStageForCareHours((pet.careAgeMs || 0) / 3600_000);
+  const stagePct = PET_STAGE_SPEED_PCT[stageId] || 0;
+  return 4 + certTier * 2 + stagePct;
+}
+
+/** 计算指定区域当前生效的驻守提速百分比（主宠 4%~15%，每多驻守 1 只 +2%，总上限 20%） */
+export function getStationSpeedBonusPct(state, area) {
+  if (!state || !STATION_AREA_BRANCH[area]) return 0;
+  const active = (state.pets || []).filter(
+    (p) => p && p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && p.stationRole?.area === area,
+  );
+  if (active.length === 0) return 0;
+  const best = active.reduce((max, p) => Math.max(max, getPetStationSpeedPct(p, area)), 0);
+  return Math.min(20, best + (active.length - 1) * 2);
+}
+
+/** 计算指定区域当前生效的驻守提速小数倍率增量（0 ~ 0.20） */
+export function getStationSpeedBonus(state, area) {
+  return getStationSpeedBonusPct(state, area) / 100;
+}
+
 /** 12 种咪芽性格 */
 export const PET_PERSONALITIES = Object.freeze({
   steady: Object.freeze({ id: 'steady', name: '稳重', desc: '探险中减少意外与疲劳，适合庄园顾问与磨坊' }),
@@ -763,10 +814,10 @@ export const ACADEMY_COURSES = Object.freeze({
     { tier: 4, id: 'husbandry_4', name: '牧渔大师', ability: '综合照料与全自动收取' },
   ]),
   cooking: Object.freeze([
-    { tier: 1, id: 'cooking_1', name: '烹饪初级', ability: '厨房与备料值守' },
-    { tier: 2, id: 'cooking_2', name: '烹饪中级', ability: '加工工位自动接续' },
-    { tier: 3, id: 'cooking_3', name: '烹饪高级', ability: '自动端走 1 口灶台料理' },
-    { tier: 4, id: 'cooking_4', name: '烹饪大师', ability: '自动端走 2 口灶台料理' },
+    { tier: 1, id: 'cooking_1', name: '烹饪初级', ability: '加工提速，驻灶台防糊时间 +25% 且做菜熟练度 +1' },
+    { tier: 2, id: 'cooking_2', name: '烹饪中级', ability: '自动收取已完工加工成品并续排下一单' },
+    { tier: 3, id: 'cooking_3', name: '烹饪高级', ability: '自动将 1 口灶台出锅菜端上橱窗' },
+    { tier: 4, id: 'cooking_4', name: '烹饪大师', ability: '自动将 2 口灶台出锅菜端上橱窗' },
   ]),
   exploration: Object.freeze([
     { tier: 1, id: 'exploration_1', name: '探索初级', ability: '识别路线与草药线索' },
