@@ -30,6 +30,7 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasSta
     const isDry = plot.waterLevel <= 0;
     const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
     const availFerts = Object.values(FERTILIZERS).filter((f) => f.unlockLevel <= state.level);
+    const antiBugAvail = getAvailableInventory(state, 'anti_bug_powder');
 
     return `
       <div data-node-key="plot-care:${plot.id}" class="cn-sheet">
@@ -51,11 +52,15 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasSta
           <div class="cn-care-row">
             <div class="cn-care-info">
               <span class="cn-care-label">虫害</span>
-              <span class="cn-care-desc${plot.hasBug ? ' is-danger' : ''}">${plot.hasBug ? '生虫（生长 -25% · 减产 20%，除虫得活虫）' : (plot.antiBug ? '防虫粉生效中' : '无虫')}</span>
+              <span class="cn-care-desc${plot.hasBug ? ' is-danger' : (plot.antiBug ? ' is-ok' : '')}">${plot.hasBug ? '生虫（生长 -25% · 减产 20%，除虫得活虫）' : (plot.antiBug ? '已喷杀虫剂，本批不会再长虫' : '无虫（未喷杀虫剂，途中可能生虫）')}</span>
             </div>
-            ${plot.hasBug
-              ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="debug-plot" data-plot-id="${plot.id}">除虫</button>`
-              : '<span class="cn-tag">无虫</span>'}
+            ${plot.antiBug
+              ? '<span class="cn-tag cn-tag-ok">已防虫</span>'
+              : (plot.hasBug
+                ? `<div class="cn-strip-btns"><button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="debug-plot" data-plot-id="${plot.id}">除虫</button>${antiBugAvail > 0 ? `<button type="button" class="cn-btn cn-btn-sm" data-act="spray-plot" data-plot-id="${plot.id}">喷杀虫剂 (${antiBugAvail})</button>` : ''}</div>`
+                : (antiBugAvail > 0
+                  ? `<button type="button" class="cn-btn cn-btn-sm" data-act="spray-plot" data-plot-id="${plot.id}">喷杀虫剂 (${antiBugAvail})</button>`
+                  : '<button type="button" class="cn-mini-btn" data-act="switch-tab" data-tab="shop" data-shop-cat="tool">买杀虫剂</button>'))}
           </div>
           <div class="cn-care-row">
             <div class="cn-care-info">
@@ -106,10 +111,9 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasSta
         </div>
         <div class="cn-kv-list">
           <div class="cn-kv"><span class="cn-kv-k">预计收获</span><span class="cn-kv-v cn-num">${escapeHtml(crop?.name || '')} ×${estQty}${fert ? `（${escapeHtml(fert.name)}）` : ''}</span></div>
-          ${plot.hasBug ? '<div class="cn-kv"><span class="cn-kv-k">虫害提示</span><span class="cn-kv-v is-danger">收前先除虫可免 20% 减产并得活虫 ×1</span></div>' : ''}
+          ${plot.hasBug ? '<div class="cn-kv"><span class="cn-kv-k">虫害减产</span><span class="cn-kv-v is-danger">生长期间生虫未除，已直接减产 20%</span></div>' : ''}
         </div>
         <div class="cn-actions-wrap">
-          ${plot.hasBug ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="debug-plot" data-plot-id="${plot.id}">先除虫</button>` : ''}
           <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="harvest-plot" data-plot-id="${plot.id}">收获 #${plot.id + 1}</button>
           ${state.furniture?.tool_cabinet?.built ? `<button type="button" class="cn-btn cn-btn-sm" data-act="harvest-plot" data-plot-id="${plot.id}" data-replant="1"${seedAvail <= 0 ? ' disabled' : ''}>收后再种一次</button>` : ''}
         </div>
@@ -138,9 +142,9 @@ export function renderFarmPage(state, uiState, nowMs) {
   const hasStationedMaster = hasActiveStationedFarmerMaster(state);
   const matureCount = plots.filter((p) => p && p.status === 'mature').length;
   const dryCount = plots.filter((p) => p && p.status === 'growing' && p.waterLevel <= 0).length;
-  const bugCount = plots.filter((p) => p && p.hasBug).length;
+  const bugCount = plots.filter((p) => p && p.status === 'growing' && p.hasBug).length;
   const needCarePlotCount = plots.filter(
-    (p) => p && (p.status === 'withered' || p.hasBug || (p.status === 'growing' && p.waterLevel <= 0)),
+    (p) => p && (p.status === 'withered' || (p.status === 'growing' && (p.hasBug || p.waterLevel <= 0))),
   ).length;
   const emptyPlots = plots.filter((p) => p && p.status === 'empty');
 
@@ -148,7 +152,7 @@ export function renderFarmPage(state, uiState, nowMs) {
   const filteredPlots = plots.filter((p) => {
     if (!p) return false;
     if (farmFilter === 'mature') return p.status === 'mature';
-    if (farmFilter === 'care') return p.status === 'withered' || p.hasBug || (p.status === 'growing' && p.waterLevel <= 0);
+    if (farmFilter === 'care') return p.status === 'withered' || (p.status === 'growing' && (p.hasBug || p.waterLevel <= 0));
     if (farmFilter === 'empty') return p.status === 'empty';
     return true;
   });
@@ -187,7 +191,7 @@ export function renderFarmPage(state, uiState, nowMs) {
 
   const extras = [
     fertObj && (fertAvail ? fertObj.name : '肥料已用完'),
-    uiState.farmAntiBug && (antiBugAvail ? '防虫' : '防虫粉已用完'),
+    uiState.farmAntiBug && (antiBugAvail ? '杀虫剂' : '杀虫剂已用完'),
     canAutoRepeat && uiState.farmAutoRepeat && '续种',
   ].filter(Boolean);
   const tilesHtml = filteredPlots.length === 0
@@ -234,7 +238,9 @@ export function renderFarmPage(state, uiState, nowMs) {
           } else if (p.status === 'mature') {
             const crop = CROPS[p.cropId];
             cls = ' is-ready';
-            tag = `<span class="cn-tag cn-tag-ok">${p.hasBug ? '成熟·有虫' : '可收获'}</span>`;
+            tag = p.hasBug
+              ? '<span class="cn-tag cn-tag-warn">成熟·减产</span>'
+              : '<span class="cn-tag cn-tag-ok">可收获</span>';
             name = `${crop?.name || p.cropId} (${p.batchHours}h)`;
             progHtml = '<div class="cn-plot-prog"><i style="width:100%"></i></div>';
             sub = `枯萎 ${formatClockTime(p.witherAt, nowMs)}`;
@@ -312,7 +318,7 @@ export function renderFarmPage(state, uiState, nowMs) {
               `).join('')}
             </div>
             <label class="cn-toggle-row">
-              <span>防虫粉 (可用 ${antiBugAvail})</span>
+              <span>播种时喷杀虫剂 (可用 ${antiBugAvail})</span>
               <input type="checkbox" data-input="farm-antibug" data-field-key="farm-antibug"${uiState.farmAntiBug ? ' checked' : ''} />
             </label>
             ${canAutoRepeat ? `
@@ -569,6 +575,9 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
               : (a.stage === 'juvenile'
                 ? `${juvRemainLabel ? `${juvRemainLabel} · ` : ''}首产预计 ${formatClockTime(etaProdAt, nowMs)}`
                 : `下次产出 ${formatClockTime(etaProdAt, nowMs)}`);
+            const aniRemHours = Math.max(0, Math.round((a.fedUntilMs - nowMs) / HOUR_MS));
+            const aniFedPct = clampPct(Math.round((aniRemHours / Math.max(24, troughHours)) * 100));
+            const aniFull = aniRemHours >= troughHours;
             return `
               <div data-node-key="animal:${escapeHtml(a.uid)}" class="cn-row${a.sick || a.hungrySinceMs ? ' is-danger' : ''}">
                 <div class="cn-row-head">
@@ -580,15 +589,16 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
                   </div>
                 </div>
                 ${persOpen ? `<div class="cn-muted">性格「${escapeHtml(pers.name || a.personality)}」：${escapeHtml(pers.desc || '无额外效果')}</div>` : ''}
+                <div class="cn-plot-prog"><i style="width:${aniFedPct}%"></i></div>
                 <div class="cn-row-meta cn-num">
+                  <span>饱食 ${aniFedPct}% (${aniRemHours}/${troughHours}h · 至 ${escapeHtml(formatClockTime(a.fedUntilMs, nowMs))})</span>
                   <span>清洁 ${Math.round(a.cleanliness ?? 100)}%</span>
                   <span>待收 ${pend}</span>
-                  <span>口粮至 ${escapeHtml(formatClockTime(a.fedUntilMs, nowMs))}</span>
                   <span>${escapeHtml(produceLabel)}</span>
                 </div>
                 ${a.hungrySinceMs ? `<div class="cn-care-desc is-danger cn-num">离场期限 ${escapeHtml(formatClockTime(a.hungrySinceMs + 24 * HOUR_MS, nowMs))}</div>` : ''}
                 <div class="cn-actions-wrap">
-                  ${feed ? `<button type="button" class="cn-btn cn-btn-sm" data-act="feed-animal" data-uid="${escapeHtml(a.uid)}"${Math.round((a.fedUntilMs - nowMs) / HOUR_MS) >= troughHours ? ' disabled' : ''}>${escapeHtml(feedLabel)} ×1</button>`
+                  ${feed ? `<button type="button" class="cn-btn cn-btn-sm" data-act="feed-animal" data-uid="${escapeHtml(a.uid)}"${aniFull ? ' disabled' : ''}>${aniFull ? '已吃饱' : `${escapeHtml(feedLabel)} +${feed.hours}h`}</button>`
                     : '<button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="shop" data-shop-cat="feed">买口粮</button>'}
                   <button type="button" class="cn-btn cn-btn-sm" data-act="clean-animal" data-uid="${escapeHtml(a.uid)}"${a.cleanliness >= 100 ? ' disabled' : ''}>清洁</button>
                   <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="collect-animal" data-uid="${escapeHtml(a.uid)}"${pend === 0 ? ' disabled' : ''}>收产 (${pend})</button>

@@ -112,6 +112,7 @@ export const farmCommands = {
   debug_plot({ state, command, t, fail, succeed }) {
     const plot = state.plots.find((p) => p.id === command.plotId);
     if (!plot || !plot.hasBug) return fail('当前无虫害');
+    if (plot.status !== 'growing') return fail('作物已成熟，无法再除虫');
     plot.hasBug = false;
     plot.bugAt = 0;
     addInventory(state, 'live_bug', 1, 'normal');
@@ -122,7 +123,7 @@ export const farmCommands = {
     if (!state.furniture?.tool_cabinet?.built) return fail('需先建造家具「四格工具柜」解锁一键除虫');
     let bugs = 0;
     for (const plot of state.plots) {
-      if (plot.hasBug) {
+      if (plot.status === 'growing' && plot.hasBug) {
         plot.hasBug = false;
         plot.bugAt = 0;
         bugs += 1;
@@ -130,6 +131,24 @@ export const farmCommands = {
     }
     if (bugs > 0) addInventory(state, 'live_bug', bugs, 'normal');
     return succeed(`除虫获得活虫 ×${bugs}`);
+  },
+
+  spray_plot({ state, command, t, fail, succeed }) {
+    const plot = state.plots.find((p) => p.id === command.plotId);
+    if (!plot || plot.status !== 'growing') return fail('仅生长中的作物可喷杀虫剂');
+    if (plot.antiBug) return fail('本批作物已喷过杀虫剂');
+    const hasLeafSense = (state.pets || []).some(
+      (p) => p && p.status === 'station' && !p.sick && p.stamina > 5 && p.stationRole?.area === 'farm' && (p.talents || []).includes('leaf_bug_sense'),
+    );
+    const savedByTalent = hasLeafSense && nextSeeded(state).chance(0.25);
+    if (!savedByTalent && !consumeInventory(state, 'anti_bug_powder', 1, 'normal', false).ok) {
+      return fail('杀虫剂不足或受保护');
+    }
+    const hadBug = Boolean(plot.hasBug);
+    plot.hasBug = false;
+    plot.antiBug = true;
+    plot.bugAt = 0;
+    return succeed(hadBug ? '已喷杀虫剂，虫害已清除且本批不再长虫' : '已喷杀虫剂，本批作物不再长虫');
   },
 
   harvest_plot({ state, command, t, fail, succeed }) {

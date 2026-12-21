@@ -4928,3 +4928,118 @@ test('v0.13.4.2 全物品精准来源反查、原料点按查来源直达与仓�
     scheduler.cancelAll();
   }
 });
+
+test('v0.13.4.3 杀虫剂生长中随时可喷、带虫成熟禁除虫直接减产与牧场个体饱食显示', () => {
+  const t0 = makeBaseTime();
+
+  // 1) 杀虫剂 Lv.1 可在商店→工具买，生长中未生虫时喷洒直接阻断后续生虫
+  assert.equal(DATA.ITEMS.anti_bug_powder.name, '杀虫剂');
+  assert.equal(DATA.ITEMS.anti_bug_powder.unlockLevel, 1);
+
+  let s = makeRichState(t0, 2);
+  s.petEggs = [];
+  s.furniture.tool_cabinet.built = true;
+  s = dispatchCatnestCommand(s, { type: 'expand_facility', target: 'plot' }, t0).state;
+  addInv(s, 'seed_wheat', 3);
+  addInv(s, 'anti_bug_powder', 2);
+
+  // 地块 0：种下后未生虫时喷杀虫剂 -> 到成熟全程不生虫
+  s = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1, antiBug: false }, t0).state;
+  s = dispatchCatnestCommand(s, { type: 'water_plot', plotId: 0 }, t0).state;
+  const growBeforeSprayHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 0 }, t0);
+  assert.match(growBeforeSprayHtml, /data-act="spray-plot" data-plot-id="0"[^>]*>喷杀虫剂 \(2\)<\/button>/);
+
+  const spray0 = dispatchCatnestCommand(s, { type: 'spray_plot', plotId: 0 }, t0);
+  assert.equal(spray0.ok, true);
+  assert.equal(spray0.state.plots[0].antiBug, true);
+  assert.equal(spray0.state.plots[0].bugAt, 0);
+  assert.equal(getTotalInventory(spray0.state, 'anti_bug_powder'), 1);
+
+  // 重复喷被拒绝且不扣库存
+  const dupSpray = dispatchCatnestCommand(spray0.state, { type: 'spray_plot', plotId: 0 }, t0);
+  assert.equal(dupSpray.ok, false);
+  assert.equal(getTotalInventory(dupSpray.state, 'anti_bug_powder'), 1);
+
+  // 地块 1：种下不喷，生虫后喷杀虫剂 -> 清除虫害且不掉活虫，后续不再长虫
+  s = dispatchCatnestCommand(spray0.state, { type: 'plant_crop', plotId: 1, cropId: 'wheat', batchHours: 2, antiBug: false }, t0).state;
+  s = dispatchCatnestCommand(s, { type: 'water_plot', plotId: 1 }, t0).state;
+  // 地块 2：种下不喷且不除虫，一路放到成熟 -> 成熟后不能再除虫，直接减产 20%
+  s = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 2, cropId: 'wheat', batchHours: 1, antiBug: false }, t0).state;
+  s = dispatchCatnestCommand(s, { type: 'water_plot', plotId: 2 }, t0).state;
+
+  // 推进 1h：地块 0 满产成熟无虫；地块 1（2h）在 0.9h 已生虫；地块 2（1h）生虫减速仍在生长
+  const s1h = advanceCatnestTime(s, t0 + HOUR_MS);
+  assert.equal(s1h.plots[0].status, 'mature');
+  assert.equal(s1h.plots[0].hasBug, false);
+  assert.equal(s1h.plots[1].status, 'growing');
+  assert.equal(s1h.plots[1].hasBug, true);
+  const bugsBeforeSpray1 = getTotalInventory(s1h, 'live_bug');
+  const spray1 = dispatchCatnestCommand(s1h, { type: 'spray_plot', plotId: 1 }, t0 + HOUR_MS);
+  assert.equal(spray1.ok, true);
+  assert.equal(spray1.state.plots[1].hasBug, false);
+  assert.equal(spray1.state.plots[1].antiBug, true);
+  assert.equal(getTotalInventory(spray1.state, 'live_bug'), bugsBeforeSpray1, 'spraying pesticide kills bugs without dropping live_bug');
+
+  // 继续推进 0.3h：地块 2 带虫成熟
+  const sMatureBug = advanceCatnestTime(spray1.state, t0 + Math.round(1.3 * HOUR_MS));
+  assert.equal(sMatureBug.plots[2].status, 'mature');
+  assert.equal(sMatureBug.plots[2].hasBug, true);
+
+  // 2) 成熟带虫地块：禁止 debug_plot / debug_all_plots / spray_plot，界面无「先除虫」按钮，直接收获按 80% 减产
+  const dbgMature = dispatchCatnestCommand(sMatureBug, { type: 'debug_plot', plotId: 2 }, t0 + Math.round(1.3 * HOUR_MS));
+  assert.equal(dbgMature.ok, false);
+  assert.match(dbgMature.reason, /已成熟/);
+  assert.equal(dbgMature.state.plots[2].hasBug, true);
+
+  const dbgAll = dispatchCatnestCommand(sMatureBug, { type: 'debug_all_plots' }, t0 + Math.round(1.3 * HOUR_MS));
+  assert.equal(dbgAll.state.plots[2].hasBug, true, 'debug_all_plots must skip mature plots');
+
+  const sprayMature = dispatchCatnestCommand(sMatureBug, { type: 'spray_plot', plotId: 2 }, t0 + Math.round(1.3 * HOUR_MS));
+  assert.equal(sprayMature.ok, false);
+
+  const matureBugHtml = renderMarkup(sMatureBug, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 2 }, t0 + Math.round(1.3 * HOUR_MS));
+  assert.doesNotMatch(matureBugHtml, /先除虫/);
+  assert.doesNotMatch(matureBugHtml, /data-act="debug-plot"/);
+  assert.match(matureBugHtml, /成熟·减产/);
+  assert.match(matureBugHtml, /生长期间生虫未除，已直接减产 20%/);
+
+  const wheatBefore = getTotalInventory(sMatureBug, 'wheat');
+  const harv = dispatchCatnestCommand(sMatureBug, { type: 'harvest_plot', plotId: 2 }, t0 + Math.round(1.3 * HOUR_MS));
+  assert.equal(harv.ok, true);
+  // 1h 批次基础产 2，减产 20% = round(2 * 0.8) = 2；再测 6h 批次（基础产 10 -> 减产 20% = 8）
+  assert.equal(getTotalInventory(harv.state, 'wheat') - wheatBefore, Math.max(1, Math.round(DATA.getBatchOutputForHours(1) * 0.8)));
+
+  let s6 = makeRichState(t0, 2);
+  addInv(s6, 'seed_wheat', 1);
+  s6 = dispatchCatnestCommand(s6, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 6, antiBug: false }, t0).state;
+  s6 = dispatchCatnestCommand(s6, { type: 'water_plot', plotId: 0 }, t0).state;
+  s6.plots[0].status = 'mature';
+  s6.plots[0].hasBug = true;
+  s6.plots[0].witherAt = t0 + 14 * HOUR_MS;
+  const w6Before = getTotalInventory(s6, 'wheat');
+  const h6 = dispatchCatnestCommand(s6, { type: 'harvest_plot', plotId: 0 }, t0 + 7 * HOUR_MS);
+  const expected6Bug = Math.max(1, Math.round(DATA.getBatchOutputForHours(6) * 0.8));
+  assert.equal(getTotalInventory(h6.state, 'wheat') - w6Before, expected6Bug);
+  assert.ok(expected6Bug < DATA.getBatchOutputForHours(6), '6h mature buggy plot strictly suffers -20% yield penalty');
+
+  // 3) 牧场「逐只照料」显示每只动物独立饱食度%、余粮/上限时长、单份续粮时长与吃饱灰态
+  const sRanch = makeRichState(t0, 5);
+  addInv(sRanch, 'live_bug', 5);
+  sRanch.animals = [
+    {
+      uid: 'ch_full', speciesId: 'chicken', name: '满饱鸡', personality: 'affectionate', bornAt: t0 - 5 * DAY_MS,
+      stage: 'young', fedUntilMs: t0 + 48 * HOUR_MS, hungrySinceMs: null, cleanliness: 100,
+      lastFeedFineBonus: 0, pendingProducts: { normal: 0, fine: 0, prime: 0 }, nextProduceAt: t0 + 2 * HOUR_MS, sick: false, totalProduced: 0,
+    },
+    {
+      uid: 'ch_half', speciesId: 'chicken', name: '半饿鸡', personality: 'slow_bloom', bornAt: t0 - 5 * DAY_MS,
+      stage: 'young', fedUntilMs: t0 + 24 * HOUR_MS, hungrySinceMs: null, cleanliness: 100,
+      lastFeedFineBonus: 0, pendingProducts: { normal: 0, fine: 0, prime: 0 }, nextProduceAt: t0 + 2 * HOUR_MS, sick: false, totalProduced: 0,
+    },
+  ];
+  const ranchHtml = renderMarkup(sRanch, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch', expanded: { 'ranch:chicken': true } }, t0);
+  assert.match(ranchHtml, /饱食 100% \(48\/48h/);
+  assert.match(ranchHtml, /饱食 50% \(24\/48h/);
+  assert.match(ranchHtml, /已吃饱<\/button>/);
+  assert.match(ranchHtml, /喂活虫 \+6h<\/button>/);
+});

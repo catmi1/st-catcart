@@ -276,7 +276,7 @@ const PET_CARE_GROUP = Object.freeze({
   play: { rank: 2, label: '逗乐玩具' },
 });
 const TOOL_META_DESC = Object.freeze({
-  anti_bug_powder: '菜园播种防虫消耗品',
+  anti_bug_powder: '喷洒后清除虫害，本批作物不再长虫',
   water_purifier: '清理鱼塘异常水质',
   torch: '探险照明补给',
   herb_trowel: '探险采集补给',

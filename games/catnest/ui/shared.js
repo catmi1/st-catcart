@@ -247,7 +247,7 @@ export function needsPetCare(pet) {
 
 function getTabBadges(state, alerts) {
   const hasKind = (prefixes) => alerts.some((a) => prefixes.some((p) => a.kind.startsWith(p)));
-  const farmReady = (state.plots || []).filter((p) => p && (p.status === 'mature' || p.status === 'withered' || p.hasBug || (p.status === 'growing' && p.waterLevel <= 0))).length;
+  const farmReady = (state.plots || []).filter((p) => p && (p.status === 'mature' || p.status === 'withered' || (p.status === 'growing' && (p.hasBug || p.waterLevel <= 0)))).length;
   const ranchReady =
     (state.animals || []).filter((a) => a && ((a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0) > 0 || a.sick || (a.cleanliness ?? 100) < 60 || a.hungrySinceMs)).length +
     Object.values(state.ponds || {}).reduce((s, p) => s + (p?.unlocked ? (p.slots || []).filter((sl) => sl && (sl.status === 'mature' || sl.status === 'spoiled' || sl.dirtySinceMs)).length : 0), 0);

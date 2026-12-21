@@ -393,7 +393,7 @@ export const EXPEDITION_SUPPLIES = Object.freeze({
   torch: Object.freeze({ id: 'torch', name: '火把', unlockLevel: 3, buyPrice: 24, sellPrice: 10, desc: '探索暗道、洞穴与夜间岔路' }),
   herb_trowel: Object.freeze({ id: 'herb_trowel', name: '采药铲', unlockLevel: 3, buyPrice: 28, sellPrice: 12, desc: '挖掘完整珍稀植株与种苗' }),
   water_purifier: Object.freeze({ id: 'water_purifier', name: '净水剂', unlockLevel: 2, buyPrice: 14, sellPrice: 6, desc: '恢复鱼塘水质，延长清塘周期' }),
-  anti_bug_powder: Object.freeze({ id: 'anti_bug_powder', name: '防虫粉', unlockLevel: 2, buyPrice: 12, sellPrice: 5, desc: '防止本批作物生虫减速与减产' }),
+  anti_bug_powder: Object.freeze({ id: 'anti_bug_powder', name: '杀虫剂', unlockLevel: 1, buyPrice: 12, sellPrice: 5, desc: '喷洒后清除虫害，且本批作物成熟前不再长虫' }),
   pet_medicine: Object.freeze({ id: 'pet_medicine', name: '宠物药剂', unlockLevel: 1, buyPrice: 40, sellPrice: 16, desc: '治疗生病咪芽或生病动物' }),
 });
 

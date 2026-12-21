@@ -146,6 +146,10 @@ export const farmActions = {
     const { runCommand } = tx;
     runCommand({ type: 'debug_plot', plotId: Number(ds.plotId) });
   },
+  'spray-plot'(tx, ds) {
+    const { runCommand } = tx;
+    runCommand({ type: 'spray_plot', plotId: Number(ds.plotId) });
+  },
   'fertilize-plot'(tx, ds) {
     const { ui, runCommand } = tx;
     const fertId = ds.fertId || ui.farmTopFertId || ui.farmFertId || 'basic_compost';
