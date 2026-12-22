@@ -496,11 +496,36 @@ export const CUISINES = Object.freeze({
 
 export const RECIPE_MASTERY_TIERS = Object.freeze([
   Object.freeze({ stars: 1, minXp: 0, priceBonus: 0, batchUnlock: false, fineBonus: 0, nameplate: false }),
-  Object.freeze({ stars: 2, minXp: 8, priceBonus: 0.03, batchUnlock: false, fineBonus: 0, nameplate: false }),
-  Object.freeze({ stars: 3, minXp: 24, priceBonus: 0.03, batchUnlock: true, fineBonus: 0, nameplate: false }),
-  Object.freeze({ stars: 4, minXp: 60, priceBonus: 0.03, batchUnlock: true, fineBonus: 0.08, nameplate: false }),
+  Object.freeze({ stars: 2, minXp: 8, priceBonus: 0.03, batchUnlock: true, fineBonus: 0, nameplate: false }),
+  Object.freeze({ stars: 3, minXp: 24, priceBonus: 0.05, batchUnlock: true, fineBonus: 0.04, nameplate: false }),
+  Object.freeze({ stars: 4, minXp: 60, priceBonus: 0.06, batchUnlock: true, fineBonus: 0.08, nameplate: false }),
   Object.freeze({ stars: 5, minXp: 120, priceBonus: 0.08, batchUnlock: true, fineBonus: 0.08, nameplate: true }),
 ]);
+
+/** 菜谱实际单锅烹饪耗时（分钟，全档提速为原时长约 1/2 且严格取整无小数） */
+const RECIPE_COOK_MINUTES_BY_TIER = Object.freeze({
+  1: 30,
+  2: 60,
+  5: 120,
+  6: 180,
+  12: 360,
+  24: 720,
+  36: 1080,
+  48: 1440,
+});
+
+export function getRecipeCookMinutes(hours) {
+  if (RECIPE_COOK_MINUTES_BY_TIER[hours] !== undefined) return RECIPE_COOK_MINUTES_BY_TIER[hours];
+  return Math.max(15, Math.round((Number(hours) || 1) * 30));
+}
+
+export function formatCookMinutes(totalMinutes) {
+  const mins = Math.max(1, Math.round(Number(totalMinutes) || 0));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h <= 0) return `${m}分`;
+  return m > 0 ? `${h}h${m}分` : `${h}h`;
+}
 
 export function getMasteryXpForHours(hours) {
   if (hours <= 2) return 1;
@@ -889,16 +914,16 @@ export function getDishSalePrice(unitPrice, isRecommended, isHot, hasFlavorKnack
 export const EXPANSION_COSTS = Object.freeze({
   // 土地 3..12 共 72,830 金
   plots: Object.freeze([0, 0, 180, 450, 1200, 2500, 4000, 6000, 8500, 12000, 16000, 22000]),
-  // 灶台 2..6 (累计 27,800)
-  stoves: Object.freeze([0, 600, 2200, 5000, 8500, 11500]),
-  // 橱窗与营业能力 2..6 档 (累计 14,500)
+  // 灶台：开局自带 3 口，4..6 口扩建 (累计 18,200)
+  stoves: Object.freeze([0, 0, 0, 2200, 6000, 10000]),
+  // 橱窗（餐桌）与营业能力 1..6 档：开局 3 格 9 份/h，满级 8 格 24 份/h (累计 14,500)
   showcaseTiers: Object.freeze([
-    Object.freeze({ tier: 1, name: '初创小铺', slots: 2, ratePerHour: 2.0, cost: 0 }),
-    Object.freeze({ tier: 2, name: '街角小店', slots: 3, ratePerHour: 3.5, cost: 600 }),
-    Object.freeze({ tier: 3, name: '中型餐馆', slots: 4, ratePerHour: 5.0, cost: 1600 }),
-    Object.freeze({ tier: 4, name: '扩建餐厅', slots: 6, ratePerHour: 6.5, cost: 3200 }),
-    Object.freeze({ tier: 5, name: '高级食肆', slots: 7, ratePerHour: 8.0, cost: 4200 }),
-    Object.freeze({ tier: 6, name: '满级庄园餐厅', slots: 8, ratePerHour: 9.6, cost: 4900 }),
+    Object.freeze({ tier: 1, name: '初创小铺', slots: 3, ratePerHour: 9, cost: 0 }),
+    Object.freeze({ tier: 2, name: '街角小店', slots: 4, ratePerHour: 12, cost: 600 }),
+    Object.freeze({ tier: 3, name: '中型餐馆', slots: 5, ratePerHour: 15, cost: 1600 }),
+    Object.freeze({ tier: 4, name: '扩建餐厅', slots: 6, ratePerHour: 18, cost: 3200 }),
+    Object.freeze({ tier: 5, name: '高级食肆', slots: 7, ratePerHour: 21, cost: 4200 }),
+    Object.freeze({ tier: 6, name: '满级庄园餐厅', slots: 8, ratePerHour: 24, cost: 4900 }),
   ]),
   // 牧场栏位上限 (初始 4 只，最高 16 只)
   ranchCapacitySteps: Object.freeze([

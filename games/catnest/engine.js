@@ -13,6 +13,7 @@ const { getItemSellUnitPrice } = DATA;
 const {
   getDayKey, getNextDayBoundaryMs, formatClockTime, getTotalInventory, getAvailableInventory,
   getPetJobHours, getManorFurnitureEffects, isEmergencySeedEligible, computeJobWage,
+  upgradeLegacyRestaurantState,
 } = await import(new URL(`./engine/helpers.js${query}`, import.meta.url).href);
 const { MAX_GOLD_INPUT, MAX_RESERVE_KEEP, createInitialCatnestState, isValidCatnestState } = await import(new URL(`./engine/validate.js${query}`, import.meta.url).href);
 const { getAnimalJuvenileRemainMs } = await import(new URL(`./engine/animal-care.js${query}`, import.meta.url).href);
@@ -26,4 +27,5 @@ export {
   getPetJobHours, getManorFurnitureEffects, createInitialCatnestState, isValidCatnestState,
   computeRecipeMaterialTree, getPendingAlerts, advanceCatnestTime, isEmergencySeedEligible,
   computeJobWage, dispatchCatnestCommand, getAnimalJuvenileRemainMs, getStationedFarmAssignments,
+  upgradeLegacyRestaurantState,
 };

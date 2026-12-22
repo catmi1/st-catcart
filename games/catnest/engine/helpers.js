@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
-  getJobProficiencyTier, ITEMS, computeRecipePricing,
+  EXPANSION_COSTS, getJobProficiencyTier, ITEMS, computeRecipePricing,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { createSeededRng } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 
@@ -431,6 +431,48 @@ export function generateDailyCommissions(state, dayMs, opts = {}) {
     pro,
     weave,
   };
+}
+
+/** 老存档餐厅保底升级：不足 3 口灶台补齐至 3 口，橱窗格位同步至当前档位新上限（幂等） */
+export function upgradeLegacyRestaurantState(state) {
+  const rest = state?.restaurant;
+  if (!rest || typeof rest !== 'object') return false;
+  let changed = false;
+  if (Array.isArray(rest.stoves) && rest.stoves.length < 3) {
+    const usedIds = new Set(rest.stoves.map((s) => Number(s?.id)).filter(Number.isInteger));
+    let nextId = 0;
+    while (rest.stoves.length < 3) {
+      while (usedIds.has(nextId)) nextId += 1;
+      usedIds.add(nextId);
+      rest.stoves.push({
+        id: nextId,
+        status: 'idle',
+        recipeId: null,
+        batches: 1,
+        startedAt: 0,
+        readyAt: 0,
+        burnAt: 0,
+        reserveShowcase: true,
+        qualityScore: 0,
+        readyQuality: null,
+        readyServings: 0,
+        readyUnitPrice: 0,
+        readyUnitCost: 0,
+        readyMasteryXp: 0,
+      });
+      nextId += 1;
+      changed = true;
+    }
+  }
+  const showcase = rest.showcase;
+  if (showcase && typeof showcase === 'object') {
+    const tierCfg = EXPANSION_COSTS.showcaseTiers[(showcase.salesTier || 1) - 1] || EXPANSION_COSTS.showcaseTiers[0];
+    if (tierCfg && (Number(showcase.maxSlots) || 0) < tierCfg.slots) {
+      showcase.maxSlots = tierCfg.slots;
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 /** 破产防死档条件检查 */

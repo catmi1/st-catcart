@@ -6,7 +6,7 @@
 
 const query = new URL(import.meta.url).search;
 const { SAVE_VERSION } = await import(new URL(`./data.js${query}`, import.meta.url).href);
-const { advanceCatnestTime, createInitialCatnestState, isValidCatnestState } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
+const { advanceCatnestTime, createInitialCatnestState, isValidCatnestState, upgradeLegacyRestaurantState } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const { renderMarkup, createDefaultUiState } = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 const { createCatnestStore } = await import(new URL(`./store.js${query}`, import.meta.url).href);
 const { getAction } = await import(new URL(`./actions/index.js${query}`, import.meta.url).href);
@@ -110,10 +110,12 @@ export const catnestGame = {
       }
 
       if (isValidCatnestState(saved)) {
+        const migrated = upgradeLegacyRestaurantState(saved);
         return {
           status: 'valid',
           readOnly: false,
           backedUp: false,
+          migrated,
           state: saved,
         };
       }
@@ -171,6 +173,8 @@ export const catnestGame = {
         ? '检测到不兼容版本的猫窝物语存档，已自动备份并开启新庄园'
         : '检测到损坏的猫窝物语存档，已自动备份并开启新庄园';
       bus.emit('toast', { message, level: 'warning' });
+      persist(true);
+    } else if (loadRes.migrated) {
       persist(true);
     }
 

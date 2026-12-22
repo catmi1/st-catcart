@@ -25,6 +25,7 @@ import {
   getTotalInventory,
   isEmergencySeedEligible,
   isValidCatnestState,
+  upgradeLegacyRestaurantState,
   MAX_GOLD_INPUT,
   MAX_RESERVE_KEEP,
 } from '../games/catnest/engine.js';
@@ -442,10 +443,11 @@ test('3.1 chef auto-serve prevents false burn across 6h/12h offline; unserved st
   sNoChef = advanceCatnestTime(sNoChef, t0 + 6 * HOUR_MS);
   assert.equal(sNoChef.restaurant.stoves[0].status, 'burned');
 
-  // 橱窗满格时即使有厨师也无法端出，严格按 1 倍时间糊锅
+  // 橱窗满格时即使有厨师也无法端出，严格按宽松防糊时间糊锅
   let sFull = makeRichState(t0, 10);
   sFull.pets.push(makePet('chef2', { certs: { farming: 0, husbandry: 0, cooking: 3, exploration: 0 } }));
   sFull = dispatchCatnestCommand(sFull, { type: 'assign_pet_station', petUid: 'chef2', area: 'kitchen' }, t0).state;
+  sFull.restaurant.showcase.maxSlots = 2;
   sFull.restaurant.showcase.slots = [
     { recipeId: 'stir_cabbage', quality: 'normal', count: 50, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
     { recipeId: 'cat_ear_bun', quality: 'normal', count: 50, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
@@ -707,8 +709,8 @@ test('3.6 pendingBrief is idempotent and apply_safe_brief avoids selling rares/k
 test('4.1 showcase 64-stacking, reservation anti-steal & anti-deadlock, prepCabinet relist & 5-star nameplate', () => {
   const t0 = makeBaseTime();
   let s = makeRichState(t0, 10);
-  // 扩建到 2 口灶台，2 格橱窗
-  s.restaurant.stoves.push({ id: 1, status: 'idle', recipeId: null, batches: 1, startedAt: 0, readyAt: 0, burnAt: 0, reserveShowcase: true, qualityScore: 0 });
+  // 隔离测试：使用 2 口灶台，2 格橱窗
+  s.restaurant.stoves = s.restaurant.stoves.slice(0, 2);
   s.restaurant.showcase.maxSlots = 2;
 
   // 1) 同菜可叠放至 64 份/格，满 64 份自动占第二格
@@ -730,7 +732,7 @@ test('4.1 showcase 64-stacking, reservation anti-steal & anti-deadlock, prepCabi
 
   // 2) 开锅预留橱窗格不被其他菜或备餐柜抢占
   s.restaurant.showcase.slots = [
-    { recipeId: 'cat_ear_bun', quality: 'normal', count: 5, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
+    { recipeId: 'cat_ear_bun', quality: 'normal', count: 30, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
   ];
   s.restaurant.prepCabinet.items = [
     { recipeId: 'egg_drop_noodles', quality: 'normal', count: 2, unitPrice: 16 },
@@ -748,22 +750,22 @@ test('4.1 showcase 64-stacking, reservation anti-steal & anti-deadlock, prepCabi
   const stealByPrep = dispatchCatnestCommand(s, { type: 'relist_prep', index: 0 }, t0);
   assert.equal(stealByPrep.ok, false);
 
-  // 1h 后灶台 1（未预留）先熟 → 不能抢占灶台 0 预留的第 2 格
-  const s1h = advanceCatnestTime(s, t0 + 1 * HOUR_MS);
-  const stealByStove1 = dispatchCatnestCommand(s1h, { type: 'serve_dish', stoveId: 1 }, t0 + 1 * HOUR_MS);
+  // 30 分钟后灶台 1（清炒小白菜，未预留）先熟 → 不能抢占灶台 0（番茄滑蛋盖饭，1h 熟）预留的第 2 格
+  const s30m = advanceCatnestTime(s, t0 + 30 * 60_000);
+  const stealByStove1 = dispatchCatnestCommand(s30m, { type: 'serve_dish', stoveId: 1 }, t0 + 30 * 60_000);
   assert.equal(stealByStove1.ok, false);
 
-  // 2h 后灶台 0（预留）出锅 → 成功进入第 2 格
-  const s2h = advanceCatnestTime(s1h, t0 + 2 * HOUR_MS);
-  const serveReserved = dispatchCatnestCommand(s2h, { type: 'serve_dish', stoveId: 0 }, t0 + 2 * HOUR_MS);
+  // 1h 后灶台 0（预留）出锅 → 成功进入第 2 格
+  const s1h = advanceCatnestTime(s30m, t0 + 1 * HOUR_MS);
+  const serveReserved = dispatchCatnestCommand(s1h, { type: 'serve_dish', stoveId: 0 }, t0 + 1 * HOUR_MS);
   assert.equal(serveReserved.ok, true);
 
   // 两个均预留的灶台也不会相互死锁
   let sBoth = makeRichState(t0, 10);
-  sBoth.restaurant.stoves.push({ id: 1, status: 'idle', recipeId: null, batches: 1, startedAt: 0, readyAt: 0, burnAt: 0, reserveShowcase: true, qualityScore: 0 });
+  sBoth.restaurant.stoves = sBoth.restaurant.stoves.slice(0, 2);
   sBoth.restaurant.showcase.maxSlots = 2;
   sBoth.restaurant.showcase.slots = [
-    { recipeId: 'cat_ear_bun', quality: 'normal', count: 10, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
+    { recipeId: 'cat_ear_bun', quality: 'normal', count: 30, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
   ];
   addInv(sBoth, 'cabbage', 2);
   addInv(sBoth, 'tomato', 2);
@@ -771,8 +773,8 @@ test('4.1 showcase 64-stacking, reservation anti-steal & anti-deadlock, prepCabi
   addInv(sBoth, 'rice', 2);
   sBoth = dispatchCatnestCommand(sBoth, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage', reserveShowcase: true }, t0).state;
   sBoth = dispatchCatnestCommand(sBoth, { type: 'cook_dish', stoveId: 1, recipeId: 'tomato_egg_rice', reserveShowcase: true }, t0).state;
-  sBoth = advanceCatnestTime(sBoth, t0 + 1 * HOUR_MS);
-  const firstReservedServe = dispatchCatnestCommand(sBoth, { type: 'serve_dish', stoveId: 0 }, t0 + 1 * HOUR_MS);
+  sBoth = advanceCatnestTime(sBoth, t0 + 30 * 60_000);
+  const firstReservedServe = dispatchCatnestCommand(sBoth, { type: 'serve_dish', stoveId: 0 }, t0 + 30 * 60_000);
   assert.equal(firstReservedServe.ok, true, 'two reserved stoves must not deadlock each other');
 
   // 3) 手动撤菜进备餐柜，重上不重复刷熟练度经验；5 星解锁铭牌购买
@@ -1101,7 +1103,7 @@ test('7.2 90-day gold sink capacity prevents late-game gold inflation', () => {
     petMemorialCost;
 
   assert.equal(plotCost, 72830);
-  assert.equal(stoveCost, 27800);
+  assert.equal(stoveCost, 18200);
   assert.equal(showcaseCost, 14500);
   assert.ok(totalSink >= 600000, `90-day sink (${totalSink}) must strongly absorb endgame gold`);
 });
@@ -1674,16 +1676,16 @@ test('11.1 P1-7/P1-8/P1-9 4-batch feast respects 64/24 caps, idempotent safe bri
   s.expeditions.permanentDiscoveries.fish.push('star_bream');
   s.expeditions.permanentDiscoveries.shards = Object.keys(DATA.SHARDS);
   s.restaurant.recipeMastery.mountain_sea_rice = { xp: 120, cookedCount: 10, soldCount: 10, nameplateBought: false };
-  // 4 锅三星宴席 = 4 * 64 = 256 份，2 格橱窗最多 128，备餐柜上限 24，不应突破
+  // 4 锅连做宴席 = 4 * 64 = 256 份，3 格橱窗最多 192，备餐柜上限 24，合计 216 < 256，不应突破
   addInv(s, 'purple_rice', 10);
   addInv(s, 'mist_mushroom', 10);
   addInv(s, 'seafood_broth', 10);
   addInv(s, 'goose_egg', 10);
   s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 0, recipeId: 'mountain_sea_rice', batches: 4, reserveShowcase: true }, t0).state;
-  // 山海焖饭 48h * 4 锅 = 192h 才真正出锅
-  s = advanceCatnestTime(s, t0 + 4 * 48 * HOUR_MS);
-  assert.equal(s.restaurant.stoves[0].status, 'ready', '4-batch mountain_sea_rice must be ready at 192h');
-  const serveOver = dispatchCatnestCommand(s, { type: 'serve_dish', stoveId: 0 }, t0 + 4 * 48 * HOUR_MS);
+  // 山海焖饭提速后 24h * 4 锅 = 96h 出锅
+  s = advanceCatnestTime(s, t0 + 4 * 24 * HOUR_MS);
+  assert.equal(s.restaurant.stoves[0].status, 'ready', '4-batch mountain_sea_rice must be ready at 96h');
+  const serveOver = dispatchCatnestCommand(s, { type: 'serve_dish', stoveId: 0 }, t0 + 4 * 24 * HOUR_MS);
   assert.equal(serveOver.ok, false);
   assert.match(serveOver.reason || '', /容量不足/);
   const prepCount = serveOver.state.restaurant.prepCabinet.items.reduce((acc, it) => acc + it.count, 0);
@@ -1696,6 +1698,7 @@ test('11.1 P1-7/P1-8/P1-9 4-batch feast respects 64/24 caps, idempotent safe bri
   sBrief.restaurant.showcase.slots = [
     { recipeId: 'stir_cabbage', quality: 'normal', count: 50, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
     { recipeId: 'cat_ear_bun', quality: 'normal', count: 50, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
+    { recipeId: 'egg_drop_noodles', quality: 'normal', count: 50, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
   ];
   sBrief.restaurant.stoves[0] = {
     id: 0, status: 'ready', recipeId: 'tomato_egg_rice', batches: 1, startedAt: t0 - 2 * HOUR_MS, readyAt: t0, burnAt: t0 + 2 * HOUR_MS,
@@ -5131,4 +5134,122 @@ test('v0.13.5.3 农1/农2管地上限清晰展示：3块地驻守1只农1显示�
   const htmlPlot3 = renderMarkup(s, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 2 }, t0);
   assert.match(htmlPlot3, /超出管地上限，需手动浇水/);
   assert.match(htmlPlot3, /农3管4块/);
+});
+
+test('v0.13.5.12 餐厅开局3灶3桌、做菜提速2倍保宽松防糊、2星解锁明面连做与老存档自动升级', () => {
+  const t0 = makeBaseTime();
+
+  // 1) 新建庄园开局直接自带 3 口灶台与 3 格橱窗（9 份/h）
+  const fresh = createInitialCatnestState({ seed: 20261222, nowMs: t0 });
+  assert.equal(fresh.restaurant.stoves.length, 3);
+  assert.deepEqual(fresh.restaurant.stoves.map((st) => st.id), [0, 1, 2]);
+  assert.equal(fresh.restaurant.showcase.salesTier, 1);
+  assert.equal(fresh.restaurant.showcase.maxSlots, 3);
+  assert.equal(DATA.EXPANSION_COSTS.showcaseTiers[0].slots, 3);
+  assert.equal(DATA.EXPANSION_COSTS.showcaseTiers[0].ratePerHour, 9);
+
+  // 2) 全 8 个档位烹饪耗时减半且严格整数展示（零小数点）
+  const expectedMinutes = [
+    [1, 30, '30分'],
+    [2, 60, '1h'],
+    [5, 120, '2h'],
+    [6, 180, '3h'],
+    [12, 360, '6h'],
+    [24, 720, '12h'],
+    [36, 1080, '18h'],
+    [48, 1440, '24h'],
+  ];
+  for (const [tierHours, mins, label] of expectedMinutes) {
+    assert.equal(DATA.getRecipeCookMinutes(tierHours), mins);
+    assert.equal(DATA.formatCookMinutes(mins), label);
+    assert.doesNotMatch(DATA.formatCookMinutes(mins), /\./);
+  }
+  assert.equal(DATA.formatCookMinutes(90), '1h30分');
+
+  // 3) 实测 3 口灶台同时开锅：1h 菜 30 分钟熟、防糊宽容期仍保持 1h（共 90 分钟才糊）
+  let s = makeRichState(t0, 5);
+  addInv(s, 'cabbage', 20);
+  addInv(s, 'wheat', 20);
+  addInv(s, 'tomato', 10);
+  addInv(s, 'egg', 10);
+  addInv(s, 'rice', 10);
+  s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage' }, t0).state;
+  s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 1, recipeId: 'cat_ear_bun' }, t0).state;
+  s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 2, recipeId: 'tomato_egg_rice' }, t0).state;
+  assert.equal(s.restaurant.stoves[0].readyAt, t0 + 30 * 60_000);
+  assert.equal(s.restaurant.stoves[1].readyAt, t0 + 30 * 60_000);
+  assert.equal(s.restaurant.stoves[2].readyAt, t0 + 60 * 60_000);
+
+  const s30m = advanceCatnestTime(s, t0 + 30 * 60_000);
+  assert.equal(s30m.restaurant.stoves[0].status, 'ready');
+  assert.equal(s30m.restaurant.stoves[1].status, 'ready');
+  assert.equal(s30m.restaurant.stoves[2].status, 'cooking');
+  assert.equal(s30m.restaurant.stoves[0].burnAt, t0 + 90 * 60_000, '30m dish retains 60m generous burn window');
+
+  // 60 分钟时：1h 菜仍未糊锅，2h 菜刚好出锅
+  const s60m = advanceCatnestTime(s30m, t0 + 60 * 60_000);
+  assert.equal(s60m.restaurant.stoves[0].status, 'ready', 'must not burn prematurely at 60m');
+  assert.equal(s60m.restaurant.stoves[2].status, 'ready', '2h-tier dish ready at 60m');
+
+  // 4) 2★（8 点熟练度）提前解锁连做 1~4 锅，且明面直出连做按钮
+  let sBatch = makeRichState(t0, 5);
+  addInv(sBatch, 'cabbage', 20);
+  sBatch.restaurant.recipeMastery.stir_cabbage = { xp: 8, cookedCount: 8, soldCount: 8, nameplateBought: false };
+  const batchHtml = renderMarkup(sBatch, { ...createDefaultUiState(), tab: 'restaurant', restBatches: 3 }, t0);
+  assert.match(batchHtml, /data-act="set-rest-batches" data-batches="4"/, '2-star unlocks visible batch selector');
+  assert.match(batchHtml, /1h30分/, '3 batches of 30m dish shows 1h30分 with zero decimals');
+  assert.match(batchHtml, /开锅 \(3锅\)/);
+  assert.match(batchHtml, /class="cn-plot-grid is-stove-grid"/);
+
+  sBatch = dispatchCatnestCommand(sBatch, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage', batches: 3 }, t0).state;
+  assert.equal(sBatch.restaurant.stoves[0].batches, 3);
+  assert.equal(sBatch.restaurant.stoves[0].readyAt, t0 + 90 * 60_000);
+
+  // 5) 老存档加载自动升级：1 灶 2 格升为 3 灶 3 格，2 灶 2 档(3 格)升为 3 灶 4 格，4 灶 6 格保持不变
+  const nowReal = Date.now();
+  const legacy1 = createInitialCatnestState({ seed: 77, nowMs: nowReal });
+  legacy1.restaurant.stoves = [legacy1.restaurant.stoves[0]];
+  legacy1.restaurant.stoves[0].status = 'cooking';
+  legacy1.restaurant.stoves[0].recipeId = 'stir_cabbage';
+  legacy1.restaurant.stoves[0].startedAt = nowReal;
+  legacy1.restaurant.stoves[0].readyAt = nowReal + 30 * 60_000;
+  legacy1.restaurant.showcase.salesTier = 1;
+  legacy1.restaurant.showcase.maxSlots = 2;
+
+  const env = createLiteDom();
+  const storage = createStorageManager({ localStorageImpl: env.localStorage });
+  storage.setGameData('catnest', legacy1, { immediate: true });
+  const scheduler = createManualScheduler(nowReal);
+  const inst = catnestGame.mount({
+    container: env.container,
+    storage,
+    scheduler,
+    toast() {},
+    getPrefs: () => ({}),
+    setHeaderTitle() {},
+  });
+  const upgraded = inst.__test.getState();
+  assert.equal(upgraded.restaurant.stoves.length, 3, 'legacy 1-stove save auto-upgrades to 3 stoves');
+  assert.equal(upgraded.restaurant.stoves[0].status, 'cooking', 'existing cooking stove is preserved');
+  assert.equal(upgraded.restaurant.showcase.maxSlots, 3, 'legacy tier-1 2-slot showcase auto-upgrades to 3 slots');
+  assert.equal(storage.getGameData('catnest').restaurant.stoves.length, 3, 'migrated save is persisted');
+  inst.unmount();
+
+  const legacy2 = createInitialCatnestState({ seed: 78, nowMs: t0 });
+  legacy2.restaurant.stoves = legacy2.restaurant.stoves.slice(0, 2);
+  legacy2.restaurant.showcase.salesTier = 2;
+  legacy2.restaurant.showcase.maxSlots = 3;
+  assert.equal(upgradeLegacyRestaurantState(legacy2), true);
+  assert.equal(legacy2.restaurant.stoves.length, 3);
+  assert.equal(legacy2.restaurant.showcase.maxSlots, 4);
+  assert.equal(upgradeLegacyRestaurantState(legacy2), false, 'upgradeLegacyRestaurantState must be idempotent');
+
+  const highSave = createInitialCatnestState({ seed: 79, nowMs: t0 });
+  highSave.gold = 20000;
+  const exp4 = dispatchCatnestCommand(highSave, { type: 'expand_facility', target: 'stove' }, t0).state;
+  assert.equal(exp4.restaurant.stoves.length, 4);
+  assert.equal(exp4.gold, 20000 - 2200);
+  exp4.restaurant.showcase.salesTier = 4;
+  exp4.restaurant.showcase.maxSlots = 6;
+  assert.equal(upgradeLegacyRestaurantState(exp4), false, 'already expanded 4-stove 6-slot save stays untouched');
 });

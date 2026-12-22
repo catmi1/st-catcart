@@ -238,13 +238,18 @@ try {
   await tab('restaurant');
   assert.ok(await page.evaluate(() => {
     const col = host.querySelector('.cn-col-left').getBoundingClientRect();
-    const stove = host.querySelector('.cn-plot-grid.is-single .cn-plot-tile')?.getBoundingClientRect();
+    const tiles = [...host.querySelectorAll('.cn-plot-grid.is-stove-grid .cn-plot-tile')].map((el) => el.getBoundingClientRect());
     const sheet = host.querySelector('.cn-col-right .cn-sheet').getBoundingClientRect();
     const chipsOk = [...host.querySelectorAll('[data-act="set-rest-cuisine"]')].every((btn) => {
       const r = btn.getBoundingClientRect();
       return r.left >= sheet.left - 1 && r.right <= sheet.right + 1;
     });
-    return Boolean(stove) && Math.abs(stove.width - col.width) <= 2 && chipsOk;
+    // 开局 3 口灶台：前 2 口等宽并排，第 3 口自动跨全宽无空洞
+    const threeStovesClean = tiles.length === 3
+      && Math.abs(tiles[0].width - tiles[1].width) <= 2
+      && Math.abs(tiles[0].top - tiles[1].top) <= 2
+      && Math.abs(tiles[2].width - col.width) <= 2;
+    return threeStovesClean && chipsOk;
   }));
   await page.evaluate(() => {
     inst.unmount();

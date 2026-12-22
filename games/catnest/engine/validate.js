@@ -79,12 +79,14 @@ export function createInitialCatnestState(opts = {}) {
       craft: { maxSlots: 1, tasks: [] },
     },
     restaurant: {
-      stoves: [
-        { id: 0, status: 'idle', recipeId: null, batches: 1, startedAt: 0, readyAt: 0, burnAt: 0, reserveShowcase: true, qualityScore: 0, readyQuality: null, readyServings: 0, readyUnitPrice: 0, readyUnitCost: 0, readyMasteryXp: 0 },
-      ],
+      stoves: [0, 1, 2].map((id) => ({
+        id, status: 'idle', recipeId: null, batches: 1, startedAt: 0, readyAt: 0, burnAt: 0,
+        reserveShowcase: true, qualityScore: 0, readyQuality: null, readyServings: 0,
+        readyUnitPrice: 0, readyUnitCost: 0, readyMasteryXp: 0,
+      })),
       showcase: {
         salesTier: 1,
-        maxSlots: 2,
+        maxSlots: 3,
         slotCapacity: 64,
         slots: [],
       },

@@ -796,6 +796,10 @@
   grid-template-columns: 1fr;
 }
 
+.spa-cn-host .cn-plot-grid.is-stove-grid > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
 .spa-cn-host .cn-plot-tile {
   border-radius: var(--spa-radius, 8px);
   padding: 9px 10px;
