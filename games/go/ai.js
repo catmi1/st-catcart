@@ -72,6 +72,34 @@ function getOrCreateWorker() {
   }
 }
 
+export function isGnugoWorkerAvailable() {
+  return !workerFailed && typeof Worker === 'function';
+}
+
+export function getThinkingGoAdvice(state, situation = null) {
+  if (!state || state.status !== 'playing') return null;
+  if (state.turn !== state.playerColor) return describeGoMove(state, null, situation);
+  const sit = situation || analyzeGoSituation(state);
+  const color = state.playerColor;
+  const leadBadge = sit.isOpening
+    ? '开局布局'
+    : (sit.leadColor === color
+      ? `领先 ${sit.leadLabel.slice(3)}`
+      : `落后 ${sit.leadLabel.slice(3)}`);
+  return {
+    thinking: true,
+    pass: false,
+    row: -1,
+    col: -1,
+    coord: '',
+    title: '参谋正在推演本手好棋…',
+    badge: leadBadge,
+    badgeTone: 'neutral',
+    reason: 'GNU Go 正在计算当前盘面最佳落点，算好后会在棋盘直接标出金圈「荐」。',
+    source: 'thinking',
+  };
+}
+
 export function warmupGnugoWorker() {
   const w = getOrCreateWorker();
   if (!w) return Promise.resolve(false);

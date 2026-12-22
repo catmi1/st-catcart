@@ -20,9 +20,12 @@ import {
   isOwnEye,
   chooseTacticalGoMove,
   getQuickGoAdvice,
+  getThinkingGoAdvice,
 } from '../games/go/ai.js';
 import { GO_TUTORIAL_LESSONS, renderTutorialMiniBoardSvg } from '../games/go/tutorial.js';
 import { renderGoMarkup } from '../games/go/ui.js';
+import { createDefaultRecords, recordGameResult } from '../shell/records.js';
+import { LEADERBOARD_GAME_FILTERS, renderRecordsModalMarkup } from '../shell/records-ui.js';
 
 test('Go rules: capture, suicide prevention, Ko prevention, and undo', () => {
   let s = createInitialGoState({ size: 9, difficulty: 'easy', playerColor: BLACK });
@@ -208,4 +211,53 @@ test('Go zero-base interactive tutorial & UI markup (zero "More" button)', () =>
   assert.ok(html.includes('教程'));
   assert.ok(html.includes('重开'));
   assert.ok(!html.includes('>更多<'), 'Go dock must not hide controls behind a "More" button');
+
+  // Thinking advice must NOT paint a premature temporary gold "荐" badge on the board
+  const thinkingAdv = getThinkingGoAdvice(s, sit);
+  assert.equal(thinkingAdv.thinking, true);
+  assert.equal(thinkingAdv.row, -1);
+  const thinkingHtml = renderGoMarkup(
+    s,
+    { advisorOn: true, showTerritory: false, showAtari: true, confirmTap: false, pendingMove: null, tutorialOpen: false, modeModalOpen: false, resultOpen: false },
+    sit,
+    thinkingAdv,
+  );
+  assert.ok(thinkingHtml.includes('参谋正在推演本手好棋'));
+  assert.equal(thinkingHtml.includes('>荐</text>'), false, 'Thinking state must not flash a temporary gold badge before GNU Go resolves');
+});
+
+test('Go and Gomoku integrate with records museum (KPI + 3-tier sub-table) and global leaderboard filters', () => {
+  const goFilter = LEADERBOARD_GAME_FILTERS.find((g) => g.id === 'go');
+  const gmFilter = LEADERBOARD_GAME_FILTERS.find((g) => g.id === 'gomoku');
+  assert.deepEqual(goFilter?.subs?.map((s) => s.id), ['easy', 'medium', 'hard']);
+  assert.deepEqual(gmFilter?.subs?.map((s) => s.id), ['easy', 'medium', 'hard']);
+
+  const rec = createDefaultRecords();
+  recordGameResult(rec, { gameId: 'go', subId: 'hard', won: true, moves: 48, streak: 2, bestLabel: '9路 · 黑胜 4目半' });
+  recordGameResult(rec, { gameId: 'gomoku', subId: 'medium', won: true, moves: 19, streak: 3, bestLabel: '连珠禁手 · 19手胜' });
+
+  assert.equal(rec.games.go.subs.hard.bestStreak, 2);
+  assert.equal(rec.games.gomoku.subs.medium.bestStreak, 3);
+
+  const mineHtml = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: true,
+    uiState: { tab: 'mine', expandedGameIds: ['go', 'gomoku'] },
+  });
+  assert.ok(mineHtml.includes('围棋') && mineHtml.includes('五子棋'));
+  assert.ok(mineHtml.includes('2 连胜') && mineHtml.includes('48 手'));
+  assert.ok(mineHtml.includes('3 连胜') && mineHtml.includes('19 手'));
+
+  const ranksHtml = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: true,
+    uiState: { tab: 'ranks', rankGameId: 'go', rankSubId: 'hard' },
+    boardsData: {
+      games: {
+        go: { subs: { hard: [{ playerId: 'p1', nickname: '棋圣猫', displayValue: '3 连胜', valSub: '最长连胜', subLabel: '9路 · 黑胜 6目半' }] } },
+      },
+    },
+  });
+  assert.ok(ranksHtml.includes('data-game-id="go"') && ranksHtml.includes('data-game-id="gomoku"'));
+  assert.ok(ranksHtml.includes('棋圣猫') && ranksHtml.includes('3 连胜'));
 });

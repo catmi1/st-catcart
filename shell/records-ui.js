@@ -91,6 +91,26 @@ export const LEADERBOARD_GAME_FILTERS = Object.freeze([
       Object.freeze({ id: 'fishking', label: '鱼王' }),
     ]),
   }),
+  Object.freeze({
+    id: 'go',
+    label: '围棋',
+    metric: 'streak',
+    subs: Object.freeze([
+      Object.freeze({ id: 'easy', label: '入门' }),
+      Object.freeze({ id: 'medium', label: '进阶' }),
+      Object.freeze({ id: 'hard', label: '高手' }),
+    ]),
+  }),
+  Object.freeze({
+    id: 'gomoku',
+    label: '五子棋',
+    metric: 'streak',
+    subs: Object.freeze([
+      Object.freeze({ id: 'easy', label: '入门' }),
+      Object.freeze({ id: 'medium', label: '进阶' }),
+      Object.freeze({ id: 'hard', label: '高手' }),
+    ]),
+  }),
 ]);
 
 export const FUN_BOARD_FILTERS = Object.freeze([
@@ -240,6 +260,16 @@ function formatGameBestSummary(gameId, entry) {
   }
   if (gameId === 'blackjack') {
     if (hasNum(entry.bestStreak) && Number(entry.bestStreak) > 0) return `最长 ${Number(entry.bestStreak)} 连胜`;
+  }
+  if (gameId === 'go' || gameId === 'gomoku') {
+    const streak = hasNum(entry.bestStreak) && Number(entry.bestStreak) > 0 ? Number(entry.bestStreak) : 0;
+    const moves = hasNum(entry.bestMoves) && Number(entry.bestMoves) > 0 ? Number(entry.bestMoves) : 0;
+    if (streak > 0) {
+      return moves > 0 ? `${streak} 连胜 · ${moves} 手胜` : `最长 ${streak} 连胜`;
+    }
+    if (hasNum(entry.wins) && Number(entry.wins) > 0) {
+      return moves > 0 ? `${Number(entry.wins)} 胜 · ${moves} 手胜` : `${Number(entry.wins)} 胜`;
+    }
   }
   if (gameId === 'texasholdem') {
     if (hasNum(entry.bestScore) && Number(entry.bestScore) > 0) return `最高 ${Number(entry.bestScore)} 筹码`;
@@ -524,6 +554,25 @@ function buildSubTableData(gameId, stat, highlights = []) {
     return rows.length ? { headers: ['模式', '局数', '最高分', '最长蛇身'], rows, goldCol: 2 } : null;
   }
 
+  if (gameId === 'go' || gameId === 'gomoku') {
+    for (const sm of filterMeta.subs) {
+      const sub = subsObj[sm.id];
+      if (!sub) continue;
+      const w = Number(sub.wins) || 0;
+      const pl = Math.max(Number(sub.played) || 0, w);
+      const st = hasNum(sub.bestStreak) && Number(sub.bestStreak) > 0 ? Number(sub.bestStreak) : 0;
+      const mv = hasNum(sub.bestMoves) && Number(sub.bestMoves) > 0 ? Number(sub.bestMoves) : 0;
+      if (w === 0 && pl === 0 && st === 0 && mv === 0) continue;
+      rows.push([
+        sm.label,
+        `${w} / ${pl}`,
+        st > 0 ? `${st} 连胜` : '--',
+        mv > 0 ? `${mv} 手` : '--',
+      ]);
+    }
+    return rows.length ? { headers: ['档位', '胜 / 局', '最长连胜', '最少胜手'], rows, goldCol: 2 } : null;
+  }
+
   return null;
 }
 
@@ -662,6 +711,14 @@ function buildGameKpiItems(gameId, stat, highlights = []) {
       { k: '总局数', v: `${played}` },
       { k: '最高分', v: hasNum(s.bestScore) && Number(s.bestScore) > 0 ? `${Number(s.bestScore)} 分` : '--', gold: Number(s.bestScore) > 0 },
       { k: '最长蛇身', v: hasNum(s.bestLength) && Number(s.bestLength) > 0 ? `${Number(s.bestLength)} 节` : '--' },
+    ];
+  }
+  if (gameId === 'go' || gameId === 'gomoku') {
+    return [
+      { k: '总局数', v: `${played}` },
+      { k: '胜率', v: formatPct(wins, played), gold: wins > 0 },
+      { k: '最长连胜', v: hasNum(s.bestStreak) && Number(s.bestStreak) > 0 ? `${Number(s.bestStreak)} 连胜` : '--', gold: Number(s.bestStreak) > 0 },
+      { k: '最少胜手', v: hasNum(s.bestMoves) && Number(s.bestMoves) > 0 ? `${Number(s.bestMoves)} 手` : '--' },
     ];
   }
   return [];

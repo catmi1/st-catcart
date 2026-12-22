@@ -19,9 +19,11 @@ const {
   analyzeGoSituation,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const {
+  isGnugoWorkerAvailable,
   warmupGnugoWorker,
   chooseGoMoveAsync,
   getQuickGoAdvice,
+  getThinkingGoAdvice,
   getDeepGoAdviceAsync,
 } = await import(new URL(`./ai.js${query}`, import.meta.url).href);
 const { GO_TUTORIAL_LESSONS, clientPointToTutCell } = await import(
@@ -103,6 +105,7 @@ export const goGame = {
     let adviceToken = 0;
     let cachedAdviceKey = '';
     let currentAdvice = null;
+    const resolvedAdviceCache = new Map();
 
     const root = document.createElement('div');
     root.className = 'spa-go-host';
@@ -193,12 +196,16 @@ export const goGame = {
 
     function reportRecord(win) {
       try {
+        const won = Boolean(win);
+        const diff = state.difficulty;
+        const streak = state.stats?.bestStreaks?.[diff] ?? (won ? 1 : 0);
+        const sum = state.scoreResult?.summary || '中盘胜';
         ctx.onGameEvent?.({
           type: 'game_result',
           gameId: 'go',
-          subId: `${state.size}x${state.size}_${state.difficulty}`,
-          won: Boolean(win),
-          moves: state.moves.length,
+          subId: diff,
+          won,
+          ...(won ? { moves: state.moves.length, streak, bestLabel: `${state.size}路 · ${sum}` } : {}),
         });
       } catch (_) {}
     }
@@ -209,26 +216,55 @@ export const goGame = {
         currentAdvice = null;
         return null;
       }
-      const key = `${state.size}:${state.moves.length}:${state.turn}:${state.playerColor}:${state.consecutivePasses}`;
+      const last = state.lastMove;
+      const key = `${state.size}:${state.moves.length}:${state.turn}:${state.playerColor}:${state.consecutivePasses}:${last?.row ?? -1},${last?.col ?? -1},${last?.pass ? 1 : 0}`;
       if (key === cachedAdviceKey) return currentAdvice;
       cachedAdviceKey = key;
-      currentAdvice = getQuickGoAdvice(state, situation);
 
-      // Upgrade asynchronously with GNU Go 3.8 when it's player's turn
-      if (state.turn === state.playerColor) {
+      if (resolvedAdviceCache.has(key)) {
+        currentAdvice = resolvedAdviceCache.get(key);
+        return currentAdvice;
+      }
+
+      if (state.turn !== state.playerColor) {
+        currentAdvice = getQuickGoAdvice(state, situation);
+        return currentAdvice;
+      }
+
+      // When GNU Go Web Worker is available, wait for the single authoritative
+      // recommendation instead of flashing a temporary heuristic gold ring first.
+      if (isGnugoWorkerAvailable()) {
+        currentAdvice = getThinkingGoAdvice(state, situation);
         const myToken = ++adviceToken;
         const snapState = state;
         getDeepGoAdviceAsync(snapState, situation)
           .then((deep) => {
             if (disposed || myToken !== adviceToken) return;
+            const finalAdvice = deep || getQuickGoAdvice(snapState, situation);
+            if (finalAdvice) {
+              if (resolvedAdviceCache.size > 24) {
+                const firstKey = resolvedAdviceCache.keys().next().value;
+                resolvedAdviceCache.delete(firstKey);
+              }
+              resolvedAdviceCache.set(key, finalAdvice);
+            }
             if (state !== snapState || !ui.advisorOn || state.status !== 'playing') return;
-            if (deep) {
-              currentAdvice = deep;
+            if (finalAdvice) {
+              currentAdvice = finalAdvice;
               render({ skipAdviceRefresh: true });
             }
           })
-          .catch(() => {});
+          .catch(() => {
+            if (disposed || myToken !== adviceToken) return;
+            if (state !== snapState || !ui.advisorOn || state.status !== 'playing') return;
+            currentAdvice = getQuickGoAdvice(snapState, situation);
+            render({ skipAdviceRefresh: true });
+          });
+        return currentAdvice;
       }
+
+      currentAdvice = getQuickGoAdvice(state, situation);
+      resolvedAdviceCache.set(key, currentAdvice);
       return currentAdvice;
     }
 

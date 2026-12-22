@@ -130,6 +130,7 @@ function createEmptySubRecord() {
     bestRankedTimeSec: null,
     slowestTimeSec: null,
     bestMoves: null,
+    bestStreak: null,
     bestFan: null,
     bestFanScore: null,
     bestLength: null,
@@ -148,6 +149,7 @@ function hasSubActivity(sub) {
     sub.bestRankedTimeSec !== null ||
     sub.slowestTimeSec !== null ||
     sub.bestMoves !== null ||
+    sub.bestStreak !== null ||
     sub.bestFan !== null ||
     sub.bestLength !== null ||
     Boolean(sub.bestHand)
@@ -245,6 +247,7 @@ function normalizeSubRecord(raw, gameId = '') {
     bestRankedTimeSec,
     slowestTimeSec,
     bestMoves: toNullableNonNegInt(src.bestMoves),
+    bestStreak: toNullableNonNegInt(src.bestStreak),
     bestFan: toNullableNonNegInt(src.bestFan),
     bestFanScore: toNullableNonNegInt(src.bestFanScore),
     bestLength: toNullableNonNegInt(src.bestLength),
@@ -1255,10 +1258,18 @@ export function recordGameResult(records, payload) {
 
   if (payload.streak !== undefined && payload.streak !== null) {
     const streak = toNullableNonNegInt(payload.streak);
-    if (streak !== null && (entry.bestStreak === null || streak > entry.bestStreak)) {
-      entry.bestStreak = streak;
-      if (label || !entry.bestLabel) {
-        entry.bestLabel = label || `${streak}连胜`;
+    if (streak !== null) {
+      if (entry.bestStreak === null || streak > entry.bestStreak) {
+        entry.bestStreak = streak;
+        if (label || !entry.bestLabel) {
+          entry.bestLabel = label || `${streak}连胜`;
+        }
+      }
+      if (sub && (sub.bestStreak === null || streak > sub.bestStreak)) {
+        sub.bestStreak = streak;
+        if (label || !sub.bestLabel) {
+          sub.bestLabel = label || `${streak}连胜`;
+        }
       }
     }
   }

@@ -531,7 +531,7 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
     iconSvg,
   });
   assert.ok(!htmlRanks.includes('data-rec-act="dismiss-notice"'));
-  assert.equal(LEADERBOARD_GAME_FILTERS.length, 12);
+  assert.equal(LEADERBOARD_GAME_FILTERS.length, 14);
   for (const g of LEADERBOARD_GAME_FILTERS) {
     assert.ok(htmlRanks.includes(g.label), `missing filter label ${g.label}`);
   }
@@ -1296,9 +1296,11 @@ test('catnest: personal manor archive, monotonic peak sync, 4 leaderboard sub-bo
       assert.match(ranksHtml, /29 kg/);
       assert.match(ranksHtml, /深海蓝鳍王/);
 
-      // CatNest sits at the end of leaderboard filters (after snake), never jumping above Mahjong
+      // CatNest / Go / Gomoku sit after snake, never jumping above Mahjong
       assert.equal(LEADERBOARD_GAME_FILTERS[0].id, 'mahjong');
-      assert.equal(LEADERBOARD_GAME_FILTERS[LEADERBOARD_GAME_FILTERS.length - 1].id, 'catnest');
+      assert.ok(LEADERBOARD_GAME_FILTERS.findIndex((g) => g.id === 'catnest') > LEADERBOARD_GAME_FILTERS.findIndex((g) => g.id === 'snake'));
+      assert.equal(LEADERBOARD_GAME_FILTERS[LEADERBOARD_GAME_FILTERS.length - 2].id, 'go');
+      assert.equal(LEADERBOARD_GAME_FILTERS[LEADERBOARD_GAME_FILTERS.length - 1].id, 'gomoku');
 
       // Uniform 2-anchor player detail layout: no floating middle column, expandable sub-details default folded via <details>
       const playersHtml = renderRecordsModalMarkup({

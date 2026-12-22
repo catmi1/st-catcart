@@ -322,6 +322,31 @@ export function scoreGoGame(state) {
   };
 }
 
+function normalizeDiffMap(raw) {
+  return {
+    easy: Number.isInteger(raw?.easy) && raw.easy >= 0 ? raw.easy : 0,
+    medium: Number.isInteger(raw?.medium) && raw.medium >= 0 ? raw.medium : 0,
+    hard: Number.isInteger(raw?.hard) && raw.hard >= 0 ? raw.hard : 0,
+  };
+}
+
+function recordOutcomeStats(prevStats, diffKey, won) {
+  const streaks = normalizeDiffMap(prevStats?.streaks);
+  const bestStreaks = normalizeDiffMap(prevStats?.bestStreaks);
+  if (won) {
+    streaks[diffKey] += 1;
+    if (streaks[diffKey] > bestStreaks[diffKey]) bestStreaks[diffKey] = streaks[diffKey];
+  } else {
+    streaks[diffKey] = 0;
+  }
+  return {
+    wins: (prevStats?.wins || 0) + (won ? 1 : 0),
+    losses: (prevStats?.losses || 0) + (won ? 0 : 1),
+    streaks,
+    bestStreaks,
+  };
+}
+
 export function createInitialGoState(config = {}) {
   const size = VALID_SIZES.has(config.size) ? config.size : 9;
   const difficulty = VALID_DIFFS.has(config.difficulty) ? config.difficulty : 'easy';
@@ -347,6 +372,8 @@ export function createInitialGoState(config = {}) {
     stats: {
       wins: Number.isInteger(config.stats?.wins) && config.stats.wins >= 0 ? config.stats.wins : 0,
       losses: Number.isInteger(config.stats?.losses) && config.stats.losses >= 0 ? config.stats.losses : 0,
+      streaks: normalizeDiffMap(config.stats?.streaks),
+      bestStreaks: normalizeDiffMap(config.stats?.bestStreaks),
     },
   };
 }
@@ -442,10 +469,7 @@ export function dispatchGoCommand(state, cmd) {
 
     if (nextPasses >= 2) {
       const scoreResult = scoreGoGame(state);
-      const stats = {
-        wins: state.stats.wins + (scoreResult.winner === state.playerColor ? 1 : 0),
-        losses: state.stats.losses + (scoreResult.winner !== state.playerColor ? 1 : 0),
-      };
+      const stats = recordOutcomeStats(state.stats, state.difficulty, scoreResult.winner === state.playerColor);
       return {
         state: {
           ...state,
@@ -482,10 +506,7 @@ export function dispatchGoCommand(state, cmd) {
   if (cmd.type === 'score_now') {
     if (state.status !== 'playing') return { state, ok: false, error: 'game_over' };
     const scoreResult = scoreGoGame(state);
-    const stats = {
-      wins: state.stats.wins + (scoreResult.winner === state.playerColor ? 1 : 0),
-      losses: state.stats.losses + (scoreResult.winner !== state.playerColor ? 1 : 0),
-    };
+    const stats = recordOutcomeStats(state.stats, state.difficulty, scoreResult.winner === state.playerColor);
     return {
       state: {
         ...state,
@@ -503,7 +524,7 @@ export function dispatchGoCommand(state, cmd) {
   if (cmd.type === 'resign') {
     if (state.status !== 'playing') return { state, ok: false, error: 'game_over' };
     const winner = opponentOf(state.playerColor);
-    const stats = { ...state.stats, losses: state.stats.losses + 1 };
+    const stats = recordOutcomeStats(state.stats, state.difficulty, false);
     return {
       state: {
         ...state,

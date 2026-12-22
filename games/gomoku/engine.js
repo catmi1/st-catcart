@@ -293,6 +293,14 @@ export function listForbiddenPoints(board, rule = 'renju') {
   return out;
 }
 
+function normalizeDiffMap(raw) {
+  return {
+    easy: Number.isInteger(raw?.easy) && raw.easy >= 0 ? raw.easy : 0,
+    medium: Number.isInteger(raw?.medium) && raw.medium >= 0 ? raw.medium : 0,
+    hard: Number.isInteger(raw?.hard) && raw.hard >= 0 ? raw.hard : 0,
+  };
+}
+
 export function createInitialGomokuState(config = {}) {
   const difficulty = DIFFICULTY_IDS.has(config.difficulty) ? config.difficulty : 'medium';
   const rule = RULE_IDS.has(config.rule) ? config.rule : 'standard';
@@ -315,6 +323,8 @@ export function createInitialGomokuState(config = {}) {
       wins: Number.isInteger(config.stats?.wins) && config.stats.wins >= 0 ? config.stats.wins : 0,
       losses: Number.isInteger(config.stats?.losses) && config.stats.losses >= 0 ? config.stats.losses : 0,
       draws: Number.isInteger(config.stats?.draws) && config.stats.draws >= 0 ? config.stats.draws : 0,
+      streaks: normalizeDiffMap(config.stats?.streaks),
+      bestStreaks: normalizeDiffMap(config.stats?.bestStreaks),
     },
   };
 }
@@ -375,11 +385,24 @@ export function dispatchGomokuCommand(state, cmd) {
     const moves = state.moves.concat([{ row, col, color }]);
     const lastMove = { row, col, color };
     const winLine = findWinLineAt(board, row, col, color, state.rule);
-    const stats = { ...state.stats };
+    const stats = {
+      ...state.stats,
+      streaks: normalizeDiffMap(state.stats?.streaks),
+      bestStreaks: normalizeDiffMap(state.stats?.bestStreaks),
+    };
 
     if (winLine) {
-      if (color === state.playerColor) stats.wins += 1;
-      else stats.losses += 1;
+      const diffKey = state.difficulty;
+      if (color === state.playerColor) {
+        stats.wins += 1;
+        stats.streaks[diffKey] += 1;
+        if (stats.streaks[diffKey] > stats.bestStreaks[diffKey]) {
+          stats.bestStreaks[diffKey] = stats.streaks[diffKey];
+        }
+      } else {
+        stats.losses += 1;
+        stats.streaks[diffKey] = 0;
+      }
       return {
         state: {
           ...state,
@@ -483,7 +506,14 @@ export function dispatchGomokuCommand(state, cmd) {
   if (cmd.type === 'resign') {
     if (state.status !== 'playing') return { state, ok: false, error: 'game_over' };
     const winner = opponentOf(state.playerColor);
-    const stats = { ...state.stats, losses: state.stats.losses + 1 };
+    const streaks = normalizeDiffMap(state.stats?.streaks);
+    streaks[state.difficulty] = 0;
+    const stats = {
+      ...state.stats,
+      losses: state.stats.losses + 1,
+      streaks,
+      bestStreaks: normalizeDiffMap(state.stats?.bestStreaks),
+    };
     return {
       state: {
         ...state,
