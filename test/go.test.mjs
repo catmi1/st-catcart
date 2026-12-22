@@ -26,6 +26,7 @@ import { GO_TUTORIAL_LESSONS, renderTutorialMiniBoardSvg } from '../games/go/tut
 import { renderGoMarkup } from '../games/go/ui.js';
 import { createDefaultRecords, recordGameResult, migrateLegacyGameStats } from '../shell/records.js';
 import { LEADERBOARD_GAME_FILTERS, renderRecordsModalMarkup } from '../shell/records-ui.js';
+import { createStorageManager, createMemoryStorage } from '../shell/storage.js';
 
 test('Go rules: capture, suicide prevention, Ko prevention, and undo', () => {
   let s = createInitialGoState({ size: 9, difficulty: 'easy', playerColor: BLACK });
@@ -287,4 +288,35 @@ test('Go and Gomoku integrate with records museum (AI-tier KPI + 9/6 scoped sub-
   assert.ok(ranksHtml.includes('data-game-id="go"') && ranksHtml.includes('data-game-id="gomoku"'));
   assert.ok(ranksHtml.includes('9路·高手') && ranksHtml.includes('19路·高手'));
   assert.ok(ranksHtml.includes('棋圣猫') && ranksHtml.includes('3 连胜'));
+});
+
+test('Go tutorial only auto-opens once and all Go/Gomoku prefs survive storage reload', () => {
+  const backend = createMemoryStorage();
+  const s1 = createStorageManager({ backend });
+  assert.equal(s1.getPrefs().goTutorialDismissed, false);
+  assert.equal(s1.getPrefs().goConfirmTap, null);
+
+  s1.updatePrefs({
+    goTutorialDismissed: true,
+    goAdvisor: false,
+    goShowTerritory: true,
+    goShowAtari: false,
+    goConfirmTap: true,
+    gomokuAdvisor: false,
+    gomokuShowNumbers: true,
+    gomokuConfirmTap: true,
+  });
+  s1.flush();
+
+  // Reload from persisted backend to verify normalizeRoot preserves every Go/Gomoku pref
+  const s2 = createStorageManager({ backend });
+  const p = s2.getPrefs();
+  assert.equal(p.goTutorialDismissed, true);
+  assert.equal(p.goAdvisor, false);
+  assert.equal(p.goShowTerritory, true);
+  assert.equal(p.goShowAtari, false);
+  assert.equal(p.goConfirmTap, true);
+  assert.equal(p.gomokuAdvisor, false);
+  assert.equal(p.gomokuShowNumbers, true);
+  assert.equal(p.gomokuConfirmTap, true);
 });

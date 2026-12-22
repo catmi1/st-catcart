@@ -83,7 +83,7 @@ export const goGame = {
       advisorOn: prefs.goAdvisor !== undefined ? Boolean(prefs.goAdvisor) : true,
       showTerritory: prefs.goShowTerritory !== undefined ? Boolean(prefs.goShowTerritory) : false,
       showAtari: prefs.goShowAtari !== undefined ? Boolean(prefs.goShowAtari) : true,
-      confirmTap: prefs.goConfirmTap !== undefined ? Boolean(prefs.goConfirmTap) : state.size >= 13,
+      confirmTap: typeof prefs.goConfirmTap === 'boolean' ? prefs.goConfirmTap : state.size >= 13,
       pendingMove: null,
       tutorialOpen: !tutorialDismissed,
       tutorialIndex: 0,
@@ -135,6 +135,12 @@ export const goGame = {
       try {
         ctx.storage?.updatePrefs?.(patch);
       } catch (_) {}
+    }
+
+    // 首次进入围棋展示新手教程即记为已看过，防止关闭/直接返回后再次自动弹出
+    if (!tutorialDismissed) {
+      updatePref({ goTutorialDismissed: true });
+      try { ctx.storage?.flush?.(); } catch (_) {}
     }
 
     function scheduleTask(fn, delay, tag) {
@@ -666,7 +672,7 @@ export const goGame = {
           });
           state = res.state;
           // Auto-enable confirm-tap on 13/19 boards if user hasn't explicitly forced off
-          if (prefs.goConfirmTap === undefined) {
+          if (typeof prefs.goConfirmTap !== 'boolean') {
             ui.confirmTap = state.size >= 13;
           }
           ui.modeModalOpen = false;
