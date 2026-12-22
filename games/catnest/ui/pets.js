@@ -227,6 +227,13 @@ function renderPetsSubList(state, uiState, nowMs) {
 
     const petPersKey = `pet_pers:${activePet.uid}`;
     const petPersOpen = Boolean(uiState.expanded?.[petPersKey]);
+    const openTalents = talents.filter((t) => Boolean(uiState.expanded?.[`pet_talent:${activePet.uid}:${t.id}`]));
+    const getTalentJobHint = (talentId) => {
+      const jobs = Object.values(TOWN_JOBS)
+        .filter((j) => (j.goodTalents || []).includes(talentId))
+        .map((j) => `「${j.name}」`);
+      return jobs.length > 0 ? `；去【打工】选${jobs.join('')}工资 +5%` : '';
+    };
     detailHtml = `
       <div class="cn-sheet-head">
         <span>${escapeHtml(activePet.name)}</span>
@@ -235,10 +242,15 @@ function renderPetsSubList(state, uiState, nowMs) {
       <div class="cn-pet-summary-tags">
         <span class="cn-tag ${activePet.sick ? 'cn-tag-danger' : (activePet.status === 'idle' ? '' : 'cn-tag-ok')}">${escapeHtml(getPetStatusLabel(activePet))}${activePet.task?.finishAt ? ` · ${escapeHtml(formatClockTime(activePet.task.finishAt, nowMs))}` : ''}</span>
         <button type="button" class="cn-tag cn-tag-btn${petPersOpen ? ' cn-tag-rare' : ''}" data-act="toggle-expand" data-key="${escapeHtml(petPersKey)}" aria-expanded="${petPersOpen ? 'true' : 'false'}">${escapeHtml(pers.name || activePet.personality)}</button>
-        ${talents.map((t) => `<span class="cn-tag cn-tag-rare">${escapeHtml(t.name)}</span>`).join('')}
+        ${talents.map((t) => {
+          const tKey = `pet_talent:${activePet.uid}:${t.id}`;
+          const tOpen = Boolean(uiState.expanded?.[tKey]);
+          return `<button type="button" class="cn-tag cn-tag-btn cn-tag-rare" data-act="toggle-expand" data-key="${escapeHtml(tKey)}" aria-expanded="${tOpen ? 'true' : 'false'}">${escapeHtml(t.name)}</button>`;
+        }).join('')}
         ${activePet.memorialBought ? '<span class="cn-tag cn-tag-ok">专属纪念</span>' : ''}
       </div>
       ${petPersOpen ? `<div class="cn-muted">性格「${escapeHtml(pers.name || activePet.personality)}」：${escapeHtml(pers.desc || '无额外效果')}</div>` : ''}
+      ${openTalents.map((t) => `<div class="cn-muted">天赋「${escapeHtml(t.name)}」：${escapeHtml(t.desc || '无额外效果')}${escapeHtml(getTalentJobHint(t.id))}</div>`).join('')}
       ${activePet.status === 'recovering' ? '<div class="cn-muted">休养最多恢复至 35% 体力，喂食可立刻结束休养。</div>' : ''}
       <div class="cn-actions-wrap">
         ${[
@@ -305,7 +317,7 @@ function renderPetsSubList(state, uiState, nowMs) {
         ? `驻场 · 为${escapeHtml(STATION_AREA_NAMES[activePet.stationRole.area] || activePet.stationRole.area)}提速 +${getPetStationSpeedPct(activePet, activePet.stationRole.area)}%`
         : '驻场（按证书与阶段提速 +4%~15%）'}</div>
       ${!canAssignStation && activePet.status === 'idle' ? `<div class="cn-muted">${activePet.sick ? '治病后才能驻场' : activePet.stamina <= 5 ? '先喂食再驻场' : '驻场名额已满'}</div>` : ''}
-      <div class="cn-chips">
+      <div class="cn-chips cn-chip-grid-6">
         ${[
           ['', '在家'],
           ['farm', '菜园'],

@@ -375,6 +375,10 @@
 .spa-cn-host .cn-subtabs,
 .spa-cn-host .cn-seg-tabs,
 .spa-cn-host .cn-chips,
+.spa-cn-host .cn-chip-grid-2,
+.spa-cn-host .cn-chip-grid-3,
+.spa-cn-host .cn-chip-grid-4,
+.spa-cn-host .cn-chip-grid-6,
 .spa-cn-host .cn-actions,
 .spa-cn-host .cn-cta-row {
   flex: 0 0 auto;
@@ -737,6 +741,42 @@
   gap: 5px;
 }
 
+.spa-cn-host .cn-chip-grid-2,
+.spa-cn-host .cn-chip-grid-3,
+.spa-cn-host .cn-chip-grid-4,
+.spa-cn-host .cn-chip-grid-6 {
+  display: grid;
+  gap: 6px;
+}
+
+.spa-cn-host .cn-chip-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.spa-cn-host .cn-chip-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.spa-cn-host .cn-chip-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.spa-cn-host .cn-chip-grid-6 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.spa-cn-host :is(.cn-chip-grid-2, .cn-chip-grid-3, .cn-chip-grid-4, .cn-chip-grid-6) > :is(.cn-chip, .cn-mini-btn) {
+  width: 100%;
+  min-width: 0;
+  padding: 3px 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .spa-cn-host .cn-chips-scroll {
   display: flex;
   flex-wrap: nowrap;
@@ -794,10 +834,6 @@
 
 .spa-cn-host .cn-plot-grid.is-single {
   grid-template-columns: 1fr;
-}
-
-.spa-cn-host .cn-plot-grid.is-stove-grid > :last-child:nth-child(odd) {
-  grid-column: 1 / -1;
 }
 
 .spa-cn-host .cn-plot-tile {

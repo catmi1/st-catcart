@@ -496,36 +496,11 @@ export const CUISINES = Object.freeze({
 
 export const RECIPE_MASTERY_TIERS = Object.freeze([
   Object.freeze({ stars: 1, minXp: 0, priceBonus: 0, batchUnlock: false, fineBonus: 0, nameplate: false }),
-  Object.freeze({ stars: 2, minXp: 8, priceBonus: 0.03, batchUnlock: true, fineBonus: 0, nameplate: false }),
-  Object.freeze({ stars: 3, minXp: 24, priceBonus: 0.05, batchUnlock: true, fineBonus: 0.04, nameplate: false }),
-  Object.freeze({ stars: 4, minXp: 60, priceBonus: 0.06, batchUnlock: true, fineBonus: 0.08, nameplate: false }),
+  Object.freeze({ stars: 2, minXp: 8, priceBonus: 0.03, batchUnlock: false, fineBonus: 0, nameplate: false }),
+  Object.freeze({ stars: 3, minXp: 24, priceBonus: 0.03, batchUnlock: true, fineBonus: 0, nameplate: false }),
+  Object.freeze({ stars: 4, minXp: 60, priceBonus: 0.03, batchUnlock: true, fineBonus: 0.08, nameplate: false }),
   Object.freeze({ stars: 5, minXp: 120, priceBonus: 0.08, batchUnlock: true, fineBonus: 0.08, nameplate: true }),
 ]);
-
-/** 菜谱实际单锅烹饪耗时（分钟，全档提速为原时长约 1/2 且严格取整无小数） */
-const RECIPE_COOK_MINUTES_BY_TIER = Object.freeze({
-  1: 30,
-  2: 60,
-  5: 120,
-  6: 180,
-  12: 360,
-  24: 720,
-  36: 1080,
-  48: 1440,
-});
-
-export function getRecipeCookMinutes(hours) {
-  if (RECIPE_COOK_MINUTES_BY_TIER[hours] !== undefined) return RECIPE_COOK_MINUTES_BY_TIER[hours];
-  return Math.max(15, Math.round((Number(hours) || 1) * 30));
-}
-
-export function formatCookMinutes(totalMinutes) {
-  const mins = Math.max(1, Math.round(Number(totalMinutes) || 0));
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
-  if (h <= 0) return `${m}分`;
-  return m > 0 ? `${h}h${m}分` : `${h}h`;
-}
 
 export function getMasteryXpForHours(hours) {
   if (hours <= 2) return 1;
@@ -774,18 +749,18 @@ export function getStationSpeedBonus(state, area) {
 
 /** 12 种咪芽性格 */
 export const PET_PERSONALITIES = Object.freeze({
-  steady: Object.freeze({ id: 'steady', name: '稳重', desc: '探险中减少意外与疲劳，适合庄园顾问与磨坊' }),
-  curious: Object.freeze({ id: 'curious', name: '好奇', desc: '探险调查与岔路发现权重提升' }),
-  brave: Object.freeze({ id: 'brave', name: '勇敢', desc: '险路与高枝采集稳健，适合渔港与货栈' }),
-  timid: Object.freeze({ id: 'timid', name: '胆小', desc: '走稳妥路线时常发现边缘刻字与遗落物，降低损耗' }),
-  greedy: Object.freeze({ id: 'greedy', name: '贪吃', desc: '探险更容易找到野果与菜谱物资，适合面包坊' }),
-  tidy: Object.freeze({ id: 'tidy', name: '爱净', desc: '容易翻出被泥土遮掩的物件，适合园艺与酒楼' }),
-  diligent: Object.freeze({ id: 'diligent', name: '勤快', desc: '基础采集量小幅提高，适合磨坊与渔港' }),
-  slow_warm: Object.freeze({ id: 'slow_warm', name: '慢热', desc: '随熟稔度提升配合默契，适合织布学徒' }),
-  warmhearted: Object.freeze({ id: 'warmhearted', name: '热心', desc: '驻场照料温和高效，适合酒楼帮工' }),
-  careful: Object.freeze({ id: 'careful', name: '细心', desc: '高价值物件与残页线索察觉率提升' }),
-  independent: Object.freeze({ id: 'independent', name: '独立', desc: '单宠探险与长途迷雾降低额外补给消耗' }),
-  clingy: Object.freeze({ id: 'clingy', name: '黏人', desc: '组队探险和驻场时共同任务疲劳降低' }),
+  steady: Object.freeze({ id: 'steady', name: '稳重', desc: '探险减少意外与疲劳；去【打工】选「磨坊理货」「庄园顾问」工资 +5%' }),
+  curious: Object.freeze({ id: 'curious', name: '好奇', desc: '探险更容易触发调查事件与发现岔路线索' }),
+  brave: Object.freeze({ id: 'brave', name: '勇敢', desc: '探险走险路、高枝采集更稳健；去【打工】选「渔港分拣」「货栈搬运」工资 +5%' }),
+  timid: Object.freeze({ id: 'timid', name: '胆小', desc: '探险走稳妥路线时常捡到遗落物与残页线索，减少损耗' }),
+  greedy: Object.freeze({ id: 'greedy', name: '贪吃', desc: '探险更容易带回野果与菜谱食材；去【打工】选「面包坊帮厨」工资 +5%' }),
+  tidy: Object.freeze({ id: 'tidy', name: '爱净', desc: '探险容易翻出泥土水草下的物件；去【打工】选「园艺养护」「酒楼帮工」工资 +5%' }),
+  diligent: Object.freeze({ id: 'diligent', name: '勤快', desc: '探险采集收获更丰；去【打工】选「磨坊理货」「渔港分拣」工资 +5%' }),
+  slow_warm: Object.freeze({ id: 'slow_warm', name: '慢热', desc: '探险时常能稳稳捡到隐藏好货；去【打工】选「织布学徒」工资 +5%' }),
+  warmhearted: Object.freeze({ id: 'warmhearted', name: '热心', desc: '探险顺手照料能省体力并涨探索度；去【打工】选「酒楼帮工」工资 +5%' }),
+  careful: Object.freeze({ id: 'careful', name: '细心', desc: '探险更容易发现高价值物件、残页与隐藏蛋；去【打工】选「面包坊帮厨」「园艺养护」「织布学徒」工资 +5%' }),
+  independent: Object.freeze({ id: 'independent', name: '独立', desc: '独自或长途探险更省体力与补给；去【打工】选「货栈搬运」「庄园顾问」工资 +5%' }),
+  clingy: Object.freeze({ id: 'clingy', name: '黏人', desc: '2 只及以上组队探险时全队疲劳 -15%' }),
 });
 
 /** 16 种咪芽天赋 */
@@ -916,14 +891,14 @@ export const EXPANSION_COSTS = Object.freeze({
   plots: Object.freeze([0, 0, 180, 450, 1200, 2500, 4000, 6000, 8500, 12000, 16000, 22000]),
   // 灶台：开局自带 3 口，4..6 口扩建 (累计 18,200)
   stoves: Object.freeze([0, 0, 0, 2200, 6000, 10000]),
-  // 橱窗（餐桌）与营业能力 1..6 档：开局 3 格 9 份/h，满级 8 格 24 份/h (累计 14,500)
+  // 橱窗（餐桌）与营业能力 1..6 档：开局 3 格 6 份/h，满级 8 格 16 份/h (累计 14,500)
   showcaseTiers: Object.freeze([
-    Object.freeze({ tier: 1, name: '初创小铺', slots: 3, ratePerHour: 9, cost: 0 }),
-    Object.freeze({ tier: 2, name: '街角小店', slots: 4, ratePerHour: 12, cost: 600 }),
-    Object.freeze({ tier: 3, name: '中型餐馆', slots: 5, ratePerHour: 15, cost: 1600 }),
-    Object.freeze({ tier: 4, name: '扩建餐厅', slots: 6, ratePerHour: 18, cost: 3200 }),
-    Object.freeze({ tier: 5, name: '高级食肆', slots: 7, ratePerHour: 21, cost: 4200 }),
-    Object.freeze({ tier: 6, name: '满级庄园餐厅', slots: 8, ratePerHour: 24, cost: 4900 }),
+    Object.freeze({ tier: 1, name: '初创小铺', slots: 3, ratePerHour: 6, cost: 0 }),
+    Object.freeze({ tier: 2, name: '街角小店', slots: 4, ratePerHour: 8, cost: 600 }),
+    Object.freeze({ tier: 3, name: '中型餐馆', slots: 5, ratePerHour: 10, cost: 1600 }),
+    Object.freeze({ tier: 4, name: '扩建餐厅', slots: 6, ratePerHour: 12, cost: 3200 }),
+    Object.freeze({ tier: 5, name: '高级食肆', slots: 7, ratePerHour: 14, cost: 4200 }),
+    Object.freeze({ tier: 6, name: '满级庄园餐厅', slots: 8, ratePerHour: 16, cost: 4900 }),
   ]),
   // 牧场栏位上限 (初始 4 只，最高 16 只)
   ranchCapacitySteps: Object.freeze([

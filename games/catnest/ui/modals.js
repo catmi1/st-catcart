@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   CROPS, ANIMALS, ANIMAL_PRODUCTS, POND_POOLS, AQUATICS, BYPRODUCTS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
-  EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPE_MASTERY_TIERS, getMasteryTier, getRecipeCookMinutes, formatCookMinutes, SHARDS,
+  EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPE_MASTERY_TIERS, getMasteryTier, SHARDS,
   RECIPES, EXPEDITION_MAPS, PET_COATS, CHORES, ITEMS, getItemSourceDetail, getItemUsages,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { formatClockTime, getTotalInventory, getAvailableInventory, isEmergencySeedEligible } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
@@ -399,7 +399,7 @@ export function renderCodexModal(state, uiState) {
       const tier = getMasteryTier(m.xp);
       const nextTier = RECIPE_MASTERY_TIERS.find((t) => t.stars === tier.stars + 1) || null;
       const prog = nextTier ? ` (${m.xp}/${nextTier.minXp})` : ' (满星)';
-      return `<div data-node-key="codex-recipe:${escapeHtml(r.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(r.name)} (Lv.${r.unlockLevel} · ${escapeHtml(formatCookMinutes(getRecipeCookMinutes(r.hours)))})</span><span class="cn-kv-v cn-num">${tier.stars}★${prog}${m.nameplateBought ? ' · 铭牌√' : ''}</span></div>`;
+      return `<div data-node-key="codex-recipe:${escapeHtml(r.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(r.name)} (Lv.${r.unlockLevel} · ${r.hours}h)</span><span class="cn-kv-v cn-num">${tier.stars}★${prog}${m.nameplateBought ? ' · 铭牌√' : ''}</span></div>`;
     }).join('');
   } else if (cTab === 'expeditions') {
     const shards = state.expeditions.permanentDiscoveries.shards || [];
@@ -474,7 +474,7 @@ export function renderMoreModal(state, uiState) {
               <div class="cn-muted">
                 · <b>菜园</b>：缺水停长不枯；熟后超同批时长枯萎；农艺大师解锁自动续种。<br>
                 · <b>牧渔</b>：断粮超 24h 离场；鱼塘脏水停长、超 48h 报废。<br>
-                · <b>餐厅</b>：开局自带 3 口灶台与 3 格橱窗自动售卖；菜谱反复做升星（2★+3%价且解锁连做 1~4 锅，3★+5%价+4%精品，4★+6%价+8%精品，5★+8%价+铭牌）。<br>
+                · <b>餐厅</b>：开局自带 3 口灶台与 3 格橱窗自动售卖；菜谱反复做升星（2★+3%价，3★连做多锅，4★+8%精品，5★+8%价+铭牌）。<br>
                 · <b>小宠</b>：学院不限阶段考证，详情可查能力；外出干活大幅消耗三值，及时喂洗逗乐；闲置可休眠。
               </div>
             ` : ''}
@@ -621,7 +621,7 @@ const GUIDE_SECTIONS = Object.freeze([
     what: '最核心的赚钱引擎！做好菜端上橱窗就会自动静默卖钱。',
     how: [
       '开局自带 3 口灶台与 3 格橱窗，可同时开 3 口锅加快清食材！选原料够的菜点「开锅」→ 煮好点「端出」进橱窗 → 之后自动按小时卖钱。',
-      '菜谱星级（1★~5★）：反复做同一道菜会自动涨熟练度升星！2★售价+3% 并解锁一次连做 1~4 锅，3★售价+5%/精品+4%，4★售价+6%/精品+8%，5★售价+8% 还能买金铭牌。点菜谱的星级胶囊可随时看进度。',
+      '菜谱星级（1★~5★）：反复做同一道菜会自动涨熟练度升星！2★售价+3%，3★解锁一次连做 1~4 锅，4★精品率+8%，5★售价+8% 还能买金铭牌。点菜谱的星级胶囊可随时看进度。',
       '备餐柜：橱窗满时或手动撤下的菜会暂存这里，随时可重新上架或半价处理。',
     ],
     tips: '看准顶部「今日趋势」：热卖菜系卖得快 25%，今日推荐菜贵 15%；菜出锅后别忘端，放太久会糊锅。',
@@ -721,7 +721,7 @@ export function renderItemSourceModal(state, uiState) {
             <div class="cn-card-muted">
               <div class="cn-card-head">
                 <span class="cn-card-title">怎么获得</span>
-                <span class="cn-tag cn-num">Lv.${rec.unlockLevel} · ${escapeHtml(formatCookMinutes(getRecipeCookMinutes(rec.hours)))}</span>
+                <span class="cn-tag cn-num">Lv.${rec.unlockLevel} · ${rec.hours}h</span>
               </div>
               <div class="cn-muted">在【餐厅 → 点单开锅】烹饪出锅后端出即可获得。</div>
             </div>

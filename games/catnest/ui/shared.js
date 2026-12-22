@@ -104,7 +104,7 @@ export function createDefaultUiState() {
     restQuality: 'normal',
     restBatches: 1,
     restStoveId: null,
-    restReserveShowcase: true,
+    restReserveShowcase: false,
     restOptionsOpen: false,
     restPreviewOpen: false,
     restTrendOpen: false,

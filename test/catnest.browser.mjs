@@ -240,16 +240,23 @@ try {
     const col = host.querySelector('.cn-col-left').getBoundingClientRect();
     const tiles = [...host.querySelectorAll('.cn-plot-grid.is-stove-grid .cn-plot-tile')].map((el) => el.getBoundingClientRect());
     const sheet = host.querySelector('.cn-col-right .cn-sheet').getBoundingClientRect();
-    const chipsOk = [...host.querySelectorAll('[data-act="set-rest-cuisine"]')].every((btn) => {
-      const r = btn.getBoundingClientRect();
-      return r.left >= sheet.left - 1 && r.right <= sheet.right + 1;
-    });
-    // 开局 3 口灶台：前 2 口等宽并排，第 3 口自动跨全宽无空洞
+    const topBtns = [...host.querySelectorAll('.cn-chip-grid-2 > button')].map((el) => el.getBoundingClientRect());
+    const cuisineBtns = [...host.querySelectorAll('[data-act="set-rest-cuisine"]')].map((el) => el.getBoundingClientRect());
+    const chipsOk = cuisineBtns.every((r) => r.left >= sheet.left - 1 && r.right <= sheet.right + 1);
+    // 开局 3 口灶台：3 个统一等宽方块，绝不把 3 号灶拉成异形长条
     const threeStovesClean = tiles.length === 3
       && Math.abs(tiles[0].width - tiles[1].width) <= 2
-      && Math.abs(tiles[0].top - tiles[1].top) <= 2
-      && Math.abs(tiles[2].width - col.width) <= 2;
-    return threeStovesClean && chipsOk;
+      && Math.abs(tiles[0].width - tiles[2].width) <= 2
+      && Math.abs(tiles[0].top - tiles[1].top) <= 2;
+    // 只看可做 + 更多选项严格 2 列等宽对齐，6 个菜系严格 3x2 等宽对齐
+    const topRowAligned = topBtns.length === 2
+      && Math.abs(topBtns[0].width - topBtns[1].width) <= 2
+      && Math.abs(topBtns[0].top - topBtns[1].top) <= 2;
+    const cuisineGridAligned = cuisineBtns.length === 6
+      && cuisineBtns.every((r) => Math.abs(r.width - cuisineBtns[0].width) <= 2)
+      && Math.abs(cuisineBtns[0].top - cuisineBtns[2].top) <= 2
+      && Math.abs(cuisineBtns[3].top - cuisineBtns[5].top) <= 2;
+    return threeStovesClean && chipsOk && topRowAligned && cuisineGridAligned;
   }));
   await page.evaluate(() => {
     inst.unmount();
@@ -304,6 +311,10 @@ try {
   await petPersBtn.click();
   await checkMobile('pet personality expand');
   assert.ok((await page.locator('.spa-cn-host').innerText()).includes('性格「'));
+  const petTalentBtn = page.locator('[data-act="toggle-expand"][data-key^="pet_talent:"]').first();
+  await petTalentBtn.click();
+  await checkMobile('pet talent expand');
+  assert.ok((await page.locator('.spa-cn-host').innerText()).includes('天赋「'));
   await page.click('[data-act="select-pet-care-tab"][data-care="feed"]');
   assert.equal(await page.locator('[data-act="care-pet"][data-care="feed"]').isDisabled(), true);
   assert.ok((await page.locator('.cn-row-expand').textContent()).includes('体力 +25 · 心情 +10'));

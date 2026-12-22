@@ -79,9 +79,10 @@ export function createInitialCatnestState(opts = {}) {
       craft: { maxSlots: 1, tasks: [] },
     },
     restaurant: {
+      reserveDefaultMigrated: true,
       stoves: [0, 1, 2].map((id) => ({
         id, status: 'idle', recipeId: null, batches: 1, startedAt: 0, readyAt: 0, burnAt: 0,
-        reserveShowcase: true, qualityScore: 0, readyQuality: null, readyServings: 0,
+        reserveShowcase: false, qualityScore: 0, readyQuality: null, readyServings: 0,
         readyUnitPrice: 0, readyUnitCost: 0, readyMasteryXp: 0,
       })),
       showcase: {
@@ -376,6 +377,7 @@ export function isValidCatnestState(state) {
   // restaurant
   const rest = state.restaurant;
   if (!isPlainObj(rest) || !Array.isArray(rest.stoves) || rest.stoves.length < 1 || rest.stoves.length > EXPANSION_COSTS.stoves.length) return false;
+  if (rest.reserveDefaultMigrated !== undefined && typeof rest.reserveDefaultMigrated !== 'boolean') return false;
   for (const stove of rest.stoves) {
     if (!isPlainObj(stove) || !isNonNegInt(stove.id, EXPANSION_COSTS.stoves.length)) return false;
     if (!v.is(stoveChoices, stove.status)) return false;

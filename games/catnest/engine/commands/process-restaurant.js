@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   PROCESSED_GOODS, FEED_AND_BAIT_RECIPES, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS,
-  getMasteryTier, getRecipeCookMinutes, getStationSpeedBonus, RECIPES, ITEMS, computeRecipePricing, isRecipeUnlocked,
+  getMasteryTier, getStationSpeedBonus, RECIPES, ITEMS, computeRecipePricing, isRecipeUnlocked,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, MAX_PROCESSING_QUEUE, nextSeeded, makeUid, addInventory, getAvailableInventory,
@@ -328,15 +328,14 @@ export const processCommands = {
     }
 
     const kitchenSpeed = 1 + getStationSpeedBonus(state, 'kitchen');
-    const baseCookMs = getRecipeCookMinutes(rec.hours) * 60_000 * batches;
-    const durMs = Math.max(60000, Math.round(baseCookMs / kitchenSpeed));
+    const durMs = Math.max(60000, Math.round((rec.hours * batches * HOUR_MS) / kitchenSpeed));
     stove.status = 'cooking';
     stove.recipeId = rec.id;
     stove.batches = batches;
     stove.startedAt = t;
     stove.readyAt = t + durMs;
     stove.burnAt = 0;
-    stove.reserveShowcase = Boolean(command.reserveShowcase ?? true);
+    stove.reserveShowcase = Boolean(command.reserveShowcase);
     stove.qualityScore = totalIngs > 0 ? totalWeight / totalIngs : 0;
     stove.readyQuality = null;
     stove.readyServings = 0;

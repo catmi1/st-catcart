@@ -433,7 +433,7 @@ export function generateDailyCommissions(state, dayMs, opts = {}) {
   };
 }
 
-/** 老存档餐厅保底升级：不足 3 口灶台补齐至 3 口，橱窗格位同步至当前档位新上限（幂等） */
+/** 老存档餐厅保底升级：不足 3 口灶台补齐至 3 口、橱窗格位同步至当前档位新上限、解除旧版默认锁死橱窗的预留标记（幂等） */
 export function upgradeLegacyRestaurantState(state) {
   const rest = state?.restaurant;
   if (!rest || typeof rest !== 'object') return false;
@@ -452,7 +452,7 @@ export function upgradeLegacyRestaurantState(state) {
         startedAt: 0,
         readyAt: 0,
         burnAt: 0,
-        reserveShowcase: true,
+        reserveShowcase: false,
         qualityScore: 0,
         readyQuality: null,
         readyServings: 0,
@@ -463,6 +463,13 @@ export function upgradeLegacyRestaurantState(state) {
       nextId += 1;
       changed = true;
     }
+  }
+  if (!rest.reserveDefaultMigrated && Array.isArray(rest.stoves)) {
+    for (const s of rest.stoves) {
+      if (s && s.reserveShowcase) s.reserveShowcase = false;
+    }
+    rest.reserveDefaultMigrated = true;
+    changed = true;
   }
   const showcase = rest.showcase;
   if (showcase && typeof showcase === 'object') {
