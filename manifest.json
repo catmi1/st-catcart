@@ -6,14 +6,20 @@
   "js": "index.js",
   "css": "style.css",
   "author": "catmi1",
-  "version": "0.13.6.2",
+  "version": "0.13.6.3",
   "channel": "beta",
   "auto_update": false,
   "homePage": "https://github.com/catmi1/st-catcart",
   "release_notes": [
-    "猫窝物语全游戏倒计时文案改用「X分钟后 / XhY分后 (时刻)」（如：9分钟后 (17:35)、1h58分后 (19:24)），去掉容易误看成「剩9份」且拗口的「剩」字"
+    "围棋参谋与 AI 彻底升级为开源神经网络 KataGo（替换老旧且易超时的 GNU Go 3.8）：参谋现在全程由 KataGo 实时推演，直接显示真实胜率、目数领先/落后和预计后续应对，形势预览同步接入 KataGo 地盘判断；入门/进阶/高手三档对手也全部改由 KataGo 驱动，体积反而比原来减小 3.6MB、反应更快"
   ],
   "changelog": [
+    {
+      "version": "0.13.6.3",
+      "notes": [
+        "围棋参谋与 AI 彻底升级为开源神经网络 KataGo（替换老旧且易超时的 GNU Go 3.8）：参谋现在全程由 KataGo 实时推演，直接显示真实胜率、目数领先/落后和预计后续应对，形势预览同步接入 KataGo 地盘判断；入门/进阶/高手三档对手也全部改由 KataGo 驱动，体积反而比原来减小 3.6MB、反应更快"
+      ]
+    },
     {
       "version": "0.13.6.2",
       "notes": [

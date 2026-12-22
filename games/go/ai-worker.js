@@ -1,79 +1,65 @@
 /**
- * Dedicated Web Worker hosting vendored MIT GNU Go 3.8 (`vendor/gnugo.js`).
- * Lazy-loaded ONLY when the user opens the Go cartridge — zero lobby overhead
- * and zero main-thread UI freeze while GNU Go thinks.
+ * Dedicated Module Web Worker hosting vendored MIT KataGo neural-net + MCTS
+ * (`vendor/katago-engine.mjs` + `vendor/katago-b6c96.bin.gz`).
+ * Single-threaded WASM SIMD — zero SharedArrayBuffer / COOP / COEP required,
+ * zero UI jank while KataGo analyzes or plays.
  */
 
-let moduleReady = null;
+const query = new URL(import.meta.url).search;
+let enginePromise = null;
 
-function ensureGnugoLoaded(gnugoUrl) {
-  if (moduleReady) return moduleReady;
-  moduleReady = new Promise((resolve, reject) => {
-    try {
-      self.Module = {
-        print() {},
-        printErr() {},
-        onRuntimeInitialized() {
-          resolve(self.Module);
-        },
-        onAbort(err) {
-          reject(new Error(`gnugo abort: ${err}`));
-        },
-      };
-      self.importScripts(gnugoUrl);
-    } catch (err) {
-      moduleReady = null;
-      reject(err);
-    }
-  });
-  return moduleReady;
+function loadEngine() {
+  if (!enginePromise) {
+    enginePromise = import(
+      new URL(`../../vendor/katago-engine.mjs${query}`, import.meta.url).href
+    ).catch((err) => {
+      enginePromise = null;
+      throw err;
+    });
+  }
+  return enginePromise;
 }
 
-function runGenMove(M, payload) {
-  const { size, komi = 7, moves = [], seed = 1337 } = payload;
-  // GNU Go wrapper's _moveTo alternates Black -> White strictly without pass support.
-  // If history contains any pass, signal fallback so main thread uses tactical solver.
-  for (const m of moves) {
-    if (m.pass) return { fallback: true, reason: 'has_pass' };
-  }
-
-  M._initializeGoGame(size, Math.round(komi), 0, seed >>> 0);
-  try {
-    for (const m of moves) {
-      const rc = M._moveTo(m.row, m.col);
-      if (rc !== 0) {
-        return { fallback: true, reason: `sync_failed_${rc}` };
-      }
-    }
-    M._genNextStep();
-    for (let r = 0; r < size; r += 1) {
-      for (let c = 0; c < size; c += 1) {
-        if (M._isLastMove(r, c)) {
-          return { row: r, col: c, pass: false, engine: 'gnugo' };
-        }
-      }
-    }
-    return { row: -1, col: -1, pass: true, engine: 'gnugo' };
-  } finally {
-    try {
-      M._finalizeGoGame();
-    } catch (_) {}
-  }
+function buildAssetUrls(msg) {
+  const modelUrl = msg?.modelUrl || new URL(`../../vendor/katago-b6c96.bin.gz${query}`, import.meta.url).href;
+  const wasmUrl = msg?.wasmUrl || new URL(`../../vendor/tfjs-backend-wasm.wasm${query}`, import.meta.url).href;
+  const wasmSimdUrl = msg?.wasmSimdUrl || new URL(`../../vendor/tfjs-backend-wasm-simd.wasm${query}`, import.meta.url).href;
+  return {
+    modelUrl,
+    wasmPaths: {
+      'tfjs-backend-wasm.wasm': wasmUrl,
+      'tfjs-backend-wasm-simd.wasm': wasmSimdUrl,
+      'tfjs-backend-wasm-threaded-simd.wasm': wasmSimdUrl,
+    },
+  };
 }
 
 self.onmessage = async (event) => {
   const msg = event.data || {};
-  const { id, type, gnugoUrl, payload } = msg;
+  const { id, type, payload } = msg;
   try {
+    const engine = await loadEngine();
+    const assets = buildAssetUrls(msg);
     if (type === 'warmup') {
-      await ensureGnugoLoaded(gnugoUrl);
-      self.postMessage({ id, ok: true, result: { ready: true } });
+      const info = await engine.initKataGo(assets);
+      self.postMessage({ id, ok: true, result: { ready: true, ...info } });
       return;
     }
-    if (type === 'genmove') {
-      const M = await ensureGnugoLoaded(gnugoUrl);
-      const result = runGenMove(M, payload);
-      self.postMessage({ id, ok: true, result });
+    if (type === 'analyze' || type === 'genmove') {
+      await engine.initKataGo(assets);
+      const analysis = await engine.analyzeGoPosition(payload);
+      const top = analysis.moves?.[0] || null;
+      self.postMessage({
+        id,
+        ok: true,
+        result: {
+          ...analysis,
+          row: top && !top.pass ? top.row : -1,
+          col: top && !top.pass ? top.col : -1,
+          pass: !top || Boolean(top.pass),
+          engine: 'katago',
+        },
+      });
       return;
     }
     self.postMessage({ id, ok: false, error: 'unknown_type' });

@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
 
 import {
   EMPTY,
@@ -19,6 +18,7 @@ import {
 import {
   isOwnEye,
   chooseTacticalGoMove,
+  describeGoMove,
   getQuickGoAdvice,
   getThinkingGoAdvice,
 } from '../games/go/ai.js';
@@ -154,41 +154,47 @@ test('Go tactical AI captures Atari, protects own eyes, and advisor explains in 
   assert.equal(isOwnEye(sEye.board, 0, 0, BLACK), true);
 });
 
-test('Vendored GNU Go 3.8 runs cleanly and generates legal moves on 9x9', async () => {
-  const src = fs.readFileSync(new URL('../vendor/gnugo.js', import.meta.url), 'utf8');
-  const reply = await new Promise((resolve, reject) => {
-    const ctx = {
-      console, setTimeout, clearTimeout, Math, Date, Int8Array, Uint8Array, Int16Array, Uint16Array,
-      Int32Array, Uint32Array, Float32Array, Float64Array, ArrayBuffer, DataView, WebAssembly,
-      TextDecoder, TextEncoder, Buffer, process, __dirname: '/tmp', __filename: '/tmp/gnugo.js',
-      Module: {
-        print() {},
-        printErr() {},
-        onRuntimeInitialized() {
-          try {
-            const M = ctx.Module;
-            M._initializeGoGame(9, 6, 0, 42);
-            assert.equal(M._moveTo(4, 4), 0);
-            M._genNextStep();
-            let found = null;
-            for (let r = 0; r < 9; r += 1) {
-              for (let c = 0; c < 9; c += 1) {
-                if (M._isLastMove(r, c)) found = { row: r, col: c };
-              }
-            }
-            M._finalizeGoGame();
-            resolve(found);
-          } catch (err) {
-            reject(err);
-          }
-        },
-      },
-    };
-    ctx.global = ctx;
-    vm.runInNewContext(src, ctx);
+test('Vendored KataGo engine runs cleanly on 9x9 and produces real winrate, score lead, ownership and PV advice', async () => {
+  const { initKataGo, analyzeGoPosition, disposeKataGo } = await import('../vendor/katago-engine.mjs');
+  const modelBytes = new Uint8Array(fs.readFileSync(new URL('../vendor/katago-b6c96.bin.gz', import.meta.url)));
+  const info = await initKataGo({ modelBytes });
+  assert.ok(info.modelName && info.modelName.includes('b6c96'));
+
+  let s = createInitialGoState({ size: 9, difficulty: 'hard', playerColor: BLACK });
+  s = dispatchGoCommand(s, { type: 'place', row: 4, col: 4, color: BLACK }).state;
+  const res = await analyzeGoPosition({
+    size: 9,
+    board: s.board,
+    turn: WHITE,
+    komi: 5.5,
+    moves: s.moves,
+    visits: 4,
+    maxTimeMs: 3000,
+    topK: 3,
+    pvLen: 3,
+    includeOwnership: true,
   });
-  assert.ok(reply && reply.row >= 0 && reply.row < 9 && reply.col >= 0 && reply.col < 9);
-  assert.notDeepEqual([reply.row, reply.col], [4, 4]);
+  assert.ok(res.moves.length >= 1);
+  const top = res.moves[0];
+  assert.equal(top.pass, false);
+  assert.ok(top.row >= 0 && top.row < 9 && top.col >= 0 && top.col < 9);
+  assert.notDeepEqual([top.row, top.col], [4, 4]);
+  assert.ok(res.rootWinRate > 0 && res.rootWinRate < 1);
+  assert.equal(res.ownership?.length, 81);
+
+  // Verify KataGo advice formatting has real winrate, PV continuation, and zero decimals
+  const sPlayer = createInitialGoState({ size: 9, difficulty: 'hard', playerColor: WHITE });
+  const sAfterBlack = dispatchGoCommand(sPlayer, { type: 'place', row: 4, col: 4, color: BLACK }).state;
+  const adv = describeGoMove(
+    sAfterBlack,
+    { row: top.row, col: top.col, pass: false },
+    null,
+    { source: 'katago', analysis: res },
+  );
+  assert.ok(adv.badge.startsWith('KataGo 胜率'));
+  assert.ok(!adv.badge.includes('.') && !adv.reason.includes('.'), 'KataGo advice must contain zero decimals');
+  assert.equal(adv.ownership?.length, 81);
+  disposeKataGo();
 });
 
 test('Go zero-base interactive tutorial & UI markup (zero "More" button)', () => {

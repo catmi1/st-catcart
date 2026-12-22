@@ -216,14 +216,17 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## gnugo.js@1.0.0 (GNU Go 3.8 Emscripten)
+## KataGo Browser Engine (web-katrain + KataGo g170-b6c96 + TensorFlow.js WASM)
 
-- `gnugo.js` unmodified from `gnugo.js@1.0.0/dist/gnugo.js` SHA-256 `9eadd40e28aa7d43bbda42c0f0c6f771085b0120f17cc7b7a7ef4a937aaebd31`
+- `katago-engine.mjs` bundled ESM from MIT `Sir-Teo/web-katrain` (`src/engine/katago/*`), Apache-2.0 `@tensorflow/tfjs-core@4.22.0` + `@tensorflow/tfjs-backend-wasm@4.22.0` + `@tensorflow/tfjs-backend-cpu@4.22.0`, and MIT `pako@2.1.0` SHA-256 `8cfd4f083e4bd57ab354b0d32e0b4ea30afa1b6e768d680ddb7191cf42f893a0`
+- `katago-b6c96.bin.gz` unmodified official KataGo `g170-b6c96-s175395328-d26788732` neural network (CC0 / MIT) SHA-256 `f5d32604e3675c480c7c8f6aa579a1ea857135628a0afccc8fa56330fbacd38d`
+- `tfjs-backend-wasm.wasm` (SHA-256 `70a5d516060464e5269f01c74bac1772d6b8ab6cb612acf16b5cdaf61f78d892`) & `tfjs-backend-wasm-simd.wasm` (SHA-256 `77ebb28a6d34f371dbbf2086b7f2de8994acd8ea5a3cf1fa24d2c26c840cac7b`) unmodified from `@tensorflow/tfjs-backend-wasm@4.22.0` (Apache-2.0)
 
 ```text
-MIT License
+MIT License (web-katrain & KataGo)
 
-Copyright (c) 2021 dna2ai (GNU Go 3.8 Emscripten port)
+Copyright (c) 2026 Web KatRain Contributors
+Copyright (c) 2019-2026 David Wu (KataGo)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -242,6 +245,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Apache License 2.0 (@tensorflow/tfjs-core, @tensorflow/tfjs-backend-wasm, @tensorflow/tfjs-backend-cpu)
+Copyright 2018-2024 Google LLC. Licensed under the Apache License, Version 2.0.
 ```
 
 ## @algorithm.ts/gomoku@4.0.5 & @algorithm.ts/queue@4.0.5

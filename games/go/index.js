@@ -107,6 +107,8 @@ export const goGame = {
     let adviceToken = 0;
     let cachedAdviceKey = '';
     let currentAdvice = null;
+    let cachedOwnershipKey = '';
+    let cachedOwnership = null;
     const resolvedAdviceCache = new Map();
 
     const root = document.createElement('div');
@@ -256,6 +258,10 @@ export const goGame = {
               }
               resolvedAdviceCache.set(key, finalAdvice);
             }
+            if (finalAdvice?.ownership && finalAdvice.ownership.length === snapState.size * snapState.size) {
+              cachedOwnershipKey = `${snapState.size}:${serializeBoard(snapState.board)}`;
+              cachedOwnership = finalAdvice.ownership;
+            }
             if (key !== cachedAdviceKey || !ui.advisorOn || state.status !== 'playing') return;
             if (finalAdvice) {
               currentAdvice = finalAdvice;
@@ -275,10 +281,28 @@ export const goGame = {
       return currentAdvice;
     }
 
+    function applyKataOwnership(situation) {
+      const boardKey = `${state.size}:${serializeBoard(state.board)}`;
+      const own = (currentAdvice?.ownership && currentAdvice.ownership.length === state.size * state.size)
+        ? currentAdvice.ownership
+        : (cachedOwnershipKey === boardKey ? cachedOwnership : null);
+      if (!own) return situation;
+      const size = state.size;
+      const territoryMap = Array.from({ length: size }, (_, r) =>
+        Array.from({ length: size }, (_, c) => {
+          if (state.board[r][c] !== 0) return state.board[r][c];
+          const v = own[r * size + c] || 0;
+          return v > 0.35 ? 1 : (v < -0.35 ? -1 : 0);
+        }),
+      );
+      return { ...situation, territoryMap };
+    }
+
     function render({ skipAdviceRefresh = false } = {}) {
       if (disposed) return;
-      const situation = analyzeGoSituation(state);
-      const advice = skipAdviceRefresh ? currentAdvice : refreshAdvice(situation);
+      const baseSit = analyzeGoSituation(state);
+      const advice = skipAdviceRefresh ? currentAdvice : refreshAdvice(baseSit);
+      const situation = applyKataOwnership(baseSit);
       root.innerHTML = renderGoMarkup(state, ui, situation, advice);
       syncShellModalClass();
     }

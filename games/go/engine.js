@@ -28,9 +28,9 @@ export const GO_SIZES = Object.freeze([
 ]);
 
 export const GO_DIFFICULTIES = Object.freeze([
-  Object.freeze({ id: 'easy', label: '入门', desc: '轻松陪练，会留吃子围空机会' }),
-  Object.freeze({ id: 'medium', label: '进阶', desc: 'GNU Go 驱动，懂围空与攻守' }),
-  Object.freeze({ id: 'hard', label: '高手', desc: 'GNU Go 全力计算，定式扎实' }),
+  Object.freeze({ id: 'easy', label: '入门', desc: 'KataGo 轻松陪练，行棋自然留破绽' }),
+  Object.freeze({ id: 'medium', label: '进阶', desc: 'KataGo 中段棋力，懂围空与攻守' }),
+  Object.freeze({ id: 'hard', label: '高手', desc: 'KataGo 全力推演，布局与官子凌厉' }),
 ]);
 
 const VALID_SIZES = new Set([9, 13, 19]);
