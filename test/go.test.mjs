@@ -230,7 +230,9 @@ test('Go zero-base interactive tutorial & UI markup (zero "More" button)', () =>
     thinkingAdv,
   );
   assert.ok(thinkingHtml.includes('参谋正在推演本手好棋'));
-  assert.equal(thinkingHtml.includes('>荐</text>'), false, 'Thinking state must not flash a temporary gold badge before GNU Go resolves');
+  assert.ok(!html.includes('GNU Go'), 'Go UI must no longer display retired GNU Go labels');
+  assert.ok(html.includes('KataGo'), 'Go UI should show KataGo engine label');
+  assert.equal(thinkingHtml.includes('>荐</text>'), false, 'Thinking state must not flash a temporary gold badge before KataGo resolves');
 });
 
 test('Go and Gomoku integrate with records museum (AI-tier KPI + 9/6 scoped sub-tables + player card) and global leaderboards', () => {

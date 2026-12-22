@@ -447,7 +447,7 @@ export function renderGoMarkup(state, ui, situation, advice) {
           <span class="spa-go-stone-dot ${rightColor}"></span>
           <div class="spa-go-pmeta">
             <div class="spa-go-pname">AI · ${playerIsBlack ? '白棋' : '黑棋'} ${rightTag}</div>
-            <div class="spa-go-psub">提子 <strong>${rightCap}</strong> · ${state.difficulty === 'easy' ? '陪练棋风' : 'GNU Go'}</div>
+            <div class="spa-go-psub">提子 <strong>${rightCap}</strong> · KataGo</div>
           </div>
         </div>
       </div>

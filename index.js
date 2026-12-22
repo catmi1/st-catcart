@@ -121,7 +121,7 @@ async function mountVersion(bust) {
 
   const { GAME_CATALOG, degradedGames = [], getGameEntry } = await registryMod.loadGameCatalog(baseUrl, suffix);
 
-  let manifestVersion = appMod.APP_VERSION || '0.13.6.3';
+  let manifestVersion = appMod.APP_VERSION || '0.13.6.4';
   const inferredChannel =
     appMod.APP_CHANNEL === 'beta' || appMod.APP_CHANNEL === 'main'
       ? appMod.APP_CHANNEL

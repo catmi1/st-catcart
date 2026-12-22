@@ -1,7 +1,7 @@
 /**
  * Go (Weiqi) cartridge controller:
- * - Lazy-warms GNU Go 3.8 Web Worker on mount (zero overhead for other games)
- * - Real-time beginner advisor (instant tactical preview upgraded by GNU Go 3.8)
+ * - Lazy-warms KataGo Web Worker on mount (zero overhead for other games)
+ * - Real-time master advisor powered by KataGo neural-net + MCTS
  * - Interactive zero-base 4-lesson tutorial
  * - Persistence, crash backup, sound cues, and clean teardown
  *
@@ -43,7 +43,7 @@ export const goGame = {
   id: 'go',
   name: '围棋',
   icon: '⚪',
-  subtitle: '9/13/19路 · GNU Go 三档AI · 零基础教程与参谋',
+  subtitle: '9/13/19路 · KataGo 三档AI · 零基础教程与参谋',
   engineModuleUrl: new URL(`./engine.js${query}`, import.meta.url).href,
   validateState: isValidGoState,
 
@@ -120,7 +120,7 @@ export const goGame = {
       ctx.setHeaderTitle?.('围棋');
     } catch (_) {}
 
-    // Lazy warmup GNU Go worker in background so Medium/Hard & Advisor feel snappy
+    // Lazy warmup KataGo worker in background so AI & Advisor feel snappy
     warmupGnugoWorker().catch(() => {});
 
     function playSound(cue) {
@@ -241,7 +241,7 @@ export const goGame = {
         return currentAdvice;
       }
 
-      // When GNU Go Web Worker is available, wait for the single authoritative
+      // When KataGo is available, wait for the single authoritative
       // recommendation instead of flashing a temporary heuristic gold ring first.
       if (isGnugoWorkerAvailable()) {
         currentAdvice = getThinkingGoAdvice(state, situation);

@@ -311,7 +311,7 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
       name: goGame?.name || '围棋',
       icon: goGame?.icon || '⚪',
       subtitle:
-        goGame?.subtitle || '9/13/19路 · GNU Go 三档AI · 零基础教程与参谋',
+        goGame?.subtitle || '9/13/19路 · KataGo 三档AI · 零基础教程与参谋',
       status: goGame ? 'ready' : 'planned',
       degraded: !goGame,
       phase: 'Phase 13',
