@@ -4492,16 +4492,16 @@ test('小宠照料按需展开显示基础恢复数值与道具，餐厅单灶�
   const fullFeedHtml = renderMarkup(s, { ...petUi, petCareTab: 'feed' }, t);
   assert.match(fullFeedHtml, /data-act="care-pet" data-uid="miao" data-care="feed" disabled>状态已满</);
 
-  // 2) 餐厅单灶满宽、菜系独立换行不挤占、纯原料菜只显原料不足禁用态、含加工料菜显示反推加工料
+  // 2) 餐厅单灶满宽、菜系独立换行不挤占、缺料菜一律只显原料不足禁用态，不再挂无意义的「反推加工料」按钮
   const restUi = { ...createDefaultUiState(), tab: 'restaurant' };
   const restHtml = renderMarkup(s, restUi, t);
   assert.match(restHtml, /class="cn-plot-grid is-single"/);
   assert.doesNotMatch(restHtml, /class="cn-filter-bar"/);
   assert.match(restHtml, /只看可做 \(0\)/);
   assert.match(restHtml, /data-act="cook-dish" data-recipe-id="tomato_egg_rice" disabled>原料不足</);
-  assert.doesNotMatch(restHtml, /data-act="jump-recipe-tree" data-recipe-id="tomato_egg_rice"/);
+  assert.doesNotMatch(restHtml, /data-act="jump-recipe-tree"/);
   assert.match(restHtml, /data-act="cook-dish" data-recipe-id="corn_crepe" disabled>原料不足</);
-  assert.match(restHtml, /data-act="jump-recipe-tree" data-recipe-id="corn_crepe"[^>]*>反推加工料</);
+  assert.doesNotMatch(restHtml, /反推加工料/);
 
   // 3) 加工坊饲料与饵全部直接以产物名展示（含额外产物），禁止动作短语配方名
   for (const rec of Object.values(DATA.FEED_AND_BAIT_RECIPES)) {
@@ -4866,7 +4866,7 @@ test('v0.13.4.2 全物品精准来源反查、原料点按查来源直达与仓�
   assert.match(DATA.getItemSourceDetail('pearl').summary, /贝壳藏珠/);
   assert.match(DATA.getItemSourceDetail('pond_relic').summary, /塘底旧物/);
 
-  // 3) 覆盖全部 7 处展示原料的界面：加工(标准/饲料与饵/织造/反推)、餐厅、鱼塘快捷制饵、家具、委托
+  // 3) 覆盖全部 6 处展示原料的界面：加工(标准/饲料与饵/织造)、餐厅、鱼塘快捷制饵、家具、委托
   const s = makeRichState(t0, 8);
   s.inventory.wheat_bran = { normal: 0, fine: 0, prime: 0 };
   s.inventory.wheat = { normal: 0, fine: 0, prime: 0 };
@@ -4874,10 +4874,9 @@ test('v0.13.4.2 全物品精准来源反查、原料点按查来源直达与仓�
   assert.match(feedBaitHtml, /data-act="open-item-source" data-item-id="wheat_bran"[^>]*>麦麸×1\(0\)<\/button>/);
   const stdHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'process', processSubtab: 'standard' }, t0);
   assert.match(stdHtml, /data-act="open-item-source" data-item-id="wheat_bran"[^>]*>麦麸×1<\/button>/);
+  assert.doesNotMatch(stdHtml, /配方反推/, 'unused recipe-tree subtab must be removed');
   const craftHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'process', processSubtab: 'craft' }, t0);
   assert.match(craftHtml, /data-act="open-item-source" data-item-id="yarn"/);
-  const treeHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'process', processSubtab: 'tree', treeRecipeId: 'cat_ear_bun' }, t0);
-  assert.match(treeHtml, /data-act="open-item-source" data-item-id="wheat"/);
   const restHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'restaurant' }, t0);
   assert.match(restHtml, /data-act="open-item-source" data-item-id="wheat"/);
   const pondHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', expanded: { pond_bait: true } }, t0);

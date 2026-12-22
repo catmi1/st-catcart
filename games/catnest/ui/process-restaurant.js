@@ -12,7 +12,7 @@ const MASTERY_STAR_BONUS = Object.freeze({
   4: '精品成菜率 +8%',
   5: '售价 +8% · 解锁金铭牌',
 });
-const { formatClockTime, getTotalInventory, getAvailableInventory, computeRecipeMaterialTree } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
+const { formatClockTime, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const { HOUR_MS, escapeHtml, clampPct, fmtNum, formatSalesRate, renderIngredientLinks, renderItemSourceLink } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
@@ -95,7 +95,7 @@ export function renderProcessPage(state, uiState, nowMs) {
   }).join('');
 
   const lv = state.level || 1;
-  const sub = uiState.processSubtab || 'standard';
+  const sub = ['standard', 'feedbait', 'craft'].includes(uiState.processSubtab) ? uiState.processSubtab : 'standard';
   let rightBody = '';
 
   if (sub === 'standard') {
@@ -208,7 +208,7 @@ export function renderProcessPage(state, uiState, nowMs) {
       `;
       })}
     `;
-  } else if (sub === 'craft') {
+  } else {
     const eqs = Object.values(EXPEDITION_EQUIPMENT).filter((e) => e.unlockLevel <= lv);
     const cares = Object.values(CLOTH_CARE_ITEMS).filter((c) => c.unlockLevel <= lv);
     const previewCraft = [
@@ -278,57 +278,6 @@ export function renderProcessPage(state, uiState, nowMs) {
         </div>
       `)}
     `;
-  } else {
-    const windowRecs = Object.values(RECIPES).filter((r) => r.unlockLevel <= lv + 2);
-    const targetId = RECIPES[uiState.treeRecipeId] && windowRecs.some((r) => r.id === uiState.treeRecipeId)
-      ? uiState.treeRecipeId
-      : (windowRecs[0]?.id || 'stir_cabbage');
-    const targetRec = RECIPES[targetId];
-    const targetUnlock = isRecipeUnlocked(state, targetRec);
-    const shownRecs = uiState.treeAllRecipesOpen ? windowRecs : windowRecs.slice(0, 6);
-    if (!shownRecs.some((r) => r.id === targetId)) shownRecs.unshift(targetRec);
-    const batches = Math.max(1, Math.min(4, Number(uiState.treeBatches) || 1));
-    const tree = computeRecipeMaterialTree(state, targetId, batches);
-    const missingRawEntries = Object.entries(tree?.missingRaw || {});
-    const steps = tree?.stepBreakdown || [];
-
-    rightBody = `
-      <div class="cn-seed-row">
-        ${shownRecs.map((r) => `
-          <button data-node-key="tree:${escapeHtml(r.id)}" type="button" class="cn-seed-chip${r.id === targetId ? ' is-active' : ''}" data-act="select-tree-recipe" data-recipe-id="${escapeHtml(r.id)}">
-            <span>${escapeHtml(r.name)}</span>
-            <span class="cn-seed-qty cn-num">Lv.${r.unlockLevel}·${r.hours}h</span>
-          </button>
-        `).join('')}
-      </div>
-      ${windowRecs.length > 6 ? `
-        <button type="button" class="cn-collapse-row" data-act="toggle-tree-all-recipes">
-          <span>${uiState.treeAllRecipesOpen ? '收起菜谱列表' : `展开近期菜谱 (${windowRecs.length} 道)`}</span>
-          <span>${uiState.treeAllRecipesOpen ? '收起' : '展开'}</span>
-        </button>
-      ` : ''}
-      <div class="cn-chips">
-        ${[1, 2, 3, 4].map((b) => `
-          <button type="button" class="cn-chip${batches === b ? ' is-active' : ''}" data-act="set-tree-batches" data-batches="${b}">${b} 锅 (${getBatchOutputForHours(targetRec.hours) * b} 份)</button>
-        `).join('')}
-      </div>
-      <div class="cn-card-muted">
-        <div class="cn-card-head">
-          <span class="cn-card-title">${escapeHtml(tree.recipeName)} ×${tree.batches}</span>
-          <span class="cn-tag ${targetUnlock.ok && tree.canCookNow ? 'cn-tag-ok' : 'cn-tag-warn'}">${!targetUnlock.ok ? escapeHtml(targetUnlock.reason) : (tree.canCookNow ? '原料齐备' : '尚缺原料')}</span>
-        </div>
-        <div class="cn-kv-list">
-          <div class="cn-kv"><span class="cn-kv-k">前置加工缺口</span><span class="cn-kv-v cn-num">${steps.length} 项</span></div>
-          ${steps.map((s) => `<div class="cn-kv"><span class="cn-kv-k">需加工：${renderItemSourceLink(s.id, s.name)}</span><span class="cn-kv-v cn-num">缺 ${s.deficit} (排 ${s.craftsNeeded} 批 · ${s.hoursPerCraft * s.craftsNeeded}h)</span></div>`).join('')}
-          <div class="cn-kv"><span class="cn-kv-k">原始材料缺口</span><span class="cn-kv-v cn-num">${missingRawEntries.length} 项</span></div>
-          ${missingRawEntries.map(([id, qty]) => `<div class="cn-kv"><span class="cn-kv-k">缺原料：${renderItemSourceLink(id, ITEMS[id]?.name || id, { short: true })}</span><span class="cn-kv-v is-danger cn-num">缺 ${qty}</span></div>`).join('')}
-        </div>
-        ${steps.length && targetUnlock.ok ? (state.furniture?.tool_cabinet?.built
-          ? `<button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="queue-material-tree">排入前置加工队列 (${steps.length} 项)</button>`
-          : '<button type="button" class="cn-btn cn-btn-sm" data-act="set-process-subtab" data-sub="standard">去标准加工</button>') : ''}
-        <button type="button" class="cn-btn cn-btn-sm" data-act="return-to-recipe" data-recipe-id="${targetId}">回餐厅 · ${escapeHtml(targetRec.name)}</button>
-      </div>
-    `;
   }
 
   const hasToolCabinet = Boolean(state.furniture?.tool_cabinet?.built);
@@ -356,7 +305,6 @@ export function renderProcessPage(state, uiState, nowMs) {
           <button type="button" class="cn-subtab${sub === 'standard' ? ' is-active' : ''}" data-act="set-process-subtab" data-sub="standard">标准加工</button>
           <button type="button" class="cn-subtab${sub === 'feedbait' ? ' is-active' : ''}" data-act="set-process-subtab" data-sub="feedbait">饲料与饵</button>
           <button type="button" class="cn-subtab${sub === 'craft' ? ' is-active' : ''}" data-act="set-process-subtab" data-sub="craft">织造手作</button>
-          <button type="button" class="cn-subtab${sub === 'tree' ? ' is-active' : ''}" data-act="set-process-subtab" data-sub="tree">配方反推</button>
         </div>
         <div class="cn-sheet">${rightBody}</div>
       </div>
@@ -704,7 +652,6 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                   ` : ''}
                   <div class="cn-actions-wrap">
                     <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="cook-dish" data-recipe-id="${r.id}"${(!canCook || !cookTargetStove) ? ' disabled' : ''}>${!cookTargetStove ? '暂无空灶' : (canCook ? `开锅 (${effBatches}锅)` : '原料不足')}</button>
-                    ${!canCook && r.ingredients.some((i) => Boolean(PROCESSED_GOODS[i.id]) && getAvailableInventory(state, i.id) < i.qty * effBatches) ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="jump-recipe-tree" data-recipe-id="${r.id}" data-batches="${effBatches}">反推加工料</button>` : ''}
                     ${mTier.stars >= 5 && !mast.nameplateBought ? (() => {
                       const npCost = r.feast ? 8000 : (r.hours >= 24 ? 6000 : 4000);
                       return `<button type="button" class="cn-btn cn-btn-sm" data-act="buy-nameplate" data-recipe-id="${r.id}"${(state.gold || 0) < npCost ? ' disabled' : ''}>5★铭牌 (${fmtNum(npCost)}金)</button>`;

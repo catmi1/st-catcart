@@ -461,7 +461,7 @@ export const FURNITURE = Object.freeze({
 
   // 三档 5 件
   duty_bed: Object.freeze({ id: 'duty_bed', name: '值班休息床', tier: 3, unlockLevel: 13, cost: 3000, ingredients: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 2 }], effectKey: 'stationFatigueReduce', baseVal: 0.05, refinedVal: 0.08, desc: '驻场体力消耗 -5% → 8% · 解锁小宠一键「续派岗位」' }),
-  tool_cabinet: Object.freeze({ id: 'tool_cabinet', name: '四格工具柜', tier: 3, unlockLevel: 15, cost: 3000, ingredients: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 2 }], effectKey: 'toolSaveChance', baseVal: 0.05, refinedVal: 0.10, desc: '驻场消耗品节省概率 +5% → 10% · 解锁一键播满/全收/全浇除虫、加工排单与收取、仓库推荐保留' }),
+  tool_cabinet: Object.freeze({ id: 'tool_cabinet', name: '四格工具柜', tier: 3, unlockLevel: 15, cost: 3000, ingredients: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 2 }], effectKey: 'toolSaveChance', baseVal: 0.05, refinedVal: 0.10, desc: '驻场消耗品节省概率 +5% → 10% · 解锁一键播满/全收/全浇除虫、加工一键收取、仓库推荐保留' }),
   bento_box: Object.freeze({ id: 'bento_box', name: '便当保温箱', tier: 3, unlockLevel: 17, cost: 3000, ingredients: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 2 }], effectKey: 'supplySaveChance', baseVal: 0.05, refinedVal: 0.08, desc: '外出补给消耗期望 -5% → 8% · 解锁探险「一键推荐并出发」' }),
   job_bench: Object.freeze({ id: 'job_bench', name: '职业练习台', tier: 3, unlockLevel: 18, cost: 3000, ingredients: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 2 }], effectKey: 'jobXpBonus', baseVal: 0.08, refinedVal: 0.15, desc: '打工职业经验 +8% → 15%' }),
   coat_rack: Object.freeze({ id: 'coat_rack', name: '整洁衣帽架', tier: 3, unlockLevel: 20, cost: 3000, ingredients: [{ id: 'soft_fleece', qty: 2 }, { id: 'alpaca_wool', qty: 2 }], effectKey: 'jobPayBonus', baseVal: 0.02, refinedVal: 0.04, desc: '打工工资 +2% → 4%' }),

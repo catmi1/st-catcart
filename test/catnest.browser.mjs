@@ -274,7 +274,7 @@ try {
       await tab(name);
       await checkMobile(theme + '/' + name);
       const subs = { ranch: ['ranch', 'pond', 'facilities'], pets: ['list', 'academy', 'jobs', 'expedition', 'furniture'],
-        process: ['standard', 'feedbait', 'craft', 'tree'] }[name] || [];
+        process: ['standard', 'feedbait', 'craft'] }[name] || [];
       for (const sub of subs) {
         await page.click(`[data-act="set-${name === 'pets' ? 'pet' : name}-subtab"][data-sub="${sub}"]`);
         await checkMobile(theme + '/' + sub);
@@ -299,12 +299,9 @@ try {
     await page.click('[data-act="cart-checkout"]');
   }
   await tab('restaurant');
-  assert.equal(await page.locator('[data-act="jump-recipe-tree"][data-recipe-id="tomato_egg_rice"]').count(), 0);
+  assert.equal(await page.locator('[data-act="jump-recipe-tree"]').count(), 0);
   assert.equal(await page.locator('[data-act="cook-dish"][data-recipe-id="tomato_egg_rice"]').isDisabled(), true);
-  await page.click('[data-act="jump-recipe-tree"][data-recipe-id="corn_crepe"]');
-  assert.equal(await page.evaluate(() => inst.__test.getUiState().treeRecipeId), 'corn_crepe');
-  await page.click('[data-act="return-to-recipe"]');
-  assert.ok(await page.locator('[data-node-key="recipe:corn_crepe"]').evaluate((el) => el.getBoundingClientRect().top < innerHeight));
+  assert.equal(await page.locator('[data-act="cook-dish"][data-recipe-id="corn_crepe"]').isDisabled(), true);
   await tab('pets');
   await page.click('[data-act="set-pet-subtab"][data-sub="list"]');
   const petPersBtn = page.locator('[data-act="toggle-expand"][data-key^="pet_pers:"]').first();
