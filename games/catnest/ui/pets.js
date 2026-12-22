@@ -166,7 +166,6 @@ function renderHatchingEggCard(state, nowMs) {
 function renderPetsSubList(state, uiState, nowMs) {
   const pets = state.pets || [];
   const eggs = state.petEggs || [];
-  const recentHatched = state.recentHatched || [];
   const limits = getPetSlotLimits(state.level);
   const countBy = (st) => pets.filter((p) => p.status === st).length;
 
@@ -393,27 +392,13 @@ function renderPetsSubList(state, uiState, nowMs) {
             <span class="cn-head-with-help">咪芽名单 (${pets.length} 只) <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="pets" aria-label="小宠玩法说明">?</button></span>
             <small class="cn-num">驻${countBy('station')}/${limits.station} · 工${countBy('working')}/${limits.job} · 探${(state.expeditions?.active || []).length}/${limits.expeditionTeams}</small>
           </div>
-          ${pets.length > 1 && recentHatched.length > 0 ? `
-            <div class="cn-chips">
-              ${recentHatched.slice(0, 3).map((rh) => `
-                <button data-node-key="hatched:${escapeHtml(rh.uid)}" type="button" class="cn-chip is-active" data-act="select-pet" data-uid="${escapeHtml(rh.uid)}">新孵:${escapeHtml(rh.name)}</button>
-              `).join('')}
-            </div>
-          ` : ''}
-          ${(pets.length > 1 || hasPawBasin || hasDutyBed) ? `
+          ${(hasPawBasin || hasDutyBed) ? `
             <div class="cn-quick-strip">
-              ${pets.length > 1 ? `
-                <div class="cn-chips">
-                  <button type="button" class="cn-chip${uiState.petFilter === 'all' ? ' is-active' : ''}" data-act="set-pet-filter" data-filter="all">全部 (${pets.length})</button>
-                  <button type="button" class="cn-chip${uiState.petFilter === 'care' ? ' is-active' : ''}" data-act="set-pet-filter" data-filter="care">需照料</button>
-                </div>
-              ` : '<span class="cn-strip-label">快捷照料</span>'}
-              ${(hasPawBasin || hasDutyBed) ? `
-                <div class="cn-strip-btns">
-                  ${hasPawBasin ? `<button type="button" class="cn-mini-btn" data-act="care-all-pets"${pets.length === 0 ? ' disabled' : ''} title="跳过休养中咪芽，不含治病">一键喂洗</button>` : ''}
-                  ${hasDutyBed ? `<button type="button" class="cn-mini-btn" data-act="restore-last-assignments"${pets.length === 0 ? ' disabled' : ''}>续派岗位</button>` : ''}
-                </div>
-              ` : ''}
+              <span class="cn-strip-label">快捷照料</span>
+              <div class="cn-strip-btns">
+                ${hasPawBasin ? `<button type="button" class="cn-mini-btn" data-act="care-all-pets"${pets.length === 0 ? ' disabled' : ''} title="跳过休养中咪芽，不含治病">一键喂洗</button>` : ''}
+                ${hasDutyBed ? `<button type="button" class="cn-mini-btn" data-act="restore-last-assignments"${pets.length === 0 ? ' disabled' : ''}>续派岗位</button>` : ''}
+              </div>
             </div>
           ` : ''}
           ${listHtml}

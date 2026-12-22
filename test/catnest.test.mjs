@@ -5255,4 +5255,11 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
     t0,
   );
   assert.match(petTalentOpen, /天赋「过目不忘」：学院学习速度 \+10%；去【打工】选「庄园顾问」工资 \+5%/);
+
+  // 6) 咪芽名单去掉多余的「全部 / 需照料」与「新孵:」按钮，仅建好对应家具才展示快捷照料条
+  sPet.pets.push(makePet('tl2', { name: '团栗', personality: 'clingy', talents: ['harvest_hand'] }));
+  sPet.recentHatched = [{ uid: 'db1', name: '豆包', coatId: 'cream_tabby', personality: 'tidy', talent: 'harvest_hand', hatchedAt: t0 }];
+  const petListClean = renderMarkup(sPet, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list' }, t0);
+  assert.doesNotMatch(petListClean, /data-act="set-pet-filter"/, 'unused 全部/需照料 filter chips should be removed');
+  assert.doesNotMatch(petListClean, /新孵:豆包/, 'stale 新孵 chip strip should be removed');
 });

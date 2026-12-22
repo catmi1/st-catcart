@@ -78,8 +78,15 @@ function jumpToAlert(tx, kind, ds = {}) {
   } else if (kind.startsWith('pet_')) {
     transitionTab(tx, 'pets');
     ui.petSubtab = 'list';
-    ui.petFilter = kind === 'pet_todo' ? 'care' : 'all';
-    if (ds.petUid) ui.selectedPetUid = ds.petUid;
+    ui.petFilter = 'all';
+    if (ds.petUid) {
+      ui.selectedPetUid = ds.petUid;
+    } else if (kind === 'pet_todo') {
+      const targetPet = (tx.gameState?.pets || []).find(
+        (p) => p && (p.sick || (p.status !== 'resting' && (p.stamina < 60 || p.cleanliness < 60 || p.happiness < 60))),
+      );
+      if (targetPet) ui.selectedPetUid = targetPet.uid;
+    }
   }
 }
 
