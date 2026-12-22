@@ -377,7 +377,7 @@ export function renderCodexModal(state, uiState) {
   } else if (cTab === 'processed') {
     body = Object.values(PROCESSED_GOODS).map((g) => {
       const bpText = (g.byproducts || []).map((b) => `${ITEMS[b.id]?.name || b.id}×${b.qty}`).join('、');
-      return `<div data-node-key="codex-good:${escapeHtml(g.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(g.id, g.name)} (Lv.${g.unlockLevel} · ${g.hours}h${bpText ? ` · 副产:${escapeHtml(bpText)}` : ''})</span><span class="cn-kv-v cn-num">${(state.level || 1) >= g.unlockLevel ? `售价 ${g.sellPrice}金` : `Lv.${g.unlockLevel}解锁`}</span></div>`;
+      return `<div data-node-key="codex-good:${escapeHtml(g.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(g.id, g.name)} (Lv.${g.unlockLevel} · ${g.hours}h${bpText ? ` · 副产:${escapeHtml(bpText)}` : ''})</span><span class="cn-kv-v cn-num">${(state.level || 1) >= g.unlockLevel ? `${g.sellPrice}金/个 (产${g.outputQty})` : `Lv.${g.unlockLevel}解锁`}</span></div>`;
     }).join('');
   } else if (cTab === 'materials') {
     body = Object.values(BYPRODUCTS).map((b) => {
@@ -620,7 +620,7 @@ const GUIDE_SECTIONS = Object.freeze([
     name: '餐厅',
     what: '最核心的赚钱引擎！做好菜端上橱窗就会自动静默卖钱。',
     how: [
-      '开局自带 3 口灶台与 3 格橱窗，可同时开 3 口锅加快清食材！选原料够的菜点「开锅」→ 煮好点「端出」进橱窗 → 之后自动按小时卖钱。',
+      '开局自带 3 口灶台与 3 格橱窗，可同时开 3 口锅加快清食材！每锅按时长产出多份（如 1h 产 2 份、2h 产 4 份），点单页会直接算好整锅共卖、单份售价、原料直卖价与净赚；煮好点「端出」进橱窗就会自动按小时卖钱。',
       '菜谱星级（1★~5★）：反复做同一道菜会自动涨熟练度升星！2★售价+3%，3★解锁一次连做 1~4 锅，4★精品率+8%，5★售价+8% 还能买金铭牌。点菜谱的星级胶囊可随时看进度。',
       '备餐柜：橱窗满时或手动撤下的菜会暂存这里，随时可重新上架或半价处理。',
     ],

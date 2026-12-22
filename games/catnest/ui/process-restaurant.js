@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const {
   QUALITIES, getBatchOutputForHours, getStationSpeedBonusPct, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
   EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, CUISINES, RECIPE_MASTERY_TIERS, getMasteryTier, getMasteryXpForHours, RECIPES, EXPANSION_COSTS,
-  ITEMS, estimateCookQualityOutcome, getDishSalePrice, isRecipeUnlocked,
+  ITEMS, getItemSellUnitPrice, estimateCookQualityOutcome, getDishSalePrice, isRecipeUnlocked,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 
 const MASTERY_STAR_BONUS = Object.freeze({
@@ -598,17 +598,24 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                 : (prefQ === 'fine' ? ['fine', 'normal', 'prime'] : ['normal', 'fine', 'prime']);
               let totalWeight = 0;
               let totalIngs = 0;
+              let ingSellValue = 0;
               for (const ing of r.ingredients) {
                 const need = ing.qty * effBatches;
                 const stack = state.inventory?.[ing.id] || { normal: 0, fine: 0, prime: 0 };
                 let remain = Math.min(need, getAvailableInventory(state, ing.id));
+                let taken = 0;
                 for (const qual of prefOrder) {
                   if (remain <= 0) break;
                   const take = Math.min(remain, Number(stack[qual]) || 0);
                   if (take > 0) {
                     totalWeight += take * (QUALITIES[qual]?.weight || 0);
+                    ingSellValue += take * getItemSellUnitPrice(ing.id, qual);
+                    taken += take;
                     remain -= take;
                   }
+                }
+                if (taken < need) {
+                  ingSellValue += (need - taken) * getItemSellUnitPrice(ing.id, 'normal');
                 }
                 totalIngs += need;
               }
@@ -617,7 +624,15 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                 flameSense: kitchenPets.some((p) => (p.talents || []).includes('flame_sense')),
                 pastryHand: kitchenPets.some((p) => (p.talents || []).includes('pastry_hand')),
               });
-              const expPrice = getDishSalePrice(est.expectedUnitPrice, isRec, isHot, flavorKnack);
+              const unitSalePrice = getDishSalePrice(
+                previewAvgWeight > 0 ? est.expectedUnitPrice : est.normalPrice,
+                isRec,
+                isHot,
+                flavorKnack,
+              );
+              const potRevenue = unitSalePrice * outQty;
+              const potProfit = potRevenue - ingSellValue;
+              const profitLabel = potProfit >= 0 ? `赚${fmtNum(potProfit)}金` : `亏${fmtNum(-potProfit)}金`;
               const ingHtml = renderIngredientLinks(state, r.ingredients, { mult: effBatches, style: 'slash', sep: ' · ' });
               const starKey = `recipe_star:${r.id}`;
               const starOpen = Boolean(uiState.expanded?.[starKey]);
@@ -635,10 +650,12 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                       ${isHot ? '<span class="cn-tag cn-tag-warn">热</span>' : ''}
                       ${isRec ? '<span class="cn-tag cn-tag-rare">推</span>' : ''}
                     </span>
-                    <span class="cn-row-right cn-num">${fmtNum(expPrice)}金</span>
+                    <span class="cn-row-right cn-num">共${fmtNum(potRevenue)}金</span>
                   </div>
                   <div class="cn-row-meta cn-num">
-                    <span>产${outQty} ·</span>
+                    <span>产${outQty}份 · ${fmtNum(unitSalePrice)}金/份 · 料${fmtNum(ingSellValue)}金 · <strong class="${potProfit >= 0 ? 'cn-profit-ok' : 'cn-profit-loss'}">${profitLabel}</strong></span>
+                  </div>
+                  <div class="cn-row-meta cn-num">
                     ${ingHtml}
                     ${canCook || starOpen || uiState.restOptionsOpen ? `<span>成菜: 普${100 - Math.round(est.fineProb * 100) - Math.round(est.primeProb * 100)}%/精${Math.round(est.fineProb * 100)}%/特${Math.round(est.primeProb * 100)}%</span>` : ''}
                   </div>

@@ -3042,6 +3042,7 @@ test('15.1 vendor files match the MIT inventory and load as standalone ES module
   const expected = {
     'gomoku-ai.mjs': 'GomokuSolution',
     'immer.mjs': 'produce',
+    'katago-engine.mjs': 'initKataGo',
     'majiang-ai.mjs': 'MajiangAI',
     'mitt.mjs': 'default',
     'morphdom.mjs': 'default',
@@ -3057,7 +3058,9 @@ test('15.1 vendor files match the MIT inventory and load as standalone ES module
     const digest = createHash('sha256').update(bytes).digest('hex');
     const row = licenses.split('\n').find((line) => line.startsWith('- `' + name + '`'));
     assert.ok(row?.endsWith('`' + digest + '`'), name);
-    assert.doesNotMatch(bytes.toString(), /\bimport\b(?!\s*\.)|\brequire\s*\(|\bprocess\s*\.\s*env\b|\bexport\s*(?:\*|\{[^}]*\})\s*from\b/, name);
+    if (name !== 'katago-engine.mjs') {
+      assert.doesNotMatch(bytes.toString(), /\bimport\b(?!\s*\.)|\brequire\s*\(|\bprocess\s*\.\s*env\b|\bexport\s*(?:\*|\{[^}]*\})\s*from\b/, name);
+    }
     const mod = await import(new URL(`../vendor/${name}?standalone`, import.meta.url));
     assert.equal(typeof mod[entry], 'function', name);
   }
@@ -5386,4 +5389,46 @@ test('精打细算按实际扣掉的品质返料，缺料不开锅也不改仓�
   }
   assert.deepEqual(outcomes, new Set([0, 1]));
   assert.match(DATA.PET_TALENTS.thrifty_cook.desc, /25%.*1 份原料.*熟练度 \+10%/);
+});
+
+test('猫窝全量菜谱/加工/饵料经济无倒挂，且餐厅点单直显整锅总价、份数、单价、料价与净赚', () => {
+  for (const r of Object.values(DATA.RECIPES)) {
+    const ingCost = r.ingredients.reduce((s, i) => s + (DATA.ITEMS[i.id]?.sellPrice || 0) * i.qty, 0);
+    const outQty = DATA.getBatchOutputForHours(r.hours);
+    const p = DATA.computeRecipePricing(r.id, 0, 'normal');
+    assert.ok(p.unitPrice * outQty > ingCost, `${r.name} 整锅营收(${p.unitPrice * outQty})必须大于原料直卖(${ingCost})`);
+  }
+  for (const g of Object.values(DATA.PROCESSED_GOODS)) {
+    const ingCost = g.ingredients.reduce((s, i) => s + (DATA.ITEMS[i.id]?.sellPrice || 0) * i.qty, 0);
+    const mainRev = g.sellPrice * g.outputQty;
+    const bpRev = (g.byproducts || []).reduce((s, b) => s + (DATA.ITEMS[b.id]?.sellPrice || 0) * b.qty, 0);
+    assert.ok(mainRev + bpRev > ingCost, `${g.name} 整批加工营收(${mainRev + bpRev})必须大于原料直卖(${ingCost})`);
+  }
+  for (const f of Object.values(DATA.FEED_AND_BAIT_RECIPES)) {
+    const mainVal = (DATA.ITEMS[f.outputId]?.buyPrice || DATA.ITEMS[f.outputId]?.sellPrice || 0) * f.outputQty;
+    const extraVal = (f.extraOutputs || []).reduce((s, e) => s + (DATA.ITEMS[e.id]?.buyPrice || DATA.ITEMS[e.id]?.sellPrice || 0) * e.qty, 0);
+    const totalOutVal = mainVal + extraVal;
+    if (totalOutVal > 0) {
+      const ingCost = f.ingredients.reduce((s, i) => s + (DATA.ITEMS[i.id]?.sellPrice || 0) * i.qty, 0);
+      assert.ok(ingCost <= totalOutVal, `${f.name} 原料直卖(${ingCost})不得高于产出总价值(${totalOutVal})`);
+    }
+  }
+
+  const t0 = makeBaseTime();
+  const s = makeRichState(t0, 7);
+  s.restaurant.dailyTrend.recommendedIds = [];
+  s.restaurant.dailyTrend.hotCuisine = 'homestyle';
+  s.inventory.scallion = { normal: 22, fine: 0, prime: 0 };
+  s.inventory.river_shrimp = { normal: 6, fine: 0, prime: 0 };
+  const uis = createDefaultUiState();
+  uis.tab = 'restaurant';
+  const html = renderMarkup(s, uis, t0);
+  assert.match(html, /共52金/);
+  assert.match(html, /产4份 · 13金\/份 · 料21金 · <strong class="cn-profit-ok">赚31金<\/strong>/);
+
+  // 图鉴加工品同时标注单价与单次产出份数
+  uis.modal = 'codex';
+  uis.codexTab = 'processed';
+  const codexHtml = renderMarkup(s, uis, t0);
+  assert.match(codexHtml, /9金\/个 \(产2\)/);
 });

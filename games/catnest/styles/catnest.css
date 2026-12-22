@@ -1551,6 +1551,16 @@
   font-variant-numeric: tabular-nums;
 }
 
+.spa-cn-host .cn-profit-ok {
+  color: var(--spa-good);
+  font-weight: 800;
+}
+
+.spa-cn-host .cn-profit-loss {
+  color: var(--spa-danger);
+  font-weight: 800;
+}
+
 .spa-cn-host .cn-row-expand {
   padding-top: 7px;
   border-top: 1px dashed color-mix(in srgb, var(--spa-border) 35%, transparent);
