@@ -101,6 +101,10 @@ try {
     assert.doesNotMatch(await page.locator('.spa-cn-host').innerText(), /\d+\.\d+|约\s*\d+/, label);
     assert.deepEqual(errors, []);
   };
+  await tab('pets');
+  await checkMobile('孵化等待');
+  assert.equal(await page.locator('.cn-col-right').count(), 0);
+  assert.match(await page.locator('.cn-egg-card').innerText(), /剩.*\d+:\d+/);
   await tab('shop');
   assert.ok(await page.evaluate(() => {
     const tabs = [...host.querySelectorAll('.cn-shop-tabs .cn-subtab')];
@@ -119,6 +123,14 @@ try {
       }), theme + '/' + cat);
     }
   }
+  await page.click('[data-act="set-shop-cat"][data-cat="animal"]');
+  await page.click('[data-node-key="shop:egg_ginger_curl"] [data-act="cart-add"]');
+  await page.click('[data-modal="cart"]');
+  await page.click('[data-act="cart-checkout"]');
+  await tab('pets');
+  await checkMobile('两枚蛋分别倒计时');
+  assert.equal((await page.locator('.cn-egg-card').innerText()).match(/剩[^()]*?\((?:明日)?\d+:\d+\)/g)?.length, 2);
+  await tab('shop');
   await page.click('[data-act="set-shop-cat"][data-cat="seed"]');
   const seed = page.locator('[data-node-key="shop:seed_wheat"]');
   const geometry = () => seed.evaluate((row) => [...row.children].map((el) => {
@@ -304,6 +316,19 @@ try {
   assert.equal(await page.locator('[data-act="cook-dish"][data-recipe-id="corn_crepe"]').isDisabled(), true);
   await tab('pets');
   await page.click('[data-act="set-pet-subtab"][data-sub="list"]');
+  const petRows = page.locator('[data-act="select-pet"]');
+  assert.equal(await petRows.count(), 2);
+  const rename = page.locator('[data-input="pet-rename"]');
+  await petRows.first().click();
+  await page.click('[data-key^="pet_manage:"]');
+  await rename.fill('小橘草稿');
+  await petRows.nth(1).click();
+  await page.click('[data-key^="pet_manage:"]');
+  assert.notEqual(await rename.inputValue(), '小橘草稿');
+  await rename.fill('二号草稿');
+  await petRows.first().click();
+  assert.equal(await rename.inputValue(), '小橘草稿');
+  await page.click('[data-key^="pet_manage:"]');
   const petPersBtn = page.locator('[data-act="toggle-expand"][data-key^="pet_pers:"]').first();
   await petPersBtn.click();
   await checkMobile('pet personality expand');

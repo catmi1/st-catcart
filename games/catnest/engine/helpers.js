@@ -65,7 +65,7 @@ export function formatClockTime(targetMs, nowMs = Date.now()) {
 
   let remText;
   if (days > 0) {
-    remText = hours > 0 ? `${days}天${hours}h` : `${days}天`;
+    remText = `${days}天` + (hours ? `${hours}h` : '') + (mins ? `${mins}分` : '');
   } else if (hours > 0) {
     remText = mins > 0 ? `${hours}h${mins}分` : `${hours}h`;
   } else {
@@ -126,6 +126,7 @@ export function consumeInventory(state, itemId, qty, preferQuality = 'normal', _
 
   let remain = qNeeded;
   let weightSum = 0;
+  let lastQuality = null;
   const consumed = { normal: 0, fine: 0, prime: 0 };
   for (const qual of order) {
     if (remain <= 0) break;
@@ -135,10 +136,11 @@ export function consumeInventory(state, itemId, qty, preferQuality = 'normal', _
       stack[qual] = have - take;
       remain -= take;
       consumed[qual] = take;
+      lastQuality = qual;
       weightSum += take * (QUALITIES[qual]?.weight || 0);
     }
   }
-  return { ok: true, qualityWeightSum: weightSum, consumed };
+  return { ok: true, qualityWeightSum: weightSum, consumed, lastQuality };
 }
 
 export function refundConsumedLog(state, consumedLog) {

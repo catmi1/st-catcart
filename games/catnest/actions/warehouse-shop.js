@@ -85,32 +85,9 @@ export const warehouseActions = {
     const { ui } = tx;
     ui.shopCat = ds.cat || 'seed';
     ui.shopPreviewOpen = false;
-    ui.shopSelectedId = null;
-    ui.shopQty = 1;
-  },
-  'select-shop-item'(tx, ds) {
-    const { ui } = tx;
-    ui.shopSelectedId = ds.id || null;
-    ui.shopQty = 1;
-  },
-  'set-shop-qty'(tx, ds) {
-    const { ui } = tx;
-    ui.shopQty = Number(ds.qty) || 1;
-  },
-  'buy-item'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'buy_item', itemId: ds.id, qty: Number(ds.qty) || 1 });
-  },
-  'buy-animal'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'buy_animal', speciesId: ds.id }, { immediate: true });
   },
   'run-expand'(tx, ds) {
     tx.runCommand(expansionCommand(ds.expandId || ''), { immediate: true });
-  },
-  'buy-furniture-gold'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'build_furniture', furnitureId: ds.id, useMaterials: false }, { immediate: true });
   },
   'jump-pet-furniture'(tx) {
     const { ui } = tx;

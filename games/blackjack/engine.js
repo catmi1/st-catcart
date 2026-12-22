@@ -1014,7 +1014,7 @@ export function getBeginnerAdvice(state) {
       actionLabel: '跳过保险',
       badge: '不建议买',
       tone: 'safe',
-      reason: '庄家明牌是 A，只有约 31% 概率底牌是 10 点；长期买保险会亏钱，点「跳过」更划算！',
+      reason: '庄家底牌是 10 点，保险才赔。长期看不划算，建议跳过保险。',
     };
   }
 

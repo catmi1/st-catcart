@@ -42,7 +42,7 @@ export function formatCoord(row, col) {
 }
 
 export function inBounds(r, c) {
-  return r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE;
+  return Number.isInteger(r) && Number.isInteger(c) && r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE;
 }
 
 export function opponentOf(color) {
@@ -386,6 +386,10 @@ export function isValidGomokuState(state) {
       if (v !== EMPTY && v !== BLACK && v !== WHITE) return false;
     }
   }
+  if (!Number.isSafeInteger(state.stats?.wins) || state.stats.wins < 0) return false;
+  if (!Array.isArray(state.winLine) || !state.winLine.every(
+    (point) => Array.isArray(point) && inBounds(point[0], point[1]),
+  )) return false;
   if (!Array.isArray(state.moves)) return false;
   for (const m of state.moves) {
     if (!m || !inBounds(m.row, m.col) || (m.color !== BLACK && m.color !== WHITE)) return false;

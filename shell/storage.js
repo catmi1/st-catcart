@@ -382,7 +382,8 @@ export function createStorageManager({
       }
       return;
     }
-    if (timer) clearTimeout(timer);
+    // Keep the first deadline. Continuous play can update faster than debounceMs.
+    if (timer !== null) return;
     if (debounceMs <= 0) {
       flush();
       return;

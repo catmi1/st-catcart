@@ -79,6 +79,115 @@ try {
   await page.click('[data-shell-act="close-drawer"]');
   await page.click('[data-shell-act="back"]');
   await page.waitForSelector('[data-launch-game="catnest"]');
+  // Exercise the real launcher at phone width, including first-run overlays.
+  await page.setViewportSize({ width: 360, height: 740 });
+  const ready = await page.locator('.spa-game-ready[data-launch-game]').evaluateAll(
+    (nodes) => nodes.map((el) => el.dataset.launchGame));
+  const games = ['2048', 'blackjack', 'catnest', 'freecell', 'go', 'gomoku', 'mahjong', 'minesweeper',
+    'snake', 'spider', 'sudoku', 'tetris', 'texasholdem', 'watersort'];
+  for (const id of games) assert.ok(ready.includes(id), id);
+  const act = (name) => page.locator(`.spa-body [data-act="${name}"]`).first().click();
+  const checkPhone = async (id) => {
+    const body = page.locator('.spa-body');
+    assert.equal(await page.locator('.spa-error-box').count(), 0, id);
+    assert.ok(await body.evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.innerText.trim()), id);
+    assert.doesNotMatch(await body.innerText(), /\d+\.\d+|约\s*\d+|NaN|undefined/, id);
+    assert.deepEqual(errors, [], id);
+  };
+  for (const id of games) {
+    await page.click(`[data-launch-game="${id}"]`);
+    await page.waitForSelector(`.spa-shell[data-game="${id}"] .spa-body > *`);
+    await checkPhone(id);
+    if (id === '2048') {
+      const board = page.locator('.spa-2048-board');
+      const before = await board.innerText();
+      await page.keyboard.press('ArrowLeft');
+      if (await page.locator('.spa-2048-undo').isDisabled()) await page.keyboard.press('ArrowRight');
+      await act('undo');
+      assert.equal(await board.innerText(), before);
+    } else if (id === 'minesweeper') {
+      await page.click('.spa-ms-mode-btn[data-mode="flag"]');
+      const corner = page.locator('.spa-ms-cell[data-index="0"]');
+      await corner.click();
+      assert.equal(await page.locator('.spa-ms-cell.is-flagged').count(), 1);
+      await corner.click();
+      assert.equal(await page.locator('.spa-ms-cell.is-flagged').count(), 0);
+    } else if (id === 'freecell') {
+      await page.click('.spa-fc-mode-btn[data-mode="manual"]');
+      await page.locator('.spa-fc-card:not(.is-covered)').first().click();
+      await page.locator('.spa-fc-freecell.is-empty').first().click();
+      await act('undo');
+      assert.equal(await page.locator('.spa-fc-freecell.is-empty').count(), 4);
+    } else if (id === 'spider') {
+      await act('deal');
+      await act('undo');
+    } else if (id === 'sudoku') {
+      await act('hint');
+      assert.equal(await page.locator('[data-role="hints"]').innerText(), '1');
+      await act('undo');
+    } else if (id === 'watersort') {
+      await page.locator('.spa-ws-bottle:not(.is-empty):not(.is-complete)').first().click();
+      await page.locator('.spa-ws-bottle.is-empty').first().click();
+      await act('undo');
+    } else if (id === 'snake') {
+      await page.click('.spa-sn-overlay-btns [data-act="start"]');
+      await page.click('.spa-sn-run-key[data-act="pause"]');
+      await page.waitForSelector('.spa-sn-overlay-btns [data-act="resume"]');
+    } else if (id === 'tetris') {
+      await page.click('.spa-tt-holdkey:not(.is-used)');
+      await page.waitForSelector('.spa-tt-holdkey.is-used');
+      await page.click('.spa-tt-sys-btn[data-tt-act="pause"]');
+    } else if (id === 'mahjong') {
+      assert.match(await page.locator('.spa-mj-onboarding').innerText(), /更多 → 番型速查/);
+      for (const preset of ['hometown', 'guobiao', 'sichuan', 'riichi']) {
+        if (preset !== 'hometown') {
+          await act('open-mode-modal');
+          await page.click(`[data-act="pick-preset"][data-preset-id="${preset}"]`);
+          await act('apply-mode-modal');
+        }
+        await page.waitForSelector(`[data-role="onboarding-guide"][data-preset-id="${preset}"]`);
+        assert.ok(await page.locator('.spa-mj-status-bar').evaluate((bar) => {
+          const tops = [...bar.querySelectorAll('button')].filter((b) => b.offsetWidth).map((b) => b.getBoundingClientRect().top);
+          return bar.scrollWidth <= bar.clientWidth + 1 && Math.max(...tops) - Math.min(...tops) <= 2;
+        }), preset);
+        await act('toggle-more-menu');
+        await act('toggle-guide');
+        const formula = await page.locator('.spa-mj-guide-formula').innerText();
+        assert.doesNotMatch(formula, /\d+\.\d+/);
+        if (preset === 'riichi') assert.match(formula, /庄家加半/);
+        await act('close-guide');
+        await checkPhone(preset);
+      }
+    } else if (id === 'go' || id === 'gomoku') {
+      if (id === 'go') await act('close-tut');
+      await act('toggle-advisor');
+      const board = page.locator(`[data-role="${id === 'go' ? 'go' : 'gm'}-board-svg"]`);
+      await board.click();
+      await page.waitForFunction(() => !document.querySelector('.spa-body [data-act="undo"]').disabled);
+      await act('undo');
+    } else if (id === 'texasholdem' || id === 'blackjack') {
+      if (await page.locator('.spa-body [data-act="close-guide"]').count()) await act('close-guide');
+      if (id === 'blackjack') {
+        await act('rebet');
+        await act('deal');
+        assert.equal(await page.locator('[data-act="deal"]').count(), 0);
+      } else {
+        await act('toggle-advice');
+        await act('toggle-advice');
+        await act('action-call');
+      }
+    }
+    await checkPhone(id);
+    await page.click('[data-shell-act="back"]');
+    await page.waitForSelector('[data-launch-game="catnest"]');
+  }
+  for (const id of ['go', 'gomoku']) {
+    await page.click(`[data-launch-game="${id}"]`);
+    assert.equal(await page.locator('[data-act="close-tut"]').count(), 0);
+    assert.match(await page.locator('.spa-body [data-act="toggle-advisor"]').innerText(), /关/);
+    await page.click('[data-shell-act="back"]');
+  }
+  console.log('360px passed: 14 cartridges, four Mahjong guides, both boards and all ten classic games exercised');
   await page.evaluate(() => window.__stCatCart.destroy());
   assert.equal(await page.locator('#spa-root').count(), 0);
   assert.deepEqual(errors, []);

@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  getPetSlotLimits, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
+  getPetSlotLimits, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
   BASIC_PET_EGGS, getPetStageForCareHours, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, isPetCareFull, PET_TALENTS,
   ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
@@ -9,6 +9,8 @@ const {
   getPetJobHours, getManorFurnitureEffects, getMapPermBonuses,
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { addXp, syncUnlocksForLevel, hatchPetEggInternal, assignPetStation, startPetJob } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
+
+const { EXPEDITION_GOALS, EXPEDITION_STRATEGIES } = await import(new URL(`../../expedition.js${query}`, import.meta.url).href);
 
 function finishRecovery(pet, fed = false) {
   if (pet.status === 'recovering' && (fed || pet.stamina >= pet.maxStamina * 0.35)) pet.status = 'idle';
@@ -315,7 +317,17 @@ export const petsCommands = {
       return fail(`探险队数量已达上限（${limits.expeditionTeams} 队）`);
     }
 
-    const petIds = [...new Set(command.petIds || [])].slice(0, 3);
+    const { petIds, goal = 'balanced', strategy = 'safe', supplies = [], equipmentUids: eqRefs = [] } = command;
+    if (typeof goal !== 'string' || typeof strategy !== 'string'
+      || !Object.hasOwn(EXPEDITION_GOALS, goal) || !Object.hasOwn(EXPEDITION_STRATEGIES, strategy)) return fail('请选择有效的探险目标和策略');
+    for (const [ids, max] of [[petIds, 3], [eqRefs, 2], [supplies, 2]]) {
+      if (!Array.isArray(ids) || ids.length > max || new Set(ids).size !== ids.length
+        || !ids.every((id) => typeof id === 'string')) return fail('队伍或物资选择无效，请重新选择');
+    }
+    for (const id of supplies) {
+      if (!EXPEDITION_SUPPLY_IDS.includes(id)) return fail('未知探险补给');
+      if (getAvailableInventory(state, id) < 1) return fail(`${ITEMS[id].name}不足或受保护`);
+    }
     if (petIds.length === 0) return fail('请选择 1~3 只咪芽');
     const teamPets = petIds.map((id) => state.pets.find((p) => p.uid === id)).filter(Boolean);
     if (teamPets.length !== petIds.length) return fail('包含无效咪芽');
@@ -332,7 +344,6 @@ export const petsCommands = {
     for (const actExp of state.expeditions.active) {
       for (const u of actExp.equipmentUids || []) busyEqUids.add(u);
     }
-    const eqRefs = [...new Set(command.equipmentUids || [])].slice(0, 2);
     const eqRequests = [];
     const invEqNeeds = {};
     for (const ref of eqRefs) {
@@ -352,21 +363,9 @@ export const petsCommands = {
       }
     }
 
-    const consumedLog = [];
-    const rationRes = consumeInventory(state, 'ration', rationNeed, 'normal', false);
-    if (!rationRes.ok) return fail(`基础干粮不足（需 ${rationNeed} 份）`);
-    consumedLog.push({ id: 'ration', consumed: rationRes.consumed });
-
-    const supplies = [];
-    for (const sId of (command.supplies || []).slice(0, 2)) {
-      if ((sId === 'torch' || sId === 'herb_trowel' || sId === 'peach_ration')) {
-        const sRes = consumeInventory(state, sId, 1, 'normal', false);
-        if (sRes.ok) {
-          consumedLog.push({ id: sId, consumed: sRes.consumed });
-          supplies.push(sId);
-        }
-      }
-    }
+    // All selected items have been checked before consuming any supplies.
+    consumeInventory(state, 'ration', rationNeed);
+    const supplyQualities = supplies.map((id) => consumeInventory(state, id, 1).lastQuality);
 
     const eqUids = [];
     const perm = getMapPermBonuses(state);
@@ -420,10 +419,11 @@ export const petsCommands = {
     const exp = {
       uid: makeUid(state, 'exp'),
       mapId: map.id,
-      petIds,
-      goal: command.goal || 'balanced',
-      strategy: command.strategy || 'safe',
-      supplies,
+      petIds: [...petIds],
+      goal,
+      strategy,
+      supplies: [...supplies],
+      supplyQualities,
       equipmentUids: eqUids,
       startedAt: t,
       endAt: t + map.hours * HOUR_MS,

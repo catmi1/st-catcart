@@ -51,9 +51,10 @@ export function renderMarkup(state, uiStateInput = null, nowMsInput = null) {
   const petSub = uiState.petSubtab || 'list';
   const expUnlocked = (state.level || 1) >= 3 || Object.values(state.expeditions?.maps || {}).some((m) => m?.unlocked);
   const furUnlocked = (state.level || 1) >= 2 || Object.values(state.furniture || {}).some((f) => f?.built);
-  const petSubSplit = petSub === 'expedition'
-    ? expUnlocked
-    : (petSub === 'furniture' ? furUnlocked : ['list', 'academy', 'jobs'].includes(petSub));
+  const petSubSplit = (petSub === 'expedition' && expUnlocked)
+    || (petSub === 'furniture' && furUnlocked)
+    || (petSub === 'list' && state.pets.length > 0)
+    || ['academy', 'jobs'].includes(petSub);
   const hasSplit = uiState.tab !== 'shop'
     && (uiState.tab !== 'ranch' || (uiState.ranchSubtab === 'pond' && ((state.level || 1) >= 2 || state.ponds?.shallow?.unlocked)))
     && (uiState.tab !== 'pets' || petSubSplit);

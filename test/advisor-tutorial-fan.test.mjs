@@ -390,6 +390,20 @@ test('Texas Holdem advisor uses Chen preflop + Monte Carlo equity vs pot odds in
   const trashAdv = getHoldemAdvice(flopTrash);
   assert.equal(trashAdv.recommendedAction, 'fold');
   assert.match(trashAdv.reason, /胜率.*赔率/);
+  assert.doesNotMatch(topAdv.reason + trashAdv.reason, /约|\d+\.\d+/);
+  const river = structuredClone(flopTop);
+  river.phase = 'river';
+  river.currentBet = 0;
+  for (const opponent of river.players.slice(1)) opponent.allIn = true;
+  river.communityCards.push(makeCard(1, 8), makeCard(1, 6));
+  const finalAdvice = getHoldemAdvice(river);
+  assert.equal(finalAdvice.recommendedAction, 'check');
+  assert.match(finalAdvice.reason, /过牌/);
+  assert.doesNotMatch(finalAdvice.reason, /下一张|跟注/);
+  river.players[0].folded = true;
+  assert.doesNotMatch(getHoldemAdvice(river).reason, /自动开始/);
+  river.phase = 'hand_over';
+  assert.equal(getHoldemAdvice(river).reason, '');
 });
 
 test('All three advisor cards (BJ / Holdem / Mahjong) share unified Holdem frame without side stripe & lock fixed height', () => {

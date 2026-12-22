@@ -320,3 +320,18 @@ test('Go tutorial only auto-opens once and all Go/Gomoku prefs survive storage r
   assert.equal(p.gomokuShowNumbers, true);
   assert.equal(p.gomokuConfirmTap, true);
 });
+
+test('Go rejects invalid positions and incomplete undo history while preserving pass and undo saves', () => {
+  const state = createInitialGoState();
+  for (const row of [0.5, null, NaN, '2', undefined]) {
+    assert.equal(dispatchGoCommand(state, { type: 'place', row, col: 0 }).error, 'out_of_bounds');
+  }
+  const played = dispatchGoCommand(state, { type: 'place', row: 1, col: 1 }).state;
+  const passed = dispatchGoCommand(played, { type: 'pass' }).state;
+  assert.equal(isValidGoState(passed), true);
+  assert.equal(isValidGoState(dispatchGoCommand(passed, { type: 'undo' }).state), true);
+  for (const patch of [{ history: undefined }, { history: [null] }, { moves: [null] },
+    { history: [{ ...played.history[0], board: [] }] }, { moves: [{ row: 1.2, col: 0, color: BLACK }] }]) {
+    assert.equal(isValidGoState({ ...played, ...patch }), false);
+  }
+});

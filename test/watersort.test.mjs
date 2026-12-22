@@ -827,6 +827,7 @@ test('the DFS solver reports solved, capped and malformed boards honestly', () =
   );
   assert.equal(capped.ok, false);
   assert.equal(capped.aborted, true);
+  assert.equal(capped.nodes, 1, 'stop searching all siblings at the node budget');
   assert.equal(capped.solution, null);
 
   assert.equal(solveWatersort(null).ok, false);

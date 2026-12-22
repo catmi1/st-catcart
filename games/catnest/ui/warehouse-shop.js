@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const {
   QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_GROWTH_ITEMS, BAITS, INSECT_BOX_LEVELS,
   FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
-  EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS,
+  EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS,
   ITEMS, getItemSellUnitPrice, getItemUsages,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
@@ -434,11 +434,10 @@ export function getShopCatalogEntries(state, cat) {
   } else if (cat === 'tool') {
     const fertIds = Object.keys(FERTILIZERS);
     const careIds = ['anti_bug_powder', 'water_purifier', ...Object.keys(ANIMAL_GROWTH_ITEMS), ...Object.keys(CLOTH_CARE_ITEMS)];
-    const expIds = ['torch', 'herb_trowel', 'peach_ration'];
     const toolGroups = [
       { rank: 0, label: '菜园肥料', ids: fertIds },
       { rank: 1, label: '庄园护理', ids: careIds },
-      { rank: 2, label: '探险补给', ids: expIds },
+      { rank: 2, label: '探险补给', ids: EXPEDITION_SUPPLY_IDS },
       { rank: 3, label: '探险装备', ids: Object.keys(EXPEDITION_EQUIPMENT) },
     ];
     for (const grp of toolGroups) {

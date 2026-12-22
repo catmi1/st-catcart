@@ -312,7 +312,7 @@ export const processCommands = {
         refundConsumedLog(state, consumedLog);
         return fail(`${ITEMS[ing.id]?.name || ing.id} 不足`);
       }
-      consumedLog.push({ id: ing.id, consumed: res.consumed });
+      consumedLog.push({ id: ing.id, consumed: res.consumed, lastQuality: res.lastQuality });
       totalWeight += res.qualityWeightSum;
       totalIngs += ing.qty * batches;
     }
@@ -320,10 +320,9 @@ export const processCommands = {
     // 精打细算天赋：批量烹饪（>=2锅）有概率省下 1 份辅料
     const hasThriftyCook = getStationedKitchenPets(state).some((p) => (p.talents || []).includes('thrifty_cook'));
     if (hasThriftyCook && batches >= 2) {
-      const eligible = rec.ingredients.filter((ing) => ing.qty * batches >= 2);
-      if (eligible.length > 0 && nextSeeded(state).chance(0.25)) {
-        const savedIng = eligible[eligible.length - 1];
-        addInventory(state, savedIng.id, 1, 'normal');
+      const saved = consumedLog.at(-1);
+      if (saved && nextSeeded(state).chance(0.25)) {
+        addInventory(state, saved.id, 1, saved.lastQuality);
       }
     }
 

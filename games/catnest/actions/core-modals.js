@@ -78,7 +78,6 @@ function jumpToAlert(tx, kind, ds = {}) {
   } else if (kind.startsWith('pet_')) {
     transitionTab(tx, 'pets');
     ui.petSubtab = 'list';
-    ui.petFilter = 'all';
     if (ds.petUid) {
       ui.selectedPetUid = ds.petUid;
     } else if (kind === 'pet_todo') {
@@ -162,7 +161,6 @@ export const coreActions = {
       if (ds.jumpSub) ui.petSubtab = ds.jumpSub;
     } else if (targetTab === 'shop' && ds.shopCat) {
       ui.shopCat = ds.shopCat;
-      ui.shopSelectedId = null;
     }
   },
   'jump-alert'(tx, ds) {
@@ -356,7 +354,6 @@ export const coreActions = {
     if (ds.processSub) ui.processSubtab = ds.processSub;
     if (ds.shopCat) {
       ui.shopCat = ds.shopCat;
-      ui.shopSelectedId = null;
     }
   },
   'switch-tab'(tx, ds) {
@@ -368,7 +365,6 @@ export const coreActions = {
     if (ds.processSub) ui.processSubtab = ds.processSub;
     if (ds.shopCat) {
       ui.shopCat = ds.shopCat;
-      ui.shopSelectedId = null;
     }
   },
   'toggle-expand'(tx, ds) {

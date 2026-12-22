@@ -836,3 +836,16 @@ test('blocked localStorage property enters read-only mode and retries without ov
   assert.equal(mem.getItem(STORAGE_KEY), raw);
   mgr.dispose();
 });
+
+test('continuous gameplay saves the newest progress by the first deadline even without a pause', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const backend = createMemoryStorage();
+  const manager = createStorageManager({ backend, debounceMs: 800 });
+  for (let step = 1; step <= 16; step++) {
+    manager.setGameData('snake', { step });
+    t.mock.timers.tick(100);
+    if (step < 8) assert.equal(backend.getItem(STORAGE_KEY), null);
+    if (step % 8 === 0) assert.equal(JSON.parse(backend.getItem(STORAGE_KEY)).games.snake.step, step);
+  }
+  manager.dispose();
+});

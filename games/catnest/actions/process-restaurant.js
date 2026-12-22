@@ -1,6 +1,3 @@
-const query = new URL(import.meta.url).search;
-const { RECIPES } = await import(new URL(`../data.js${query}`, import.meta.url).href);
-
 export const processActions = {
   'set-process-subtab'(tx, ds) {
     const { ui } = tx;
@@ -43,23 +40,6 @@ export const processActions = {
     const { runCommand } = tx;
     runCommand({ type: 'cancel_processing', taskUid: ds.uid });
   },
-  'select-tree-recipe'(tx, ds) {
-    const { ui } = tx;
-    if (RECIPES[ds.recipeId]) ui.treeRecipeId = String(ds.recipeId);
-  },
-  'toggle-tree-all-recipes'(tx) {
-    const { ui } = tx;
-    ui.treeAllRecipesOpen = !ui.treeAllRecipesOpen;
-  },
-  'set-tree-batches'(tx, ds) {
-    const { ui } = tx;
-    ui.treeBatches = Number(ds.batches) || 1;
-  },
-  'queue-material-tree'(tx) {
-    const { ui, runCommand } = tx;
-    const res = runCommand({ type: 'queue_material_tree', recipeId: ui.treeRecipeId, batches: ui.treeBatches });
-    if (res.ok) tx.toast(res.message, 'info');
-  },
   'select-stove'(tx, ds) {
     const { ui } = tx;
     ui.restStoveId = Number(ds.stoveId);
@@ -95,20 +75,6 @@ export const processActions = {
   'toggle-proc-preview'(tx) {
     const { ui } = tx;
     ui.procPreviewOpen = !ui.procPreviewOpen;
-  },
-  'jump-recipe-tree'(tx, ds) {
-    const { ui } = tx;
-    ui.tab = 'process';
-    ui.processSubtab = 'tree';
-    ui.treeBatches = Number(ds.batches) || 1;
-    if (ds.recipeId && RECIPES[ds.recipeId]) ui.treeRecipeId = String(ds.recipeId);
-  },
-  'return-to-recipe'({ ui }, ds) {
-    ui.tab = 'restaurant';
-    ui.restCuisine = RECIPES[ds.recipeId]?.cuisine || 'all';
-    ui.restDuration = 'all';
-    ui.expanded.rest_ready = false;
-    ui.restBatches = ui.treeBatches;
   },
   'cook-dish'(tx, ds) {
     const { ui, runCommand, toast } = tx;

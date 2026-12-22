@@ -114,10 +114,6 @@ export const farmActions = {
     const { runCommand } = tx;
     runCommand({ type: 'harvest_all_plots', replant: false });
   },
-  'harvest-all-replant'(tx) {
-    const { runCommand } = tx;
-    runCommand({ type: 'harvest_all_plots', replant: true });
-  },
   'care-all-plots'(tx) {
     const { persist, toast, now } = tx;
     if (tx.readOnlyProtected) {
@@ -176,14 +172,6 @@ export const farmActions = {
     const { ui } = tx;
     ui.retireUid = null;
     ui.ranchSubtab = ds.sub === 'pond' ? 'pond' : (ds.sub === 'facilities' ? 'facilities' : 'ranch');
-  },
-  'toggle-ranch-trough'(tx) {
-    const { ui } = tx;
-    ui.ranchTroughOpen = !ui.ranchTroughOpen;
-  },
-  'select-ranch-rule-species'(tx, ds) {
-    const { ui } = tx;
-    ui.ranchRuleSpecies = ds.speciesId || 'chicken';
   },
   'collect-species-animals'(tx, ds) {
     farmActions['collect-all-animals'](tx, ds);

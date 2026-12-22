@@ -279,13 +279,6 @@ function randomBottles(colors, rng) {
   return bottles;
 }
 
-function boardKey(bottles) {
-  const parts = new Array(bottles.length);
-  for (let i = 0; i < bottles.length; i += 1) parts[i] = bottles[i].join(',');
-  parts.sort();
-  return parts.join('|');
-}
-
 function isSolvedBoard(bottles, capacity = CAPACITY) {
   return isLevelSolved(bottles, capacity);
 }
@@ -332,16 +325,18 @@ export function solveWatersort(input, options = {}) {
   let aborted = false;
   const seen = new Set();
   const path = [];
+  // Only two bottles change per pour. Keep the other bottle keys across DFS branches.
+  const bottleKeys = bottles.map((bottle) => bottle.join(','));
 
   function search(board, activeCount) {
-    nodes += 1;
-    if (nodes > maxNodes) {
+    if (nodes >= maxNodes) {
       aborted = true;
       return false;
     }
+    nodes += 1;
     if (activeCount === 0) return true;
 
-    const key = boardKey(board);
+    const key = bottleKeys.slice().sort().join('|');
     if (seen.has(key)) return false;
     seen.add(key);
 
@@ -363,13 +358,7 @@ export function solveWatersort(input, options = {}) {
         if (amount <= 0) continue;
         // Relocating a uniformly-coloured partial bottle to an empty slot can
         // never make progress; skip those pointless shuffles.
-        if (
-          targetLength === 0 &&
-          run === sourceLength &&
-          sourceBottle.every((layer) => layer === color)
-        ) {
-          continue;
-        }
+        if (targetLength === 0 && run === sourceLength) continue;
         const completes =
           targetLength + amount === capacity &&
           (targetLength === 0 || target.every((layer) => layer === color));
@@ -406,9 +395,16 @@ export function solveWatersort(input, options = {}) {
         nextRemaining -= 1;
       }
 
+      const fromKey = bottleKeys[move.from];
+      const toKey = bottleKeys[move.to];
+      bottleKeys[move.from] = board[move.from].join(',');
+      bottleKeys[move.to] = board[move.to].join(',');
       path.push({ from: move.from, to: move.to, count: move.amount });
       if (search(board, nextRemaining)) return true;
+      if (aborted) return false;
       path.pop();
+      bottleKeys[move.from] = fromKey;
+      bottleKeys[move.to] = toKey;
 
       const back = board[move.to].splice(
         board[move.to].length - move.amount,

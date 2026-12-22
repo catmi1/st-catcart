@@ -51,8 +51,7 @@ export function opponentOf(color) {
 }
 
 export function formatGoCoord(row, col, size = 9) {
-  if (!Number.isInteger(row) || !Number.isInteger(col)) return '';
-  if (row < 0 || row >= size || col < 0 || col >= size) return '';
+  if (!isBoardPoint(row, col, size)) return '';
   return `${COLS[col]}${size - row}`;
 }
 
@@ -103,7 +102,7 @@ export function makeGoBoard(signMap) {
  */
 export function testGoMove(board, row, col, color, prevBoardKey = '') {
   const size = board.length;
-  if (row < 0 || row >= size || col < 0 || col >= size) {
+  if (!isBoardPoint(row, col, size)) {
     return { legal: false, reason: 'out_of_bounds' };
   }
   if (board[row][col] !== EMPTY) {
@@ -398,25 +397,37 @@ export function createInitialGoState(config = {}) {
   };
 }
 
-export function isValidGoState(state) {
-  if (!state || typeof state !== 'object') return false;
-  if (!VALID_SIZES.has(state.size)) return false;
-  if (!VALID_DIFFS.has(state.difficulty)) return false;
-  if (state.playerColor !== BLACK && state.playerColor !== WHITE) return false;
-  if (state.turn !== BLACK && state.turn !== WHITE) return false;
-  if (state.status !== 'playing' && state.status !== 'ended') return false;
-  if (!Array.isArray(state.board) || state.board.length !== state.size) return false;
-  for (const row of state.board) {
-    if (!Array.isArray(row) || row.length !== state.size) return false;
+function isBoardPoint(row, col, size) {
+  return Number.isInteger(row) && Number.isInteger(col) && row >= 0 && row < size && col >= 0 && col < size;
+}
+
+function isGoMove(move, size) {
+  if (!move || (move.color !== BLACK && move.color !== WHITE)) return false;
+  return move.pass === true ? move.row === -1 && move.col === -1 : isBoardPoint(move.row, move.col, size);
+}
+
+function isGoPosition(pos, size) {
+  if (!pos || (pos.turn !== BLACK && pos.turn !== WHITE)) return false;
+  if (!Array.isArray(pos.board) || pos.board.length !== size) return false;
+  for (const row of pos.board) {
+    if (!Array.isArray(row) || row.length !== size) return false;
     for (const v of row) {
       if (v !== EMPTY && v !== BLACK && v !== WHITE) return false;
     }
   }
-  if (!Array.isArray(state.moves)) return false;
-  if (!state.captures || !Number.isInteger(state.captures.black) || !Number.isInteger(state.captures.white)) {
-    return false;
-  }
-  return true;
+  return [pos.captures?.black, pos.captures?.white, pos.consecutivePasses].every(
+    (n) => Number.isSafeInteger(n) && n >= 0,
+  ) && (pos.lastMove === null || isGoMove(pos.lastMove, size)) && typeof pos.prevBoardKey === 'string';
+}
+
+export function isValidGoState(state) {
+  if (!state || !VALID_SIZES.has(state.size) || !VALID_DIFFS.has(state.difficulty)) return false;
+  if (state.playerColor !== BLACK && state.playerColor !== WHITE) return false;
+  if (state.status !== 'playing' && state.status !== 'ended') return false;
+  if (!isGoPosition(state, state.size)) return false;
+  if (!Array.isArray(state.moves) || !state.moves.every((move) => isGoMove(move, state.size))) return false;
+  return Array.isArray(state.history) && state.history.length <= state.moves.length
+    && state.history.every((snap) => isGoPosition(snap, state.size));
 }
 
 function makeSnapshot(state) {

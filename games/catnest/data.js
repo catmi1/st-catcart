@@ -381,6 +381,8 @@ export const FEED_AND_BAIT_RECIPES = Object.freeze({
   relic_dismantle: Object.freeze({ id: 'relic_dismantle', name: '火把', category: 'byproduct', unlockLevel: 2, hours: 0.5, outputId: 'torch', outputQty: 1, extraOutputs: [{ id: 'yarn', qty: 1 }], ingredients: [{ id: 'pond_relic', qty: 1 }] }),
 });
 
+export const EXPEDITION_SUPPLY_IDS = Object.freeze(['torch', 'herb_trowel', 'peach_ration']);
+
 /** 4 件探险装备（按实际触发扣耐久） */
 export const EXPEDITION_EQUIPMENT = Object.freeze({
   soft_blanket: Object.freeze({ id: 'soft_blanket', name: '软绒毯', unlockLevel: 3, maxDurability: 3, hours: 2, ingredients: [{ id: 'yarn', qty: 1 }, { id: 'rabbit_fur', qty: 2 }], buyPrice: 160, sellPrice: 80, desc: '返程疲劳降低 30%（每次生效扣 1 耐久）' }),
@@ -779,7 +781,7 @@ export const PET_TALENTS = Object.freeze({
   flame_sense: Object.freeze({ id: 'flame_sense', name: '火候敏感', branch: 'cooking', desc: '自动端菜时精选率 +6%' }),
   pastry_hand: Object.freeze({ id: 'pastry_hand', name: '甜点巧手', branch: 'cooking', desc: '烘焙甜点成菜品质提升' }),
   flavor_knack: Object.freeze({ id: 'flavor_knack', name: '识味高手', branch: 'cooking', desc: '菜谱熟练度经验小幅加成' }),
-  thrifty_cook: Object.freeze({ id: 'thrifty_cook', name: '精打细算', branch: 'cooking', desc: '烹饪与打工经验稳步增长' }),
+  thrifty_cook: Object.freeze({ id: 'thrifty_cook', name: '精打细算', branch: 'cooking', desc: '驻灶台时一次做 2 锅以上，有 25% 机会省下 1 份原料。打工熟练度 +10%' }),
   // 探索与生活 4
   born_explorer: Object.freeze({ id: 'born_explorer', name: '天生探险家', branch: 'exploration', desc: '隐藏岔路发现率 +10%' }),
   frugal_traveler: Object.freeze({ id: 'frugal_traveler', name: '省吃俭用', branch: 'exploration', desc: '探险补给损耗降低 15%' }),

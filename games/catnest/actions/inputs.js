@@ -1,5 +1,5 @@
 const query = new URL(import.meta.url).search;
-const { CROPS, AQUATICS, RECIPES } = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { CROPS, AQUATICS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { clampGoldInput, clampReserveInput } = await import(new URL(`../engine/validate.js${query}`, import.meta.url).href);
 
 export function captureInputDraft(ui, el) {
@@ -9,8 +9,8 @@ export function captureInputDraft(ui, el) {
   const val = String(el.value ?? '');
   if (inputName === 'wh-search') ui.whSearch = val;
   else if (inputName === 'pet-rename') {
-    ui.petRenameUid = el.dataset?.uid || ui.selectedPetUid;
-    ui.petRenameText = val;
+    const uid = el.dataset?.uid || ui.selectedPetUid;
+    if (uid) ui.petRenameMap[uid] = val;
   } else if (inputName === 'animal-rename') {
     const uid = el.dataset?.uid || el.getAttribute?.('data-uid');
     if (uid) ui.animalRenameMap[uid] = val;
@@ -104,16 +104,14 @@ export function handleInput(tx, name, value, extraDataset = {}, isLiveTyping = f
     case 'pond-autorepeat':
       ui.pondAutoRepeat = Boolean(value);
       break;
-    case 'tree-recipe':
-      if (RECIPES[value]) ui.treeRecipeId = String(value);
-      break;
     case 'rest-reserve':
       ui.restReserveShowcase = Boolean(value);
       break;
-    case 'pet-rename':
-      ui.petRenameUid = extraDataset.uid || ui.selectedPetUid;
-      ui.petRenameText = String(value ?? '');
+    case 'pet-rename': {
+      const uid = extraDataset.uid || ui.selectedPetUid;
+      if (uid) ui.petRenameMap[uid] = String(value ?? '');
       break;
+    }
     case 'pet-second-talent':
       ui.petSecondTalentId = String(value);
       break;

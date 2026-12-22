@@ -359,3 +359,162 @@ test('generation fallback preserves pending replies over reload without replayin
   events.get('chat')();
   assert.equal(second.snapshot().replyState, 'none');
 });
+
+test('replacing a save during sync releases upload and board locks, ignores late replies and drains new changes', async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', (url, { signal, method }) => new Promise((resolve) => {
+    calls.push({ method, signal, finish: (syncedAt) => resolve({ ok: true, json: async () => ({ syncedAt }) }) });
+  }));
+  const api = (await mountShell(t)).__test;
+  const save = JSON.parse(api.exportSaveText());
+  save.records = api.getRecords();
+  save.records.profile.nickname = 'first';
+  api.applyImportSaveText(JSON.stringify(save));
+  const oldAuto = api.maybeAutoSyncLeaderboard({ force: true });
+  const oldBoards = api.refreshLeaderboardBoards();
+  assert.deepEqual(calls.map((c) => c.method), ['POST', 'GET']);
+  save.records.profile.nickname = 'second';
+  api.applyImportSaveText(JSON.stringify(save));
+  assert.ok(calls.every((c) => c.signal.aborted));
+  const newAuto = api.maybeAutoSyncLeaderboard();
+  const newBoards = api.refreshLeaderboardBoards();
+  assert.equal(calls.length, 4);
+  await api.maybeAutoSyncLeaderboard({ force: true });
+  calls[0].finish(111);
+  calls[1].finish(111);
+  await Promise.all([oldAuto, oldBoards]);
+  assert.equal(api.getRecords().lastSyncAt, 0);
+  await api.refreshLeaderboardBoards({ force: true });
+  assert.equal(calls.length, 4);
+  calls[2].finish(222);
+  calls[3].finish(222);
+  await Promise.all([newAuto, newBoards]);
+  assert.equal(calls.length, 5, 'the queued change belongs to the second save');
+  calls[4].finish(333);
+  await until(() => api.getRecords().lastSyncAt === 333);
+
+  const manual = api.submitLeaderboardSync();
+  api.applyImportSaveText(JSON.stringify(save));
+  const nextManual = api.submitLeaderboardSync();
+  assert.equal(calls.length, 7);
+  calls[5].finish(444);
+  await manual;
+  await api.submitLeaderboardSync();
+  assert.equal(calls.length, 7);
+  calls[6].finish(555);
+  await nextManual;
+  assert.equal(api.getRecords().lastSyncAt, 555);
+});
+
+test('all declared preferences survive a save round trip and all cartridge preference writers are registered', async () => {
+  const { createDefaultRoot, validateAndMigrateRoot } = await import('../shell/storage.js');
+  const save = createDefaultRoot();
+  const keys = new Set(Object.keys(save.prefs));
+  for (const file of files.filter((file) => !file.startsWith('vendor/'))) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    for (const [, key, toggle] of source.matchAll(/\bupdatePrefs?(?:\?\.)?\(\{\s*(\w+)|data-pref="(\w+)"/g)) {
+      assert.ok(keys.has(key || toggle), file + ' ' + (key || toggle));
+    }
+  }
+  for (const [key, value] of Object.entries(save.prefs)) {
+    if (typeof value === 'boolean' && key !== 'leftHanded') save.prefs[key] = !value;
+  }
+  Object.assign(save.prefs, {
+    theme: 'light', fabPos: { x: 18, y: 20, side: 'left' }, gameOrder: ['go', 'snake'],
+    goConfirmTap: true, lastGameId: 'gomoku',
+  });
+  assert.deepEqual(validateAndMigrateRoot(save).prefs, save.prefs);
+});
+
+test('Go and Gomoku release listeners, pending AI and worker on unmount without overwriting a replacement save', async (t) => {
+  const { createScheduler } = await import('../shell/scheduler.js');
+  const { goGame } = await import('../games/go/index.js');
+  const { gomokuGame } = await import('../games/gomoku/index.js');
+  const env = createLiteDom();
+  const original = globalThis.Worker;
+  t.after(() => {
+    env.restore();
+    if (original === undefined) delete globalThis.Worker;
+    else globalThis.Worker = original;
+  });
+  let workers = 0;
+  globalThis.Worker = class {
+    constructor() { workers++; }
+    postMessage() {}
+    terminate() { workers--; }
+  };
+  for (const game of [goGame, gomokuGame]) {
+    const scheduler = createScheduler();
+    let writes = 0;
+    const ctx = {
+      scheduler, container: env.container, getPrefs: () => ({ goTutorialDismissed: true }),
+      storage: { getGameData: () => null, setGameData: () => writes++ },
+    };
+    const inst = game.mount(ctx);
+    const host = env.container.children[0];
+    assert.equal(host.listenerCount('click'), 1);
+    assert.equal(workers, game === goGame ? 1 : 0);
+    let pending;
+    if (game === goGame) {
+      const { createInitialGoState } = await import('../games/go/engine.js');
+      const { getDeepGoAdviceAsync, chooseGoMoveAsync } = await import('../games/go/ai.js');
+      const state = createInitialGoState();
+      pending = Promise.all([getDeepGoAdviceAsync(state), chooseGoMoveAsync(state, { difficulty: 'hard' })]);
+    }
+    inst.unmount({ skipPersist: true });
+    if (pending) assert.deepEqual(await pending, [null, null]);
+    inst.destroy();
+    assert.equal(writes, 0);
+    assert.equal(host.listenerCount('click'), 0);
+    assert.equal(workers, 0);
+    game.mount(ctx).unmount();
+    assert.equal(writes, 1);
+    assert.equal(workers, 0);
+  }
+});
+
+test('Go asks for fresh advice after undo when the AI replies on the same point to a different opening', async (t) => {
+  const { goGame } = await import('../games/go/index.js');
+  const { createInitialGoState, dispatchGoCommand } = await import('../games/go/engine.js');
+  const env = createLiteDom();
+  const original = globalThis.Worker;
+  const positions = [];
+  let saved = createInitialGoState({ difficulty: 'hard' });
+  for (const i of [2, 0]) saved = dispatchGoCommand(saved, { type: 'place', row: i, col: i }).state;
+  globalThis.Worker = class {
+    postMessage({ id, payload }) {
+      if (payload?.moves.length === 2) positions.push(payload.moves);
+      const i = payload?.moves.length === 1 ? 0 : 4;
+      queueMicrotask(() => this.onmessage?.({ data: { id, ok: true, result: { row: i, col: i } } }));
+    }
+    terminate() {}
+  };
+  let inst;
+  t.after(() => {
+    inst?.unmount({ skipPersist: true });
+    env.restore();
+    if (original === undefined) delete globalThis.Worker;
+    else globalThis.Worker = original;
+  });
+  inst = goGame.mount({
+    container: env.container, getPrefs: () => ({ goTutorialDismissed: true }),
+    storage: { getGameData: () => saved, setGameData: (_, state) => { saved = state; } },
+  });
+  const host = env.container.children[0];
+  const click = (act) => {
+    const button = host.querySelector('.spa-go-action-dock').children.find((child) => child.dataset?.act === act);
+    assert.ok(button && button.getAttribute('disabled') == null, act);
+    // LiteElement only supports tag, ID and class selectors.
+    button.closest = (selector) => selector === '[data-act]' ? button : null;
+    host.dispatch('click', { target: button });
+  };
+  await delay(0);
+  assert.equal(positions.length, 1);
+  click('undo');
+  assert.equal(saved.moves.length, 0);
+  click('pass');
+  await until(() => saved.moves.length === 2);
+  assert.equal(positions.length, 2);
+  assert.deepEqual(positions[0][1], positions[1][1]);
+  assert.notDeepEqual(positions[0][0], positions[1][0]);
+});

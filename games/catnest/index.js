@@ -259,21 +259,20 @@ export const catnestGame = {
         return;
       }
       if (['switch-tab', 'jump-guide', 'set-shop-cat', 'set-pet-subtab', 'set-ranch-subtab',
-        'jump-alert', 'jump-recipe-tree', 'jump-pet-furniture', 'return-to-recipe', 'confirm-restart'].includes(act)) {
+        'jump-alert', 'jump-pet-furniture', 'confirm-restart'].includes(act)) {
         main.scrollTop = 0;
         for (const col of main.querySelectorAll('.cn-col-left, .cn-col-right')) col.scrollTop = 0;
       }
       let key = ds.tab === 'shop' ? (ds.shopItem && `shop:${ds.shopItem}`) : ds.returnKey;
       let target;
       if (act === 'jump-pet-furniture') key = `furniture:${ds.id}`;
-      if (act === 'return-to-recipe') key = `recipe:${ds.recipeId}`;
       if (act === 'jump-alert') {
         if (kind.startsWith('animal_')) key = ds.animalUid ? `animal:${ds.animalUid}` : `species:${ds.speciesId}`;
         if (kind.startsWith('pond_')) key = `pond-slot:${ds.poolId}:${ds.slotId}`;
         if (kind.startsWith('stove_')) target = main.querySelector('[data-act="serve-dish"], [data-act="clear-burned-stove"]');
       }
       if (key) target = Array.from(main.querySelectorAll('[data-node-key]')).find((el) => el.dataset.nodeKey === key);
-      if (['select-pet', 'select-wh-item', 'select-farm-plot', 'select-pond-slot', 'jump-recipe-tree', 'set-process-subtab'].includes(act)
+      if (['select-pet', 'select-wh-item', 'select-farm-plot', 'select-pond-slot', 'set-process-subtab'].includes(act)
           || ds.processSub || (act === 'jump-alert' && /^(pet|plot)_/.test(kind))) {
         const detail = main.querySelector('.cn-col-right');
         if (detail) {

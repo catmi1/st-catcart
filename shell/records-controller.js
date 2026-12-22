@@ -22,7 +22,7 @@ export function createRecordsController({
   let pendingAutoSync = false;
   let pendingAutoSyncIgnoreAuto = false;
   let pendingAutoSyncNotifyOnFail = false;
-  const recordsUi = {
+  const createRecordsUi = () => ({
     tab: 'mine',
     rankGameId: 'mahjong',
     rankSubId: '',
@@ -43,7 +43,8 @@ export function createRecordsController({
     syncError: '',
     boardsLoading: false,
     boardsError: '',
-  };
+  });
+  const recordsUi = createRecordsUi();
 
   function nextClientSyncAt() {
     lastClientSyncAt = Math.max(Date.now(), lastClientSyncAt + 1);
@@ -60,6 +61,11 @@ export function createRecordsController({
   function invalidateSyncEpoch() {
     syncEpoch += 1;
     abortInFlightAutoSync();
+    // An aborted request may settle after the next save has already started syncing.
+    autoSyncInFlight = false;
+    lastAutoSyncAt = 0;
+    boardsCache = null;
+    Object.assign(recordsUi, createRecordsUi());
     requests?.abort();
     if (requests && !isDisposed()) requests = new AbortController();
     pendingAutoSync = false;
@@ -114,7 +120,8 @@ export function createRecordsController({
   }
 
   function drainPendingAutoSync(originEpoch) {
-    if (!pendingAutoSync || isDisposed() || originEpoch !== syncEpoch || !isLeaderboardEnabled()) {
+    if (originEpoch !== syncEpoch) return;
+    if (!pendingAutoSync || isDisposed() || !isLeaderboardEnabled()) {
       pendingAutoSync = false;
       pendingAutoSyncIgnoreAuto = false;
       pendingAutoSyncNotifyOnFail = false;
@@ -161,7 +168,8 @@ export function createRecordsController({
     const myAbort = typeof AbortController === 'function' ? new AbortController() : null;
     autoSyncAbort = myAbort;
     const onParentAbort = () => { try { myAbort?.abort(); } catch (_) {} };
-    requests?.signal?.addEventListener?.('abort', onParentAbort, { once: true });
+    const parentSignal = requests?.signal;
+    parentSignal?.addEventListener?.('abort', onParentAbort, { once: true });
     autoSyncInFlight = true;
     lastAutoSyncAt = nowTs;
     try {
@@ -184,12 +192,12 @@ export function createRecordsController({
         showToast('本地已改，云端同步失败，请稍后手动上传', 'warning');
       }
     } finally {
-      requests?.signal?.removeEventListener?.('abort', onParentAbort);
-      if (autoSyncAbort === myAbort) {
+      parentSignal?.removeEventListener?.('abort', onParentAbort);
+      if (epoch === syncEpoch && autoSyncAbort === myAbort) {
         autoSyncAbort = null;
         autoSyncInFlight = false;
+        if (!recordsUi.syncing) drainPendingAutoSync(epoch);
       }
-      if (!recordsUi.syncing) drainPendingAutoSync(epoch);
     }
   }
 
@@ -310,8 +318,9 @@ export function createRecordsController({
     recordsUi.boardsError = '';
     if (!isEditingRecField()) renderRecordsModal();
     const res = await fetchLeaderboardBoards({ signal: requests?.signal, rosterLimit, compact: true });
+    if (isDisposed() || epoch !== syncEpoch) return;
     recordsUi.boardsLoading = false;
-    if (isDisposed() || !recordsOpen || epoch !== syncEpoch || !isLeaderboardEnabled()) return;
+    if (!recordsOpen || !isLeaderboardEnabled()) return;
     if (res.ok) {
       boardsCache = res.data;
       recordsUi.boardsError = '';
@@ -356,12 +365,8 @@ export function createRecordsController({
     renderRecordsModal();
 
     const res = await syncToLeaderboard(rec, { signal: requests?.signal, clientSyncAt });
+    if (isDisposed() || epoch !== syncEpoch) return;
     recordsUi.syncing = false;
-    if (isDisposed()) return;
-    if (epoch !== syncEpoch) {
-      if (recordsOpen && !isEditingRecField()) renderRecordsModal();
-      return;
-    }
     const latestRec = getMergedRecords();
     if ((latestRec.profile?.playerId || '') !== sentPlayerId) {
       if (recordsOpen && !isEditingRecField()) renderRecordsModal();

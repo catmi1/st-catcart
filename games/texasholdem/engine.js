@@ -1450,7 +1450,7 @@ export function getBeginnerAdvice(state) {
         ? '筹码已见底，点击「免费补充 1000 筹码」即可继续'
         : state.tableChampion
           ? '你已清空所有对手，拿下整桌冠军！'
-          : '点「下一局」继续发牌',
+          : '',
       streetTip,
     };
   }
@@ -1462,7 +1462,7 @@ export function getBeginnerAdvice(state) {
       drawText: '',
       strength: 'folded',
       recommendedAction: null,
-      reason: '本局已弃牌观战，等待本手结算后自动开始下一局。',
+      reason: '已弃牌，正在等待其他玩家完成本手。',
       streetTip,
     };
   }
@@ -1582,33 +1582,32 @@ export function getBeginnerAdvice(state) {
   if (best.category >= 2 || equityPct >= valueRaiseThreshold) {
     if (hasRaise && (canCheck || toCall <= state.pot)) {
       recommendedAction = 'raise';
-      reason = `已成「${handNameText}」（胜率约 ${equityPct}%），主动下注/加注拿价值！`;
+      reason = `已成「${handNameText}」（估算胜率 ${equityPct}%），可以主动加注。`;
     } else {
       recommendedAction = canCheck ? 'check' : 'call';
-      reason = `已成「${handNameText}」（胜率约 ${equityPct}%），牌力领先稳稳跟注到底。`;
+      reason = `已成「${handNameText}」，估算胜率 ${equityPct}%，建议${canCheck ? '过牌' : '跟注'}。`;
     }
   } else if (canCheck) {
     if (strongDraw && hasRaise && state.phase === 'flop' && equityPct >= 42) {
       recommendedAction = 'raise';
-      reason = `${drawParts.join('、')}补牌极多（胜率 ${equityPct}%），可小额下注半诈唬或看牌。`;
+      reason = `${drawParts.join('、')}补牌极多（胜率 ${equityPct}%），可以小额加注。`;
     } else if (strength === 'strong' || strength === 'medium') {
       recommendedAction = 'check';
-      reason = `「${handNameText}」胜率约 ${equityPct}%，过牌控池稳妥看下一张。`;
+      reason = `「${handNameText}」估算胜率 ${equityPct}%，可以过牌。`;
     } else {
       recommendedAction = 'check';
-      reason = `当前胜率约 ${equityPct}%，免费过牌看下一张不花冤枉钱。`;
+      reason = `当前估算胜率 ${equityPct}%，过牌无需再投入筹码。`;
     }
   } else if (equityPct + (strongDraw ? 6 : 0) >= potOddsPct) {
     recommendedAction = 'call';
-    reason = strongDraw
-      ? `${drawParts.join('、')}胜率约 ${equityPct}% 高于赔率 ${potOddsPct}%，跟注很划算！`
-      : `胜率约 ${equityPct}% 跑赢跟注赔率 ${potOddsPct}%，值得跟注继续看牌。`;
+    reason = `${drawParts.join('、')}估算胜率 ${equityPct}%，跟注赔率 ${potOddsPct}%。`
+      + (equityPct < potOddsPct ? '有多种补牌机会，可考虑跟注。' : '可以跟注。');
   } else if (toCall <= state.bigBlind && equityPct >= 22) {
     recommendedAction = 'call';
     reason = `只需补极少筹码（${toCall}），跟注看牌性价比不错。`;
   } else {
     recommendedAction = 'fold';
-    reason = `胜率仅约 ${equityPct}%，明显低于跟注赔率 ${potOddsPct}%，果断弃牌止损。`;
+    reason = `估算胜率 ${equityPct}%，明显低于跟注赔率 ${potOddsPct}%，果断弃牌止损。`;
   }
 
   return {

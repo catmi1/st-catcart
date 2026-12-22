@@ -157,3 +157,13 @@ test('Gomoku advisor & UI markup have no "More" button and obey unified layout',
   assert.ok(!html.includes('>更多<'), 'Gomoku dock must not hide controls behind a "More" button');
   assert.equal(BOARD_SIZE, 15);
 });
+
+test('Gomoku rejects fractional or coerced points and malformed result metadata', () => {
+  const state = createInitialGomokuState();
+  for (const row of [0.5, null, NaN, '2', undefined]) {
+    assert.equal(dispatchGomokuCommand(state, { type: 'place', row, col: 0 }).error, 'out_of_bounds');
+    assert.equal(isValidGomokuState({ ...state, moves: [{ row, col: 0, color: BLACK }] }), false);
+  }
+  assert.equal(isValidGomokuState({ ...state, winLine: [null] }), false);
+  assert.equal(isValidGomokuState({ ...state, stats: null }), false);
+});

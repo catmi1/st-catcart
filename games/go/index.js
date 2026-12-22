@@ -16,11 +16,13 @@ const {
   createInitialGoState,
   dispatchGoCommand,
   isValidGoState,
+  serializeBoard,
   analyzeGoSituation,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const {
   isGnugoWorkerAvailable,
   warmupGnugoWorker,
+  releaseGnugoWorker,
   chooseGoMoveAsync,
   getQuickGoAdvice,
   getThinkingGoAdvice,
@@ -223,8 +225,7 @@ export const goGame = {
         currentAdvice = null;
         return null;
       }
-      const last = state.lastMove;
-      const key = `${state.size}:${state.moves.length}:${state.turn}:${state.playerColor}:${state.consecutivePasses}:${last?.row ?? -1},${last?.col ?? -1},${last?.pass ? 1 : 0}`;
+      const key = `${state.size}:${state.moves.length}:${state.turn}:${state.playerColor}:${state.consecutivePasses}:${serializeBoard(state.board)}:${state.prevBoardKey}`;
       if (key === cachedAdviceKey) return currentAdvice;
       cachedAdviceKey = key;
 
@@ -255,7 +256,7 @@ export const goGame = {
               }
               resolvedAdviceCache.set(key, finalAdvice);
             }
-            if (state !== snapState || !ui.advisorOn || state.status !== 'playing') return;
+            if (key !== cachedAdviceKey || !ui.advisorOn || state.status !== 'playing') return;
             if (finalAdvice) {
               currentAdvice = finalAdvice;
               render({ skipAdviceRefresh: true });
@@ -263,7 +264,7 @@ export const goGame = {
           })
           .catch(() => {
             if (disposed || myToken !== adviceToken) return;
-            if (state !== snapState || !ui.advisorOn || state.status !== 'playing') return;
+            if (key !== cachedAdviceKey || !ui.advisorOn || state.status !== 'playing') return;
             currentAdvice = getQuickGoAdvice(snapState, situation);
             render({ skipAdviceRefresh: true });
           });
@@ -271,7 +272,6 @@ export const goGame = {
       }
 
       currentAdvice = getQuickGoAdvice(state, situation);
-      resolvedAdviceCache.set(key, currentAdvice);
       return currentAdvice;
     }
 
@@ -705,6 +705,18 @@ export const goGame = {
     render();
     scheduleAiIfNeeded();
 
+    function unmount({ skipPersist = false } = {}) {
+      if (disposed) return;
+      disposed = true;
+      clearAiTimer();
+      clearArmTimer();
+      root.removeEventListener('click', handleClick);
+      const shell = ctx.container?.closest?.('.spa-shell');
+      shell?.classList?.remove?.('spa-shell-modal-open');
+      releaseGnugoWorker();
+      if (!skipPersist) persist(true);
+    }
+
     return {
       pause() {
         paused = true;
@@ -714,15 +726,8 @@ export const goGame = {
         paused = false;
         scheduleAiIfNeeded();
       },
-      destroy() {
-        disposed = true;
-        clearAiTimer();
-        clearArmTimer();
-        root.removeEventListener('click', handleClick);
-        const shell = ctx.container?.closest?.('.spa-shell');
-        shell?.classList?.remove?.('spa-shell-modal-open');
-        persist(true);
-      },
+      unmount,
+      destroy: unmount,
     };
   },
 };

@@ -515,6 +515,17 @@ export const gomokuGame = {
     render();
     scheduleAiIfNeeded();
 
+    function unmount({ skipPersist = false } = {}) {
+      if (disposed) return;
+      disposed = true;
+      clearAiTimer();
+      clearArmTimer();
+      root.removeEventListener('click', handleClick);
+      const shell = ctx.container?.closest?.('.spa-shell');
+      shell?.classList?.remove?.('spa-shell-modal-open');
+      if (!skipPersist) persist(true);
+    }
+
     return {
       pause() {
         paused = true;
@@ -524,15 +535,8 @@ export const gomokuGame = {
         paused = false;
         scheduleAiIfNeeded();
       },
-      destroy() {
-        disposed = true;
-        clearAiTimer();
-        clearArmTimer();
-        root.removeEventListener('click', handleClick);
-        const shell = ctx.container?.closest?.('.spa-shell');
-        shell?.classList?.remove?.('spa-shell-modal-open');
-        persist(true);
-      },
+      unmount,
+      destroy: unmount,
     };
   },
 };

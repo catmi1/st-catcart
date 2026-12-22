@@ -128,16 +128,11 @@ export function completeProduction(state, nextT, effects, briefCtx) {
           }
         }
       }
-      for (const [sId, used] of Object.entries(res.consumedSupplies)) {
-        const carried = exp.supplies.filter((x) => x === sId).length;
-        const refund = Math.max(0, carried - used);
-        if (refund > 0) addInventory(state, sId, refund, 'normal');
-      }
-      for (const sId of new Set(exp.supplies)) {
-        if (!res.consumedSupplies[sId]) {
-          const carried = exp.supplies.filter((x) => x === sId).length;
-          if (carried > 0) addInventory(state, sId, carried, 'normal');
-        }
+      // Older trips only stored item IDs. New trips return the actual grade withdrawn.
+      const used = { ...res.consumedSupplies };
+      for (const [index, id] of exp.supplies.entries()) {
+        if (used[id] > 0) used[id] -= 1;
+        else addInventory(state, id, 1, exp.supplyQualities?.[index] || 'normal');
       }
       // 扣装备实际触发耐久并按 (itemId, durability) 规范归并、耗尽清除
       for (const eq of eqObjs) {

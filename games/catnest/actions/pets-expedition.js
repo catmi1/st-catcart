@@ -62,8 +62,7 @@ function handleRenamePet(tx, petUid) {
     toast('只读保护模式下禁止修改', 'warning');
     return;
   }
-  const ownDraft = !ui.petRenameUid || ui.petRenameUid === petUid;
-  const nextName = String((ownDraft && ui.petRenameText) || '').trim().slice(0, 14);
+  const nextName = String(ui.petRenameMap[petUid] || '').trim().slice(0, 14);
   if (!nextName) {
     toast('请输入有效名字', 'warning');
     return;
@@ -72,7 +71,7 @@ function handleRenamePet(tx, petUid) {
   const pet = tx.gameState.pets.find((p) => p.uid === petUid);
   if (!pet) return;
   pet.name = nextName;
-  ui.petRenameText = '';
+  delete ui.petRenameMap[petUid];
   persist(true);
 }
 
@@ -85,23 +84,10 @@ export const petsActions = {
       if (activeUid) syncSecondTalentDefault(tx, activeUid);
     }
   },
-  'set-pet-filter'(tx, ds) {
-    const { ui } = tx;
-    ui.petFilter = ds.filter || 'all';
-  },
   'select-pet'(tx, ds) {
     const { ui } = tx;
     ui.selectedPetUid = ds.uid || null;
-    ui.petRenameText = '';
     if (ui.selectedPetUid) syncSecondTalentDefault(tx, ui.selectedPetUid);
-  },
-  'buy-pet-egg'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'buy_pet_egg', coatId: ds.coatId }, { immediate: true });
-  },
-  'hatch-egg'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'hatch_egg', eggUid: ds.uid }, { immediate: true });
   },
   'select-pet-care-tab'(tx, ds) {
     const { ui } = tx;

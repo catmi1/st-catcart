@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const v = await import(new URL(`../../../vendor/valibot.mjs${query}`, import.meta.url).href);
 const {
   SAVE_VERSION, QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_STAGES, ANIMAL_PERSONALITIES,
-  INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS, AQUATICS, BAITS, POND_EVENTS, EXPEDITION_EQUIPMENT,
+  INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS, AQUATICS, BAITS, POND_EVENTS, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT,
   FURNITURE, CUISINES, RECIPES, EXPEDITION_MAPS, PET_COATS, PET_STAGES, PET_PERSONALITIES,
   PET_TALENTS, ACADEMY_COURSES, TOWN_JOBS, EXPANSION_COSTS, CHORES, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
@@ -486,7 +486,9 @@ export function isValidCatnestState(state) {
       if (task?.mapId !== act.mapId || task.finishAt !== act.endAt) return false;
     }
     if (!known(EXPEDITION_GOALS, act.goal) || !known(EXPEDITION_STRATEGIES, act.strategy)) return false;
-    if (!Array.isArray(act.supplies) || !act.supplies.every((s) => typeof s === 'string')) return false;
+    if (!Array.isArray(act.supplies) || act.supplies.length > 2 || !act.supplies.every((id) => EXPEDITION_SUPPLY_IDS.includes(id))) return false;
+    if (act.supplyQualities !== undefined && (!Array.isArray(act.supplyQualities)
+        || act.supplyQualities.length !== act.supplies.length || !act.supplyQualities.every((q) => known(QUALITIES, q)))) return false;
     if (!Array.isArray(act.equipmentUids) || !act.equipmentUids.every((u) => typeof u === 'string')) return false;
     if (!isTimeMs(act.startedAt) || !isTimeMs(act.endAt) || !isPosInt(act.runNumber)) return false;
     if (act.tripNo !== undefined && !isPosInt(act.tripNo)) return false;

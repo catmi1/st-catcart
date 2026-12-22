@@ -35,6 +35,7 @@ let sharedWorker = null;
 let workerFailed = false;
 let reqSeq = 1;
 const pendingReqs = new Map();
+const CANCELLED = Symbol('unmounted');
 
 function getWorkerUrls() {
   const workerUrl = new URL(`./ai-worker.js${query}`, import.meta.url).href;
@@ -58,11 +59,8 @@ function getOrCreateWorker() {
       else entry.reject(new Error(error || 'worker_error'));
     };
     w.onerror = () => {
-      workerFailed = true;
-      for (const [, entry] of pendingReqs) entry.reject(new Error('worker_crashed'));
-      pendingReqs.clear();
-      try { w.terminate(); } catch (_) {}
-      sharedWorker = null;
+      if (w !== sharedWorker) return;
+      releaseGnugoWorker({ failed: true });
     };
     sharedWorker = w;
     return w;
@@ -70,6 +68,18 @@ function getOrCreateWorker() {
     workerFailed = true;
     return null;
   }
+}
+
+// The shell mounts one cartridge at a time. Release the old module's worker on exit or hot reload.
+export function releaseGnugoWorker({ failed = false } = {}) {
+  if (sharedWorker) {
+    sharedWorker.onmessage = sharedWorker.onerror = null;
+    sharedWorker.terminate();
+    sharedWorker = null;
+  }
+  for (const entry of pendingReqs.values()) entry.reject(failed ? null : CANCELLED);
+  pendingReqs.clear();
+  workerFailed = failed;
 }
 
 export function isGnugoWorkerAvailable() {
@@ -137,7 +147,7 @@ async function queryGnugoMove(state, timeoutMs = 6000) {
     }, timeoutMs);
     pendingReqs.set(id, {
       resolve: (res) => { clearTimeout(timer); resolve(res); },
-      reject: () => { clearTimeout(timer); resolve(null); },
+      reject: (reason) => { clearTimeout(timer); resolve(reason === CANCELLED ? CANCELLED : null); },
     });
     w.postMessage({ id, type: 'genmove', gnugoUrl, payload });
   });
@@ -351,6 +361,7 @@ export async function chooseGoMoveAsync(state, { difficulty = state.difficulty, 
 
   // Try GNU Go 3.8 worker first for Medium and Hard
   const gnu = await queryGnugoMove(state, state.size === 19 ? 8000 : 5500);
+  if (gnu === CANCELLED) return null;
   if (gnu && !gnu.fallback) {
     if (gnu.pass) {
       return { pass: true, row: -1, col: -1, engine: 'gnugo' };
@@ -495,6 +506,7 @@ export function getQuickGoAdvice(state, situation = null) {
 export async function getDeepGoAdviceAsync(state, situation = null) {
   if (!state || state.status !== 'playing' || state.turn !== state.playerColor) return null;
   const gnu = await queryGnugoMove(state, state.size === 19 ? 7000 : 4500);
+  if (gnu === CANCELLED) return null;
   if (gnu && !gnu.fallback) {
     if (gnu.pass) {
       return describeGoMove(state, { pass: true }, situation, { source: 'gnugo' });

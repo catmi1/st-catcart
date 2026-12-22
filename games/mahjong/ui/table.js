@@ -649,7 +649,7 @@ export function createTableRenderer(bridge) {
       `;
   }
 
-  function renderOnboardingBanner() {
+  function renderOnboardingBanner(landscape) {
     const state = bridge.getState();
     if (bridge.isGuideDismissed() || state.phase === 'round_over') return '';
     const preset = currentPreset();
@@ -660,13 +660,13 @@ export function createTableRenderer(bridge) {
       ? [
           '① 必须有役才让胡：宝牌/赤五/里宝只加分，永远不算役',
           '② 三招保命：立直交1000点 / 全打2~8做断幺 / 碰中发白或门风场风',
-          '③ 振听只能自摸：舍牌振听、同巡振听、立直振听，点「番型 → 新手教程」看牌例',
+          '③ 振听时只能自摸，点「看图文教程」了解三种振听',
         ]
       : isGuobiao
       ? [
           '① 8番起胡：主番 ≥ 8 才让胡，花牌自动补且 +1 分/张，但不算进 8 番',
           '② 最稳两招：做一门混一色(6)+门清(2)，或碰碰胡(6)+中发白(2)',
-          '③ 点上方「番型 → 新手教程」看带牌图解，别再拿小屁胡硬凑',
+          '③ 点「看图文教程」对照牌例，学会凑够 8 番',
         ]
       : isSichuan
         ? [
@@ -677,7 +677,7 @@ export function createTableRenderer(bridge) {
         : [
             '① 连续点击同一张手牌两次打出，点选带「听」角的牌可在手牌上方预览听口',
             '② 缺1门+1 / 缺2门+2 · 暗杠+2不破门清 · 门清自摸×4 · 庄家外+1',
-            '③ 随时点上方「番型表」查看全部牌型与算分公式',
+            `③ 点「${landscape ? '番型' : '更多 → 番型速查'}」查看牌型与算分公式`,
           ];
     return `
         <div class="spa-mj-onboarding ${isGuobiao ? 'spa-mj-onboarding-guobiao' : ''} ${isSichuan ? 'spa-mj-onboarding-sichuan' : ''} ${isRiichi ? 'spa-mj-onboarding-riichi' : ''}" data-role="onboarding-guide" data-preset-id="${escapeHtml(preset?.id || 'hometown')}" role="region" aria-label="新手操作引导">
@@ -1418,7 +1418,7 @@ export function createTableRenderer(bridge) {
 
     const topOverlaysHtml = renderTopOverlays();
     const headOverlay = renderHeadOverlay(discardHintsMap, readyWaits, playerVisibleCounts, legalTurnActions, guobiaoDiffanHint, advice);
-    const onboardingHtml = renderOnboardingBanner();
+    const onboardingHtml = renderOnboardingBanner(landscape);
     const advisorHtml = renderAdvisorStrip(advice);
     const result = !settlementHtml ? '' : ui.resultHidden
       ? '<button type="button" class="spa-btn spa-btn-primary spa-mj-show-result" data-act="show-result">查看结算</button>'

@@ -298,6 +298,8 @@ test('insurance is offered only on dealer Ace without player BJ, pays 2:1 when d
   s1.shoe.push(card(3, 13), card(1, 9), card(2, 1), card(0, 10)); // p1=10, d1=A, p2=9, d2=K
   s1 = dispatchBlackjackCommand(s1, { type: 'deal' }).state;
   assert.equal(s1.phase, 'insurance');
+  assert.match(getBeginnerAdvice(s1).reason, /跳过保险/);
+  assert.doesNotMatch(getBeginnerAdvice(s1).reason, /约|\d+%/);
   assert.deepEqual(getLegalActions(s1), ['insurance_buy', 'insurance_skip']);
 
   s1 = dispatchBlackjackCommand(s1, { type: 'insurance_buy' }).state;

@@ -2884,7 +2884,7 @@ test('13.4 Round3 final 5 fixes: falsy throw readOnly, reqs:{} rejection, ready-
  * 14. 纯文字 UI 重构美化验收 (5步引导 · 牧场空态直购 · 折叠表单 · 防重叠 CSS)
  * ========================================================================== */
 
-test('14.1 UI redesign: 5-step onboarding guide, empty ranch direct-buy, collapsed panels, zero <select> & flex: 0 0 auto CSS', () => {
+test('14.1 UI redesign: 5-step onboarding guide, empty ranch cart purchase, collapsed panels, zero <select> & flex: 0 0 auto CSS', () => {
   const t0 = Date.now();
   const env = createLiteDom();
   const scheduler = createManualScheduler(t0);
@@ -2939,7 +2939,14 @@ test('14.1 UI redesign: 5-step onboarding guide, empty ranch direct-buy, collaps
     assert.match(html, /data-act="set-ranch-subtab" data-sub="facilities"/);
     assert.equal(html.includes('data-input="ranch-daily-spend"'), false, 'trough settings must not appear on ranch animals subtab');
 
-    inst.__test.click('buy-animal', { id: 'chicken' });
+    assert.match(html, /data-act="switch-tab" data-tab="shop" data-shop-cat="animal"/);
+    inst.__test.click('switch-tab', { tab: 'shop', shopCat: 'animal' });
+    assert.match(inst.__test.getHtml(), /data-act="cart-add" data-id="chicken"/);
+    inst.__test.click('cart-add', { id: 'chicken', delta: '1' });
+    inst.__test.click('open-modal', { modal: 'cart' });
+    assert.match(inst.__test.getHtml(), /data-act="cart-checkout"/);
+    inst.__test.click('cart-checkout');
+    inst.__test.click('switch-tab', { tab: 'ranch' });
     html = inst.__test.getHtml();
     assert.equal(inst.__test.getState().animals.length, 1);
     assert.match(html, /芦花鸡/);
@@ -3257,13 +3264,16 @@ test('15.7 entity keys stay unique and filtering pets cannot transfer a rename d
     assert.match(getHtml(), /data-node-key="pet:happy"/);
     click('toggle-expand', { key: 'pet_manage:happy' });
     input('pet-rename', '草稿', { uid: 'happy' });
-    click('set-pet-filter', { filter: 'care' });
+    click('select-pet', { uid: 'hungry' });
     click('toggle-expand', { key: 'pet_manage:hungry' });
     assert.match(getHtml(), /data-field-key="pet-rename:hungry"/);
     assert.doesNotMatch(getHtml(), /草稿/);
     click('rename-pet', { uid: 'hungry' });
     assert.equal(getState().pets[1].name, '咪芽-hungry');
-    click('set-pet-filter', { filter: 'all' });
+    input('pet-rename', '小花', { uid: 'hungry' });
+    click('rename-pet', { uid: 'hungry' });
+    assert.equal(getState().pets[1].name, '小花');
+    click('select-pet', { uid: 'happy' });
     assert.match(getHtml(), /value="草稿"/);
   } finally {
     inst.unmount({ skipPersist: true });
@@ -3303,7 +3313,6 @@ test('16.1 V3 Mahjong-grade UI & 7-page logic fixes + 100% static data-act cover
   ui.tab = 'shop';
   for (const cat of ['seed', 'animal', 'fry', 'feed', 'tool', 'expand', 'furniture']) {
     ui.shopCat = cat;
-    ui.shopSelectedId = null;
     const sh = renderMarkup(s1, ui, t0);
     assert.doesNotMatch(sh, /缺货|undefined|NaN/, `shop/${cat} must never render 缺货/undefined/NaN`);
   }
@@ -5270,4 +5279,111 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   assert.equal(formatClockTime(t0 + 14 * HOUR_MS, t0), '剩14h (明日02:00)');
   assert.equal(formatClockTime(t0 + 36 * HOUR_MS, t0), '剩1天12h (后日00:00)');
   assert.match(restHtml, /出锅 剩1h \(13:00\)/);
+});
+
+test('探险拒绝无效目标、错误队伍和失效补给，失败不扣干粮、不派宠、不生成坏档', () => {
+  const t = makeBaseTime();
+  const state = makeRichState(t);
+  state.pets = [makePet('scout')];
+  addInv(state, 'ration', 20);
+  addInv(state, 'torch', 1);
+  state.inventoryRules.torch = { mode: 'lock', keepAmount: 0 };
+  const base = { type: 'start_expedition', mapId: 'shallow_creek', petIds: ['scout'] };
+  for (const patch of [{ petIds: {} }, { petIds: ['scout', 'scout'] }, { equipmentUids: 1 },
+    { goal: 'bad' }, { strategy: 'unknown' }, { supplies: {} }, { supplies: ['torch'] },
+    { supplies: ['ration'] }, { supplies: ['herb_trowel', 'herb_trowel'] }]) {
+    const res = dispatchCatnestCommand(state, { ...base, ...patch }, t);
+    assert.equal(res.ok, false, JSON.stringify(patch));
+    assert.deepEqual(res.state.inventory, state.inventory);
+    assert.deepEqual(res.state.pets, state.pets);
+    assert.equal(res.state.expeditions.active.length, 0);
+    assert.ok(isValidCatnestState(res.state));
+  }
+  delete state.inventoryRules.torch;
+  const supplies = ['torch'];
+  const sent = dispatchCatnestCommand(state, { ...base, supplies }, t);
+  assert.ok(sent.ok, sent.reason);
+  supplies.length = base.petIds.length = 0;
+  assert.deepEqual(sent.state.expeditions.active[0].supplies, ['torch']);
+  assert.ok(isValidCatnestState(sent.state));
+});
+
+test('小宠页显示每枚蛋的孵化时间，跨天不漏分钟，空名单不提示选宠', () => {
+  const t = makeBaseTime();
+  const s = makeRichState(t);
+  const ui = { ...createDefaultUiState(), tab: 'pets' };
+  s.petEggs = [
+    { uid: 'egg_a', coatId: 'cream_tabby', obtainedAt: t, hatchAt: t + HOUR_MS },
+    { uid: 'egg_b', coatId: 'ginger_curl', obtainedAt: t, hatchAt: t + 2 * HOUR_MS },
+  ];
+  const html = renderMarkup(s, ui, t);
+  for (const egg of s.petEggs) assert.ok(html.includes(formatClockTime(egg.hatchAt, t)));
+  assert.doesNotMatch(html, /选择一只咪芽查看|cn-col-right/);
+  assert.match(html, /驻场0\/\d+ · 打工0\/\d+ · 探险0\/\d+/);
+  assert.match(formatClockTime(t + DAY_MS + 59 * 60000, t), /^剩1天59分 /);
+  assert.match(formatClockTime(t + DAY_MS + HOUR_MS + 60000, t), /^剩1天1h1分 /);
+  const hatched = advanceCatnestTime(s, t + HOUR_MS);
+  assert.equal(hatched.pets.length, 1);
+  assert.equal(hatched.petEggs.length, 1);
+  assert.match(renderMarkup(hatched, ui, t + HOUR_MS), /cn-col-right/);
+});
+
+test('猫窝页面和操作双向核对，已撤下的按钮不能只在测试里生效', () => {
+  const sources = fs.readdirSync(path.join(catnestDir, 'ui')).filter((f) => f.endsWith('.js'))
+    .map((f) => fs.readFileSync(path.join(catnestDir, 'ui', f), 'utf8')).join('\n');
+  for (const file of fs.readdirSync(path.join(catnestDir, 'actions')).filter((f) => f.endsWith('.js'))) {
+    const code = fs.readFileSync(path.join(catnestDir, 'actions', file), 'utf8');
+    for (const [, act] of code.matchAll(/^  '([a-z-]+)'\(/gm)) {
+      assert.ok(sources.includes('"' + act + '"') || sources.includes("'" + act + "'"), file + ' ' + act);
+    }
+  }
+});
+
+test('探险未用补给跨存档按原品质退回，兼容只记录物品名的旧队伍', () => {
+  const t = makeBaseTime();
+  const state = makeRichState(t);
+  state.pets = [makePet('scout')];
+  addInv(state, 'ration', 2);
+  addInv(state, 'peach_ration', 1, 'fine');
+  const start = dispatchCatnestCommand(state, {
+    type: 'start_expedition', mapId: 'shallow_creek', petIds: ['scout'], supplies: ['peach_ration'], strategy: 'safe',
+  }, t);
+  assert.ok(start.ok, start.reason);
+  const saved = JSON.parse(JSON.stringify(start.state));
+  assert.ok(isValidCatnestState(saved));
+  const trip = saved.expeditions.active[0];
+  assert.deepEqual(trip.supplyQualities, ['fine']);
+  assert.equal(getTotalInventory(saved, 'peach_ration'), 0);
+  const back = advanceCatnestTime(saved, trip.endAt);
+  assert.equal(back.inventory.peach_ration.fine, 1);
+  assert.equal(back.inventory.peach_ration.normal, 0);
+  assert.ok(isValidCatnestState(back));
+  trip.supplyQualities = ['unknown'];
+  assert.equal(isValidCatnestState(saved), false);
+  delete trip.supplyQualities;
+  assert.ok(isValidCatnestState(saved));
+  assert.equal(advanceCatnestTime(saved, trip.endAt).inventory.peach_ration.normal, 1);
+});
+
+test('精打细算按实际扣掉的品质返料，缺料不开锅也不改仓库', () => {
+  const t = makeBaseTime();
+  const s = makeRichState(t);
+  s.pets = [makePet('chef', { status: 'station', stationRole: { area: 'kitchen' }, talents: ['thrifty_cook'] })];
+  s.restaurant.recipeMastery.stir_cabbage = { xp: 24, cookedCount: 6, soldCount: 0, nameplateBought: false };
+  s.inventory.cabbage = { normal: 0, fine: 0, prime: 3 };
+  const cook = { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage', batches: 2, quality: 'prime' };
+  const short = dispatchCatnestCommand(s, cook, t);
+  assert.equal(short.ok, false);
+  assert.deepEqual(short.state.inventory, s.inventory);
+  s.inventory.cabbage.prime = 4;
+  const outcomes = new Set();
+  for (let seed = 1; seed <= 32 && outcomes.size < 2; seed++) {
+    const res = dispatchCatnestCommand({ ...s, seed }, cook, t);
+    assert.ok(res.ok, res.reason);
+    const left = res.state.inventory.cabbage;
+    assert.equal(left.normal + left.fine, 0);
+    outcomes.add(left.prime);
+  }
+  assert.deepEqual(outcomes, new Set([0, 1]));
+  assert.match(DATA.PET_TALENTS.thrifty_cook.desc, /25%.*1 份原料.*熟练度 \+10%/);
 });
