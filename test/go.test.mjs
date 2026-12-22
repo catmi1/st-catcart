@@ -24,7 +24,7 @@ import {
 } from '../games/go/ai.js';
 import { GO_TUTORIAL_LESSONS, renderTutorialMiniBoardSvg } from '../games/go/tutorial.js';
 import { renderGoMarkup } from '../games/go/ui.js';
-import { createDefaultRecords, recordGameResult } from '../shell/records.js';
+import { createDefaultRecords, recordGameResult, migrateLegacyGameStats } from '../shell/records.js';
 import { LEADERBOARD_GAME_FILTERS, renderRecordsModalMarkup } from '../shell/records-ui.js';
 
 test('Go rules: capture, suicide prevention, Ko prevention, and undo', () => {
@@ -226,38 +226,65 @@ test('Go zero-base interactive tutorial & UI markup (zero "More" button)', () =>
   assert.equal(thinkingHtml.includes('>荐</text>'), false, 'Thinking state must not flash a temporary gold badge before GNU Go resolves');
 });
 
-test('Go and Gomoku integrate with records museum (KPI + 3-tier sub-table) and global leaderboard filters', () => {
+test('Go and Gomoku integrate with records museum (AI-tier KPI + 9/6 scoped sub-tables + player card) and global leaderboards', () => {
   const goFilter = LEADERBOARD_GAME_FILTERS.find((g) => g.id === 'go');
   const gmFilter = LEADERBOARD_GAME_FILTERS.find((g) => g.id === 'gomoku');
-  assert.deepEqual(goFilter?.subs?.map((s) => s.id), ['easy', 'medium', 'hard']);
-  assert.deepEqual(gmFilter?.subs?.map((s) => s.id), ['easy', 'medium', 'hard']);
+  assert.deepEqual(goFilter?.subs?.map((s) => s.id), [
+    '9x9_easy', '9x9_medium', '9x9_hard',
+    '13x13_easy', '13x13_medium', '13x13_hard',
+    '19x19_easy', '19x19_medium', '19x19_hard',
+  ]);
+  assert.deepEqual(gmFilter?.subs?.map((s) => s.id), [
+    'standard_easy', 'standard_medium', 'standard_hard',
+    'renju_easy', 'renju_medium', 'renju_hard',
+  ]);
 
   const rec = createDefaultRecords();
-  recordGameResult(rec, { gameId: 'go', subId: 'hard', won: true, moves: 48, streak: 2, bestLabel: '9路 · 黑胜 4目半' });
-  recordGameResult(rec, { gameId: 'gomoku', subId: 'medium', won: true, moves: 19, streak: 3, bestLabel: '连珠禁手 · 19手胜' });
+  // Verify legacy bare easy/medium/hard keys migrate seamlessly into 9x9_* / standard_*
+  recordGameResult(rec, { gameId: 'go', subId: 'hard', won: true, moves: 48, streak: 2 });
+  recordGameResult(rec, { gameId: 'gomoku', subId: 'medium', won: true, moves: 19, streak: 3 });
+  migrateLegacyGameStats(rec, {});
+  assert.equal(rec.games.go.subs['9x9_hard'].bestStreak, 2);
+  assert.equal(rec.games.go.subs.hard, undefined);
+  assert.equal(rec.games.gomoku.subs['standard_medium'].bestStreak, 3);
+  assert.equal(rec.games.gomoku.subs.medium, undefined);
 
-  assert.equal(rec.games.go.subs.hard.bestStreak, 2);
-  assert.equal(rec.games.gomoku.subs.medium.bestStreak, 3);
+  // Add distinct higher-tier records
+  recordGameResult(rec, { gameId: 'gomoku', subId: 'renju_hard', won: true, moves: 23, streak: 4, bestLabel: '23手胜' });
 
   const mineHtml = renderRecordsModalMarkup({
     records: rec,
     leaderboardEnabled: true,
     uiState: { tab: 'mine', expandedGameIds: ['go', 'gomoku'] },
   });
-  assert.ok(mineHtml.includes('围棋') && mineHtml.includes('五子棋'));
-  assert.ok(mineHtml.includes('2 连胜') && mineHtml.includes('48 手'));
-  assert.ok(mineHtml.includes('3 连胜') && mineHtml.includes('19 手'));
+  assert.ok(mineHtml.includes('入门 AI') && mineHtml.includes('进阶 AI') && mineHtml.includes('高手 AI'));
+  assert.ok(mineHtml.includes('9路·高手 2连胜'));
+  assert.ok(mineHtml.includes('禁手·高手 4连胜'));
+  assert.ok(mineHtml.includes('48 手') && mineHtml.includes('23 手'));
+
+  // Player roster self-card immediately merges local Go & Gomoku even before cloud sync
+  const playersHtml = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: true,
+    uiState: { tab: 'players', expandedPlayerId: rec.profile.playerId },
+    boardsData: {
+      players: [{ playerId: rec.profile.playerId, nickname: '测测猫', totalPlayMs: 120000, games: {} }],
+    },
+  });
+  assert.ok(playersHtml.includes('围棋') && playersHtml.includes('五子棋'));
+  assert.ok(playersHtml.includes('9路·高手') && playersHtml.includes('禁手·高手'));
 
   const ranksHtml = renderRecordsModalMarkup({
     records: rec,
     leaderboardEnabled: true,
-    uiState: { tab: 'ranks', rankGameId: 'go', rankSubId: 'hard' },
+    uiState: { tab: 'ranks', rankGameId: 'go', rankSubId: '9x9_hard' },
     boardsData: {
       games: {
-        go: { subs: { hard: [{ playerId: 'p1', nickname: '棋圣猫', displayValue: '3 连胜', valSub: '最长连胜', subLabel: '9路 · 黑胜 6目半' }] } },
+        go: { subs: { '9x9_hard': [{ playerId: 'p1', nickname: '棋圣猫', displayValue: '3 连胜', valSub: '最长连胜', subLabel: '黑胜 6目半' }] } },
       },
     },
   });
   assert.ok(ranksHtml.includes('data-game-id="go"') && ranksHtml.includes('data-game-id="gomoku"'));
+  assert.ok(ranksHtml.includes('9路·高手') && ranksHtml.includes('19路·高手'));
   assert.ok(ranksHtml.includes('棋圣猫') && ranksHtml.includes('3 连胜'));
 });

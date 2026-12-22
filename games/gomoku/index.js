@@ -186,16 +186,16 @@ export const gomokuGame = {
     function reportRecord(resultKind) {
       try {
         const won = resultKind === 'win';
-        const diff = state.difficulty;
-        const streak = state.stats?.bestStreaks?.[diff] ?? (won ? 1 : 0);
-        const ruleLbl = state.rule === 'renju' ? '连珠禁手' : '标准规则';
+        const subId = `${state.rule}_${state.difficulty}`;
+        const subStats = state.stats?.bySub?.[subId];
+        const streak = subStats?.bestStreak ?? (won ? 1 : 0);
         ctx.onGameEvent?.({
           type: 'game_result',
           gameId: 'gomoku',
-          subId: diff,
+          subId,
           won,
           draw: resultKind === 'draw',
-          ...(won ? { moves: state.moves.length, streak, bestLabel: `${ruleLbl} · ${state.moves.length}手胜` } : {}),
+          ...(won ? { moves: state.moves.length, streak, bestLabel: `${state.moves.length}手胜` } : {}),
         });
       } catch (_) {}
     }

@@ -197,15 +197,16 @@ export const goGame = {
     function reportRecord(win) {
       try {
         const won = Boolean(win);
-        const diff = state.difficulty;
-        const streak = state.stats?.bestStreaks?.[diff] ?? (won ? 1 : 0);
+        const subId = `${state.size}x${state.size}_${state.difficulty}`;
+        const subStats = state.stats?.bySub?.[subId];
+        const streak = subStats?.bestStreak ?? (won ? 1 : 0);
         const sum = state.scoreResult?.summary || '中盘胜';
         ctx.onGameEvent?.({
           type: 'game_result',
           gameId: 'go',
-          subId: diff,
+          subId,
           won,
-          ...(won ? { moves: state.moves.length, streak, bestLabel: `${state.size}路 · ${sum}` } : {}),
+          ...(won ? { moves: state.moves.length, streak, bestLabel: sum } : {}),
         });
       } catch (_) {}
     }

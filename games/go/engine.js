@@ -322,28 +322,49 @@ export function scoreGoGame(state) {
   };
 }
 
-function normalizeDiffMap(raw) {
-  return {
-    easy: Number.isInteger(raw?.easy) && raw.easy >= 0 ? raw.easy : 0,
-    medium: Number.isInteger(raw?.medium) && raw.medium >= 0 ? raw.medium : 0,
-    hard: Number.isInteger(raw?.hard) && raw.hard >= 0 ? raw.hard : 0,
-  };
+export function goSubKey(size, difficulty) {
+  return `${size}x${size}_${difficulty}`;
 }
 
-function recordOutcomeStats(prevStats, diffKey, won) {
-  const streaks = normalizeDiffMap(prevStats?.streaks);
-  const bestStreaks = normalizeDiffMap(prevStats?.bestStreaks);
-  if (won) {
-    streaks[diffKey] += 1;
-    if (streaks[diffKey] > bestStreaks[diffKey]) bestStreaks[diffKey] = streaks[diffKey];
-  } else {
-    streaks[diffKey] = 0;
+function normalizeGoSubStats(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [k, v] of Object.entries(raw)) {
+      if (!v || typeof v !== 'object') continue;
+      if (!/^(?:9x9|13x13|19x19)_(?:easy|medium|hard)$/.test(k)) continue;
+      out[k] = {
+        wins: Number.isInteger(v.wins) && v.wins >= 0 ? v.wins : 0,
+        losses: Number.isInteger(v.losses) && v.losses >= 0 ? v.losses : 0,
+        streak: Number.isInteger(v.streak) && v.streak >= 0 ? v.streak : 0,
+        bestStreak: Number.isInteger(v.bestStreak) && v.bestStreak >= 0 ? v.bestStreak : 0,
+        bestMoves: Number.isInteger(v.bestMoves) && v.bestMoves > 0 ? v.bestMoves : null,
+      };
+    }
   }
+  return out;
+}
+
+function recordOutcomeStats(prevStats, size, diffKey, won, moveCount = 0) {
+  const subKey = goSubKey(size, diffKey);
+  const bySub = normalizeGoSubStats(prevStats?.bySub);
+  const prev = bySub[subKey] || { wins: 0, losses: 0, streak: 0, bestStreak: 0, bestMoves: null };
+  const next = { ...prev };
+  if (won) {
+    next.wins += 1;
+    next.streak += 1;
+    if (next.streak > next.bestStreak) next.bestStreak = next.streak;
+    if (moveCount > 0 && (next.bestMoves === null || moveCount < next.bestMoves)) {
+      next.bestMoves = moveCount;
+    }
+  } else {
+    next.losses += 1;
+    next.streak = 0;
+  }
+  bySub[subKey] = next;
   return {
     wins: (prevStats?.wins || 0) + (won ? 1 : 0),
     losses: (prevStats?.losses || 0) + (won ? 0 : 1),
-    streaks,
-    bestStreaks,
+    bySub,
   };
 }
 
@@ -372,8 +393,7 @@ export function createInitialGoState(config = {}) {
     stats: {
       wins: Number.isInteger(config.stats?.wins) && config.stats.wins >= 0 ? config.stats.wins : 0,
       losses: Number.isInteger(config.stats?.losses) && config.stats.losses >= 0 ? config.stats.losses : 0,
-      streaks: normalizeDiffMap(config.stats?.streaks),
-      bestStreaks: normalizeDiffMap(config.stats?.bestStreaks),
+      bySub: normalizeGoSubStats(config.stats?.bySub),
     },
   };
 }
@@ -469,7 +489,13 @@ export function dispatchGoCommand(state, cmd) {
 
     if (nextPasses >= 2) {
       const scoreResult = scoreGoGame(state);
-      const stats = recordOutcomeStats(state.stats, state.difficulty, scoreResult.winner === state.playerColor);
+      const stats = recordOutcomeStats(
+        state.stats,
+        state.size,
+        state.difficulty,
+        scoreResult.winner === state.playerColor,
+        state.moves.length + 1,
+      );
       return {
         state: {
           ...state,
@@ -506,7 +532,13 @@ export function dispatchGoCommand(state, cmd) {
   if (cmd.type === 'score_now') {
     if (state.status !== 'playing') return { state, ok: false, error: 'game_over' };
     const scoreResult = scoreGoGame(state);
-    const stats = recordOutcomeStats(state.stats, state.difficulty, scoreResult.winner === state.playerColor);
+    const stats = recordOutcomeStats(
+      state.stats,
+      state.size,
+      state.difficulty,
+      scoreResult.winner === state.playerColor,
+      state.moves.length,
+    );
     return {
       state: {
         ...state,
@@ -524,7 +556,7 @@ export function dispatchGoCommand(state, cmd) {
   if (cmd.type === 'resign') {
     if (state.status !== 'playing') return { state, ok: false, error: 'game_over' };
     const winner = opponentOf(state.playerColor);
-    const stats = recordOutcomeStats(state.stats, state.difficulty, false);
+    const stats = recordOutcomeStats(state.stats, state.size, state.difficulty, false, state.moves.length);
     return {
       state: {
         ...state,

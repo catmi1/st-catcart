@@ -96,9 +96,15 @@ export const LEADERBOARD_GAME_FILTERS = Object.freeze([
     label: '围棋',
     metric: 'streak',
     subs: Object.freeze([
-      Object.freeze({ id: 'easy', label: '入门' }),
-      Object.freeze({ id: 'medium', label: '进阶' }),
-      Object.freeze({ id: 'hard', label: '高手' }),
+      Object.freeze({ id: '9x9_easy', label: '9路·入门', diff: 'easy' }),
+      Object.freeze({ id: '9x9_medium', label: '9路·进阶', diff: 'medium' }),
+      Object.freeze({ id: '9x9_hard', label: '9路·高手', diff: 'hard' }),
+      Object.freeze({ id: '13x13_easy', label: '13路·入门', diff: 'easy' }),
+      Object.freeze({ id: '13x13_medium', label: '13路·进阶', diff: 'medium' }),
+      Object.freeze({ id: '13x13_hard', label: '13路·高手', diff: 'hard' }),
+      Object.freeze({ id: '19x19_easy', label: '19路·入门', diff: 'easy' }),
+      Object.freeze({ id: '19x19_medium', label: '19路·进阶', diff: 'medium' }),
+      Object.freeze({ id: '19x19_hard', label: '19路·高手', diff: 'hard' }),
     ]),
   }),
   Object.freeze({
@@ -106,9 +112,12 @@ export const LEADERBOARD_GAME_FILTERS = Object.freeze([
     label: '五子棋',
     metric: 'streak',
     subs: Object.freeze([
-      Object.freeze({ id: 'easy', label: '入门' }),
-      Object.freeze({ id: 'medium', label: '进阶' }),
-      Object.freeze({ id: 'hard', label: '高手' }),
+      Object.freeze({ id: 'standard_easy', label: '标准·入门', diff: 'easy' }),
+      Object.freeze({ id: 'standard_medium', label: '标准·进阶', diff: 'medium' }),
+      Object.freeze({ id: 'standard_hard', label: '标准·高手', diff: 'hard' }),
+      Object.freeze({ id: 'renju_easy', label: '禁手·入门', diff: 'easy' }),
+      Object.freeze({ id: 'renju_medium', label: '禁手·进阶', diff: 'medium' }),
+      Object.freeze({ id: 'renju_hard', label: '禁手·高手', diff: 'hard' }),
     ]),
   }),
 ]);
@@ -262,14 +271,41 @@ function formatGameBestSummary(gameId, entry) {
     if (hasNum(entry.bestStreak) && Number(entry.bestStreak) > 0) return `最长 ${Number(entry.bestStreak)} 连胜`;
   }
   if (gameId === 'go' || gameId === 'gomoku') {
-    const streak = hasNum(entry.bestStreak) && Number(entry.bestStreak) > 0 ? Number(entry.bestStreak) : 0;
-    const moves = hasNum(entry.bestMoves) && Number(entry.bestMoves) > 0 ? Number(entry.bestMoves) : 0;
-    if (streak > 0) {
-      return moves > 0 ? `${streak} 连胜 · ${moves} 手胜` : `最长 ${streak} 连胜`;
+    const meta = LEADERBOARD_GAME_FILTERS.find((g) => g.id === gameId);
+    const diffRank = { hard: 3, medium: 2, easy: 1 };
+    if (meta?.subs && entry.subs && typeof entry.subs === 'object') {
+      let bestPick = null;
+      for (let i = 0; i < meta.subs.length; i += 1) {
+        const sm = meta.subs[i];
+        const sub = entry.subs[sm.id];
+        if (!sub) continue;
+        const w = Number(sub.wins) || 0;
+        const st = hasNum(sub.bestStreak) && Number(sub.bestStreak) > 0 ? Number(sub.bestStreak) : 0;
+        if (w <= 0 && st <= 0) continue;
+        const dScore = diffRank[sm.diff] || 1;
+        const rankTuple = [dScore, st || (w > 0 ? 1 : 0), i];
+        if (
+          !bestPick ||
+          rankTuple[0] > bestPick.rankTuple[0] ||
+          (rankTuple[0] === bestPick.rankTuple[0] && rankTuple[1] > bestPick.rankTuple[1]) ||
+          (rankTuple[0] === bestPick.rankTuple[0] && rankTuple[1] === bestPick.rankTuple[1] && rankTuple[2] > bestPick.rankTuple[2])
+        ) {
+          bestPick = { sm, sub, w, st, rankTuple };
+        }
+      }
+      if (bestPick) {
+        return bestPick.st > 0
+          ? `${bestPick.sm.label} ${bestPick.st}连胜`
+          : `${bestPick.sm.label} ${bestPick.w}胜`;
+      }
     }
     if (hasNum(entry.wins) && Number(entry.wins) > 0) {
-      return moves > 0 ? `${Number(entry.wins)} 胜 · ${moves} 手胜` : `${Number(entry.wins)} 胜`;
+      return `${Number(entry.wins)} 胜`;
     }
+    if ((hasNum(entry.played) && Number(entry.played) > 0) || (hasNum(entry.playMs) && Number(entry.playMs) > 0)) {
+      return `已玩 ${Number(entry.played) || 1} 局`;
+    }
+    return '暂无纪录';
   }
   if (gameId === 'texasholdem') {
     if (hasNum(entry.bestScore) && Number(entry.bestScore) > 0) return `最高 ${Number(entry.bestScore)} 筹码`;
@@ -428,7 +464,7 @@ function formatNum(v) {
   return n.toLocaleString('en-US');
 }
 
-function buildSubTableData(gameId, stat, highlights = []) {
+function buildSubTableData(gameId, stat, highlights = [], { showDefaultSubs = false } = {}) {
   const filterMeta = LEADERBOARD_GAME_FILTERS.find((g) => g.id === gameId);
   if (!filterMeta || !Array.isArray(filterMeta.subs) || filterMeta.subs.length === 0) return null;
   const subsObj = stat && typeof stat.subs === 'object' ? stat.subs : {};
@@ -555,14 +591,17 @@ function buildSubTableData(gameId, stat, highlights = []) {
   }
 
   if (gameId === 'go' || gameId === 'gomoku') {
+    const defaultIds = gameId === 'go'
+      ? new Set(['9x9_easy', '9x9_medium', '9x9_hard'])
+      : new Set(['standard_easy', 'standard_medium', 'standard_hard']);
     for (const sm of filterMeta.subs) {
       const sub = subsObj[sm.id];
-      if (!sub) continue;
-      const w = Number(sub.wins) || 0;
-      const pl = Math.max(Number(sub.played) || 0, w);
-      const st = hasNum(sub.bestStreak) && Number(sub.bestStreak) > 0 ? Number(sub.bestStreak) : 0;
-      const mv = hasNum(sub.bestMoves) && Number(sub.bestMoves) > 0 ? Number(sub.bestMoves) : 0;
-      if (w === 0 && pl === 0 && st === 0 && mv === 0) continue;
+      const w = Number(sub?.wins) || 0;
+      const pl = Math.max(Number(sub?.played) || 0, w);
+      const st = hasNum(sub?.bestStreak) && Number(sub.bestStreak) > 0 ? Number(sub.bestStreak) : 0;
+      const mv = hasNum(sub?.bestMoves) && Number(sub.bestMoves) > 0 ? Number(sub.bestMoves) : 0;
+      const hasAny = w > 0 || pl > 0 || st > 0 || mv > 0;
+      if (!hasAny && !(showDefaultSubs && defaultIds.has(sm.id))) continue;
       rows.push([
         sm.label,
         `${w} / ${pl}`,
@@ -570,7 +609,7 @@ function buildSubTableData(gameId, stat, highlights = []) {
         mv > 0 ? `${mv} 手` : '--',
       ]);
     }
-    return rows.length ? { headers: ['档位', '胜 / 局', '最长连胜', '最少胜手'], rows, goldCol: 2 } : null;
+    return rows.length ? { headers: ['难度档位', '胜 / 局', '最长连胜', '最少胜手'], rows, goldCol: 2 } : null;
   }
 
   return null;
@@ -714,11 +753,31 @@ function buildGameKpiItems(gameId, stat, highlights = []) {
     ];
   }
   if (gameId === 'go' || gameId === 'gomoku') {
+    const subsObj = s.subs && typeof s.subs === 'object' ? s.subs : {};
+    const agg = {
+      easy: { w: 0, p: 0, st: 0 },
+      medium: { w: 0, p: 0, st: 0 },
+      hard: { w: 0, p: 0, st: 0 },
+    };
+    const meta = LEADERBOARD_GAME_FILTERS.find((g) => g.id === gameId);
+    for (const sm of meta?.subs || []) {
+      const sub = subsObj[sm.id];
+      if (!sub || !agg[sm.diff]) continue;
+      const w = Number(sub.wins) || 0;
+      const pl = Math.max(Number(sub.played) || 0, w);
+      const st = Number(sub.bestStreak) || 0;
+      agg[sm.diff].w += w;
+      agg[sm.diff].p += pl;
+      if (st > agg[sm.diff].st) agg[sm.diff].st = st;
+    }
+    const fmt = (d) => {
+      if (d.p === 0) return '0 局';
+      return d.st > 0 ? `${d.w}/${d.p} · ${d.st}连` : `${d.w}/${d.p} (${formatPct(d.w, d.p)})`;
+    };
     return [
-      { k: '总局数', v: `${played}` },
-      { k: '胜率', v: formatPct(wins, played), gold: wins > 0 },
-      { k: '最长连胜', v: hasNum(s.bestStreak) && Number(s.bestStreak) > 0 ? `${Number(s.bestStreak)} 连胜` : '--', gold: Number(s.bestStreak) > 0 },
-      { k: '最少胜手', v: hasNum(s.bestMoves) && Number(s.bestMoves) > 0 ? `${Number(s.bestMoves)} 手` : '--' },
+      { k: '入门 AI', v: fmt(agg.easy), gold: agg.easy.w > 0 },
+      { k: '进阶 AI', v: fmt(agg.medium), gold: agg.medium.w > 0 },
+      { k: '高手 AI', v: fmt(agg.hard), gold: agg.hard.w > 0 },
     ];
   }
   return [];
@@ -828,7 +887,12 @@ function renderMineTab({ rec, uiState = {}, showGlobal, catalogMap, catalogList,
         buildGameKpiItems(id, stat, id === 'mahjong' ? rec.highlights : []),
         escapeHtml,
       );
-      const subTable = buildSubTableData(id, stat, id === 'mahjong' ? rec.highlights : []);
+      const subTable = buildSubTableData(
+        id,
+        stat,
+        id === 'mahjong' ? rec.highlights : [],
+        { showDefaultSubs: id === 'go' || id === 'gomoku' },
+      );
       const subTableHtml = renderSubTableHtml(subTable, escapeHtml);
 
       return `
@@ -1242,6 +1306,36 @@ const PLAYER_DETAIL_ORDER = Object.freeze([
   'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack', 'catnest', 'go', 'gomoku',
 ]);
 
+function mergeLocalGamesForSelfCard(player, rec) {
+  if (!player || !rec?.games) return player;
+  const merged = { ...(player.games && typeof player.games === 'object' ? player.games : {}) };
+  for (const [gid, localStat] of Object.entries(rec.games)) {
+    if (gid === 'dice-probe' || !localStat) continue;
+    const hasLocal =
+      (Number(localStat.playMs) || 0) > 0 ||
+      (Number(localStat.played) || 0) > 0 ||
+      (Number(localStat.wins) || 0) > 0 ||
+      (localStat.subs && Object.keys(localStat.subs).length > 0);
+    if (!hasLocal) continue;
+    if (!merged[gid]) {
+      merged[gid] = localStat;
+    } else if (gid === 'go' || gid === 'gomoku') {
+      // Ensure freshly played local Go/Gomoku AI-tier stats appear immediately on self card
+      const prev = merged[gid];
+      const prevSubs = prev.subs && typeof prev.subs === 'object' ? prev.subs : {};
+      const localSubs = localStat.subs && typeof localStat.subs === 'object' ? localStat.subs : {};
+      merged[gid] = {
+        ...prev,
+        playMs: Math.max(Number(prev.playMs) || 0, Number(localStat.playMs) || 0),
+        wins: Math.max(Number(prev.wins) || 0, Number(localStat.wins) || 0),
+        played: Math.max(Number(prev.played) || 0, Number(localStat.played) || 0),
+        subs: { ...prevSubs, ...localSubs },
+      };
+    }
+  }
+  return { ...player, games: merged };
+}
+
 function renderPlayerDetail(player, { catalogMap, renderTileSvg, escapeHtml }) {
   const rawGames = player.games && typeof player.games === 'object' ? player.games : {};
   const games = Object.entries(rawGames)
@@ -1355,7 +1449,10 @@ function renderPlayersTab({ rec, uiState, boardsData, catalogMap, renderBadge, r
               </div>
             </div>
           </button>
-          ${isExpanded ? renderPlayerDetail(p, { catalogMap, renderTileSvg, escapeHtml }) : ''}
+          ${isExpanded ? renderPlayerDetail(
+            isMe ? mergeLocalGamesForSelfCard(p, rec) : p,
+            { catalogMap, renderTileSvg, escapeHtml },
+          ) : ''}
         </div>
       `;
     })

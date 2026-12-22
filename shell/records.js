@@ -997,7 +997,68 @@ export function migrateLegacyGameStats(records, gamesMap) {
     syncCatnestRecordFromSave(target, gamesMap.catnest);
   }
 
+  // Go & Gomoku: migrate legacy unscoped easy/medium/hard sub keys and sync live save stats monotonically
+  syncBoardGameRecordFromSave(target, 'go', gamesMap.go, '9x9');
+  syncBoardGameRecordFromSave(target, 'gomoku', gamesMap.gomoku, 'standard');
+
   return target;
+}
+
+const LEGACY_BOARD_DIFFS = ['easy', 'medium', 'hard'];
+
+function mergeSubSlotMonotonic(dst, src) {
+  if (!dst || !src) return;
+  dst.wins = Math.max(dst.wins, toNonNegInt(src.wins, 0));
+  dst.played = Math.max(dst.played, toNonNegInt(src.played, 0), dst.wins);
+  const st = toNullableNonNegInt(src.bestStreak);
+  if (st !== null && (dst.bestStreak === null || st > dst.bestStreak)) dst.bestStreak = st;
+  const mv = toNullableNonNegInt(src.bestMoves);
+  if (mv !== null && mv > 0 && (dst.bestMoves === null || mv < dst.bestMoves)) dst.bestMoves = mv;
+  if (src.bestLabel && !dst.bestLabel) dst.bestLabel = cleanText(src.bestLabel, 48, '');
+}
+
+function syncBoardGameRecordFromSave(target, gameId, save, defaultPrefix) {
+  const existingEntry = target.games?.[gameId];
+  // Migrate any v0.13.5.10 bare 'easy'|'medium'|'hard' sub keys into scoped '<prefix>_<diff>' keys
+  if (isPlainObject(existingEntry?.subs)) {
+    for (const diff of LEGACY_BOARD_DIFFS) {
+      if (isPlainObject(existingEntry.subs[diff])) {
+        const scopedKey = `${defaultPrefix}_${diff}`;
+        const dst = ensureSubSlot(existingEntry, scopedKey, gameId);
+        mergeSubSlotMonotonic(dst, existingEntry.subs[diff]);
+        delete existingEntry.subs[diff];
+      }
+    }
+  }
+  if (!isPlainObject(save)) return;
+  const st = isPlainObject(save.stats) ? save.stats : {};
+  const bySub = isPlainObject(st.bySub) ? st.bySub : null;
+  const totalWins = toNonNegInt(st.wins, 0);
+  const totalLosses = toNonNegInt(st.losses, 0);
+  const totalDraws = toNonNegInt(st.draws, 0);
+  const totalPlayed = totalWins + totalLosses + totalDraws;
+  if (totalPlayed === 0 && !bySub) return;
+
+  const entry = ensureGameSlot(target, gameId);
+  entry.wins = Math.max(entry.wins, totalWins);
+  entry.draws = Math.max(entry.draws, totalDraws);
+  entry.played = Math.max(entry.played, totalPlayed, entry.wins);
+  if (bySub) {
+    for (const [subKey, rawSub] of Object.entries(bySub)) {
+      if (!isPlainObject(rawSub)) continue;
+      const w = toNonNegInt(rawSub.wins, 0);
+      const l = toNonNegInt(rawSub.losses, 0);
+      const d = toNonNegInt(rawSub.draws, 0);
+      const pl = w + l + d;
+      const bs = toNonNegInt(rawSub.bestStreak, 0);
+      const bm = toNullableNonNegInt(rawSub.bestMoves);
+      if (pl === 0 && bs === 0 && bm === null) continue;
+      const dst = ensureSubSlot(entry, subKey, gameId);
+      mergeSubSlotMonotonic(dst, { wins: w, played: pl, bestStreak: bs > 0 ? bs : null, bestMoves: bm });
+      if (bs > 0 && (entry.bestStreak === null || bs > entry.bestStreak)) entry.bestStreak = bs;
+      if (bm !== null && bm > 0 && (entry.bestMoves === null || bm < entry.bestMoves)) entry.bestMoves = bm;
+    }
+  }
 }
 
 /**

@@ -3194,13 +3194,11 @@
 
 .spa-rec-subchips {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
   padding-top: 4px;
   border-top: 1px solid var(--spa-river-border);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .spa-rec-subchips::-webkit-scrollbar {

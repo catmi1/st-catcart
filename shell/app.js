@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.13.5.10';
+export const APP_VERSION = '0.13.5.11';
 export const APP_CHANNEL = 'beta';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
@@ -788,7 +788,7 @@ export function mount(host) {
       } else if (ev.type === 'game_result' && ev.gameId) {
         recordGameResult(rec, ev);
         saveRecords(rec, false);
-        maybeAutoSyncLeaderboard();
+        maybeAutoSyncLeaderboard({ force: ev.gameId === 'go' || ev.gameId === 'gomoku' });
       } else if (ev.type === 'catnest_sync') {
         saveRecords(rec, false);
         maybeAutoSyncLeaderboard();
