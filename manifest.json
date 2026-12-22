@@ -6,14 +6,20 @@
   "js": "index.js",
   "css": "style.css",
   "author": "catmi1",
-  "version": "0.13.6.1",
+  "version": "0.13.6.2",
   "channel": "beta",
   "auto_update": false,
   "homePage": "https://github.com/catmi1/st-catcart",
   "release_notes": [
-    "测试版基线已对齐正式版 v0.13.6"
+    "猫窝物语全游戏倒计时文案改用「X分钟后 / XhY分后 (时刻)」（如：9分钟后 (17:35)、1h58分后 (19:24)），去掉容易误看成「剩9份」且拗口的「剩」字"
   ],
   "changelog": [
+    {
+      "version": "0.13.6.2",
+      "notes": [
+        "猫窝物语全游戏倒计时文案改用「X分钟后 / XhY分后 (时刻)」（如：9分钟后 (17:35)、1h58分后 (19:24)），去掉容易误看成「剩9份」且拗口的「剩」字"
+      ]
+    },
     {
       "version": "0.13.6.1",
       "notes": [

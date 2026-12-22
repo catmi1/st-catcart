@@ -99,7 +99,7 @@ export function getPendingAlerts(state, nowMsInput = Date.now()) {
     if (stove.status === 'burned') {
       alerts.push({ level: 'danger', kind: 'stove_burned', stoveId: stove.id, message: `灶台 ${stove.id + 1} 已糊锅，请清理` });
     } else if (stove.status === 'ready' && stove.burnAt - nowMs <= soonWindowMs) {
-      alerts.push({ level: 'warn', kind: 'stove_soon', stoveId: stove.id, deadlineMs: stove.burnAt, message: `灶台 ${stove.id + 1} 将在 ${formatClockTime(stove.burnAt, nowMs)} 前糊锅` });
+      alerts.push({ level: 'warn', kind: 'stove_soon', stoveId: stove.id, deadlineMs: stove.burnAt, message: `灶台 ${stove.id + 1} 将在 ${formatClockTime(stove.burnAt, nowMs)} 糊锅` });
     }
   }
 

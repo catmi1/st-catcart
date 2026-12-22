@@ -104,7 +104,7 @@ try {
   await tab('pets');
   await checkMobile('孵化等待');
   assert.equal(await page.locator('.cn-col-right').count(), 0);
-  assert.match(await page.locator('.cn-egg-card').innerText(), /剩.*\d+:\d+/);
+  assert.match(await page.locator('.cn-egg-card').innerText(), /后\s*\((?:明日)?\d+:\d+\)/);
   await tab('shop');
   assert.ok(await page.evaluate(() => {
     const tabs = [...host.querySelectorAll('.cn-shop-tabs .cn-subtab')];
@@ -129,7 +129,7 @@ try {
   await page.click('[data-act="cart-checkout"]');
   await tab('pets');
   await checkMobile('两枚蛋分别倒计时');
-  assert.equal((await page.locator('.cn-egg-card').innerText()).match(/剩[^()]*?\((?:明日)?\d+:\d+\)/g)?.length, 2);
+  assert.equal((await page.locator('.cn-egg-card').innerText()).match(/\d+(?:天|h|分钟|分)[^()]*?后\s*\((?:明日)?\d+:\d+\)/g)?.length, 2);
   await tab('shop');
   await page.click('[data-act="set-shop-cat"][data-cat="seed"]');
   const seed = page.locator('[data-node-key="shop:seed_wheat"]');

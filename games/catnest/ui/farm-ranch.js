@@ -613,7 +613,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
                 ${persOpen ? `<div class="cn-muted">性格「${escapeHtml(pers.name || a.personality)}」：${escapeHtml(pers.desc || '无额外效果')}</div>` : ''}
                 <div class="cn-plot-prog"><i style="width:${aniFedPct}%"></i></div>
                 <div class="cn-row-meta cn-num">
-                  <span>饱食 ${aniFedPct}% (${aniRemHours}/${troughHours}h · ${escapeHtml(formatClockTime(a.fedUntilMs, nowMs))})</span>
+                  <span>饱食 ${aniFedPct}% (${aniRemHours}/${troughHours}h${a.fedUntilMs > nowMs ? ` · ${escapeHtml(formatClockTime(a.fedUntilMs, nowMs))}耗尽` : ''})</span>
                   <span>清洁 ${Math.round(a.cleanliness ?? 100)}%</span>
                   <span>待收 ${pend}</span>
                   <span>${escapeHtml(produceLabel)}</span>
@@ -667,7 +667,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
         </div>
         <div class="cn-plot-prog"><i style="width:${fedPct}%"></i></div>
         <div class="cn-entity-meta cn-num">
-          <span>余粮 ${remainFeedHours}h · ${escapeHtml(formatClockTime(spMinFed, nowMs))}</span>
+          <span>余粮 ${remainFeedHours}h${spMinFed > nowMs ? ` · ${escapeHtml(formatClockTime(spMinFed, nowMs))}耗尽` : ''}</span>
           <span>清洁 ${avgClean}%${spMinNextProd < Infinity ? ` · ${spJuvenile === list.length ? '首产' : '下次'} ${escapeHtml(formatClockTime(etaForRanch(spMinNextProd), nowMs))}` : ''}</span>
         </div>
         <div class="cn-entity-foot">

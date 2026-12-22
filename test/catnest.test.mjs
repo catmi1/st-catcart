@@ -5273,12 +5273,12 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   assert.doesNotMatch(petListClean, /data-act="set-pet-filter"/, 'unused 全部/需照料 filter chips should be removed');
   assert.doesNotMatch(petListClean, /新孵:豆包/, 'stale 新孵 chip strip should be removed');
 
-  // 7) 全游戏倒计时统一同时展示剩余时长与具体钟表时刻（剩X分 / 剩XhY分 / 跨天 / 零小数点）
-  assert.equal(formatClockTime(t0 + 8 * 60_000, t0), '剩8分 (12:08)');
-  assert.equal(formatClockTime(t0 + 105 * 60_000, t0), '剩1h45分 (13:45)');
-  assert.equal(formatClockTime(t0 + 14 * HOUR_MS, t0), '剩14h (明日02:00)');
-  assert.equal(formatClockTime(t0 + 36 * HOUR_MS, t0), '剩1天12h (后日00:00)');
-  assert.match(restHtml, /出锅 剩1h \(13:00\)/);
+  // 7) 全游戏倒计时统一同时展示「多久后」与具体钟表时刻（禁写易混淆的「剩X分」/ 零小数点）
+  assert.equal(formatClockTime(t0 + 8 * 60_000, t0), '8分钟后 (12:08)');
+  assert.equal(formatClockTime(t0 + 105 * 60_000, t0), '1h45分后 (13:45)');
+  assert.equal(formatClockTime(t0 + 14 * HOUR_MS, t0), '14h后 (明日02:00)');
+  assert.equal(formatClockTime(t0 + 36 * HOUR_MS, t0), '1天12h后 (后日00:00)');
+  assert.match(restHtml, /出锅 1h后 \(13:00\)/);
 });
 
 test('探险拒绝无效目标、错误队伍和失效补给，失败不扣干粮、不派宠、不生成坏档', () => {
@@ -5320,8 +5320,8 @@ test('小宠页显示每枚蛋的孵化时间，跨天不漏分钟，空名单�
   for (const egg of s.petEggs) assert.ok(html.includes(formatClockTime(egg.hatchAt, t)));
   assert.doesNotMatch(html, /选择一只咪芽查看|cn-col-right/);
   assert.match(html, /驻场0\/\d+ · 打工0\/\d+ · 探险0\/\d+/);
-  assert.match(formatClockTime(t + DAY_MS + 59 * 60000, t), /^剩1天59分 /);
-  assert.match(formatClockTime(t + DAY_MS + HOUR_MS + 60000, t), /^剩1天1h1分 /);
+  assert.match(formatClockTime(t + DAY_MS + 59 * 60000, t), /^1天59分后 /);
+  assert.match(formatClockTime(t + DAY_MS + HOUR_MS + 60000, t), /^1天1h1分后 /);
   const hatched = advanceCatnestTime(s, t + HOUR_MS);
   assert.equal(hatched.pets.length, 1);
   assert.equal(hatched.petEggs.length, 1);

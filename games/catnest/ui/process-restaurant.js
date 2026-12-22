@@ -292,8 +292,8 @@ export function renderProcessPage(state, uiState, nowMs) {
         </div>
         ${(state.clothCare?.beddingUntilMs > nowMs || state.clothCare?.cushionUntilMs > nowMs) ? `
           <div class="cn-muted cn-num">
-            ${state.clothCare.beddingUntilMs > nowMs ? `舒眠床品生效 ${escapeHtml(formatClockTime(state.clothCare.beddingUntilMs, nowMs))} ` : ''}
-            ${state.clothCare.cushionUntilMs > nowMs ? `驻场软垫生效 ${escapeHtml(formatClockTime(state.clothCare.cushionUntilMs, nowMs))}` : ''}
+            ${state.clothCare.beddingUntilMs > nowMs ? `舒眠床品 ${escapeHtml(formatClockTime(state.clothCare.beddingUntilMs, nowMs))} 到期 ` : ''}
+            ${state.clothCare.cushionUntilMs > nowMs ? `驻场软垫 ${escapeHtml(formatClockTime(state.clothCare.cushionUntilMs, nowMs))} 到期` : ''}
           </div>
         ` : ''}
         ${queueHtml}

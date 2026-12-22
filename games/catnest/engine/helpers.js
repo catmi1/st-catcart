@@ -39,7 +39,7 @@ export function getNextDayBoundaryMs(ms) {
   return next > ms ? next : ms + DAY_MS;
 }
 
-/** 格式化剩余时长 + 真实钟表时间（如「剩8分 (13:17)」「剩1h45分 (14:54)」「剩14h (明日03:09)」） */
+/** 格式化多久后 + 真实钟表时间（如「8分钟后 (13:17)」「1h45分后 (14:54)」「14h后 (明日03:09)」） */
 export function formatClockTime(targetMs, nowMs = Date.now()) {
   if (!Number.isFinite(targetMs)) return '--:--';
   const d = new Date(targetMs);
@@ -69,11 +69,11 @@ export function formatClockTime(targetMs, nowMs = Date.now()) {
   } else if (hours > 0) {
     remText = mins > 0 ? `${hours}h${mins}分` : `${hours}h`;
   } else {
-    remText = `${mins}分`;
+    remText = `${mins}分钟`;
   }
 
   const shortClock = diffDays === 0 ? `${hh}:${mm}` : `${dayPrefix}${hh}:${mm}`;
-  return `剩${remText} (${shortClock})`;
+  return `${remText}后 (${shortClock})`;
 }
 
 export function makeUid(state, prefix) {
