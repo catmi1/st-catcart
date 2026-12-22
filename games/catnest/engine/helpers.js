@@ -39,7 +39,7 @@ export function getNextDayBoundaryMs(ms) {
   return next > ms ? next : ms + DAY_MS;
 }
 
-/** 格式化真实钟表时间 */
+/** 格式化剩余时长 + 真实钟表时间（如「剩8分 (13:17)」「剩1h45分 (14:54)」「剩14h (明日03:09)」） */
 export function formatClockTime(targetMs, nowMs = Date.now()) {
   if (!Number.isFinite(targetMs)) return '--:--';
   const d = new Date(targetMs);
@@ -49,11 +49,31 @@ export function formatClockTime(targetMs, nowMs = Date.now()) {
   const tDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const nDay = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
   const diffDays = Math.round((tDay - nDay) / DAY_MS);
-  if (diffDays === 0) return `今日 ${hh}:${mm}`;
-  if (diffDays === 1) return `明日 ${hh}:${mm}`;
-  if (diffDays === 2) return `后日 ${hh}:${mm}`;
-  if (diffDays === -1) return `昨日 ${hh}:${mm}`;
-  return `${d.getMonth() + 1}/${d.getDate()} ${hh}:${mm}`;
+
+  const dayPrefix = diffDays === 0
+    ? ''
+    : (diffDays === 1 ? '明日' : (diffDays === 2 ? '后日' : (diffDays === -1 ? '昨日' : `${d.getMonth() + 1}/${d.getDate()} `)));
+  const clockLabel = diffDays === 0 ? `今日 ${hh}:${mm}` : `${dayPrefix}${hh}:${mm}`;
+
+  const diffMs = targetMs - nowMs;
+  if (diffMs <= 0) return clockLabel;
+
+  const totalMin = Math.max(1, Math.ceil(diffMs / 60_000));
+  const days = Math.floor(totalMin / (24 * 60));
+  const hours = Math.floor((totalMin % (24 * 60)) / 60);
+  const mins = totalMin % 60;
+
+  let remText;
+  if (days > 0) {
+    remText = hours > 0 ? `${days}天${hours}h` : `${days}天`;
+  } else if (hours > 0) {
+    remText = mins > 0 ? `${hours}h${mins}分` : `${hours}h`;
+  } else {
+    remText = `${mins}分`;
+  }
+
+  const shortClock = diffDays === 0 ? `${hh}:${mm}` : `${dayPrefix}${hh}:${mm}`;
+  return `剩${remText} (${shortClock})`;
 }
 
 export function makeUid(state, prefix) {

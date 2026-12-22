@@ -33,7 +33,7 @@ export function renderChoresModal(state, nowMs, uiState = null) {
           ` : ''}
           <div class="cn-kv">
             <span class="cn-kv-k">状态</span>
-            <span class="cn-kv-v cn-num">${choreReady ? '任选一项' : `冷却至 ${escapeHtml(formatClockTime(state.chores.nextRefreshAt, nowMs))}`}</span>
+            <span class="cn-kv-v cn-num">${choreReady ? '任选一项' : `冷却 ${escapeHtml(formatClockTime(state.chores.nextRefreshAt, nowMs))}`}</span>
           </div>
           <div class="cn-list">
             ${Object.values(CHORES).map((ch) => `

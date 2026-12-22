@@ -613,7 +613,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
                 ${persOpen ? `<div class="cn-muted">性格「${escapeHtml(pers.name || a.personality)}」：${escapeHtml(pers.desc || '无额外效果')}</div>` : ''}
                 <div class="cn-plot-prog"><i style="width:${aniFedPct}%"></i></div>
                 <div class="cn-row-meta cn-num">
-                  <span>饱食 ${aniFedPct}% (${aniRemHours}/${troughHours}h · 至 ${escapeHtml(formatClockTime(a.fedUntilMs, nowMs))})</span>
+                  <span>饱食 ${aniFedPct}% (${aniRemHours}/${troughHours}h · ${escapeHtml(formatClockTime(a.fedUntilMs, nowMs))})</span>
                   <span>清洁 ${Math.round(a.cleanliness ?? 100)}%</span>
                   <span>待收 ${pend}</span>
                   <span>${escapeHtml(produceLabel)}</span>
@@ -788,7 +788,7 @@ function renderPondSubpage(state, uiState, nowMs) {
                 const remMs = Math.ceil(rawRemMs / pondSpeed);
                 badgeHtml = `<span class="cn-tag cn-tag-ok cn-num">水质 ${waterPct}%</span>`;
                 metaParts.push(`熟 ${formatClockTime(nowMs + remMs, nowMs)}`);
-                metaParts.push(`净水至 ${formatClockTime(slot.nextDirtyAt, nowMs)}`);
+                metaParts.push(`净水 ${formatClockTime(slot.nextDirtyAt, nowMs)}`);
               }
               if (bait) metaParts.push(bait.name);
             } else if (slot.status === 'mature') {

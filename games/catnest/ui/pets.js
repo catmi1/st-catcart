@@ -244,7 +244,7 @@ function renderPetsSubList(state, uiState, nowMs) {
         ${talents.map((t) => {
           const tKey = `pet_talent:${activePet.uid}:${t.id}`;
           const tOpen = Boolean(uiState.expanded?.[tKey]);
-          return `<button type="button" class="cn-tag cn-tag-btn cn-tag-rare" data-act="toggle-expand" data-key="${escapeHtml(tKey)}" aria-expanded="${tOpen ? 'true' : 'false'}">${escapeHtml(t.name)}</button>`;
+          return `<button type="button" class="cn-tag cn-tag-btn${tOpen ? ' cn-tag-rare' : ''}" data-act="toggle-expand" data-key="${escapeHtml(tKey)}" aria-expanded="${tOpen ? 'true' : 'false'}">${escapeHtml(t.name)}</button>`;
         }).join('')}
         ${activePet.memorialBought ? '<span class="cn-tag cn-tag-ok">专属纪念</span>' : ''}
       </div>

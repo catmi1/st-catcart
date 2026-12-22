@@ -17,6 +17,7 @@ import {
   computeRecipeMaterialTree,
   createInitialCatnestState,
   dispatchCatnestCommand,
+  formatClockTime,
   getAvailableInventory,
   getDayKey,
   getManorFurnitureEffects,
@@ -5246,14 +5247,15 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   const sPet = makeRichState(t0, 5);
   sPet.pets = [makePet('db1', { name: '豆包', personality: 'tidy', talents: ['harvest_hand', 'sharp_memory'] })];
   const petCollapsed = renderMarkup(sPet, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'db1' }, t0);
-  assert.match(petCollapsed, /data-act="toggle-expand" data-key="pet_talent:db1:harvest_hand"[^>]*>丰收巧手<\/button>/);
-  assert.match(petCollapsed, /data-act="toggle-expand" data-key="pet_talent:db1:sharp_memory"[^>]*>过目不忘<\/button>/);
+  assert.match(petCollapsed, /class="cn-tag cn-tag-btn" data-act="toggle-expand" data-key="pet_talent:db1:harvest_hand"[^>]*>丰收巧手<\/button>/);
+  assert.match(petCollapsed, /class="cn-tag cn-tag-btn" data-act="toggle-expand" data-key="pet_talent:db1:sharp_memory"[^>]*>过目不忘<\/button>/);
   assert.match(petCollapsed, /class="cn-chips cn-chip-grid-6"/);
   const petTalentOpen = renderMarkup(
     sPet,
     { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'db1', expanded: { 'pet_talent:db1:sharp_memory': true } },
     t0,
   );
+  assert.match(petTalentOpen, /class="cn-tag cn-tag-btn cn-tag-rare" data-act="toggle-expand" data-key="pet_talent:db1:sharp_memory"/);
   assert.match(petTalentOpen, /天赋「过目不忘」：学院学习速度 \+10%；去【打工】选「庄园顾问」工资 \+5%/);
 
   // 6) 咪芽名单去掉多余的「全部 / 需照料」与「新孵:」按钮，仅建好对应家具才展示快捷照料条
@@ -5262,4 +5264,11 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   const petListClean = renderMarkup(sPet, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list' }, t0);
   assert.doesNotMatch(petListClean, /data-act="set-pet-filter"/, 'unused 全部/需照料 filter chips should be removed');
   assert.doesNotMatch(petListClean, /新孵:豆包/, 'stale 新孵 chip strip should be removed');
+
+  // 7) 全游戏倒计时统一同时展示剩余时长与具体钟表时刻（剩X分 / 剩XhY分 / 跨天 / 零小数点）
+  assert.equal(formatClockTime(t0 + 8 * 60_000, t0), '剩8分 (12:08)');
+  assert.equal(formatClockTime(t0 + 105 * 60_000, t0), '剩1h45分 (13:45)');
+  assert.equal(formatClockTime(t0 + 14 * HOUR_MS, t0), '剩14h (明日02:00)');
+  assert.equal(formatClockTime(t0 + 36 * HOUR_MS, t0), '剩1天12h (后日00:00)');
+  assert.match(restHtml, /出锅 剩1h \(13:00\)/);
 });
