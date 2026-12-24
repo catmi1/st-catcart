@@ -6,8 +6,8 @@
   "js": "index.js",
   "css": "style.css",
   "author": "catmi1",
-  "version": "0.13.7.2",
-  "channel": "beta",
+  "version": "0.13.8",
+  "channel": "main",
   "auto_update": false,
   "homePage": "https://github.com/catmi1/st-catcart",
   "release_notes": [
@@ -16,16 +16,10 @@
   ],
   "changelog": [
     {
-      "version": "0.13.7.2",
+      "version": "0.13.8",
       "notes": [
         "猫窝物语餐厅点单页改写价格展示：右上角直接显示整锅共卖总价（如葱油河虾「共52金」），并单行写清「产4份 · 13金/份 · 料21金 · 赚31金」，图鉴加工品同步标注「X金/个 (产2)」，彻底消除误以为做菜亏本的歧义",
         "修复全量经济排查发现的「深海特级饵」配方倒挂：原料由 1 份贝干（108金）改为 2 份贝壳（12金），自制成本从 137 金降至 41 金（低于商店 108 金买价）"
-      ]
-    },
-    {
-      "version": "0.13.7.1",
-      "notes": [
-        "测试版基线已对齐正式版 v0.13.7"
       ]
     },
     {
