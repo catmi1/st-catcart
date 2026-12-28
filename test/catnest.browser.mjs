@@ -119,7 +119,9 @@ try {
       assert.ok(await page.evaluate(() => {
         const rows = [...document.querySelectorAll('.cn-shop-row')];
         return rows.length && rows.every((row) => row.scrollWidth <= row.clientWidth + 1 &&
-          row.querySelector('.cn-shop-row-act').getBoundingClientRect().width === 88);
+          row.querySelector('.cn-shop-row-act').getBoundingClientRect().width === 88 &&
+          [...row.querySelectorAll('.cn-row-meta .cn-num')].every((el) => el.scrollWidth <= el.clientWidth + 1 &&
+            el.getBoundingClientRect().right <= row.querySelector('.cn-shop-row-price').getBoundingClientRect().left));
       }), theme + '/' + cat);
     }
   }
@@ -378,16 +380,88 @@ try {
   await page.click('[data-act="cart-checkout"]');
   await tab('ranch');
   await page.click('[data-act="set-ranch-subtab"][data-sub="ranch"]');
-  await page.click('[data-act="toggle-expand"][data-key="ranch:cow"]');
-  const aniPersBtn = page.locator('[data-act="toggle-expand"][data-key^="ani_pers:"]').first();
+  assert.equal(await page.locator('[data-key="ranch:cow"]').count(), 0);
+  const cowUid = await page.evaluate(() => inst.__test.getState().animals.find((a) => a.speciesId === 'cow').uid);
+  const cow = page.locator(`[data-node-key="animal:${cowUid}"]`);
+  const aniPersBtn = cow.locator('[data-act="toggle-expand"][data-key^="ani_pers:"]');
   await aniPersBtn.click();
   await checkMobile('ranch animal personality & growth tonic');
   assert.ok((await page.locator('.spa-cn-host').innerText()).includes('性格「'));
   const boostBefore = await page.evaluate(() => inst.__test.getState().animals.find((a) => a.speciesId === 'cow').growthBoostMs || 0);
-  await page.click('[data-act="boost-animal-growth"][data-item-id="animal_growth_tonic"]');
+  await cow.locator('[data-act="boost-animal-growth"][data-item-id="animal_growth_tonic"]').click();
   const boostAfter = await page.evaluate(() => inst.__test.getState().animals.find((a) => a.speciesId === 'cow').growthBoostMs || 0);
   assert.ok(boostAfter > boostBefore, 'growth tonic must advance juvenile cow growthBoostMs');
   await checkMobile('ranch after growth tonic');
+  await cow.locator('[data-key^="manage:"]').click();
+  await cow.locator('[data-input="animal-rename"]').fill('奶球');
+  await tick();
+  await cow.locator('[data-act="rename-animal"]').click();
+  assert.match(await cow.innerText(), /奶球/);
+  await cow.locator('[data-act="retire-animal"]').click();
+  await cow.locator('[data-act="cancel-retire"]').click();
+  await cow.locator('[data-act="feed-animal"]').click();
+  await cow.locator('[data-act="clean-animal"]').click();
+  assert.ok(await page.evaluate(() => {
+    const a = inst.__test.getState().animals.find((a) => a.speciesId === 'cow');
+    return a.cleanliness === 100 && a.fedUntilMs > Date.now() + 24 * 3600000;
+  }));
+  await tab('process');
+  await page.click('[data-act="set-process-subtab"][data-sub="feedbait"]');
+  for (const id of ['wheat_bran', 'rice_bran']) {
+    await page.locator(`[data-act="open-item-source"][data-item-id="${id}"]`).first().click();
+    await checkMobile('source ' + id);
+    await page.click('[data-act="jump-item-source"][data-shop-cat="feed"]');
+    await assertInMain(page.locator(`[data-node-key="shop:${id}"]`));
+    await tab('process');
+  }
+  // 从真实简报进入单只和多只牧场卡，核对领产物、买药返回和设施定位。
+  const chickenUid = await page.evaluate(() => {
+    inst.unmount();
+    const s = structuredClone(ctx.storage.getGameData('catnest'));
+    const cow = s.animals.find((a) => a.speciesId === 'cow');
+    const chicken = s.animals.filter((a) => a.speciesId === 'chicken')[1];
+    cow.sick = chicken.sick = true;
+    cow.pendingProducts.fine = 3;
+    for (const id of ['forage', 'hay_bundle', 'fine_hay_bundle']) delete s.inventory[id];
+    delete s.inventory.pet_medicine;
+    delete s.inventory.animal_growth_tonic;
+    delete s.inventory.animal_growth_elixir;
+    s.insectBox = { unlocked: true, level: 1, count: 8, lastProducedAt: Date.now() };
+    ctx.storage.setGameData('catnest', s);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    return chicken.uid;
+  });
+  const jumpBrief = async (selector) => {
+    await page.click('.cn-hud [data-modal="more"]');
+    await page.click('[data-modal="brief"]');
+    await page.locator('.cn-modal-body [data-act="jump-alert"]' + selector).click();
+  };
+  await jumpBrief('[data-kind="insect_box_full"]');
+  await assertInMain(page.locator('[data-node-key="insect-box"]'));
+  await page.click('[data-act="collect-insect-box"]');
+  assert.equal(await page.evaluate(() => inst.__test.getState().insectBox.count), 0);
+  await jumpBrief(`[data-kind="animal_sick"][data-animal-uid="${cowUid}"]`);
+  await assertInMain(cow);
+  await cow.locator('[data-act="collect-animal"]').click();
+  assert.equal(await page.evaluate(() => inst.__test.getState().animals.find((a) => a.speciesId === 'cow').pendingProducts.fine), 0);
+  for (const item of ['hay_bundle', 'animal_growth_tonic', 'pet_medicine']) {
+    await cow.locator(`[data-shop-item="${item}"]`).click();
+    const row = page.locator(`[data-node-key="shop:${item}"]`);
+    await assertInMain(row);
+    if (item === 'pet_medicine') {
+      await row.locator('[data-act="cart-add"]').click();
+      await page.click('[data-modal="cart"]');
+      await page.click('[data-act="cart-checkout"]');
+    }
+    await page.click(`[data-act="switch-tab"][data-return-key="animal:${cowUid}"]`);
+    await assertInMain(cow);
+  }
+  await cow.locator('[data-act="heal-animal"]').click();
+  assert.equal(await page.evaluate(() => inst.__test.getState().animals.find((a) => a.speciesId === 'cow').sick), false);
+  await jumpBrief(`[data-kind="animal_sick"][data-animal-uid="${chickenUid}"]`);
+  await assertInMain(page.locator(`[data-node-key="animal:${chickenUid}"]`));
+  await checkMobile('多只动物跳转');
   // Load two independent cartridge versions. A rejected dependency must leave the current one usable.
   for (const version of ['first', 'second']) {
     await page.evaluate(async (version) => {

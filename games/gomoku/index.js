@@ -523,6 +523,7 @@ export const gomokuGame = {
       root.removeEventListener('click', handleClick);
       const shell = ctx.container?.closest?.('.spa-shell');
       shell?.classList?.remove?.('spa-shell-modal-open');
+      root.remove();
       if (!skipPersist) persist(true);
     }
 

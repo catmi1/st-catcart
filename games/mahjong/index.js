@@ -1444,7 +1444,7 @@ export const mahjongGame = {
     render();
     driveLoop();
 
-    return {
+    const instance = {
       flush() {
         persist(true);
       },
@@ -1468,6 +1468,7 @@ export const mahjongGame = {
         render();
       },
       unmount(opts) {
+        if (disposed) return;
         disposed = true;
         if (!opts?.skipPersist) {
           persist(true);
@@ -1478,5 +1479,7 @@ export const mahjongGame = {
         root.remove();
       },
     };
+    instance.destroy = instance.unmount;
+    return instance;
   },
 };

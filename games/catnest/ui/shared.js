@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const { LEVEL_XP_THRESHOLDS, CROPS, ANIMAL_DIET_ITEMS, PROCESSED_GOODS, ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
-const { getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
+const { getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 
 export const HOUR_MS = 3600_000;
 
@@ -241,16 +241,18 @@ export function needsPetCare(pet) {
 function getTabBadges(state, alerts) {
   const hasKind = (prefixes) => alerts.some((a) => prefixes.some((p) => a.kind.startsWith(p)));
   const farmReady = (state.plots || []).filter((p) => p && (p.status === 'mature' || p.status === 'withered' || (p.status === 'growing' && (p.hasBug || p.waterLevel <= 0)))).length;
+  const insectAlert = getInsectBoxStatus(state);
   const ranchReady =
     (state.animals || []).filter((a) => a && ((a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0) > 0 || a.sick || (a.cleanliness ?? 100) < 60 || a.hungrySinceMs)).length +
-    Object.values(state.ponds || {}).reduce((s, p) => s + (p?.unlocked ? (p.slots || []).filter((sl) => sl && (sl.status === 'mature' || sl.status === 'spoiled' || sl.dirtySinceMs)).length : 0), 0);
+    Object.values(state.ponds || {}).reduce((s, p) => s + (p?.unlocked ? (p.slots || []).filter((sl) => sl && (sl.status === 'mature' || sl.status === 'spoiled' || sl.dirtySinceMs)).length : 0), 0) +
+    (insectAlert.near || insectAlert.full ? 1 : 0);
   const processReady = Object.values(state.processing || {}).reduce((s, l) => s + (l?.tasks || []).filter((t) => t && t.status === 'done').length, 0);
   const restReady = (state.restaurant?.stoves || []).filter((s) => s && (s.status === 'ready' || s.status === 'burned')).length;
   const petReady = (state.pets || []).filter(needsPetCare).length;
 
   return {
     farm: { count: farmReady, warn: hasKind(['plot_']) },
-    ranch: { count: ranchReady, warn: hasKind(['animal_', 'pond_']) },
+    ranch: { count: ranchReady, warn: hasKind(['animal_', 'pond_', 'insect_']) },
     process: { count: processReady, warn: false },
     restaurant: { count: restReady, warn: hasKind(['stove_']) },
     pets: { count: petReady, warn: hasKind(['pet_']) },

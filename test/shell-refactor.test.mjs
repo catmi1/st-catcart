@@ -518,3 +518,48 @@ test('Go asks for fresh advice after undo when the AI replies on the same point 
   assert.deepEqual(positions[0][1], positions[1][1]);
   assert.notDeepEqual(positions[0][0], positions[1][0]);
 });
+
+test('a stale fatal callback cannot evict a new session and backup failure never claims success', async (t) => {
+  const errors = [];
+  const cleanup = await mountShell(t, {
+    storageBackend: {
+      getItem() { return null; },
+      setItem(key) { if (key.includes('backup')) throw Error('no space'); },
+    },
+    getGameEntry: () => ({
+      name: '测试卡带',
+      module: {
+        mount({ onFatalError, storage }) {
+          errors.push(onFatalError);
+          if (errors.length === 3) onFatalError(Error('boot failure'));
+          storage.setGameData('fixture', { valid: true });
+          return { unmount({ skipPersist }) {
+            if (!skipPersist) storage.setGameData('fixture', { valid: false });
+          } };
+        },
+      },
+    }),
+  });
+  const shell = cleanup.__test;
+  shell.openArcade();
+  shell.launchGame('fixture');
+  shell.launchGame('fixture');
+  errors[0](Error('stale'));
+  assert.equal(shell.getActiveGameId(), 'fixture');
+  errors[1](Error('failed'));
+  assert.equal(shell.getActiveGameId(), null);
+  assert.deepEqual(shell.getGameData('fixture'), { valid: true });
+  const fallback = document.body.querySelector('.spa-error-box');
+  assert.match(fallback.innerHTML, /自动备份失败/);
+  assert.doesNotMatch(fallback.innerHTML, /已经自动备份/);
+  const target = fallback.querySelector('.spa-btn-primary');
+  target.closest = (selector) => selector === '[data-shell-act]' ? target : null;
+  document.body.querySelector('.spa-backdrop').dispatch('click', { target });
+  assert.equal(shell.getActiveGameId(), null);
+  assert.deepEqual(shell.getGameData('fixture'), { valid: true });
+  assert.match(target.textContent, /确认清空/);
+  shell.launchGame('fixture');
+  assert.equal(shell.getActiveGameId(), null);
+  assert.deepEqual(shell.getGameData('fixture'), { valid: true });
+  assert.match(document.body.querySelector('.spa-error-box').innerHTML, /boot failure/);
+});

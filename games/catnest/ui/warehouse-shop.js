@@ -5,7 +5,7 @@ const {
   EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS,
   ITEMS, getItemSellUnitPrice, getItemUsages,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
-const { getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
+const { getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const { escapeHtml, fmtNum, formatSalesRate, getFeedHoursForItem } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
@@ -281,10 +281,10 @@ const TOOL_META_DESC = Object.freeze({
   torch: '探险照明补给',
   herb_trowel: '探险采集补给',
   peach_ration: '探险高级干粮补给',
-  pet_medicine: '治愈生病的咪芽',
+  pet_medicine: '治疗咪芽或牧场动物',
 });
 const FEED_ITEMS = Object.values(ITEMS).filter((it) =>
-  it.buyPrice && (it.subCategory === 'animal_feed' || it.subCategory === 'bait' || it.id === 'ration'));
+  it.buyPrice && (it.subCategory === 'animal_feed' || it.subCategory === 'bait' || it.subCategory === 'byproduct' || it.id === 'ration'));
 
 export function getShopCatalogEntries(state, cat) {
   const lv = state.level || 1;
@@ -313,6 +313,9 @@ export function getShopCatalogEntries(state, cat) {
         unlockLevel: c.unlockLevel,
         meta: `Lv.${c.unlockLevel} · ${c.baseHours}h`,
         stock: getTotalInventory(state, seedId),
+        stockLabel: '种子',
+        productStock: getTotalInventory(state, c.id),
+        productLabel: '作物',
         unlocked,
         lockReason: !discovered ? '需探险发现后解锁回购' : `需 Lv.${c.unlockLevel}`,
         kind: 'item',
@@ -332,6 +335,9 @@ export function getShopCatalogEntries(state, cat) {
         unlockLevel: a.unlockLevel,
         meta: `Lv.${a.unlockLevel} · 产${ITEMS[a.productId]?.name || ''}${isPoultryFirst ? ' · 首购送诱虫箱' : ''}`,
         stock: (state.animals || []).filter((x) => x.speciesId === a.id).length,
+        stockLabel: '在养',
+        productStock: getTotalInventory(state, a.productId),
+        productLabel: ITEMS[a.productId]?.name || '产物',
         unlocked: lv >= a.unlockLevel,
         lockReason: `需 Lv.${a.unlockLevel}`,
         kind: 'animal',
@@ -377,6 +383,9 @@ export function getShopCatalogEntries(state, cat) {
         unlockLevel: a.unlockLevel,
         meta: `${POND_POOLS[a.pool].name} · Lv.${a.unlockLevel} · ${a.hours}h`,
         stock: getTotalInventory(state, fryId),
+        stockLabel: '鱼苗',
+        productStock: getTotalInventory(state, a.id),
+        productLabel: '水产',
         unlocked,
         lockReason: !discovered ? '需探险发现后解锁回购' : `需 Lv.${a.unlockLevel}`,
         kind: 'item',
@@ -388,10 +397,12 @@ export function getShopCatalogEntries(state, cat) {
       const hrs = getFeedHoursForItem(id);
       const bait = BAITS[id];
       const info = id === 'ration'
-        ? { rank: 2, label: '探险干粮', desc: '咪芽外出探险基础补给' }
-        : bait
-          ? { rank: 1, label: '鱼塘诱饵', desc: { herb: '素饵', meat: '荤饵', seafood: '海鲜饵' }[bait.baitType] }
-          : { rank: 0, label: '牧场口粮', desc: `单只续粮 +${hrs}h` };
+        ? { rank: 3, label: '探险干粮', desc: '咪芽外出探险基础补给' }
+        : it.subCategory === 'byproduct'
+          ? { rank: 2, label: '制饵/堆肥辅料', desc: '用于制鱼饵与堆肥，也可加工即时碾制' }
+          : bait
+            ? { rank: 1, label: '鱼塘诱饵', desc: { herb: '素饵', meat: '荤饵', seafood: '海鲜饵' }[bait.baitType] }
+            : { rank: 0, label: '牧场口粮', desc: `单只续粮 +${hrs}h` };
       pushByLevel({
         id,
         cat: 'feed',
@@ -473,7 +484,7 @@ export function getShopCatalogEntries(state, cat) {
 
     if (nextPlot !== null) unlockedEntries.push({ id: 'exp_plot', cat: 'expand', sortByPrice: true, orderRank: 0, expandId: 'plot', name: `菜园扩建 (${state.plots.length}→${state.plots.length + 1}块)`, price: nextPlot, meta: '增加 1 块种植地', unlocked: true, kind: 'expand' });
     if (nextRanch) unlockedEntries.push({ id: 'exp_ranch', cat: 'expand', sortByPrice: true, orderRank: 1, expandId: 'ranch', capacity: nextRanch.cap, name: `牧场栏位 (${state.ranchCapacity}→${nextRanch.cap}只)`, price: nextRanch.cost, meta: '增加活体养殖上限', unlocked: true, kind: 'expand' });
-    if (nextBox) unlockedEntries.push({ id: 'exp_box', cat: 'expand', sortByPrice: true, orderRank: 2, expandId: 'inbox', name: `诱虫箱 Lv.${state.insectBox.level + 1}`, price: nextBox.upgradeCost, meta: `每6h产${nextBox.per6h} · 上限${nextBox.cap}`, unlocked: true, kind: 'expand' });
+    if (nextBox) unlockedEntries.push({ id: 'exp_box', cat: 'expand', sortByPrice: true, orderRank: 2, expandId: 'inbox', name: `诱虫箱 Lv.${state.insectBox.level + 1}`, price: nextBox.upgradeCost, meta: `每6h产${nextBox.per6h} · 上限${getInsectBoxStatus(state, nextBox.level).cap}`, unlocked: true, kind: 'expand' });
     if (nextTrough) {
       const reqLv = nextTrough.unlockLevel || 3;
       pushByLevel({
@@ -702,7 +713,11 @@ export function renderShopPage(state, uiState) {
                       <div class="cn-row-title">${escapeHtml(e.name)}</div>
                       <div class="cn-row-meta">
                         <span>${escapeHtml(e.meta)}</span>
-                        ${e.stock !== undefined ? `<span class="cn-num">自有 ${e.stock}</span>` : ''}
+                        ${e.stock !== undefined
+                          ? (e.productStock !== undefined
+                            ? `<span class="cn-num">${escapeHtml(e.stockLabel || '自有')} ${e.stock} · ${escapeHtml(e.productLabel || '成品')} ${e.productStock}</span>`
+                            : `<span class="cn-num">自有 ${e.stock}</span>`)
+                          : ''}
                       </div>
                     </div>
                     <div class="cn-shop-row-price cn-num">${fmtNum(e.price)} 金</div>

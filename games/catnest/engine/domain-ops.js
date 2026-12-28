@@ -1,16 +1,16 @@
 const query = new URL(import.meta.url).search;
 const {
-  getLevelForXp, getPetSlotLimits, QUALITIES, getBatchOutputForHours, CROPS, PLOT_BUG_CHANCE, FERTILIZERS,
+  getLevelForXp, getPetSlotLimits, QUALITIES, getBatchOutputForHours, getPondOutputForHours, CROPS, PLOT_BUG_CHANCE, FERTILIZERS,
   AQUATICS, BAITS, PROCESSED_GOODS, getMasteryXpForHours, RECIPES, EXPEDITION_MAPS, PET_COATS,
-  PET_PERSONALITIES, PET_TALENTS, TOWN_JOBS, STATION_AREA_NAMES, getPetStationSpeedPct,
-  getStationSpeedBonus, computeRecipePricing, estimateCookQualityOutcome,
+  PET_PERSONALITIES, PET_TALENTS, TOWN_JOBS, STATION_AREA_NAMES, getStationSpeedBonusPct,
+  getStationSpeedBonus, getRecipeCookHours, computeRecipePricing, estimateCookQualityOutcome,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, MAX_FISH_KINGS, nextSeeded, makeUid, addInventory, getAvailableInventory,
-  consumeInventory, refundConsumedLog, flattenConsumedLog, getManorFurnitureEffects,
+  createEmptyPondSlot, pumpProcessingLine, consumeInventory, refundConsumedLog, flattenConsumedLog, getManorFurnitureEffects,
   getMapPermBonuses, computeJobWage,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
-const { getStationedKitchenPets } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
+const { getStationedKitchenPets, getStationedPondPets } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
 
 export function addXp(state, amount) {
   const add = Math.max(0, Math.floor(Number(amount) || 0));
@@ -331,17 +331,28 @@ export function harvestPondSlotInternal(state, poolId, slot, nowMs, claimKingMod
   const rng = nextSeeded(state);
   const perm = getMapPermBonuses(state);
   const effects = getManorFurnitureEffects(state, nowMs);
+  const pondPets = getStationedPondPets(state);
+  const maxHCert = pondPets.reduce((m, p) => Math.max(m, Number(p.certs?.husbandry) || 0), 0);
+  const effectivePet = stationedPet || pondPets.find((p) => (p.talents || []).includes('water_listener')) || pondPets[0] || null;
 
-  let qty = Math.max(1, Math.round(getBatchOutputForHours(slot.batchHours) * 0.5));
+  let qty = getPondOutputForHours(slot.batchHours);
   if (slot.dirtyYieldPenalty || (slot.dirtySinceMs && nowMs - slot.dirtySinceMs >= 24 * HOUR_MS)) {
     // 脏水持续超过 24h 减产 30%
     qty = Math.max(1, Math.round(qty * 0.7));
   }
+  if (maxHCert >= 3) {
+    // 按鱼种累计不足一条的奖励，避免每批两条的小鱼固定多送一条。
+    const pool = state.ponds[poolId];
+    const carry = pool.yieldCarryPct ??= {};
+    const bonus = (carry[aq.id] || 0) + qty * 15;
+    qty += Math.floor(bonus / 100);
+    carry[aq.id] = bonus % 100;
+  }
   if (slot.eventTriggered === 'feeding_frenzy') qty += 1;
 
-  // 体型（普通 / 巨型 +50% / 鱼王）
-  let giantProb = 0.08 + (bait?.giantBonus || 0) + (stationedPet?.talents?.includes('water_listener') ? 0.06 : 0) + (effects.expWaterFindBonus || 0);
-  let kingProb = 0.015 + (bait?.kingBonus || 0);
+  // 体型（普通 / 巨型 +50% / 鱼王）与牧渔证书品质/鱼王加成
+  let giantProb = 0.08 + (bait?.giantBonus || 0) + (effectivePet?.talents?.includes('water_listener') ? 0.06 : 0) + (effects.expWaterFindBonus || 0) + (maxHCert >= 4 ? 0.05 : 0);
+  let kingProb = 0.015 + (bait?.kingBonus || 0) + (maxHCert >= 4 ? 0.02 : 0);
   if (slot.eventTriggered === 'giant_shadow' && !slot.dirtySinceMs) {
     giantProb += 0.25;
     kingProb += 0.04;
@@ -396,7 +407,8 @@ export function harvestPondSlotInternal(state, poolId, slot, nowMs, claimKingMod
     qty = Math.max(qty + 1, Math.round(qty * 1.5));
     addInventory(state, aq.id, qty, 'fine');
   } else {
-    addInventory(state, aq.id, qty, 'normal');
+    const fineUpgrade = maxHCert >= 2 && rng.chance(0.10);
+    addInventory(state, aq.id, qty, fineUpgrade ? 'fine' : 'normal');
   }
 
   // 珍稀水产首次收获解锁繁育 + 返还 1 鱼苗
@@ -427,19 +439,7 @@ export function harvestPondSlotInternal(state, poolId, slot, nowMs, claimKingMod
   const prevBaitId = slot.baitId;
   const prevAuto = slot.autoRepeat;
 
-  slot.status = 'empty';
-  slot.fishId = null;
-  slot.baitId = null;
-  slot.batchHours = 0;
-  slot.startedAt = 0;
-  slot.grownMs = 0;
-  slot.readyAt = 0;
-  slot.spoilAt = 0;
-  slot.waterQuality = 100;
-  slot.dirtySinceMs = null;
-  slot.dirtyYieldPenalty = false;
-  slot.nextDirtyAt = 0;
-  slot.eventTriggered = null;
+  Object.assign(slot, createEmptyPondSlot(slot.id));
 
   return { fishId: prevFishId, fishName: aq.name, qty, sizeType, fishKingRecord, prevBaitId, prevAuto };
 }
@@ -510,7 +510,11 @@ export function buildProcessedOutputs(state, g, qty, avgWeight) {
   return outputs;
 }
 
-/** 计算加工时长（含驻守加工坊小宠提速） */
+/** 开工时按当前驻守提速锁定时长，界面预览与实际排入任务共用。 */
+export function getCookingDurationMs(state, recipe, batches) {
+  return Math.max(60000, Math.round(getRecipeCookHours(recipe, batches) * HOUR_MS / (1 + getStationSpeedBonus(state, 'kitchen'))));
+}
+
 export function getProcessingDurationMs(state, baseHours, qty) {
   const speed = 1 + getStationSpeedBonus(state, 'processing');
   return Math.max(60000, Math.round((baseHours * qty * HOUR_MS) / speed));
@@ -604,21 +608,7 @@ export function collectProcessingJob(state, lineKey, task, nowMs) {
   return qty;
 }
 
-/** 内部：启动已排队加工任务 */
-export function pumpProcessingLine(state, lineKey, nowMs) {
-  const line = state.processing[lineKey];
-  if (!line) return;
-  let runningCount = line.tasks.filter((t) => t.status === 'running').length;
-  for (const t of line.tasks) {
-    if (runningCount >= line.maxSlots) break;
-    if (t.status === 'queued') {
-      t.status = 'running';
-      t.startedAt = nowMs;
-      t.finishAt = nowMs + t.durationMs;
-      runningCount += 1;
-    }
-  }
-}
+export { pumpProcessingLine };
 
 /** 为驻场农夫分配确定性固定地块索引 */
 export function getStationedFarmAssignments(state, activeStationPets) {
@@ -683,7 +673,7 @@ export function assignPetStation({ state, command, t, fail, succeed }) {
   pet.stationRole = { area: command.area };
   pet.lastAssignment = { type: 'station', area: command.area };
   const areaName = STATION_AREA_NAMES[command.area] || command.area;
-  const speedPct = getPetStationSpeedPct(pet, command.area);
+  const speedPct = getStationSpeedBonusPct(state, command.area);
   return succeed(`${pet.name} 已驻守${areaName}（+${speedPct}% 速度）`);
 }
 

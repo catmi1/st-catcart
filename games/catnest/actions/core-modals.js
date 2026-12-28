@@ -69,6 +69,9 @@ function jumpToAlert(tx, kind, ds = {}) {
     ui.ranchSubtab = 'pond';
     if (ds.poolId) ui.pondPoolId = ds.poolId;
     if (ds.slotId !== undefined && ds.slotId !== '') ui.pondSlotId = Number(ds.slotId);
+  } else if (kind.startsWith('insect_')) {
+    transitionTab(tx, 'ranch');
+    ui.ranchSubtab = 'facilities';
   } else if (kind.startsWith('stove_')) {
     transitionTab(tx, 'restaurant');
     if (ds.stoveId !== undefined && ds.stoveId !== '') ui.restStoveId = Number(ds.stoveId);

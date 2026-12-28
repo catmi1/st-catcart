@@ -259,16 +259,18 @@ export const catnestGame = {
         return;
       }
       if (['switch-tab', 'jump-guide', 'set-shop-cat', 'set-pet-subtab', 'set-ranch-subtab',
-        'jump-alert', 'jump-pet-furniture', 'confirm-restart'].includes(act)) {
+        'jump-alert', 'jump-item-source', 'jump-pet-furniture', 'confirm-restart'].includes(act)) {
         main.scrollTop = 0;
         for (const col of main.querySelectorAll('.cn-col-left, .cn-col-right')) col.scrollTop = 0;
       }
       let key = ds.tab === 'shop' ? (ds.shopItem && `shop:${ds.shopItem}`) : ds.returnKey;
       let target;
+      if (act === 'jump-item-source') key = ds.targetKey;
       if (act === 'jump-pet-furniture') key = `furniture:${ds.id}`;
       if (act === 'jump-alert') {
         if (kind.startsWith('animal_')) key = ds.animalUid ? `animal:${ds.animalUid}` : `species:${ds.speciesId}`;
         if (kind.startsWith('pond_')) key = `pond-slot:${ds.poolId}:${ds.slotId}`;
+        if (kind.startsWith('insect_')) key = 'insect-box';
         if (kind.startsWith('stove_')) target = main.querySelector('[data-act="serve-dish"], [data-act="clear-burned-stove"]');
       }
       if (key) target = Array.from(main.querySelectorAll('[data-node-key]')).find((el) => el.dataset.nodeKey === key);

@@ -653,14 +653,14 @@ export function mount(host) {
 
   // --- Error boundary for active games ---
   function renderErrorFallback(gameId, err) {
-    storage.backupCrashSnapshot(`game:${gameId}:${err?.message || err}`);
+    const backedUp = storage.backupCrashSnapshot(`game:${gameId}:${err?.message || err}`);
     bodyEl.innerHTML = `
       <div class="spa-card spa-error-box">
         <div class="spa-section-title">这局遇到了一点小异常</div>
-        <p class="spa-muted">旧存档已经自动备份，你可以直接重开这局或退回大厅。</p>
+        <p class="spa-muted">${backedUp ? '旧存档已经自动备份，你可以重开这局或退回大厅。' : '自动备份失败，清空会丢失进度。建议先返回大厅导出存档。'}</p>
         <pre class="spa-error-detail">${escapeHtml(err?.message || err)}</pre>
         <div class="spa-banner-btns">
-          <button type="button" class="spa-btn spa-btn-primary" data-shell-act="reset-crashed" data-game-id="${escapeHtml(gameId)}">清空本游戏存档并重开</button>
+          <button type="button" class="spa-btn spa-btn-primary" data-shell-act="reset-crashed" data-game-id="${escapeHtml(gameId)}" data-unprotected="${!backedUp}">清空本游戏存档并重开</button>
           <button type="button" class="spa-btn" data-shell-act="back">返回大厅</button>
         </div>
       </div>
@@ -846,7 +846,9 @@ export function mount(host) {
     applyLandscapeMode();
 
     try {
-      activeInstance = entry.module.mount({
+      let mountError;
+      let instance;
+      instance = entry.module.mount({
         container: bodyEl,
         storage,
         scheduler,
@@ -891,17 +893,25 @@ export function mount(host) {
           } catch (_) {}
         },
         onFatalError: (err) => {
-          unmountActiveGame();
+          if (!instance) {
+            mountError = err || new Error('卡带启动失败');
+            return;
+          }
+          if (disposed || activeInstance !== instance) return;
+          // 错误现场可能包含未完成的操作，保留上次成功保存的进度。
+          unmountActiveGame({ skipPersist: true, skipAutoSync: true });
           renderErrorFallback(gameId, err);
         },
       });
+      activeInstance = instance;
+      if (mountError) throw mountError;
       syncPlaytimeTicker();
       if (suspendLocks.size > 0) {
         suspendRuntime();
       }
     } catch (err) {
       console.error('[CatCart] mount game failed:', err);
-      unmountActiveGame();
+      unmountActiveGame({ skipPersist: true, skipAutoSync: true });
       renderErrorFallback(gameId, err);
     }
   }
@@ -1121,6 +1131,11 @@ export function mount(host) {
       }
     } else if (act === 'reset-crashed') {
       const gid = actBtn.dataset.gameId;
+      if (actBtn.dataset.unprotected === 'true') {
+        actBtn.dataset.unprotected = 'false';
+        actBtn.textContent = '没有备份，确认清空并重开';
+        return;
+      }
       if (gid) {
         storage.setGameData(gid, null, { immediate: true });
         launchGame(gid);

@@ -634,7 +634,7 @@ export const freecellGame = {
     render();
     armTimer();
 
-    return {
+    const instance = {
       flush() {
         persist(true);
         lastTimerPersistAt = Date.now();
@@ -655,6 +655,7 @@ export const freecellGame = {
         armTimer();
       },
       unmount(opts) {
+        if (disposed) return;
         if (!opts?.skipPersist) persist(true);
         disposed = true;
         lastTimerPersistAt = Date.now();
@@ -717,5 +718,7 @@ export const freecellGame = {
         },
       },
     };
+    instance.destroy = instance.unmount;
+    return instance;
   },
 };

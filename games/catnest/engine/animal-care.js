@@ -48,7 +48,21 @@ export function getAnimalFeedHours(animal, itemId) {
 }
 
 export function getStationedRanchPets(state) {
-  return (state.pets || []).filter((p) => p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && p.stationRole?.area === 'ranch');
+  return (state.pets || []).filter(
+    (p) => p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && (
+      p.stationRole?.area === 'ranch'
+      || (p.stationRole?.area === 'pond' && (p.certs?.husbandry || 0) >= 4)
+    ),
+  );
+}
+
+export function getStationedPondPets(state) {
+  return (state.pets || []).filter(
+    (p) => p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && (
+      p.stationRole?.area === 'pond'
+      || (p.stationRole?.area === 'ranch' && (p.certs?.husbandry || 0) >= 4)
+    ),
+  );
 }
 
 export function getStationedKitchenPets(state) {
@@ -99,6 +113,13 @@ export function canStationHelperFeedAnimal(state, animal, nowMs) {
   return false;
 }
 
+export function getEffectiveFeedHours(state, animal, hours, ranchPets = getStationedRanchPets(state)) {
+  const feedFactor = ANIMAL_PERSONALITIES[animal.personality]?.feedFactor || 1;
+  const saver = ranchPets.some((p) => p.talents?.includes('feed_saver'));
+  const certified = ranchPets.some((p) => p.certs?.husbandry >= 1);
+  return hours / feedFactor * (saver ? 1 / 0.92 : 1) * (certified ? 1.15 : 1);
+}
+
 export function tryFeedAnimalAtTime(state, animal, nowMs, briefCtx, opts = {}) {
   const sp = ANIMALS[animal.speciesId];
   if (!sp) return false;
@@ -114,13 +135,7 @@ export function tryFeedAnimalAtTime(state, animal, nowMs, briefCtx, opts = {}) {
   }
 
   const dietOpts = ANIMAL_DIET_ITEMS[sp.diet] || [];
-  const pers = ANIMAL_PERSONALITIES[animal.personality] || {};
-  const feedFactor = pers.feedFactor || 1.0;
-
   const ranchPets = opts.ranchPets || getStationedRanchPets(state);
-  const hasFeedSaver = ranchPets.some((p) => (p.talents || []).includes('feed_saver'));
-  const hasHusbandry1 = ranchPets.some((p) => (p.certs?.husbandry || 0) >= 1);
-  const saveFactor = (hasFeedSaver ? 1 / 0.92 : 1.0) * (hasHusbandry1 ? 1.10 : 1.0);
 
   let fedAny = false;
   const targetUntil = nowMs + troughHours * HOUR_MS;
@@ -175,7 +190,7 @@ export function tryFeedAnimalAtTime(state, animal, nowMs, briefCtx, opts = {}) {
       if (!consumeInventory(state, chosen.itemId, 1, 'normal', false).ok) break;
     }
 
-    const effectiveHours = (chosen.hours / feedFactor) * saveFactor;
+    const effectiveHours = getEffectiveFeedHours(state, animal, chosen.hours, ranchPets);
     animal.fedUntilMs = Math.min(targetUntil, Math.max(nowMs, animal.fedUntilMs) + effectiveHours * HOUR_MS);
     animal.lastFeedFineBonus = chosen.fineBonus || 0;
     animal.hungrySinceMs = null;

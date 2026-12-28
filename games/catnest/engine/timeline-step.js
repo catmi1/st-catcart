@@ -1,15 +1,15 @@
 const query = new URL(import.meta.url).search;
 const {
   CROPS, FERTILIZERS, ANIMALS, ANIMAL_STAGES, ANIMAL_AGED_OUT, ANIMAL_PERSONALITIES,
-  INSECT_BOX_LEVELS, POND_POOLS, AQUATICS, POND_EVENTS, RECIPES, EXPEDITION_MAPS,
+  POND_POOLS, AQUATICS, POND_EVENTS, RECIPES, EXPEDITION_MAPS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { resolveExpedition } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, nextSeeded, getDayKey, makeUid, addInventory, getAvailableInventory,
-  consumeInventory, refundConsumedLog, getPetJobHours, getMapPermBonuses, generateDailyTrend,
+  consumeInventory, refundConsumedLog, getPetJobHours, getMapPermBonuses, getInsectBoxStatus, generateDailyTrend,
   generateDailyCommissions,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
-const { getAnimalCurrentStage, isAnimalAgedOut, getStationedRanchPets, tryFeedAnimalAtTime } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
+const { getAnimalCurrentStage, isAnimalAgedOut, getStationedRanchPets, getStationedPondPets, tryFeedAnimalAtTime } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
 const {
   addXp, syncUnlocksForLevel, finalizeStoveReadyOutcome, tryServeStoveToShowcase,
   harvestPlotInternal, plantPlotInternal, harvestPondSlotInternal, hatchPetEggInternal,
@@ -235,8 +235,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
 
   // 诱虫箱产虫（O(1) 数学除法，禁止无界循环）
   if (state.insectBox?.unlocked) {
-    const boxDef = INSECT_BOX_LEVELS[(state.insectBox.level || 1) - 1] || INSECT_BOX_LEVELS[0];
-    const cap = boxDef.cap + getMapPermBonuses(state).insectBoxCap;
+    const { def: boxDef, cap } = getInsectBoxStatus(state);
     const stepMs = 6 * HOUR_MS;
     if (nextT >= state.insectBox.lastProducedAt + stepMs) {
       const cycles = Math.floor((nextT - state.insectBox.lastProducedAt) / stepMs);
@@ -251,6 +250,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
 
   // 牧场动物寿命、生病、康复与产出
   const ranchPetsStep1 = getStationedRanchPets(state);
+  const maxRanchHCertStep1 = ranchPetsStep1.reduce((m, p) => Math.max(m, Number(p.certs?.husbandry) || 0), 0);
   const hasAnimalFriendStep1 = ranchPetsStep1.some((p) => (p.talents || []).includes('animal_friend'));
   const hasGentleCareStep1 = ranchPetsStep1.some((p) => (p.talents || []).includes('gentle_care'));
 
@@ -316,7 +316,8 @@ export function completeProduction(state, nextT, effects, briefCtx) {
       let stageFactor = agedOut ? ANIMAL_AGED_OUT.yieldFactor : (stg.yieldFactor || 1.0);
       if (stage === 'young' && pers.youngFactor) stageFactor *= pers.youngFactor;
       const affBonus = (a.personality === 'affectionate' && ranchPetsStep1.length > 0) ? (pers.yieldBonus || 0) : (a.personality === 'affectionate' ? 0 : (pers.yieldBonus || 0));
-      const exactQty = sp.qtyPerCycle * stageFactor * (1 + affBonus);
+      const certYieldBonus = maxRanchHCertStep1 >= 3 ? 0.15 : 0;
+      const exactQty = sp.qtyPerCycle * stageFactor * (1 + affBonus + certYieldBonus);
 
       a.yieldCarry = (a.yieldCarry || 0) + exactQty;
       const qty = Math.floor(a.yieldCarry + 1e-9);
@@ -326,11 +327,11 @@ export function completeProduction(state, nextT, effects, briefCtx) {
         const room = Math.max(0, maxCacheQty - cachedTotal);
         const added = Math.min(qty, room);
         if (added > 0) {
-          let fineProb = 0.06 + stg.fineBonus + (a.lastFeedFineBonus || 0);
+          let fineProb = 0.06 + stg.fineBonus + (a.lastFeedFineBonus || 0) + (maxRanchHCertStep1 >= 2 ? 0.10 : 0);
           if (a.cleanliness >= 60 && pers.fineWhenCleanBonus) fineProb += pers.fineWhenCleanBonus;
           if (stage === 'prime' && pers.primeFineBonus) fineProb += pers.primeFineBonus;
 
-          const q = rng.chance(Math.min(0.6, fineProb)) ? 'fine' : 'normal';
+          const q = rng.chance(Math.min(0.7, fineProb)) ? 'fine' : 'normal';
           a.pendingProducts[q] = (a.pendingProducts[q] || 0) + added;
           a.totalProduced = (a.totalProduced || 0) + added;
         }
@@ -340,6 +341,8 @@ export function completeProduction(state, nextT, effects, briefCtx) {
   }
 
   // 鱼塘水质恶化与成熟
+  const pondPetsStep1 = getStationedPondPets(state);
+  const maxPondHCertStep1 = pondPetsStep1.reduce((m, p) => Math.max(m, Number(p.certs?.husbandry) || 0), 0);
   for (const [poolId, pool] of Object.entries(state.ponds)) {
     if (!pool.unlocked) continue;
     for (const slot of pool.slots) {
@@ -347,10 +350,11 @@ export function completeProduction(state, nextT, effects, briefCtx) {
         if (!slot.dirtySinceMs && slot.grownMs >= slot.batchHours * HOUR_MS - 1e-6) {
           slot.grownMs = slot.batchHours * HOUR_MS;
           slot.status = 'mature';
-          slot.spoilAt = nextT + slot.batchHours * HOUR_MS;
+          slot.spoilAt = nextT + Math.max(2, slot.batchHours) * HOUR_MS;
           if (!slot.eventTriggered) {
             const rng = nextSeeded(state);
-            if (rng.chance(0.45 + (effects.expWaterFindBonus || 0))) {
+            const eventProb = 0.45 + (effects.expWaterFindBonus || 0) + (maxPondHCertStep1 >= 2 ? 0.10 : 0);
+            if (rng.chance(Math.min(0.85, eventProb))) {
               slot.eventTriggered = rng.pick(POND_EVENTS).id;
             }
           }
@@ -428,10 +432,9 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
   }
 
   // 2b. 牧场与鱼塘（按岗位汇总最高牧渔证书等级，完全独立于咪芽排列顺序）
-  const ranchHelpers = activeStationPets
-    .filter((p) => p.stationRole?.area === 'ranch' || (p.stationRole?.area === 'pond' && (p.certs?.husbandry || 0) >= 4))
-    .sort((a, b) => (b.certs?.husbandry || 0) - (a.certs?.husbandry || 0));
-  const maxRanchHCert = ranchHelpers.length > 0 ? (ranchHelpers[0].certs?.husbandry || 0) : 0;
+  const ranchHelpers = ranchPetsStep1;
+  const maxRanchHCert = ranchHelpers.reduce((max, p) => Math.max(max, p.certs?.husbandry || 0), 0);
+  const boxWasFull = state.insectBox?.unlocked && getInsectBoxStatus(state).full;
 
   if (maxRanchHCert > 0) {
     for (const a of state.animals) {
@@ -461,12 +464,22 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
     }
   }
 
-  const pondHelpers = activeStationPets
-    .filter((p) => p.stationRole?.area === 'pond' || (p.stationRole?.area === 'ranch' && (p.certs?.husbandry || 0) >= 4))
+  const pondHelpers = getStationedPondPets(state)
     .sort((a, b) => (b.certs?.husbandry || 0) - (a.certs?.husbandry || 0));
   const maxPondHCert = pondHelpers.length > 0 ? (pondHelpers[0].certs?.husbandry || 0) : 0;
   const bestPondHarvester = pondHelpers.find((p) => (p.talents || []).includes('water_listener')) || pondHelpers[0] || null;
   const pondCleanerPet = pondHelpers.find((p) => (p.certs?.husbandry || 0) >= 2 && p.stamina >= 8) || pondHelpers[0] || null;
+
+  // 同刻优先从箱内喂家禽，满箱的剩余部分仍由持证小宠收走。
+  if (boxWasFull && state.insectBox.count > 0) {
+    const keeper = activeStationPets.find((p) => ['ranch', 'pond'].includes(p.stationRole?.area) && p.certs?.husbandry >= 1);
+    if (keeper) {
+      const taken = state.insectBox.count;
+      addInventory(state, 'live_bug', taken, 'normal');
+      state.insectBox.count = 0;
+      briefCtx.completedItems.push(`${keeper.name} 自动收取满箱活虫 ×${taken}`);
+    }
+  }
 
   if (maxPondHCert > 0) {
     for (const [poolId, pool] of Object.entries(state.ponds)) {
@@ -484,7 +497,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
             if (nextT - slot.dirtySinceMs >= 24 * HOUR_MS) slot.dirtyYieldPenalty = true;
             slot.waterQuality = 100;
             slot.dirtySinceMs = null;
-            const baseDirtyMs = Math.max(6, slot.batchHours * 0.6) * HOUR_MS;
+            const baseDirtyMs = Math.max(3, slot.batchHours * 0.6) * HOUR_MS;
             slot.nextDirtyAt = nextT + (usedPurifier ? Math.max(24 * HOUR_MS, baseDirtyMs * 2) : baseDirtyMs);
           }
         }
@@ -575,7 +588,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
         item.slot.waterQuality = 100;
         item.slot.dirtySinceMs = null;
         item.slot.dirtyYieldPenalty = false;
-        item.slot.nextDirtyAt = nextT + Math.round(Math.max(6, aq.hours * 0.6) * HOUR_MS * 1.15);
+        item.slot.nextDirtyAt = nextT + Math.round(Math.max(3, aq.hours * 0.6) * HOUR_MS * 1.15);
         item.slot.eventTriggered = null;
         item.slot.autoRepeat = true;
       } else {

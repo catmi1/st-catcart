@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const {
   CROPS, ANIMALS, ANIMAL_PRODUCTS, POND_POOLS, AQUATICS, BYPRODUCTS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
   EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPE_MASTERY_TIERS, getMasteryTier, SHARDS,
-  RECIPES, EXPEDITION_MAPS, PET_COATS, CHORES, ITEMS, getItemSourceDetail, getItemUsages,
+  RECIPES, EXPEDITION_MAPS, PET_COATS, CHORES, ITEMS, formatHoursShort, getRecipeCookHours, getItemSourceDetail, getItemUsages,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { formatClockTime, getTotalInventory, getAvailableInventory, isEmergencySeedEligible } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const { alertTargetAttrs, escapeHtml, fmtNum, fmtDuration, isCommissionDeliverable, countActionableTodos, needsPetCare, renderItemSourceLink, renderIngredientLinks } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
@@ -63,6 +63,7 @@ function alertLocationLabel(kind = '') {
   if (kind.startsWith('plot_')) return '菜园';
   if (kind.startsWith('animal_')) return '牧渔 · 牧场';
   if (kind.startsWith('pond_')) return '牧渔 · 鱼塘';
+  if (kind.startsWith('insect_')) return '牧渔 · 设施';
   if (kind.startsWith('stove_')) return '餐厅';
   if (kind.startsWith('process_')) return '加工坊';
   if (kind.startsWith('pet_')) return '小宠';
@@ -377,7 +378,7 @@ export function renderCodexModal(state, uiState) {
   } else if (cTab === 'processed') {
     body = Object.values(PROCESSED_GOODS).map((g) => {
       const bpText = (g.byproducts || []).map((b) => `${ITEMS[b.id]?.name || b.id}×${b.qty}`).join('、');
-      return `<div data-node-key="codex-good:${escapeHtml(g.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(g.id, g.name)} (Lv.${g.unlockLevel} · ${g.hours}h${bpText ? ` · 副产:${escapeHtml(bpText)}` : ''})</span><span class="cn-kv-v cn-num">${(state.level || 1) >= g.unlockLevel ? `${g.sellPrice}金/个 (产${g.outputQty})` : `Lv.${g.unlockLevel}解锁`}</span></div>`;
+      return `<div data-node-key="codex-good:${escapeHtml(g.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(g.id, g.name)} (Lv.${g.unlockLevel} · ${escapeHtml(formatHoursShort(g.hours))}${bpText ? ` · 副产:${escapeHtml(bpText)}` : ''})</span><span class="cn-kv-v cn-num">${(state.level || 1) >= g.unlockLevel ? `${g.sellPrice}金/个 (产${g.outputQty})` : `Lv.${g.unlockLevel}解锁`}</span></div>`;
     }).join('');
   } else if (cTab === 'materials') {
     body = Object.values(BYPRODUCTS).map((b) => {
@@ -399,7 +400,7 @@ export function renderCodexModal(state, uiState) {
       const tier = getMasteryTier(m.xp);
       const nextTier = RECIPE_MASTERY_TIERS.find((t) => t.stars === tier.stars + 1) || null;
       const prog = nextTier ? ` (${m.xp}/${nextTier.minXp})` : ' (满星)';
-      return `<div data-node-key="codex-recipe:${escapeHtml(r.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(r.name)} (Lv.${r.unlockLevel} · ${r.hours}h)</span><span class="cn-kv-v cn-num">${tier.stars}★${prog}${m.nameplateBought ? ' · 铭牌√' : ''}</span></div>`;
+      return `<div data-node-key="codex-recipe:${escapeHtml(r.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(r.name)} (Lv.${r.unlockLevel} · ${escapeHtml(formatHoursShort(getRecipeCookHours(r, 1)))})</span><span class="cn-kv-v cn-num">${tier.stars}★${prog}${m.nameplateBought ? ' · 铭牌√' : ''}</span></div>`;
     }).join('');
   } else if (cTab === 'expeditions') {
     const shards = state.expeditions.permanentDiscoveries.shards || [];
@@ -474,7 +475,7 @@ export function renderMoreModal(state, uiState) {
               <div class="cn-muted">
                 · <b>菜园</b>：缺水停长不枯；熟后超同批时长枯萎；农艺大师解锁自动续种。<br>
                 · <b>牧渔</b>：断粮超 24h 离场；鱼塘脏水停长、超 48h 报废。<br>
-                · <b>餐厅</b>：开局自带 3 口灶台与 3 格橱窗自动售卖；菜谱反复做升星（2★+3%价，3★连做多锅，4★+8%精品，5★+8%价+铭牌）。<br>
+                · <b>餐厅</b>：开局自带 3 口灶台与 3 格橱窗自动售卖；菜谱反复做升星（2★+3%价，默认可连做2锅，3★可连做4锅，4★+8%精品，5★+8%价+铭牌）。<br>
                 · <b>小宠</b>：学院不限阶段考证，详情可查能力；外出干活大幅消耗三值，及时喂洗逗乐；闲置可休眠。
               </div>
             ` : ''}
@@ -588,7 +589,7 @@ const GUIDE_SECTIONS = Object.freeze([
     what: '养各类河鲜海鲜做高价菜，收获时还有机会钓出永久收藏的「鱼王」。',
     how: [
       '先买鱼苗并备好对应鱼饵（草团素饵/虫肉荤饵等，可在鱼塘底部的「快捷制饵」即时做）。',
-      '点空位投苗；「在养 1/1 位 · 可扩至 4 位」表示当前只开了 1 个坑且正在养，想多养点扩建。',
+      '每口池子开启默认自带 2 个养殖位，最高可扩建至 6 位；「在养 2/2 位 · 可扩至 6 位」表示当前 2 坑满养，想再加坑点扩建。',
       '收获时选「留鱼王」进图鉴收藏，选「卖鱼王」直接换大笔金币。',
     ],
     tips: '水质变脏会停长，脏水超 24h 减产 30%、超 48h 报废；变脏后点「免费清塘」就能救回来。',
@@ -598,7 +599,7 @@ const GUIDE_SECTIONS = Object.freeze([
     name: '设施',
     what: '管理「诱虫箱」和须花钱解锁的「自动饲料槽」。',
     how: [
-      '诱虫箱：每 6 小时自动产活虫，手动点收取进仓库，可喂家禽或做虫肉鱼饵。',
+      '诱虫箱：每 6 小时自动产活虫，快满或存满时顶部和设施页签会提醒，记得收取；派持牧渔证的小宠驻守牧场/鱼塘可满箱自动收。',
       '自动饲料槽：初始未解锁，庄园 Lv.3 后花 1,200 金解锁。解锁后只消耗手动填入槽内的饲料。',
       '选饲料和份数填入，动物饿了会吃匹配的粮。优先消耗普通品质，点「取1」或「全取」按原品质退回仓库。',
     ],
@@ -620,8 +621,8 @@ const GUIDE_SECTIONS = Object.freeze([
     name: '餐厅',
     what: '最核心的赚钱引擎！做好菜端上橱窗就会自动静默卖钱。',
     how: [
-      '开局自带 3 口灶台与 3 格橱窗，可同时开 3 口锅加快清食材！每锅按时长产出多份（如 1h 产 2 份、2h 产 4 份），点单页会直接算好整锅共卖、单份售价、原料直卖价与净赚；煮好点「端出」进橱窗就会自动按小时卖钱。',
-      '菜谱星级（1★~5★）：反复做同一道菜会自动涨熟练度升星！2★售价+3%，3★解锁一次连做 1~4 锅，4★精品率+8%，5★售价+8% 还能买金铭牌。点菜谱的星级胶囊可随时看进度。',
+      '开局自带 3 口灶台与 3 格橱窗，可同时开 3 口锅加快清食材！每锅按时长产出多份（如 30分产 2 份、1h 产 4 份），点单页会直接算好整锅共卖、单份售价、原料直卖价与净赚；煮好点「端出」进橱窗就会自动按小时卖钱。',
+      '菜谱星级（1★~5★）：反复做同一道菜会自动涨熟练度升星！2★售价+3%，默认可连做 1~2 锅，3★可连做 1~4 锅，4★精品率+8%，5★售价+8% 还能买金铭牌。点菜谱的星级胶囊可随时看进度。',
       '备餐柜：橱窗满时或手动撤下的菜会暂存这里，随时可重新上架或半价处理。',
     ],
     tips: '看准顶部「今日趋势」：热卖菜系卖得快 25%，今日推荐菜贵 15%；菜出锅后别忘端，放太久会糊锅。',
@@ -632,7 +633,7 @@ const GUIDE_SECTIONS = Object.freeze([
     what: '你的庄园小帮手，能驻场自动干活、去镇上打工赚钱、外出探险带回珍稀种苗和图纸。',
     how: [
       '点「喂食 / 洗净 / 逗乐」照料三值；在家闲着掉得慢，只要出去驻场/学习/打工/探险三值都会大幅消耗，记得及时喂洗。',
-      '派去菜园/牧场/鱼塘/加工/灶台驻守会直接带来 +4%~15% 提速（对应证书越高、长得越大越快，多宠同区最高 +20%）；考证后还能自动干活。',
+      '派去菜园/牧场/鱼塘/加工/灶台驻守会直接带来 +4%~15% 提速（对应证书越高、长得越大越快，多宠同区基础最高 +20%，牧渔证额外提速 10%，大师额外提速 25%）；考证后还能自动干活。',
       '去【学院】考 1~4 级证（幼芽期就能学！），考完在详情点开「证书与天赋」就能随时查看具体生效能力。',
       '满 24 小时后可以打工或独自探险，出发需要至少 25 体力。休眠会冻结消耗。',
     ],
@@ -696,6 +697,7 @@ function renderJumpBtn(jump, isPrimary = false) {
     jump.modal ? `data-jump-modal="${escapeHtml(jump.modal)}"` : '',
     jump.tab ? `data-jump-tab="${escapeHtml(jump.tab)}"` : '',
     jump.sub ? `data-jump-sub="${escapeHtml(jump.sub)}"` : '',
+    jump.targetKey ? `data-target-key="${escapeHtml(jump.targetKey)}"` : '',
     jump.shopCat ? `data-shop-cat="${escapeHtml(jump.shopCat)}"` : '',
     jump.cropId ? `data-crop-id="${escapeHtml(jump.cropId)}"` : '',
     jump.poolId ? `data-pool-id="${escapeHtml(jump.poolId)}"` : '',
@@ -721,7 +723,7 @@ export function renderItemSourceModal(state, uiState) {
             <div class="cn-card-muted">
               <div class="cn-card-head">
                 <span class="cn-card-title">怎么获得</span>
-                <span class="cn-tag cn-num">Lv.${rec.unlockLevel} · ${rec.hours}h</span>
+                <span class="cn-tag cn-num">Lv.${rec.unlockLevel} · ${formatHoursShort(getRecipeCookHours(rec))}</span>
               </div>
               <div class="cn-muted">在【餐厅 → 点单开锅】烹饪出锅后端出即可获得。</div>
             </div>
@@ -776,9 +778,11 @@ export function renderItemSourceModal(state, uiState) {
   if (usages?.cooksRecipes?.length) usageLines.push(`可做菜：${usages.cooksRecipes.slice(0, 5).map((r) => r.name).join('、')}${usages.cooksRecipes.length > 5 ? ` 等${usages.cooksRecipes.length}道` : ''}`);
   if (usageLines.length === 0 && usages?.otherUses?.length) usageLines.push(usages.otherUses[0]);
 
+  const extraShop = methods.find(({ jump }) => jump?.tab === 'shop' && jump !== primaryJump && jump !== secondaryJump);
   const footBtns = [
-    primaryJump ? renderJumpBtn(primaryJump, true) : '',
-    secondaryJump ? renderJumpBtn(secondaryJump, false) : '',
+    ...[primaryJump, secondaryJump, extraShop?.jump].filter(Boolean).map((jump, i) =>
+      renderJumpBtn(jump.tab === 'shop' ? { ...jump, targetKey: `shop:${item.id}` } : jump, i === 0)),
+
     `<button type="button" class="cn-btn cn-btn-sm" data-act="close-modal">${closeLabel}</button>`,
   ].filter(Boolean);
 

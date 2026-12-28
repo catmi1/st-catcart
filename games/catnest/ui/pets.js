@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  getPetSlotLimits, getPetStationSpeedPct, STATION_AREA_NAMES, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE,
+  getPetSlotLimits, getStationSpeedBonusPct, STATION_AREA_NAMES, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE,
   FURNITURE_REFINED_COST, SHARDS, EXPEDITION_MAPS, PET_COATS, PET_STAGES, PET_CARE_ITEMS,
   PET_BASIC_CARE_COSTS, isPetCareFull, PET_PERSONALITIES, PET_TALENTS, ACADEMY_BRANCHES,
   ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, getJobProficiencyTier, ITEMS,
@@ -310,8 +310,8 @@ function renderPetsSubList(state, uiState, nowMs) {
         `;
       })() : ''}
       <div class="cn-card-title">${activePet.status === 'station' && activePet.stationRole?.area
-        ? `驻场 · 为${escapeHtml(STATION_AREA_NAMES[activePet.stationRole.area] || activePet.stationRole.area)}提速 +${getPetStationSpeedPct(activePet, activePet.stationRole.area)}%`
-        : '驻场（按证书与阶段提速 +4%~15%）'}</div>
+        ? `驻场 · 为${escapeHtml(STATION_AREA_NAMES[activePet.stationRole.area] || activePet.stationRole.area)}提速 +${getStationSpeedBonusPct(state, activePet.stationRole.area)}%`
+        : '驻场（基础提速 +4%~15%，牧渔证另有加成）'}</div>
       ${!canAssignStation && activePet.status === 'idle' ? `<div class="cn-muted">${activePet.sick ? '治病后才能驻场' : activePet.stamina <= 5 ? '先喂食再驻场' : '驻场名额已满'}</div>` : ''}
       <div class="cn-chips cn-chip-grid-6">
         ${[
@@ -378,7 +378,7 @@ function renderPetsSubList(state, uiState, nowMs) {
           <div class="cn-sheet">
             <div class="cn-muted">
               1. <b>学院上学（不限阶段）</b>：考 1~4 级证，解锁自动浇水、收菜、清塘、端菜。<br>
-              2. <b>驻场</b>：派去各区即可提供 +4%~15% 提速（证书与成长越高越快），考对应证还解锁自动干活。<br>
+              2. <b>驻场</b>：派去各区可提供 +4%~15% 基础提速（证书与成长越高越快），考对应证还解锁自动干活。<br>
               3. <b>打工/探险</b>：照料满 24h 进卷尾期解锁（幼芽可随大宠探险）。<br>
               4. <b>休眠</b>：闲置宠可冻结消耗，随时唤回。
             </div>

@@ -738,6 +738,7 @@ export const goGame = {
       const shell = ctx.container?.closest?.('.spa-shell');
       shell?.classList?.remove?.('spa-shell-modal-open');
       releaseGnugoWorker();
+      root.remove();
       if (!skipPersist) persist(true);
     }
 

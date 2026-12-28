@@ -147,7 +147,7 @@ export const diceProbeGame = {
     render();
     armPendingIfNeeded();
 
-    return {
+    const instance = {
       flush() {
         persist(true);
       },
@@ -160,6 +160,7 @@ export const diceProbeGame = {
         }
       },
       unmount(opts) {
+        if (disposed) return;
         disposed = true;
         if (!opts?.skipPersist) {
           persist(true);
@@ -169,5 +170,7 @@ export const diceProbeGame = {
         root.remove();
       },
     };
+    instance.destroy = instance.unmount;
+    return instance;
   },
 };

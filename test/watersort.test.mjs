@@ -970,7 +970,8 @@ test('markup renders the slim 4-cell HUD, four retro keys and layered shelves', 
   assert.match(html, /data-ws-columns="4"/);
   assert.match(html, /style="--ws-cols:4"/);
   assert.match(html, /data-ws-rows="2"/);
-  assert.match(html, /data-ws-row-sizes="4,3"/);
+  assert.match(html, /data-ws-row-sizes="4,4"/);
+  assert.match(html, /spa-ws-bottle-spacer/);
   assert.equal(
     (html.match(/spa-ws-shelf-ledge/g) || []).length,
     2,
@@ -1306,7 +1307,7 @@ test('watersort.css is scoped, self-contained and ships the final 14-colour matr
   //    and the 114% rolled lip overhang (39 * 7% = 2.73px per side, 5.46px
   //    between neighbours) stays below the 6px gap, so lips never touch.
   const narrow340 = css.match(/@media \(max-width: 340px\)\s*\{([\s\S]*?)\n\}/)?.[1] || '';
-  const cap340 = Number(narrow340.match(/\.spa-ws-bottle\s*\{[^}]*max-width:\s*(\d+)px/)?.[1]);
+  const cap340 = Number(narrow340.match(/\.spa-ws-bottle,\s*\.spa-ws-bottle-spacer\s*\{[^}]*max-width:\s*(\d+)px/)?.[1]);
   assert.equal(cap340, 39, `340px bottle cap should be 39px, got ${cap340}`);
   assert.match(narrow340, /--ws-row-gap:\s*6px/, '340px row gap is 6px');
   const gap340 = Number(narrow340.match(/--ws-row-gap:\s*(\d+)px/)?.[1]);
@@ -1316,7 +1317,7 @@ test('watersort.css is scoped, self-contained and ships the final 14-colour matr
   //    6.16px neighbour lip overhang stays below 7px.
   const narrow380 = css.match(/@media \(max-width: 380px\)\s*\{([\s\S]*?)\n\}/)?.[1] || '';
   assert.match(narrow380, /--ws-row-gap:\s*7px/, '380px row gap is 7px');
-  const cap380 = Number(narrow380.match(/\.spa-ws-bottle\s*\{[^}]*max-width:\s*(\d+)px/)?.[1]);
+  const cap380 = Number(narrow380.match(/\.spa-ws-bottle,\s*\.spa-ws-bottle-spacer\s*\{[^}]*max-width:\s*(\d+)px/)?.[1]);
   assert.equal(cap380, 44, `380px bottle cap should be 44px, got ${cap380}`);
   const gap380 = Number(narrow380.match(/--ws-row-gap:\s*(\d+)px/)?.[1]);
   assert.ok(cap380 * 0.07 * 2 < gap380, '380px lip overhang stays inside the gap');
@@ -1325,7 +1326,7 @@ test('watersort.css is scoped, self-contained and ships the final 14-colour matr
   //    the lips clear each other in the three-tier shelf layout.
   const short690 = css.match(/@media \(max-height: 690px\)\s*\{([\s\S]*?)\n\}/)?.[1] || '';
   assert.match(short690, /--ws-row-gap:\s*6px/, 'short-screen row gap is 6px');
-  const cap690 = Number(short690.match(/\.spa-ws-bottle\s*\{[^}]*max-width:\s*(\d+)px/)?.[1]);
+  const cap690 = Number(short690.match(/\.spa-ws-bottle,\s*\.spa-ws-bottle-spacer\s*\{[^}]*max-width:\s*(\d+)px/)?.[1]);
   assert.equal(cap690, 39, `<=690px-tall bottle cap should be 39px, got ${cap690}`);
   const gap690 = Number(short690.match(/--ws-row-gap:\s*(\d+)px/)?.[1]);
   assert.ok(cap690 * 0.07 * 2 < gap690, 'short-screen lip overhang stays inside the gap');
@@ -2150,5 +2151,28 @@ test('v0.13.2.2 audit fix: watersort reports clearedLevels so replaying Lv.1 can
     inst.unmount();
   } finally {
     env.restore();
+  }
+});
+
+test('v0.13.8.2 adding or undoing the rescue bottle never shifts existing bottles or changes shelf rows/columns', () => {
+  const levelsToCheck = [1, 2, 3, 5, 7, 10, 13, 17, 21, 26, 31, 36];
+  for (const lv of levelsToCheck) {
+    const before = createInitialWatersortState({ level: lv, seed: 20261228 });
+    const added = dispatchWatersortCommand(before, { type: 'ADD_BOTTLE' }).state;
+    const htmlBefore = renderMarkup(before);
+    const htmlAfter = renderMarkup(added);
+
+    const colsBefore = htmlBefore.match(/data-ws-columns="(\d+)"/)?.[1];
+    const colsAfter = htmlAfter.match(/data-ws-columns="(\d+)"/)?.[1];
+    const rowsBefore = htmlBefore.match(/data-ws-rows="(\d+)"/)?.[1];
+    const rowsAfter = htmlAfter.match(/data-ws-rows="(\d+)"/)?.[1];
+    const sizesBefore = htmlBefore.match(/data-ws-row-sizes="([^"]+)"/)?.[1];
+    const sizesAfter = htmlAfter.match(/data-ws-row-sizes="([^"]+)"/)?.[1];
+
+    assert.equal(colsBefore, colsAfter, `Lv.${lv}: columns must stay identical after ADD_BOTTLE`);
+    assert.equal(rowsBefore, rowsAfter, `Lv.${lv}: row count must stay identical after ADD_BOTTLE`);
+    assert.equal(sizesBefore, sizesAfter, `Lv.${lv}: shelf row sizes must stay identical after ADD_BOTTLE`);
+    assert.equal((htmlBefore.match(/spa-ws-bottle-spacer/g) || []).length, 1, `Lv.${lv}: reserves 1 trailing spacer before ADD_BOTTLE`);
+    assert.equal((htmlAfter.match(/spa-ws-bottle-spacer/g) || []).length, 0, `Lv.${lv}: extra bottle fills spacer cleanly`);
   }
 });

@@ -2830,3 +2830,62 @@ test('spawned food is always inside the board across many seeds', () => {
     assert.equal(snakeKeys(state).has(positionKey(state.food)), false);
   }
 });
+
+test('v0.13.8.2 score gain badge does not re-mount HUD on normal movement ticks and is not clipped', () => {
+  const css = fs.readFileSync(new URL('../games/snake/styles/snake.css', import.meta.url), 'utf8');
+  assert.match(css, /\.spa-sn-hud\s*\{[^}]*overflow:\s*visible/, 'HUD must not clip floating score gain badge');
+  assert.match(css, /\.spa-sn-gain\s*\{[^}]*left:\s*calc\(100%\s*\+\s*3px\)/, 'score gain badge sits cleanly beside score digits');
+
+  const env = createLiteDom();
+  const scheduled = [];
+  const scheduler = {
+    schedule(fn, delay) {
+      const id = scheduled.length + 1;
+      scheduled.push({ id, fn, delay, cancelled: false });
+      return id;
+    },
+    cancel(id) {
+      const hit = scheduled.find((item) => item.id === id);
+      if (hit) hit.cancelled = true;
+    },
+  };
+  let saved = playingState({
+    snake: [{ x: 8, y: 8 }, { x: 7, y: 8 }, { x: 6, y: 8 }],
+    dir: 'right',
+    food: foodAt(9, 8, 'normal'),
+    bonusCountdown: 1, rngState: 10, // next bonus spawns at (11,8)
+  });
+  // Mount as paused, resume, then step into food and move one extra step while flash is active
+  saved.status = 'paused';
+  try {
+    const inst = snakeGame.mount({
+      container: env.container,
+      storage: {
+        getGameData: () => clone(saved),
+        setGameData: (_id, next) => { saved = clone(next); },
+      },
+      scheduler,
+      sound: { play() {} },
+      toast() {},
+      setHeaderTitle() {},
+    });
+    inst.__test.resumeGame();
+    // Tick 1: eats food at (9,8) -> triggers +10 flash
+    scheduled.filter((s) => !s.cancelled).at(-1).fn();
+    const hudAfterEat = env.container.querySelector('.spa-sn-hud');
+    assert.ok(hudAfterEat, 'HUD element exists after eating');
+    assert.match(hudAfterEat.innerHTML, /spa-sn-gain is-normal/);
+    // Tick 2: normal movement step while scoreFlash is still active must NOT replace HUD node
+    scheduled.filter((s) => !s.cancelled).at(-1).fn();
+    const hudAfterMove = env.container.querySelector('.spa-sn-hud');
+    assert.strictEqual(hudAfterMove, hudAfterEat, 'normal tick must keep the exact same HUD DOM node so +10 animation does not restart');
+    scheduled.filter((s) => !s.cancelled).at(-1).fn();
+    const hudAfterBonus = env.container.querySelector('.spa-sn-hud');
+    assert.match(hudAfterBonus.innerHTML, /data-role="score">60<span class="spa-sn-gain is-bonus"[^>]*>\+50/);
+    assert.match(hudAfterBonus.innerHTML, /data-role="best">60</);
+    assert.doesNotMatch(hudAfterBonus.innerHTML, /is-normal/);
+    inst.unmount();
+  } finally {
+    env.restore();
+  }
+});

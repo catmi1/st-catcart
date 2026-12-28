@@ -687,6 +687,7 @@ export const tetrisGame = {
         render();
       },
       unmount(opts) {
+        if (disposed) return;
         if (!opts?.skipPersist) {
           if (state.status === 'playing') {
             state = dispatchTetrisCommand(state, { type: 'PAUSE' }).state;

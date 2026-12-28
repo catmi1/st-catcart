@@ -540,7 +540,7 @@ export const blackjackGame = {
     render();
     armDealerTimer();
 
-    return {
+    const instance = {
       flush() {
         persist(true);
       },
@@ -556,6 +556,7 @@ export const blackjackGame = {
         armDealerTimer();
       },
       unmount(opts) {
+        if (disposed) return;
         if (!opts?.skipPersist) persist(true);
         disposed = true;
         paused = true;
@@ -612,5 +613,7 @@ export const blackjackGame = {
         listenerCount: () => (typeof root.listenerCount === 'function' ? root.listenerCount() : 0),
       },
     };
+    instance.destroy = instance.unmount;
+    return instance;
   },
 };

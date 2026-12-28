@@ -544,7 +544,7 @@ export const texasholdemGame = {
     render();
     scheduleAiTurn();
 
-    return {
+    const instance = {
       flush() {
         persist(true);
       },
@@ -563,6 +563,7 @@ export const texasholdemGame = {
         scheduleAiTurn();
       },
       unmount(opts) {
+        if (disposed) return;
         if (!opts?.skipPersist) persist(true);
         disposed = true;
         paused = true;
@@ -612,5 +613,7 @@ export const texasholdemGame = {
         listenerCount: () => (typeof root.listenerCount === 'function' ? root.listenerCount() : 0),
       },
     };
+    instance.destroy = instance.unmount;
+    return instance;
   },
 };

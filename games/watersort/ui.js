@@ -178,24 +178,38 @@ export function renderToolbar(state) {
     </div>`;
 }
 
+/**
+ * Fixed shelf capacity for a level so tapping "加瓶" never shifts, resizes, or
+ * reflows any existing bottle: before the rescue bottle is used, its future
+ * slot is already accounted for at the end of the final shelf row.
+ */
+export function reservedBottleCapacity(state) {
+  const actual = Array.isArray(state?.bottles) ? state.bottles.length : 0;
+  if (actual <= 0) return 1;
+  return state.extraBottleUsed ? actual : actual + 1;
+}
+
 export function renderShelves(state, selection, invalidIndex) {
-  const layout = shelfLayoutForBottleCount(state.bottles.length);
+  const layout = shelfLayoutForBottleCount(reservedBottleCapacity(state));
   let cursor = 0;
   return layout
     .map((size, rowIndex) => {
-      const bottles = state.bottles
-        .slice(cursor, cursor + size)
+      const slice = state.bottles.slice(cursor, cursor + size);
+      const bottles = slice
         .map((bottle, offset) =>
           renderBottle(bottle, cursor + offset, {
             capacity: state.capacity,
             selection,
             invalidIndex,
           }),
-        )
-        .join('\n        ');
-      cursor += size;
+        );
+      const emptySlots = Math.max(0, size - slice.length);
+      for (let i = 0; i < emptySlots; i += 1) {
+        bottles.push('<span class="spa-ws-bottle-spacer" data-ws-role="spacer" aria-hidden="true"></span>');
+      }
+      cursor += slice.length;
       return `<div class="spa-ws-shelf-row" data-ws-row="${rowIndex}" data-ws-row-size="${size}">
-        <div class="spa-ws-bottle-row">${bottles}</div>
+        <div class="spa-ws-bottle-row">${bottles.join('\n        ')}</div>
         <div class="spa-ws-shelf-ledge" aria-hidden="true"></div>
       </div>`;
     })
@@ -224,8 +238,9 @@ export function renderMarkup(state, options = {}) {
   const invalidIndex = Number.isInteger(options.invalidIndex)
     ? options.invalidIndex
     : null;
-  const columns = columnsForBottleCount(state.bottles.length);
-  const layout = shelfLayoutForBottleCount(state.bottles.length);
+  const slotCapacity = reservedBottleCapacity(state);
+  const columns = columnsForBottleCount(slotCapacity);
+  const layout = shelfLayoutForBottleCount(slotCapacity);
 
   return `<div class="spa-ws-panel${state.assist ? ' is-assist' : ''}" data-ws-level="${state.level}" data-ws-status="${state.status}">
     <div class="spa-ws-head">
@@ -233,7 +248,7 @@ export function renderMarkup(state, options = {}) {
       ${renderToolbar(state)}
     </div>
     <div class="spa-ws-stage">
-      <div class="spa-ws-grid" style="--ws-cols:${columns}" data-ws-bottles="${state.bottles.length}" data-ws-columns="${columns}" data-ws-rows="${layout.length}" data-ws-row-sizes="${layout.join(',')}">
+      <div class="spa-ws-grid" style="--ws-cols:${columns}" data-ws-bottles="${state.bottles.length}" data-ws-capacity="${slotCapacity}" data-ws-columns="${columns}" data-ws-rows="${layout.length}" data-ws-row-sizes="${layout.join(',')}">
       ${renderShelves(state, selection, invalidIndex)}
       </div>
       ${renderOverlay(state)}

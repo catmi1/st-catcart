@@ -445,7 +445,7 @@ export const game2048 = {
 
     render();
 
-    return {
+    const instance = {
       flush() {
         persist(true);
       },
@@ -463,6 +463,7 @@ export const game2048 = {
         paused = false;
       },
       unmount(opts) {
+        if (disposed) return;
         if (!opts?.skipPersist) {
           persist(true);
         }
@@ -504,5 +505,7 @@ export const game2048 = {
           onKeyDown({ key, target: opts.target, ...opts }),
       },
     };
+    instance.destroy = instance.unmount;
+    return instance;
   },
 };

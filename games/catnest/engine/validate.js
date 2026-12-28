@@ -2,12 +2,12 @@ const query = new URL(import.meta.url).search;
 const v = await import(new URL(`../../../vendor/valibot.mjs${query}`, import.meta.url).href);
 const {
   SAVE_VERSION, QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_STAGES, ANIMAL_PERSONALITIES,
-  INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS, AQUATICS, BAITS, POND_EVENTS, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT,
+  INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, BAITS, POND_EVENTS, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT,
   FURNITURE, CUISINES, RECIPES, EXPEDITION_MAPS, PET_COATS, PET_STAGES, PET_PERSONALITIES,
   PET_TALENTS, ACADEMY_COURSES, TOWN_JOBS, EXPANSION_COSTS, CHORES, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { EXPEDITION_GOALS, EXPEDITION_STRATEGIES } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
-const { HOUR_MS, getDayKey, generateDailyTrend, generateDailyCommissions } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
+const { HOUR_MS, createEmptyPondSlot, getDayKey, generateDailyTrend, generateDailyCommissions } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 
 export const MAX_GOLD_INPUT = 1_000_000_000;
 export const MAX_RESERVE_KEEP = 1_000_000;
@@ -69,13 +69,13 @@ export function createInitialCatnestState(opts = {}) {
     animals: [],
     animalFeedRules: {},
     ponds: {
-      shallow: { unlocked: false, maxSlots: 1, slots: [{ id: 0, status: 'empty', fishId: null, baitId: null, batchHours: 0, startedAt: 0, grownMs: 0, readyAt: 0, spoilAt: 0, waterQuality: 100, dirtySinceMs: null, nextDirtyAt: 0, eventTriggered: null, autoRepeat: false }] },
-      flowing: { unlocked: false, maxSlots: 1, slots: [{ id: 0, status: 'empty', fishId: null, baitId: null, batchHours: 0, startedAt: 0, grownMs: 0, readyAt: 0, spoilAt: 0, waterQuality: 100, dirtySinceMs: null, nextDirtyAt: 0, eventTriggered: null, autoRepeat: false }] },
-      deep_sea: { unlocked: false, maxSlots: 1, slots: [{ id: 0, status: 'empty', fishId: null, baitId: null, batchHours: 0, startedAt: 0, grownMs: 0, readyAt: 0, spoilAt: 0, waterQuality: 100, dirtySinceMs: null, nextDirtyAt: 0, eventTriggered: null, autoRepeat: false }] },
+      shallow: { unlocked: false, maxSlots: 2, slots: [0, 1].map(createEmptyPondSlot) },
+      flowing: { unlocked: false, maxSlots: 2, slots: [0, 1].map(createEmptyPondSlot) },
+      deep_sea: { unlocked: false, maxSlots: 2, slots: [0, 1].map(createEmptyPondSlot) },
     },
     processing: {
-      food: { maxSlots: 1, tasks: [] },
-      compound: { maxSlots: 1, tasks: [] },
+      food: { maxSlots: 2, tasks: [] },
+      compound: { maxSlots: 2, tasks: [] },
       craft: { maxSlots: 1, tasks: [] },
     },
     restaurant: {
@@ -337,12 +337,17 @@ export function isValidCatnestState(state) {
   for (const poolId of ['shallow', 'flowing', 'deep_sea']) {
     const pool = state.ponds[poolId];
     if (!isPlainObj(pool) || typeof pool.unlocked !== 'boolean') return false;
-    if (!isPosInt(pool.maxSlots, 4) || !Array.isArray(pool.slots) || pool.slots.length < 1 || pool.slots.length > 4) return false;
+    if (!isPosInt(pool.maxSlots, POND_POOLS[poolId].maxSlots) || !Array.isArray(pool.slots) || pool.slots.length !== pool.maxSlots) return false;
+    if (pool.yieldCarryPct !== undefined && (!isPlainObj(pool.yieldCarryPct)
+        || Object.entries(pool.yieldCarryPct).some(([id, pct]) => AQUATICS[id]?.pool !== poolId || !isNonNegInt(pct, 99)))) return false;
+    const slotIds = new Set();
     for (const slot of pool.slots) {
-      if (!isPlainObj(slot) || !isNonNegInt(slot.id, 4)) return false;
+      if (!isPlainObj(slot) || !isNonNegInt(slot.id, pool.maxSlots - 1) || slotIds.has(slot.id)) return false;
+      slotIds.add(slot.id);
       if (!v.is(slotChoices, slot.status)) return false;
       if (slot.fishId !== null && !known(AQUATICS, slot.fishId)) return false;
       if (slot.baitId !== null && !known(BAITS, slot.baitId)) return false;
+      if (slot.status !== 'empty' && (AQUATICS[slot.fishId]?.pool !== poolId || !(slot.batchHours > 0))) return false;
       if (!isFiniteNum(slot.batchHours, 0, 1000) || !isTimeMs(slot.startedAt) || !isFiniteNum(slot.grownMs, 0, 1e13)) return false;
       if (!isTimeMs(slot.readyAt) || !isTimeMs(slot.spoilAt) || !isFiniteNum(slot.waterQuality, 0, 100)) return false;
       if (slot.dirtySinceMs !== null && !isTimeMs(slot.dirtySinceMs)) return false;
@@ -355,7 +360,7 @@ export function isValidCatnestState(state) {
   if (!isPlainObj(state.processing) || Object.keys(state.processing).length !== 3) return false;
   for (const lineKey of ['food', 'compound', 'craft']) {
     const line = state.processing[lineKey];
-    if (!isPlainObj(line) || !isPosInt(line.maxSlots, 3) || !Array.isArray(line.tasks) || line.tasks.length > 100) return false;
+    if (!isPlainObj(line) || !isPosInt(line.maxSlots, EXPANSION_COSTS.processingSlots[lineKey].length) || !Array.isArray(line.tasks) || line.tasks.length > 100) return false;
     for (const task of line.tasks) {
       if (!isPlainObj(task) || !isSafeId(task.uid) || !isSafeId(task.recipeId) || typeof task.name !== 'string') return false;
       if (!isPosInt(task.qty, 1000) || !isFiniteNum(task.durationMs, 0, 1e13) || !isTimeMs(task.startedAt) || !isTimeMs(task.finishAt)) return false;
@@ -382,7 +387,7 @@ export function isValidCatnestState(state) {
     if (!isPlainObj(stove) || !isNonNegInt(stove.id, EXPANSION_COSTS.stoves.length)) return false;
     if (!v.is(stoveChoices, stove.status)) return false;
     if (stove.recipeId !== null && !known(RECIPES, stove.recipeId)) return false;
-    if (!isPosInt(stove.batches, 10) || !isTimeMs(stove.startedAt) || !isTimeMs(stove.readyAt) || !isTimeMs(stove.burnAt)) return false;
+    if (!isPosInt(stove.batches, 4) || !isTimeMs(stove.startedAt) || !isTimeMs(stove.readyAt) || !isTimeMs(stove.burnAt)) return false;
     if (typeof stove.reserveShowcase !== 'boolean' || !isFiniteNum(stove.qualityScore, 0, 10)) return false;
     if (stove.status !== 'idle' && !stove.recipeId) return false;
     if (stove.readyServings !== undefined && !isNonNegInt(stove.readyServings)) return false;

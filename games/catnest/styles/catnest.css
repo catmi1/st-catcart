@@ -649,6 +649,13 @@
   color: var(--spa-text);
 }
 
+.spa-cn-host .cn-subtab.has-alert:not(.is-active) {
+  background: var(--spa-key-warn-bg, var(--spa-gang-bg));
+  border-color: var(--spa-key-warn-border, var(--spa-gold));
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+  font-weight: 700;
+}
+
 .spa-cn-host .cn-subtab.is-active,
 .spa-cn-host .cn-subtab[aria-selected="true"] {
   background: var(--spa-key-soft-bg, var(--spa-accent));

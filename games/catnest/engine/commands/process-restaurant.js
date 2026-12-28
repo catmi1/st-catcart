@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   PROCESSED_GOODS, FEED_AND_BAIT_RECIPES, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS,
-  getMasteryTier, getStationSpeedBonus, RECIPES, ITEMS, computeRecipePricing, isRecipeUnlocked,
+  getMasteryTier, getMaxCookBatches, RECIPES, ITEMS, computeRecipePricing, isRecipeUnlocked,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, MAX_PROCESSING_QUEUE, nextSeeded, makeUid, addInventory, getAvailableInventory,
@@ -10,7 +10,7 @@ const {
 const { getStationedKitchenPets } = await import(new URL(`../animal-care.js${query}`, import.meta.url).href);
 const {
   addXp, simulatePlaceServings, commitPlaceServings, tryServeStoveToShowcase,
-  buildProcessedOutputs, getProcessingDurationMs, collectProcessingJob, pumpProcessingLine,
+  buildProcessedOutputs, getCookingDurationMs, getProcessingDurationMs, collectProcessingJob, pumpProcessingLine,
 } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
 const { computeRecipeMaterialTree } = await import(new URL(`../timeline.js${query}`, import.meta.url).href);
 
@@ -300,7 +300,8 @@ export const processCommands = {
 
     const mastery = state.restaurant.recipeMastery[rec.id] || { xp: 0, cookedCount: 0, soldCount: 0, nameplateBought: false };
     const tier = getMasteryTier(mastery.xp);
-    const batches = tier.batchUnlock ? Math.max(1, Math.min(4, Math.floor(Number(command.batches) || 1))) : 1;
+    const maxBatches = getMaxCookBatches(tier);
+    const batches = Math.max(1, Math.min(maxBatches, Math.floor(Number(command.batches) || 1)));
     const prefQ = command.quality === 'prime' || command.quality === 'fine' ? command.quality : 'normal';
 
     const consumedLog = [];
@@ -326,8 +327,7 @@ export const processCommands = {
       }
     }
 
-    const kitchenSpeed = 1 + getStationSpeedBonus(state, 'kitchen');
-    const durMs = Math.max(60000, Math.round((rec.hours * batches * HOUR_MS) / kitchenSpeed));
+    const durMs = getCookingDurationMs(state, rec, batches);
     stove.status = 'cooking';
     stove.recipeId = rec.id;
     stove.batches = batches;

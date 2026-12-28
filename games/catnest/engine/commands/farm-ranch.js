@@ -4,12 +4,12 @@ const {
   ANIMAL_DIET_ITEMS, POND_POOLS, AQUATICS, BAITS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, DAY_MS, nextSeeded, getDayKey, makeUid, addInventory, getAvailableInventory,
+  HOUR_MS, DAY_MS, createEmptyPondSlot, nextSeeded, getDayKey, makeUid, addInventory, getAvailableInventory,
   consumeInventory, refundConsumedLog, getManorFurnitureEffects, getMapPermBonuses,
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { clampGoldInput } = await import(new URL(`../validate.js${query}`, import.meta.url).href);
 const {
-  getAnimalCurrentStage, getAnimalJuvenileRemainMs, getAnimalFeedHours, getStationedRanchPets, takeTroughFeed,
+  getAnimalCurrentStage, getAnimalJuvenileRemainMs, getAnimalFeedHours, getEffectiveFeedHours, getStationedPondPets, takeTroughFeed,
 } = await import(new URL(`../animal-care.js${query}`, import.meta.url).href);
 const {
   addXp, resetPlotToEmpty, harvestPlotInternal, plantPlotInternal, harvestPondSlotInternal,
@@ -31,12 +31,7 @@ function feedFromInventory(state, a, requestedItemId, t) {
   const troughHours = (troughLv > 0 ? FEED_TROUGH_LEVELS[troughLv - 1]?.hours : 48) || 48;
   if (Math.round((a.fedUntilMs - t) / HOUR_MS) >= troughHours) return '已经吃得很饱了';
   if (!consumeInventory(state, feedId, 1, 'normal', false).ok) return '口粮不足或受保护';
-  const pers = ANIMAL_PERSONALITIES[a.personality] || {};
-  const ranchPets = getStationedRanchPets(state);
-  const hasFeedSaver = ranchPets.some((p) => (p.talents || []).includes('feed_saver'));
-  const hasHusbandry1 = ranchPets.some((p) => (p.certs?.husbandry || 0) >= 1);
-  const saveFactor = (hasFeedSaver ? 1 / 0.92 : 1.0) * (hasHusbandry1 ? 1.10 : 1.0);
-  const effHours = (info.hours / (pers.feedFactor || 1.0)) * saveFactor;
+  const effHours = getEffectiveFeedHours(state, a, info.hours);
   const wasHungry = a.fedUntilMs <= t || a.hungrySinceMs !== null;
   a.fedUntilMs = Math.min(t + troughHours * HOUR_MS, Math.max(t, a.fedUntilMs) + effHours * HOUR_MS);
   a.hungrySinceMs = null;
@@ -499,7 +494,7 @@ export const farmCommands = {
     state.gold -= cost;
     const newId = pool.slots.length;
     pool.maxSlots += 1;
-    pool.slots.push({ id: newId, status: 'empty', fishId: null, baitId: null, batchHours: 0, startedAt: 0, grownMs: 0, readyAt: 0, spoilAt: 0, waterQuality: 100, dirtySinceMs: null, nextDirtyAt: 0, eventTriggered: null, autoRepeat: false });
+    pool.slots.push(createEmptyPondSlot(newId));
     return succeed(`${poolDef.name} 扩建至 ${pool.maxSlots} 位`);
   },
 
@@ -527,9 +522,7 @@ export const farmCommands = {
       return fail('鱼苗或鱼饵扣除失败');
     }
 
-    const hasPondHelper1 = (state.pets || []).some(
-      (p) => p.status === 'station' && !p.sick && p.stamina > 5 && (p.stationRole?.area === 'pond' || p.stationRole?.area === 'ranch') && (p.certs?.husbandry || 0) >= 1
-    );
+    const hasPondHelper1 = getStationedPondPets(state).some((p) => p.certs?.husbandry >= 1);
     const dirtyBonus = hasPondHelper1 ? 1.15 : 1.0;
 
     slot.status = 'growing';
@@ -543,7 +536,7 @@ export const farmCommands = {
     slot.waterQuality = 100;
     slot.dirtySinceMs = null;
     slot.dirtyYieldPenalty = false;
-    slot.nextDirtyAt = t + Math.round(Math.max(6, aq.hours * 0.6) * HOUR_MS * dirtyBonus);
+    slot.nextDirtyAt = t + Math.round(Math.max(3, aq.hours * 0.6) * HOUR_MS * dirtyBonus);
     slot.eventTriggered = null;
     slot.autoRepeat = Boolean(command.autoRepeat) && state.pets.some((p) => p.certs?.husbandry >= 4);
     return succeed(`已投放 ${aq.name}苗`);
@@ -565,7 +558,7 @@ export const farmCommands = {
     }
     slot.waterQuality = 100;
     slot.dirtySinceMs = null;
-    const baseDirtyMs = Math.max(6, slot.batchHours * 0.6) * HOUR_MS;
+    const baseDirtyMs = Math.max(3, slot.batchHours * 0.6) * HOUR_MS;
     const dirtyIntervalMs = command.usePurifier ? Math.max(24 * HOUR_MS, baseDirtyMs * 2) : baseDirtyMs;
     slot.nextDirtyAt = t + dirtyIntervalMs;
 
@@ -608,11 +601,7 @@ export const farmCommands = {
     const pool = state.ponds[command.poolId];
     const slot = pool?.slots.find((s) => s.id === command.slotId);
     if (!slot || slot.status !== 'spoiled') return fail('该养殖位未报废');
-    slot.status = 'empty';
-    slot.fishId = null;
-    slot.spoilAt = 0;
-    slot.dirtySinceMs = null;
-    slot.dirtyYieldPenalty = false;
+    Object.assign(slot, createEmptyPondSlot(slot.id));
     return succeed('已清理鱼塘');
   },
 

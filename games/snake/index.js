@@ -142,6 +142,7 @@ export const snakeGame = {
     let gesture = null;
     let modeArmed = null;
     let scoreFlash = null;
+    let scoreFlashSeq = 0;
     let lastDpadPointerAt = 0;
     let lastPointerDownAt = 0;
     const uiTimeouts = new Set();
@@ -242,7 +243,8 @@ export const snakeGame = {
     }
 
     function flashScore(value, kind) {
-      scoreFlash = { value, kind };
+      scoreFlashSeq += 1;
+      scoreFlash = { id: scoreFlashSeq, value, kind };
       clearScoreFlashTimer();
       scoreFlashTimer = later(() => {
         scoreFlashTimer = null;
@@ -332,8 +334,14 @@ export const snakeGame = {
      * nodes under the player's finger and drop the tap. Only structurally
      * changed chrome is re-injected.
      */
+    let lastHudKey = null;
     let lastDockHtml = null;
     let lastDpadHtml = null;
+
+    function computeHudKey() {
+      const flashKey = scoreFlash ? `${scoreFlash.id || 0}:${scoreFlash.value}:${scoreFlash.kind}` : '0';
+      return `${state.score}|${state.bestScore}|${state.snake.length}|${state.tickMs}|${flashKey}`;
+    }
 
     function patchRoot() {
       if (typeof root.querySelector !== 'function') return false;
@@ -354,7 +362,11 @@ export const snakeGame = {
       const insertOverlay = !overlay && Boolean(overlayHtml);
       if (insertOverlay && typeof stage.insertAdjacentHTML !== 'function') return false;
 
-      hud.outerHTML = ui.renderHud(state, { scoreFlash });
+      const nextHudKey = computeHudKey();
+      if (nextHudKey !== lastHudKey) {
+        hud.outerHTML = ui.renderHud(state, { scoreFlash });
+        lastHudKey = nextHudKey;
+      }
       const nextDockHtml = ui.renderDock(state, { modeArmed });
       if (nextDockHtml !== lastDockHtml) {
         dock.outerHTML = nextDockHtml;
@@ -394,6 +406,7 @@ export const snakeGame = {
       root.innerHTML = ui.renderMarkup(state, { scoreFlash, modeArmed });
       // Keep the cache in sync with the freshly-built markup so the next tick
       // does not replace interactive nodes that were just created.
+      lastHudKey = computeHudKey();
       lastDockHtml = ui.renderDock(state, { modeArmed });
       lastDpadHtml = ui.renderDpad(state);
     }

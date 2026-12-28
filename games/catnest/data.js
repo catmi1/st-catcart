@@ -74,6 +74,58 @@ export const QUALITIES = Object.freeze({
   prime: Object.freeze({ id: 'prime', name: '特级', multiplier: 1.6, weight: 2 }),
 });
 
+/** 无小数时长格式（如 0.5 -> "30分"，2.5 -> "2h30分"，1 -> "1h"） */
+export function formatHoursShort(hours) {
+  const num = Number(hours) || 0;
+  if (num <= 0) return '即时';
+  const totalMin = Math.round(num * 60);
+  if (totalMin < 60) return `${totalMin}分`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m > 0 ? `${h}h${m}分` : `${h}h`;
+}
+
+/** 餐厅实际烹饪速度倍率（基础耗时减半以匹配菜园产出节奏） */
+export const COOK_TIME_FACTOR = 0.5;
+/** 餐厅大锅连做每多 1 锅的增量耗时系数（第 2~4 锅每锅仅增 70% 时间） */
+export const MULTI_BATCH_EXTRA_FACTOR = 0.7;
+
+export function getRecipeCookHours(recipe, batches = 1) {
+  if (!recipe) return 0.5;
+  const b = Math.max(1, Math.floor(Number(batches) || 1));
+  const base = Math.max(0.25, (Number(recipe.hours) || 1) * COOK_TIME_FACTOR);
+  const mult = b <= 1 ? 1 : (1 + (b - 1) * MULTI_BATCH_EXTRA_FACTOR);
+  return Math.round(base * mult * 60) / 60;
+}
+
+export function getMaxCookBatches(masteryTier) {
+  return masteryTier?.batchUnlock ? 4 : 2;
+}
+
+/** 鱼塘按养殖时长的基础产出曲线（匹配菜园节奏） */
+export const POND_OUTPUT_CURVE = Object.freeze({
+  1: 2,
+  2: 3,
+  3: 4,
+  5: 5,
+  6: 6,
+  12: 12,
+  24: 20,
+  48: 32,
+});
+
+export function getPondOutputForHours(hours) {
+  if (POND_OUTPUT_CURVE[hours] !== undefined) return POND_OUTPUT_CURVE[hours];
+  return Math.max(2, Math.round((Number(hours) || 1) * 1.1));
+}
+
+/** 诱虫箱「快满」阈值（达到 75% 或距满箱仅剩 1 轮即提醒） */
+export function getInsectBoxAlertThreshold(cap, per6h = 2) {
+  const safeCap = Math.max(1, Math.floor(Number(cap) || 8));
+  const safeStep = Math.max(1, Math.floor(Number(per6h) || 2));
+  return Math.max(1, Math.min(Math.max(1, safeCap - safeStep), Math.ceil(safeCap * 0.75)));
+}
+
 /** 统一批次产出曲线 */
 export const BATCH_OUTPUT_CURVE = Object.freeze({
   1: 2,
@@ -264,35 +316,35 @@ export const ANIMAL_DIET_ITEMS = Object.freeze({
   ]),
 });
 
-/** 三级鱼塘 */
+/** 三级鱼塘（每池默认自带 2 个养殖位，可扩建至 6 位，费用与菜园节奏对齐） */
 export const POND_POOLS = Object.freeze({
-  shallow: Object.freeze({ id: 'shallow', name: '浅水池', unlockLevel: 2, unlockCost: 0, maxSlots: 4, slotCosts: [0, 800, 2200, 4800] }),
-  flowing: Object.freeze({ id: 'flowing', name: '活水塘', unlockLevel: 5, unlockCost: 1600, maxSlots: 4, slotCosts: [0, 1800, 3800, 6800] }),
-  deep_sea: Object.freeze({ id: 'deep_sea', name: '深水咸水池', unlockLevel: 7, unlockCost: 4200, maxSlots: 4, slotCosts: [0, 3200, 6000, 9500] }),
+  shallow: Object.freeze({ id: 'shallow', name: '浅水池', unlockLevel: 2, unlockCost: 0, maxSlots: 6, slotCosts: [0, 0, 240, 600, 1400, 2800] }),
+  flowing: Object.freeze({ id: 'flowing', name: '活水塘', unlockLevel: 5, unlockCost: 500, maxSlots: 6, slotCosts: [0, 0, 500, 1200, 2400, 4200] }),
+  deep_sea: Object.freeze({ id: 'deep_sea', name: '深水咸水池', unlockLevel: 7, unlockCost: 1500, maxSlots: 6, slotCosts: [0, 0, 1000, 2200, 4000, 6500] }),
 });
 
-/** 15 种三池水产 */
+/** 15 种三池水产（养殖时长减半以跟上菜园节奏） */
 export const AQUATICS = Object.freeze({
   // 浅水 5
-  crucian: Object.freeze({ id: 'crucian', name: '鲫鱼', pool: 'shallow', unlockLevel: 2, hours: 2, baitType: 'herb', acceptBaits: ['herb_bait'], fryBuyPrice: 6, sellPrice: 14, baseWeightKg: 0.8, rare: false, isFish: true }),
-  river_shrimp: Object.freeze({ id: 'river_shrimp', name: '河虾', pool: 'shallow', unlockLevel: 2, hours: 2, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 6, sellPrice: 14, baseWeightKg: 0.15, rare: false, isFish: false }),
-  carp: Object.freeze({ id: 'carp', name: '鲤鱼', pool: 'shallow', unlockLevel: 3, hours: 5, baitType: 'herb', acceptBaits: ['herb_bait'], fryBuyPrice: 10, sellPrice: 28, baseWeightKg: 2.2, rare: false, isFish: true }),
-  loach: Object.freeze({ id: 'loach', name: '泥鳅', pool: 'shallow', unlockLevel: 4, hours: 6, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 12, sellPrice: 32, baseWeightKg: 0.35, rare: false, isFish: true }),
-  river_snail: Object.freeze({ id: 'river_snail', name: '田螺', pool: 'shallow', unlockLevel: 4, hours: 6, baitType: 'herb', acceptBaits: ['herb_bait'], fryBuyPrice: 10, sellPrice: 26, baseWeightKg: 0.25, rare: false, isFish: false }),
+  crucian: Object.freeze({ id: 'crucian', name: '鲫鱼', pool: 'shallow', unlockLevel: 2, hours: 1, baitType: 'herb', acceptBaits: ['herb_bait'], fryBuyPrice: 6, sellPrice: 14, baseWeightKg: 0.8, rare: false, isFish: true }),
+  river_shrimp: Object.freeze({ id: 'river_shrimp', name: '河虾', pool: 'shallow', unlockLevel: 2, hours: 1, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 6, sellPrice: 14, baseWeightKg: 0.15, rare: false, isFish: false }),
+  carp: Object.freeze({ id: 'carp', name: '鲤鱼', pool: 'shallow', unlockLevel: 3, hours: 3, baitType: 'herb', acceptBaits: ['herb_bait'], fryBuyPrice: 10, sellPrice: 28, baseWeightKg: 2.2, rare: false, isFish: true }),
+  loach: Object.freeze({ id: 'loach', name: '泥鳅', pool: 'shallow', unlockLevel: 4, hours: 3, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 12, sellPrice: 32, baseWeightKg: 0.35, rare: false, isFish: true }),
+  river_snail: Object.freeze({ id: 'river_snail', name: '田螺', pool: 'shallow', unlockLevel: 4, hours: 3, baitType: 'herb', acceptBaits: ['herb_bait'], fryBuyPrice: 10, sellPrice: 26, baseWeightKg: 0.25, rare: false, isFish: false }),
 
   // 活水 5
-  bass: Object.freeze({ id: 'bass', name: '鲈鱼', pool: 'flowing', unlockLevel: 5, hours: 12, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 20, sellPrice: 58, baseWeightKg: 1.6, rare: false, isFish: true }),
-  ayu: Object.freeze({ id: 'ayu', name: '香鱼', pool: 'flowing', unlockLevel: 5, hours: 12, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 20, sellPrice: 58, baseWeightKg: 0.5, rare: false, isFish: true }),
-  trout: Object.freeze({ id: 'trout', name: '鳟鱼', pool: 'flowing', unlockLevel: 6, hours: 12, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 24, sellPrice: 64, baseWeightKg: 2.0, rare: false, isFish: true }),
-  river_crab: Object.freeze({ id: 'river_crab', name: '河蟹', pool: 'flowing', unlockLevel: 6, hours: 12, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 24, sellPrice: 66, baseWeightKg: 0.45, rare: false, isFish: false }),
-  silver_loach: Object.freeze({ id: 'silver_loach', name: '银鳅', pool: 'flowing', unlockLevel: 7, hours: 24, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 44, sellPrice: 118, baseWeightKg: 0.75, rare: true, sourceMapId: 'stone_bridge', isFish: true }),
+  bass: Object.freeze({ id: 'bass', name: '鲈鱼', pool: 'flowing', unlockLevel: 5, hours: 6, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 20, sellPrice: 58, baseWeightKg: 1.6, rare: false, isFish: true }),
+  ayu: Object.freeze({ id: 'ayu', name: '香鱼', pool: 'flowing', unlockLevel: 5, hours: 6, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 20, sellPrice: 58, baseWeightKg: 0.5, rare: false, isFish: true }),
+  trout: Object.freeze({ id: 'trout', name: '鳟鱼', pool: 'flowing', unlockLevel: 6, hours: 6, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 24, sellPrice: 64, baseWeightKg: 2.0, rare: false, isFish: true }),
+  river_crab: Object.freeze({ id: 'river_crab', name: '河蟹', pool: 'flowing', unlockLevel: 6, hours: 6, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 24, sellPrice: 66, baseWeightKg: 0.45, rare: false, isFish: false }),
+  silver_loach: Object.freeze({ id: 'silver_loach', name: '银鳅', pool: 'flowing', unlockLevel: 7, hours: 12, baitType: 'meat', acceptBaits: ['bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 44, sellPrice: 118, baseWeightKg: 0.75, rare: true, sourceMapId: 'stone_bridge', isFish: true }),
 
   // 深海 5
-  sea_shrimp: Object.freeze({ id: 'sea_shrimp', name: '海虾', pool: 'deep_sea', unlockLevel: 7, hours: 12, baitType: 'seafood', acceptBaits: ['seafood_bait', 'bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 28, sellPrice: 72, baseWeightKg: 0.3, rare: false, isFish: false }),
-  clam: Object.freeze({ id: 'clam', name: '蛤蜊', pool: 'deep_sea', unlockLevel: 7, hours: 24, baitType: 'herb', acceptBaits: ['herb_bait'], fryBuyPrice: 30, sellPrice: 88, baseWeightKg: 0.4, rare: false, isFish: false }),
-  yellow_croaker: Object.freeze({ id: 'yellow_croaker', name: '黄鱼', pool: 'deep_sea', unlockLevel: 8, hours: 24, baitType: 'seafood', acceptBaits: ['seafood_bait', 'bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 38, sellPrice: 112, baseWeightKg: 1.4, rare: false, isFish: true }),
-  squid: Object.freeze({ id: 'squid', name: '鱿鱼', pool: 'deep_sea', unlockLevel: 8, hours: 24, baitType: 'seafood', acceptBaits: ['seafood_bait', 'bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 40, sellPrice: 116, baseWeightKg: 1.8, rare: false, isFish: false }),
-  star_bream: Object.freeze({ id: 'star_bream', name: '星斑鲷', pool: 'deep_sea', unlockLevel: 16, hours: 48, baitType: 'seafood', acceptBaits: ['seafood_bait', 'bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 76, sellPrice: 220, baseWeightKg: 4.5, rare: true, sourceMapId: 'distant_bay', isFish: true }),
+  sea_shrimp: Object.freeze({ id: 'sea_shrimp', name: '海虾', pool: 'deep_sea', unlockLevel: 7, hours: 6, baitType: 'seafood', acceptBaits: ['seafood_bait', 'bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 28, sellPrice: 72, baseWeightKg: 0.3, rare: false, isFish: false }),
+  clam: Object.freeze({ id: 'clam', name: '蛤蜊', pool: 'deep_sea', unlockLevel: 7, hours: 12, baitType: 'herb', acceptBaits: ['herb_bait'], fryBuyPrice: 30, sellPrice: 88, baseWeightKg: 0.4, rare: false, isFish: false }),
+  yellow_croaker: Object.freeze({ id: 'yellow_croaker', name: '黄鱼', pool: 'deep_sea', unlockLevel: 8, hours: 12, baitType: 'seafood', acceptBaits: ['seafood_bait', 'bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 38, sellPrice: 112, baseWeightKg: 1.4, rare: false, isFish: true }),
+  squid: Object.freeze({ id: 'squid', name: '鱿鱼', pool: 'deep_sea', unlockLevel: 8, hours: 12, baitType: 'seafood', acceptBaits: ['seafood_bait', 'bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 40, sellPrice: 116, baseWeightKg: 1.8, rare: false, isFish: false }),
+  star_bream: Object.freeze({ id: 'star_bream', name: '星斑鲷', pool: 'deep_sea', unlockLevel: 16, hours: 24, baitType: 'seafood', acceptBaits: ['seafood_bait', 'bug_meat_bait', 'shrimp_meat_bait'], fryBuyPrice: 76, sellPrice: 220, baseWeightKg: 4.5, rare: true, sourceMapId: 'distant_bay', isFish: true }),
 });
 
 /** 鱼饵参数 */
@@ -312,10 +364,10 @@ export const POND_EVENTS = Object.freeze([
   Object.freeze({ id: 'pond_relic', name: '塘底旧物', desc: '捞到塘底旧物 ×1' }),
 ]);
 
-/** 8 种高频副产物（归属材料/副产，不占 24 种标准加工图鉴） */
+/** 8 种高频副产物（归属材料/副产，不占 24 种标准加工图鉴；米糠与麦麸亦支持商店直购） */
 export const BYPRODUCTS = Object.freeze({
-  rice_bran: Object.freeze({ id: 'rice_bran', name: '米糠', sellPrice: 3, unlockLevel: 1 }),
-  wheat_bran: Object.freeze({ id: 'wheat_bran', name: '麦麸', sellPrice: 3, unlockLevel: 1 }),
+  rice_bran: Object.freeze({ id: 'rice_bran', name: '米糠', sellPrice: 3, buyPrice: 6, unlockLevel: 1 }),
+  wheat_bran: Object.freeze({ id: 'wheat_bran', name: '麦麸', sellPrice: 3, buyPrice: 6, unlockLevel: 1 }),
   shrimp_crumbs: Object.freeze({ id: 'shrimp_crumbs', name: '虾干碎', sellPrice: 5, unlockLevel: 4 }),
   seashell: Object.freeze({ id: 'seashell', name: '贝壳', sellPrice: 6, unlockLevel: 2 }),
   waterweed: Object.freeze({ id: 'waterweed', name: '水草', sellPrice: 4, unlockLevel: 1 }),
@@ -324,42 +376,43 @@ export const BYPRODUCTS = Object.freeze({
   pond_relic: Object.freeze({ id: 'pond_relic', name: '塘底旧物', sellPrice: 26, unlockLevel: 2 }),
 });
 
-/** 24 种标准加工品（14 初级 + 2 补齐 + 8 复合） */
+/** 24 种标准加工品（14 初级 + 2 补齐 + 8 复合；提速 2~3 倍以跟上种菜消耗） */
 export const PROCESSED_GOODS = Object.freeze({
   // 初级 14
-  flour: Object.freeze({ id: 'flour', name: '面粉', tier: 'primary', line: 'food', unlockLevel: 1, hours: 1, outputQty: 2, ingredients: [{ id: 'wheat', qty: 2 }], byproducts: [{ id: 'wheat_bran', qty: 1 }], sellPrice: 9 }),
-  corn_grits: Object.freeze({ id: 'corn_grits', name: '玉米糁', tier: 'primary', line: 'food', unlockLevel: 2, hours: 1, outputQty: 2, ingredients: [{ id: 'corn', qty: 2 }], byproducts: [], sellPrice: 10 }),
-  sugar: Object.freeze({ id: 'sugar', name: '白糖', tier: 'primary', line: 'food', unlockLevel: 3, hours: 2, outputQty: 2, ingredients: [{ id: 'sugarcane', qty: 2 }], byproducts: [], sellPrice: 13 }),
-  butter: Object.freeze({ id: 'butter', name: '黄油', tier: 'primary', line: 'food', unlockLevel: 3, hours: 2, outputQty: 2, ingredients: [{ id: 'milk', qty: 2 }], byproducts: [], sellPrice: 29 }),
-  tofu: Object.freeze({ id: 'tofu', name: '豆腐', tier: 'primary', line: 'food', unlockLevel: 4, hours: 2, outputQty: 2, ingredients: [{ id: 'soybean', qty: 2 }], byproducts: [], sellPrice: 13 }),
-  soy_sauce: Object.freeze({ id: 'soy_sauce', name: '酱油', tier: 'primary', line: 'food', unlockLevel: 4, hours: 3, outputQty: 2, ingredients: [{ id: 'soybean', qty: 2 }, { id: 'wheat', qty: 1 }], byproducts: [], sellPrice: 18 }),
-  dried_shrimp: Object.freeze({ id: 'dried_shrimp', name: '虾干', tier: 'primary', line: 'food', unlockLevel: 4, hours: 3, outputQty: 2, ingredients: [{ id: 'river_shrimp', qty: 2 }], byproducts: [{ id: 'shrimp_crumbs', qty: 1 }], sellPrice: 19 }),
-  sesame_oil: Object.freeze({ id: 'sesame_oil', name: '芝麻油', tier: 'primary', line: 'food', unlockLevel: 5, hours: 3, outputQty: 2, ingredients: [{ id: 'sesame', qty: 2 }], byproducts: [], sellPrice: 16 }),
-  fresh_cheese: Object.freeze({ id: 'fresh_cheese', name: '鲜酪', tier: 'primary', line: 'food', unlockLevel: 5, hours: 3, outputQty: 2, ingredients: [{ id: 'goat_milk', qty: 2 }], byproducts: [], sellPrice: 58 }),
-  buckwheat_flour: Object.freeze({ id: 'buckwheat_flour', name: '荞麦粉', tier: 'primary', line: 'food', unlockLevel: 5, hours: 2, outputQty: 2, ingredients: [{ id: 'buckwheat', qty: 2 }], byproducts: [], sellPrice: 17 }),
-  dried_fruit: Object.freeze({ id: 'dried_fruit', name: '果干', tier: 'primary', line: 'food', unlockLevel: 6, hours: 4, outputQty: 2, ingredients: [{ id: 'peach', qty: 2 }], byproducts: [], sellPrice: 19 }),
-  yarn: Object.freeze({ id: 'yarn', name: '绒线', tier: 'primary', line: 'craft', unlockLevel: 6, hours: 1, outputQty: 1, ingredients: [{ id: 'wool', qty: 2 }], byproducts: [], sellPrice: 56 }),
-  light_cream: Object.freeze({ id: 'light_cream', name: '淡奶油', tier: 'primary', line: 'food', unlockLevel: 7, hours: 4, outputQty: 2, ingredients: [{ id: 'buffalo_milk', qty: 2 }], byproducts: [], sellPrice: 118 }),
-  dried_clam: Object.freeze({ id: 'dried_clam', name: '贝干', tier: 'primary', line: 'food', unlockLevel: 7, hours: 4, outputQty: 2, ingredients: [{ id: 'clam', qty: 2 }], byproducts: [{ id: 'seashell', qty: 1 }], sellPrice: 108 }),
+  flour: Object.freeze({ id: 'flour', name: '面粉', tier: 'primary', line: 'food', unlockLevel: 1, hours: 0.5, outputQty: 2, ingredients: [{ id: 'wheat', qty: 2 }], byproducts: [{ id: 'wheat_bran', qty: 2 }], sellPrice: 9 }),
+  corn_grits: Object.freeze({ id: 'corn_grits', name: '玉米糁', tier: 'primary', line: 'food', unlockLevel: 2, hours: 0.5, outputQty: 2, ingredients: [{ id: 'corn', qty: 2 }], byproducts: [], sellPrice: 10 }),
+  sugar: Object.freeze({ id: 'sugar', name: '白糖', tier: 'primary', line: 'food', unlockLevel: 3, hours: 1, outputQty: 2, ingredients: [{ id: 'sugarcane', qty: 2 }], byproducts: [], sellPrice: 13 }),
+  butter: Object.freeze({ id: 'butter', name: '黄油', tier: 'primary', line: 'food', unlockLevel: 3, hours: 1, outputQty: 2, ingredients: [{ id: 'milk', qty: 2 }], byproducts: [], sellPrice: 29 }),
+  tofu: Object.freeze({ id: 'tofu', name: '豆腐', tier: 'primary', line: 'food', unlockLevel: 4, hours: 1, outputQty: 2, ingredients: [{ id: 'soybean', qty: 2 }], byproducts: [], sellPrice: 13 }),
+  soy_sauce: Object.freeze({ id: 'soy_sauce', name: '酱油', tier: 'primary', line: 'food', unlockLevel: 4, hours: 1, outputQty: 2, ingredients: [{ id: 'soybean', qty: 2 }, { id: 'wheat', qty: 1 }], byproducts: [], sellPrice: 18 }),
+  dried_shrimp: Object.freeze({ id: 'dried_shrimp', name: '虾干', tier: 'primary', line: 'food', unlockLevel: 4, hours: 1, outputQty: 2, ingredients: [{ id: 'river_shrimp', qty: 2 }], byproducts: [{ id: 'shrimp_crumbs', qty: 1 }], sellPrice: 19 }),
+  sesame_oil: Object.freeze({ id: 'sesame_oil', name: '芝麻油', tier: 'primary', line: 'food', unlockLevel: 5, hours: 1, outputQty: 2, ingredients: [{ id: 'sesame', qty: 2 }], byproducts: [], sellPrice: 16 }),
+  fresh_cheese: Object.freeze({ id: 'fresh_cheese', name: '鲜酪', tier: 'primary', line: 'food', unlockLevel: 5, hours: 1, outputQty: 2, ingredients: [{ id: 'goat_milk', qty: 2 }], byproducts: [], sellPrice: 58 }),
+  buckwheat_flour: Object.freeze({ id: 'buckwheat_flour', name: '荞麦粉', tier: 'primary', line: 'food', unlockLevel: 5, hours: 1, outputQty: 2, ingredients: [{ id: 'buckwheat', qty: 2 }], byproducts: [], sellPrice: 17 }),
+  dried_fruit: Object.freeze({ id: 'dried_fruit', name: '果干', tier: 'primary', line: 'food', unlockLevel: 6, hours: 2, outputQty: 2, ingredients: [{ id: 'peach', qty: 2 }], byproducts: [], sellPrice: 19 }),
+  yarn: Object.freeze({ id: 'yarn', name: '绒线', tier: 'primary', line: 'craft', unlockLevel: 6, hours: 0.5, outputQty: 1, ingredients: [{ id: 'wool', qty: 2 }], byproducts: [], sellPrice: 56 }),
+  light_cream: Object.freeze({ id: 'light_cream', name: '淡奶油', tier: 'primary', line: 'food', unlockLevel: 7, hours: 2, outputQty: 2, ingredients: [{ id: 'buffalo_milk', qty: 2 }], byproducts: [], sellPrice: 118 }),
+  dried_clam: Object.freeze({ id: 'dried_clam', name: '贝干', tier: 'primary', line: 'food', unlockLevel: 7, hours: 2, outputQty: 2, ingredients: [{ id: 'clam', qty: 2 }], byproducts: [{ id: 'seashell', qty: 1 }], sellPrice: 108 }),
 
   // 补齐 2
-  salted_duck_egg: Object.freeze({ id: 'salted_duck_egg', name: '咸鸭蛋', tier: 'primary', line: 'food', unlockLevel: 3, hours: 3, outputQty: 2, ingredients: [{ id: 'duck_egg', qty: 2 }], byproducts: [], sellPrice: 24 }),
-  aged_cheese: Object.freeze({ id: 'aged_cheese', name: '浓乳酪', tier: 'primary', line: 'food', unlockLevel: 7, hours: 6, outputQty: 2, ingredients: [{ id: 'buffalo_milk', qty: 2 }, { id: 'milk', qty: 1 }], byproducts: [], sellPrice: 136 }),
+  salted_duck_egg: Object.freeze({ id: 'salted_duck_egg', name: '咸鸭蛋', tier: 'primary', line: 'food', unlockLevel: 3, hours: 1, outputQty: 2, ingredients: [{ id: 'duck_egg', qty: 2 }], byproducts: [], sellPrice: 24 }),
+  aged_cheese: Object.freeze({ id: 'aged_cheese', name: '浓乳酪', tier: 'primary', line: 'food', unlockLevel: 7, hours: 3, outputQty: 2, ingredients: [{ id: 'buffalo_milk', qty: 2 }, { id: 'milk', qty: 1 }], byproducts: [], sellPrice: 136 }),
 
   // 复合 8
-  puff_pastry: Object.freeze({ id: 'puff_pastry', name: '起酥面皮', tier: 'compound', line: 'compound', unlockLevel: 3, hours: 6, outputQty: 2, ingredients: [{ id: 'flour', qty: 2 }, { id: 'butter', qty: 1 }], byproducts: [], sellPrice: 32 }),
-  mushroom_shrimp_broth: Object.freeze({ id: 'mushroom_shrimp_broth', name: '菌虾高汤', tier: 'compound', line: 'compound', unlockLevel: 4, hours: 6, outputQty: 2, ingredients: [{ id: 'dried_shrimp', qty: 1 }, { id: 'shiitake', qty: 2 }, { id: 'ginger', qty: 1 }], byproducts: [], sellPrice: 34 }),
-  fruit_jam: Object.freeze({ id: 'fruit_jam', name: '浓缩果酱', tier: 'compound', line: 'compound', unlockLevel: 5, hours: 6, outputQty: 2, ingredients: [{ id: 'strawberry', qty: 3 }, { id: 'sugar', qty: 1 }], byproducts: [], sellPrice: 30 }),
-  peach_ration: Object.freeze({ id: 'peach_ration', name: '蜜桃干粮', tier: 'compound', line: 'compound', unlockLevel: 6, hours: 6, outputQty: 2, ingredients: [{ id: 'dried_fruit', qty: 1 }, { id: 'flour', qty: 2 }, { id: 'honey', qty: 1 }], byproducts: [], sellPrice: 54, buyPrice: 95 }),
-  aged_sauce: Object.freeze({ id: 'aged_sauce', name: '陈酿酱汁', tier: 'compound', line: 'compound', unlockLevel: 7, hours: 12, outputQty: 2, ingredients: [{ id: 'soy_sauce', qty: 2 }, { id: 'plum', qty: 2 }, { id: 'sugar', qty: 1 }], byproducts: [], sellPrice: 52 }),
-  seafood_broth: Object.freeze({ id: 'seafood_broth', name: '海味浓汤', tier: 'compound', line: 'compound', unlockLevel: 7, hours: 12, outputQty: 2, ingredients: [{ id: 'dried_clam', qty: 1 }, { id: 'mushroom_shrimp_broth', qty: 1 }], byproducts: [], sellPrice: 88 }),
-  tea_cream_filling: Object.freeze({ id: 'tea_cream_filling', name: '茶香奶馅', tier: 'compound', line: 'compound', unlockLevel: 8, hours: 12, outputQty: 2, ingredients: [{ id: 'light_cream', qty: 1 }, { id: 'tea_leaf', qty: 2 }, { id: 'sugar', qty: 1 }], byproducts: [], sellPrice: 102 }),
-  soft_fleece: Object.freeze({ id: 'soft_fleece', name: '软绒布', tier: 'compound', line: 'craft', unlockLevel: 8, hours: 2, outputQty: 1, ingredients: [{ id: 'yarn', qty: 1 }, { id: 'cashmere', qty: 1 }], byproducts: [], sellPrice: 104 }),
+  puff_pastry: Object.freeze({ id: 'puff_pastry', name: '起酥面皮', tier: 'compound', line: 'compound', unlockLevel: 3, hours: 2, outputQty: 2, ingredients: [{ id: 'flour', qty: 2 }, { id: 'butter', qty: 1 }], byproducts: [], sellPrice: 32 }),
+  mushroom_shrimp_broth: Object.freeze({ id: 'mushroom_shrimp_broth', name: '菌虾高汤', tier: 'compound', line: 'compound', unlockLevel: 4, hours: 2, outputQty: 2, ingredients: [{ id: 'dried_shrimp', qty: 1 }, { id: 'shiitake', qty: 2 }, { id: 'ginger', qty: 1 }], byproducts: [], sellPrice: 34 }),
+  fruit_jam: Object.freeze({ id: 'fruit_jam', name: '浓缩果酱', tier: 'compound', line: 'compound', unlockLevel: 5, hours: 2, outputQty: 2, ingredients: [{ id: 'strawberry', qty: 3 }, { id: 'sugar', qty: 1 }], byproducts: [], sellPrice: 30 }),
+  peach_ration: Object.freeze({ id: 'peach_ration', name: '蜜桃干粮', tier: 'compound', line: 'compound', unlockLevel: 6, hours: 2, outputQty: 2, ingredients: [{ id: 'dried_fruit', qty: 1 }, { id: 'flour', qty: 2 }, { id: 'honey', qty: 1 }], byproducts: [], sellPrice: 54, buyPrice: 95 }),
+  aged_sauce: Object.freeze({ id: 'aged_sauce', name: '陈酿酱汁', tier: 'compound', line: 'compound', unlockLevel: 7, hours: 4, outputQty: 2, ingredients: [{ id: 'soy_sauce', qty: 2 }, { id: 'plum', qty: 2 }, { id: 'sugar', qty: 1 }], byproducts: [], sellPrice: 52 }),
+  seafood_broth: Object.freeze({ id: 'seafood_broth', name: '海味浓汤', tier: 'compound', line: 'compound', unlockLevel: 7, hours: 4, outputQty: 2, ingredients: [{ id: 'dried_clam', qty: 1 }, { id: 'mushroom_shrimp_broth', qty: 1 }], byproducts: [], sellPrice: 88 }),
+  tea_cream_filling: Object.freeze({ id: 'tea_cream_filling', name: '茶香奶馅', tier: 'compound', line: 'compound', unlockLevel: 8, hours: 4, outputQty: 2, ingredients: [{ id: 'light_cream', qty: 1 }, { id: 'tea_leaf', qty: 2 }, { id: 'sugar', qty: 1 }], byproducts: [], sellPrice: 102 }),
+  soft_fleece: Object.freeze({ id: 'soft_fleece', name: '软绒布', tier: 'compound', line: 'craft', unlockLevel: 8, hours: 1, outputQty: 1, ingredients: [{ id: 'yarn', qty: 1 }, { id: 'cashmere', qty: 1 }], byproducts: [], sellPrice: 104 }),
 });
 
 /** 独立饲料、鱼饵、肥料与副产回收配方（不占厨灶/加工图鉴，可随时或短队列生产） */
 export const FEED_AND_BAIT_RECIPES = Object.freeze({
   rice_milling: Object.freeze({ id: 'rice_milling', name: '米糠', category: 'byproduct', unlockLevel: 1, hours: 0.5, outputId: 'rice_bran', outputQty: 4, ingredients: [{ id: 'rice', qty: 2 }] }),
+  wheat_milling: Object.freeze({ id: 'wheat_milling', name: '麦麸', category: 'byproduct', unlockLevel: 1, hours: 0.5, outputId: 'wheat_bran', outputQty: 4, ingredients: [{ id: 'wheat', qty: 2 }] }),
   hay_bundle: Object.freeze({ id: 'hay_bundle', name: '干草束', category: 'feed', unlockLevel: 3, hours: 0.25, outputId: 'hay_bundle', outputQty: 1, ingredients: [{ id: 'forage', qty: 4 }] }),
   fine_hay_bundle: Object.freeze({ id: 'fine_hay_bundle', name: '优质干草束', category: 'feed', unlockLevel: 3, hours: 0.25, outputId: 'fine_hay_bundle', outputQty: 1, ingredients: [{ id: 'forage', qty: 4 }, { id: 'corn', qty: 1 }] }),
   grain_poultry_feed: Object.freeze({ id: 'grain_poultry_feed', name: '谷物禽料(麦)', category: 'feed', unlockLevel: 1, hours: 0.25, outputId: 'grain_poultry_feed', outputQty: 3, ingredients: [{ id: 'wheat', qty: 2 }] }),
@@ -733,18 +786,28 @@ export function getPetStationSpeedPct(pet, area) {
   return 4 + certTier * 2 + stagePct;
 }
 
-/** 计算指定区域当前生效的驻守提速百分比（主宠 4%~15%，每多驻守 1 只 +2%，总上限 20%） */
+/** 计算指定区域当前生效的驻守提速百分比（含牧渔证书额外牧场/鱼塘产速加成） */
 export function getStationSpeedBonusPct(state, area) {
   if (!state || !STATION_AREA_BRANCH[area]) return 0;
   const active = (state.pets || []).filter(
-    (p) => p && p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && p.stationRole?.area === area,
+    (p) => p && p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && (
+      p.stationRole?.area === area
+      || (area === 'ranch' && p.stationRole?.area === 'pond' && (p.certs?.husbandry || 0) >= 4)
+      || (area === 'pond' && p.stationRole?.area === 'ranch' && (p.certs?.husbandry || 0) >= 4)
+    ),
   );
   if (active.length === 0) return 0;
   const best = active.reduce((max, p) => Math.max(max, getPetStationSpeedPct(p, area)), 0);
-  return Math.min(20, best + (active.length - 1) * 2);
+  const basePct = Math.min(20, best + (active.length - 1) * 2);
+  if (area === 'ranch' || area === 'pond') {
+    const maxHCert = active.reduce((m, p) => Math.max(m, Number(p.certs?.husbandry) || 0), 0);
+    const certBonus = maxHCert >= 4 ? 25 : (maxHCert >= 1 ? 10 : 0);
+    return Math.min(45, basePct + certBonus);
+  }
+  return basePct;
 }
 
-/** 计算指定区域当前生效的驻守提速小数倍率增量（0 ~ 0.20） */
+/** 计算指定区域当前生效的驻守提速小数倍率增量（含牧渔加成，最高 0.45） */
 export function getStationSpeedBonus(state, area) {
   return getStationSpeedBonusPct(state, area) / 100;
 }
@@ -812,10 +875,10 @@ export const ACADEMY_COURSES = Object.freeze({
     { tier: 4, id: 'farming_4', name: '农艺大师', ability: '管理 6 块地并自动收获续种' },
   ]),
   husbandry: Object.freeze([
-    { tier: 1, id: 'husbandry_1', name: '牧渔初级', ability: '协助喂养动物' },
-    { tier: 2, id: 'husbandry_2', name: '牧渔中级', ability: '自动清洁牧场与鱼塘换水' },
-    { tier: 3, id: 'husbandry_3', name: '牧渔高级', ability: '自动收取牧场或鱼塘产物' },
-    { tier: 4, id: 'husbandry_4', name: '牧渔大师', ability: '综合照料与全自动收取' },
+    { tier: 1, id: 'husbandry_1', name: '牧渔初级', ability: '自动喂养动物（口粮续航 +15%），诱虫箱满自动收，牧场/鱼塘额外提速 +10%' },
+    { tier: 2, id: 'husbandry_2', name: '牧渔中级', ability: '自动清洁动物与鱼塘换水，牧渔精选率 +10%、池塘好事件 +10%' },
+    { tier: 3, id: 'husbandry_3', name: '牧渔高级', ability: '自动收取牧场与鱼塘产物，牧渔收获产量 +15%' },
+    { tier: 4, id: 'husbandry_4', name: '牧渔大师', ability: '1宠双管牧场与鱼塘并自动续投鱼苗，再提速 +15%、巨型率 +5%、鱼王率 +2%' },
   ]),
   cooking: Object.freeze([
     { tier: 1, id: 'cooking_1', name: '烹饪初级', ability: '加工提速，驻灶台防糊时间 +25% 且做菜熟练度 +1' },
@@ -893,14 +956,14 @@ export const EXPANSION_COSTS = Object.freeze({
   plots: Object.freeze([0, 0, 180, 450, 1200, 2500, 4000, 6000, 8500, 12000, 16000, 22000]),
   // 灶台：开局自带 3 口，4..6 口扩建 (累计 18,200)
   stoves: Object.freeze([0, 0, 0, 2200, 6000, 10000]),
-  // 橱窗（餐桌）与营业能力 1..6 档：开局 3 格 6 份/h，满级 8 格 16 份/h (累计 14,500)
+  // 橱窗（餐桌）与营业能力 1..6 档：开局 3 格 12 份/h，满级 8 格 32 份/h（每格 4 份/h，匹配提速后灶台）
   showcaseTiers: Object.freeze([
-    Object.freeze({ tier: 1, name: '初创小铺', slots: 3, ratePerHour: 6, cost: 0 }),
-    Object.freeze({ tier: 2, name: '街角小店', slots: 4, ratePerHour: 8, cost: 600 }),
-    Object.freeze({ tier: 3, name: '中型餐馆', slots: 5, ratePerHour: 10, cost: 1600 }),
-    Object.freeze({ tier: 4, name: '扩建餐厅', slots: 6, ratePerHour: 12, cost: 3200 }),
-    Object.freeze({ tier: 5, name: '高级食肆', slots: 7, ratePerHour: 14, cost: 4200 }),
-    Object.freeze({ tier: 6, name: '满级庄园餐厅', slots: 8, ratePerHour: 16, cost: 4900 }),
+    Object.freeze({ tier: 1, name: '初创小铺', slots: 3, ratePerHour: 12, cost: 0 }),
+    Object.freeze({ tier: 2, name: '街角小店', slots: 4, ratePerHour: 16, cost: 600 }),
+    Object.freeze({ tier: 3, name: '中型餐馆', slots: 5, ratePerHour: 20, cost: 1600 }),
+    Object.freeze({ tier: 4, name: '扩建餐厅', slots: 6, ratePerHour: 24, cost: 3200 }),
+    Object.freeze({ tier: 5, name: '高级食肆', slots: 7, ratePerHour: 28, cost: 4200 }),
+    Object.freeze({ tier: 6, name: '满级庄园餐厅', slots: 8, ratePerHour: 32, cost: 4900 }),
   ]),
   // 牧场栏位上限 (初始 4 只，最高 16 只)
   ranchCapacitySteps: Object.freeze([
@@ -911,11 +974,11 @@ export const EXPANSION_COSTS = Object.freeze({
     Object.freeze({ cap: 12, cost: 5000 }),
     Object.freeze({ cap: 16, cost: 7500 }),
   ]),
-  // 加工位扩建 (food / compound / craft 各自 1..3 位)
+  // 加工位扩建（食品线与复合线默认 2 位、上限 4 位；织造线默认 1 位、上限 3 位）
   processingSlots: Object.freeze({
-    food: Object.freeze([0, 1500, 4500]),
-    compound: Object.freeze([0, 2500, 6500]),
-    craft: Object.freeze([0, 2000, 5500]),
+    food: Object.freeze([0, 0, 1200, 3200]),
+    compound: Object.freeze([0, 0, 1800, 4500]),
+    craft: Object.freeze([0, 1500, 4000]),
   }),
 });
 
@@ -1020,6 +1083,7 @@ function buildItemsCatalog() {
 
   // 4. 24 种标准加工品
   for (const g of Object.values(PROCESSED_GOODS)) {
+    const durStr = formatHoursShort(g.hours);
     map[g.id] = Object.freeze({
       id: g.id,
       name: g.name,
@@ -1030,15 +1094,15 @@ function buildItemsCatalog() {
       unlockLevel: g.unlockLevel,
       rare: false,
       sourceHint: g.buyPrice
-        ? `加工→标准加工制作（Lv.${g.unlockLevel}，${g.hours}h），或商店→工具购买（${g.buyPrice}金）`
-        : `加工→标准加工制作（Lv.${g.unlockLevel}，${g.hours}h）`,
+        ? `加工→标准加工制作（Lv.${g.unlockLevel}，${durStr}），或商店→工具购买（${g.buyPrice}金）`
+        : `加工→标准加工制作（Lv.${g.unlockLevel}，${durStr}）`,
     });
   }
 
-  // 5. 副产物（活虫归属饲料大类以开放商店购买）
+  // 5. 副产物（活虫归属饲料大类，麦麸/米糠保留材料分类并同时开放商店→饲料购买）
   const BYPRODUCT_SOURCE_HINTS = {
-    wheat_bran: '加工→标准加工做「面粉」副产（小麦×2 → 面粉×2 + 麦麸×1）',
-    rice_bran: '加工→饲料与饵用香稻×2制取（即时得米糠×4），或探险拾得',
+    wheat_bran: '加工→饲料与饵用小麦×2即时碾制（得麦麸×4）；加工「面粉」副产（×2）；或商店→饲料直购（6金）',
+    rice_bran: '加工→饲料与饵用香稻×2即时碾制（得米糠×4）；商店→饲料直购（6金）；或探险拾得',
     shrimp_crumbs: '加工→标准加工做「虾干」副产（Lv.4，河虾×2 → 虾干×2 + 虾干碎×1）',
     seashell: '杂活「塘边拾取」免费得（×2）；加工「贝干」副产（Lv.7）；或探险拾得',
     waterweed: '杂活「塘边拾取」免费得（×2）；鱼塘清塘/收获事件；或探险拾得',
@@ -1418,7 +1482,7 @@ function resolveShopCatForItem(itemId) {
     || itemId === 'anti_bug_powder' || itemId === 'water_purifier') {
     return { cat: 'tool', label: '商店→工具' };
   }
-  if (BAITS[itemId] || itemId === 'ration' || itemId === 'live_bug' || ITEMS[itemId]?.subCategory === 'animal_feed') {
+  if (BAITS[itemId] || itemId === 'ration' || itemId === 'live_bug' || itemId === 'wheat_bran' || itemId === 'rice_bran' || ITEMS[itemId]?.subCategory === 'animal_feed') {
     return { cat: 'feed', label: '商店→饲料' };
   }
   return null;
@@ -1515,7 +1579,7 @@ export function getItemSourceDetail(itemId) {
       : '';
     pushMethod(
       '标准加工',
-      `加工→标准加工制作：${fmtIngredientsInline(g.ingredients)} → ${g.name}×${g.outputQty}（Lv.${g.unlockLevel}，${g.hours}h${bpText}）`,
+      `加工→标准加工制作：${fmtIngredientsInline(g.ingredients)} → ${g.name}×${g.outputQty}（Lv.${g.unlockLevel}，${formatHoursShort(g.hours)}${bpText}）`,
       { tab: 'process', sub: 'standard', label: `去加工做${g.name}` },
     );
   }
@@ -1526,7 +1590,7 @@ export function getItemSourceDetail(itemId) {
     if (bp) {
       pushMethod(
         `加工「${g.name}」副产`,
-        `去【加工 → 标准加工】做「${g.name}」（${fmtIngredientsInline(g.ingredients)}，${g.hours}h，Lv.${g.unlockLevel}），收成品时同时得 ${g.name}×${g.outputQty} + ${item.name}×${bp.qty}`,
+        `去【加工 → 标准加工】做「${g.name}」（${fmtIngredientsInline(g.ingredients)}，${formatHoursShort(g.hours)}，Lv.${g.unlockLevel}），收成品时同时得 ${g.name}×${g.outputQty} + ${item.name}×${bp.qty}`,
         { tab: 'process', sub: 'standard', label: `去加工做${g.name}` },
       );
     }

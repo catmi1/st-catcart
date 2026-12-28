@@ -1,18 +1,18 @@
 const query = new URL(import.meta.url).search;
 const {
-  QUALITIES, getBatchOutputForHours, getStationSpeedBonusPct, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
+  QUALITIES, formatHoursShort, getMaxCookBatches, getBatchOutputForHours, getStationSpeedBonusPct, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
   EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, CUISINES, RECIPE_MASTERY_TIERS, getMasteryTier, getMasteryXpForHours, RECIPES, EXPANSION_COSTS,
   ITEMS, getItemSellUnitPrice, estimateCookQualityOutcome, getDishSalePrice, isRecipeUnlocked,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 
 const MASTERY_STAR_BONUS = Object.freeze({
-  1: '基础售价',
+  1: '基础售价 · 可连做 1~2 锅',
   2: '售价 +3%',
-  3: '解锁连做 1~4 锅',
+  3: '解锁连做 3~4 锅（大锅提速）',
   4: '精品成菜率 +8%',
   5: '售价 +8% · 解锁金铭牌',
 });
-const { formatClockTime, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
+const { formatClockTime, getCookingDurationMs, getProcessingDurationMs, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const { HOUR_MS, escapeHtml, clampPct, fmtNum, formatSalesRate, renderIngredientLinks, renderItemSourceLink } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
@@ -140,17 +140,19 @@ export function renderProcessPage(state, uiState, nowMs) {
           const ingHtml = renderIngredientLinks(state, g.ingredients);
           const can1 = g.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty);
           const can3 = g.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * 3);
+          const can5 = g.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * 5);
           const bpHtml = (g.byproducts || []).map((b) => renderItemSourceLink(b.id, `${ITEMS[b.id]?.name || b.id}×${b.qty}`)).join('、');
           return `
             <div data-node-key="good:${escapeHtml(g.id)}" class="cn-row${can1 ? ' is-ready' : ''}">
               <div class="cn-row-head">
-                <span class="cn-row-title">${escapeHtml(g.name)} ×${g.outputQty} <span class="cn-tag cn-num">${g.hours}h</span></span>
+                <span class="cn-row-title">${escapeHtml(g.name)} ×${g.outputQty} <span class="cn-tag cn-num">${escapeHtml(formatHoursShort(getProcessingDurationMs(state, g.hours, 1) / HOUR_MS))}</span></span>
                 <span class="cn-row-right cn-num">存 ${getTotalInventory(state, g.id)}</span>
               </div>
               <div class="cn-row-meta">${ingHtml}${bpHtml ? `<span>· 副产:</span>${bpHtml}` : ''}</div>
-              <div class="cn-actions">
+              <div class="cn-actions-wrap">
                 <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="start-processing" data-id="${g.id}" data-qty="1"${can1 ? '' : ' disabled'}>排单 ×1</button>
                 <button type="button" class="cn-btn cn-btn-sm" data-act="start-processing" data-id="${g.id}" data-qty="3"${can3 ? '' : ' disabled'}>排单 ×3</button>
+                <button type="button" class="cn-btn cn-btn-sm" data-act="start-processing" data-id="${g.id}" data-qty="5"${can5 ? '' : ' disabled'}>排单 ×5</button>
               </div>
             </div>
           `;
@@ -159,7 +161,7 @@ export function renderProcessPage(state, uiState, nowMs) {
       ${renderPreviewCollapsible(previewGoods, lv, uiState.procPreviewOpen, 'toggle-proc-preview', (g) => `
         <div data-node-key="good-prev:${escapeHtml(g.id)}" class="cn-row is-locked">
           <div class="cn-row-head">
-            <span class="cn-row-title">${escapeHtml(g.name)} <span class="cn-tag cn-num">${g.hours}h</span></span>
+            <span class="cn-row-title">${escapeHtml(g.name)} <span class="cn-tag cn-num">${escapeHtml(formatHoursShort(getProcessingDurationMs(state, g.hours, 1) / HOUR_MS))}</span></span>
             <span class="cn-tag">Lv.${g.unlockLevel} 解锁</span>
           </div>
           <div class="cn-row-meta">${renderIngredientLinks(state, g.ingredients, { style: 'plain' })}</div>
@@ -227,7 +229,7 @@ export function renderProcessPage(state, uiState, nowMs) {
             return `
               <div data-node-key="equipment:${escapeHtml(eq.id)}" class="cn-row">
                 <div class="cn-row-head">
-                  <span class="cn-row-title">${escapeHtml(eq.name)} <span class="cn-tag cn-num">耐久 ${eq.maxDurability} · ${eq.hours}h</span></span>
+                  <span class="cn-row-title">${escapeHtml(eq.name)} <span class="cn-tag cn-num">耐久 ${eq.maxDurability} · ${formatHoursShort(getProcessingDurationMs(state, eq.hours, 1) / HOUR_MS)}</span></span>
                   <span class="cn-row-right cn-num">新件 ${getAvailableInventory(state, eq.id)}</span>
                 </div>
                 <div class="cn-row-meta"><span>${escapeHtml(eq.desc)} · 料:</span>${ingHtml}</div>
@@ -334,7 +336,8 @@ export function renderRestaurantPage(state, uiState, nowMs) {
   const cookTargetStove = activeStove?.status === 'idle' ? activeStove : (idleStoves[0] || null);
 
   const hasAny3Star = Object.values(rest.recipeMastery || {}).some((m) => getMasteryTier(m?.xp || 0).stars >= 3);
-  const batches = hasAny3Star ? Math.max(1, Math.min(4, Number(uiState.restBatches) || 1)) : 1;
+  const maxSelectableBatches = hasAny3Star ? 4 : 2;
+  const batches = Math.max(1, Math.min(maxSelectableBatches, Number(uiState.restBatches) || 1));
   const prefQ = uiState.restQuality || 'normal';
   const cuisineFilter = uiState.restCuisine || 'all';
   const durFilter = uiState.restDuration || 'all';
@@ -359,7 +362,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
   }
 
   const canMake = (r) => {
-    const count = getMasteryTier(rest.recipeMastery?.[r.id]?.xp || 0).batchUnlock ? batches : 1;
+    const count = Math.min(getMaxCookBatches(getMasteryTier(rest.recipeMastery?.[r.id]?.xp || 0)), batches);
     return r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * count);
   };
   const readyCount = unlockedRecs.filter(canMake).length;
@@ -531,7 +534,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
           </button>
           ${uiState.expanded?.rest_star_guide ? `
             <div class="cn-cert-ref">
-              <div class="cn-muted">反复做菜涨熟练度升星（1~2h +1、5~6h +2、12h +4、24h +8）：</div>
+              <div class="cn-muted">反复做菜涨熟练度升星（单锅基础时长 30分~1h +1、2h30分~3h +2、6h +4、12h +8、18h +12、24h +14）：</div>
               <div class="cn-cert-ref-steps">
                 ${RECIPE_MASTERY_TIERS.map((t) => `<span class="cn-cert-ref-step">${t.stars}★ (${t.minXp}点)：${escapeHtml(MASTERY_STAR_BONUS[t.stars] || '')}</span>`).join('')}
               </div>
@@ -554,10 +557,10 @@ export function renderRestaurantPage(state, uiState, nowMs) {
               <div class="cn-chips cn-chip-grid-3">
                 ${[
                   ['all', '全部时长'],
-                  ['short', '1-2h'],
-                  ['mid', '5-6h'],
-                  ['12h', '12h'],
-                  ['24h', '24h'],
+                  ['short', '30分-1h'],
+                  ['mid', '2h30分-3h'],
+                  ['12h', '6h'],
+                  ['24h', '12h'],
                   ['feast', '宴席'],
                 ].map(([k, lbl]) => `
                   <button type="button" class="cn-chip${durFilter === k ? ' is-active' : ''}" data-act="set-rest-dur" data-dur="${k}">${lbl}</button>
@@ -568,13 +571,11 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                   <button type="button" class="cn-chip${prefQ === q ? ' is-active' : ''}" data-act="set-rest-quality" data-quality="${q}">优先${QUALITIES[q].name}料</button>
                 `).join('')}
               </div>
-              ${hasAny3Star ? `
-                <div class="cn-chips cn-chip-grid-4">
-                  ${[1, 2, 3, 4].map((b) => `
-                    <button type="button" class="cn-chip${batches === b ? ' is-active' : ''}" data-act="set-rest-batches" data-batches="${b}">连做 ${b} 锅</button>
-                  `).join('')}
-                </div>
-              ` : ''}
+              <div class="cn-chips ${hasAny3Star ? 'cn-chip-grid-4' : 'cn-chip-grid-2'}">
+                ${(hasAny3Star ? [1, 2, 3, 4] : [1, 2]).map((b) => `
+                  <button type="button" class="cn-chip${batches === b ? ' is-active' : ''}" data-act="set-rest-batches" data-batches="${b}">连做 ${b} 锅</button>
+                `).join('')}
+              </div>
               <label class="cn-toggle-row">
                 <span>开锅时优先预留橱窗位</span>
                 <input type="checkbox" data-input="rest-reserve" data-field-key="rest-reserve"${uiState.restReserveShowcase ? ' checked' : ''} />
@@ -588,7 +589,8 @@ export function renderRestaurantPage(state, uiState, nowMs) {
               const mTier = getMasteryTier(mast.xp);
               const nextTier = RECIPE_MASTERY_TIERS.find((t) => t.stars === mTier.stars + 1) || null;
               const xpPerBatch = getMasteryXpForHours(r.hours);
-              const effBatches = mTier.stars >= 3 ? batches : 1;
+              const effBatches = Math.min(getMaxCookBatches(mTier), batches);
+              const cookDurLabel = formatHoursShort(getCookingDurationMs(state, r, effBatches) / HOUR_MS);
               const canCook = r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * effBatches);
               const outQty = getBatchOutputForHours(r.hours) * effBatches;
               const isHot = r.cuisine === trend.hotCuisine;
@@ -645,7 +647,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                   <div class="cn-row-head">
                     <span class="cn-row-title">
                       ${escapeHtml(r.name)}
-                      <span class="cn-tag cn-num">${r.hours * effBatches}h</span>
+                      <span class="cn-tag cn-num">${escapeHtml(cookDurLabel)}</span>
                       <button type="button" class="cn-tag cn-tag-rare cn-tag-btn cn-num" data-act="toggle-expand" data-key="${escapeHtml(starKey)}">${mTier.stars}★${nextTier ? ` ${mast.xp}/${nextTier.minXp}` : ''}</button>
                       ${isHot ? '<span class="cn-tag cn-tag-warn">热</span>' : ''}
                       ${isRec ? '<span class="cn-tag cn-tag-rare">推</span>' : ''}
@@ -689,7 +691,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
                 ${previewRecs.map(({ r, reason }) => `
                   <div data-node-key="recipe-prev:${escapeHtml(r.id)}" class="cn-row is-locked">
                     <div class="cn-row-head">
-                      <span class="cn-row-title">${escapeHtml(r.name)} <span class="cn-tag cn-num">${r.hours}h</span></span>
+                      <span class="cn-row-title">${escapeHtml(r.name)} <span class="cn-tag cn-num">${escapeHtml(formatHoursShort(getCookingDurationMs(state, r, 1) / HOUR_MS))}</span></span>
                       <span class="cn-tag">${escapeHtml(reason || `Lv.${r.unlockLevel}`)}</span>
                     </div>
                     <div class="cn-row-meta">${renderIngredientLinks(state, r.ingredients, { style: 'plain', sep: ' · ' })}</div>

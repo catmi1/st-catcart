@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
+  INSECT_BOX_LEVELS, getInsectBoxAlertThreshold, QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
   EXPANSION_COSTS, getJobProficiencyTier, ITEMS, computeRecipePricing,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { createSeededRng } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
@@ -230,6 +230,16 @@ export function getMapPermBonuses(state) {
   };
 }
 
+export function getInsectBoxStatus(state, level = state.insectBox?.level) {
+  const box = state.insectBox;
+  const def = INSECT_BOX_LEVELS[(level || 1) - 1] || INSECT_BOX_LEVELS[0];
+  const cap = def.cap + getMapPermBonuses(state).insectBoxCap;
+  const count = box?.unlocked ? box.count : 0;
+  const full = count >= cap;
+  const near = !full && count >= getInsectBoxAlertThreshold(cap, def.per6h);
+  return { def, cap, count, near, full };
+}
+
 /** 生成某自然日的每日热门菜系、2 道推荐菜与明日预告 */
 export function generateDailyTrend(state, dayMs) {
   const dayKey = getDayKey(dayMs);
@@ -455,7 +465,31 @@ export function generateDailyCommissions(state, dayMs, opts = {}) {
   };
 }
 
-/** 老存档餐厅保底升级：不足 3 口灶台补齐至 3 口、橱窗格位同步至当前档位新上限、解除旧版默认锁死橱窗的预留标记（幂等） */
+/** 内部：启动已排队加工任务 */
+export function pumpProcessingLine(state, lineKey, nowMs) {
+  const line = state.processing[lineKey];
+  if (!line) return;
+  let runningCount = line.tasks.filter((t) => t.status === 'running').length;
+  for (const t of line.tasks) {
+    if (runningCount >= line.maxSlots) break;
+    if (t.status === 'queued') {
+      t.status = 'running';
+      t.startedAt = nowMs;
+      t.finishAt = nowMs + t.durationMs;
+      runningCount += 1;
+    }
+  }
+}
+
+export function createEmptyPondSlot(id) {
+  return {
+    id, status: 'empty', fishId: null, baitId: null, batchHours: 0, startedAt: 0,
+    grownMs: 0, readyAt: 0, spoilAt: 0, waterQuality: 100, dirtySinceMs: null,
+    nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
+  };
+}
+
+/** 老存档设施保底升级：餐厅补齐 3 口灶台与 3 格橱窗、食品/复合加工线补齐 2 工位、鱼塘三池补齐 2 养殖位（幂等） */
 export function upgradeLegacyRestaurantState(state) {
   const rest = state?.restaurant;
   if (!rest || typeof rest !== 'object') return false;
@@ -499,6 +533,33 @@ export function upgradeLegacyRestaurantState(state) {
     if (tierCfg && (Number(showcase.maxSlots) || 0) < tierCfg.slots) {
       showcase.maxSlots = tierCfg.slots;
       changed = true;
+    }
+  }
+  // 加工线：食品线/复合线保底 2 并行槽位
+  if (state?.processing && typeof state.processing === 'object') {
+    for (const lineKey of ['food', 'compound']) {
+      const line = state.processing[lineKey];
+      if (line && typeof line === 'object' && (Number(line.maxSlots) || 1) < 2) {
+        line.maxSlots = 2;
+        // 从上次结算时刻启用新增工位，不能等老任务完工或下次刷新才开工。
+        pumpProcessingLine(state, lineKey, state.lastSettledAt);
+        changed = true;
+      }
+    }
+  }
+  // 鱼塘：三池默认自带 2 养殖位
+  if (state?.ponds && typeof state.ponds === 'object') {
+    for (const poolId of ['shallow', 'flowing', 'deep_sea']) {
+      const pool = state.ponds[poolId];
+      if (!pool || typeof pool !== 'object' || !Array.isArray(pool.slots)) continue;
+      if ((Number(pool.maxSlots) || 1) < 2) {
+        pool.maxSlots = 2;
+        changed = true;
+      }
+      if (pool.slots.length === 1 && pool.maxSlots === 2) {
+        pool.slots.push(createEmptyPondSlot(1));
+        changed = true;
+      }
     }
   }
   return changed;

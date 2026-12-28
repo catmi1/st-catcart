@@ -629,7 +629,7 @@ export const minesweeperGame = {
     render();
     armTimer();
 
-    return {
+    const instance = {
       flush() {
         persist(true);
         lastTimerPersistAt = Date.now();
@@ -650,6 +650,7 @@ export const minesweeperGame = {
         armTimer();
       },
       unmount(opts) {
+        if (disposed) return;
         if (!opts?.skipPersist) persist(true);
         disposed = true;
         lastTimerPersistAt = Date.now();
@@ -717,5 +718,7 @@ export const minesweeperGame = {
         },
       },
     };
+    instance.destroy = instance.unmount;
+    return instance;
   },
 };

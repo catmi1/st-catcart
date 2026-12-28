@@ -22,6 +22,7 @@ import {
   getDayKey,
   getManorFurnitureEffects,
   getNextDayBoundaryMs,
+  getPendingAlerts,
   getPetJobHours,
   getTotalInventory,
   isEmergencySeedEligible,
@@ -560,50 +561,44 @@ test('3.4 pond 3-stage water degradation (pause -> 24h -30% yield -> 48h spoil) 
 
   // 1) 脏水先停长 -> 持续 24h 减产 30% -> 清理后熟收减产 -> 持续 48h 整塘报废
   let s = makeRichState(t0, 10);
-  addInv(s, 'fry_bass', 2); // 12h 鱼，getBatchOutput(12)=20 -> 基础 10 份；nextDirtyAt = t0 + 7.2h
+  addInv(s, 'fry_bass', 2); // 6h 鱼，基础 6 份；nextDirtyAt = t0 + 3.6h
   addInv(s, 'bug_meat_bait', 10);
-  s.ponds.flowing.maxSlots = 2;
-  s.ponds.flowing.slots.push({
-    id: 1, status: 'empty', fishId: null, baitId: null, batchHours: 0,
-    startedAt: 0, grownMs: 0, readyAt: 0, spoilAt: 0, waterQuality: 100,
-    dirtySinceMs: null, nextDirtyAt: 0, eventTriggered: null, autoRepeat: false,
-  });
   s = dispatchCatnestCommand(s, { type: 'stock_pond', poolId: 'flowing', slotId: 0, fishId: 'bass', baitId: 'bug_meat_bait' }, t0).state;
   s = dispatchCatnestCommand(s, { type: 'stock_pond', poolId: 'flowing', slotId: 1, fishId: 'bass', baitId: 'bug_meat_bait' }, t0).state;
 
-  // 推进 10h：在 7.2h 变脏，之后停长 (grownMs 停在 7.2h)
-  s = advanceCatnestTime(s, t0 + 10 * HOUR_MS);
+  // 推进 6h：在 3.6h 变脏，之后停长 (grownMs 停在 3.6h)
+  s = advanceCatnestTime(s, t0 + 6 * HOUR_MS);
   const slot0 = s.ponds.flowing.slots[0];
   assert.ok(slot0.dirtySinceMs);
-  assert.equal(slot0.grownMs, 7.2 * HOUR_MS);
+  assert.equal(slot0.grownMs, 3.6 * HOUR_MS);
 
-  // 再推进 22h (总共脏水 24.8h > 24h)：slot0 清塘并继续养熟，slot1 不清继续放任
-  s = advanceCatnestTime(s, t0 + 32 * HOUR_MS);
+  // 再推进 22h (总共脏水 24.4h > 24h)：slot0 清塘并继续养熟，slot1 不清继续放任
+  s = advanceCatnestTime(s, t0 + 28 * HOUR_MS);
   assert.equal(s.ponds.flowing.slots[0].status, 'growing');
   assert.equal(s.ponds.flowing.slots[0].dirtyYieldPenalty, true);
 
-  s = dispatchCatnestCommand(s, { type: 'clean_pond', poolId: 'flowing', slotId: 0 }, t0 + 32 * HOUR_MS).state;
-  // 清塘后 slot0 还需 4.8h 成熟 (36.8h)；同时到 55.2h 时 slot1 脏水满 48h 必报废
-  s = advanceCatnestTime(s, t0 + 37 * HOUR_MS);
+  s = dispatchCatnestCommand(s, { type: 'clean_pond', poolId: 'flowing', slotId: 0 }, t0 + 28 * HOUR_MS).state;
+  // 清塘后 slot0 还需 2.4h 成熟 (30.4h)；同时到 51.6h 时 slot1 脏水满 48h 必报废
+  s = advanceCatnestTime(s, t0 + 31 * HOUR_MS);
   assert.equal(s.ponds.flowing.slots[0].status, 'mature');
   // 去掉随机事件避免 extra +1 干扰精确 30% 减产断言
   s.ponds.flowing.slots[0].eventTriggered = null;
-  const hRes = dispatchCatnestCommand(s, { type: 'harvest_pond', poolId: 'flowing', slotId: 0 }, t0 + 37 * HOUR_MS);
+  const hRes = dispatchCatnestCommand(s, { type: 'harvest_pond', poolId: 'flowing', slotId: 0 }, t0 + 31 * HOUR_MS);
   assert.equal(hRes.ok, true);
-  // 基础 10 份减产 30% -> 7 份（或触发巨型鱼时 10*0.7=7 * 1.5=11，比正常巨型 15 少 30%）
+  // 基础 6 份减产 30% -> 4 份（或触发巨型鱼时 4 * 1.5 = 6 份）
   const gotBass = getTotalInventory(hRes.state, 'bass');
-  assert.ok(gotBass === 7 || gotBass === 11, `dirty >= 24h should reduce yield by 30%, got ${gotBass}`);
+  assert.ok(gotBass === 4 || gotBass === 6, `dirty >= 24h should reduce yield by 30%, got ${gotBass}`);
 
-  // slot1 脏水持续 48h (7.2 + 48 = 55.2h) 报废
-  const s56 = advanceCatnestTime(hRes.state, t0 + 56 * HOUR_MS);
-  assert.equal(s56.ponds.flowing.slots[1].status, 'spoiled');
+  // slot1 脏水持续 48h (3.6 + 48 = 51.6h) 报废
+  const s52 = advanceCatnestTime(hRes.state, t0 + 52 * HOUR_MS);
+  assert.equal(s52.ponds.flowing.slots[1].status, 'spoiled');
 
-  // 2) 水质正常熟后超 1 倍时长报废（crucian 2h，中途未变脏，2h 熟，4h 报废）
+  // 2) 水质正常熟后超时报废（crucian 1h，中途未变脏，1h 熟，3h 报废）
   let sSpoil = makeRichState(t0, 10);
   addInv(sSpoil, 'fry_crucian', 1);
   addInv(sSpoil, 'herb_bait', 1);
   sSpoil = dispatchCatnestCommand(sSpoil, { type: 'stock_pond', poolId: 'shallow', slotId: 0, fishId: 'crucian', baitId: 'herb_bait' }, t0).state;
-  sSpoil = advanceCatnestTime(sSpoil, t0 + 4 * HOUR_MS + 1000);
+  sSpoil = advanceCatnestTime(sSpoil, t0 + 3 * HOUR_MS + 1000);
   assert.equal(sSpoil.ponds.shallow.slots[0].status, 'spoiled');
 
   // 3) 鱼王记录永久保留且没有任何菜谱强制依赖鱼王
@@ -1650,20 +1645,20 @@ test('10.3 P1-4/P1-5/P1-6 starvation no-backfill, zero budget/reserve, 48h troug
   sFry3.pets.push(makePet('hus3', { certs: { farming: 0, husbandry: 3, cooking: 0, exploration: 0 } }));
   sFry3 = dispatchCatnestCommand(sFry3, { type: 'assign_pet_station', petUid: 'hus3', area: 'pond' }, t0).state;
   addInv(sFry3, 'fry_bass', 5);
-  addInv(sFry3, 'bug_meat_bait', 3); // 12h 鲈鱼每次需 2 饵：首投扣 2 剩 1 饵（不够续投）
+  addInv(sFry3, 'bug_meat_bait', 1); // 6h 鲈鱼每次需 1 饵：首投扣 1 剩 0 饵（不够续投）
   sFry3 = dispatchCatnestCommand(sFry3, { type: 'stock_pond', poolId: 'flowing', slotId: 0, fishId: 'bass', baitId: 'bug_meat_bait', autoRepeat: true }, t0).state;
-  const after12hTier3 = advanceCatnestTime(sFry3, t0 + 12 * HOUR_MS);
-  assert.equal(getTotalInventory(after12hTier3, 'fry_bass'), 4, 'tier 3 must not auto-restock or waste fry');
+  const after6hTier3 = advanceCatnestTime(sFry3, t0 + 6 * HOUR_MS);
+  assert.equal(getTotalInventory(after6hTier3, 'fry_bass'), 4, 'tier 3 must not auto-restock or waste fry');
 
   let sFry4 = makeRichState(t0, 10);
   sFry4.pets.push(makePet('hus4', { certs: { farming: 0, husbandry: 4, cooking: 0, exploration: 0 } }));
   sFry4 = dispatchCatnestCommand(sFry4, { type: 'assign_pet_station', petUid: 'hus4', area: 'pond' }, t0).state;
   addInv(sFry4, 'fry_bass', 5);
-  addInv(sFry4, 'bug_meat_bait', 3); // 仅够首投 2 饵 + 剩 1 饵（缺饵续投）
+  addInv(sFry4, 'bug_meat_bait', 1); // 仅够首投 1 饵，剩 0 饵（缺饵续投）
   sFry4 = dispatchCatnestCommand(sFry4, { type: 'stock_pond', poolId: 'flowing', slotId: 0, fishId: 'bass', baitId: 'bug_meat_bait', autoRepeat: true }, t0).state;
-  const after12hTier4 = advanceCatnestTime(sFry4, t0 + 12 * HOUR_MS);
-  assert.equal(after12hTier4.ponds.flowing.slots[0].status, 'empty');
-  assert.equal(getTotalInventory(after12hTier4, 'fry_bass'), 4, 'missing bait must not consume fry on auto-repeat');
+  const after6hTier4 = advanceCatnestTime(sFry4, t0 + 6 * HOUR_MS);
+  assert.equal(after6hTier4.ponds.flowing.slots[0].status, 'empty');
+  assert.equal(getTotalInventory(after6hTier4, 'fry_bass'), 4, 'missing bait must not consume fry on auto-repeat');
 });
 
 /* ==========================================================================
@@ -2585,9 +2580,9 @@ test('13.2 Wave3 P1-1 ~ P1-10: discrete event equivalence, rules, waiting_deps, 
     addInv(sPondOrder, 'fry_crucian', 5);
     addInv(sPondOrder, 'herb_bait', 10);
     sPondOrder = dispatchCatnestCommand(sPondOrder, { type: 'stock_pond', poolId: 'shallow', slotId: 0, fishId: 'crucian', baitId: 'herb_bait', autoRepeat: true }, t0).state;
-    const after2h = advanceCatnestTime(sPondOrder, t0 + 2 * HOUR_MS);
-    assert.equal(after2h.ponds.shallow.slots[0].status, 'growing', `order [${order}] must auto-restock`);
-    assert.equal(getTotalInventory(after2h, 'fry_crucian'), 3);
+    const after1h = advanceCatnestTime(sPondOrder, t0 + 1 * HOUR_MS);
+    assert.equal(after1h.ponds.shallow.slots[0].status, 'growing', `order [${order}] must auto-restock`);
+    assert.equal(getTotalInventory(after1h, 'fry_crucian'), 3);
   }
 
   // P1-5: 已有手动保留 20 活虫，连续点两次推荐保留始终保持 20
@@ -2628,6 +2623,7 @@ test('13.2 Wave3 P1-1 ~ P1-10: discrete event equivalence, rules, waiting_deps, 
 
   // P1-7: 使用特级原料排入加工队列后 cancel_processing，原品质退回仓库
   let sCancel = makeRichState(t0, 15);
+  sCancel.processing.food.maxSlots = 1;
   addInv(sCancel, 'wheat', 2, 'normal');
   addInv(sCancel, 'wheat', 4, 'prime');
   sCancel = dispatchCatnestCommand(sCancel, { type: 'start_processing', recipeId: 'flour', qty: 1, useQuality: 'normal' }, t0).state; // 占用槽位
@@ -4043,7 +4039,7 @@ test('简报与实际收获、虫害和照料一致，读简报不代替玩家�
   state.animals[0].stage = 'prime';
   state.pets.push(makePet('low', { stamina: 25 }));
   Object.assign(state.plots[0], { status: 'growing', cropId: 'wheat', hasBug: true });
-  Object.assign(state.ponds.shallow.slots[0], { status: 'mature', fishId: Object.keys(DATA.AQUATICS)[0] });
+  Object.assign(state.ponds.shallow.slots[0], { status: 'mature', fishId: 'crucian', baitId: 'herb_bait', batchHours: DATA.AQUATICS.crucian.hours });
   state.processing.food.tasks.push({
     uid: 'done', name: '面粉', recipeId: 'flour', qty: 1, durationMs: HOUR_MS, startedAt: t - HOUR_MS,
     finishAt: t, status: 'done', outputs: [{ id: 'flour', qty: 1, quality: 'normal' }],
@@ -4161,7 +4157,7 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   s = dispatchCatnestCommand(s, { type: 'stock_pond', poolId: 'shallow', slotId: 0, fishId: 'crucian', baitId: 'herb_bait' }, t0).state;
   const pondUi = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: 'shallow' };
   const pondHtml = renderMarkup(s, pondUi, t0);
-  assert.match(pondHtml, /在养 1\/1 位 · 可扩至 4 位/);
+  assert.match(pondHtml, /在养 1\/1 位 · 可扩至 6 位/);
   assert.doesNotMatch(pondHtml, />1\/4 位</);
   assert.doesNotMatch(pondHtml, /水质良好/);
   assert.doesNotMatch(pondHtml, /当前池暂无空闲养殖位/);
@@ -4179,12 +4175,12 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   assert.match(restHtml, /1★ 0\/8/);
   assert.doesNotMatch(restHtml, /约\d+/, 'no approximate prefix on recipe prices or rates');
   assert.doesNotMatch(restHtml, /\d+\.\d+金|\d+\.\d+份\/h|\d+\.\d+kg/, 'zero decimal numbers anywhere in game');
-  assert.doesNotMatch(restHtml, /解锁连做 1~4 锅/, 'star tier guide should be collapsed by default');
+  assert.doesNotMatch(restHtml, /解锁连做 3~4 锅/, 'star tier guide should be collapsed by default');
   restUi.expanded['recipe_star:stir_cabbage'] = true;
   const recipeStarHtml = renderMarkup(s, restUi, t0);
   assert.match(recipeStarHtml, /熟练 0\/8/);
   assert.match(recipeStarHtml, /升2★ 售价 \+3%/);
-  assert.match(recipeStarHtml, /解锁连做 1~4 锅/);
+  assert.match(recipeStarHtml, /解锁连做 3~4 锅/);
   restUi.expanded.rest_star_guide = true;
   const restGuideHtml = renderMarkup(s, restUi, t0);
   assert.match(restGuideHtml, /精品成菜率 \+8%/);
@@ -4629,7 +4625,8 @@ test('v0.13.2.2 audit fixes: goat_milk separation, midnight pause commissions, w
   sGuards.restaurant.prepCabinet.items = [{ recipeId: 'cat_ear_bun', quality: 'normal', count: 3, unitPrice: 15 }]; // round(15*3*0.5)=23
 
   const ranchSickHtml = renderMarkup(sGuards, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch', expanded: { 'ranch:chicken': true } }, t0);
-  assert.match(ranchSickHtml, /disabled>治病 \(缺药剂\)/);
+  assert.doesNotMatch(ranchSickHtml, /data-act="heal-animal"/);
+  assert.match(ranchSickHtml, /data-shop-cat="pet" data-shop-item="pet_medicine" data-return-key="animal:[^"]+">买药剂/);
   const petSickHtml = renderMarkup(sGuards, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'pet_sick' }, t0);
   assert.match(petSickHtml, /disabled>治病 \(缺药剂\)/);
   const pondLockHtml = renderMarkup(sGuards, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: 'shallow', pondFishId: 'carp', pondBaitId: 'herb_bait' }, t0);
@@ -4795,12 +4792,12 @@ test('v0.13.3.3 小宠驻守按证书等级与成长阶段温和提速（全5区
   addInv(sPondNo, 'herb_bait', 2);
   sPondNo = dispatchCatnestCommand(sPondNo, { type: 'stock_pond', poolId: 'shallow', slotId: 0, fishId: 'crucian', baitId: 'herb_bait' }, t0).state;
   let sPondPet = JSON.parse(JSON.stringify(sPondNo));
-  sPondPet.pets = [makePet('pp', { stage: 'full_bloom', certs: { husbandry: 4 } })]; // +15%
+  sPondPet.pets = [makePet('pp', { stage: 'full_bloom', certs: { husbandry: 4 } })]; // +40%
   sPondPet = dispatchCatnestCommand(sPondPet, { type: 'assign_pet_station', petUid: 'pp', area: 'pond' }, t0).state;
-  const pNo105m = advanceCatnestTime(sPondNo, t0 + 105 * 60_000);
-  const pPet105m = advanceCatnestTime(sPondPet, t0 + 105 * 60_000);
-  assert.equal(pNo105m.ponds.shallow.slots[0].status, 'growing');
-  assert.ok(getTotalInventory(pPet105m, 'crucian') > 0, 'stationed pond pet speeds up aquaculture and auto-harvests once mature');
+  const pNo50m = advanceCatnestTime(sPondNo, t0 + 50 * 60_000);
+  const pPet50m = advanceCatnestTime(sPondPet, t0 + 50 * 60_000);
+  assert.equal(pNo50m.ponds.shallow.slots[0].status, 'growing');
+  assert.ok(getTotalInventory(pPet50m, 'crucian') > 0, 'stationed pond pet speeds up aquaculture and auto-harvests once mature');
 
   // 2d) 加工 & 灶台：驻守宠缩短加工和开锅耗时，等级越高越快
   let sProc0 = makeRichState(t0, 10);
@@ -4885,7 +4882,7 @@ test('v0.13.4.2 全物品精准来源反查、原料点按查来源直达与仓�
   const feedBaitHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'process', processSubtab: 'feedbait' }, t0);
   assert.match(feedBaitHtml, /data-act="open-item-source" data-item-id="wheat_bran"[^>]*>麦麸×1\(0\)<\/button>/);
   const stdHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'process', processSubtab: 'standard' }, t0);
-  assert.match(stdHtml, /data-act="open-item-source" data-item-id="wheat_bran"[^>]*>麦麸×1<\/button>/);
+  assert.match(stdHtml, /data-act="open-item-source" data-item-id="wheat_bran"[^>]*>麦麸×2<\/button>/);
   assert.doesNotMatch(stdHtml, /配方反推/, 'unused recipe-tree subtab must be removed');
   const craftHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'process', processSubtab: 'craft' }, t0);
   assert.match(craftHtml, /data-act="open-item-source" data-item-id="yarn"/);
@@ -4908,7 +4905,7 @@ test('v0.13.4.2 全物品精准来源反查、原料点按查来源直达与仓�
   assert.match(codexMatHtml, /麦麸/);
   assert.match(codexMatHtml, /面粉/);
   const codexProcHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'codex', codexTab: 'processed' }, t0);
-  assert.match(codexProcHtml, /副产:麦麸×1/);
+  assert.match(codexProcHtml, /副产:麦麸×2/);
   const guideProcHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'guide', guideTab: 'process' }, t0);
   assert.match(guideProcHtml, /面粉.*副产麦麸/);
 
@@ -5151,16 +5148,16 @@ test('v0.13.5.3 农1/农2管地上限清晰展示：3块地驻守1只农1显示�
 test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动补齐与等宽网格按钮排布', () => {
   const t0 = makeBaseTime();
 
-  // 1) 新建庄园开局直接自带 3 口灶台与 3 格橱窗（6 份/h，每格 2 份/h 匹配 3 灶）
+  // 1) 新建庄园开局直接自带 3 口灶台与 3 格橱窗（12 份/h，每格 4 份/h 匹配提速后灶台）
   const fresh = createInitialCatnestState({ seed: 20261222, nowMs: t0 });
   assert.equal(fresh.restaurant.stoves.length, 3);
   assert.deepEqual(fresh.restaurant.stoves.map((st) => st.id), [0, 1, 2]);
   assert.equal(fresh.restaurant.showcase.salesTier, 1);
   assert.equal(fresh.restaurant.showcase.maxSlots, 3);
   assert.equal(DATA.EXPANSION_COSTS.showcaseTiers[0].slots, 3);
-  assert.equal(DATA.EXPANSION_COSTS.showcaseTiers[0].ratePerHour, 6);
+  assert.equal(DATA.EXPANSION_COSTS.showcaseTiers[0].ratePerHour, 12);
 
-  // 2) 实测 3 口灶台同时开锅并严格保持原烹饪时长（1h 菜 1h 熟、2h 菜 2h 熟）
+  // 2) 实测 3 口灶台同时开锅，烹饪时长减半（1h 档 30分熟、2h 档 1h 熟），防糊窗口保持宽裕
   let s = makeRichState(t0, 5);
   addInv(s, 'cabbage', 20);
   addInv(s, 'wheat', 20);
@@ -5170,15 +5167,15 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage' }, t0).state;
   s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 1, recipeId: 'cat_ear_bun' }, t0).state;
   s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 2, recipeId: 'tomato_egg_rice' }, t0).state;
-  assert.equal(s.restaurant.stoves[0].readyAt, t0 + 1 * HOUR_MS);
-  assert.equal(s.restaurant.stoves[1].readyAt, t0 + 1 * HOUR_MS);
-  assert.equal(s.restaurant.stoves[2].readyAt, t0 + 2 * HOUR_MS);
+  assert.equal(s.restaurant.stoves[0].readyAt, t0 + 30 * 60_000);
+  assert.equal(s.restaurant.stoves[1].readyAt, t0 + 30 * 60_000);
+  assert.equal(s.restaurant.stoves[2].readyAt, t0 + 1 * HOUR_MS);
 
-  const s1h = advanceCatnestTime(s, t0 + 1 * HOUR_MS);
-  assert.equal(s1h.restaurant.stoves[0].status, 'ready');
-  assert.equal(s1h.restaurant.stoves[1].status, 'ready');
-  assert.equal(s1h.restaurant.stoves[2].status, 'cooking');
-  assert.equal(s1h.restaurant.stoves[0].burnAt, t0 + 2 * HOUR_MS);
+  const s30m = advanceCatnestTime(s, t0 + 30 * 60_000);
+  assert.equal(s30m.restaurant.stoves[0].status, 'ready');
+  assert.equal(s30m.restaurant.stoves[1].status, 'ready');
+  assert.equal(s30m.restaurant.stoves[2].status, 'cooking');
+  assert.equal(s30m.restaurant.stoves[0].burnAt, t0 + 90 * 60_000);
 
   // 3) 餐厅筛选按钮使用 2 列等宽行 + 3x2 菜系网格，选中烹制中灶台不弹多余废话窗口，且 3 口全开默认不锁死备餐柜重新上架
   let sUi = makeRichState(t0, 5);
@@ -5199,7 +5196,7 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   assert.match(restHtml, /class="cn-chips cn-chip-grid-3"/);
   assert.match(restHtml, /class="cn-chips cn-chip-grid-4"/);
   assert.doesNotMatch(restHtml, /正在静默烹制/, 'cooking stove must not render redundant status panel');
-  assert.match(restHtml, /3h/);
+  assert.match(restHtml, /1h12分/);
 
   // 4) 老存档加载自动升级：1 灶 2 格升为 3 灶 3 格，并解除旧版默认预留锁死（备餐柜可立即重新上架）
   const nowReal = Date.now();
@@ -5281,7 +5278,7 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   assert.equal(formatClockTime(t0 + 105 * 60_000, t0), '1h45分后 (13:45)');
   assert.equal(formatClockTime(t0 + 14 * HOUR_MS, t0), '14h后 (明日02:00)');
   assert.equal(formatClockTime(t0 + 36 * HOUR_MS, t0), '1天12h后 (后日00:00)');
-  assert.match(restHtml, /出锅 1h后 \(13:00\)/);
+  assert.match(restHtml, /出锅 30分钟后 \(12:30\)/);
 });
 
 test('探险拒绝无效目标、错误队伍和失效补给，失败不扣干粮、不派宠、不生成坏档', () => {
@@ -5431,4 +5428,272 @@ test('猫窝全量菜谱/加工/饵料经济无倒挂，且餐厅点单直显整
   uis.codexTab = 'processed';
   const codexHtml = renderMarkup(s, uis, t0);
   assert.match(codexHtml, /9金\/个 \(产2\)/);
+});
+
+test('v0.13.8.2 猫窝7项体验与平衡升级：诱虫箱提醒、单只动物无逐只照料、商店成品库存、麦麸米糠、牧渔学院重做、加工做菜鱼塘提速', () => {
+  const t0 = makeBaseTime();
+
+  // 1) 诱虫箱快满（>=75%）与存满提醒、底部牧渔徽标与设施页签高亮、牧渔1级满箱自动收
+  let sBox = makeRichState(t0, 5);
+  sBox.insectBox = { unlocked: true, level: 1, count: 6, lastProducedAt: t0 }; // 6/8 = 75% 快满
+  const nearAlerts = getPendingAlerts(sBox, t0);
+  assert.ok(nearAlerts.some((a) => a.kind === 'insect_box_nearly_full'), 'insect box >=75% must emit nearly-full alert');
+  const ranchHtmlNear = renderMarkup(sBox, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'facilities' }, t0);
+  assert.match(ranchHtmlNear, /快满了/);
+  assert.match(ranchHtmlNear, /设施 \(6\/8\)/);
+
+  sBox.insectBox.count = 8;
+  const fullAlerts = getPendingAlerts(sBox, t0);
+  assert.ok(fullAlerts.some((a) => a.kind === 'insect_box_full'), 'full insect box must emit full alert');
+  const ranchHtmlFull = renderMarkup(sBox, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'facilities' }, t0);
+  assert.match(ranchHtmlFull, /已满停产/);
+  assert.match(ranchHtmlFull, /设施 \(满\)/);
+
+  // 牧渔1级驻守牧场时，诱虫箱存满自动收取进仓库
+  sBox.pets = [makePet('h1', { certs: { husbandry: 1 } })];
+  sBox = dispatchCatnestCommand(sBox, { type: 'assign_pet_station', petUid: 'h1', area: 'ranch' }, t0).state;
+  const bugsBefore = getTotalInventory(sBox, 'live_bug');
+  const sBoxAuto = advanceCatnestTime(sBox, t0 + 1000);
+  assert.equal(sBoxAuto.insectBox.count, 0, 'husbandry Lv.1 stationed pet auto-collects full insect box');
+  assert.equal(getTotalInventory(sBoxAuto, 'live_bug'), bugsBefore + 8);
+
+  // 2) 牧场单只动物不展示「逐只照料」，2只及以上才展示「逐只照料」
+  let sAni = makeRichState(t0, 5);
+  sAni = dispatchCatnestCommand(sAni, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
+  const singleAniHtml = renderMarkup(sAni, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' }, t0);
+  assert.doesNotMatch(singleAniHtml, /逐只照料/, 'single animal species must not show 逐只照料 button');
+  assert.match(singleAniHtml, /data-act="clean-animal"/, 'single animal card exposes direct care actions');
+  sAni = dispatchCatnestCommand(sAni, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
+  const multiAniHtml = renderMarkup(sAni, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' }, t0);
+  assert.match(multiAniHtml, /逐只照料 \(2\)/, '2+ animals show 逐只照料 (2)');
+
+  // 3) 商店买种子/鱼苗同时展示仓库成品作物/水产数量
+  let sShop = makeRichState(t0, 6);
+  sShop.inventory.seed_wheat = { normal: 4, fine: 0, prime: 0 };
+  sShop.inventory.wheat = { normal: 19, fine: 0, prime: 0 };
+  sShop.inventory.fry_crucian = { normal: 2, fine: 0, prime: 0 };
+  sShop.inventory.crucian = { normal: 7, fine: 0, prime: 0 };
+  const seedShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'seed' }, t0);
+  assert.match(seedShopHtml, /种子 4 · 作物 19/);
+  const fryShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'fry' }, t0);
+  assert.match(fryShopHtml, /鱼苗 2 · 水产 7/);
+
+  // 4) 麦麸支持即时碾制（小麦×2 -> 麦麸×4）、面粉副产×2，且麦麸/米糠均可在商店→饲料直购
+  let sBran = makeRichState(t0, 5);
+  addInv(sBran, 'wheat', 4);
+  const millRes = dispatchCatnestCommand(sBran, { type: 'craft_feed_or_bait', recipeId: 'wheat_milling', qty: 1 }, t0);
+  assert.equal(millRes.ok, true);
+  assert.equal(getTotalInventory(millRes.state, 'wheat_bran'), 4);
+  assert.equal(DATA.PROCESSED_GOODS.flour.byproducts[0].qty, 2);
+  const buyBran = dispatchCatnestCommand(millRes.state, { type: 'buy_item', itemId: 'wheat_bran', qty: 3 }, t0);
+  assert.equal(buyBran.ok, true);
+  const buyRiceBran = dispatchCatnestCommand(buyBran.state, { type: 'buy_item', itemId: 'rice_bran', qty: 3 }, t0);
+  assert.equal(buyRiceBran.ok, true);
+  const feedShopHtml = renderMarkup(buyRiceBran.state, { ...createDefaultUiState(), tab: 'shop', shopCat: 'feed' }, t0);
+  assert.match(feedShopHtml, /麦麸/);
+  assert.match(feedShopHtml, /米糠/);
+
+  // 5) 牧渔学院重做：1级提供额外 +10% 牧场/鱼塘提速，4级提供额外 +25% 提速且双管牧渔
+  const sHus = makeRichState(t0, 6);
+  sHus.pets = [makePet('hm', { stage: 'sprout', careAgeMs: 0, certs: { husbandry: 1 } })];
+  const sHus1 = dispatchCatnestCommand(sHus, { type: 'assign_pet_station', petUid: 'hm', area: 'ranch' }, t0).state;
+  assert.equal(DATA.getStationSpeedBonusPct(sHus1, 'ranch'), 16, 'sprout husbandry Lv.1 gives 6% base + 10% cert = 16%');
+  sHus1.pets[0].certs.husbandry = 4;
+  assert.equal(DATA.getStationSpeedBonusPct(sHus1, 'ranch'), 37, 'sprout husbandry Lv.4 gives 12% base + 25% cert = 37%');
+  assert.equal(DATA.getStationSpeedBonusPct(sHus1, 'pond'), 37, 'husbandry Lv.4 stationed at ranch also boosts pond');
+
+  // 6) 加工默认2位(食品/复合)、鱼塘三池默认2位且可扩至6位、活水塘500金解锁、老存档自动补齐且无小数
+  const fresh = createInitialCatnestState({ seed: 20261228, nowMs: t0 });
+  assert.equal(fresh.processing.food.maxSlots, 2);
+  assert.equal(fresh.processing.compound.maxSlots, 2);
+  assert.equal(fresh.ponds.shallow.maxSlots, 2);
+  assert.equal(fresh.ponds.flowing.maxSlots, 2);
+  assert.equal(fresh.ponds.deep_sea.maxSlots, 2);
+  assert.equal(DATA.POND_POOLS.flowing.unlockCost, 500);
+  assert.equal(DATA.POND_POOLS.shallow.maxSlots, 6);
+
+  const legacy = createInitialCatnestState({ seed: 20261229, nowMs: t0 });
+  legacy.processing.food.maxSlots = 1;
+  legacy.processing.compound.maxSlots = 1;
+  legacy.ponds.shallow.maxSlots = 1;
+  legacy.ponds.shallow.slots = [legacy.ponds.shallow.slots[0]];
+  assert.equal(upgradeLegacyRestaurantState(legacy), true);
+  assert.equal(legacy.processing.food.maxSlots, 2);
+  assert.equal(legacy.processing.compound.maxSlots, 2);
+  assert.equal(legacy.ponds.shallow.maxSlots, 2);
+  assert.equal(legacy.ponds.shallow.slots.length, 2);
+
+  // 加工与餐厅页面无任何小数点展示
+  const procHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'process', processSubtab: 'standard' }, t0);
+  assert.match(procHtml, /30分/);
+  assert.doesNotMatch(procHtml, /\d+\.\d+h/);
+});
+
+test('诱虫箱各级和永久扩容的提醒边界一致，满箱同刻喂鸡后仅收剩余活虫', () => {
+  const t = makeBaseTime();
+  for (const { level, cap, per6h } of DATA.INSECT_BOX_LEVELS) {
+    for (const bonus of [0, 8]) {
+      const state = makeRichState(t);
+      state.expeditions.maps.shallow_creek.exploration = bonus ? 100 : 0;
+      const total = cap + bonus;
+      const near = Math.min(total - per6h, Math.ceil(total * 0.75));
+      for (const count of [near - 1, near, total - 1, total]) {
+        state.insectBox = { unlocked: true, level, count, lastProducedAt: t };
+        const alerts = getPendingAlerts(state, t).filter((a) => a.kind.startsWith('insect_box'));
+        assert.deepEqual(alerts.map((a) => a.kind), count < near ? [] : [count === total ? 'insect_box_full' : 'insect_box_nearly_full']);
+        const html = renderMarkup(state, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'facilities' }, t);
+        assert.equal(html.includes('设施 (满)'), count === total);
+        assert.equal(html.includes('设施 (' + count + '/' + total + ')'), count >= near && count < total);
+      }
+    }
+  }
+  const s = dispatchCatnestCommand(makeRichState(t), { type: 'buy_animal', speciesId: 'chicken' }, t).state;
+  s.animals[0].personality = 'hardy';
+  s.animals[0].fedUntilMs = t + 12 * HOUR_MS;
+  s.insectBox = { unlocked: true, level: 1, count: 6, lastProducedAt: t };
+  s.pets = [makePet('keeper', { status: 'station', stationRole: { area: 'ranch' }, certs: { husbandry: 1 } })];
+  const end = advanceCatnestTime(s, t + 6 * HOUR_MS);
+  assert.equal(end.insectBox.count, 0);
+  assert.equal(getTotalInventory(end, 'live_bug') - getTotalInventory(s, 'live_bug'), 7);
+  assert.ok(end.animals[0].fedUntilMs > s.animals[0].fedUntilMs);
+  assert.doesNotMatch(JSON.stringify(end.pendingBrief), /已满|快满/);
+  s.pets.unshift(makePet('other', { status: 'station', stationRole: { area: 'ranch' } }));
+  s.pets[1].stationRole.area = 'pond';
+  const pond = advanceCatnestTime(s, t + 6 * HOUR_MS);
+  assert.match(JSON.stringify(pond.pendingBrief), /咪芽-keeper 自动收取满箱活虫 ×8/);
+});
+
+test('老档扩容即刻续排且幂等，扩到四位后退回原品质，鱼塘拒绝越界与重复槽位', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  const run = (command) => {
+    const r = dispatchCatnestCommand(s, command, t);
+    assert.equal(r.ok, true, JSON.stringify(command));
+    s = r.state;
+  };
+  s.processing.food.maxSlots = 1;
+  addInv(s, 'wheat', 10, 'prime');
+  for (let i = 0; i < 5; i++) run({ type: 'start_processing', recipeId: 'flour', qty: 1, useQuality: 'prime' });
+  s.ponds.shallow.maxSlots = 1;
+  s.ponds.shallow.slots.pop();
+  assert.equal(isValidCatnestState(s), true);
+  assert.equal(upgradeLegacyRestaurantState(s), true);
+  const once = structuredClone(s);
+  assert.equal(upgradeLegacyRestaurantState(s), false);
+  assert.deepEqual(s, once);
+  assert.equal(s.processing.food.tasks[1].status, 'running');
+  assert.equal(s.processing.food.tasks[1].startedAt, t);
+  for (let i = 0; i < 2; i++) run({ type: 'expand_facility', target: 'proc_food' });
+  assert.deepEqual(s.processing.food.tasks.map((task) => task.status), ['running', 'running', 'running', 'running', 'queued']);
+  run({ type: 'cancel_processing', taskUid: s.processing.food.tasks[4].uid });
+  assert.equal(s.inventory.wheat.prime, 2);
+  for (let i = 0; i < 4; i++) run({ type: 'expand_pond_slot', poolId: 'shallow' });
+  assert.equal(s.ponds.shallow.slots.length, 6);
+  assert.equal(isValidCatnestState(s), true);
+  for (const corrupt of [
+    (bad) => { bad.ponds.shallow.slots[5].id = 0; },
+    (bad) => { bad.ponds.shallow.slots.pop(); },
+    (bad) => { bad.ponds.shallow.maxSlots = 7; },
+    (bad) => { bad.processing.craft.maxSlots = 4; },
+    (bad) => { bad.restaurant.stoves[0].batches = 5; },
+  ]) {
+    const bad = structuredClone(s);
+    corrupt(bad);
+    assert.equal(isValidCatnestState(bad), false);
+  }
+});
+
+test('连做上限、提速后的出锅时刻与独立防糊窗口逐锅核验', () => {
+  const t = makeBaseTime();
+  for (const xp of [0, 24]) for (const certified of [false, true]) for (const requested of [1, 2, 3, 4, 5]) {
+    const s = makeRichState(t);
+    if (certified) s.pets = [makePet('chef', { status: 'station', stationRole: { area: 'kitchen' }, certs: { cooking: 1 } })];
+    s.restaurant.recipeMastery.stir_cabbage = { xp, cookedCount: 0, soldCount: 0, nameplateBought: false };
+    addInv(s, 'cabbage', 10);
+    const r = dispatchCatnestCommand(s, { type: 'cook_dish', recipeId: 'stir_cabbage', stoveId: 0, batches: requested }, t);
+    assert.equal(r.ok, true);
+    const batches = Math.min(xp ? 4 : 2, requested);
+    const at = t + Math.round([0, 30, 51, 72, 93][batches] * 60000 / (certified ? 1.09 : 1));
+    assert.equal(r.state.restaurant.stoves[0].batches, batches);
+    assert.equal(r.state.restaurant.stoves[0].readyAt, at);
+    assert.equal(getTotalInventory(s, 'cabbage') - getTotalInventory(r.state, 'cabbage'), batches * 2);
+    const ready = advanceCatnestTime(r.state, at);
+    const stove = ready.restaurant.stoves[0];
+    assert.equal(stove.status, 'ready');
+    assert.equal(stove.readyServings, batches * 2);
+    assert.equal(stove.burnAt, at + batches * HOUR_MS * (certified ? 1.25 : 1));
+    assert.equal(advanceCatnestTime(ready, stove.burnAt - 1).restaurant.stoves[0].status, 'ready');
+    assert.equal(advanceCatnestTime(ready, stove.burnAt).restaurant.stoves[0].status, 'burned');
+    assert.equal(isValidCatnestState(ready), true);
+  }
+});
+
+test('牧渔四级双区驻守的生产、收鱼、自动续养和活虫入库按15秒刷新与离线一致', () => {
+  const t = makeBaseTime();
+  let s = dispatchCatnestCommand(makeRichState(t), { type: 'buy_animal', speciesId: 'chicken' }, t).state;
+  Object.assign(s.animals[0], { bornAt: t - 2 * DAY_MS, stage: 'young', fedUntilMs: t + 24 * HOUR_MS, nextProduceAt: t + 2 * HOUR_MS });
+  s.pets = [makePet('both', { certs: { husbandry: 4 }, status: 'station', stationRole: { area: 'ranch' } })];
+  s.insectBox = { unlocked: true, level: 1, count: 6, lastProducedAt: t };
+  for (const id of ['herb_bait', 'fry_crucian']) addInv(s, id, 20);
+  const stock = dispatchCatnestCommand(s, { type: 'stock_pond', poolId: 'shallow', slotId: 0, fishId: 'crucian', baitId: 'herb_bait', autoRepeat: true }, t);
+  assert.equal(stock.ok, true);
+  let online = stock.state;
+  const end = t + 6 * HOUR_MS;
+  for (let now = t + 15000; now <= end; now += 15000) online = advanceCatnestTime(online, now);
+  const offline = advanceCatnestTime(stock.state, end);
+  for (const result of [online, offline]) {
+    assert.equal(isValidCatnestState(result), true);
+    assert.ok(getTotalInventory(result, 'crucian') > 0);
+    assert.ok(result.ponds.shallow.slots[0].startedAt > t);
+    assert.ok(result.animals[0].nextProduceAt > end);
+  }
+  for (const key of ['inventory', 'rngStep', 'insectBox', 'xp', 'gold']) assert.deepEqual(online[key], offline[key], key);
+  assert.ok(Math.abs(online.animals[0].nextProduceAt - offline.animals[0].nextProduceAt) <= 1);
+  assert.ok(Math.abs(online.ponds.shallow.slots[0].grownMs - offline.ponds.shallow.slots[0].grownMs) <= 1);
+});
+
+test('牧渔三级按鱼种累计15%产量，十批鲫鱼基础20条只多3条，读档保留余量', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  s.pets = [makePet('fisher', { status: 'station', stationRole: { area: 'pond' }, certs: { husbandry: 3 } })];
+  const baseline = getTotalInventory(s, 'crucian');
+  for (let n = 1; n <= 10; n++) {
+    s.rngStep = 0; // 固定普通体型，排除巨型鱼独立加成
+    const slot = s.ponds.shallow.slots[0];
+    Object.assign(slot, { status: 'mature', fishId: 'crucian', baitId: 'herb_bait', batchHours: 1, readyAt: t, autoRepeat: true });
+    const r = dispatchCatnestCommand(s, { type: 'harvest_pond', poolId: 'shallow', slotId: 0 }, t);
+    assert.equal(r.ok, true);
+    s = JSON.parse(JSON.stringify(r.state));
+    assert.equal(isValidCatnestState(s), true);
+    assert.equal(s.ponds.shallow.yieldCarryPct.crucian, n * 30 % 100);
+    assert.equal(s.ponds.shallow.slots[0].autoRepeat, false);
+  }
+  assert.equal(getTotalInventory(s, 'crucian'), baseline + 23);
+  for (const invalid of [{ crucian: 100 }, { crucian: -1 }, { crucian: 0.1 }, { missing: 1 }]) {
+    s.ponds.shallow.yieldCarryPct = invalid;
+    assert.equal(isValidCatnestState(s), false);
+  }
+});
+
+test('动物商品按物种汇总三个品质的库存，缺口粮定位本物种饲料，麦麸米糠可在仓库按用途筛选', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  for (const speciesId of ['chicken', 'cow', 'rabbit', 'bee_hive']) {
+    const r = dispatchCatnestCommand(s, { type: 'buy_animal', speciesId }, t);
+    assert.equal(r.ok, true, speciesId);
+    s = r.state;
+  }
+  for (const food of Object.values(DATA.ANIMAL_DIET_ITEMS).flat()) delete s.inventory[food.itemId];
+  s.inventory.milk = { normal: 2, fine: 3, prime: 4 };
+  const shop = renderMarkup(s, { ...createDefaultUiState(), tab: 'shop', shopCat: 'animal' }, t);
+  assert.ok(shop.includes('在养 1 · ' + DATA.ITEMS.milk.name + ' 9'));
+  const ranch = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' }, t);
+  for (const [idx, id] of ['live_bug', 'hay_bundle', 'veggie_basket', 'sugar_water'].entries()) {
+    assert.ok(ranch.includes(`data-shop-item="${id}" data-return-key="animal:${s.animals[idx].uid}"`), id);
+  }
+  for (const id of ['wheat_bran', 'rice_bran']) addInv(s, id, 5);
+  for (const whCat of ['tool', 'processed']) {
+    const wh = renderMarkup(s, { ...createDefaultUiState(), tab: 'warehouse', whCat, whQuick: 'ingredient' }, t);
+    for (const id of ['wheat_bran', 'rice_bran']) assert.equal(wh.includes(`data-node-key="wh:${id}"`), whCat === 'tool');
+  }
 });

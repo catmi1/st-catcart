@@ -527,6 +527,7 @@ export const sudokuGame = {
         armTimer();
       },
       unmount(opts) {
+        if (disposed) return;
         if (!opts?.skipPersist) persist(true);
         disposed = true;
         paused = true;

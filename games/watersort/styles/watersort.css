@@ -254,25 +254,41 @@
   transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+.spa-ws-bottle-spacer {
+  display: block;
+  flex: 0 0 auto;
+  width: calc((100% - 5 * var(--ws-row-gap)) / 6);
+  max-width: 46px;
+  min-width: 0;
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* Literal column denominators keep the width formula valid on older mobile
  * WebViews where division by a var() number is not supported. */
-.spa-ws-grid[data-ws-columns="1"] .spa-ws-bottle {
+.spa-ws-grid[data-ws-columns="1"] .spa-ws-bottle,
+.spa-ws-grid[data-ws-columns="1"] .spa-ws-bottle-spacer {
   width: 100%;
 }
 
-.spa-ws-grid[data-ws-columns="2"] .spa-ws-bottle {
+.spa-ws-grid[data-ws-columns="2"] .spa-ws-bottle,
+.spa-ws-grid[data-ws-columns="2"] .spa-ws-bottle-spacer {
   width: calc((100% - var(--ws-row-gap)) / 2);
 }
 
-.spa-ws-grid[data-ws-columns="3"] .spa-ws-bottle {
+.spa-ws-grid[data-ws-columns="3"] .spa-ws-bottle,
+.spa-ws-grid[data-ws-columns="3"] .spa-ws-bottle-spacer {
   width: calc((100% - 2 * var(--ws-row-gap)) / 3);
 }
 
-.spa-ws-grid[data-ws-columns="4"] .spa-ws-bottle {
+.spa-ws-grid[data-ws-columns="4"] .spa-ws-bottle,
+.spa-ws-grid[data-ws-columns="4"] .spa-ws-bottle-spacer {
   width: calc((100% - 3 * var(--ws-row-gap)) / 4);
 }
 
-.spa-ws-grid[data-ws-columns="5"] .spa-ws-bottle {
+.spa-ws-grid[data-ws-columns="5"] .spa-ws-bottle,
+.spa-ws-grid[data-ws-columns="5"] .spa-ws-bottle-spacer {
   width: calc((100% - 4 * var(--ws-row-gap)) / 5);
 }
 
@@ -836,7 +852,8 @@
     --ws-shelf-gap: 20px;
   }
 
-  .spa-ws-bottle {
+  .spa-ws-bottle,
+  .spa-ws-bottle-spacer {
     max-width: 44px;
   }
 
@@ -864,7 +881,8 @@
     --ws-shelf-gap: 18px;
   }
 
-  .spa-ws-bottle {
+  .spa-ws-bottle,
+  .spa-ws-bottle-spacer {
     max-width: 39px;
   }
 
@@ -890,7 +908,8 @@
     padding: 24px 4px 8px;
   }
 
-  .spa-ws-bottle {
+  .spa-ws-bottle,
+  .spa-ws-bottle-spacer {
     max-width: 39px;
   }
 
@@ -921,7 +940,8 @@
     padding: 24px 3px 6px;
   }
 
-  .spa-ws-bottle {
+  .spa-ws-bottle,
+  .spa-ws-bottle-spacer {
     max-width: 34px;
   }
 

@@ -1,12 +1,12 @@
 const query = new URL(import.meta.url).search;
 const {
-  QUALITIES, PLOT_BUG_GROWTH_RATE, getBatchOutputForHours, ANIMALS, ANIMAL_PERSONALITIES, INSECT_BOX_LEVELS,
+  QUALITIES, PLOT_BUG_GROWTH_RATE, getBatchOutputForHours, ANIMALS, ANIMAL_PERSONALITIES,
   FEED_TROUGH_LEVELS, POND_POOLS, PROCESSED_GOODS, RECIPES, getPetStageForCareHours,
   getStationSpeedBonus, EXPANSION_COSTS, computeRecipePricing, getDishSalePrice,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, DAY_MS, BRIEF_MIN_GAP_MS, SALES_PROGRESS_DENOM, cloneState, getNextDayBoundaryMs,
-  formatClockTime, getAvailableInventory, getManorFurnitureEffects, getMapPermBonuses,
+  formatClockTime, getAvailableInventory, getManorFurnitureEffects, getInsectBoxStatus,
   migrateLegacyCommissions,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 const {
@@ -130,6 +130,15 @@ export function getPendingAlerts(state, nowMsInput = Date.now()) {
       } else if (slot.dirtySinceMs) {
         alerts.push({ level: 'warn', kind: 'pond_dirty', poolId, slotId: slot.id, message: `${POND_POOLS[poolId].name} #${slot.id + 1} 水质恶化，请清塘` });
       }
+    }
+  }
+
+  if (state.insectBox?.unlocked) {
+    const { cap, count, near, full } = getInsectBoxStatus(state);
+    if (full) {
+      alerts.push({ level: 'warn', kind: 'insect_box_full', message: `诱虫箱已满 (${count}/${cap})，已停止产虫，请及时收取` });
+    } else if (near) {
+      alerts.push({ level: 'warn', kind: 'insect_box_nearly_full', message: `诱虫箱快满了 (${count}/${cap})，记得去收取` });
     }
   }
 
@@ -291,6 +300,13 @@ function findNextDiscreteEventMs(state, curT, maxT) {
   }
   if (activeStationPets.some((p) => p.stationRole?.area === 'processing' && p.certs?.cooking >= 2)
     && Object.values(state.processing).some((line) => line.tasks.some((task) => task.status === 'done'))) return soon;
+  if (state.insectBox?.unlocked) {
+    const { full } = getInsectBoxStatus(state);
+    const hasInsectKeeper = activeStationPets.some(
+      (p) => (p.stationRole?.area === 'ranch' || p.stationRole?.area === 'pond') && (p.certs?.husbandry || 0) >= 1,
+    );
+    if (hasInsectKeeper && full) return soon;
+  }
   const pondKeepers = activeStationPets.filter((p) => p.stationRole?.area === 'pond'
     || (p.stationRole?.area === 'ranch' && p.certs?.husbandry >= 4));
   const canCleanPond = pondKeepers.some((p) => p.certs?.husbandry >= 2
@@ -393,9 +409,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
 
   // 诱虫箱
   if (state.insectBox?.unlocked) {
-    const boxDef = INSECT_BOX_LEVELS[(state.insectBox.level || 1) - 1] || INSECT_BOX_LEVELS[0];
-    const perm = getMapPermBonuses(state);
-    if (state.insectBox.count < boxDef.cap + perm.insectBoxCap) {
+    if (!getInsectBoxStatus(state).full) {
       const boxTick = state.insectBox.lastProducedAt + 6 * HOUR_MS;
       if (boxTick > curT && boxTick < nextT) nextT = boxTick;
     }
