@@ -563,3 +563,147 @@ test('a stale fatal callback cannot evict a new session and backup failure never
   assert.deepEqual(shell.getGameData('fixture'), { valid: true });
   assert.match(document.body.querySelector('.spa-error-box').innerHTML, /boot failure/);
 });
+
+test('finished reply auto-scrolls latest message to top only while arcade is open, including virtualized layouts', async (t) => {
+  const events = new Map();
+  const win = setupHost(t);
+  win.SillyTavern = { getContext: () => ({
+    eventTypes: {
+      MESSAGE_RECEIVED: 'message_received',
+      CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
+      GENERATION_ENDED: 'generation_ended',
+      CHAT_CHANGED: 'chat_changed',
+    },
+    eventSource: {
+      on: (key, fn) => {
+        if (!events.has(key)) events.set(key, []);
+        events.get(key).push(fn);
+      },
+      off: (key, fn) => {
+        const list = events.get(key);
+        if (!list) return;
+        const idx = list.indexOf(fn);
+        if (idx >= 0) list.splice(idx, 1);
+      },
+    },
+  }) };
+  const emit = (key, ...args) => {
+    for (const fn of [...(events.get(key) || [])]) fn(...args);
+  };
+
+  // Simulate a virtualized #chat where mesEl.offsetTop === 0 (inside transform row)
+  // while getBoundingClientRect reflects real viewport-relative positions.
+  const scrollCalls = [];
+  let chatScrollTop = 24600;
+  const mesTopInContent = 23400;
+  let mesHeight = 1800;
+  const chatTop = 48;
+  const chatHeight = 600;
+  const mesEl = {
+    offsetTop: 0,
+    getBoundingClientRect: () => ({
+      top: chatTop + (mesTopInContent - chatScrollTop),
+      bottom: chatTop + (mesTopInContent - chatScrollTop) + mesHeight,
+      height: mesHeight,
+    }),
+  };
+  const chatEl = {
+    id: 'chat',
+    scrollHeight: 25200,
+    clientHeight: chatHeight,
+    get scrollTop() { return chatScrollTop; },
+    set scrollTop(v) { chatScrollTop = v; },
+    getBoundingClientRect: () => ({ top: chatTop, bottom: chatTop + chatHeight, height: chatHeight }),
+    scrollTo({ top, behavior }) {
+      scrollCalls.push({ top, behavior });
+      chatScrollTop = top;
+    },
+    querySelector(sel) {
+      if (sel === '.mes[mesid="42"]' || sel === '.mes.last_mes') return mesEl;
+      return null;
+    },
+    querySelectorAll() { return [mesEl]; },
+  };
+  const origGetById = document.getElementById;
+  document.getElementById = (id) => (id === 'chat' ? chatEl : origGetById(id));
+
+  const { mount } = await import('../shell/app.js?reply-scroll');
+  const { createScheduler } = await import('../shell/scheduler.js?reply-scroll');
+  const { createStorageManager } = await import('../shell/storage.js?reply-scroll');
+  const cleanup = mount({
+    createScheduler,
+    createStorageManager,
+    GAME_CATALOG: [],
+    getGameEntry: () => null,
+    autoCheckUpdate: false,
+    createSoundEngine: () => ({ play() {}, dispose() {}, setMuted() {}, getMuted: () => false, suspend() {} }),
+  });
+  t.after(cleanup);
+
+  // 1) Arcade CLOSED: finished streaming must NOT scroll chat
+  emit('message_received', 42);
+  emit('character_message_rendered', 42);
+  emit('generation_ended');
+  await delay(100);
+  assert.equal(chatScrollTop, 24600, 'closed arcade leaves live reader scroll untouched');
+  assert.equal(scrollCalls.length, 0);
+
+  // 2) Arcade OPEN: streaming finishes -> auto-scrolls latest reply to top BEFORE user clicks 看回复
+  cleanup.__test.openArcade();
+  emit('message_received', 42);
+  await delay(90);
+  assert.equal(chatScrollTop, 23400, 'scrolls directly to top of mesid=42 using rect delta (not offsetTop=0)');
+  assert.equal(scrollCalls[0].behavior, 'instant');
+
+  // 3) If ST pushes back to bottom on GENERATION_ENDED, settle pass restores message top while still open
+  chatScrollTop = 24600;
+  emit('generation_ended');
+  await delay(90);
+  assert.equal(chatScrollTop, 23400, 're-aligns to message top after GENERATION_ENDED push-to-bottom');
+
+  // 4) Closing arcade before timer fires cancels pending scroll so user scroll is never hijacked
+  chatScrollTop = 24000;
+  emit('message_received', 42);
+  cleanup.__test.closeArcade();
+  await delay(100);
+  assert.equal(chatScrollTop, 24000, 'closing arcade cancels pending reply auto-scroll');
+
+  // 5) Quiet background GENERATION_ENDED without a recent reply does NOT scroll
+  cleanup.__test.openArcade();
+  chatScrollTop = 24500;
+  emit('generation_ended');
+  await delay(100);
+  assert.equal(chatScrollTop, 24500, 'unrelated quiet GENERATION_ENDED does not scroll');
+
+  // 6) Short message already fully visible inside viewport does NOT unnecessarily scroll
+  mesHeight = 120;
+  chatScrollTop = 23300; // mesTopInContent(23400) - 23300 = +100 inside 600px viewport, bottom=220
+  const callsBeforeShort = scrollCalls.length;
+  emit('character_message_rendered', 42);
+  await delay(100);
+  assert.equal(scrollCalls.length, callsBeforeShort, 'short message already in view skips redundant scroll');
+  mesHeight = 1800;
+
+  // 7) CHAT_CHANGED suppresses bulk historical CHARACTER_MESSAGE_RENDERED
+  chatScrollTop = 24600;
+  emit('chat_changed');
+  emit('character_message_rendered', 42);
+  await delay(100);
+  assert.equal(chatScrollTop, 24600, 'chat switch suppresses bulk render scroll');
+
+  // 8) Disabling replyScrollTopEnabled in settings turns off auto-scroll
+  const drawerEl = document.body.querySelector('.spa-drawer');
+  const openDrawerTarget = { dataset: { shellAct: 'data' }, closest: (s) => (s === '[data-shell-act]' ? openDrawerTarget : null) };
+  document.body.querySelector('.spa-backdrop').dispatch('click', { target: openDrawerTarget });
+  assert.match(drawerEl.innerHTML, /data-pref="replyScrollTopEnabled"\s+checked/);
+  const toggle = {
+    dataset: { pref: 'replyScrollTopEnabled' },
+    checked: false,
+    closest: (s) => (s === 'input[data-pref]' ? toggle : null),
+  };
+  drawerEl.dispatch('change', { target: toggle });
+  chatScrollTop = 24600;
+  emit('message_received', 42);
+  await delay(100);
+  assert.equal(chatScrollTop, 24600, 'disabling replyScrollTopEnabled suppresses auto-scroll');
+});

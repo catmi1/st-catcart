@@ -599,7 +599,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
     const renderSingleAnimalBody = (a, isNested = true) => {
       const pend = (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
       const stage = a.agedOut ? ANIMAL_AGED_OUT : ANIMAL_STAGES[a.stage];
-      const stageLabel = stage.yieldFactor ? `${stage.name}(${Math.round(stage.yieldFactor * 100)}%)` : stage.name;
+      const stageLabel = stage.yieldFactor ? `${stage.name}(产量${Math.round(stage.yieldFactor * 100)}%)` : stage.name;
       const pers = ANIMAL_PERSONALITIES[a.personality] || {};
       const persKey = `ani_pers:${a.uid}`;
       const persOpen = Boolean(uiState.expanded[persKey]);
