@@ -158,19 +158,30 @@ export function renderBriefModal(state, uiState, alerts) {
     : rawCompleted;
   const showAll = Boolean(uiState.briefExpanded);
   const goldDelta = Number(b?.goldDelta) || 0;
+  const hasOfflineStats = Boolean(b) && (
+    (Number(b.durationMs) || 0) >= 10 * 60 * 1000
+    || goldDelta !== 0
+    || (Number(b.restaurantSold) || 0) > 0
+    || (Number(b.restaurantRevenue) || 0) > 0
+    || (Number(b.jobWages) || 0) > 0
+  );
+  const isPureExpeditionReport = expReports.length > 0 && !hasOfflineStats && extraHazards.length === 0;
+  const modalTitle = isPureExpeditionReport
+    ? '探险归来总结'
+    : (expReports.length > 0 ? '庄园简报 · 含探险归来总结' : '庄园简报与风险提醒');
   const todoHints = buildTodoLocationHints(state);
   const totalRiskCount = alerts.length + extraHazards.length;
-  const hasExpandable = alerts.length > 4 || extraHazards.length > 4 || completed.length > 5;
+  const hasExpandable = !isPureExpeditionReport && (alerts.length > 4 || extraHazards.length > 4 || completed.length > 5);
 
   return `
     <div data-node-key="brief" class="cn-modal-backdrop" data-act="close-modal-backdrop">
-      <div class="cn-modal" role="dialog" aria-label="庄园结算简报">
+      <div class="cn-modal" role="dialog" aria-label="${escapeHtml(modalTitle)}">
         <div class="cn-modal-head">
-          <span class="cn-modal-title">庄园简报与风险提醒</span>
+          <span class="cn-modal-title">${escapeHtml(modalTitle)}</span>
           <button type="button" class="cn-modal-close" data-act="close-modal">关闭</button>
         </div>
         <div class="cn-modal-body">
-          ${b ? `
+          ${hasOfflineStats ? `
             <div class="cn-stats cn-stats-4">
               <div class="cn-stat"><span class="cn-stat-label">离开时长</span><span class="cn-stat-val cn-num">${escapeHtml(fmtDuration(Number(b.durationMs) || 0))}</span></div>
               <div class="cn-stat"><span class="cn-stat-label">金币净收支</span><span class="cn-stat-val ${goldDelta >= 0 ? 'is-ok' : 'is-danger'} cn-num">${goldDelta >= 0 ? '+' : ''}${fmtNum(goldDelta)}</span></div>
@@ -211,7 +222,7 @@ export function renderBriefModal(state, uiState, alerts) {
             </div>
           ` : ''}
 
-          ${(totalRiskCount > 0 || todoHints.length > 0) ? `
+          ${isPureExpeditionReport ? '' : ((totalRiskCount > 0 || todoHints.length > 0) ? `
             <div class="cn-card-muted">
               <div class="cn-card-head">
                 <span class="cn-card-title">${totalRiskCount > 0 ? `需处理 ${totalRiskCount} 处` : `待处理 (${todoHints.length})`}</span>
@@ -243,7 +254,7 @@ export function renderBriefModal(state, uiState, alerts) {
                 `).join('')}
               </div>
             </div>
-          ` : '<div class="cn-muted">当前庄园各项运转良好，暂无需要紧急处理的位置。</div>'}
+          ` : '<div class="cn-muted">当前庄园各项运转良好，暂无需要紧急处理的位置。</div>')}
 
           ${completed.length > 0 ? `
             <div class="cn-card-muted">

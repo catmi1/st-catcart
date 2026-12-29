@@ -5733,8 +5733,10 @@ test('探险归来无论在线离线均触发战利品简报，完整展示隐�
   assert.ok(rep.specials.some((sp) => sp.includes('隐藏花色蛋「溪露白」')), '简报战利品须包含隐藏花色蛋');
   assert.ok(returned.petEggs.some((e) => e.coatId === 'creek_white' && e.sourceMapId === 'shallow_creek'));
 
-  // 简报弹窗展示「探险归来收获」与隐藏蛋/物品清单
+  // 在线归来弹窗直接标题为「探险归来总结」，不显示全 0 统计格，直出收获清单
   const briefHtml = renderMarkup(returned, { ...createDefaultUiState(), modal: 'brief' }, endAt);
+  assert.ok(briefHtml.includes('<span class="cn-modal-title">探险归来总结</span>'));
+  assert.ok(!briefHtml.includes('离开时长'), '在线纯探险归来总结不摆全 0 离线统计格');
   assert.ok(briefHtml.includes('探险归来收获'));
   assert.ok(briefHtml.includes('隐藏花色蛋「溪露白」'));
   assert.ok(briefHtml.includes('获得：') || briefHtml.includes('本次额外拾得如上稀有发现'));

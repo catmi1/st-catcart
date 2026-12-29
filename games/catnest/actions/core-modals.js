@@ -114,19 +114,27 @@ export const coreActions = {
     }
   },
   'close-modal'(tx) {
-    const { ui } = tx;
+    const { ui, runCommand } = tx;
     if (ui.modal === 'item_source' && ui.sourceReturnModal) {
       ui.modal = ui.sourceReturnModal;
       ui.sourceItemId = null;
       ui.sourceReturnModal = null;
       return;
     }
+    const closingModal = ui.modal;
     ui.modal = null;
     ui.sourceItemId = null;
     ui.sourceReturnModal = null;
     ui.briefSnapshot = null;
     ui.choreRewardText = null;
     ui.restartArmed = false;
+    // 若刚才开着其他弹窗期间有探险归来，关掉弹窗后立即补弹「探险归来总结」
+    if (closingModal !== 'brief' && tx.gameState.pendingBrief?.expeditionReports?.length > 0) {
+      ui.briefExpanded = false;
+      ui.briefSnapshot = tx.gameState.pendingBrief;
+      ui.modal = 'brief';
+      runCommand({ type: 'dismiss_brief' }, { immediate: true, silent: true });
+    }
   },
   'open-item-source'(tx, ds) {
     const { ui } = tx;
