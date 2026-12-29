@@ -164,9 +164,67 @@ export const farmActions = {
     const { runCommand } = tx;
     runCommand({ type: 'clear_withered_plot', plotId: Number(ds.plotId) });
   },
-  'toggle-plot-repeat'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'set_plot_auto_repeat', plotId: Number(ds.plotId), autoRepeat: ds.val === '1' });
+  'toggle-plot-plan-editor'(tx, ds) {
+    const { ui } = tx;
+    const key = 'farm_plan_editor';
+    const nextOpen = !ui.expanded[key];
+    ui.expanded[key] = nextOpen;
+    if (nextOpen) {
+      const plot = tx.gameState.plots.find((p) => p.id === Number(ds.plotId));
+      const src = plot?.autoPlan || (plot?.cropId ? { cropId: plot.cropId, batchHours: plot.batchHours, fertilizerId: plot.fertilizerId, antiBug: plot.antiBug } : null);
+      if (src?.cropId && CROPS[src.cropId]) {
+        ui.farmCropId = src.cropId;
+        ui.farmBatchHours = CROPS[src.cropId].batches.includes(Number(src.batchHours)) ? Number(src.batchHours) : CROPS[src.cropId].baseHours;
+        ui.farmFertId = src.fertilizerId || '';
+        ui.farmAntiBug = Boolean(src.antiBug);
+      }
+    }
+  },
+  'save-plot-auto-plan'(tx, ds) {
+    const { ui, runCommand, toast } = tx;
+    const plotId = Number(ds.plotId);
+    const cropId = ds.cropId || ui.farmCropId;
+    const batchHours = Number(ds.hours) || ui.farmBatchHours;
+    const res = runCommand({
+      type: 'set_plot_auto_plan',
+      plotId,
+      enabled: true,
+      cropId,
+      batchHours,
+      fertilizerId: ui.farmFertId || null,
+      antiBug: Boolean(ui.farmAntiBug),
+    });
+    if (res?.ok) {
+      ui.expanded.farm_plan_editor = false;
+      if (res.message) toast(res.message, 'info');
+    }
+  },
+  'toggle-plot-auto-plan'(tx, ds) {
+    const { runCommand, toast } = tx;
+    const res = runCommand({
+      type: 'set_plot_auto_plan',
+      plotId: Number(ds.plotId),
+      enabled: ds.val === '1',
+    });
+    if (res?.ok && res.message) toast(res.message, 'info');
+  },
+  'clear-plot-auto-plan'(tx, ds) {
+    const { ui, runCommand, toast } = tx;
+    const res = runCommand({ type: 'set_plot_auto_plan', plotId: Number(ds.plotId), clear: true });
+    if (res?.ok) {
+      ui.expanded.farm_plan_editor = false;
+      if (res.message) toast(res.message, 'info');
+    }
+  },
+  'set-farm-auto-buy'(tx, ds) {
+    const { runCommand, toast } = tx;
+    const res = runCommand({ type: 'set_farm_auto_config', autoBuySeeds: ds.val === '1' });
+    if (res?.ok && res.message) toast(res.message, 'info');
+  },
+  'set-farm-min-reserve'(tx, ds) {
+    const { runCommand, toast } = tx;
+    const res = runCommand({ type: 'set_farm_auto_config', minReserveGold: Number(ds.gold) || 0 });
+    if (res?.ok && res.message) toast(res.message, 'info');
   },
   'set-ranch-subtab'(tx, ds) {
     const { ui } = tx;

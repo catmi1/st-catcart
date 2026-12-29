@@ -9,6 +9,7 @@ const {
   getPetJobHours, getManorFurnitureEffects, getMapPermBonuses,
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { addXp, syncUnlocksForLevel, hatchPetEggInternal, assignPetStation, startPetJob } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
+const { runImmediatePetAutomation } = await import(new URL(`../automation.js${query}`, import.meta.url).href);
 
 const { EXPEDITION_GOALS, EXPEDITION_STRATEGIES } = await import(new URL(`../../expedition.js${query}`, import.meta.url).href);
 
@@ -171,7 +172,13 @@ export const petsCommands = {
     }
   },
 
-  assign_pet_station: assignPetStation,
+  assign_pet_station(ctx) {
+    const res = assignPetStation(ctx);
+    if (res?.ok && ctx.command?.area) {
+      runImmediatePetAutomation(ctx.state, ctx.t);
+    }
+    return res;
+  },
 
   start_academy_course({ state, command, t, fail, succeed }) {
     const pet = state.pets.find((p) => p.uid === command.petUid);
@@ -223,6 +230,7 @@ export const petsCommands = {
       const result = assign({ state, command: { petUid: pet.uid, area, jobId, hours }, t, fail, succeed });
       if (result.ok) restored += 1;
     }
+    if (restored > 0) runImmediatePetAutomation(state, t);
     return succeed(`已按上次安排恢复 ${restored} 只咪芽岗位`);
   },
 

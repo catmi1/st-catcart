@@ -529,6 +529,7 @@ function evaluateSpiderBoard(state) {
   const mode = Number(state.mode) || 1;
   let score = (state.completedRuns || 0) * 5000;
   let emptyCols = 0;
+  const unknownTop = state.unknownTop || null;
 
   for (let col = 0; col < COLUMN_COUNT; col += 1) {
     const cascade = state.cascades[col];
@@ -539,6 +540,10 @@ function evaluateSpiderBoard(state) {
     }
     const hidden = Math.max(0, cascade.length - up);
     score -= hidden * 175;
+    // 模拟翻开未知暗牌时绝不偷看真实牌面：只计入减少一张暗牌的收益，跳过该未知牌的牌面结构评估
+    if (unknownTop && unknownTop[col]) {
+      continue;
+    }
 
     const firstUp = cascade.length - up;
     let runLen = 1;
@@ -574,15 +579,21 @@ function evaluateSpiderBoard(state) {
 function simulateSpiderMoveLight(state, fromCol, cardPos, toCol) {
   const cascades = state.cascades.map((c) => c.slice());
   const faceUp = state.faceUp.slice();
+  const unknownTop = state.unknownTop ? state.unknownTop.slice() : new Array(COLUMN_COUNT).fill(false);
   const src = cascades[fromCol];
   const moved = src.splice(cardPos);
   let nextUp = faceUp[fromCol] - moved.length;
-  if (src.length > 0 && nextUp === 0) nextUp = 1;
+  if (src.length > 0 && nextUp === 0) {
+    nextUp = 1;
+    // 仅记录翻开了一张未知暗牌，绝不暴露其真实点数和花色给 2-ply 搜索
+    unknownTop[fromCol] = true;
+  }
   faceUp[fromCol] = Math.max(0, Math.min(src.length, nextUp));
 
   const dst = cascades[toCol];
   dst.push(...moved);
   faceUp[toCol] += moved.length;
+  unknownTop[toCol] = false;
 
   let completedRuns = state.completedRuns || 0;
   let completesRun = false;
@@ -591,7 +602,10 @@ function simulateSpiderMoveLight(state, fromCol, cardPos, toCol) {
     if (isCompleteRun(dst.slice(start))) {
       dst.splice(start, COMPLETE_RUN_LENGTH);
       let dUp = faceUp[toCol] - COMPLETE_RUN_LENGTH;
-      if (dst.length > 0 && dUp === 0) dUp = 1;
+      if (dst.length > 0 && dUp === 0) {
+        dUp = 1;
+        unknownTop[toCol] = true;
+      }
       faceUp[toCol] = Math.max(0, Math.min(dst.length, dUp));
       completedRuns += 1;
       completesRun = true;
@@ -601,6 +615,7 @@ function simulateSpiderMoveLight(state, fromCol, cardPos, toCol) {
     mode: state.mode,
     cascades,
     faceUp,
+    unknownTop,
     completedRuns,
     completesRun,
   };
@@ -608,6 +623,7 @@ function simulateSpiderMoveLight(state, fromCol, cardPos, toCol) {
 
 function generateSpiderCandidateMoves(state, allowSplitSameSuit = false) {
   const moves = [];
+  const unknownTop = state.unknownTop || null;
   let firstEmpty = -1;
   for (let col = 0; col < COLUMN_COUNT; col += 1) {
     if (state.cascades[col].length === 0) {
@@ -617,6 +633,7 @@ function generateSpiderCandidateMoves(state, allowSplitSameSuit = false) {
   }
 
   for (let col = 0; col < COLUMN_COUNT; col += 1) {
+    if (unknownTop && unknownTop[col]) continue;
     const cascade = state.cascades[col];
     if (!Array.isArray(cascade) || cascade.length === 0) continue;
     const up = state.faceUp[col];
@@ -636,6 +653,7 @@ function generateSpiderCandidateMoves(state, allowSplitSameSuit = false) {
 
       for (let dstCol = 0; dstCol < COLUMN_COUNT; dstCol += 1) {
         if (dstCol === col) continue;
+        if (unknownTop && unknownTop[dstCol]) continue;
         const dest = state.cascades[dstCol];
         if (dest.length === 0) {
           if (clearsColumn || dstCol !== firstEmpty) continue;

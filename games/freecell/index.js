@@ -423,7 +423,6 @@ export const freecellGame = {
         } else {
           hint = res;
           playSound('tap');
-          ctx.toast?.(res.reason, 'info');
         }
         render();
       } catch (_) {
@@ -760,6 +759,9 @@ export const freecellGame = {
         resetArmed = false;
         newArmed = false;
         selection = null;
+        hint = null;
+        hintBusy = false;
+        hintToken += 1;
         render();
         persist(true);
         lastTimerPersistAt = Date.now();

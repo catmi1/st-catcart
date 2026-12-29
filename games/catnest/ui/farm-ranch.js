@@ -8,6 +8,7 @@ const {
 const {
   formatClockTime, getTotalInventory, getAvailableInventory, getAnimalJuvenileRemainMs,
   getStationedFarmAssignments, getInsectBoxStatus, getEffectiveFeedHours, getStationedRanchPets, getStationedPondPets,
+  getFarmAutoConfig, getAutomationDiagnostics,
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, escapeHtml, clampPct, fmtNum, hasFarmingMasterPet, hasActiveStationedFarmerMaster,
@@ -22,13 +23,85 @@ function renderPlotManagerNote(plot, managedByPlotId, hasActiveFarmHelpers) {
   const keeper = managedByPlotId.get(plot.id);
   if (keeper) {
     const cert = keeper.certs?.farming || 1;
-    const duties = cert >= 4 ? '自动浇水/施肥除虫/收种' : (cert >= 2 ? '自动浇水/施肥除虫' : '自动浇水');
+    const duties = cert >= 4
+      ? '自动浇水/施肥除虫/按计划收种'
+      : (cert >= 3 ? '自动浇水/施肥除虫/自动收菜' : (cert >= 2 ? '自动浇水/施肥除虫' : '自动浇水'));
     return `<div class="cn-kv"><span class="cn-kv-k">驻场托管</span><span class="cn-kv-v is-ok">${escapeHtml(keeper.name)} 照看中（${duties}）</span></div>`;
   }
   return '<div class="cn-kv"><span class="cn-kv-k">驻场托管</span><span class="cn-kv-v is-warn">超出管地上限，需手动浇水（农1/2管2块、农3管4块、农4管6块，可升证或增派小宠）</span></div>';
 }
 
-function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasStationedMaster, managedByPlotId, hasActiveFarmHelpers) {
+function renderPlotAutoPlanBlock(state, uiState, plot, canAutoRepeat, plotDiag, unlockedCrops) {
+  if (!canAutoRepeat || !plot) return '';
+  const plan = plot.autoPlan || null;
+  const planCrop = plan ? CROPS[plan.cropId] : null;
+  const planFert = plan?.fertilizerId ? FERTILIZERS[plan.fertilizerId] : null;
+  const editorOpen = Boolean(uiState.expanded?.farm_plan_editor);
+  const planCropChoice = CROPS[uiState.farmCropId] && unlockedCrops.some((c) => c.id === uiState.farmCropId)
+    ? CROPS[uiState.farmCropId]
+    : (planCrop || unlockedCrops[0] || CROPS.wheat);
+  const planHours = planCropChoice.batches.includes(Number(uiState.farmBatchHours))
+    ? Number(uiState.farmBatchHours)
+    : planCropChoice.batches[0];
+  const antiBugAvail = getAvailableInventory(state, 'anti_bug_powder');
+
+  const statusTag = !plan
+    ? '<span class="cn-tag">未设置</span>'
+    : (!plan.enabled
+      ? '<span class="cn-tag">已暂停</span>'
+      : (plotDiag?.state === 'active'
+        ? '<span class="cn-tag cn-tag-ok">运转中</span>'
+        : '<span class="cn-tag cn-tag-warn">待处理</span>'));
+
+  const summary = planCrop
+    ? `${planCrop.name} (${plan.batchHours}h)${planFert ? ` · ${planFert.name}` : ''}${plan.antiBug ? ' · 杀虫剂' : ''}`
+    : (plot.autoRepeat && plot.cropId ? `旧版续种：${CROPS[plot.cropId]?.name || plot.cropId} (${plot.batchHours}h)` : '未设自动播种计划');
+
+  return `
+    <div class="cn-care-row">
+      <div class="cn-care-info">
+        <span class="cn-care-label">自动播种</span>
+        <span class="cn-care-desc${plotDiag?.state === 'blocked' ? ' is-danger' : (plotDiag?.state === 'active' ? ' is-ok' : '')}">
+          ${escapeHtml(summary)} ${statusTag}
+          ${plan?.enabled && plotDiag?.reason ? `<br><small>${escapeHtml(plotDiag.reason)}</small>` : ''}
+        </span>
+      </div>
+      <div class="cn-strip-btns">
+        ${plan ? `<button type="button" class="cn-btn cn-btn-sm${plan.enabled ? ' cn-btn-warn' : ' cn-btn-primary'}" data-act="toggle-plot-auto-plan" data-plot-id="${plot.id}" data-val="${plan.enabled ? '0' : '1'}">${plan.enabled ? '暂停' : '开启'}</button>` : ''}
+        <button type="button" class="cn-btn cn-btn-sm" data-act="toggle-plot-plan-editor" data-plot-id="${plot.id}">${editorOpen ? '收起' : (plan ? '改计划' : '设计划')}</button>
+        ${(plan || plot.autoRepeat) ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="clear-plot-auto-plan" data-plot-id="${plot.id}">${plan ? '清空' : '关闭旧续种'}</button>` : ''}
+      </div>
+    </div>
+    ${editorOpen ? `
+      <div class="cn-row-expand">
+        <div class="cn-muted">设定 #${plot.id + 1} 地块每次成熟后的自动播种目标（农艺大师驻场生效，没库存肥料/杀虫剂时会自动跳过辅料继续播种）：</div>
+        <div class="cn-chips">
+          ${unlockedCrops.map((c) => `
+            <button type="button" class="cn-chip${c.id === planCropChoice.id ? ' is-active' : ''}" data-act="select-farm-crop" data-crop-id="${escapeHtml(c.id)}">${escapeHtml(c.name)} (${getAvailableInventory(state, `seed_${c.id}`)})</button>
+          `).join('')}
+        </div>
+        <div class="cn-chips">
+          ${planCropChoice.batches.map((h) => `
+            <button type="button" class="cn-chip${planHours === h ? ' is-active' : ''}" data-act="set-farm-batch" data-hours="${h}">${h}h (产${getBatchOutputForHours(h)})</button>
+          `).join('')}
+        </div>
+        <div class="cn-chips">
+          <button type="button" class="cn-chip${!uiState.farmFertId ? ' is-active' : ''}" data-act="select-farm-fert" data-fert-id="">不施肥</button>
+          ${Object.values(FERTILIZERS).filter((f) => f.unlockLevel <= state.level).map((f) => `
+            <button type="button" class="cn-chip${uiState.farmFertId === f.id ? ' is-active' : ''}" data-act="select-farm-fert" data-fert-id="${f.id}">${escapeHtml(f.name)} (${getAvailableInventory(state, f.id)})</button>
+          `).join('')}
+        </div>
+        <label class="cn-toggle-row">
+          <span>自动喷库存杀虫剂 (可用 ${antiBugAvail})</span>
+          <input type="checkbox" data-input="farm-antibug" data-field-key="farm-antibug"${uiState.farmAntiBug ? ' checked' : ''} />
+        </label>
+        <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="save-plot-auto-plan" data-plot-id="${plot.id}" data-crop-id="${escapeHtml(planCropChoice.id)}" data-hours="${planHours}">保存并开启 #${plot.id + 1} 自动播种</button>
+      </div>
+    ` : ''}
+  `;
+}
+
+function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasStationedMaster, managedByPlotId, hasActiveFarmHelpers, plotDiag, unlockedCrops) {
   if (!plot) return '';
 
   if (plot.status === 'growing') {
@@ -95,15 +168,7 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasSta
             </div>
           </div>
         ` : ''}
-        ${canAutoRepeat ? `
-          <div class="cn-care-row">
-            <div class="cn-care-info">
-              <span class="cn-care-label">续种</span>
-              <span class="cn-care-desc">${hasStationedMaster ? '大师驻场生效中' : '需农艺大师驻场菜园'}</span>
-            </div>
-            <button type="button" class="cn-btn cn-btn-sm${plot.autoRepeat ? ' cn-btn-warn' : ''}" data-act="toggle-plot-repeat" data-plot-id="${plot.id}" data-val="${plot.autoRepeat ? '0' : '1'}">${plot.autoRepeat ? '已开' : '开启'}</button>
-          </div>
-        ` : ''}
+        ${renderPlotAutoPlanBlock(state, uiState, plot, canAutoRepeat, plotDiag, unlockedCrops)}
       </div>
     `;
   }
@@ -130,6 +195,7 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, hasSta
           <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="harvest-plot" data-plot-id="${plot.id}">收获 #${plot.id + 1}</button>
           ${state.furniture?.tool_cabinet?.built ? `<button type="button" class="cn-btn cn-btn-sm" data-act="harvest-plot" data-plot-id="${plot.id}" data-replant="1"${seedAvail <= 0 ? ' disabled' : ''}>收后再种一次</button>` : ''}
         </div>
+        ${renderPlotAutoPlanBlock(state, uiState, plot, canAutoRepeat, plotDiag, unlockedCrops)}
       </div>
     `;
   }
@@ -161,6 +227,8 @@ export function renderFarmPage(state, uiState, nowMs) {
   const managedPlotCount = managedByPlotId.size;
   const canAutoRepeat = hasFarmingMasterPet(state);
   const hasStationedMaster = hasActiveStationedFarmerMaster(state);
+  const farmDiag = getAutomationDiagnostics(state).farm;
+  const farmAutoCfg = getFarmAutoConfig(state);
   const matureCount = plots.filter((p) => p && p.status === 'mature').length;
   const dryCount = plots.filter((p) => p && p.status === 'growing' && p.waterLevel <= 0).length;
   const bugCount = plots.filter((p) => p && p.status === 'growing' && p.hasBug).length;
@@ -230,6 +298,15 @@ export function renderFarmPage(state, uiState, nowMs) {
 
           if (p.status === 'empty') {
             cls = ' is-empty';
+            const pDiag = farmDiag.plotStatusById.get(p.id);
+            if (p.autoPlan?.enabled) {
+              const pCrop = CROPS[p.autoPlan.cropId];
+              tag = pDiag?.state === 'blocked'
+                ? '<span class="cn-tag cn-tag-warn">自动待料</span>'
+                : '<span class="cn-tag cn-tag-ok">自动计划</span>';
+              name = `自动·${pCrop?.name || p.autoPlan.cropId} (${p.autoPlan.batchHours}h)`;
+              sub = pDiag?.reason || '农艺大师驻场自动播';
+            }
           } else if (p.status === 'growing') {
             const crop = CROPS[p.cropId];
             const totalMs = Math.max(1, (p.batchHours || 1) * HOUR_MS);
@@ -295,6 +372,7 @@ export function renderFarmPage(state, uiState, nowMs) {
         <small class="cn-num">${escapeHtml(formatClockTime(nowMs + Math.ceil(batchHours * HOUR_MS / (1 + farmSpeedPct / 100)), nowMs))} 熟 · 产${getBatchOutputForHours(batchHours)}</small>
       </div>
       ${renderPlotManagerNote(selectedPlot, managedByPlotId, hasActiveFarmHelpers)}
+      ${renderPlotAutoPlanBlock(state, uiState, selectedPlot, canAutoRepeat, farmDiag.plotStatusById.get(selectedPlot.id), unlockedCrops)}
       ${stockedCrops.length === 0 ? `
         <div class="cn-empty">暂无可用种子（检查仓库保护或前往商店补种）。</div>
         <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="switch-tab" data-tab="shop" data-shop-cat="seed">去商店买种子</button>
@@ -396,11 +474,36 @@ export function renderFarmPage(state, uiState, nowMs) {
             <button type="button" class="cn-chip${farmFilter === 'empty' ? ' is-active' : ''}" data-act="set-farm-filter" data-filter="empty">空地 ${emptyPlots.length}</button>
           </div>
         ` : ''}
+        ${canAutoRepeat ? `
+          <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="farm_auto_cfg">
+            <span>自动播种补买设置 · ${farmAutoCfg.autoBuySeeds ? `允许补买普通种 (留${fmtNum(farmAutoCfg.minReserveGold)}金)` : '仅用库存种子'}</span>
+            <span>${uiState.expanded?.farm_auto_cfg ? '收起' : '设置'}</span>
+          </button>
+          ${uiState.expanded?.farm_auto_cfg ? `
+            <div class="cn-sheet">
+              <div class="cn-care-row">
+                <div class="cn-care-info">
+                  <span class="cn-care-label">普通种补买</span>
+                  <span class="cn-care-desc">缺种时按商店原价自动补买普通种子（绝不代买珍稀种子，且严守仓库保护）</span>
+                </div>
+                <button type="button" class="cn-btn cn-btn-sm${farmAutoCfg.autoBuySeeds ? ' cn-btn-primary' : ''}" data-act="set-farm-auto-buy" data-val="${farmAutoCfg.autoBuySeeds ? '0' : '1'}">${farmAutoCfg.autoBuySeeds ? '已开启' : '未开启'}</button>
+              </div>
+              ${farmAutoCfg.autoBuySeeds ? `
+                <div class="cn-muted">金币保底线（余额低于此数时停止代买）：</div>
+                <div class="cn-chips">
+                  ${[0, 300, 500, 1000, 2000].map((g) => `
+                    <button type="button" class="cn-chip${farmAutoCfg.minReserveGold === g ? ' is-active' : ''}" data-act="set-farm-min-reserve" data-gold="${g}">留 ${fmtNum(g)} 金</button>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
+        ` : ''}
         ${tilesHtml}
       </div>
 
       <div class="cn-col-right">
-        ${selectedPlot && selectedPlot.status !== 'empty' ? renderPlotActionCard(state, uiState, selectedPlot, nowMs, canAutoRepeat, hasStationedMaster, managedByPlotId, hasActiveFarmHelpers) : ''}
+        ${selectedPlot && selectedPlot.status !== 'empty' ? renderPlotActionCard(state, uiState, selectedPlot, nowMs, canAutoRepeat, hasStationedMaster, managedByPlotId, hasActiveFarmHelpers, farmDiag.plotStatusById.get(selectedPlot.id), unlockedCrops) : ''}
         ${plantingSheetHtml}
         ${allOccupiedFooter}
         ${emptyPlots.length > 0 && nextPlotCost !== null ? `

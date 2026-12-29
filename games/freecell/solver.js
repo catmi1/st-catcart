@@ -35,6 +35,7 @@ let workerFailed = false;
 let directSolverPromise = null;
 let directSolverFailed = false;
 let reqSeq = 1;
+let solverGeneration = 0;
 const pendingReqs = new Map();
 
 // Cache of the latest solved winning line so consecutive hint clicks are 0ms
@@ -275,6 +276,7 @@ export function warmupFreecellSolver() {
 }
 
 export function releaseFreecellSolver(options = {}) {
+  solverGeneration += 1;
   if (options.failed) workerFailed = true;
   if (sharedWorker) {
     try { sharedWorker.terminate(); } catch (_) {}
@@ -441,24 +443,30 @@ export async function requestFreecellHintAsync(state) {
     }
   }
 
+  const gen = solverGeneration;
   let solveRes = null;
   const dbState = freecellStateToDealbreaker(state);
   const solveOpts = { timeout_ms: 450, max_states: 100000 };
+  const hasWorkerRuntime = typeof Worker === 'function';
   try {
     solveRes = await callWorker('solve', { stateData: dbState, options: solveOpts });
   } catch (err) {
-    if (err === CANCELLED) return null;
+    if (err === CANCELLED || gen !== solverGeneration) return null;
     solveRes = null;
   }
+  if (gen !== solverGeneration) return null;
 
-  if (!solveRes) {
+  // 浏览器环境 Worker 失败时不再在主线程跑重型 WASM，直接降级至轻量启发提示；Node 测试环境允许直连 WASM
+  if (!solveRes && !hasWorkerRuntime) {
     try {
       const direct = await getDirectSolver();
+      if (gen !== solverGeneration) return null;
       if (direct) solveRes = direct.solve(dbState, solveOpts);
     } catch (_) {
       solveRes = null;
     }
   }
+  if (gen !== solverGeneration) return null;
 
   if (solveRes) {
     if (solveRes.outcome === 'unsolvable') {
@@ -469,6 +477,7 @@ export async function requestFreecellHintAsync(state) {
       };
     }
     if (solveRes.outcome === 'solved' && Array.isArray(solveRes.steps) && solveRes.steps.length > 0) {
+      if (gen !== solverGeneration) return null;
       cacheSolvedLine(state, solveRes.steps);
       const first = mapDealbreakerStep(state, solveRes.steps[0]);
       if (first) {

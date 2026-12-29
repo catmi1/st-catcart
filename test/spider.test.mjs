@@ -25,6 +25,7 @@ import {
   findBestDestination,
   findCompletedRun,
   findHint,
+  findHintsRanked,
   formatCardLabel,
   getMovableRun,
   isCompleteRun,
@@ -1309,7 +1310,8 @@ test('spider stylesheet is scoped, self-contained and uses the FreeCell card lan
   assert.match(css, /spa-sp-card-back|spa-sp-card\.is-down/);
   assert.match(css, /spa-sp-card\.is-selected/);
   assert.match(css, /spa-sp-card\.is-hint-source/);
-  assert.match(css, /spa-sp-column\.is-hint-target/);
+  assert.match(css, /spa-sp-card\.is-hint-target/);
+  assert.doesNotMatch(css, /\.spa-sp-column\.is-hint-target/);
   assert.match(css, /\.spa-sp-actions\s*\{[^}]*display:\s*grid/);
   assert.doesNotMatch(css, /--spa-accent-foreground/);
   assert.doesNotMatch(css, /@import/);
@@ -1370,7 +1372,7 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.match(css, /\.spa-sp-card\s*\{[^}]*height:\s*46px;[^}]*min-height:\s*46px/);
   assert.match(css, /\.spa-sp-column:not\(\.is-empty\)\s*\{[^}]*min-height:\s*0/);
   assert.match(css, /\.spa-sp-board\s*\{[^}]*align-items:\s*start/);
-  assert.match(css, /\.spa-sp-column\.is-hint-target\s*\{[^}]*box-shadow:\s*0 0 0 2px var\(--sp-hint\)/);
+  assert.match(css, /\.spa-sp-card\.is-hint-target\s*\{[^}]*outline:\s*2px dashed var\(--sp-hint\)/);
   assert.match(css, /--sp-hint:\s*#4ecb8f;/);
   assert.match(css, /--sp-hint:\s*#1e7e48;/);
 
@@ -2478,4 +2480,18 @@ test('Spider upgraded Beam Search + dealbreaker solver hint and 4-lesson 2/4-sui
     releaseSpiderSolver();
     env.restore();
   }
+});
+
+test('Spider fair Beam Search never leaks hidden face-down cards when ranking hints', () => {
+  const s1 = createInitialSpiderState({ mode: 2, seed: 2 });
+  const s2 = clone(s1);
+  // Swap top hidden cards of col 1 and col 2 (all face-up cards stay identical)
+  const hIdx1 = s2.cascades[1].length - s2.faceUp[1] - 1;
+  const hIdx2 = s2.cascades[2].length - s2.faceUp[2] - 1;
+  const tmp = s2.cascades[1][hIdx1];
+  s2.cascades[1][hIdx1] = s2.cascades[2][hIdx2];
+  s2.cascades[2][hIdx2] = tmp;
+  const r1 = findHintsRanked(s1, 3).map((m) => (m.stock ? 'STOCK' : `${m.from.column}:${m.from.cardPos}->${m.to.column}`));
+  const r2 = findHintsRanked(s2, 3).map((m) => (m.stock ? 'STOCK' : `${m.from.column}:${m.from.cardPos}->${m.to.column}`));
+  assert.deepEqual(r1, r2, 'swapping hidden cards must produce identical ranked hints');
 });

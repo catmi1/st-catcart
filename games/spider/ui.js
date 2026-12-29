@@ -150,6 +150,7 @@ export function renderCard(state, column, cardPos, options = {}) {
   // backs above the run stay visually untouched.
   if (up && selectedAt(selection, column, cardPos)) classes.push('is-selected');
   if (up && hintedSourceAt(hint, column, cardPos)) classes.push('is-hint-source');
+  if (up && !covered && hint && hint.to && hint.to.column === column) classes.push('is-hint-target');
 
   const top = layout.tops[cardPos] ?? 0;
   const style = ` style="top:${top}px;z-index:${cardPos + 2}"`;
@@ -174,12 +175,11 @@ export function renderColumn(state, column, options = {}) {
   const hintedTarget = Boolean(hint && hint.to && hint.to.column === column);
   const classes = ['spa-sp-column'];
   if (cascade.length === 0) classes.push('is-empty');
-  if (hintedTarget) classes.push('is-hint-target');
   const cards = cascade
     .map((_, cardPos) => renderCard(state, column, cardPos, { selection, hint, landscape }))
     .join('');
   const empty = cascade.length === 0
-    ? `<button type="button" class="spa-sp-empty" data-sp-col="${column}" aria-label="第 ${column + 1} 列，空列">＋</button>`
+    ? `<button type="button" class="spa-sp-empty${hintedTarget ? ' is-hint-target' : ''}" data-sp-col="${column}" aria-label="第 ${column + 1} 列，空列">＋</button>`
     : '';
   // The 1px top + bottom column border lives inside the border-box height, so
   // add 2px to keep the frame's bottom edge exactly on the last card's edge.

@@ -881,8 +881,8 @@ export const ACADEMY_COURSES = Object.freeze({
   farming: Object.freeze([
     { tier: 1, id: 'farming_1', name: '农艺初级', ability: '自动浇水（最多管 2 块地）' },
     { tier: 2, id: 'farming_2', name: '农艺中级', ability: '自动施肥与除虫（最多管 2 块地）' },
-    { tier: 3, id: 'farming_3', name: '农艺高级', ability: '同时管理 4 块土地' },
-    { tier: 4, id: 'farming_4', name: '农艺大师', ability: '管理 6 块地并自动收获续种' },
+    { tier: 3, id: 'farming_3', name: '农艺高级', ability: '管理 4 块土地并自动收获成熟作物' },
+    { tier: 4, id: 'farming_4', name: '农艺大师', ability: '管理 6 块地并按地块计划自动续种' },
   ]),
   husbandry: Object.freeze([
     { tier: 1, id: 'husbandry_1', name: '牧渔初级', ability: '自动喂养动物（口粮续航 +15%），诱虫箱满自动收，牧场/鱼塘额外提速 +10%' },
@@ -892,9 +892,9 @@ export const ACADEMY_COURSES = Object.freeze({
   ]),
   cooking: Object.freeze([
     { tier: 1, id: 'cooking_1', name: '烹饪初级', ability: '加工提速，驻灶台防糊时间 +25% 且做菜熟练度 +1' },
-    { tier: 2, id: 'cooking_2', name: '烹饪中级', ability: '自动收取已完工加工成品并续排下一单' },
-    { tier: 3, id: 'cooking_3', name: '烹饪高级', ability: '自动将 1 口灶台出锅菜端上橱窗' },
-    { tier: 4, id: 'cooking_4', name: '烹饪大师', ability: '自动将 2 口灶台出锅菜端上橱窗' },
+    { tier: 2, id: 'cooking_2', name: '烹饪中级', ability: '自动收加工成品、续排待料单，并按常备库存线自动补料' },
+    { tier: 3, id: 'cooking_3', name: '烹饪高级', ability: '托管 1 口灶台：自动端菜上橱窗并按计划自动开下一锅' },
+    { tier: 4, id: 'cooking_4', name: '烹饪大师', ability: '托管 2 口灶台：自动端菜上橱窗并按计划自动开下一锅' },
   ]),
   exploration: Object.freeze([
     { tier: 1, id: 'exploration_1', name: '探索初级', ability: '识别路线与草药线索' },

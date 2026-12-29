@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   INSECT_BOX_LEVELS, getInsectBoxAlertThreshold, QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
-  EXPANSION_COSTS, getJobProficiencyTier, ITEMS, computeRecipePricing,
+  EXPANSION_COSTS, getJobProficiencyTier, ITEMS, computeRecipePricing, STOVE_BURN_MIN_HOURS, STOVE_BURN_COOK_MULT,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { createSeededRng } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 
@@ -527,6 +527,33 @@ export function upgradeLegacyRestaurantState(state) {
     }
     rest.reserveDefaultMigrated = true;
     changed = true;
+  }
+  // 迁移老存档已出锅的待端菜：按原出锅时刻补齐新版保底 6h（或 2 倍做菜时长）保护期限，保留原本更长的期限
+  if (Array.isArray(rest.stoves)) {
+    const hasCooking1 = (state.pets || []).some(
+      (p) => p && p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && p.stationRole?.area === 'kitchen' && (p.certs?.cooking || 0) >= 1,
+    );
+    for (const s of rest.stoves) {
+      if (!s || s.status !== 'ready' || !s.recipeId) continue;
+      if (rest.warmerUnlocked) {
+        if (s.burnAt > 0) {
+          s.burnAt = 0;
+          changed = true;
+        }
+        continue;
+      }
+      if (s.burnAt > 0 && s.readyAt > 0) {
+        const rec = RECIPES[s.recipeId];
+        if (!rec) continue;
+        const cookMs = rec.hours * (s.batches || 1) * HOUR_MS;
+        const baseGrace = Math.max(STOVE_BURN_MIN_HOURS * HOUR_MS, cookMs * STOVE_BURN_COOK_MULT);
+        const minBurnAt = s.readyAt + (hasCooking1 ? Math.round(baseGrace * 1.25) : baseGrace);
+        if (s.burnAt < minBurnAt) {
+          s.burnAt = minBurnAt;
+          changed = true;
+        }
+      }
+    }
   }
   const showcase = rest.showcase;
   if (showcase && typeof showcase === 'object') {

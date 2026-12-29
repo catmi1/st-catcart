@@ -513,7 +513,6 @@ export const spiderGame = {
       }
       hint = quick;
       playSound('tap');
-      if (quick.reason) ctx.toast?.(quick.reason, 'info');
       render();
 
       // If this was a fresh position and browser Worker is available, refine in background
@@ -526,7 +525,6 @@ export const spiderGame = {
             : `${refined.from?.column}:${refined.from?.cardPos}->${refined.to?.column}`;
           if (nextKey !== prevKey || (refined.solverWins || 0) > 0) {
             hint = refined;
-            if (nextKey !== prevKey && refined.reason) ctx.toast?.(refined.reason, 'info');
             render();
           }
         }).catch(() => {});
@@ -820,6 +818,8 @@ export const spiderGame = {
       clearArmTimer();
       selection = null;
       hint = null;
+      hintBusy = false;
+      hintToken += 1;
       replayArmed = false;
       newArmed = false;
       modeArmed = null;

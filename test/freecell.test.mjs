@@ -991,7 +991,8 @@ test('FreeCell CSS lives in its own file and is wired for 360px portrait + hot r
   assert.match(css, /height:\s*58px/);
   assert.match(css, /min-height:\s*58px/);
   assert.match(css, /margin-top:\s*-24px/);
-  assert.match(css, /\.spa-fc-actions\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*repeat\(6,\s*minmax\(0,\s*1fr\)\);[^}]*gap:\s*4px/);
+  assert.match(css, /\.spa-fc-actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*stretch;[^}]*gap:\s*5px/);
+  assert.match(css, /\.spa-fc-mode\s*\{[^}]*flex:\s*1 1 0;[^}]*height:\s*32px;[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1fr/);
   assert.match(css, /\.spa-fc-mode-btn\.is-active[\s\S]*?var\(--spa-key-soft-bg\)/);
   assert.doesNotMatch(css, /\.spa-fc-hint-slot\s*\{[^}]*min-height/, 'idle selection slot adds no blank row');
   assert.match(css, /\.spa-fc-modal-x\s*\{[^}]*min-width:\s*36px;[^}]*min-height:\s*36px/);
@@ -1042,8 +1043,9 @@ test('UI markup renders compact meta, four actions, eight slots and eight cascad
   assert.match(html, /新局/);
   assert.match(html, /class="spa-fc-actions spa-dock"/);
   assert.match(html, /class="spa-key spa-fc-btn/);
-  assert.match(html, /spa-key spa-fc-btn spa-fc-mode-btn is-active is-soft" data-act="mode" data-mode="smart"/);
-  assert.match(html, /class="spa-key spa-fc-btn spa-fc-mode-btn" data-act="mode" data-mode="manual"/);
+  assert.match(html, /class="spa-fc-mode" role="group" aria-label="智能或点选模式"/);
+  assert.match(html, /spa-fc-mode-btn is-active is-soft" data-act="mode" data-mode="smart"/);
+  assert.match(html, /class="spa-fc-mode-btn" data-act="mode" data-mode="manual"/);
   assert.doesNotMatch(html, /spa-fc-actions[^>]*>[^]*?<svg /, 'the action rail is pure text');
   const actionsHtml = html.slice(
     html.indexOf('class="spa-fc-actions'),
@@ -1587,7 +1589,7 @@ test('controller replay and new game require a second tap during active play', (
     view.click('replay');
     assert.equal(view.instance.__test.isResetArmed(), true);
     assert.equal(view.instance.__test.getState().moves, 2);
-    assert.match(view.instance.__test.getHtml(), /确认\?/);
+    assert.match(view.instance.__test.getHtml(), /再点确认/);
     view.click('replay');
     assert.equal(view.instance.__test.isResetArmed(), false);
     const replayed = view.instance.__test.getState();

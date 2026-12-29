@@ -14,6 +14,9 @@ const {
   buildProcessedOutputs, getCookingDurationMs, getProcessingDurationMs, collectProcessingJob, pumpProcessingLine,
 } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
 const { computeRecipeMaterialTree } = await import(new URL(`../timeline.js${query}`, import.meta.url).href);
+const {
+  MAX_PROC_TARGET_QTY, getRecipeStaticDependencyChain, runImmediatePetAutomation,
+} = await import(new URL(`../automation.js${query}`, import.meta.url).href);
 
 export const processCommands = {
   // 加工与手作
@@ -371,6 +374,149 @@ export const processCommands = {
       if (stove.status === 'ready') stove.burnAt = 0;
     }
     return succeed(`已解锁「${STOVE_WARMER_UNLOCK.name}」，所有灶台永久保温不再糊锅`);
+  },
+
+  set_processing_auto_enabled({ state, command, t, fail, succeed }) {
+    const enabled = Boolean(command.enabled);
+    if (!state.processingAuto || typeof state.processingAuto !== 'object') {
+      state.processingAuto = { enabled, targets: {} };
+    } else {
+      state.processingAuto.enabled = enabled;
+    }
+    const autoRes = enabled ? runImmediatePetAutomation(state, t) : { processed: 0 };
+    return succeed(enabled
+      ? `已开启加工自动备料${autoRes.processed > 0 ? `，小宠已排入 ${autoRes.processed} 单` : ''}`
+      : '已暂停加工自动备料');
+  },
+
+  set_processing_auto_target({ state, command, t, fail, succeed }) {
+    const g = PROCESSED_GOODS[command.recipeId];
+    if (!g) return fail('未知标准加工品');
+    if (g.unlockLevel > (state.level || 1)) return fail(`需要庄园 Lv.${g.unlockLevel}`);
+    if (!state.processingAuto || typeof state.processingAuto !== 'object') {
+      state.processingAuto = { enabled: true, targets: {} };
+    }
+    if (!state.processingAuto.targets || typeof state.processingAuto.targets !== 'object') {
+      state.processingAuto.targets = {};
+    }
+    const prev = state.processingAuto.targets[g.id];
+    const prevQty = Number(prev?.targetQty) || 0;
+    let nextQty;
+    if (command.delta !== undefined) {
+      nextQty = prevQty + Math.trunc(Number(command.delta) || 0);
+    } else {
+      nextQty = Math.floor(Number(command.targetQty) || 0);
+    }
+    if (nextQty <= 0) {
+      delete state.processingAuto.targets[g.id];
+      return succeed(`已移除「${g.name}」常备库存`);
+    }
+    const hasCooking2 = (state.pets || []).some((p) => (p.certs?.cooking || 0) >= 2);
+    if (!hasCooking2) return fail('需先让小宠考取烹饪中级(2级)证方可设置自动备料');
+    const clamped = Math.min(MAX_PROC_TARGET_QTY, Math.max(1, nextQty));
+    const useQuality = (command.useQuality === 'normal' || command.useQuality === 'fine' || command.useQuality === 'prime')
+      ? command.useQuality
+      : (prev?.useQuality || 'normal');
+    state.processingAuto.targets[g.id] = { targetQty: clamped, useQuality };
+    const autoRes = state.processingAuto.enabled !== false ? runImmediatePetAutomation(state, t) : { processed: 0 };
+    return succeed(`「${g.name}」常备库存设为 ${clamped}${autoRes.processed > 0 ? '，小宠已开始补料' : ''}`);
+  },
+
+  set_restaurant_auto_enabled({ state, command, t, fail, succeed }) {
+    const enabled = Boolean(command.enabled);
+    state.restaurant.autoCookEnabled = enabled;
+    const autoRes = enabled ? runImmediatePetAutomation(state, t) : { cooked: 0 };
+    return succeed(enabled
+      ? `已开启厨房自动做菜${autoRes.cooked > 0 ? `，厨师已开锅 ${autoRes.cooked} 口` : ''}`
+      : '已暂停厨房自动做菜');
+  },
+
+  set_stove_auto_plan({ state, command, t, fail, succeed }) {
+    const stove = state.restaurant.stoves.find((s) => s.id === Number(command.stoveId));
+    if (!stove) return fail('灶台不存在');
+    if (command.clear) {
+      stove.autoPlan = null;
+      return succeed(`已清空 ${stove.id + 1}号灶自动做菜计划`);
+    }
+    const prev = stove.autoPlan || null;
+    const enabled = command.enabled === undefined ? Boolean(prev?.enabled ?? true) : Boolean(command.enabled);
+    if (enabled) {
+      const hasCooking3 = (state.pets || []).some((p) => (p.certs?.cooking || 0) >= 3);
+      if (!hasCooking3) return fail('需先让小宠考取烹饪高级(3级)以上证方可开启自动做菜');
+    }
+    const recipeId = String(command.recipeId || prev?.recipeId || '');
+    const rec = RECIPES[recipeId];
+    const unlock = isRecipeUnlocked(state, rec);
+    if (!unlock.ok) return fail(unlock.reason);
+    const mastery = state.restaurant.recipeMastery[rec.id] || { xp: 0 };
+    const maxBatches = getMaxCookBatches(getMasteryTier(mastery.xp));
+    const reqBatches = Math.floor(Number(command.batches ?? prev?.batches ?? 1) || 1);
+    const batches = Math.max(1, Math.min(maxBatches, reqBatches));
+    const rawQ = command.quality ?? prev?.quality ?? 'normal';
+    const quality = rawQ === 'prime' || rawQ === 'fine' ? rawQ : 'normal';
+    const reserveShowcase = command.reserveShowcase !== undefined
+      ? Boolean(command.reserveShowcase)
+      : Boolean(prev?.reserveShowcase);
+
+    stove.autoPlan = {
+      enabled,
+      recipeId: rec.id,
+      batches,
+      quality,
+      reserveShowcase,
+    };
+    const autoRes = enabled ? runImmediatePetAutomation(state, t) : { cooked: 0 };
+    return succeed(
+      enabled
+        ? `${stove.id + 1}号灶已设为自动做「${rec.name} ×${batches}锅」${autoRes.cooked > 0 ? '，厨师已立即开锅' : ''}`
+        : `已暂停 ${stove.id + 1}号灶自动做菜`,
+    );
+  },
+
+  sync_recipe_auto_prep({ state, command, t, fail, succeed }) {
+    const hasCooking2 = (state.pets || []).some((p) => (p.certs?.cooking || 0) >= 2);
+    if (!hasCooking2) return fail('需先让小宠考取烹饪中级(2级)证方可启用自动备料');
+    const rec = RECIPES[command.recipeId];
+    const unlock = isRecipeUnlocked(state, rec);
+    if (!unlock.ok) return fail(unlock.reason);
+    const batches = Math.max(1, Math.min(8, Math.floor(Number(command.batches) || 2)));
+    const chain = getRecipeStaticDependencyChain(rec.id, batches);
+    if (!chain || chain.processedDeps.length === 0) return fail(`「${rec.name}」不需要加工前置材料`);
+
+    if (!state.processingAuto || typeof state.processingAuto !== 'object') {
+      state.processingAuto = { enabled: true, targets: {} };
+    }
+    if (!state.processingAuto.targets || typeof state.processingAuto.targets !== 'object') {
+      state.processingAuto.targets = {};
+    }
+    const wasPaused = state.processingAuto.enabled === false;
+
+    const lv = state.level || 1;
+    const synced = [];
+    const locked = [];
+    for (const dep of chain.processedDeps) {
+      if (dep.unlockLevel > lv) {
+        locked.push(`${dep.name}(Lv.${dep.unlockLevel})`);
+        continue;
+      }
+      const prev = state.processingAuto.targets[dep.itemId];
+      const nextTarget = Math.min(MAX_PROC_TARGET_QTY, Math.max(Number(prev?.targetQty) || 0, dep.qtyNeeded));
+      state.processingAuto.targets[dep.itemId] = {
+        targetQty: nextTarget,
+        useQuality: prev?.useQuality || 'normal',
+      };
+      synced.push(`${dep.name}≥${nextTarget}`);
+    }
+    if (synced.length === 0) {
+      return fail(`前置加工尚未解锁：${locked.join('、')}`);
+    }
+    const autoRes = wasPaused ? { processed: 0 } : runImmediatePetAutomation(state, t);
+    const lockedNote = locked.length > 0 ? `（未解锁跳过：${locked.join('、')}）` : '';
+    const pausedNote = wasPaused ? '（自动备料仍为暂停状态，需在加工页开启后生效）' : '';
+    return succeed(
+      `已同步备料线：${synced.join('、')}${autoRes.processed > 0 ? `，加工小宠已排入 ${autoRes.processed} 单` : ''}${pausedNote}${lockedNote}`,
+      { synced, locked },
+    );
   },
 
   clear_burned_stove({ state, command, t, fail, succeed }) {

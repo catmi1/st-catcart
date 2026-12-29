@@ -16,6 +16,9 @@ const {
   hasWaitingProcessingTasks, promoteWaitingProcessingTasks, collectProcessingJob,
   pumpProcessingLine, getStationedFarmAssignments, getStationedKitchenAssignments,
 } = await import(new URL(`./domain-ops.js${query}`, import.meta.url).href);
+const {
+  canAutoFertilizePlot, tryAutoPlantPlot, tryAutoQueueProcessing, tryAutoCookStove,
+} = await import(new URL(`./automation.js${query}`, import.meta.url).href);
 
 export function completeProduction(state, nextT, effects, briefCtx) {
   // --- (1) 完成生产 ---
@@ -431,7 +434,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
           const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
           plot.nextWaterDryAt = nextT + Math.max(4, Math.min(24, plot.batchHours * 0.5) / (fert?.waterNeedFactor || 1)) * HOUR_MS;
         }
-        if (fCert >= 2 && !plot.fertilizerId && getAvailableInventory(state, 'basic_compost') >= 1) {
+        if (fCert >= 2 && !plot.fertilizerId && canAutoFertilizePlot(plot) && getAvailableInventory(state, 'basic_compost') >= 1) {
           const savedTool = effects.toolSaveChance > 0 && nextSeeded(state).chance(effects.toolSaveChance);
           if (savedTool || consumeInventory(state, 'basic_compost', 1, 'normal', false).ok) {
             plot.fertilizerId = 'basic_compost';
@@ -442,14 +445,22 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
           plot.bugAt = 0;
           addInventory(state, 'live_bug', hasLeafSense ? 2 : 1, 'normal');
         }
-      } else if (plot.status === 'mature' && fCert >= 4) {
+      } else if (plot.status === 'mature' && fCert >= 3) {
         const res = harvestPlotInternal(state, plot, nextT, pet);
         if (res) {
           briefCtx.completedItems.push(`${pet.name} 自动收获 ${res.cropName}×${res.qty}`);
-          if (res.prevAutoRepeat) {
-            farmAutoReplantList.push({ plot, cropId: res.cropId, batchHours: res.prevBatchHours, pet });
+          if (fCert >= 4) {
+            if (plot.autoPlan) {
+              if (plot.autoPlan.enabled) {
+                farmAutoReplantList.push({ plot, pet, useAutoPlan: true });
+              }
+            } else if (res.prevAutoRepeat) {
+              farmAutoReplantList.push({ plot, cropId: res.cropId, batchHours: res.prevBatchHours, pet, useAutoPlan: false });
+            }
           }
         }
+      } else if (plot.status === 'empty' && fCert >= 4 && plot.autoPlan?.enabled) {
+        farmAutoReplantList.push({ plot, pet, useAutoPlan: true });
       }
     }
   }
@@ -534,11 +545,13 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
     }
   }
 
-  // 2c. 加工自动收取与依赖拉起
+  // 2c. 加工自动收取、依赖拉起与常备库存自动补料
+  let activeProcKeeper = null;
   for (const pet of activeStationPets) {
     if (pet.stationRole?.area !== 'processing') continue;
     const cCert = pet.certs?.cooking || 0;
     if (cCert >= 2) {
+      if (!activeProcKeeper) activeProcKeeper = pet;
       for (const [lineKey, line] of Object.entries(state.processing)) {
         const doneTasks = line.tasks.filter((t) => t.status === 'done');
         for (const t of doneTasks) {
@@ -550,8 +563,11 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
   if (hasWaitingProcessingTasks(state)) {
     promoteWaitingProcessingTasks(state, nextT);
   }
+  if (activeProcKeeper) {
+    tryAutoQueueProcessing(state, activeProcKeeper, nextT, briefCtx);
+  }
 
-  // 2d. 厨房固定灶台分配（高级 1 口，大师 2 口）
+  // 2d. 厨房固定灶台分配（高级 1 口，大师 2 口：自动端菜 + 自动开锅）
   const kitchenAssignments = getStationedKitchenAssignments(state, activeStationPets);
   for (let pass = 0; pass < state.restaurant.stoves.length; pass++) {
     let servedAny = false;
@@ -567,6 +583,20 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
       }
     }
     if (!servedAny) break;
+  }
+  let autoCookedAny = false;
+  for (const { pet, stoves: assignedStoves } of kitchenAssignments) {
+    for (const stove of assignedStoves) {
+      if (stove.status === 'idle' && stove.autoPlan?.enabled) {
+        if (tryAutoCookStove(state, stove, pet, nextT, briefCtx).ok) {
+          autoCookedAny = true;
+        }
+      }
+    }
+  }
+  // 厨房自动开锅若扣走了加工品，立即让驻场加工小宠补排空闲工位
+  if (autoCookedAny && activeProcKeeper) {
+    tryAutoQueueProcessing(state, activeProcKeeper, nextT, briefCtx);
   }
 
   // --- (3) 自动补充（仅已花钱解锁的自动饲料槽且只吃手动填入槽里的粮） ---
@@ -586,6 +616,10 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
 
   // --- (4) 恢复生产 ---
   for (const item of farmAutoReplantList) {
+    if (item.useAutoPlan) {
+      tryAutoPlantPlot(state, item.plot, item.pet, nextT, briefCtx);
+      continue;
+    }
     const crop = CROPS[item.cropId];
     const keepMin = crop?.rare ? 1 : 0;
     if (getAvailableInventory(state, `seed_${item.cropId}`) > keepMin) {

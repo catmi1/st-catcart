@@ -14,6 +14,9 @@ const {
 const {
   addXp, resetPlotToEmpty, harvestPlotInternal, plantPlotInternal, harvestPondSlotInternal,
 } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
+const {
+  getFarmAutoConfig, runImmediatePetAutomation,
+} = await import(new URL(`../automation.js${query}`, import.meta.url).href);
 
 function getPlotWaterIntervalHours(plot) {
   const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
@@ -64,6 +67,15 @@ export const farmCommands = {
       t
     );
     if (!res.ok) return fail(res.reason);
+    if (autoRepeat) {
+      plot.autoPlan = {
+        enabled: true,
+        cropId: plot.cropId,
+        batchHours: plot.batchHours,
+        fertilizerId: plot.fertilizerId || null,
+        antiBug: Boolean(plot.antiBug),
+      };
+    }
     return succeed(`已播下${CROPS[command.cropId].name}`);
   },
 
@@ -192,6 +204,70 @@ export const farmCommands = {
     }
     plot.autoRepeat = nextVal;
     return succeed('已更新续种设置');
+  },
+
+  set_plot_auto_plan({ state, command, t, fail, succeed }) {
+    const plot = state.plots.find((p) => p.id === Number(command.plotId));
+    if (!plot) return fail('地块不存在');
+    if (command.clear) {
+      plot.autoPlan = null;
+      plot.autoRepeat = false;
+      return succeed(`已清空 #${plot.id + 1} 地块自动播种计划`);
+    }
+    const prev = plot.autoPlan || null;
+    const enabled = command.enabled === undefined ? Boolean(prev?.enabled ?? true) : Boolean(command.enabled);
+    if (enabled) {
+      const hasFarmingMaster = (state.pets || []).some((p) => (p.certs?.farming || 0) >= 4);
+      if (!hasFarmingMaster) return fail('需先让小宠考取农艺大师(4级)证方可开启自动播种');
+    }
+    const cropId = String(command.cropId || prev?.cropId || plot.cropId || '');
+    const crop = CROPS[cropId];
+    if (!crop) return fail('请选择要自动播种的作物');
+    if (crop.unlockLevel > (state.level || 1)) return fail(`需要庄园 Lv.${crop.unlockLevel}`);
+    if (crop.rare && !state.expeditions?.permanentDiscoveries?.crops?.includes(crop.id) && getAvailableInventory(state, `seed_${crop.id}`) <= 0) {
+      return fail(`尚未发现珍稀作物「${crop.name}」`);
+    }
+    const reqHours = Number(command.batchHours ?? prev?.batchHours ?? plot.batchHours ?? crop.baseHours);
+    const batchHours = crop.batches.includes(reqHours) ? reqHours : crop.baseHours;
+    const rawFert = command.fertilizerId !== undefined ? command.fertilizerId : (prev?.fertilizerId ?? null);
+    const fertilizerId = rawFert && FERTILIZERS[rawFert] && FERTILIZERS[rawFert].unlockLevel <= (state.level || 1)
+      ? String(rawFert)
+      : null;
+    const antiBug = command.antiBug !== undefined ? Boolean(command.antiBug) : Boolean(prev?.antiBug);
+
+    plot.autoPlan = {
+      enabled,
+      cropId: crop.id,
+      batchHours,
+      fertilizerId,
+      antiBug,
+    };
+    plot.autoRepeat = enabled;
+    const autoRes = enabled ? runImmediatePetAutomation(state, t) : { planted: 0 };
+    return succeed(
+      enabled
+        ? `#${plot.id + 1} 地块已设为自动种「${crop.name} (${batchHours}h)」${autoRes.planted > 0 ? '，小宠已立即播下' : ''}`
+        : `已暂停 #${plot.id + 1} 地块自动播种`,
+    );
+  },
+
+  set_farm_auto_config({ state, command, t, fail, succeed }) {
+    const prev = getFarmAutoConfig(state);
+    const autoBuySeeds = command.autoBuySeeds !== undefined ? Boolean(command.autoBuySeeds) : prev.autoBuySeeds;
+    if (autoBuySeeds) {
+      const hasFarmingMaster = (state.pets || []).some((p) => (p.certs?.farming || 0) >= 4);
+      if (!hasFarmingMaster) return fail('需先让小宠考取农艺大师(4级)证');
+    }
+    const minReserveGold = command.minReserveGold !== undefined
+      ? clampGoldInput(command.minReserveGold, prev.minReserveGold)
+      : prev.minReserveGold;
+    state.farmAutoConfig = { autoBuySeeds, minReserveGold };
+    if (autoBuySeeds) runImmediatePetAutomation(state, t);
+    return succeed(
+      autoBuySeeds
+        ? `已允许补买普通种子（金币保底线 ${minReserveGold} 金）`
+        : '已关闭自动补买种子（仅用仓库库存）',
+    );
   },
 
   // 牧场 & 诱虫箱

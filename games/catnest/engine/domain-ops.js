@@ -315,15 +315,17 @@ export function harvestPlotInternal(state, plot, nowMs, stationedPet = null) {
 }
 
 /** 内部：种植地块 */
-export function plantPlotInternal(state, plot, cropId, batchHours, fertilizerId, antiBug, autoRepeat, nowMs, stationedFarmer = null) {
+export function plantPlotInternal(state, plot, cropId, batchHours, fertilizerId, antiBug, autoRepeat, nowMs, stationedFarmer = null, opts = {}) {
   const crop = CROPS[cropId];
   if (!crop) return { ok: false, reason: '未知作物' };
   if (crop.unlockLevel > state.level) return { ok: false, reason: `需要庄园 Lv.${crop.unlockLevel}` };
   if (plot.status !== 'empty') return { ok: false, reason: '土地非空闲' };
   const hours = crop.batches.includes(batchHours) ? batchHours : crop.baseHours;
-  const seedId = `seed_${cropId}`;
-  const seedRes = consumeInventory(state, seedId, 1, 'normal', false);
-  if (!seedRes.ok) return { ok: false, reason: `${crop.name}种子不足或受保护` };
+  if (!opts.skipSeedConsume) {
+    const seedId = `seed_${cropId}`;
+    const seedRes = consumeInventory(state, seedId, 1, 'normal', false);
+    if (!seedRes.ok) return { ok: false, reason: `${crop.name}种子不足或受保护` };
+  }
 
   let fert = null;
   if (fertilizerId && FERTILIZERS[fertilizerId]) {
@@ -693,7 +695,12 @@ export function promoteWaitingProcessingTasks(state, nowMs) {
 
 /** 统一收取单个已完成加工任务（发且只发一次庄园经验，并推进依赖等待队列） */
 export function collectProcessingJob(state, lineKey, task, nowMs) {
-  if (!task || task.status !== 'done' || task.collected) return 0;
+  if (!task || task.status !== 'done') return 0;
+  if (task.collected) {
+    const line = state.processing[lineKey];
+    if (line) line.tasks = line.tasks.filter((t) => t !== task);
+    return 0;
+  }
   task.collected = true;
   let qty = 0;
   for (const out of task.outputs || []) {

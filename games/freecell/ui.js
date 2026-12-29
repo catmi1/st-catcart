@@ -102,6 +102,7 @@ export function renderCard(card, columnIndex, cardPos, selection = null, { isCov
   if (isCovered) classes.push('is-covered');
   if (isSelected(selection, 'cascade', columnIndex, cardPos)) classes.push('is-selected');
   if (isHintSource(hint, 'cascade', columnIndex, cardPos)) classes.push('is-hint-source');
+  if (!isCovered && isHintTarget(hint, 'cascade', columnIndex)) classes.push('is-hint-target');
   const center = isCovered
     ? ''
     : `<span class="spa-fc-card-center" aria-hidden="true">${SUIT_GLYPHS[cardSuit(card)]}</span>`;
@@ -182,10 +183,12 @@ export function renderActions(state, options = {}) {
   const canHint = state.status === 'playing' && !hintBusy;
   return `
     <div class="spa-fc-actions spa-dock" role="group" aria-label="空当接龙操作">
-      <button type="button" class="spa-key spa-fc-btn${newArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新牌局"><span>${newArmed ? '确认?' : '新局'}</span></button>
-      <button type="button" class="spa-key spa-fc-btn${resetArmed ? ' is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局"><span>${resetArmed ? '确认?' : '重玩'}</span></button>
-      <button type="button" class="spa-key spa-fc-btn spa-fc-mode-btn${state.mode === 'smart' ? ' is-active is-soft' : ''}" data-act="mode" data-mode="smart" aria-pressed="${state.mode === 'smart' ? 'true' : 'false'}" aria-label="智能模式"><span>智能</span></button>
-      <button type="button" class="spa-key spa-fc-btn spa-fc-mode-btn${state.mode === 'manual' ? ' is-active is-soft' : ''}" data-act="mode" data-mode="manual" aria-pressed="${state.mode === 'manual' ? 'true' : 'false'}" aria-label="点选模式"><span>点选</span></button>
+      <button type="button" class="spa-key spa-fc-btn${newArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新牌局"><span>${newArmed ? '再点确认' : '新局'}</span></button>
+      <button type="button" class="spa-key spa-fc-btn${resetArmed ? ' is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局"><span>${resetArmed ? '再点确认' : '重玩'}</span></button>
+      <div class="spa-fc-mode" role="group" aria-label="智能或点选模式">
+        <button type="button" class="spa-fc-mode-btn${state.mode === 'smart' ? ' is-active is-soft' : ''}" data-act="mode" data-mode="smart" aria-pressed="${state.mode === 'smart' ? 'true' : 'false'}"><span>智能</span></button>
+        <button type="button" class="spa-fc-mode-btn${state.mode === 'manual' ? ' is-active is-soft' : ''}" data-act="mode" data-mode="manual" aria-pressed="${state.mode === 'manual' ? 'true' : 'false'}"><span>点选</span></button>
+      </div>
       <button type="button" class="spa-key spa-fc-btn" data-act="hint" ${canHint ? '' : 'disabled'} aria-label="提示最佳走法"><span>${hintBusy ? '算步' : '提示'}</span></button>
       <button type="button" class="spa-key spa-fc-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回"><span>撤回</span></button>
     </div>
@@ -236,12 +239,11 @@ export function renderCascades(state, selection = null, hint = null) {
       const classes = [
         'spa-fc-cascade',
         cascade.length === 0 ? 'is-empty' : '',
-        hintedTarget ? 'is-hint-target' : '',
       ]
         .filter(Boolean)
         .join(' ');
       const empty = cascade.length === 0
-        ? `<button type="button" class="spa-fc-empty-cascade" data-fc-zone="cascade" data-fc-index="${index}" aria-label="第 ${index + 1} 列，空">＋</button>`
+        ? `<button type="button" class="spa-fc-empty-cascade${hintedTarget ? ' is-hint-target' : ''}" data-fc-zone="cascade" data-fc-index="${index}" aria-label="第 ${index + 1} 列，空">＋</button>`
         : '';
       return `<div class="${classes}" data-fc-zone="cascade" data-fc-index="${index}" role="group" aria-label="第 ${index + 1} 列，共 ${cascade.length} 张">${cards}${empty}</div>`;
     })

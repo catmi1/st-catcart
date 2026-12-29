@@ -28,6 +28,8 @@ const directSolvers = new Map();
 let directFailed = false;
 let directModPromise = null;
 let reqSeq = 1;
+let solverGeneration = 0;
+let latestAsyncSeq = 0;
 const pendingReqs = new Map();
 
 let cachedSig = '';
@@ -238,6 +240,8 @@ export function warmupSpiderSolver(mode = 1) {
 }
 
 export function releaseSpiderSolver(options = {}) {
+  solverGeneration += 1;
+  latestAsyncSeq += 1;
   if (options.failed) workerFailed = true;
   if (sharedWorker) {
     try { sharedWorker.terminate(); } catch (_) {}
@@ -291,6 +295,8 @@ export function getSpiderHintSync(state) {
  */
 export async function requestSpiderHintAsync(state) {
   if (!state || state.status !== 'playing') return null;
+  const gen = solverGeneration;
+  const myAsyncSeq = ++latestAsyncSeq;
   const sig = stateSignature(state);
   const presetId = spiderPresetForMode(state.mode);
   const dbState = spiderStateToDealbreaker(state);
@@ -298,22 +304,27 @@ export async function requestSpiderHintAsync(state) {
     ? { samples: 3, max_candidates: 3, solve: { timeout_ms: 130, max_states: 14000 } }
     : { samples: 4, max_candidates: 3, solve: { timeout_ms: 140, max_states: 16000 } };
 
+  const hasWorkerRuntime = typeof Worker === 'function';
   let report = null;
   try {
     report = await callWorker('hints', { presetId, stateData: dbState, options: hintOpts });
   } catch (err) {
-    if (err === CANCELLED) return null;
+    if (err === CANCELLED || gen !== solverGeneration) return null;
     report = null;
   }
+  if (gen !== solverGeneration || myAsyncSeq !== latestAsyncSeq) return null;
 
-  if (!report) {
+  // 浏览器环境 Worker 失败时不再阻塞主线程，直接沿用公平 2-ply Beam Search 候选；Node 环境允许直连 WASM
+  if (!report && !hasWorkerRuntime) {
     try {
       const direct = await getDirectSolver(presetId);
+      if (gen !== solverGeneration || myAsyncSeq !== latestAsyncSeq) return null;
       if (direct) report = direct.hints(dbState, hintOpts);
     } catch (_) {
       report = null;
     }
   }
+  if (gen !== solverGeneration || myAsyncSeq !== latestAsyncSeq) return null;
 
   const merged = [];
   const seen = new Set();
@@ -342,6 +353,8 @@ export async function requestSpiderHintAsync(state) {
     if (merged.length >= 3) break;
   }
 
+  if (gen !== solverGeneration || myAsyncSeq !== latestAsyncSeq) return null;
+
   if (merged.length === 0) {
     if (cachedSig === sig) {
       cachedSig = '';
@@ -351,8 +364,15 @@ export async function requestSpiderHintAsync(state) {
     return null;
   }
 
-  cachedSig = sig;
-  cachedList = merged.slice(0, 3);
-  cachedCycleIdx = 0;
-  return cachedList[0];
+  const nextList = merged.slice(0, 3);
+  if (cachedSig === sig) {
+    // 同一盘面后台细化完成时保留玩家当前轮换位置，避免连点提示重复同一条建议
+    cachedList = nextList;
+    if (cachedCycleIdx >= nextList.length) cachedCycleIdx = 0;
+  } else {
+    cachedSig = sig;
+    cachedList = nextList;
+    cachedCycleIdx = 0;
+  }
+  return cachedList[cachedCycleIdx];
 }
