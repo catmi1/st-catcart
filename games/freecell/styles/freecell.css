@@ -24,6 +24,7 @@
   --fc-slot-border: #4a453e;
   --fc-empty-fg: #a69f91;
   --fc-watermark: #6c675d;
+  --fc-hint: #4ecb8f;
   --fc-autobar-border: var(--spa-gold);
   display: flex;
   flex-direction: column;
@@ -53,7 +54,7 @@
 /* ------------------------------------------------------------- compact meta */
 .spa-fc-meta {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 1fr));
   gap: 4px;
 }
 
@@ -130,9 +131,36 @@
   box-shadow: none;
 }
 
-.spa-fc-deal-btn:focus-visible {
+.spa-fc-deal-btn:focus-visible,
+.spa-fc-tut-btn:focus-visible {
   outline: 2px solid var(--spa-accent);
   outline-offset: 1px;
+}
+
+.spa-fc-tut-btn {
+  width: 100%;
+  margin: 0;
+  padding: 4px 3px;
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+  background: var(--spa-key-warn-bg, var(--spa-surface));
+  border-color: var(--spa-key-warn-border, var(--spa-gold));
+  border-top-color: var(--spa-key-warn-border-top, var(--spa-gold));
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 1px 0 var(--spa-key-warn-border, var(--spa-gold));
+}
+
+.spa-fc-tut-btn .spa-fc-stat-value {
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+}
+
+.spa-fc-tut-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
 }
 
 .spa-fc-stat:nth-child(3) .spa-fc-stat-value {
@@ -315,6 +343,18 @@
   z-index: 4;
 }
 
+.spa-fc-slot.is-hint-source,
+.spa-fc-slot.is-hint-target {
+  border-color: var(--fc-hint);
+  outline: 2px solid var(--fc-hint);
+  outline-offset: -2px;
+  z-index: 5;
+}
+
+.spa-fc-slot.is-hint-target.is-empty {
+  background: color-mix(in srgb, var(--fc-hint) 16%, var(--fc-slot-bg));
+}
+
 .spa-fc-slot-mark {
   font-size: 16px;
   color: var(--fc-empty-fg);
@@ -480,6 +520,201 @@
   outline-offset: -2px;
   box-shadow: 0 2px 3px rgba(0, 0, 0, 0.22);
   z-index: 5;
+}
+
+.spa-fc-card.is-hint-source {
+  border-color: var(--fc-hint);
+  outline: 2px solid var(--fc-hint);
+  outline-offset: -2px;
+  box-shadow: 0 0 0 1px var(--fc-hint);
+  z-index: 6;
+}
+
+.spa-fc-cascade.is-hint-target {
+  border-color: var(--fc-hint);
+  box-shadow: 0 0 0 2px var(--fc-hint);
+  background: color-mix(in srgb, var(--fc-hint) 12%, var(--fc-column-bg));
+}
+
+/* ----------------------------------------------------------- tutorial modal */
+.spa-fc-tut-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  margin-bottom: 10px;
+}
+
+.spa-fc-tut-tab {
+  min-width: 0;
+  padding: 5px 2px;
+  border: 1px solid var(--spa-key-border);
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  color: var(--spa-muted);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.spa-fc-tut-tab.is-active {
+  background: var(--spa-accent);
+  border-color: var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+}
+
+.spa-fc-tut-heading {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--spa-text);
+}
+
+.spa-fc-tut-desc {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--spa-text);
+}
+
+.spa-fc-tut-diagram {
+  margin-bottom: 10px;
+  padding: 9px;
+  border: 1px solid var(--spa-border-muted);
+  border-radius: 6px;
+  background: var(--spa-surface-2);
+}
+
+.spa-fc-tut-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.spa-fc-tut-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.spa-fc-tut-glabel {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--spa-muted);
+}
+
+.spa-fc-tut-slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.spa-fc-tut-slot,
+.spa-fc-tut-card {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  min-width: 24px;
+  padding: 2px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.spa-fc-tut-slot {
+  border: 1px dashed var(--spa-border-muted);
+  color: var(--spa-muted);
+}
+
+.spa-fc-tut-card {
+  border: 1px solid var(--fc-card-border);
+  background: var(--fc-card-bg);
+  font-weight: 700;
+}
+
+.spa-fc-tut-card.is-red { color: var(--fc-red); }
+.spa-fc-tut-card.is-black { color: var(--fc-black); }
+.spa-fc-tut-card.is-goal { border-color: var(--spa-gold); box-shadow: 0 0 0 1px var(--spa-gold); }
+.spa-fc-tut-card i { font-style: normal; font-size: 10px; }
+
+.spa-fc-tut-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.spa-fc-tut-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.spa-fc-tut-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.spa-fc-tut-badge.is-ok {
+  background: color-mix(in srgb, var(--fc-hint) 20%, transparent);
+  color: var(--fc-hint);
+}
+
+.spa-fc-tut-badge.is-no {
+  background: var(--spa-danger-bg);
+  color: var(--spa-danger);
+}
+
+.spa-fc-tut-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 44px;
+}
+
+.spa-fc-tut-stack .spa-fc-tut-card {
+  width: 100%;
+  flex-direction: row;
+  justify-content: space-between;
+  padding: 0 6px;
+  height: 24px;
+}
+
+.spa-fc-tut-stack .spa-fc-tut-card + .spa-fc-tut-card {
+  margin-top: -4px;
+}
+
+.spa-fc-tut-formula,
+.spa-fc-tut-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--spa-text);
+}
+
+.spa-fc-tut-tip {
+  padding: 7px 9px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--spa-gold) 45%, transparent);
+  background: color-mix(in srgb, var(--spa-gold) 10%, var(--spa-surface));
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--spa-text);
+}
+
+.spa-fc-tut-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .spa-fc-card:focus-visible,
@@ -706,6 +941,7 @@
   --fc-slot-border: #7a7c72;
   --fc-empty-fg: #6f7068;
   --fc-watermark: #a3a197;
+  --fc-hint: #198754;
   --fc-autobar-border: var(--spa-gold);
 }
 
@@ -725,6 +961,7 @@
     --fc-slot-border: #7a7c72;
     --fc-empty-fg: #6f7068;
     --fc-watermark: #a3a197;
+    --fc-hint: #198754;
     --fc-autobar-border: var(--spa-gold);
   }
 }

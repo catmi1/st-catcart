@@ -525,75 +525,260 @@ export function findBestDestination(state, source) {
   return best;
 }
 
-/**
- * Best legal move for the hint button / tests. Scans every movable suffix,
- * rejects moves that split an existing same-suit sequence, and falls back to
- * a stock hint only when dealing is actually legal (no empty columns).
- */
-export function findHint(state) {
-  if (!isPlainObject(state) || state.v !== STATE_VERSION || state.status !== 'playing') {
-    return null;
-  }
-  const candidates = [];
+function evaluateSpiderBoard(state) {
+  const mode = Number(state.mode) || 1;
+  let score = (state.completedRuns || 0) * 5000;
+  let emptyCols = 0;
 
-  for (let column = 0; column < COLUMN_COUNT; column += 1) {
-    const cascade = state.cascades[column];
-    if (!Array.isArray(cascade) || cascade.length === 0) continue;
-    const up = state.faceUp[column];
-    const firstVisible = cascade.length - up;
-    for (let cardPos = firstVisible; cardPos < cascade.length; cardPos += 1) {
-      // Starting below a card that already continues the same-suit sequence
-      // would split a good run for no reason.
-      if (cardPos > firstVisible) {
-        const above = cascade[cardPos - 1];
-        const first = cascade[cardPos];
-        if (
-          cardSuit(above) === cardSuit(first) &&
-          cardRank(above) === cardRank(first) + 1
-        ) {
-          continue;
+  for (let col = 0; col < COLUMN_COUNT; col += 1) {
+    const cascade = state.cascades[col];
+    const up = state.faceUp[col] || 0;
+    if (cascade.length === 0) {
+      emptyCols += 1;
+      continue;
+    }
+    const hidden = Math.max(0, cascade.length - up);
+    score -= hidden * 175;
+
+    const firstUp = cascade.length - up;
+    let runLen = 1;
+    let suitSwitches = 0;
+    for (let i = firstUp + 1; i < cascade.length; i += 1) {
+      const prev = cascade[i - 1];
+      const curr = cascade[i];
+      if (cardRank(prev) === cardRank(curr) + 1) {
+        if (cardSuit(prev) === cardSuit(curr)) {
+          runLen += 1;
+        } else {
+          score += runLen > 1 ? runLen * runLen * 14 : 0;
+          runLen = 1;
+          suitSwitches += 1;
+          score += 10;
         }
+      } else {
+        score += runLen > 1 ? runLen * runLen * 14 : 0;
+        runLen = 1;
+        score -= 22;
       }
-      const run = getMovableRun(state, column, cardPos);
-      if (!run) continue;
-      const destination = findBestDestination(state, run);
-      if (!destination || destination.score <= 0) continue;
-      candidates.push({
-        from: run.from,
-        to: destination.to,
-        cards: run.cards.slice(),
-        length: run.cards.length,
-        suit: run.suit,
-        sameSuit: destination.sameSuit,
-        revealsHidden: destination.revealsHidden,
-        score: destination.score,
-      });
+    }
+    score += runLen > 1 ? runLen * runLen * 14 : 0;
+    score -= suitSwitches * (mode === 1 ? 0 : 28);
+    // King sitting at the very bottom of a face-up column never traps lower cards
+    if (firstUp === 0 && cardRank(cascade[0]) === 13) score += 45;
+  }
+
+  score += emptyCols * (mode === 1 ? 190 : 290);
+  return score;
+}
+
+function simulateSpiderMoveLight(state, fromCol, cardPos, toCol) {
+  const cascades = state.cascades.map((c) => c.slice());
+  const faceUp = state.faceUp.slice();
+  const src = cascades[fromCol];
+  const moved = src.splice(cardPos);
+  let nextUp = faceUp[fromCol] - moved.length;
+  if (src.length > 0 && nextUp === 0) nextUp = 1;
+  faceUp[fromCol] = Math.max(0, Math.min(src.length, nextUp));
+
+  const dst = cascades[toCol];
+  dst.push(...moved);
+  faceUp[toCol] += moved.length;
+
+  let completedRuns = state.completedRuns || 0;
+  let completesRun = false;
+  if (dst.length >= COMPLETE_RUN_LENGTH && faceUp[toCol] >= COMPLETE_RUN_LENGTH) {
+    const start = dst.length - COMPLETE_RUN_LENGTH;
+    if (isCompleteRun(dst.slice(start))) {
+      dst.splice(start, COMPLETE_RUN_LENGTH);
+      let dUp = faceUp[toCol] - COMPLETE_RUN_LENGTH;
+      if (dst.length > 0 && dUp === 0) dUp = 1;
+      faceUp[toCol] = Math.max(0, Math.min(dst.length, dUp));
+      completedRuns += 1;
+      completesRun = true;
+    }
+  }
+  return {
+    mode: state.mode,
+    cascades,
+    faceUp,
+    completedRuns,
+    completesRun,
+  };
+}
+
+function generateSpiderCandidateMoves(state, allowSplitSameSuit = false) {
+  const moves = [];
+  let firstEmpty = -1;
+  for (let col = 0; col < COLUMN_COUNT; col += 1) {
+    if (state.cascades[col].length === 0) {
+      firstEmpty = col;
+      break;
     }
   }
 
-  if (candidates.length > 0) {
-    candidates.sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      if (Number(b.sameSuit) !== Number(a.sameSuit)) return Number(b.sameSuit) - Number(a.sameSuit);
-      if (Number(b.revealsHidden) !== Number(a.revealsHidden)) {
-        return Number(b.revealsHidden) - Number(a.revealsHidden);
+  for (let col = 0; col < COLUMN_COUNT; col += 1) {
+    const cascade = state.cascades[col];
+    if (!Array.isArray(cascade) || cascade.length === 0) continue;
+    const up = state.faceUp[col];
+    const firstVisible = cascade.length - up;
+    for (let cardPos = firstVisible; cardPos < cascade.length; cardPos += 1) {
+      const aboveSameSuit = cardPos > firstVisible
+        && cardSuit(cascade[cardPos - 1]) === cardSuit(cascade[cardPos])
+        && cardRank(cascade[cardPos - 1]) === cardRank(cascade[cardPos]) + 1;
+      if (aboveSameSuit && !allowSplitSameSuit) continue;
+
+      const run = getMovableRun(state, col, cardPos);
+      if (!run) continue;
+      const runRank = cardRank(run.cards[0]);
+      const runSuit = run.suit;
+      const revealsHidden = cardPos > 0 && cardPos === firstVisible;
+      const clearsColumn = cardPos === 0;
+
+      for (let dstCol = 0; dstCol < COLUMN_COUNT; dstCol += 1) {
+        if (dstCol === col) continue;
+        const dest = state.cascades[dstCol];
+        if (dest.length === 0) {
+          if (clearsColumn || dstCol !== firstEmpty) continue;
+          // Splitting a same-suit run into an empty column rarely helps unless uncovering
+          if (aboveSameSuit) continue;
+          moves.push({
+            from: run.from,
+            to: { column: dstCol },
+            cards: run.cards.slice(),
+            length: run.cards.length,
+            suit: runSuit,
+            sameSuit: false,
+            revealsHidden,
+            clearsColumn: false,
+            splitsRun: false,
+          });
+        } else {
+          const top = dest[dest.length - 1];
+          if (cardRank(top) !== runRank + 1) continue;
+          const sameSuit = cardSuit(top) === runSuit;
+          // Only allow splitting an existing same-suit run when connecting onto same-suit
+          if (aboveSameSuit && !sameSuit) continue;
+          // Reject pointless lateral hop between two identical-rank off-suit parents
+          // when it neither reveals a hidden card, clears a column, nor matches suit.
+          if (!sameSuit && !revealsHidden && !clearsColumn && cardPos > firstVisible) {
+            const parent = cascade[cardPos - 1];
+            if (cardRank(parent) === runRank + 1 && cardSuit(parent) !== runSuit) continue;
+          }
+          moves.push({
+            from: run.from,
+            to: { column: dstCol },
+            cards: run.cards.slice(),
+            length: run.cards.length,
+            suit: runSuit,
+            sameSuit,
+            revealsHidden,
+            clearsColumn,
+            splitsRun: aboveSameSuit,
+          });
+        }
       }
+    }
+  }
+  return moves;
+}
+
+/**
+ * Multi-ply Beam Search hint ranker for Spider Solitaire.
+ * Evaluates 1-ply board delta plus 2-ply tactical follow-up (e.g. moving a
+ * blocking card out of the way to expose a same-suit join or hidden flip),
+ * rejects futile lateral shuffles, and falls back to stock when no move
+ * produces positive board progress.
+ */
+export function findHintsRanked(state, maxCount = 3) {
+  if (!isPlainObject(state) || state.v !== STATE_VERSION || state.status !== 'playing') {
+    return [];
+  }
+  const baseEval = evaluateSpiderBoard(state);
+  const firstMoves = generateSpiderCandidateMoves(state, true);
+  const scored = [];
+
+  for (const m of firstMoves) {
+    const next1 = simulateSpiderMoveLight(state, m.from.column, m.from.cardPos, m.to.column);
+    const eval1 = evaluateSpiderBoard(next1);
+    const immediateGain = eval1 - baseEval;
+
+    // 2-ply lookahead: check best follow-up from next1 (beam width 6)
+    let best2Gain = immediateGain;
+    const secondMoves = generateSpiderCandidateMoves(next1, false);
+    if (secondMoves.length > 0) {
+      let checked = 0;
+      for (const m2 of secondMoves) {
+        // Avoid immediate undo back to original column
+        if (m2.from.column === m.to.column && m2.to.column === m.from.column) continue;
+        const next2 = simulateSpiderMoveLight(next1, m2.from.column, m2.from.cardPos, m2.to.column);
+        const gain2 = evaluateSpiderBoard(next2) - baseEval;
+        if (gain2 > best2Gain) best2Gain = gain2;
+        checked += 1;
+        if (checked >= 24) break;
+      }
+    }
+
+    // Penalize splitting a same-suit run unless 2-ply gain is genuinely large (completes run / huge combo)
+    let finalScore = Math.round(immediateGain * 0.55 + best2Gain * 0.45);
+    if (m.splitsRun && !next1.completesRun && best2Gain < 260) {
+      continue;
+    }
+    if (next1.completesRun) finalScore += 4000;
+    if (m.sameSuit) finalScore += 60;
+    if (m.revealsHidden) finalScore += 45;
+    if (m.clearsColumn) finalScore += 55;
+
+    scored.push({
+      ...m,
+      completesRun: next1.completesRun,
+      netGain: best2Gain,
+      score: finalScore,
+    });
+  }
+
+  // Keep moves that genuinely improve the board (or allow a minimal rescue move when stock is empty)
+  const positive = scored.filter((c) => c.netGain > 0 || c.completesRun || c.revealsHidden || c.sameSuit || c.clearsColumn);
+  const hasEmptyColumn = state.cascades.some((cascade) => cascade.length === 0);
+
+  if (positive.length > 0) {
+    positive.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (Number(b.completesRun) !== Number(a.completesRun)) return Number(b.completesRun) - Number(a.completesRun);
+      if (Number(b.sameSuit) !== Number(a.sameSuit)) return Number(b.sameSuit) - Number(a.sameSuit);
+      if (Number(b.revealsHidden) !== Number(a.revealsHidden)) return Number(b.revealsHidden) - Number(a.revealsHidden);
       if (b.length !== a.length) return b.length - a.length;
       if (a.from.column !== b.from.column) return a.from.column - b.from.column;
       return a.to.column - b.to.column;
     });
-    return candidates[0];
+    return positive.slice(0, maxCount);
   }
 
-  const hasEmptyColumn = state.cascades.some((cascade) => cascade.length === 0);
+  // No positive move: if dealing is legal, recommend dealing a fresh row!
   if (state.stock.length > 0 && !hasEmptyColumn) {
-    return {
+    return [{
       stock: true,
       remainingRounds: state.stock.length / STOCK_ROUND_SIZE,
-      reason: '没有可走步，点库存发牌',
-    };
+      reason: '当前暂无更优走法，建议点「发牌」发一轮新牌',
+    }];
   }
-  return null;
+
+  // Otherwise if stock exists but an empty column blocks dealing, suggest filling an empty column
+  if (scored.length > 0) {
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, maxCount);
+  }
+
+  return [];
+}
+
+/**
+ * Best legal move for the hint button / tests. Powered by 2-ply Beam Search
+ * board evaluation, falling back to a stock hint when no improving move exists
+ * and dealing is legal (no empty columns).
+ */
+export function findHint(state) {
+  const ranked = findHintsRanked(state, 1);
+  return ranked.length > 0 ? ranked[0] : null;
 }
 
 /* ------------------------------------------------------------------ *

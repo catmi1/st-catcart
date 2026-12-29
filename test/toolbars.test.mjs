@@ -126,7 +126,7 @@ test('every game toolbar is one flush row with reset keys left and undo last', a
 
   const fc = renderFreecellActions({ status: 'playing', undoStack: [], mode: 'smart' });
   assert.match(fc, /class="spa-fc-actions spa-dock"/);
-  assert.deepEqual(actOrder(fc), ['new', 'replay', 'mode', 'mode', 'undo']);
+  assert.deepEqual(actOrder(fc), ['new', 'replay', 'mode', 'mode', 'hint', 'undo']);
   assert.match(fc, /class="spa-fc-mode" role="group" aria-label="智能或点选模式"/);
   assert.match(fc, /spa-fc-mode-btn is-active is-soft" data-act="mode" data-mode="smart"/);
   assert.match(fc, /class="spa-fc-mode-btn" data-act="mode" data-mode="manual"/);

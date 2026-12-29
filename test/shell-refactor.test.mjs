@@ -12,7 +12,11 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const files = ['shell', 'games', 'vendor'].flatMap((dir) =>
   fs.readdirSync(path.join(root, dir), { recursive: true })
     .filter((name) => /\.m?js$/.test(name)).map((name) => path.join(dir, name)));
-const tracked = files.filter((file) => /^(shell|games\/catnest|vendor)\//.test(file) && file !== 'vendor/katago-engine.mjs');
+const tracked = files.filter(
+  (file) => /^(shell|games\/catnest|vendor)\//.test(file)
+    && file !== 'vendor/katago-engine.mjs'
+    && file !== 'vendor/dealbreaker-engine.mjs',
+);
 
 test('runtime modules have no static imports or re-exports, missing queries or cycles', () => {
   // Use the native ESM parser: module requests include side effects, namespace and named re-exports.

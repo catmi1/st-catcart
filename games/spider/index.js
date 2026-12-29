@@ -15,6 +15,15 @@ const {
   isValidSpiderState,
   validateMove,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
+const {
+  warmupSpiderSolver,
+  releaseSpiderSolver,
+  getSpiderHintSync,
+  requestSpiderHintAsync,
+} = await import(new URL(`./solver.js${query}`, import.meta.url).href);
+const { SPIDER_TUTORIAL_LESSONS } = await import(
+  new URL(`./tutorial.js${query}`, import.meta.url).href
+);
 const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 
 export const TWO_TAP_CONFIRM_MS = 3000;
@@ -118,6 +127,10 @@ export const spiderGame = {
     let lastTimerPersistAt = Date.now();
     let selection = null;
     let hint = null;
+    let hintBusy = false;
+    let hintToken = 0;
+    let tutorialOpen = false;
+    let tutorialIndex = 0;
     let replayArmed = false;
     let newArmed = false;
     let modeArmed = null;
@@ -134,6 +147,8 @@ export const spiderGame = {
     root.className = 'spa-sp-host';
     ctx.container.innerHTML = '';
     ctx.container.appendChild(root);
+
+    warmupSpiderSolver(state.mode).catch(() => {});
 
     try {
       ctx.setHeaderTitle?.('蜘蛛纸牌');
@@ -334,10 +349,13 @@ export const spiderGame = {
       root.innerHTML = ui.renderMarkup(state, {
         selection,
         hint,
+        hintBusy,
         replayArmed,
         newArmed,
         landscape,
         modeArmed,
+        tutorialOpen,
+        tutorialIndex,
       });
       if (previousBoard) {
         const nextBoard = root.querySelector?.('.spa-sp-board');
@@ -434,6 +452,8 @@ export const spiderGame = {
         selection = null;
       } else if (!isTimerTick) {
         hint = null;
+        hintBusy = false;
+        hintToken += 1;
       }
 
       for (const ev of result.events) handleEvent(ev);
@@ -469,8 +489,48 @@ export const spiderGame = {
       runCommand({ type: 'UNDO' });
     }
 
+    function openTutorial() {
+      tutorialOpen = true;
+      tutorialIndex = 0;
+      render();
+    }
+
+    function closeTutorial() {
+      tutorialOpen = false;
+      render();
+    }
+
     function requestHint() {
-      runCommand({ type: 'HINT' });
+      if (disposed || paused || state.status !== 'playing') return;
+      const myToken = ++hintToken;
+      selection = null;
+      const { hint: quick, fromCache } = getSpiderHintSync(state);
+      if (!quick) {
+        hint = null;
+        ctx.toast?.('没有找到可走的牌，试试撤回或开新局', 'info');
+        render();
+        return;
+      }
+      hint = quick;
+      playSound('tap');
+      if (quick.reason) ctx.toast?.(quick.reason, 'info');
+      render();
+
+      // If this was a fresh position and browser Worker is available, refine in background
+      if (!fromCache && !quick.stock && typeof Worker === 'function') {
+        const prevKey = `${quick.from?.column}:${quick.from?.cardPos}->${quick.to?.column}`;
+        requestSpiderHintAsync(state).then((refined) => {
+          if (disposed || paused || myToken !== hintToken || !refined) return;
+          const nextKey = refined.stock
+            ? 'STOCK'
+            : `${refined.from?.column}:${refined.from?.cardPos}->${refined.to?.column}`;
+          if (nextKey !== prevKey || (refined.solverWins || 0) > 0) {
+            hint = refined;
+            if (nextKey !== prevKey && refined.reason) ctx.toast?.(refined.reason, 'info');
+            render();
+          }
+        }).catch(() => {});
+      }
     }
 
     function requestDeal() {
@@ -603,11 +663,41 @@ export const spiderGame = {
         suppressClickUntil = 0;
         return;
       }
+      if (tutorialOpen) {
+        if (target?.dataset?.role === 'tut-backdrop') {
+          closeTutorial();
+          return;
+        }
+        const backdrop = root.querySelector?.('.spa-sp-modal-backdrop');
+        if (backdrop && target === backdrop) {
+          closeTutorial();
+          return;
+        }
+        const modalAction = pickAction(target);
+        const act = modalAction?.dataset?.act;
+        if (act === 'tut-close') closeTutorial();
+        else if (act === 'tut-prev') {
+          tutorialIndex = Math.max(0, tutorialIndex - 1);
+          render();
+        } else if (act === 'tut-next') {
+          tutorialIndex = Math.min(SPIDER_TUTORIAL_LESSONS.length - 1, tutorialIndex + 1);
+          render();
+        } else if (act === 'tut-step') {
+          const step = Number(modalAction?.dataset?.step);
+          if (Number.isInteger(step)) {
+            tutorialIndex = Math.max(0, Math.min(SPIDER_TUTORIAL_LESSONS.length - 1, step));
+            render();
+          }
+        }
+        return;
+      }
+
       const action = pickAction(target);
       if (action && !action.disabled) {
         const act = action.dataset?.act;
         if (act === 'undo') requestUndo();
         else if (act === 'hint') requestHint();
+        else if (act === 'tutorial') openTutorial();
         else if (act === 'deal') requestDeal();
         else if (act === 'interaction') requestInteraction();
         else if (act === 'landscape') requestLandscape();
@@ -630,6 +720,15 @@ export const spiderGame = {
     /* ------------------------------------------------------------ keyboard */
     function onKeyDown(ev) {
       if (!ev || disposed || paused) return;
+      if (tutorialOpen) {
+        if (ev.key === 'Escape') {
+          ev.preventDefault?.();
+          ev.stopPropagation?.();
+          ev.stopImmediatePropagation?.();
+          closeTutorial();
+        }
+        return;
+      }
       if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
         if (document.querySelector('.spa-drawer:not([hidden])')) return;
       }
@@ -738,11 +837,15 @@ export const spiderGame = {
       clearArmTimer();
       selection = null;
       hint = null;
+      hintBusy = false;
+      hintToken += 1;
+      tutorialOpen = false;
       replayArmed = false;
       newArmed = false;
       modeArmed = null;
       scrollDrag = null;
       suppressClickUntil = 0;
+      releaseSpiderSolver();
       for (const [target, type, fn, listenerOpts] of bound) {
         try {
           target.removeEventListener(type, fn, listenerOpts);
@@ -823,6 +926,7 @@ export const spiderGame = {
         },
         undo: requestUndo,
         hint: requestHint,
+        openTutorial,
         deal: requestDeal,
         replay: requestReplay,
         newGame: requestNewGame,

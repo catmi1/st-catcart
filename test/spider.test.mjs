@@ -2412,3 +2412,70 @@ test('#09: spider undo after winning and re-winning does not double-report win t
     env.restore();
   }
 });
+
+test('Spider upgraded Beam Search + dealbreaker solver hint and 4-lesson 2/4-suit tutorial work', async () => {
+  const { requestSpiderHintAsync, releaseSpiderSolver } = await import('../games/spider/solver.js');
+
+  // 1) Dealbreaker WASM fair solver + Beam Search returns a legal move on a fresh 2-suit deal
+  const fresh2 = createInitialSpiderState({ mode: 2, seed: 42 });
+  const h1 = await requestSpiderHintAsync(fresh2);
+  assert.ok(h1, 'must find a hint on fresh 2-suit deal');
+  if (!h1.stock) {
+    assert.equal(validateMove(fresh2, h1.from, h1.to).ok, true, 'hint move must be legal');
+    assert.ok(typeof h1.reason === 'string' && h1.reason.length > 0);
+  }
+
+  // 2) Pointless off-suit lateral hop is rejected in favor of dealing from stock when stock is available
+  const lateralOnly = makeState({
+    mode: 4,
+    columns: [
+      [cardFor(4, 0, 8, 0), cardFor(4, 1, 7, 0)], // ♠8 with ♥7 on top (off-suit)
+      [cardFor(4, 2, 8, 0)],                       // ♣8 (also off-suit for ♥7)
+      [cardFor(4, 3, 13, 0)],
+      [cardFor(4, 0, 13, 0)],
+      [cardFor(4, 1, 13, 0)],
+      [cardFor(4, 2, 13, 0)],
+      [cardFor(4, 3, 13, 1)],
+      [cardFor(4, 0, 13, 1)],
+      [cardFor(4, 1, 13, 1)],
+      [cardFor(4, 2, 13, 1)],
+    ],
+    faceUp: [2, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    stock: 20,
+  });
+  const lateralHint = findHint(lateralOnly);
+  assert.ok(lateralHint && lateralHint.stock === true, 'pointless off-suit hop must fall back to stock deal instead of looping');
+
+  // 3) 4-lesson tutorial explaining 2-suit & 4-suit rules opens, navigates and closes cleanly
+  const env = createFakeDomEnv();
+  try {
+    let stored = clone(fresh2);
+    const inst = spiderGame.mount({
+      container: env.container,
+      storage: {
+        getGameData: () => clone(stored),
+        setGameData: (_id, d) => { stored = clone(d); },
+      },
+      scheduler: { schedule() { return 1; }, cancel() {} },
+      sound: { play() {} },
+      toast() {},
+      getPrefs: () => ({}),
+    });
+    assert.match(inst.__test.getHtml(), /data-act="tutorial"/);
+    inst.__test.click('tutorial');
+    assert.match(inst.__test.getHtml(), /蜘蛛纸牌 · 玩法教程/);
+    assert.match(inst.__test.getHtml(), /同花色 K→A 连齐 13 张自动收走/);
+    inst.__test.click('tut-next');
+    assert.match(inst.__test.getHtml(), /落牌不限花色，连移必须同花/);
+    inst.__test.click('tut-next');
+    assert.match(inst.__test.getHtml(), /空列是中转站/);
+    inst.__test.click('tut-next');
+    assert.match(inst.__test.getHtml(), /四句口诀/);
+    inst.__test.click('tut-close');
+    assert.doesNotMatch(inst.__test.getHtml(), /蜘蛛纸牌 · 玩法教程/);
+    inst.unmount();
+  } finally {
+    releaseSpiderSolver();
+    env.restore();
+  }
+});

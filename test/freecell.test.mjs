@@ -2034,3 +2034,50 @@ test('FreeCell deadlock checks every exposed card and allows undo, replay and a 
     env.restore();
   }
 });
+
+test('FreeCell dealbreaker WASM solver hint returns real legal winning step and 4-lesson tutorial works', async () => {
+  const { validateFreecellDestination } = await import('../games/freecell/engine.js');
+  const { requestFreecellHintAsync, findFreecellHintSync, releaseFreecellSolver } = await import(
+    '../games/freecell/solver.js'
+  );
+  const state = createInitialFreecellState({ seed: 42 });
+  const hint = await requestFreecellHintAsync(state);
+  assert.ok(hint, 'solver must return a hint on a fresh solvable deal');
+  assert.equal(hint.kind, 'move');
+  assert.equal(hint.solved, true, 'dealbreaker WASM must solve deal 42 cleanly');
+  assert.ok(hint.remainingSteps > 0);
+  const src = getMovableTail(state, hint.from);
+  assert.ok(src, 'hint source must be a valid movable tail');
+  assert.equal(validateFreecellDestination(state, src, hint.to).ok, true, 'hint destination must be legal');
+
+  // Verify the UI highlights source and target and renders the 4-lesson tutorial cleanly
+  const htmlHint = renderMarkup(state, { hint });
+  assert.match(htmlHint, /is-hint-source/);
+  assert.match(htmlHint, /is-hint-target/);
+
+  const env = createFakeDomEnv();
+  try {
+    const view = mountFreecell(env, state);
+    assert.match(view.root.innerHTML, /data-act="hint"/);
+    assert.match(view.root.innerHTML, /data-act="tutorial"/);
+    view.click('tutorial');
+    assert.match(view.root.innerHTML, /空当接龙 · 新手教程/);
+    assert.match(view.root.innerHTML, /左上暂存、右上收齐就赢/);
+    view.click('tut-next');
+    assert.match(view.root.innerHTML, /红黑相间、点数小 1 才能叠/);
+    view.click('tut-next');
+    assert.match(view.root.innerHTML, /空位越多，一次搬的顺子越长/);
+    view.click('tut-next');
+    assert.match(view.root.innerHTML, /保住空位/);
+    view.click('tut-close');
+    assert.doesNotMatch(view.root.innerHTML, /空当接龙 · 新手教程/);
+
+    // Sync heuristic fallback also yields a legal move
+    const syncHint = findFreecellHintSync(state);
+    assert.ok(syncHint && syncHint.kind === 'move');
+    view.instance.unmount();
+  } finally {
+    releaseFreecellSolver();
+    env.restore();
+  }
+});

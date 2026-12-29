@@ -277,3 +277,33 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+
+## dealbreaker@2.1.0
+
+- `dealbreaker_bg.wasm` from `dealbreaker@2.1.0/wasm/dealbreaker_bg.wasm` SHA-256 `478110ad9acb76fc7f309ed525a47a5ba00183ac28e31cb9b4e228ae9ecd238c`
+- `dealbreaker-engine.mjs` single-file ESM wrapper from `dealbreaker@2.1.0/wasm/dealbreaker.js` + `dealbreaker@2.1.0/src/core.js` SHA-256 `3352622949a3b142ba43d514dc78588f95b9c23120d71820429420558b76d1d2`
+
+```text
+MIT License (dual-licensed under MIT OR Apache-2.0)
+
+Copyright (c) Dealbreaker Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
