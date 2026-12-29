@@ -3081,13 +3081,21 @@
 }
 
 .spa-rec-game-meta,
-.spa-rec-rank-sub,
-.spa-rec-player-bio {
+.spa-rec-rank-sub {
   font-size: 10.5px;
   margin-top: 1px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.spa-rec-player-bio {
+  font-size: 10.5px;
+  line-height: 1.4;
+  margin-top: 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .spa-rec-player-stats {
@@ -3096,7 +3104,7 @@
   align-items: baseline;
   column-gap: 12px;
   font-size: 10.5px;
-  margin-top: 2px;
+  margin-top: 3px;
   font-variant-numeric: tabular-nums;
 }
 

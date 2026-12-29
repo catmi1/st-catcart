@@ -1324,6 +1324,7 @@ test('catnest: personal manor archive, monotonic peak sync, 4 leaderboard sub-bo
       assert.doesNotMatch(statsRowMatch[0], /大胡/, 'player roster summary omits always-on mahjong highlight count');
 
       const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+      assert.match(css, /\.spa-rec-player-bio\s*\{[^}]*white-space:\s*normal;[^}]*overflow-wrap:\s*anywhere;/);
       assert.match(css, /\.spa-rec-player-stats\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*min\(48%,\s*132px\)\s+minmax\(0,\s*1fr\);/);
       assert.match(css, /\.spa-rec-sub-tr\s*\{[^}]*grid-template-columns:\s*64px repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
       assert.match(css, /\.spa-rec-player-g-row\s*\{[^}]*grid-template-columns:\s*64px repeat\(3,\s*minmax\(0,\s*1fr\)\);/);
