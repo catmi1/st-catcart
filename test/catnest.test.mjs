@@ -5697,3 +5697,69 @@ test('动物商品按物种汇总三个品质的库存，缺口粮定位本物�
     for (const id of ['wheat_bran', 'rice_bran']) assert.equal(wh.includes(`data-node-key="wh:${id}"`), whCat === 'tool');
   }
 });
+
+test('探险归来无论在线离线均触发战利品简报，完整展示隐藏花色蛋/图纸/残页及小宠探险来源', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  // 设浅溪小径已 95% 探索度且未领隐藏蛋，确保本趟必达 100% 并必出隐藏花色蛋「溪露白」
+  s.expeditions.maps.shallow_creek.unlocked = true;
+  s.expeditions.maps.shallow_creek.exploration = 95;
+  s.expeditions.maps.shallow_creek.hiddenEggClaimed = false;
+  s.pets = [makePet('scout', { name: '团栗', stage: 'curl', careAgeMs: 40 * HOUR_MS, stamina: 100 })];
+  addInv(s, 'ration', 10);
+
+  const startRes = dispatchCatnestCommand(s, {
+    type: 'start_expedition',
+    mapId: 'shallow_creek',
+    petIds: [s.pets[0].uid],
+    goal: 'treasure',
+    strategy: 'safe',
+    supplies: [],
+    equipmentUids: [],
+  }, t);
+  assert.equal(startRes.ok, true);
+  s = startRes.state;
+  const endAt = s.expeditions.active[0].endAt;
+
+  // 先推进到归来前 30 秒，再只推进 30 秒（< 10 分钟离开门槛），模拟在线到点归来
+  s = advanceCatnestTime(s, endAt - 30_000);
+  s.pendingBrief = null;
+  const returned = advanceCatnestTime(s, endAt);
+  assert.equal(isValidCatnestState(returned), true);
+  assert.ok(returned.pendingBrief, '在线到点探险归来也必须生成庄园简报');
+  assert.equal(returned.pendingBrief.expeditionReports.length, 1);
+  const rep = returned.pendingBrief.expeditionReports[0];
+  assert.equal(rep.mapName, '浅溪小径');
+  assert.ok(rep.specials.some((sp) => sp.includes('隐藏花色蛋「溪露白」')), '简报战利品须包含隐藏花色蛋');
+  assert.ok(returned.petEggs.some((e) => e.coatId === 'creek_white' && e.sourceMapId === 'shallow_creek'));
+
+  // 简报弹窗展示「探险归来收获」与隐藏蛋/物品清单
+  const briefHtml = renderMarkup(returned, { ...createDefaultUiState(), modal: 'brief' }, endAt);
+  assert.ok(briefHtml.includes('探险归来收获'));
+  assert.ok(briefHtml.includes('隐藏花色蛋「溪露白」'));
+  assert.ok(briefHtml.includes('获得：') || briefHtml.includes('本次额外拾得如上稀有发现'));
+
+  // 探险页顶部展示「最近探险归来」且展开探险手账也能看到隐藏蛋与战利品
+  const expUi = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'expedition', expanded: { exp_recent_logs: true } };
+  const expHtml = renderMarkup(returned, expUi, endAt);
+  assert.ok(expHtml.includes('data-node-key="exp-latest"'));
+  assert.ok(expHtml.includes('最近探险归来 · 浅溪小径'));
+  assert.ok(expHtml.includes('隐藏花色蛋「溪露白」'));
+
+  // 待孵蛋卡明确标出探险来源；2 小时后破壳（在线短步推进）同样触发简报并写明来源
+  const eggListHtml = renderMarkup(returned, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list' }, endAt);
+  assert.ok(eggListHtml.includes('来自「浅溪小径」探险'));
+  const hatchAt = returned.petEggs.find((e) => e.coatId === 'creek_white').hatchAt;
+  let preHatch = advanceCatnestTime(returned, hatchAt - 30_000);
+  preHatch.pendingBrief = null;
+  const hatched = advanceCatnestTime(preHatch, hatchAt);
+  assert.equal(isValidCatnestState(hatched), true);
+  assert.ok(hatched.pendingBrief, '隐藏蛋破壳入列也必须触发简报');
+  assert.ok(hatched.pendingBrief.completedItems.some((c) => c.includes('溪露白') && c.includes('浅溪小径')));
+
+  // 选中小宠详情里标出稀有花色的探险出处
+  const newPet = hatched.pets.find((p) => p.coatId === 'creek_white');
+  assert.ok(newPet);
+  const petDetailHtml = renderMarkup(hatched, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: newPet.uid }, hatchAt);
+  assert.ok(petDetailHtml.includes('来自「浅溪小径」探险'));
+});

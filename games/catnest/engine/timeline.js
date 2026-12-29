@@ -607,6 +607,8 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
     jobWages: 0,
     autoBuySpent: 0,
     completedItems: [],
+    expeditionReports: [],
+    hatchedPetsCount: 0,
     hazards: [],
     timelineEvents: [],
   };
@@ -730,17 +732,23 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
     delete state.settlementIncomplete;
   }
 
+  const hasMilestoneBrief = briefCtx.expeditionReports.length > 0 || briefCtx.hatchedPetsCount > 0;
   const hasBriefContent = briefCtx.restaurantSold > 0
     || briefCtx.jobWages > 0
     || briefCtx.autoBuySpent > 0
     || briefCtx.completedItems.length > 0
-    || briefCtx.hazards.length > 0;
+    || briefCtx.hazards.length > 0
+    || hasMilestoneBrief;
 
-  if (makeBrief && hasBriefContent) {
+  if ((makeBrief && hasBriefContent) || hasMilestoneBrief) {
     const prev = state.pendingBrief;
     if (prev && typeof prev === 'object') {
       const fromMs = Math.min(prev.fromMs ?? startMs, startMs);
       const toMs = Math.max(prev.toMs ?? curT, curT);
+      const mergedReports = [
+        ...(Array.isArray(prev.expeditionReports) ? prev.expeditionReports : []),
+        ...briefCtx.expeditionReports,
+      ].slice(-10);
       state.pendingBrief = {
         fromMs,
         toMs,
@@ -753,6 +761,7 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         jobWages: (prev.jobWages || 0) + briefCtx.jobWages,
         autoBuySpent: (prev.autoBuySpent || 0) + briefCtx.autoBuySpent,
         completedItems: [...(prev.completedItems || []), ...briefCtx.completedItems].slice(-20),
+        expeditionReports: mergedReports,
         hazards: [...(prev.hazards || []), ...briefCtx.hazards].slice(-12),
       };
     } else {
@@ -768,6 +777,7 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         jobWages: briefCtx.jobWages,
         autoBuySpent: briefCtx.autoBuySpent,
         completedItems: briefCtx.completedItems.slice(-20),
+        expeditionReports: briefCtx.expeditionReports.slice(-10),
         hazards: briefCtx.hazards.slice(-12),
       };
     }

@@ -1,9 +1,9 @@
 const query = new URL(import.meta.url).search;
 const {
   CROPS, FERTILIZERS, ANIMALS, ANIMAL_STAGES, ANIMAL_AGED_OUT, ANIMAL_PERSONALITIES,
-  POND_POOLS, AQUATICS, POND_EVENTS, RECIPES, EXPEDITION_MAPS,
+  POND_POOLS, AQUATICS, POND_EVENTS, RECIPES, EXPEDITION_MAPS, PET_COATS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
-const { resolveExpedition } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
+const { resolveExpedition, summarizeExpeditionRewards } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, nextSeeded, getDayKey, makeUid, addInventory, getAvailableInventory,
   consumeInventory, refundConsumedLog, getPetJobHours, getMapPermBonuses, getInsectBoxStatus, generateDailyTrend,
@@ -50,7 +50,11 @@ export function completeProduction(state, nextT, effects, briefCtx) {
   for (const egg of state.petEggs) {
     if (egg.hatchAt <= nextT) {
       const hatched = hatchPetEggInternal(state, egg, null, nextT);
-      briefCtx.completedItems.push(`咪芽「${hatched.name}」破壳孵化`);
+      const coatName = PET_COATS[hatched.coatId]?.name || hatched.coatId;
+      const srcMap = egg.sourceMapId ? EXPEDITION_MAPS[egg.sourceMapId]?.name : null;
+      const srcLabel = srcMap ? `（来自「${srcMap}」探险隐藏蛋）` : '（商店领养）';
+      briefCtx.hatchedPetsCount = (briefCtx.hatchedPetsCount || 0) + 1;
+      briefCtx.completedItems.push(`新咪芽「${hatched.name} · ${coatName}」破壳入列${srcLabel}`);
     } else {
       remainingEggs.push(egg);
     }
@@ -174,7 +178,23 @@ export function completeProduction(state, nextT, effects, briefCtx) {
       if (state.expeditions.recentLogs.length > 30) state.expeditions.recentLogs.length = 30;
       syncUnlocksForLevel(state);
 
-      briefCtx.completedItems.push(`探险「${EXPEDITION_MAPS[exp.mapId].name}」归来（探索度 ${res.explorationAfter}%）`);
+      const rewardInfo = summarizeExpeditionRewards(res.summary);
+      if (!Array.isArray(briefCtx.expeditionReports)) briefCtx.expeditionReports = [];
+      briefCtx.expeditionReports.push({
+        mapId: exp.mapId,
+        mapName: res.summary.mapName || EXPEDITION_MAPS[exp.mapId]?.name || exp.mapId,
+        runNumber: res.summary.runNumber || mapState.runs || 1,
+        petNames: Array.isArray(res.summary.petNames) ? [...res.summary.petNames] : [],
+        explorationBefore: res.explorationBefore,
+        explorationAfter: res.explorationAfter,
+        specials: [...rewardInfo.specials],
+        lootItems: [...rewardInfo.lootItems],
+        rewardText: rewardInfo.text,
+        xpGained: res.xpGained,
+      });
+      briefCtx.completedItems.push(
+        `探险「${EXPEDITION_MAPS[exp.mapId].name}」归来（探索度 ${res.explorationBefore}%→${res.explorationAfter}%），${rewardInfo.text}`,
+      );
     } else {
       remainingExps.push(exp);
     }

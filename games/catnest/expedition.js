@@ -13,7 +13,44 @@ const {
   EXPEDITION_MAPS,
   SHARDS,
   ITEMS,
+  PET_COATS,
+  FURNITURE,
 } = dataMod;
+
+/**
+ * 统一汇总单次探险的所有收获（稀有发现 + 普通战利品），
+ * 供庄园简报、探险页「最近归来」与探险手账共用，避免遗漏隐藏花色蛋/图纸/残页。
+ */
+export function summarizeExpeditionRewards(summary) {
+  const sm = summary && typeof summary === 'object' ? summary : {};
+  const specials = [];
+
+  if (sm.hiddenEggFound) {
+    const coatName = PET_COATS?.[sm.hiddenEggFound]?.name || sm.hiddenEggFound;
+    specials.push(`隐藏花色蛋「${coatName}」（2小时后自动孵化）`);
+  }
+  if (sm.blueprintFound) {
+    const fur = Object.values(FURNITURE || {}).find((f) => f && f.blueprintId === sm.blueprintFound);
+    specials.push(`家具图纸「${fur?.name || sm.blueprintFound}」`);
+  }
+  if (Array.isArray(sm.shardsGained) && sm.shardsGained.length > 0) {
+    for (const sId of sm.shardsGained) {
+      specials.push(`宴席残页「${SHARDS?.[sId]?.name || sId}」`);
+    }
+  }
+  if (sm.permBonusUnlocked) {
+    const mapDef = EXPEDITION_MAPS?.[sm.mapId];
+    specials.push(`满探索增益：${mapDef?.permBonus?.desc || '已激活'}`);
+  }
+
+  const lootItems = Object.entries(sm.loot && typeof sm.loot === 'object' ? sm.loot : {})
+    .filter(([, qty]) => Number(qty) > 0)
+    .map(([id, qty]) => `${ITEMS?.[id]?.name || id}×${Number(qty)}`);
+
+  const allParts = [...specials, ...lootItems];
+  const text = allParts.length > 0 ? `获得：${allParts.join('、')}` : '本次未拾得额外物品';
+  return { specials, lootItems, allParts, text };
+}
 
 export const TEAM_EFFICIENCY_BY_SIZE = Object.freeze({
   1: 1.0,

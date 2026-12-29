@@ -151,7 +151,11 @@ export function renderBriefModal(state, uiState, alerts) {
   const bHazards = Array.isArray(b?.hazards) ? b.hazards : [];
   const alertMessages = new Set(alerts.map((a) => a.message));
   const extraHazards = bHazards.filter((h) => !alertMessages.has(h));
-  const completed = Array.isArray(b?.completedItems) ? b.completedItems : [];
+  const expReports = Array.isArray(b?.expeditionReports) ? b.expeditionReports.filter((r) => r && typeof r === 'object') : [];
+  const rawCompleted = Array.isArray(b?.completedItems) ? b.completedItems : [];
+  const completed = expReports.length > 0
+    ? rawCompleted.filter((c) => typeof c === 'string' && !c.startsWith('探险「'))
+    : rawCompleted;
   const showAll = Boolean(uiState.briefExpanded);
   const goldDelta = Number(b?.goldDelta) || 0;
   const todoHints = buildTodoLocationHints(state);
@@ -172,6 +176,38 @@ export function renderBriefModal(state, uiState, alerts) {
               <div class="cn-stat"><span class="cn-stat-label">金币净收支</span><span class="cn-stat-val ${goldDelta >= 0 ? 'is-ok' : 'is-danger'} cn-num">${goldDelta >= 0 ? '+' : ''}${fmtNum(goldDelta)}</span></div>
               <div class="cn-stat"><span class="cn-stat-label">餐厅售出/营收</span><span class="cn-stat-val cn-num">${fmtNum(b.restaurantSold)}份 / ${fmtNum(b.restaurantRevenue)}金</span></div>
               <div class="cn-stat"><span class="cn-stat-label">打工收入</span><span class="cn-stat-val cn-num">+${fmtNum(b.jobWages)}金</span></div>
+            </div>
+          ` : ''}
+
+          ${expReports.length > 0 ? `
+            <div class="cn-card-muted">
+              <div class="cn-card-head"><span class="cn-card-title">探险归来收获 (${expReports.length} 趟)</span></div>
+              <div class="cn-list">
+                ${expReports.map((rep, idx) => {
+                  const specials = Array.isArray(rep.specials) ? rep.specials : [];
+                  const lootItems = Array.isArray(rep.lootItems) ? rep.lootItems : [];
+                  const petsLabel = Array.isArray(rep.petNames) && rep.petNames.length > 0 ? rep.petNames.join('、') : '';
+                  const xpVal = Number(rep.xpGained) || 0;
+                  return `
+                    <div data-node-key="brief-exp:${idx}" class="cn-row">
+                      <div class="cn-row-head">
+                        <span class="cn-row-title">${escapeHtml(rep.mapName || '')} #${Number(rep.runNumber) || 1}${petsLabel ? `（${escapeHtml(petsLabel)}）` : ''}</span>
+                        <span class="cn-row-right cn-num">探索度 ${Number(rep.explorationBefore) || 0}%→${Number(rep.explorationAfter) || 0}%</span>
+                      </div>
+                      ${specials.length > 0 ? `
+                        <div class="cn-row-meta">
+                          ${specials.map((sp) => `<span class="cn-tag cn-tag-rare">${escapeHtml(sp)}</span>`).join(' ')}
+                        </div>
+                      ` : ''}
+                      <div class="cn-row-meta">
+                        <span>${lootItems.length > 0
+                          ? `获得：${escapeHtml(lootItems.join('、'))}`
+                          : (specials.length > 0 ? '本次额外拾得如上稀有发现' : '本次未拾得额外物品')}${xpVal > 0 ? ` · 庄园经验 +${xpVal}` : ''}</span>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
             </div>
           ` : ''}
 
