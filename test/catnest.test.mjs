@@ -5730,7 +5730,7 @@ test('探险归来无论在线离线均触发战利品简报，完整展示隐�
   assert.equal(returned.pendingBrief.expeditionReports.length, 1);
   const rep = returned.pendingBrief.expeditionReports[0];
   assert.equal(rep.mapName, '浅溪小径');
-  assert.ok(rep.specials.some((sp) => sp.includes('隐藏花色蛋「溪露白」')), '简报战利品须包含隐藏花色蛋');
+  assert.ok(rep.specials.some((sp) => sp.includes('捡到新小宠蛋：溪露白')), '简报战利品须直白写明捡到新小宠蛋');
   assert.ok(returned.petEggs.some((e) => e.coatId === 'creek_white' && e.sourceMapId === 'shallow_creek'));
 
   // 在线归来弹窗直接标题为「探险归来总结」，不显示全 0 统计格，直出收获清单
@@ -5738,15 +5738,16 @@ test('探险归来无论在线离线均触发战利品简报，完整展示隐�
   assert.ok(briefHtml.includes('<span class="cn-modal-title">探险归来总结</span>'));
   assert.ok(!briefHtml.includes('离开时长'), '在线纯探险归来总结不摆全 0 离线统计格');
   assert.ok(briefHtml.includes('探险归来收获'));
-  assert.ok(briefHtml.includes('隐藏花色蛋「溪露白」'));
+  assert.ok(briefHtml.includes('捡到新小宠蛋：溪露白（2小时后自动孵出新小宠）'));
   assert.ok(briefHtml.includes('获得：') || briefHtml.includes('本次额外拾得如上稀有发现'));
 
-  // 探险页顶部展示「最近探险归来」且展开探险手账也能看到隐藏蛋与战利品
+  // 探险页顶部展示「最近探险归来」且展开探险手账也能看到已捡到新小宠蛋（不再写误导性的 2 小时后）
   const expUi = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'expedition', expanded: { exp_recent_logs: true } };
   const expHtml = renderMarkup(returned, expUi, endAt);
   assert.ok(expHtml.includes('data-node-key="exp-latest"'));
   assert.ok(expHtml.includes('最近探险归来 · 浅溪小径'));
-  assert.ok(expHtml.includes('隐藏花色蛋「溪露白」'));
+  assert.ok(expHtml.includes('已捡到新小宠蛋：溪露白'));
+  assert.ok(!expHtml.includes('2小时后自动孵出新小宠'));
 
   // 待孵蛋卡明确标出探险来源；2 小时后破壳（在线短步推进）同样触发简报并写明来源
   const eggListHtml = renderMarkup(returned, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list' }, endAt);
