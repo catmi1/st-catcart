@@ -11,7 +11,7 @@ const {
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 const { getAnimalCurrentStage, isAnimalAgedOut, getStationedRanchPets, getStationedPondPets, tryFeedAnimalAtTime } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
 const {
-  addXp, syncUnlocksForLevel, finalizeStoveReadyOutcome, tryServeStoveToShowcase,
+  addXp, syncUnlocksForLevel, finalizeStoveReadyOutcome, applyStoveBurnOutcome, tryServeStoveToShowcase,
   harvestPlotInternal, plantPlotInternal, finalizePondSlotOutcome, harvestPondSlotInternal, hatchPetEggInternal,
   hasWaitingProcessingTasks, promoteWaitingProcessingTasks, collectProcessingJob,
   pumpProcessingLine, getStationedFarmAssignments, getStationedKitchenAssignments,
@@ -654,9 +654,10 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
     }
   }
   for (const stove of state.restaurant.stoves) {
-    if (stove.status === 'ready' && stove.burnAt <= nextT) {
-      stove.status = 'burned';
-      briefCtx.hazards.push(`灶台 ${stove.id + 1} 出锅超时糊锅`);
+    if (stove.status === 'ready' && !state.restaurant.warmerUnlocked && stove.burnAt > 0 && stove.burnAt <= nextT) {
+      const rec = RECIPES[stove.recipeId];
+      applyStoveBurnOutcome(state, stove);
+      briefCtx.hazards.push(`灶台 ${stove.id + 1}「${rec?.name || '料理'}」过火成糊菜（7折降价，仍可端出）`);
     }
   }
 }

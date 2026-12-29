@@ -282,7 +282,7 @@ SOFTWARE.
 ## dealbreaker@2.1.0
 
 - `dealbreaker_bg.wasm` from `dealbreaker@2.1.0/wasm/dealbreaker_bg.wasm` SHA-256 `478110ad9acb76fc7f309ed525a47a5ba00183ac28e31cb9b4e228ae9ecd238c`
-- `dealbreaker-engine.mjs` single-file ESM wrapper from `dealbreaker@2.1.0/wasm/dealbreaker.js` + `dealbreaker@2.1.0/src/core.js` SHA-256 `3352622949a3b142ba43d514dc78588f95b9c23120d71820429420558b76d1d2`
+- `dealbreaker-engine.mjs` single-file ESM wrapper from `dealbreaker@2.1.0/wasm/dealbreaker.js` + `dealbreaker@2.1.0/src/core.js` SHA-256 `4c1ffdf57aaf52bb66308947d4869b24541205a04fa095ea2a81c919bf7b5d28`
 
 ```text
 MIT License (dual-licensed under MIT OR Apache-2.0)

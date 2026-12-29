@@ -102,6 +102,16 @@ export function getMaxCookBatches(masteryTier) {
   return masteryTier?.batchUnlock ? 4 : 2;
 }
 
+/** 餐厅防糊与恒温保温参数（保底 6 小时，超时变 7 折糊菜仍可端出，Lv.3 可买恒温保温永久防糊） */
+export const STOVE_BURN_MIN_HOURS = 6;
+export const STOVE_BURN_COOK_MULT = 2;
+export const STOVE_BURNED_DISCOUNT = 0.7;
+export const STOVE_WARMER_UNLOCK = Object.freeze({
+  unlockLevel: 3,
+  cost: 1200,
+  name: '恒温保温灶具',
+});
+
 /** 鱼塘按养殖时长的基础产出曲线（匹配菜园节奏） */
 export const POND_OUTPUT_CURVE = Object.freeze({
   1: 2,

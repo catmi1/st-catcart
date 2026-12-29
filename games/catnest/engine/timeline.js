@@ -97,8 +97,8 @@ export function getPendingAlerts(state, nowMsInput = Date.now()) {
 
   for (const stove of state.restaurant?.stoves || []) {
     if (stove.status === 'burned') {
-      alerts.push({ level: 'danger', kind: 'stove_burned', stoveId: stove.id, message: `灶台 ${stove.id + 1} 已糊锅，请清理` });
-    } else if (stove.status === 'ready' && stove.burnAt - nowMs <= soonWindowMs) {
+      alerts.push({ level: 'warn', kind: 'stove_burned', stoveId: stove.id, message: `灶台 ${stove.id + 1} 过火成糊菜（7折降价），可端出或清理` });
+    } else if (stove.status === 'ready' && !state.restaurant?.warmerUnlocked && stove.burnAt > 0 && stove.burnAt - nowMs <= soonWindowMs) {
       alerts.push({ level: 'warn', kind: 'stove_soon', stoveId: stove.id, deadlineMs: stove.burnAt, message: `灶台 ${stove.id + 1} 将在 ${formatClockTime(stove.burnAt, nowMs)} 糊锅` });
     }
   }
@@ -528,7 +528,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
   // 灶台
   for (const stove of state.restaurant.stoves) {
     if (stove.status === 'cooking' && stove.readyAt > curT && stove.readyAt < nextT) nextT = stove.readyAt;
-    if (stove.status === 'ready' && stove.burnAt > curT && stove.burnAt < nextT) nextT = stove.burnAt;
+    if (stove.status === 'ready' && !state.restaurant.warmerUnlocked && stove.burnAt > curT && stove.burnAt < nextT) nextT = stove.burnAt;
   }
 
   // 咪芽蛋、任务与体力耗尽/休养恢复 35% 边界

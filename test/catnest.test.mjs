@@ -248,9 +248,9 @@ test('1.2 all 44 recipes have zero ingredient/unlock gaps and endgame feasts do 
   const okFeast1 = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 0, recipeId: 'mountain_sea_rice' }, t0);
   assert.equal(okFeast1.ok, true);
   assert.equal(okFeast1.state.expeditions.permanentDiscoveries.shards.length, 9);
-  const sAfter = advanceCatnestTime(okFeast1.state, t0 + 49 * HOUR_MS);
-  const sCleared = dispatchCatnestCommand(sAfter, { type: 'clear_burned_stove', stoveId: 0 }, t0 + 97 * HOUR_MS).state;
-  const okFeast2 = dispatchCatnestCommand(sCleared, { type: 'cook_dish', stoveId: 0, recipeId: 'mountain_sea_rice' }, t0 + 97 * HOUR_MS);
+  const sAfter = advanceCatnestTime(okFeast1.state, t0 + 130 * HOUR_MS);
+  const sCleared = dispatchCatnestCommand(sAfter, { type: 'clear_burned_stove', stoveId: 0 }, t0 + 130 * HOUR_MS).state;
+  const okFeast2 = dispatchCatnestCommand(sCleared, { type: 'cook_dish', stoveId: 0, recipeId: 'mountain_sea_rice' }, t0 + 130 * HOUR_MS);
   assert.equal(okFeast2.ok, true);
   assert.equal(okFeast2.state.expeditions.permanentDiscoveries.shards.length, 9);
 });
@@ -436,29 +436,30 @@ test('3.1 chef auto-serve prevents false burn across 6h/12h offline; unserved st
   assert.equal(s12.restaurant.salesHistory.totalSold, 4);
   assert.equal(s12.pendingBrief.hazards.length, 0);
 
-  // 无厨师时，2h 菜离线 6h 严格按 1 倍时长在 4h 糊锅
+  // 无厨师时，2h 菜（实际烹制 1h）按保底 6h 宽限在 7h 后变糊菜
   let sNoChef = makeRichState(t0, 10);
   addInv(sNoChef, 'tomato', 2);
   addInv(sNoChef, 'egg', 2);
   addInv(sNoChef, 'rice', 2);
   sNoChef = dispatchCatnestCommand(sNoChef, { type: 'cook_dish', stoveId: 0, recipeId: 'tomato_egg_rice' }, t0).state;
-  sNoChef = advanceCatnestTime(sNoChef, t0 + 6 * HOUR_MS);
+  assert.equal(advanceCatnestTime(sNoChef, t0 + 6 * HOUR_MS).restaurant.stoves[0].status, 'ready', '保底 6h 防糊宽限内不会糊锅');
+  sNoChef = advanceCatnestTime(sNoChef, t0 + 8 * HOUR_MS);
   assert.equal(sNoChef.restaurant.stoves[0].status, 'burned');
 
-  // 橱窗满格时即使有厨师也无法端出，严格按宽松防糊时间糊锅
+  // 橱窗满格时即使有厨师也无法端出，严格按保底 6h + 烹饪证 +25% 宽限后糊锅
   let sFull = makeRichState(t0, 10);
   sFull.pets.push(makePet('chef2', { certs: { farming: 0, husbandry: 0, cooking: 3, exploration: 0 } }));
   sFull = dispatchCatnestCommand(sFull, { type: 'assign_pet_station', petUid: 'chef2', area: 'kitchen' }, t0).state;
   sFull.restaurant.showcase.maxSlots = 2;
   sFull.restaurant.showcase.slots = [
-    { recipeId: 'stir_cabbage', quality: 'normal', count: 50, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
-    { recipeId: 'cat_ear_bun', quality: 'normal', count: 50, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
+    { recipeId: 'stir_cabbage', quality: 'normal', count: 64, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
+    { recipeId: 'cat_ear_bun', quality: 'normal', count: 64, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
   ];
   addInv(sFull, 'tomato', 2);
   addInv(sFull, 'egg', 2);
   addInv(sFull, 'rice', 2);
   sFull = dispatchCatnestCommand(sFull, { type: 'cook_dish', stoveId: 0, recipeId: 'tomato_egg_rice', reserveShowcase: false }, t0).state;
-  sFull = advanceCatnestTime(sFull, t0 + 6 * HOUR_MS);
+  sFull = advanceCatnestTime(sFull, t0 + 9 * HOUR_MS);
   assert.equal(sFull.restaurant.stoves[0].status, 'burned');
 });
 
@@ -3036,6 +3037,7 @@ test('15.1 vendor files match the MIT inventory and load as standalone ES module
   const dir = path.join(rootDir, 'vendor');
   const licenses = fs.readFileSync(path.join(dir, 'THIRD_PARTY_LICENSES.md'), 'utf8');
   const expected = {
+    'dealbreaker-engine.mjs': 'Solver',
     'gomoku-ai.mjs': 'GomokuSolution',
     'immer.mjs': 'produce',
     'katago-engine.mjs': 'initKataGo',
@@ -5175,7 +5177,7 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   assert.equal(s30m.restaurant.stoves[0].status, 'ready');
   assert.equal(s30m.restaurant.stoves[1].status, 'ready');
   assert.equal(s30m.restaurant.stoves[2].status, 'cooking');
-  assert.equal(s30m.restaurant.stoves[0].burnAt, t0 + 90 * 60_000);
+  assert.equal(s30m.restaurant.stoves[0].burnAt, t0 + 30 * 60_000 + 6 * HOUR_MS);
 
   // 3) 餐厅筛选按钮使用 2 列等宽行 + 3x2 菜系网格，选中烹制中灶台不弹多余废话窗口，且 3 口全开默认不锁死备餐柜重新上架
   let sUi = makeRichState(t0, 5);
@@ -5621,7 +5623,8 @@ test('连做上限、提速后的出锅时刻与独立防糊窗口逐锅核验',
     const stove = ready.restaurant.stoves[0];
     assert.equal(stove.status, 'ready');
     assert.equal(stove.readyServings, batches * 2);
-    assert.equal(stove.burnAt, at + batches * HOUR_MS * (certified ? 1.25 : 1));
+    const baseGraceMs = Math.max(6 * HOUR_MS, batches * 2 * HOUR_MS);
+    assert.equal(stove.burnAt, at + Math.round(baseGraceMs * (certified ? 1.25 : 1)));
     assert.equal(advanceCatnestTime(ready, stove.burnAt - 1).restaurant.stoves[0].status, 'ready');
     assert.equal(advanceCatnestTime(ready, stove.burnAt).restaurant.stoves[0].status, 'burned');
     assert.equal(isValidCatnestState(ready), true);
@@ -5926,4 +5929,78 @@ test('牧渔小红点与子页签严格同源：动物清洁不足显性高亮�
   assert.equal(upgradeLegacyRestaurantState(s), true);
   assert.equal(s.ponds.flowing.slots[0].dirtySinceMs, null);
   assert.equal(s.animals[0].hungrySinceMs, null);
+});
+
+test('餐厅糊锅升级：保底6h防糊、超时成糊菜打7折并标注「糊菜降价」可端出，Lv.3可买恒温保温永久防糊', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t, 5);
+  addInv(s, 'cabbage', 20);
+  const normalPricing = DATA.computeRecipePricing('stir_cabbage', 0, 'normal');
+  const expectedDiscountPrice = Math.max(1, Math.round(normalPricing.unitPrice * 0.7));
+
+  // 1) 开锅煮清炒小白菜（30分钟熟），保底 6 小时才糊锅
+  s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage', batches: 1 }, t).state;
+  const readyAt = s.restaurant.stoves[0].readyAt;
+  let ready = advanceCatnestTime(s, readyAt);
+  assert.equal(ready.restaurant.stoves[0].status, 'ready');
+  assert.equal(ready.restaurant.stoves[0].burnAt, readyAt + 6 * HOUR_MS, '短菜至少保底 6 小时防糊');
+  assert.equal(advanceCatnestTime(ready, readyAt + 5 * HOUR_MS).restaurant.stoves[0].status, 'ready');
+
+  // 2) 超时 6h 变为「糊菜降价（7折）」：品质降普通、单价打7折、界面明确标注「糊菜降价」且可端出卖钱
+  let burned = advanceCatnestTime(ready, readyAt + 6 * HOUR_MS);
+  const st0 = burned.restaurant.stoves[0];
+  assert.equal(st0.status, 'burned');
+  assert.equal(st0.readyQuality, 'normal');
+  assert.equal(st0.readyUnitPrice, expectedDiscountPrice);
+  assert.equal(isValidCatnestState(burned), true);
+
+  const burnedHtml = renderMarkup(burned, { ...createDefaultUiState(), tab: 'restaurant', restStoveId: 0 }, readyAt + 6 * HOUR_MS);
+  assert.ok(burnedHtml.includes('糊菜降价'), '灶台必须标出糊菜降价');
+  assert.ok(burnedHtml.includes('端出糊菜 (7折降价)'));
+  assert.ok(burnedHtml.includes('恒温保温灶具'));
+
+  // 端出糊菜上架，并与正常菜严格分格不合并
+  const serveBurned = dispatchCatnestCommand(burned, { type: 'serve_dish', stoveId: 0 }, readyAt + 6 * HOUR_MS);
+  assert.equal(serveBurned.ok, true);
+  assert.ok(serveBurned.message.includes('糊菜降价7折'));
+  let served = serveBurned.state;
+  assert.equal(served.restaurant.showcase.slots.length, 1);
+  assert.equal(served.restaurant.showcase.slots[0].burned, true);
+  assert.equal(served.restaurant.showcase.slots[0].unitPrice, expectedDiscountPrice);
+  assert.equal(isValidCatnestState(served), true);
+
+  const showcaseHtml = renderMarkup(served, { ...createDefaultUiState(), tab: 'restaurant' }, readyAt + 6 * HOUR_MS);
+  assert.ok(showcaseHtml.includes('糊菜降价'), '橱窗必须明确标注糊菜降价');
+
+  // 撤回糊菜到备餐柜再重新上架，糊菜标记与 7 折价完整保留
+  served = dispatchCatnestCommand(served, { type: 'withdraw_showcase', slotIndex: 0, recipeId: 'stir_cabbage', quality: 'normal', unitPrice: expectedDiscountPrice, burned: true }, readyAt + 6 * HOUR_MS).state;
+  assert.equal(served.restaurant.prepCabinet.items[0].burned, true);
+  const prepHtml = renderMarkup(served, { ...createDefaultUiState(), tab: 'restaurant' }, readyAt + 6 * HOUR_MS);
+  assert.ok(prepHtml.includes('糊菜降价'), '备餐柜必须保留糊菜降价标注');
+  served = dispatchCatnestCommand(served, { type: 'relist_prep', index: 0, recipeId: 'stir_cabbage', quality: 'normal', unitPrice: expectedDiscountPrice, burned: true }, readyAt + 6 * HOUR_MS).state;
+  assert.equal(served.restaurant.showcase.slots[0].burned, true);
+
+  // 3) 解锁「恒温保温灶具」（Lv.3 / 1200金）：已有待端灶台立刻清掉糊锅计时，新菜放 48 小时也永不糊锅
+  let lowLv = makeRichState(t, 2);
+  assert.equal(dispatchCatnestCommand(lowLv, { type: 'unlock_stove_warmer' }, t).ok, false, '未满 Lv.3 不可解锁恒温保温');
+
+  let sWarm = makeRichState(t, 3);
+  sWarm.gold = 2000;
+  addInv(sWarm, 'cabbage', 10);
+  sWarm = dispatchCatnestCommand(sWarm, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage', batches: 1 }, t).state;
+  sWarm = advanceCatnestTime(sWarm, t + 30 * 60_000);
+  assert.ok(sWarm.restaurant.stoves[0].burnAt > 0);
+  const unlockRes = dispatchCatnestCommand(sWarm, { type: 'unlock_stove_warmer' }, t + 30 * 60_000);
+  assert.equal(unlockRes.ok, true);
+  assert.equal(unlockRes.state.gold, 800);
+  assert.equal(unlockRes.state.restaurant.warmerUnlocked, true);
+  assert.equal(unlockRes.state.restaurant.stoves[0].burnAt, 0, '解锁后已出锅灶台立刻取消糊锅计时');
+
+  // 推进 48 小时依然稳稳保持 ready 不糊锅
+  const after48h = advanceCatnestTime(unlockRes.state, t + 48 * HOUR_MS);
+  assert.equal(after48h.restaurant.stoves[0].status, 'ready');
+  assert.equal(after48h.restaurant.stoves[0].burnAt, 0);
+  const warmHtml = renderMarkup(after48h, { ...createDefaultUiState(), tab: 'restaurant', restStoveId: 0 }, t + 48 * HOUR_MS);
+  assert.ok(warmHtml.includes('永久防糊') && warmHtml.includes('恒温保温'));
+  assert.equal(isValidCatnestState(after48h), true);
 });

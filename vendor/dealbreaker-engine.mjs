@@ -1,7 +1,7 @@
 /*
  * Vendored unmodified ESM wrapper + wasm-bindgen glue for dealbreaker@2.1.0
  * (MIT OR Apache-2.0, https://github.com/aceshighlabs/dealbreaker).
- * Single-file zero-static-import ESM compatible with CatCart hot-reload queries.
+ * Single-file standalone ESM compatible with CatCart hot-reload queries.
  */
 
 /* @ts-self-types="./dealbreaker.d.ts" */

@@ -80,6 +80,7 @@ export function createInitialCatnestState(opts = {}) {
     },
     restaurant: {
       reserveDefaultMigrated: true,
+      warmerUnlocked: false,
       stoves: [0, 1, 2].map((id) => ({
         id, status: 'idle', recipeId: null, batches: 1, startedAt: 0, readyAt: 0, burnAt: 0,
         reserveShowcase: false, qualityScore: 0, readyQuality: null, readyServings: 0,
@@ -386,6 +387,7 @@ export function isValidCatnestState(state) {
   const rest = state.restaurant;
   if (!isPlainObj(rest) || !Array.isArray(rest.stoves) || rest.stoves.length < 1 || rest.stoves.length > EXPANSION_COSTS.stoves.length) return false;
   if (rest.reserveDefaultMigrated !== undefined && typeof rest.reserveDefaultMigrated !== 'boolean') return false;
+  if (rest.warmerUnlocked !== undefined && typeof rest.warmerUnlocked !== 'boolean') return false;
   for (const stove of rest.stoves) {
     if (!isPlainObj(stove) || !isNonNegInt(stove.id, EXPANSION_COSTS.stoves.length)) return false;
     if (!v.is(stoveChoices, stove.status)) return false;
@@ -405,6 +407,7 @@ export function isValidCatnestState(state) {
     if (!isPlainObj(slot) || !known(RECIPES, slot.recipeId) || !known(QUALITIES, slot.quality)) return false;
     if (!isPosInt(slot.count, 64) || !isFiniteNum(slot.unitPrice, 0, 1e9) || !isFiniteNum(slot.unitCost, 0, 1e9)) return false;
     if (slot.salesUnits !== undefined && !isNonNegInt(slot.salesUnits)) return false;
+    if (slot.burned !== undefined && typeof slot.burned !== 'boolean') return false;
     if (!isTimeMs(slot.addedAt) || !isFiniteNum(slot.salesProgress, 0, 64)) return false;
   }
   if (!isPlainObj(rest.prepCabinet) || !isPosInt(rest.prepCabinet.maxItems, 100) || !Array.isArray(rest.prepCabinet.items)) return false;
@@ -412,6 +415,7 @@ export function isValidCatnestState(state) {
   for (const item of rest.prepCabinet.items) {
     if (!isPlainObj(item) || !known(RECIPES, item.recipeId) || !known(QUALITIES, item.quality)) return false;
     if (!isPosInt(item.count, rest.prepCabinet.maxItems) || !isFiniteNum(item.unitPrice, 0, 1e9)) return false;
+    if (item.burned !== undefined && typeof item.burned !== 'boolean') return false;
     prepTotal += item.count;
   }
   if (prepTotal > rest.prepCabinet.maxItems) return false;

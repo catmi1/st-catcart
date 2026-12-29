@@ -2,6 +2,7 @@ const query = new URL(import.meta.url).search;
 const {
   PROCESSED_GOODS, FEED_AND_BAIT_RECIPES, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS,
   getMasteryTier, getMaxCookBatches, RECIPES, ITEMS, computeRecipePricing, isRecipeUnlocked,
+  STOVE_WARMER_UNLOCK,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, MAX_PROCESSING_QUEUE, nextSeeded, makeUid, addInventory, getAvailableInventory,
@@ -349,7 +350,27 @@ export const processCommands = {
     if (!stove) return fail('灶台不存在');
     const sr = tryServeStoveToShowcase(state, stove, t);
     if (!sr.ok) return fail(sr.reason);
-    return succeed(`已端出「${sr.recipeName} ×${sr.served}」上架`);
+    return succeed(
+      sr.isBurned
+        ? `已端出「${sr.recipeName}（糊菜降价7折）×${sr.served}」上架`
+        : `已端出「${sr.recipeName} ×${sr.served}」上架`,
+    );
+  },
+
+  unlock_stove_warmer({ state, t, fail, succeed }) {
+    if (state.restaurant.warmerUnlocked) return fail('恒温保温灶具已解锁');
+    if ((state.level || 1) < STOVE_WARMER_UNLOCK.unlockLevel) {
+      return fail(`需要庄园 Lv.${STOVE_WARMER_UNLOCK.unlockLevel}`);
+    }
+    if (state.gold < STOVE_WARMER_UNLOCK.cost) {
+      return fail(`金币不足（需 ${STOVE_WARMER_UNLOCK.cost} 金）`);
+    }
+    state.gold -= STOVE_WARMER_UNLOCK.cost;
+    state.restaurant.warmerUnlocked = true;
+    for (const stove of state.restaurant.stoves || []) {
+      if (stove.status === 'ready') stove.burnAt = 0;
+    }
+    return succeed(`已解锁「${STOVE_WARMER_UNLOCK.name}」，所有灶台永久保温不再糊锅`);
   },
 
   clear_burned_stove({ state, command, t, fail, succeed }) {
@@ -377,9 +398,13 @@ export const processCommands = {
     if (command.recipeId) {
       const wantQ = command.quality || 'normal';
       const wantP = Number(command.unitPrice);
+      const wantBurned = command.burned === undefined ? null : Boolean(command.burned);
       const cur = slots[idx];
-      if (!cur || cur.recipeId !== command.recipeId || cur.quality !== wantQ || (Number.isFinite(wantP) && wantP > 0 && cur.unitPrice !== wantP)) {
-        idx = slots.findIndex((s) => s && s.recipeId === command.recipeId && s.quality === wantQ && (!Number.isFinite(wantP) || wantP <= 0 || s.unitPrice === wantP));
+      const matches = (s) => s && s.recipeId === command.recipeId && s.quality === wantQ
+        && (!Number.isFinite(wantP) || wantP <= 0 || s.unitPrice === wantP)
+        && (wantBurned === null || Boolean(s.burned) === wantBurned);
+      if (!matches(cur)) {
+        idx = slots.findIndex(matches);
       }
     }
     const slot = slots[idx];
@@ -389,11 +414,14 @@ export const processCommands = {
     const curPrepTotal = prep.items.reduce((s, it) => s + it.count, 0);
     if (curPrepTotal + qty > (prep.maxItems || 24)) return fail('备餐柜容量不足');
     slot.count -= qty;
-    const match = prep.items.find((it) => it.recipeId === slot.recipeId && it.quality === slot.quality && it.unitPrice === slot.unitPrice);
+    const isBurned = Boolean(slot.burned);
+    const match = prep.items.find((it) => it.recipeId === slot.recipeId && it.quality === slot.quality && Boolean(it.burned) === isBurned && it.unitPrice === slot.unitPrice);
     if (match) {
       match.count += qty;
     } else {
-      prep.items.push({ recipeId: slot.recipeId, quality: slot.quality, count: qty, unitPrice: slot.unitPrice });
+      const entry = { recipeId: slot.recipeId, quality: slot.quality, count: qty, unitPrice: slot.unitPrice };
+      if (isBurned) entry.burned = true;
+      prep.items.push(entry);
     }
     if (slot.count <= 0) slots.splice(idx, 1);
     return succeed(`已撤回 ${RECIPES[slot.recipeId]?.name} ×${qty} 至备餐柜`);
@@ -405,18 +433,23 @@ export const processCommands = {
     if (command.recipeId) {
       const wantQ = command.quality || 'normal';
       const wantP = Number(command.unitPrice);
+      const wantBurned = command.burned === undefined ? null : Boolean(command.burned);
       const cur = items[idx];
-      if (!cur || cur.recipeId !== command.recipeId || (cur.quality || 'normal') !== wantQ || (Number.isFinite(wantP) && wantP > 0 && cur.unitPrice !== wantP)) {
-        idx = items.findIndex((it) => it && it.recipeId === command.recipeId && (it.quality || 'normal') === wantQ && (!Number.isFinite(wantP) || wantP <= 0 || it.unitPrice === wantP));
+      const matches = (it) => it && it.recipeId === command.recipeId && (it.quality || 'normal') === wantQ
+        && (!Number.isFinite(wantP) || wantP <= 0 || it.unitPrice === wantP)
+        && (wantBurned === null || Boolean(it.burned) === wantBurned);
+      if (!matches(cur)) {
+        idx = items.findIndex(matches);
       }
     }
     const item = items[idx];
     if (!item) return fail('备餐柜无此料理');
-    const sim = simulatePlaceServings(state, item.recipeId, item.quality || 'normal', item.count, null, item.unitPrice);
+    const isBurned = Boolean(item.burned);
+    const sim = simulatePlaceServings(state, item.recipeId, item.quality || 'normal', item.count, null, item.unitPrice, isBurned);
     if (sim.showcaseSpace <= 0) return fail('橱窗格位已满或已为预留灶台保留');
     const moveCount = Math.min(item.count, sim.showcaseSpace);
     const unitCost = computeRecipePricing(item.recipeId).unitCost;
-    commitPlaceServings(state, item.recipeId, item.quality || 'normal', moveCount, item.unitPrice, unitCost, t, null);
+    commitPlaceServings(state, item.recipeId, item.quality || 'normal', moveCount, item.unitPrice, unitCost, t, null, isBurned);
     item.count -= moveCount;
     if (item.count <= 0) items.splice(idx, 1);
     return succeed(moveCount < (moveCount + item.count) ? `已部分上架 ×${moveCount}，其余保留备餐柜` : '已重新上架');
@@ -428,9 +461,13 @@ export const processCommands = {
     if (command.recipeId) {
       const wantQ = command.quality || 'normal';
       const wantP = Number(command.unitPrice);
+      const wantBurned = command.burned === undefined ? null : Boolean(command.burned);
       const cur = items[idx];
-      if (!cur || cur.recipeId !== command.recipeId || (cur.quality || 'normal') !== wantQ || (Number.isFinite(wantP) && wantP > 0 && cur.unitPrice !== wantP)) {
-        idx = items.findIndex((it) => it && it.recipeId === command.recipeId && (it.quality || 'normal') === wantQ && (!Number.isFinite(wantP) || wantP <= 0 || it.unitPrice === wantP));
+      const matches = (it) => it && it.recipeId === command.recipeId && (it.quality || 'normal') === wantQ
+        && (!Number.isFinite(wantP) || wantP <= 0 || it.unitPrice === wantP)
+        && (wantBurned === null || Boolean(it.burned) === wantBurned);
+      if (!matches(cur)) {
+        idx = items.findIndex(matches);
       }
     }
     const item = items[idx];

@@ -3,6 +3,7 @@ const {
   QUALITIES, formatHoursShort, getMaxCookBatches, getBatchOutputForHours, getStationSpeedBonusPct, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
   EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, CUISINES, RECIPE_MASTERY_TIERS, getMasteryTier, getMasteryXpForHours, RECIPES, EXPANSION_COSTS,
   ITEMS, getItemSellUnitPrice, estimateCookQualityOutcome, getDishSalePrice, isRecipeUnlocked,
+  STOVE_WARMER_UNLOCK,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 
 const MASTERY_STAR_BONUS = Object.freeze({
@@ -400,12 +401,14 @@ export function renderRestaurantPage(state, uiState, nowMs) {
           tag = '<span class="cn-tag cn-tag-ok">待端菜</span>';
           name = `${rec?.name || s.recipeId} ×${s.batches || 1}`;
           progHtml = '<div class="cn-plot-prog"><i style="width:100%"></i></div>';
-          sub = `糊锅 ${formatClockTime(s.burnAt, nowMs)}`;
+          sub = (rest.warmerUnlocked || !s.burnAt) ? '恒温保温 · 不糊锅' : `糊锅 ${formatClockTime(s.burnAt, nowMs)}`;
         } else if (s.status === 'burned') {
-          cls = ' is-danger';
-          tag = '<span class="cn-tag cn-tag-danger">已糊锅</span>';
-          name = '菜品已糊';
-          sub = '点选清理空出灶台';
+          const rec = RECIPES[s.recipeId];
+          cls = ' is-ready';
+          tag = '<span class="cn-tag cn-tag-warn">糊菜降价</span>';
+          name = `${rec?.name || s.recipeId || '料理'} ×${s.batches || 1}`;
+          progHtml = '<div class="cn-plot-prog"><i style="width:100%"></i></div>';
+          sub = '糊菜 7 折 · 可端出或清理';
         }
 
         return `
@@ -426,13 +429,16 @@ export function renderRestaurantPage(state, uiState, nowMs) {
   const selectedStoveActionHtml = activeStove && (activeStove.status === 'ready' || activeStove.status === 'burned') ? `
     <div class="cn-sheet">
       <div class="cn-sheet-head">
-        <span>${activeStove.id + 1}号灶 · ${activeStove.status === 'ready' ? '已出锅' : '已糊锅'}</span>
-        <small class="cn-num">${activeStove.status === 'ready' ? `糊锅 ${escapeHtml(formatClockTime(activeStove.burnAt, nowMs))}` : ''}</small>
+        <span>${activeStove.id + 1}号灶 · ${activeStove.status === 'ready' ? '已出锅' : '糊菜降价 (7折)'}</span>
+        <small class="cn-num">${activeStove.status === 'ready' ? ((rest.warmerUnlocked || !activeStove.burnAt) ? '恒温保温中' : `糊锅 ${escapeHtml(formatClockTime(activeStove.burnAt, nowMs))}`) : '品质降普通 · 仍可售卖'}</small>
       </div>
       ${activeStove.status === 'ready' ? `
         <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="serve-dish" data-stove-id="${activeStove.id}">端出 ${activeStove.id + 1}号灶「${escapeHtml(RECIPES[activeStove.recipeId]?.name || '')}」至橱窗</button>
       ` : `
-        <button type="button" class="cn-btn cn-btn-lg cn-btn-warn" data-act="clear-burned-stove" data-stove-id="${activeStove.id}">清理 ${activeStove.id + 1}号灶糊锅</button>
+        <div class="cn-actions">
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="serve-dish" data-stove-id="${activeStove.id}">端出糊菜 (7折降价)</button>
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="clear-burned-stove" data-stove-id="${activeStove.id}">清理倒掉 (+1堆肥)</button>
+        </div>
       `}
     </div>
   ` : '';
@@ -453,13 +459,13 @@ export function renderRestaurantPage(state, uiState, nowMs) {
     return `
       <div data-node-key="showcase:${escapeHtml(sl.recipeId)}:${escapeHtml(sl.quality)}:${idx}" class="cn-row">
         <div class="cn-row-head">
-          <span class="cn-row-title">${escapeHtml(rec?.name || sl.recipeId)} [${QUALITIES[sl.quality]?.name || '普'}] ×${sl.count} ${isHot ? `<button type="button" class="cn-tag cn-tag-warn cn-tag-btn" data-act="toggle-expand" data-key="${hotKey}">热卖</button>` : ''} ${isRec ? `<button type="button" class="cn-tag cn-tag-rare cn-tag-btn" data-act="toggle-expand" data-key="${recKey}">推荐</button>` : ''}</span>
+          <span class="cn-row-title">${escapeHtml(rec?.name || sl.recipeId)} [${QUALITIES[sl.quality]?.name || '普'}] ×${sl.count}${sl.burned ? ' <span class="cn-tag cn-tag-warn">糊菜降价</span>' : ''} ${isHot ? `<button type="button" class="cn-tag cn-tag-warn cn-tag-btn" data-act="toggle-expand" data-key="${hotKey}">热卖</button>` : ''} ${isRec ? `<button type="button" class="cn-tag cn-tag-rare cn-tag-btn" data-act="toggle-expand" data-key="${recKey}">推荐</button>` : ''}</span>
           <span class="cn-row-right cn-num">${fmtNum(getDishSalePrice(sl.unitPrice, isRec, isHot, flavorKnack))}金/份</span>
         </div>
         ${isRec && recOpen ? '<div class="cn-muted">今日推荐菜：单份售价 +15%</div>' : ''}
         ${isHot && hotOpen ? '<div class="cn-muted">今日热卖菜系：橱窗售卖速度 +25%</div>' : ''}
         <div class="cn-row-meta cn-num">${formatSalesRate(tierCfg.ratePerHour, activeSlots, isHot)} · 预计售罄 ${escapeHtml(formatClockTime(nowMs + etaMs, nowMs))}</div>
-        <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="withdraw-showcase" data-index="${idx}" data-recipe-id="${escapeHtml(sl.recipeId)}" data-quality="${escapeHtml(sl.quality)}" data-unit-price="${Number(sl.unitPrice) || 0}">撤回备餐柜</button>
+        <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="withdraw-showcase" data-index="${idx}" data-recipe-id="${escapeHtml(sl.recipeId)}" data-quality="${escapeHtml(sl.quality)}" data-unit-price="${Number(sl.unitPrice) || 0}" data-burned="${sl.burned ? '1' : '0'}">撤回备餐柜</button>
       </div>
     `;
   }).join('');
@@ -470,12 +476,12 @@ export function renderRestaurantPage(state, uiState, nowMs) {
     return `
       <div data-node-key="prep:${escapeHtml(it.recipeId)}:${escapeHtml(it.quality)}:${idx}" class="cn-row">
         <div class="cn-row-head">
-          <span class="cn-row-title">${escapeHtml(RECIPES[it.recipeId]?.name || it.recipeId)} [${QUALITIES[it.quality]?.name || '普'}] ×${it.count}</span>
+          <span class="cn-row-title">${escapeHtml(RECIPES[it.recipeId]?.name || it.recipeId)} [${QUALITIES[it.quality]?.name || '普'}] ×${it.count}${it.burned ? ' <span class="cn-tag cn-tag-warn">糊菜降价</span>' : ''}</span>
           <span class="cn-row-right cn-num">${fmtNum(it.unitPrice)}金/份</span>
         </div>
         <div class="cn-actions">
-          <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="relist-prep" data-index="${idx}" data-recipe-id="${escapeHtml(it.recipeId)}" data-quality="${escapeHtml(it.quality)}" data-unit-price="${Number(it.unitPrice) || 0}">重新上架</button>
-          <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="discard-prep" data-index="${idx}" data-recipe-id="${escapeHtml(it.recipeId)}" data-quality="${escapeHtml(it.quality)}" data-unit-price="${Number(it.unitPrice) || 0}">半价处理 (+${fmtNum(halfGain)}金)</button>
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="relist-prep" data-index="${idx}" data-recipe-id="${escapeHtml(it.recipeId)}" data-quality="${escapeHtml(it.quality)}" data-unit-price="${Number(it.unitPrice) || 0}" data-burned="${it.burned ? '1' : '0'}">重新上架</button>
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="discard-prep" data-index="${idx}" data-recipe-id="${escapeHtml(it.recipeId)}" data-quality="${escapeHtml(it.quality)}" data-unit-price="${Number(it.unitPrice) || 0}" data-burned="${it.burned ? '1' : '0'}">半价处理 (+${fmtNum(halfGain)}金)</button>
         </div>
       </div>
     `;
@@ -503,6 +509,10 @@ export function renderRestaurantPage(state, uiState, nowMs) {
             </div>
           </div>
         ` : ''}
+
+        ${rest.warmerUnlocked
+          ? '<div class="cn-quick-strip"><span class="cn-strip-label">恒温保温灶具 <span class="cn-tag cn-tag-ok">永久防糊</span></span><small class="cn-muted">出锅自动保温</small></div>'
+          : `<div class="cn-quick-strip"><span class="cn-strip-label">${escapeHtml(STOVE_WARMER_UNLOCK.name)} · 永久防糊</span><button type="button" class="cn-mini-btn${(lv >= STOVE_WARMER_UNLOCK.unlockLevel && state.gold >= STOVE_WARMER_UNLOCK.cost) ? ' is-gold' : ''}" data-act="unlock-stove-warmer"${(lv < STOVE_WARMER_UNLOCK.unlockLevel || state.gold < STOVE_WARMER_UNLOCK.cost) ? ' disabled' : ''}>${lv < STOVE_WARMER_UNLOCK.unlockLevel ? `需 Lv.${STOVE_WARMER_UNLOCK.unlockLevel} (${fmtNum(STOVE_WARMER_UNLOCK.cost)}金)` : `解锁 (${fmtNum(STOVE_WARMER_UNLOCK.cost)}金)`}</button></div>`}
 
         ${stoveGridHtml}
         ${selectedStoveActionHtml}
