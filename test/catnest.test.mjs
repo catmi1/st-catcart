@@ -2735,7 +2735,7 @@ test('13.3 Wave3 P2-1 ~ P2-5: second talent discount, real-stock quality preview
   uis.ranchSubtab = 'ranch';
   uis.expanded['ranch:cow'] = true;
   const eldHtml = renderMarkup(sEld, uis, t0 + 1000);
-  assert.match(eldHtml, /养老期\(50%\)/);
+  assert.match(eldHtml, /养老期\(产量50%\)/);
 
   // P2-5: 橱窗合并仅合并同 recipeId、同 quality 且同 unitPrice 的批次
   let sMerge = makeRichState(t0, 15);
@@ -4047,7 +4047,7 @@ test('简报与实际收获、虫害和照料一致，读简报不代替玩家�
   assert.ok(isValidCatnestState(state));
   const ui = { ...createDefaultUiState(), tab: 'ranch', modal: 'brief', expanded: { 'ranch:chicken': true } };
   const html = renderMarkup(state, ui, t);
-  for (const label of ['健壮', '盛年期(115%)', '块长虫', '只可收产出', '个鱼塘已可收获', '份加工成品已完成待收取', '只咪芽待照料']) {
+  for (const label of ['健壮', '盛年期(产量115%)', '块长虫', '只可收产出', '个鱼塘已可收获', '份加工成品已完成待收取', '只咪芽待照料']) {
     assert.ok(html.includes(label), label);
   }
   const session = createCatnestStore({ gameState: state, uiState: { ...ui, processSubtab: 'tree' }, now: () => t });

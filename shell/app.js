@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.13.9';
+export const APP_VERSION = '0.13.10';
 export const APP_CHANNEL = 'main';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
@@ -431,10 +431,150 @@ export function mount(host) {
 
   const REPLY_GUARD_MS = 350;
   const REPLY_VIBRATE_PATTERN = [55, 65, 85];
+  const REPLY_SCROLL_SETTLE_DELAYS = [60, 280];
   let replyState = 'none';
   let replyGuardUntil = 0;
   let replyAlertTimer = null;
   let lastReplyId = null;
+  let replyScrollTimers = [];
+  let pendingReplyScroll = null;
+  let suppressCharRenderUntil = 0;
+
+  function normalizeMessageId(id) {
+    if (Number.isInteger(id) && id >= 0) return String(id);
+    if (typeof id === 'string' && /^\d+$/.test(id.trim())) return id.trim();
+    return null;
+  }
+
+  function cancelReplyScrollTimers() {
+    for (const tid of replyScrollTimers) {
+      clearTimeout(tid);
+    }
+    replyScrollTimers = [];
+  }
+
+  function findTargetReplyElement(chatEl, messageId) {
+    if (!chatEl) return null;
+    const normalizedId = normalizeMessageId(messageId);
+    if (normalizedId !== null && typeof chatEl.querySelector === 'function') {
+      const exact = chatEl.querySelector(`.mes[mesid="${normalizedId}"]`);
+      if (exact) return exact;
+    }
+    if (typeof chatEl.querySelector === 'function') {
+      const lastTagged = chatEl.querySelector('.mes.last_mes');
+      if (lastTagged) return lastTagged;
+    }
+    if (typeof chatEl.querySelectorAll === 'function') {
+      const aiNodes = chatEl.querySelectorAll('.mes[is_user="false"]');
+      if (aiNodes && aiNodes.length > 0) return aiNodes[aiNodes.length - 1];
+      const allNodes = chatEl.querySelectorAll('.mes');
+      if (allNodes && allNodes.length > 0) return allNodes[allNodes.length - 1];
+    }
+    return null;
+  }
+
+  function findChatScrollContainer(chatEl) {
+    if (!chatEl) return null;
+    const win = globalThis.window;
+    const isScrollable = (el) => {
+      if (!el) return false;
+      const sh = Number(el.scrollHeight) || 0;
+      const ch = Number(el.clientHeight) || 0;
+      if (sh <= ch + 1) return false;
+      if (typeof win?.getComputedStyle === 'function') {
+        try {
+          const oy = win.getComputedStyle(el)?.overflowY;
+          if (oy === 'hidden' || oy === 'clip') return false;
+        } catch (_) {}
+      }
+      return true;
+    };
+    if (isScrollable(chatEl)) return chatEl;
+    let cur = chatEl.parentElement;
+    while (cur && cur !== document.body && cur !== document.documentElement) {
+      if (isScrollable(cur)) return cur;
+      cur = cur.parentElement;
+    }
+    return chatEl;
+  }
+
+  function scrollLatestReplyToTop(messageId) {
+    if (disposed || !isOpen) return false;
+    if (storage.getPrefs().replyScrollTopEnabled === false) return false;
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return false;
+    const chatEl = document.getElementById('chat');
+    if (!chatEl) return false;
+    const mesEl = findTargetReplyElement(chatEl, messageId);
+    if (!mesEl) return false;
+    const scrollEl = findChatScrollContainer(chatEl);
+    if (!scrollEl) return false;
+
+    const applyScrollTop = (targetTop) => {
+      if (typeof scrollEl.scrollTo === 'function') {
+        try {
+          scrollEl.scrollTo({ top: targetTop, behavior: 'instant' });
+          return;
+        } catch (_) {}
+      }
+      scrollEl.scrollTop = targetTop;
+    };
+
+    try {
+      const hasRects =
+        typeof scrollEl.getBoundingClientRect === 'function' &&
+        typeof mesEl.getBoundingClientRect === 'function';
+      if (hasRects) {
+        const cRect = scrollEl.getBoundingClientRect();
+        const mRect = mesEl.getBoundingClientRect();
+        const validRects =
+          (Number.isFinite(cRect?.height) && cRect.height > 0) ||
+          (Number.isFinite(mRect?.height) && mRect.height > 0);
+        if (validRects) {
+          let padTop = 0;
+          try {
+            const cs = globalThis.window?.getComputedStyle?.(scrollEl);
+            const parsed = parseFloat(cs?.paddingTop || '0');
+            if (Number.isFinite(parsed) && parsed > 0) padTop = Math.min(parsed, 24);
+          } catch (_) {}
+          const desiredTopEdge = cRect.top + padTop;
+          // Short message already completely visible inside #chat viewport: no scroll needed.
+          if (mRect.top >= desiredTopEdge - 2 && mRect.bottom <= cRect.bottom + 2) {
+            return false;
+          }
+          if (Math.abs(mRect.top - desiredTopEdge) <= 2) {
+            return true;
+          }
+          const curScrollTop = Number(scrollEl.scrollTop) || 0;
+          const targetTop = Math.max(0, Math.round(curScrollTop + (mRect.top - desiredTopEdge)));
+          applyScrollTop(targetTop);
+          return true;
+        }
+      }
+      if (Number.isFinite(mesEl.offsetTop)) {
+        applyScrollTop(Math.max(0, Math.round(mesEl.offsetTop)));
+        return true;
+      }
+      if (typeof mesEl.scrollIntoView === 'function') {
+        mesEl.scrollIntoView({ block: 'start', behavior: 'auto' });
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function scheduleReplyScrollToTop(messageId) {
+    if (disposed || !isOpen) return;
+    if (storage.getPrefs().replyScrollTopEnabled === false) return;
+    cancelReplyScrollTimers();
+    for (const delayMs of REPLY_SCROLL_SETTLE_DELAYS) {
+      const tid = setTimeout(() => {
+        replyScrollTimers = replyScrollTimers.filter((item) => item !== tid);
+        if (disposed || !isOpen) return;
+        scrollLatestReplyToTop(messageId);
+      }, delayMs);
+      replyScrollTimers.push(tid);
+    }
+  }
 
   function clearReplyAlertAnim() {
     if (replyAlertTimer !== null) {
@@ -514,6 +654,12 @@ export function mount(host) {
     onReplyNoticeChange(enabled) {
       if (!enabled) clearReplyNotice();
     },
+    onReplyScrollTopChange(enabled) {
+      if (!enabled) {
+        cancelReplyScrollTimers();
+        pendingReplyScroll = null;
+      }
+    },
     onImported() {
       if (conflictPayload) {
         conflictPayload = null;
@@ -554,6 +700,10 @@ export function mount(host) {
   function syncUiFromPrefs() {
     const prefs = storage.getPrefs();
     if (prefs.replyNoticeEnabled === false) clearReplyNotice();
+    if (prefs.replyScrollTopEnabled === false) {
+      cancelReplyScrollTimers();
+      pendingReplyScroll = null;
+    }
     sound.setMuted(prefs.muted);
     updateMuteIcon();
     applyThemeMode();
@@ -965,6 +1115,8 @@ export function mount(host) {
   function closeArcade() {
     if (!isOpen) return;
     lobbyController.cancelDrag();
+    cancelReplyScrollTimers();
+    pendingReplyScroll = null;
     clearReplyNotice();
     flushActivePlaytime();
     stopPlaytimeTicker();
@@ -1226,6 +1378,9 @@ export function mount(host) {
     const { eventSource, eventTypes } = ctx;
     if (eventSource && eventTypes) {
       bindStEvent(eventSource, eventTypes.CHAT_CHANGED, () => {
+        cancelReplyScrollTimers();
+        pendingReplyScroll = null;
+        suppressCharRenderUntil = Date.now() + 1000;
         clearReplyNotice();
         if (activeInstance && typeof activeInstance.flush === 'function') {
           try {
@@ -1234,12 +1389,41 @@ export function mount(host) {
         }
         storage.flush();
       });
+      const handleReplyReceived = (id) => {
+        showReplyNotice(id);
+        if (disposed || !isOpen) return;
+        if (storage.getPrefs().replyScrollTopEnabled === false) return;
+        const messageId = normalizeMessageId(id);
+        pendingReplyScroll = { messageId, at: Date.now() };
+        scheduleReplyScrollToTop(messageId);
+      };
       // Do NOT clear on GENERATION_STARTED while arcade is open: background ST extensions
       // (summary/affection/memory) often fire quiet generations right after MESSAGE_RECEIVED
       // and would flash-dismiss the notice before the user acts on it.
       const replyEvent = eventTypes.MESSAGE_RECEIVED || eventTypes.GENERATION_ENDED;
       if (replyEvent) {
-        bindStEvent(eventSource, replyEvent, showReplyNotice);
+        bindStEvent(eventSource, replyEvent, handleReplyReceived);
+      }
+      if (eventTypes.CHARACTER_MESSAGE_RENDERED && eventTypes.CHARACTER_MESSAGE_RENDERED !== replyEvent) {
+        bindStEvent(eventSource, eventTypes.CHARACTER_MESSAGE_RENDERED, (id) => {
+          if (disposed || !isOpen) return;
+          if (Date.now() < suppressCharRenderUntil) return;
+          if (storage.getPrefs().replyScrollTopEnabled === false) return;
+          const messageId = normalizeMessageId(id);
+          pendingReplyScroll = { messageId, at: Date.now() };
+          scheduleReplyScrollToTop(messageId);
+        });
+      }
+      if (eventTypes.GENERATION_ENDED && eventTypes.GENERATION_ENDED !== replyEvent) {
+        bindStEvent(eventSource, eventTypes.GENERATION_ENDED, () => {
+          if (disposed || !isOpen || !pendingReplyScroll) return;
+          if (Date.now() - pendingReplyScroll.at > 5000) {
+            pendingReplyScroll = null;
+            return;
+          }
+          if (storage.getPrefs().replyScrollTopEnabled === false) return;
+          scheduleReplyScrollToTop(pendingReplyScroll.messageId);
+        });
       }
     }
 
@@ -1317,6 +1501,8 @@ export function mount(host) {
         clearTimeout(toastTimer);
         toastTimer = null;
       }
+      cancelReplyScrollTimers();
+      pendingReplyScroll = null;
       clearReplyNotice();
       stopPlaytimeTicker();
       try {
@@ -1429,6 +1615,7 @@ export function mount(host) {
     isLandscapeMode: () => Boolean(shellEl?.classList?.contains?.('spa-shell-landscape')),
     syncBackdropViewport,
     clearBackdropViewportPatch,
+    scrollLatestReplyToTop,
   };
 
   return cleanup;
