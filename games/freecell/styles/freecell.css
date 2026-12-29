@@ -54,8 +54,8 @@
 /* ------------------------------------------------------------- compact meta */
 .spa-fc-meta {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: minmax(0, 1.55fr) repeat(4, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .spa-fc-stat {
@@ -172,17 +172,17 @@
 }
 
 /* ----------------------------------------------------------------- actions */
-/* 新局 | 重玩 | [智能 | 点选] | 提示 | 撤回 — five uniform-size slots keeping
- * the original nested segmented toggle frame matching neighbor button size. */
+/* [智能 | 点选] | 新局 | 重玩 | 提示 | 撤回 — exact 5-column grid aligned with
+ * the meta row above (1.55fr left aligns with #牌局号; 4 equal 1fr keys right). */
 .spa-fc-actions {
-  display: flex;
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) repeat(4, minmax(0, 1fr));
   gap: 5px;
+  width: 100%;
   min-width: 0;
 }
 
 .spa-root .spa-dock .spa-fc-btn {
-  flex: 1 1 0;
   height: 32px;
   min-height: 32px;
   padding: 0 4px;
@@ -195,13 +195,12 @@
 }
 
 .spa-fc-mode {
-  flex: 1 1 0;
   min-width: 0;
   height: 32px;
   min-height: 32px;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 1px;
+  gap: 2px;
   padding: 2px;
   border-radius: 6px;
   border: 1px solid var(--spa-key-border);
@@ -213,13 +212,13 @@
   min-width: 0;
   height: 100%;
   min-height: 0;
-  padding: 0 1px;
+  padding: 0 3px;
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
   color: var(--spa-muted);
   font: inherit;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;

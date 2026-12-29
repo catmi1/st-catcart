@@ -991,8 +991,8 @@ test('FreeCell CSS lives in its own file and is wired for 360px portrait + hot r
   assert.match(css, /height:\s*58px/);
   assert.match(css, /min-height:\s*58px/);
   assert.match(css, /margin-top:\s*-24px/);
-  assert.match(css, /\.spa-fc-actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*stretch;[^}]*gap:\s*5px/);
-  assert.match(css, /\.spa-fc-mode\s*\{[^}]*flex:\s*1 1 0;[^}]*height:\s*32px;[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1fr/);
+  assert.match(css, /\.spa-fc-actions\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1\.55fr\) repeat\(4,\s*minmax\(0,\s*1fr\)\);[^}]*gap:\s*5px/);
+  assert.match(css, /\.spa-fc-mode\s*\{[^}]*height:\s*32px;[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1fr/);
   assert.match(css, /\.spa-fc-mode-btn\.is-active[\s\S]*?var\(--spa-key-soft-bg\)/);
   assert.doesNotMatch(css, /\.spa-fc-hint-slot\s*\{[^}]*min-height/, 'idle selection slot adds no blank row');
   assert.match(css, /\.spa-fc-modal-x\s*\{[^}]*min-width:\s*36px;[^}]*min-height:\s*36px/);
@@ -1052,10 +1052,11 @@ test('UI markup renders compact meta, four actions, eight slots and eight cascad
     html.indexOf('</div>', html.indexOf('data-act="undo"')),
   );
   assert.ok(
-    actionsHtml.indexOf('data-act="new"') < actionsHtml.indexOf('data-act="replay"') &&
-      actionsHtml.indexOf('data-act="replay"') < actionsHtml.indexOf('data-act="mode"') &&
-      actionsHtml.indexOf('data-act="mode"') < actionsHtml.indexOf('data-act="undo"'),
-    'left new/replay, nested mode segment, undo anchored last',
+    actionsHtml.indexOf('data-act="mode"') < actionsHtml.indexOf('data-act="new"') &&
+      actionsHtml.indexOf('data-act="new"') < actionsHtml.indexOf('data-act="replay"') &&
+      actionsHtml.indexOf('data-act="replay"') < actionsHtml.indexOf('data-act="hint"') &&
+      actionsHtml.indexOf('data-act="hint"') < actionsHtml.indexOf('data-act="undo"'),
+    'left nested mode segment aligned with deal number, then new/replay/hint, undo anchored last',
   );
   assert.match(html, /spa-fc-slots/);
   assert.equal((html.match(/data-fc-zone="freecell"/g) || []).length, 4);

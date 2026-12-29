@@ -126,7 +126,7 @@ test('every game toolbar is one flush row with reset keys left and undo last', a
 
   const fc = renderFreecellActions({ status: 'playing', undoStack: [], mode: 'smart' });
   assert.match(fc, /class="spa-fc-actions spa-dock"/);
-  assert.deepEqual(actOrder(fc), ['new', 'replay', 'mode', 'mode', 'hint', 'undo']);
+  assert.deepEqual(actOrder(fc), ['mode', 'mode', 'new', 'replay', 'hint', 'undo']);
   assert.match(fc, /class="spa-fc-mode" role="group" aria-label="智能或点选模式"/);
   assert.match(fc, /spa-fc-mode-btn is-active is-soft" data-act="mode" data-mode="smart"/);
   assert.match(fc, /class="spa-fc-mode-btn" data-act="mode" data-mode="manual"/);
@@ -195,7 +195,7 @@ test('each game stylesheet owns an equal full-width row without a tray', () => {
     ['games/2048/styles/2048.css', /\.spa-2048-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(2[^}]*gap:\s*8px/],
     ['games/minesweeper/styles/minesweeper.css', /\.spa-ms-actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*stretch;[^}]*gap:\s*6px/],
     ['games/minesweeper/styles/minesweeper.css', /\.spa-ms-difficulties\s*\{[^}]*display:\s*grid;[^}]*repeat\(6[^}]*gap:\s*4px/],
-    ['games/freecell/styles/freecell.css', /\.spa-fc-actions\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*stretch;[^}]*gap:\s*5px/],
+    ['games/freecell/styles/freecell.css', /\.spa-fc-actions\s*\{[^}]*display:\s*grid;[^}]*1\.55fr\) repeat\(4[^}]*gap:\s*5px/],
     ['games/sudoku/styles/sudoku.css', /\.spa-sd-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(5[^}]*gap:\s*5px/],
     ['games/spider/styles/spider.css', /\.spa-sp-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(6[^}]*gap:\s*4px/],
     ['games/watersort/styles/watersort.css', /\.spa-ws-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(4[^}]*gap:\s*6px/],
@@ -209,7 +209,7 @@ test('each game stylesheet owns an equal full-width row without a tray', () => {
   // supplies the frame, and only the active option takes the soft/accent face.
   const freecellCss = read('games/freecell/styles/freecell.css');
   const spiderCss = read('games/spider/styles/spider.css');
-  assert.match(freecellCss, /\.spa-fc-mode\s*\{[^}]*flex:\s*1 1 0;[^}]*height:\s*32px;[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1fr/);
+  assert.match(freecellCss, /\.spa-fc-mode\s*\{[^}]*height:\s*32px;[^}]*display:\s*grid;[^}]*grid-template-columns:\s*1fr 1fr/);
   assert.match(freecellCss, /\.spa-fc-mode-btn\.is-active[\s\S]*?var\(--spa-key-soft-bg\)/);
   assert.match(spiderCss, /\.spa-sp-modes\s*\{[^}]*display:\s*grid;[^}]*repeat\(3/);
   assert.match(spiderCss, /\.spa-sp-mode\.is-active\s*\{[^}]*var\(--spa-accent\)/);

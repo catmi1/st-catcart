@@ -183,12 +183,12 @@ export function renderActions(state, options = {}) {
   const canHint = state.status === 'playing' && !hintBusy;
   return `
     <div class="spa-fc-actions spa-dock" role="group" aria-label="空当接龙操作">
-      <button type="button" class="spa-key spa-fc-btn${newArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新牌局"><span>${newArmed ? '再点确认' : '新局'}</span></button>
-      <button type="button" class="spa-key spa-fc-btn${resetArmed ? ' is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局"><span>${resetArmed ? '再点确认' : '重玩'}</span></button>
       <div class="spa-fc-mode" role="group" aria-label="智能或点选模式">
         <button type="button" class="spa-fc-mode-btn${state.mode === 'smart' ? ' is-active is-soft' : ''}" data-act="mode" data-mode="smart" aria-pressed="${state.mode === 'smart' ? 'true' : 'false'}"><span>智能</span></button>
         <button type="button" class="spa-fc-mode-btn${state.mode === 'manual' ? ' is-active is-soft' : ''}" data-act="mode" data-mode="manual" aria-pressed="${state.mode === 'manual' ? 'true' : 'false'}"><span>点选</span></button>
       </div>
+      <button type="button" class="spa-key spa-fc-btn${newArmed ? ' is-armed' : ''}" data-act="new" aria-label="开始新牌局"><span>${newArmed ? '再点确认' : '新局'}</span></button>
+      <button type="button" class="spa-key spa-fc-btn${resetArmed ? ' is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局"><span>${resetArmed ? '再点确认' : '重玩'}</span></button>
       <button type="button" class="spa-key spa-fc-btn" data-act="hint" ${canHint ? '' : 'disabled'} aria-label="提示最佳走法"><span>${hintBusy ? '算步' : '提示'}</span></button>
       <button type="button" class="spa-key spa-fc-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回"><span>撤回</span></button>
     </div>
