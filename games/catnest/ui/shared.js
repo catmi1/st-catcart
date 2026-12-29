@@ -238,21 +238,49 @@ export function needsPetCare(pet) {
   return pet.sick || (pet.status !== 'resting' && (pet.stamina < 60 || pet.cleanliness < 60 || pet.happiness < 60));
 }
 
-function getTabBadges(state, alerts) {
+export function getRanchBadgeBreakdown(state, nowMsInput = null) {
+  const nowMs = Number.isFinite(nowMsInput) ? nowMsInput : (state?.lastSettledAt || Date.now());
+  const animalsNeed = (state?.animals || []).filter((a) => {
+    if (!a) return false;
+    const hasPending = (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0) > 0;
+    const isHungry = Boolean(a.hungrySinceMs && (a.fedUntilMs || 0) <= nowMs);
+    return hasPending || a.sick || (a.cleanliness ?? 100) < 60 || isHungry;
+  }).length;
+  const pondByPool = {};
+  let pondNeed = 0;
+  for (const [poolId, pool] of Object.entries(state?.ponds || {})) {
+    if (!pool?.unlocked) {
+      pondByPool[poolId] = 0;
+      continue;
+    }
+    const cnt = (pool.slots || []).filter(
+      (sl) => sl && (sl.status === 'mature' || sl.status === 'spoiled' || (sl.status === 'growing' && sl.dirtySinceMs)),
+    ).length;
+    pondByPool[poolId] = cnt;
+    pondNeed += cnt;
+  }
+  const insectAlert = getInsectBoxStatus(state);
+  const facilitiesNeed = (insectAlert.near || insectAlert.full) ? 1 : 0;
+  return {
+    ranch: animalsNeed,
+    pond: pondNeed,
+    pondByPool,
+    facilities: facilitiesNeed,
+    total: animalsNeed + pondNeed + facilitiesNeed,
+  };
+}
+
+function getTabBadges(state, alerts, nowMsInput = null) {
   const hasKind = (prefixes) => alerts.some((a) => prefixes.some((p) => a.kind.startsWith(p)));
   const farmReady = (state.plots || []).filter((p) => p && (p.status === 'mature' || p.status === 'withered' || (p.status === 'growing' && (p.hasBug || p.waterLevel <= 0)))).length;
-  const insectAlert = getInsectBoxStatus(state);
-  const ranchReady =
-    (state.animals || []).filter((a) => a && ((a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0) > 0 || a.sick || (a.cleanliness ?? 100) < 60 || a.hungrySinceMs)).length +
-    Object.values(state.ponds || {}).reduce((s, p) => s + (p?.unlocked ? (p.slots || []).filter((sl) => sl && (sl.status === 'mature' || sl.status === 'spoiled' || sl.dirtySinceMs)).length : 0), 0) +
-    (insectAlert.near || insectAlert.full ? 1 : 0);
+  const ranchBreakdown = getRanchBadgeBreakdown(state, nowMsInput);
   const processReady = Object.values(state.processing || {}).reduce((s, l) => s + (l?.tasks || []).filter((t) => t && t.status === 'done').length, 0);
   const restReady = (state.restaurant?.stoves || []).filter((s) => s && (s.status === 'ready' || s.status === 'burned')).length;
   const petReady = (state.pets || []).filter(needsPetCare).length;
 
   return {
     farm: { count: farmReady, warn: hasKind(['plot_']) },
-    ranch: { count: ranchReady, warn: hasKind(['animal_', 'pond_', 'insect_']) },
+    ranch: { count: ranchBreakdown.total, warn: hasKind(['animal_', 'pond_', 'insect_']) },
     process: { count: processReady, warn: false },
     restaurant: { count: restReady, warn: hasKind(['stove_']) },
     pets: { count: petReady, warn: hasKind(['pet_']) },
@@ -261,8 +289,8 @@ function getTabBadges(state, alerts) {
   };
 }
 
-export function countActionableTodos(state) {
-  const b = getTabBadges(state, []);
+export function countActionableTodos(state, nowMsInput = null) {
+  const b = getTabBadges(state, [], nowMsInput);
   return b.farm.count + b.ranch.count + b.process.count + b.restaurant.count + b.pets.count;
 }
 
@@ -429,7 +457,7 @@ export function renderHud(state, uiState, alerts, nowMs) {
 
   const choreReady = nowMs >= (state.chores?.nextRefreshAt || 0);
   const deliverCount = countDeliverableCommissions(state);
-  const todoCount = countActionableTodos(state);
+  const todoCount = countActionableTodos(state, nowMs);
   const hasBrief = Boolean(state.pendingBrief);
   const isPaused = Boolean(state.pausedAtMs);
   const topAlert = alerts.find((a) => a.level === 'danger') || alerts[0] || null;
@@ -477,8 +505,8 @@ export function renderHud(state, uiState, alerts, nowMs) {
   `;
 }
 
-export function renderNav(state, uiState, alerts) {
-  const badges = getTabBadges(state, alerts);
+export function renderNav(state, uiState, alerts, nowMs = null) {
+  const badges = getTabBadges(state, alerts, nowMs);
   const tabs = [
     { id: 'farm', label: '菜园' },
     { id: 'ranch', label: '牧渔' },

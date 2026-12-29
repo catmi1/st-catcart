@@ -166,6 +166,7 @@ const safeId = v.pipe(v.string(), v.maxLength(80), v.regex(/^[a-zA-Z0-9_-]+$/));
 const ruleChoices = v.picklist(['normal', 'keep', 'lock']);
 const plotChoices = v.picklist(['empty', 'growing', 'mature', 'withered']);
 const slotChoices = v.picklist(['empty', 'growing', 'mature', 'spoiled']);
+const pondSizeChoices = v.picklist(['normal', 'giant', 'king']);
 const taskChoices = v.picklist(['queued', 'waiting_deps', 'running', 'done']);
 const stoveChoices = v.picklist(['idle', 'cooking', 'ready', 'burned']);
 const petChoices = v.picklist(['idle', 'resting', 'station', 'studying', 'working', 'expedition', 'recovering']);
@@ -353,6 +354,8 @@ export function isValidCatnestState(state) {
       if (slot.dirtySinceMs !== null && !isTimeMs(slot.dirtySinceMs)) return false;
       if (!isTimeMs(slot.nextDirtyAt) || typeof slot.autoRepeat !== 'boolean') return false;
       if (slot.eventTriggered !== null && !POND_EVENTS.some((e) => e.id === slot.eventTriggered)) return false;
+      if (slot.readySizeType !== undefined && slot.readySizeType !== null && !v.is(pondSizeChoices, slot.readySizeType)) return false;
+      if (slot.readyWeightKg !== undefined && slot.readyWeightKg !== null && !isFiniteNum(slot.readyWeightKg, 0, 1e6)) return false;
     }
   }
 

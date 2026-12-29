@@ -67,7 +67,7 @@ export function renderMarkup(state, uiStateInput = null, nowMsInput = null) {
       ${mainHtml}
     </main>
     ${uiState.tab === 'shop' ? renderShopCartBar(state, uiState) : ''}
-    ${renderNav(state, uiState, alerts)}
+    ${renderNav(state, uiState, alerts, nowMs)}
     ${modalHtml}
   `;
 }

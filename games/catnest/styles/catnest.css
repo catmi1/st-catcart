@@ -816,6 +816,13 @@
   box-shadow: none;
 }
 
+.spa-cn-host .cn-chip.has-alert:not(.is-active) {
+  background: color-mix(in srgb, var(--spa-gold) 10%, var(--spa-surface));
+  border-color: var(--spa-key-warn-border, var(--spa-gold));
+  border-top-color: var(--spa-key-warn-border-top, var(--spa-gold));
+  color: var(--spa-key-warn-fg, var(--spa-gold));
+}
+
 .spa-cn-host .cn-chip.is-active {
   background: var(--spa-key-warn-bg, var(--spa-gang-bg));
   border-color: var(--spa-key-warn-border, var(--spa-gold));

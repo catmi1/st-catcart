@@ -114,7 +114,7 @@ export function getPendingAlerts(state, nowMsInput = Date.now()) {
   }
 
   for (const animal of state.animals || []) {
-    if (animal.hungrySinceMs && animal.hungrySinceMs + 24 * HOUR_MS - nowMs <= 6 * HOUR_MS) {
+    if (animal.hungrySinceMs && animal.fedUntilMs <= nowMs && animal.hungrySinceMs + 24 * HOUR_MS - nowMs <= 6 * HOUR_MS) {
       alerts.push({ level: 'danger', kind: 'animal_starve', animalUid: animal.uid, speciesId: animal.speciesId, message: `${animal.name} 断粮临近饿跑期限` });
     }
     if (animal.sick) {
@@ -127,7 +127,7 @@ export function getPendingAlerts(state, nowMsInput = Date.now()) {
     for (const slot of pool.slots || []) {
       if (slot.status === 'spoiled') {
         alerts.push({ level: 'danger', kind: 'pond_spoiled', poolId, slotId: slot.id, message: `${POND_POOLS[poolId].name} #${slot.id + 1} 已报废` });
-      } else if (slot.dirtySinceMs) {
+      } else if (slot.status === 'growing' && slot.dirtySinceMs) {
         alerts.push({ level: 'warn', kind: 'pond_dirty', poolId, slotId: slot.id, message: `${POND_POOLS[poolId].name} #${slot.id + 1} 水质恶化，请清塘` });
       }
     }

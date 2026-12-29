@@ -86,13 +86,14 @@ function buildTodoLocationHints(state) {
   }
 
   const animals = state.animals || [];
+  const refMs = state.lastSettledAt || Date.now();
   const readyAnimals = animals.filter((a) => Object.values(a.pendingProducts || {}).some((qty) => qty > 0)).length;
-  const careAnimals = animals.filter((a) => a.hungrySinceMs != null || a.cleanliness < 60 || a.sick).length;
+  const careAnimals = animals.filter((a) => (a.hungrySinceMs != null && (a.fedUntilMs || 0) <= refMs) || a.cleanliness < 60 || a.sick).length;
   if (readyAnimals > 0 || careAnimals > 0) {
     const parts = [];
     if (readyAnimals > 0) parts.push(`${readyAnimals} 只可收产出`);
     if (careAnimals > 0) parts.push(`${careAnimals} 只待喂洗/治疗`);
-    const animal = animals.find((a) => a.hungrySinceMs != null || a.cleanliness < 60 || a.sick || Object.values(a.pendingProducts || {}).some((n) => n > 0));
+    const animal = animals.find((a) => (a.hungrySinceMs != null && (a.fedUntilMs || 0) <= refMs) || a.cleanliness < 60 || a.sick || Object.values(a.pendingProducts || {}).some((n) => n > 0));
     hints.push({ speciesId: animal.speciesId, animalUid: animal.uid, kind: 'animal_todo', place: '牧渔 · 牧场', text: parts.join('、') });
   }
 
@@ -102,15 +103,15 @@ function buildTodoLocationHints(state) {
     if (!pool?.unlocked) continue;
     for (const slot of pool.slots || []) {
       if (slot.status === 'mature') pondReady += 1;
-      if (slot.dirtySinceMs || slot.status === 'spoiled') pondDirty += 1;
+      if ((slot.status === 'growing' && slot.dirtySinceMs) || slot.status === 'spoiled') pondDirty += 1;
     }
   }
   if (pondReady > 0 || pondDirty > 0) {
     const parts = [];
     if (pondReady > 0) parts.push(`${pondReady} 个鱼塘已可收获`);
     if (pondDirty > 0) parts.push(`${pondDirty} 个水质异常待清理`);
-    const [poolId, pool] = Object.entries(state.ponds).find(([, p]) => p.unlocked && p.slots.some((s) => s.status === 'mature' || s.status === 'spoiled' || s.dirtySinceMs));
-    const slot = pool.slots.find((s) => s.status === 'mature' || s.status === 'spoiled' || s.dirtySinceMs);
+    const [poolId, pool] = Object.entries(state.ponds).find(([, p]) => p.unlocked && p.slots.some((s) => s.status === 'mature' || s.status === 'spoiled' || (s.status === 'growing' && s.dirtySinceMs)));
+    const slot = pool.slots.find((s) => s.status === 'mature' || s.status === 'spoiled' || (s.status === 'growing' && s.dirtySinceMs));
     hints.push({ poolId, slotId: slot.id, kind: 'pond_todo', place: '牧渔 · 鱼塘', text: parts.join('、') });
   }
 
@@ -421,7 +422,7 @@ export function renderCodexModal(state, uiState) {
         ? '待探险发现'
         : (!lvOk ? `Lv.${a.unlockLevel}解锁` : (poolUnlocked ? '已解锁' : `需开${POND_POOLS[a.pool].name}`));
       return `<div data-node-key="codex-fish:${escapeHtml(a.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(a.id, a.name)} (${escapeHtml(POND_POOLS[a.pool].name)} · Lv.${a.unlockLevel} · ${a.hours}h)</span><span class="cn-kv-v">${escapeHtml(status)}</span></div>`;
-    }).join('') + `<div class="cn-card-title">鱼王记录 (${kings.length})</div>` + kings.map((k) => `<div class="cn-muted">${escapeHtml(k.title)} · ${Math.max(1, Math.round(Number(k.weightKg) || 0))}kg</div>`).join('');
+    }).join('') + `<div class="cn-card-title">鱼王记录 (${kings.length})</div>` + kings.map((k) => `<div class="cn-muted">${escapeHtml(k.title)} · ${Math.max(1, Math.round(Number(k.weightKg) || 0))}kg${k.action === 'sell' ? ' · 已售出' : ' · 收藏'}</div>`).join('');
   } else if (cTab === 'processed') {
     body = Object.values(PROCESSED_GOODS).map((g) => {
       const bpText = (g.byproducts || []).map((b) => `${ITEMS[b.id]?.name || b.id}×${b.qty}`).join('、');
@@ -637,7 +638,7 @@ const GUIDE_SECTIONS = Object.freeze([
     how: [
       '先买鱼苗并备好对应鱼饵（草团素饵/虫肉荤饵等，可在鱼塘底部的「快捷制饵」即时做）。',
       '每口池子开启默认自带 2 个养殖位，最高可扩建至 6 位；「在养 2/2 位 · 可扩至 6 位」表示当前 2 坑满养，想再加坑点扩建。',
-      '收获时选「留鱼王」进图鉴收藏，选「卖鱼王」直接换大笔金币。',
+      '水产成熟时有小概率出现稀有「鱼王」（遇「巨物踪迹」事件、用深海特级饵或派牧渔大师驻守可提高概率）；只有真的出了鱼王才会亮出「留鱼王进图鉴 / 卖鱼王」选项，平时点「收获」直接入仓库。',
     ],
     tips: '水质变脏会停长，脏水超 24h 减产 30%、超 48h 报废；变脏后点「免费清塘」就能救回来。',
   },

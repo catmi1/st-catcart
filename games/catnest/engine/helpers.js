@@ -486,6 +486,7 @@ export function createEmptyPondSlot(id) {
     id, status: 'empty', fishId: null, baitId: null, batchHours: 0, startedAt: 0,
     grownMs: 0, readyAt: 0, spoilAt: 0, waterQuality: 100, dirtySinceMs: null,
     nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
+    readySizeType: null, readyWeightKg: null,
   };
 }
 
@@ -558,6 +559,21 @@ export function upgradeLegacyRestaurantState(state) {
       }
       if (pool.slots.length === 1 && pool.maxSlots === 2) {
         pool.slots.push(createEmptyPondSlot(1));
+        changed = true;
+      }
+      for (const slot of pool.slots) {
+        if (slot && slot.status !== 'growing' && slot.dirtySinceMs !== null) {
+          slot.dirtySinceMs = null;
+          changed = true;
+        }
+      }
+    }
+  }
+  if (Array.isArray(state?.animals)) {
+    const refMs = Number(state.lastSettledAt) || 0;
+    for (const a of state.animals) {
+      if (a && a.hungrySinceMs !== null && refMs > 0 && (a.fedUntilMs || 0) > refMs) {
+        a.hungrySinceMs = null;
         changed = true;
       }
     }

@@ -5766,3 +5766,164 @@ test('探险归来无论在线离线均触发战利品简报，完整展示隐�
   const petDetailHtml = renderMarkup(hatched, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: newPet.uid }, hatchAt);
   assert.ok(petDetailHtml.includes('来自「浅溪小径」探险'));
 });
+
+test('鱼塘成熟预锁定鱼王：普通鱼仅显「收获」不误导，真出鱼王才显留/卖鱼王，收获必弹仓库反馈', () => {
+  const t = Date.now();
+  let s = makeRichState(t);
+  s.ponds.shallow.unlocked = true;
+  addInv(s, 'fry_crucian', 10);
+  addInv(s, 'herb_bait', 20);
+
+  // 1) 普通成熟槽位：不显示误导性的「收获 (留鱼王) / 收获 (卖鱼王)」
+  s.ponds.shallow.slots[0] = {
+    id: 0, status: 'mature', fishId: 'crucian', baitId: 'herb_bait', batchHours: 1, startedAt: t - HOUR_MS,
+    grownMs: HOUR_MS, readyAt: t, spoilAt: t + 2 * HOUR_MS, waterQuality: 100, dirtySinceMs: null,
+    nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
+    readySizeType: 'normal', readyWeightKg: null,
+  };
+  assert.equal(isValidCatnestState(s), true);
+  const normalHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: 'shallow' }, t);
+  assert.ok(normalHtml.includes('>收获</button>'), '普通成熟水产只展示单个收获按钮');
+  assert.ok(!normalHtml.includes('留鱼王'), '普通成熟水产严禁出现留鱼王/卖鱼王误导按钮');
+  assert.ok(!normalHtml.includes('卖鱼王'));
+
+  // 2) 真出鱼王（readySizeType === 'king'）：显性标出「鱼王现身！」与「留鱼王进图鉴 / 卖鱼王」
+  s.ponds.shallow.slots[1] = {
+    id: 1, status: 'mature', fishId: 'carp', baitId: 'herb_bait', batchHours: 3, startedAt: t - 3 * HOUR_MS,
+    grownMs: 3 * HOUR_MS, readyAt: t, spoilAt: t + 3 * HOUR_MS, waterQuality: 100, dirtySinceMs: null,
+    nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
+    readySizeType: 'king', readyWeightKg: 7.4,
+  };
+  assert.equal(isValidCatnestState(s), true);
+  const kingHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: 'shallow' }, t);
+  assert.ok(kingHtml.includes('鱼王现身！'));
+  assert.ok(kingHtml.includes('留鱼王进图鉴'));
+  assert.ok(kingHtml.includes(`卖鱼王 (+${DATA.AQUATICS.carp.sellPrice * 4}金)`));
+
+  // 3) 通过真实挂载控制器点击收获，验证 Toast 反馈 + 鱼王记录必入账 + 食材必入库
+  const env = createLiteDom();
+  const scheduler = createManualScheduler(t);
+  try {
+    const storage = createStorageManager({ localStorageImpl: env.localStorage });
+    storage.setGameData('catnest', s, { immediate: true });
+    const toasts = [];
+    const inst = catnestGame.mount({
+      container: env.container,
+      storage,
+      scheduler,
+      toast: (msg, level) => toasts.push({ msg, level }),
+      getPrefs: () => ({}),
+    });
+    inst.__test.advanceTo(t);
+    inst.__test.click('switch-tab', { tab: 'ranch' });
+    inst.__test.click('set-ranch-subtab', { sub: 'pond' });
+
+    const crucianBefore = getTotalInventory(inst.__test.getState(), 'crucian');
+    inst.__test.click('harvest-pond', { poolId: 'shallow', slotId: '0', king: 'keep' });
+    const afterNormal = inst.__test.getState();
+    assert.ok(getTotalInventory(afterNormal, 'crucian') > crucianBefore, '普通收获必须将水产入仓库');
+    assert.equal(afterNormal.expeditions.permanentDiscoveries.fishKings.length, 0);
+    assert.ok(toasts.some((x) => x.msg.includes('收获 鲫鱼') && x.msg.includes('已入仓库')), '普通收获必须给清晰入库提示');
+
+    const carpBefore = getTotalInventory(afterNormal, 'carp');
+    inst.__test.click('harvest-pond', { poolId: 'shallow', slotId: '1', king: 'keep' });
+    const afterKing = inst.__test.getState();
+    assert.equal(afterKing.expeditions.permanentDiscoveries.fishKings.length, 1, '选留鱼王进图鉴必须 100% 记入鱼王记录');
+    assert.equal(afterKing.expeditions.permanentDiscoveries.fishKings[0].fishId, 'carp');
+    assert.equal(afterKing.expeditions.permanentDiscoveries.fishKings[0].action, 'keep');
+    assert.ok(getTotalInventory(afterKing, 'carp') > carpBefore, '钓出鱼王同时保留基础特级食材入库');
+    assert.ok(toasts.some((x) => x.msg.includes('钓获鱼王') && x.msg.includes('已收录')), '留鱼王必须给出收录提示');
+
+    // 再测试卖鱼王：发 4 倍金币 + 记入图鉴并标已售出
+    const goldBeforeSell = afterKing.gold;
+    const sSell = afterKing;
+    sSell.ponds.shallow.slots[0] = {
+      id: 0, status: 'mature', fishId: 'crucian', baitId: 'herb_bait', batchHours: 1, startedAt: t - HOUR_MS,
+      grownMs: HOUR_MS, readyAt: t, spoilAt: t + 2 * HOUR_MS, waterQuality: 100, dirtySinceMs: null,
+      nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
+      readySizeType: 'king', readyWeightKg: 2.8,
+    };
+    const sellRes = dispatchCatnestCommand(sSell, { type: 'harvest_pond', poolId: 'shallow', slotId: 0, claimKingMode: 'sell' }, t);
+    assert.equal(sellRes.ok, true);
+    assert.equal(sellRes.state.gold, goldBeforeSell + DATA.AQUATICS.crucian.sellPrice * 4);
+    assert.equal(sellRes.state.expeditions.permanentDiscoveries.fishKings.length, 2);
+    assert.equal(sellRes.state.expeditions.permanentDiscoveries.fishKings[1].action, 'sell');
+    assert.ok(sellRes.message.includes('售出鱼王'));
+
+    // 校验器拒绝非法 readySizeType / readyWeightKg
+    const bad = JSON.parse(JSON.stringify(afterKing));
+    bad.ponds.shallow.slots[0].readySizeType = 'mega';
+    assert.equal(isValidCatnestState(bad), false);
+    bad.ponds.shallow.slots[0].readySizeType = 'king';
+    bad.ponds.shallow.slots[0].readyWeightKg = -5;
+    assert.equal(isValidCatnestState(bad), false);
+
+    inst.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('牧渔小红点与子页签严格同源：动物清洁不足显性高亮、多池子有角标、残留脏标自动消除', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  s.ponds.shallow.unlocked = true;
+  s.ponds.flowing.unlocked = true;
+
+  // 购入 2 只芦花鸡，仅第 2 只清洁度 < 60（模拟多只折叠场景）
+  s = dispatchCatnestCommand(s, { type: 'buy_animal', speciesId: 'chicken' }, t).state;
+  s = dispatchCatnestCommand(s, { type: 'buy_animal', speciesId: 'chicken' }, t).state;
+  s.animals[0].cleanliness = 100;
+  s.animals[1].cleanliness = 52;
+
+  const uiRanch = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' };
+  const htmlDirty = renderMarkup(s, uiRanch, t);
+  // 主导航牧渔按钮显示角标 1，牧场子页签同步显示「牧场 (1)」且高亮，物种卡显示「需清洁 1」
+  assert.ok(htmlDirty.includes('data-node-key="tab:ranch"'));
+  assert.ok(htmlDirty.includes('牧场 (1)'), '牧场子页签必须显示待处理数量');
+  assert.ok(htmlDirty.includes('需清洁 1'), '多只折叠物种卡必须显性提示需清洁数量');
+
+  // 展开逐只照料后，脏的那只显示「需清洁」和「立即清洁」高亮按钮；清洁后红点完全消失
+  const htmlExpanded = renderMarkup(s, { ...uiRanch, expanded: { 'ranch:chicken': true } }, t);
+  assert.ok(htmlExpanded.includes('需清洁</span>'));
+  assert.ok(htmlExpanded.includes('立即清洁'));
+
+  s = dispatchCatnestCommand(s, { type: 'clean_animal', animalUid: s.animals[1].uid }, t).state;
+  const htmlCleaned = renderMarkup(s, uiRanch, t);
+  assert.ok(!htmlCleaned.includes('牧场 ('), '清洁后牧场角标立刻消失');
+  assert.ok(!htmlCleaned.includes('需清洁'));
+  // 提取牧渔主导航按钮片段，确认无圆点与数字
+  const ranchTabMatch = htmlCleaned.match(/data-node-key="tab:ranch"[\s\S]*?<\/button>/);
+  assert.ok(ranchTabMatch && !ranchTabMatch[0].includes('cn-nav-dot') && !ranchTabMatch[0].includes('cn-nav-badge'), '牧渔按钮圆点必须完全消除');
+
+  // 活水塘存在脏水而玩家停留在浅水池时：鱼塘子页签与活水塘按钮均有清晰提示
+  s.ponds.flowing.slots[0] = {
+    id: 0, status: 'growing', fishId: 'bass', baitId: 'bug_meat_bait', batchHours: 6, startedAt: t - 4 * HOUR_MS,
+    grownMs: 3.6 * HOUR_MS, readyAt: t + 2 * HOUR_MS, spoilAt: 0, waterQuality: 25, dirtySinceMs: t - HOUR_MS,
+    nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
+    readySizeType: null, readyWeightKg: null,
+  };
+  const htmlPond = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: 'shallow' }, t);
+  assert.ok(htmlPond.includes('鱼塘 (1)'), '鱼塘子页签必须汇总跨池待处理数');
+  assert.ok(htmlPond.includes('活水塘 (1)'), '未选中的活水塘按钮必须标出待处理数');
+
+  // 模拟老存档脏数据：非 growing 槽位残留 dirtySinceMs + 已喂饱动物残留 hungrySinceMs -> 不会产生幽灵红点，且读档迁移自动清干净
+  s.ponds.flowing.slots[0] = {
+    id: 0, status: 'empty', fishId: null, baitId: null, batchHours: 0, startedAt: 0,
+    grownMs: 0, readyAt: 0, spoilAt: 0, waterQuality: 100, dirtySinceMs: t - HOUR_MS,
+    nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
+    readySizeType: null, readyWeightKg: null,
+  };
+  s.animals[0].fedUntilMs = t + 20 * HOUR_MS;
+  s.animals[0].hungrySinceMs = t - 20 * HOUR_MS;
+
+  const ghostAlerts = getPendingAlerts(s, t);
+  assert.equal(ghostAlerts.filter((a) => a.kind.startsWith('pond_') || a.kind.startsWith('animal_')).length, 0, '残留脏标绝不能触发幽灵告警');
+  const htmlNoGhost = renderMarkup(s, uiRanch, t);
+  const ranchTabClean = htmlNoGhost.match(/data-node-key="tab:ranch"[\s\S]*?<\/button>/);
+  assert.ok(ranchTabClean && !ranchTabClean[0].includes('cn-nav-dot'), '残留脏标绝不能挂出消不掉的小红点');
+
+  assert.equal(upgradeLegacyRestaurantState(s), true);
+  assert.equal(s.ponds.flowing.slots[0].dirtySinceMs, null);
+  assert.equal(s.animals[0].hungrySinceMs, null);
+});

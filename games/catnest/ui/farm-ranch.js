@@ -11,7 +11,7 @@ const {
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, escapeHtml, clampPct, fmtNum, hasFarmingMasterPet, hasActiveStationedFarmerMaster,
-  renderIngredientLinks,
+  renderIngredientLinks, getRanchBadgeBreakdown,
 } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
@@ -555,11 +555,13 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
   }
 
   let pendingTotal = 0;
+  let dirtyTotal = 0;
   const groups = new Map();
   for (const a of animals) {
     if (!a) continue;
     const p = (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
     pendingTotal += p;
+    if ((a.cleanliness ?? 100) < 60) dirtyTotal += 1;
     if (!groups.has(a.speciesId)) groups.set(a.speciesId, []);
     groups.get(a.speciesId).push(a);
   }
@@ -575,7 +577,8 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
     const prodName = ITEMS[sp?.productId]?.name || '产物';
     const spPending = list.reduce((s, a) => s + (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0), 0);
     const spSick = list.filter((a) => a.sick).length;
-    const spHungry = list.filter((a) => a.hungrySinceMs).length;
+    const spHungry = list.filter((a) => a.hungrySinceMs && (a.fedUntilMs || 0) <= nowMs).length;
+    const spDirty = list.filter((a) => (a.cleanliness ?? 100) < 60).length;
     const spJuvenile = list.filter((a) => a.stage === 'juvenile').length;
     const spMinFed = list.reduce((m, a) => Math.min(m, a.fedUntilMs || 0), Infinity);
     const spMinNextProd = list.filter((a) => !a.sick && !a.hungrySinceMs).reduce((m, a) => Math.min(m, a.nextProduceAt || Infinity), Infinity);
@@ -619,6 +622,8 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
       const aniRemHours = Math.max(0, Math.round((a.fedUntilMs - nowMs) / HOUR_MS));
       const aniFedPct = clampPct(Math.round((aniRemHours / Math.max(24, troughHours)) * 100));
       const aniFull = aniRemHours >= troughHours;
+      const aniHungry = Boolean(a.hungrySinceMs && (a.fedUntilMs || 0) <= nowMs);
+      const aniDirty = (a.cleanliness ?? 100) < 60;
       const feedGain = feed && !aniFull
         ? Math.min(getEffectiveFeedHours(state, a, feed.hours), troughHours - Math.max(0, (a.fedUntilMs - nowMs) / HOUR_MS))
         : 0;
@@ -628,8 +633,9 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
           <span class="${isNested ? 'cn-row-title' : 'cn-entity-title'}">${escapeHtml(isNested ? a.name : `${sp?.name || spId}${a.name && a.name !== `${sp?.name}#1` ? ` · ${a.name}` : ''}`)} <span class="cn-tag">${escapeHtml(stageLabel)}</span> <button type="button" class="cn-tag cn-tag-btn${persOpen ? ' cn-tag-rare' : ''}" data-act="toggle-expand" data-key="${escapeHtml(persKey)}" aria-expanded="${persOpen ? 'true' : 'false'}">${escapeHtml(pers.name || a.personality)}</button></span>
           <div class="cn-strip-btns">
             ${a.sick ? '<span class="cn-tag cn-tag-danger">生病</span>' : ''}
-            ${a.hungrySinceMs ? '<span class="cn-tag cn-tag-danger">断粮</span>' : ''}
-            ${(!a.sick && !a.hungrySinceMs) ? (isNested ? '<span class="cn-tag cn-tag-ok">健康</span>' : `<span class="cn-tag ${pend > 0 ? 'cn-tag-ok' : ''} cn-num">待收${escapeHtml(prodName)} ×${pend}</span>`) : ''}
+            ${aniHungry ? '<span class="cn-tag cn-tag-danger">断粮</span>' : ''}
+            ${aniDirty ? '<span class="cn-tag cn-tag-warn">需清洁</span>' : ''}
+            ${(!a.sick && !aniHungry && !aniDirty) ? (isNested ? '<span class="cn-tag cn-tag-ok">健康</span>' : `<span class="cn-tag ${pend > 0 ? 'cn-tag-ok' : ''} cn-num">待收${escapeHtml(prodName)} ×${pend}</span>`) : (!isNested && pend > 0 ? `<span class="cn-tag cn-tag-ok cn-num">待收 ×${pend}</span>` : '')}
           </div>
         </div>
         ${persOpen ? `<div class="cn-muted">性格「${escapeHtml(pers.name || a.personality)}」：${escapeHtml(pers.desc || '无额外效果')}</div>` : ''}
@@ -640,11 +646,11 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
           ${isNested ? `<span>待收 ${pend}</span>` : ''}
           <span>${escapeHtml(produceLabel)}</span>
         </div>
-        ${a.hungrySinceMs ? `<div class="cn-care-desc is-danger cn-num">离场期限 ${escapeHtml(formatClockTime(a.hungrySinceMs + 24 * HOUR_MS, nowMs))}</div>` : ''}
+        ${aniHungry ? `<div class="cn-care-desc is-danger cn-num">离场期限 ${escapeHtml(formatClockTime(a.hungrySinceMs + 24 * HOUR_MS, nowMs))}</div>` : ''}
         <div class="cn-actions-wrap">
           ${feed || aniFull ? `<button type="button" class="cn-btn cn-btn-sm" data-act="feed-animal" data-uid="${escapeHtml(a.uid)}"${aniFull ? ' disabled' : ''}>${aniFull ? '已吃饱' : `${escapeHtml(feedLabel)} +${formatHoursShort(feedGain)}`}</button>`
             : `<button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="shop" data-shop-cat="feed" data-shop-item="${escapeHtml(shopFeed?.itemId || '')}" data-return-key="animal:${escapeHtml(a.uid)}">买口粮</button>`}
-          <button type="button" class="cn-btn cn-btn-sm" data-act="clean-animal" data-uid="${escapeHtml(a.uid)}"${a.cleanliness >= 100 ? ' disabled' : ''}>清洁</button>
+          <button type="button" class="cn-btn cn-btn-sm${aniDirty ? ' cn-btn-warn' : ''}" data-act="clean-animal" data-uid="${escapeHtml(a.uid)}"${a.cleanliness >= 100 ? ' disabled' : ''}>${aniDirty ? '立即清洁' : '清洁'}</button>
           <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="collect-animal" data-uid="${escapeHtml(a.uid)}"${pend === 0 ? ' disabled' : ''}>收${escapeHtml(prodName)} (${pend})</button>
           ${a.stage === 'juvenile' ? (ownedGrowthItems.length > 0
             ? ownedGrowthItems.map(({ item, avail }) => `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="boost-animal-growth" data-uid="${escapeHtml(a.uid)}" data-item-id="${escapeHtml(item.id)}">${escapeHtml(item.name)} +${item.growthHours}h (${avail})</button>`).join('')
@@ -672,9 +678,9 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
         ` : ''}
       `;
       if (isNested) {
-        return `<div data-node-key="animal:${escapeHtml(a.uid)}" class="cn-row${a.sick || a.hungrySinceMs ? ' is-danger' : ''}">${inner}</div>`;
+        return `<div data-node-key="animal:${escapeHtml(a.uid)}" class="cn-row${a.sick || aniHungry ? ' is-danger' : (aniDirty || pend > 0 ? ' is-ready' : '')}">${inner}</div>`;
       }
-      return `<div data-node-key="animal:${escapeHtml(a.uid)}" class="cn-entity-card${pend > 0 ? ' is-ready' : ''}${a.sick || a.hungrySinceMs ? ' is-danger' : ''}">${inner}</div>`;
+      return `<div data-node-key="animal:${escapeHtml(a.uid)}" class="cn-entity-card${pend > 0 || aniDirty ? ' is-ready' : ''}${a.sick || aniHungry ? ' is-danger' : ''}">${inner}</div>`;
     };
 
     // 单只物种直接铺开照料，不摆多余的「逐只照料 (1)」按钮
@@ -691,13 +697,14 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
     ` : '';
 
     return `
-      <div data-node-key="species:${escapeHtml(spId)}" class="cn-entity-card${spPending > 0 ? ' is-ready' : ''}${spSick > 0 || spHungry > 0 ? ' is-danger' : ''}">
+      <div data-node-key="species:${escapeHtml(spId)}" class="cn-entity-card${spPending > 0 || spDirty > 0 ? ' is-ready' : ''}${spSick > 0 || spHungry > 0 ? ' is-danger' : ''}">
         <div class="cn-entity-top">
           <span class="cn-entity-title">${escapeHtml(sp?.name || spId)} <span class="cn-num">×${list.length}</span>${spJuvenile > 0 ? `<span class="cn-tag">幼年 ${spJuvenile}</span>` : ''}</span>
           <div class="cn-strip-btns">
             ${spSick > 0 ? `<span class="cn-tag cn-tag-danger cn-num">生病 ${spSick}</span>` : ''}
             ${spHungry > 0 ? `<span class="cn-tag cn-tag-danger cn-num">断粮 ${spHungry}</span>` : ''}
-            ${(spSick === 0 && spHungry === 0) ? `<span class="cn-tag ${spPending > 0 ? 'cn-tag-ok' : ''} cn-num">待收${escapeHtml(prodName)} ×${spPending}</span>` : ''}
+            ${spDirty > 0 ? `<span class="cn-tag cn-tag-warn cn-num">需清洁 ${spDirty}</span>` : ''}
+            ${(spSick === 0 && spHungry === 0 && spDirty === 0) ? `<span class="cn-tag ${spPending > 0 ? 'cn-tag-ok' : ''} cn-num">待收${escapeHtml(prodName)} ×${spPending}</span>` : (spPending > 0 ? `<span class="cn-tag cn-tag-ok cn-num">待收 ×${spPending}</span>` : '')}
           </div>
         </div>
         <div class="cn-plot-prog"><i style="width:${fedPct}%"></i></div>
@@ -710,7 +717,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
             ${hasToolCabinet && spPending ? `<button type="button" class="cn-mini-btn is-good" data-act="collect-species-animals" data-species-id="${escapeHtml(spId)}">收${escapeHtml(prodName)}</button>` : ''}
             ${hasRoundMat && feed && remainFeedHours < troughHours ? `<button type="button" class="cn-mini-btn" data-act="feed-species-animals" data-species-id="${escapeHtml(spId)}">各喂1份</button>` : ''}
           </div>
-          <button type="button" class="cn-mini-btn" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">${isExpanded ? '收起个体' : `逐只照料 (${list.length})`}</button>
+          <button type="button" class="cn-mini-btn${!isExpanded && (spDirty > 0 || spSick > 0 || spHungry > 0) ? ' is-gold' : ''}" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">${isExpanded ? '收起个体' : `逐只照料 (${list.length})`}</button>
         </div>
         ${detailHtml}
       </div>
@@ -723,7 +730,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
       <div class="cn-strip-btns">
         ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${pendingTotal > 0 ? ' is-good' : ' is-muted'}" data-act="collect-all-animals"${pendingTotal === 0 ? ' disabled' : ''}>全收 ${pendingTotal}</button>` : ''}
         ${hasRoundMat ? '<button type="button" class="cn-mini-btn" data-act="feed-all-animals">全喂 · 各1份</button>' : ''}
-        ${hasPawBasin ? '<button type="button" class="cn-mini-btn" data-act="clean-all-animals">全洗</button>' : ''}
+        ${hasPawBasin ? `<button type="button" class="cn-mini-btn${dirtyTotal > 0 ? ' is-gold' : ''}" data-act="clean-all-animals">全洗${dirtyTotal > 0 ? ` (${dirtyTotal})` : ''}</button>` : ''}
         <button type="button" class="cn-mini-btn is-gold" data-act="switch-tab" data-tab="shop" data-shop-cat="animal">买动物</button>
       </div>
     </div>
@@ -821,8 +828,16 @@ function renderPondSubpage(state, uiState, nowMs) {
               if (bait) metaParts.push(bait.name);
             } else if (slot.status === 'mature') {
               progPct = 100;
-              rowCls = ' is-ready';
-              badgeHtml = '<span class="cn-tag cn-tag-ok">可收获</span>';
+              const isKingReady = slot.readySizeType === 'king';
+              const isGiantReady = slot.readySizeType === 'giant';
+              rowCls = isKingReady ? ' is-selected' : ' is-ready';
+              badgeHtml = isKingReady
+                ? '<span class="cn-tag cn-tag-rare">鱼王现身！</span>'
+                : (isGiantReady ? '<span class="cn-tag cn-tag-ok">巨型可收</span>' : '<span class="cn-tag cn-tag-ok">可收获</span>');
+              if (isKingReady && aq) {
+                const kingWeightInt = Math.max(1, Math.round(Number(slot.readyWeightKg) || 1));
+                metaParts.push(`稀有鱼王 ${kingWeightInt}kg`);
+              }
               metaParts.push(`报废 ${formatClockTime(slot.spoilAt, nowMs)}`);
               if (bait) metaParts.push(bait.name);
             } else if (slot.status === 'spoiled') {
@@ -848,12 +863,22 @@ function renderPondSubpage(state, uiState, nowMs) {
                 </div>
               `;
             } else if (slot.status === 'mature') {
-              actionsHtml = `
-                <div class="cn-actions">
-                  <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="harvest-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}" data-king="keep">收获 (留鱼王)</button>
-                  <button type="button" class="cn-btn cn-btn-sm" data-act="harvest-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}" data-king="sell">收获 (卖鱼王)</button>
-                </div>
-              `;
+              if (slot.readySizeType === 'king' && aq) {
+                const sellGold = aq.sellPrice * 4;
+                actionsHtml = `
+                  <div class="cn-actions">
+                    <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="harvest-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}" data-king="keep">留鱼王进图鉴</button>
+                    <button type="button" class="cn-btn cn-btn-sm" data-act="harvest-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}" data-king="sell">卖鱼王 (+${fmtNum(sellGold)}金)</button>
+                  </div>
+                `;
+              } else {
+                const btnLabel = slot.readySizeType === 'giant' ? '收获巨型水产' : '收获';
+                actionsHtml = `
+                  <div class="cn-actions cn-actions-1">
+                    <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="harvest-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}" data-king="keep">${btnLabel}</button>
+                  </div>
+                `;
+              }
             } else if (slot.status === 'spoiled') {
               actionsHtml = `<div class="cn-actions cn-actions-1"><button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="clear-spoiled-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}">清理报废</button></div>`;
             }
@@ -898,6 +923,7 @@ function renderPondSubpage(state, uiState, nowMs) {
     .join(' · ');
 
   const hasPondToolCabinet = Boolean(state.furniture?.tool_cabinet?.built);
+  const { pondByPool } = getRanchBadgeBreakdown(state, nowMs);
 
   return `
     <div class="cn-split">
@@ -910,9 +936,13 @@ function renderPondSubpage(state, uiState, nowMs) {
           </div>
         </div>
         <div class="cn-chips">
-          ${Object.values(POND_POOLS).map((p) => `
-            <button data-node-key="pond-choice:${escapeHtml(p.id)}" type="button" class="cn-chip${poolId === p.id ? ' is-active' : ''}" data-act="select-pond-pool" data-pool-id="${p.id}">${escapeHtml(p.name)}${ponds[p.id]?.unlocked ? '' : ` (Lv.${p.unlockLevel})`}</button>
-          `).join('')}
+          ${Object.values(POND_POOLS).map((p) => {
+            const pCnt = pondByPool[p.id] || 0;
+            const label = ponds[p.id]?.unlocked
+              ? `${p.name}${pCnt > 0 ? ` (${pCnt})` : ''}`
+              : `${p.name} (Lv.${p.unlockLevel})`;
+            return `<button data-node-key="pond-choice:${escapeHtml(p.id)}" type="button" class="cn-chip${poolId === p.id ? ' is-active' : ''}${pCnt > 0 && poolId !== p.id ? ' has-alert' : ''}" data-act="select-pond-pool" data-pool-id="${p.id}">${escapeHtml(label)}</button>`;
+          }).join('')}
         </div>
         ${fishKings.length > 0 ? `<div class="cn-muted">最新鱼王：${escapeHtml(fishKings[fishKings.length - 1].title)} (<span class="cn-num">${Math.max(1, Math.round(Number(fishKings[fishKings.length - 1].weightKg) || 0))}kg</span>)</div>` : ''}
         ${renderHusbandryStationNote(state, 'pond')}
@@ -999,12 +1029,15 @@ function renderPondSubpage(state, uiState, nowMs) {
 export function renderRanchPage(state, uiState, nowMs) {
   const sub = uiState.ranchSubtab === 'pond' ? 'pond' : (uiState.ranchSubtab === 'facilities' ? 'facilities' : 'ranch');
   const { count, cap, near, full } = getInsectBoxStatus(state);
+  const breakdown = getRanchBadgeBreakdown(state, nowMs);
+  const ranchBadge = breakdown.ranch > 0 ? ` (${breakdown.ranch})` : '';
+  const pondBadge = breakdown.pond > 0 ? ` (${breakdown.pond})` : '';
   const facBadge = full ? ' (满)' : (near ? ` (${count}/${cap})` : '');
 
   return `
     <div class="cn-seg-tabs">
-      <button type="button" class="cn-subtab${sub === 'ranch' ? ' is-active' : ''}" data-act="set-ranch-subtab" data-sub="ranch">牧场</button>
-      <button type="button" class="cn-subtab${sub === 'pond' ? ' is-active' : ''}" data-act="set-ranch-subtab" data-sub="pond">鱼塘</button>
+      <button type="button" class="cn-subtab${sub === 'ranch' ? ' is-active' : ''}${ranchBadge ? ' has-alert' : ''}" data-act="set-ranch-subtab" data-sub="ranch">牧场${escapeHtml(ranchBadge)}</button>
+      <button type="button" class="cn-subtab${sub === 'pond' ? ' is-active' : ''}${pondBadge ? ' has-alert' : ''}" data-act="set-ranch-subtab" data-sub="pond">鱼塘${escapeHtml(pondBadge)}</button>
       <button type="button" class="cn-subtab${sub === 'facilities' ? ' is-active' : ''}${facBadge ? ' has-alert' : ''}" data-act="set-ranch-subtab" data-sub="facilities">设施${escapeHtml(facBadge)}</button>
     </div>
     ${sub === 'pond'

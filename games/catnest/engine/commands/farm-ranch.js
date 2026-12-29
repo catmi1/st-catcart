@@ -538,6 +538,8 @@ export const farmCommands = {
     slot.dirtyYieldPenalty = false;
     slot.nextDirtyAt = t + Math.round(Math.max(3, aq.hours * 0.6) * HOUR_MS * dirtyBonus);
     slot.eventTriggered = null;
+    slot.readySizeType = null;
+    slot.readyWeightKg = null;
     slot.autoRepeat = Boolean(command.autoRepeat) && state.pets.some((p) => p.certs?.husbandry >= 4);
     return succeed(`已投放 ${aq.name}苗`);
   },
@@ -578,23 +580,45 @@ export const farmCommands = {
     const pool = state.ponds[command.poolId];
     const slot = pool?.slots.find((s) => s.id === command.slotId);
     if (!slot || slot.status !== 'mature') return fail('尚未成熟');
-    const res = harvestPondSlotInternal(state, command.poolId, slot, t, command.claimKingMode || 'keep');
-    return succeed(`收获 ${res.fishName} ×${res.qty}${res.fishKingRecord ? `（${res.fishKingRecord.title}！）` : ''}`, { fishKing: res.fishKingRecord });
+    const mode = command.claimKingMode || 'keep';
+    const res = harvestPondSlotInternal(state, command.poolId, slot, t, mode);
+    const extraText = res.extraRewards?.length ? ` · 附带：${res.extraRewards.join('、')}` : '';
+    let msg;
+    if (res.fishKingRecord) {
+      const weightInt = Math.max(1, Math.round(Number(res.fishKingRecord.weightKg) || 0));
+      msg = mode === 'sell'
+        ? `售出鱼王「${res.fishKingRecord.title}」+${res.kingGoldSold}金，另获 ${res.fishName} ×${res.qty}（特级，已入仓库）${extraText}`
+        : `钓获鱼王「${res.fishKingRecord.title}」（${weightInt}kg）已收录！另获 ${res.fishName} ×${res.qty}（特级，已入仓库）${extraText}`;
+    } else if (res.sizeType === 'giant') {
+      msg = `收获巨型 ${res.fishName} ×${res.qty}（精选，已入仓库）${extraText}`;
+    } else {
+      const qNote = res.quality === 'fine' ? '精选，' : '';
+      msg = `收获 ${res.fishName} ×${res.qty}（${qNote}已入仓库）${extraText}`;
+    }
+    return succeed(msg, { fishKing: res.fishKingRecord });
   },
 
   harvest_all_ponds({ state, command, t, fail, succeed }) {
     if (!state.furniture?.tool_cabinet?.built) return fail('需先建造家具「四格工具柜」解锁鱼塘一键全收');
     let count = 0;
+    let totalQty = 0;
+    let kingCount = 0;
     for (const [poolId, pool] of Object.entries(state.ponds)) {
       if (!pool.unlocked) continue;
       for (const slot of pool.slots) {
         if (slot.status === 'mature') {
-          harvestPondSlotInternal(state, poolId, slot, t, 'keep');
+          const res = harvestPondSlotInternal(state, poolId, slot, t, 'keep');
           count += 1;
+          totalQty += res?.qty || 0;
+          if (res?.fishKingRecord) kingCount += 1;
         }
       }
     }
-    return succeed(`已收取 ${count} 处水产`);
+    return succeed(
+      kingCount > 0
+        ? `已收取 ${count} 处水产（共 ${totalQty} 份入库，含 ${kingCount} 条鱼王已收录）`
+        : `已收取 ${count} 处水产（共 ${totalQty} 份，已入仓库）`,
+    );
   },
 
   clear_spoiled_pond({ state, command, t, fail, succeed }) {

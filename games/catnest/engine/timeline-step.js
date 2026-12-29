@@ -12,7 +12,7 @@ const {
 const { getAnimalCurrentStage, isAnimalAgedOut, getStationedRanchPets, getStationedPondPets, tryFeedAnimalAtTime } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
 const {
   addXp, syncUnlocksForLevel, finalizeStoveReadyOutcome, tryServeStoveToShowcase,
-  harvestPlotInternal, plantPlotInternal, harvestPondSlotInternal, hatchPetEggInternal,
+  harvestPlotInternal, plantPlotInternal, finalizePondSlotOutcome, harvestPondSlotInternal, hatchPetEggInternal,
   hasWaitingProcessingTasks, promoteWaitingProcessingTasks, collectProcessingJob,
   pumpProcessingLine, getStationedFarmAssignments, getStationedKitchenAssignments,
 } = await import(new URL(`./domain-ops.js${query}`, import.meta.url).href);
@@ -370,6 +370,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
         if (!slot.dirtySinceMs && slot.grownMs >= slot.batchHours * HOUR_MS - 1e-6) {
           slot.grownMs = slot.batchHours * HOUR_MS;
           slot.status = 'mature';
+          slot.dirtySinceMs = null;
           slot.spoilAt = nextT + Math.max(2, slot.batchHours) * HOUR_MS;
           if (!slot.eventTriggered) {
             const rng = nextSeeded(state);
@@ -378,7 +379,9 @@ export function completeProduction(state, nextT, effects, briefCtx) {
               slot.eventTriggered = rng.pick(POND_EVENTS).id;
             }
           }
-          briefCtx.completedItems.push(`${POND_POOLS[poolId].name} #${slot.id + 1}（${AQUATICS[slot.fishId]?.name}）已成熟`);
+          const outcome = finalizePondSlotOutcome(state, poolId, slot, nextT);
+          const kingNote = outcome?.sizeType === 'king' ? '（发现鱼王！）' : '';
+          briefCtx.completedItems.push(`${POND_POOLS[poolId].name} #${slot.id + 1}（${AQUATICS[slot.fishId]?.name}）已成熟${kingNote}`);
         } else if (!slot.dirtySinceMs && slot.nextDirtyAt > 0 && slot.nextDirtyAt <= nextT) {
           slot.waterQuality = 25;
           slot.dirtySinceMs = nextT;
@@ -569,6 +572,9 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
   // --- (3) 自动补充（仅已花钱解锁的自动饲料槽且只吃手动填入槽里的粮） ---
   for (const a of state.animals) {
     if (a.removed) continue;
+    if (a.fedUntilMs > nextT && a.hungrySinceMs !== null) {
+      a.hungrySinceMs = null;
+    }
     if (a.fedUntilMs <= nextT) {
       tryFeedAnimalAtTime(state, a, nextT, briefCtx, { ranchPets: ranchPetsStep1, troughOnly: true });
       if (a.fedUntilMs <= nextT && !a.hungrySinceMs) {
@@ -611,6 +617,8 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
         item.slot.nextDirtyAt = nextT + Math.round(Math.max(3, aq.hours * 0.6) * HOUR_MS * 1.15);
         item.slot.eventTriggered = null;
         item.slot.autoRepeat = true;
+        item.slot.readySizeType = null;
+        item.slot.readyWeightKg = null;
       } else {
         if (fryRes.ok) refundConsumedLog(state, [{ id: fryId, consumed: fryRes.consumed }]);
         if (baitRes.ok) refundConsumedLog(state, [{ id: item.baitId, consumed: baitRes.consumed }]);
@@ -638,6 +646,9 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
     for (const slot of pool.slots) {
       if ((slot.status === 'mature' && slot.spoilAt <= nextT) || (slot.status === 'growing' && slot.dirtySinceMs && slot.dirtySinceMs + 48 * HOUR_MS <= nextT)) {
         slot.status = 'spoiled';
+        slot.dirtySinceMs = null;
+        slot.readySizeType = null;
+        slot.readyWeightKg = null;
         briefCtx.hazards.push(`${POND_POOLS[poolId].name} #${slot.id + 1} 逾期报废`);
       }
     }

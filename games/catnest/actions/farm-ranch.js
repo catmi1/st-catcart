@@ -192,8 +192,8 @@ export const farmActions = {
     runCommand({ type: 'clean_all_animals' });
   },
   'collect-insect-box'(tx) {
-    const { runCommand } = tx;
-    runCommand({ type: 'collect_insect_box' });
+    const res = tx.runCommand({ type: 'collect_insect_box' });
+    if (res?.ok && res.message) tx.toast(res.message, 'info');
   },
   'upgrade-insect-box'(tx) {
     const { runCommand } = tx;
@@ -225,8 +225,8 @@ export const farmActions = {
     runCommand({ type: 'clean_animal', animalUid: ds.uid });
   },
   'collect-animal'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'collect_animal', animalUid: ds.uid });
+    const res = tx.runCommand({ type: 'collect_animal', animalUid: ds.uid });
+    if (res?.ok && res.message) tx.toast(res.message, 'info');
   },
   'heal-animal'(tx, ds) {
     const { runCommand } = tx;
@@ -315,12 +315,12 @@ export const farmActions = {
     runCommand({ type: 'clean_pond', poolId: ds.poolId, slotId: Number(ds.slotId), usePurifier: ds.purifier === '1' });
   },
   'harvest-pond'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'harvest_pond', poolId: ds.poolId, slotId: Number(ds.slotId), claimKingMode: ds.king || 'keep' });
+    const res = tx.runCommand({ type: 'harvest_pond', poolId: ds.poolId, slotId: Number(ds.slotId), claimKingMode: ds.king || 'keep' });
+    if (res?.ok && res.message) tx.toast(res.message, 'info');
   },
   'harvest-all-ponds'(tx) {
-    const { runCommand } = tx;
-    runCommand({ type: 'harvest_all_ponds' });
+    const res = tx.runCommand({ type: 'harvest_all_ponds' });
+    if (res?.ok && res.message) tx.toast(res.message, 'info');
   },
   'clear-spoiled-pond'(tx, ds) {
     const { runCommand } = tx;

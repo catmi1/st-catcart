@@ -323,17 +323,47 @@ export function plantPlotInternal(state, plot, cropId, batchHours, fertilizerId,
   return { ok: true };
 }
 
-/** 内部：收获成熟鱼塘槽位 */
-export function harvestPondSlotInternal(state, poolId, slot, nowMs, claimKingMode = 'keep', stationedPet = null) {
-  if (slot.status !== 'mature' || !slot.fishId) return null;
+/** 内部：计算并锁定成熟鱼塘槽位的体型（普通 / 巨型 / 鱼王）与鱼王重量 */
+export function finalizePondSlotOutcome(state, poolId, slot, nowMs, stationedPet = null, sharedRng = null) {
+  if (!slot || slot.status !== 'mature' || !slot.fishId) return null;
   const aq = AQUATICS[slot.fishId];
+  if (!aq) return null;
   const bait = BAITS[slot.baitId];
-  const rng = nextSeeded(state);
-  const perm = getMapPermBonuses(state);
+  const rng = sharedRng || nextSeeded(state);
   const effects = getManorFurnitureEffects(state, nowMs);
   const pondPets = getStationedPondPets(state);
   const maxHCert = pondPets.reduce((m, p) => Math.max(m, Number(p.certs?.husbandry) || 0), 0);
   const effectivePet = stationedPet || pondPets.find((p) => (p.talents || []).includes('water_listener')) || pondPets[0] || null;
+
+  let giantProb = 0.08 + (bait?.giantBonus || 0) + (effectivePet?.talents?.includes('water_listener') ? 0.06 : 0) + (effects.expWaterFindBonus || 0) + (maxHCert >= 4 ? 0.05 : 0);
+  let kingProb = 0.015 + (bait?.kingBonus || 0) + (maxHCert >= 4 ? 0.02 : 0);
+  if (slot.eventTriggered === 'giant_shadow' && !slot.dirtySinceMs) {
+    giantProb += 0.25;
+    kingProb += 0.04;
+  }
+
+  const roll = rng.next();
+  if (roll < kingProb) {
+    slot.readySizeType = 'king';
+    slot.readyWeightKg = Math.round((aq.baseWeightKg * (2.6 + rng.next() * 1.4)) * 100) / 100;
+  } else if (roll < kingProb + giantProb) {
+    slot.readySizeType = 'giant';
+    slot.readyWeightKg = null;
+  } else {
+    slot.readySizeType = 'normal';
+    slot.readyWeightKg = null;
+  }
+  return { sizeType: slot.readySizeType, weightKg: slot.readyWeightKg };
+}
+
+/** 内部：收获成熟鱼塘槽位 */
+export function harvestPondSlotInternal(state, poolId, slot, nowMs, claimKingMode = 'keep', stationedPet = null) {
+  if (slot.status !== 'mature' || !slot.fishId) return null;
+  const aq = AQUATICS[slot.fishId];
+  const rng = nextSeeded(state);
+  const perm = getMapPermBonuses(state);
+  const pondPets = getStationedPondPets(state);
+  const maxHCert = pondPets.reduce((m, p) => Math.max(m, Number(p.certs?.husbandry) || 0), 0);
 
   let qty = getPondOutputForHours(slot.batchHours);
   if (slot.dirtyYieldPenalty || (slot.dirtySinceMs && nowMs - slot.dirtySinceMs >= 24 * HOUR_MS)) {
@@ -350,26 +380,25 @@ export function harvestPondSlotInternal(state, poolId, slot, nowMs, claimKingMod
   }
   if (slot.eventTriggered === 'feeding_frenzy') qty += 1;
 
-  // 体型（普通 / 巨型 +50% / 鱼王）与牧渔证书品质/鱼王加成
-  let giantProb = 0.08 + (bait?.giantBonus || 0) + (effectivePet?.talents?.includes('water_listener') ? 0.06 : 0) + (effects.expWaterFindBonus || 0) + (maxHCert >= 4 ? 0.05 : 0);
-  let kingProb = 0.015 + (bait?.kingBonus || 0) + (maxHCert >= 4 ? 0.02 : 0);
-  if (slot.eventTriggered === 'giant_shadow' && !slot.dirtySinceMs) {
-    giantProb += 0.25;
-    kingProb += 0.04;
+  // 若老存档或直接构造的 mature 槽尚未预锁定体型，则在收获瞬间兜底锁定
+  if (!slot.readySizeType) {
+    finalizePondSlotOutcome(state, poolId, slot, nowMs, stationedPet, rng);
   }
-
-  let sizeType = 'normal';
+  const sizeType = slot.readySizeType || 'normal';
+  let quality = 'normal';
   let fishKingRecord = null;
-  const roll = rng.next();
-  if (roll < kingProb) {
-    sizeType = 'king';
+  let kingGoldSold = 0;
+
+  if (sizeType === 'king') {
     const pd = state.expeditions.permanentDiscoveries;
     const kingNo = Math.max(pd.fishKingTotalCount || 0, pd.fishKings.length || 0) + 1;
     pd.fishKingTotalCount = kingNo;
     if (!Array.isArray(pd.fishKingSpecies)) pd.fishKingSpecies = [];
     if (!pd.fishKingSpecies.includes(aq.id)) pd.fishKingSpecies.push(aq.id);
 
-    const weight = Math.round((aq.baseWeightKg * (2.6 + rng.next() * 1.4)) * 100) / 100;
+    const weight = Number(slot.readyWeightKg) > 0
+      ? Number(slot.readyWeightKg)
+      : Math.round((aq.baseWeightKg * (2.6 + rng.next() * 1.4)) * 100) / 100;
     fishKingRecord = {
       uid: makeUid(state, 'fk'),
       fishId: aq.id,
@@ -396,20 +425,25 @@ export function harvestPondSlotInternal(state, poolId, slot, nowMs, claimKingMod
     }
 
     if (claimKingMode === 'sell') {
-      state.gold += aq.sellPrice * 4;
+      kingGoldSold = aq.sellPrice * 4;
+      state.gold += kingGoldSold;
     } else if (claimKingMode === 'release') {
       addXp(state, 35);
     }
+    quality = 'prime';
     // 基础份依然给玩家一份食材
-    addInventory(state, aq.id, qty, 'prime');
-  } else if (roll < kingProb + giantProb) {
-    sizeType = 'giant';
+    addInventory(state, aq.id, qty, quality);
+  } else if (sizeType === 'giant') {
     qty = Math.max(qty + 1, Math.round(qty * 1.5));
-    addInventory(state, aq.id, qty, 'fine');
+    quality = 'fine';
+    addInventory(state, aq.id, qty, quality);
   } else {
     const fineUpgrade = maxHCert >= 2 && rng.chance(0.10);
-    addInventory(state, aq.id, qty, fineUpgrade ? 'fine' : 'normal');
+    quality = fineUpgrade ? 'fine' : 'normal';
+    addInventory(state, aq.id, qty, quality);
   }
+
+  const extraRewards = [];
 
   // 珍稀水产首次收获解锁繁育 + 返还 1 鱼苗
   if (aq.rare) {
@@ -417,21 +451,37 @@ export function harvestPondSlotInternal(state, poolId, slot, nowMs, claimKingMod
       state.expeditions.permanentDiscoveries.fish.push(aq.id);
     }
     addInventory(state, `fry_${aq.id}`, 1, 'normal');
+    extraRewards.push(`${aq.name}苗×1`);
   }
 
   // 池塘随机事件副产物
-  if (slot.eventTriggered === 'pearl_shell') addInventory(state, 'pearl', 1, 'normal');
-  if (slot.eventTriggered === 'pond_relic') addInventory(state, 'pond_relic', 1, 'normal');
+  if (slot.eventTriggered === 'pearl_shell') {
+    addInventory(state, 'pearl', 1, 'normal');
+    extraRewards.push('珍珠×1');
+  }
+  if (slot.eventTriggered === 'pond_relic') {
+    addInventory(state, 'pond_relic', 1, 'normal');
+    extraRewards.push('塘底旧物×1');
+  }
   if (slot.eventTriggered === 'wild_fry') {
     const unlockedPoolFish = Object.values(AQUATICS).filter((f) => f.pool === poolId && !f.rare && (f.unlockLevel || 1) <= (state.level || 1));
     const commonPoolFish = unlockedPoolFish.length > 0
       ? unlockedPoolFish
       : Object.values(AQUATICS).filter((f) => f.pool === poolId && !f.rare);
     const gift = rng.pick(commonPoolFish);
-    if (gift) addInventory(state, `fry_${gift.id}`, 1, 'normal');
+    if (gift) {
+      addInventory(state, `fry_${gift.id}`, 1, 'normal');
+      extraRewards.push(`${gift.name}苗×1`);
+    }
   }
-  if (slot.eventTriggered === 'weed_bloom') addInventory(state, 'waterweed', 2, 'normal');
-  if (perm.pondWeedExtra > 0) addInventory(state, 'waterweed', perm.pondWeedExtra, 'normal');
+  if (slot.eventTriggered === 'weed_bloom') {
+    addInventory(state, 'waterweed', 2, 'normal');
+    extraRewards.push('水草×2');
+  }
+  if (perm.pondWeedExtra > 0) {
+    addInventory(state, 'waterweed', perm.pondWeedExtra, 'normal');
+    extraRewards.push(`水草×${perm.pondWeedExtra}`);
+  }
 
   addXp(state, Math.max(3, slot.batchHours * 2));
 
@@ -441,7 +491,18 @@ export function harvestPondSlotInternal(state, poolId, slot, nowMs, claimKingMod
 
   Object.assign(slot, createEmptyPondSlot(slot.id));
 
-  return { fishId: prevFishId, fishName: aq.name, qty, sizeType, fishKingRecord, prevBaitId, prevAuto };
+  return {
+    fishId: prevFishId,
+    fishName: aq.name,
+    qty,
+    quality,
+    sizeType,
+    fishKingRecord,
+    kingGoldSold,
+    extraRewards,
+    prevBaitId,
+    prevAuto,
+  };
 }
 
 /** 内部：孵化一枚咪芽蛋 */
