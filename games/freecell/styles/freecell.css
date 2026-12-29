@@ -24,7 +24,16 @@
   --fc-slot-border: #4a453e;
   --fc-empty-fg: #a69f91;
   --fc-watermark: #6c675d;
+  --fc-hint-src: #f2c968;
+  --fc-hint-src-bg: #fffbf2;
+  --fc-hint-src-glow: rgba(242, 201, 104, 0.55);
+  --fc-hint-dst: #e8a740;
+  --fc-hint-dst-bg: #fff7e6;
+  --fc-hint-dst-glow: rgba(232, 167, 64, 0.45);
+  --spa-hint-arc-start: #ffe082;
+  --spa-hint-arc-end: #f09c3e;
   --fc-autobar-border: var(--spa-gold);
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -53,8 +62,8 @@
 /* ------------------------------------------------------------- compact meta */
 .spa-fc-meta {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: minmax(0, 1.55fr) repeat(4, minmax(0, 1fr));
+  gap: 5px;
 }
 
 .spa-fc-stat {
@@ -130,9 +139,40 @@
   box-shadow: none;
 }
 
-.spa-fc-deal-btn:focus-visible {
+.spa-fc-deal-btn:focus-visible,
+.spa-fc-tut-btn:focus-visible {
   outline: 2px solid var(--spa-accent);
   outline-offset: 1px;
+}
+
+.spa-fc-tut-btn {
+  width: 100%;
+  margin: 0;
+  padding: 4px 3px;
+  appearance: none;
+  -webkit-appearance: none;
+  font: inherit;
+  color: var(--spa-text);
+  background: var(--spa-surface);
+  border-color: var(--spa-key-border);
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 1px 0 var(--spa-key-border);
+  transition: transform 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.spa-fc-tut-btn .spa-fc-stat-value {
+  color: var(--spa-text);
+}
+
+.spa-fc-tut-btn:hover {
+  background: var(--spa-surface-2);
+}
+
+.spa-fc-tut-btn:active {
+  transform: translateY(1px);
+  box-shadow: none;
 }
 
 .spa-fc-stat:nth-child(3) .spa-fc-stat-value {
@@ -140,19 +180,19 @@
 }
 
 /* ----------------------------------------------------------------- actions */
-/* 新局 | 重玩 | [智能 | 点选] | 撤回 — one flush row. The two mode states live
- * inside a nested segmented well, so the single key never changes width. */
+/* [智能 | 点选] | 新局 | 重玩 | 提示 | 撤回 — exact 5-column grid aligned with
+ * the meta row above (1.55fr left aligns with #牌局号; 4 equal 1fr keys right). */
 .spa-fc-actions {
-  display: flex;
-  align-items: stretch;
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) repeat(4, minmax(0, 1fr));
   gap: 5px;
+  width: 100%;
   min-width: 0;
 }
 
 .spa-root .spa-dock .spa-fc-btn {
-  flex: 1 1 0;
-  height: auto;
-  min-height: 31px;
+  height: 32px;
+  min-height: 32px;
   padding: 0 4px;
 }
 
@@ -163,8 +203,9 @@
 }
 
 .spa-fc-mode {
-  flex: 1.55 1 0;
   min-width: 0;
+  height: 32px;
+  min-height: 32px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 2px;
@@ -177,7 +218,8 @@
 
 .spa-fc-mode-btn {
   min-width: 0;
-  min-height: 25px;
+  height: 100%;
+  min-height: 0;
   padding: 0 3px;
   border: 1px solid transparent;
   border-radius: 4px;
@@ -313,6 +355,44 @@
   outline: 2px solid var(--spa-accent);
   outline-offset: -2px;
   z-index: 4;
+}
+
+.spa-fc.has-hint .spa-fc-card:not(.is-hint-source):not(.is-hint-target),
+.spa-fc.has-hint .spa-fc-slot:not(.is-hint-source):not(.is-hint-target) {
+  filter: brightness(0.56) saturate(0.75);
+}
+
+.spa-fc-slot.is-hint-source {
+  background: var(--fc-hint-src-bg);
+  border-color: var(--fc-hint-src);
+  outline: 2px solid var(--fc-hint-src);
+  outline-offset: -2px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fc-hint-src) 30%, transparent), 0 4px 12px var(--fc-hint-src-glow);
+  transform: translateY(-2px);
+  z-index: 6;
+}
+
+.spa-fc-slot.is-hint-target {
+  border-color: var(--fc-hint-dst);
+  outline: 2px solid var(--fc-hint-dst);
+  outline-offset: -2px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fc-hint-dst) 32%, transparent), 0 0 12px var(--fc-hint-dst-glow);
+  z-index: 6;
+}
+
+.spa-fc-slot.is-hint-target.is-filled {
+  background: var(--fc-hint-dst-bg);
+}
+
+.spa-fc-slot.is-hint-target.is-empty {
+  border-style: solid;
+  background: color-mix(in srgb, var(--fc-hint-dst) 18%, var(--fc-slot-bg));
+  color: var(--fc-hint-dst);
+}
+
+.spa-fc-slot.is-hint-target.is-empty .spa-fc-slot-mark,
+.spa-fc-slot.is-hint-target.is-empty .spa-fc-slot-watermark {
+  color: var(--fc-hint-dst);
 }
 
 .spa-fc-slot-mark {
@@ -480,6 +560,214 @@
   outline-offset: -2px;
   box-shadow: 0 2px 3px rgba(0, 0, 0, 0.22);
   z-index: 5;
+}
+
+.spa-fc-card.is-hint-source {
+  background: var(--fc-hint-src-bg);
+  border-color: var(--fc-hint-src);
+  outline: 2px solid var(--fc-hint-src);
+  outline-offset: -2px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fc-hint-src) 30%, transparent), 0 4px 12px var(--fc-hint-src-glow);
+  transform: translateY(-2px);
+  z-index: 6;
+}
+
+.spa-fc-card.is-hint-target {
+  background: var(--fc-hint-dst-bg);
+  border-color: var(--fc-hint-dst);
+  outline: 2px solid var(--fc-hint-dst);
+  outline-offset: -2px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fc-hint-dst) 32%, transparent), 0 0 12px var(--fc-hint-dst-glow);
+  z-index: 6;
+}
+
+.spa-fc-empty-cascade.is-hint-target {
+  border: 2px solid var(--fc-hint-dst);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--fc-hint-dst) 18%, transparent);
+  box-shadow: 0 0 12px var(--fc-hint-dst-glow);
+  color: var(--fc-hint-dst);
+}
+
+/* ----------------------------------------------------------- tutorial modal */
+.spa-fc-tut-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  margin-bottom: 10px;
+}
+
+.spa-fc-tut-tab {
+  min-width: 0;
+  padding: 5px 2px;
+  border: 1px solid var(--spa-key-border);
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  color: var(--spa-muted);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.spa-fc-tut-tab.is-active {
+  background: var(--spa-accent);
+  border-color: var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+}
+
+.spa-fc-tut-heading {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--spa-text);
+}
+
+.spa-fc-tut-desc {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--spa-text);
+}
+
+.spa-fc-tut-diagram {
+  margin-bottom: 10px;
+  padding: 9px;
+  border: 1px solid var(--spa-border-muted);
+  border-radius: 6px;
+  background: var(--spa-surface-2);
+}
+
+.spa-fc-tut-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.spa-fc-tut-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.spa-fc-tut-glabel {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--spa-muted);
+}
+
+.spa-fc-tut-slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.spa-fc-tut-slot,
+.spa-fc-tut-card {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  min-width: 24px;
+  padding: 2px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.spa-fc-tut-slot {
+  border: 1px dashed var(--spa-border-muted);
+  color: var(--spa-muted);
+}
+
+.spa-fc-tut-card {
+  border: 1px solid var(--fc-card-border);
+  background: var(--fc-card-bg);
+  font-weight: 700;
+}
+
+.spa-fc-tut-card.is-red { color: var(--fc-red); }
+.spa-fc-tut-card.is-black { color: var(--fc-black); }
+.spa-fc-tut-card.is-goal { border-color: var(--spa-gold); box-shadow: 0 0 0 1px var(--spa-gold); }
+.spa-fc-tut-card i { font-style: normal; font-size: 10px; }
+
+.spa-fc-tut-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.spa-fc-tut-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.spa-fc-tut-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.spa-fc-tut-badge.is-ok {
+  background: color-mix(in srgb, var(--spa-good, #4ecb8f) 20%, transparent);
+  color: var(--spa-good, #4ecb8f);
+}
+
+.spa-fc-tut-badge.is-no {
+  background: var(--spa-danger-bg);
+  color: var(--spa-danger);
+}
+
+.spa-fc-tut-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 44px;
+}
+
+.spa-fc-tut-stack .spa-fc-tut-card {
+  width: 100%;
+  flex-direction: row;
+  justify-content: space-between;
+  padding: 0 6px;
+  height: 24px;
+}
+
+.spa-fc-tut-stack .spa-fc-tut-card + .spa-fc-tut-card {
+  margin-top: -4px;
+}
+
+.spa-fc-tut-formula,
+.spa-fc-tut-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--spa-text);
+}
+
+.spa-fc-tut-tip {
+  padding: 7px 9px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--spa-gold) 45%, transparent);
+  background: color-mix(in srgb, var(--spa-gold) 10%, var(--spa-surface));
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--spa-text);
+}
+
+.spa-fc-tut-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
 }
 
 .spa-fc-card:focus-visible,
@@ -706,6 +994,14 @@
   --fc-slot-border: #7a7c72;
   --fc-empty-fg: #6f7068;
   --fc-watermark: #a3a197;
+  --fc-hint-src: #d49415;
+  --fc-hint-src-bg: #fff9e6;
+  --fc-hint-src-glow: rgba(212, 148, 21, 0.42);
+  --fc-hint-dst: #c96e14;
+  --fc-hint-dst-bg: #fff2d6;
+  --fc-hint-dst-glow: rgba(201, 110, 20, 0.36);
+  --spa-hint-arc-start: #e3a21a;
+  --spa-hint-arc-end: #c85f10;
   --fc-autobar-border: var(--spa-gold);
 }
 
@@ -725,6 +1021,14 @@
     --fc-slot-border: #7a7c72;
     --fc-empty-fg: #6f7068;
     --fc-watermark: #a3a197;
+    --fc-hint-src: #d49415;
+    --fc-hint-src-bg: #fff9e6;
+    --fc-hint-src-glow: rgba(212, 148, 21, 0.42);
+    --fc-hint-dst: #c96e14;
+    --fc-hint-dst-bg: #fff2d6;
+    --fc-hint-dst-glow: rgba(201, 110, 20, 0.36);
+    --spa-hint-arc-start: #e3a21a;
+    --spa-hint-arc-end: #c85f10;
     --fc-autobar-border: var(--spa-gold);
   }
 }

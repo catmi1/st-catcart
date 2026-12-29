@@ -14,6 +14,9 @@ const {
 const {
   addXp, resetPlotToEmpty, harvestPlotInternal, plantPlotInternal, harvestPondSlotInternal,
 } = await import(new URL(`../domain-ops.js${query}`, import.meta.url).href);
+const {
+  getFarmAutoConfig, runImmediatePetAutomation,
+} = await import(new URL(`../automation.js${query}`, import.meta.url).href);
 
 function getPlotWaterIntervalHours(plot) {
   const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
@@ -64,6 +67,15 @@ export const farmCommands = {
       t
     );
     if (!res.ok) return fail(res.reason);
+    if (autoRepeat) {
+      plot.autoPlan = {
+        enabled: true,
+        cropId: plot.cropId,
+        batchHours: plot.batchHours,
+        fertilizerId: plot.fertilizerId || null,
+        antiBug: Boolean(plot.antiBug),
+      };
+    }
     return succeed(`已播下${CROPS[command.cropId].name}`);
   },
 
@@ -192,6 +204,70 @@ export const farmCommands = {
     }
     plot.autoRepeat = nextVal;
     return succeed('已更新续种设置');
+  },
+
+  set_plot_auto_plan({ state, command, t, fail, succeed }) {
+    const plot = state.plots.find((p) => p.id === Number(command.plotId));
+    if (!plot) return fail('地块不存在');
+    if (command.clear) {
+      plot.autoPlan = null;
+      plot.autoRepeat = false;
+      return succeed(`已清空 #${plot.id + 1} 地块自动播种计划`);
+    }
+    const prev = plot.autoPlan || null;
+    const enabled = command.enabled === undefined ? Boolean(prev?.enabled ?? true) : Boolean(command.enabled);
+    if (enabled) {
+      const hasFarmingMaster = (state.pets || []).some((p) => (p.certs?.farming || 0) >= 4);
+      if (!hasFarmingMaster) return fail('需先让小宠考取农艺大师(4级)证方可开启自动播种');
+    }
+    const cropId = String(command.cropId || prev?.cropId || plot.cropId || '');
+    const crop = CROPS[cropId];
+    if (!crop) return fail('请选择要自动播种的作物');
+    if (crop.unlockLevel > (state.level || 1)) return fail(`需要庄园 Lv.${crop.unlockLevel}`);
+    if (crop.rare && !state.expeditions?.permanentDiscoveries?.crops?.includes(crop.id) && getAvailableInventory(state, `seed_${crop.id}`) <= 0) {
+      return fail(`尚未发现珍稀作物「${crop.name}」`);
+    }
+    const reqHours = Number(command.batchHours ?? prev?.batchHours ?? plot.batchHours ?? crop.baseHours);
+    const batchHours = crop.batches.includes(reqHours) ? reqHours : crop.baseHours;
+    const rawFert = command.fertilizerId !== undefined ? command.fertilizerId : (prev?.fertilizerId ?? null);
+    const fertilizerId = rawFert && FERTILIZERS[rawFert] && FERTILIZERS[rawFert].unlockLevel <= (state.level || 1)
+      ? String(rawFert)
+      : null;
+    const antiBug = command.antiBug !== undefined ? Boolean(command.antiBug) : Boolean(prev?.antiBug);
+
+    plot.autoPlan = {
+      enabled,
+      cropId: crop.id,
+      batchHours,
+      fertilizerId,
+      antiBug,
+    };
+    plot.autoRepeat = enabled;
+    const autoRes = enabled ? runImmediatePetAutomation(state, t) : { planted: 0 };
+    return succeed(
+      enabled
+        ? `#${plot.id + 1} 地块已设为自动种「${crop.name} (${batchHours}h)」${autoRes.planted > 0 ? '，小宠已立即播下' : ''}`
+        : `已暂停 #${plot.id + 1} 地块自动播种`,
+    );
+  },
+
+  set_farm_auto_config({ state, command, t, fail, succeed }) {
+    const prev = getFarmAutoConfig(state);
+    const autoBuySeeds = command.autoBuySeeds !== undefined ? Boolean(command.autoBuySeeds) : prev.autoBuySeeds;
+    if (autoBuySeeds) {
+      const hasFarmingMaster = (state.pets || []).some((p) => (p.certs?.farming || 0) >= 4);
+      if (!hasFarmingMaster) return fail('需先让小宠考取农艺大师(4级)证');
+    }
+    const minReserveGold = command.minReserveGold !== undefined
+      ? clampGoldInput(command.minReserveGold, prev.minReserveGold)
+      : prev.minReserveGold;
+    state.farmAutoConfig = { autoBuySeeds, minReserveGold };
+    if (autoBuySeeds) runImmediatePetAutomation(state, t);
+    return succeed(
+      autoBuySeeds
+        ? `已允许补买普通种子（金币保底线 ${minReserveGold} 金）`
+        : '已关闭自动补买种子（仅用仓库库存）',
+    );
   },
 
   // 牧场 & 诱虫箱
@@ -538,6 +614,8 @@ export const farmCommands = {
     slot.dirtyYieldPenalty = false;
     slot.nextDirtyAt = t + Math.round(Math.max(3, aq.hours * 0.6) * HOUR_MS * dirtyBonus);
     slot.eventTriggered = null;
+    slot.readySizeType = null;
+    slot.readyWeightKg = null;
     slot.autoRepeat = Boolean(command.autoRepeat) && state.pets.some((p) => p.certs?.husbandry >= 4);
     return succeed(`已投放 ${aq.name}苗`);
   },
@@ -578,23 +656,45 @@ export const farmCommands = {
     const pool = state.ponds[command.poolId];
     const slot = pool?.slots.find((s) => s.id === command.slotId);
     if (!slot || slot.status !== 'mature') return fail('尚未成熟');
-    const res = harvestPondSlotInternal(state, command.poolId, slot, t, command.claimKingMode || 'keep');
-    return succeed(`收获 ${res.fishName} ×${res.qty}${res.fishKingRecord ? `（${res.fishKingRecord.title}！）` : ''}`, { fishKing: res.fishKingRecord });
+    const mode = command.claimKingMode || 'keep';
+    const res = harvestPondSlotInternal(state, command.poolId, slot, t, mode);
+    const extraText = res.extraRewards?.length ? ` · 附带：${res.extraRewards.join('、')}` : '';
+    let msg;
+    if (res.fishKingRecord) {
+      const weightInt = Math.max(1, Math.round(Number(res.fishKingRecord.weightKg) || 0));
+      msg = mode === 'sell'
+        ? `售出鱼王「${res.fishKingRecord.title}」+${res.kingGoldSold}金，另获 ${res.fishName} ×${res.qty}（特级，已入仓库）${extraText}`
+        : `钓获鱼王「${res.fishKingRecord.title}」（${weightInt}kg）已收录！另获 ${res.fishName} ×${res.qty}（特级，已入仓库）${extraText}`;
+    } else if (res.sizeType === 'giant') {
+      msg = `收获巨型 ${res.fishName} ×${res.qty}（精选，已入仓库）${extraText}`;
+    } else {
+      const qNote = res.quality === 'fine' ? '精选，' : '';
+      msg = `收获 ${res.fishName} ×${res.qty}（${qNote}已入仓库）${extraText}`;
+    }
+    return succeed(msg, { fishKing: res.fishKingRecord });
   },
 
   harvest_all_ponds({ state, command, t, fail, succeed }) {
     if (!state.furniture?.tool_cabinet?.built) return fail('需先建造家具「四格工具柜」解锁鱼塘一键全收');
     let count = 0;
+    let totalQty = 0;
+    let kingCount = 0;
     for (const [poolId, pool] of Object.entries(state.ponds)) {
       if (!pool.unlocked) continue;
       for (const slot of pool.slots) {
         if (slot.status === 'mature') {
-          harvestPondSlotInternal(state, poolId, slot, t, 'keep');
+          const res = harvestPondSlotInternal(state, poolId, slot, t, 'keep');
           count += 1;
+          totalQty += res?.qty || 0;
+          if (res?.fishKingRecord) kingCount += 1;
         }
       }
     }
-    return succeed(`已收取 ${count} 处水产`);
+    return succeed(
+      kingCount > 0
+        ? `已收取 ${count} 处水产（共 ${totalQty} 份入库，含 ${kingCount} 条鱼王已收录）`
+        : `已收取 ${count} 处水产（共 ${totalQty} 份，已入仓库）`,
+    );
   },
 
   clear_spoiled_pond({ state, command, t, fail, succeed }) {

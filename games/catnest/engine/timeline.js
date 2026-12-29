@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  QUALITIES, PLOT_BUG_GROWTH_RATE, getBatchOutputForHours, ANIMALS, ANIMAL_PERSONALITIES,
+  QUALITIES, CROPS, PLOT_BUG_GROWTH_RATE, getBatchOutputForHours, ANIMALS, ANIMAL_PERSONALITIES,
   FEED_TROUGH_LEVELS, POND_POOLS, PROCESSED_GOODS, RECIPES, getPetStageForCareHours,
   getStationSpeedBonus, EXPANSION_COSTS, computeRecipePricing, getDishSalePrice,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
@@ -14,6 +14,7 @@ const {
   canFeedFromTrough, canStationHelperFeedAnimal,
 } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
 const { simulatePlaceServings, getStationedFarmAssignments, getStationedKitchenAssignments } = await import(new URL(`./domain-ops.js${query}`, import.meta.url).href);
+const { canAutoFertilizePlot, canAutoPlantPlotNow, findNextAutoProcessingCandidate, canAutoCookStoveNow } = await import(new URL(`./automation.js${query}`, import.meta.url).href);
 const { completeProduction, applyAutomationAndExpiry } = await import(new URL(`./timeline-step.js${query}`, import.meta.url).href);
 
 /** 计算菜谱目标反推缺料树 */
@@ -97,8 +98,8 @@ export function getPendingAlerts(state, nowMsInput = Date.now()) {
 
   for (const stove of state.restaurant?.stoves || []) {
     if (stove.status === 'burned') {
-      alerts.push({ level: 'danger', kind: 'stove_burned', stoveId: stove.id, message: `灶台 ${stove.id + 1} 已糊锅，请清理` });
-    } else if (stove.status === 'ready' && stove.burnAt - nowMs <= soonWindowMs) {
+      alerts.push({ level: 'warn', kind: 'stove_burned', stoveId: stove.id, message: `灶台 ${stove.id + 1} 过火成糊菜（7折降价），可端出或清理` });
+    } else if (stove.status === 'ready' && !state.restaurant?.warmerUnlocked && stove.burnAt > 0 && stove.burnAt - nowMs <= soonWindowMs) {
       alerts.push({ level: 'warn', kind: 'stove_soon', stoveId: stove.id, deadlineMs: stove.burnAt, message: `灶台 ${stove.id + 1} 将在 ${formatClockTime(stove.burnAt, nowMs)} 糊锅` });
     }
   }
@@ -114,7 +115,7 @@ export function getPendingAlerts(state, nowMsInput = Date.now()) {
   }
 
   for (const animal of state.animals || []) {
-    if (animal.hungrySinceMs && animal.hungrySinceMs + 24 * HOUR_MS - nowMs <= 6 * HOUR_MS) {
+    if (animal.hungrySinceMs && animal.fedUntilMs <= nowMs && animal.hungrySinceMs + 24 * HOUR_MS - nowMs <= 6 * HOUR_MS) {
       alerts.push({ level: 'danger', kind: 'animal_starve', animalUid: animal.uid, speciesId: animal.speciesId, message: `${animal.name} 断粮临近饿跑期限` });
     }
     if (animal.sick) {
@@ -127,7 +128,7 @@ export function getPendingAlerts(state, nowMsInput = Date.now()) {
     for (const slot of pool.slots || []) {
       if (slot.status === 'spoiled') {
         alerts.push({ level: 'danger', kind: 'pond_spoiled', poolId, slotId: slot.id, message: `${POND_POOLS[poolId].name} #${slot.id + 1} 已报废` });
-      } else if (slot.dirtySinceMs) {
+      } else if (slot.status === 'growing' && slot.dirtySinceMs) {
         alerts.push({ level: 'warn', kind: 'pond_dirty', poolId, slotId: slot.id, message: `${POND_POOLS[poolId].name} #${slot.id + 1} 水质恶化，请清塘` });
       }
     }
@@ -289,17 +290,25 @@ function findNextDiscreteEventMs(state, curT, maxT) {
 
   // 刚派驻、补货、填槽后已有可执行项。先结算这些工作，不能等到下一次产出或刷新。
   const soon = Math.min(nextT, curT + 1);
+  let needGoldForAutoBuy = false;
   for (const { pet, plots } of getStationedFarmAssignments(state, activeStationPets)) {
     const tier = pet.certs.farming;
     for (const plot of plots) {
-      if (tier >= 4 && plot.status === 'mature') return soon;
+      if (tier >= 3 && plot.status === 'mature' && plot.cropId && CROPS[plot.cropId]) return soon;
+      if (tier >= 4 && plot.status === 'empty' && plot.autoPlan?.enabled) {
+        const plantCk = canAutoPlantPlotNow(state, plot, pet);
+        if (plantCk.ok) return soon;
+        if (plantCk.blockedByGold) needGoldForAutoBuy = true;
+      }
       if (plot.status !== 'growing') continue;
       if (plot.waterLevel <= 0 || (tier >= 2 && plot.hasBug)) return soon;
-      if (tier >= 2 && !plot.fertilizerId && getAvailableInventory(state, 'basic_compost') >= 1) return soon;
+      if (tier >= 2 && !plot.fertilizerId && canAutoFertilizePlot(plot) && getAvailableInventory(state, 'basic_compost') >= 1) return soon;
     }
   }
-  if (activeStationPets.some((p) => p.stationRole?.area === 'processing' && p.certs?.cooking >= 2)
-    && Object.values(state.processing).some((line) => line.tasks.some((task) => task.status === 'done'))) return soon;
+  if (activeStationPets.some((p) => p.stationRole?.area === 'processing' && p.certs?.cooking >= 2)) {
+    if (Object.values(state.processing).some((line) => line.tasks.some((task) => task.status === 'done' && !task.collected))) return soon;
+    if (findNextAutoProcessingCandidate(state)) return soon;
+  }
   if (state.insectBox?.unlocked) {
     const { full } = getInsectBoxStatus(state);
     const hasInsectKeeper = activeStationPets.some(
@@ -316,24 +325,32 @@ function findNextDiscreteEventMs(state, curT, maxT) {
     && pool.slots.some((slot) => (slot.status === 'growing' && slot.dirtySinceMs && canCleanPond)
       || (slot.status === 'mature' && canHarvestPond)))) return soon;
 
-  // 驻场厨师看管的已出锅灶台：若有空位立刻在 curT + 1 端出，若满窗则收集等待腾位键
+  // 驻场厨师看管的已出锅或自动做菜空闲灶台：有空位立刻在 curT + 1 处理，满窗则登记等待腾位
   const waitingServeSlots = [];
   for (const { stoves: assignedStoves } of getStationedKitchenAssignments(state, activeStationPets)) {
     for (const stove of assignedStoves) {
-      if (stove.status !== 'ready' || !stove.recipeId) continue;
-      const rec = RECIPES[stove.recipeId];
-      if (!rec) continue;
-      const existingMastery = state.restaurant.recipeMastery[rec.id];
-      const masteryXp = existingMastery?.xp || 0;
-      const quality = QUALITIES[stove.readyQuality] ? stove.readyQuality : 'normal';
-      const pricing = computeRecipePricing(rec.id, masteryXp, quality);
-      const servings = stove.readyServings > 0 ? stove.readyServings : pricing.batchOutput * (stove.batches || 1);
-      const unitPrice = stove.readyUnitPrice > 0 ? stove.readyUnitPrice : pricing.unitPrice;
-      const sim = simulatePlaceServings(state, rec.id, quality, servings, stove, unitPrice);
-      if (sim.ok) {
-        if (curT + 1 < nextT) nextT = curT + 1;
-      } else {
-        waitingServeSlots.push({ recipeId: rec.id, quality, unitPrice });
+      if (stove.status === 'ready' && stove.recipeId) {
+        const rec = RECIPES[stove.recipeId];
+        if (!rec) continue;
+        const existingMastery = state.restaurant.recipeMastery[rec.id];
+        const masteryXp = existingMastery?.xp || 0;
+        const quality = QUALITIES[stove.readyQuality] ? stove.readyQuality : 'normal';
+        const pricing = computeRecipePricing(rec.id, masteryXp, quality);
+        const servings = stove.readyServings > 0 ? stove.readyServings : pricing.batchOutput * (stove.batches || 1);
+        const unitPrice = stove.readyUnitPrice > 0 ? stove.readyUnitPrice : pricing.unitPrice;
+        const sim = simulatePlaceServings(state, rec.id, quality, servings, stove, unitPrice);
+        if (sim.ok) {
+          if (curT + 1 < nextT) nextT = curT + 1;
+        } else {
+          waitingServeSlots.push({ recipeId: rec.id, quality, unitPrice });
+        }
+      } else if (stove.status === 'idle' && stove.autoPlan?.enabled) {
+        const ck = canAutoCookStoveNow(state, stove);
+        if (ck.ok) {
+          if (curT + 1 < nextT) nextT = curT + 1;
+        } else if (ck.blockedByShowcase) {
+          waitingServeSlots.push({ recipeId: ck.recipeId, quality: ck.quality, unitPrice: ck.unitPrice });
+        }
       }
     }
   }
@@ -353,7 +370,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
       const isHot = rec?.cuisine === hotCuisine;
       let sellOutT = maxT;
       let nextUnitSaleT = maxT;
-      const needUnitCheck = waitingServeSlots.some(
+      const needUnitCheck = needGoldForAutoBuy || waitingServeSlots.some(
         (w) => w.recipeId === s.recipeId && w.quality === s.quality && w.unitPrice === s.unitPrice,
       );
       if (useExactUnits) {
@@ -528,7 +545,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
   // 灶台
   for (const stove of state.restaurant.stoves) {
     if (stove.status === 'cooking' && stove.readyAt > curT && stove.readyAt < nextT) nextT = stove.readyAt;
-    if (stove.status === 'ready' && stove.burnAt > curT && stove.burnAt < nextT) nextT = stove.burnAt;
+    if (stove.status === 'ready' && !state.restaurant.warmerUnlocked && stove.burnAt > curT && stove.burnAt < nextT) nextT = stove.burnAt;
   }
 
   // 咪芽蛋、任务与体力耗尽/休养恢复 35% 边界

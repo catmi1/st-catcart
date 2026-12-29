@@ -93,7 +93,7 @@ export const economyCommands = {
         const cost = EXPANSION_COSTS.plots[idx];
         if (state.gold < cost) return fail(`金币不足（需 ${cost} 金）`);
         state.gold -= cost;
-        state.plots.push({ id: idx, status: 'empty', cropId: null, batchHours: 0, plantedAt: 0, grownMs: 0, lastTickAt: 0, readyAt: 0, witherAt: 0, waterLevel: 1, nextWaterDryAt: 0, bugAt: 0, hasBug: false, antiBug: false, fertilizerId: null, autoRepeat: false });
+        state.plots.push({ id: idx, status: 'empty', cropId: null, batchHours: 0, plantedAt: 0, grownMs: 0, lastTickAt: 0, readyAt: 0, witherAt: 0, waterLevel: 1, nextWaterDryAt: 0, bugAt: 0, hasBug: false, antiBug: false, fertilizerId: null, autoRepeat: false, autoPlan: null });
         return succeed(`已扩建第 ${idx + 1} 块土地`);
       }
       case 'stove': {
@@ -102,7 +102,7 @@ export const economyCommands = {
         const cost = EXPANSION_COSTS.stoves[idx];
         if (state.gold < cost) return fail(`金币不足（需 ${cost} 金）`);
         state.gold -= cost;
-        state.restaurant.stoves.push({ id: idx, status: 'idle', recipeId: null, batches: 1, startedAt: 0, readyAt: 0, burnAt: 0, reserveShowcase: false, qualityScore: 0, readyQuality: null, readyServings: 0, readyUnitPrice: 0, readyUnitCost: 0, readyMasteryXp: 0 });
+        state.restaurant.stoves.push({ id: idx, status: 'idle', recipeId: null, batches: 1, startedAt: 0, readyAt: 0, burnAt: 0, reserveShowcase: false, qualityScore: 0, readyQuality: null, readyServings: 0, readyUnitPrice: 0, readyUnitCost: 0, readyMasteryXp: 0, autoPlan: null });
         return succeed(`已增设第 ${idx + 1} 口灶台`);
       }
       case 'showcase': {

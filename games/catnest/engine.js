@@ -18,6 +18,10 @@ const {
 const { MAX_GOLD_INPUT, MAX_RESERVE_KEEP, createInitialCatnestState, isValidCatnestState } = await import(new URL(`./engine/validate.js${query}`, import.meta.url).href);
 const { getAnimalJuvenileRemainMs, getEffectiveFeedHours, getStationedRanchPets, getStationedPondPets } = await import(new URL(`./engine/animal-care.js${query}`, import.meta.url).href);
 const { getStationedFarmAssignments, getCookingDurationMs, getProcessingDurationMs } = await import(new URL(`./engine/domain-ops.js${query}`, import.meta.url).href);
+const {
+  getRecipeStaticDependencyChain, getFarmAutoConfig, getSortedProcessingTargets,
+  getAutomationDiagnostics, runImmediatePetAutomation,
+} = await import(new URL(`./engine/automation.js${query}`, import.meta.url).href);
 const { computeRecipeMaterialTree, getPendingAlerts, advanceCatnestTime } = await import(new URL(`./engine/timeline.js${query}`, import.meta.url).href);
 const { dispatchCatnestCommand } = await import(new URL(`./engine/commands/index.js${query}`, import.meta.url).href);
 
@@ -29,4 +33,6 @@ export {
   getEffectiveFeedHours, getStationedRanchPets, getStationedPondPets,
   computeJobWage, dispatchCatnestCommand, getAnimalJuvenileRemainMs, getStationedFarmAssignments, getCookingDurationMs, getProcessingDurationMs,
   getInsectBoxStatus, upgradeLegacyRestaurantState,
+  getRecipeStaticDependencyChain, getFarmAutoConfig, getSortedProcessingTargets,
+  getAutomationDiagnostics, runImmediatePetAutomation,
 };

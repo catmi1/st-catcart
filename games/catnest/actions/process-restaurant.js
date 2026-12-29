@@ -94,12 +94,16 @@ export const processActions = {
     });
   },
   'serve-dish'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'serve_dish', stoveId: Number(ds.stoveId) });
+    const res = tx.runCommand({ type: 'serve_dish', stoveId: Number(ds.stoveId) });
+    if (res?.ok && res.message && res.message.includes('糊菜')) tx.toast(res.message, 'info');
+  },
+  'unlock-stove-warmer'(tx) {
+    const res = tx.runCommand({ type: 'unlock_stove_warmer' }, { immediate: true });
+    if (res?.ok && res.message) tx.toast(res.message, 'info');
   },
   'clear-burned-stove'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'clear_burned_stove', stoveId: Number(ds.stoveId) });
+    const res = tx.runCommand({ type: 'clear_burned_stove', stoveId: Number(ds.stoveId) });
+    if (res?.ok && res.message) tx.toast(res.message, 'info');
   },
   'withdraw-showcase'(tx, ds) {
     const { runCommand } = tx;
@@ -109,6 +113,7 @@ export const processActions = {
       recipeId: ds.recipeId || undefined,
       quality: ds.quality || undefined,
       unitPrice: ds.unitPrice ? Number(ds.unitPrice) : undefined,
+      burned: ds.burned === '1' ? true : (ds.burned === '0' ? false : undefined),
     });
   },
   'relist-prep'(tx, ds) {
@@ -119,6 +124,7 @@ export const processActions = {
       recipeId: ds.recipeId || undefined,
       quality: ds.quality || undefined,
       unitPrice: ds.unitPrice ? Number(ds.unitPrice) : undefined,
+      burned: ds.burned === '1' ? true : (ds.burned === '0' ? false : undefined),
     });
   },
   'discard-prep'(tx, ds) {
@@ -129,10 +135,62 @@ export const processActions = {
       recipeId: ds.recipeId || undefined,
       quality: ds.quality || undefined,
       unitPrice: ds.unitPrice ? Number(ds.unitPrice) : undefined,
+      burned: ds.burned === '1' ? true : (ds.burned === '0' ? false : undefined),
     });
   },
   'buy-nameplate'(tx, ds) {
     const { runCommand } = tx;
     runCommand({ type: 'buy_recipe_nameplate', recipeId: ds.recipeId }, { immediate: true });
+  },
+  'toggle-proc-auto'(tx, ds) {
+    const { runCommand, toast } = tx;
+    const res = runCommand({ type: 'set_processing_auto_enabled', enabled: ds.val === '1' });
+    if (res?.ok && res.message) toast(res.message, 'info');
+  },
+  'set-proc-auto-target'(tx, ds) {
+    const { ui, runCommand, toast } = tx;
+    const cmd = {
+      type: 'set_processing_auto_target',
+      recipeId: ds.id,
+    };
+    if (ds.applyQuality === '1') cmd.useQuality = ui.processQuality || 'normal';
+    if (ds.delta !== undefined) cmd.delta = Number(ds.delta);
+    else cmd.targetQty = Number(ds.target || 0);
+    const res = runCommand(cmd);
+    if (res?.ok && res.message) toast(res.message, 'info');
+  },
+  'toggle-rest-auto'(tx, ds) {
+    const { runCommand, toast } = tx;
+    const res = runCommand({ type: 'set_restaurant_auto_enabled', enabled: ds.val === '1' });
+    if (res?.ok && res.message) toast(res.message, 'info');
+  },
+  'set-stove-auto-plan'(tx, ds) {
+    const { ui, runCommand, toast } = tx;
+    const stoveId = ds.stoveId !== undefined
+      ? Number(ds.stoveId)
+      : (tx.gameState.restaurant.stoves.find((s) => s.id === ui.restStoveId)?.id ?? 0);
+    const cmd = { type: 'set_stove_auto_plan', stoveId };
+    if (ds.clear === '1') {
+      cmd.clear = true;
+    } else if (ds.toggleOnly === '1') {
+      cmd.enabled = ds.val === '1';
+    } else {
+      cmd.enabled = ds.val !== '0';
+      cmd.recipeId = ds.recipeId;
+      cmd.batches = Number(ds.batches) || ui.restBatches || 1;
+      cmd.quality = ui.restQuality || 'normal';
+      cmd.reserveShowcase = Boolean(ui.restReserveShowcase);
+    }
+    const res = runCommand(cmd);
+    if (res?.ok && res.message) toast(res.message, 'info');
+  },
+  'sync-recipe-auto-prep'(tx, ds) {
+    const { runCommand, toast } = tx;
+    const res = runCommand({
+      type: 'sync_recipe_auto_prep',
+      recipeId: ds.recipeId,
+      batches: Number(ds.batches) || 2,
+    });
+    if (res?.ok && res.message) toast(res.message, 'info');
   },
 };

@@ -86,13 +86,14 @@ function buildTodoLocationHints(state) {
   }
 
   const animals = state.animals || [];
+  const refMs = state.lastSettledAt || Date.now();
   const readyAnimals = animals.filter((a) => Object.values(a.pendingProducts || {}).some((qty) => qty > 0)).length;
-  const careAnimals = animals.filter((a) => a.hungrySinceMs != null || a.cleanliness < 60 || a.sick).length;
+  const careAnimals = animals.filter((a) => (a.hungrySinceMs != null && (a.fedUntilMs || 0) <= refMs) || a.cleanliness < 60 || a.sick).length;
   if (readyAnimals > 0 || careAnimals > 0) {
     const parts = [];
     if (readyAnimals > 0) parts.push(`${readyAnimals} 只可收产出`);
     if (careAnimals > 0) parts.push(`${careAnimals} 只待喂洗/治疗`);
-    const animal = animals.find((a) => a.hungrySinceMs != null || a.cleanliness < 60 || a.sick || Object.values(a.pendingProducts || {}).some((n) => n > 0));
+    const animal = animals.find((a) => (a.hungrySinceMs != null && (a.fedUntilMs || 0) <= refMs) || a.cleanliness < 60 || a.sick || Object.values(a.pendingProducts || {}).some((n) => n > 0));
     hints.push({ speciesId: animal.speciesId, animalUid: animal.uid, kind: 'animal_todo', place: '牧渔 · 牧场', text: parts.join('、') });
   }
 
@@ -102,15 +103,15 @@ function buildTodoLocationHints(state) {
     if (!pool?.unlocked) continue;
     for (const slot of pool.slots || []) {
       if (slot.status === 'mature') pondReady += 1;
-      if (slot.dirtySinceMs || slot.status === 'spoiled') pondDirty += 1;
+      if ((slot.status === 'growing' && slot.dirtySinceMs) || slot.status === 'spoiled') pondDirty += 1;
     }
   }
   if (pondReady > 0 || pondDirty > 0) {
     const parts = [];
     if (pondReady > 0) parts.push(`${pondReady} 个鱼塘已可收获`);
     if (pondDirty > 0) parts.push(`${pondDirty} 个水质异常待清理`);
-    const [poolId, pool] = Object.entries(state.ponds).find(([, p]) => p.unlocked && p.slots.some((s) => s.status === 'mature' || s.status === 'spoiled' || s.dirtySinceMs));
-    const slot = pool.slots.find((s) => s.status === 'mature' || s.status === 'spoiled' || s.dirtySinceMs);
+    const [poolId, pool] = Object.entries(state.ponds).find(([, p]) => p.unlocked && p.slots.some((s) => s.status === 'mature' || s.status === 'spoiled' || (s.status === 'growing' && s.dirtySinceMs)));
+    const slot = pool.slots.find((s) => s.status === 'mature' || s.status === 'spoiled' || (s.status === 'growing' && s.dirtySinceMs));
     hints.push({ poolId, slotId: slot.id, kind: 'pond_todo', place: '牧渔 · 鱼塘', text: parts.join('、') });
   }
 
@@ -130,7 +131,7 @@ function buildTodoLocationHints(state) {
   if (readyStoves > 0 || burnedStoves > 0) {
     const parts = [];
     if (readyStoves > 0) parts.push(`${readyStoves} 口灶台已出锅待端菜`);
-    if (burnedStoves > 0) parts.push(`${burnedStoves} 口灶台已糊锅待清理`);
+    if (burnedStoves > 0) parts.push(`${burnedStoves} 口灶台成糊菜(7折)待端出或清理`);
     hints.push({ stoveId: stoves.find((s) => ['ready', 'burned'].includes(s.status)).id, kind: 'stove_todo', place: '餐厅', text: parts.join('、') });
   }
 
@@ -421,7 +422,7 @@ export function renderCodexModal(state, uiState) {
         ? '待探险发现'
         : (!lvOk ? `Lv.${a.unlockLevel}解锁` : (poolUnlocked ? '已解锁' : `需开${POND_POOLS[a.pool].name}`));
       return `<div data-node-key="codex-fish:${escapeHtml(a.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(a.id, a.name)} (${escapeHtml(POND_POOLS[a.pool].name)} · Lv.${a.unlockLevel} · ${a.hours}h)</span><span class="cn-kv-v">${escapeHtml(status)}</span></div>`;
-    }).join('') + `<div class="cn-card-title">鱼王记录 (${kings.length})</div>` + kings.map((k) => `<div class="cn-muted">${escapeHtml(k.title)} · ${Math.max(1, Math.round(Number(k.weightKg) || 0))}kg</div>`).join('');
+    }).join('') + `<div class="cn-card-title">鱼王记录 (${kings.length})</div>` + kings.map((k) => `<div class="cn-muted">${escapeHtml(k.title)} · ${Math.max(1, Math.round(Number(k.weightKg) || 0))}kg${k.action === 'sell' ? ' · 已售出' : ' · 收藏'}</div>`).join('');
   } else if (cTab === 'processed') {
     body = Object.values(PROCESSED_GOODS).map((g) => {
       const bpText = (g.byproducts || []).map((b) => `${ITEMS[b.id]?.name || b.id}×${b.qty}`).join('、');
@@ -617,7 +618,7 @@ const GUIDE_SECTIONS = Object.freeze([
       '缺水会停长但不会直接枯死；长虫不会停长，只是生长变慢 25%，且成熟前没除虫会直接减产 20%（成熟后不可再除虫）。生长中除虫可白得活虫，或直接喷「杀虫剂」让本批不再长虫。',
       '成熟后要在枯萎前收获。建好四格工具柜可批量照料、收获或收后再种一次。',
     ],
-    tips: '把考过农艺证的小宠派去菜园驻场可自动托管地块：农1/农2每只管 2 块地（农1自动浇水、农2加施肥除虫），农3管 4 块，农4大师管 6 块并解锁自动收菜续种；多派小宠可累加管地数。',
+    tips: '把考过农艺证的小宠派去菜园驻场可自动托管地块：农1/农2每只管 2 块地（农1自动浇水、农2加施肥除虫），农3管 4 块并自动收熟菜，农4大师管 6 块并解锁每块地自定义「自动播种计划」（可选普通种子补买并设金币保底线）；多派小宠可累加管地数。',
   },
   {
     id: 'ranch',
@@ -637,7 +638,7 @@ const GUIDE_SECTIONS = Object.freeze([
     how: [
       '先买鱼苗并备好对应鱼饵（草团素饵/虫肉荤饵等，可在鱼塘底部的「快捷制饵」即时做）。',
       '每口池子开启默认自带 2 个养殖位，最高可扩建至 6 位；「在养 2/2 位 · 可扩至 6 位」表示当前 2 坑满养，想再加坑点扩建。',
-      '收获时选「留鱼王」进图鉴收藏，选「卖鱼王」直接换大笔金币。',
+      '水产成熟时有小概率出现稀有「鱼王」（遇「巨物踪迹」事件、用深海特级饵或派牧渔大师驻守可提高概率）；只有真的出了鱼王才会亮出「留鱼王进图鉴 / 卖鱼王」选项，平时点「收获」直接入仓库。',
     ],
     tips: '水质变脏会停长，脏水超 24h 减产 30%、超 48h 报废；变脏后点「免费清塘」就能救回来。',
   },
@@ -661,7 +662,7 @@ const GUIDE_SECTIONS = Object.freeze([
       '右上角「用料:普」：用来选优先消耗普通/精选/特级原料。前期没高品质原料时不用管，保持「普」即可；后期有精选/特级原料时改选高品质，能做出更值钱的高品质成品。',
       '饲料与饵：即时完成不占工位；任何配方或菜谱里点按原料名都能立刻查看获取方式并一键直达。',
     ],
-    tips: '遇到不知道哪来的材料，直接点材料名就能看来源；做加工品卖或进餐厅通常比直接卖原材料赚得多。',
+    tips: '派烹饪 2 级小宠驻场加工可自动收取成品、推进待料单，并按「常备库存线」从初级到复合自动补做加工品（严守仓库保护，不占满队列）；遇到不知道哪来的材料，点材料名就能查来源。',
   },
   {
     id: 'restaurant',
@@ -670,9 +671,9 @@ const GUIDE_SECTIONS = Object.freeze([
     how: [
       '开局自带 3 口灶台与 3 格橱窗，可同时开 3 口锅加快清食材！每锅按时长产出多份（如 30分产 2 份、1h 产 4 份），点单页会直接算好整锅共卖、单份售价、原料直卖价与净赚；煮好点「端出」进橱窗就会自动按小时卖钱。',
       '菜谱星级（1★~5★）：反复做同一道菜会自动涨熟练度升星！2★售价+3%，默认可连做 1~2 锅，3★可连做 1~4 锅，4★精品率+8%，5★售价+8% 还能买金铭牌。点菜谱的星级胶囊可随时看进度。',
-      '备餐柜：橱窗满时或手动撤下的菜会暂存这里，随时可重新上架或半价处理。',
+      '防糊与恒温：出锅后至少保底 6 小时（或 2 倍做菜时长）才过火；就算超时成糊菜也不会白费，可按 7 折降价照常端出售卖（标有「糊菜降价」），也可倒掉回收堆肥。庄园 Lv.3 可花 1,200 金解锁「恒温保温灶具」，所有灶台永久保温不再糊锅！',
     ],
-    tips: '看准顶部「今日趋势」：热卖菜系卖得快 25%，今日推荐菜贵 15%；菜出锅后别忘端，放太久会糊锅。',
+    tips: '派烹饪 3 级以上小宠驻餐厅可托管灶台（高级管 1 口、大师管 2 口）：自动端菜并按「自动做菜计划」循环开锅；选好菜后点「一键同步加工备料」即可自动把所需多层加工链加入加工区常备线。',
   },
   {
     id: 'pets',

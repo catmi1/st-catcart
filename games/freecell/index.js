@@ -16,6 +16,15 @@ const {
   isTriviallyWinnable,
   isFreecellStuck,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
+const {
+  warmupFreecellSolver,
+  releaseFreecellSolver,
+  requestFreecellHintAsync,
+} = await import(new URL(`./solver.js${query}`, import.meta.url).href);
+const { FREECELL_TUTORIAL_LESSONS } = await import(
+  new URL(`./tutorial.js${query}`, import.meta.url).href
+);
+const { syncHintArc } = await import(new URL(`../../shell/hint-arc.js${query}`, import.meta.url).href);
 const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 
 export const TWO_TAP_CONFIRM_MS = 3000;
@@ -117,6 +126,9 @@ export const freecellGame = {
     let lastTickAt = 0;
     let lastTimerPersistAt = Date.now();
     let selection = null;
+    let hint = null;
+    let hintBusy = false;
+    let hintToken = 0;
     let lastTapAt = 0;
     let resultHidden = false;
     let resetArmed = false;
@@ -125,11 +137,15 @@ export const freecellGame = {
     let dealModalOpen = false;
     let dealInput = '';
     let dealError = '';
+    let tutorialOpen = false;
+    let tutorialIndex = 0;
 
     const root = document.createElement('div');
     root.className = 'spa-fc-host';
     ctx.container.innerHTML = '';
     ctx.container.appendChild(root);
+
+    warmupFreecellSolver().catch(() => {});
 
     try {
       ctx.setHeaderTitle?.('空当接龙');
@@ -222,16 +238,21 @@ export const freecellGame = {
     }
 
     function render() {
-      syncShellModalClass(!disposed && dealModalOpen);
+      syncShellModalClass(!disposed && (dealModalOpen || tutorialOpen));
       root.innerHTML = ui.renderMarkup(state, {
         resultHidden,
         selection,
+        hint,
+        hintBusy,
         resetArmed,
         newArmed,
         dealModalOpen,
         dealInput,
         dealError,
+        tutorialOpen,
+        tutorialIndex,
       });
+      syncHintArc(root.querySelector?.('.spa-fc'), { active: Boolean(hint && hint.kind === 'move') });
     }
 
     function syncElapsedDisplay() {
@@ -300,6 +321,11 @@ export const freecellGame = {
       if (!options.preserveSelection && !isTimerTick) {
         selection = null;
       }
+      if (!isTimerTick) {
+        hint = null;
+        hintBusy = false;
+        hintToken += 1;
+      }
       for (const ev of result.events) handleEvent(ev);
       if (isTimerTick) {
         syncElapsedDisplay();
@@ -362,6 +388,51 @@ export const freecellGame = {
       clearArms();
       runCommand({ type: 'NEW_GAME', seed });
       ctx.toast?.(`已跳至牌局 ${ui.formatDealNumber(seed)}`, 'info');
+    }
+
+    function openTutorial() {
+      dealModalOpen = false;
+      tutorialOpen = true;
+      tutorialIndex = 0;
+      render();
+    }
+
+    function closeTutorial() {
+      tutorialOpen = false;
+      render();
+    }
+
+    async function requestHint() {
+      if (disposed || paused || state.status !== 'playing' || hintBusy) return;
+      const myToken = ++hintToken;
+      selection = null;
+      hint = null;
+      hintBusy = true;
+      render();
+      try {
+        const res = await requestFreecellHintAsync(state);
+        if (disposed || paused || myToken !== hintToken) return;
+        hintBusy = false;
+        if (!res) {
+          hint = null;
+          ctx.toast?.('暂时没有找到可走的牌，试试撤回或开新局', 'info');
+        } else if (res.kind === 'unsolvable') {
+          hint = null;
+          ctx.toast?.(res.reason, 'warning');
+        } else if (res.kind === 'autocomplete') {
+          hint = null;
+          ctx.toast?.(res.reason, 'info');
+        } else {
+          hint = res;
+          playSound('tap');
+        }
+        render();
+      } catch (_) {
+        if (disposed || myToken !== hintToken) return;
+        hintBusy = false;
+        hint = null;
+        render();
+      }
     }
 
     function requestUndo() {
@@ -499,6 +570,35 @@ export const freecellGame = {
       if (disposed || paused) return;
       const target = ev?.target;
 
+      if (tutorialOpen) {
+        if (target?.dataset?.role === 'tut-backdrop') {
+          closeTutorial();
+          return;
+        }
+        const backdrop = root.querySelector?.('.spa-fc-modal-backdrop');
+        if (backdrop && target === backdrop) {
+          closeTutorial();
+          return;
+        }
+        const modalAction = pickAction(target);
+        const act = modalAction?.dataset?.act;
+        if (act === 'tut-close') closeTutorial();
+        else if (act === 'tut-prev') {
+          tutorialIndex = Math.max(0, tutorialIndex - 1);
+          render();
+        } else if (act === 'tut-next') {
+          tutorialIndex = Math.min(FREECELL_TUTORIAL_LESSONS.length - 1, tutorialIndex + 1);
+          render();
+        } else if (act === 'tut-step') {
+          const step = Number(modalAction?.dataset?.step);
+          if (Number.isInteger(step)) {
+            tutorialIndex = Math.max(0, Math.min(FREECELL_TUTORIAL_LESSONS.length - 1, step));
+            render();
+          }
+        }
+        return;
+      }
+
       if (dealModalOpen) {
         if (target?.dataset?.role === 'deal-backdrop') {
           closeDealModal();
@@ -525,6 +625,8 @@ export const freecellGame = {
           return;
         }
         if (act === 'undo') requestUndo();
+        else if (act === 'hint') requestHint();
+        else if (act === 'tutorial') openTutorial();
         else if (act === 'mode') requestMode(action.dataset?.mode);
         else if (act === 'auto') requestAutoComplete();
         else if (act === 'replay') requestReplay();
@@ -547,6 +649,15 @@ export const freecellGame = {
     /* ------------------------------------------------------------ keyboard */
     function onKeyDown(ev) {
       if (!ev || disposed || paused) return;
+      if (tutorialOpen) {
+        if (ev.key === 'Escape') {
+          ev.preventDefault?.();
+          ev.stopPropagation?.();
+          ev.stopImmediatePropagation?.();
+          closeTutorial();
+        }
+        return;
+      }
       if (dealModalOpen) {
         if (ev.key === 'Escape') {
           ev.preventDefault?.();
@@ -575,6 +686,10 @@ export const freecellGame = {
       if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
 
       switch (lower) {
+        case 'h':
+          ev.preventDefault?.();
+          requestHint();
+          break;
         case 'z':
         case 'u':
           ev.preventDefault?.();
@@ -630,6 +745,13 @@ export const freecellGame = {
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       bind(document, 'keydown', onKeyDown, { capture: true });
     }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      bind(window, 'resize', () => {
+        if (!disposed && hint && hint.kind === 'move') {
+          syncHintArc(root.querySelector?.('.spa-fc'), { active: true });
+        }
+      });
+    }
 
     render();
     armTimer();
@@ -646,6 +768,9 @@ export const freecellGame = {
         resetArmed = false;
         newArmed = false;
         selection = null;
+        hint = null;
+        hintBusy = false;
+        hintToken += 1;
         render();
         persist(true);
         lastTimerPersistAt = Date.now();
@@ -663,9 +788,14 @@ export const freecellGame = {
         clearTimer();
         clearArmTimer();
         selection = null;
+        hint = null;
+        hintBusy = false;
+        hintToken += 1;
         dealModalOpen = false;
         dealInput = '';
         dealError = '';
+        tutorialOpen = false;
+        releaseFreecellSolver();
         syncShellModalClass(false);
         for (const [target, type, fn, listenerOpts] of bound) {
           try {
@@ -679,14 +809,15 @@ export const freecellGame = {
         getState: () => JSON.parse(JSON.stringify(state)),
         getHtml: () => root.innerHTML,
         getSelection: () => (selection ? { ...selection } : null),
+        getHint: () => (hint ? JSON.parse(JSON.stringify(hint)) : null),
         dispatch: (command) => {
           runCommand(command);
           return JSON.parse(JSON.stringify(state));
         },
         tap: handleLocationTap,
-        click: (act) => {
+        click: (act, dataset = {}) => {
           const target = {
-            dataset: { act },
+            dataset: { act, ...dataset },
             disabled: false,
             closest(selector) {
               return selector === '[data-act]' ? target : null;
@@ -695,6 +826,8 @@ export const freecellGame = {
           onClick({ target });
         },
         undo: requestUndo,
+        hint: requestHint,
+        openTutorial,
         replay: requestReplay,
         newGame: requestNewGame,
         toggleMode: requestMode,

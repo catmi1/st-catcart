@@ -643,7 +643,7 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
   const recentLogs = state.expeditions?.recentLogs || [];
   const latestLog = recentLogs[0] && typeof recentLogs[0] === 'object' ? recentLogs[0] : null;
   const latestSm = latestLog?.summary && typeof latestLog.summary === 'object' ? latestLog.summary : null;
-  const latestRewards = latestSm ? summarizeExpeditionRewards(latestSm) : null;
+  const latestRewards = latestSm ? summarizeExpeditionRewards(latestSm, { isHistorical: true }) : null;
   const latestKey = latestSm ? `explog_latest:${latestSm.mapId}:${latestSm.tripNo ?? latestSm.runNumber}:${latestSm.startMs}` : '';
   const latestOpen = Boolean(latestKey && uiState.expanded?.[latestKey]);
   const mapShards = Object.values(SHARDS).filter((s) => s.mapId === selectedMapId);
@@ -864,7 +864,7 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
                 const expBefore = Number(sm.explorationBefore) || 0;
                 const expAfter = Number(sm.explorationAfter) || 0;
                 const petNamesStr = Array.isArray(sm.petNames) ? sm.petNames.join('、') : '';
-                const rewardInfo = summarizeExpeditionRewards(sm);
+                const rewardInfo = summarizeExpeditionRewards(sm, { isHistorical: true });
                 const logEntries = Array.isArray(entry.logEntries) ? entry.logEntries : [];
                 return `
                   <div data-node-key="log:${escapeHtml(expKey)}" class="cn-row">

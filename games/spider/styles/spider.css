@@ -21,7 +21,14 @@
   --sp-select-bg: #fff0ba;
   --sp-select-ring: #e03b52;
   --sp-hint: #4ecb8f;
-  --sp-hint-glow: rgba(78, 203, 143, 0.45);
+  --sp-hint-src: #f2c968;
+  --sp-hint-src-bg: #fffbf2;
+  --sp-hint-src-glow: rgba(242, 201, 104, 0.55);
+  --sp-hint-dst: #e8a740;
+  --sp-hint-dst-bg: #fff7e6;
+  --sp-hint-dst-glow: rgba(232, 167, 64, 0.45);
+  --spa-hint-arc-start: #ffe082;
+  --spa-hint-arc-end: #f09c3e;
   --sp-slot-border: #4a453e;
   --sp-slot-bg: #19191d;
   --sp-slot-done-bg: #f8f4ea;
@@ -185,10 +192,41 @@
 
 .spa-sp-shelf-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 4px;
   min-width: 0;
+}
+
+.spa-sp-shelf-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.spa-sp-tut-pill {
+  padding: 1px 6px;
+  border: 1px solid var(--spa-key-border);
+  border-radius: 999px;
+  background: var(--spa-surface);
+  color: var(--spa-muted);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-sp-tut-pill:hover {
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+}
+
+.spa-sp-tut-pill:active {
+  transform: translateY(1px);
 }
 
 .spa-sp-shelf-title {
@@ -349,8 +387,8 @@
 }
 
 .spa-sp-stock.is-hint-stock {
-  border-color: var(--sp-hint);
-  box-shadow: 0 0 0 2px var(--sp-hint), var(--spa-shadow-card);
+  border-color: var(--sp-hint-dst);
+  box-shadow: 0 0 0 2px var(--sp-hint-dst), 0 0 12px var(--sp-hint-dst-glow);
   animation: spa-sp-stock-pulse 1.15s ease-in-out infinite;
 }
 
@@ -425,13 +463,19 @@
   background: var(--sp-column-bg);
 }
 
-/* Selection is painted per face-up card only. The column frame never takes a
- * ring: that would wrap every hidden back above the chosen run. */
+/* Selection and hint rings are painted per face-up card (or empty slot) only.
+ * The column frame never takes a ring: that would wrap hidden backs or blank floor. */
 
-.spa-sp-column.is-hint-target {
-  border-color: var(--sp-hint);
-  box-shadow: 0 0 0 2px var(--sp-hint);
-  background: color-mix(in srgb, var(--sp-hint) 12%, var(--sp-column-bg));
+.spa-sp.has-hint .spa-sp-card:not(.is-hint-source):not(.is-hint-target) {
+  filter: brightness(0.56) saturate(0.75);
+}
+
+.spa-sp-empty.is-hint-target {
+  border: 2px solid var(--sp-hint-dst);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--sp-hint-dst) 18%, transparent);
+  box-shadow: 0 0 12px var(--sp-hint-dst-glow);
+  color: var(--sp-hint-dst);
 }
 
 .spa-sp-empty {
@@ -549,13 +593,22 @@
     0 2px 3px rgba(0, 0, 0, 0.34);
 }
 
-/* Hint family: emerald only, never confusable with the crimson selection. */
+/* Hint family: ice-blue source + warm-gold target + spotlight dim. */
 .spa-sp-card.is-hint-source {
-  border-color: var(--sp-hint);
-  outline: 2px solid var(--sp-hint);
-  outline-offset: 0;
-  box-shadow: 0 0 0 1px var(--sp-hint);
-  animation: spa-sp-card-pulse 1.1s ease-in-out infinite;
+  background: var(--sp-hint-src-bg);
+  border-color: var(--sp-hint-src);
+  outline: 2px solid var(--sp-hint-src);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sp-hint-src) 30%, transparent), 0 4px 12px var(--sp-hint-src-glow);
+  transform: translateY(-2px);
+}
+
+.spa-sp-card.is-hint-target {
+  background: var(--sp-hint-dst-bg);
+  border-color: var(--sp-hint-dst);
+  outline: 2px solid var(--sp-hint-dst);
+  outline-offset: -1px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sp-hint-dst) 32%, transparent), 0 0 12px var(--sp-hint-dst-glow);
 }
 
 /* ------------------------------------------------------------------- tip */
@@ -663,8 +716,8 @@
 }
 
 @keyframes spa-sp-card-pulse {
-  0%, 100% { outline-color: var(--sp-hint); }
-  50% { outline-color: var(--sp-hint-glow); }
+  0%, 100% { outline-color: var(--sp-hint-src); }
+  50% { outline-color: var(--sp-hint-src-glow); }
 }
 
 /* ------------------------------------------------------------ light theme */
@@ -684,7 +737,14 @@
   --sp-select-bg: #fff0ba;
   --sp-select-ring: #b22e46;
   --sp-hint: #1e7e48;
-  --sp-hint-glow: rgba(30, 126, 72, 0.35);
+  --sp-hint-src: #d49415;
+  --sp-hint-src-bg: #fff9e6;
+  --sp-hint-src-glow: rgba(212, 148, 21, 0.42);
+  --sp-hint-dst: #c96e14;
+  --sp-hint-dst-bg: #fff2d6;
+  --sp-hint-dst-glow: rgba(201, 110, 20, 0.36);
+  --spa-hint-arc-start: #e3a21a;
+  --spa-hint-arc-end: #c85f10;
   --sp-slot-border: #7a7c72;
   --sp-slot-bg: #c6c3b7;
   --sp-slot-done-bg: #f8f4ea;
@@ -707,7 +767,14 @@
     --sp-select-bg: #fff0ba;
     --sp-select-ring: #b22e46;
     --sp-hint: #1e7e48;
-    --sp-hint-glow: rgba(30, 126, 72, 0.35);
+    --sp-hint-src: #d49415;
+    --sp-hint-src-bg: #fff9e6;
+    --sp-hint-src-glow: rgba(212, 148, 21, 0.42);
+    --sp-hint-dst: #c96e14;
+    --sp-hint-dst-bg: #fff2d6;
+    --sp-hint-dst-glow: rgba(201, 110, 20, 0.36);
+    --spa-hint-arc-start: #e3a21a;
+    --spa-hint-arc-end: #c85f10;
     --sp-slot-border: #7a7c72;
     --sp-slot-bg: #c6c3b7;
     --sp-slot-done-bg: #f8f4ea;
@@ -740,8 +807,14 @@
   --sp-card-back-border: #4d222a;
   --sp-card-back-frame: #e8c987;
   --sp-select-ring: #b22e46;
-  --sp-hint: #1e7e48;
-  --sp-hint-glow: rgba(30, 126, 72, 0.35);
+  --sp-hint-src: #d49415;
+  --sp-hint-src-bg: #fff9e6;
+  --sp-hint-src-glow: rgba(212, 148, 21, 0.42);
+  --sp-hint-dst: #c96e14;
+  --sp-hint-dst-bg: #fff2d6;
+  --sp-hint-dst-glow: rgba(201, 110, 20, 0.36);
+  --spa-hint-arc-start: #e3a21a;
+  --spa-hint-arc-end: #c85f10;
   --sp-slot-bg: var(--spa-surface-2);
 }
 
@@ -1133,4 +1206,223 @@
   .spa-sp-tip {
     max-width: 440px;
   }
+}
+
+/* ----------------------------------------------------------- tutorial modal */
+.spa-sp-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  background: rgba(8, 10, 16, 0.78);
+}
+
+.spa-sp-modal {
+  width: 100%;
+  max-width: 320px;
+  max-height: 94%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-shell);
+  text-align: left;
+}
+
+.spa-sp-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.spa-sp-modal-title {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--spa-text);
+}
+
+.spa-sp-modal-x {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 2px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+  cursor: pointer;
+}
+
+.spa-sp-tut-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  margin-bottom: 10px;
+}
+
+.spa-sp-tut-tab {
+  min-width: 0;
+  padding: 5px 2px;
+  border: 1px solid var(--spa-key-border);
+  border-radius: 5px;
+  background: var(--spa-surface-2);
+  color: var(--spa-muted);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.spa-sp-tut-tab.is-active {
+  background: var(--spa-accent);
+  border-color: var(--spa-accent-border);
+  color: var(--spa-accent-fg);
+}
+
+.spa-sp-tut-heading {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--spa-text);
+}
+
+.spa-sp-tut-desc {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--spa-text);
+}
+
+.spa-sp-tut-diagram {
+  margin-bottom: 10px;
+  padding: 9px;
+  border: 1px solid var(--spa-border-muted);
+  border-radius: 6px;
+  background: var(--spa-surface-2);
+}
+
+.spa-sp-tut-run {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.spa-sp-tut-dots,
+.spa-sp-tut-arrow {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--spa-muted);
+}
+
+.spa-sp-tut-arrow {
+  color: var(--sp-hint);
+}
+
+.spa-sp-tut-card {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 30px;
+  padding: 2px;
+  border: 1px solid var(--sp-card-border);
+  border-radius: 4px;
+  background: var(--sp-card-bg);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.spa-sp-tut-card.is-red { color: var(--sp-red); }
+.spa-sp-tut-card.is-black { color: var(--sp-black); }
+.spa-sp-tut-card.is-locked { opacity: 0.55; }
+.spa-sp-tut-card i { font-style: normal; font-size: 9.5px; }
+
+.spa-sp-tut-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.spa-sp-tut-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.spa-sp-tut-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.spa-sp-tut-badge.is-ok {
+  background: color-mix(in srgb, var(--sp-hint) 20%, transparent);
+  color: var(--sp-hint);
+}
+
+.spa-sp-tut-badge.is-no {
+  background: var(--spa-danger-bg);
+  color: var(--spa-danger);
+}
+
+.spa-sp-tut-stack {
+  display: flex;
+  flex-direction: column;
+  width: 48px;
+}
+
+.spa-sp-tut-stack .spa-sp-tut-card {
+  width: 100%;
+  flex-direction: row;
+  justify-content: space-between;
+  padding: 0 6px;
+  height: 24px;
+}
+
+.spa-sp-tut-stack .spa-sp-tut-card + .spa-sp-tut-card {
+  margin-top: -4px;
+}
+
+.spa-sp-tut-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--spa-text);
+}
+
+.spa-sp-tut-tip {
+  padding: 7px 9px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--spa-gold) 45%, transparent);
+  background: color-mix(in srgb, var(--spa-gold) 10%, var(--spa-surface));
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--spa-text);
+}
+
+.spa-sp-tut-foot {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
 }

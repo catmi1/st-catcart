@@ -21,26 +21,28 @@ const {
  * 统一汇总单次探险的所有收获（稀有发现 + 普通战利品），
  * 供庄园简报、探险页「最近归来」与探险手账共用，避免遗漏隐藏花色蛋/图纸/残页。
  */
-export function summarizeExpeditionRewards(summary) {
+export function summarizeExpeditionRewards(summary, { isHistorical = false } = {}) {
   const sm = summary && typeof summary === 'object' ? summary : {};
   const specials = [];
 
   if (sm.hiddenEggFound) {
     const coatName = PET_COATS?.[sm.hiddenEggFound]?.name || sm.hiddenEggFound;
-    specials.push(`隐藏花色蛋「${coatName}」（2小时后自动孵化）`);
+    specials.push(isHistorical
+      ? `已捡到新小宠蛋：${coatName}`
+      : `捡到新小宠蛋：${coatName}（2小时后自动孵出新小宠）`);
   }
   if (sm.blueprintFound) {
     const fur = Object.values(FURNITURE || {}).find((f) => f && f.blueprintId === sm.blueprintFound);
-    specials.push(`家具图纸「${fur?.name || sm.blueprintFound}」`);
+    specials.push(`获得家具图纸：${fur?.name || sm.blueprintFound}`);
   }
   if (Array.isArray(sm.shardsGained) && sm.shardsGained.length > 0) {
     for (const sId of sm.shardsGained) {
-      specials.push(`宴席残页「${SHARDS?.[sId]?.name || sId}」`);
+      specials.push(`获得宴席残页：${SHARDS?.[sId]?.name || sId}`);
     }
   }
   if (sm.permBonusUnlocked) {
     const mapDef = EXPEDITION_MAPS?.[sm.mapId];
-    specials.push(`满探索增益：${mapDef?.permBonus?.desc || '已激活'}`);
+    specials.push(`解锁满探索加成：${mapDef?.permBonus?.desc || '已激活'}`);
   }
 
   const lootItems = Object.entries(sm.loot && typeof sm.loot === 'object' ? sm.loot : {})
@@ -1397,9 +1399,14 @@ export function resolveExpedition(params) {
     }
   }
 
-  const returnLootSummary = Object.entries(keptLoot)
-    .map(([id, qty]) => `${ITEMS[id]?.name || id}×${qty}`)
-    .join('、') || '无额外物资';
+  const returnSpecials = summarizeExpeditionRewards(
+    { mapId, hiddenEggFound, blueprintFound, shardsGained, permBonusUnlocked, loot: {} },
+    { isHistorical: true },
+  ).specials;
+  const returnLootSummary = [
+    ...returnSpecials,
+    ...Object.entries(keptLoot).map(([id, qty]) => `${ITEMS[id]?.name || id}×${qty}`),
+  ].join('、') || '无额外物资';
 
   logEntries.push({
     timeMs: endMs,

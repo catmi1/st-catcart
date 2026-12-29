@@ -248,9 +248,9 @@ test('1.2 all 44 recipes have zero ingredient/unlock gaps and endgame feasts do 
   const okFeast1 = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 0, recipeId: 'mountain_sea_rice' }, t0);
   assert.equal(okFeast1.ok, true);
   assert.equal(okFeast1.state.expeditions.permanentDiscoveries.shards.length, 9);
-  const sAfter = advanceCatnestTime(okFeast1.state, t0 + 49 * HOUR_MS);
-  const sCleared = dispatchCatnestCommand(sAfter, { type: 'clear_burned_stove', stoveId: 0 }, t0 + 97 * HOUR_MS).state;
-  const okFeast2 = dispatchCatnestCommand(sCleared, { type: 'cook_dish', stoveId: 0, recipeId: 'mountain_sea_rice' }, t0 + 97 * HOUR_MS);
+  const sAfter = advanceCatnestTime(okFeast1.state, t0 + 130 * HOUR_MS);
+  const sCleared = dispatchCatnestCommand(sAfter, { type: 'clear_burned_stove', stoveId: 0 }, t0 + 130 * HOUR_MS).state;
+  const okFeast2 = dispatchCatnestCommand(sCleared, { type: 'cook_dish', stoveId: 0, recipeId: 'mountain_sea_rice' }, t0 + 130 * HOUR_MS);
   assert.equal(okFeast2.ok, true);
   assert.equal(okFeast2.state.expeditions.permanentDiscoveries.shards.length, 9);
 });
@@ -436,29 +436,30 @@ test('3.1 chef auto-serve prevents false burn across 6h/12h offline; unserved st
   assert.equal(s12.restaurant.salesHistory.totalSold, 4);
   assert.equal(s12.pendingBrief.hazards.length, 0);
 
-  // 无厨师时，2h 菜离线 6h 严格按 1 倍时长在 4h 糊锅
+  // 无厨师时，2h 菜（实际烹制 1h）按保底 6h 宽限在 7h 后变糊菜
   let sNoChef = makeRichState(t0, 10);
   addInv(sNoChef, 'tomato', 2);
   addInv(sNoChef, 'egg', 2);
   addInv(sNoChef, 'rice', 2);
   sNoChef = dispatchCatnestCommand(sNoChef, { type: 'cook_dish', stoveId: 0, recipeId: 'tomato_egg_rice' }, t0).state;
-  sNoChef = advanceCatnestTime(sNoChef, t0 + 6 * HOUR_MS);
+  assert.equal(advanceCatnestTime(sNoChef, t0 + 6 * HOUR_MS).restaurant.stoves[0].status, 'ready', '保底 6h 防糊宽限内不会糊锅');
+  sNoChef = advanceCatnestTime(sNoChef, t0 + 8 * HOUR_MS);
   assert.equal(sNoChef.restaurant.stoves[0].status, 'burned');
 
-  // 橱窗满格时即使有厨师也无法端出，严格按宽松防糊时间糊锅
+  // 橱窗满格时即使有厨师也无法端出，严格按保底 6h + 烹饪证 +25% 宽限后糊锅
   let sFull = makeRichState(t0, 10);
   sFull.pets.push(makePet('chef2', { certs: { farming: 0, husbandry: 0, cooking: 3, exploration: 0 } }));
   sFull = dispatchCatnestCommand(sFull, { type: 'assign_pet_station', petUid: 'chef2', area: 'kitchen' }, t0).state;
   sFull.restaurant.showcase.maxSlots = 2;
   sFull.restaurant.showcase.slots = [
-    { recipeId: 'stir_cabbage', quality: 'normal', count: 50, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
-    { recipeId: 'cat_ear_bun', quality: 'normal', count: 50, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
+    { recipeId: 'stir_cabbage', quality: 'normal', count: 64, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
+    { recipeId: 'cat_ear_bun', quality: 'normal', count: 64, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
   ];
   addInv(sFull, 'tomato', 2);
   addInv(sFull, 'egg', 2);
   addInv(sFull, 'rice', 2);
   sFull = dispatchCatnestCommand(sFull, { type: 'cook_dish', stoveId: 0, recipeId: 'tomato_egg_rice', reserveShowcase: false }, t0).state;
-  sFull = advanceCatnestTime(sFull, t0 + 6 * HOUR_MS);
+  sFull = advanceCatnestTime(sFull, t0 + 9 * HOUR_MS);
   assert.equal(sFull.restaurant.stoves[0].status, 'burned');
 });
 
@@ -3036,6 +3037,7 @@ test('15.1 vendor files match the MIT inventory and load as standalone ES module
   const dir = path.join(rootDir, 'vendor');
   const licenses = fs.readFileSync(path.join(dir, 'THIRD_PARTY_LICENSES.md'), 'utf8');
   const expected = {
+    'dealbreaker-engine.mjs': 'Solver',
     'gomoku-ai.mjs': 'GomokuSolution',
     'immer.mjs': 'produce',
     'katago-engine.mjs': 'initKataGo',
@@ -4038,7 +4040,7 @@ test('简报与实际收获、虫害和照料一致，读简报不代替玩家�
   state.animals[0].personality = 'hardy';
   state.animals[0].stage = 'prime';
   state.pets.push(makePet('low', { stamina: 25 }));
-  Object.assign(state.plots[0], { status: 'growing', cropId: 'wheat', hasBug: true });
+  Object.assign(state.plots[0], { status: 'growing', cropId: 'wheat', batchHours: 1, hasBug: true });
   Object.assign(state.ponds.shallow.slots[0], { status: 'mature', fishId: 'crucian', baitId: 'herb_bait', batchHours: DATA.AQUATICS.crucian.hours });
   state.processing.food.tasks.push({
     uid: 'done', name: '面粉', recipeId: 'flour', qty: 1, durationMs: HOUR_MS, startedAt: t - HOUR_MS,
@@ -4145,7 +4147,7 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   petUi.expanded['pet_cert_guide:mimi'] = true;
   const petGuideHtml = renderMarkup(s, petUi, t0);
   assert.match(petGuideHtml, /自动施肥与除虫/);
-  assert.match(petGuideHtml, /自动将 2 口灶台出锅菜端上橱窗/);
+  assert.match(petGuideHtml, /托管 2 口灶台：自动端菜上橱窗并按计划自动开下一锅/);
   const academyHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'academy', selectedPetUid: 'mimi' }, t0);
   assert.match(academyHtml, /已掌握：1级 自动浇水/);
 
@@ -5175,7 +5177,7 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   assert.equal(s30m.restaurant.stoves[0].status, 'ready');
   assert.equal(s30m.restaurant.stoves[1].status, 'ready');
   assert.equal(s30m.restaurant.stoves[2].status, 'cooking');
-  assert.equal(s30m.restaurant.stoves[0].burnAt, t0 + 90 * 60_000);
+  assert.equal(s30m.restaurant.stoves[0].burnAt, t0 + 30 * 60_000 + 6 * HOUR_MS);
 
   // 3) 餐厅筛选按钮使用 2 列等宽行 + 3x2 菜系网格，选中烹制中灶台不弹多余废话窗口，且 3 口全开默认不锁死备餐柜重新上架
   let sUi = makeRichState(t0, 5);
@@ -5621,7 +5623,8 @@ test('连做上限、提速后的出锅时刻与独立防糊窗口逐锅核验',
     const stove = ready.restaurant.stoves[0];
     assert.equal(stove.status, 'ready');
     assert.equal(stove.readyServings, batches * 2);
-    assert.equal(stove.burnAt, at + batches * HOUR_MS * (certified ? 1.25 : 1));
+    const baseGraceMs = Math.max(6 * HOUR_MS, batches * 2 * HOUR_MS);
+    assert.equal(stove.burnAt, at + Math.round(baseGraceMs * (certified ? 1.25 : 1)));
     assert.equal(advanceCatnestTime(ready, stove.burnAt - 1).restaurant.stoves[0].status, 'ready');
     assert.equal(advanceCatnestTime(ready, stove.burnAt).restaurant.stoves[0].status, 'burned');
     assert.equal(isValidCatnestState(ready), true);
@@ -5730,7 +5733,7 @@ test('探险归来无论在线离线均触发战利品简报，完整展示隐�
   assert.equal(returned.pendingBrief.expeditionReports.length, 1);
   const rep = returned.pendingBrief.expeditionReports[0];
   assert.equal(rep.mapName, '浅溪小径');
-  assert.ok(rep.specials.some((sp) => sp.includes('隐藏花色蛋「溪露白」')), '简报战利品须包含隐藏花色蛋');
+  assert.ok(rep.specials.some((sp) => sp.includes('捡到新小宠蛋：溪露白')), '简报战利品须直白写明捡到新小宠蛋');
   assert.ok(returned.petEggs.some((e) => e.coatId === 'creek_white' && e.sourceMapId === 'shallow_creek'));
 
   // 在线归来弹窗直接标题为「探险归来总结」，不显示全 0 统计格，直出收获清单
@@ -5738,15 +5741,16 @@ test('探险归来无论在线离线均触发战利品简报，完整展示隐�
   assert.ok(briefHtml.includes('<span class="cn-modal-title">探险归来总结</span>'));
   assert.ok(!briefHtml.includes('离开时长'), '在线纯探险归来总结不摆全 0 离线统计格');
   assert.ok(briefHtml.includes('探险归来收获'));
-  assert.ok(briefHtml.includes('隐藏花色蛋「溪露白」'));
+  assert.ok(briefHtml.includes('捡到新小宠蛋：溪露白（2小时后自动孵出新小宠）'));
   assert.ok(briefHtml.includes('获得：') || briefHtml.includes('本次额外拾得如上稀有发现'));
 
-  // 探险页顶部展示「最近探险归来」且展开探险手账也能看到隐藏蛋与战利品
+  // 探险页顶部展示「最近探险归来」且展开探险手账也能看到已捡到新小宠蛋（不再写误导性的 2 小时后）
   const expUi = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'expedition', expanded: { exp_recent_logs: true } };
   const expHtml = renderMarkup(returned, expUi, endAt);
   assert.ok(expHtml.includes('data-node-key="exp-latest"'));
   assert.ok(expHtml.includes('最近探险归来 · 浅溪小径'));
-  assert.ok(expHtml.includes('隐藏花色蛋「溪露白」'));
+  assert.ok(expHtml.includes('已捡到新小宠蛋：溪露白'));
+  assert.ok(!expHtml.includes('2小时后自动孵出新小宠'));
 
   // 待孵蛋卡明确标出探险来源；2 小时后破壳（在线短步推进）同样触发简报并写明来源
   const eggListHtml = renderMarkup(returned, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list' }, endAt);
@@ -5764,4 +5768,473 @@ test('探险归来无论在线离线均触发战利品简报，完整展示隐�
   assert.ok(newPet);
   const petDetailHtml = renderMarkup(hatched, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: newPet.uid }, hatchAt);
   assert.ok(petDetailHtml.includes('来自「浅溪小径」探险'));
+});
+
+test('鱼塘成熟预锁定鱼王：普通鱼仅显「收获」不误导，真出鱼王才显留/卖鱼王，收获必弹仓库反馈', () => {
+  const t = Date.now();
+  let s = makeRichState(t);
+  s.ponds.shallow.unlocked = true;
+  addInv(s, 'fry_crucian', 10);
+  addInv(s, 'herb_bait', 20);
+
+  // 1) 普通成熟槽位：不显示误导性的「收获 (留鱼王) / 收获 (卖鱼王)」
+  s.ponds.shallow.slots[0] = {
+    id: 0, status: 'mature', fishId: 'crucian', baitId: 'herb_bait', batchHours: 1, startedAt: t - HOUR_MS,
+    grownMs: HOUR_MS, readyAt: t, spoilAt: t + 2 * HOUR_MS, waterQuality: 100, dirtySinceMs: null,
+    nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
+    readySizeType: 'normal', readyWeightKg: null,
+  };
+  assert.equal(isValidCatnestState(s), true);
+  const normalHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: 'shallow' }, t);
+  assert.ok(normalHtml.includes('>收获</button>'), '普通成熟水产只展示单个收获按钮');
+  assert.ok(!normalHtml.includes('留鱼王'), '普通成熟水产严禁出现留鱼王/卖鱼王误导按钮');
+  assert.ok(!normalHtml.includes('卖鱼王'));
+
+  // 2) 真出鱼王（readySizeType === 'king'）：显性标出「鱼王现身！」与「留鱼王进图鉴 / 卖鱼王」
+  s.ponds.shallow.slots[1] = {
+    id: 1, status: 'mature', fishId: 'carp', baitId: 'herb_bait', batchHours: 3, startedAt: t - 3 * HOUR_MS,
+    grownMs: 3 * HOUR_MS, readyAt: t, spoilAt: t + 3 * HOUR_MS, waterQuality: 100, dirtySinceMs: null,
+    nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
+    readySizeType: 'king', readyWeightKg: 7.4,
+  };
+  assert.equal(isValidCatnestState(s), true);
+  const kingHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: 'shallow' }, t);
+  assert.ok(kingHtml.includes('鱼王现身！'));
+  assert.ok(kingHtml.includes('留鱼王进图鉴'));
+  assert.ok(kingHtml.includes(`卖鱼王 (+${DATA.AQUATICS.carp.sellPrice * 4}金)`));
+
+  // 3) 通过真实挂载控制器点击收获，验证 Toast 反馈 + 鱼王记录必入账 + 食材必入库
+  const env = createLiteDom();
+  const scheduler = createManualScheduler(t);
+  try {
+    const storage = createStorageManager({ localStorageImpl: env.localStorage });
+    storage.setGameData('catnest', s, { immediate: true });
+    const toasts = [];
+    const inst = catnestGame.mount({
+      container: env.container,
+      storage,
+      scheduler,
+      toast: (msg, level) => toasts.push({ msg, level }),
+      getPrefs: () => ({}),
+    });
+    inst.__test.advanceTo(t);
+    inst.__test.click('switch-tab', { tab: 'ranch' });
+    inst.__test.click('set-ranch-subtab', { sub: 'pond' });
+
+    const crucianBefore = getTotalInventory(inst.__test.getState(), 'crucian');
+    inst.__test.click('harvest-pond', { poolId: 'shallow', slotId: '0', king: 'keep' });
+    const afterNormal = inst.__test.getState();
+    assert.ok(getTotalInventory(afterNormal, 'crucian') > crucianBefore, '普通收获必须将水产入仓库');
+    assert.equal(afterNormal.expeditions.permanentDiscoveries.fishKings.length, 0);
+    assert.ok(toasts.some((x) => x.msg.includes('收获 鲫鱼') && x.msg.includes('已入仓库')), '普通收获必须给清晰入库提示');
+
+    const carpBefore = getTotalInventory(afterNormal, 'carp');
+    inst.__test.click('harvest-pond', { poolId: 'shallow', slotId: '1', king: 'keep' });
+    const afterKing = inst.__test.getState();
+    assert.equal(afterKing.expeditions.permanentDiscoveries.fishKings.length, 1, '选留鱼王进图鉴必须 100% 记入鱼王记录');
+    assert.equal(afterKing.expeditions.permanentDiscoveries.fishKings[0].fishId, 'carp');
+    assert.equal(afterKing.expeditions.permanentDiscoveries.fishKings[0].action, 'keep');
+    assert.ok(getTotalInventory(afterKing, 'carp') > carpBefore, '钓出鱼王同时保留基础特级食材入库');
+    assert.ok(toasts.some((x) => x.msg.includes('钓获鱼王') && x.msg.includes('已收录')), '留鱼王必须给出收录提示');
+
+    // 再测试卖鱼王：发 4 倍金币 + 记入图鉴并标已售出
+    const goldBeforeSell = afterKing.gold;
+    const sSell = afterKing;
+    sSell.ponds.shallow.slots[0] = {
+      id: 0, status: 'mature', fishId: 'crucian', baitId: 'herb_bait', batchHours: 1, startedAt: t - HOUR_MS,
+      grownMs: HOUR_MS, readyAt: t, spoilAt: t + 2 * HOUR_MS, waterQuality: 100, dirtySinceMs: null,
+      nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
+      readySizeType: 'king', readyWeightKg: 2.8,
+    };
+    const sellRes = dispatchCatnestCommand(sSell, { type: 'harvest_pond', poolId: 'shallow', slotId: 0, claimKingMode: 'sell' }, t);
+    assert.equal(sellRes.ok, true);
+    assert.equal(sellRes.state.gold, goldBeforeSell + DATA.AQUATICS.crucian.sellPrice * 4);
+    assert.equal(sellRes.state.expeditions.permanentDiscoveries.fishKings.length, 2);
+    assert.equal(sellRes.state.expeditions.permanentDiscoveries.fishKings[1].action, 'sell');
+    assert.ok(sellRes.message.includes('售出鱼王'));
+
+    // 校验器拒绝非法 readySizeType / readyWeightKg
+    const bad = JSON.parse(JSON.stringify(afterKing));
+    bad.ponds.shallow.slots[0].readySizeType = 'mega';
+    assert.equal(isValidCatnestState(bad), false);
+    bad.ponds.shallow.slots[0].readySizeType = 'king';
+    bad.ponds.shallow.slots[0].readyWeightKg = -5;
+    assert.equal(isValidCatnestState(bad), false);
+
+    inst.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('牧渔小红点与子页签严格同源：动物清洁不足显性高亮、多池子有角标、残留脏标自动消除', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  s.ponds.shallow.unlocked = true;
+  s.ponds.flowing.unlocked = true;
+
+  // 购入 2 只芦花鸡，仅第 2 只清洁度 < 60（模拟多只折叠场景）
+  s = dispatchCatnestCommand(s, { type: 'buy_animal', speciesId: 'chicken' }, t).state;
+  s = dispatchCatnestCommand(s, { type: 'buy_animal', speciesId: 'chicken' }, t).state;
+  s.animals[0].cleanliness = 100;
+  s.animals[1].cleanliness = 52;
+
+  const uiRanch = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' };
+  const htmlDirty = renderMarkup(s, uiRanch, t);
+  // 主导航牧渔按钮显示角标 1，牧场子页签同步显示「牧场 (1)」且高亮，物种卡显示「需清洁 1」
+  assert.ok(htmlDirty.includes('data-node-key="tab:ranch"'));
+  assert.ok(htmlDirty.includes('牧场 (1)'), '牧场子页签必须显示待处理数量');
+  assert.ok(htmlDirty.includes('需清洁 1'), '多只折叠物种卡必须显性提示需清洁数量');
+
+  // 展开逐只照料后，脏的那只显示「需清洁」和「立即清洁」高亮按钮；清洁后红点完全消失
+  const htmlExpanded = renderMarkup(s, { ...uiRanch, expanded: { 'ranch:chicken': true } }, t);
+  assert.ok(htmlExpanded.includes('需清洁</span>'));
+  assert.ok(htmlExpanded.includes('立即清洁'));
+
+  s = dispatchCatnestCommand(s, { type: 'clean_animal', animalUid: s.animals[1].uid }, t).state;
+  const htmlCleaned = renderMarkup(s, uiRanch, t);
+  assert.ok(!htmlCleaned.includes('牧场 ('), '清洁后牧场角标立刻消失');
+  assert.ok(!htmlCleaned.includes('需清洁'));
+  // 提取牧渔主导航按钮片段，确认无圆点与数字
+  const ranchTabMatch = htmlCleaned.match(/data-node-key="tab:ranch"[\s\S]*?<\/button>/);
+  assert.ok(ranchTabMatch && !ranchTabMatch[0].includes('cn-nav-dot') && !ranchTabMatch[0].includes('cn-nav-badge'), '牧渔按钮圆点必须完全消除');
+
+  // 活水塘存在脏水而玩家停留在浅水池时：鱼塘子页签与活水塘按钮均有清晰提示
+  s.ponds.flowing.slots[0] = {
+    id: 0, status: 'growing', fishId: 'bass', baitId: 'bug_meat_bait', batchHours: 6, startedAt: t - 4 * HOUR_MS,
+    grownMs: 3.6 * HOUR_MS, readyAt: t + 2 * HOUR_MS, spoilAt: 0, waterQuality: 25, dirtySinceMs: t - HOUR_MS,
+    nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
+    readySizeType: null, readyWeightKg: null,
+  };
+  const htmlPond = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: 'shallow' }, t);
+  assert.ok(htmlPond.includes('鱼塘 (1)'), '鱼塘子页签必须汇总跨池待处理数');
+  assert.ok(htmlPond.includes('活水塘 (1)'), '未选中的活水塘按钮必须标出待处理数');
+
+  // 模拟老存档脏数据：非 growing 槽位残留 dirtySinceMs + 已喂饱动物残留 hungrySinceMs -> 不会产生幽灵红点，且读档迁移自动清干净
+  s.ponds.flowing.slots[0] = {
+    id: 0, status: 'empty', fishId: null, baitId: null, batchHours: 0, startedAt: 0,
+    grownMs: 0, readyAt: 0, spoilAt: 0, waterQuality: 100, dirtySinceMs: t - HOUR_MS,
+    nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
+    readySizeType: null, readyWeightKg: null,
+  };
+  s.animals[0].fedUntilMs = t + 20 * HOUR_MS;
+  s.animals[0].hungrySinceMs = t - 20 * HOUR_MS;
+
+  const ghostAlerts = getPendingAlerts(s, t);
+  assert.equal(ghostAlerts.filter((a) => a.kind.startsWith('pond_') || a.kind.startsWith('animal_')).length, 0, '残留脏标绝不能触发幽灵告警');
+  const htmlNoGhost = renderMarkup(s, uiRanch, t);
+  const ranchTabClean = htmlNoGhost.match(/data-node-key="tab:ranch"[\s\S]*?<\/button>/);
+  assert.ok(ranchTabClean && !ranchTabClean[0].includes('cn-nav-dot'), '残留脏标绝不能挂出消不掉的小红点');
+
+  assert.equal(upgradeLegacyRestaurantState(s), true);
+  assert.equal(s.ponds.flowing.slots[0].dirtySinceMs, null);
+  assert.equal(s.animals[0].hungrySinceMs, null);
+});
+
+test('餐厅糊锅升级：保底6h防糊、超时成糊菜打7折并标注「糊菜降价」可端出，Lv.3可买恒温保温永久防糊', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t, 5);
+  addInv(s, 'cabbage', 20);
+  const normalPricing = DATA.computeRecipePricing('stir_cabbage', 0, 'normal');
+  const expectedDiscountPrice = Math.max(1, Math.round(normalPricing.unitPrice * 0.7));
+
+  // 1) 开锅煮清炒小白菜（30分钟熟），保底 6 小时才糊锅
+  s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage', batches: 1 }, t).state;
+  const readyAt = s.restaurant.stoves[0].readyAt;
+  let ready = advanceCatnestTime(s, readyAt);
+  assert.equal(ready.restaurant.stoves[0].status, 'ready');
+  assert.equal(ready.restaurant.stoves[0].burnAt, readyAt + 6 * HOUR_MS, '短菜至少保底 6 小时防糊');
+  assert.equal(advanceCatnestTime(ready, readyAt + 5 * HOUR_MS).restaurant.stoves[0].status, 'ready');
+
+  // 2) 超时 6h 变为「糊菜降价（7折）」：品质降普通、单价打7折、界面明确标注「糊菜降价」且可端出卖钱
+  let burned = advanceCatnestTime(ready, readyAt + 6 * HOUR_MS);
+  const st0 = burned.restaurant.stoves[0];
+  assert.equal(st0.status, 'burned');
+  assert.equal(st0.readyQuality, 'normal');
+  assert.equal(st0.readyUnitPrice, expectedDiscountPrice);
+  assert.equal(isValidCatnestState(burned), true);
+
+  const burnedHtml = renderMarkup(burned, { ...createDefaultUiState(), tab: 'restaurant', restStoveId: 0 }, readyAt + 6 * HOUR_MS);
+  assert.ok(burnedHtml.includes('糊菜降价'), '灶台必须标出糊菜降价');
+  assert.ok(burnedHtml.includes('端出糊菜 (7折降价)'));
+  assert.ok(burnedHtml.includes('恒温保温灶具'));
+
+  // 端出糊菜上架，并与正常菜严格分格不合并
+  const serveBurned = dispatchCatnestCommand(burned, { type: 'serve_dish', stoveId: 0 }, readyAt + 6 * HOUR_MS);
+  assert.equal(serveBurned.ok, true);
+  assert.ok(serveBurned.message.includes('糊菜降价7折'));
+  let served = serveBurned.state;
+  assert.equal(served.restaurant.showcase.slots.length, 1);
+  assert.equal(served.restaurant.showcase.slots[0].burned, true);
+  assert.equal(served.restaurant.showcase.slots[0].unitPrice, expectedDiscountPrice);
+  assert.equal(isValidCatnestState(served), true);
+
+  const showcaseHtml = renderMarkup(served, { ...createDefaultUiState(), tab: 'restaurant' }, readyAt + 6 * HOUR_MS);
+  assert.ok(showcaseHtml.includes('糊菜降价'), '橱窗必须明确标注糊菜降价');
+
+  // 撤回糊菜到备餐柜再重新上架，糊菜标记与 7 折价完整保留
+  served = dispatchCatnestCommand(served, { type: 'withdraw_showcase', slotIndex: 0, recipeId: 'stir_cabbage', quality: 'normal', unitPrice: expectedDiscountPrice, burned: true }, readyAt + 6 * HOUR_MS).state;
+  assert.equal(served.restaurant.prepCabinet.items[0].burned, true);
+  const prepHtml = renderMarkup(served, { ...createDefaultUiState(), tab: 'restaurant' }, readyAt + 6 * HOUR_MS);
+  assert.ok(prepHtml.includes('糊菜降价'), '备餐柜必须保留糊菜降价标注');
+  served = dispatchCatnestCommand(served, { type: 'relist_prep', index: 0, recipeId: 'stir_cabbage', quality: 'normal', unitPrice: expectedDiscountPrice, burned: true }, readyAt + 6 * HOUR_MS).state;
+  assert.equal(served.restaurant.showcase.slots[0].burned, true);
+
+  // 3) 解锁「恒温保温灶具」（Lv.3 / 1200金）：已有待端灶台立刻清掉糊锅计时，新菜放 48 小时也永不糊锅
+  let lowLv = makeRichState(t, 2);
+  assert.equal(dispatchCatnestCommand(lowLv, { type: 'unlock_stove_warmer' }, t).ok, false, '未满 Lv.3 不可解锁恒温保温');
+
+  let sWarm = makeRichState(t, 3);
+  sWarm.gold = 2000;
+  addInv(sWarm, 'cabbage', 10);
+  sWarm = dispatchCatnestCommand(sWarm, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage', batches: 1 }, t).state;
+  sWarm = advanceCatnestTime(sWarm, t + 30 * 60_000);
+  assert.ok(sWarm.restaurant.stoves[0].burnAt > 0);
+  const unlockRes = dispatchCatnestCommand(sWarm, { type: 'unlock_stove_warmer' }, t + 30 * 60_000);
+  assert.equal(unlockRes.ok, true);
+  assert.equal(unlockRes.state.gold, 800);
+  assert.equal(unlockRes.state.restaurant.warmerUnlocked, true);
+  assert.equal(unlockRes.state.restaurant.stoves[0].burnAt, 0, '解锁后已出锅灶台立刻取消糊锅计时');
+
+  // 推进 48 小时依然稳稳保持 ready 不糊锅
+  const after48h = advanceCatnestTime(unlockRes.state, t + 48 * HOUR_MS);
+  assert.equal(after48h.restaurant.stoves[0].status, 'ready');
+  assert.equal(after48h.restaurant.stoves[0].burnAt, 0);
+  const warmHtml = renderMarkup(after48h, { ...createDefaultUiState(), tab: 'restaurant', restStoveId: 0 }, t + 48 * HOUR_MS);
+  assert.ok(warmHtml.includes('永久防糊') && warmHtml.includes('恒温保温'));
+  assert.equal(isValidCatnestState(after48h), true);
+});
+
+test('方案C小宠全链路自动化：农3收菜/农4计划播种与补买保底、加工多层备料链、厨房自动开锅与一键同步', () => {
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const t = makeBaseTime();
+  let s = makeRichState(t, 16);
+  s.gold = 1000;
+  s.inventory = {};
+  s.pets = [];
+  s.expeditions.permanentDiscoveries.crops.push('creek_mint');
+  s.expeditions.permanentDiscoveries.fish.push('star_bream');
+
+  // 1) 无证书严禁免费开启任何自动化
+  assert.equal(dispatchCatnestCommand(s, { type: 'set_plot_auto_plan', plotId: 0, enabled: true, cropId: 'wheat', batchHours: 1 }, t).ok, false);
+  assert.equal(dispatchCatnestCommand(s, { type: 'set_processing_auto_target', recipeId: 'flour', targetQty: 6 }, t).ok, false);
+  assert.equal(dispatchCatnestCommand(s, { type: 'set_stove_auto_plan', stoveId: 0, enabled: true, recipeId: 'caramel_egg_tart', batches: 1 }, t).ok, false);
+  assert.equal(dispatchCatnestCommand(s, { type: 'sync_recipe_auto_prep', recipeId: 'caramel_egg_tart', batches: 2 }, t).ok, false);
+
+  // 2) 农3驻场自动收菜但不自动续种；农4驻场按空地计划立即播种，默认不偷花钱，开启补买遵守金币保底线且绝不买珍稀种
+  const farmer3 = makePet('f3', { status: 'station', stationRole: { area: 'farm' }, certs: { farming: 3, husbandry: 0, cooking: 0, exploration: 0 }, stamina: 100 });
+  s.pets.push(farmer3);
+  addInv(s, 'seed_wheat', 1);
+  s = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1 }, t).state;
+  const afterF3 = advanceCatnestTime(s, t + 2 * HOUR_MS);
+  assert.equal(afterF3.plots[0].status, 'empty', '农3应自动收获成熟作物');
+  assert.ok(getTotalInventory(afterF3, 'wheat') >= 2, '农3自动收获小麦已入库');
+
+  // 升级为农4大师，给空地 #0 设自动种小麦(1h)计划：无库存种子且未开补买 -> 不花钱、诊断明确提示缺种
+  let sFarm = clone(afterF3);
+  sFarm.pets[0].certs.farming = 4;
+  sFarm.gold = 505;
+  sFarm.inventory = {};
+  const setPlanRes = dispatchCatnestCommand(sFarm, { type: 'set_plot_auto_plan', plotId: 0, enabled: true, cropId: 'wheat', batchHours: 1 }, t + 2 * HOUR_MS);
+  assert.equal(setPlanRes.ok, true);
+  sFarm = setPlanRes.state;
+  assert.equal(sFarm.plots[0].status, 'empty', '默认关闭补买时不偷偷花钱买种');
+  assert.equal(sFarm.gold, 505);
+
+  // 显式开启普通种子补买 + 金币保底 500 金：小麦种子 2 金 -> 立即代买 1 份并播下（余额 503 金）
+  const buyOnRes = dispatchCatnestCommand(sFarm, { type: 'set_farm_auto_config', autoBuySeeds: true, minReserveGold: 500 }, t + 2 * HOUR_MS);
+  assert.equal(buyOnRes.ok, true);
+  sFarm = buyOnRes.state;
+  assert.equal(sFarm.plots[0].status, 'growing', '开启补买且高于保底线时小宠立即补种');
+  assert.equal(sFarm.gold, 503);
+
+  // 余额降到 501 金再给 #1 设自动种小麦(2金)：501-2=499 < 500 -> 触发金币保底停手
+  sFarm.gold = 501;
+  sFarm = dispatchCatnestCommand(sFarm, { type: 'set_plot_auto_plan', plotId: 1, enabled: true, cropId: 'wheat', batchHours: 1 }, t + 2 * HOUR_MS).state;
+  assert.equal(sFarm.plots[1].status, 'empty', '余额低于金币保底线时严禁自动补买');
+  assert.equal(sFarm.gold, 501);
+
+  // 珍稀种子即使开了补买且金币充足也绝不代买
+  sFarm.gold = 5000;
+  sFarm = dispatchCatnestCommand(sFarm, { type: 'set_plot_auto_plan', plotId: 1, enabled: true, cropId: 'creek_mint', batchHours: 6 }, t + 2 * HOUR_MS).state;
+  assert.equal(sFarm.plots[1].status, 'empty', '珍稀种子绝不自动花钱补买');
+  assert.equal(sFarm.gold, 5000);
+
+  // 3) 完整方案C端到端：菜谱「焦糖鲜蛋挞」(起酥面皮←面粉+黄油, 白糖, 蛋, 奶) 一键同步备料 + 离线全自动出菜卖钱
+  let sChain = makeRichState(t, 16);
+  sChain.gold = 3000;
+  sChain.inventory = {};
+  sChain.pets = [
+    makePet('proc2', { status: 'station', stationRole: { area: 'processing' }, certs: { farming: 0, husbandry: 0, cooking: 2, exploration: 0 }, stamina: 100 }),
+    makePet('chef3', { status: 'station', stationRole: { area: 'kitchen' }, certs: { farming: 0, husbandry: 0, cooking: 3, exploration: 0 }, stamina: 100 }),
+  ];
+  // 放入充足源头原料（小麦/牛奶/甘蔗/鸡蛋），加工品(面粉/黄油/白糖/起酥面皮)全部为 0
+  addInv(sChain, 'wheat', 20);
+  addInv(sChain, 'milk', 20);
+  addInv(sChain, 'sugarcane', 20);
+  addInv(sChain, 'egg', 10);
+  // 给小麦设仓库保留 16（只允许动用 4 份小麦，测试严守仓库保护）
+  sChain.inventoryRules.wheat = { mode: 'keep', keepAmount: 16 };
+
+  // 先给 0 号灶设自动做「焦糖鲜蛋挞 ×1锅」
+  const stovePlanRes = dispatchCatnestCommand(sChain, { type: 'set_stove_auto_plan', stoveId: 0, enabled: true, recipeId: 'caramel_egg_tart', batches: 1 }, t);
+  assert.equal(stovePlanRes.ok, true);
+  sChain = stovePlanRes.state;
+  assert.equal(sChain.restaurant.stoves[0].status, 'idle', '尚无起酥面皮与白糖时灶台等待中');
+
+  // 一键同步「焦糖鲜蛋挞」2 锅备料链：应同步 flour/butter/sugar/puff_pastry 并立刻把初级加工排入空闲工位（且不占满队列）
+  const syncRes = dispatchCatnestCommand(sChain, { type: 'sync_recipe_auto_prep', recipeId: 'caramel_egg_tart', batches: 2 }, t);
+  assert.equal(syncRes.ok, true);
+  sChain = syncRes.state;
+  assert.ok(sChain.processingAuto.targets.flour?.targetQty >= 2);
+  assert.ok(sChain.processingAuto.targets.butter?.targetQty >= 1);
+  assert.ok(sChain.processingAuto.targets.sugar?.targetQty >= 2);
+  assert.ok(sChain.processingAuto.targets.puff_pastry?.targetQty >= 2);
+  assert.ok(sChain.processing.food.tasks.length <= sChain.processing.food.maxSlots, '小宠补料只填满空闲并行工位，绝不塞爆队列');
+  assert.ok(getTotalInventory(sChain, 'wheat') >= 16, '自动备料严守仓库保留数量');
+
+  // 放开小麦保留后推进 6 小时离线：初级加工完工 → 复合加工起酥面皮自动排入并完工 → 灶台自动开锅焦糖鲜蛋挞 → 出锅自动端上橱窗并售出
+  sChain.inventoryRules = {};
+  const afterChain = advanceCatnestTime(sChain, t + 6 * HOUR_MS);
+  assert.equal(isValidCatnestState(afterChain), true);
+  const cookedTarts = afterChain.restaurant.recipeMastery.caramel_egg_tart?.cookedCount || 0;
+  const soldOrCooking = cookedTarts > 0 || afterChain.restaurant.stoves[0].recipeId === 'caramel_egg_tart' || afterChain.restaurant.showcase.slots.some((sl) => sl.recipeId === 'caramel_egg_tart');
+  assert.equal(soldOrCooking, true, '离线 6 小时内应打通「初级加工→复合加工起酥面皮→灶台自动开锅焦糖鲜蛋挞」全链路');
+  assert.ok(afterChain.restaurant.salesHistory.totalSold > 0 || afterChain.restaurant.showcase.slots.length > 0 || afterChain.restaurant.stoves[0].status === 'cooking', '成菜应自动端出或继续烹饪');
+
+  // 4) 三层复合链同步验证（星斑鲷泡饭 -> 海味浓汤 -> 贝干 + 菌虾高汤 -> 虾干）
+  sChain.expeditions.permanentDiscoveries.fish.push('star_bream');
+  const sync3Res = dispatchCatnestCommand(sChain, { type: 'sync_recipe_auto_prep', recipeId: 'star_bream_rice', batches: 2 }, t);
+  assert.equal(sync3Res.ok, true);
+  const t3 = sync3Res.state.processingAuto.targets;
+  assert.ok(t3.dried_shrimp?.targetQty >= 1 && t3.dried_clam?.targetQty >= 1 && t3.mushroom_shrimp_broth?.targetQty >= 1 && t3.seafood_broth?.targetQty >= 2, '三层复合加工链应全部准确同步');
+
+  // 5) 橱窗与备餐柜全满时自动开锅防爆堵暂停，且诊断与界面清晰提示原因
+  let sFull = clone(sChain);
+  addInv(sFull, 'puff_pastry', 4);
+  addInv(sFull, 'sugar', 4);
+  sFull.restaurant.showcase.maxSlots = 1;
+  sFull.restaurant.showcase.slots = [{ recipeId: 'stir_cabbage', quality: 'normal', count: 64, unitPrice: 10, unitCost: 5, addedAt: t, salesProgress: 0, salesUnits: 0 }];
+  sFull.restaurant.prepCabinet.items = [{ recipeId: 'stir_cabbage', quality: 'normal', count: 24, unitPrice: 10 }];
+  sFull.restaurant.stoves[0].status = 'idle';
+  sFull.restaurant.stoves[0].recipeId = null;
+  const fullStep = advanceCatnestTime(sFull, t + 1000);
+  assert.equal(fullStep.restaurant.stoves[0].status, 'idle', '橱窗与备餐柜全满时暂停自动开锅不浪费食材');
+
+  // 6) 三大页面 UI 渲染与存档校验
+  const farmHtml = renderMarkup(sFarm, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 0 }, t + 2 * HOUR_MS);
+  assert.ok(farmHtml.includes('自动播种补买设置') && farmHtml.includes('自动播种'));
+  const procHtml = renderMarkup(sChain, { ...createDefaultUiState(), tab: 'process' }, t);
+  assert.ok(procHtml.includes('小宠自动备料') && procHtml.includes('常备库存线'));
+  const restHtml = renderMarkup(sFull, { ...createDefaultUiState(), tab: 'restaurant', restStoveId: 0 }, t + 1000);
+  assert.ok(restHtml.includes('自动做菜计划') && restHtml.includes('一键同步加工备料') && restHtml.includes('橱窗空位不足'));
+
+  const badPlan = clone(sChain);
+  badPlan.processingAuto.targets.flour.targetQty = 999;
+  assert.equal(isValidCatnestState(badPlan), false, '校验器拒绝超上限加工常备数');
+});
+
+test('GPT排雷回归：锁定成品不刷爆、卖菜补种一次与逐分一致、不施肥不喷药、待料不抢料、暂停同步不误开、老档6h迁移与异常校验', () => {
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const t = makeBaseTime();
+
+  // #1 锁定成品暂停自动备料，绝不无限消耗原料
+  let sLock = makeRichState(t, 10);
+  sLock.inventory = {};
+  addInv(sLock, 'wheat', 20);
+  sLock.inventoryRules.flour = { mode: 'lock', keepAmount: 0 };
+  sLock.pets = [makePet('p_lock', { status: 'station', stationRole: { area: 'processing' }, certs: { cooking: 2 }, stamina: 100 })];
+  sLock = dispatchCatnestCommand(sLock, { type: 'set_processing_auto_target', recipeId: 'flour', targetQty: 4 }, t).state;
+  const afterLock = advanceCatnestTime(sLock, t + 6 * HOUR_MS);
+  assert.equal(getTotalInventory(afterLock, 'wheat'), 20, '成品已锁定时绝不继续消耗小麦');
+  assert.equal(getTotalInventory(afterLock, 'flour'), 0);
+
+  // #2 卖菜收入触发补买种子：一次 2h 结算与逐分钟推进完全等价
+  let sGold = makeRichState(t, 6);
+  sGold.gold = 500;
+  sGold.inventory = {};
+  sGold.pets = [makePet('p_gold', { status: 'station', stationRole: { area: 'farm' }, certs: { farming: 4 }, stamina: 100 })];
+  sGold.restaurant.showcase.slots = [{ recipeId: 'stir_cabbage', quality: 'normal', count: 30, unitPrice: 12, unitCost: 4, addedAt: t, salesProgress: 0, salesUnits: 0 }];
+  sGold = dispatchCatnestCommand(sGold, { type: 'set_farm_auto_config', autoBuySeeds: true, minReserveGold: 500 }, t).state;
+  sGold = dispatchCatnestCommand(sGold, { type: 'set_plot_auto_plan', plotId: 0, enabled: true, cropId: 'wheat', batchHours: 1 }, t).state;
+  const once2h = advanceCatnestTime(sGold, t + 2 * HOUR_MS);
+  let step2h = clone(sGold);
+  for (let m = 1; m <= 120; m += 1) {
+    step2h = advanceCatnestTime(step2h, t + m * 60_000);
+  }
+  assert.equal(getTotalInventory(once2h, 'wheat'), getTotalInventory(step2h, 'wheat'), '一次离线结算与逐分钟推进收获一致');
+  assert.ok(getTotalInventory(once2h, 'wheat') >= 2);
+
+  // #3 明确不施肥、不喷药的计划即使农4带辨叶识虫也不扣肥料与杀虫剂
+  let sNoChem = makeRichState(t, 6);
+  sNoChem.inventory = {};
+  addInv(sNoChem, 'seed_wheat', 5);
+  addInv(sNoChem, 'basic_compost', 10);
+  addInv(sNoChem, 'anti_bug_powder', 10);
+  sNoChem.pets = [makePet('p_nochem', { status: 'station', stationRole: { area: 'farm' }, certs: { farming: 4 }, talents: ['leaf_bug_sense'], stamina: 100 })];
+  sNoChem = dispatchCatnestCommand(sNoChem, { type: 'set_plot_auto_plan', plotId: 0, enabled: true, cropId: 'wheat', batchHours: 1, fertilizerId: null, antiBug: false }, t).state;
+  const afterNoChem = advanceCatnestTime(sNoChem, t + 2 * HOUR_MS);
+  assert.equal(getTotalInventory(afterNoChem, 'basic_compost'), 10, '明确不施肥时农2不覆盖施堆肥');
+  assert.equal(getTotalInventory(afterNoChem, 'anti_bug_powder'), 10, '明确不喷药时不扣杀虫剂');
+
+  // #4 自动备料绝不抢走已有 waiting_deps 待料单正在等待的原料
+  let sWait = makeRichState(t, 6);
+  sWait.inventory = {};
+  sWait.furniture.tool_cabinet = { built: true, refined: false };
+  sWait.pets = [makePet('p_wait', { status: 'station', stationRole: { area: 'processing' }, certs: { cooking: 2 }, stamina: 100 })];
+  sWait.processing.food.tasks.push({
+    uid: 'proc_wait_flour', recipeId: 'flour', name: '面粉', qty: 2, useQuality: 'normal',
+    durationMs: 1800_000, startedAt: 0, finishAt: 0, status: 'waiting_deps',
+    missingDeps: [{ id: 'wheat', need: 4 }], outputs: [{ id: 'flour', qty: 4, quality: 'normal' }],
+  });
+  addInv(sWait, 'wheat', 2);
+  sWait = dispatchCatnestCommand(sWait, { type: 'set_processing_auto_target', recipeId: 'flour', targetQty: 2 }, t).state;
+  assert.equal(sWait.processing.food.tasks.length, 1, '已有 waiting_deps 面粉单时绝不重复排新单或抢料');
+  assert.equal(getTotalInventory(sWait, 'wheat'), 2);
+
+  // #5 同步菜谱备料保持总开关暂停状态不误开
+  let sPaused = makeRichState(t, 6);
+  sPaused.inventory = {};
+  addInv(sPaused, 'wheat', 10);
+  addInv(sPaused, 'sugarcane', 10);
+  sPaused.pets = [makePet('p_p', { status: 'station', stationRole: { area: 'processing' }, certs: { cooking: 2 }, stamina: 100 })];
+  sPaused = dispatchCatnestCommand(sPaused, { type: 'set_processing_auto_target', recipeId: 'flour', targetQty: 4 }, t).state;
+  sPaused = dispatchCatnestCommand(sPaused, { type: 'set_processing_auto_enabled', enabled: false }, t).state;
+  const wheatBeforeSync = getTotalInventory(sPaused, 'wheat');
+  const syncPaused = dispatchCatnestCommand(sPaused, { type: 'sync_recipe_auto_prep', recipeId: 'sweet_sour_carp', batches: 2 }, t);
+  assert.equal(syncPaused.ok, true);
+  assert.equal(syncPaused.state.processingAuto.enabled, false, '同步不得擅自打开已暂停的总开关');
+  assert.equal(getTotalInventory(syncPaused.state, 'wheat'), wheatBeforeSync);
+
+  // #7 老存档已出锅待端菜迁移补齐 6h 保底保护
+  let sLegacy = makeRichState(t, 4);
+  sLegacy.restaurant.stoves[0] = {
+    id: 0, status: 'ready', recipeId: 'stir_cabbage', batches: 1,
+    startedAt: t - HOUR_MS, readyAt: t, burnAt: t + HOUR_MS,
+    reserveShowcase: false, qualityScore: 0, readyQuality: 'normal',
+    readyServings: 2, readyUnitPrice: 20, readyUnitCost: 12, readyMasteryXp: 1, autoPlan: null,
+  };
+  upgradeLegacyRestaurantState(sLegacy);
+  assert.equal(sLegacy.restaurant.stoves[0].burnAt, t + 6 * HOUR_MS, '老档已出锅菜迁移补足6小时保护');
+
+  // #8 校验器拒绝缺 cropId 的成熟地块与残留 collected:true 任务
+  const badPlot = clone(sLegacy);
+  badPlot.plots[0].status = 'mature';
+  badPlot.plots[0].cropId = null;
+  assert.equal(isValidCatnestState(badPlot), false);
+  const badTask = clone(sLegacy);
+  badTask.processing.food.tasks.push({
+    uid: 'proc_col', recipeId: 'flour', name: '面粉', qty: 1, durationMs: 1800_000,
+    startedAt: t - 1800_000, finishAt: t, status: 'done', collected: true,
+    outputs: [{ id: 'flour', qty: 2, quality: 'normal' }],
+  });
+  assert.equal(isValidCatnestState(badTask), false);
+
+  // #13 加工常备选料品质切回普通正确生效
+  let sQual = makeRichState(t, 6);
+  sQual.pets = [makePet('p_q', { certs: { cooking: 2 } })];
+  sQual = dispatchCatnestCommand(sQual, { type: 'set_processing_auto_target', recipeId: 'flour', targetQty: 4, useQuality: 'prime' }, t).state;
+  assert.equal(sQual.processingAuto.targets.flour.useQuality, 'prime');
+  sQual = dispatchCatnestCommand(sQual, { type: 'set_processing_auto_target', recipeId: 'flour', delta: 4, useQuality: 'normal' }, t).state;
+  assert.equal(sQual.processingAuto.targets.flour.useQuality, 'normal');
 });

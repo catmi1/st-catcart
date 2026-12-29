@@ -25,6 +25,7 @@ import {
   findBestDestination,
   findCompletedRun,
   findHint,
+  findHintsRanked,
   formatCardLabel,
   getMovableRun,
   isCompleteRun,
@@ -1309,7 +1310,8 @@ test('spider stylesheet is scoped, self-contained and uses the FreeCell card lan
   assert.match(css, /spa-sp-card-back|spa-sp-card\.is-down/);
   assert.match(css, /spa-sp-card\.is-selected/);
   assert.match(css, /spa-sp-card\.is-hint-source/);
-  assert.match(css, /spa-sp-column\.is-hint-target/);
+  assert.match(css, /spa-sp-card\.is-hint-target/);
+  assert.doesNotMatch(css, /\.spa-sp-column\.is-hint-target/);
   assert.match(css, /\.spa-sp-actions\s*\{[^}]*display:\s*grid/);
   assert.doesNotMatch(css, /--spa-accent-foreground/);
   assert.doesNotMatch(css, /@import/);
@@ -1370,9 +1372,9 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.match(css, /\.spa-sp-card\s*\{[^}]*height:\s*46px;[^}]*min-height:\s*46px/);
   assert.match(css, /\.spa-sp-column:not\(\.is-empty\)\s*\{[^}]*min-height:\s*0/);
   assert.match(css, /\.spa-sp-board\s*\{[^}]*align-items:\s*start/);
-  assert.match(css, /\.spa-sp-column\.is-hint-target\s*\{[^}]*box-shadow:\s*0 0 0 2px var\(--sp-hint\)/);
-  assert.match(css, /--sp-hint:\s*#4ecb8f;/);
-  assert.match(css, /--sp-hint:\s*#1e7e48;/);
+  assert.match(css, /\.spa-sp-card\.is-hint-target\s*\{[^}]*outline:\s*2px solid var\(--sp-hint-dst\)/);
+  assert.match(css, /--sp-hint-src:\s*#f2c968;/);
+  assert.match(css, /--sp-hint-dst:\s*#e8a740;/);
 
   // Selected: warm gold face + G3 crimson edge, painted on the card only.
   assert.match(css, /--sp-select-bg:\s*#fff0ba;/);
@@ -1390,7 +1392,7 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.doesNotMatch(tavernRule, /--sp-select-ring:\s*var\(--spa-accent\)/, 'a green host skin must not repaint the selection ring green');
   const tavernLightRule = css.match(/\.spa-root\[data-theme-pref="tavern"\]\[data-theme="light"\] \.spa-sp,[\s\S]*?\{[^}]*\}/)?.[0] || '';
   assert.match(tavernLightRule, /--sp-select-ring:\s*#b22e46;/, 'Tavern light selection ring stays fixed deep crimson');
-  assert.match(css, /\.spa-sp-card\.is-hint-source\s*\{[^}]*outline:\s*2px solid var\(--sp-hint\)/);
+  assert.match(css, /\.spa-sp-card\.is-hint-source\s*\{[^}]*outline:\s*2px solid var\(--sp-hint-src\)/);
 
   // Tavern compatibility: OS-light fallback excludes tavern, explicit rules exist.
   assert.match(css, /@media \(prefers-color-scheme: light\)\s*\{\s*\.spa-root:not\(\[data-theme="dark"\]\):not\(\.spa-theme-dark\):not\(\[data-theme-pref="tavern"\]\) \.spa-sp/);
@@ -2411,4 +2413,85 @@ test('#09: spider undo after winning and re-winning does not double-report win t
   } finally {
     env.restore();
   }
+});
+
+test('Spider upgraded Beam Search + dealbreaker solver hint and 4-lesson 2/4-suit tutorial work', async () => {
+  const { requestSpiderHintAsync, releaseSpiderSolver } = await import('../games/spider/solver.js');
+
+  // 1) Dealbreaker WASM fair solver + Beam Search returns a legal move on a fresh 2-suit deal
+  const fresh2 = createInitialSpiderState({ mode: 2, seed: 42 });
+  const h1 = await requestSpiderHintAsync(fresh2);
+  assert.ok(h1, 'must find a hint on fresh 2-suit deal');
+  if (!h1.stock) {
+    assert.equal(validateMove(fresh2, h1.from, h1.to).ok, true, 'hint move must be legal');
+    assert.ok(typeof h1.reason === 'string' && h1.reason.length > 0);
+  }
+
+  // 2) Pointless off-suit lateral hop is rejected in favor of dealing from stock when stock is available
+  const lateralOnly = makeState({
+    mode: 4,
+    columns: [
+      [cardFor(4, 0, 8, 0), cardFor(4, 1, 7, 0)], // ♠8 with ♥7 on top (off-suit)
+      [cardFor(4, 2, 8, 0)],                       // ♣8 (also off-suit for ♥7)
+      [cardFor(4, 3, 13, 0)],
+      [cardFor(4, 0, 13, 0)],
+      [cardFor(4, 1, 13, 0)],
+      [cardFor(4, 2, 13, 0)],
+      [cardFor(4, 3, 13, 1)],
+      [cardFor(4, 0, 13, 1)],
+      [cardFor(4, 1, 13, 1)],
+      [cardFor(4, 2, 13, 1)],
+    ],
+    faceUp: [2, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    stock: 20,
+  });
+  const lateralHint = findHint(lateralOnly);
+  assert.ok(lateralHint && lateralHint.stock === true, 'pointless off-suit hop must fall back to stock deal instead of looping');
+
+  // 3) 4-lesson tutorial explaining 2-suit & 4-suit rules opens, navigates and closes cleanly
+  const env = createFakeDomEnv();
+  try {
+    let stored = clone(fresh2);
+    const inst = spiderGame.mount({
+      container: env.container,
+      storage: {
+        getGameData: () => clone(stored),
+        setGameData: (_id, d) => { stored = clone(d); },
+      },
+      scheduler: { schedule() { return 1; }, cancel() {} },
+      sound: { play() {} },
+      toast() {},
+      getPrefs: () => ({}),
+    });
+    assert.match(inst.__test.getHtml(), /data-act="tutorial"/);
+    inst.__test.click('tutorial');
+    assert.match(inst.__test.getHtml(), /蜘蛛纸牌 · 玩法教程/);
+    assert.match(inst.__test.getHtml(), /同花色 K→A 连齐 13 张自动收走/);
+    inst.__test.click('tut-next');
+    assert.match(inst.__test.getHtml(), /落牌不限花色，连移必须同花/);
+    inst.__test.click('tut-next');
+    assert.match(inst.__test.getHtml(), /空列是中转站/);
+    inst.__test.click('tut-next');
+    assert.match(inst.__test.getHtml(), /四句口诀/);
+    inst.__test.click('tut-close');
+    assert.doesNotMatch(inst.__test.getHtml(), /蜘蛛纸牌 · 玩法教程/);
+    inst.unmount();
+  } finally {
+    releaseSpiderSolver();
+    env.restore();
+  }
+});
+
+test('Spider fair Beam Search never leaks hidden face-down cards when ranking hints', () => {
+  const s1 = createInitialSpiderState({ mode: 2, seed: 2 });
+  const s2 = clone(s1);
+  // Swap top hidden cards of col 1 and col 2 (all face-up cards stay identical)
+  const hIdx1 = s2.cascades[1].length - s2.faceUp[1] - 1;
+  const hIdx2 = s2.cascades[2].length - s2.faceUp[2] - 1;
+  const tmp = s2.cascades[1][hIdx1];
+  s2.cascades[1][hIdx1] = s2.cascades[2][hIdx2];
+  s2.cascades[2][hIdx2] = tmp;
+  const r1 = findHintsRanked(s1, 3).map((m) => (m.stock ? 'STOCK' : `${m.from.column}:${m.from.cardPos}->${m.to.column}`));
+  const r2 = findHintsRanked(s2, 3).map((m) => (m.stock ? 'STOCK' : `${m.from.column}:${m.from.cardPos}->${m.to.column}`));
+  assert.deepEqual(r1, r2, 'swapping hidden cards must produce identical ranked hints');
 });

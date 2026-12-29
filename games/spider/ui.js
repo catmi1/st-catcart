@@ -22,6 +22,9 @@ const {
   isFaceUp,
   suitGlyph,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
+const { SPIDER_TUTORIAL_LESSONS } = await import(
+  new URL(`./tutorial.js${query}`, import.meta.url).href
+);
 
 const SUIT_GLYPHS = ['♠', '♥', '♣', '♦'];
 const CARD_HEIGHT = 46;
@@ -147,6 +150,7 @@ export function renderCard(state, column, cardPos, options = {}) {
   // backs above the run stay visually untouched.
   if (up && selectedAt(selection, column, cardPos)) classes.push('is-selected');
   if (up && hintedSourceAt(hint, column, cardPos)) classes.push('is-hint-source');
+  if (up && !covered && hint && hint.to && hint.to.column === column) classes.push('is-hint-target');
 
   const top = layout.tops[cardPos] ?? 0;
   const style = ` style="top:${top}px;z-index:${cardPos + 2}"`;
@@ -171,12 +175,11 @@ export function renderColumn(state, column, options = {}) {
   const hintedTarget = Boolean(hint && hint.to && hint.to.column === column);
   const classes = ['spa-sp-column'];
   if (cascade.length === 0) classes.push('is-empty');
-  if (hintedTarget) classes.push('is-hint-target');
   const cards = cascade
     .map((_, cardPos) => renderCard(state, column, cardPos, { selection, hint, landscape }))
     .join('');
   const empty = cascade.length === 0
-    ? `<button type="button" class="spa-sp-empty" data-sp-col="${column}" aria-label="第 ${column + 1} 列，空列">＋</button>`
+    ? `<button type="button" class="spa-sp-empty${hintedTarget ? ' is-hint-target' : ''}" data-sp-col="${column}" aria-label="第 ${column + 1} 列，空列">＋</button>`
     : '';
   // The 1px top + bottom column border lives inside the border-box height, so
   // add 2px to keep the frame's bottom edge exactly on the last card's edge.
@@ -252,7 +255,10 @@ export function renderShelf(state, options = {}) {
       <div class="spa-sp-shelf-runs">
         <div class="spa-sp-shelf-head">
           <span class="spa-sp-shelf-title">已收花色组 (K→A)</span>
-          <span class="spa-sp-shelf-count" aria-label="已收组数 ${state.completedRuns} / 8"><strong>${state.completedRuns}</strong>/8<span class="spa-sp-shelf-unit">收组</span></span>
+          <div class="spa-sp-shelf-right">
+            <button type="button" class="spa-sp-tut-pill" data-act="tutorial" aria-label="查看蜘蛛纸牌玩法教程">玩法教程</button>
+            <span class="spa-sp-shelf-count" aria-label="已收组数 ${state.completedRuns} / 8"><strong>${state.completedRuns}</strong>/8<span class="spa-sp-shelf-unit">收组</span></span>
+          </div>
         </div>
         <div class="spa-sp-shelf-slots" role="group" aria-label="已完成花色组卡槽，${state.completedRuns} / 8">${slots}</div>
       </div>
@@ -262,7 +268,7 @@ export function renderShelf(state, options = {}) {
 }
 
 export function renderActions(state, options = {}) {
-  const { replayArmed = false, newArmed = false, landscape = false } = options;
+  const { replayArmed = false, newArmed = false, landscape = false, hintBusy = false } = options;
   const canUndo = state.undoStack.length > 0;
   return `
     <div class="spa-sp-actions spa-dock" role="group" aria-label="蜘蛛纸牌操作">
@@ -270,8 +276,40 @@ export function renderActions(state, options = {}) {
       <button type="button" class="spa-key spa-sp-btn${replayArmed ? ' is-armed' : ''}" data-act="replay" aria-label="重玩同一牌局"><span>${replayArmed ? '确认?' : '重玩'}</span></button>
       <button type="button" class="spa-key spa-sp-btn spa-sp-landscape-btn${landscape ? ' is-on' : ''}" data-act="landscape" aria-label="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}" aria-pressed="${landscape ? 'true' : 'false'}" title="${landscape ? '切回竖屏布局' : '切换横屏大牌桌'}"><span>${landscape ? '竖屏' : '横屏'}</span></button>
       <button type="button" class="spa-key spa-sp-btn spa-sp-mode-btn is-soft" data-act="interaction" aria-label="切换智能或点选模式" aria-pressed="${state.interaction === 'smart' ? 'true' : 'false'}"><span>${state.interaction === 'smart' ? '智能' : '点选'}</span></button>
-      <button type="button" class="spa-key spa-sp-btn" data-act="hint" aria-label="提示最佳可走步"><span>提示</span></button>
+      <button type="button" class="spa-key spa-sp-btn" data-act="hint" ${hintBusy ? 'disabled' : ''} aria-label="提示最佳可走步"><span>${hintBusy ? '算步' : '提示'}</span></button>
       <button type="button" class="spa-key spa-sp-btn" data-act="undo" ${canUndo ? '' : 'disabled'} aria-label="撤回上一步"><span>撤回</span></button>
+    </div>
+  `;
+}
+
+function renderTutorialModal({ tutorialOpen = false, tutorialIndex = 0 } = {}) {
+  if (!tutorialOpen) return '';
+  const idx = Math.max(0, Math.min(SPIDER_TUTORIAL_LESSONS.length - 1, Number(tutorialIndex) || 0));
+  const lesson = SPIDER_TUTORIAL_LESSONS[idx];
+  const isLast = idx === SPIDER_TUTORIAL_LESSONS.length - 1;
+  return `
+    <div class="spa-sp-modal-backdrop" data-role="tut-backdrop">
+      <section class="spa-sp-modal spa-sp-tut-modal" role="dialog" aria-modal="true" aria-labelledby="spa-sp-tut-title">
+        <div class="spa-sp-modal-head">
+          <h2 class="spa-sp-modal-title" id="spa-sp-tut-title">蜘蛛纸牌 · 玩法教程</h2>
+          <button type="button" class="spa-sp-modal-x" data-act="tut-close" aria-label="关闭玩法教程">${iconSvg('close', { size: 16, strokeWidth: 2 })}</button>
+        </div>
+        <div class="spa-sp-tut-tabs" role="tablist">
+          ${SPIDER_TUTORIAL_LESSONS.map((item, i) => `
+            <button type="button" role="tab" aria-selected="${i === idx ? 'true' : 'false'}" class="spa-sp-tut-tab${i === idx ? ' is-active' : ''}" data-act="tut-step" data-step="${i}">${escapeHtml(item.tab)}</button>
+          `).join('')}
+        </div>
+        <div class="spa-sp-tut-body">
+          <h3 class="spa-sp-tut-heading">${escapeHtml(lesson.title)}</h3>
+          <p class="spa-sp-tut-desc">${lesson.desc}</p>
+          ${lesson.visual}
+          <div class="spa-sp-tut-tip">小贴士：${escapeHtml(lesson.tip)}</div>
+        </div>
+        <div class="spa-sp-tut-foot">
+          <button type="button" class="spa-btn spa-btn-sm" data-act="tut-prev" ${idx === 0 ? 'disabled' : ''}>上一页</button>
+          <button type="button" class="spa-btn spa-btn-primary spa-btn-sm" data-act="${isLast ? 'tut-close' : 'tut-next'}">${isLast ? '懂了，开玩！' : '下一页'}</button>
+        </div>
+      </section>
     </div>
   `;
 }
@@ -307,24 +345,29 @@ export function renderMarkup(state, options = {}) {
   const {
     selection = null,
     hint = null,
+    hintBusy = false,
     replayArmed = false,
     newArmed = false,
     landscape = false,
     modeArmed = null,
+    tutorialOpen = false,
+    tutorialIndex = 0,
   } = options;
+  const hasHint = Boolean(hint && (hint.from || hint.stock));
   return `
-    <div class="spa-sp">
+    <div class="spa-sp${hasHint ? ' has-hint' : ''}">
       <div class="spa-sp-top">
         <div class="spa-sp-hud" role="group" aria-label="花色难度与牌局状态">
           ${renderModeSwitch(state, { modeArmed })}
           ${renderStatus(state)}
         </div>
         ${renderShelf(state, { hint })}
-        ${renderActions(state, { replayArmed, newArmed, landscape })}
+        ${renderActions(state, { replayArmed, newArmed, landscape, hintBusy })}
       </div>
       ${renderBoard(state, { selection, hint, landscape })}
       ${renderTip(state)}
       ${renderVictory(state)}
+      ${renderTutorialModal({ tutorialOpen, tutorialIndex })}
     </div>
   `;
 }
