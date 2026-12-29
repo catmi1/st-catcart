@@ -86,6 +86,7 @@ export function syncHintArc(hostEl, { active = false } = {}) {
   svg.style.pointerEvents = 'none';
   svg.style.zIndex = '14';
   svg.style.overflow = 'visible';
+  svg.style.opacity = '0.62';
 
   const defs = el('defs');
   const filter = el('filter', { id: glowId, x: '-25%', y: '-25%', width: '150%', height: '150%' });

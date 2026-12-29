@@ -6,14 +6,20 @@
   "js": "index.js",
   "css": "style.css",
   "author": "catmi1",
-  "version": "0.13.12.10",
+  "version": "0.13.12.11",
   "channel": "beta",
   "auto_update": false,
   "homePage": "https://github.com/catmi1/st-catcart",
   "release_notes": [
-    "空当接龙与蜘蛛纸牌提示切换为「方案 2」：无关牌面轻度压暗，起止单张牌亮复古香槟金柔光，并用一条不挡点击的悬浮鎏金弧线箭头直接从起点牌连到目标落点"
+    "空当接龙与蜘蛛纸牌提示鎏金弧线箭头调整为半透明质感，更轻盈且不遮挡下方牌面"
   ],
   "changelog": [
+    {
+      "version": "0.13.12.11",
+      "notes": [
+        "空当接龙与蜘蛛纸牌提示鎏金弧线箭头调整为半透明质感，更轻盈且不遮挡下方牌面"
+      ]
+    },
     {
       "version": "0.13.12.10",
       "notes": [
