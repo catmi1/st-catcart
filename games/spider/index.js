@@ -24,6 +24,7 @@ const {
 const { SPIDER_TUTORIAL_LESSONS } = await import(
   new URL(`./tutorial.js${query}`, import.meta.url).href
 );
+const { syncHintArc } = await import(new URL(`../../shell/hint-arc.js${query}`, import.meta.url).href);
 const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 
 export const TWO_TAP_CONFIRM_MS = 3000;
@@ -360,6 +361,19 @@ export const spiderGame = {
       if (previousBoard) {
         const nextBoard = root.querySelector?.('.spa-sp-board');
         if (nextBoard) nextBoard.scrollTop = previousScrollTop;
+      }
+      const spHost = root.querySelector?.('.spa-sp');
+      const hasMoveHint = Boolean(hint && hint.from && hint.to);
+      syncHintArc(spHost, { active: hasMoveHint });
+      if (hasMoveHint && landscape) {
+        const boardEl = root.querySelector?.('.spa-sp-board');
+        if (boardEl) {
+          boardEl.onscroll = () => {
+            if (!disposed && hint && hint.from && hint.to) {
+              syncHintArc(root.querySelector?.('.spa-sp'), { active: true });
+            }
+          };
+        }
       }
     }
 
@@ -806,6 +820,13 @@ export const spiderGame = {
         bind(document, 'touchend', endScrollDrag);
         bind(document, 'touchcancel', endScrollDrag);
       }
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      bind(window, 'resize', () => {
+        if (!disposed && hint && hint.from && hint.to) {
+          syncHintArc(root.querySelector?.('.spa-sp'), { active: true });
+        }
+      });
     }
 
     render();

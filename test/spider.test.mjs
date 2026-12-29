@@ -1373,8 +1373,8 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.match(css, /\.spa-sp-column:not\(\.is-empty\)\s*\{[^}]*min-height:\s*0/);
   assert.match(css, /\.spa-sp-board\s*\{[^}]*align-items:\s*start/);
   assert.match(css, /\.spa-sp-card\.is-hint-target\s*\{[^}]*outline:\s*2px solid var\(--sp-hint-dst\)/);
-  assert.match(css, /--sp-hint-src:\s*#5cc8ff;/);
-  assert.match(css, /--sp-hint-dst:\s*#f2be4c;/);
+  assert.match(css, /--sp-hint-src:\s*#f2c968;/);
+  assert.match(css, /--sp-hint-dst:\s*#e8a740;/);
 
   // Selected: warm gold face + G3 crimson edge, painted on the card only.
   assert.match(css, /--sp-select-bg:\s*#fff0ba;/);

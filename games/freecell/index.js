@@ -24,6 +24,7 @@ const {
 const { FREECELL_TUTORIAL_LESSONS } = await import(
   new URL(`./tutorial.js${query}`, import.meta.url).href
 );
+const { syncHintArc } = await import(new URL(`../../shell/hint-arc.js${query}`, import.meta.url).href);
 const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 
 export const TWO_TAP_CONFIRM_MS = 3000;
@@ -251,6 +252,7 @@ export const freecellGame = {
         tutorialOpen,
         tutorialIndex,
       });
+      syncHintArc(root.querySelector?.('.spa-fc'), { active: Boolean(hint && hint.kind === 'move') });
     }
 
     function syncElapsedDisplay() {
@@ -742,6 +744,13 @@ export const freecellGame = {
     bind(root, 'input', onInput);
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       bind(document, 'keydown', onKeyDown, { capture: true });
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      bind(window, 'resize', () => {
+        if (!disposed && hint && hint.kind === 'move') {
+          syncHintArc(root.querySelector?.('.spa-fc'), { active: true });
+        }
+      });
     }
 
     render();
