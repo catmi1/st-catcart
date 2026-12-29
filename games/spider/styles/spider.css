@@ -467,8 +467,7 @@
  * The column frame never takes a ring: that would wrap hidden backs or blank floor. */
 
 .spa-sp.has-hint .spa-sp-card:not(.is-hint-source):not(.is-hint-target) {
-  opacity: 0.48;
-  filter: saturate(0.75);
+  filter: brightness(0.56) saturate(0.75);
 }
 
 .spa-sp-empty.is-hint-target {

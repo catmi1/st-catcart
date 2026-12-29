@@ -6,14 +6,20 @@
   "js": "index.js",
   "css": "style.css",
   "author": "catmi1",
-  "version": "0.13.12.11",
+  "version": "0.13.12.12",
   "channel": "beta",
   "auto_update": false,
   "homePage": "https://github.com/catmi1/st-catcart",
   "release_notes": [
-    "空当接龙与蜘蛛纸牌提示鎏金弧线箭头调整为半透明质感，更轻盈且不遮挡下方牌面"
+    "修复空当接龙与蜘蛛纸牌提示压暗叠牌时因透明度叠加导致的「上浅下深」色差，改为纯实心亮度压暗，整列牌面均匀一致"
   ],
   "changelog": [
+    {
+      "version": "0.13.12.12",
+      "notes": [
+        "修复空当接龙与蜘蛛纸牌提示压暗叠牌时因透明度叠加导致的「上浅下深」色差，改为纯实心亮度压暗，整列牌面均匀一致"
+      ]
+    },
     {
       "version": "0.13.12.11",
       "notes": [

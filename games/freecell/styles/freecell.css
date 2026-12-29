@@ -359,8 +359,7 @@
 
 .spa-fc.has-hint .spa-fc-card:not(.is-hint-source):not(.is-hint-target),
 .spa-fc.has-hint .spa-fc-slot:not(.is-hint-source):not(.is-hint-target) {
-  opacity: 0.48;
-  filter: saturate(0.75);
+  filter: brightness(0.56) saturate(0.75);
 }
 
 .spa-fc-slot.is-hint-source {
