@@ -168,20 +168,20 @@
 }
 
 /* ----------------------------------------------------------------- actions */
-/* 新局 | 重玩 | [智能 | 点选] | 撤回 — one flush row. The two mode states live
- * inside a nested segmented well, so the single key never changes width. */
+/* 新局 | 重玩 | 智能 | 点选 | 提示 | 撤回 — six strictly equal keys. */
 .spa-fc-actions {
-  display: flex;
-  align-items: stretch;
-  gap: 5px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
   min-width: 0;
 }
 
 .spa-root .spa-dock .spa-fc-btn {
-  flex: 1 1 0;
-  height: auto;
-  min-height: 31px;
-  padding: 0 4px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 3px;
+  font-size: 11px;
 }
 
 .spa-fc-btn > span {
@@ -190,55 +190,13 @@
   text-overflow: ellipsis;
 }
 
-.spa-fc-mode {
-  flex: 1.55 1 0;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 6px;
-  border: 1px solid var(--spa-key-border);
-  background: var(--spa-surface);
-  box-shadow: 0 1px 0 var(--spa-key-border);
-}
-
-.spa-fc-mode-btn {
-  min-width: 0;
-  min-height: 25px;
-  padding: 0 3px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--spa-muted);
-  font: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  touch-action: manipulation;
-}
-
-.spa-fc-mode-btn.is-active,
-.spa-fc-mode-btn.is-active:hover:not(:disabled) {
+.spa-root .spa-dock .spa-fc-mode-btn.is-active,
+.spa-root .spa-dock .spa-fc-mode-btn.is-active:hover:not(:disabled) {
   background: var(--spa-key-soft-bg);
-  border-color: var(--spa-key-soft-border);
+  border: 1px solid var(--spa-key-soft-border);
   color: var(--spa-key-soft-fg);
+  box-shadow: var(--spa-key-soft-shadow);
   font-weight: 600;
-}
-
-.spa-fc-mode-btn:hover:not(:disabled):not(.is-active) {
-  background: var(--spa-surface-2);
-  color: var(--spa-text);
-}
-
-.spa-fc-mode-btn:focus-visible {
-  outline: 2px solid var(--spa-accent);
-  outline-offset: 1px;
 }
 
 /* ------------------------------------------------------------ auto / victory */
