@@ -6,14 +6,20 @@
   "js": "index.js",
   "css": "style.css",
   "author": "catmi1",
-  "version": "0.13.11.1",
+  "version": "0.13.11.2",
   "channel": "beta",
   "auto_update": false,
   "homePage": "https://github.com/catmi1/st-catcart",
   "release_notes": [
-    "测试版基线已对齐正式版 v0.13.11"
+    "猫窝物语在线探险归来改为直接弹出清爽的「探险归来总结」（只列本次收获与稀有发现，不摆全 0 统计格），并修复归来时正开着其他弹窗导致漏弹的问题"
   ],
   "changelog": [
+    {
+      "version": "0.13.11.2",
+      "notes": [
+        "猫窝物语在线探险归来改为直接弹出清爽的「探险归来总结」（只列本次收获与稀有发现，不摆全 0 统计格），并修复归来时正开着其他弹窗导致漏弹的问题"
+      ]
+    },
     {
       "version": "0.13.11.1",
       "notes": [
