@@ -586,6 +586,17 @@ export function isValidCatnestState(state) {
     if (!isFiniteNum(pb.jobWages, 0, 1e12) || !isFiniteNum(pb.autoBuySpent, 0, 1e12)) return false;
     if (!Array.isArray(pb.completedItems) || !pb.completedItems.every((s) => typeof s === 'string')) return false;
     if (!Array.isArray(pb.hazards) || !pb.hazards.every((s) => typeof s === 'string')) return false;
+    if (pb.expeditionReports !== undefined) {
+      if (!Array.isArray(pb.expeditionReports)) return false;
+      for (const rep of pb.expeditionReports) {
+        if (!isPlainObj(rep) || typeof rep.mapName !== 'string' || typeof rep.rewardText !== 'string') return false;
+        if (!isPosInt(rep.runNumber)) return false;
+        if (!isFiniteNum(rep.explorationBefore, 0, 100) || !isFiniteNum(rep.explorationAfter, 0, 100)) return false;
+        if (!Array.isArray(rep.petNames) || !rep.petNames.every((s) => typeof s === 'string')) return false;
+        if (!Array.isArray(rep.specials) || !rep.specials.every((s) => typeof s === 'string')) return false;
+        if (!Array.isArray(rep.lootItems) || !rep.lootItems.every((s) => typeof s === 'string')) return false;
+      }
+    }
   }
 
   return true;

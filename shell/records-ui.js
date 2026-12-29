@@ -1428,7 +1428,6 @@ function renderPlayersTab({ rec, uiState, boardsData, catalogMap, renderBadge, r
       const favId = p.favoriteGameId || p.summary?.favoriteGameId || p.avatarGameId || 'mahjong';
       const favName = getGameDisplayName(favId, catalogMap);
       const totalMs = p.totalPlayMs ?? p.summary?.totalPlayMs ?? 0;
-      const sharedCount = p.sharedHighlightsCount ?? p.summary?.sharedHighlightsCount ?? (Array.isArray(p.highlights) ? p.highlights.length : 0);
 
       return `
         <div class="spa-rec-player-card ${isExpanded ? 'is-expanded' : ''}" data-player-id="${escapeHtml(pid)}">
@@ -1441,11 +1440,8 @@ function renderPlayersTab({ rec, uiState, boardsData, catalogMap, renderBadge, r
               </div>
               ${p.bio ? `<div class="spa-rec-player-bio spa-muted">${escapeHtml(p.bio)}</div>` : ''}
               <div class="spa-rec-player-stats spa-muted">
-                <span>时长 ${escapeHtml(formatDuration(totalMs))}</span>
-                <span>·</span>
-                <span>最爱 ${escapeHtml(favName)}</span>
-                <span>·</span>
-                <span>大胡 ${Number(sharedCount) || 0}</span>
+                <span class="spa-rec-player-stat">时长 ${escapeHtml(formatDuration(totalMs))}</span>
+                <span class="spa-rec-player-stat">最爱 ${escapeHtml(favName)}</span>
               </div>
             </div>
           </button>

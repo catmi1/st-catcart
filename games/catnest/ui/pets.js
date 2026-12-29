@@ -7,7 +7,7 @@ const {
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
   EXPEDITION_GOALS, EXPEDITION_STRATEGIES, isPetEligibleForExpedition, recommendExpeditionTeam,
-  previewExpeditionSetup,
+  previewExpeditionSetup, summarizeExpeditionRewards,
 } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 const {
   formatClockTime, getAvailableInventory, getPetJobHours,
@@ -144,6 +144,7 @@ function renderHatchingEggCard(state, nowMs) {
   if (eggs.length === 0) return '';
   const soonest = eggs[0];
   const coat = PET_COATS[soonest.coatId] || { name: soonest.coatId };
+  const srcMapName = soonest.sourceMapId ? EXPEDITION_MAPS[soonest.sourceMapId]?.name : '';
   const ready = soonest.hatchAt <= nowMs;
   const total = Math.max(1, (soonest.hatchAt || 0) - (soonest.obtainedAt || 0));
   const pct = ready ? 100 : clampPct(((nowMs - (soonest.obtainedAt || 0)) / total) * 100);
@@ -152,14 +153,15 @@ function renderHatchingEggCard(state, nowMs) {
     <div data-node-key="egg:${escapeHtml(soonest.uid)}" class="cn-egg-card">
       <div class="cn-entity-top">
         <span class="cn-entity-title">待孵咪芽蛋 · 「${escapeHtml(coat.name)}」</span>
-        <span class="cn-tag cn-tag-rare">到期自动孵化</span>
+        <span class="cn-tag cn-tag-rare">${srcMapName ? `来自「${escapeHtml(srcMapName)}」探险` : '到期自动孵化'}</span>
       </div>
       <div class="cn-plot-prog"><i style="width:${pct}%"></i></div>
       <div class="cn-entity-meta cn-num">
         <span>${ready ? '即将自动孵化入列' : `预计 ${escapeHtml(formatClockTime(soonest.hatchAt, nowMs))} 自动孵化`}</span>
-        ${eggs.slice(1).map((egg) => `
-          <span data-node-key="egg:${escapeHtml(egg.uid)}">${escapeHtml(PET_COATS[egg.coatId]?.name || egg.coatId)} · ${escapeHtml(formatClockTime(egg.hatchAt, nowMs))}</span>
-        `).join('')}
+        ${eggs.slice(1).map((egg) => {
+          const eMap = egg.sourceMapId ? EXPEDITION_MAPS[egg.sourceMapId]?.name : '';
+          return `<span data-node-key="egg:${escapeHtml(egg.uid)}">${escapeHtml(PET_COATS[egg.coatId]?.name || egg.coatId)}${eMap ? `（${escapeHtml(eMap)}探险）` : ''} · ${escapeHtml(formatClockTime(egg.hatchAt, nowMs))}</span>`;
+        }).join('')}
         <span>更多花色蛋可在【商店→动物】领养</span>
       </div>
     </div>
@@ -244,6 +246,7 @@ function renderPetsSubList(state, uiState, nowMs) {
           return `<button type="button" class="cn-tag cn-tag-btn${tOpen ? ' cn-tag-rare' : ''}" data-act="toggle-expand" data-key="${escapeHtml(tKey)}" aria-expanded="${tOpen ? 'true' : 'false'}">${escapeHtml(t.name)}</button>`;
         }).join('')}
         ${activePet.memorialBought ? '<span class="cn-tag cn-tag-ok">专属纪念</span>' : ''}
+        ${coat.rare && coat.mapId && EXPEDITION_MAPS[coat.mapId] ? `<span class="cn-tag cn-tag-rare">来自「${escapeHtml(EXPEDITION_MAPS[coat.mapId].name)}」探险</span>` : ''}
       </div>
       ${petPersOpen ? `<div class="cn-muted">性格「${escapeHtml(pers.name || activePet.personality)}」：${escapeHtml(pers.desc || '无额外效果')}</div>` : ''}
       ${openTalents.map((t) => `<div class="cn-muted">天赋「${escapeHtml(t.name)}」：${escapeHtml(t.desc || '无额外效果')}${escapeHtml(getTalentJobHint(t.id))}</div>`).join('')}
@@ -638,6 +641,11 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
   const preview = useRecommended ? recPreview : advPreview;
 
   const recentLogs = state.expeditions?.recentLogs || [];
+  const latestLog = recentLogs[0] && typeof recentLogs[0] === 'object' ? recentLogs[0] : null;
+  const latestSm = latestLog?.summary && typeof latestLog.summary === 'object' ? latestLog.summary : null;
+  const latestRewards = latestSm ? summarizeExpeditionRewards(latestSm) : null;
+  const latestKey = latestSm ? `explog_latest:${latestSm.mapId}:${latestSm.tripNo ?? latestSm.runNumber}:${latestSm.startMs}` : '';
+  const latestOpen = Boolean(latestKey && uiState.expanded?.[latestKey]);
   const mapShards = Object.values(SHARDS).filter((s) => s.mapId === selectedMapId);
   const shardMilestoneLabel = [...new Set(mapShards.map((s) => `${Number(s.milestone) || 75}%`))].join('/');
   const collectedShards = state.expeditions?.permanentDiscoveries?.shards || [];
@@ -663,6 +671,45 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
                   </div>
                 `;
               }).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        ${latestSm && latestRewards ? `
+          <div class="cn-sheet" data-node-key="exp-latest">
+            <div class="cn-sheet-head">
+              <span>最近探险归来 · ${escapeHtml(latestSm.mapName || '')} #${Number(latestSm.runNumber) || 1}</span>
+              <small class="cn-num">${Number(latestSm.explorationBefore) || 0}%→${Number(latestSm.explorationAfter) || 0}%</small>
+            </div>
+            <div class="cn-row">
+              <div class="cn-row-head is-clickable" data-act="toggle-expand" data-key="${escapeHtml(latestKey)}">
+                <span class="cn-row-title">${escapeHtml(Array.isArray(latestSm.petNames) ? latestSm.petNames.join('、') : '')}${latestSm.timeRangeLabel ? ` · ${escapeHtml(latestSm.timeRangeLabel)}` : ''}</span>
+                <span class="cn-row-right">${latestOpen ? '收起经过' : '经过'}</span>
+              </div>
+              ${latestRewards.specials.length > 0 ? `
+                <div class="cn-row-meta">
+                  ${latestRewards.specials.map((sp) => `<span class="cn-tag cn-tag-rare">${escapeHtml(sp)}</span>`).join(' ')}
+                </div>
+              ` : ''}
+              <div class="cn-row-meta">
+                <span>${latestRewards.lootItems.length > 0
+                  ? `获得：${escapeHtml(latestRewards.lootItems.join('、'))}`
+                  : (latestRewards.specials.length > 0 ? '本次额外拾得如上稀有发现' : '本次未拾得额外物品')}</span>
+              </div>
+              ${latestOpen ? `
+                <div class="cn-log-list">
+                  ${(Array.isArray(latestLog.logEntries) ? latestLog.logEntries : []).map((le) => {
+                    if (!le || typeof le !== 'object') return '';
+                    const triggers = Array.isArray(le.triggers) ? le.triggers : [];
+                    return `
+                      <div class="cn-log-item">
+                        <span class="cn-log-time cn-num">${escapeHtml(le.timeLabel || '')}</span>
+                        <span><b>${escapeHtml(le.title || '')}</b>：${escapeHtml(le.text || '')}${triggers.length ? ` [${triggers.map(escapeHtml).join('·')}]` : ''}</span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
             </div>
           </div>
         ` : ''}
@@ -817,7 +864,7 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
                 const expBefore = Number(sm.explorationBefore) || 0;
                 const expAfter = Number(sm.explorationAfter) || 0;
                 const petNamesStr = Array.isArray(sm.petNames) ? sm.petNames.join('、') : '';
-                const lootStr = Object.entries(sm.loot || {}).map(([id, qty]) => `${ITEMS[id]?.name || id}×${Number(qty) || 0}`).join('、') || '无';
+                const rewardInfo = summarizeExpeditionRewards(sm);
                 const logEntries = Array.isArray(entry.logEntries) ? entry.logEntries : [];
                 return `
                   <div data-node-key="log:${escapeHtml(expKey)}" class="cn-row">
@@ -825,9 +872,14 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
                       <span class="cn-row-title">${escapeHtml(sm.mapName || '')} #${runNo} (${escapeHtml(petNamesStr)})</span>
                       <span class="cn-row-right cn-num">${expBefore}%→${expAfter}% · ${open ? '收起' : '详情'}</span>
                     </div>
+                    ${rewardInfo.specials.length > 0 ? `
+                      <div class="cn-row-meta">
+                        ${rewardInfo.specials.map((sp) => `<span class="cn-tag cn-tag-rare">${escapeHtml(sp)}</span>`).join(' ')}
+                      </div>
+                    ` : ''}
                     <div class="cn-row-meta">
                       <span class="cn-num">${escapeHtml(sm.timeRangeLabel || '')}</span>
-                      <span>收获:${escapeHtml(lootStr)}</span>
+                      <span>${escapeHtml(rewardInfo.lootItems.length > 0 ? `获得：${rewardInfo.lootItems.join('、')}` : (rewardInfo.specials.length > 0 ? '含上述稀有发现' : '无额外物品'))}</span>
                     </div>
                     ${open ? `
                       <div class="cn-log-list">
