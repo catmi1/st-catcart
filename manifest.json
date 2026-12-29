@@ -6,14 +6,20 @@
   "js": "index.js",
   "css": "style.css",
   "author": "catmi1",
-  "version": "0.13.10.1",
+  "version": "0.13.10.2",
   "channel": "beta",
   "auto_update": false,
   "homePage": "https://github.com/catmi1/st-catcart",
   "release_notes": [
-    "测试版基线已对齐正式版 v0.13.10"
+    "战绩馆「玩家名单」卡片改用固定两列对齐展示「时长」与「最爱」，拉开间距并移除常驻的「大胡」计数"
   ],
   "changelog": [
+    {
+      "version": "0.13.10.2",
+      "notes": [
+        "战绩馆「玩家名单」卡片改用固定两列对齐展示「时长」与「最爱」，拉开间距并移除常驻的「大胡」计数"
+      ]
+    },
     {
       "version": "0.13.10.1",
       "notes": [
