@@ -1372,9 +1372,9 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.match(css, /\.spa-sp-card\s*\{[^}]*height:\s*46px;[^}]*min-height:\s*46px/);
   assert.match(css, /\.spa-sp-column:not\(\.is-empty\)\s*\{[^}]*min-height:\s*0/);
   assert.match(css, /\.spa-sp-board\s*\{[^}]*align-items:\s*start/);
-  assert.match(css, /\.spa-sp-card\.is-hint-target\s*\{[^}]*outline:\s*2px dashed var\(--sp-hint\)/);
-  assert.match(css, /--sp-hint:\s*#4ecb8f;/);
-  assert.match(css, /--sp-hint:\s*#1e7e48;/);
+  assert.match(css, /\.spa-sp-card\.is-hint-target\s*\{[^}]*outline:\s*2px solid var\(--sp-hint-dst\)/);
+  assert.match(css, /--sp-hint-src:\s*#5cc8ff;/);
+  assert.match(css, /--sp-hint-dst:\s*#f2be4c;/);
 
   // Selected: warm gold face + G3 crimson edge, painted on the card only.
   assert.match(css, /--sp-select-bg:\s*#fff0ba;/);
@@ -1392,7 +1392,7 @@ test('CAT-06 redesign locks the three-row rail, solid B backs and chip-tight hin
   assert.doesNotMatch(tavernRule, /--sp-select-ring:\s*var\(--spa-accent\)/, 'a green host skin must not repaint the selection ring green');
   const tavernLightRule = css.match(/\.spa-root\[data-theme-pref="tavern"\]\[data-theme="light"\] \.spa-sp,[\s\S]*?\{[^}]*\}/)?.[0] || '';
   assert.match(tavernLightRule, /--sp-select-ring:\s*#b22e46;/, 'Tavern light selection ring stays fixed deep crimson');
-  assert.match(css, /\.spa-sp-card\.is-hint-source\s*\{[^}]*outline:\s*2px solid var\(--sp-hint\)/);
+  assert.match(css, /\.spa-sp-card\.is-hint-source\s*\{[^}]*outline:\s*2px solid var\(--sp-hint-src\)/);
 
   // Tavern compatibility: OS-light fallback excludes tavern, explicit rules exist.
   assert.match(css, /@media \(prefers-color-scheme: light\)\s*\{\s*\.spa-root:not\(\[data-theme="dark"\]\):not\(\.spa-theme-dark\):not\(\[data-theme-pref="tavern"\]\) \.spa-sp/);

@@ -351,9 +351,10 @@ export function renderMarkup(state, options = {}) {
           count: selection.count || 1,
         }
       : null;
+  const hasMoveHint = Boolean(hint && hint.kind === 'move');
   const result = options.resultHidden || options.dealModalOpen || options.tutorialOpen ? '' : renderVictory(state);
   return `
-    <div class="spa-fc"${result ? ' inert' : ''}>
+    <div class="spa-fc${hasMoveHint ? ' has-hint' : ''}"${result ? ' inert' : ''}>
       <div class="spa-fc-top">
         ${renderMeta(state)}
         ${renderActions(state, { resetArmed, newArmed, hintBusy })}

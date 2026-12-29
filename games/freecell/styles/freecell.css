@@ -24,7 +24,12 @@
   --fc-slot-border: #4a453e;
   --fc-empty-fg: #a69f91;
   --fc-watermark: #6c675d;
-  --fc-hint: #4ecb8f;
+  --fc-hint-src: #5cc8ff;
+  --fc-hint-src-bg: #eef8ff;
+  --fc-hint-src-glow: rgba(92, 200, 255, 0.45);
+  --fc-hint-dst: #f2be4c;
+  --fc-hint-dst-bg: #fff8e6;
+  --fc-hint-dst-glow: rgba(242, 190, 76, 0.45);
   --fc-autobar-border: var(--spa-gold);
   display: flex;
   flex-direction: column;
@@ -349,16 +354,43 @@
   z-index: 4;
 }
 
-.spa-fc-slot.is-hint-source,
-.spa-fc-slot.is-hint-target {
-  border-color: var(--fc-hint);
-  outline: 2px solid var(--fc-hint);
+.spa-fc.has-hint .spa-fc-card:not(.is-hint-source):not(.is-hint-target),
+.spa-fc.has-hint .spa-fc-slot:not(.is-hint-source):not(.is-hint-target) {
+  opacity: 0.48;
+  filter: saturate(0.75);
+}
+
+.spa-fc-slot.is-hint-source {
+  background: var(--fc-hint-src-bg);
+  border-color: var(--fc-hint-src);
+  outline: 2px solid var(--fc-hint-src);
   outline-offset: -2px;
-  z-index: 5;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fc-hint-src) 30%, transparent), 0 4px 12px var(--fc-hint-src-glow);
+  transform: translateY(-2px);
+  z-index: 6;
+}
+
+.spa-fc-slot.is-hint-target {
+  border-color: var(--fc-hint-dst);
+  outline: 2px solid var(--fc-hint-dst);
+  outline-offset: -2px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fc-hint-dst) 32%, transparent), 0 0 12px var(--fc-hint-dst-glow);
+  z-index: 6;
+}
+
+.spa-fc-slot.is-hint-target.is-filled {
+  background: var(--fc-hint-dst-bg);
 }
 
 .spa-fc-slot.is-hint-target.is-empty {
-  background: color-mix(in srgb, var(--fc-hint) 16%, var(--fc-slot-bg));
+  border-style: solid;
+  background: color-mix(in srgb, var(--fc-hint-dst) 18%, var(--fc-slot-bg));
+  color: var(--fc-hint-dst);
+}
+
+.spa-fc-slot.is-hint-target.is-empty .spa-fc-slot-mark,
+.spa-fc-slot.is-hint-target.is-empty .spa-fc-slot-watermark {
+  color: var(--fc-hint-dst);
 }
 
 .spa-fc-slot-mark {
@@ -529,26 +561,30 @@
 }
 
 .spa-fc-card.is-hint-source {
-  border-color: var(--fc-hint);
-  outline: 2px solid var(--fc-hint);
+  background: var(--fc-hint-src-bg);
+  border-color: var(--fc-hint-src);
+  outline: 2px solid var(--fc-hint-src);
   outline-offset: -2px;
-  box-shadow: 0 0 0 1px var(--fc-hint);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fc-hint-src) 30%, transparent), 0 4px 12px var(--fc-hint-src-glow);
+  transform: translateY(-2px);
   z-index: 6;
 }
 
 .spa-fc-card.is-hint-target {
-  border-color: var(--fc-hint);
-  outline: 2px dashed var(--fc-hint);
+  background: var(--fc-hint-dst-bg);
+  border-color: var(--fc-hint-dst);
+  outline: 2px solid var(--fc-hint-dst);
   outline-offset: -2px;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--fc-hint) 55%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fc-hint-dst) 32%, transparent), 0 0 12px var(--fc-hint-dst-glow);
   z-index: 6;
 }
 
 .spa-fc-empty-cascade.is-hint-target {
-  border: 2px dashed var(--fc-hint);
+  border: 2px solid var(--fc-hint-dst);
   border-radius: 5px;
-  background: color-mix(in srgb, var(--fc-hint) 16%, transparent);
-  color: var(--fc-hint);
+  background: color-mix(in srgb, var(--fc-hint-dst) 18%, transparent);
+  box-shadow: 0 0 12px var(--fc-hint-dst-glow);
+  color: var(--fc-hint-dst);
 }
 
 /* ----------------------------------------------------------- tutorial modal */
@@ -678,8 +714,8 @@
 }
 
 .spa-fc-tut-badge.is-ok {
-  background: color-mix(in srgb, var(--fc-hint) 20%, transparent);
-  color: var(--fc-hint);
+  background: color-mix(in srgb, var(--spa-good, #4ecb8f) 20%, transparent);
+  color: var(--spa-good, #4ecb8f);
 }
 
 .spa-fc-tut-badge.is-no {
@@ -956,7 +992,12 @@
   --fc-slot-border: #7a7c72;
   --fc-empty-fg: #6f7068;
   --fc-watermark: #a3a197;
-  --fc-hint: #198754;
+  --fc-hint-src: #0d82d6;
+  --fc-hint-src-bg: #e8f5ff;
+  --fc-hint-src-glow: rgba(13, 130, 214, 0.34);
+  --fc-hint-dst: #c98610;
+  --fc-hint-dst-bg: #fff5d6;
+  --fc-hint-dst-glow: rgba(201, 134, 16, 0.36);
   --fc-autobar-border: var(--spa-gold);
 }
 
@@ -976,7 +1017,12 @@
     --fc-slot-border: #7a7c72;
     --fc-empty-fg: #6f7068;
     --fc-watermark: #a3a197;
-    --fc-hint: #198754;
+    --fc-hint-src: #0d82d6;
+    --fc-hint-src-bg: #e8f5ff;
+    --fc-hint-src-glow: rgba(13, 130, 214, 0.34);
+    --fc-hint-dst: #c98610;
+    --fc-hint-dst-bg: #fff5d6;
+    --fc-hint-dst-glow: rgba(201, 134, 16, 0.36);
     --fc-autobar-border: var(--spa-gold);
   }
 }

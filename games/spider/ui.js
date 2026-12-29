@@ -353,8 +353,9 @@ export function renderMarkup(state, options = {}) {
     tutorialOpen = false,
     tutorialIndex = 0,
   } = options;
+  const hasHint = Boolean(hint && (hint.from || hint.stock));
   return `
-    <div class="spa-sp">
+    <div class="spa-sp${hasHint ? ' has-hint' : ''}">
       <div class="spa-sp-top">
         <div class="spa-sp-hud" role="group" aria-label="花色难度与牌局状态">
           ${renderModeSwitch(state, { modeArmed })}
