@@ -74,7 +74,7 @@ export const petsCommands = {
       hatchAt: t + HOUR_MS,
     };
     state.petEggs.push(newEgg);
-    return succeed(`领养了「${eggDef.name}」（1小时后孵化）`, { egg: newEgg });
+    return succeed(`领养了「${eggDef.name}」（孵化 01:00）`, { egg: newEgg });
   },
 
   care_pet({ state, command, t, fail, succeed }) {
@@ -439,7 +439,7 @@ export const petsCommands = {
       tripNo,
     };
     state.expeditions.active.push(exp);
-    return succeed(`队伍已出发前往「${map.name}」（${map.hours}小时）`, { tripNo, runNumber: mapState.nextTripNo });
+    return succeed(`队伍已出发前往「${map.name}」（${formatHoursShort(map.hours)}）`, { tripNo, runNumber: mapState.nextTripNo });
   },
 
   buy_map_memorial({ state, command, t, fail, succeed }) {

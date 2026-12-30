@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  getLevelForXp, getPetSlotLimits, QUALITIES, getBatchOutputForHours, getPondOutputForHours, CROPS, PLOT_BUG_CHANCE, FERTILIZERS,
+  formatHoursShort, getLevelForXp, getPetSlotLimits, QUALITIES, getBatchOutputForHours, getPondOutputForHours, CROPS, PLOT_BUG_CHANCE, FERTILIZERS,
   AQUATICS, BAITS, PROCESSED_GOODS, getMasteryXpForHours, RECIPES, EXPEDITION_MAPS, PET_COATS,
   PET_PERSONALITIES, PET_TALENTS, TOWN_JOBS, STATION_AREA_NAMES, getStationSpeedBonusPct,
   getStationSpeedBonus, getRecipeCookHours, computeRecipePricing, estimateCookQualityOutcome,
@@ -801,5 +801,5 @@ export function startPetJob({ state, command, t, fail, succeed }) {
   pet.status = 'working';
   pet.task = { type: 'job', jobId: command.jobId, hours, wage: wageRes.wage, startedAt: t, finishAt: t + hours * HOUR_MS };
   pet.lastAssignment = { type: 'job', jobId: command.jobId, hours };
-  return succeed(`${pet.name} 前往「${TOWN_JOBS[command.jobId].name}」（${hours}小时，预计 ${wageRes.wage} 金）`);
+  return succeed(`${pet.name} 前往「${TOWN_JOBS[command.jobId].name}」（${formatHoursShort(hours)}，预计 ${wageRes.wage} 金）`);
 }

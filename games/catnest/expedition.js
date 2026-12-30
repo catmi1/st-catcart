@@ -29,7 +29,7 @@ export function summarizeExpeditionRewards(summary, { isHistorical = false } = {
     const coatName = PET_COATS?.[sm.hiddenEggFound]?.name || sm.hiddenEggFound;
     specials.push(isHistorical
       ? `已捡到新小宠蛋：${coatName}`
-      : `捡到新小宠蛋：${coatName}（2小时后自动孵出新小宠）`);
+      : `捡到新小宠蛋：${coatName}（孵化 02:00）`);
   }
   if (sm.blueprintFound) {
     const fur = Object.values(FURNITURE || {}).find((f) => f && f.blueprintId === sm.blueprintFound);

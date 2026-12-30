@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const { formatDurationMinutes, LEVEL_XP_THRESHOLDS, CROPS, ANIMAL_DIET_ITEMS, PROCESSED_GOODS, ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
-const { isPondDirty, getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
+const { getClockParts, isPondDirty, getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 
 export const HOUR_MS = 3600_000;
 
@@ -40,12 +40,17 @@ export function formatSalesRate(baseRate, slots = 1, hot = false) {
   let b = divisor;
   while (b) [a, b] = [b, a % b];
   const hours = divisor / a;
-  return `${units / a}份/${hours === 1 ? '' : hours}小时`;
+  return `${units / a}份/${formatDurationMinutes(hours * 60)}`;
 }
 
-export function fmtDuration(ms) {
-  const totalMin = Math.max(0, Math.round(ms / 60000));
-  return formatDurationMinutes(totalMin, true);
+export function renderClock(targetMs, nowMs) {
+  const { remaining, clock } = getClockParts(targetMs, nowMs);
+  if (!remaining) return clock;
+  return `<span class="cn-timer cn-num"><b>${remaining}</b> <small>→ ${clock}</small></span>`;
+}
+
+export function fmtDuration(ms, round = Math.round) {
+  return formatDurationMinutes(round(ms / 60000));
 }
 
 export function createDefaultUiState() {

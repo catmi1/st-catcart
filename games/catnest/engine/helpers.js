@@ -47,29 +47,23 @@ export function getNextDayBoundaryMs(ms) {
   return next > ms ? next : ms + DAY_MS;
 }
 
-/** 格式化多久后 + 真实钟表时间（如「8分钟后 (13:17)」「1h45分后 (14:54)」「14h后 (明日03:09)」） */
-export function formatClockTime(targetMs, nowMs = Date.now()) {
-  if (!Number.isFinite(targetMs)) return '--:--';
+// 倒计时向上取整。上标按当地日历计算，哪怕只跨午夜一分钟也标出次日。
+export function getClockParts(targetMs, nowMs = Date.now()) {
+  if (!Number.isFinite(targetMs)) return { remaining: '', clock: '--:--' };
   const d = new Date(targetMs);
   const n = new Date(nowMs);
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  const tDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const nDay = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
-  const diffDays = Math.round((tDay - nDay) / DAY_MS);
+  const day = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = (day(d) - day(n)) / DAY_MS;
+  const time = formatDurationMinutes(d.getHours() * 60 + d.getMinutes());
+  const offset = days > 0 ? '⁺' + String(days).replace(/\d/g, digit => '⁰¹²³⁴⁵⁶⁷⁸⁹'[digit]) : '';
+  const clock = days < 0 ? `${d.getMonth() + 1}/${d.getDate()} ${time}` : time + offset;
+  const remaining = targetMs > nowMs ? formatDurationMinutes(Math.ceil((targetMs - nowMs) / 60_000)) : '';
+  return { remaining, clock };
+}
 
-  const dayPrefix = diffDays === 0
-    ? ''
-    : (diffDays === 1 ? '明日' : (diffDays === 2 ? '后日' : (diffDays === -1 ? '昨日' : `${d.getMonth() + 1}/${d.getDate()} `)));
-  const clockLabel = diffDays === 0 ? `今日 ${hh}:${mm}` : `${dayPrefix}${hh}:${mm}`;
-
-  const diffMs = targetMs - nowMs;
-  if (diffMs <= 0) return clockLabel;
-
-  const totalMin = Math.max(1, Math.ceil(diffMs / 60_000));
-  const remText = formatDurationMinutes(totalMin, true);
-  const shortClock = diffDays === 0 ? `${hh}:${mm}` : `${dayPrefix}${hh}:${mm}`;
-  return `${remText}后 (${shortClock})`;
+export function formatClockTime(targetMs, nowMs) {
+  const { remaining, clock } = getClockParts(targetMs, nowMs);
+  return remaining ? `${remaining} → ${clock}` : clock;
 }
 
 export function makeUid(state, prefix) {

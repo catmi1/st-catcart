@@ -1166,16 +1166,53 @@
   overflow-wrap: anywhere;
 }
 
-.spa-cn-host .cn-btn:has(> .cn-feed-gain) {
-  flex-direction: column;
-  gap: 0;
-  padding-inline: 2px;
+.spa-cn-host .cn-ranch-times {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 3px 8px;
+  color: var(--spa-muted);
+  font-size: 11px;
 }
 
-.spa-cn-host .cn-feed-gain {
-  display: block;
+.spa-cn-host .cn-ranch-times > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
   white-space: nowrap;
-  font-size: 10.5px;
+}
+
+.spa-cn-host .cn-timer {
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-ranch-times .cn-timer b {
+  font-size: 12px;
+  color: var(--spa-text);
+}
+
+.spa-cn-host .cn-timer > small,
+.spa-cn-host .cn-plot-name > small {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--spa-muted);
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-btn:has(> .cn-action-note) {
+  flex-direction: column;
+  gap: 2px;
+  padding-inline: 3px;
+  line-height: 1.15;
+}
+
+.spa-cn-host .cn-action-note {
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.05;
+  opacity: .72;
   font-variant-numeric: tabular-nums;
 }
 

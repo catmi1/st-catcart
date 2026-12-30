@@ -11,7 +11,7 @@ const DATA = await import(new URL(`./data.js${query}`, import.meta.url).href);
 const EXPEDITION = await import(new URL(`./expedition.js${query}`, import.meta.url).href);
 const { getItemSellUnitPrice } = DATA;
 const {
-  getDayKey, getNextDayBoundaryMs, formatClockTime, getTotalInventory, getAvailableInventory,
+  getDayKey, getNextDayBoundaryMs, getClockParts, formatClockTime, getTotalInventory, getAvailableInventory,
   getPetJobHours, getManorFurnitureEffects, isEmergencySeedEligible, computeJobWage,
   getInsectBoxStatus, upgradeLegacyRestaurantState, isPondDirty, pondWaterPercent, canUsePondPurifier,
 } = await import(new URL(`./engine/helpers.js${query}`, import.meta.url).href);
@@ -27,7 +27,7 @@ const { dispatchCatnestCommand } = await import(new URL(`./engine/commands/index
 
 export {
   DATA, EXPEDITION, getItemSellUnitPrice, MAX_GOLD_INPUT, MAX_RESERVE_KEEP, getDayKey,
-  getNextDayBoundaryMs, formatClockTime, getTotalInventory, getAvailableInventory,
+  getNextDayBoundaryMs, getClockParts, formatClockTime, getTotalInventory, getAvailableInventory,
   getPetJobHours, getManorFurnitureEffects, createInitialCatnestState, isValidCatnestState,
   computeRecipeMaterialTree, getPendingAlerts, advanceCatnestTime, isEmergencySeedEligible,
   getEffectiveFeedHours, getStationedRanchPets, pondWaterFactor, pondWaterLeftMs, getStationedPondPets,

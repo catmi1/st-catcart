@@ -94,17 +94,17 @@ try {
   const checkMobile = async (label) => {
     await checkLayout();
     const overflow = await page.evaluate(() => [...host.querySelectorAll(
-      '.cn-card, .cn-modal-body, .cn-sheet, .cn-row, .cn-subtabs, .cn-quick-strip, .cn-modal-foot, .cn-subtab, .cn-btn, .cn-chip'
+      '.cn-card, .cn-modal-body, .cn-sheet, .cn-row, .cn-subtabs, .cn-quick-strip, .cn-modal-foot, .cn-subtab, .cn-btn, .cn-chip, .cn-ranch-times, .cn-action-note, .cn-plot-tile, .cn-plot-sub'
     )].filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
       .map((el) => [el.className, el.innerText.slice(0, 35), el.clientWidth, el.scrollWidth]));
     assert.deepEqual(overflow, [], label + JSON.stringify(overflow.slice(0, 8)));
-    assert.doesNotMatch(await page.locator('.spa-cn-host').innerText(), /\d+\.\d+|约\s*\d+|\d+h\b|\d分(?!钟)/, label);
+    assert.doesNotMatch(await page.locator('.spa-cn-host').innerText(), /\d+\.\d+|约\s*\d+|\d+h\b|\d(?:天|小时|分(?!数)|秒)/, label);
     assert.deepEqual(errors, []);
   };
   await tab('pets');
   await checkMobile('孵化等待');
   assert.equal(await page.locator('.cn-col-right').count(), 0);
-  assert.match(await page.locator('.cn-egg-card').innerText(), /后\s*\((?:明日)?\d+:\d+\)/);
+  assert.match(await page.locator('.cn-egg-card').innerText(), /\d{2,}:\d{2} → \d{2}:\d{2}/);
   await tab('shop');
   assert.ok(await page.evaluate(() => {
     const tabs = [...host.querySelectorAll('.cn-shop-tabs .cn-subtab')];
@@ -131,7 +131,7 @@ try {
   await page.click('[data-act="cart-checkout"]');
   await tab('pets');
   await checkMobile('两枚蛋分别倒计时');
-  assert.equal((await page.locator('.cn-egg-card').innerText()).match(/\d+(?:天|小时|分钟)[^()]*?后\s*\((?:明日)?\d+:\d+\)/g)?.length, 2);
+  assert.equal((await page.locator('.cn-egg-card').innerText()).match(/\d{2,}:\d{2} → \d{2}:\d{2}/g)?.length, 2);
   await tab('shop');
   await page.click('[data-act="set-shop-cat"][data-cat="seed"]');
   const seed = page.locator('[data-node-key="shop:seed_wheat"]');
@@ -667,7 +667,7 @@ try {
     p.certs.husbandry = 1;
     s.insectBox.unlocked = true;
     s.inventory.live_bug = { normal: 10, fine: 0, prime: 0 };
-    for (const a of s.animals) a.fedUntilMs = Date.now() + 12 * 3600000;
+    for (const a of s.animals) a.fedUntilMs = Date.now() + (41 * 60 + 57) * 60000;
     ctx.storage.setGameData('catnest', s);
     window.inst = game.mount(ctx);
     window.host = document.querySelector('.spa-cn-host');
@@ -688,11 +688,26 @@ try {
   await chickenCard.locator('[data-key="ranch:chicken"]').click();
   await checkMobile('驻守时逐只照料');
   await checkCollectAlignment();
-  assert.ok(await page.locator('.cn-feed-gain').count() > 0);
+  const checkRanchTimes = async () => {
+    assert.ok(await page.locator('[data-act="feed-animal"] .cn-action-note').evaluateAll(notes =>
+      notes.length > 0 && notes.every(note => {
+        const gain = getComputedStyle(note);
+        const button = getComputedStyle(note.parentElement);
+        return /^\+\d{2}:\d{2}$/.test(note.innerText) && parseFloat(gain.fontSize) < parseFloat(button.fontSize)
+          && Number(gain.opacity) < 1 && Number(gain.fontWeight) < Number(button.fontWeight)
+          && note.offsetHeight < 15;
+      })));
+    assert.ok(await page.locator('.cn-ranch-times').evaluateAll(rows =>
+      rows.some(row => row.children.length === 2) && rows.every(row =>
+        [...row.children].every(cell => Math.abs(cell.offsetTop - row.firstElementChild.offsetTop) < 2
+          && parseFloat(getComputedStyle(cell.querySelector('b')).fontSize) > parseFloat(getComputedStyle(cell.querySelector('small')).fontSize)))));
+  };
+  await checkRanchTimes();
   await chickenCard.locator('[data-key^="manage:"]').first().click();
-  assert.match(await chickenCard.innerText(), /余粮 \d+\/\d+小时/);
+  assert.match(await chickenCard.innerText(), /余粮 \d{2,}:\d{2}\/\d{2,}:\d{2}/);
   await page.setViewportSize({ width: 320, height: 690 });
   await checkMobile('窄屏展开动物详情');
+  await checkRanchTimes();
   await checkCollectAlignment();
   await page.setViewportSize({ width: 360, height: 740 });
   await page.locator('.cn-duty-heading .cn-help-btn').click();
