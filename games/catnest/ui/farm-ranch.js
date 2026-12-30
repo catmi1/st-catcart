@@ -312,7 +312,8 @@ export function renderFarmPage(state, uiState, nowMs) {
               cls = ' is-danger';
               tag = '<span class="cn-tag cn-tag-warn">有虫·减速</span>';
             } else {
-              tag = `<span class="cn-tag">${p.fertilizerId ? '已施肥' : '生长中'}</span>`;
+              tag = `<span class="cn-plot-cycle cn-num">${cycle}</span>`;
+              cycle = '';
             }
             if (!isDry) sub = renderClock(nowMs + remMs, nowMs, '熟');
           } else if (p.status === 'mature') {

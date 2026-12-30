@@ -1163,12 +1163,27 @@
   gap: 6px;
 }
 
-.spa-cn-host .cn-sheet-head:has(> .cn-duty-heading) {
+.spa-cn-host .cn-sheet-head:has(> .cn-duty-title) {
   flex-wrap: wrap;
+  row-gap: 5px;
 }
 
-.spa-cn-host .cn-duty-heading,
-.spa-cn-host .cn-duty-pets {
+.spa-cn-host .cn-quick-strip:has(> .cn-duty-title) {
+  row-gap: 5px;
+}
+
+.spa-cn-host .cn-duty-title {
+  order: 1;
+}
+
+.spa-cn-host .cn-quick-strip:has(> .cn-duty-title) > :not(.cn-duty-title):not(.cn-duty-tags):not(.cn-duty-pets),
+.spa-cn-host .cn-sheet-head:has(> .cn-duty-title) > :not(.cn-duty-title):not(.cn-duty-tags):not(.cn-duty-pets) {
+  order: 2;
+}
+
+.spa-cn-host .cn-duty-tags {
+  order: 3;
+  flex: 1 0 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -1176,17 +1191,7 @@
   min-width: 0;
 }
 
-.spa-cn-host .cn-duty-heading {
-  flex: 1 0 100%;
-}
-
-.spa-cn-host .cn-duty-heading .cn-head-with-help {
-  gap: 5px;
-  white-space: nowrap;
-  margin-right: 2px;
-}
-
-.spa-cn-host .cn-duty-heading .cn-tag {
+.spa-cn-host .cn-duty-tags .cn-tag {
   font-size: 10.5px;
   padding: 1px 6px;
   border-radius: 999px;
@@ -1194,29 +1199,37 @@
 }
 
 .spa-cn-host .cn-duty-pets {
-  flex: 1 1 auto;
-  gap: 5px;
-  font-size: 11px;
+  order: 4;
+  flex: 1 0 100%;
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--spa-muted);
   overflow-wrap: anywhere;
 }
 
+.spa-cn-host .cn-duty-pets-label {
+  color: var(--spa-muted);
+  font-weight: 600;
+}
+
 .spa-cn-host .cn-duty-pet {
-  display: inline-block;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--spa-surface) 88%, var(--spa-surface-2));
-  border: 1px solid color-mix(in srgb, var(--spa-border) 28%, transparent);
+  display: inline;
   color: var(--spa-text);
-  line-height: 1.35;
 }
 
 .spa-cn-host .cn-duty-pet > b {
-  font-weight: 800;
+  font-weight: 700;
 }
 
-.spa-cn-host .cn-duty-pet > small {
-  font-size: 10px;
-  font-weight: 600;
+.spa-cn-host .cn-duty-pet > small,
+.spa-cn-host .cn-sheet-head .cn-duty-pet > small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--spa-muted);
+}
+
+.spa-cn-host .cn-duty-sep {
   color: var(--spa-muted);
 }
 
@@ -1938,20 +1951,6 @@
   background: var(--spa-gang-bg);
   border-color: color-mix(in srgb, var(--spa-gold) 45%, transparent);
   color: var(--spa-gold);
-}
-
-.spa-cn-host .cn-tag-speed {
-  background: color-mix(in srgb, var(--spa-gold) 16%, var(--spa-surface));
-  border-color: color-mix(in srgb, var(--spa-gold) 55%, transparent);
-  color: var(--spa-gold);
-  font-weight: 800;
-}
-
-.spa-cn-host .cn-tag-buff {
-  background: color-mix(in srgb, var(--spa-good) 10%, var(--spa-surface));
-  border-color: color-mix(in srgb, var(--spa-good) 36%, transparent);
-  color: var(--spa-good);
-  font-weight: 700;
 }
 
 .spa-cn-host .cn-sheet-head small .cn-timer > small,

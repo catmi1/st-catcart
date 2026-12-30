@@ -676,14 +676,11 @@ try {
   await tab('ranch');
   await page.click('[data-act="set-ranch-subtab"][data-sub="ranch"]');
   await checkMobile('牧渔1级效果');
-  assert.equal(await page.locator('.cn-duty-pets').innerText(), '糯米（牧渔1级）');
-  assert.deepEqual(await page.locator('.cn-duty-heading .cn-tag').allTextContents(), ['驻守+18%', '口粮+15%', '自动喂养', '满箱收虫']);
-  assert.ok(await page.locator('.cn-duty-heading').evaluate(el => {
+  assert.equal(await page.locator('.cn-duty-pets').innerText(), '驻守小宠：糯米（牧渔1级）');
+  assert.deepEqual(await page.locator('.cn-duty-tags .cn-tag').allTextContents(), ['驻守+18%', '口粮+15%', '自动喂养', '满箱收虫']);
+  assert.ok(await page.locator('.cn-quick-strip:has(> .cn-duty-title)').evaluate(el => {
     const help = el.querySelector('.cn-help-btn').getBoundingClientRect();
-    return [...el.querySelectorAll('.cn-tag')].every(tag => {
-      const r = tag.getBoundingClientRect();
-      return r.left > help.right && Math.abs(r.y + r.height / 2 - help.y - help.height / 2) < 1;
-    });
+    return [...el.querySelectorAll('.cn-duty-tags .cn-tag')].every(tag => tag.getBoundingClientRect().top >= help.bottom - 1);
   }));
   await chickenCard.locator('[data-key="ranch:chicken"]').click();
   await checkMobile('驻守时逐只照料');
@@ -710,7 +707,7 @@ try {
   await checkRanchTimes();
   await checkCollectAlignment();
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.locator('.cn-duty-heading .cn-help-btn').click();
+  await page.locator('.cn-duty-title .cn-help-btn').click();
   await checkMobile('牧场帮助');
   await page.evaluate(() => inst.__test.click('close-modal'));
   await page.evaluate(() => {
@@ -782,7 +779,8 @@ try {
     await page.setViewportSize({ width, height: 740 });
     await checkMobile('甘蔗周期与跨日成熟 ' + width);
     const cane = page.locator('[data-node-key="plot:0"]');
-    assert.match(await cane.locator('.cn-plot-name').innerText(), /甘蔗\s+24h/);
+    assert.match(await cane.locator('.cn-plot-top').innerText(), /#1 地块\s+24h/);
+    assert.equal(await cane.locator('.cn-plot-name').innerText(), '甘蔗');
     assert.match(await cane.locator('.cn-plot-sub').innerText(), /明天 12:17\s*熟\s+15h39m后/);
     assert.ok(await cane.locator('.cn-timer').evaluate(el => {
       const clock = el.querySelector('b'), duration = el.querySelector('small');
