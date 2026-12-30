@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  formatDurationMinutes, POND_POOLS, INSECT_BOX_LEVELS, getInsectBoxAlertThreshold, QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
+  formatDurationMinutes, formatLocalClock, POND_POOLS, INSECT_BOX_LEVELS, getInsectBoxAlertThreshold, QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
   EXPANSION_COSTS, getJobProficiencyTier, ITEMS, computeRecipePricing, STOVE_BURN_MIN_HOURS, STOVE_BURN_COOK_MULT,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { createSeededRng } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
@@ -47,23 +47,15 @@ export function getNextDayBoundaryMs(ms) {
   return next > ms ? next : ms + DAY_MS;
 }
 
-// 倒计时向上取整。上标按当地日历计算，哪怕只跨午夜一分钟也标出次日。
 export function getClockParts(targetMs, nowMs = Date.now()) {
-  if (!Number.isFinite(targetMs)) return { remaining: '', clock: '--:--' };
-  const d = new Date(targetMs);
-  const n = new Date(nowMs);
-  const day = date => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
-  const days = (day(d) - day(n)) / DAY_MS;
-  const time = formatDurationMinutes(d.getHours() * 60 + d.getMinutes());
-  const offset = days > 0 ? '⁺' + String(days).replace(/\d/g, digit => '⁰¹²³⁴⁵⁶⁷⁸⁹'[digit]) : '';
-  const clock = days < 0 ? `${d.getMonth() + 1}/${d.getDate()} ${time}` : time + offset;
-  const remaining = targetMs > nowMs ? formatDurationMinutes(Math.ceil((targetMs - nowMs) / 60_000)) : '';
+  const clock = formatLocalClock(targetMs, nowMs);
+  const remaining = clock !== '--:--' && targetMs > nowMs ? formatDurationMinutes(Math.ceil((targetMs - nowMs) / 60_000)) : '';
   return { remaining, clock };
 }
 
 export function formatClockTime(targetMs, nowMs) {
   const { remaining, clock } = getClockParts(targetMs, nowMs);
-  return remaining ? `${remaining} → ${clock}` : clock;
+  return remaining ? `${clock}（${remaining} 后）` : clock;
 }
 
 export function makeUid(state, prefix) {

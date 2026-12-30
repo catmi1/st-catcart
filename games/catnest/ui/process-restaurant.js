@@ -306,8 +306,8 @@ export function renderProcessPage(state, uiState, nowMs) {
         </div>
         ${(state.clothCare?.beddingUntilMs > nowMs || state.clothCare?.cushionUntilMs > nowMs) ? `
           <div class="cn-muted cn-num">
-            ${state.clothCare.beddingUntilMs > nowMs ? `舒眠床品 ${renderClock(state.clothCare.beddingUntilMs, nowMs)} 到期 ` : ''}
-            ${state.clothCare.cushionUntilMs > nowMs ? `驻场软垫 ${renderClock(state.clothCare.cushionUntilMs, nowMs)} 到期` : ''}
+            ${state.clothCare.beddingUntilMs > nowMs ? `舒眠床品 ${renderClock(state.clothCare.beddingUntilMs, nowMs, '到期')} ` : ''}
+            ${state.clothCare.cushionUntilMs > nowMs ? `驻场软垫 ${renderClock(state.clothCare.cushionUntilMs, nowMs, '到期')}` : ''}
           </div>
         ` : ''}
         ${queueHtml}
@@ -454,14 +454,14 @@ export function renderRestaurantPage(state, uiState, nowMs) {
           tag = '<span class="cn-tag">烹制中</span>';
           name = `${rec?.name || s.recipeId} ×${s.batches || 1}`;
           progHtml = `<div class="cn-plot-prog"><i style="width:${pct}%"></i></div>`;
-          sub = `出锅 ${renderClock(s.readyAt, nowMs)}`;
+          sub = renderClock(s.readyAt, nowMs, '出锅');
         } else if (s.status === 'ready') {
           const rec = RECIPES[s.recipeId];
           cls = ' is-ready';
           tag = '<span class="cn-tag cn-tag-ok">待端菜</span>';
           name = `${rec?.name || s.recipeId} ×${s.batches || 1}`;
           progHtml = '<div class="cn-plot-prog"><i style="width:100%"></i></div>';
-          sub = isSel ? '' : (rest.warmerUnlocked || !s.burnAt) ? '保温中' : `糊锅 ${renderClock(s.burnAt, nowMs)}`;
+          sub = isSel ? '' : (rest.warmerUnlocked || !s.burnAt) ? '保温中' : renderClock(s.burnAt, nowMs, '糊锅');
         } else if (s.status === 'burned') {
           const rec = RECIPES[s.recipeId];
           cls = ' is-ready';
@@ -656,7 +656,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
           </button>
           ${uiState.expanded?.rest_star_guide ? `
             <div class="cn-cert-ref">
-              <div class="cn-muted">反复做菜涨熟练度升星（单锅基础时长 00:30~01:00 +1、02:30~03:00 +2、06:00 +4、12:00 +8、18:00 +12、24:00 +14）：</div>
+              <div class="cn-muted">反复做菜涨熟练度升星（单锅基础时长 30min~1h +1、2h30min~3h +2、6h +4、12h +8、18h +12、24h +14）：</div>
               <div class="cn-cert-ref-steps">
                 ${RECIPE_MASTERY_TIERS.map((t) => `<span class="cn-cert-ref-step">${t.stars}★ (${t.minXp}点)：${escapeHtml(MASTERY_STAR_BONUS[t.stars] || '')}</span>`).join('')}
               </div>
@@ -679,10 +679,10 @@ export function renderRestaurantPage(state, uiState, nowMs) {
               <div class="cn-chips cn-chip-grid-3">
                 ${[
                   ['all', '全部时长'],
-                  ['short', '01:00内'],
-                  ['mid', '02:00–03:00'],
-                  ['12h', '06:00'],
-                  ['24h', '12:00'],
+                  ['short', '1h内'],
+                  ['mid', '2h–3h'],
+                  ['12h', '6h'],
+                  ['24h', '12h'],
                   ['feast', '宴席'],
                 ].map(([k, lbl]) => `
                   <button type="button" class="cn-chip${durFilter === k ? ' is-active' : ''}" data-act="set-rest-dur" data-dur="${k}">${lbl}</button>

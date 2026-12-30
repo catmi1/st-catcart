@@ -50,8 +50,8 @@ function renderPlotAutoPlanBlock(state, uiState, plot, canAutoRepeat, plotDiag, 
         : '<span class="cn-tag cn-tag-warn">待处理</span>'));
 
   const summary = planCrop
-    ? `${planCrop.name} (${formatHoursShort(plan.batchHours)})${planFert ? ` · ${planFert.name}` : ''}${plan.antiBug ? ' · 杀虫剂' : ''}`
-    : (plot.autoRepeat && plot.cropId ? `续种 ${CROPS[plot.cropId]?.name || plot.cropId} (${formatHoursShort(plot.batchHours)})` : '');
+    ? `${planCrop.name} · 周期 ${formatHoursShort(plan.batchHours)}${planFert ? ` · ${planFert.name}` : ''}${plan.antiBug ? ' · 杀虫剂' : ''}`
+    : (plot.autoRepeat && plot.cropId ? `续种 ${CROPS[plot.cropId]?.name || plot.cropId} · 周期 ${formatHoursShort(plot.batchHours)}` : '');
 
   return `
     <div class="cn-care-row">
@@ -315,7 +315,7 @@ export function renderFarmPage(state, uiState, nowMs) {
             } else {
               tag = `<span class="cn-tag">${p.fertilizerId ? '已施肥' : '生长中'}</span>`;
             }
-            if (!isDry) sub = `成熟 ${renderClock(nowMs + remMs, nowMs)}`;
+            if (!isDry) sub = renderClock(nowMs + remMs, nowMs, '成熟');
           } else if (p.status === 'mature') {
             const crop = CROPS[p.cropId];
             cls = ' is-ready';
@@ -325,7 +325,7 @@ export function renderFarmPage(state, uiState, nowMs) {
             name = crop?.name || p.cropId;
             cycle = formatHoursShort(p.batchHours);
             progHtml = '<div class="cn-plot-prog"><i style="width:100%"></i></div>';
-            sub = `枯萎 ${renderClock(p.witherAt, nowMs)}`;
+            sub = renderClock(p.witherAt, nowMs, '枯萎');
           } else if (p.status === 'withered') {
             cls = ' is-danger';
             tag = '<span class="cn-tag cn-tag-danger">已枯萎</span>';
@@ -338,7 +338,7 @@ export function renderFarmPage(state, uiState, nowMs) {
                 <span class="cn-plot-id cn-num">#${p.id + 1} 地块</span>
                 ${tag}
               </div>
-              <div class="cn-plot-name">${escapeHtml(name)}${cycle ? ` <small class="cn-num">${cycle}</small>` : ''}</div>
+              <div class="cn-plot-name">${escapeHtml(name)}${cycle ? ` <small class="cn-num">· 周期 ${cycle}</small>` : ''}</div>
               ${progHtml}
               ${sub ? `<div class="cn-plot-sub cn-num">${sub}</div>` : ''}
             </button>
@@ -669,9 +669,8 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
     const ownedGrowthItems = growthItems.filter((g) => g.avail > 0);
 
     const renderTimes = (fedUntil, nextAt, juvenile) => {
-      const timer = (label, target) => `<span>${label} ${renderClock(target, nowMs)}</span>`;
-      const food = fedUntil > nowMs ? timer('余粮', fedUntil) : '';
-      const product = nextAt ? timer(juvenile ? '首产' : '产出', etaForRanch(nextAt)) : '';
+      const food = fedUntil > nowMs ? renderClock(fedUntil, nowMs, '余粮耗尽') : '';
+      const product = nextAt ? renderClock(etaForRanch(nextAt), nowMs, juvenile ? '首产' : '产出') : '';
       return food || product ? `<div class="cn-ranch-times cn-num">${food}${product}</div>` : '';
     };
 
@@ -876,7 +875,7 @@ function renderPondSubpage(state, uiState, nowMs) {
         </div>
         <div class="cn-actions-wrap">
           <button type="button" class="cn-btn cn-btn-sm${waterPct <= 25 ? ' cn-btn-warn' : ''}" data-act="clean-pond" data-pool-id="${def.id}"${full || insufficientGold ? ' disabled' : ''}>${cleanLabel}</button>
-          ${purifierAvail ? `<button type="button" class="cn-btn cn-btn-sm" data-act="clean-pond" data-pool-id="${def.id}" data-purifier="1"${!canUsePondPurifier(pState) ? ' disabled' : ''}>净水剂 (${purifierAvail}) <span class="cn-action-note">24:00</span></button>` : ''}
+          ${purifierAvail ? `<button type="button" class="cn-btn cn-btn-sm" data-act="clean-pond" data-pool-id="${def.id}" data-purifier="1"${!canUsePondPurifier(pState) ? ' disabled' : ''}>净水剂 (${purifierAvail}) <span class="cn-action-note">24h</span></button>` : ''}
         </div>
         <div class="cn-list">
           ${allSlots.map((slot) => {
@@ -1029,7 +1028,7 @@ function renderPondSubpage(state, uiState, nowMs) {
             <div class="cn-sheet">
               <div class="cn-sheet-head">
                 <span>投苗到 ${escapeHtml(def.name)} #${activeSlot.id + 1}</span>
-                <small class="cn-num">${renderClock(nowMs + Math.ceil(selectedFish.hours * HOUR_MS / pondSpeed), nowMs)} 熟</small>
+                <small class="cn-num">${renderClock(nowMs + Math.ceil(selectedFish.hours * HOUR_MS / pondSpeed), nowMs, '成熟')}</small>
               </div>
               <div class="cn-seed-row">
                 ${poolFish.map((f) => `

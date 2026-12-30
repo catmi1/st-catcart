@@ -316,7 +316,7 @@ export const farmCommands = {
       totalProduced: 0,
     };
     state.animals.push(animal);
-    return succeed(`购入 ${animal.name}${isFirstOfSpecies ? `（获赠 48:00 ${ITEMS[dietDefaultItem].name}）` : ''}`);
+    return succeed(`购入 ${animal.name}${isFirstOfSpecies ? `（获赠 48h ${ITEMS[dietDefaultItem].name}）` : ''}`);
   },
 
   feed_animal({ state, command, t, fail, succeed }) {
@@ -634,7 +634,7 @@ export const farmCommands = {
 
     const weedQty = quality <= 25 ? 1 + getMapPermBonuses(state).pondWeedExtra : 0;
     if (weedQty) addInventory(state, 'waterweed', weedQty, 'normal');
-    const cost = command.usePurifier ? '净水剂已生效，清水期 24:00' : `花费 ${POND_CLEAN_COST} 金`;
+    const cost = command.usePurifier ? '净水剂已生效，清水期 24h' : `花费 ${POND_CLEAN_COST} 金`;
     return succeed(`已清塘换水，${cost}${weedQty ? `，获得水草 ×${weedQty}` : ''}`);
   },
 

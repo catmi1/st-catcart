@@ -311,7 +311,7 @@ export function getShopCatalogEntries(state, cat) {
         name: `${c.name}种子`,
         price: seedPrice,
         unlockLevel: c.unlockLevel,
-        meta: `Lv.${c.unlockLevel} · ${formatHoursShort(c.baseHours)}`,
+        meta: `Lv.${c.unlockLevel} · 最短周期 ${formatHoursShort(c.baseHours)}`,
         stock: getTotalInventory(state, seedId),
         stockLabel: '种子',
         productStock: getTotalInventory(state, c.id),
@@ -358,7 +358,7 @@ export function getShopCatalogEntries(state, cat) {
         name: eg.name,
         price: eg.buyPrice,
         unlockLevel: eg.unlockLevel,
-        meta: `Lv.${eg.unlockLevel} · 孵化 01:00${owned ? ' · 已收录' : ''}${hatching ? ' · 孵化中' : ''}`,
+        meta: `Lv.${eg.unlockLevel} · 孵化 1h${owned ? ' · 已收录' : ''}${hatching ? ' · 孵化中' : ''}`,
         stock: owned ? 1 : 0,
         unlocked: lv >= eg.unlockLevel,
         lockReason: `需 Lv.${eg.unlockLevel}`,
@@ -381,7 +381,7 @@ export function getShopCatalogEntries(state, cat) {
         name: `${a.name}苗${a.rare ? '（珍稀回购）' : ''}`,
         price: fryPrice,
         unlockLevel: a.unlockLevel,
-        meta: `${POND_POOLS[a.pool].name} · Lv.${a.unlockLevel} · ${formatHoursShort(a.hours)}`,
+        meta: `${POND_POOLS[a.pool].name} · Lv.${a.unlockLevel} · 养殖 ${formatHoursShort(a.hours)}`,
         stock: getTotalInventory(state, fryId),
         stockLabel: '鱼苗',
         productStock: getTotalInventory(state, a.id),
@@ -484,7 +484,7 @@ export function getShopCatalogEntries(state, cat) {
 
     if (nextPlot !== null) unlockedEntries.push({ id: 'exp_plot', cat: 'expand', sortByPrice: true, orderRank: 0, expandId: 'plot', name: `菜园扩建 (${state.plots.length}→${state.plots.length + 1}块)`, price: nextPlot, meta: '增加 1 块种植地', unlocked: true, kind: 'expand' });
     if (nextRanch) unlockedEntries.push({ id: 'exp_ranch', cat: 'expand', sortByPrice: true, orderRank: 1, expandId: 'ranch', capacity: nextRanch.cap, name: `牧场栏位 (${state.ranchCapacity}→${nextRanch.cap}只)`, price: nextRanch.cost, meta: '增加活体养殖上限', unlocked: true, kind: 'expand' });
-    if (nextBox) unlockedEntries.push({ id: 'exp_box', cat: 'expand', sortByPrice: true, orderRank: 2, expandId: 'inbox', name: `诱虫箱 Lv.${state.insectBox.level + 1}`, price: nextBox.upgradeCost, meta: `${nextBox.per6h}只/06:00 · 上限${getInsectBoxStatus(state, nextBox.level).cap}`, unlocked: true, kind: 'expand' });
+    if (nextBox) unlockedEntries.push({ id: 'exp_box', cat: 'expand', sortByPrice: true, orderRank: 2, expandId: 'inbox', name: `诱虫箱 Lv.${state.insectBox.level + 1}`, price: nextBox.upgradeCost, meta: `${nextBox.per6h}只/6h · 上限${getInsectBoxStatus(state, nextBox.level).cap}`, unlocked: true, kind: 'expand' });
     if (nextTrough) {
       const reqLv = nextTrough.unlockLevel || 3;
       pushByLevel({

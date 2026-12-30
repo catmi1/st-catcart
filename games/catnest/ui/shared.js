@@ -43,10 +43,11 @@ export function formatSalesRate(baseRate, slots = 1, hot = false) {
   return `${units / a}份/${formatDurationMinutes(hours * 60)}`;
 }
 
-export function renderClock(targetMs, nowMs) {
+export function renderClock(targetMs, nowMs, event = '') {
   const { remaining, clock } = getClockParts(targetMs, nowMs);
-  if (!remaining) return clock;
-  return `<span class="cn-timer cn-num"><b>${remaining}</b> <small>→ ${clock}</small></span>`;
+  const label = event ? ` ${escapeHtml(event)}` : '';
+  const countdown = remaining ? ` <small>${remaining} 后</small>` : '';
+  return `<span class="cn-timer cn-num"><b>${clock}</b>${label}${countdown}</span>`;
 }
 
 export function fmtDuration(ms, round = Math.round) {

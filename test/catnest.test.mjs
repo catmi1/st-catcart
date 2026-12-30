@@ -1827,7 +1827,7 @@ test('11.3 P1-14/P1-15/P1-16 real 24h job promotion, talent/furniture/cert A/B e
   const uiState = createDefaultUiState();
   uiState.tab = 'pets';
   uiState.petSubtab = 'jobs';
-  assert.match(renderMarkup(sJob, uiState, t0 + 24 * HOUR_MS), /熟手 \(24:00\)/);
+  assert.match(renderMarkup(sJob, uiState, t0 + 24 * HOUR_MS), /熟手 \(24h\)/);
 
   // P1-15: 天赋/家具/证书对照验证（有 vs 无）
   let sNoMod = makeRichState(t0, 15);
@@ -2076,7 +2076,7 @@ test('12.2 P1-22/P1-23 & P2 all UI/engine fixes, CSS media queries & 90-day oper
 
     // P2-5: 无效手动孵化按钮已移除，改为预计自动孵化提示
     assert.equal(inst.__test.getHtml().includes('data-act="hatch-egg"'), false);
-    assert.match(inst.__test.getHtml(), /预计.*自动孵化/);
+    assert.match(visibleClockText(inst.__test.getHtml()), /(?:今天|明天) \d{2}:\d{2} 自动孵化/);
 
     // P2-6: 探险手册与手账默认折叠防字墙；展开后可查高岭古宅 50%/75%/100% 残页且手账超过 8 条可展开全部
     inst.__test.click('set-pet-subtab', { sub: 'expedition' });
@@ -4128,9 +4128,9 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   assert.doesNotMatch(moreHtml, /切为横屏双栏/);
   assert.match(moreHtml, /data-act="toggle-manor-pause"[^>]*>全局暂停/);
   assert.match(moreHtml, /玩法机制速查/);
-  assert.doesNotMatch(moreHtml, /断粮超 24:00 离场/, 'more rules should be collapsed by default');
+  assert.doesNotMatch(moreHtml, /断粮超 24h 离场/, 'more rules should be collapsed by default');
   moreUi.expanded.more_rules = true;
-  assert.match(renderMarkup(s, moreUi, t0), /断粮超 24:00 离场/);
+  assert.match(renderMarkup(s, moreUi, t0), /断粮超 24h 离场/);
 
   // 2) 小宠详情默认极简（证书/天赋详解、改名/休眠均折叠），展开后可查已获证书能力与 4 系 1~4 级全表，隐藏「大师5000金 / 专家3000金」
   const petUi = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'mimi' };
@@ -4356,7 +4356,7 @@ test('满值刷新不重复扣费，照料道具成长及橱窗所有档位售�
   const { formatSalesRate } = await import('../games/catnest/ui/shared.js');
   for (const { ratePerHour } of DATA.EXPANSION_COSTS.showcaseTiers) {
     for (const hot of [true, false]) for (let n = 1; n <= 8; n++) {
-      const [, qty, hours] = /^(\d+)份\/(\d{2,}):00$/.exec(formatSalesRate(ratePerHour, n, hot));
+      const [, qty, hours] = /^(\d+)份\/(\d+)h$/.exec(formatSalesRate(ratePerHour, n, hot));
       assert.equal(Number(qty) * n * 4, Number(hours) * ratePerHour * (hot ? 5 : 4));
     }
   }
@@ -4687,7 +4687,7 @@ test('v0.13.3.2 生虫减缓生长不停长、小宠消耗减半、动物促长�
   const boost1 = dispatchCatnestCommand(sAni, { type: 'boost_animal_growth', animalUid: cowUid, itemId: 'animal_growth_tonic' }, t0);
   assert.equal(boost1.ok, true);
   assert.equal(boost1.state.animals[0].stage, 'juvenile');
-  assert.match(boost1.message, /还需 36:00 成年/);
+  assert.match(boost1.message, /还需 36h 成年/);
   const boost2 = dispatchCatnestCommand(boost1.state, { type: 'boost_animal_growth', animalUid: cowUid, itemId: 'animal_growth_elixir' }, t0);
   assert.equal(boost2.ok, true);
   assert.equal(boost2.state.animals[0].stage, 'young');
@@ -5062,12 +5062,12 @@ test('v0.13.4.3 杀虫剂生长中随时可喷、带虫成熟禁除虫直接减�
     },
   ];
   const ranchHtml = renderMarkup(sRanch, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch', expanded: { 'ranch:chicken': true, 'manage:ch_full': true, 'manage:ch_half': true } }, t0);
-  assert.match(ranchHtml, /饱食<\/span><b>100%[\s\S]*?余粮 48:00\/48:00/);
-  assert.match(ranchHtml, /饱食<\/span><b>50%[\s\S]*?余粮 24:00\/48:00/);
+  assert.match(ranchHtml, /饱食<\/span><b>100%[\s\S]*?余粮 48h\/48h/);
+  assert.match(ranchHtml, /饱食<\/span><b>50%[\s\S]*?余粮 24h\/48h/);
   assert.match(ranchHtml, /已吃饱<\/button>/);
-  assert.match(ranchHtml, /余粮 <span class="cn-timer cn-num"><b>24:00<\/b> <small>→ 12:00⁺¹<\/small>/);
-  assert.match(ranchHtml, /产出 <span class="cn-timer cn-num"><b>02:00<\/b> <small>→ 14:00<\/small>/);
-  assert.match(ranchHtml, /喂活虫 <span class="cn-action-note">\+06:00<\/span>/);
+  assert.match(visibleClockText(ranchHtml), /明天 12:00 余粮耗尽 24h 后/);
+  assert.match(visibleClockText(ranchHtml), /今天 14:00 产出 2h 后/);
+  assert.match(ranchHtml, /喂活虫 <span class="cn-action-note">\+6h<\/span>/);
 });
 
 test('v0.13.4.4 杀虫剂加入加工自制、未喷概率生虫并非必生虫、生虫期保留手动除虫', () => {
@@ -5201,7 +5201,7 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   assert.match(restHtml, /class="cn-chips cn-chip-grid-3"/);
   assert.match(restHtml, /class="cn-chips cn-chip-grid-4"/);
   assert.doesNotMatch(restHtml, /正在静默烹制/, 'cooking stove must not render redundant status panel');
-  assert.match(restHtml, /01:12/);
+  assert.match(restHtml, /1h12min/);
 
   // 4) 老存档加载自动升级：1 灶 2 格升为 3 灶 3 格，并解除旧版默认预留锁死（备餐柜可立即重新上架）
   const nowReal = Date.now();
@@ -5279,16 +5279,17 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   assert.doesNotMatch(petListClean, /新孵:豆包/, 'stale 新孵 chip strip should be removed');
 
   // 7) 全游戏倒计时统一同时展示「多久后」与具体钟表时刻（禁写易混淆的「剩X分」/ 零小数点）
-  assert.equal(DATA.formatDurationMinutes(0), '00:00');
-  assert.equal(DATA.formatHoursShort(6.9), '06:54');
-  assert.equal(DATA.formatHoursShort(120), '120:00');
-  assert.equal(formatClockTime(t0 + 1, t0), '00:01 → 12:00');
-  assert.equal(formatClockTime(t0, t0), '12:00');
-  assert.equal(formatClockTime(t0 + 8 * 60_000, t0), '00:08 → 12:08');
-  assert.equal(formatClockTime(t0 + 105 * 60_000, t0), '01:45 → 13:45');
-  assert.equal(formatClockTime(t0 + 14 * HOUR_MS, t0), '14:00 → 02:00⁺¹');
-  assert.equal(formatClockTime(t0 + 36 * HOUR_MS, t0), '36:00 → 00:00⁺²');
-  assert.match(visibleClockText(restHtml), /出锅 00:30 → 12:30/);
+  assert.equal(DATA.formatDurationMinutes(0), '0min');
+  assert.equal(DATA.formatHoursShort(6.9), '6h54min');
+  assert.equal(DATA.formatHoursShort(120), '120h');
+  assert.equal(formatClockTime(t0 + 1, t0), '今天 12:00（1min 后）');
+  assert.equal(formatClockTime(t0, t0), '今天 12:00');
+  assert.equal(formatClockTime(t0 + 8 * 60_000, t0), '今天 12:08（8min 后）');
+  assert.equal(formatClockTime(t0 + 105 * 60_000, t0), '今天 13:45（1h45min 后）');
+  assert.equal(formatClockTime(t0 + 14 * HOUR_MS, t0), '明天 02:00（14h 后）');
+  assert.equal(formatClockTime(t0 + 36 * HOUR_MS, t0), '后天 00:00（36h 后）');
+  assert.equal(formatClockTime(t0 + 72 * HOUR_MS, t0), '6月18日 12:00（72h 后）');
+  assert.match(visibleClockText(restHtml), /今天 12:30 出锅 30min 后/);
 });
 
 test('探险拒绝无效目标、错误队伍和失效补给，失败不扣干粮、不派宠、不生成坏档', () => {
@@ -5318,6 +5319,29 @@ test('探险拒绝无效目标、错误队伍和失效补给，失败不扣干�
   assert.ok(isValidCatnestState(sent.state));
 });
 
+test('甘蔗卡把所选周期、预计成熟时刻和剩余时长分开，跨年午夜也直接写明天', () => {
+  const t = new Date(2026, 11, 31, 20, 38).getTime();
+  const started = t - (8 * 60 + 21) * 60_000;
+  const state = makeRichState(started, 14);
+  addInv(state, 'seed_sugarcane', 1);
+  addInv(state, 'anti_bug_powder', 1);
+  const planted = dispatchCatnestCommand(state, { type: 'plant_crop', plotId: 0, cropId: 'sugarcane', batchHours: 24, antiBug: true }, started);
+  assert.ok(planted.ok, planted.reason);
+  const watered = dispatchCatnestCommand(planted.state, { type: 'water_plot', plotId: 0 }, started);
+  assert.ok(watered.ok, watered.reason);
+  const s = advanceCatnestTime(watered.state, t);
+  assert.ok(isValidCatnestState(s));
+  const card = renderMarkup(s, { ...createDefaultUiState(), tab: 'farm' }, t).split('data-node-key="plot:0"')[1].split('</button>')[0];
+  const text = visibleClockText(card);
+  assert.match(text, /甘蔗 · 周期 24h/);
+  assert.match(text, /明天 12:17 成熟 15h39min 后/);
+  assert.doesNotMatch(text, /24:00|⁺|→/);
+  const midnight = new Date(2027, 0, 1).getTime();
+  assert.equal(formatClockTime(midnight, midnight - 60_000), '明天 00:00（1min 后）');
+  assert.equal(EXPEDITION.formatClockHm(midnight, t), '次日 00:00');
+  assert.equal(EXPEDITION.formatClockHm(midnight + DAY_MS, t), '1月2日 00:00');
+});
+
 test('小宠页显示每枚蛋的孵化时间，跨天不漏分钟，空名单不提示选宠', () => {
   const t = makeBaseTime();
   const s = makeRichState(t);
@@ -5327,11 +5351,12 @@ test('小宠页显示每枚蛋的孵化时间，跨天不漏分钟，空名单�
     { uid: 'egg_b', coatId: 'ginger_curl', obtainedAt: t, hatchAt: t + 2 * HOUR_MS },
   ];
   const html = renderMarkup(s, ui, t);
-  for (const egg of s.petEggs) assert.ok(visibleClockText(html).includes(formatClockTime(egg.hatchAt, t)));
+  assert.match(visibleClockText(html), /今天 13:00 自动孵化 1h 后/);
+  assert.match(visibleClockText(html), /今天 14:00 2h 后/);
   assert.doesNotMatch(html, /选择一只咪芽查看|cn-col-right/);
   assert.match(html, /驻场0\/\d+ · 打工0\/\d+ · 探险0\/\d+/);
-  assert.match(formatClockTime(t + DAY_MS + 59 * 60000, t), /^24:59 → /);
-  assert.match(formatClockTime(t + DAY_MS + HOUR_MS + 60000, t), /^25:01 → /);
+  assert.match(formatClockTime(t + DAY_MS + 59 * 60000, t), /^明天 12:59（24h59min 后）/);
+  assert.match(formatClockTime(t + DAY_MS + HOUR_MS + 60000, t), /^明天 13:01（25h1min 后）/);
   const hatched = advanceCatnestTime(s, t + HOUR_MS);
   assert.equal(hatched.pets.length, 1);
   assert.equal(hatched.petEggs.length, 1);
@@ -5535,7 +5560,7 @@ test('v0.13.8.2 猫窝7项体验与平衡升级：诱虫箱提醒、单只动物
 
   // 加工与餐厅页面无任何小数点展示
   const procHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'process', processSubtab: 'standard' }, t0);
-  assert.match(procHtml, /00:30/);
+  assert.match(procHtml, /30min/);
   assert.doesNotMatch(procHtml, /\d+\.\d+h/);
 });
 
@@ -5749,7 +5774,7 @@ test('探险归来无论在线离线均触发战利品简报，完整展示隐�
   assert.ok(briefHtml.includes('<span class="cn-modal-title">探险归来总结</span>'));
   assert.ok(!briefHtml.includes('离开时长'), '在线纯探险归来总结不摆全 0 离线统计格');
   assert.ok(briefHtml.includes('探险归来收获'));
-  assert.ok(briefHtml.includes('捡到新小宠蛋：溪露白（孵化 02:00）'));
+  assert.ok(briefHtml.includes('捡到新小宠蛋：溪露白（孵化 2h）'));
   assert.ok(briefHtml.includes('获得：') || briefHtml.includes('本次额外拾得如上稀有发现'));
 
   // 探险页顶部展示「最近探险归来」且展开探险手账也能看到已捡到新小宠蛋（不再写误导性的 2 小时后）
@@ -5758,7 +5783,7 @@ test('探险归来无论在线离线均触发战利品简报，完整展示隐�
   assert.ok(expHtml.includes('data-node-key="exp-latest"'));
   assert.ok(expHtml.includes('最近探险归来 · 浅溪小径'));
   assert.ok(expHtml.includes('已捡到新小宠蛋：溪露白'));
-  assert.ok(!expHtml.includes('孵化 02:00'));
+  assert.ok(!expHtml.includes('孵化 2h'));
 
   // 待孵蛋卡明确标出探险来源；2 小时后破壳（在线短步推进）同样触发简报并写明来源
   const eggListHtml = renderMarkup(returned, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list' }, endAt);
@@ -6275,7 +6300,7 @@ test('活水塘四种常规水产直接养熟，银鳅八小时清塘，旧档�
     assert.equal(upgradeLegacyRestaurantState(legacy), false);
     const html = renderMarkup(stocked.state, ui, t);
     if (fishId === 'silver_loach') {
-      assert.match(visibleClockText(html), /需清塘 08:00 → 20:00/);
+      assert.match(visibleClockText(html), /需清塘 今天 20:00 8h 后/);
       const dirty = advanceCatnestTime(stocked.state, t + 8 * HOUR_MS);
       assert.equal(dirty.ponds.flowing.slots[0].dirtySinceMs, t + 8 * HOUR_MS);
       const clean = dispatchCatnestCommand(dirty, { ...cmd, type: 'clean_pond' }, t + 8 * HOUR_MS);
@@ -6290,7 +6315,7 @@ test('活水塘四种常规水产直接养熟，银鳅八小时清塘，旧档�
       assert.equal(treated.state.ponds.flowing.slots[0].nextDirtyAt, t + DAY_MS);
     } else {
       assert.match(html, /整塘水质 100%/);
-      assert.match(html, /还能养 08:00/);
+      assert.match(html, /还能养 8h/);
       const ready = advanceCatnestTime(stocked.state, t + 6 * HOUR_MS);
       assert.equal(ready.ponds.flowing.slots[0].status, 'mature', fishId);
       assert.equal(ready.ponds.flowing.slots[0].dirtySinceMs, null);
@@ -6323,7 +6348,7 @@ test('探险队满时自选和推荐都显示最早归队时间，归来后可�
       const ui = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'expedition', expMapId: cmd.mapId, expPetIds: cmd.petIds, expAdvancedOpen };
       const act = expAdvancedOpen ? 'start-custom-expedition' : 'quick-expedition';
       const full = renderMarkup(s, ui, t);
-      assert.ok(visibleClockText(full).includes(`探险队已满（${limit}/${limit}）${next ? ' · ' + next : ''}最早归队 06:00 → 18:00`));
+      assert.ok(visibleClockText(full).includes(`探险队已满（${limit}/${limit}）${next ? ' · ' + next : ''}最早归队 今天 18:00 6h 后`));
       assert.ok(full.includes(`data-act="${act}" disabled`));
       assert.doesNotMatch(full, /可用干粮 \/ 返回/);
       const available = renderMarkup(back, ui, t + 6 * HOUR_MS);
@@ -6502,7 +6527,7 @@ test('活水塘三只河蟹在水质 70% 提前清塘，保留进度、只付一
     s = stocked.state;
   }
   const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: poolId };
-  assert.match(visibleClockText(renderMarkup(s, ui, t)), /整塘水质 70%[\s\S]*需清塘 05:36 →/);
+  assert.match(visibleClockText(renderMarkup(s, ui, t)), /整塘水质 70%[\s\S]*需清塘 今天 17:36 5h36min 后/);
   const paid = dispatchCatnestCommand(s, wash, t);
   assert.ok(paid.ok);
   assert.equal(paid.state.gold, s.gold - 3);

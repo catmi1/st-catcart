@@ -74,7 +74,7 @@ export const petsCommands = {
       hatchAt: t + HOUR_MS,
     };
     state.petEggs.push(newEgg);
-    return succeed(`领养了「${eggDef.name}」（孵化 01:00）`, { egg: newEgg });
+    return succeed(`领养了「${eggDef.name}」（孵化 1h）`, { egg: newEgg });
   },
 
   care_pet({ state, command, t, fail, succeed }) {

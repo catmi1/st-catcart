@@ -146,7 +146,7 @@ function renderHatchingEggCard(state, nowMs) {
       </div>
       <div class="cn-plot-prog"><i style="width:${pct}%"></i></div>
       <div class="cn-entity-meta cn-num">
-        <span>${ready ? '即将自动孵化入列' : `预计 ${renderClock(soonest.hatchAt, nowMs)} 自动孵化`}</span>
+        <span>${ready ? '即将自动孵化入列' : renderClock(soonest.hatchAt, nowMs, '自动孵化')}</span>
         ${eggs.slice(1).map((egg) => {
           const eMap = egg.sourceMapId ? EXPEDITION_MAPS[egg.sourceMapId]?.name : '';
           return `<span data-node-key="egg:${escapeHtml(egg.uid)}">${escapeHtml(PET_COATS[egg.coatId]?.name || egg.coatId)}${eMap ? `（${escapeHtml(eMap)}探险）` : ''} · ${renderClock(egg.hatchAt, nowMs)}</span>`;
@@ -333,7 +333,7 @@ function renderPetsSubList(state, uiState, nowMs) {
                 ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="buy-pet-memorial" data-uid="${escapeHtml(activePet.uid)}"${state.gold < memorialCost ? ' disabled' : ''}>定制纪念 (${fmtNum(memorialCost)}金)</button>`
                 : ''}
             </div>
-            ${activePet.stage === 'sprout' ? '<div class="cn-muted">幼芽期可考证、驻场或结伴探险；满 24:00 长大后可打工与单宠探险。</div>' : ''}
+            ${activePet.stage === 'sprout' ? '<div class="cn-muted">幼芽期可考证、驻场或结伴探险；满 24h 长大后可打工与单宠探险。</div>' : ''}
             ${canTrain2nd ? `
               <div class="cn-kv-list">
                 <div class="cn-muted">进修第二天赋：</div>
@@ -368,7 +368,7 @@ function renderPetsSubList(state, uiState, nowMs) {
             <div class="cn-muted">
               1. <b>学院上学（不限阶段）</b>：考 1~4 级证，解锁自动浇水、收菜、清塘、端菜。<br>
               2. <b>驻场</b>：派去各区可提供 +4%~15% 基础提速（证书与成长越高越快），考对应证还解锁自动干活。<br>
-              3. <b>打工/探险</b>：照料满 24:00 进卷尾期解锁（幼芽可随大宠探险）。<br>
+              3. <b>打工/探险</b>：照料满 24h 进卷尾期解锁（幼芽可随大宠探险）。<br>
               4. <b>休眠</b>：闲置宠可冻结消耗，随时唤回。
             </div>
           </div>
@@ -485,7 +485,7 @@ function renderPetsSubJobs(state, uiState, nowMs) {
   const limits = getPetSlotLimits(state.level);
   const workingCount = pets.filter((p) => p.status === 'working').length;
   const blocked = !activePet ? '先孵化咪芽再来打工' : activePet.sick ? '先在名单里治病'
-    : activePet.status !== 'idle' ? '请选择在家的咪芽' : activePet.stage === 'sprout' ? '成长满 24:00 可打工'
+    : activePet.status !== 'idle' ? '请选择在家的咪芽' : activePet.stage === 'sprout' ? '成长满 24h 可打工'
     : activePet.stamina < 25 ? '体力至少 25，请先喂食' : workingCount >= limits.job ? '打工名额已满' : '';
 
   return `
@@ -509,7 +509,7 @@ function renderPetsSubJobs(state, uiState, nowMs) {
                     <span class="cn-row-title">${escapeHtml(p.name)}</span>
                     <span class="cn-row-right cn-num">${p.status === 'working' ? `归来 ${renderClock(p.task?.finishAt, nowMs)}` : escapeHtml(getPetStatusLabel(p))}</span>
                   </div>
-                  <div class="cn-row-meta cn-num">体力 ${Math.round(p.stamina)}/${p.maxStamina}${p.stage === 'sprout' ? ' · 幼芽(满 24:00 可打工)' : ''}</div>
+                  <div class="cn-row-meta cn-num">体力 ${Math.round(p.stamina)}/${p.maxStamina}${p.stage === 'sprout' ? ' · 幼芽(满 24h 可打工)' : ''}</div>
                 </div>
               `).join('')}
             </div>

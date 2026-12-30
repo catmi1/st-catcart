@@ -664,7 +664,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
   for (const a of state.animals) {
     if (!a.removed && a.hungrySinceMs && a.hungrySinceMs + 24 * HOUR_MS <= nextT) {
       a.removed = true;
-      briefCtx.hazards.push(`${a.name}（${ANIMALS[a.speciesId]?.name}）断粮超 24:00 已离场`);
+      briefCtx.hazards.push(`${a.name}（${ANIMALS[a.speciesId]?.name}）断粮超 24h 已离场`);
     }
   }
   state.animals = state.animals.filter((a) => !a.removed);

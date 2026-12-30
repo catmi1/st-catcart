@@ -1176,20 +1176,25 @@
   font-size: 11px;
 }
 
-.spa-cn-host .cn-ranch-times > span {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
+.spa-cn-host .cn-timer > b,
+.spa-cn-host .cn-timer > small {
   white-space: nowrap;
 }
 
-.spa-cn-host .cn-timer {
+.spa-cn-host :is(.cn-plot-sub, .cn-ranch-times) .cn-timer {
+  display: block;
+  line-height: 1.35;
   white-space: nowrap;
 }
 
-.spa-cn-host .cn-ranch-times .cn-timer b {
-  font-size: 12px;
+.spa-cn-host :is(.cn-plot-sub, .cn-ranch-times) .cn-timer b {
   color: var(--spa-text);
+  font-size: 12px;
+}
+
+.spa-cn-host :is(.cn-plot-sub, .cn-ranch-times, .cn-row-right) .cn-timer > small {
+  display: block;
+  margin-top: 1px;
 }
 
 .spa-cn-host .cn-timer > small,
