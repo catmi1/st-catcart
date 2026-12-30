@@ -1678,9 +1678,12 @@ test('Batch4 HIGH-3/4/5 + MEDIUM-1/3/5 + LOW-2: CSS contracts survive the advers
   assert.match(css, /\[data-theme="dark"\] \.spa-mj-dingque-suit-2[^}]*color:\s*#60a5fa/);
   assert.match(shellCss, /\.spa-mj-action-rx\s*\{[^}]*background:\s*var\(--spa-surface\);[^}]*background-image:\s*var\(--spa-rx-bg\)/);
 
-  // MEDIUM-1: both sheets are fixed to the visible viewport and centered.
-  assert.match(css, /\.spa-mj-mode-overlay\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;[^}]*z-index:\s*3020;[^}]*align-items:\s*center;[^}]*justify-content:\s*center/);
-  assert.match(css, /\.spa-mj-guide-overlay\s*\{[^}]*position:\s*fixed;[^}]*inset:\s*0;[^}]*z-index:\s*3020;[^}]*align-items:\s*center;[^}]*justify-content:\s*center/);
+  // MEDIUM-1: both sheets anchor to .spa-shell via position:absolute (never position:fixed,
+  // which collapses to 0px under Android SillyTavern's transformed body containing block).
+  assert.match(css, /\.spa-mj-mode-overlay\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;[^}]*z-index:\s*42;[^}]*align-items:\s*center;[^}]*justify-content:\s*center/);
+  assert.match(css, /\.spa-mj-guide-overlay\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;[^}]*z-index:\s*42;[^}]*align-items:\s*center;[^}]*justify-content:\s*center/);
+  assert.match(css, /\.spa-mj-guide-body\s*>\s*\*\s*\{[^}]*flex-shrink:\s*0/);
+  assert.doesNotMatch(css, /position:\s*fixed/, 'mahjong overlays must never use position:fixed inside .spa-shell');
   assert.match(css, /\.spa-mj-mode-sheet\s*\{[^}]*max-width:\s*420px/);
   assert.match(css, /\.spa-mj-guide-sheet\s*\{[^}]*max-width:\s*420px/);
 

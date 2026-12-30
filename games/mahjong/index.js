@@ -663,8 +663,16 @@ export const mahjongGame = {
       }
     }
 
+    function syncShellModalState() {
+      const shell = root.closest?.('.spa-shell');
+      if (!shell?.classList) return;
+      const modalOpen = Boolean(ui.guideOpen || ui.modeModalOpen || ui.fanExplain);
+      shell.classList.toggle('spa-shell-modal-open', modalOpen);
+    }
+
     function render() {
       if (disposed) return;
+      syncShellModalState();
       const settlementHtml = state.phase === 'round_over' ? modalsUi.renderSettlementCard() : '';
       const guideHtml = modalsUi.renderPatternGuideModal();
       const modeModalHtml = modeModalMod.renderModeModal({
@@ -1474,6 +1482,7 @@ export const mahjongGame = {
           persist(true);
         }
         clearAllTimers();
+        root.closest?.('.spa-shell')?.classList?.remove?.('spa-shell-modal-open');
         root.removeEventListener('click', onClick);
         globalThis.document?.removeEventListener?.('keydown', onKeyDown, true);
         root.remove();

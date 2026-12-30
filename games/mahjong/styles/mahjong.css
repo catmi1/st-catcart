@@ -2,7 +2,6 @@
  * Phase 1b: Mahjong Table UI (360px portrait-first, zero external assets)
  * ========================================================================== */
 .spa-mj {
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -1853,9 +1852,9 @@
 }
 
 .spa-mj-fan-explain-mask {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 3030;
+  z-index: 48;
   background: rgba(8, 10, 16, 0.72);
   display: flex;
   align-items: center;
@@ -2085,9 +2084,9 @@
 }
 
 .spa-mj-guide-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 3020;
+  z-index: 42;
   background: rgba(8, 10, 16, 0.72);
   display: flex;
   align-items: center;
@@ -2098,7 +2097,7 @@
 .spa-mj-guide-sheet {
   width: 100%;
   max-width: 420px;
-  max-height: 86%;
+  max-height: 90%;
   background: var(--spa-surface);
   border: 1px solid var(--spa-border);
   border-radius: 16px;
@@ -2127,6 +2126,10 @@
   flex-direction: column;
   gap: 8px;
   padding-right: 2px;
+}
+
+.spa-mj-guide-body > * {
+  flex-shrink: 0;
 }
 
 .spa-mj-guide-box {
@@ -2513,9 +2516,9 @@
 }
 
 .spa-mj-mode-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
-  z-index: 3020;
+  z-index: 42;
   background: rgba(8, 10, 16, 0.74);
   display: flex;
   align-items: center;
@@ -2526,7 +2529,7 @@
 .spa-mj-mode-sheet {
   width: 100%;
   max-width: 420px;
-  max-height: 88%;
+  max-height: 90%;
   background: var(--spa-surface);
   border: 1px solid var(--spa-border);
   border-radius: 16px;
@@ -2559,6 +2562,10 @@
   flex-direction: column;
   gap: 8px;
   padding-right: 2px;
+}
+
+.spa-mj-mode-body > * {
+  flex-shrink: 0;
 }
 
 .spa-mj-mode-section {

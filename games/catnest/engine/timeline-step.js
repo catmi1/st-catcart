@@ -384,7 +384,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
           }
           const outcome = finalizePondSlotOutcome(state, poolId, slot, nextT);
           const kingNote = outcome?.sizeType === 'king' ? '（发现鱼王！）' : '';
-          briefCtx.completedItems.push(`${POND_POOLS[poolId].name} #${slot.id + 1}（${AQUATICS[slot.fishId]?.name}）已成熟${kingNote}`);
+          briefCtx.completedItems.push(`${POND_POOLS[poolId].name} #${slot.id + 1}（${AQUATICS[slot.fishId]?.name}）已长成可收${kingNote}`);
         } else if (!slot.dirtySinceMs && pool.water.remainingMs === 0) {
           slot.dirtySinceMs = nextT;
         } else if (slot.dirtySinceMs && !slot.dirtyYieldPenalty && nextT - slot.dirtySinceMs >= 24 * HOUR_MS) {

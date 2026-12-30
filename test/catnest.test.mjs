@@ -6684,3 +6684,20 @@ test('五区问号后仅列在岗小宠的生效项，证书按个体列出，�
   assert.match(visibleClockText(display('farm')), /豆丁（农艺1级）.*自动浇水/s);
   assert.doesNotMatch(display('farm'), /自动施肥|自动除虫|自动收获/);
 });
+
+test('鱼塘水质区与养殖位清晰分区，且水产倒计时统一用预计可收/可收', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t, 14);
+  const poolId = 'flowing';
+  addInv(s, 'fry_river_crab', 2);
+  addInv(s, 'bug_meat_bait', 4);
+  s = dispatchCatnestCommand(s, { type: 'stock_pond', poolId, slotId: 0, fishId: 'river_crab', baitId: 'bug_meat_bait' }, t).state;
+  const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: poolId };
+  const html = renderMarkup(s, ui, t);
+  assert.match(html, /class="cn-pond-water-bar"[\s\S]*class="cn-pond-slots-head">养殖位<\/div>[\s\S]*class="cn-list"/);
+  assert.match(html, /class="cn-mini-btn[^"]*" data-act="clean-pond" data-pool-id="flowing"/);
+  assert.match(html, /预计可收 /);
+  assert.doesNotMatch(html, /预计熟/);
+  assert.match(html, /投苗到 活水塘 #2[\s\S]*可收<\/em>/);
+  assert.doesNotMatch(html, /投苗到 活水塘 #2[\s\S]*>熟<\/em>/);
+});

@@ -13,7 +13,6 @@
   --go-board-inner: rgba(255, 232, 184, 0.24);
   --go-winbar-black: #232226;
   --go-winbar-white: #efe7d4;
-  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -440,7 +439,7 @@
 
 /* ---- Modals (Mode/Settings, Zero-Base Tutorial, Score Summary) ---- */
 .spa-go-modal-overlay {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 40;
   background: rgba(6, 7, 10, 0.72);
@@ -452,7 +451,7 @@
 
 .spa-go-modal-card {
   width: min(344px, 100%);
-  max-height: 86vh;
+  max-height: 90%;
   overflow-y: auto;
   background: var(--spa-surface);
   border: 2px solid var(--spa-border);
@@ -462,6 +461,10 @@
   display: flex;
   flex-direction: column;
   gap: 9px;
+}
+
+.spa-go-modal-card > * {
+  flex-shrink: 0;
 }
 
 .spa-go-modal-head {
