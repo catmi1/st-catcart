@@ -1181,8 +1181,18 @@
   order: 2;
 }
 
-.spa-cn-host .cn-duty-tags {
+.spa-cn-host .cn-duty-pets {
   order: 3;
+  flex: 1 0 100%;
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--spa-muted);
+  overflow-wrap: anywhere;
+}
+
+.spa-cn-host .cn-duty-tags {
+  order: 4;
   flex: 1 0 100%;
   display: flex;
   flex-wrap: wrap;
@@ -1196,16 +1206,7 @@
   padding: 1px 6px;
   border-radius: 999px;
   line-height: 1.4;
-}
-
-.spa-cn-host .cn-duty-pets {
-  order: 4;
-  flex: 1 0 100%;
-  display: block;
-  font-size: 11.5px;
-  line-height: 1.4;
-  color: var(--spa-muted);
-  overflow-wrap: anywhere;
+  font-weight: 600;
 }
 
 .spa-cn-host .cn-duty-pets-label {

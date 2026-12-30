@@ -5142,7 +5142,7 @@ test('v0.13.5.3 农1/农2管地上限清晰展示：3块地驻守1只农1显示�
 
   const htmlPlot1 = renderMarkup(s, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 0 }, t0);
   assert.match(htmlPlot1, /托管 2\/3/);
-  assert.match(visibleClockText(htmlPlot1), /自动浇水.*小田（农艺1级）/s);
+  assert.match(visibleClockText(htmlPlot1), /小田（农艺1级）.*自动浇水/s);
   assert.equal(htmlPlot1.match(/自动浇水/g).length, 1);
 
   const htmlPlot3 = renderMarkup(s, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 2 }, t0);
@@ -6647,8 +6647,8 @@ test('五区问号后仅列在岗小宠的生效项，证书按个体列出，�
   const second = helper('小花', 'pond', { husbandry: 4 });
   s.pets = [first, second];
   const ranch = display('ranch');
-  assert.match(ranch, /data-guide="ranch"[^>]*>\?<\/button><\/span><\/span>\s*<span class="cn-duty-tags"><span class="cn-tag cn-tag-ok">驻守\+\d+%/);
-  assert.match(visibleClockText(ranch), /驻守小宠：小白（牧渔1级）、小花（牧渔4级）/);
+  assert.match(ranch, /data-guide="ranch"[^>]*>\?<\/button><\/span><\/span>\s*<span class="cn-duty-pets">.*<\/span>\s*<span class="cn-duty-tags"><span class="cn-tag">驻守\+\d+%/);
+  assert.match(visibleClockText(ranch), /驻守小宠：小白（牧渔1级）、小花（牧渔4级）.*驻守\+\d+%/s);
   assert.equal(ranch.match(/口粮\+15%/g)?.length, 1);
   assert.doesNotMatch(ranch, /满箱收虫|驻场托管/);
   assert.match(ranch, /自动清洁.*自动收产/);
@@ -6664,7 +6664,7 @@ test('五区问号后仅列在岗小宠的生效项，证书按个体列出，�
   assert.match(display('ranch'), /小白 生病需要宠物药剂/);
 
   s.pets = [helper('元宝', 'processing', { cooking: 2 })];
-  assert.match(visibleClockText(display('processing')), /自动收取.*元宝（烹饪2级）/s);
+  assert.match(visibleClockText(display('processing')), /元宝（烹饪2级）.*自动收取/s);
   assert.doesNotMatch(display('processing'), /自动补料/);
   s.processingAuto.targets.flour = { targetQty: 4, useQuality: 'normal' };
   s.inventory.wheat = { normal: 0, fine: 0, prime: 0 };
@@ -6677,10 +6677,10 @@ test('五区问号后仅列在岗小宠的生效项，证书按个体列出，�
   s.processingAuto.enabled = false;
   assert.doesNotMatch(display('processing'), /自动补料/);
   s.pets = [helper('团子', 'kitchen', { cooking: 3 })];
-  assert.match(visibleClockText(display('kitchen')), /防糊时长\+25%.*自动端菜1灶.*团子（烹饪3级）/s);
+  assert.match(visibleClockText(display('kitchen')), /团子（烹饪3级）.*防糊时长\+25%.*自动端菜1灶/s);
   s.restaurant.warmerUnlocked = true;
   assert.doesNotMatch(display('kitchen'), /防糊时长|自动开锅/);
   s.pets = [helper('豆丁', 'farm', { farming: 1 })];
-  assert.match(visibleClockText(display('farm')), /自动浇水.*豆丁（农艺1级）/s);
+  assert.match(visibleClockText(display('farm')), /豆丁（农艺1级）.*自动浇水/s);
   assert.doesNotMatch(display('farm'), /自动施肥|自动除虫|自动收获/);
 });

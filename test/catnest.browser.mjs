@@ -680,7 +680,10 @@ try {
   assert.deepEqual(await page.locator('.cn-duty-tags .cn-tag').allTextContents(), ['驻守+18%', '口粮+15%', '自动喂养', '满箱收虫']);
   assert.ok(await page.locator('.cn-quick-strip:has(> .cn-duty-title)').evaluate(el => {
     const help = el.querySelector('.cn-help-btn').getBoundingClientRect();
-    return [...el.querySelectorAll('.cn-duty-tags .cn-tag')].every(tag => tag.getBoundingClientRect().top >= help.bottom - 1);
+    const pets = el.querySelector('.cn-duty-pets').getBoundingClientRect();
+    const tags = [...el.querySelectorAll('.cn-duty-tags .cn-tag')];
+    return pets.top >= help.bottom - 1
+      && tags.every(tag => tag.getBoundingClientRect().top >= pets.bottom - 1 && !tag.classList.contains('cn-tag-ok'));
   }));
   await chickenCard.locator('[data-key="ranch:chicken"]').click();
   await checkMobile('驻守时逐只照料');

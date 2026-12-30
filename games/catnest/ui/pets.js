@@ -300,7 +300,7 @@ function renderPetsSubList(state, uiState, nowMs) {
         `;
       })() : ''}
       <div class="cn-card-title">驻场${activePet.stationRole?.area && getActiveStationPets(state, activePet.stationRole.area).includes(activePet)
-        ? ` <span class="cn-tag cn-tag-ok">驻守+${getStationSpeedBonusPct(state, activePet.stationRole.area)}%</span>` : ''}</div>
+        ? ` <span class="cn-tag">驻守+${getStationSpeedBonusPct(state, activePet.stationRole.area)}%</span>` : ''}</div>
       ${!canAssignStation && activePet.status === 'idle' ? `<div class="cn-muted">${activePet.sick ? '治病后才能驻场' : activePet.stamina <= 5 ? '先喂食再驻场' : '驻场名额已满'}</div>` : ''}
       <div class="cn-chips cn-chip-grid-6">
         ${[

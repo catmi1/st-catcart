@@ -23,7 +23,7 @@ function renderPlotManagerBadge(plot, managedByPlotId) {
   if (!managedByPlotId.size) return '';
   const keeper = managedByPlotId.get(plot.id);
   if (!keeper) return '<span class="cn-tag cn-tag-danger">未托管·需手动</span>';
-  return `<span class="cn-tag cn-tag-ok">${escapeHtml(keeper.name)}照看</span>`;
+  return `<span class="cn-tag">${escapeHtml(keeper.name)}照看</span>`;
 }
 
 function renderPlotAutoPlanBlock(state, uiState, plot, canAutoRepeat, plotDiag, unlockedCrops) {
