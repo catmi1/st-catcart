@@ -297,13 +297,20 @@ export const catnestGame = {
 
     // 局部更新保留的是滚动值。上方提示条、筛选结果或材料换行时，还需保住手指下的按钮。
     function pinRepeatAction(action, params) {
-      if (!action.getBoundingClientRect || !['plant-selected', 'cook-dish', 'serve-dish', 'select-farm-plot', 'select-stove', 'stock-pond'].includes(params.act)) return;
+      const pinnedActs = [
+        'plant-selected', 'cook-dish', 'serve-dish', 'select-farm-plot', 'select-stove', 'stock-pond',
+        'collect-animal', 'collect-species-animals', 'feed-animal', 'clean-animal', 'feed-species-animals',
+      ];
+      if (!action.getBoundingClientRect || !pinnedActs.includes(params.act)) return;
       const before = action.getBoundingClientRect();
       const key = action.dataset.nodeKey;
+      const hostKey = action.closest?.('[data-node-key]')?.dataset?.nodeKey;
       const top = before.top + before.height / 2;
       return () => {
         const target = Array.from(root.querySelectorAll(`[data-act="${params.act}"]`)).find((el) =>
-          (!key || el.dataset.nodeKey === key) && (!params.recipeId || el.dataset.recipeId === params.recipeId));
+          (!key || el.dataset.nodeKey === key)
+          && (!hostKey || el.closest?.('[data-node-key]')?.dataset?.nodeKey === hostKey)
+          && (!params.recipeId || el.dataset.recipeId === params.recipeId));
         if (!target) return;
         const col = target.closest('.cn-col-left, .cn-col-right');
         const pane = col && col.scrollHeight > col.clientHeight + 1 ? col : target.closest('.cn-main');

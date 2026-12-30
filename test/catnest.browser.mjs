@@ -658,6 +658,50 @@ try {
   await chickenCard.locator('[data-key="ranch:chicken"]').click();
   await checkCollectAlignment();
   await checkMobile('逐只照料');
+  // 展开收产物时，外框位置/宽高与个体行边距都不能跳动（含多位数产物与 4 键顶栏）。
+  const snapChickenFrame = () => page.evaluate(() => {
+    const card = document.querySelector('[data-node-key="species:chicken"]');
+    const row = card.querySelector('.cn-row');
+    const strip = document.querySelector('.cn-quick-strip');
+    const rect = el => {
+      const b = el.getBoundingClientRect();
+      return [b.x, b.y, b.width, b.height].map(n => Math.round(n * 10) / 10);
+    };
+    return {
+      card: rect(card),
+      row: rect(row),
+      rowPad: getComputedStyle(row).padding,
+      strip: rect(strip),
+    };
+  });
+  for (const [w, clickInner] of [[360, true], [390, false]]) {
+    await page.setViewportSize({ width: w, height: 740 });
+    await page.evaluate(() => {
+      inst.unmount();
+      const s = structuredClone(ctx.storage.getGameData('catnest'));
+      s.furniture.tool_cabinet.built = true;
+      s.furniture.round_mat.built = true;
+      s.furniture.paw_basin.built = true;
+      const chickens = s.animals.filter(a => a.speciesId === 'chicken');
+      chickens[0].pendingProducts = { normal: 12, fine: 0, prime: 0 };
+      chickens[1].pendingProducts = { normal: 0, fine: 0, prime: 0 };
+      ctx.storage.setGameData('catnest', s);
+      window.inst = game.mount(ctx);
+      window.host = document.querySelector('.spa-cn-host');
+      inst.__test.click('close-modal');
+    });
+    await tab('ranch');
+    await page.click('[data-act="set-ranch-subtab"][data-sub="ranch"]');
+    await chickenCard.locator('[data-key="ranch:chicken"]').click();
+    const beforeFrame = await snapChickenFrame();
+    const collectBtn = clickInner
+      ? chickenCard.locator('.cn-row').first().locator('[data-act="collect-animal"]')
+      : chickenCard.locator('[data-act="collect-species-animals"]');
+    await collectBtn.click();
+    const afterFrame = await snapChickenFrame();
+    assert.deepEqual(afterFrame, beforeFrame, `收鸡蛋后芦花鸡外框/个体行不应移位 (${w}px)`);
+  }
+  await page.setViewportSize({ width: 360, height: 740 });
   await page.evaluate(() => {
     inst.unmount();
     const s = structuredClone(ctx.storage.getGameData('catnest'));
