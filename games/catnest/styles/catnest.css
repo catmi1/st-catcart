@@ -1132,6 +1132,53 @@
   gap: 6px;
 }
 
+.spa-cn-host .cn-sheet-head:has(> .cn-duty-heading) {
+  flex-wrap: wrap;
+}
+
+.spa-cn-host .cn-duty-heading,
+.spa-cn-host .cn-duty-pets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.spa-cn-host .cn-duty-heading {
+  flex: 1 0 100%;
+}
+
+.spa-cn-host .cn-duty-heading .cn-head-with-help {
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-duty-heading .cn-tag {
+  font-size: 10px;
+  padding: 1px 4px;
+}
+
+.spa-cn-host .cn-duty-pets {
+  color: var(--spa-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.spa-cn-host .cn-btn:has(> .cn-feed-gain) {
+  flex-direction: column;
+  gap: 0;
+  padding-inline: 2px;
+}
+
+.spa-cn-host .cn-feed-gain {
+  display: block;
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
 .spa-cn-host .cn-help-btn {
   width: 20px;
   height: 20px;
@@ -1390,6 +1437,7 @@
 
 .spa-cn-host .cn-entity-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
@@ -1560,11 +1608,13 @@
 
 .spa-cn-host .cn-row-right {
   flex: 0 0 auto;
+  max-width: 72%;
+  text-align: right;
   font-size: 12px;
   font-weight: 800;
   color: var(--spa-gold);
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  text-wrap: balance;
 }
 
 .spa-cn-host .cn-row-meta {

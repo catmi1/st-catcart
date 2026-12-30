@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.13.13.5';
+export const APP_VERSION = '0.13.13.6';
 export const APP_CHANNEL = 'beta';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
@@ -906,7 +906,8 @@ export function mount(host) {
   function handleGameEvent(ev) {
     if (!ev || typeof ev !== 'object') return;
     try {
-      const rec = getMergedRecords();
+      const boardResult = ev.type === 'game_result' && (ev.gameId === 'go' || ev.gameId === 'gomoku');
+      const rec = getMergedRecords(boardResult ? ev : null);
       if (ev.type === 'mahjong_win') {
         recordGameResult(rec, {
           gameId: 'mahjong',
@@ -936,9 +937,9 @@ export function mount(host) {
           return { saved: true, replaced: favRes.replaced, duplicate: favRes.duplicate, reason: '' };
         }
       } else if (ev.type === 'game_result' && ev.gameId) {
-        recordGameResult(rec, ev);
+        if (!boardResult) recordGameResult(rec, ev);
         saveRecords(rec, false);
-        maybeAutoSyncLeaderboard({ force: ev.gameId === 'go' || ev.gameId === 'gomoku' });
+        maybeAutoSyncLeaderboard({ force: boardResult });
       } else if (ev.type === 'catnest_sync') {
         saveRecords(rec, false);
         maybeAutoSyncLeaderboard();
@@ -981,7 +982,7 @@ export function mount(host) {
     unmountActiveGame();
     try {
       const rawRec = typeof storage.getRecords === 'function' ? storage.getRecords() : null;
-      if (!rawRec || !rawRec.migratedLegacy?.[gameId]) {
+      if (!rawRec?.migratedLegacy?.[gameId] || gameId === 'go' || gameId === 'gomoku') {
         const rec = getMergedRecords();
         rec.migratedLegacy[gameId] = true;
         saveRecords(rec, false);

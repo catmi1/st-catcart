@@ -801,5 +801,5 @@ export function startPetJob({ state, command, t, fail, succeed }) {
   pet.status = 'working';
   pet.task = { type: 'job', jobId: command.jobId, hours, wage: wageRes.wage, startedAt: t, finishAt: t + hours * HOUR_MS };
   pet.lastAssignment = { type: 'job', jobId: command.jobId, hours };
-  return succeed(`${pet.name} 前往「${TOWN_JOBS[command.jobId].name}」（${hours}h，预计 ${wageRes.wage} 金）`);
+  return succeed(`${pet.name} 前往「${TOWN_JOBS[command.jobId].name}」（${hours}小时，预计 ${wageRes.wage} 金）`);
 }

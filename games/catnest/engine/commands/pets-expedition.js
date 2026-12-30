@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  getPetSlotLimits, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
+  formatHoursShort, getPetSlotLimits, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
   BASIC_PET_EGGS, getPetStageForCareHours, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, isPetCareFull, PET_TALENTS,
   ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
@@ -74,7 +74,7 @@ export const petsCommands = {
       hatchAt: t + HOUR_MS,
     };
     state.petEggs.push(newEgg);
-    return succeed(`领养了「${eggDef.name}」（1 小时后孵化）`, { egg: newEgg });
+    return succeed(`领养了「${eggDef.name}」（1小时后孵化）`, { egg: newEgg });
   },
 
   care_pet({ state, command, t, fail, succeed }) {
@@ -106,7 +106,7 @@ export const petsCommands = {
         pet.stage = getPetStageForCareHours(pet.careAgeMs / HOUR_MS);
       }
       finishRecovery(pet, prop.careAction === 'feed');
-      return succeed(`对 ${pet.name} 使用了「${prop.name}」${prop.growthHours > 0 ? `（成长 +${Math.round(prop.growthHours * 60)}分钟）` : ''}`);
+      return succeed(`对 ${pet.name} 使用了「${prop.name}」${prop.growthHours > 0 ? `（成长 +${formatHoursShort(prop.growthHours)}）` : ''}`);
     }
     if (command.action === 'clean') {
       const paid = basicCare(state, pet, 'clean');
@@ -439,7 +439,7 @@ export const petsCommands = {
       tripNo,
     };
     state.expeditions.active.push(exp);
-    return succeed(`队伍已出发前往「${map.name}」（${map.hours}h）`, { tripNo, runNumber: mapState.nextTripNo });
+    return succeed(`队伍已出发前往「${map.name}」（${map.hours}小时）`, { tripNo, runNumber: mapState.nextTripNo });
   },
 
   buy_map_memorial({ state, command, t, fail, succeed }) {

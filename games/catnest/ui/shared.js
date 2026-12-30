@@ -1,5 +1,5 @@
 const query = new URL(import.meta.url).search;
-const { LEVEL_XP_THRESHOLDS, CROPS, ANIMAL_DIET_ITEMS, PROCESSED_GOODS, ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { formatDurationMinutes, LEVEL_XP_THRESHOLDS, CROPS, ANIMAL_DIET_ITEMS, PROCESSED_GOODS, ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { isPondDirty, getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 
 export const HOUR_MS = 3600_000;
@@ -40,25 +40,12 @@ export function formatSalesRate(baseRate, slots = 1, hot = false) {
   let b = divisor;
   while (b) [a, b] = [b, a % b];
   const hours = divisor / a;
-  return `${units / a}份/${hours === 1 ? '' : hours}h`;
+  return `${units / a}份/${hours === 1 ? '' : hours}小时`;
 }
 
 export function fmtDuration(ms) {
   const totalMin = Math.max(0, Math.round(ms / 60000));
-  if (totalMin < 60) return `${totalMin}分钟`;
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  return m > 0 ? `${h}小时${m}分` : `${h}小时`;
-}
-
-export function hasFarmingMasterPet(state) {
-  return (state?.pets || []).some((p) => p && (p.certs?.farming || 0) >= 4);
-}
-
-export function hasActiveStationedFarmerMaster(state) {
-  return (state?.pets || []).some(
-    (p) => p && p.status === 'station' && p.stationRole?.area === 'farm' && !p.sick && (p.stamina ?? 0) > 5 && (p.certs?.farming || 0) >= 4,
-  );
+  return formatDurationMinutes(totalMin, true);
 }
 
 export function createDefaultUiState() {

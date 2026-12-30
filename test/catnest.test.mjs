@@ -1824,7 +1824,7 @@ test('11.3 P1-14/P1-15/P1-16 real 24h job promotion, talent/furniture/cert A/B e
   const uiState = createDefaultUiState();
   uiState.tab = 'pets';
   uiState.petSubtab = 'jobs';
-  assert.match(renderMarkup(sJob, uiState, t0 + 24 * HOUR_MS), /熟手 \(24h\)/);
+  assert.match(renderMarkup(sJob, uiState, t0 + 24 * HOUR_MS), /熟手 \(24小时\)/);
 
   // P1-15: 天赋/家具/证书对照验证（有 vs 无）
   let sNoMod = makeRichState(t0, 15);
@@ -2730,9 +2730,9 @@ test('13.3 Wave3 P2-1 ~ P2-5: second talent discount, real-stock quality preview
   sEld = advanceCatnestTime(sEld, t0 + 1000);
   uis.tab = 'ranch';
   uis.ranchSubtab = 'ranch';
-  uis.expanded['ranch:cow'] = true;
+  uis.expanded[`manage:${sEld.animals[0].uid}`] = true;
   const eldHtml = renderMarkup(sEld, uis, t0 + 1000);
-  assert.match(eldHtml, /养老期\(产量50%\)/);
+  assert.match(eldHtml, /养老期[\s\S]*产量 50%/);
   assert.match(eldHtml, /寿命<\/span><b>0%/);
 
   // P2-5: 橱窗合并仅合并同 recipeId、同 quality 且同 unitPrice 的批次
@@ -2929,7 +2929,7 @@ test('14.1 UI redesign: 5-step onboarding guide, empty ranch cart purchase, coll
     // 4) 牧场空态只展示活体引导，诱虫箱与饲料槽独立于【设施】子页；买鸡后立即出现活体卡并推进至第 4 步
     inst.__test.click('switch-tab', { tab: 'ranch' });
     html = inst.__test.getHtml();
-    assert.match(html, /牧场暂无活体动物/);
+    assert.match(html, /牧栏 0\/\d+[\s\S]*首购芦花鸡/);
     assert.match(html, /data-act="set-ranch-subtab" data-sub="facilities"/);
     assert.equal(html.includes('data-input="ranch-daily-spend"'), false, 'trough settings must not appear on ranch animals subtab');
 
@@ -4044,9 +4044,9 @@ test('简报与实际收获、虫害和照料一致，读简报不代替玩家�
     finishAt: t, status: 'done', outputs: [{ id: 'flour', qty: 1, quality: 'normal' }],
   });
   assert.ok(isValidCatnestState(state));
-  const ui = { ...createDefaultUiState(), tab: 'ranch', modal: 'brief', expanded: { 'ranch:chicken': true } };
+  const ui = { ...createDefaultUiState(), tab: 'ranch', modal: 'brief', expanded: { [`manage:${state.animals[0].uid}`]: true } };
   const html = renderMarkup(state, ui, t);
-  for (const label of ['健壮', '盛年期(产量115%)', '块长虫', '只可收产出', '个养殖位可收获', '份加工成品已完成待收取', '只咪芽待照料']) {
+  for (const label of ['健壮', '盛年期', '产量 115%', '块长虫', '只可收产出', '个养殖位可收获', '份加工成品已完成待收取', '只咪芽待照料']) {
     assert.ok(html.includes(label), label);
   }
   const session = createCatnestStore({ gameState: state, uiState: { ...ui, processSubtab: 'tree' }, now: () => t });
@@ -4125,9 +4125,9 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   assert.doesNotMatch(moreHtml, /切为横屏双栏/);
   assert.match(moreHtml, /data-act="toggle-manor-pause"[^>]*>全局暂停/);
   assert.match(moreHtml, /玩法机制速查/);
-  assert.doesNotMatch(moreHtml, /断粮超 24h 离场/, 'more rules should be collapsed by default');
+  assert.doesNotMatch(moreHtml, /断粮超 24小时 离场/, 'more rules should be collapsed by default');
   moreUi.expanded.more_rules = true;
-  assert.match(renderMarkup(s, moreUi, t0), /断粮超 24h 离场/);
+  assert.match(renderMarkup(s, moreUi, t0), /断粮超 24小时 离场/);
 
   // 2) 小宠详情默认极简（证书/天赋详解、改名/休眠均折叠），展开后可查已获证书能力与 4 系 1~4 级全表，隐藏「大师5000金 / 专家3000金」
   const petUi = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'mimi' };
@@ -4173,7 +4173,7 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   assert.match(restHtml, /菜谱升星说明/);
   assert.match(restHtml, /1★ 0\/8/);
   assert.doesNotMatch(restHtml, /约\d+/, 'no approximate prefix on recipe prices or rates');
-  assert.doesNotMatch(restHtml, /\d+\.\d+金|\d+\.\d+份\/h|\d+\.\d+kg/, 'zero decimal numbers anywhere in game');
+  assert.doesNotMatch(restHtml, /\d+\.\d+金|\d+\.\d+份\/小时|\d+\.\d+kg/, 'zero decimal numbers anywhere in game');
   assert.doesNotMatch(restHtml, /解锁连做 3~4 锅/, 'star tier guide should be collapsed by default');
   restUi.expanded['recipe_star:stir_cabbage'] = true;
   const recipeStarHtml = renderMarkup(s, restUi, t0);
@@ -4353,7 +4353,7 @@ test('满值刷新不重复扣费，照料道具成长及橱窗所有档位售�
   const { formatSalesRate } = await import('../games/catnest/ui/shared.js');
   for (const { ratePerHour } of DATA.EXPANSION_COSTS.showcaseTiers) {
     for (const hot of [true, false]) for (let n = 1; n <= 8; n++) {
-      const [, qty, hours] = /^(\d+)份\/(\d*)h$/.exec(formatSalesRate(ratePerHour, n, hot));
+      const [, qty, hours] = /^(\d+)份\/(\d*)小时$/.exec(formatSalesRate(ratePerHour, n, hot));
       assert.equal(Number(qty) * n * 4, Number(hours || 1) * ratePerHour * (hot ? 5 : 4));
     }
   }
@@ -4684,7 +4684,7 @@ test('v0.13.3.2 生虫减缓生长不停长、小宠消耗减半、动物促长�
   const boost1 = dispatchCatnestCommand(sAni, { type: 'boost_animal_growth', animalUid: cowUid, itemId: 'animal_growth_tonic' }, t0);
   assert.equal(boost1.ok, true);
   assert.equal(boost1.state.animals[0].stage, 'juvenile');
-  assert.match(boost1.message, /还需 36h 成年/);
+  assert.match(boost1.message, /还需 36小时 成年/);
   const boost2 = dispatchCatnestCommand(boost1.state, { type: 'boost_animal_growth', animalUid: cowUid, itemId: 'animal_growth_elixir' }, t0);
   assert.equal(boost2.ok, true);
   assert.equal(boost2.state.animals[0].stage, 'young');
@@ -4827,9 +4827,9 @@ test('v0.13.3.3 小宠驻守按证书等级与成长阶段温和提速（全5区
 
   // 3) UI 展示驻守提速标签 & 烹饪初级文案不再含晦涩「厨房与备料值守」
   const farmSpeedHtml = renderMarkup(sfWithPet, { ...createDefaultUiState(), tab: 'farm' }, t0);
-  assert.match(farmSpeedHtml, /驻守 \+15%/);
+  assert.match(farmSpeedHtml, /驻守\+15%/);
   const petStationHtml = renderMarkup(sfWithPet, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'pf' }, t0);
-  assert.match(petStationHtml, /驻场 · 为菜园提速 \+15%/);
+  assert.match(petStationHtml, /驻守\+15%/);
   const cookAcademyHtml = renderMarkup(sCookPet, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'academy', selectedPetUid: 'pk4', expanded: { academy_certs: true } }, t0);
   assert.doesNotMatch(cookAcademyHtml, /厨房与备料值守/);
   assert.match(cookAcademyHtml, /加工提速，驻灶台防糊时间 \+25% 且做菜熟练度 \+1/);
@@ -5058,11 +5058,11 @@ test('v0.13.4.3 杀虫剂生长中随时可喷、带虫成熟禁除虫直接减�
       lastFeedFineBonus: 0, pendingProducts: { normal: 0, fine: 0, prime: 0 }, nextProduceAt: t0 + 2 * HOUR_MS, sick: false, totalProduced: 0,
     },
   ];
-  const ranchHtml = renderMarkup(sRanch, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch', expanded: { 'ranch:chicken': true } }, t0);
-  assert.match(ranchHtml, /饱食<\/span><b>100%[\s\S]*?余粮 48\/48h/);
-  assert.match(ranchHtml, /饱食<\/span><b>50%[\s\S]*?余粮 24\/48h/);
+  const ranchHtml = renderMarkup(sRanch, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch', expanded: { 'ranch:chicken': true, 'manage:ch_full': true, 'manage:ch_half': true } }, t0);
+  assert.match(ranchHtml, /饱食<\/span><b>100%[\s\S]*?余粮 48\/48小时/);
+  assert.match(ranchHtml, /饱食<\/span><b>50%[\s\S]*?余粮 24\/48小时/);
   assert.match(ranchHtml, /已吃饱<\/button>/);
-  assert.match(ranchHtml, /喂活虫 \+6h<\/button>/);
+  assert.match(ranchHtml, /喂活虫 <span class="cn-feed-gain">\+6小时<\/span>/);
 });
 
 test('v0.13.4.4 杀虫剂加入加工自制、未喷概率生虫并非必生虫、生虫期保留手动除虫', () => {
@@ -5137,11 +5137,12 @@ test('v0.13.5.3 农1/农2管地上限清晰展示：3块地驻守1只农1显示�
 
   const htmlPlot1 = renderMarkup(s, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 0 }, t0);
   assert.match(htmlPlot1, /托管 2\/3/);
-  assert.match(htmlPlot1, /小田 照看中（自动浇水）/);
+  assert.match(htmlPlot1, /自动浇水.*小田（农艺1级）/s);
+  assert.equal(htmlPlot1.match(/自动浇水/g).length, 1);
 
   const htmlPlot3 = renderMarkup(s, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 2 }, t0);
   assert.match(htmlPlot3, /超出管地上限，需手动浇水/);
-  assert.match(htmlPlot3, /农3管4块/);
+  assert.doesNotMatch(htmlPlot3, /农3管4块/);
 });
 
 test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动补齐与等宽网格按钮排布', () => {
@@ -5195,7 +5196,7 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   assert.match(restHtml, /class="cn-chips cn-chip-grid-3"/);
   assert.match(restHtml, /class="cn-chips cn-chip-grid-4"/);
   assert.doesNotMatch(restHtml, /正在静默烹制/, 'cooking stove must not render redundant status panel');
-  assert.match(restHtml, /1h12分/);
+  assert.match(restHtml, /1小时12分钟/);
 
   // 4) 老存档加载自动升级：1 灶 2 格升为 3 灶 3 格，并解除旧版默认预留锁死（备餐柜可立即重新上架）
   const nowReal = Date.now();
@@ -5274,9 +5275,9 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
 
   // 7) 全游戏倒计时统一同时展示「多久后」与具体钟表时刻（禁写易混淆的「剩X分」/ 零小数点）
   assert.equal(formatClockTime(t0 + 8 * 60_000, t0), '8分钟后 (12:08)');
-  assert.equal(formatClockTime(t0 + 105 * 60_000, t0), '1h45分后 (13:45)');
-  assert.equal(formatClockTime(t0 + 14 * HOUR_MS, t0), '14h后 (明日02:00)');
-  assert.equal(formatClockTime(t0 + 36 * HOUR_MS, t0), '1天12h后 (后日00:00)');
+  assert.equal(formatClockTime(t0 + 105 * 60_000, t0), '1小时45分钟后 (13:45)');
+  assert.equal(formatClockTime(t0 + 14 * HOUR_MS, t0), '14小时后 (明日02:00)');
+  assert.equal(formatClockTime(t0 + 36 * HOUR_MS, t0), '1天12小时后 (后日00:00)');
   assert.match(restHtml, /出锅 30分钟后 \(12:30\)/);
 });
 
@@ -5319,8 +5320,8 @@ test('小宠页显示每枚蛋的孵化时间，跨天不漏分钟，空名单�
   for (const egg of s.petEggs) assert.ok(html.includes(formatClockTime(egg.hatchAt, t)));
   assert.doesNotMatch(html, /选择一只咪芽查看|cn-col-right/);
   assert.match(html, /驻场0\/\d+ · 打工0\/\d+ · 探险0\/\d+/);
-  assert.match(formatClockTime(t + DAY_MS + 59 * 60000, t), /^1天59分后 /);
-  assert.match(formatClockTime(t + DAY_MS + HOUR_MS + 60000, t), /^1天1h1分后 /);
+  assert.match(formatClockTime(t + DAY_MS + 59 * 60000, t), /^1天59分钟后 /);
+  assert.match(formatClockTime(t + DAY_MS + HOUR_MS + 60000, t), /^1天1小时1分钟后 /);
   const hatched = advanceCatnestTime(s, t + HOUR_MS);
   assert.equal(hatched.pets.length, 1);
   assert.equal(hatched.petEggs.length, 1);
@@ -5464,7 +5465,7 @@ test('v0.13.8.2 猫窝7项体验与平衡升级：诱虫箱提醒、单只动物
   assert.match(singleAniHtml, /data-act="clean-animal"/, 'single animal card exposes direct care actions');
   sAni = dispatchCatnestCommand(sAni, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
   const multiAniHtml = renderMarkup(sAni, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' }, t0);
-  assert.match(multiAniHtml, /逐只照料 \(2\)/, '2+ animals show 逐只照料 (2)');
+  assert.match(multiAniHtml, />逐只照料</);
 
   // 3) 商店买种子/鱼苗同时展示仓库成品作物/水产数量
   let sShop = makeRichState(t0, 6);
@@ -5524,7 +5525,7 @@ test('v0.13.8.2 猫窝7项体验与平衡升级：诱虫箱提醒、单只动物
 
   // 加工与餐厅页面无任何小数点展示
   const procHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'process', processSubtab: 'standard' }, t0);
-  assert.match(procHtml, /30分/);
+  assert.match(procHtml, /30分钟/);
   assert.doesNotMatch(procHtml, /\d+\.\d+h/);
 });
 
@@ -6122,7 +6123,7 @@ test('方案C小宠全链路自动化：农3收菜/农4计划播种与补买保�
   const farmHtml = renderMarkup(sFarm, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 0 }, t + 2 * HOUR_MS);
   assert.ok(farmHtml.includes('自动播种补买设置') && farmHtml.includes('自动播种'));
   const procHtml = renderMarkup(sChain, { ...createDefaultUiState(), tab: 'process' }, t);
-  assert.ok(procHtml.includes('小宠自动备料') && procHtml.includes('常备库存线'));
+  assert.ok(procHtml.includes('自动备料') && procHtml.includes('常备库存线'));
   const restHtml = renderMarkup(sFull, { ...createDefaultUiState(), tab: 'restaurant', restStoveId: 0 }, t + 1000);
   assert.ok(restHtml.includes('自动做菜计划') && restHtml.includes('一键同步加工备料') && restHtml.includes('橱窗空位不足'));
 
@@ -6264,7 +6265,7 @@ test('活水塘四种常规水产直接养熟，银鳅八小时清塘，旧档�
     assert.equal(upgradeLegacyRestaurantState(legacy), false);
     const html = renderMarkup(stocked.state, ui, t);
     if (fishId === 'silver_loach') {
-      assert.match(html, /需清塘 8h后 \(20:00\)/);
+      assert.match(html, /需清塘 8小时后 \(20:00\)/);
       const dirty = advanceCatnestTime(stocked.state, t + 8 * HOUR_MS);
       assert.equal(dirty.ponds.flowing.slots[0].dirtySinceMs, t + 8 * HOUR_MS);
       const clean = dispatchCatnestCommand(dirty, { ...cmd, type: 'clean_pond' }, t + 8 * HOUR_MS);
@@ -6312,7 +6313,7 @@ test('探险队满时自选和推荐都显示最早归队时间，归来后可�
       const ui = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'expedition', expMapId: cmd.mapId, expPetIds: cmd.petIds, expAdvancedOpen };
       const act = expAdvancedOpen ? 'start-custom-expedition' : 'quick-expedition';
       const full = renderMarkup(s, ui, t);
-      assert.ok(full.includes(`探险队已满（${limit}/${limit}）${next ? ' · ' + next : ''}<br>最早归队 6h后 (18:00)`));
+      assert.ok(full.includes(`探险队已满（${limit}/${limit}）${next ? ' · ' + next : ''}<br>最早归队 6小时后 (18:00)`));
       assert.ok(full.includes(`data-act="${act}" disabled`));
       assert.doesNotMatch(full, /可用干粮 \/ 返回/);
       const available = renderMarkup(back, ui, t + 6 * HOUR_MS);
@@ -6491,7 +6492,7 @@ test('活水塘三只河蟹在水质 70% 提前清塘，保留进度、只付一
     s = stocked.state;
   }
   const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: poolId };
-  assert.match(renderMarkup(s, ui, t), /整塘水质 70%[\s\S]*需清塘 5h36分后/);
+  assert.match(renderMarkup(s, ui, t), /整塘水质 70%[\s\S]*需清塘 5小时36分钟后/);
   const paid = dispatchCatnestCommand(s, wash, t);
   assert.ok(paid.ok);
   assert.equal(paid.state.gold, s.gold - 3);
@@ -6542,19 +6543,19 @@ test('牧场个体三条独立，同种逐项取最低值，寿命包含已加�
   }
 });
 
-test('牧场同种合并卡和单只卡统一使用待收标签', () => {
+test('牧场收取排在右侧，仅合计不同于本次领取时额外列出待收', () => {
   const t = makeBaseTime();
   let s = makeRichState(t);
   for (const speciesId of ['chicken', 'chicken', 'cow']) s = dispatchCatnestCommand(s, { type: 'buy_animal', speciesId }, t).state;
   const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' };
   const empty = renderMarkup(s, ui, t);
-  assert.match(empty, />待收鸡蛋 ×0</);
-  assert.match(empty, />待收牛奶 ×0</);
+  assert.doesNotMatch(empty, /待收(鸡蛋|牛奶) ×0/);
+  assert.match(empty, /逐只照料<\/button>\s*<button [^>]*data-act="collect-animal"[^>]* disabled>收鸡蛋 \(0\)/);
   s.animals[0].pendingProducts.normal = 2;
   s.animals[1].pendingProducts.fine = 1;
   assert.match(renderMarkup(s, ui, t), />待收鸡蛋 ×3</);
   s.animals[0].cleanliness = 30;
-  assert.match(renderMarkup(s, ui, t), />待收 ×3</);
+  assert.match(renderMarkup(s, ui, t), />待收鸡蛋 ×3</);
 });
 
 test('同种折叠卡有工具柜时一次收齐同种并保留三种品质，其他动物不动', () => {
@@ -6595,4 +6596,54 @@ test('旧庄园消费前记住余额和旧简报，简报关闭后峰值仍在�
   for (const file of catnestFiles.filter(f => f.startsWith('engine/') && f !== 'engine/helpers.js')) {
     assert.doesNotMatch(fs.readFileSync(path.join(catnestDir, file), 'utf8'), /\bstate\.gold\s*(?:\+=|\+\+|=(?!=))/, file);
   }
+});
+
+test('五区问号后仅列在岗小宠的生效项，证书按个体列出，同类效果不叠写', () => {
+  const t = makeBaseTime();
+  const s = makeRichState(t);
+  const display = (area, expanded = {}) => {
+    const tab = { processing: 'process', kitchen: 'restaurant', pond: 'ranch' }[area] || area;
+    return renderMarkup(s, { ...createDefaultUiState(), tab, ranchSubtab: area, expanded }, t);
+  };
+  const helper = (name, area, certs) => makePet(name, { name, status: 'station', stationRole: { area }, certs, talents: [] });
+  const first = helper('小白', 'ranch', { husbandry: 1 });
+  const second = helper('小花', 'pond', { husbandry: 4 });
+  s.pets = [first, second];
+  const ranch = display('ranch');
+  assert.match(ranch, /data-guide="ranch"[^>]*>\?<\/button><\/span><span [^>]*>驻守\+\d+%/);
+  assert.match(ranch, /小白（牧渔1级）.*小花（牧渔4级）/);
+  assert.equal(ranch.match(/口粮\+15%/g)?.length, 1);
+  assert.doesNotMatch(ranch, /满箱收虫|驻场托管/);
+  assert.match(ranch, /自动清洁.*自动收产/);
+  s.expeditions.permanentDiscoveries.fishKingTotalCount = 72;
+  assert.match(display('pond'), /鱼王记录 72 条.*自动换水.*鱼王\+2%/);
+  second.stamina = 6;
+  assert.doesNotMatch(display('pond'), /自动换水/);
+  second.stamina = 5;
+  assert.doesNotMatch(display('pond'), /cn-duty-heading|小花/);
+  assert.doesNotMatch(display('ranch'), /自动清洁|小花/);
+  first.sick = true;
+  assert.doesNotMatch(display('ranch'), /驻守\+|自动喂养|cn-duty-pets/);
+  assert.match(display('ranch'), /小白 生病需要宠物药剂/);
+
+  s.pets = [helper('元宝', 'processing', { cooking: 2 })];
+  assert.match(display('processing'), /自动收取.*元宝（烹饪2级）/s);
+  assert.doesNotMatch(display('processing'), /自动补料/);
+  s.processingAuto.targets.flour = { targetQty: 4, useQuality: 'normal' };
+  s.inventory.wheat = { normal: 0, fine: 0, prime: 0 };
+  const blocked = display('processing');
+  assert.match(blocked, /1项待处理/);
+  assert.doesNotMatch(blocked, /自动补料|data-node-key="proc-target:flour"/);
+  assert.match(display('processing', { proc_targets: true }), /data-node-key="proc-target:flour".*缺原料/s);
+  addInv(s, 'wheat', 10);
+  assert.match(display('processing'), /自动补料/);
+  s.processingAuto.enabled = false;
+  assert.doesNotMatch(display('processing'), /自动补料/);
+  s.pets = [helper('团子', 'kitchen', { cooking: 3 })];
+  assert.match(display('kitchen'), /防糊时长\+25%.*自动端菜1灶.*团子（烹饪3级）/s);
+  s.restaurant.warmerUnlocked = true;
+  assert.doesNotMatch(display('kitchen'), /防糊时长|自动开锅/);
+  s.pets = [helper('豆丁', 'farm', { farming: 1 })];
+  assert.match(display('farm'), /自动浇水.*豆丁（农艺1级）/s);
+  assert.doesNotMatch(display('farm'), /自动施肥|自动除虫|自动收获/);
 });

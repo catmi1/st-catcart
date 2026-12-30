@@ -315,6 +315,9 @@ export function isValid2048State(raw) {
   if (!isNonNegativeInt(raw.score)) return false;
   if (!isNonNegativeInt(raw.bestScore)) return false;
   if (raw.bestScore < raw.score) return false;
+  if (raw.wonBeforeUndo !== undefined && typeof raw.wonBeforeUndo !== 'boolean') return false;
+  if (raw.lostBeforeUndo !== undefined && typeof raw.lostBeforeUndo !== 'boolean') return false;
+  if (raw.bestTile !== undefined && !isNonNegativeInt(raw.bestTile)) return false;
   if (!isNonNegativeInt(raw.moves)) return false;
   if (!isNonNegativeInt(raw.undoCount)) return false;
   if (raw.maxTile !== boardMax(raw.board)) return false;
@@ -450,6 +453,10 @@ function dispatchUndo(state) {
   const next = cloneState(state);
   const previous = next.undoStack.pop();
 
+  // Undo changes the board, but does not revoke this run's reported result.
+  if (state.won) next.wonBeforeUndo = true;
+  if (state.status === 'lost') next.lostBeforeUndo = true;
+  next.bestTile = Math.max(state.bestTile || 0, state.maxTile);
   next.board = previous.board.slice();
   next.score = previous.score;
   next.moves = previous.moves;
@@ -501,6 +508,7 @@ export function dispatch2048Command(state, command) {
         seed,
         bestScore: state.bestScore,
       });
+      fresh.bestTile = Math.max(state.bestTile || 0, state.maxTile);
       return { state: fresh, events: [{ type: 'GAME_RESET' }] };
     }
 

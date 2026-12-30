@@ -1,5 +1,5 @@
 const query = new URL(import.meta.url).search;
-const { ANIMALS, ANIMAL_PERSONALITIES, FEED_TROUGH_LEVELS, ANIMAL_DIET_ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { getActiveStationPets, ANIMALS, ANIMAL_PERSONALITIES, FEED_TROUGH_LEVELS, ANIMAL_DIET_ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { HOUR_MS, DAY_MS, getAvailableInventory, consumeInventory } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 
 export function pondWaterFactor(state) {
@@ -70,27 +70,9 @@ export function getAnimalFeedHours(animal, itemId) {
   return hit ? { hours: hit.hours, fineBonus: hit.fineBonus } : null;
 }
 
-export function getStationedRanchPets(state) {
-  return (state.pets || []).filter(
-    (p) => p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && (
-      p.stationRole?.area === 'ranch'
-      || (p.stationRole?.area === 'pond' && (p.certs?.husbandry || 0) >= 4)
-    ),
-  );
-}
-
-export function getStationedPondPets(state) {
-  return (state.pets || []).filter(
-    (p) => p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && (
-      p.stationRole?.area === 'pond'
-      || (p.stationRole?.area === 'ranch' && (p.certs?.husbandry || 0) >= 4)
-    ),
-  );
-}
-
-export function getStationedKitchenPets(state) {
-  return (state.pets || []).filter((p) => p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && p.stationRole?.area === 'kitchen');
-}
+export const getStationedRanchPets = state => getActiveStationPets(state, 'ranch');
+export const getStationedPondPets = state => getActiveStationPets(state, 'pond');
+export const getStationedKitchenPets = state => getActiveStationPets(state, 'kitchen');
 
 // 旧档只记录总数，未单列的均为普通品质。自动消耗与手动取回都先用普通粮。
 export function takeTroughFeed(state, itemId, qty) {

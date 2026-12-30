@@ -712,38 +712,62 @@ function migrateTimedBestMap(entry, bestTimes, labelMap, fallbackStatus, elapsed
   }
 }
 
+// These games can set records long before a terminal event. Re-read only
+// maxima, never the number of played or won rounds, on subsequent merges.
+function syncArcadePeaks(target, gameId, save) {
+  if (!isPlainObject(save)) return;
+  const legacy = !target.migratedLegacy[gameId];
+  target.migratedLegacy[gameId] = true;
+  const score = toNonNegInt(save.score);
+  const best = Math.max(score, toNonNegInt(save.bestScore));
+  const lines = toNonNegInt(save.lines);
+  const active = best > 0 || lines > 0 || toNonNegInt(save.moves) > 0 || save.won === true;
+  if (!active) return;
+  const entry = ensureGameSlot(target, gameId);
+  if (legacy) entry.played = Math.max(entry.played, 1);
+  raiseBestScore(entry, best, `${best}分`);
+  if (gameId === '2048') {
+    const tile = Math.max(toNonNegInt(save.bestTile), toNonNegInt(save.maxTile));
+    if (tile > (entry.maxTile || 0)) entry.maxTile = tile;
+    if (entry.maxTile >= 64) entry.bestLabel = `最大块 ${entry.maxTile}`;
+    if (legacy && save.won === true) {
+      entry.wins = Math.max(entry.wins, 1);
+      entry.played = Math.max(entry.played, entry.wins);
+    }
+  } else if (gameId === 'tetris') {
+    const maxLines = Math.max(lines, toNonNegInt(save.bestLines));
+    const level = Math.max(toNonNegInt(save.level), toNonNegInt(save.bestLevel));
+    if (level > (entry.bestLevel || 0)) entry.bestLevel = level;
+    if (maxLines > (entry.bestLines || 0)) entry.bestLines = maxLines;
+    if (entry.bestLines) entry.bestLabel = `最多消行 ${entry.bestLines} 行`;
+  } else {
+    // The legacy bestScore spans both modes. Only a known run has a mode.
+    const current = save.mode === 'wrap' ? 'wrap' : 'classic';
+    for (const mode of ['classic', 'wrap']) {
+      const prior = save.modeBests?.[mode];
+      const modeScore = Math.max(mode === current ? score : 0, toNonNegInt(prior?.score));
+      if (!modeScore) continue;
+      const length = Math.max(toNonNegInt(prior?.length),
+        mode === current && score && Array.isArray(save.snake) ? save.snake.length : 0);
+      const sub = ensureSubSlot(entry, mode, gameId);
+      raiseBestScore(sub, modeScore, `${modeScore}分`);
+      if (length > (sub.bestLength || 0)) sub.bestLength = length;
+      if (length > (entry.bestLength || 0)) entry.bestLength = length;
+    }
+    const oldLength = toNonNegInt(save.bestLength);
+    if (oldLength > (entry.bestLength || 0)) entry.bestLength = oldLength;
+  }
+}
+
 /**
  * Import personal bests & win counts from legacy `snapshot.games` without
- * overwriting higher/better existing records. Each game id migrates at most once.
+ * overwriting higher/better existing records. Counters migrate once. Historical bests may improve on later saves.
  */
 export function migrateLegacyGameStats(records, gamesMap) {
   const target = ensureMutableRecords(records);
   if (!isPlainObject(gamesMap)) return target;
 
-  // 2048
-  if (isPlainObject(gamesMap['2048']) && !target.migratedLegacy['2048']) {
-    const g = gamesMap['2048'];
-    const entry = ensureGameSlot(target, '2048');
-    const best = Math.max(toNonNegInt(g.bestScore, 0), toNonNegInt(g.score, 0));
-    const maxTile = toNonNegInt(g.maxTile, 0);
-    const moves = toNonNegInt(g.moves, 0);
-    if (best > 0 || moves > 0) {
-      const lbl = maxTile >= 64 ? `最大块 ${maxTile}` : `${best}分`;
-      const raised = raiseBestScore(entry, best, lbl);
-      if (!raised && maxTile >= 64 && (!entry.bestLabel || entry.bestLabel.endsWith('分'))) {
-        entry.bestLabel = lbl;
-      }
-      if (maxTile > 0 && (entry.maxTile === null || maxTile > entry.maxTile)) {
-        entry.maxTile = maxTile;
-      }
-      entry.played = Math.max(entry.played, 1);
-    }
-    if (g.won === true) {
-      entry.wins = Math.max(entry.wins, 1);
-      entry.played = Math.max(entry.played, entry.wins);
-    }
-    target.migratedLegacy['2048'] = true;
-  }
+  for (const id of ['2048', 'tetris', 'snake']) syncArcadePeaks(target, id, gamesMap[id]);
 
   // Minesweeper
   if (isPlainObject(gamesMap.minesweeper) && !target.migratedLegacy.minesweeper) {
@@ -812,27 +836,6 @@ export function migrateLegacyGameStats(records, gamesMap) {
     target.migratedLegacy.spider = true;
   }
 
-  // Tetris
-  if (isPlainObject(gamesMap.tetris) && !target.migratedLegacy.tetris) {
-    const g = gamesMap.tetris;
-    const entry = ensureGameSlot(target, 'tetris');
-    const best = Math.max(toNonNegInt(g.bestScore, 0), toNonNegInt(g.score, 0));
-    const lines = toNonNegInt(g.lines, 0);
-    const lvl = toNonNegInt(g.level, 0);
-    if (best > 0 || lines > 0) {
-      const lbl = lines > 0 ? `消行 ${lines} 行` : `${best}分`;
-      raiseBestScore(entry, best, lbl);
-      if (lines > 0 && (entry.bestLines === null || lines > entry.bestLines)) {
-        entry.bestLines = lines;
-      }
-      entry.played = Math.max(entry.played, 1);
-    }
-    if (lvl > 0 && (entry.bestLevel === null || lvl > entry.bestLevel)) {
-      entry.bestLevel = lvl;
-    }
-    target.migratedLegacy.tetris = true;
-  }
-
   // Watersort
   if (isPlainObject(gamesMap.watersort) && !target.migratedLegacy.watersort) {
     const g = gamesMap.watersort;
@@ -855,30 +858,6 @@ export function migrateLegacyGameStats(records, gamesMap) {
       entry.played = Math.max(entry.played, entry.wins, 1);
     }
     target.migratedLegacy.watersort = true;
-  }
-
-  // Snake (never pollute subs[mode] with global bestScore; only use current active score if > 0)
-  if (isPlainObject(gamesMap.snake) && !target.migratedLegacy.snake) {
-    const g = gamesMap.snake;
-    const entry = ensureGameSlot(target, 'snake');
-    const currentScore = toNonNegInt(g.score, 0);
-    const best = Math.max(toNonNegInt(g.bestScore, 0), currentScore);
-    const moves = toNonNegInt(g.moves, 0);
-    if (best > 0 || moves > 0) {
-      raiseBestScore(entry, best, `${best}分`);
-      const modeKey = g.mode === 'wrap' ? 'wrap' : 'classic';
-      const sub = currentScore > 0 ? ensureSubSlot(entry, modeKey, 'snake') : null;
-      if (sub) raiseBestScore(sub, currentScore, `${currentScore}分`);
-      const len = Array.isArray(g.snake) ? g.snake.length : toNonNegInt(g.bestLength, 0);
-      if (len > 0) {
-        if (entry.bestLength === null || len > entry.bestLength) entry.bestLength = len;
-        if (sub && Array.isArray(g.snake) && g.snake.length > 0 && (sub.bestLength === null || len > sub.bestLength)) {
-          sub.bestLength = len;
-        }
-      }
-      entry.played = Math.max(entry.played, 1);
-    }
-    target.migratedLegacy.snake = true;
   }
 
   // Mahjong (v2 slots container or v1 direct state)
@@ -1303,7 +1282,7 @@ export function recordGameResult(records, payload) {
     const lvl = toNullableNonNegInt(payload.level);
     if (lvl !== null && (entry.bestLevel === null || lvl > entry.bestLevel)) {
       entry.bestLevel = lvl;
-      if (id !== 'watersort' && (label || !entry.bestLabel)) {
+      if (id !== 'watersort' && id !== 'tetris' && (label || !entry.bestLabel)) {
         entry.bestLabel = label || `第${lvl}关`;
       }
     }

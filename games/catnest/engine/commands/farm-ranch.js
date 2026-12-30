@@ -246,7 +246,7 @@ export const farmCommands = {
     const autoRes = enabled ? runImmediatePetAutomation(state, t) : { planted: 0 };
     return succeed(
       enabled
-        ? `#${plot.id + 1} 地块已设为自动种「${crop.name} (${batchHours}h)」${autoRes.planted > 0 ? '，小宠已立即播下' : ''}`
+        ? `#${plot.id + 1} 地块已设为自动种「${crop.name} (${batchHours}小时)」${autoRes.planted > 0 ? '，小宠已立即播下' : ''}`
         : `已暂停 #${plot.id + 1} 地块自动播种`,
     );
   },
@@ -316,7 +316,7 @@ export const farmCommands = {
       totalProduced: 0,
     };
     state.animals.push(animal);
-    return succeed(`购入 ${animal.name}${isFirstOfSpecies ? `（获赠 48h ${ITEMS[dietDefaultItem].name}）` : ''}`);
+    return succeed(`购入 ${animal.name}${isFirstOfSpecies ? `（获赠 48小时 ${ITEMS[dietDefaultItem].name}）` : ''}`);
   },
 
   feed_animal({ state, command, t, fail, succeed }) {
@@ -394,7 +394,7 @@ export const farmCommands = {
       a.nextProduceAt = t + remainAfter;
       if (a.hungrySinceMs !== null) a.produceRemainingMs = Math.max(1, remainAfter);
       const remHours = Math.ceil(remainAfter / HOUR_MS);
-      return succeed(`${a.name} 成长加速 +${item.growthHours}h（还需 ${remHours}h 成年）`);
+      return succeed(`${a.name} 成长加速 +${item.growthHours}小时（还需 ${remHours}小时 成年）`);
     }
     a.stage = 'young';
     a.nextProduceAt = Math.min(a.nextProduceAt || (t + sp.cycleHours * HOUR_MS), t + sp.cycleHours * HOUR_MS);
@@ -503,8 +503,8 @@ export const farmCommands = {
       state.feedTroughStock = {};
     }
     return succeed(curLv === 0
-      ? `已解锁 ${cfg.name}（容量 ${cfg.cap} 份 · ${cfg.hours}h）`
-      : `已升级为 ${cfg.name}（容量 ${cfg.cap} 份 · ${cfg.hours}h）`);
+      ? `已解锁 ${cfg.name}（容量 ${cfg.cap} 份 · ${cfg.hours}小时）`
+      : `已升级为 ${cfg.name}（容量 ${cfg.cap} 份 · ${cfg.hours}小时）`);
   },
 
   fill_feed_trough({ state, command, t, fail, succeed }) {
@@ -634,7 +634,7 @@ export const farmCommands = {
 
     const weedQty = quality <= 25 ? 1 + getMapPermBonuses(state).pondWeedExtra : 0;
     if (weedQty) addInventory(state, 'waterweed', weedQty, 'normal');
-    const cost = command.usePurifier ? '净水剂已生效，清水期 24 小时' : `花费 ${POND_CLEAN_COST} 金`;
+    const cost = command.usePurifier ? '净水剂已生效，清水期 24小时' : `花费 ${POND_CLEAN_COST} 金`;
     return succeed(`已清塘换水，${cost}${weedQty ? `，获得水草 ×${weedQty}` : ''}`);
   },
 

@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  POND_POOLS, INSECT_BOX_LEVELS, getInsectBoxAlertThreshold, QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
+  formatDurationMinutes, POND_POOLS, INSECT_BOX_LEVELS, getInsectBoxAlertThreshold, QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
   EXPANSION_COSTS, getJobProficiencyTier, ITEMS, computeRecipePricing, STOVE_BURN_MIN_HOURS, STOVE_BURN_COOK_MULT,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { createSeededRng } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
@@ -67,19 +67,7 @@ export function formatClockTime(targetMs, nowMs = Date.now()) {
   if (diffMs <= 0) return clockLabel;
 
   const totalMin = Math.max(1, Math.ceil(diffMs / 60_000));
-  const days = Math.floor(totalMin / (24 * 60));
-  const hours = Math.floor((totalMin % (24 * 60)) / 60);
-  const mins = totalMin % 60;
-
-  let remText;
-  if (days > 0) {
-    remText = `${days}天` + (hours ? `${hours}h` : '') + (mins ? `${mins}分` : '');
-  } else if (hours > 0) {
-    remText = mins > 0 ? `${hours}h${mins}分` : `${hours}h`;
-  } else {
-    remText = `${mins}分钟`;
-  }
-
+  const remText = formatDurationMinutes(totalMin, true);
   const shortClock = diffDays === 0 ? `${hh}:${mm}` : `${dayPrefix}${hh}:${mm}`;
   return `${remText}后 (${shortClock})`;
 }

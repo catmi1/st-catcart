@@ -712,10 +712,11 @@ test('records: #08/#12/#13/#15/#27/#29 one-time migration, mode isolation, water
   assert.equal(recOnce.games.watersort.clearedLevels, null);
   assert.equal(recOnce.games.watersort.wins, 0);
 
-  // Calling migrateLegacyGameStats again on the same rec does not overwrite or inflate
+  // Refresh a live high score without importing the historical round and win counts again
   recOnce.games['2048'].played = 1;
   migrateLegacyGameStats(recOnce, { '2048': { score: 9999, bestScore: 9999, won: true } });
-  assert.equal(recOnce.games['2048'].bestScore, 512, 'migratedLegacy prevents re-migrating 2048');
+  assert.equal(recOnce.games['2048'].bestScore, 9999);
+  assert.equal(recOnce.games['2048'].played, 1);
   assert.equal(recOnce.games['2048'].wins, 0);
 
   // #12: Snake mode switch (wrap with score=0, bestScore=680) must NOT pollute subs.wrap
@@ -1436,4 +1437,115 @@ test('旧庄园按开局、简报和既有财富纪录补齐，不能把累计�
   rec.games.catnest.bestScore = 1800;
   check(old, 1800);
   check({ ...old, peakGold: 1650 }, 1800);
+});
+
+test('2048、俄罗斯方块与贪吃蛇在结局前重开，分数和分模式纪录保留且不增加局数', async () => {
+  const { createInitial2048State, dispatch2048Command } = await import('../games/2048/engine.js');
+  const { createInitialSnakeState, dispatchSnakeCommand, isValidSnakeState } = await import('../games/snake/engine.js');
+  const { createInitialTetrisState, dispatchTetrisCommand } = await import('../games/tetris/engine.js');
+  const rec = createDefaultRecords();
+  rec.profile.nickname = '重开测试';
+  const start = { '2048': createInitial2048State(), tetris: createInitialTetrisState(), snake: createInitialSnakeState() };
+  migrateLegacyGameStats(rec, start);
+  const merge = { ...start['2048'], board: [32, 32, 2, ...Array(13).fill(0)], maxTile: 32 };
+  const merged = dispatch2048Command(merge, { type: 'MOVE', direction: 'left' }).state;
+  assert.equal(merged.maxTile, 64);
+  const undone = dispatch2048Command(merged, { type: 'UNDO' }).state;
+  const fresh = { type: 'NEW_GAME', seed: 6 };
+  const tiles = dispatch2048Command(undone, fresh).state;
+  const blocks = dispatchTetrisCommand({ ...start.tetris, score: 1400, bestScore: 1400, level: 3, lines: 21 }, fresh).state;
+  const classic = { ...start.snake, score: 70, bestScore: 910, moves: 30, status: 'paused' };
+  const wrap = dispatchSnakeCommand(classic, { ...fresh, mode: 'wrap' }).state;
+  const snake = dispatchSnakeCommand({ ...wrap, score: 110, moves: 100, status: 'paused' }, fresh).state;
+  assert.equal(isValidSnakeState(snake), true);
+  assert.equal(snake.score, 0);
+  const reload = JSON.parse(JSON.stringify({ '2048': tiles, tetris: blocks, snake }));
+  for (const snapshot of [reload, reload, start]) migrateLegacyGameStats(rec, snapshot);
+  const payload = buildSyncPayload(rec);
+  const g = payload.games;
+  assert.deepEqual([g['2048'].bestScore, g['2048'].maxTile], [64, 64]);
+  assert.deepEqual([g.tetris.bestScore, g.tetris.bestLevel, g.tetris.bestLines], [1400, 3, 21]);
+  assert.deepEqual([g.snake.bestScore, g.snake.subs.classic.bestScore, g.snake.subs.wrap.bestScore], [910, 70, 110]);
+  for (const id of Object.keys(start)) assert.deepEqual([g[id].played, g[id].wins], [0, 0]);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'catcart-bests-'));
+  try {
+    const srv = await startRankServer(tmpDir);
+    try {
+      const res = await fetch(srv.baseUrl + '/api/sync', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      });
+      assert.ok(res.ok);
+      const boards = (await (await fetch(srv.baseUrl + '/api/boards')).json()).games;
+      assert.equal(boards['2048'][0].metric, 64);
+      assert.equal(boards.tetris[0].metric, 1400);
+      assert.equal(boards.snake.subs.classic[0].metric, 70);
+      assert.equal(boards.snake.subs.wrap[0].metric, 110);
+    } finally { await srv.stop(); }
+  } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+});
+
+test('隔离榜逐项核对全部游戏和分榜，重复结算较差成绩不降低纪录', async () => {
+  const groups = {
+    minesweeper: ['beginner', 'intermediate', 'expert', 'master', 'hell', 'nightmare'],
+    sudoku: ['easy', 'medium', 'hard', 'expert'], spider: ['1suit', '2suit', '4suit'],
+    snake: ['classic', 'wrap'], texasholdem: ['standard', 'headsup'],
+    go: ['9x9', '13x13', '19x19'].flatMap(size => ['easy', 'medium', 'hard'].map(d => `${size}_${d}`)),
+    gomoku: ['standard', 'renju'].flatMap(rule => ['easy', 'medium', 'hard'].map(d => `${rule}_${d}`)),
+    mahjong: ['guobiao', 'riichi', 'sichuan', 'hometown'], catnest: ['level', 'wealth', 'chef', 'fishking'],
+  };
+  const singles = ['2048', 'tetris', 'blackjack', 'watersort', 'freecell'];
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'catcart-all-boards-'));
+  try {
+    const srv = await startRankServer(tmp);
+    try {
+      const ids = [];
+      for (const n of [2, 1]) {
+        const rec = createDefaultRecords();
+        rec.profile.nickname = `测试${n}`;
+        ids.push(rec.profile.playerId);
+        for (const [gameId, modes] of Object.entries(groups)) {
+          if (gameId === 'catnest') continue;
+          for (const [i, subId] of modes.entries()) {
+            const result = data => recordGameResult(rec, { gameId, subId, won: true, ...data });
+            if (gameId === 'mahjong') {
+              rec.highlights.push({ id: subId, presetId: subId, presetName: subId, fanTotal: n + i + 20,
+                scoreDelta: 100 - n, shared: true, handTiles: [i, i, i], createdAt: Date.now() });
+            } else if (gameId === 'snake' || gameId === 'texasholdem') {
+              result({ score: n * 1000 + i });
+              result({ score: 10 });
+            } else if (gameId === 'go' || gameId === 'gomoku') {
+              result({ streak: n + i, moves: 20 + n });
+              result({ streak: 1, moves: 100 });
+            } else {
+              result({ timeSec: 100 - n + i });
+              result({ timeSec: 200 });
+            }
+          }
+        }
+        for (const gameId of ['2048', 'tetris']) {
+          recordGameResult(rec, { gameId, score: n * 200 });
+          recordGameResult(rec, { gameId, score: 1 });
+        }
+        for (const k of [n, 0]) {
+          recordGameResult(rec, { gameId: 'blackjack', streak: k, score: 2000 - k });
+          recordGameResult(rec, { gameId: 'watersort', won: true, clearedLevels: 3 + k });
+          recordGameResult(rec, { gameId: 'freecell', won: true, timeSec: 30 - k });
+          migrateLegacyGameStats(rec, { catnest: { level: k + 1, xp: 100 - k, gold: 400 + k,
+            restaurant: { recipeMastery: { soup: { xp: k * 60 } }, salesHistory: { totalSold: 90 - k } },
+            expeditions: { permanentDiscoveries: { fishKings: [{ weightKg: 10 + k, title: '鱼王' }] } } } });
+        }
+        const res = await fetch(srv.baseUrl + '/api/sync', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildSyncPayload(rec)),
+        });
+        assert.ok(res.ok);
+      }
+      const { games } = await (await fetch(srv.baseUrl + '/api/boards')).json();
+      assert.deepEqual(Object.keys(games).sort(), [...singles, ...Object.keys(groups)].sort());
+      for (const id of singles) assert.deepEqual(games[id].map(r => r.playerId), ids, id);
+      for (const [id, modes] of Object.entries(groups)) {
+        assert.deepEqual(Object.keys(games[id].subs).sort(), [...modes].sort());
+        for (const mode of modes) assert.deepEqual(games[id].subs[mode].map(r => r.playerId), ids, `${id}/${mode}`);
+      }
+    } finally { await srv.stop(); }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });

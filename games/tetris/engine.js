@@ -561,6 +561,8 @@ export function isValidTetrisState(raw) {
   if (typeof raw.canHold !== 'boolean') return false;
   if (!isNonNegativeInt(raw.score) || !isNonNegativeInt(raw.bestScore)) return false;
   if (!isNonNegativeInt(raw.lines)) return false;
+  if (raw.bestLines !== undefined && !isNonNegativeInt(raw.bestLines)) return false;
+  if (raw.bestLevel !== undefined && !isNonNegativeInt(raw.bestLevel)) return false;
   if (!isNonNegativeInt(raw.level) || raw.level < 1) return false;
   if (!isNonNegativeInt(raw.combo)) return false;
   if (typeof raw.b2b !== 'boolean') return false;
@@ -1214,6 +1216,8 @@ function newGameState(state, options = {}) {
     bestScore: Math.max(state?.bestScore || 0, state?.score || 0),
     status: 'playing',
   });
+  fresh.bestLines = Math.max(state?.bestLines || 0, state?.lines || 0);
+  fresh.bestLevel = Math.max(state?.bestLevel || 0, state?.level || 1);
   return { state: fresh, events: [{ type: 'NEW_GAME', seed: fresh.seed }] };
 }
 

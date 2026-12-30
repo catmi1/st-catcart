@@ -149,7 +149,7 @@ export const processCommands = {
     const dur = cc.durationHours * HOUR_MS;
     if (cc.id === 'soft_bedding') state.clothCare.beddingUntilMs = t + dur;
     else state.clothCare.cushionUntilMs = t + dur;
-    return succeed(`已启用 72h ${cc.name}`);
+    return succeed(`已启用 72小时 ${cc.name}`);
   },
 
   collect_processing({ state, command, t, fail, succeed }) {
