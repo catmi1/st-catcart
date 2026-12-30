@@ -12,19 +12,18 @@ const {
   getFarmAutoConfig, getAutomationDiagnostics, isPondDirty, pondWaterPercent, canUsePondPurifier, pondWaterFactor, pondWaterLeftMs,
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, fmtDuration, renderClock, escapeHtml, clampPct, fmtNum,
+  HOUR_MS, fmtDuration, renderClock, renderTimePill, escapeHtml, clampPct, fmtNum,
   renderIngredientLinks, getRanchBadgeBreakdown, renderStatBars,
 } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
  * Page 1: 菜园 (V3 点选不误触 · 三行固定照料 · 无大师证不露自动续种 · 满地无表单)
  * ========================================================================== */
-function renderPlotManagerNote(plot, managedByPlotId) {
+function renderPlotManagerBadge(plot, managedByPlotId) {
   if (!managedByPlotId.size) return '';
   const keeper = managedByPlotId.get(plot.id);
-  if (!keeper) return '<div class="cn-care-desc is-danger">超出管地上限，需手动浇水</div>';
-  return new Set(managedByPlotId.values()).size > 1
-    ? `<div class="cn-muted">照看 · ${escapeHtml(keeper.name)}</div>` : '';
+  if (!keeper) return '<span class="cn-tag cn-tag-danger">未托管·需手动</span>';
+  return `<span class="cn-tag cn-tag-ok">${escapeHtml(keeper.name)}照看</span>`;
 }
 
 function renderPlotAutoPlanBlock(state, uiState, plot, canAutoRepeat, plotDiag, unlockedCrops) {
@@ -50,11 +49,11 @@ function renderPlotAutoPlanBlock(state, uiState, plot, canAutoRepeat, plotDiag, 
         : '<span class="cn-tag cn-tag-warn">待处理</span>'));
 
   const summary = planCrop
-    ? `${planCrop.name} · 周期 ${formatHoursShort(plan.batchHours)}${planFert ? ` · ${planFert.name}` : ''}${plan.antiBug ? ' · 杀虫剂' : ''}`
-    : (plot.autoRepeat && plot.cropId ? `续种 ${CROPS[plot.cropId]?.name || plot.cropId} · 周期 ${formatHoursShort(plot.batchHours)}` : '');
+    ? `${planCrop.name} · ${formatHoursShort(plan.batchHours)}档${planFert ? ` · ${planFert.name}` : ''}${plan.antiBug ? ' · 杀虫剂' : ''}`
+    : (plot.autoRepeat && plot.cropId ? `续种 ${CROPS[plot.cropId]?.name || plot.cropId} · ${formatHoursShort(plot.batchHours)}档` : '');
 
   return `
-    <div class="cn-care-row">
+    <div class="cn-care-row is-stacked">
       <div class="cn-care-info">
         <span class="cn-care-label">自动播种</span>
         <span class="cn-care-desc${plotDiag?.state === 'blocked' ? ' is-danger' : (plotDiag?.state === 'active' ? ' is-ok' : '')}">
@@ -108,16 +107,16 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, manage
     const antiBugAvail = getAvailableInventory(state, 'anti_bug_powder');
 
     return `
-      <div data-node-key="plot-care:${plot.id}" class="cn-sheet">
+      <div data-node-key="plot-care:${plot.id}" class="cn-sheet cn-plot-detail">
         <div class="cn-sheet-head">
-          <span>#${plot.id + 1} ${escapeHtml(crop?.name || plot.cropId)}</span>
+          <span class="cn-detail-title">#${plot.id + 1} ${escapeHtml(crop?.name || plot.cropId)} <span class="cn-plot-cycle cn-num">${formatHoursShort(plot.batchHours)}档</span></span>
+          ${renderPlotManagerBadge(plot, managedByPlotId)}
         </div>
-        ${renderPlotManagerNote(plot, managedByPlotId)}
-        <div class="cn-care-rows">
+        <div class="cn-care-rows is-compact">
           <div class="cn-care-row">
             <div class="cn-care-info">
               <span class="cn-care-label">水分</span>
-              <span class="cn-care-desc${isDry ? ' is-danger' : ''}">${isDry ? (plot.grownMs <= 0 ? '待浇水开始生长' : '缺水停长') : `下次需水 ${renderClock(plot.nextWaterDryAt, nowMs)}`}</span>
+              <span class="cn-care-desc${isDry ? ' is-danger' : ''}">${isDry ? (plot.grownMs <= 0 ? '待浇水开始生长' : '缺水停长') : `${renderClock(plot.nextWaterDryAt, nowMs, '需水')}`}</span>
             </div>
             ${isDry
               ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="water-plot" data-plot-id="${plot.id}">浇水</button>`
@@ -315,7 +314,7 @@ export function renderFarmPage(state, uiState, nowMs) {
             } else {
               tag = `<span class="cn-tag">${p.fertilizerId ? '已施肥' : '生长中'}</span>`;
             }
-            if (!isDry) sub = renderClock(nowMs + remMs, nowMs, '成熟');
+            if (!isDry) sub = renderClock(nowMs + remMs, nowMs, '熟');
           } else if (p.status === 'mature') {
             const crop = CROPS[p.cropId];
             cls = ' is-ready';
@@ -325,7 +324,7 @@ export function renderFarmPage(state, uiState, nowMs) {
             name = crop?.name || p.cropId;
             cycle = formatHoursShort(p.batchHours);
             progHtml = '<div class="cn-plot-prog"><i style="width:100%"></i></div>';
-            sub = renderClock(p.witherAt, nowMs, '枯萎');
+            sub = renderClock(p.witherAt, nowMs, '枯');
           } else if (p.status === 'withered') {
             cls = ' is-danger';
             tag = '<span class="cn-tag cn-tag-danger">已枯萎</span>';
@@ -338,7 +337,7 @@ export function renderFarmPage(state, uiState, nowMs) {
                 <span class="cn-plot-id cn-num">#${p.id + 1} 地块</span>
                 ${tag}
               </div>
-              <div class="cn-plot-name">${escapeHtml(name)}${cycle ? ` <small class="cn-num">· 周期 ${cycle}</small>` : ''}</div>
+              <div class="cn-plot-name"><span>${escapeHtml(name)}</span>${cycle ? `<span class="cn-plot-cycle cn-num">${cycle}</span>` : ''}</div>
               ${progHtml}
               ${sub ? `<div class="cn-plot-sub cn-num">${sub}</div>` : ''}
             </button>
@@ -350,10 +349,9 @@ export function renderFarmPage(state, uiState, nowMs) {
   const plantingSheetHtml = selectedPlot && selectedPlot.status === 'empty' ? `
     <div data-node-key="farm-plant" class="cn-sheet">
       <div class="cn-sheet-head">
-        <span>播种到 #${selectedPlot.id + 1} 地块</span>
-        <small class="cn-num">成熟 ${renderClock(nowMs + Math.ceil(batchHours * HOUR_MS / (1 + farmSpeedPct / 100)), nowMs)} · 产${getBatchOutputForHours(batchHours)}</small>
+        <span>播种到 #${selectedPlot.id + 1} 地块 ${renderPlotManagerBadge(selectedPlot, managedByPlotId)}</span>
+        <small class="cn-num">${renderClock(nowMs + Math.ceil(batchHours * HOUR_MS / (1 + farmSpeedPct / 100)), nowMs, '熟')} · 产${getBatchOutputForHours(batchHours)}</small>
       </div>
-      ${renderPlotManagerNote(selectedPlot, managedByPlotId)}
       ${renderPlotAutoPlanBlock(state, uiState, selectedPlot, canAutoRepeat, farmDiag.plotStatusById.get(selectedPlot.id), unlockedCrops)}
       ${plantingChoices.length === 0 ? `
         <div class="cn-empty">暂无可用种子（检查仓库保护或前往商店补种）。</div>
@@ -450,7 +448,7 @@ export function renderFarmPage(state, uiState, nowMs) {
           </button>
           ${uiState.expanded?.farm_auto_cfg ? `
             <div class="cn-sheet">
-              <div class="cn-care-row">
+              <div class="cn-care-row is-stacked">
                 <div class="cn-care-info">
                   <span class="cn-care-label">普通种补买</span>
                   <span class="cn-care-desc">缺种时按商店原价自动补买普通种子（绝不代买珍稀种子，且严守仓库保护）</span>
@@ -669,9 +667,9 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
     const ownedGrowthItems = growthItems.filter((g) => g.avail > 0);
 
     const renderTimes = (fedUntil, nextAt, juvenile) => {
-      const food = fedUntil > nowMs ? renderClock(fedUntil, nowMs, '余粮耗尽') : '';
-      const product = nextAt ? renderClock(etaForRanch(nextAt), nowMs, juvenile ? '首产' : '产出') : '';
-      return food || product ? `<div class="cn-ranch-times cn-num">${food}${product}</div>` : '';
+      const food = fedUntil > nowMs ? renderTimePill('余粮耗尽', fedUntil, nowMs) : '';
+      const product = nextAt ? renderTimePill(juvenile ? '首产' : '预计产出', etaForRanch(nextAt), nowMs) : '';
+      return food || product ? `<div class="cn-ranch-times${food && product ? ' is-dual' : ''}">${food}${product}</div>` : '';
     };
 
     const renderSingleAnimalBody = (a, isNested = true) => {
@@ -1028,7 +1026,7 @@ function renderPondSubpage(state, uiState, nowMs) {
             <div class="cn-sheet">
               <div class="cn-sheet-head">
                 <span>投苗到 ${escapeHtml(def.name)} #${activeSlot.id + 1}</span>
-                <small class="cn-num">${renderClock(nowMs + Math.ceil(selectedFish.hours * HOUR_MS / pondSpeed), nowMs, '成熟')}</small>
+                <small class="cn-num">${renderClock(nowMs + Math.ceil(selectedFish.hours * HOUR_MS / pondSpeed), nowMs, '熟')}</small>
               </div>
               <div class="cn-seed-row">
                 ${poolFish.map((f) => `

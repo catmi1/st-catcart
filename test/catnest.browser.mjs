@@ -98,13 +98,13 @@ try {
     )].filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
       .map((el) => [el.className, el.innerText.slice(0, 35), el.clientWidth, el.scrollWidth]));
     assert.deepEqual(overflow, [], label + JSON.stringify(overflow.slice(0, 8)));
-    assert.doesNotMatch(await page.locator('.spa-cn-host').innerText(), /\d+\.\d+|约\s*\d+|⁺|24:00|\d:\d\d\s*→|\d(?:天|小时|分(?!数)|秒)/, label);
+    assert.doesNotMatch(await page.locator('.spa-cn-host').innerText(), /\d+\.\d+|约\s*\d+|⁺|24:00|\d:\d\d\s*→|\d+min\b|\d(?:天|小时|分(?!数)|秒)/, label);
     assert.deepEqual(errors, []);
   };
   await tab('pets');
   await checkMobile('孵化等待');
   assert.equal(await page.locator('.cn-col-right').count(), 0);
-  assert.match(await page.locator('.cn-egg-card').innerText(), /(?:今天|明天) \d{2}:\d{2}/);
+  assert.match(await page.locator('.cn-egg-card').innerText(), /(?:明天 )?\d{2}:\d{2}/);
   await tab('shop');
   assert.ok(await page.evaluate(() => {
     const tabs = [...host.querySelectorAll('.cn-shop-tabs .cn-subtab')];
@@ -131,7 +131,7 @@ try {
   await page.click('[data-act="cart-checkout"]');
   await tab('pets');
   await checkMobile('两枚蛋分别倒计时');
-  assert.equal((await page.locator('.cn-egg-card').innerText()).match(/(?:今天|明天) \d{2}:\d{2}/g)?.length, 2);
+  assert.equal((await page.locator('.cn-egg-card').innerText()).match(/(?:明天 )?\d{2}:\d{2}/g)?.length, 2);
   await tab('shop');
   await page.click('[data-act="set-shop-cat"][data-cat="seed"]');
   const seed = page.locator('[data-node-key="shop:seed_wheat"]');
@@ -693,7 +693,7 @@ try {
       notes.length > 0 && notes.every(note => {
         const gain = getComputedStyle(note);
         const button = getComputedStyle(note.parentElement);
-        return /^\+(?:\d+h(?:\d+min)?|\d+min)$/.test(note.innerText) && parseFloat(gain.fontSize) < parseFloat(button.fontSize)
+        return /^\+(?:\d+h(?:\d+m)?|\d+m)$/.test(note.innerText) && parseFloat(gain.fontSize) < parseFloat(button.fontSize)
           && Number(gain.opacity) < 1 && Number(gain.fontWeight) < Number(button.fontWeight)
           && note.offsetHeight < 15;
       })));
@@ -704,7 +704,7 @@ try {
   };
   await checkRanchTimes();
   await chickenCard.locator('[data-key^="manage:"]').first().click();
-  assert.match(await chickenCard.innerText(), /余粮 41h57min\/\d+h/);
+  assert.match(await chickenCard.innerText(), /余粮 41h57m\/\d+h/);
   await page.setViewportSize({ width: 320, height: 690 });
   await checkMobile('窄屏展开动物详情');
   await checkRanchTimes();
@@ -782,13 +782,14 @@ try {
     await page.setViewportSize({ width, height: 740 });
     await checkMobile('甘蔗周期与跨日成熟 ' + width);
     const cane = page.locator('[data-node-key="plot:0"]');
-    assert.equal(await cane.locator('.cn-plot-name').innerText(), '甘蔗 · 周期 24h');
-    assert.match(await cane.locator('.cn-plot-sub').innerText(), /明天 12:17 成熟\s+15h39min 后/);
+    assert.match(await cane.locator('.cn-plot-name').innerText(), /甘蔗\s+24h/);
+    assert.match(await cane.locator('.cn-plot-sub').innerText(), /明天 12:17\s*熟\s+15h39m后/);
     assert.ok(await cane.locator('.cn-timer').evaluate(el => {
       const clock = el.querySelector('b'), duration = el.querySelector('small');
-      return clock.getBoundingClientRect().bottom <= duration.getBoundingClientRect().top
-        && parseFloat(getComputedStyle(clock).fontSize) > parseFloat(getComputedStyle(duration).fontSize);
+      return parseFloat(getComputedStyle(clock).fontSize) > parseFloat(getComputedStyle(duration).fontSize);
     }));
+    const detail = page.locator('[data-node-key="plot-care:0"]');
+    assert.ok(await detail.evaluate(el => el.getBoundingClientRect().height < 180), '紧凑地块详情卡高度不应臃肿');
   }
   await page.evaluate(() => inst.unmount());
   assert.deepEqual(errors, []);

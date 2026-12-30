@@ -45,9 +45,14 @@ export function formatSalesRate(baseRate, slots = 1, hot = false) {
 
 export function renderClock(targetMs, nowMs, event = '') {
   const { remaining, clock } = getClockParts(targetMs, nowMs);
-  const label = event ? ` ${escapeHtml(event)}` : '';
-  const countdown = remaining ? ` <small>${remaining} 后</small>` : '';
-  return `<span class="cn-timer cn-num"><b>${clock}</b>${label}${countdown}</span>`;
+  const label = event ? `<em class="cn-timer-ev">${escapeHtml(event)}</em>` : '';
+  const countdown = remaining ? `<small>${remaining}后</small>` : '';
+  return `<span class="cn-timer cn-num"><span class="cn-timer-main"><b>${clock}</b>${label}</span>${countdown}</span>`;
+}
+
+export function renderTimePill(label, targetMs, nowMs) {
+  const { remaining, clock } = getClockParts(targetMs, nowMs);
+  return `<div class="cn-time-pill cn-num"><div class="cn-time-pill-top"><span class="cn-time-pill-k">${escapeHtml(label)}</span>${remaining ? `<small class="cn-time-pill-rem">${remaining}后</small>` : ''}</div><b class="cn-time-pill-v">${clock}</b></div>`;
 }
 
 export function fmtDuration(ms, round = Math.round) {

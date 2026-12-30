@@ -55,7 +55,7 @@ export function getClockParts(targetMs, nowMs = Date.now()) {
 
 export function formatClockTime(targetMs, nowMs) {
   const { remaining, clock } = getClockParts(targetMs, nowMs);
-  return remaining ? `${clock}（${remaining} 后）` : clock;
+  return remaining ? `${clock}（${remaining}后）` : clock;
 }
 
 export function makeUid(state, prefix) {

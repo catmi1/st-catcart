@@ -656,7 +656,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
           </button>
           ${uiState.expanded?.rest_star_guide ? `
             <div class="cn-cert-ref">
-              <div class="cn-muted">反复做菜涨熟练度升星（单锅基础时长 30min~1h +1、2h30min~3h +2、6h +4、12h +8、18h +12、24h +14）：</div>
+              <div class="cn-muted">反复做菜涨熟练度升星（单锅基础时长 30m~1h +1、2h30m~3h +2、6h +4、12h +8、18h +12、24h +14）：</div>
               <div class="cn-cert-ref-steps">
                 ${RECIPE_MASTERY_TIERS.map((t) => `<span class="cn-cert-ref-step">${t.stars}★ (${t.minXp}点)：${escapeHtml(MASTERY_STAR_BONUS[t.stars] || '')}</span>`).join('')}
               </div>

@@ -74,10 +74,10 @@ export function renderStationHeading(state, area, title, diag) {
   const course = ACADEMY_BRANCHES[branch].name.replace(/系$/, '');
   const names = pets.map(p => {
     const level = p.certs?.[branch];
-    return `<span>${escapeHtml(p.name)}${level ? `（${course}${level}级）` : ''}</span>`;
+    return `<span class="cn-duty-pet"><b>${escapeHtml(p.name)}</b>${level ? `<small>（${course}${level}级）</small>` : ''}</span>`;
   });
   const tags = activeEffects(state, area, pets, diag);
-  return `<span class="cn-strip-label cn-duty-heading">${heading}${tags.map(tag =>
-    `<span class="cn-tag cn-tag-ok">${escapeHtml(tag)}</span>`).join('')}</span>
+  return `<span class="cn-strip-label cn-duty-heading">${heading}${tags.map((tag, idx) =>
+    `<span class="cn-tag ${idx === 0 ? 'cn-tag-speed' : 'cn-tag-buff'}">${escapeHtml(tag)}</span>`).join('')}</span>
     <span class="cn-duty-pets">${names.join('')}</span>`;
 }

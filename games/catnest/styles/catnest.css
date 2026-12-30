@@ -853,14 +853,15 @@
 
 .spa-cn-host .cn-plot-tile {
   border-radius: var(--spa-radius, 8px);
-  padding: 9px 10px;
+  padding: 8px 9px;
   background: var(--spa-surface);
   border: 2px solid var(--spa-border);
   box-shadow: var(--spa-shadow-card);
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 5px;
-  min-height: 118px;
+  min-height: 86px;
   justify-content: space-between;
   text-align: left;
   color: var(--spa-text);
@@ -874,11 +875,17 @@
   box-shadow: none;
 }
 
-/* 空地与空灶预留进度条位置，倒计时跨行不改变相邻按钮的位置。 */
+/* 空地与空灶保持统一高度占位，避免播种/开锅连点时卡片上下跳动。 */
+.spa-cn-host .cn-plot-tile.is-empty .cn-plot-name {
+  color: var(--spa-muted);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
 .spa-cn-host .cn-plot-tile.is-empty .cn-plot-name::after {
   content: "";
   display: block;
-  height: 10px;
+  height: 16px;
 }
 
 .spa-cn-host .cn-serve-sheet .cn-sheet-head {
@@ -926,10 +933,34 @@
 }
 
 .spa-cn-host .cn-plot-name {
-  font-size: 13.5px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 14px;
   font-weight: 800;
-  line-height: 1.3;
+  line-height: 1.25;
   word-break: break-word;
+}
+
+.spa-cn-host .cn-plot-cycle {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--spa-surface-2) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--spa-border) 22%, transparent);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--spa-muted);
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-detail-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .spa-cn-host .cn-plot-sub {
@@ -939,10 +970,10 @@
 }
 
 .spa-cn-host .cn-plot-prog {
-  height: 5px;
+  height: 4px;
   width: 100%;
   border-radius: 99px;
-  background: var(--spa-surface-2);
+  background: color-mix(in srgb, var(--spa-surface-2) 85%, var(--spa-border) 15%);
   overflow: hidden;
 }
 
@@ -1141,7 +1172,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 4px 5px;
   min-width: 0;
 }
 
@@ -1150,59 +1181,146 @@
 }
 
 .spa-cn-host .cn-duty-heading .cn-head-with-help {
-  gap: 4px;
+  gap: 5px;
   white-space: nowrap;
+  margin-right: 2px;
 }
 
 .spa-cn-host .cn-duty-heading .cn-tag {
-  font-size: 10px;
-  padding: 1px 4px;
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  line-height: 1.4;
 }
 
 .spa-cn-host .cn-duty-pets {
-  color: var(--spa-muted);
-  font-size: 11.5px;
-  font-weight: 700;
+  flex: 1 1 auto;
+  gap: 5px;
+  font-size: 11px;
   overflow-wrap: anywhere;
 }
 
-.spa-cn-host .cn-ranch-times {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 3px 8px;
-  color: var(--spa-muted);
-  font-size: 11px;
-}
-
-.spa-cn-host .cn-timer > b,
-.spa-cn-host .cn-timer > small {
-  white-space: nowrap;
-}
-
-.spa-cn-host :is(.cn-plot-sub, .cn-ranch-times) .cn-timer {
-  display: block;
-  line-height: 1.35;
-  white-space: nowrap;
-}
-
-.spa-cn-host :is(.cn-plot-sub, .cn-ranch-times) .cn-timer b {
+.spa-cn-host .cn-duty-pet {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--spa-surface) 88%, var(--spa-surface-2));
+  border: 1px solid color-mix(in srgb, var(--spa-border) 28%, transparent);
   color: var(--spa-text);
+  line-height: 1.35;
+}
+
+.spa-cn-host .cn-duty-pet > b {
+  font-weight: 800;
+}
+
+.spa-cn-host .cn-duty-pet > small {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--spa-muted);
+}
+
+.spa-cn-host .cn-ranch-times {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+.spa-cn-host .cn-ranch-times.is-dual {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.spa-cn-host .cn-time-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--spa-surface-2) 72%, var(--spa-surface));
+  border: 1px solid color-mix(in srgb, var(--spa-border) 22%, transparent);
+  min-width: 0;
+}
+
+.spa-cn-host .cn-time-pill-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  line-height: 1.2;
+}
+
+.spa-cn-host .cn-time-pill-k {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--spa-muted);
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-time-pill-rem {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--spa-gold);
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-time-pill-v {
   font-size: 12px;
+  font-weight: 800;
+  color: var(--spa-text);
+  line-height: 1.25;
+  white-space: nowrap;
 }
 
-.spa-cn-host :is(.cn-plot-sub, .cn-ranch-times, .cn-row-right) .cn-timer > small {
-  display: block;
-  margin-top: 1px;
+.spa-cn-host .cn-timer {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  flex-wrap: wrap;
 }
 
-.spa-cn-host .cn-timer > small,
-.spa-cn-host .cn-plot-name > small {
+.spa-cn-host .cn-timer-main {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  white-space: nowrap;
+}
+
+.spa-cn-host .cn-timer-ev {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--spa-muted);
+}
+
+.spa-cn-host .cn-timer > small {
   font-size: 10px;
   font-weight: 500;
   color: var(--spa-muted);
   white-space: nowrap;
+}
+
+.spa-cn-host .cn-plot-sub .cn-timer {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  line-height: 1.3;
+}
+
+.spa-cn-host .cn-plot-sub .cn-timer b {
+  color: var(--spa-text);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.spa-cn-host .cn-row-right .cn-timer {
+  justify-content: flex-end;
+}
+
+.spa-cn-host .cn-care-desc .cn-timer b {
+  color: var(--spa-text);
+  font-weight: 700;
 }
 
 .spa-cn-host .cn-btn:has(> .cn-action-note) {
@@ -1357,13 +1475,17 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 7px 0;
-  border-top: 1px solid color-mix(in srgb, var(--spa-border) 28%, transparent);
+  padding: 6px 0;
+  border-top: 1px solid color-mix(in srgb, var(--spa-border) 18%, transparent);
 }
 
 .spa-cn-host .cn-care-row:first-child {
   border-top: none;
   padding-top: 2px;
+}
+
+.spa-cn-host .cn-care-row:last-child {
+  padding-bottom: 1px;
 }
 
 .spa-cn-host .cn-care-info {
@@ -1372,6 +1494,34 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.spa-cn-host .cn-care-rows.is-compact .cn-care-info {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.spa-cn-host .cn-care-rows.is-compact .cn-care-label {
+  flex: 0 0 34px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--spa-muted);
+}
+
+.spa-cn-host .cn-care-rows.is-compact .cn-care-desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--spa-text);
+}
+
+.spa-cn-host .cn-care-rows.is-compact .cn-care-desc.is-ok {
+  color: var(--spa-good);
+}
+
+.spa-cn-host .cn-care-rows.is-compact .cn-care-desc.is-danger {
+  color: var(--spa-danger);
 }
 
 .spa-cn-host .cn-care-label {
@@ -1393,6 +1543,12 @@
 
 .spa-cn-host .cn-care-desc.is-ok {
   color: var(--spa-good);
+  font-weight: 700;
+}
+
+.spa-cn-host .cn-plot-detail {
+  gap: 5px;
+  padding: 9px 11px;
 }
 
 /* Uniform 2px Gold Hatching Egg Card (no outer outline, no clipped left line) */
@@ -1782,6 +1938,26 @@
   background: var(--spa-gang-bg);
   border-color: color-mix(in srgb, var(--spa-gold) 45%, transparent);
   color: var(--spa-gold);
+}
+
+.spa-cn-host .cn-tag-speed {
+  background: color-mix(in srgb, var(--spa-gold) 16%, var(--spa-surface));
+  border-color: color-mix(in srgb, var(--spa-gold) 55%, transparent);
+  color: var(--spa-gold);
+  font-weight: 800;
+}
+
+.spa-cn-host .cn-tag-buff {
+  background: color-mix(in srgb, var(--spa-good) 10%, var(--spa-surface));
+  border-color: color-mix(in srgb, var(--spa-good) 36%, transparent);
+  color: var(--spa-good);
+  font-weight: 700;
+}
+
+.spa-cn-host .cn-sheet-head small .cn-timer > small,
+.spa-cn-host .cn-sheet-head small .cn-timer-ev {
+  color: inherit;
+  opacity: 0.78;
 }
 
 /* --------------------------------------------------------------------------
@@ -2567,9 +2743,14 @@
 @container cn-host (max-width: 420px) {
   .spa-cn-host .cn-subtab,
   .spa-cn-host .cn-btn-sm,
-  .spa-cn-host .cn-chip,
-  .spa-cn-host .cn-mini-btn {
+  .spa-cn-host .cn-chip {
     min-height: 34px;
+  }
+
+  .spa-cn-host .cn-mini-btn {
+    min-height: 26px;
+    padding: 2px 9px;
+    font-size: 11px;
   }
 
   .spa-cn-host .cn-modal-foot > .cn-btn {
