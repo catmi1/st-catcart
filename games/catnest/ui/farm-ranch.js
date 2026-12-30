@@ -868,14 +868,17 @@ function renderPondSubpage(state, uiState, nowMs) {
           <span>${escapeHtml(def.name)}</span>
           <small class="cn-num">${escapeHtml(slotCapText)}</small>
         </div>
-        <div class="cn-kv">
-          <span class="cn-tag cn-num ${dirty ? 'cn-tag-danger' : waterPct <= 25 ? 'cn-tag-warn' : 'cn-tag-ok'}">整塘水质 ${waterPct}%</span>
-          <span class="cn-kv-v">${waterHint}</span>
+        <div class="cn-pond-water-bar${dirty ? ' is-danger' : (waterPct <= 25 ? ' is-warn' : '')}">
+          <div class="cn-pond-water-info">
+            <span class="cn-tag cn-num ${dirty ? 'cn-tag-danger' : waterPct <= 25 ? 'cn-tag-warn' : 'cn-tag-ok'}">整塘水质 ${waterPct}%</span>
+            <span class="cn-pond-water-hint cn-num${dirty ? ' is-danger' : ''}">${waterHint}</span>
+          </div>
+          <div class="cn-pond-water-actions">
+            <button type="button" class="cn-mini-btn${waterPct <= 25 ? ' is-gold' : ''}" data-act="clean-pond" data-pool-id="${def.id}"${full || insufficientGold ? ' disabled' : ''}>${cleanLabel}</button>
+            ${purifierAvail ? `<button type="button" class="cn-mini-btn" data-act="clean-pond" data-pool-id="${def.id}" data-purifier="1"${!canUsePondPurifier(pState) ? ' disabled' : ''}>净水剂 (${purifierAvail}) <span class="cn-action-note">24h</span></button>` : ''}
+          </div>
         </div>
-        <div class="cn-actions-wrap">
-          <button type="button" class="cn-btn cn-btn-sm${waterPct <= 25 ? ' cn-btn-warn' : ''}" data-act="clean-pond" data-pool-id="${def.id}"${full || insufficientGold ? ' disabled' : ''}>${cleanLabel}</button>
-          ${purifierAvail ? `<button type="button" class="cn-btn cn-btn-sm" data-act="clean-pond" data-pool-id="${def.id}" data-purifier="1"${!canUsePondPurifier(pState) ? ' disabled' : ''}>净水剂 (${purifierAvail}) <span class="cn-action-note">24h</span></button>` : ''}
-        </div>
+        <div class="cn-pond-slots-head">养殖位</div>
         <div class="cn-list">
           ${allSlots.map((slot) => {
             const aq = slot.fishId ? AQUATICS[slot.fishId] : null;
@@ -906,7 +909,7 @@ function renderPondSubpage(state, uiState, nowMs) {
                 // 生长进度计到上次结算，切页时不能把成熟时间往后推。
                 const readyAt = (state.lastSettledAt ?? nowMs) + Math.ceil(rawRemMs / pondSpeed);
                 badgeHtml = '<span class="cn-tag cn-tag-ok">养殖中</span>';
-                metaParts.push(`预计熟 ${renderClock(readyAt, nowMs)}`);
+                metaParts.push(`预计可收 ${renderClock(readyAt, nowMs)}`);
               }
               if (bait) metaParts.push(escapeHtml(bait.name));
             } else if (slot.status === 'mature') {
@@ -1027,7 +1030,7 @@ function renderPondSubpage(state, uiState, nowMs) {
             <div class="cn-sheet">
               <div class="cn-sheet-head">
                 <span>投苗到 ${escapeHtml(def.name)} #${activeSlot.id + 1}</span>
-                <small class="cn-num">${renderClock(nowMs + Math.ceil(selectedFish.hours * HOUR_MS / pondSpeed), nowMs, '熟')}</small>
+                <small class="cn-num">${renderClock(nowMs + Math.ceil(selectedFish.hours * HOUR_MS / pondSpeed), nowMs, '可收')}</small>
               </div>
               <div class="cn-seed-row">
                 ${poolFish.map((f) => `

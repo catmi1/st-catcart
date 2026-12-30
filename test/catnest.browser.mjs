@@ -582,14 +582,26 @@ try {
   await page.evaluate(() => { inst.onResume(); inst.__test.click('close-modal'); });
   const pondCard = page.locator('[data-node-key="pool:flowing"]');
   const wash = pondCard.locator('[data-act="clean-pond"]:not([data-purifier])');
+  const waterBar = pondCard.locator('.cn-pond-water-bar');
+  const firstSlot = pondCard.locator('[data-node-key="pond-slot:flowing:0"]');
   assert.match(await pondCard.innerText(), /整塘水质 70%/);
+  assert.match(await pondCard.innerText(), /预计可收/);
+  assert.doesNotMatch(await pondCard.innerText(), /预计熟/);
   assert.equal(await wash.innerText(), '清塘 · 3 金');
+  const beforeWashBox = await wash.boundingBox();
+  const beforeSlotBox = await firstSlot.boundingBox();
+  const beforeBarBox = await waterBar.boundingBox();
+  assert.ok(beforeWashBox && beforeSlotBox && beforeBarBox);
+  assert.ok(beforeWashBox.width < beforeSlotBox.width * 0.6, `清塘按钮应紧凑右置，不应占满整行: ${beforeWashBox.width} vs ${beforeSlotBox.width}`);
+  assert.ok(beforeBarBox.y + beforeBarBox.height < beforeSlotBox.y, '整塘水质栏应位于养殖位列表上方且清晰隔开');
   const gold = () => page.evaluate(() => inst.__test.getState().gold);
   const beforeWash = await gold();
   await wash.dblclick();
   assert.equal(await gold(), beforeWash - 3);
   assert.match(await pondCard.innerText(), /整塘水质 100%/);
   assert.ok(await wash.isDisabled());
+  const afterSlotBox = await firstSlot.boundingBox();
+  assert.ok(afterSlotBox && Math.abs(afterSlotBox.y - beforeSlotBox.y) <= 1, `清塘前后养殖位不应跳动: ${beforeSlotBox.y} -> ${afterSlotBox?.y}`);
   await checkMobile('提前清塘');
   // 保持折叠，在同一位置连续收取。两种品质分别入仓，旁边的牛奶不动。
   await page.evaluate(() => {

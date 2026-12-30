@@ -641,7 +641,7 @@ export const farmCommands = {
   harvest_pond({ state, command, t, fail, succeed }) {
     const pool = state.ponds[command.poolId];
     const slot = pool?.slots.find((s) => s.id === command.slotId);
-    if (!slot || slot.status !== 'mature') return fail('尚未成熟');
+    if (!slot || slot.status !== 'mature') return fail('尚未长成');
     const mode = command.claimKingMode || 'keep';
     const res = harvestPondSlotInternal(state, command.poolId, slot, t, mode);
     const extraText = res.extraRewards?.length ? ` · 附带：${res.extraRewards.join('、')}` : '';

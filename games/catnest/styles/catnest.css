@@ -2739,6 +2739,74 @@
   border-color: var(--spa-border-muted);
 }
 
+/* Pond water maintenance bar — visually separated from aquatic breeding slots */
+.spa-cn-host .cn-pond-water-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--spa-surface-2) 65%, var(--spa-surface));
+  border: 1px solid color-mix(in srgb, var(--spa-border) 32%, transparent);
+}
+
+.spa-cn-host .cn-pond-water-bar.is-warn {
+  border-color: color-mix(in srgb, var(--spa-gold) 48%, transparent);
+}
+
+.spa-cn-host .cn-pond-water-bar.is-danger {
+  background: var(--spa-danger-bg);
+  border-color: color-mix(in srgb, var(--spa-danger) 55%, transparent);
+}
+
+.spa-cn-host .cn-pond-water-info {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.spa-cn-host .cn-pond-water-hint {
+  font-size: 11.5px;
+  color: var(--spa-muted);
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.spa-cn-host .cn-pond-water-hint.is-danger {
+  color: var(--spa-danger);
+  font-weight: 700;
+}
+
+.spa-cn-host .cn-pond-water-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.spa-cn-host .cn-pond-slots-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--spa-muted);
+  letter-spacing: 0.04em;
+}
+
+.spa-cn-host .cn-pond-slots-head::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: color-mix(in srgb, var(--spa-border) 28%, transparent);
+}
+
 @container cn-host (max-width: 420px) {
   .spa-cn-host .cn-subtab,
   .spa-cn-host .cn-btn-sm,

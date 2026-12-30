@@ -3391,10 +3391,10 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.13.15');
-  assert.equal(pkg.version, '0.13.15');
-  assert.match(shellSrc, /APP_VERSION = '0\.13\.15'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.15'/);
+  assert.equal(manifest.version, '0.13.16');
+  assert.equal(pkg.version, '0.13.16');
+  assert.match(shellSrc, /APP_VERSION = '0\.13\.16'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.16'/);
   assert.ok(Array.isArray(manifest.release_notes) && manifest.release_notes.length > 0, 'manifest includes release_notes');
   assert.ok(Array.isArray(manifest.changelog) && manifest.changelog[0]?.version === manifest.version, 'manifest changelog starts with current version');
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
@@ -4151,5 +4151,23 @@ test('v0.13.2.2 audit fixes: update modal pauses playtime, uses isolated class, 
   } finally {
     cleanup?.();
     env.restore();
+  }
+});
+
+test('Android SillyTavern guard: no cartridge stylesheet uses position:fixed (prevents 0px modal collapse under transformed body)', () => {
+  const gamesDir = new URL('../games/', import.meta.url);
+  const dirs = fs.readdirSync(gamesDir, { withFileTypes: true }).filter((d) => d.isDirectory());
+  for (const d of dirs) {
+    const stylesDir = new URL(`${d.name}/styles/`, gamesDir);
+    if (!fs.existsSync(stylesDir)) continue;
+    for (const f of fs.readdirSync(stylesDir)) {
+      if (!f.endsWith('.css')) continue;
+      const css = fs.readFileSync(new URL(f, stylesDir), 'utf8');
+      assert.doesNotMatch(
+        css,
+        /position\s*:\s*fixed\b/,
+        `games/${d.name}/styles/${f} must anchor overlays to .spa-shell with position:absolute, never position:fixed`,
+      );
+    }
   }
 });

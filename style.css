@@ -398,6 +398,9 @@
 .spa-shell:has(.spa-th-guide-overlay) .spa-body,
 .spa-shell:has(.spa-th-mode-overlay) .spa-body,
 .spa-shell:has(.spa-bj-modal-overlay) .spa-body,
+.spa-shell:has(.spa-mj-guide-overlay) .spa-body,
+.spa-shell:has(.spa-mj-mode-overlay) .spa-body,
+.spa-shell:has(.spa-mj-fan-explain-mask) .spa-body,
 .spa-shell:has(.spa-go-modal-overlay) .spa-body,
 .spa-shell:has(.spa-gm-modal-overlay) .spa-body,
 .spa-shell:has([data-role="deal-backdrop"]) .spa-body {
