@@ -5,8 +5,8 @@ const {
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { resolveExpedition, summarizeExpeditionRewards } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, nextSeeded, getDayKey, makeUid, addInventory, getAvailableInventory,
-  consumeInventory, refundConsumedLog, getPetJobHours, getMapPermBonuses, getInsectBoxStatus, generateDailyTrend,
+  HOUR_MS, nextSeeded, getDayKey, makeUid, addInventory, creditGold, getAvailableInventory,
+  consumeInventory, refundConsumedLog, getPetJobHours, cleanPondWater, getMapPermBonuses, getInsectBoxStatus, generateDailyTrend,
   generateDailyCommissions,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 const { getAnimalCurrentStage, isAnimalAgedOut, getStationedRanchPets, getStationedPondPets, tryFeedAnimalAtTime } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
@@ -215,7 +215,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
       briefCtx.completedItems.push(`${pet.name} 取得学院证书`);
     } else if (pet.status === 'working' && pet.task && pet.task.finishAt <= nextT) {
       const { jobId, hours, wage } = pet.task;
-      state.gold += wage;
+      creditGold(state, wage);
       briefCtx.jobWages += wage;
       const thriftyMul = (pet.talents || []).includes('thrifty_cook') ? 1.10 : 1.0;
       const jobHoursGain = hours * (1 + effects.jobXpBonus) * thriftyMul;
@@ -385,8 +385,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
           const outcome = finalizePondSlotOutcome(state, poolId, slot, nextT);
           const kingNote = outcome?.sizeType === 'king' ? '（发现鱼王！）' : '';
           briefCtx.completedItems.push(`${POND_POOLS[poolId].name} #${slot.id + 1}（${AQUATICS[slot.fishId]?.name}）已成熟${kingNote}`);
-        } else if (!slot.dirtySinceMs && slot.nextDirtyAt > 0 && slot.nextDirtyAt <= nextT) {
-          slot.waterQuality = 25;
+        } else if (!slot.dirtySinceMs && pool.water.remainingMs === 0) {
           slot.dirtySinceMs = nextT;
         } else if (slot.dirtySinceMs && !slot.dirtyYieldPenalty && nextT - slot.dirtySinceMs >= 24 * HOUR_MS) {
           slot.dirtyYieldPenalty = true;
@@ -518,23 +517,20 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
   if (maxPondHCert > 0) {
     for (const [poolId, pool] of Object.entries(state.ponds)) {
       if (!pool.unlocked) continue;
-      for (const slot of pool.slots) {
-        if (maxPondHCert >= 2 && slot.status === 'growing' && slot.dirtySinceMs && pondCleanerPet) {
-          const hasPurifier = getAvailableInventory(state, 'water_purifier') >= 1;
-          let usedPurifier = false;
-          if (hasPurifier) {
-            const savedTool = effects.toolSaveChance > 0 && nextSeeded(state).chance(effects.toolSaveChance);
-            usedPurifier = savedTool || consumeInventory(state, 'water_purifier', 1, 'normal', false).ok;
-          }
-          if (usedPurifier || pondCleanerPet.stamina >= 8) {
-            if (!usedPurifier) pondCleanerPet.stamina = Math.max(0, pondCleanerPet.stamina - 4);
-            if (nextT - slot.dirtySinceMs >= 24 * HOUR_MS) slot.dirtyYieldPenalty = true;
-            slot.waterQuality = 100;
-            slot.dirtySinceMs = null;
-            const baseDirtyMs = Math.max(3, slot.batchHours * 0.6) * HOUR_MS;
-            slot.nextDirtyAt = nextT + (usedPurifier ? Math.max(24 * HOUR_MS, baseDirtyMs * 2) : baseDirtyMs);
-          }
+      const needsWater = pool.slots.some((slot) => slot.status === 'growing'
+        || (slot.status === 'mature' && maxPondHCert >= 4 && slot.autoRepeat));
+      if (maxPondHCert >= 2 && pool.water.remainingMs === 0 && needsWater && pondCleanerPet) {
+        let usedPurifier = false;
+        if (getAvailableInventory(state, 'water_purifier') >= 1) {
+          const savedTool = effects.toolSaveChance > 0 && nextSeeded(state).chance(effects.toolSaveChance);
+          usedPurifier = savedTool || consumeInventory(state, 'water_purifier', 1, 'normal', false).ok;
         }
+        if (usedPurifier || pondCleanerPet.stamina >= 8) {
+          if (!usedPurifier) pondCleanerPet.stamina = Math.max(0, pondCleanerPet.stamina - 4);
+          cleanPondWater(pool, poolId, nextT, usedPurifier);
+        }
+      }
+      for (const slot of pool.slots) {
         if (maxPondHCert >= 3 && slot.status === 'mature') {
           const res = harvestPondSlotInternal(state, poolId, slot, nextT, 'keep', bestPondHarvester);
           if (res && res.prevAuto && maxPondHCert >= 4) {
@@ -629,7 +625,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
   }
   for (const item of pondAutoRestockList) {
     const aq = AQUATICS[item.fishId];
-    if (!aq) continue;
+    if (!aq || state.ponds[item.poolId].water.remainingMs === 0) continue;
     const keepMin = aq.rare ? 1 : 0;
     const fryId = `fry_${item.fishId}`;
     const baitNeed = Math.max(1, Math.round(aq.hours / 6));
@@ -645,10 +641,8 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
         item.slot.grownMs = 0;
         item.slot.readyAt = nextT + aq.hours * HOUR_MS;
         item.slot.spoilAt = 0;
-        item.slot.waterQuality = 100;
         item.slot.dirtySinceMs = null;
         item.slot.dirtyYieldPenalty = false;
-        item.slot.nextDirtyAt = nextT + Math.round(Math.max(3, aq.hours * 0.6) * HOUR_MS * 1.15);
         item.slot.eventTriggered = null;
         item.slot.autoRepeat = true;
         item.slot.readySizeType = null;
@@ -670,7 +664,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
   for (const a of state.animals) {
     if (!a.removed && a.hungrySinceMs && a.hungrySinceMs + 24 * HOUR_MS <= nextT) {
       a.removed = true;
-      briefCtx.hazards.push(`${a.name}（${ANIMALS[a.speciesId]?.name}）断粮超 24 小时已离场`);
+      briefCtx.hazards.push(`${a.name}（${ANIMALS[a.speciesId]?.name}）断粮超 24h 已离场`);
     }
   }
   state.animals = state.animals.filter((a) => !a.removed);

@@ -1,11 +1,11 @@
 const query = new URL(import.meta.url).search;
 const {
-  CROPS, ANIMALS, ANIMAL_PRODUCTS, POND_POOLS, AQUATICS, BYPRODUCTS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
+  CROPS, ANIMALS, ANIMAL_PRODUCTS, POND_POOLS, POND_CLEAN_COST, AQUATICS, BYPRODUCTS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
   EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPE_MASTERY_TIERS, getMasteryTier, SHARDS,
   RECIPES, EXPEDITION_MAPS, PET_COATS, CHORES, ITEMS, formatHoursShort, getRecipeCookHours, getItemSourceDetail, getItemUsages,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
-const { formatClockTime, getTotalInventory, getAvailableInventory, isEmergencySeedEligible } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
-const { alertTargetAttrs, escapeHtml, fmtNum, fmtDuration, isCommissionDeliverable, countActionableTodos, needsPetCare, renderItemSourceLink, renderIngredientLinks } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
+const { isPondDirty, getTotalInventory, getAvailableInventory, isEmergencySeedEligible } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
+const { alertTargetAttrs, renderClock, escapeHtml, fmtNum, fmtDuration, isCommissionDeliverable, countActionableTodos, needsPetCare, renderItemSourceLink, renderIngredientLinks } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 const { resolveCartSummary } = await import(new URL(`./warehouse-shop.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
@@ -33,7 +33,7 @@ export function renderChoresModal(state, nowMs, uiState = null) {
           ` : ''}
           <div class="cn-kv">
             <span class="cn-kv-k">状态</span>
-            <span class="cn-kv-v cn-num">${choreReady ? '任选一项' : `冷却 ${escapeHtml(formatClockTime(state.chores.nextRefreshAt, nowMs))}`}</span>
+            <span class="cn-kv-v cn-num">${choreReady ? '任选一项' : `冷却 ${renderClock(state.chores.nextRefreshAt, nowMs)}`}</span>
           </div>
           <div class="cn-list">
             ${Object.values(CHORES).map((ch) => `
@@ -97,22 +97,19 @@ function buildTodoLocationHints(state) {
     hints.push({ speciesId: animal.speciesId, animalUid: animal.uid, kind: 'animal_todo', place: '牧渔 · 牧场', text: parts.join('、') });
   }
 
-  let pondReady = 0;
-  let pondDirty = 0;
-  for (const pool of Object.values(state.ponds || {})) {
+  for (const [poolId, pool] of Object.entries(state.ponds || {})) {
     if (!pool?.unlocked) continue;
-    for (const slot of pool.slots || []) {
-      if (slot.status === 'mature') pondReady += 1;
-      if ((slot.status === 'growing' && slot.dirtySinceMs) || slot.status === 'spoiled') pondDirty += 1;
-    }
-  }
-  if (pondReady > 0 || pondDirty > 0) {
+    const dirty = isPondDirty(pool);
+    const ready = pool.slots.filter((s) => s.status === 'mature');
+    const spoiled = pool.slots.filter((s) => s.status === 'spoiled');
     const parts = [];
-    if (pondReady > 0) parts.push(`${pondReady} 个鱼塘已可收获`);
-    if (pondDirty > 0) parts.push(`${pondDirty} 个水质异常待清理`);
-    const [poolId, pool] = Object.entries(state.ponds).find(([, p]) => p.unlocked && p.slots.some((s) => s.status === 'mature' || s.status === 'spoiled' || (s.status === 'growing' && s.dirtySinceMs)));
-    const slot = pool.slots.find((s) => s.status === 'mature' || s.status === 'spoiled' || (s.status === 'growing' && s.dirtySinceMs));
-    hints.push({ poolId, slotId: slot.id, kind: 'pond_todo', place: '牧渔 · 鱼塘', text: parts.join('、') });
+    if (dirty) parts.push('需要清塘');
+    if (ready.length) parts.push(`${ready.length} 个养殖位可收获`);
+    if (spoiled.length) parts.push(`${spoiled.length} 个养殖位报废待清理`);
+    if (parts.length) hints.push({
+      poolId, slotId: dirty ? undefined : (ready[0] || spoiled[0]).id,
+      kind: dirty ? 'pond_dirty' : 'pond_todo', place: `牧渔 · ${POND_POOLS[poolId].name}`, text: parts.join('、'),
+    });
   }
 
   let procDone = 0;
@@ -327,7 +324,7 @@ export function renderCommissionsModal(state, nowMs) {
           <span class="cn-row-title">${diffBadge}${reqText}</span>
           <span class="cn-row-right cn-num">${c.completed ? '已交付' : `+${fmtNum(c.rewardGold)}金 +${fmtNum(c.rewardXp)}经验`}</span>
         </div>
-        <div class="cn-row-meta cn-num">截止 ${escapeHtml(formatClockTime(Number(c.deadlineMs) || 0, nowMs))}${escapeHtml(extraMeta)}</div>
+        <div class="cn-row-meta cn-num">截止 ${renderClock(Number(c.deadlineMs) || 0, nowMs)}${escapeHtml(extraMeta)}</div>
         ${!c.completed ? `
           <div class="cn-actions-wrap">
             <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="deliver-commission" data-id="${escapeHtml(c.id)}"${canDeliver ? '' : ' disabled'}>交付</button>
@@ -403,7 +400,7 @@ export function renderCodexModal(state, uiState) {
       const unlocked = c.rare
         ? state.expeditions.permanentDiscoveries.crops.includes(c.id)
         : (state.level || 1) >= c.unlockLevel;
-      return `<div data-node-key="codex-crop:${escapeHtml(c.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(c.id, c.name)} (Lv.${c.unlockLevel} · ${c.baseHours}h)</span><span class="cn-kv-v">${unlocked ? (c.rare ? '已发现' : '已解锁') : (c.rare ? '待探险发现' : `Lv.${c.unlockLevel}解锁`)}</span></div>`;
+      return `<div data-node-key="codex-crop:${escapeHtml(c.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(c.id, c.name)} (Lv.${c.unlockLevel} · 最短周期 ${formatHoursShort(c.baseHours)})</span><span class="cn-kv-v">${unlocked ? (c.rare ? '已发现' : '已解锁') : (c.rare ? '待探险发现' : `Lv.${c.unlockLevel}解锁`)}</span></div>`;
     }).join('');
   } else if (cTab === 'animals') {
     body = Object.values(ANIMALS).map((a) => {
@@ -421,7 +418,7 @@ export function renderCodexModal(state, uiState) {
       const status = !discOk
         ? '待探险发现'
         : (!lvOk ? `Lv.${a.unlockLevel}解锁` : (poolUnlocked ? '已解锁' : `需开${POND_POOLS[a.pool].name}`));
-      return `<div data-node-key="codex-fish:${escapeHtml(a.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(a.id, a.name)} (${escapeHtml(POND_POOLS[a.pool].name)} · Lv.${a.unlockLevel} · ${a.hours}h)</span><span class="cn-kv-v">${escapeHtml(status)}</span></div>`;
+      return `<div data-node-key="codex-fish:${escapeHtml(a.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(a.id, a.name)} (${escapeHtml(POND_POOLS[a.pool].name)} · Lv.${a.unlockLevel} · ${formatHoursShort(a.hours)})</span><span class="cn-kv-v">${escapeHtml(status)}</span></div>`;
     }).join('') + `<div class="cn-card-title">鱼王记录 (${kings.length})</div>` + kings.map((k) => `<div class="cn-muted">${escapeHtml(k.title)} · ${Math.max(1, Math.round(Number(k.weightKg) || 0))}kg${k.action === 'sell' ? ' · 已售出' : ' · 收藏'}</div>`).join('');
   } else if (cTab === 'processed') {
     body = Object.values(PROCESSED_GOODS).map((g) => {
@@ -627,9 +624,9 @@ const GUIDE_SECTIONS = Object.freeze([
     how: [
       '去【商店 → 动物】买动物，首只家禽会免费送你永久诱虫箱。',
       '平时需要自己点「喂食」从仓库喂粮；后期花钱解锁【设施 → 自动饲料槽】并手动往槽里填粮，或派持牧渔证的小宠驻场，才会自动续粮。',
-      '产出攒够直接点「收产」，环境脏了点个体里的「清洁」，生病吃药治好；点动物性格标签可查看具体效果。',
+      '点红色按钮收产物。同种动物合在一张卡上，每点收一只，建好四格工具柜就能一次收齐同种。点「逐只照料」可清洁、治病或查看性格。',
     ],
-    tips: '幼年期暂不产出，可在【商店 → 工具】买幼崽促长剂或强效促长膏加速成年；断粮超 24 小时才会离场。',
+    tips: '同种动物的三条分别显示最低值。寿命归零后进入养老期，仍有一半产量。幼年期暂不产出，可在【商店 → 工具】买促长剂或促长膏加速成年。断粮超 24h 会离场。',
   },
   {
     id: 'pond',
@@ -640,14 +637,14 @@ const GUIDE_SECTIONS = Object.freeze([
       '每口池子开启默认自带 2 个养殖位，最高可扩建至 6 位；「在养 2/2 位 · 可扩至 6 位」表示当前 2 坑满养，想再加坑点扩建。',
       '水产成熟时有小概率出现稀有「鱼王」（遇「巨物踪迹」事件、用深海特级饵或派牧渔大师驻守可提高概率）；只有真的出了鱼王才会亮出「留鱼王进图鉴 / 卖鱼王」选项，平时点「收获」直接入仓库。',
     ],
-    tips: '水质变脏会停长，脏水超 24h 减产 30%、超 48h 报废；变脏后点「免费清塘」就能救回来。',
+    tips: `同塘共用水质，浅水池、活水塘、深水咸水池分别能养 6h、8h、12h。空塘不耗水，收鱼换鱼也不换水。水质未满随时可清，整塘一次 ${POND_CLEAN_COST} 金。用净水剂可换水 24h，不另扣金。水质 25% 及以下清塘可得水草。降到 0% 停长，停长 24h 减产 30%，48h 报废。`,
   },
   {
     id: 'facilities',
     name: '设施',
     what: '管理「诱虫箱」和须花钱解锁的「自动饲料槽」。',
     how: [
-      '诱虫箱：每 6 小时自动产活虫，快满或存满时顶部和设施页签会提醒，记得收取；派持牧渔证的小宠驻守牧场/鱼塘可满箱自动收。',
+      '诱虫箱：每隔 6h 自动产活虫，快满或存满时顶部和设施页签会提醒，记得收取；派持牧渔证的小宠驻守牧场/鱼塘可满箱自动收。',
       '自动饲料槽：初始未解锁，庄园 Lv.3 后花 1,200 金解锁。解锁后只消耗手动填入槽内的饲料。',
       '选饲料和份数填入，动物饿了会吃匹配的粮。优先消耗普通品质，点「取1」或「全取」按原品质退回仓库。',
     ],
@@ -669,9 +666,9 @@ const GUIDE_SECTIONS = Object.freeze([
     name: '餐厅',
     what: '最核心的赚钱引擎！做好菜端上橱窗就会自动静默卖钱。',
     how: [
-      '开局自带 3 口灶台与 3 格橱窗，可同时开 3 口锅加快清食材！每锅按时长产出多份（如 30分产 2 份、1h 产 4 份），点单页会直接算好整锅共卖、单份售价、原料直卖价与净赚；煮好点「端出」进橱窗就会自动按小时卖钱。',
+      '开局自带 3 口灶台与 3 格橱窗，可同时开 3 口锅加快清食材！每锅按时长产出多份（如 30m 产 2 份、1h 产 4 份），点单页会直接算好整锅共卖、单份售价、原料直卖价与净赚；煮好点「端出」进橱窗就会自动售卖。',
       '菜谱星级（1★~5★）：反复做同一道菜会自动涨熟练度升星！2★售价+3%，默认可连做 1~2 锅，3★可连做 1~4 锅，4★精品率+8%，5★售价+8% 还能买金铭牌。点菜谱的星级胶囊可随时看进度。',
-      '防糊与恒温：出锅后至少保底 6 小时（或 2 倍做菜时长）才过火；就算超时成糊菜也不会白费，可按 7 折降价照常端出售卖（标有「糊菜降价」），也可倒掉回收堆肥。庄园 Lv.3 可花 1,200 金解锁「恒温保温灶具」，所有灶台永久保温不再糊锅！',
+      '防糊与恒温：出锅后至少保底 6h（或 2 倍做菜时长）才过火；就算超时成糊菜也不会白费，可按 7 折降价照常端出售卖（标有「糊菜降价」），也可倒掉回收堆肥。庄园 Lv.3 可花 1,200 金解锁「恒温保温灶具」，所有灶台永久保温不再糊锅！',
     ],
     tips: '派烹饪 3 级以上小宠驻餐厅可托管灶台（高级管 1 口、大师管 2 口）：自动端菜并按「自动做菜计划」循环开锅；选好菜后点「一键同步加工备料」即可自动把所需多层加工链加入加工区常备线。',
   },
@@ -683,7 +680,7 @@ const GUIDE_SECTIONS = Object.freeze([
       '点「喂食 / 洗净 / 逗乐」照料三值；在家闲着掉得慢，只要出去驻场/学习/打工/探险三值都会大幅消耗，记得及时喂洗。',
       '派去菜园/牧场/鱼塘/加工/灶台驻守会直接带来 +4%~15% 提速（对应证书越高、长得越大越快，多宠同区基础最高 +20%，牧渔证额外提速 10%，大师额外提速 25%）；考证后还能自动干活。',
       '去【学院】考 1~4 级证（幼芽期就能学！），考完在详情点开「证书与天赋」就能随时查看具体生效能力。',
-      '满 24 小时后可以打工或独自探险，出发需要至少 25 体力。休眠会冻结消耗。',
+      '满 24h 后可以打工或独自探险，出发需要至少 25 体力。休眠会冻结消耗。',
     ],
     tips: '累趴会回家，最多恢复到 35% 体力，喂食可立即结束休养。家具全庄园共享，一档可在商店直接买。',
   },

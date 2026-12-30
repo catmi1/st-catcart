@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  INSECT_BOX_LEVELS, getInsectBoxAlertThreshold, QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
+  formatDurationMinutes, formatLocalClock, POND_POOLS, INSECT_BOX_LEVELS, getInsectBoxAlertThreshold, QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
   EXPANSION_COSTS, getJobProficiencyTier, ITEMS, computeRecipePricing, STOVE_BURN_MIN_HOURS, STOVE_BURN_COOK_MULT,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { createSeededRng } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
@@ -11,6 +11,14 @@ export const BRIEF_MIN_GAP_MS = 10 * 60 * 1000;
 export const MAX_PROCESSING_QUEUE = 24;
 export const MAX_FISH_KINGS = 60;
 export const SALES_PROGRESS_DENOM = 840 * 40 * HOUR_MS;
+
+export const STARTING_GOLD = 300;
+
+// 先记入账时的余额。同一轮离线结算中的自动补种也可能马上花掉它。
+export function creditGold(state, amount) {
+  state.gold += amount;
+  state.peakGold = Math.max(state.peakGold ?? STARTING_GOLD, state.gold);
+}
 
 export function cloneState(obj) {
   if (typeof structuredClone === 'function') return structuredClone(obj);
@@ -39,41 +47,15 @@ export function getNextDayBoundaryMs(ms) {
   return next > ms ? next : ms + DAY_MS;
 }
 
-/** 格式化多久后 + 真实钟表时间（如「8分钟后 (13:17)」「1h45分后 (14:54)」「14h后 (明日03:09)」） */
-export function formatClockTime(targetMs, nowMs = Date.now()) {
-  if (!Number.isFinite(targetMs)) return '--:--';
-  const d = new Date(targetMs);
-  const n = new Date(nowMs);
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  const tDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const nDay = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
-  const diffDays = Math.round((tDay - nDay) / DAY_MS);
+export function getClockParts(targetMs, nowMs = Date.now()) {
+  const clock = formatLocalClock(targetMs, nowMs);
+  const remaining = clock !== '--:--' && targetMs > nowMs ? formatDurationMinutes(Math.ceil((targetMs - nowMs) / 60_000)) : '';
+  return { remaining, clock };
+}
 
-  const dayPrefix = diffDays === 0
-    ? ''
-    : (diffDays === 1 ? '明日' : (diffDays === 2 ? '后日' : (diffDays === -1 ? '昨日' : `${d.getMonth() + 1}/${d.getDate()} `)));
-  const clockLabel = diffDays === 0 ? `今日 ${hh}:${mm}` : `${dayPrefix}${hh}:${mm}`;
-
-  const diffMs = targetMs - nowMs;
-  if (diffMs <= 0) return clockLabel;
-
-  const totalMin = Math.max(1, Math.ceil(diffMs / 60_000));
-  const days = Math.floor(totalMin / (24 * 60));
-  const hours = Math.floor((totalMin % (24 * 60)) / 60);
-  const mins = totalMin % 60;
-
-  let remText;
-  if (days > 0) {
-    remText = `${days}天` + (hours ? `${hours}h` : '') + (mins ? `${mins}分` : '');
-  } else if (hours > 0) {
-    remText = mins > 0 ? `${hours}h${mins}分` : `${hours}h`;
-  } else {
-    remText = `${mins}分钟`;
-  }
-
-  const shortClock = diffDays === 0 ? `${hh}:${mm}` : `${dayPrefix}${hh}:${mm}`;
-  return `${remText}后 (${shortClock})`;
+export function formatClockTime(targetMs, nowMs) {
+  const { remaining, clock } = getClockParts(targetMs, nowMs);
+  return remaining ? `${clock}（${remaining}后）` : clock;
 }
 
 export function makeUid(state, prefix) {
@@ -481,6 +463,73 @@ export function pumpProcessingLine(state, lineKey, nowMs) {
   }
 }
 
+// 每口塘共用一份水。只累计有水产生长的时间，空塘、成熟待收和暂停均不消耗。
+export function freshPondWater(poolId, purifier = false) {
+  const capacityMs = purifier ? DAY_MS : POND_POOLS[poolId].waterHours * HOUR_MS;
+  return { capacityMs, remainingMs: capacityMs };
+}
+
+export function isPondDirty(pool) {
+  return pool.water?.remainingMs === 0 || pool.slots.some((s) => s.status === 'growing' && s.dirtySinceMs != null);
+}
+
+// 显示与扣费共用同一百分比，满水质时连续点击不会重复扣费。
+export function pondWaterPercent(pool) {
+  if (isPondDirty(pool)) return 0;
+  const { remainingMs, capacityMs } = pool.water;
+  return Math.max(remainingMs <= capacityMs / 4 ? 1 : 26, Math.round(100 * remainingMs / capacityMs));
+}
+
+export function canUsePondPurifier(pool) {
+  return Math.round(100 * pool.water.remainingMs / DAY_MS) < 100;
+}
+
+export function cleanPondWater(pool, poolId, nowMs, purifier) {
+  const fresh = freshPondWater(poolId, purifier);
+  const previous = pool.water;
+  if (!purifier && previous.capacityMs > fresh.capacityMs && previous.remainingMs > 0) {
+    // 普通清塘只补基础时长，按比例保留尚未用完的净水剂加成。
+    const bonus = (previous.capacityMs - fresh.capacityMs) * previous.remainingMs / previous.capacityMs;
+    fresh.capacityMs += Math.round(bonus);
+    fresh.remainingMs = fresh.capacityMs;
+  }
+  pool.water = fresh;
+  for (const slot of pool.slots) {
+    if (slot.status !== 'growing') continue;
+    if (slot.dirtySinceMs != null && nowMs - slot.dirtySinceMs >= DAY_MS) slot.dirtyYieldPenalty = true;
+    slot.dirtySinceMs = null;
+  }
+}
+
+// 旧版按养殖位定时变脏。并行养殖取最长已养时长，不叠加；保留净水剂期限及已发生的停长。
+export function migratePondWater(pool, poolId, nowMs) {
+  if (pool.water) return false;
+  const water = freshPondWater(poolId);
+  const growing = pool.slots.filter((s) => s.status === 'growing');
+  let used = 0;
+  let protectedMs = 0;
+  for (const slot of growing) {
+    const left = slot.nextDirtyAt - nowMs;
+    const oldInterval = Math.max(3, slot.batchHours * 0.6) * HOUR_MS;
+    const elapsed = Math.max(0, nowMs - slot.startedAt);
+    if (slot.nextDirtyAt - slot.startedAt >= DAY_MS && left > 0) protectedMs = Math.max(protectedMs, left);
+    const sinceClean = slot.nextDirtyAt > slot.startedAt + oldInterval * 1.15 + 1
+      ? Math.max(0, oldInterval - left) : elapsed;
+    used = Math.max(used, sinceClean);
+  }
+  if (isPondDirty(pool)) {
+    water.remainingMs = 0;
+    for (const slot of growing) slot.dirtySinceMs ??= nowMs;
+  } else if (protectedMs > 0) {
+    water.capacityMs = Math.max(DAY_MS, protectedMs);
+    water.remainingMs = protectedMs;
+  } else {
+    water.remainingMs = Math.max(1, water.capacityMs - used);
+  }
+  pool.water = water;
+  return true;
+}
+
 export function createEmptyPondSlot(id) {
   return {
     id, status: 'empty', fishId: null, baitId: null, batchHours: 0, startedAt: 0,
@@ -588,6 +637,7 @@ export function upgradeLegacyRestaurantState(state) {
         pool.slots.push(createEmptyPondSlot(1));
         changed = true;
       }
+      if (migratePondWater(pool, poolId, state.lastSettledAt)) changed = true;
       for (const slot of pool.slots) {
         if (slot && slot.status !== 'growing' && slot.dirtySinceMs !== null) {
           slot.dirtySinceMs = null;

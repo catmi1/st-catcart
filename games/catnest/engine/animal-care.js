@@ -1,6 +1,25 @@
 const query = new URL(import.meta.url).search;
-const { ANIMALS, ANIMAL_PERSONALITIES, FEED_TROUGH_LEVELS, ANIMAL_DIET_ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { getActiveStationPets, ANIMALS, ANIMAL_PERSONALITIES, FEED_TROUGH_LEVELS, ANIMAL_DIET_ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { HOUR_MS, DAY_MS, getAvailableInventory, consumeInventory } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
+
+export function pondWaterFactor(state) {
+  return getStationedPondPets(state).some((p) => p.certs?.husbandry >= 1) ? 1.15 : 1;
+}
+
+export function pondWaterLeftMs(pool, factor) {
+  return pool.water.remainingMs > 0 ? Math.max(1, Math.round(pool.water.remainingMs * factor)) : 0;
+}
+
+// 保留旧版养殖位字段，便于切换正式版。新逻辑始终读取塘里的水。
+export function syncPondWaterSlots(pool, nowMs, factor) {
+  const left = pondWaterLeftMs(pool, factor);
+  for (const slot of pool.slots) {
+    if (slot.status !== 'growing') continue;
+    slot.waterQuality = 100 * pool.water.remainingMs / pool.water.capacityMs;
+    slot.nextDirtyAt = nowMs + left;
+    if (left === 0) slot.dirtySinceMs ??= nowMs;
+  }
+}
 
 /** 计算动物有效成长毫秒数（促长只缩减幼年期，不透支成年后寿命） */
 export function getAnimalEffectiveAgeMs(animal, nowMs) {
@@ -33,11 +52,15 @@ export function getAnimalCurrentStage(animal, nowMs) {
   return 'elder';
 }
 
-export function isAnimalAgedOut(animal, nowMs) {
+export function getAnimalLifePercent(animal, nowMs) {
   const sp = ANIMALS[animal.speciesId];
-  if (!sp) return false;
-  const ageDays = getAnimalEffectiveAgeMs(animal, nowMs) / DAY_MS;
-  return ageDays >= sp.lifeDays[3];
+  if (!sp) return 100;
+  const lifespan = sp.lifeDays[3] * DAY_MS;
+  return 100 * Math.max(0, lifespan - getAnimalEffectiveAgeMs(animal, nowMs)) / lifespan;
+}
+
+export function isAnimalAgedOut(animal, nowMs) {
+  return getAnimalLifePercent(animal, nowMs) === 0;
 }
 
 /** 该物种吃一份指定饲料可维持的小时数和品质加成 */
@@ -47,27 +70,9 @@ export function getAnimalFeedHours(animal, itemId) {
   return hit ? { hours: hit.hours, fineBonus: hit.fineBonus } : null;
 }
 
-export function getStationedRanchPets(state) {
-  return (state.pets || []).filter(
-    (p) => p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && (
-      p.stationRole?.area === 'ranch'
-      || (p.stationRole?.area === 'pond' && (p.certs?.husbandry || 0) >= 4)
-    ),
-  );
-}
-
-export function getStationedPondPets(state) {
-  return (state.pets || []).filter(
-    (p) => p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && (
-      p.stationRole?.area === 'pond'
-      || (p.stationRole?.area === 'ranch' && (p.certs?.husbandry || 0) >= 4)
-    ),
-  );
-}
-
-export function getStationedKitchenPets(state) {
-  return (state.pets || []).filter((p) => p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && p.stationRole?.area === 'kitchen');
-}
+export const getStationedRanchPets = state => getActiveStationPets(state, 'ranch');
+export const getStationedPondPets = state => getActiveStationPets(state, 'pond');
+export const getStationedKitchenPets = state => getActiveStationPets(state, 'kitchen');
 
 // 旧档只记录总数，未单列的均为普通品质。自动消耗与手动取回都先用普通粮。
 export function takeTroughFeed(state, itemId, qty) {

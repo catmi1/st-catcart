@@ -501,6 +501,13 @@ export function isValidSnakeState(raw) {
     if (!isNonNegativeInt(raw.score)) return false;
     if (!isNonNegativeInt(raw.bestScore)) return false;
     if (raw.bestScore < raw.score) return false;
+    if (raw.modeBests !== undefined) {
+      if (!raw.modeBests || typeof raw.modeBests !== 'object' || Array.isArray(raw.modeBests)) return false;
+      for (const [mode, row] of Object.entries(raw.modeBests)) {
+        if (!isBoardMode(mode) || !isNonNegativeInt(row?.score) || row.score > raw.bestScore
+          || !isNonNegativeInt(row.length) || row.length > CELL_COUNT) return false;
+      }
+    }
     if (!isNonNegativeInt(raw.moves)) return false;
     if (!isNonNegativeInt(raw.eaten)) return false;
     if (!isNonNegativeInt(raw.bonusEaten)) return false;
@@ -703,6 +710,19 @@ function moveSnake(state, direction) {
   return { state: next, events };
 }
 
+// A restart can replace the only save before the next records refresh.
+function carryModeBests(state, fresh) {
+  const bests = { ...state.modeBests };
+  if (state.score > 0) {
+    const prior = bests[state.mode];
+    bests[state.mode] = {
+      score: Math.max(prior?.score || 0, state.score),
+      length: Math.max(prior?.length || 0, state.snake.length),
+    };
+  }
+  if (Object.keys(bests).length) fresh.modeBests = bests;
+}
+
 /**
  * The single entry point for every player/system action.
  * Commands never mutate `state`.
@@ -825,6 +845,7 @@ export function dispatchSnakeCommand(state, command) {
         bestScore: state.bestScore,
         dpadCollapsed: state.dpadCollapsed,
       });
+      carryModeBests(state, fresh);
       return {
         state: fresh,
         events: [{ type: 'NEW_GAME', mode: fresh.mode, seed: fresh.seed }],
@@ -853,6 +874,7 @@ export function dispatchSnakeCommand(state, command) {
         bestScore: state.bestScore,
         dpadCollapsed: state.dpadCollapsed,
       });
+      carryModeBests(state, fresh);
       return {
         state: fresh,
         events: [

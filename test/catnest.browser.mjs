@@ -94,17 +94,17 @@ try {
   const checkMobile = async (label) => {
     await checkLayout();
     const overflow = await page.evaluate(() => [...host.querySelectorAll(
-      '.cn-card, .cn-modal-body, .cn-sheet, .cn-row, .cn-subtabs, .cn-quick-strip, .cn-modal-foot, .cn-subtab, .cn-btn, .cn-chip'
+      '.cn-card, .cn-modal-body, .cn-sheet, .cn-row, .cn-subtabs, .cn-quick-strip, .cn-modal-foot, .cn-subtab, .cn-btn, .cn-chip, .cn-ranch-times, .cn-action-note, .cn-plot-tile, .cn-plot-sub, .cn-timer'
     )].filter((el) => el.clientWidth && el.scrollWidth > el.clientWidth + 1)
       .map((el) => [el.className, el.innerText.slice(0, 35), el.clientWidth, el.scrollWidth]));
     assert.deepEqual(overflow, [], label + JSON.stringify(overflow.slice(0, 8)));
-    assert.doesNotMatch(await page.locator('.spa-cn-host').innerText(), /\d+\.\d+|约\s*\d+/, label);
+    assert.doesNotMatch(await page.locator('.spa-cn-host').innerText(), /\d+\.\d+|约\s*\d+|⁺|24:00|\d:\d\d\s*→|\d+min\b|\d(?:天|小时|分(?!数)|秒)/, label);
     assert.deepEqual(errors, []);
   };
   await tab('pets');
   await checkMobile('孵化等待');
   assert.equal(await page.locator('.cn-col-right').count(), 0);
-  assert.match(await page.locator('.cn-egg-card').innerText(), /后\s*\((?:明日)?\d+:\d+\)/);
+  assert.match(await page.locator('.cn-egg-card').innerText(), /(?:明天 )?\d{2}:\d{2}/);
   await tab('shop');
   assert.ok(await page.evaluate(() => {
     const tabs = [...host.querySelectorAll('.cn-shop-tabs .cn-subtab')];
@@ -131,7 +131,7 @@ try {
   await page.click('[data-act="cart-checkout"]');
   await tab('pets');
   await checkMobile('两枚蛋分别倒计时');
-  assert.equal((await page.locator('.cn-egg-card').innerText()).match(/\d+(?:天|h|分钟|分)[^()]*?后\s*\((?:明日)?\d+:\d+\)/g)?.length, 2);
+  assert.equal((await page.locator('.cn-egg-card').innerText()).match(/(?:明天 )?\d{2}:\d{2}/g)?.length, 2);
   await tab('shop');
   await page.click('[data-act="set-shop-cat"][data-cat="seed"]');
   const seed = page.locator('[data-node-key="shop:seed_wheat"]');
@@ -188,6 +188,19 @@ try {
   assert.equal(await page.evaluate(() => inst.__test.getUiState().whSearch), '番茄');
   await tab('ranch');
   await page.click('[data-key="ranch:chicken"]');
+  const checkRanchBars = async (count) => {
+    const rows = page.locator('.cn-entity-list .cn-pet-bars');
+    assert.equal(await rows.count(), count);
+    for (const row of await rows.all()) {
+      assert.deepEqual(await row.locator('.cn-pet-bar-head span').allTextContents(), ['饱食', '清洁', '寿命']);
+      assert.ok(await row.evaluate(el => {
+        const tracks = [...el.querySelectorAll('.cn-pet-bar-track')].map(t => t.getBoundingClientRect());
+        return tracks.length === 3 && tracks.every(r => r.y === tracks[0].y && r.width > 0 && r.height > 0)
+          && [...el.querySelectorAll('.cn-pet-bar-head')].every(h => h.scrollWidth <= h.clientWidth + 1);
+      }), '三条同一行，数字不挤出');
+    }
+  };
+  await checkRanchBars(4);
   const manage = page.locator('[data-key^="manage:"]');
   await manage.first().click();
   await manage.nth(1).click();
@@ -365,10 +378,10 @@ try {
   await page.click('[data-act="set-pet-subtab"][data-sub="list"]');
   await page.click('[data-act="assign-station"][data-area="farm"]');
   await checkMobile('pet stationed farm');
-  assert.ok((await page.locator('.spa-cn-host').innerText()).includes('为菜园提速 +'));
+  assert.ok((await page.locator('.spa-cn-host').innerText()).includes('驻守+'));
   await tab('farm');
   await checkMobile('farm with stationed pet speed tag');
-  assert.ok((await page.locator('.spa-cn-host').innerText()).includes('驻守 +'));
+  assert.ok((await page.locator('.spa-cn-host').innerText()).includes('驻守+'));
   await tab('pets');
   await page.click('[data-act="assign-station"][data-area=""]');
   // 牧场：点击动物性格标签显示效果 + 商店购入幼崽促长剂并直接加速幼年奶牛成年
@@ -462,6 +475,268 @@ try {
   await jumpBrief(`[data-kind="animal_sick"][data-animal-uid="${chickenUid}"]`);
   await assertInMain(page.locator(`[data-node-key="animal:${chickenUid}"]`));
   await checkMobile('多只动物跳转');
+  // 竖屏五只小宠，逐只切换时名单原位不动，下方详情同步更新。
+  await page.evaluate(async () => {
+    const engine = await import(game.engineModuleUrl);
+    inst.unmount();
+    let s = structuredClone(ctx.storage.getGameData('catnest'));
+    s.level = 13;
+    s.xp = engine.DATA.LEVEL_XP_THRESHOLDS[12];
+    s.pets = ['团栗', '豆包', '糯米', '奶泡', '栗子'].map((name, i) => ({
+      ...structuredClone(s.pets[0]), name, uid: 'pet_' + i, status: 'idle', sick: false, stamina: 100,
+      task: null, stationRole: null, careAgeMs: 245 * 3600000, stage: 'full_bloom',
+    }));
+    s.inventory.ration = { normal: 5, fine: 0, prime: 0 };
+    s.expeditions.maps.shallow_creek.runs = 1;
+    s.expeditions.maps.red_orchard.runs = 1;
+    const sent = engine.dispatchCatnestCommand(s, { type: 'start_expedition', mapId: 'red_orchard', petIds: ['pet_3'] }, Date.now());
+    if (!sent.ok || !engine.isValidCatnestState(sent.state)) throw Error('invalid expedition fixture');
+    ctx.storage.setGameData('catnest', sent.state);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    inst.__test.click('close-modal');
+  });
+  await tab('pets');
+  await page.click('[data-act="set-pet-subtab"][data-sub="list"]');
+  assert.equal(await petRows.count(), 5);
+  const mainScroll = () => page.locator('.cn-main').evaluate((node) => node.scrollTop);
+  await petRows.first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  const listTop = await mainScroll();
+  assert.ok(listTop > 0);
+  for (const i of [1, 3, 4, 2, 0]) {
+    const row = petRows.nth(i);
+    await assertInMain(row);
+    await row.click();
+    assert.equal(await mainScroll(), listTop, 'selecting a pet must not scroll to care details');
+    assert.equal(await page.locator('[data-act="select-pet"].is-selected').getAttribute('data-uid'), 'pet_' + i);
+    assert.equal(await page.locator('.cn-col-right .cn-sheet-head > span').first().innerText(), ['团栗', '豆包', '糯米', '奶泡', '栗子'][i]);
+  }
+  await tick();
+  assert.equal(await mainScroll(), listTop);
+  await page.click('[data-act="set-pet-subtab"][data-sub="expedition"]');
+  await page.click('[data-act="select-exp-map"][data-map-id="stone_bridge"]');
+  await page.click('[data-act="toggle-exp-pet"][data-uid="pet_4"]');
+  const depart = page.locator('[data-act="start-custom-expedition"]');
+  await depart.scrollIntoViewIfNeeded();
+  assert.equal(await depart.isDisabled(), true);
+  const full = page.getByText('探险队已满', { exact: false });
+  await assertInMain(full);
+  assert.match(await full.innerText(), /Lv\.15 可同时派 2 队[\s\S]*最早归队/);
+  await checkMobile('探险队满');
+  // 同一屏幕坐标连续点击，不让自动定位掩盖控件位移。
+  await page.evaluate(() => {
+    inst.unmount();
+    const s = structuredClone(ctx.storage.getGameData('catnest'));
+    for (const [id, normal] of Object.entries({ cabbage: 6, seed_wheat: 4, fry_bass: 3, bug_meat_bait: 3 })) {
+      s.inventory[id] = { normal, fine: 0, prime: 0 };
+    }
+    s.ponds.flowing.unlocked = true;
+    ctx.storage.setGameData('catnest', s);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    inst.__test.click('close-modal');
+  });
+  const tapSamePoint = async (selector, times) => {
+    const btn = page.locator(selector);
+    await btn.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const start = await btn.boundingBox();
+    const x = start.x + start.width / 2;
+    const y = start.y + start.height / 2;
+    for (let i = 0; i < times; i++) {
+      const box = await btn.boundingBox();
+      assert.ok(box && Math.abs(box.y + box.height / 2 - y) <= 1, selector + ' moved on tap ' + (i + 1));
+      assert.ok(await btn.isEnabled());
+      await page.mouse.click(x, y);
+    }
+  };
+  await tab('farm');
+  await page.click('[data-act="select-farm-crop"][data-crop-id="wheat"]');
+  await tapSamePoint('[data-act="plant-selected"]', 4);
+  assert.equal(await page.evaluate(() => inst.__test.getState().plots.filter(p => p.cropId === 'wheat').length), 4);
+  assert.ok(await page.locator('[data-act="plant-selected"]').isDisabled());
+  await tab('restaurant');
+  await page.click('[data-key="rest_ready"]');
+  await tapSamePoint('[data-act="cook-dish"][data-recipe-id="stir_cabbage"]', 3);
+  assert.ok(await page.locator('[data-act="cook-dish"][data-recipe-id="stir_cabbage"]').isDisabled());
+  assert.equal(await page.evaluate(() => inst.__test.getState().restaurant.stoves.filter(s => s.status === 'cooking').length), 3);
+  await page.clock.fastForward(3650000);
+  await page.evaluate(() => { inst.onResume(); inst.__test.click('close-modal'); });
+  await page.click('[data-act="select-stove"][data-stove-id="0"]');
+  await tapSamePoint('[data-act="serve-dish"]', 3);
+  assert.equal(await page.evaluate(() => inst.__test.getState().restaurant.stoves.filter(s => s.status === 'idle').length), 3);
+  await tab('ranch');
+  await page.click('[data-act="set-ranch-subtab"][data-sub="pond"]');
+  await page.click('[data-act="select-pond-pool"][data-pool-id="flowing"]');
+  await tapSamePoint('[data-act="stock-pond"]', 2);
+  await page.clock.fastForward(6 * 3600000);
+  await page.evaluate(() => { inst.onResume(); inst.__test.click('close-modal'); });
+  await checkMobile('整塘水质');
+  assert.equal(await page.locator('[data-act="harvest-pond"][data-king="keep"]').count(), 2);
+  for (let i = 0; i < 2; i++) await page.locator('[data-act="harvest-pond"][data-king="keep"]').first().click();
+  assert.match(await page.locator('[data-node-key="pool:flowing"]').innerText(), /整塘水质 25%/);
+  await page.click('[data-act="stock-pond"]');
+  await page.click('[data-act="clean-pond"]:not([data-purifier])');
+  assert.match(await page.locator('[data-node-key="pool:flowing"]').innerText(), /整塘水质 100%/);
+  // 截图中的 70% 活水塘。普通换水一次扣整塘费用，连续点按不再付费。
+  await page.clock.fastForward(144 * 60000);
+  await page.evaluate(() => { inst.onResume(); inst.__test.click('close-modal'); });
+  const pondCard = page.locator('[data-node-key="pool:flowing"]');
+  const wash = pondCard.locator('[data-act="clean-pond"]:not([data-purifier])');
+  assert.match(await pondCard.innerText(), /整塘水质 70%/);
+  assert.equal(await wash.innerText(), '清塘 · 3 金');
+  const gold = () => page.evaluate(() => inst.__test.getState().gold);
+  const beforeWash = await gold();
+  await wash.dblclick();
+  assert.equal(await gold(), beforeWash - 3);
+  assert.match(await pondCard.innerText(), /整塘水质 100%/);
+  assert.ok(await wash.isDisabled());
+  await checkMobile('提前清塘');
+  // 保持折叠，在同一位置连续收取。两种品质分别入仓，旁边的牛奶不动。
+  await page.evaluate(() => {
+    inst.unmount();
+    const s = structuredClone(ctx.storage.getGameData('catnest'));
+    s.furniture.tool_cabinet.built = false;
+    const [first, second] = s.animals.filter(a => a.speciesId === 'chicken');
+    first.pendingProducts = { normal: 0, fine: 2, prime: 0 };
+    second.pendingProducts = { normal: 0, fine: 0, prime: 3 };
+    s.animals.find(a => a.speciesId === 'cow').pendingProducts.normal = 4;
+    ctx.storage.setGameData('catnest', s);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    inst.__test.click('close-modal');
+  });
+  await tab('ranch');
+  await page.click('[data-act="set-ranch-subtab"][data-sub="ranch"]');
+  const chickenCard = page.locator('[data-node-key="species:chicken"]');
+  const pickup = '[data-node-key="species:chicken"] > .cn-actions-wrap > [data-act="collect-animal"]';
+  const eggCounts = () => page.evaluate(() => {
+    const s = inst.__test.getState();
+    return [s.inventory.egg?.fine || 0, s.inventory.egg?.prime || 0, s.animals.find(a => a.speciesId === 'cow').pendingProducts.normal];
+  });
+  const [fine, prime] = await eggCounts();
+  await checkRanchBars(2);
+  assert.equal(await chickenCard.locator('.cn-row-expand').count(), 0);
+  assert.equal(await page.locator(pickup).innerText(), '收鸡蛋 (2)');
+  assert.equal(await page.locator(pickup).evaluate(el => getComputedStyle(el).backgroundColor),
+    await cow.locator('[data-act="collect-animal"]').evaluate(el => getComputedStyle(el).backgroundColor));
+  const checkCollectAlignment = async () => {
+    const rows = await page.locator('.cn-actions-wrap:has(> [data-act="collect-animal"]), .cn-actions-wrap:has(> [data-act="collect-species-animals"])').evaluateAll(els =>
+      els.map(row => {
+        const last = row.lastElementChild;
+        return last.dataset.act.startsWith('collect-') && Math.abs(last.getBoundingClientRect().right - row.getBoundingClientRect().right) < 1
+          && last.getBoundingClientRect().top === row.firstElementChild.getBoundingClientRect().top;
+      }));
+    assert.ok(rows.length >= 2 && rows.every(Boolean), JSON.stringify(rows));
+  };
+  await checkCollectAlignment();
+  await tapSamePoint(pickup, 2);
+  assert.deepEqual(await eggCounts(), [fine + 2, prime + 3, 4]);
+  assert.ok(await page.locator(pickup).isDisabled());
+  assert.equal(await chickenCard.locator('.cn-row-expand').count(), 0);
+  await checkMobile('折叠直接收产物');
+  await page.evaluate(() => {
+    inst.unmount();
+    const s = structuredClone(ctx.storage.getGameData('catnest'));
+    s.furniture.tool_cabinet.built = true;
+    s.furniture.round_mat.built = true;
+    for (const a of s.animals) if (a.speciesId === 'chicken') a.pendingProducts.fine = 2;
+    ctx.storage.setGameData('catnest', s);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    inst.__test.click('close-modal');
+  });
+  await tab('ranch');
+  await page.click('[data-act="set-ranch-subtab"][data-sub="ranch"]');
+  const batch = chickenCard.locator('[data-act="collect-species-animals"]');
+  assert.equal(await batch.innerText(), '收鸡蛋 (4)');
+  await checkMobile('工具柜收同种');
+  await batch.click();
+  assert.deepEqual(await eggCounts(), [fine + 6, prime + 3, 4]);
+  assert.ok(await batch.isDisabled());
+  assert.equal(await chickenCard.locator('.cn-row-expand').count(), 0);
+  await checkCollectAlignment();
+  await chickenCard.locator('[data-key="ranch:chicken"]').click();
+  await checkCollectAlignment();
+  await checkMobile('逐只照料');
+  await page.evaluate(() => {
+    inst.unmount();
+    const s = structuredClone(ctx.storage.getGameData('catnest'));
+    const p = s.pets[0];
+    Object.assign(p, { name: '糯米', status: 'station', stationRole: { area: 'ranch' }, task: null, sick: false,
+      stamina: 100, careAgeMs: 125 * 3600000, stage: 'flower_tail', talents: [] });
+    p.certs.husbandry = 1;
+    s.insectBox.unlocked = true;
+    s.inventory.live_bug = { normal: 10, fine: 0, prime: 0 };
+    for (const a of s.animals) a.fedUntilMs = Date.now() + (41 * 60 + 57) * 60000;
+    ctx.storage.setGameData('catnest', s);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    inst.__test.click('close-modal');
+  });
+  await tab('ranch');
+  await page.click('[data-act="set-ranch-subtab"][data-sub="ranch"]');
+  await checkMobile('牧渔1级效果');
+  assert.equal(await page.locator('.cn-duty-pets').innerText(), '驻守小宠：糯米（牧渔1级）');
+  assert.deepEqual(await page.locator('.cn-duty-tags .cn-tag').allTextContents(), ['驻守+18%', '口粮+15%', '自动喂养', '满箱收虫']);
+  assert.ok(await page.locator('.cn-quick-strip:has(> .cn-duty-title)').evaluate(el => {
+    const help = el.querySelector('.cn-help-btn').getBoundingClientRect();
+    const pets = el.querySelector('.cn-duty-pets').getBoundingClientRect();
+    const tags = [...el.querySelectorAll('.cn-duty-tags .cn-tag')];
+    return pets.top >= help.bottom - 1
+      && tags.every(tag => tag.getBoundingClientRect().top >= pets.bottom - 1 && !tag.classList.contains('cn-tag-ok'));
+  }));
+  await chickenCard.locator('[data-key="ranch:chicken"]').click();
+  await checkMobile('驻守时逐只照料');
+  await checkCollectAlignment();
+  const checkRanchTimes = async () => {
+    assert.ok(await page.locator('[data-act="feed-animal"] .cn-action-note').evaluateAll(notes =>
+      notes.length > 0 && notes.every(note => {
+        const gain = getComputedStyle(note);
+        const button = getComputedStyle(note.parentElement);
+        return /^\+(?:\d+h(?:\d+m)?|\d+m)$/.test(note.innerText) && parseFloat(gain.fontSize) < parseFloat(button.fontSize)
+          && Number(gain.opacity) < 1 && Number(gain.fontWeight) < Number(button.fontWeight)
+          && note.offsetHeight < 15;
+      })));
+    assert.ok(await page.locator('.cn-ranch-times').evaluateAll(rows =>
+      rows.some(row => row.children.length === 2) && rows.every(row =>
+        [...row.children].every(cell => Math.abs(cell.offsetTop - row.firstElementChild.offsetTop) < 2
+          && parseFloat(getComputedStyle(cell.querySelector('b')).fontSize) > parseFloat(getComputedStyle(cell.querySelector('small')).fontSize)))));
+  };
+  await checkRanchTimes();
+  await chickenCard.locator('[data-key^="manage:"]').first().click();
+  assert.match(await chickenCard.innerText(), /余粮 41h57m\/\d+h/);
+  await page.setViewportSize({ width: 320, height: 690 });
+  await checkMobile('窄屏展开动物详情');
+  await checkRanchTimes();
+  await checkCollectAlignment();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.locator('.cn-duty-title .cn-help-btn').click();
+  await checkMobile('牧场帮助');
+  await page.evaluate(() => inst.__test.click('close-modal'));
+  await page.evaluate(() => {
+    inst.unmount();
+    const s = structuredClone(ctx.storage.getGameData('catnest'));
+    const p = s.pets[0];
+    p.stationRole.area = 'processing';
+    p.certs.cooking = 2;
+    s.processingAuto.enabled = true;
+    s.processingAuto.targets.flour = { targetQty: 4, useQuality: 'normal' };
+    for (const id of ['flour', 'wheat']) s.inventory[id] = { normal: 0, fine: 0, prime: 0 };
+    ctx.storage.setGameData('catnest', s);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    inst.__test.click('close-modal');
+  });
+  await tab('process');
+  await checkMobile('常备库存线折叠');
+  const target = page.locator('[data-node-key="proc-target:flour"]');
+  assert.equal(await target.count(), 0);
+  await page.click('[data-key="proc_targets"]');
+  await checkMobile('常备库存线展开');
+  await target.locator('[data-delta="2"]').click();
+  assert.equal(await page.evaluate(() => inst.__test.getState().processingAuto.targets.flour.targetQty), 6);
+  await page.click('[data-key="proc_targets"]');
+  assert.equal(await target.count(), 0);
   // Load two independent cartridge versions. A rejected dependency must leave the current one usable.
   for (const version of ['first', 'second']) {
     await page.evaluate(async (version) => {
@@ -480,6 +755,43 @@ try {
   await tab('warehouse');
   await tick();
   assert.equal(await page.evaluate(() => inst.__test.getUiState().tab), 'warehouse');
+  // 重现夜里查看 24h 甘蔗的情况，固定本地时间，避免受执行日期影响。
+  await page.evaluate(() => inst.unmount());
+  await page.clock.setFixedTime(await page.evaluate(() => new Date(2026, 11, 31, 20, 38).getTime()));
+  await page.evaluate(async () => {
+    const engine = await import(game.engineModuleUrl);
+    const nowMs = Date.now();
+    const started = nowMs - (8 * 60 + 21) * 60000;
+    const state = engine.createInitialCatnestState({ nowMs: started, seed: 20260615 });
+    state.level = 14;
+    state.xp = engine.DATA.LEVEL_XP_THRESHOLDS[13];
+    for (const id of ['seed_sugarcane', 'anti_bug_powder']) state.inventory[id] = { normal: 1, fine: 0, prime: 0 };
+    const planted = engine.dispatchCatnestCommand(state, { type: 'plant_crop', plotId: 0, cropId: 'sugarcane', batchHours: 24, antiBug: true }, started);
+    if (!planted.ok) throw Error(planted.reason);
+    const watered = engine.dispatchCatnestCommand(planted.state, { type: 'water_plot', plotId: 0 }, started);
+    if (!watered.ok) throw Error(watered.reason);
+    const s = engine.advanceCatnestTime(watered.state, nowMs);
+    if (!engine.isValidCatnestState(s)) throw Error('甘蔗存档无效');
+    ctx.storage.setGameData('catnest', s);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    inst.__test.click('close-modal');
+  });
+  await tab('farm');
+  for (const width of [320, 360]) {
+    await page.setViewportSize({ width, height: 740 });
+    await checkMobile('甘蔗周期与跨日成熟 ' + width);
+    const cane = page.locator('[data-node-key="plot:0"]');
+    assert.match(await cane.locator('.cn-plot-top').innerText(), /#1 地块\s+24h/);
+    assert.equal(await cane.locator('.cn-plot-name').innerText(), '甘蔗');
+    assert.match(await cane.locator('.cn-plot-sub').innerText(), /明天 12:17\s*熟\s+15h39m后/);
+    assert.ok(await cane.locator('.cn-timer').evaluate(el => {
+      const clock = el.querySelector('b'), duration = el.querySelector('small');
+      return parseFloat(getComputedStyle(clock).fontSize) > parseFloat(getComputedStyle(duration).fontSize);
+    }));
+    const detail = page.locator('[data-node-key="plot-care:0"]');
+    assert.ok(await detail.evaluate(el => el.getBoundingClientRect().height < 180), '紧凑地块详情卡高度不应臃肿');
+  }
   await page.evaluate(() => inst.unmount());
   assert.deepEqual(errors, []);
   console.log('Chromium passed: native ESM, query propagation, morphdom, 15s ticks, IME, focus, drafts, scroll, remount');

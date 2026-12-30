@@ -1,9 +1,21 @@
 const shellQuery = new URL(import.meta.url).search;
 const {
-  normalizeRecords, migrateLegacyGameStats, removeMahjongHighlight, setHighlightShared,
+  normalizeRecords, migrateLegacyGameStats, recordGameResult, removeMahjongHighlight, setHighlightShared,
   syncToLeaderboard, fetchLeaderboardBoards,
 } = await import(new URL(`./records.js${shellQuery}`, import.meta.url).href);
 const { renderRecordsModalMarkup } = await import(new URL(`./records-ui.js${shellQuery}`, import.meta.url).href);
+
+// Time spent and the current wallet can change on every save. Only a
+// changed record (including a mode/difficulty record) bypasses the cooldown.
+function rankingKey(records) {
+  const bests = row => [row.bestScore, row.bestLevel, row.bestLines, row.maxTile,
+    row.bestLength, row.bestStreak, row.bestMoves, row.bestRankedTimeSec, row.slowestTimeSec,
+    row.clearedLevels, row.bestFan, row.bestFanScore, row.bestHand];
+  return JSON.stringify(Object.entries(records.games).map(([id, row]) => [
+    id, bests(row), row.manor?.peakGold, row.manor?.totalRevenue,
+    Object.entries(row.subs).map(([mode, sub]) => [mode, bests(sub)]),
+  ]));
+}
 
 export function createRecordsController({
   storage, sound, recordsHostEl, avatarFileInputEl, drawerEl, shellEl, GAME_CATALOG,
@@ -17,6 +29,7 @@ export function createRecordsController({
   let boardsCache = null;
   let recordsOpen = false;
   let lastAutoSyncAt = 0;
+  let lastRankingKey = '';
   let autoSyncInFlight = false;
   let syncEpoch = 0;
   let pendingAutoSync = false;
@@ -64,6 +77,7 @@ export function createRecordsController({
     // An aborted request may settle after the next save has already started syncing.
     autoSyncInFlight = false;
     lastAutoSyncAt = 0;
+    lastRankingKey = '';
     boardsCache = null;
     Object.assign(recordsUi, createRecordsUi());
     requests?.abort();
@@ -77,9 +91,12 @@ export function createRecordsController({
     return storage.getPrefs().leaderboardEnabled !== false;
   }
 
-  function getMergedRecords() {
+  function getMergedRecords(boardResult = null) {
     const raw = typeof storage.getRecords === 'function' ? storage.getRecords() : null;
     const rec = normalizeRecords(raw);
+    // Go and Gomoku persist the settled counts before emitting the result.
+    // Count it against the previous records, then take maxima with the save.
+    if (boardResult) recordGameResult(rec, boardResult);
     const snapGames = storage.getSnapshot?.()?.games;
     if (snapGames) migrateLegacyGameStats(rec, snapGames);
     return rec;
@@ -148,7 +165,6 @@ export function createRecordsController({
       return;
     }
     const nowTs = Date.now();
-    if (!force && nowTs - lastAutoSyncAt < 90_000) return;
     let rec;
     try {
       rec = getMergedRecords();
@@ -156,6 +172,8 @@ export function createRecordsController({
       return;
     }
     if (!ignoreAutoSync && rec.autoSync === false) return;
+    const key = rankingKey(rec);
+    if (!force && nowTs - lastAutoSyncAt < 90_000 && key === lastRankingKey) return;
     if (!rec.profile?.nickname || !rec.profile.nickname.trim()) {
       if (notifyOnFail) {
         showToast('本地已改，请先在「上传战绩」填写昵称并上传', 'info');
@@ -178,6 +196,7 @@ export function createRecordsController({
       const latestRec = getMergedRecords();
       if ((latestRec.profile?.playerId || '') !== sentPlayerId) return;
       if (res.ok) {
+        lastRankingKey = key;
         latestRec.lastSyncAt = res.syncedAt || Date.now();
         saveRecords(latestRec, false);
         if (res.data?.boards) boardsCache = res.data.boards;
@@ -373,6 +392,8 @@ export function createRecordsController({
       return;
     }
     if (res.ok) {
+      lastRankingKey = rankingKey(rec);
+      lastAutoSyncAt = Date.now();
       latestRec.lastSyncAt = res.syncedAt || Date.now();
       saveRecords(latestRec, true);
       if (res.data?.boards) boardsCache = res.data.boards;

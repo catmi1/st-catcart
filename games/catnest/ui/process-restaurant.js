@@ -1,6 +1,7 @@
 const query = new URL(import.meta.url).search;
+const { renderStationHeading } = await import(new URL(`./station.js${query}`, import.meta.url).href);
 const {
-  QUALITIES, formatHoursShort, getMaxCookBatches, getBatchOutputForHours, getStationSpeedBonusPct, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
+  QUALITIES, formatHoursShort, getMaxCookBatches, getBatchOutputForHours, getActiveStationPets, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
   EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, CUISINES, RECIPE_MASTERY_TIERS, getMasteryTier, getMasteryXpForHours, RECIPES, EXPANSION_COSTS,
   ITEMS, getItemSellUnitPrice, estimateCookQualityOutcome, getDishSalePrice, isRecipeUnlocked,
   STOVE_WARMER_UNLOCK,
@@ -14,10 +15,10 @@ const MASTERY_STAR_BONUS = Object.freeze({
   5: '售价 +8% · 解锁金铭牌',
 });
 const {
-  formatClockTime, getCookingDurationMs, getProcessingDurationMs, getTotalInventory, getAvailableInventory,
+  getCookingDurationMs, getProcessingDurationMs, getTotalInventory, getAvailableInventory,
   getRecipeStaticDependencyChain, getAutomationDiagnostics,
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
-const { HOUR_MS, escapeHtml, clampPct, fmtNum, formatSalesRate, renderIngredientLinks, renderItemSourceLink } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
+const { HOUR_MS, renderClock, escapeHtml, clampPct, fmtNum, formatSalesRate, renderIngredientLinks, renderItemSourceLink } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
  * Page 3: 加工 (V3 紧凑工位队列 · 后两级预告 · 清晰取消与即时区分)
@@ -63,10 +64,10 @@ export function renderProcessPage(state, uiState, nowMs) {
         </div>
         <div class="cn-list">
           ${sorted.map((t) => {
-            const statusText = t.status === 'done'
+            const statusHtml = t.status === 'done'
               ? '已完成'
               : (t.status === 'running'
-                ? `完工 ${formatClockTime(t.finishAt, nowMs)}`
+                ? `完工 ${renderClock(t.finishAt, nowMs)}`
                 : (t.status === 'waiting_deps' ? '等待前置原料' : '排队中'));
             const missingStr = t.status === 'waiting_deps'
               ? (t.missingDeps || []).map((m) => `${ITEMS[m.id]?.name || m.id}缺${Number(m.need) || 0}`).join('、')
@@ -79,11 +80,11 @@ export function renderProcessPage(state, uiState, nowMs) {
             return `
               <div data-node-key="task:${escapeHtml(t.uid)}" class="cn-row${t.status === 'done' ? ' is-ready' : ''}">
                 <div class="cn-row-head">
-                  <span class="cn-row-title">${escapeHtml(t.name)} ×${Number(t.qty) || 1} ${t.status === 'waiting_deps' ? '<span class="cn-tag cn-tag-warn">待料</span>' : ''}</span>
-                  <span class="cn-row-right cn-num">${escapeHtml(statusText)}</span>
+                  <span class="cn-row-title">${escapeHtml(t.name)} ×${Number(t.qty) || 1}</span>
+                  <span class="cn-row-right cn-num">${statusHtml}</span>
                 </div>
                 ${t.status === 'running' || t.status === 'done' ? `<div class="cn-plot-prog"><i style="width:${pct}%"></i></div>` : ''}
-                ${t.status === 'waiting_deps' ? `<div class="cn-row-meta">缺口：${escapeHtml(missingStr || '等待前置产出')}</div>` : ''}
+                ${missingStr ? `<div class="cn-row-meta">${escapeHtml(missingStr)}</div>` : ''}
                 ${(t.status === 'done' || canCancel) ? `
                   <div class="cn-actions-wrap">
                     ${t.status === 'done' ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="collect-processing" data-line="${escapeHtml(l.key)}" data-uid="${escapeHtml(t.uid)}">收取</button>` : ''}
@@ -257,7 +258,7 @@ export function renderProcessPage(state, uiState, nowMs) {
           `).join('')}
         </div>
       ` : ''}
-      <div class="cn-card-title">72h 布品养护（即时）</div>
+      <div class="cn-card-title">布品养护</div>
       ${cares.length === 0 ? '<div class="cn-muted">暂未解锁</div>' : `
         <div class="cn-list">
           ${cares.map((cc) => {
@@ -273,7 +274,7 @@ export function renderProcessPage(state, uiState, nowMs) {
                 <div class="cn-row-meta"><span>${escapeHtml(cc.desc)} · 料:</span>${ingHtml}</div>
                 <div class="cn-actions">
                   <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="craft-cloth-care" data-id="${cc.id}"${can ? '' : ' disabled'}>即时制作</button>
-                  <button type="button" class="cn-btn cn-btn-sm" data-act="use-cloth-care" data-id="${cc.id}"${avail <= 0 ? ' disabled' : ''}>启用 72h</button>
+                  <button type="button" class="cn-btn cn-btn-sm" data-act="use-cloth-care" data-id="${cc.id}"${avail <= 0 ? ' disabled' : ''}>启用 <span class="cn-action-note">${formatHoursShort(cc.durationHours)}</span></button>
                 </div>
               </div>
             `;
@@ -293,36 +294,36 @@ export function renderProcessPage(state, uiState, nowMs) {
   }
 
   const hasToolCabinet = Boolean(state.furniture?.tool_cabinet?.built);
-  const procSpeedPct = getStationSpeedBonusPct(state, 'processing');
+  const showTargets = Boolean(uiState.expanded.proc_targets);
+  const blockedTargets = procDiag.targets.filter(t => t.status === 'blocked').length;
 
   return `
     <div class="cn-split">
       <div class="cn-col-left">
         <div class="cn-quick-strip">
-          <span class="cn-strip-label cn-num cn-head-with-help">加工工位 · 已完成 ${totalDone}${procSpeedPct > 0 ? ` <span class="cn-tag cn-tag-ok">驻守 +${procSpeedPct}%</span>` : ''} <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="process" aria-label="加工坊玩法说明">?</button></span>
+          ${renderStationHeading(state, 'processing', !hasToolCabinet && totalDone ? `加工工位 · 已完成 ${totalDone}` : '加工工位', procDiag)}
           ${hasToolCabinet ? `<button type="button" class="cn-mini-btn${totalDone > 0 ? ' is-good' : ' is-muted'}" data-act="collect-processing"${totalDone === 0 ? ' disabled' : ''}>一键收取 (${totalDone})</button>` : ''}
         </div>
         ${(state.clothCare?.beddingUntilMs > nowMs || state.clothCare?.cushionUntilMs > nowMs) ? `
           <div class="cn-muted cn-num">
-            ${state.clothCare.beddingUntilMs > nowMs ? `舒眠床品 ${escapeHtml(formatClockTime(state.clothCare.beddingUntilMs, nowMs))} 到期 ` : ''}
-            ${state.clothCare.cushionUntilMs > nowMs ? `驻场软垫 ${escapeHtml(formatClockTime(state.clothCare.cushionUntilMs, nowMs))} 到期` : ''}
+            ${state.clothCare.beddingUntilMs > nowMs ? `舒眠床品 ${renderClock(state.clothCare.beddingUntilMs, nowMs, '到期')} ` : ''}
+            ${state.clothCare.cushionUntilMs > nowMs ? `驻场软垫 ${renderClock(state.clothCare.cushionUntilMs, nowMs, '到期')}` : ''}
           </div>
         ` : ''}
         ${queueHtml}
         ${idleNames.length > 0 ? `<div class="cn-muted">空闲工位：${escapeHtml(idleNames.join(' · '))}</div>` : ''}
-        <div data-node-key="proc-auto-card" class="cn-sheet">
+        ${procDiag.hasAnyCooking2 || procDiag.targets.length ? `<div data-node-key="proc-auto-card" class="cn-sheet">
           <div class="cn-sheet-head">
-            <span>小宠自动备料 · 常备库存线 (${procDiag.targets.length}项)</span>
-            ${procDiag.hasAnyCooking2 ? `<button type="button" class="cn-mini-btn${procDiag.enabled ? ' is-good' : ''}" data-act="toggle-proc-auto" data-val="${procDiag.enabled ? '0' : '1'}">${procDiag.enabled ? '自动:开' : '自动:关'}</button>` : '<span class="cn-tag">需烹饪2级</span>'}
+            <span>自动备料</span>
+            ${procDiag.hasAnyCooking2 ? `<button type="button" class="cn-mini-btn${procDiag.enabled ? ' is-good' : ''}" data-act="toggle-proc-auto" data-val="${procDiag.enabled ? '0' : '1'}">${procDiag.enabled ? '已开启' : '已关闭'}</button>` : '<span class="cn-tag">需烹饪2级</span>'}
           </div>
-          <div class="cn-muted${procDiag.blockedGlobal ? ' is-warn' : ''}">
-            ${procDiag.blockedGlobal
-              ? escapeHtml(procDiag.blockedGlobal)
-              : `${escapeHtml(procDiag.keeperName)} 驻场自动补料中（底层初级优先，严守仓库保护，不占满队列）`}
-          </div>
-          ${procDiag.targets.length === 0 ? `
-            <div class="cn-muted">${procDiag.hasAnyCooking2 ? '点右侧标准加工品「设常备」，或在餐厅灶台点「一键同步加工备料」即可开启。' : '让小宠考取烹饪中级(2级)证并驻场加工即可解锁自动补料。'}</div>
-          ` : `
+          ${procDiag.enabled && procDiag.targets.length && procDiag.blockedGlobal ? `<div class="cn-muted">${escapeHtml(procDiag.blockedGlobal)}</div>` : ''}
+          <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="proc_targets" aria-expanded="${showTargets}">
+            <span>常备库存线 (${procDiag.targets.length})${blockedTargets && !procDiag.blockedGlobal ? ` · ${blockedTargets}项待处理` : ''}</span>
+            <span>${showTargets ? '收起' : '设置'}</span>
+          </button>
+          ${showTargets && !procDiag.targets.length ? '<div class="cn-muted">在加工品上点「设常备」，或从灶台同步备料。</div>' : ''}
+          ${showTargets && procDiag.targets.length ? `
             <div class="cn-list">
               ${procDiag.targets.map((td) => {
                 const tagCls = td.status === 'ok' ? 'cn-tag-ok' : (td.status === 'working' ? '' : 'cn-tag-warn');
@@ -333,7 +334,7 @@ export function renderProcessPage(state, uiState, nowMs) {
                       <span class="cn-row-title">${escapeHtml(td.good.name)}${td.useQuality && td.useQuality !== 'normal' ? ` <span class="cn-tag">${td.useQuality === 'prime' ? '特料' : '精料'}</span>` : ''} <span class="cn-tag ${tagCls}">${tagTxt}</span></span>
                       <span class="cn-row-right cn-num">存 ${td.totalStock}${td.inFlight > 0 ? `+在制${td.inFlight}` : ''} / 目标 ${td.targetQty}</span>
                     </div>
-                    ${td.status !== 'ok' ? `<div class="cn-row-meta">${escapeHtml(td.reason)}</div>` : ''}
+                    ${td.status === 'blocked' && td.reason !== procDiag.blockedGlobal ? `<div class="cn-row-meta">${escapeHtml(td.reason)}</div>` : ''}
                     <div class="cn-actions-wrap">
                       <button type="button" class="cn-btn cn-btn-sm" data-act="set-proc-auto-target" data-id="${escapeHtml(td.good.id)}" data-delta="-2">-2</button>
                       <button type="button" class="cn-btn cn-btn-sm" data-act="set-proc-auto-target" data-id="${escapeHtml(td.good.id)}" data-delta="2">+2</button>
@@ -343,8 +344,8 @@ export function renderProcessPage(state, uiState, nowMs) {
                 `;
               }).join('')}
             </div>
-          `}
-        </div>
+          ` : ''}
+        </div>` : ''}
       </div>
 
       <div class="cn-col-right">
@@ -377,7 +378,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
   const recNames = (trend.recommendedIds || []).map((id) => RECIPES[id]?.name || id).join('、') || '无';
 
   const idleStoves = stoves.filter((s) => s.status === 'idle');
-  const activeStove = stoves.find((s) => s.id === uiState.restStoveId) || idleStoves[0] || stoves[0] || null;
+  const activeStove = stoves.find((s) => s.id === uiState.restStoveId) || stoves.find((s) => s.status === 'ready') || idleStoves[0] || stoves[0] || null;
   const cookTargetStove = activeStove?.status === 'idle' ? activeStove : (idleStoves[0] || null);
   const autoDiagAll = getAutomationDiagnostics(state);
   const kitchenDiag = autoDiagAll.kitchen;
@@ -414,8 +415,12 @@ export function renderRestaurantPage(state, uiState, nowMs) {
     return r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * count);
   };
   const readyCount = unlockedRecs.filter(canMake).length;
-  const visibleRecs = uiState.expanded.rest_ready ? unlockedRecs.filter(canMake) : unlockedRecs;
+  // 本次点单期间耗尽原料的菜留在原位，直到切页或重新筛选，避免连点误开下一道菜。
+  const order = new Map((uiState.restCookOrder || []).map((id, i) => [id, i]));
+  const visibleRecs = uiState.expanded.rest_ready ? unlockedRecs.filter((r) => order.has(r.id) || canMake(r)) : unlockedRecs;
   visibleRecs.sort((a, b) => {
+    const prev = (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size);
+    if (prev) return prev;
     const aCan = canMake(a) ? 0 : 1;
     const bCan = canMake(b) ? 0 : 1;
     if (aCan !== bCan) return aCan - bCan;
@@ -430,17 +435,17 @@ export function renderRestaurantPage(state, uiState, nowMs) {
         let cls = ' is-empty';
         let tag = `<span class="cn-tag">${isSel ? '已选空灶' : '空闲'}</span>`;
         let name = '待开锅';
-        let sub = '点下方菜谱开锅';
+        let sub = '';
         let progHtml = '';
 
         if (s.status === 'idle' && s.autoPlan?.enabled) {
           const planRec = RECIPES[s.autoPlan.recipeId];
           const sDiag = kitchenDiag.stoveStatusById.get(s.id);
           tag = sDiag?.state === 'blocked'
-            ? '<span class="cn-tag cn-tag-warn">自动待料</span>'
+            ? '<span class="cn-tag cn-tag-warn">自动待处理</span>'
             : (sDiag?.state === 'paused' ? '<span class="cn-tag">自动已停</span>' : '<span class="cn-tag cn-tag-ok">自动待锅</span>');
-          name = `自动·${planRec?.name || s.autoPlan.recipeId} ×${s.autoPlan.batches || 1}`;
-          sub = sDiag?.reason || '厨师托管待开锅';
+          name = `${planRec?.name || s.autoPlan.recipeId} ×${s.autoPlan.batches || 1}`;
+          sub = !isSel && sDiag?.state === 'blocked' ? escapeHtml(sDiag.reason) : '';
         } else if (s.status === 'cooking') {
           const rec = RECIPES[s.recipeId];
           const dur = Math.max(1, (s.readyAt || 0) - (s.startedAt || 0));
@@ -449,21 +454,21 @@ export function renderRestaurantPage(state, uiState, nowMs) {
           tag = '<span class="cn-tag">烹制中</span>';
           name = `${rec?.name || s.recipeId} ×${s.batches || 1}`;
           progHtml = `<div class="cn-plot-prog"><i style="width:${pct}%"></i></div>`;
-          sub = `出锅 ${formatClockTime(s.readyAt, nowMs)}`;
+          sub = renderClock(s.readyAt, nowMs, '出锅');
         } else if (s.status === 'ready') {
           const rec = RECIPES[s.recipeId];
           cls = ' is-ready';
           tag = '<span class="cn-tag cn-tag-ok">待端菜</span>';
           name = `${rec?.name || s.recipeId} ×${s.batches || 1}`;
           progHtml = '<div class="cn-plot-prog"><i style="width:100%"></i></div>';
-          sub = (rest.warmerUnlocked || !s.burnAt) ? '恒温保温 · 不糊锅' : `糊锅 ${formatClockTime(s.burnAt, nowMs)}`;
+          sub = isSel ? '' : (rest.warmerUnlocked || !s.burnAt) ? '保温中' : renderClock(s.burnAt, nowMs, '糊锅');
         } else if (s.status === 'burned') {
           const rec = RECIPES[s.recipeId];
           cls = ' is-ready';
           tag = '<span class="cn-tag cn-tag-warn">糊菜降价</span>';
           name = `${rec?.name || s.recipeId || '料理'} ×${s.batches || 1}`;
           progHtml = '<div class="cn-plot-prog"><i style="width:100%"></i></div>';
-          sub = '糊菜 7 折 · 可端出或清理';
+          sub = '7折出售';
         }
 
         return `
@@ -474,7 +479,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
             </div>
             <div class="cn-plot-name">${escapeHtml(name)}</div>
             ${progHtml}
-            <div class="cn-plot-sub cn-num">${escapeHtml(sub)}</div>
+            ${sub ? `<div class="cn-plot-sub cn-num">${sub}</div>` : ''}
           </button>
         `;
       }).join('')}
@@ -482,10 +487,10 @@ export function renderRestaurantPage(state, uiState, nowMs) {
   `;
 
   const selectedStoveActionHtml = activeStove && (activeStove.status === 'ready' || activeStove.status === 'burned') ? `
-    <div class="cn-sheet">
+    <div class="cn-sheet cn-serve-sheet">
       <div class="cn-sheet-head">
         <span>${activeStove.id + 1}号灶 · ${activeStove.status === 'ready' ? '已出锅' : '糊菜降价 (7折)'}</span>
-        <small class="cn-num">${activeStove.status === 'ready' ? ((rest.warmerUnlocked || !activeStove.burnAt) ? '恒温保温中' : `糊锅 ${escapeHtml(formatClockTime(activeStove.burnAt, nowMs))}`) : '品质降普通 · 仍可售卖'}</small>
+        <small class="cn-num">${activeStove.status === 'ready' ? ((rest.warmerUnlocked || !activeStove.burnAt) ? '恒温保温中' : `糊锅 ${renderClock(activeStove.burnAt, nowMs)}`) : '品质降普通 · 仍可售卖'}</small>
       </div>
       ${activeStove.status === 'ready' ? `
         <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="serve-dish" data-stove-id="${activeStove.id}">端出 ${activeStove.id + 1}号灶「${escapeHtml(RECIPES[activeStove.recipeId]?.name || '')}」至橱窗</button>
@@ -502,45 +507,48 @@ export function renderRestaurantPage(state, uiState, nowMs) {
     const plan = activeStove.autoPlan || null;
     const planRec = plan ? RECIPES[plan.recipeId] : null;
     const sDiag = kitchenDiag.stoveStatusById.get(activeStove.id);
-    if (!kitchenDiag.hasAnyCooking3 && !plan) {
-      return '<div class="cn-muted">让小宠考取烹饪高级(3级)以上证并驻餐厅，即可开启灶台自动端菜与自动做菜。</div>';
-    }
-    const syncBatches = plan ? Math.min(8, Math.max(2, (plan.batches || 1) * 2)) : 2;
-    const depChain = planRec ? getRecipeStaticDependencyChain(planRec.id, syncBatches) : null;
+    if (!planRec) return '';
+    const syncBatches = Math.min(8, Math.max(2, (plan.batches || 1) * 2));
+    const depChain = getRecipeStaticDependencyChain(planRec.id, syncBatches);
     const hasProcDeps = Boolean(depChain && depChain.processedDeps.length > 0);
     const cropDeps = (depChain?.rawDeps || []).filter((d) => d.isCrop);
-    const statusTag = !plan
-      ? '<span class="cn-tag">未设置</span>'
-      : (!plan.enabled || sDiag?.state === 'paused'
-        ? '<span class="cn-tag">已暂停</span>'
-        : (sDiag?.state === 'active'
-          ? '<span class="cn-tag cn-tag-ok">运转中</span>'
-          : '<span class="cn-tag cn-tag-warn">卡住</span>'));
+    const statusTag = !plan.enabled || sDiag?.state === 'paused'
+      ? '<span class="cn-tag">已暂停</span>'
+      : (sDiag?.state === 'active'
+        ? '<span class="cn-tag cn-tag-ok">运转中</span>'
+        : '<span class="cn-tag cn-tag-warn">待处理</span>');
+    const depsKey = `stove_deps:${activeStove.id}`;
+    const showDeps = Boolean(uiState.expanded[depsKey]);
     return `
       <div data-node-key="stove-auto:${activeStove.id}" class="cn-sheet">
         <div class="cn-sheet-head">
           <span>${activeStove.id + 1}号灶 · 自动做菜计划</span>
           ${statusTag}
         </div>
-        ${planRec ? `
+        ${!plan.enabled || activeStove.status !== 'idle' ? `<div class="cn-muted">循环 ${escapeHtml(planRec.name)} ×${plan.batches || 1} 锅</div>` : ''}
+        ${sDiag?.state === 'blocked' ? `<div class="cn-care-desc is-danger">${escapeHtml(sDiag.reason)}</div>` : ''}
+        ${hasProcDeps || cropDeps.length ? `
+          <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="${depsKey}" aria-expanded="${showDeps}">
+            备料详情<span>${showDeps ? '收起' : '展开'}</span>
+          </button>
+        ` : ''}
+        ${showDeps ? `
           <div class="cn-kv-list">
-            <div class="cn-kv"><span class="cn-kv-k">循环菜谱</span><span class="cn-kv-v">${escapeHtml(planRec.name)} ×${plan.batches || 1} 锅</span></div>
-            ${sDiag?.reason ? `<div class="cn-kv"><span class="cn-kv-k">托管状态</span><span class="cn-kv-v${sDiag.state === 'blocked' ? ' is-danger' : (sDiag.state === 'active' ? ' is-ok' : '')}">${escapeHtml(sDiag.reason)}</span></div>` : ''}
             ${hasProcDeps ? `<div class="cn-kv"><span class="cn-kv-k">前置加工链</span><span class="cn-kv-v">${escapeHtml(depChain.processedDeps.map((d) => `${d.name}×${d.qtyNeeded}`).join(' → '))}</span></div>` : ''}
             ${cropDeps.length > 0 ? `<div class="cn-kv"><span class="cn-kv-k">源头作物</span><span class="cn-kv-v">${cropDeps.map((d) => renderItemSourceLink(d.itemId, d.name)).join(' · ')}</span></div>` : ''}
           </div>
-          <div class="cn-actions-wrap">
-            <button type="button" class="cn-btn cn-btn-sm${plan.enabled ? ' cn-btn-warn' : ' cn-btn-primary'}" data-act="set-stove-auto-plan" data-stove-id="${activeStove.id}" data-toggle-only="1" data-val="${plan.enabled ? '0' : '1'}">${plan.enabled ? '暂停自动' : '恢复自动'}</button>
-            <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="set-stove-auto-plan" data-stove-id="${activeStove.id}" data-clear="1">清空计划</button>
-            ${hasProcDeps ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="sync-recipe-auto-prep" data-recipe-id="${escapeHtml(planRec.id)}" data-batches="${syncBatches}"${procDiagRest.hasAnyCooking2 ? '' : ' disabled'}>${procDiagRest.hasAnyCooking2 ? `一键同步加工备料 (备${syncBatches}锅量)` : '一键备料需烹饪2级'}</button>` : ''}
-          </div>
-        ` : `<div class="cn-muted">在右侧菜谱列表点「设为${activeStove.id + 1}号灶自动」，即可让驻场厨师循环做菜。</div>`}
+        ` : ''}
+        <div class="cn-actions-wrap">
+          <button type="button" class="cn-btn cn-btn-sm${plan.enabled ? ' cn-btn-warn' : ' cn-btn-primary'}" data-act="set-stove-auto-plan" data-stove-id="${activeStove.id}" data-toggle-only="1" data-val="${plan.enabled ? '0' : '1'}">${plan.enabled ? '暂停自动' : '恢复自动'}</button>
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="set-stove-auto-plan" data-stove-id="${activeStove.id}" data-clear="1">清空计划</button>
+          ${hasProcDeps ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="sync-recipe-auto-prep" data-recipe-id="${escapeHtml(planRec.id)}" data-batches="${syncBatches}"${procDiagRest.hasAnyCooking2 ? '' : ' disabled'}>${procDiagRest.hasAnyCooking2 ? `一键同步加工备料 (备${syncBatches}锅量)` : '一键备料需烹饪2级'}</button>` : ''}
+        </div>
       </div>
     `;
   })() : '';
 
-  const kitchenPets = state.pets.filter((p) => p.status === 'station' && !p.sick && p.stamina > 5 && p.stationRole?.area === 'kitchen');
-  const flavorKnack = kitchenPets.some((p) => p.talents.includes('flavor_knack'));
+  const kitchenPets = getActiveStationPets(state, 'kitchen');
+  const flavorKnack = kitchenPets.some((p) => p.talents?.includes('flavor_knack'));
   const showcaseRows = (showcase.slots || []).map((sl, idx) => {
     const rec = RECIPES[sl.recipeId];
     const isHot = rec?.cuisine === trend.hotCuisine;
@@ -560,7 +568,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
         </div>
         ${isRec && recOpen ? '<div class="cn-muted">今日推荐菜：单份售价 +15%</div>' : ''}
         ${isHot && hotOpen ? '<div class="cn-muted">今日热卖菜系：橱窗售卖速度 +25%</div>' : ''}
-        <div class="cn-row-meta cn-num">${formatSalesRate(tierCfg.ratePerHour, activeSlots, isHot)} · 预计售罄 ${escapeHtml(formatClockTime(nowMs + etaMs, nowMs))}</div>
+        <div class="cn-row-meta cn-num">${formatSalesRate(tierCfg.ratePerHour, activeSlots, isHot)} · 预计售罄 ${renderClock(nowMs + etaMs, nowMs)}</div>
         <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="withdraw-showcase" data-index="${idx}" data-recipe-id="${escapeHtml(sl.recipeId)}" data-quality="${escapeHtml(sl.quality)}" data-unit-price="${Number(sl.unitPrice) || 0}" data-burned="${sl.burned ? '1' : '0'}">撤回备餐柜</button>
       </div>
     `;
@@ -612,8 +620,8 @@ export function renderRestaurantPage(state, uiState, nowMs) {
 
         ${kitchenDiag.hasAnyCooking3 ? `
           <div class="cn-quick-strip">
-            <span class="cn-strip-label">厨房自动做菜 · ${kitchenDiag.managedStoveCap > 0 ? `驻场厨师可管 ${kitchenDiag.managedStoveCap} 口灶` : '未派烹饪3级以上厨师驻餐厅'}</span>
-            <button type="button" class="cn-mini-btn${kitchenDiag.enabled ? ' is-good' : ''}" data-act="toggle-rest-auto" data-val="${kitchenDiag.enabled ? '0' : '1'}">${kitchenDiag.enabled ? '总开关:开' : '总开关:关'}</button>
+            <span class="cn-strip-label">自动做菜</span>
+            <button type="button" class="cn-mini-btn${kitchenDiag.enabled ? ' is-good' : ''}" data-act="toggle-rest-auto" data-val="${kitchenDiag.enabled ? '0' : '1'}">${kitchenDiag.enabled ? '已开启' : '已关闭'}</button>
           </div>
         ` : ''}
 
@@ -639,7 +647,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
       <div class="cn-col-right">
         <div class="cn-sheet">
           <div class="cn-sheet-head">
-            <span class="cn-head-with-help">点单开锅${(() => { const kPct = getStationSpeedBonusPct(state, 'kitchen'); return kPct > 0 ? ` <span class="cn-tag cn-tag-ok">驻守 +${kPct}%</span>` : ''; })()} <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="restaurant" aria-label="餐厅玩法说明">?</button></span>
+            ${renderStationHeading(state, 'kitchen', '点单开锅', kitchenDiag)}
             <small>${cookTargetStove ? `目标: ${cookTargetStove.id + 1}号灶` : '暂无空灶'}</small>
           </div>
           <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="rest_star_guide">
@@ -648,7 +656,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
           </button>
           ${uiState.expanded?.rest_star_guide ? `
             <div class="cn-cert-ref">
-              <div class="cn-muted">反复做菜涨熟练度升星（单锅基础时长 30分~1h +1、2h30分~3h +2、6h +4、12h +8、18h +12、24h +14）：</div>
+              <div class="cn-muted">反复做菜涨熟练度升星（单锅基础时长 30m~1h +1、2h30m~3h +2、6h +4、12h +8、18h +12、24h +14）：</div>
               <div class="cn-cert-ref-steps">
                 ${RECIPE_MASTERY_TIERS.map((t) => `<span class="cn-cert-ref-step">${t.stars}★ (${t.minXp}点)：${escapeHtml(MASTERY_STAR_BONUS[t.stars] || '')}</span>`).join('')}
               </div>
@@ -671,8 +679,8 @@ export function renderRestaurantPage(state, uiState, nowMs) {
               <div class="cn-chips cn-chip-grid-3">
                 ${[
                   ['all', '全部时长'],
-                  ['short', '30分-1h'],
-                  ['mid', '2h30分-3h'],
+                  ['short', '1h内'],
+                  ['mid', '2h–3h'],
                   ['12h', '6h'],
                   ['24h', '12h'],
                   ['feast', '宴席'],

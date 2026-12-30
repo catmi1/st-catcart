@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
-const { LEVEL_XP_THRESHOLDS, CROPS, ANIMAL_DIET_ITEMS, PROCESSED_GOODS, ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
-const { getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
+const { formatDurationMinutes, LEVEL_XP_THRESHOLDS, CROPS, ANIMAL_DIET_ITEMS, PROCESSED_GOODS, ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { getClockParts, isPondDirty, getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 
 export const HOUR_MS = 3600_000;
 
@@ -17,6 +17,16 @@ export function clampPct(v) {
   return Math.max(0, Math.min(100, Number(v) || 0));
 }
 
+export function renderStatBars(stats) {
+  return `<div class="cn-pet-bars">
+    ${stats.map(({ tone, label, value, percent }) => `
+      <div class="cn-pet-bar-item">
+        <div class="cn-pet-bar-head is-${tone}"><span>${label}</span><b>${value}</b></div>
+        <div class="cn-pet-bar-track is-${tone}"><i style="width:${clampPct(percent)}%"></i></div>
+      </div>`).join('')}
+  </div>`;
+}
+
 export function fmtNum(n) {
   const v = Math.round(Number(n) || 0);
   return v.toLocaleString('en-US');
@@ -30,25 +40,23 @@ export function formatSalesRate(baseRate, slots = 1, hot = false) {
   let b = divisor;
   while (b) [a, b] = [b, a % b];
   const hours = divisor / a;
-  return `${units / a}份/${hours === 1 ? '' : hours}h`;
+  return `${units / a}份/${formatDurationMinutes(hours * 60)}`;
 }
 
-export function fmtDuration(ms) {
-  const totalMin = Math.max(0, Math.round(ms / 60000));
-  if (totalMin < 60) return `${totalMin}分钟`;
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  return m > 0 ? `${h}小时${m}分` : `${h}小时`;
+export function renderClock(targetMs, nowMs, event = '') {
+  const { remaining, clock } = getClockParts(targetMs, nowMs);
+  const label = event ? `<em class="cn-timer-ev">${escapeHtml(event)}</em>` : '';
+  const countdown = remaining ? `<small>${remaining}后</small>` : '';
+  return `<span class="cn-timer cn-num"><span class="cn-timer-main"><b>${clock}</b>${label}</span>${countdown}</span>`;
 }
 
-export function hasFarmingMasterPet(state) {
-  return (state?.pets || []).some((p) => p && (p.certs?.farming || 0) >= 4);
+export function renderTimePill(label, targetMs, nowMs) {
+  const { remaining, clock } = getClockParts(targetMs, nowMs);
+  return `<div class="cn-time-pill cn-num"><div class="cn-time-pill-top"><span class="cn-time-pill-k">${escapeHtml(label)}</span>${remaining ? `<small class="cn-time-pill-rem">${remaining}后</small>` : ''}</div><b class="cn-time-pill-v">${clock}</b></div>`;
 }
 
-export function hasActiveStationedFarmerMaster(state) {
-  return (state?.pets || []).some(
-    (p) => p && p.status === 'station' && p.stationRole?.area === 'farm' && !p.sick && (p.stamina ?? 0) > 5 && (p.certs?.farming || 0) >= 4,
-  );
+export function fmtDuration(ms, round = Math.round) {
+  return formatDurationMinutes(round(ms / 60000));
 }
 
 export function createDefaultUiState() {
@@ -73,6 +81,7 @@ export function createDefaultUiState() {
     farmPlotId: null,
     farmFilter: 'all',
     farmCropId: 'wheat',
+    farmRepeatCropId: null,
     farmBatchHours: 1,
     farmFertId: '',
     farmAntiBug: false,
@@ -100,6 +109,7 @@ export function createDefaultUiState() {
     restQuality: 'normal',
     restBatches: 1,
     restStoveId: null,
+    restCookOrder: null,
     restReserveShowcase: false,
     restOptionsOpen: false,
     restPreviewOpen: false,
@@ -254,8 +264,8 @@ export function getRanchBadgeBreakdown(state, nowMsInput = null) {
       continue;
     }
     const cnt = (pool.slots || []).filter(
-      (sl) => sl && (sl.status === 'mature' || sl.status === 'spoiled' || (sl.status === 'growing' && sl.dirtySinceMs)),
-    ).length;
+      (sl) => sl && (sl.status === 'mature' || sl.status === 'spoiled'),
+    ).length + Number(isPondDirty(pool));
     pondByPool[poolId] = cnt;
     pondNeed += cnt;
   }

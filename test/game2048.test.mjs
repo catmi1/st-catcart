@@ -1831,3 +1831,28 @@ test('v0.13.2.2 audit fix: 2048 deduplicates GAME_OVER after undo-rescue and ign
     env.restore();
   }
 });
+
+test('2048 同一步合成目标并结束只记一次对局', () => {
+  const env = createFakeDomEnv();
+  try {
+    const events = [];
+    const start = customState([256, 8, 128, 4, 1024, 1024, 32, 512, 16, 256, 8, 128, 4, 64, 2, 32], { seed: 1 });
+    let saved = start;
+    const mount = () => game2048.mount({
+      container: env.container, storage: { getGameData: () => clone(saved), setGameData(_, value) { saved = clone(value); } },
+      scheduler: { schedule() { return 1; }, cancel() {} }, sound: { play() {} },
+      toast() {}, getPrefs: () => ({}), onGameEvent: ev => events.push(ev),
+    });
+    const inst = mount();
+    inst.__test.dispatch({ type: 'MOVE', direction: 'left' });
+    assert.equal(events.filter(ev => ev.won).length, 1);
+    assert.equal(events.filter(ev => ev.played !== false).length, 1);
+    inst.__test.dispatch({ type: 'UNDO' });
+    inst.unmount();
+    const restored = mount();
+    restored.__test.dispatch({ type: 'MOVE', direction: 'left' });
+    assert.equal(events.filter(ev => ev.won).length, 1);
+    assert.equal(events.filter(ev => ev.played !== false).length, 1);
+    restored.unmount();
+  } finally { env.restore(); }
+});

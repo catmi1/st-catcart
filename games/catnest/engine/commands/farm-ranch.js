@@ -1,15 +1,15 @@
 const query = new URL(import.meta.url).search;
 const {
-  CROPS, FERTILIZERS, ANIMALS, ANIMAL_PERSONALITIES, ANIMAL_GROWTH_ITEMS, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
-  ANIMAL_DIET_ITEMS, POND_POOLS, AQUATICS, BAITS, ITEMS,
+  formatHoursShort, CROPS, FERTILIZERS, ANIMALS, ANIMAL_PERSONALITIES, ANIMAL_GROWTH_ITEMS, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
+  ANIMAL_DIET_ITEMS, POND_POOLS, POND_CLEAN_COST, AQUATICS, BAITS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, DAY_MS, createEmptyPondSlot, nextSeeded, getDayKey, makeUid, addInventory, getAvailableInventory,
+  HOUR_MS, DAY_MS, createEmptyPondSlot, isPondDirty, pondWaterPercent, canUsePondPurifier, cleanPondWater, nextSeeded, getDayKey, makeUid, addInventory, getAvailableInventory,
   consumeInventory, refundConsumedLog, getManorFurnitureEffects, getMapPermBonuses,
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { clampGoldInput } = await import(new URL(`../validate.js${query}`, import.meta.url).href);
 const {
-  getAnimalCurrentStage, getAnimalJuvenileRemainMs, getAnimalFeedHours, getEffectiveFeedHours, getStationedPondPets, takeTroughFeed,
+  getAnimalCurrentStage, getAnimalJuvenileRemainMs, getAnimalFeedHours, getEffectiveFeedHours, pondWaterFactor, syncPondWaterSlots, takeTroughFeed,
 } = await import(new URL(`../animal-care.js${query}`, import.meta.url).href);
 const {
   addXp, resetPlotToEmpty, harvestPlotInternal, plantPlotInternal, harvestPondSlotInternal,
@@ -246,7 +246,7 @@ export const farmCommands = {
     const autoRes = enabled ? runImmediatePetAutomation(state, t) : { planted: 0 };
     return succeed(
       enabled
-        ? `#${plot.id + 1} 地块已设为自动种「${crop.name} (${batchHours}h)」${autoRes.planted > 0 ? '，小宠已立即播下' : ''}`
+        ? `#${plot.id + 1} 地块已设为自动种「${crop.name} (${formatHoursShort(batchHours)})」${autoRes.planted > 0 ? '，小宠已立即播下' : ''}`
         : `已暂停 #${plot.id + 1} 地块自动播种`,
     );
   },
@@ -393,8 +393,8 @@ export const farmCommands = {
     if (remainAfter > 0) {
       a.nextProduceAt = t + remainAfter;
       if (a.hungrySinceMs !== null) a.produceRemainingMs = Math.max(1, remainAfter);
-      const remHours = Math.ceil(remainAfter / HOUR_MS);
-      return succeed(`${a.name} 成长加速 +${item.growthHours}h（还需 ${remHours}h 成年）`);
+      const remHours = remainAfter / HOUR_MS;
+      return succeed(`${a.name} 成长加速 +${formatHoursShort(item.growthHours)}（还需 ${formatHoursShort(remHours)} 成年）`);
     }
     a.stage = 'young';
     a.nextProduceAt = Math.min(a.nextProduceAt || (t + sp.cycleHours * HOUR_MS), t + sp.cycleHours * HOUR_MS);
@@ -503,8 +503,8 @@ export const farmCommands = {
       state.feedTroughStock = {};
     }
     return succeed(curLv === 0
-      ? `已解锁 ${cfg.name}（容量 ${cfg.cap} 份 · ${cfg.hours}h）`
-      : `已升级为 ${cfg.name}（容量 ${cfg.cap} 份 · ${cfg.hours}h）`);
+      ? `已解锁 ${cfg.name}（容量 ${cfg.cap} 份 · ${formatHoursShort(cfg.hours)}）`
+      : `已升级为 ${cfg.name}（容量 ${cfg.cap} 份 · ${formatHoursShort(cfg.hours)}）`);
   },
 
   fill_feed_trough({ state, command, t, fail, succeed }) {
@@ -579,6 +579,7 @@ export const farmCommands = {
     if (!pool || !pool.unlocked) return fail('鱼塘未开放');
     const slot = pool.slots.find((s) => s.id === command.slotId);
     if (!slot || slot.status !== 'empty') return fail('养殖位非空闲');
+    if (isPondDirty(pool)) return fail('请先清塘再投苗');
     const aq = AQUATICS[command.fishId];
     if (!aq || aq.pool !== command.poolId) return fail('池型不匹配');
     if (aq.unlockLevel > state.level) return fail(`需要庄园 Lv.${aq.unlockLevel}`);
@@ -598,9 +599,6 @@ export const farmCommands = {
       return fail('鱼苗或鱼饵扣除失败');
     }
 
-    const hasPondHelper1 = getStationedPondPets(state).some((p) => p.certs?.husbandry >= 1);
-    const dirtyBonus = hasPondHelper1 ? 1.15 : 1.0;
-
     slot.status = 'growing';
     slot.fishId = aq.id;
     slot.baitId = baitId;
@@ -609,10 +607,9 @@ export const farmCommands = {
     slot.grownMs = 0;
     slot.readyAt = t + aq.hours * HOUR_MS;
     slot.spoilAt = 0;
-    slot.waterQuality = 100;
     slot.dirtySinceMs = null;
     slot.dirtyYieldPenalty = false;
-    slot.nextDirtyAt = t + Math.round(Math.max(3, aq.hours * 0.6) * HOUR_MS * dirtyBonus);
+    syncPondWaterSlots(pool, t, pondWaterFactor(state));
     slot.eventTriggered = null;
     slot.readySizeType = null;
     slot.readyWeightKg = null;
@@ -622,34 +619,23 @@ export const farmCommands = {
 
   clean_pond({ state, command, t, fail, succeed }) {
     const pool = state.ponds[command.poolId];
-    const slot = pool?.slots.find((s) => s.id === command.slotId);
-    if (!slot || slot.status !== 'growing') return fail('当前状态无需清塘');
-    const wasDirty = slot.dirtySinceMs !== null;
-    if (!wasDirty && !command.usePurifier) {
-      return fail('当前水质良好，无需免费清塘（可使用净水剂提前保养）');
-    }
+    if (!pool?.unlocked || !pool.water) return fail('鱼塘未开放');
+    const quality = pondWaterPercent(pool);
     if (command.usePurifier) {
+      if (!canUsePondPurifier(pool)) return fail('已使用净水剂');
       if (!consumeInventory(state, 'water_purifier', 1, 'normal', false).ok) return fail('缺少净水剂或已受保护');
+    } else {
+      if (quality === 100) return fail('水质已满');
+      if (state.gold < POND_CLEAN_COST) return fail(`清塘需 ${POND_CLEAN_COST} 金，金币不足`);
+      state.gold -= POND_CLEAN_COST;
     }
-    if (wasDirty && t - slot.dirtySinceMs >= 24 * HOUR_MS) {
-      slot.dirtyYieldPenalty = true;
-    }
-    slot.waterQuality = 100;
-    slot.dirtySinceMs = null;
-    const baseDirtyMs = Math.max(3, slot.batchHours * 0.6) * HOUR_MS;
-    const dirtyIntervalMs = command.usePurifier ? Math.max(24 * HOUR_MS, baseDirtyMs * 2) : baseDirtyMs;
-    slot.nextDirtyAt = t + dirtyIntervalMs;
+    cleanPondWater(pool, command.poolId, t, command.usePurifier);
+    syncPondWaterSlots(pool, t, pondWaterFactor(state));
 
-    let weedQty = 0;
-    if (wasDirty) {
-      weedQty = 1 + getMapPermBonuses(state).pondWeedExtra;
-      addInventory(state, 'waterweed', weedQty, 'normal');
-    }
-    return succeed(
-      wasDirty
-        ? `已清塘换水，获得水草 ×${weedQty}${command.usePurifier ? '（净水剂已延长保质周期）' : ''}`
-        : '已使用净水剂提前保养，延长下次变脏周期'
-    );
+    const weedQty = quality <= 25 ? 1 + getMapPermBonuses(state).pondWeedExtra : 0;
+    if (weedQty) addInventory(state, 'waterweed', weedQty, 'normal');
+    const cost = command.usePurifier ? '净水剂已生效，清水期 24h' : `花费 ${POND_CLEAN_COST} 金`;
+    return succeed(`已清塘换水，${cost}${weedQty ? `，获得水草 ×${weedQty}` : ''}`);
   },
 
   harvest_pond({ state, command, t, fail, succeed }) {

@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_GROWTH_ITEMS, BAITS, INSECT_BOX_LEVELS,
+  formatHoursShort, QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_GROWTH_ITEMS, BAITS, INSECT_BOX_LEVELS,
   FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
   EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS,
   ITEMS, getItemSellUnitPrice, getItemUsages,
@@ -75,13 +75,13 @@ export function renderWarehousePage(state, uiState) {
     const usageRows = [];
     if (selectedId.startsWith('seed_')) {
       const crop = CROPS[selectedId.slice(5)];
-      if (crop) usageRows.push({ kind: '菜园播种', detail: `种下后产「${crop.name}」（最短 ${crop.baseHours}h）` });
+      if (crop) usageRows.push({ kind: '菜园播种', detail: `种下后产「${crop.name}」（最短 ${formatHoursShort(crop.baseHours)}）` });
     }
     if (selectedId.startsWith('fry_')) {
       const aq = AQUATICS[selectedId.slice(4)];
-      if (aq) usageRows.push({ kind: '鱼塘投苗', detail: `投放至${POND_POOLS[aq.pool]?.name || '鱼塘'}产「${aq.name}」（${aq.hours}h）` });
+      if (aq) usageRows.push({ kind: '鱼塘投苗', detail: `投放至${POND_POOLS[aq.pool]?.name || '鱼塘'}产「${aq.name}」（${formatHoursShort(aq.hours)}）` });
     }
-    if (usages?.feedsAnimals?.length) usageRows.push({ kind: '可喂动物', detail: usages.feedsAnimals.map((a) => `${a.name}(+${a.hours}h)`).join('、') });
+    if (usages?.feedsAnimals?.length) usageRows.push({ kind: '可喂动物', detail: usages.feedsAnimals.map((a) => `${a.name}(+${formatHoursShort(a.hours)})`).join('、') });
     if (usages?.feedsPools?.length) usageRows.push({ kind: '可作鱼饵', detail: usages.feedsPools.map((a) => `${a.name}[${a.pool}]`).join('、') });
     if (usages?.craftsProcessed?.length) usageRows.push({ kind: '可加工', detail: usages.craftsProcessed.map((g) => g.name).join('、') });
     if (usages?.craftsFeedsAndTools?.length) usageRows.push({ kind: '可制粮/饵', detail: usages.craftsFeedsAndTools.map((r) => r.name).join('、') });
@@ -311,7 +311,7 @@ export function getShopCatalogEntries(state, cat) {
         name: `${c.name}种子`,
         price: seedPrice,
         unlockLevel: c.unlockLevel,
-        meta: `Lv.${c.unlockLevel} · ${c.baseHours}h`,
+        meta: `Lv.${c.unlockLevel} · 最短周期 ${formatHoursShort(c.baseHours)}`,
         stock: getTotalInventory(state, seedId),
         stockLabel: '种子',
         productStock: getTotalInventory(state, c.id),
@@ -358,7 +358,7 @@ export function getShopCatalogEntries(state, cat) {
         name: eg.name,
         price: eg.buyPrice,
         unlockLevel: eg.unlockLevel,
-        meta: `Lv.${eg.unlockLevel} · 1h自动孵化${owned ? ' · 已收录' : ''}${hatching ? ' · 孵化中' : ''}`,
+        meta: `Lv.${eg.unlockLevel} · 孵化 1h${owned ? ' · 已收录' : ''}${hatching ? ' · 孵化中' : ''}`,
         stock: owned ? 1 : 0,
         unlocked: lv >= eg.unlockLevel,
         lockReason: `需 Lv.${eg.unlockLevel}`,
@@ -381,7 +381,7 @@ export function getShopCatalogEntries(state, cat) {
         name: `${a.name}苗${a.rare ? '（珍稀回购）' : ''}`,
         price: fryPrice,
         unlockLevel: a.unlockLevel,
-        meta: `${POND_POOLS[a.pool].name} · Lv.${a.unlockLevel} · ${a.hours}h`,
+        meta: `${POND_POOLS[a.pool].name} · Lv.${a.unlockLevel} · 养殖 ${formatHoursShort(a.hours)}`,
         stock: getTotalInventory(state, fryId),
         stockLabel: '鱼苗',
         productStock: getTotalInventory(state, a.id),
@@ -402,7 +402,7 @@ export function getShopCatalogEntries(state, cat) {
           ? { rank: 2, label: '制饵/堆肥辅料', desc: '用于制鱼饵与堆肥，也可加工即时碾制' }
           : bait
             ? { rank: 1, label: '鱼塘诱饵', desc: { herb: '素饵', meat: '荤饵', seafood: '海鲜饵' }[bait.baitType] }
-            : { rank: 0, label: '牧场口粮', desc: `单只续粮 +${hrs}h` };
+            : { rank: 0, label: '牧场口粮', desc: `单只续粮 +${formatHoursShort(hrs)}` };
       pushByLevel({
         id,
         cat: 'feed',
@@ -484,7 +484,7 @@ export function getShopCatalogEntries(state, cat) {
 
     if (nextPlot !== null) unlockedEntries.push({ id: 'exp_plot', cat: 'expand', sortByPrice: true, orderRank: 0, expandId: 'plot', name: `菜园扩建 (${state.plots.length}→${state.plots.length + 1}块)`, price: nextPlot, meta: '增加 1 块种植地', unlocked: true, kind: 'expand' });
     if (nextRanch) unlockedEntries.push({ id: 'exp_ranch', cat: 'expand', sortByPrice: true, orderRank: 1, expandId: 'ranch', capacity: nextRanch.cap, name: `牧场栏位 (${state.ranchCapacity}→${nextRanch.cap}只)`, price: nextRanch.cost, meta: '增加活体养殖上限', unlocked: true, kind: 'expand' });
-    if (nextBox) unlockedEntries.push({ id: 'exp_box', cat: 'expand', sortByPrice: true, orderRank: 2, expandId: 'inbox', name: `诱虫箱 Lv.${state.insectBox.level + 1}`, price: nextBox.upgradeCost, meta: `每6h产${nextBox.per6h} · 上限${getInsectBoxStatus(state, nextBox.level).cap}`, unlocked: true, kind: 'expand' });
+    if (nextBox) unlockedEntries.push({ id: 'exp_box', cat: 'expand', sortByPrice: true, orderRank: 2, expandId: 'inbox', name: `诱虫箱 Lv.${state.insectBox.level + 1}`, price: nextBox.upgradeCost, meta: `${nextBox.per6h}只/6h · 上限${getInsectBoxStatus(state, nextBox.level).cap}`, unlocked: true, kind: 'expand' });
     if (nextTrough) {
       const reqLv = nextTrough.unlockLevel || 3;
       pushByLevel({
@@ -493,7 +493,7 @@ export function getShopCatalogEntries(state, cat) {
         sortByPrice: true,
         orderRank: 3,
         expandId: 'trough',
-        name: troughLv === 0 ? `解锁自动饲料槽 (${nextTrough.cap}份·${nextTrough.hours}h)` : `自动饲料槽 Lv.${nextTrough.level} (${nextTrough.cap}份·${nextTrough.hours}h)`,
+        name: troughLv === 0 ? `解锁自动饲料槽 (${nextTrough.cap}份·${formatHoursShort(nextTrough.hours)})` : `自动饲料槽 Lv.${nextTrough.level} (${nextTrough.cap}份·${formatHoursShort(nextTrough.hours)})`,
         price: nextTrough.upgradeCost,
         unlockLevel: reqLv,
         meta: troughLv === 0 ? '手动填粮入槽，动物饿了自动吃槽里余粮' : '扩大槽容量与续航上限',

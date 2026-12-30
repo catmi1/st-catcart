@@ -711,3 +711,66 @@ test('finished reply auto-scrolls latest message to top only while arcade is ope
   await delay(100);
   assert.equal(chatScrollTop, 24600, 'disabling replyScrollTopEnabled suppresses auto-scroll');
 });
+
+test('新的庄园最高金币不被短时间同步限制吞掉，余额下降不重复上传', async (t) => {
+  const peaks = [];
+  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
+    peaks.push(JSON.parse(body).games.catnest?.manor?.peakGold || 0);
+    return { ok: true, json: async () => ({ syncedAt: Date.now() }) };
+  });
+  let storage;
+  const api = (await mountShell(t, { getGameEntry: () => ({
+    name: '猫窝物语', module: { mount(ctx) { storage = ctx.storage; return { unmount() {} }; } },
+  }) })).__test;
+  const save = JSON.parse(api.exportSaveText());
+  save.records = api.getRecords();
+  save.records.profile.nickname = '测试庄园';
+  api.applyImportSaveText(JSON.stringify(save));
+  api.openArcade();
+  api.launchGame('catnest');
+  storage.setGameData('catnest', { level: 2, gold: 260, peakGold: 300 });
+  await api.maybeAutoSyncLeaderboard();
+  storage.setGameData('catnest', { level: 2, gold: 196, peakGold: 316 });
+  await api.maybeAutoSyncLeaderboard();
+  storage.setGameData('catnest', { level: 2, gold: 160, peakGold: 316 });
+  await api.maybeAutoSyncLeaderboard();
+  assert.deepEqual(peaks, [300, 316]);
+});
+
+test('棋局先存档后上报，首次胜负和分档战绩均只计一次', async (t) => {
+  let game;
+  const api = (await mountShell(t, { getGameEntry: () => ({
+    name: '棋局', module: { mount(ctx) { game = ctx; return { unmount() {} }; } },
+  }) })).__test;
+  api.openArcade();
+  for (const [gameId, subId] of [['go', '9x9_easy'], ['gomoku', 'standard_easy']]) {
+    api.launchGame(gameId);
+    for (const losses of [0, 1]) {
+      const stats = { wins: 1, losses, bestStreak: 1, bestMoves: 13 };
+      game.storage.setGameData(gameId, { stats: { wins: 1, losses, bySub: { [subId]: stats } } });
+      game.onGameEvent({ type: 'game_result', gameId, subId, won: !losses, ...(!losses ? { streak: 1, moves: 13 } : {}) });
+      const entry = api.getRecords().games[gameId];
+      for (const row of [entry, entry.subs[subId]]) {
+        assert.deepEqual([row.wins, row.played, row.bestStreak, row.bestMoves], [1, 1 + losses, 1, 13]);
+      }
+    }
+  }
+});
+
+test('不同难度的新纪录在连续同步时不会漏传，同模式低分不连发', async (t) => {
+  const sent = [];
+  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
+    sent.push(JSON.parse(body).games.sudoku.subs);
+    return { ok: true, json: async () => ({ syncedAt: Date.now() }) };
+  });
+  const api = (await mountShell(t)).__test;
+  const save = JSON.parse(api.exportSaveText());
+  save.records = api.getRecords();
+  save.records.profile.nickname = '计时测试';
+  api.applyImportSaveText(JSON.stringify(save));
+  for (const [subId, timeSec] of [['easy', 30], ['hard', 90], ['hard', 80], ['hard', 85]]) {
+    api.handleGameEvent({ type: 'game_result', gameId: 'sudoku', subId, timeSec, won: true });
+    await delay(5);
+  }
+  assert.deepEqual(sent.map(row => row.hard?.bestRankedTimeSec), [undefined, 90, 80]);
+});

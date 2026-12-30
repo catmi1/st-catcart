@@ -74,15 +74,40 @@ export const QUALITIES = Object.freeze({
   prime: Object.freeze({ id: 'prime', name: '特级', multiplier: 1.6, weight: 2 }),
 });
 
-/** 无小数时长格式（如 0.5 -> "30分"，2.5 -> "2h30分"，1 -> "1h"） */
+const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const calendarDate = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' });
+const relativeDate = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' });
+
+// 跨天看本地日历。即使只差一分钟，过了午夜也要写明是明天。
+function calendarDay(date) {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000;
+}
+
+export function formatLocalClock(targetMs, referenceMs, context = 'live') {
+  const target = new Date(targetMs);
+  if (!Number.isFinite(targetMs) || !Number.isFinite(target.getTime())) return '--:--';
+  const time = clockTime.format(target);
+  const days = calendarDay(target) - calendarDay(new Date(referenceMs));
+  // 当天直接写钟点，跨天写明相对日或日期；手账相对于出发日。
+  if (days === 0) return time;
+  if (context === 'trip') {
+    if (days === 1) return `次日 ${time}`;
+  } else if (Math.abs(days) <= 2) {
+    return `${relativeDate.format(days, 'day')} ${time}`;
+  }
+  return `${calendarDate.format(target)} ${time}`;
+}
+
+// 时长统一短单位 h/m，冒号仅用于钟点。先按分钟取整，避免显示 1h60m。
+export function formatDurationMinutes(totalMin) {
+  const total = Math.max(0, Math.round(totalMin));
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return (hours ? `${hours}h` : '') + (minutes || !hours ? `${minutes}m` : '');
+}
+
 export function formatHoursShort(hours) {
-  const num = Number(hours) || 0;
-  if (num <= 0) return '即时';
-  const totalMin = Math.round(num * 60);
-  if (totalMin < 60) return `${totalMin}分`;
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  return m > 0 ? `${h}h${m}分` : `${h}h`;
+  return hours > 0 ? formatDurationMinutes(Math.max(1, Math.round(hours * 60))) : '即时';
 }
 
 /** 餐厅实际烹饪速度倍率（基础耗时减半以匹配菜园产出节奏） */
@@ -274,7 +299,7 @@ export const ANIMAL_GROWTH_ITEMS = Object.freeze({
     buyPrice: 30,
     sellPrice: 12,
     growthHours: 12,
-    desc: '幼年动物成长推进 12 小时，加快成年产出',
+    desc: '幼年动物成长推进 12h，加快成年产出',
   }),
   animal_growth_elixir: Object.freeze({
     id: 'animal_growth_elixir',
@@ -283,7 +308,7 @@ export const ANIMAL_GROWTH_ITEMS = Object.freeze({
     buyPrice: 75,
     sellPrice: 30,
     growthHours: 36,
-    desc: '幼年动物成长推进 36 小时，大幅缩短成年等待',
+    desc: '幼年动物成长推进 36h，大幅缩短成年等待',
   }),
 });
 
@@ -326,11 +351,13 @@ export const ANIMAL_DIET_ITEMS = Object.freeze({
   ]),
 });
 
+export const POND_CLEAN_COST = 3;
+
 /** 三级鱼塘（每池默认自带 2 个养殖位，可扩建至 6 位，费用与菜园节奏对齐） */
 export const POND_POOLS = Object.freeze({
-  shallow: Object.freeze({ id: 'shallow', name: '浅水池', unlockLevel: 2, unlockCost: 0, maxSlots: 6, slotCosts: [0, 0, 240, 600, 1400, 2800] }),
-  flowing: Object.freeze({ id: 'flowing', name: '活水塘', unlockLevel: 5, unlockCost: 500, maxSlots: 6, slotCosts: [0, 0, 500, 1200, 2400, 4200] }),
-  deep_sea: Object.freeze({ id: 'deep_sea', name: '深水咸水池', unlockLevel: 7, unlockCost: 1500, maxSlots: 6, slotCosts: [0, 0, 1000, 2200, 4000, 6500] }),
+  shallow: Object.freeze({ id: 'shallow', name: '浅水池', waterHours: 6, unlockLevel: 2, unlockCost: 0, maxSlots: 6, slotCosts: [0, 0, 240, 600, 1400, 2800] }),
+  flowing: Object.freeze({ id: 'flowing', name: '活水塘', waterHours: 8, unlockLevel: 5, unlockCost: 500, maxSlots: 6, slotCosts: [0, 0, 500, 1200, 2400, 4200] }),
+  deep_sea: Object.freeze({ id: 'deep_sea', name: '深水咸水池', waterHours: 12, unlockLevel: 7, unlockCost: 1500, maxSlots: 6, slotCosts: [0, 0, 1000, 2200, 4000, 6500] }),
 });
 
 /** 15 种三池水产（养殖时长减半以跟上菜园节奏） */
@@ -367,7 +394,7 @@ export const BAITS = Object.freeze({
 
 export const POND_EVENTS = Object.freeze([
   Object.freeze({ id: 'feeding_frenzy', name: '鱼群抢食', desc: '水产产量额外 +1' }),
-  Object.freeze({ id: 'weed_bloom', name: '水草疯长', desc: '清塘额外收获水草 ×2' }),
+  Object.freeze({ id: 'weed_bloom', name: '水草疯长', desc: '收获水产时额外获得水草 ×2' }),
   Object.freeze({ id: 'pearl_shell', name: '贝壳藏珠', desc: '收获时额外获得珍珠 ×1' }),
   Object.freeze({ id: 'wild_fry', name: '野生鱼苗混入', desc: '额外获得一份同池常见鱼苗' }),
   Object.freeze({ id: 'giant_shadow', name: '巨物踪迹', desc: '水质良好时大幅提高巨型与鱼王概率' }),
@@ -456,7 +483,7 @@ export const EXPEDITION_EQUIPMENT = Object.freeze({
 
 /** 探险补给与庄园耗材 */
 export const EXPEDITION_SUPPLIES = Object.freeze({
-  ration: Object.freeze({ id: 'ration', name: '基础干粮', unlockLevel: 3, buyPrice: 10, sellPrice: 4, desc: '每只探险咪芽每 6h 消耗 1 份' }),
+  ration: Object.freeze({ id: 'ration', name: '基础干粮', unlockLevel: 3, buyPrice: 10, sellPrice: 4, desc: '探险每只消耗 1 份/6h' }),
   torch: Object.freeze({ id: 'torch', name: '火把', unlockLevel: 3, buyPrice: 24, sellPrice: 10, desc: '探索暗道、洞穴与夜间岔路' }),
   herb_trowel: Object.freeze({ id: 'herb_trowel', name: '采药铲', unlockLevel: 3, buyPrice: 28, sellPrice: 12, desc: '挖掘完整珍稀植株与种苗' }),
   water_purifier: Object.freeze({ id: 'water_purifier', name: '净水剂', unlockLevel: 2, buyPrice: 14, sellPrice: 6, desc: '恢复鱼塘水质，延长清塘周期' }),
@@ -482,19 +509,19 @@ export const PET_BASIC_CARE_COSTS = Object.freeze({
 export const PET_CARE_ITEMS = Object.freeze({
   // 美食系（5种）
   dried_fish: Object.freeze({ id: 'dried_fish', name: '小鱼干', careAction: 'feed', unlockLevel: 1, buyPrice: 12, sellPrice: 5, stamina: 50, clean: 0, mood: 15, growthHours: 1, desc: '喂食：体力 +50 · 心情 +15 · 成长 +1h' }),
-  pet_warm_milk: Object.freeze({ id: 'pet_warm_milk', name: '温热羊奶', careAction: 'feed', unlockLevel: 1, buyPrice: 18, sellPrice: 7, stamina: 70, clean: 0, mood: 20, growthHours: 1.5, desc: '喂食：体力 +70 · 心情 +20 · 成长 +90分钟' }),
+  pet_warm_milk: Object.freeze({ id: 'pet_warm_milk', name: '温热羊奶', careAction: 'feed', unlockLevel: 1, buyPrice: 18, sellPrice: 7, stamina: 70, clean: 0, mood: 20, growthHours: 1.5, desc: '喂食：体力 +70 · 心情 +20 · 成长 +1h30m' }),
   catnip_treat: Object.freeze({ id: 'catnip_treat', name: '猫薄荷冻干', careAction: 'feed', unlockLevel: 1, buyPrice: 26, sellPrice: 11, stamina: 100, clean: 0, mood: 25, growthHours: 2, desc: '喂食：体力回满 · 心情 +25 · 成长 +2h' }),
   salmon_mousse: Object.freeze({ id: 'salmon_mousse', name: '三文鱼慕斯罐头', careAction: 'feed', unlockLevel: 2, buyPrice: 36, sellPrice: 15, stamina: 100, clean: 0, mood: 45, growthHours: 3, desc: '喂食：体力回满 · 心情 +45 · 成长 +3h' }),
   cream_tuna_bowl: Object.freeze({ id: 'cream_tuna_bowl', name: '奶油金枪鱼豪华餐', careAction: 'feed', unlockLevel: 4, buyPrice: 58, sellPrice: 24, stamina: 100, clean: 15, mood: 70, growthHours: 4, desc: '喂食：体力回满 · 心情 +70 · 洁净 +15 · 成长 +4h' }),
   // 洗浴系（5种）
-  paw_wipes: Object.freeze({ id: 'paw_wipes', name: '洋甘菊湿巾', careAction: 'clean', unlockLevel: 1, buyPrice: 10, sellPrice: 4, stamina: 0, clean: 65, mood: 10, growthHours: 0.5, desc: '洗浴：洁净 +65 · 心情 +10 · 成长 +30分钟' }),
+  paw_wipes: Object.freeze({ id: 'paw_wipes', name: '洋甘菊湿巾', careAction: 'clean', unlockLevel: 1, buyPrice: 10, sellPrice: 4, stamina: 0, clean: 65, mood: 10, growthHours: 0.5, desc: '洗浴：洁净 +65 · 心情 +10 · 成长 +30m' }),
   herb_bath_salt: Object.freeze({ id: 'herb_bath_salt', name: '香草浴盐', careAction: 'clean', unlockLevel: 1, buyPrice: 14, sellPrice: 6, stamina: 0, clean: 100, mood: 15, growthHours: 1, desc: '洗浴：洁净回满 · 心情 +15 · 成长 +1h' }),
   soft_brush: Object.freeze({ id: 'soft_brush', name: '软毛梳刷', careAction: 'clean', unlockLevel: 1, buyPrice: 24, sellPrice: 10, stamina: 0, clean: 100, mood: 25, growthHours: 2, desc: '洗浴：洁净回满 · 心情 +25 · 成长 +2h' }),
   oat_shampoo: Object.freeze({ id: 'oat_shampoo', name: '燕麦泡泡沐浴露', careAction: 'clean', unlockLevel: 2, buyPrice: 34, sellPrice: 14, stamina: 15, clean: 100, mood: 40, growthHours: 3, desc: '洗浴：洁净回满 · 心情 +40 · 体力 +15 · 成长 +3h' }),
   rose_spa_set: Object.freeze({ id: 'rose_spa_set', name: '玫瑰温泉SPA套组', careAction: 'clean', unlockLevel: 4, buyPrice: 54, sellPrice: 22, stamina: 30, clean: 100, mood: 65, growthHours: 4, desc: '洗浴：洁净回满 · 心情 +65 · 体力 +30 · 成长 +4h' }),
   // 玩具系（5种）
   yarn_wand: Object.freeze({ id: 'yarn_wand', name: '毛线逗猫棒', careAction: 'play', unlockLevel: 1, buyPrice: 14, sellPrice: 6, stamina: 15, clean: 0, mood: 100, growthHours: 1, desc: '逗乐：心情回满 · 体力 +15 · 成长 +1h' }),
-  catnip_mouse: Object.freeze({ id: 'catnip_mouse', name: '薄荷绒布鼠', careAction: 'play', unlockLevel: 1, buyPrice: 20, sellPrice: 8, stamina: 22, clean: 0, mood: 100, growthHours: 1.5, desc: '逗乐：心情回满 · 体力 +22 · 成长 +90分钟' }),
+  catnip_mouse: Object.freeze({ id: 'catnip_mouse', name: '薄荷绒布鼠', careAction: 'play', unlockLevel: 1, buyPrice: 20, sellPrice: 8, stamina: 22, clean: 0, mood: 100, growthHours: 1.5, desc: '逗乐：心情回满 · 体力 +22 · 成长 +1h30m' }),
   bell_ball: Object.freeze({ id: 'bell_ball', name: '铃铛绒球', careAction: 'play', unlockLevel: 1, buyPrice: 26, sellPrice: 11, stamina: 30, clean: 0, mood: 100, growthHours: 2, desc: '逗乐：心情回满 · 体力 +30 · 成长 +2h' }),
   feather_teaser: Object.freeze({ id: 'feather_teaser', name: '彩羽弹力杆', careAction: 'play', unlockLevel: 2, buyPrice: 38, sellPrice: 16, stamina: 45, clean: 0, mood: 100, growthHours: 3, desc: '逗乐：心情回满 · 体力 +45 · 成长 +3h' }),
   music_carousel: Object.freeze({ id: 'music_carousel', name: '八音盒转转乐', careAction: 'play', unlockLevel: 4, buyPrice: 56, sellPrice: 23, stamina: 65, clean: 15, mood: 100, growthHours: 4, desc: '逗乐：心情回满 · 体力 +65 · 洁净 +15 · 成长 +4h' }),
@@ -680,7 +707,7 @@ export const EXPEDITION_MAPS = Object.freeze({
     rewardSeedId: 'fry_silver_loach', rewardCropId: 'silver_loach', rewardType: 'aquatic',
     blueprintId: 'bp_bridge_tank', furnitureId: 'bridge_tank', hiddenCoatId: 'silver_ash',
     nodes: ['浅湾沙洲', '石桥底下', '回流深潭', '桥北芦苇滩'],
-    permBonus: { key: 'pondWeedExtra', value: 1, desc: '普通清塘额外获得水草 +1' },
+    permBonus: { key: 'pondWeedExtra', value: 1, desc: '收获水产或在水质 25% 及以下清塘时额外获得水草 +1' },
     milestones: { 25: 'unlock_fry_silver_loach', 50: 'bp_bridge_tank', 75: 'shard_shanhai_2', 100: 'perm_and_egg' },
     memorialCost: 9000,
   }),
@@ -796,16 +823,20 @@ export function getPetStationSpeedPct(pet, area) {
   return 4 + certTier * 2 + stagePct;
 }
 
-/** 计算指定区域当前生效的驻守提速百分比（含牧渔证书额外牧场/鱼塘产速加成） */
-export function getStationSpeedBonusPct(state, area) {
-  if (!state || !STATION_AREA_BRANCH[area]) return 0;
-  const active = (state.pets || []).filter(
+/** 驻守名单与实际提速共用，牧渔大师可同时照看两区。 */
+export function getActiveStationPets(state, area) {
+  if (!state || !STATION_AREA_BRANCH[area]) return [];
+  return (state.pets || []).filter(
     (p) => p && p.status === 'station' && !p.sick && (p.stamina || 0) > 5 && (
       p.stationRole?.area === area
       || (area === 'ranch' && p.stationRole?.area === 'pond' && (p.certs?.husbandry || 0) >= 4)
       || (area === 'pond' && p.stationRole?.area === 'ranch' && (p.certs?.husbandry || 0) >= 4)
     ),
   );
+}
+
+export function getStationSpeedBonusPct(state, area) {
+  const active = getActiveStationPets(state, area);
   if (active.length === 0) return 0;
   const best = active.reduce((max, p) => Math.max(max, getPetStationSpeedPct(p, area)), 0);
   const basePct = Math.min(20, best + (active.length - 1) * 2);
@@ -1115,7 +1146,7 @@ function buildItemsCatalog() {
     rice_bran: '加工→饲料与饵用香稻×2即时碾制（得米糠×4）；商店→饲料直购（6金）；或探险拾得',
     shrimp_crumbs: '加工→标准加工做「虾干」副产（Lv.4，河虾×2 → 虾干×2 + 虾干碎×1）',
     seashell: '杂活「塘边拾取」免费得（×2）；加工「贝干」副产（Lv.7）；或探险拾得',
-    waterweed: '杂活「塘边拾取」免费得（×2）；鱼塘清塘/收获事件；或探险拾得',
+    waterweed: '杂活「塘边拾取」免费得（×2）；鱼塘水质 25% 及以下清塘或收获事件；或探险拾得',
     live_bug: '杂活「翻土捉虫」免费得（×3）；设施「诱虫箱」收取；菜园除虫；或商店→饲料购买（10金）',
     pearl: '鱼塘收获触发「贝壳藏珠」事件，或探险（松林古井/远湾礁岸/寒潭古院）拾得',
     pond_relic: '鱼塘收获触发「塘底旧物」事件，或探险（松林古井/旧梯田/远湾礁岸/寒潭古院）拾得',
@@ -1204,7 +1235,7 @@ function buildItemsCatalog() {
       buyPrice: eq.buyPrice,
       unlockLevel: eq.unlockLevel,
       rare: false,
-      sourceHint: `加工→织造手作制作（${eq.hours}h），或商店→工具购买（${eq.buyPrice}金）`,
+      sourceHint: `加工→织造手作制作（${formatHoursShort(eq.hours)}），或商店→工具购买（${eq.buyPrice}金）`,
     });
   }
   for (const sup of Object.values(EXPEDITION_SUPPLIES)) {
@@ -1522,13 +1553,13 @@ export function getItemSourceDetail(itemId) {
       );
       pushMethod(
         '菜园种植',
-        `拿到种子后在菜园播种收获（最短 ${c.baseHours}h）`,
+        `拿到种子后在菜园播种收获（最短 ${formatHoursShort(c.baseHours)}）`,
         { tab: 'farm', cropId: c.id, label: '去菜园' },
       );
     } else {
       pushMethod(
         '菜园种植',
-        `在菜园种「${c.name}」收获（Lv.${c.unlockLevel}，最短 ${c.baseHours}h；种子在商店→种子买，${c.seedBuyPrice}金/颗）`,
+        `在菜园种「${c.name}」收获（Lv.${c.unlockLevel}，最短 ${formatHoursShort(c.baseHours)}；种子在商店→种子买，${c.seedBuyPrice}金/颗）`,
         { tab: 'farm', cropId: c.id, label: '去菜园种植' },
       );
     }
@@ -1561,7 +1592,7 @@ export function getItemSourceDetail(itemId) {
   for (const a of animalProducers) {
     pushMethod(
       '牧场养殖',
-      `在牧场养「${a.name}」（商店→动物 ${a.buyPrice}金，Lv.${a.unlockLevel}），成年后每 ${a.cycleHours}h 产出 ×${a.qtyPerCycle}`,
+      `在牧场养「${a.name}」（商店→动物 ${a.buyPrice}金，Lv.${a.unlockLevel}），成年后每隔 ${formatHoursShort(a.cycleHours)} 产出 ×${a.qtyPerCycle}`,
       { tab: 'ranch', sub: 'ranch', label: '去牧场' },
     );
   }
@@ -1576,7 +1607,7 @@ export function getItemSourceDetail(itemId) {
     }
     pushMethod(
       '鱼塘养殖',
-      `在牧渔→鱼塘「${poolName}」投放「${aq.name}苗」养殖（Lv.${aq.unlockLevel}，${aq.hours}h；商店→鱼苗 ${aq.fryBuyPrice}金）`,
+      `在牧渔→鱼塘「${poolName}」投放「${aq.name}苗」养殖（Lv.${aq.unlockLevel}，${formatHoursShort(aq.hours)}；商店→鱼苗 ${aq.fryBuyPrice}金）`,
       { tab: 'ranch', sub: 'pond', poolId: aq.pool, label: '去鱼塘' },
     );
   }
@@ -1625,7 +1656,7 @@ export function getItemSourceDetail(itemId) {
     const eq = EXPEDITION_EQUIPMENT[itemId];
     pushMethod(
       '织造手作',
-      `加工→织造手作制作：${fmtIngredientsInline(eq.ingredients)}（Lv.${eq.unlockLevel}，${eq.hours}h）`,
+      `加工→织造手作制作：${fmtIngredientsInline(eq.ingredients)}（Lv.${eq.unlockLevel}，${formatHoursShort(eq.hours)}）`,
       { tab: 'process', sub: 'craft', label: '去织造手作' },
     );
   }
@@ -1652,11 +1683,11 @@ export function getItemSourceDetail(itemId) {
 
   // 10. 特殊场景来源（诱虫箱/除虫、鱼塘清塘与收获事件、探险常见拾取）
   if (itemId === 'live_bug') {
-    pushMethod('设施·诱虫箱', '买首只家禽赠送诱虫箱，在【牧渔 → 设施】每 6h 定期收取活虫', { tab: 'ranch', sub: 'facilities', label: '去诱虫箱' });
+    pushMethod('设施·诱虫箱', '买首只家禽赠送诱虫箱，在【牧渔 → 设施】每隔 6h 收取活虫', { tab: 'ranch', sub: 'facilities', label: '去诱虫箱' });
     pushMethod('菜园除虫', '菜园作物长虫时点「除虫」，每块地免费得活虫×1', { tab: 'farm', label: '去菜园' });
   }
   if (itemId === 'waterweed') {
-    pushMethod('鱼塘清塘/收获', '在【牧渔 → 鱼塘】清理脏水或收获触发「水草疯长」事件获得', { tab: 'ranch', sub: 'pond', label: '去鱼塘' });
+    pushMethod('鱼塘清塘/收获', '在【牧渔 → 鱼塘】水质 25% 及以下时清塘，或收获触发「水草疯长」事件获得', { tab: 'ranch', sub: 'pond', label: '去鱼塘' });
     pushMethod('外出探险', '石桥河滩、旧梯田、远湾礁岸等路线探险时可顺带拾得', { tab: 'pets', sub: 'expedition', label: '去探险' });
   }
   if (itemId === 'seashell') {

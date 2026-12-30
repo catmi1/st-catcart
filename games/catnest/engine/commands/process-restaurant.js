@@ -1,11 +1,11 @@
 const query = new URL(import.meta.url).search;
 const {
-  PROCESSED_GOODS, FEED_AND_BAIT_RECIPES, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS,
+  formatHoursShort, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS,
   getMasteryTier, getMaxCookBatches, RECIPES, ITEMS, computeRecipePricing, isRecipeUnlocked,
   STOVE_WARMER_UNLOCK,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, MAX_PROCESSING_QUEUE, nextSeeded, makeUid, addInventory, getAvailableInventory,
+  HOUR_MS, MAX_PROCESSING_QUEUE, nextSeeded, makeUid, addInventory, creditGold, getAvailableInventory,
   consumeInventory, refundConsumedLog, flattenConsumedLog, getMapPermBonuses,
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { getStationedKitchenPets } = await import(new URL(`../animal-care.js${query}`, import.meta.url).href);
@@ -149,7 +149,7 @@ export const processCommands = {
     const dur = cc.durationHours * HOUR_MS;
     if (cc.id === 'soft_bedding') state.clothCare.beddingUntilMs = t + dur;
     else state.clothCare.cushionUntilMs = t + dur;
-    return succeed(`已启用 72h ${cc.name}`);
+    return succeed(`已启用${cc.name} · ${formatHoursShort(cc.durationHours)}`);
   },
 
   collect_processing({ state, command, t, fail, succeed }) {
@@ -619,7 +619,7 @@ export const processCommands = {
     const item = items[idx];
     if (!item) return fail('备餐柜无此料理');
     const gain = Math.max(1, Math.round(item.unitPrice * item.count * 0.5));
-    state.gold += gain;
+    creditGold(state, gain);
     items.splice(idx, 1);
     return succeed(`已折价处理，获得 ${gain} 金`);
   },

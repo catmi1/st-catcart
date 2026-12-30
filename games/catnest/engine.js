@@ -11,12 +11,12 @@ const DATA = await import(new URL(`./data.js${query}`, import.meta.url).href);
 const EXPEDITION = await import(new URL(`./expedition.js${query}`, import.meta.url).href);
 const { getItemSellUnitPrice } = DATA;
 const {
-  getDayKey, getNextDayBoundaryMs, formatClockTime, getTotalInventory, getAvailableInventory,
+  getDayKey, getNextDayBoundaryMs, getClockParts, formatClockTime, getTotalInventory, getAvailableInventory,
   getPetJobHours, getManorFurnitureEffects, isEmergencySeedEligible, computeJobWage,
-  getInsectBoxStatus, upgradeLegacyRestaurantState,
+  getInsectBoxStatus, upgradeLegacyRestaurantState, isPondDirty, pondWaterPercent, canUsePondPurifier,
 } = await import(new URL(`./engine/helpers.js${query}`, import.meta.url).href);
 const { MAX_GOLD_INPUT, MAX_RESERVE_KEEP, createInitialCatnestState, isValidCatnestState } = await import(new URL(`./engine/validate.js${query}`, import.meta.url).href);
-const { getAnimalJuvenileRemainMs, getEffectiveFeedHours, getStationedRanchPets, getStationedPondPets } = await import(new URL(`./engine/animal-care.js${query}`, import.meta.url).href);
+const { getAnimalJuvenileRemainMs, getAnimalLifePercent, getEffectiveFeedHours, getStationedRanchPets, pondWaterFactor, pondWaterLeftMs, getStationedPondPets } = await import(new URL(`./engine/animal-care.js${query}`, import.meta.url).href);
 const { getStationedFarmAssignments, getCookingDurationMs, getProcessingDurationMs } = await import(new URL(`./engine/domain-ops.js${query}`, import.meta.url).href);
 const {
   getRecipeStaticDependencyChain, getFarmAutoConfig, getSortedProcessingTargets,
@@ -27,12 +27,12 @@ const { dispatchCatnestCommand } = await import(new URL(`./engine/commands/index
 
 export {
   DATA, EXPEDITION, getItemSellUnitPrice, MAX_GOLD_INPUT, MAX_RESERVE_KEEP, getDayKey,
-  getNextDayBoundaryMs, formatClockTime, getTotalInventory, getAvailableInventory,
+  getNextDayBoundaryMs, getClockParts, formatClockTime, getTotalInventory, getAvailableInventory,
   getPetJobHours, getManorFurnitureEffects, createInitialCatnestState, isValidCatnestState,
   computeRecipeMaterialTree, getPendingAlerts, advanceCatnestTime, isEmergencySeedEligible,
-  getEffectiveFeedHours, getStationedRanchPets, getStationedPondPets,
-  computeJobWage, dispatchCatnestCommand, getAnimalJuvenileRemainMs, getStationedFarmAssignments, getCookingDurationMs, getProcessingDurationMs,
-  getInsectBoxStatus, upgradeLegacyRestaurantState,
+  getEffectiveFeedHours, getStationedRanchPets, pondWaterFactor, pondWaterLeftMs, getStationedPondPets,
+  computeJobWage, dispatchCatnestCommand, getAnimalJuvenileRemainMs, getAnimalLifePercent, getStationedFarmAssignments, getCookingDurationMs, getProcessingDurationMs,
+  getInsectBoxStatus, upgradeLegacyRestaurantState, isPondDirty, pondWaterPercent, canUsePondPurifier,
   getRecipeStaticDependencyChain, getFarmAutoConfig, getSortedProcessingTargets,
   getAutomationDiagnostics, runImmediatePetAutomation,
 };

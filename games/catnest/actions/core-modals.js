@@ -36,6 +36,8 @@ function resetView(ui) {
 function transitionTab(tx, nextTab) {
   const { ui } = tx;
   const prevTab = ui.tab;
+  ui.restCookOrder = null;
+  ui.farmRepeatCropId = null;
   if (prevTab === 'pets' && nextTab !== 'pets') {
     markPetGuideSeen(tx, true);
   }
@@ -380,6 +382,7 @@ export const coreActions = {
   },
   'toggle-expand'(tx, ds) {
     const { ui } = tx;
+    if (ds.key === 'rest_ready') ui.restCookOrder = null;
     if (ds.key === 'pet_guide') {
       const cur = ui.expanded.pet_guide !== undefined ? Boolean(ui.expanded.pet_guide) : !ui.petGuideSeen;
       ui.expanded.pet_guide = !cur;

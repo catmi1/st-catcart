@@ -29,7 +29,7 @@ export function summarizeExpeditionRewards(summary, { isHistorical = false } = {
     const coatName = PET_COATS?.[sm.hiddenEggFound]?.name || sm.hiddenEggFound;
     specials.push(isHistorical
       ? `已捡到新小宠蛋：${coatName}`
-      : `捡到新小宠蛋：${coatName}（2小时后自动孵出新小宠）`);
+      : `捡到新小宠蛋：${coatName}（孵化 2h）`);
   }
   if (sm.blueprintFound) {
     const fur = Object.values(FURNITURE || {}).find((f) => f && f.blueprintId === sm.blueprintFound);
@@ -1037,15 +1037,7 @@ export function previewExpeditionSetup(state, config) {
 
 /** 格式化真实钟表时间（相对出发日或直接 HH:MM） */
 export function formatClockHm(targetMs, baseDayMs = targetMs) {
-  const d = new Date(targetMs);
-  const b = new Date(baseDayMs);
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  const dayDiff = Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-    - new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime()) / 86400000);
-  if (dayDiff <= 0) return `${hh}:${mm}`;
-  if (dayDiff === 1) return `次日 ${hh}:${mm}`;
-  return `+${dayDiff}日 ${hh}:${mm}`;
+  return dataMod.formatLocalClock(targetMs, baseDayMs, 'trip');
 }
 
 function matchesBranchCondition(cond, ctx) {

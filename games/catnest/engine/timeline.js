@@ -5,13 +5,13 @@ const {
   getStationSpeedBonus, EXPANSION_COSTS, computeRecipePricing, getDishSalePrice,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, DAY_MS, BRIEF_MIN_GAP_MS, SALES_PROGRESS_DENOM, cloneState, getNextDayBoundaryMs,
+  HOUR_MS, DAY_MS, BRIEF_MIN_GAP_MS, SALES_PROGRESS_DENOM, STARTING_GOLD, creditGold, cloneState, getNextDayBoundaryMs,
   formatClockTime, getAvailableInventory, getManorFurnitureEffects, getInsectBoxStatus,
-  migrateLegacyCommissions,
+  migrateLegacyCommissions, migratePondWater, isPondDirty,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 const {
   getAnimalJuvenileRemainMs, getStationedRanchPets, getStationedKitchenPets,
-  canFeedFromTrough, canStationHelperFeedAnimal,
+  pondWaterFactor, pondWaterLeftMs, syncPondWaterSlots, canFeedFromTrough, canStationHelperFeedAnimal,
 } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
 const { simulatePlaceServings, getStationedFarmAssignments, getStationedKitchenAssignments } = await import(new URL(`./domain-ops.js${query}`, import.meta.url).href);
 const { canAutoFertilizePlot, canAutoPlantPlotNow, findNextAutoProcessingCandidate, canAutoCookStoveNow } = await import(new URL(`./automation.js${query}`, import.meta.url).href);
@@ -125,11 +125,12 @@ export function getPendingAlerts(state, nowMsInput = Date.now()) {
 
   for (const [poolId, pool] of Object.entries(state.ponds || {})) {
     if (!pool.unlocked) continue;
+    if (isPondDirty(pool)) {
+      alerts.push({ level: 'warn', kind: 'pond_dirty', poolId, message: `${POND_POOLS[poolId].name} 需要清塘` });
+    }
     for (const slot of pool.slots || []) {
       if (slot.status === 'spoiled') {
         alerts.push({ level: 'danger', kind: 'pond_spoiled', poolId, slotId: slot.id, message: `${POND_POOLS[poolId].name} #${slot.id + 1} 已报废` });
-      } else if (slot.status === 'growing' && slot.dirtySinceMs) {
-        alerts.push({ level: 'warn', kind: 'pond_dirty', poolId, slotId: slot.id, message: `${POND_POOLS[poolId].name} #${slot.id + 1} 水质恶化，请清塘` });
       }
     }
   }
@@ -198,7 +199,7 @@ function applyShowcaseSalesForInterval(state, curT, dtMs, briefCtx) {
       const unitSalePrice = getDishSalePrice(stack.unitPrice, isRec, isHot, hasFlavorKnack);
       const rev = sold * unitSalePrice;
       const unitCostCents = Math.round((stack.unitCost || 0) * 100);
-      state.gold += rev;
+      creditGold(state, rev);
 
       const hist = state.restaurant.salesHistory;
       hist.todayRevenue += rev;
@@ -507,14 +508,14 @@ function findNextDiscreteEventMs(state, curT, maxT) {
 
   // 鱼塘
   const pondSpeed = 1 + getStationSpeedBonus(state, 'pond');
+  const waterFactor = pondWaterFactor(state);
   for (const pool of Object.values(state.ponds)) {
     if (!pool.unlocked) continue;
     for (const slot of pool.slots) {
       if (slot.status === 'growing') {
-        if (!slot.dirtySinceMs && slot.nextDirtyAt > curT && slot.nextDirtyAt < nextT) {
-          nextT = slot.nextDirtyAt;
-        }
         if (!slot.dirtySinceMs) {
+          const left = pondWaterLeftMs(pool, waterFactor);
+          if (left > 0) nextT = Math.min(nextT, curT + left);
           const remMs = Math.max(1, slot.batchHours * HOUR_MS - slot.grownMs);
           const estReady = curT + Math.ceil(remMs / pondSpeed);
           if (estReady < nextT) nextT = estReady;
@@ -601,11 +602,15 @@ function findNextDiscreteEventMs(state, curT, maxT) {
 /** 严格按时间轴推进离线模拟 */
 export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
   const state = cloneState(inputState);
+  // 在旧简报被阅读、替换或清空前保留实有余额，兼容没有 peakGold 的存档。
+  state.peakGold = Math.max(STARTING_GOLD, state.peakGold ?? 0, state.gold,
+    state.pendingBrief?.goldBefore ?? 0, state.pendingBrief?.goldAfter ?? 0);
   // 早期免费赠送的一级槽不算购买。二级以上是旧档已付费升级。
   if (state.feedTroughUnlocked == null) state.feedTroughUnlocked = state.feedTroughLevel > 1;
   if (!state.feedTroughUnlocked) state.feedTroughLevel = 0;
   state.feedTroughStock ??= {};
   migrateLegacyCommissions(state, state.lastSettledAt || nowMs);
+  for (const [id, pool] of Object.entries(state.ponds)) migratePondWater(pool, id, state.lastSettledAt);
   if (state.pausedAtMs) return state;
   const targetMs = Math.floor(Number(nowMs) || state.lastSettledAt);
   if (targetMs <= state.lastSettledAt) return state;
@@ -667,8 +672,11 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         }
       }
 
+      const waterFactor = pondWaterFactor(state);
       for (const pool of Object.values(state.ponds)) {
-        if (!pool.unlocked) continue;
+        if (!pool.unlocked || !pool.slots.some((s) => s.status === 'growing')) continue;
+        const water = pool.water;
+        water.remainingMs = dt >= pondWaterLeftMs(pool, waterFactor) ? 0 : water.remainingMs - dt / waterFactor;
         for (const slot of pool.slots) {
           if (slot.status === 'growing' && !slot.dirtySinceMs) {
             slot.grownMs += dt * pondSpeed;
@@ -743,6 +751,8 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
 
   // 触及安全步数上限时只提交实际推进到的 curT，绝不跳标未处理时间
   state.lastSettledAt = curT;
+  const finalFactor = pondWaterFactor(state);
+  for (const pool of Object.values(state.ponds)) syncPondWaterSlots(pool, curT, finalFactor);
   if (curT < targetMs) {
     state.settlementIncomplete = true;
   } else {

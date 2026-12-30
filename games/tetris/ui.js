@@ -1,5 +1,5 @@
 /**
- * Tetris presentation layer. Pure string rendering only; no DOM globals are
+ * Tetris presentation layer. No DOM globals are
  * touched at module scope, so the whole file imports cleanly under Node.
  *
  * The approved CAT-07 layout is a single CatCart cartridge face:
@@ -191,45 +191,63 @@ export function renderRightPanel(state, options = {}) {
   `;
 }
 
-function cellTypeAt(state, x, y) {
-  if (y < HIDDEN_ROWS || y >= BOARD_ROWS) return null;
-  return state.board[y]?.[x] ?? null;
+// Visible cells are indexed in the same row-major order as the grid.
+function movingCells(state) {
+  const moving = new Map();
+  const mark = ({ x, y }, role) => {
+    if (x < 0 || x >= BOARD_COLS || y < HIDDEN_ROWS || y >= BOARD_ROWS) return;
+    moving.set((y - HIDDEN_ROWS) * BOARD_COLS + x, role);
+  };
+  if (state.status !== 'gameover') {
+    for (const cell of getGhostCells(state)) mark(cell, 'ghost');
+  }
+  for (const cell of getPieceCells(state.current)) mark(cell, 'active');
+  return moving;
+}
+
+function cellView(state, index, role, clearingRows) {
+  const x = index % BOARD_COLS;
+  const y = HIDDEN_ROWS + Math.floor(index / BOARD_COLS);
+  const locked = state.board[y][x];
+  const type = role === 'active' ? state.current.type : locked;
+  const classes = ['spa-tt-cell'];
+  if (locked) classes.push('is-locked');
+  if (type) classes.push('is-filled', pieceClass(type));
+  if (role === 'active') classes.push('is-active');
+  if (role === 'ghost') classes.push('is-ghost', pieceClass(state.current.type));
+  if (clearingRows?.includes(y)) classes.push('is-clearing');
+  const label = `第 ${y - HIDDEN_ROWS + 1} 行第 ${x + 1} 列，${type ? PIECE_NAMES[type] || type : '空'}`;
+  return { x, y, className: classes.join(' '), label };
+}
+
+// Between locks only the falling piece, its shadow and soft-drop points can change.
+export function bindFallingPiece(root, state) {
+  const cells = root.querySelectorAll?.('.spa-tt-cell');
+  if (cells?.length !== VISIBLE_ROWS * BOARD_COLS) return null;
+  const score = root.querySelector('[data-role="score"]');
+  const best = root.querySelector('[data-role="best"]');
+  let previous = movingCells(state);
+  return (next) => {
+    const moving = movingCells(next);
+    for (const i of new Set([...previous.keys(), ...moving.keys()])) {
+      const role = moving.get(i);
+      if (previous.get(i) === role) continue;
+      const { className, label } = cellView(next, i, role);
+      cells[i].className = className;
+      cells[i].setAttribute('aria-label', label);
+    }
+    previous = moving;
+    if (score.textContent !== String(next.score)) score.textContent = String(next.score);
+    if (best.textContent !== String(next.bestScore)) best.textContent = String(next.bestScore);
+  };
 }
 
 export function renderBoard(state, options = {}) {
-  const active = new Map();
-  for (const cell of getPieceCells(state.current)) {
-    active.set(`${cell.x},${cell.y}`, state.current.type);
-  }
-  const ghost = new Map();
-  if (state.status !== 'gameover') {
-    for (const cell of getGhostCells(state)) {
-      // Do not paint a ghost underneath the live piece.
-      if (!active.has(`${cell.x},${cell.y}`)) {
-        ghost.set(`${cell.x},${cell.y}`, state.current.type);
-      }
-    }
-  }
-
+  const moving = movingCells(state);
   let cells = '';
-  for (let y = HIDDEN_ROWS; y < BOARD_ROWS; y += 1) {
-    for (let x = 0; x < BOARD_COLS; x += 1) {
-      const key = `${x},${y}`;
-      const locked = cellTypeAt(state, x, y);
-      const activeType = active.get(key);
-      const ghostType = ghost.get(key);
-      const shownType = activeType || locked;
-      const classes = ['spa-tt-cell'];
-      if (locked) classes.push('is-locked');
-      if (shownType) classes.push('is-filled', pieceClass(shownType));
-      if (activeType) classes.push('is-active');
-      if (ghostType) classes.push('is-ghost', pieceClass(ghostType));
-      if (options.clearingRows?.includes(y)) classes.push('is-clearing');
-      const label = shownType
-        ? `第 ${y - HIDDEN_ROWS + 1} 行第 ${x + 1} 列，${PIECE_NAMES[shownType] || shownType}`
-        : `第 ${y - HIDDEN_ROWS + 1} 行第 ${x + 1} 列，空`;
-      cells += `<div class="${classes.join(' ')}" data-x="${x}" data-y="${y}" role="gridcell" aria-label="${label}"></div>`;
-    }
+  for (let i = 0; i < VISIBLE_ROWS * BOARD_COLS; i++) {
+    const { x, y, className, label } = cellView(state, i, moving.get(i), options.clearingRows);
+    cells += `<div class="${className}" data-x="${x}" data-y="${y}" role="gridcell" aria-label="${label}"></div>`;
   }
 
   return `<div class="spa-tt-board" data-role="board" role="grid" aria-label="俄罗斯方块主屏幕，10 列 20 行">${cells}</div>`;
