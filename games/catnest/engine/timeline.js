@@ -7,11 +7,11 @@ const {
 const {
   HOUR_MS, DAY_MS, BRIEF_MIN_GAP_MS, SALES_PROGRESS_DENOM, cloneState, getNextDayBoundaryMs,
   formatClockTime, getAvailableInventory, getManorFurnitureEffects, getInsectBoxStatus,
-  migrateLegacyCommissions,
+  migrateLegacyCommissions, migratePondWater, isPondDirty,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 const {
   getAnimalJuvenileRemainMs, getStationedRanchPets, getStationedKitchenPets,
-  canFeedFromTrough, canStationHelperFeedAnimal,
+  pondWaterFactor, pondWaterLeftMs, syncPondWaterSlots, canFeedFromTrough, canStationHelperFeedAnimal,
 } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
 const { simulatePlaceServings, getStationedFarmAssignments, getStationedKitchenAssignments } = await import(new URL(`./domain-ops.js${query}`, import.meta.url).href);
 const { canAutoFertilizePlot, canAutoPlantPlotNow, findNextAutoProcessingCandidate, canAutoCookStoveNow } = await import(new URL(`./automation.js${query}`, import.meta.url).href);
@@ -125,11 +125,12 @@ export function getPendingAlerts(state, nowMsInput = Date.now()) {
 
   for (const [poolId, pool] of Object.entries(state.ponds || {})) {
     if (!pool.unlocked) continue;
+    if (isPondDirty(pool)) {
+      alerts.push({ level: 'warn', kind: 'pond_dirty', poolId, message: `${POND_POOLS[poolId].name} 需要清塘` });
+    }
     for (const slot of pool.slots || []) {
       if (slot.status === 'spoiled') {
         alerts.push({ level: 'danger', kind: 'pond_spoiled', poolId, slotId: slot.id, message: `${POND_POOLS[poolId].name} #${slot.id + 1} 已报废` });
-      } else if (slot.status === 'growing' && slot.dirtySinceMs) {
-        alerts.push({ level: 'warn', kind: 'pond_dirty', poolId, slotId: slot.id, message: `${POND_POOLS[poolId].name} #${slot.id + 1} 水质恶化，请清塘` });
       }
     }
   }
@@ -507,14 +508,14 @@ function findNextDiscreteEventMs(state, curT, maxT) {
 
   // 鱼塘
   const pondSpeed = 1 + getStationSpeedBonus(state, 'pond');
+  const waterFactor = pondWaterFactor(state);
   for (const pool of Object.values(state.ponds)) {
     if (!pool.unlocked) continue;
     for (const slot of pool.slots) {
       if (slot.status === 'growing') {
-        if (!slot.dirtySinceMs && slot.nextDirtyAt > curT && slot.nextDirtyAt < nextT) {
-          nextT = slot.nextDirtyAt;
-        }
         if (!slot.dirtySinceMs) {
+          const left = pondWaterLeftMs(pool, waterFactor);
+          if (left > 0) nextT = Math.min(nextT, curT + left);
           const remMs = Math.max(1, slot.batchHours * HOUR_MS - slot.grownMs);
           const estReady = curT + Math.ceil(remMs / pondSpeed);
           if (estReady < nextT) nextT = estReady;
@@ -606,6 +607,7 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
   if (!state.feedTroughUnlocked) state.feedTroughLevel = 0;
   state.feedTroughStock ??= {};
   migrateLegacyCommissions(state, state.lastSettledAt || nowMs);
+  for (const [id, pool] of Object.entries(state.ponds)) migratePondWater(pool, id, state.lastSettledAt);
   if (state.pausedAtMs) return state;
   const targetMs = Math.floor(Number(nowMs) || state.lastSettledAt);
   if (targetMs <= state.lastSettledAt) return state;
@@ -667,8 +669,11 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         }
       }
 
+      const waterFactor = pondWaterFactor(state);
       for (const pool of Object.values(state.ponds)) {
-        if (!pool.unlocked) continue;
+        if (!pool.unlocked || !pool.slots.some((s) => s.status === 'growing')) continue;
+        const water = pool.water;
+        water.remainingMs = dt >= pondWaterLeftMs(pool, waterFactor) ? 0 : water.remainingMs - dt / waterFactor;
         for (const slot of pool.slots) {
           if (slot.status === 'growing' && !slot.dirtySinceMs) {
             slot.grownMs += dt * pondSpeed;
@@ -743,6 +748,8 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
 
   // 触及安全步数上限时只提交实际推进到的 curT，绝不跳标未处理时间
   state.lastSettledAt = curT;
+  const finalFactor = pondWaterFactor(state);
+  for (const pool of Object.values(state.ponds)) syncPondWaterSlots(pool, curT, finalFactor);
   if (curT < targetMs) {
     state.settlementIncomplete = true;
   } else {

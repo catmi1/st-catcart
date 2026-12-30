@@ -28,11 +28,13 @@ export const farmActions = {
   'select-farm-plot'(tx, ds) {
     const { ui } = tx;
     ui.farmPlotId = Number(ds.plotId);
+    ui.farmRepeatCropId = null;
   },
   'select-farm-crop'(tx, ds) {
     const { ui } = tx;
     const cropId = String(ds.cropId || 'wheat');
     ui.farmCropId = cropId;
+    ui.farmRepeatCropId = null;
     const crop = CROPS[cropId];
     if (crop) ui.farmBatchHours = crop.batches[0] || crop.baseHours;
   },
@@ -70,7 +72,11 @@ export const farmActions = {
       autoRepeat: ui.farmAutoRepeat,
     });
     if (result.ok) {
-      ui.farmPlotId = empty.id;
+      const next = result.state.plots.find((p) => p.status === 'empty');
+      ui.farmPlotId = next?.id ?? empty.id;
+      ui.farmCropId = ds.cropId || ui.farmCropId;
+      ui.farmBatchHours = Number(ds.hours) || ui.farmBatchHours;
+      ui.farmRepeatCropId = next ? ui.farmCropId : null;
       if (ui.farmFilter === 'empty' && result.state.plots.every((p) => p.status !== 'empty')) ui.farmFilter = 'all';
     }
   },
@@ -370,7 +376,8 @@ export const farmActions = {
   },
   'clean-pond'(tx, ds) {
     const { runCommand } = tx;
-    runCommand({ type: 'clean_pond', poolId: ds.poolId, slotId: Number(ds.slotId), usePurifier: ds.purifier === '1' });
+    const res = runCommand({ type: 'clean_pond', poolId: ds.poolId, usePurifier: ds.purifier === '1' });
+    if (res.ok) tx.toast(res.message, 'info');
   },
   'harvest-pond'(tx, ds) {
     const res = tx.runCommand({ type: 'harvest_pond', poolId: ds.poolId, slotId: Number(ds.slotId), claimKingMode: ds.king || 'keep' });

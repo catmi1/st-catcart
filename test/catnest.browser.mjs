@@ -462,6 +462,108 @@ try {
   await jumpBrief(`[data-kind="animal_sick"][data-animal-uid="${chickenUid}"]`);
   await assertInMain(page.locator(`[data-node-key="animal:${chickenUid}"]`));
   await checkMobile('多只动物跳转');
+  // 竖屏五只小宠，逐只切换时名单原位不动，下方详情同步更新。
+  await page.evaluate(async () => {
+    const engine = await import(game.engineModuleUrl);
+    inst.unmount();
+    let s = structuredClone(ctx.storage.getGameData('catnest'));
+    s.level = 13;
+    s.xp = engine.DATA.LEVEL_XP_THRESHOLDS[12];
+    s.pets = ['团栗', '豆包', '糯米', '奶泡', '栗子'].map((name, i) => ({
+      ...structuredClone(s.pets[0]), name, uid: 'pet_' + i, status: 'idle', sick: false, stamina: 100,
+      task: null, stationRole: null, careAgeMs: 245 * 3600000, stage: 'full_bloom',
+    }));
+    s.inventory.ration = { normal: 5, fine: 0, prime: 0 };
+    s.expeditions.maps.shallow_creek.runs = 1;
+    s.expeditions.maps.red_orchard.runs = 1;
+    const sent = engine.dispatchCatnestCommand(s, { type: 'start_expedition', mapId: 'red_orchard', petIds: ['pet_3'] }, Date.now());
+    if (!sent.ok || !engine.isValidCatnestState(sent.state)) throw Error('invalid expedition fixture');
+    ctx.storage.setGameData('catnest', sent.state);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    inst.__test.click('close-modal');
+  });
+  await tab('pets');
+  await page.click('[data-act="set-pet-subtab"][data-sub="list"]');
+  assert.equal(await petRows.count(), 5);
+  const mainScroll = () => page.locator('.cn-main').evaluate((node) => node.scrollTop);
+  await petRows.first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  const listTop = await mainScroll();
+  assert.ok(listTop > 0);
+  for (const i of [1, 3, 4, 2, 0]) {
+    const row = petRows.nth(i);
+    await assertInMain(row);
+    await row.click();
+    assert.equal(await mainScroll(), listTop, 'selecting a pet must not scroll to care details');
+    assert.equal(await page.locator('[data-act="select-pet"].is-selected').getAttribute('data-uid'), 'pet_' + i);
+    assert.equal(await page.locator('.cn-col-right .cn-sheet-head > span').first().innerText(), ['团栗', '豆包', '糯米', '奶泡', '栗子'][i]);
+  }
+  await tick();
+  assert.equal(await mainScroll(), listTop);
+  await page.click('[data-act="set-pet-subtab"][data-sub="expedition"]');
+  await page.click('[data-act="select-exp-map"][data-map-id="stone_bridge"]');
+  await page.click('[data-act="toggle-exp-pet"][data-uid="pet_4"]');
+  const depart = page.locator('[data-act="start-custom-expedition"]');
+  await depart.scrollIntoViewIfNeeded();
+  assert.equal(await depart.isDisabled(), true);
+  const full = page.getByText('探险队已满', { exact: false });
+  await assertInMain(full);
+  assert.match(await full.innerText(), /Lv\.15 可同时派 2 队[\s\S]*最早归队/);
+  await checkMobile('探险队满');
+  // 同一屏幕坐标连续点击，不让自动定位掩盖控件位移。
+  await page.evaluate(() => {
+    inst.unmount();
+    const s = structuredClone(ctx.storage.getGameData('catnest'));
+    for (const [id, normal] of Object.entries({ cabbage: 6, seed_wheat: 4, fry_bass: 3, bug_meat_bait: 3 })) {
+      s.inventory[id] = { normal, fine: 0, prime: 0 };
+    }
+    s.ponds.flowing.unlocked = true;
+    ctx.storage.setGameData('catnest', s);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    inst.__test.click('close-modal');
+  });
+  const tapSamePoint = async (selector, times) => {
+    const btn = page.locator(selector);
+    await btn.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    const start = await btn.boundingBox();
+    const x = start.x + start.width / 2;
+    const y = start.y + start.height / 2;
+    for (let i = 0; i < times; i++) {
+      const box = await btn.boundingBox();
+      assert.ok(box && Math.abs(box.y + box.height / 2 - y) <= 1, selector + ' moved on tap ' + (i + 1));
+      assert.ok(await btn.isEnabled());
+      await page.mouse.click(x, y);
+    }
+  };
+  await tab('farm');
+  await page.click('[data-act="select-farm-crop"][data-crop-id="wheat"]');
+  await tapSamePoint('[data-act="plant-selected"]', 4);
+  assert.equal(await page.evaluate(() => inst.__test.getState().plots.filter(p => p.cropId === 'wheat').length), 4);
+  assert.ok(await page.locator('[data-act="plant-selected"]').isDisabled());
+  await tab('restaurant');
+  await page.click('[data-key="rest_ready"]');
+  await tapSamePoint('[data-act="cook-dish"][data-recipe-id="stir_cabbage"]', 3);
+  assert.ok(await page.locator('[data-act="cook-dish"][data-recipe-id="stir_cabbage"]').isDisabled());
+  assert.equal(await page.evaluate(() => inst.__test.getState().restaurant.stoves.filter(s => s.status === 'cooking').length), 3);
+  await page.clock.fastForward(3650000);
+  await page.evaluate(() => { inst.onResume(); inst.__test.click('close-modal'); });
+  await page.click('[data-act="select-stove"][data-stove-id="0"]');
+  await tapSamePoint('[data-act="serve-dish"]', 3);
+  assert.equal(await page.evaluate(() => inst.__test.getState().restaurant.stoves.filter(s => s.status === 'idle').length), 3);
+  await tab('ranch');
+  await page.click('[data-act="set-ranch-subtab"][data-sub="pond"]');
+  await page.click('[data-act="select-pond-pool"][data-pool-id="flowing"]');
+  await tapSamePoint('[data-act="stock-pond"]', 2);
+  await page.clock.fastForward(6 * 3600000);
+  await page.evaluate(() => { inst.onResume(); inst.__test.click('close-modal'); });
+  await checkMobile('整塘水质');
+  assert.equal(await page.locator('[data-act="harvest-pond"][data-king="keep"]').count(), 2);
+  for (let i = 0; i < 2; i++) await page.locator('[data-act="harvest-pond"][data-king="keep"]').first().click();
+  assert.match(await page.locator('[data-node-key="pool:flowing"]').innerText(), /整塘水质 25%/);
+  await page.click('[data-act="stock-pond"]');
+  await page.click('[data-act="clean-pond"]:not([data-purifier])');
+  assert.match(await page.locator('[data-node-key="pool:flowing"]').innerText(), /整塘水质 100%/);
   // Load two independent cartridge versions. A rejected dependency must leave the current one usable.
   for (const version of ['first', 'second']) {
     await page.evaluate(async (version) => {

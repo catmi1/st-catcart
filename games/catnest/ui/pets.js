@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  getPetSlotLimits, getStationSpeedBonusPct, STATION_AREA_NAMES, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE,
+  LEVEL_XP_THRESHOLDS, getPetSlotLimits, getStationSpeedBonusPct, STATION_AREA_NAMES, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE,
   FURNITURE_REFINED_COST, SHARDS, EXPEDITION_MAPS, PET_COATS, PET_STAGES, PET_CARE_ITEMS,
   PET_BASIC_CARE_COSTS, isPetCareFull, PET_PERSONALITIES, PET_TALENTS, ACADEMY_BRANCHES,
   ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, getJobProficiencyTier, ITEMS,
@@ -561,12 +561,25 @@ function renderPetsSubJobs(state, uiState, nowMs) {
   `;
 }
 
+function renderFullExpeditionNotice(active, limit, level, nowMs) {
+  const earliest = Math.min(...active.map((team) => team.endAt));
+  let upgrade = '';
+  for (let lv = level + 1; lv <= LEVEL_XP_THRESHOLDS.length; lv++) {
+    const teams = getPetSlotLimits(lv).expeditionTeams;
+    if (teams > limit) {
+      upgrade = ` · Lv.${lv} 可同时派 ${teams} 队`;
+      break;
+    }
+  }
+  return `<div class="cn-care-desc is-danger" role="status">探险队已满（${active.length}/${limit}）${upgrade}<br>最早归队 ${escapeHtml(formatClockTime(earliest, nowMs))}</div>`;
+}
+
 function renderPetsSubExpedition(state, uiState, nowMs) {
   const lv = state.level || 1;
   const allMaps = Object.values(EXPEDITION_MAPS);
   const unlockedMaps = allMaps.filter((m) => state.expeditions?.maps?.[m.id]?.unlocked);
-  const activeExpsEarly = state.expeditions?.active || [];
-  if (lv < 3 && unlockedMaps.length === 0 && activeExpsEarly.length === 0) {
+  const activeExps = state.expeditions?.active || [];
+  if (lv < 3 && unlockedMaps.length === 0 && activeExps.length === 0) {
     return `
       <div class="cn-empty-hero">
         <div class="cn-empty-hero-title">探险将在庄园 Lv.3 自动开放</div>
@@ -595,8 +608,9 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
     equipmentIds: rec.equipmentUids.map((u) => (String(u).startsWith('inv:') ? u.slice(4) : state.usedEquipment?.find((e) => e.uid === u)?.itemId)).filter(Boolean),
   });
 
-  const activeExps = state.expeditions?.active || [];
   const limits = getPetSlotLimits(lv);
+  const teamsFull = activeExps.length >= limits.expeditionTeams;
+  const fullNotice = teamsFull ? renderFullExpeditionNotice(activeExps, limits.expeditionTeams, lv, nowMs) : '';
   const busyEqUids = new Set();
   for (const actExp of activeExps) {
     for (const u of actExp.equipmentUids || []) busyEqUids.add(u);
@@ -765,7 +779,7 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
             </div>
             <div data-node-key="exp-team" class="cn-kv-list">
               ${useRecommended ? `<div class="cn-kv"><span class="cn-kv-k">推荐队伍</span><span class="cn-kv-v">${rec.petIds.map((id) => escapeHtml(state.pets.find((p) => p.uid === id)?.name || id)).join('、') || '无可用咪芽'}</span></div>` : ''}
-              <div class="cn-kv"><span class="cn-kv-k">可用干粮 / 返回</span><span class="cn-kv-v cn-num">${rationAvail}${preview.rationNeeded ? ` / 需 ${preview.rationNeeded}` : ''} · ${escapeHtml(formatClockTime(nowMs + mapDef.hours * HOUR_MS, nowMs))}</span></div>
+              <div class="cn-kv"><span class="cn-kv-k">可用干粮${teamsFull ? '' : ' / 返回'}</span><span class="cn-kv-v cn-num">${rationAvail}${preview.rationNeeded ? ` / 需 ${preview.rationNeeded}` : ''}${teamsFull ? '' : ` · ${escapeHtml(formatClockTime(nowMs + mapDef.hours * HOUR_MS, nowMs))}`}</span></div>
             </div>
 
             ${preview.rationNeeded > rationAvail ? '<button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="shop" data-shop-cat="feed" data-shop-item="ration" data-return-key="exp-team">补充探险干粮</button>' : ''}
@@ -776,7 +790,7 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
               </button>
             ` : ''}
 
-            ${(!state.furniture?.bento_box?.built || uiState.expAdvancedOpen) ? `
+            ${!useRecommended ? `
               <div class="cn-row-expand">
                 <div class="cn-chips">
                   ${Object.values(EXPEDITION_STRATEGIES).map((s) => `
@@ -812,10 +826,12 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
                   }).join('')}
                 </div>
                 <div class="cn-muted cn-num">${chosenPets.length > 0 && !hasAdult ? '幼芽期咪芽不能单独出征' : (advPreview.ok ? `效率 ${Math.round((Number(advPreview.teamEfficiency) || 1) * 100)}% · 容量 ${advPreview.lootSlots} 格 · 耗干粮 ${advPreview.rationNeeded}` : escapeHtml(chosenPets.length ? advPreview.reason : '先选一只在家、健康、体力至少 25 的成年咪芽，幼芽可以跟队'))}</div>
-                <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="start-custom-expedition"${(!mapState.unlocked || !advPreview.ok || chosenPets.length === 0 || !hasAdult || activeExps.length >= limits.expeditionTeams) ? ' disabled' : ''}>按自选阵容出发</button>
+                ${fullNotice}
+                <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="start-custom-expedition"${(!advPreview.ok || !hasAdult || teamsFull) ? ' disabled' : ''}>按自选阵容出发</button>
               </div>
             ` : `
-              <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="quick-expedition"${(!mapState.unlocked || !recPreview.ok || rec.petIds.length === 0 || activeExps.length >= limits.expeditionTeams) ? ' disabled' : ''}>
+              ${fullNotice}
+              <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="quick-expedition"${(!recPreview.ok || teamsFull) ? ' disabled' : ''}>
                 一键推荐并出发
               </button>
             `}

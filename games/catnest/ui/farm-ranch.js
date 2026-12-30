@@ -8,10 +8,10 @@ const {
 const {
   formatClockTime, getTotalInventory, getAvailableInventory, getAnimalJuvenileRemainMs,
   getStationedFarmAssignments, getInsectBoxStatus, getEffectiveFeedHours, getStationedRanchPets, getStationedPondPets,
-  getFarmAutoConfig, getAutomationDiagnostics,
+  getFarmAutoConfig, getAutomationDiagnostics, isPondDirty, canCleanPondFree, pondWaterFactor, pondWaterLeftMs,
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, escapeHtml, clampPct, fmtNum, hasFarmingMasterPet, hasActiveStationedFarmerMaster,
+  HOUR_MS, fmtDuration, escapeHtml, clampPct, fmtNum, hasFarmingMasterPet, hasActiveStationedFarmerMaster,
   renderIngredientLinks, getRanchBadgeBreakdown,
 } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
@@ -252,7 +252,7 @@ export function renderFarmPage(state, uiState, nowMs) {
   const unlockedCrops = Object.values(CROPS)
     .filter((c) => {
       if (c.unlockLevel > state.level) return false;
-      if (c.rare && !state.expeditions?.permanentDiscoveries?.crops?.includes(c.id) && getTotalInventory(state, `seed_${c.id}`) <= 0) return false;
+      if (c.rare && c.id !== uiState.farmRepeatCropId && !state.expeditions?.permanentDiscoveries?.crops?.includes(c.id) && getTotalInventory(state, `seed_${c.id}`) <= 0) return false;
       return true;
     })
     .sort((a, b) => {
@@ -262,9 +262,13 @@ export function renderFarmPage(state, uiState, nowMs) {
       return pa - pb;
     });
   const stockedCrops = unlockedCrops.filter((c) => getAvailableInventory(state, `seed_${c.id}`) > 0);
+  // 连种时用完的种子留在原位，避免下一次点击误种其他作物。
+  const plantingChoices = uiState.farmRepeatCropId
+    ? unlockedCrops.filter((c) => c.id === uiState.farmRepeatCropId || stockedCrops.includes(c))
+    : stockedCrops;
   const shownCrops = uiState.farmAllCropsOpen
     ? unlockedCrops
-    : (stockedCrops.length > 0 ? stockedCrops : unlockedCrops.slice(0, 6));
+    : (plantingChoices.length > 0 ? plantingChoices : unlockedCrops.slice(0, 6));
 
   const selectedCrop = CROPS[uiState.farmCropId] && shownCrops.some((c) => c.id === uiState.farmCropId)
     ? CROPS[uiState.farmCropId]
@@ -373,7 +377,7 @@ export function renderFarmPage(state, uiState, nowMs) {
       </div>
       ${renderPlotManagerNote(selectedPlot, managedByPlotId, hasActiveFarmHelpers)}
       ${renderPlotAutoPlanBlock(state, uiState, selectedPlot, canAutoRepeat, farmDiag.plotStatusById.get(selectedPlot.id), unlockedCrops)}
-      ${stockedCrops.length === 0 ? `
+      ${plantingChoices.length === 0 ? `
         <div class="cn-empty">暂无可用种子（检查仓库保护或前往商店补种）。</div>
         <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="switch-tab" data-tab="shop" data-shop-cat="seed">去商店买种子</button>
       ` : `
@@ -433,7 +437,7 @@ export function renderFarmPage(state, uiState, nowMs) {
 
         <div class="cn-cta-row">
           <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="plant-selected" data-crop-id="${selectedCrop.id}" data-hours="${batchHours}"${seedStock <= 0 ? ' disabled' : ''}>
-            种到 #${selectedPlot.id + 1} 地块
+            ${seedStock <= 0 ? '种子已用完' : `种到 #${selectedPlot.id + 1} 地块`}
           </button>
           ${state.furniture?.tool_cabinet?.built ? `
             <button type="button" class="cn-btn cn-btn-lg" data-act="plant-all-empty" data-crop-id="${selectedCrop.id}" data-hours="${batchHours}"${plantableCount === 0 ? ' disabled' : ''}>
@@ -876,6 +880,18 @@ function renderPondSubpage(state, uiState, nowMs) {
   const pondSpeedPct = getStationSpeedBonusPct(state, 'pond');
   const pondSpeed = 1 + pondSpeedPct / 100;
 
+  const water = pState.water;
+  const dirty = isPondDirty(pState);
+  const freeClean = canCleanPondFree(pState);
+  const waterPct = dirty ? 0 : Math.max(freeClean ? 1 : 26, Math.round(100 * water.remainingMs / water.capacityMs));
+  const waterLeft = pondWaterLeftMs(pState, pondWaterFactor(state));
+  const waterEnd = (state.lastSettledAt ?? nowMs) + waterLeft;
+  const needMidClean = allSlots.some((s) => s.status === 'growing'
+    && s.batchHours * HOUR_MS - s.grownMs > waterLeft * pondSpeed);
+  const purifierAvail = getAvailableInventory(state, 'water_purifier');
+  const waterHint = dirty ? '请先清塘' : needMidClean
+    ? `需清塘 ${formatClockTime(waterEnd, nowMs)}` : `还能养 ${fmtDuration(Math.max(60000, waterLeft))}`;
+
   const slotCapText = pState.maxSlots < def.maxSlots
     ? `在养 ${usedSlotCount}/${pState.maxSlots} 位 · 可扩至 ${def.maxSlots} 位`
     : `在养 ${usedSlotCount}/${pState.maxSlots} 位（已满扩）`;
@@ -894,6 +910,16 @@ function renderPondSubpage(state, uiState, nowMs) {
           <span>${escapeHtml(def.name)}${pondSpeedPct > 0 ? ` <span class="cn-tag cn-tag-ok">驻守 +${pondSpeedPct}%</span>` : ''}</span>
           <small class="cn-num">${escapeHtml(slotCapText)}</small>
         </div>
+        <div class="cn-kv">
+          <span class="cn-tag cn-num ${dirty ? 'cn-tag-danger' : freeClean ? 'cn-tag-warn' : 'cn-tag-ok'}">整塘水质 ${waterPct}%</span>
+          <span class="cn-kv-v">${escapeHtml(waterHint)}</span>
+        </div>
+        ${freeClean || (purifierAvail && water.remainingMs < 24 * HOUR_MS) ? `
+          <div class="cn-actions-wrap">
+            ${freeClean ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="clean-pond" data-pool-id="${def.id}">免费清塘</button>` : ''}
+            ${purifierAvail && water.remainingMs < 24 * HOUR_MS ? `<button type="button" class="cn-btn cn-btn-sm" data-act="clean-pond" data-pool-id="${def.id}" data-purifier="1">净水剂保养 24h (${purifierAvail})</button>` : ''}
+          </div>
+        ` : ''}
         <div class="cn-list">
           ${allSlots.map((slot) => {
             const aq = slot.fishId ? AQUATICS[slot.fishId] : null;
@@ -901,8 +927,6 @@ function renderPondSubpage(state, uiState, nowMs) {
             const ev = slot.eventTriggered ? POND_EVENTS.find((e) => e.id === slot.eventTriggered) : null;
             const slotId = Number(slot.id) || 0;
             const isDirty = slot.dirtySinceMs !== null && slot.dirtySinceMs !== undefined;
-            const purifierAvail = getAvailableInventory(state, 'water_purifier');
-            const waterPct = Math.round(clampPct(slot.waterQuality ?? 100));
             let badgeHtml = '<span class="cn-tag">空闲</span>';
             let metaParts = [];
             let rowCls = '';
@@ -915,7 +939,7 @@ function renderPondSubpage(state, uiState, nowMs) {
                 rowCls = ' is-danger';
                 const penaltyAt = Number(slot.dirtySinceMs) + 24 * HOUR_MS;
                 const spoilAt = Number(slot.dirtySinceMs) + 48 * HOUR_MS;
-                badgeHtml = `<span class="cn-tag cn-tag-danger cn-num">脏水 ${waterPct}%</span>`;
+                badgeHtml = `<span class="cn-tag cn-tag-danger cn-num">脏水停长</span>`;
                 metaParts.push(
                   nowMs >= penaltyAt || slot.dirtyYieldPenalty
                     ? `已减产30% · 报废 ${formatClockTime(spoilAt, nowMs)}`
@@ -923,10 +947,10 @@ function renderPondSubpage(state, uiState, nowMs) {
                 );
               } else {
                 const rawRemMs = Math.max(0, totalMs - (Number(slot.grownMs) || 0));
-                const remMs = Math.ceil(rawRemMs / pondSpeed);
-                badgeHtml = `<span class="cn-tag cn-tag-ok cn-num">水质 ${waterPct}%</span>`;
-                metaParts.push(`熟 ${formatClockTime(nowMs + remMs, nowMs)}`);
-                metaParts.push(`净水 ${formatClockTime(slot.nextDirtyAt, nowMs)}`);
+                // 生长进度计到上次结算，切页时不能把成熟时间往后推。
+                const readyAt = (state.lastSettledAt ?? nowMs) + Math.ceil(rawRemMs / pondSpeed);
+                badgeHtml = '<span class="cn-tag cn-tag-ok">养殖中</span>';
+                metaParts.push(`预计熟 ${formatClockTime(readyAt, nowMs)}`);
               }
               if (bait) metaParts.push(bait.name);
             } else if (slot.status === 'mature') {
@@ -958,13 +982,6 @@ function renderPondSubpage(state, uiState, nowMs) {
             let actionsHtml = '';
             if (slot.status === 'empty' && emptySlots.length > 1) {
               actionsHtml = `<div class="cn-actions-wrap"><button type="button" class="cn-btn cn-btn-sm${activeSlot?.id === slotId ? ' cn-btn-primary' : ''}" data-act="select-pond-slot" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}">${activeSlot?.id === slotId ? '已选此位' : '选此位投苗'}</button></div>`;
-            } else if (slot.status === 'growing' && (isDirty || purifierAvail > 0)) {
-              actionsHtml = `
-                <div class="cn-actions-wrap">
-                  ${isDirty ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="clean-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}">免费清塘</button>` : ''}
-                  ${purifierAvail > 0 ? `<button type="button" class="cn-btn cn-btn-sm" data-act="clean-pond" data-pool-id="${escapeHtml(def.id)}" data-slot-id="${slotId}" data-purifier="1">净水剂保养 (${purifierAvail})</button>` : ''}
-                </div>
-              `;
             } else if (slot.status === 'mature') {
               if (slot.readySizeType === 'king' && aq) {
                 const sellGold = aq.sellPrice * 4;
@@ -1084,8 +1101,9 @@ function renderPondSubpage(state, uiState, nowMs) {
                   <input type="checkbox" data-input="pond-autorepeat" data-field-key="pond-autorepeat"${uiState.pondAutoRepeat ? ' checked' : ''} />
                 </label>
               ` : ''}
-              <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="stock-pond" data-fish-id="${selectedFish.id}" data-bait-id="${selectedBait}"${(fryStock < 1 || baitStock < baitNeed || selectedFish.unlockLevel > state.level) ? ' disabled' : ''}>
-                ${selectedFish.unlockLevel > state.level ? `需庄园 Lv.${selectedFish.unlockLevel} 才可投放` : `投放到 #${activeSlot.id + 1} 养殖位`}
+              ${!dirty && selectedFish.hours * HOUR_MS > waterLeft * pondSpeed ? `<div class="cn-care-desc is-danger">本批中途需清塘 · ${escapeHtml(formatClockTime(nowMs + waterLeft, nowMs))}</div>` : ''}
+              <button type="button" class="cn-btn cn-btn-lg cn-btn-primary" data-act="stock-pond" data-fish-id="${selectedFish.id}" data-bait-id="${selectedBait}"${(dirty || fryStock < 1 || baitStock < baitNeed || selectedFish.unlockLevel > state.level) ? ' disabled' : ''}>
+                ${dirty ? '请先清塘再投苗' : selectedFish.unlockLevel > state.level ? `需庄园 Lv.${selectedFish.unlockLevel} 才可投放` : `投放到 #${activeSlot.id + 1} 养殖位`}
               </button>
             </div>
           ` : ''}

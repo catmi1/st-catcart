@@ -13,10 +13,10 @@ const { getItemSellUnitPrice } = DATA;
 const {
   getDayKey, getNextDayBoundaryMs, formatClockTime, getTotalInventory, getAvailableInventory,
   getPetJobHours, getManorFurnitureEffects, isEmergencySeedEligible, computeJobWage,
-  getInsectBoxStatus, upgradeLegacyRestaurantState,
+  getInsectBoxStatus, upgradeLegacyRestaurantState, isPondDirty, canCleanPondFree,
 } = await import(new URL(`./engine/helpers.js${query}`, import.meta.url).href);
 const { MAX_GOLD_INPUT, MAX_RESERVE_KEEP, createInitialCatnestState, isValidCatnestState } = await import(new URL(`./engine/validate.js${query}`, import.meta.url).href);
-const { getAnimalJuvenileRemainMs, getEffectiveFeedHours, getStationedRanchPets, getStationedPondPets } = await import(new URL(`./engine/animal-care.js${query}`, import.meta.url).href);
+const { getAnimalJuvenileRemainMs, getEffectiveFeedHours, getStationedRanchPets, pondWaterFactor, pondWaterLeftMs, getStationedPondPets } = await import(new URL(`./engine/animal-care.js${query}`, import.meta.url).href);
 const { getStationedFarmAssignments, getCookingDurationMs, getProcessingDurationMs } = await import(new URL(`./engine/domain-ops.js${query}`, import.meta.url).href);
 const {
   getRecipeStaticDependencyChain, getFarmAutoConfig, getSortedProcessingTargets,
@@ -30,9 +30,9 @@ export {
   getNextDayBoundaryMs, formatClockTime, getTotalInventory, getAvailableInventory,
   getPetJobHours, getManorFurnitureEffects, createInitialCatnestState, isValidCatnestState,
   computeRecipeMaterialTree, getPendingAlerts, advanceCatnestTime, isEmergencySeedEligible,
-  getEffectiveFeedHours, getStationedRanchPets, getStationedPondPets,
+  getEffectiveFeedHours, getStationedRanchPets, pondWaterFactor, pondWaterLeftMs, getStationedPondPets,
   computeJobWage, dispatchCatnestCommand, getAnimalJuvenileRemainMs, getStationedFarmAssignments, getCookingDurationMs, getProcessingDurationMs,
-  getInsectBoxStatus, upgradeLegacyRestaurantState,
+  getInsectBoxStatus, upgradeLegacyRestaurantState, isPondDirty, canCleanPondFree,
   getRecipeStaticDependencyChain, getFarmAutoConfig, getSortedProcessingTargets,
   getAutomationDiagnostics, runImmediatePetAutomation,
 };

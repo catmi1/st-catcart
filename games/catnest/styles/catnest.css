@@ -335,6 +335,7 @@
   min-height: 0;
   overflow-y: scroll;
   scrollbar-gutter: stable;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   display: flex;
@@ -859,7 +860,7 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  min-height: 82px;
+  min-height: 118px;
   justify-content: space-between;
   text-align: left;
   color: var(--spa-text);
@@ -869,8 +870,19 @@
 
 .spa-cn-host .cn-plot-tile.is-empty {
   background: color-mix(in srgb, var(--spa-surface-2) 55%, var(--spa-bg));
-  border: 1.5px dashed var(--spa-border);
+  border: 2px dashed var(--spa-border);
   box-shadow: none;
+}
+
+/* 空地与空灶预留进度条位置，倒计时跨行不改变相邻按钮的位置。 */
+.spa-cn-host .cn-plot-tile.is-empty .cn-plot-name::after {
+  content: "";
+  display: block;
+  height: 10px;
+}
+
+.spa-cn-host .cn-serve-sheet .cn-sheet-head {
+  min-height: 2.6em;
 }
 
 .spa-cn-host .cn-plot-tile.is-selected {

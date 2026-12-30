@@ -2,6 +2,25 @@ const query = new URL(import.meta.url).search;
 const { ANIMALS, ANIMAL_PERSONALITIES, FEED_TROUGH_LEVELS, ANIMAL_DIET_ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { HOUR_MS, DAY_MS, getAvailableInventory, consumeInventory } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 
+export function pondWaterFactor(state) {
+  return getStationedPondPets(state).some((p) => p.certs?.husbandry >= 1) ? 1.15 : 1;
+}
+
+export function pondWaterLeftMs(pool, factor) {
+  return pool.water.remainingMs > 0 ? Math.max(1, Math.round(pool.water.remainingMs * factor)) : 0;
+}
+
+// 保留旧版养殖位字段，便于切换正式版。新逻辑始终读取塘里的水。
+export function syncPondWaterSlots(pool, nowMs, factor) {
+  const left = pondWaterLeftMs(pool, factor);
+  for (const slot of pool.slots) {
+    if (slot.status !== 'growing') continue;
+    slot.waterQuality = 100 * pool.water.remainingMs / pool.water.capacityMs;
+    slot.nextDirtyAt = nowMs + left;
+    if (left === 0) slot.dirtySinceMs ??= nowMs;
+  }
+}
+
 /** 计算动物有效成长毫秒数（促长只缩减幼年期，不透支成年后寿命） */
 export function getAnimalEffectiveAgeMs(animal, nowMs) {
   const sp = ANIMALS[animal.speciesId];

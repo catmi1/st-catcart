@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const { LEVEL_XP_THRESHOLDS, CROPS, ANIMAL_DIET_ITEMS, PROCESSED_GOODS, ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
-const { getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
+const { isPondDirty, getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 
 export const HOUR_MS = 3600_000;
 
@@ -73,6 +73,7 @@ export function createDefaultUiState() {
     farmPlotId: null,
     farmFilter: 'all',
     farmCropId: 'wheat',
+    farmRepeatCropId: null,
     farmBatchHours: 1,
     farmFertId: '',
     farmAntiBug: false,
@@ -100,6 +101,7 @@ export function createDefaultUiState() {
     restQuality: 'normal',
     restBatches: 1,
     restStoveId: null,
+    restCookOrder: null,
     restReserveShowcase: false,
     restOptionsOpen: false,
     restPreviewOpen: false,
@@ -254,8 +256,8 @@ export function getRanchBadgeBreakdown(state, nowMsInput = null) {
       continue;
     }
     const cnt = (pool.slots || []).filter(
-      (sl) => sl && (sl.status === 'mature' || sl.status === 'spoiled' || (sl.status === 'growing' && sl.dirtySinceMs)),
-    ).length;
+      (sl) => sl && (sl.status === 'mature' || sl.status === 'spoiled'),
+    ).length + Number(isPondDirty(pool));
     pondByPool[poolId] = cnt;
     pondNeed += cnt;
   }

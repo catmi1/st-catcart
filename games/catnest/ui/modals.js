@@ -4,7 +4,7 @@ const {
   EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPE_MASTERY_TIERS, getMasteryTier, SHARDS,
   RECIPES, EXPEDITION_MAPS, PET_COATS, CHORES, ITEMS, formatHoursShort, getRecipeCookHours, getItemSourceDetail, getItemUsages,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
-const { formatClockTime, getTotalInventory, getAvailableInventory, isEmergencySeedEligible } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
+const { isPondDirty, formatClockTime, getTotalInventory, getAvailableInventory, isEmergencySeedEligible } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const { alertTargetAttrs, escapeHtml, fmtNum, fmtDuration, isCommissionDeliverable, countActionableTodos, needsPetCare, renderItemSourceLink, renderIngredientLinks } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 const { resolveCartSummary } = await import(new URL(`./warehouse-shop.js${query}`, import.meta.url).href);
 
@@ -97,22 +97,19 @@ function buildTodoLocationHints(state) {
     hints.push({ speciesId: animal.speciesId, animalUid: animal.uid, kind: 'animal_todo', place: '牧渔 · 牧场', text: parts.join('、') });
   }
 
-  let pondReady = 0;
-  let pondDirty = 0;
-  for (const pool of Object.values(state.ponds || {})) {
+  for (const [poolId, pool] of Object.entries(state.ponds || {})) {
     if (!pool?.unlocked) continue;
-    for (const slot of pool.slots || []) {
-      if (slot.status === 'mature') pondReady += 1;
-      if ((slot.status === 'growing' && slot.dirtySinceMs) || slot.status === 'spoiled') pondDirty += 1;
-    }
-  }
-  if (pondReady > 0 || pondDirty > 0) {
+    const dirty = isPondDirty(pool);
+    const ready = pool.slots.filter((s) => s.status === 'mature');
+    const spoiled = pool.slots.filter((s) => s.status === 'spoiled');
     const parts = [];
-    if (pondReady > 0) parts.push(`${pondReady} 个鱼塘已可收获`);
-    if (pondDirty > 0) parts.push(`${pondDirty} 个水质异常待清理`);
-    const [poolId, pool] = Object.entries(state.ponds).find(([, p]) => p.unlocked && p.slots.some((s) => s.status === 'mature' || s.status === 'spoiled' || (s.status === 'growing' && s.dirtySinceMs)));
-    const slot = pool.slots.find((s) => s.status === 'mature' || s.status === 'spoiled' || (s.status === 'growing' && s.dirtySinceMs));
-    hints.push({ poolId, slotId: slot.id, kind: 'pond_todo', place: '牧渔 · 鱼塘', text: parts.join('、') });
+    if (dirty) parts.push('需要清塘');
+    if (ready.length) parts.push(`${ready.length} 个养殖位可收获`);
+    if (spoiled.length) parts.push(`${spoiled.length} 个养殖位报废待清理`);
+    if (parts.length) hints.push({
+      poolId, slotId: dirty ? undefined : (ready[0] || spoiled[0]).id,
+      kind: dirty ? 'pond_dirty' : 'pond_todo', place: `牧渔 · ${POND_POOLS[poolId].name}`, text: parts.join('、'),
+    });
   }
 
   let procDone = 0;
@@ -640,7 +637,7 @@ const GUIDE_SECTIONS = Object.freeze([
       '每口池子开启默认自带 2 个养殖位，最高可扩建至 6 位；「在养 2/2 位 · 可扩至 6 位」表示当前 2 坑满养，想再加坑点扩建。',
       '水产成熟时有小概率出现稀有「鱼王」（遇「巨物踪迹」事件、用深海特级饵或派牧渔大师驻守可提高概率）；只有真的出了鱼王才会亮出「留鱼王进图鉴 / 卖鱼王」选项，平时点「收获」直接入仓库。',
     ],
-    tips: '水质变脏会停长，脏水超 24h 减产 30%、超 48h 报废；变脏后点「免费清塘」就能救回来。',
+    tips: '同塘共用水质，浅水池、活水塘、深水咸水池分别能养 6、8、12 小时。空塘不耗水，收鱼换鱼也不换水。降到 25% 可免费清塘，净水剂可提前换水并延长到 24 小时。降到 0% 停长，停长 24 小时减产 30%，48 小时报废。',
   },
   {
     id: 'facilities',

@@ -377,7 +377,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
   const recNames = (trend.recommendedIds || []).map((id) => RECIPES[id]?.name || id).join('、') || '无';
 
   const idleStoves = stoves.filter((s) => s.status === 'idle');
-  const activeStove = stoves.find((s) => s.id === uiState.restStoveId) || idleStoves[0] || stoves[0] || null;
+  const activeStove = stoves.find((s) => s.id === uiState.restStoveId) || stoves.find((s) => s.status === 'ready') || idleStoves[0] || stoves[0] || null;
   const cookTargetStove = activeStove?.status === 'idle' ? activeStove : (idleStoves[0] || null);
   const autoDiagAll = getAutomationDiagnostics(state);
   const kitchenDiag = autoDiagAll.kitchen;
@@ -414,8 +414,12 @@ export function renderRestaurantPage(state, uiState, nowMs) {
     return r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * count);
   };
   const readyCount = unlockedRecs.filter(canMake).length;
-  const visibleRecs = uiState.expanded.rest_ready ? unlockedRecs.filter(canMake) : unlockedRecs;
+  // 本次点单期间耗尽原料的菜留在原位，直到切页或重新筛选，避免连点误开下一道菜。
+  const order = new Map((uiState.restCookOrder || []).map((id, i) => [id, i]));
+  const visibleRecs = uiState.expanded.rest_ready ? unlockedRecs.filter((r) => order.has(r.id) || canMake(r)) : unlockedRecs;
   visibleRecs.sort((a, b) => {
+    const prev = (order.get(a.id) ?? order.size) - (order.get(b.id) ?? order.size);
+    if (prev) return prev;
     const aCan = canMake(a) ? 0 : 1;
     const bCan = canMake(b) ? 0 : 1;
     if (aCan !== bCan) return aCan - bCan;
@@ -482,7 +486,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
   `;
 
   const selectedStoveActionHtml = activeStove && (activeStove.status === 'ready' || activeStove.status === 'burned') ? `
-    <div class="cn-sheet">
+    <div class="cn-sheet cn-serve-sheet">
       <div class="cn-sheet-head">
         <span>${activeStove.id + 1}号灶 · ${activeStove.status === 'ready' ? '已出锅' : '糊菜降价 (7折)'}</span>
         <small class="cn-num">${activeStove.status === 'ready' ? ((rest.warmerUnlocked || !activeStove.burnAt) ? '恒温保温中' : `糊锅 ${escapeHtml(formatClockTime(activeStove.burnAt, nowMs))}`) : '品质降普通 · 仍可售卖'}</small>

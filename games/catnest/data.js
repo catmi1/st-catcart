@@ -328,9 +328,9 @@ export const ANIMAL_DIET_ITEMS = Object.freeze({
 
 /** 三级鱼塘（每池默认自带 2 个养殖位，可扩建至 6 位，费用与菜园节奏对齐） */
 export const POND_POOLS = Object.freeze({
-  shallow: Object.freeze({ id: 'shallow', name: '浅水池', unlockLevel: 2, unlockCost: 0, maxSlots: 6, slotCosts: [0, 0, 240, 600, 1400, 2800] }),
-  flowing: Object.freeze({ id: 'flowing', name: '活水塘', unlockLevel: 5, unlockCost: 500, maxSlots: 6, slotCosts: [0, 0, 500, 1200, 2400, 4200] }),
-  deep_sea: Object.freeze({ id: 'deep_sea', name: '深水咸水池', unlockLevel: 7, unlockCost: 1500, maxSlots: 6, slotCosts: [0, 0, 1000, 2200, 4000, 6500] }),
+  shallow: Object.freeze({ id: 'shallow', name: '浅水池', waterHours: 6, unlockLevel: 2, unlockCost: 0, maxSlots: 6, slotCosts: [0, 0, 240, 600, 1400, 2800] }),
+  flowing: Object.freeze({ id: 'flowing', name: '活水塘', waterHours: 8, unlockLevel: 5, unlockCost: 500, maxSlots: 6, slotCosts: [0, 0, 500, 1200, 2400, 4200] }),
+  deep_sea: Object.freeze({ id: 'deep_sea', name: '深水咸水池', waterHours: 12, unlockLevel: 7, unlockCost: 1500, maxSlots: 6, slotCosts: [0, 0, 1000, 2200, 4000, 6500] }),
 });
 
 /** 15 种三池水产（养殖时长减半以跟上菜园节奏） */

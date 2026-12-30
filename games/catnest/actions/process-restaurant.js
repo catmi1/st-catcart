@@ -46,18 +46,22 @@ export const processActions = {
   },
   'set-rest-cuisine'(tx, ds) {
     const { ui } = tx;
+    ui.restCookOrder = null;
     ui.restCuisine = ds.cuisine || 'all';
   },
   'set-rest-dur'(tx, ds) {
     const { ui } = tx;
+    ui.restCookOrder = null;
     ui.restDuration = ds.dur || 'all';
   },
   'set-rest-quality'(tx, ds) {
     const { ui } = tx;
+    ui.restCookOrder = null;
     ui.restQuality = ds.quality || 'normal';
   },
   'set-rest-batches'(tx, ds) {
     const { ui } = tx;
+    ui.restCookOrder = null;
     ui.restBatches = Number(ds.batches) || 1;
   },
   'toggle-rest-options'(tx) {
@@ -84,7 +88,7 @@ export const processActions = {
       toast('暂无空闲灶台', 'warning');
       return;
     }
-    runCommand({
+    const res = runCommand({
       type: 'cook_dish',
       stoveId: idleStove.id,
       recipeId: ds.recipeId,
@@ -92,10 +96,14 @@ export const processActions = {
       quality: ui.restQuality,
       reserveShowcase: ui.restReserveShowcase,
     });
+    if (res.ok && ds.recipeOrder) ui.restCookOrder = ds.recipeOrder;
   },
   'serve-dish'(tx, ds) {
     const res = tx.runCommand({ type: 'serve_dish', stoveId: Number(ds.stoveId) });
-    if (res?.ok && res.message && res.message.includes('糊菜')) tx.toast(res.message, 'info');
+    if (!res?.ok) return;
+    const next = res.state.restaurant.stoves.find((s) => s.status === 'ready');
+    tx.ui.restStoveId = next?.id ?? Number(ds.stoveId);
+    if (res.message?.includes('糊菜')) tx.toast(res.message, 'info');
   },
   'unlock-stove-warmer'(tx) {
     const res = tx.runCommand({ type: 'unlock_stove_warmer' }, { immediate: true });
