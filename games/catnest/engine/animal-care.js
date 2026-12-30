@@ -52,11 +52,15 @@ export function getAnimalCurrentStage(animal, nowMs) {
   return 'elder';
 }
 
-export function isAnimalAgedOut(animal, nowMs) {
+export function getAnimalLifePercent(animal, nowMs) {
   const sp = ANIMALS[animal.speciesId];
-  if (!sp) return false;
-  const ageDays = getAnimalEffectiveAgeMs(animal, nowMs) / DAY_MS;
-  return ageDays >= sp.lifeDays[3];
+  if (!sp) return 100;
+  const lifespan = sp.lifeDays[3] * DAY_MS;
+  return 100 * Math.max(0, lifespan - getAnimalEffectiveAgeMs(animal, nowMs)) / lifespan;
+}
+
+export function isAnimalAgedOut(animal, nowMs) {
+  return getAnimalLifePercent(animal, nowMs) === 0;
 }
 
 /** 该物种吃一份指定饲料可维持的小时数和品质加成 */

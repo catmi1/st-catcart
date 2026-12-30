@@ -17,6 +17,7 @@ export function createRecordsController({
   let boardsCache = null;
   let recordsOpen = false;
   let lastAutoSyncAt = 0;
+  let lastAutoSyncPeakGold = 0;
   let autoSyncInFlight = false;
   let syncEpoch = 0;
   let pendingAutoSync = false;
@@ -64,6 +65,7 @@ export function createRecordsController({
     // An aborted request may settle after the next save has already started syncing.
     autoSyncInFlight = false;
     lastAutoSyncAt = 0;
+    lastAutoSyncPeakGold = 0;
     boardsCache = null;
     Object.assign(recordsUi, createRecordsUi());
     requests?.abort();
@@ -148,7 +150,6 @@ export function createRecordsController({
       return;
     }
     const nowTs = Date.now();
-    if (!force && nowTs - lastAutoSyncAt < 90_000) return;
     let rec;
     try {
       rec = getMergedRecords();
@@ -156,6 +157,9 @@ export function createRecordsController({
       return;
     }
     if (!ignoreAutoSync && rec.autoSync === false) return;
+    // 短时间内重新进出庄园，刚刷新的财富纪录也要能随下一次同步传出。
+    const peakGold = rec.games.catnest?.manor?.peakGold ?? 0;
+    if (!force && nowTs - lastAutoSyncAt < 90_000 && peakGold <= lastAutoSyncPeakGold) return;
     if (!rec.profile?.nickname || !rec.profile.nickname.trim()) {
       if (notifyOnFail) {
         showToast('本地已改，请先在「上传战绩」填写昵称并上传', 'info');
@@ -172,6 +176,7 @@ export function createRecordsController({
     parentSignal?.addEventListener?.('abort', onParentAbort, { once: true });
     autoSyncInFlight = true;
     lastAutoSyncAt = nowTs;
+    lastAutoSyncPeakGold = peakGold;
     try {
       const res = await syncToLeaderboard(rec, { signal: myAbort?.signal || requests?.signal, clientSyncAt });
       if (isDisposed() || epoch !== syncEpoch || myAbort?.signal?.aborted) return;

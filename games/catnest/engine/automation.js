@@ -11,7 +11,7 @@ const {
   getMasteryTier, getMaxCookBatches, isRecipeUnlocked, computeRecipePricing,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
-  MAX_PROCESSING_QUEUE, nextSeeded, makeUid, addInventory, getTotalInventory, getAvailableInventory,
+  MAX_PROCESSING_QUEUE, nextSeeded, makeUid, addInventory, creditGold, getTotalInventory, getAvailableInventory,
   consumeInventory, refundConsumedLog, flattenConsumedLog, pumpProcessingLine,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 const { getStationedKitchenPets } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
@@ -190,7 +190,7 @@ export function tryAutoPlantPlot(state, plot, pet, nextT, briefCtx = null) {
     { skipSeedConsume: bought },
   );
   if (!res.ok) {
-    if (bought) state.gold += check.price;
+    if (bought) creditGold(state, check.price);
     return res;
   }
   if (bought && briefCtx) {

@@ -326,6 +326,8 @@ export const ANIMAL_DIET_ITEMS = Object.freeze({
   ]),
 });
 
+export const POND_CLEAN_COST = 3;
+
 /** 三级鱼塘（每池默认自带 2 个养殖位，可扩建至 6 位，费用与菜园节奏对齐） */
 export const POND_POOLS = Object.freeze({
   shallow: Object.freeze({ id: 'shallow', name: '浅水池', waterHours: 6, unlockLevel: 2, unlockCost: 0, maxSlots: 6, slotCosts: [0, 0, 240, 600, 1400, 2800] }),
@@ -367,7 +369,7 @@ export const BAITS = Object.freeze({
 
 export const POND_EVENTS = Object.freeze([
   Object.freeze({ id: 'feeding_frenzy', name: '鱼群抢食', desc: '水产产量额外 +1' }),
-  Object.freeze({ id: 'weed_bloom', name: '水草疯长', desc: '清塘额外收获水草 ×2' }),
+  Object.freeze({ id: 'weed_bloom', name: '水草疯长', desc: '收获水产时额外获得水草 ×2' }),
   Object.freeze({ id: 'pearl_shell', name: '贝壳藏珠', desc: '收获时额外获得珍珠 ×1' }),
   Object.freeze({ id: 'wild_fry', name: '野生鱼苗混入', desc: '额外获得一份同池常见鱼苗' }),
   Object.freeze({ id: 'giant_shadow', name: '巨物踪迹', desc: '水质良好时大幅提高巨型与鱼王概率' }),
@@ -680,7 +682,7 @@ export const EXPEDITION_MAPS = Object.freeze({
     rewardSeedId: 'fry_silver_loach', rewardCropId: 'silver_loach', rewardType: 'aquatic',
     blueprintId: 'bp_bridge_tank', furnitureId: 'bridge_tank', hiddenCoatId: 'silver_ash',
     nodes: ['浅湾沙洲', '石桥底下', '回流深潭', '桥北芦苇滩'],
-    permBonus: { key: 'pondWeedExtra', value: 1, desc: '普通清塘额外获得水草 +1' },
+    permBonus: { key: 'pondWeedExtra', value: 1, desc: '收获水产或在水质 25% 及以下清塘时额外获得水草 +1' },
     milestones: { 25: 'unlock_fry_silver_loach', 50: 'bp_bridge_tank', 75: 'shard_shanhai_2', 100: 'perm_and_egg' },
     memorialCost: 9000,
   }),
@@ -1115,7 +1117,7 @@ function buildItemsCatalog() {
     rice_bran: '加工→饲料与饵用香稻×2即时碾制（得米糠×4）；商店→饲料直购（6金）；或探险拾得',
     shrimp_crumbs: '加工→标准加工做「虾干」副产（Lv.4，河虾×2 → 虾干×2 + 虾干碎×1）',
     seashell: '杂活「塘边拾取」免费得（×2）；加工「贝干」副产（Lv.7）；或探险拾得',
-    waterweed: '杂活「塘边拾取」免费得（×2）；鱼塘清塘/收获事件；或探险拾得',
+    waterweed: '杂活「塘边拾取」免费得（×2）；鱼塘水质 25% 及以下清塘或收获事件；或探险拾得',
     live_bug: '杂活「翻土捉虫」免费得（×3）；设施「诱虫箱」收取；菜园除虫；或商店→饲料购买（10金）',
     pearl: '鱼塘收获触发「贝壳藏珠」事件，或探险（松林古井/远湾礁岸/寒潭古院）拾得',
     pond_relic: '鱼塘收获触发「塘底旧物」事件，或探险（松林古井/旧梯田/远湾礁岸/寒潭古院）拾得',
@@ -1656,7 +1658,7 @@ export function getItemSourceDetail(itemId) {
     pushMethod('菜园除虫', '菜园作物长虫时点「除虫」，每块地免费得活虫×1', { tab: 'farm', label: '去菜园' });
   }
   if (itemId === 'waterweed') {
-    pushMethod('鱼塘清塘/收获', '在【牧渔 → 鱼塘】清理脏水或收获触发「水草疯长」事件获得', { tab: 'ranch', sub: 'pond', label: '去鱼塘' });
+    pushMethod('鱼塘清塘/收获', '在【牧渔 → 鱼塘】水质 25% 及以下时清塘，或收获触发「水草疯长」事件获得', { tab: 'ranch', sub: 'pond', label: '去鱼塘' });
     pushMethod('外出探险', '石桥河滩、旧梯田、远湾礁岸等路线探险时可顺带拾得', { tab: 'pets', sub: 'expedition', label: '去探险' });
   }
   if (itemId === 'seashell') {

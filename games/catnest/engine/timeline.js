@@ -5,7 +5,7 @@ const {
   getStationSpeedBonus, EXPANSION_COSTS, computeRecipePricing, getDishSalePrice,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, DAY_MS, BRIEF_MIN_GAP_MS, SALES_PROGRESS_DENOM, cloneState, getNextDayBoundaryMs,
+  HOUR_MS, DAY_MS, BRIEF_MIN_GAP_MS, SALES_PROGRESS_DENOM, STARTING_GOLD, creditGold, cloneState, getNextDayBoundaryMs,
   formatClockTime, getAvailableInventory, getManorFurnitureEffects, getInsectBoxStatus,
   migrateLegacyCommissions, migratePondWater, isPondDirty,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
@@ -199,7 +199,7 @@ function applyShowcaseSalesForInterval(state, curT, dtMs, briefCtx) {
       const unitSalePrice = getDishSalePrice(stack.unitPrice, isRec, isHot, hasFlavorKnack);
       const rev = sold * unitSalePrice;
       const unitCostCents = Math.round((stack.unitCost || 0) * 100);
-      state.gold += rev;
+      creditGold(state, rev);
 
       const hist = state.restaurant.salesHistory;
       hist.todayRevenue += rev;
@@ -602,6 +602,9 @@ function findNextDiscreteEventMs(state, curT, maxT) {
 /** 严格按时间轴推进离线模拟 */
 export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
   const state = cloneState(inputState);
+  // 在旧简报被阅读、替换或清空前保留实有余额，兼容没有 peakGold 的存档。
+  state.peakGold = Math.max(STARTING_GOLD, state.peakGold ?? 0, state.gold,
+    state.pendingBrief?.goldBefore ?? 0, state.pendingBrief?.goldAfter ?? 0);
   // 早期免费赠送的一级槽不算购买。二级以上是旧档已付费升级。
   if (state.feedTroughUnlocked == null) state.feedTroughUnlocked = state.feedTroughLevel > 1;
   if (!state.feedTroughUnlocked) state.feedTroughLevel = 0;

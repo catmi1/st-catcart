@@ -5,7 +5,7 @@ const {
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { resolveExpedition, summarizeExpeditionRewards } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, nextSeeded, getDayKey, makeUid, addInventory, getAvailableInventory,
+  HOUR_MS, nextSeeded, getDayKey, makeUid, addInventory, creditGold, getAvailableInventory,
   consumeInventory, refundConsumedLog, getPetJobHours, cleanPondWater, getMapPermBonuses, getInsectBoxStatus, generateDailyTrend,
   generateDailyCommissions,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
@@ -215,7 +215,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
       briefCtx.completedItems.push(`${pet.name} 取得学院证书`);
     } else if (pet.status === 'working' && pet.task && pet.task.finishAt <= nextT) {
       const { jobId, hours, wage } = pet.task;
-      state.gold += wage;
+      creditGold(state, wage);
       briefCtx.jobWages += wage;
       const thriftyMul = (pet.talents || []).includes('thrifty_cook') ? 1.10 : 1.0;
       const jobHoursGain = hours * (1 + effects.jobXpBonus) * thriftyMul;

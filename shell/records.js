@@ -1073,6 +1073,10 @@ export function syncCatnestRecordFromSave(records, save, nowMs = Date.now()) {
   const level = Math.max(1, toNonNegInt(save.level, 1));
   const xp = toNonNegInt(save.xp, 0);
   const gold = toNonNegInt(save.gold, 0);
+  // 这里也会在庄园尚未载入时执行。旧档只能从实际余额、简报和已记录的成绩补齐。
+  const peakGold = Math.max(300, gold, toNonNegInt(save.peakGold),
+    toNonNegInt(save.pendingBrief?.goldBefore), toNonNegInt(save.pendingBrief?.goldAfter),
+    toNonNegInt(existing?.bestScore), toNonNegInt(existing?.subs?.wealth?.bestScore));
   const sales = isPlainObject(save.restaurant?.salesHistory) ? save.restaurant.salesHistory : {};
   const totalRevenue = toNonNegInt(sales.totalRevenue, 0);
   const totalSold = toNonNegInt(sales.totalSold, 0);
@@ -1133,7 +1137,7 @@ export function syncCatnestRecordFromSave(records, save, nowMs = Date.now()) {
     (existing?.playMs || 0) > 0 ||
     level > 1 ||
     xp > 0 ||
-    gold !== 300 ||
+    gold !== 300 || peakGold > 300 ||
     totalRevenue > 0 ||
     totalSold > 0 ||
     fiveStarRecipes > 0 ||
@@ -1156,7 +1160,7 @@ export function syncCatnestRecordFromSave(records, save, nowMs = Date.now()) {
   const merged = mergeManorStats(entry.manor, {
     level,
     xp,
-    peakGold: gold,
+    peakGold,
     totalRevenue,
     totalSold,
     fiveStarRecipes,

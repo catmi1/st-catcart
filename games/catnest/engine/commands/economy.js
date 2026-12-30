@@ -4,7 +4,7 @@ const {
   ITEMS, getItemSellUnitPrice,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, getDayKey, formatClockTime, addInventory, consumeInventory, generateRerollBasicCommission,
+  HOUR_MS, getDayKey, formatClockTime, addInventory, creditGold, consumeInventory, generateRerollBasicCommission,
   isEmergencySeedEligible,
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { clampReserveInput } = await import(new URL(`../validate.js${query}`, import.meta.url).href);
@@ -23,7 +23,7 @@ export const economyCommands = {
     const res = consumeInventory(state, item.id, qty, q, false, true);
     if (!res.ok) return fail(`该品质（${QUALITIES[q]?.name || q}）可出售数量不足（检查保留规则或锁定）`);
     const gain = getItemSellUnitPrice(item.id, q) * qty;
-    state.gold += gain;
+    creditGold(state, gain);
     return succeed(`售出 ${item.name}[${QUALITIES[q]?.name}] ×${qty}，获得 ${gain} 金`);
   },
 
@@ -193,7 +193,7 @@ export const economyCommands = {
       }
     }
     com.completed = true;
-    state.gold += com.rewardGold;
+    creditGold(state, com.rewardGold);
     addXp(state, com.rewardXp);
     return succeed(`交付委托成功，获得 ${com.rewardGold} 金`);
   },
@@ -247,7 +247,7 @@ export const economyCommands = {
     }
     state.chores.nextRefreshAt = t + 2 * HOUR_MS;
     state.chores.lastChoreId = chore.id;
-    state.gold += chore.gold;
+    creditGold(state, chore.gold);
     for (const rew of chore.rewards) addInventory(state, rew.id, rew.qty, 'normal');
     addXp(state, 3);
     return succeed(`完成「${chore.name}」· ${chore.desc}`);

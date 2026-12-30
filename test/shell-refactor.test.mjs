@@ -711,3 +711,28 @@ test('finished reply auto-scrolls latest message to top only while arcade is ope
   await delay(100);
   assert.equal(chatScrollTop, 24600, 'disabling replyScrollTopEnabled suppresses auto-scroll');
 });
+
+test('新的庄园最高金币不被短时间同步限制吞掉，余额下降不重复上传', async (t) => {
+  const peaks = [];
+  t.mock.method(globalThis, 'fetch', async (_, { body }) => {
+    peaks.push(JSON.parse(body).games.catnest?.manor?.peakGold || 0);
+    return { ok: true, json: async () => ({ syncedAt: Date.now() }) };
+  });
+  let storage;
+  const api = (await mountShell(t, { getGameEntry: () => ({
+    name: '猫窝物语', module: { mount(ctx) { storage = ctx.storage; return { unmount() {} }; } },
+  }) })).__test;
+  const save = JSON.parse(api.exportSaveText());
+  save.records = api.getRecords();
+  save.records.profile.nickname = '测试庄园';
+  api.applyImportSaveText(JSON.stringify(save));
+  api.openArcade();
+  api.launchGame('catnest');
+  storage.setGameData('catnest', { level: 2, gold: 260, peakGold: 300 });
+  await api.maybeAutoSyncLeaderboard();
+  storage.setGameData('catnest', { level: 2, gold: 196, peakGold: 316 });
+  await api.maybeAutoSyncLeaderboard();
+  storage.setGameData('catnest', { level: 2, gold: 160, peakGold: 316 });
+  await api.maybeAutoSyncLeaderboard();
+  assert.deepEqual(peaks, [300, 316]);
+});

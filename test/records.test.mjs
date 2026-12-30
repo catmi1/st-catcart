@@ -1388,3 +1388,52 @@ test('v0.13.2.2 audit fixes: integer win-rate percentage, server clientSyncAt an
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('猫窝物语在两次同步之间赚钱再消费，重登和隔离排行榜都保留真正的最高余额', async () => {
+  const { createInitialCatnestState, dispatchCatnestCommand, isValidCatnestState } = await import('../games/catnest/engine.js');
+  const t = Date.now();
+  const initial = createInitialCatnestState({ nowMs: t, seed: 101 });
+  const earned = dispatchCatnestCommand(initial, { type: 'do_chore', choreId: 'shore_pick' }, t + 1000);
+  const spent = dispatchCatnestCommand(earned.state, { type: 'buy_animal', speciesId: 'chicken' }, t + 2000);
+  assert.deepEqual([initial.gold, earned.state.gold, spent.state.gold], [300, 316, 196]);
+  const saved = JSON.parse(JSON.stringify(spent.state));
+  assert.ok(isValidCatnestState(saved));
+  assert.equal(saved.peakGold, 316);
+  const rec = createDefaultRecords();
+  rec.profile.nickname = '测试庄园';
+  migrateLegacyGameStats(rec, { catnest: saved });
+  const payload = buildSyncPayload(normalizeRecords(rec));
+  const game = payload.games.catnest;
+  assert.deepEqual([game.manor.peakGold, game.bestScore, game.subs.wealth.bestScore], [316, 316, 316]);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'catcart-peak-'));
+  try {
+    const srv = await startRankServer(tmpDir);
+    try {
+      const res = await fetch(srv.baseUrl + '/api/sync', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      });
+      assert.ok(res.ok);
+      const boards = await (await fetch(srv.baseUrl + '/api/boards')).json();
+      assert.equal(boards.games.catnest.subs.wealth[0].displayValue, '316 金');
+      assert.equal(boards.players[0].games.catnest.manor.peakGold, 316);
+    } finally { await srv.stop(); }
+  } finally { fs.rmSync(tmpDir, { recursive: true, force: true }); }
+});
+
+test('旧庄园按开局、简报和既有财富纪录补齐，不能把累计营收算成最高余额', () => {
+  const rec = createDefaultRecords();
+  const old = { level: 4, gold: 260, restaurant: { salesHistory: { totalRevenue: 9200 } } };
+  const check = (save, expected) => {
+    migrateLegacyGameStats(rec, { catnest: save });
+    const e = rec.games.catnest;
+    assert.deepEqual([e.manor.peakGold, e.bestScore, e.subs.wealth.bestScore], Array(3).fill(expected));
+  };
+  check(old, 300);
+  check({ ...old, pendingBrief: { goldBefore: 1150, goldAfter: 890 } }, 1150);
+  check({ ...old, pendingBrief: { goldBefore: 630, goldAfter: 1470 } }, 1470);
+  rec.games.catnest.subs.wealth.bestScore = 1600;
+  check(old, 1600);
+  rec.games.catnest.bestScore = 1800;
+  check(old, 1800);
+  check({ ...old, peakGold: 1650 }, 1800);
+});

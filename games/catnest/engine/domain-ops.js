@@ -7,7 +7,7 @@ const {
   STOVE_BURN_MIN_HOURS, STOVE_BURN_COOK_MULT, STOVE_BURNED_DISCOUNT,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, MAX_FISH_KINGS, nextSeeded, makeUid, addInventory, getAvailableInventory,
+  HOUR_MS, MAX_FISH_KINGS, nextSeeded, makeUid, addInventory, creditGold, getAvailableInventory,
   createEmptyPondSlot, pumpProcessingLine, consumeInventory, refundConsumedLog, flattenConsumedLog, getManorFurnitureEffects,
   getMapPermBonuses, computeJobWage,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
@@ -469,7 +469,7 @@ export function harvestPondSlotInternal(state, poolId, slot, nowMs, claimKingMod
 
     if (claimKingMode === 'sell') {
       kingGoldSold = aq.sellPrice * 4;
-      state.gold += kingGoldSold;
+      creditGold(state, kingGoldSold);
     } else if (claimKingMode === 'release') {
       addXp(state, 35);
     }

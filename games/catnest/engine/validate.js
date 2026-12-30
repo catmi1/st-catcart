@@ -7,7 +7,7 @@ const {
   PET_TALENTS, ACADEMY_COURSES, TOWN_JOBS, EXPANSION_COSTS, CHORES, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { EXPEDITION_GOALS, EXPEDITION_STRATEGIES } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
-const { HOUR_MS, createEmptyPondSlot, freshPondWater, getDayKey, generateDailyTrend, generateDailyCommissions } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
+const { HOUR_MS, STARTING_GOLD, createEmptyPondSlot, freshPondWater, getDayKey, generateDailyTrend, generateDailyCommissions } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 
 export const MAX_GOLD_INPUT = 1_000_000_000;
 export const MAX_RESERVE_KEEP = 1_000_000;
@@ -42,7 +42,8 @@ export function createInitialCatnestState(opts = {}) {
     uidCounter: 10,
     createdAt: nowMs,
     lastSettledAt: nowMs,
-    gold: 300,
+    gold: STARTING_GOLD,
+    peakGold: STARTING_GOLD,
     xp: 0,
     level: 1,
     inventory: {
@@ -255,6 +256,7 @@ export function isValidCatnestState(state) {
   if (!isNonNegInt(state.seed) || !isNonNegInt(state.rngStep) || !isNonNegInt(state.uidCounter)) return false;
   if (!isTimeMs(state.createdAt) || !isTimeMs(state.lastSettledAt)) return false;
   if (state.pausedAtMs !== undefined && state.pausedAtMs !== null && !isTimeMs(state.pausedAtMs)) return false;
+  if (state.peakGold !== undefined && !isFiniteNum(state.peakGold, 0, 1e12)) return false;
   if (!isFiniteNum(state.gold, 0, 1e12) || !isFiniteNum(state.xp, 0, 1e12)) return false;
   if (!Number.isInteger(state.level) || state.level < 1 || state.level > 30) return false;
   if (!isNonNegInt(state.ranchCapacity, 16) || state.ranchCapacity < 4) return false;

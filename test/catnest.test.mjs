@@ -1302,7 +1302,7 @@ test('9.2 P0-2 clean pond guard, quality-exact warehouse sell & full buy->proces
   const t0 = makeBaseTime();
   let s = makeRichState(t0, 20);
 
-  // 1) 干净水域禁止免费清塘，UI 禁用按钮；净水剂可延长下次变脏时间
+  // 1) 满水质禁止重复付费清塘，UI 禁用按钮；净水剂可延长下次变脏时间
   addInv(s, 'fry_silver_loach', 1);
   addInv(s, 'bug_meat_bait', 2);
   addInv(s, 'water_purifier', 1);
@@ -1312,11 +1312,11 @@ test('9.2 P0-2 clean pond guard, quality-exact warehouse sell & full buy->proces
   uiState.ranchSubtab = 'pond';
   uiState.pondPoolId = 'flowing';
   const cleanPondHtml = renderMarkup(s, uiState, t0);
-  assert.doesNotMatch(cleanPondHtml, /data-act="clean-pond"(?![^>]*data-purifier="1")/);
+  assert.match(cleanPondHtml, /data-act="clean-pond" data-pool-id="flowing" disabled>水质已满/);
   assert.match(cleanPondHtml, /data-act="clean-pond"[^>]*data-purifier="1"/);
-  const freeCleanFail = dispatchCatnestCommand(s, { type: 'clean_pond', poolId: 'flowing', slotId: 0, usePurifier: false }, t0);
-  assert.equal(freeCleanFail.ok, false);
-  assert.equal(getTotalInventory(freeCleanFail.state, 'waterweed'), 0);
+  const fullCleanFail = dispatchCatnestCommand(s, { type: 'clean_pond', poolId: 'flowing', slotId: 0, usePurifier: false }, t0);
+  assert.equal(fullCleanFail.ok, false);
+  assert.equal(getTotalInventory(fullCleanFail.state, 'waterweed'), 0);
 
   const prevDirtyAt = s.ponds.flowing.slots[0].nextDirtyAt;
   const purRes = dispatchCatnestCommand(s, { type: 'clean_pond', poolId: 'flowing', slotId: 0, usePurifier: true }, t0);
@@ -2733,6 +2733,7 @@ test('13.3 Wave3 P2-1 ~ P2-5: second talent discount, real-stock quality preview
   uis.expanded['ranch:cow'] = true;
   const eldHtml = renderMarkup(sEld, uis, t0 + 1000);
   assert.match(eldHtml, /养老期\(产量50%\)/);
+  assert.match(eldHtml, /寿命<\/span><b>0%/);
 
   // P2-5: 橱窗合并仅合并同 recipeId、同 quality 且同 unitPrice 的批次
   let sMerge = makeRichState(t0, 15);
@@ -5058,8 +5059,8 @@ test('v0.13.4.3 杀虫剂生长中随时可喷、带虫成熟禁除虫直接减�
     },
   ];
   const ranchHtml = renderMarkup(sRanch, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch', expanded: { 'ranch:chicken': true } }, t0);
-  assert.match(ranchHtml, /饱食 100% \(48\/48h/);
-  assert.match(ranchHtml, /饱食 50% \(24\/48h/);
+  assert.match(ranchHtml, /饱食<\/span><b>100%[\s\S]*?余粮 48\/48h/);
+  assert.match(ranchHtml, /饱食<\/span><b>50%[\s\S]*?余粮 24\/48h/);
   assert.match(ranchHtml, /已吃饱<\/button>/);
   assert.match(ranchHtml, /喂活虫 \+6h<\/button>/);
 });
@@ -6153,6 +6154,12 @@ test('GPT排雷回归：锁定成品不刷爆、卖菜补种一次与逐分一�
   sGold.restaurant.showcase.slots = [{ recipeId: 'stir_cabbage', quality: 'normal', count: 30, unitPrice: 12, unitCost: 4, addedAt: t, salesProgress: 0, salesUnits: 0 }];
   sGold = dispatchCatnestCommand(sGold, { type: 'set_farm_auto_config', autoBuySeeds: true, minReserveGold: 500 }, t).state;
   sGold = dispatchCatnestCommand(sGold, { type: 'set_plot_auto_plan', plotId: 0, enabled: true, cropId: 'wheat', batchHours: 1 }, t).state;
+  const singleSale = clone(sGold);
+  singleSale.restaurant.showcase.slots[0].count = 1;
+  const offline = advanceCatnestTime(singleSale, t + HOUR_MS);
+  assert.ok(offline.pendingBrief.autoBuySpent > 0);
+  assert.equal(offline.peakGold, 500 + offline.pendingBrief.restaurantRevenue);
+  assert.ok(offline.gold < offline.peakGold);
   const once2h = advanceCatnestTime(sGold, t + 2 * HOUR_MS);
   let step2h = clone(sGold);
   for (let m = 1; m <= 120; m += 1) {
@@ -6388,7 +6395,7 @@ test('空塘脏水能清理，清水与成熟同刻不误停，净水剂按塘�
   }
   assert.equal(s.ponds.shallow.water.remainingMs, 0);
   const html = renderMarkup(s, ui, t + 6 * HOUR_MS);
-  assert.match(html, /免费清塘/);
+  assert.match(html, /清塘 · 3 金/);
   assert.match(html, /请先清塘再投苗/);
   const clean = dispatchCatnestCommand(s, { type: 'clean_pond', poolId: 'shallow', usePurifier: true }, t + 6 * HOUR_MS);
   assert.ok(clean.ok);
@@ -6439,4 +6446,138 @@ test('旧档已脏的养殖位保留停长时间，读档与重复清塘不能�
   assert.equal(getTotalInventory(again.state, 'waterweed'), 1);
   again.state.ponds.flowing.water.remainingMs = -1;
   assert.equal(isValidCatnestState(again.state), false);
+});
+
+test('三池未满随时按塘收 3 金，满水质、误连点和余额不足不扣钱，只有低水质给水草', () => {
+  const t = makeBaseTime();
+  for (const poolId of Object.keys(DATA.POND_POOLS)) {
+    for (const percent of [0, 25, 26, 70, 99]) {
+      const s = makeRichState(t);
+      const pool = s.ponds[poolId];
+      pool.water.remainingMs = pool.water.capacityMs * percent / 100;
+      const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: poolId };
+      const cmd = { type: 'clean_pond', poolId };
+      s.gold = 2;
+      assert.match(renderMarkup(s, ui, t), /data-act="clean-pond"[^>]* disabled>清塘 · 3 金（不足）/);
+      const short = dispatchCatnestCommand(s, cmd, t);
+      assert.equal(short.ok, false);
+      assert.equal(short.state.gold, 2);
+      assert.deepEqual(short.state.ponds, s.ponds);
+      assert.deepEqual(short.state.inventory, s.inventory);
+      s.gold = 3;
+      assert.match(renderMarkup(s, ui, t), /data-act="clean-pond" data-pool-id="\w+">清塘 · 3 金/);
+      const paid = dispatchCatnestCommand(s, cmd, t);
+      assert.ok(paid.ok);
+      assert.equal(paid.state.gold, 0);
+      assert.equal(paid.state.ponds[poolId].water.remainingMs, pool.water.capacityMs);
+      assert.equal(getTotalInventory(paid.state, 'waterweed') - getTotalInventory(s, 'waterweed'), percent <= 25 ? 1 : 0);
+      for (const id of Object.keys(s.ponds)) if (id !== poolId) assert.deepEqual(paid.state.ponds[id], s.ponds[id]);
+      assert.ok(isValidCatnestState(paid.state));
+    }
+  }
+});
+
+test('活水塘三只河蟹在水质 70% 提前清塘，保留进度、只付一次，净水剂单独结算', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t, 14);
+  const poolId = 'flowing';
+  const wash = { type: 'clean_pond', poolId };
+  s = dispatchCatnestCommand(s, { type: 'expand_pond_slot', poolId }, t).state;
+  for (const item of ['fry_river_crab', 'bug_meat_bait', 'water_purifier']) addInv(s, item, 3);
+  s.ponds.flowing.water.remainingMs = 336 * 60000;
+  for (const slotId of [0, 1, 2]) {
+    const stocked = dispatchCatnestCommand(s, { type: 'stock_pond', poolId, slotId, fishId: 'river_crab', baitId: 'bug_meat_bait' }, t);
+    assert.ok(stocked.ok, stocked.reason);
+    s = stocked.state;
+  }
+  const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: poolId };
+  assert.match(renderMarkup(s, ui, t), /整塘水质 70%[\s\S]*需清塘 5h36分后/);
+  const paid = dispatchCatnestCommand(s, wash, t);
+  assert.ok(paid.ok);
+  assert.equal(paid.state.gold, s.gold - 3);
+  assert.deepEqual(paid.state.inventory, s.inventory);
+  assert.ok(paid.state.ponds.flowing.slots.every(x => x.nextDirtyAt === t + 8 * HOUR_MS && x.waterQuality === 100));
+  assert.doesNotMatch(renderMarkup(paid.state, ui, t), /需清塘/);
+  const repeat = dispatchCatnestCommand(paid.state, wash, t + 500);
+  assert.equal(repeat.ok, false);
+  assert.equal(repeat.state.gold, s.gold - 3);
+  const after = advanceCatnestTime(JSON.parse(JSON.stringify(paid.state)), t + 6 * HOUR_MS);
+  assert.ok(after.ponds.flowing.slots.every(x => x.status === 'mature'));
+  const treated = dispatchCatnestCommand(s, { ...wash, usePurifier: true }, t);
+  assert.ok(treated.ok);
+  assert.equal(treated.state.gold, s.gold);
+  assert.equal(getTotalInventory(treated.state, 'water_purifier'), 2);
+  const secondBottle = dispatchCatnestCommand(treated.state, { ...wash, usePurifier: true }, t + 500);
+  assert.equal(secondBottle.ok, false);
+  assert.equal(getTotalInventory(secondBottle.state, 'water_purifier'), 2);
+  const topped = dispatchCatnestCommand(treated.state, wash, t + 3 * HOUR_MS);
+  assert.ok(topped.ok);
+  assert.equal(topped.state.ponds.flowing.water.remainingMs, 22 * HOUR_MS);
+  assert.ok(topped.state.ponds.flowing.slots.every(x => x.grownMs === 3 * HOUR_MS));
+});
+
+test('牧场个体三条独立，同种逐项取最低值，寿命包含已加速的幼年时间且直到养老才归零', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  for (let i = 0; i < 2; i++) s = dispatchCatnestCommand(s, { type: 'buy_animal', speciesId: 'chicken' }, t).state;
+  Object.assign(s.animals[0], { cleanliness: 95, fedUntilMs: t + 12 * HOUR_MS, bornAt: t - 6 * DAY_MS, growthBoostMs: DAY_MS });
+  Object.assign(s.animals[1], { cleanliness: 32, fedUntilMs: t + 36 * HOUR_MS, bornAt: t - 35 * DAY_MS + 1 });
+  const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch', expanded: { 'ranch:chicken': true } };
+  const bars = html => Array.from(html.matchAll(/<span>(饱食|清洁|寿命)<\/span><b>(\d+)%<\/b>[\s\S]*?<i style="width:(\d+)%"/g), ([, label, value, width]) => {
+    assert.equal(value, width);
+    return label + value;
+  });
+  assert.deepEqual(bars(renderMarkup(s, ui, t)), [
+    '饱食25', '清洁32', '寿命1', '饱食25', '清洁95', '寿命80', '饱食75', '清洁32', '寿命1',
+  ]);
+  s.animals.shift();
+  assert.deepEqual(bars(renderMarkup(s, ui, t + 1)), ['饱食75', '清洁32', '寿命0']);
+  // 百分比整点不能因浮点进位而多显示 1%。
+  for (const species of Object.values(DATA.ANIMALS)) {
+    const lifespan = species.lifeDays[3] * DAY_MS;
+    for (const percent of [7, 14, 28, 55, 56, 100]) {
+      Object.assign(s.animals[0], { speciesId: species.id, bornAt: t - lifespan * (100 - percent) / 100 });
+      assert.equal(bars(renderMarkup(s, ui, t))[2], '寿命' + percent);
+    }
+  }
+});
+
+test('同种折叠卡有工具柜时一次收齐同种并保留三种品质，其他动物不动', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  for (const speciesId of ['chicken', 'chicken', 'cow']) s = dispatchCatnestCommand(s, { type: 'buy_animal', speciesId }, t).state;
+  s.furniture.tool_cabinet.built = true;
+  s.animals[0].pendingProducts = { normal: 1, fine: 2, prime: 0 };
+  s.animals[1].pendingProducts.prime = 3;
+  s.animals[2].pendingProducts.normal = 4;
+  const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' };
+  assert.match(renderMarkup(s, ui, t), /cn-btn-primary" data-act="collect-species-animals" data-species-id="chicken">收鸡蛋 \(6\)/);
+  const session = createCatnestStore({ gameState: s, uiState: ui, now: () => t });
+  session.transact(getAction('collect-species-animals'), { speciesId: 'chicken' });
+  const after = session.store.getState().gameState;
+  for (const [q, n] of Object.entries({ normal: 1, fine: 2, prime: 3 })) {
+    assert.equal(after.inventory.egg[q] - (s.inventory.egg?.[q] || 0), n);
+  }
+  assert.equal(after.animals[2].pendingProducts.normal, 4);
+  assert.match(renderMarkup(after, ui, t), /data-act="collect-species-animals" data-species-id="chicken" disabled/);
+});
+
+test('旧庄园消费前记住余额和旧简报，简报关闭后峰值仍在，所有入账共用记账入口', () => {
+  const t = makeBaseTime();
+  const old = advanceCatnestTime(createInitialCatnestState({ nowMs: t }), t + HOUR_MS);
+  delete old.peakGold;
+  old.gold = 540;
+  Object.assign(old.pendingBrief, { goldBefore: 910, goldAfter: 540, goldDelta: -370 });
+  assert.ok(isValidCatnestState(old));
+  const read = dispatchCatnestCommand(old, { type: 'dismiss_brief' }, t + HOUR_MS);
+  assert.ok(read.ok);
+  assert.equal(read.state.pendingBrief, null);
+  assert.equal(read.state.peakGold, 910);
+  const sold = dispatchCatnestCommand(read.state, { type: 'sell_item', itemId: 'seed_wheat', qty: 1 }, t + HOUR_MS);
+  assert.ok(sold.ok);
+  assert.equal(sold.state.peakGold, 910);
+  assert.equal(isValidCatnestState({ ...old, peakGold: -1 }), false);
+  for (const file of catnestFiles.filter(f => f.startsWith('engine/') && f !== 'engine/helpers.js')) {
+    assert.doesNotMatch(fs.readFileSync(path.join(catnestDir, file), 'utf8'), /\bstate\.gold\s*(?:\+=|\+\+|=(?!=))/, file);
+  }
 });

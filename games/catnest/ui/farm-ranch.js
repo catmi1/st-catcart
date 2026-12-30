@@ -2,17 +2,17 @@ const query = new URL(import.meta.url).search;
 const {
   PLOT_BUG_GROWTH_RATE, getStationSpeedBonusPct, getBatchOutputForHours, formatHoursShort, CROPS, FERTILIZERS,
   ANIMALS, ANIMAL_DIET_ITEMS, ANIMAL_GROWTH_ITEMS, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
-  POND_POOLS, AQUATICS, BAITS, POND_EVENTS, FEED_AND_BAIT_RECIPES, EXPANSION_COSTS,
+  POND_POOLS, POND_CLEAN_COST, AQUATICS, BAITS, POND_EVENTS, FEED_AND_BAIT_RECIPES, EXPANSION_COSTS,
   ANIMAL_PERSONALITIES, ANIMAL_STAGES, ANIMAL_AGED_OUT, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
-  formatClockTime, getTotalInventory, getAvailableInventory, getAnimalJuvenileRemainMs,
+  formatClockTime, getTotalInventory, getAvailableInventory, getAnimalJuvenileRemainMs, getAnimalLifePercent,
   getStationedFarmAssignments, getInsectBoxStatus, getEffectiveFeedHours, getStationedRanchPets, getStationedPondPets,
-  getFarmAutoConfig, getAutomationDiagnostics, isPondDirty, canCleanPondFree, pondWaterFactor, pondWaterLeftMs,
+  getFarmAutoConfig, getAutomationDiagnostics, isPondDirty, pondWaterPercent, canUsePondPurifier, pondWaterFactor, pondWaterLeftMs,
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, fmtDuration, escapeHtml, clampPct, fmtNum, hasFarmingMasterPet, hasActiveStationedFarmerMaster,
-  renderIngredientLinks, getRanchBadgeBreakdown,
+  renderIngredientLinks, getRanchBadgeBreakdown, renderStatBars,
 } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
@@ -646,6 +646,30 @@ function renderRanchFacilitiesSubpage(state, uiState, nowMs) {
   `;
 }
 
+function pendingCount(a) {
+  return (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
+}
+
+function renderAnimalBars(animals, nowMs, troughHours) {
+  // 合并卡逐项显示最低值，避免平均数掩盖需要照料的个体。
+  const fed = Math.min(...animals.map(a => Math.max(0, a.fedUntilMs - nowMs)));
+  const clean = Math.min(...animals.map(a => a.cleanliness ?? 100));
+  const life = Math.min(...animals.map(a => getAnimalLifePercent(a, nowMs)));
+  const bar = (tone, label, percent) => ({ tone, label, percent, value: `${percent}%` });
+  return renderStatBars([
+    bar('stamina', '饱食', clampPct(Math.ceil(100 * fed / (troughHours * HOUR_MS)))),
+    bar('clean', '清洁', Math.floor(clean)),
+    bar('mood', '寿命', Math.ceil(life)),
+  ]);
+}
+
+function renderAnimalCollectButton(animal, productName, count, speciesId) {
+  const target = speciesId
+    ? `data-act="collect-species-animals" data-species-id="${escapeHtml(speciesId)}"`
+    : `data-act="collect-animal" data-uid="${escapeHtml(animal.uid)}"`;
+  return `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" ${target}${count === 0 ? ' disabled' : ''}>收${escapeHtml(productName)} (${count})</button>`;
+}
+
 function renderRanchAnimalsSubpage(state, uiState, nowMs) {
   const animals = state.animals || [];
   if (animals.length === 0) {
@@ -666,7 +690,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
   const groups = new Map();
   for (const a of animals) {
     if (!a) continue;
-    const p = (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
+    const p = pendingCount(a);
     pendingTotal += p;
     if ((a.cleanliness ?? 100) < 60) dirtyTotal += 1;
     if (!groups.has(a.speciesId)) groups.set(a.speciesId, []);
@@ -682,18 +706,16 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
   const speciesHtml = [...groups.entries()].map(([spId, list]) => {
     const sp = ANIMALS[spId];
     const prodName = ITEMS[sp?.productId]?.name || '产物';
-    const spPending = list.reduce((s, a) => s + (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0), 0);
+    const spPending = list.reduce((s, a) => s + pendingCount(a), 0);
     const spSick = list.filter((a) => a.sick).length;
     const spHungry = list.filter((a) => a.hungrySinceMs && (a.fedUntilMs || 0) <= nowMs).length;
     const spDirty = list.filter((a) => (a.cleanliness ?? 100) < 60).length;
     const spJuvenile = list.filter((a) => a.stage === 'juvenile').length;
     const spMinFed = list.reduce((m, a) => Math.min(m, a.fedUntilMs || 0), Infinity);
     const spMinNextProd = list.filter((a) => !a.sick && !a.hungrySinceMs).reduce((m, a) => Math.min(m, a.nextProduceAt || Infinity), Infinity);
-    const avgClean = Math.round(list.reduce((s, a) => s + (a.cleanliness ?? 100), 0) / Math.max(1, list.length));
     const remainFeedHours = Math.max(0, Math.round((spMinFed - nowMs) / HOUR_MS));
     const troughLvNow = Number(state.feedTroughLevel) || 0;
     const troughHours = (troughLvNow > 0 ? FEED_TROUGH_LEVELS[troughLvNow - 1]?.hours : 48) || 48;
-    const fedPct = clampPct((remainFeedHours / Math.max(24, troughHours)) * 100);
     const expKey = `ranch:${spId}`;
     const isExpanded = Boolean(uiState.expanded[expKey]);
     const single = list.length === 1 ? list[0] : null;
@@ -707,7 +729,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
     const ownedGrowthItems = growthItems.filter((g) => g.avail > 0);
 
     const renderSingleAnimalBody = (a, isNested = true) => {
-      const pend = (a.pendingProducts?.normal || 0) + (a.pendingProducts?.fine || 0) + (a.pendingProducts?.prime || 0);
+      const pend = pendingCount(a);
       const stage = a.agedOut ? ANIMAL_AGED_OUT : ANIMAL_STAGES[a.stage];
       const stageLabel = stage.yieldFactor ? `${stage.name}(产量${Math.round(stage.yieldFactor * 100)}%)` : stage.name;
       const pers = ANIMAL_PERSONALITIES[a.personality] || {};
@@ -727,7 +749,6 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
           ? `${juvRemainLabel ? `${juvRemainLabel} · ` : ''}首产预计 ${formatClockTime(etaProdAt, nowMs)}`
           : `下次产出 ${formatClockTime(etaProdAt, nowMs)}`);
       const aniRemHours = Math.max(0, Math.round((a.fedUntilMs - nowMs) / HOUR_MS));
-      const aniFedPct = clampPct(Math.round((aniRemHours / Math.max(24, troughHours)) * 100));
       const aniFull = aniRemHours >= troughHours;
       const aniHungry = Boolean(a.hungrySinceMs && (a.fedUntilMs || 0) <= nowMs);
       const aniDirty = (a.cleanliness ?? 100) < 60;
@@ -746,10 +767,9 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
           </div>
         </div>
         ${persOpen ? `<div class="cn-muted">性格「${escapeHtml(pers.name || a.personality)}」：${escapeHtml(pers.desc || '无额外效果')}</div>` : ''}
-        <div class="cn-plot-prog"><i style="width:${aniFedPct}%"></i></div>
+        ${renderAnimalBars([a], nowMs, troughHours)}
         <div class="cn-row-meta cn-num">
-          <span>饱食 ${aniFedPct}% (${aniRemHours}/${troughHours}h${a.fedUntilMs > nowMs ? ` · ${escapeHtml(formatClockTime(a.fedUntilMs, nowMs))}耗尽` : ''})</span>
-          <span>清洁 ${Math.round(a.cleanliness ?? 100)}%</span>
+          <span>余粮 ${aniRemHours}/${troughHours}h${a.fedUntilMs > nowMs ? ` · ${escapeHtml(formatClockTime(a.fedUntilMs, nowMs))}耗尽` : ''}</span>
           ${isNested ? `<span>待收 ${pend}</span>` : ''}
           <span>${escapeHtml(produceLabel)}</span>
         </div>
@@ -758,7 +778,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
           ${feed || aniFull ? `<button type="button" class="cn-btn cn-btn-sm" data-act="feed-animal" data-uid="${escapeHtml(a.uid)}"${aniFull ? ' disabled' : ''}>${aniFull ? '已吃饱' : `${escapeHtml(feedLabel)} +${formatHoursShort(feedGain)}`}</button>`
             : `<button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="shop" data-shop-cat="feed" data-shop-item="${escapeHtml(shopFeed?.itemId || '')}" data-return-key="animal:${escapeHtml(a.uid)}">买口粮</button>`}
           <button type="button" class="cn-btn cn-btn-sm${aniDirty ? ' cn-btn-warn' : ''}" data-act="clean-animal" data-uid="${escapeHtml(a.uid)}"${a.cleanliness >= 100 ? ' disabled' : ''}>${aniDirty ? '立即清洁' : '清洁'}</button>
-          <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="collect-animal" data-uid="${escapeHtml(a.uid)}"${pend === 0 ? ' disabled' : ''}>收${escapeHtml(prodName)} (${pend})</button>
+          ${renderAnimalCollectButton(a, prodName, pend)}
           ${a.stage === 'juvenile' ? (ownedGrowthItems.length > 0
             ? ownedGrowthItems.map(({ item, avail }) => `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="boost-animal-growth" data-uid="${escapeHtml(a.uid)}" data-item-id="${escapeHtml(item.id)}">${escapeHtml(item.name)} +${item.growthHours}h (${avail})</button>`).join('')
             : `<button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="shop" data-shop-cat="tool" data-shop-item="animal_growth_tonic" data-return-key="animal:${escapeHtml(a.uid)}">买促长剂</button>`) : ''}
@@ -795,6 +815,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
       return renderSingleAnimalBody(single, false);
     }
 
+    const nextReady = list.find(a => pendingCount(a) > 0) || list[0];
     const detailHtml = isExpanded ? `
       <div class="cn-row-expand">
         <div class="cn-list">
@@ -811,20 +832,18 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
             ${spSick > 0 ? `<span class="cn-tag cn-tag-danger cn-num">生病 ${spSick}</span>` : ''}
             ${spHungry > 0 ? `<span class="cn-tag cn-tag-danger cn-num">断粮 ${spHungry}</span>` : ''}
             ${spDirty > 0 ? `<span class="cn-tag cn-tag-warn cn-num">需清洁 ${spDirty}</span>` : ''}
-            ${(spSick === 0 && spHungry === 0 && spDirty === 0) ? `<span class="cn-tag ${spPending > 0 ? 'cn-tag-ok' : ''} cn-num">待收${escapeHtml(prodName)} ×${spPending}</span>` : (spPending > 0 ? `<span class="cn-tag cn-tag-ok cn-num">待收 ×${spPending}</span>` : '')}
+            ${(spSick === 0 && spHungry === 0 && spDirty === 0) ? `<span class="cn-tag ${spPending > 0 ? 'cn-tag-ok' : ''} cn-num">共待收${escapeHtml(prodName)} ×${spPending}</span>` : (spPending > 0 ? `<span class="cn-tag cn-tag-ok cn-num">共待收 ×${spPending}</span>` : '')}
           </div>
         </div>
-        <div class="cn-plot-prog"><i style="width:${fedPct}%"></i></div>
+        ${renderAnimalBars(list, nowMs, troughHours)}
         <div class="cn-entity-meta cn-num">
-          <span>余粮 ${remainFeedHours}h${spMinFed > nowMs ? ` · ${escapeHtml(formatClockTime(spMinFed, nowMs))}耗尽` : ''}</span>
-          <span>清洁 ${avgClean}%${spMinNextProd < Infinity ? ` · ${spJuvenile === list.length ? '首产' : '下次'} ${escapeHtml(formatClockTime(etaForRanch(spMinNextProd), nowMs))}` : ''}</span>
+          <span>各项最低 · 余粮 ${remainFeedHours}h${spMinFed > nowMs ? ` · ${escapeHtml(formatClockTime(spMinFed, nowMs))}耗尽` : ''}</span>
+          ${spMinNextProd < Infinity ? `<span>${spJuvenile === list.length ? '首产' : '下次'} ${escapeHtml(formatClockTime(etaForRanch(spMinNextProd), nowMs))}</span>` : ''}
         </div>
-        <div class="cn-entity-foot">
-          <div class="cn-strip-btns">
-            ${hasToolCabinet && spPending ? `<button type="button" class="cn-mini-btn is-good" data-act="collect-species-animals" data-species-id="${escapeHtml(spId)}">收${escapeHtml(prodName)}</button>` : ''}
-            ${hasRoundMat && feed && remainFeedHours < troughHours ? `<button type="button" class="cn-mini-btn" data-act="feed-species-animals" data-species-id="${escapeHtml(spId)}">各喂1份</button>` : ''}
-          </div>
-          <button type="button" class="cn-mini-btn${!isExpanded && (spDirty > 0 || spSick > 0 || spHungry > 0) ? ' is-gold' : ''}" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">${isExpanded ? '收起个体' : `逐只照料 (${list.length})`}</button>
+        <div class="cn-actions-wrap">
+          ${renderAnimalCollectButton(nextReady, prodName, hasToolCabinet ? spPending : pendingCount(nextReady), hasToolCabinet ? spId : null)}
+          ${hasRoundMat && feed && remainFeedHours < troughHours ? `<button type="button" class="cn-btn cn-btn-sm" data-act="feed-species-animals" data-species-id="${spId}">各喂1份</button>` : ''}
+          <button type="button" class="cn-btn cn-btn-sm${!isExpanded && (spDirty > 0 || spSick > 0 || spHungry > 0) ? ' cn-btn-warn' : ''}" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">${isExpanded ? '收起个体' : `逐只照料 (${list.length})`}</button>
         </div>
         ${detailHtml}
       </div>
@@ -880,10 +899,11 @@ function renderPondSubpage(state, uiState, nowMs) {
   const pondSpeedPct = getStationSpeedBonusPct(state, 'pond');
   const pondSpeed = 1 + pondSpeedPct / 100;
 
-  const water = pState.water;
   const dirty = isPondDirty(pState);
-  const freeClean = canCleanPondFree(pState);
-  const waterPct = dirty ? 0 : Math.max(freeClean ? 1 : 26, Math.round(100 * water.remainingMs / water.capacityMs));
+  const waterPct = pondWaterPercent(pState);
+  const full = waterPct === 100;
+  const insufficientGold = state.gold < POND_CLEAN_COST;
+  const cleanLabel = full ? '水质已满' : `清塘 · ${POND_CLEAN_COST} 金${insufficientGold ? '（不足）' : ''}`;
   const waterLeft = pondWaterLeftMs(pState, pondWaterFactor(state));
   const waterEnd = (state.lastSettledAt ?? nowMs) + waterLeft;
   const needMidClean = allSlots.some((s) => s.status === 'growing'
@@ -911,15 +931,13 @@ function renderPondSubpage(state, uiState, nowMs) {
           <small class="cn-num">${escapeHtml(slotCapText)}</small>
         </div>
         <div class="cn-kv">
-          <span class="cn-tag cn-num ${dirty ? 'cn-tag-danger' : freeClean ? 'cn-tag-warn' : 'cn-tag-ok'}">整塘水质 ${waterPct}%</span>
+          <span class="cn-tag cn-num ${dirty ? 'cn-tag-danger' : waterPct <= 25 ? 'cn-tag-warn' : 'cn-tag-ok'}">整塘水质 ${waterPct}%</span>
           <span class="cn-kv-v">${escapeHtml(waterHint)}</span>
         </div>
-        ${freeClean || (purifierAvail && water.remainingMs < 24 * HOUR_MS) ? `
-          <div class="cn-actions-wrap">
-            ${freeClean ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="clean-pond" data-pool-id="${def.id}">免费清塘</button>` : ''}
-            ${purifierAvail && water.remainingMs < 24 * HOUR_MS ? `<button type="button" class="cn-btn cn-btn-sm" data-act="clean-pond" data-pool-id="${def.id}" data-purifier="1">净水剂保养 24h (${purifierAvail})</button>` : ''}
-          </div>
-        ` : ''}
+        <div class="cn-actions-wrap">
+          <button type="button" class="cn-btn cn-btn-sm${waterPct <= 25 ? ' cn-btn-warn' : ''}" data-act="clean-pond" data-pool-id="${def.id}"${full || insufficientGold ? ' disabled' : ''}>${cleanLabel}</button>
+          ${purifierAvail ? `<button type="button" class="cn-btn cn-btn-sm" data-act="clean-pond" data-pool-id="${def.id}" data-purifier="1"${!canUsePondPurifier(pState) ? ' disabled' : ''}>净水剂 24h (${purifierAvail})</button>` : ''}
+        </div>
         <div class="cn-list">
           ${allSlots.map((slot) => {
             const aq = slot.fishId ? AQUATICS[slot.fishId] : null;

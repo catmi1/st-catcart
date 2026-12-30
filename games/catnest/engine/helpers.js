@@ -12,6 +12,14 @@ export const MAX_PROCESSING_QUEUE = 24;
 export const MAX_FISH_KINGS = 60;
 export const SALES_PROGRESS_DENOM = 840 * 40 * HOUR_MS;
 
+export const STARTING_GOLD = 300;
+
+// 先记入账时的余额。同一轮离线结算中的自动补种也可能马上花掉它。
+export function creditGold(state, amount) {
+  state.gold += amount;
+  state.peakGold = Math.max(state.peakGold ?? STARTING_GOLD, state.gold);
+}
+
 export function cloneState(obj) {
   if (typeof structuredClone === 'function') return structuredClone(obj);
   return JSON.parse(JSON.stringify(obj));
@@ -491,12 +499,27 @@ export function isPondDirty(pool) {
   return pool.water?.remainingMs === 0 || pool.slots.some((s) => s.status === 'growing' && s.dirtySinceMs != null);
 }
 
-export function canCleanPondFree(pool) {
-  return isPondDirty(pool) || (pool.water && pool.water.remainingMs <= pool.water.capacityMs / 4);
+// 显示与扣费共用同一百分比，满水质时连续点击不会重复扣费。
+export function pondWaterPercent(pool) {
+  if (isPondDirty(pool)) return 0;
+  const { remainingMs, capacityMs } = pool.water;
+  return Math.max(remainingMs <= capacityMs / 4 ? 1 : 26, Math.round(100 * remainingMs / capacityMs));
+}
+
+export function canUsePondPurifier(pool) {
+  return Math.round(100 * pool.water.remainingMs / DAY_MS) < 100;
 }
 
 export function cleanPondWater(pool, poolId, nowMs, purifier) {
-  pool.water = freshPondWater(poolId, purifier);
+  const fresh = freshPondWater(poolId, purifier);
+  const previous = pool.water;
+  if (!purifier && previous.capacityMs > fresh.capacityMs && previous.remainingMs > 0) {
+    // 普通清塘只补基础时长，按比例保留尚未用完的净水剂加成。
+    const bonus = (previous.capacityMs - fresh.capacityMs) * previous.remainingMs / previous.capacityMs;
+    fresh.capacityMs += Math.round(bonus);
+    fresh.remainingMs = fresh.capacityMs;
+  }
+  pool.water = fresh;
   for (const slot of pool.slots) {
     if (slot.status !== 'growing') continue;
     if (slot.dirtySinceMs != null && nowMs - slot.dirtySinceMs >= DAY_MS) slot.dirtyYieldPenalty = true;

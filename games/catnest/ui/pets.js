@@ -13,7 +13,7 @@ const {
   formatClockTime, getAvailableInventory, getPetJobHours,
   getManorFurnitureEffects, computeJobWage,
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
-const { HOUR_MS, escapeHtml, fmtDuration, clampPct, fmtNum, getPetStatusLabel, renderIngredientLinks } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
+const { HOUR_MS, escapeHtml, fmtDuration, clampPct, fmtNum, getPetStatusLabel, renderStatBars, renderIngredientLinks } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
  * Page 5: 小宠 (V3 无重复购蛋键 · 均匀 2px 金框蛋卡 · 探险/家具后两级预告)
@@ -121,22 +121,11 @@ function renderPetStatBars(p) {
   const stamPct = clampPct((stamVal / stamMax) * 100);
   const cleanVal = Math.round(p.cleanliness ?? 100);
   const moodVal = Math.round(p.happiness ?? 100);
-  return `
-    <div class="cn-pet-bars">
-      <div class="cn-pet-bar-item">
-        <div class="cn-pet-bar-head is-stamina"><span>体力</span><b>${stamVal}</b></div>
-        <div class="cn-pet-bar-track is-stamina"><i style="width:${stamPct}%"></i></div>
-      </div>
-      <div class="cn-pet-bar-item">
-        <div class="cn-pet-bar-head is-clean"><span>洁净</span><b>${cleanVal}</b></div>
-        <div class="cn-pet-bar-track is-clean"><i style="width:${clampPct(cleanVal)}%"></i></div>
-      </div>
-      <div class="cn-pet-bar-item">
-        <div class="cn-pet-bar-head is-mood"><span>心情</span><b>${moodVal}</b></div>
-        <div class="cn-pet-bar-track is-mood"><i style="width:${clampPct(moodVal)}%"></i></div>
-      </div>
-    </div>
-  `;
+  return renderStatBars([
+    { tone: 'stamina', label: '体力', value: stamVal, percent: stamPct },
+    { tone: 'clean', label: '洁净', value: cleanVal, percent: cleanVal },
+    { tone: 'mood', label: '心情', value: moodVal, percent: moodVal },
+  ]);
 }
 
 function renderHatchingEggCard(state, nowMs) {

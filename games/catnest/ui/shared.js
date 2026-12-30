@@ -17,6 +17,16 @@ export function clampPct(v) {
   return Math.max(0, Math.min(100, Number(v) || 0));
 }
 
+export function renderStatBars(stats) {
+  return `<div class="cn-pet-bars">
+    ${stats.map(({ tone, label, value, percent }) => `
+      <div class="cn-pet-bar-item">
+        <div class="cn-pet-bar-head is-${tone}"><span>${label}</span><b>${value}</b></div>
+        <div class="cn-pet-bar-track is-${tone}"><i style="width:${clampPct(percent)}%"></i></div>
+      </div>`).join('')}
+  </div>`;
+}
+
 export function fmtNum(n) {
   const v = Math.round(Number(n) || 0);
   return v.toLocaleString('en-US');

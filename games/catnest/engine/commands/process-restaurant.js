@@ -5,7 +5,7 @@ const {
   STOVE_WARMER_UNLOCK,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
-  HOUR_MS, MAX_PROCESSING_QUEUE, nextSeeded, makeUid, addInventory, getAvailableInventory,
+  HOUR_MS, MAX_PROCESSING_QUEUE, nextSeeded, makeUid, addInventory, creditGold, getAvailableInventory,
   consumeInventory, refundConsumedLog, flattenConsumedLog, getMapPermBonuses,
 } = await import(new URL(`../helpers.js${query}`, import.meta.url).href);
 const { getStationedKitchenPets } = await import(new URL(`../animal-care.js${query}`, import.meta.url).href);
@@ -619,7 +619,7 @@ export const processCommands = {
     const item = items[idx];
     if (!item) return fail('备餐柜无此料理');
     const gain = Math.max(1, Math.round(item.unitPrice * item.count * 0.5));
-    state.gold += gain;
+    creditGold(state, gain);
     items.splice(idx, 1);
     return succeed(`已折价处理，获得 ${gain} 金`);
   },

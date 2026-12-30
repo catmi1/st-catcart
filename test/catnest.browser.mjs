@@ -188,6 +188,19 @@ try {
   assert.equal(await page.evaluate(() => inst.__test.getUiState().whSearch), '番茄');
   await tab('ranch');
   await page.click('[data-key="ranch:chicken"]');
+  const checkRanchBars = async (count) => {
+    const rows = page.locator('.cn-entity-list .cn-pet-bars');
+    assert.equal(await rows.count(), count);
+    for (const row of await rows.all()) {
+      assert.deepEqual(await row.locator('.cn-pet-bar-head span').allTextContents(), ['饱食', '清洁', '寿命']);
+      assert.ok(await row.evaluate(el => {
+        const tracks = [...el.querySelectorAll('.cn-pet-bar-track')].map(t => t.getBoundingClientRect());
+        return tracks.length === 3 && tracks.every(r => r.y === tracks[0].y && r.width > 0 && r.height > 0)
+          && [...el.querySelectorAll('.cn-pet-bar-head')].every(h => h.scrollWidth <= h.clientWidth + 1);
+      }), '三条同一行，数字不挤出');
+    }
+  };
+  await checkRanchBars(4);
   const manage = page.locator('[data-key^="manage:"]');
   await manage.first().click();
   await manage.nth(1).click();
@@ -564,6 +577,73 @@ try {
   await page.click('[data-act="stock-pond"]');
   await page.click('[data-act="clean-pond"]:not([data-purifier])');
   assert.match(await page.locator('[data-node-key="pool:flowing"]').innerText(), /整塘水质 100%/);
+  // 截图中的 70% 活水塘。普通换水一次扣整塘费用，连续点按不再付费。
+  await page.clock.fastForward(144 * 60000);
+  await page.evaluate(() => { inst.onResume(); inst.__test.click('close-modal'); });
+  const pondCard = page.locator('[data-node-key="pool:flowing"]');
+  const wash = pondCard.locator('[data-act="clean-pond"]:not([data-purifier])');
+  assert.match(await pondCard.innerText(), /整塘水质 70%/);
+  assert.equal(await wash.innerText(), '清塘 · 3 金');
+  const gold = () => page.evaluate(() => inst.__test.getState().gold);
+  const beforeWash = await gold();
+  await wash.dblclick();
+  assert.equal(await gold(), beforeWash - 3);
+  assert.match(await pondCard.innerText(), /整塘水质 100%/);
+  assert.ok(await wash.isDisabled());
+  await checkMobile('提前清塘');
+  // 保持折叠，在同一位置连续收取。两种品质分别入仓，旁边的牛奶不动。
+  await page.evaluate(() => {
+    inst.unmount();
+    const s = structuredClone(ctx.storage.getGameData('catnest'));
+    s.furniture.tool_cabinet.built = false;
+    const [first, second] = s.animals.filter(a => a.speciesId === 'chicken');
+    first.pendingProducts = { normal: 0, fine: 2, prime: 0 };
+    second.pendingProducts = { normal: 0, fine: 0, prime: 3 };
+    s.animals.find(a => a.speciesId === 'cow').pendingProducts.normal = 4;
+    ctx.storage.setGameData('catnest', s);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    inst.__test.click('close-modal');
+  });
+  await tab('ranch');
+  await page.click('[data-act="set-ranch-subtab"][data-sub="ranch"]');
+  const chickenCard = page.locator('[data-node-key="species:chicken"]');
+  const pickup = '[data-node-key="species:chicken"] > .cn-actions-wrap > [data-act="collect-animal"]';
+  const eggCounts = () => page.evaluate(() => {
+    const s = inst.__test.getState();
+    return [s.inventory.egg?.fine || 0, s.inventory.egg?.prime || 0, s.animals.find(a => a.speciesId === 'cow').pendingProducts.normal];
+  });
+  const [fine, prime] = await eggCounts();
+  await checkRanchBars(2);
+  assert.equal(await chickenCard.locator('.cn-row-expand').count(), 0);
+  assert.equal(await page.locator(pickup).innerText(), '收鸡蛋 (2)');
+  assert.equal(await page.locator(pickup).evaluate(el => getComputedStyle(el).backgroundColor),
+    await cow.locator('[data-act="collect-animal"]').evaluate(el => getComputedStyle(el).backgroundColor));
+  await tapSamePoint(pickup, 2);
+  assert.deepEqual(await eggCounts(), [fine + 2, prime + 3, 4]);
+  assert.ok(await page.locator(pickup).isDisabled());
+  assert.equal(await chickenCard.locator('.cn-row-expand').count(), 0);
+  await checkMobile('折叠直接收产物');
+  await page.evaluate(() => {
+    inst.unmount();
+    const s = structuredClone(ctx.storage.getGameData('catnest'));
+    s.furniture.tool_cabinet.built = true;
+    s.furniture.round_mat.built = true;
+    for (const a of s.animals) if (a.speciesId === 'chicken') a.pendingProducts.fine = 2;
+    ctx.storage.setGameData('catnest', s);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    inst.__test.click('close-modal');
+  });
+  await tab('ranch');
+  await page.click('[data-act="set-ranch-subtab"][data-sub="ranch"]');
+  const batch = chickenCard.locator('[data-act="collect-species-animals"]');
+  assert.equal(await batch.innerText(), '收鸡蛋 (4)');
+  await checkMobile('工具柜收同种');
+  await batch.click();
+  assert.deepEqual(await eggCounts(), [fine + 6, prime + 3, 4]);
+  assert.ok(await batch.isDisabled());
+  assert.equal(await chickenCard.locator('.cn-row-expand').count(), 0);
   // Load two independent cartridge versions. A rejected dependency must leave the current one usable.
   for (const version of ['first', 'second']) {
     await page.evaluate(async (version) => {
