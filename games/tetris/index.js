@@ -12,8 +12,11 @@ const {
   dispatchTetrisCommand,
   isValidTetrisState,
   getGravityMs,
+  LOCK_DELAY_MS,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
+
+const { patchHtml } = await import(new URL(`../../shell/dom-patch.js${query}`, import.meta.url).href);
 
 export const DAS_MS = 150;
 export const ARR_MS = 45;
@@ -21,6 +24,15 @@ export const SOFT_REPEAT_MS = 55;
 export const TICK_MS = 50;
 export const FLASH_MS = 900;
 export const TWO_TAP_CONFIRM_MS = 3000;
+
+// Finish a tick exactly at each fall or lock deadline. A 50 ms slice must
+// never advance two rows at the 45 ms speed limit.
+function nextTickMs(state) {
+  const remaining = Math.max(1, state.grounded
+    ? LOCK_DELAY_MS - state.lockElapsedMs
+    : getGravityMs(state.level) - state.gravityAccumMs);
+  return Math.ceil(remaining / Math.ceil(remaining / TICK_MS));
+}
 
 function isEditableTarget(target) {
   if (!target) return false;
@@ -117,6 +129,8 @@ export const tetrisGame = {
     let disposed = false;
     let paused = state.status !== 'playing';
     let tickHandle = null;
+    let updatePiece = null;
+    let saveTimer = null;
     let flash = null;
     let flashTimer = null;
     let dasTimer = null;
@@ -149,7 +163,20 @@ export const tetrisGame = {
       } catch (_) {}
     }
 
+    function cancelPendingSave() {
+      if (saveTimer !== null) clearTimeout(saveTimer);
+      saveTimer = null;
+    }
+
+    // Repeated inputs share the first save deadline. Locks and lifecycle
+    // transitions always supersede it with the latest state.
+    function queueMoveSave() {
+      if (saveTimer !== null) return;
+      saveTimer = setTimeout(() => persist(), 100);
+    }
+
     function persist(immediate = false) {
+      cancelPendingSave();
       try {
         ctx.storage.setGameData('tetris', state, { immediate });
       } catch (_) {}
@@ -235,6 +262,7 @@ export const tetrisGame = {
     }
 
     function clearAllTimers() {
+      cancelPendingSave();
       clearTick();
       stopRepeat();
       clearFlashTimer();
@@ -243,37 +271,47 @@ export const tetrisGame = {
 
     function render() {
       if (disposed) return;
-      root.innerHTML = ui.renderMarkup(state, { flash, newArmed });
+      patchHtml(root, ui.renderMarkup(state, { flash, newArmed }));
+      updatePiece = ui.bindFallingPiece(root, state);
+    }
+
+    function renderMotion() {
+      if (updatePiece) updatePiece(state);
+      else render();
+    }
+
+    function advance(deltaMs) {
+      const result = dispatchTetrisCommand(state, { type: 'TICK', deltaMs });
+      state = result.state;
+      paused = state.status !== 'playing';
+      if (paused) stopRepeat();
+      // Arm the next timer before painting, so drawing doesn't extend each step.
+      syncTick();
+      handleEvents(result.events);
+      const [event] = result.events;
+      if (event?.type === 'TICK') {
+        if (event.changed) renderMotion();
+        return;
+      }
+      persist(paused || result.events.some((ev) => ev.type === 'CLEAR'));
+      render();
     }
 
     function scheduleTick() {
       clearTick();
       if (disposed || state.status !== 'playing') return;
+      const delay = nextTickMs(state);
       const run = () => {
         tickHandle = null;
-        if (disposed || state.status !== 'playing') return;
-        const result = dispatchTetrisCommand(state, { type: 'TICK', deltaMs: TICK_MS });
-        state = result.state;
-        handleEvents(result.events);
-        const hasClear = result.events.some((ev) => ev.type === 'CLEAR');
-        if (state.status !== 'playing' || hasClear) {
-          persist(true);
-        }
-        // Static lock-delay ticks do not need a 200-cell DOM repaint. Only
-        // redraw when the piece moved, something locked/cleared, or the run
-        // state changed. This keeps gravity cheap on low-end phones.
-        if (result.events.some((ev) => ev.type !== 'TICK' || ev.changed)) {
-          render();
-        }
-        if (state.status === 'playing') scheduleTick();
+        if (!disposed && state.status === 'playing') advance(delay);
       };
       if (ctx.scheduler && typeof ctx.scheduler.schedule === 'function') {
         tickHandle = {
           kind: 'scheduler',
-          id: ctx.scheduler.schedule(run, TICK_MS, 'tetris-tick'),
+          id: ctx.scheduler.schedule(run, delay, 'tetris-tick'),
         };
       } else {
-        tickHandle = { kind: 'timeout', id: setTimeout(run, TICK_MS) };
+        tickHandle = { kind: 'timeout', id: setTimeout(run, delay) };
       }
     }
 
@@ -377,6 +415,8 @@ export const tetrisGame = {
 
     function runCommand(command) {
       if (disposed) return null;
+      const wasArmed = newArmed;
+      const previous = state;
       if (command.type === 'NEW_GAME') {
         actedSinceNewGame = false;
         clearNewArm();
@@ -397,10 +437,18 @@ export const tetrisGame = {
       if (!wasPlaying && state.status === 'playing') {
         stopRepeat();
       }
-      const hasClear = result.events.some((ev) => ev.type === 'CLEAR');
-      persist(state.status !== 'playing' || hasClear);
+      const event = result.events[0]?.type;
+      const moved = event === 'MOVE' || event === 'ROTATE' || event === 'SOFT_DROP';
+      const blocked = event?.endsWith('_BLOCKED') || event?.endsWith('_IGNORED');
+      if (previous.grounded !== state.grounded || previous.lockResets !== state.lockResets
+          || event === 'HOLD' || event === 'HARD_DROP' || command.type === 'NEW_GAME') {
+        clearTick();
+      }
       syncTick();
-      render();
+      if (moved) queueMoveSave();
+      else if (!blocked) persist(paused || result.events.some((ev) => ev.type === 'CLEAR'));
+      if (wasArmed !== newArmed || (!moved && !blocked)) render();
+      else if (moved) renderMotion();
       return result;
     }
 
@@ -461,8 +509,10 @@ export const tetrisGame = {
     function startRepeat(action) {
       if (disposed || state.status !== 'playing') return;
       if (action !== 'left' && action !== 'right' && action !== 'soft') return;
-      const repeatDelay = action === 'soft' ? 115 : DAS_MS;
-      const interval = action === 'soft' ? SOFT_REPEAT_MS : ARR_MS;
+      // At high speed the first repeat should still arrive within a few rows.
+      const gravity = getGravityMs(state.level);
+      const repeatDelay = action === 'soft' ? 115 : Math.min(DAS_MS, Math.max(110, gravity * 2));
+      const interval = action === 'soft' ? SOFT_REPEAT_MS : Math.min(ARR_MS, Math.round(gravity * 0.75));
       dasTimer = setTimeout(() => {
         dasTimer = null;
         if (disposed || state.status !== 'playing') return;
@@ -643,8 +693,7 @@ export const tetrisGame = {
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       bind(document, 'visibilitychange', onVisibilityChange);
       bind(document, 'keydown', onKeyDown, { capture: true });
-      // Re-rendering replaces the pressed button, which can drop pointer
-      // capture; document-level releases guarantee DAS never sticks.
+      // Catch releases outside the deck even when pointer capture is unavailable.
       bind(document, 'pointerup', onPointerEnd);
       bind(document, 'pointercancel', onPointerEnd);
     }
@@ -736,17 +785,8 @@ export const tetrisGame = {
           return cloneState(state);
         },
         tick: (deltaMs = TICK_MS) => {
-          const result = dispatchTetrisCommand(state, { type: 'TICK', deltaMs });
-          state = result.state;
-          handleEvents(result.events);
-          paused = state.status !== 'playing';
-          if (state.status !== 'playing') stopRepeat();
-          syncTick();
-          if (result.events.some((ev) => ev.type !== 'TICK' || ev.changed)) {
-            render();
-          }
-          const hasClear = result.events.some((ev) => ev.type === 'CLEAR');
-      persist(state.status !== 'playing' || hasClear);
+          clearTick();
+          advance(deltaMs);
           return cloneState(state);
         },
         handleKey: (key, opts = {}) =>

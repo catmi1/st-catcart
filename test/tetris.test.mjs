@@ -2155,3 +2155,36 @@ test('#11: tetris gravity-tick CLEAR (tetris) persists board synchronously (imme
     env.restore();
   }
 });
+
+test('scheduled gravity lands on every row deadline, including levels faster than the old 50ms tick', () => {
+  const env = createFakeDomEnv();
+  try {
+    for (const level of [1, 10, 13, 14, 15, 16, 25]) {
+      const saved = createInitialTetrisState({ seed: 123 });
+      Object.assign(saved, { status: 'paused', level, lines: (level - 1) * 10,
+        current: { type: 'T', rotation: 0, x: 3, y: 6 } });
+      const view = mountTetris(env, saved);
+      view.instance.__test.tap('pause');
+      const gravity = getGravityMs(level);
+      let elapsed = 0;
+      let y = 6;
+      while (elapsed < 12 * gravity) {
+        assert.equal(view.scheduler.pendingCount(), 1);
+        const { delay } = view.scheduler.runNext();
+        assert.ok(delay > 0 && delay <= TICK_MS);
+        elapsed += delay;
+        const current = view.instance.__test.getState().current;
+        if (current.y !== y) {
+          assert.equal(current.y, y + 1);
+          assert.equal(elapsed % gravity, 0, 'no jitter between rows');
+        }
+        assert.equal(current.y, 6 + Math.floor(elapsed / gravity));
+        y = current.y;
+      }
+      view.instance.unmount();
+      assert.equal(view.scheduler.pendingCount(), 0);
+    }
+  } finally {
+    env.restore();
+  }
+});
