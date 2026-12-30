@@ -832,7 +832,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
             ${spSick > 0 ? `<span class="cn-tag cn-tag-danger cn-num">生病 ${spSick}</span>` : ''}
             ${spHungry > 0 ? `<span class="cn-tag cn-tag-danger cn-num">断粮 ${spHungry}</span>` : ''}
             ${spDirty > 0 ? `<span class="cn-tag cn-tag-warn cn-num">需清洁 ${spDirty}</span>` : ''}
-            ${(spSick === 0 && spHungry === 0 && spDirty === 0) ? `<span class="cn-tag ${spPending > 0 ? 'cn-tag-ok' : ''} cn-num">共待收${escapeHtml(prodName)} ×${spPending}</span>` : (spPending > 0 ? `<span class="cn-tag cn-tag-ok cn-num">共待收 ×${spPending}</span>` : '')}
+            ${(spSick === 0 && spHungry === 0 && spDirty === 0) ? `<span class="cn-tag ${spPending > 0 ? 'cn-tag-ok' : ''} cn-num">待收${escapeHtml(prodName)} ×${spPending}</span>` : (spPending > 0 ? `<span class="cn-tag cn-tag-ok cn-num">待收 ×${spPending}</span>` : '')}
           </div>
         </div>
         ${renderAnimalBars(list, nowMs, troughHours)}

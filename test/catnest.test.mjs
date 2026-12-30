@@ -6542,6 +6542,21 @@ test('牧场个体三条独立，同种逐项取最低值，寿命包含已加�
   }
 });
 
+test('牧场同种合并卡和单只卡统一使用待收标签', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t);
+  for (const speciesId of ['chicken', 'chicken', 'cow']) s = dispatchCatnestCommand(s, { type: 'buy_animal', speciesId }, t).state;
+  const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' };
+  const empty = renderMarkup(s, ui, t);
+  assert.match(empty, />待收鸡蛋 ×0</);
+  assert.match(empty, />待收牛奶 ×0</);
+  s.animals[0].pendingProducts.normal = 2;
+  s.animals[1].pendingProducts.fine = 1;
+  assert.match(renderMarkup(s, ui, t), />待收鸡蛋 ×3</);
+  s.animals[0].cleanliness = 30;
+  assert.match(renderMarkup(s, ui, t), />待收 ×3</);
+});
+
 test('同种折叠卡有工具柜时一次收齐同种并保留三种品质，其他动物不动', () => {
   const t = makeBaseTime();
   let s = makeRichState(t);
