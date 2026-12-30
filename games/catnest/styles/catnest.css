@@ -1653,6 +1653,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-height: 22px;
 }
 
 .spa-cn-host .cn-entity-title {
@@ -1752,8 +1753,8 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 8px 4px;
-  border-radius: 0;
+  padding: 8px 7px;
+  border-radius: 6px;
   background: transparent;
   border: none;
   border-top: 1px solid color-mix(in srgb, var(--spa-border) 28%, transparent);
@@ -1767,8 +1768,6 @@
 .spa-cn-host .cn-row.is-clickable {
   cursor: pointer;
   touch-action: manipulation;
-  border-radius: 6px;
-  padding: 8px 7px;
 }
 
 .spa-cn-host .cn-row.is-clickable:hover:not(.is-selected) {
@@ -1776,8 +1775,6 @@
 }
 
 .spa-cn-host .cn-row.is-selected {
-  border-radius: 6px;
-  padding: 8px 7px;
   border-top-color: transparent;
   background: color-mix(in srgb, var(--spa-gold) 12%, var(--spa-surface));
   box-shadow: inset 0 0 0 1.5px var(--spa-gold);
@@ -1785,14 +1782,10 @@
 
 .spa-cn-host .cn-row.is-ready {
   background: color-mix(in srgb, var(--spa-good) 7%, transparent);
-  border-radius: 6px;
-  padding: 8px 7px;
 }
 
 .spa-cn-host .cn-row.is-danger {
   background: var(--spa-danger-bg);
-  border-radius: 6px;
-  padding: 8px 7px;
 }
 
 .spa-cn-host .cn-row.is-locked {
@@ -1805,6 +1798,7 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+  min-height: 22px;
 }
 
 .spa-cn-host .cn-row-title {
@@ -1991,6 +1985,11 @@
 
 .spa-cn-host :is(.cn-actions, .cn-actions-wrap):has(> :nth-child(3):last-child) {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.spa-cn-host :is(.cn-actions, .cn-actions-wrap):has(> :nth-child(3):last-child) > .cn-btn-sm {
+  padding-inline: 4px;
+  line-height: 1.15;
 }
 
 .spa-cn-host .cn-actions-wrap > :last-child:nth-child(odd) {
@@ -2750,6 +2749,15 @@
   .spa-cn-host .cn-mini-btn {
     min-height: 26px;
     padding: 2px 9px;
+    font-size: 11px;
+  }
+
+  .spa-cn-host .cn-quick-strip > .cn-strip-btns:has(> :nth-child(4)) {
+    flex: 1 0 100%;
+  }
+
+  .spa-cn-host :is(.cn-actions, .cn-actions-wrap):has(> :nth-child(3):last-child) > .cn-btn-sm {
+    padding-inline: 2px;
     font-size: 11px;
   }
 
