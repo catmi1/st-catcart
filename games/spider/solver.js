@@ -143,6 +143,20 @@ export function mapDealbreakerSpiderStep(state, candidate) {
   const revealsHidden = cardPos > 0 && cardPos === firstVisible;
   const clearsColumn = cardPos === 0 && destCascade.length > 0;
 
+  // Reject pointless lateral hops between two identical-rank off-suit parents
+  // so Monte Carlo rollouts never suggest oscillating back-and-forth moves.
+  if (!sameSuit && !revealsHidden && !clearsColumn && cardPos > firstVisible && destCascade.length > 0) {
+    const parent = srcCascade[cardPos - 1];
+    const runRank = cardRank(run.cards[0]);
+    if (cardRank(parent) === runRank + 1 && cardSuit(parent) !== run.suit) {
+      return null;
+    }
+  }
+  // Reject moving a whole column into an empty column (pure no-op shuffle).
+  if (cardPos === 0 && destCascade.length === 0) {
+    return null;
+  }
+
   const mapped = {
     from: run.from,
     to: { column: toCol },
@@ -260,6 +274,11 @@ function hintKey(h) {
   if (!h) return '';
   if (h.stock) return 'STOCK';
   return `${h.from.column}:${h.from.cardPos}->${h.to.column}`;
+}
+
+export function hasSpiderHintCache(state) {
+  if (!state || state.status !== 'playing') return false;
+  return stateSignature(state) === cachedSig && cachedList.length > 0;
 }
 
 /**

@@ -23,31 +23,109 @@ export function clearHintArc(hostEl) {
   }
 }
 
+/**
+ * Compute an element's layout box in `hostEl`'s unrotated local coordinate
+ * space using the offsetParent chain (accounting for intermediate scroll
+ * offsets such as Spider's landscape `.spa-sp-board`). Unlike
+ * `getBoundingClientRect()`, this stays exact when `.spa-shell` is rotated
+ * 90deg in landscape mode or transformed by a SillyTavern host container.
+ */
+function localBoxRelativeToHost(el, hostEl) {
+  if (!el || !hostEl) return null;
+  const hostW = Number(hostEl.clientWidth) || 0;
+  const hostH = Number(hostEl.clientHeight) || 0;
+  const elW = Number(el.offsetWidth) || 0;
+  const elH = Number(el.offsetHeight) || 0;
+  if (!(hostW > 0 && hostH > 0 && elW > 0 && elH > 0)) return null;
+
+  let left = 0;
+  let top = 0;
+  let cur = el;
+  let reached = false;
+  let guard = 0;
+  while (cur && guard < 32) {
+    guard += 1;
+    if (cur === hostEl) {
+      reached = true;
+      break;
+    }
+    left += Number(cur.offsetLeft) || 0;
+    top += Number(cur.offsetTop) || 0;
+    const parent = cur.offsetParent;
+    if (!parent) break;
+    if (parent !== hostEl) {
+      left += Number(parent.clientLeft) || 0;
+      top += Number(parent.clientTop) || 0;
+    }
+    cur = parent;
+  }
+  if (!reached) return null;
+
+  // Subtract scroll offsets of scrollable ancestors strictly inside hostEl.
+  let anc = el.parentElement;
+  guard = 0;
+  while (anc && anc !== hostEl && guard < 32) {
+    guard += 1;
+    left -= Number(anc.scrollLeft) || 0;
+    top -= Number(anc.scrollTop) || 0;
+    anc = anc.parentElement;
+  }
+
+  return { left, top, width: elW, height: elH, hostW, hostH };
+}
+
 export function syncHintArc(hostEl, { active = false } = {}) {
   clearHintArc(hostEl);
   if (!active || !hostEl || typeof document === 'undefined' || typeof document.createElementNS !== 'function') {
     return false;
   }
-  if (typeof hostEl.querySelector !== 'function' || typeof hostEl.getBoundingClientRect !== 'function') {
+  if (typeof hostEl.querySelector !== 'function') {
     return false;
   }
   const srcEl = hostEl.querySelector('.is-hint-source');
   const dstEl = hostEl.querySelector('.is-hint-target');
-  if (!srcEl || !dstEl || typeof srcEl.getBoundingClientRect !== 'function' || typeof dstEl.getBoundingClientRect !== 'function') {
+  if (!srcEl || !dstEl) {
     return false;
   }
 
-  const hr = hostEl.getBoundingClientRect();
-  const sr = srcEl.getBoundingClientRect();
-  const dr = dstEl.getBoundingClientRect();
-  if (!(hr.width > 0 && hr.height > 0 && sr.width > 0 && sr.height > 0 && dr.width > 0 && dr.height > 0)) {
-    return false;
+  let hostW = 0;
+  let hostH = 0;
+  let x1 = 0;
+  let y1 = 0;
+  let rawX2 = 0;
+  let rawY2 = 0;
+
+  const srcLocal = localBoxRelativeToHost(srcEl, hostEl);
+  const dstLocal = localBoxRelativeToHost(dstEl, hostEl);
+  if (srcLocal && dstLocal) {
+    hostW = srcLocal.hostW;
+    hostH = srcLocal.hostH;
+    x1 = srcLocal.left + srcLocal.width / 2;
+    y1 = srcLocal.top + Math.min(srcLocal.height / 2, 22);
+    rawX2 = dstLocal.left + dstLocal.width / 2;
+    rawY2 = dstLocal.top + Math.min(dstLocal.height / 2, 22);
+  } else {
+    if (
+      typeof hostEl.getBoundingClientRect !== 'function' ||
+      typeof srcEl.getBoundingClientRect !== 'function' ||
+      typeof dstEl.getBoundingClientRect !== 'function'
+    ) {
+      return false;
+    }
+    const hr = hostEl.getBoundingClientRect();
+    const sr = srcEl.getBoundingClientRect();
+    const dr = dstEl.getBoundingClientRect();
+    if (!(hr.width > 0 && hr.height > 0 && sr.width > 0 && sr.height > 0 && dr.width > 0 && dr.height > 0)) {
+      return false;
+    }
+    hostW = hr.width;
+    hostH = hr.height;
+    x1 = sr.left - hr.left + sr.width / 2;
+    y1 = sr.top - hr.top + Math.min(sr.height / 2, 22);
+    rawX2 = dr.left - hr.left + dr.width / 2;
+    rawY2 = dr.top - hr.top + Math.min(dr.height / 2, 22);
   }
 
-  const x1 = sr.left - hr.left + sr.width / 2;
-  const y1 = sr.top - hr.top + Math.min(sr.height / 2, 22);
-  const rawX2 = dr.left - hr.left + dr.width / 2;
-  const rawY2 = dr.top - hr.top + Math.min(dr.height / 2, 22);
   const dx = rawX2 - x1;
   const dy = rawY2 - y1;
   const dist = Math.hypot(dx, dy);
@@ -66,7 +144,7 @@ export function syncHintArc(hostEl, { active = false } = {}) {
     cy = Math.max(10, my - lift);
   } else {
     const bow = Math.min(44, Math.max(20, dist * 0.24));
-    cx = mx + (mx < hr.width / 2 ? bow : -bow);
+    cx = mx + (mx < hostW / 2 ? bow : -bow);
   }
 
   const uid = ++arcUid;
@@ -77,7 +155,7 @@ export function syncHintArc(hostEl, { active = false } = {}) {
   const svg = el('svg', {
     class: 'spa-hint-arc',
     'aria-hidden': 'true',
-    viewBox: `0 0 ${Math.round(hr.width)} ${Math.round(hr.height)}`,
+    viewBox: `0 0 ${Math.round(hostW)} ${Math.round(hostH)}`,
   });
   svg.style.position = 'absolute';
   svg.style.inset = '0';

@@ -18,6 +18,7 @@ const {
 const {
   warmupSpiderSolver,
   releaseSpiderSolver,
+  hasSpiderHintCache,
   getSpiderHintSync,
   requestSpiderHintAsync,
 } = await import(new URL(`./solver.js${query}`, import.meta.url).href);
@@ -515,34 +516,66 @@ export const spiderGame = {
     }
 
     function requestHint() {
-      if (disposed || paused || state.status !== 'playing') return;
+      if (disposed || paused || state.status !== 'playing' || hintBusy) return;
       const myToken = ++hintToken;
       selection = null;
-      const { hint: quick, fromCache } = getSpiderHintSync(state);
-      if (!quick) {
-        hint = null;
-        ctx.toast?.('没有找到可走的牌，试试撤回或开新局', 'info');
+
+      // Cached position (repeat taps cycle smoothly through top-3) or runtimes
+      // without Web Workers (Node tests / legacy WebViews): respond immediately.
+      if (hasSpiderHintCache(state) || typeof Worker !== 'function') {
+        const { hint: quick } = getSpiderHintSync(state);
+        if (!quick) {
+          hint = null;
+          ctx.toast?.('没有找到可走的牌，试试撤回或开新局', 'info');
+          render();
+          return;
+        }
+        hint = quick;
+        if (quick.stock) {
+          ctx.toast?.(quick.reason || '当前暂无更优走法，建议点「发牌」发一轮新牌', 'info');
+        }
+        playSound('tap');
         render();
         return;
       }
-      hint = quick;
-      playSound('tap');
-      render();
 
-      // If this was a fresh position and browser Worker is available, refine in background
-      if (!fromCache && !quick.stock && typeof Worker === 'function') {
-        const prevKey = `${quick.from?.column}:${quick.from?.cardPos}->${quick.to?.column}`;
-        requestSpiderHintAsync(state).then((refined) => {
-          if (disposed || paused || myToken !== hintToken || !refined) return;
-          const nextKey = refined.stock
-            ? 'STOCK'
-            : `${refined.from?.column}:${refined.from?.cardPos}->${refined.to?.column}`;
-          if (nextKey !== prevKey || (refined.solverWins || 0) > 0) {
-            hint = refined;
+      // Fresh position with Web Worker: resolve the merged Dealbreaker + Beam
+      // Search ranking ONCE before drawing the highlight & arc so the arrow
+      // never flashes one move and jumps to another 150ms later.
+      hintBusy = true;
+      render();
+      requestSpiderHintAsync(state)
+        .then((resolved) => {
+          if (disposed || paused || myToken !== hintToken) return;
+          hintBusy = false;
+          if (!resolved) {
+            hint = null;
+            ctx.toast?.('没有找到可走的牌，试试撤回或开新局', 'info');
             render();
+            return;
           }
-        }).catch(() => {});
-      }
+          hint = resolved;
+          if (resolved.stock) {
+            ctx.toast?.(resolved.reason || '当前暂无更优走法，建议点「发牌」发一轮新牌', 'info');
+          }
+          playSound('tap');
+          render();
+        })
+        .catch(() => {
+          if (disposed || paused || myToken !== hintToken) return;
+          hintBusy = false;
+          const { hint: fallback } = getSpiderHintSync(state);
+          hint = fallback || null;
+          if (!hint) {
+            ctx.toast?.('没有找到可走的牌，试试撤回或开新局', 'info');
+          } else if (hint.stock) {
+            ctx.toast?.(hint.reason || '当前暂无更优走法，建议点「发牌」发一轮新牌', 'info');
+            playSound('tap');
+          } else {
+            playSound('tap');
+          }
+          render();
+        });
     }
 
     function requestDeal() {

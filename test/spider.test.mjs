@@ -2495,3 +2495,127 @@ test('Spider fair Beam Search never leaks hidden face-down cards when ranking hi
   const r2 = findHintsRanked(s2, 3).map((m) => (m.stock ? 'STOCK' : `${m.from.column}:${m.from.cardPos}->${m.to.column}`));
   assert.deepEqual(r1, r2, 'swapping hidden cards must produce identical ranked hints');
 });
+
+test('Spider Worker hint waits for final merged result once without flashing move A then jumping to move B', async () => {
+  const { releaseSpiderSolver } = await import('../games/spider/solver.js');
+  const env = createFakeDomEnv();
+  const origWorker = globalThis.Worker;
+  let pendingWorkerCb = null;
+
+  class FakeWorker {
+    constructor() {
+      this.onmessage = null;
+      this.onerror = null;
+    }
+    postMessage(msg) {
+      if (msg.type === 'warmup') {
+        setTimeout(() => this.onmessage?.({ data: { id: msg.id, ok: true, result: true } }), 0);
+        return;
+      }
+      if (msg.type === 'hints') {
+        pendingWorkerCb = () => {
+          this.onmessage?.({
+            data: {
+              id: msg.id,
+              ok: true,
+              result: { candidates: [] },
+            },
+          });
+        };
+      }
+    }
+    terminate() {}
+  }
+
+  try {
+    releaseSpiderSolver();
+    globalThis.Worker = FakeWorker;
+    const view = mountSpider(env, hintSameSuitState());
+    view.click('hint');
+    // Must stay busy with NO premature hint drawn before worker finishes
+    assert.equal(view.instance.__test.getHint(), null, 'no premature hint flash before worker resolves');
+    assert.match(view.instance.__test.getHtml(), /算步/);
+    assert.equal(typeof pendingWorkerCb, 'function', 'worker request dispatched');
+
+    pendingWorkerCb();
+    await new Promise((r) => setTimeout(r, 10));
+
+    const finalHint = view.instance.__test.getHint();
+    assert.ok(finalHint && finalHint.from && finalHint.to, 'final merged hint renders once');
+    assert.doesNotMatch(view.instance.__test.getHtml(), /算步/);
+
+    // Repeat tap on the same board responds synchronously from cache
+    pendingWorkerCb = null;
+    view.click('hint');
+    assert.equal(pendingWorkerCb, null, 'cached hint does not re-dispatch worker');
+    assert.ok(view.instance.__test.getHint(), 'cached repeat tap still shows hint');
+
+    view.instance.unmount();
+  } finally {
+    releaseSpiderSolver();
+    globalThis.Worker = origWorker;
+    env.restore();
+  }
+});
+
+test('hint-arc uses unrotated offsetParent layout coordinates so 90deg landscape arrows never jump', async () => {
+  const { syncHintArc } = await import('../shell/hint-arc.js');
+  const origDoc = globalThis.document;
+  const created = [];
+  const makeSvgNode = (tag) => {
+    const attrs = {};
+    const node = {
+      tagName: tag,
+      attrs,
+      style: {},
+      children: [],
+      setAttribute(k, v) { attrs[k] = String(v); },
+      appendChild(c) { this.children.push(c); return c; },
+      remove() {},
+    };
+    created.push(node);
+    return node;
+  };
+
+  try {
+    globalThis.document = {
+      createElementNS: (_ns, tag) => makeSvgNode(tag),
+    };
+    const host = {
+      clientWidth: 640,
+      clientHeight: 340,
+      clientLeft: 0,
+      clientTop: 0,
+      children: [],
+      querySelectorAll: () => [],
+      appendChild(n) { this.children.push(n); return n; },
+      // Simulate rotated 90deg getBoundingClientRect() which would be totally wrong
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 340, height: 640 }),
+    };
+    const board = {
+      parentElement: host,
+      scrollLeft: 0,
+      scrollTop: 40,
+      offsetParent: host,
+      offsetLeft: 0,
+      offsetTop: 100,
+      clientLeft: 0,
+      clientTop: 0,
+    };
+    const colA = { parentElement: board, scrollLeft: 0, scrollTop: 0, offsetParent: host, offsetLeft: 20, offsetTop: 100, clientLeft: 1, clientTop: 1 };
+    const colB = { parentElement: board, scrollLeft: 0, scrollTop: 0, offsetParent: host, offsetLeft: 320, offsetTop: 100, clientLeft: 1, clientTop: 1 };
+    const srcEl = { parentElement: colA, offsetParent: colA, offsetLeft: 0, offsetTop: 80, offsetWidth: 44, offsetHeight: 62 };
+    const dstEl = { parentElement: colB, offsetParent: colB, offsetLeft: 0, offsetTop: 120, offsetWidth: 44, offsetHeight: 62 };
+    host.querySelector = (sel) => (sel === '.is-hint-source' ? srcEl : sel === '.is-hint-target' ? dstEl : null);
+
+    assert.equal(syncHintArc(host, { active: true }), true);
+    const svg = host.children[0];
+    assert.equal(svg.attrs.viewBox, '0 0 640 340', 'viewBox matches unrotated local host size');
+    const circle = svg.children.find((c) => c.tagName === 'circle');
+    // x1 = 20 + 1 + 0 + 22 = 43; y1 = 100 + 1 + 80 - 40 + 22 = 163
+    assert.equal(Number(circle.attrs.cx), 43);
+    assert.equal(Number(circle.attrs.cy), 163);
+  } finally {
+    globalThis.document = origDoc;
+  }
+});

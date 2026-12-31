@@ -242,6 +242,239 @@ export function bindFallingPiece(root, state) {
   };
 }
 
+function renderNextSlotsHtml(state) {
+  const next = Array.isArray(state.next) ? state.next : [];
+  return next
+    .map(
+      (type, index) => `
+        <div class="spa-tt-next-slot${index === 0 ? ' is-first' : ' is-sub'}">
+          ${renderMiniPiece(type, {
+            compact: index > 0,
+            label: `第 ${index + 1} 个预览 ${PIECE_NAMES[type] || type}`,
+          })}
+        </div>
+      `,
+    )
+    .join('');
+}
+
+function renderHoldInnerHtml(state) {
+  const used = !state.canHold || state.status !== 'playing';
+  const preview = state.hold
+    ? renderMiniPiece(state.hold, { label: `暂存 ${PIECE_NAMES[state.hold] || state.hold}` })
+    : renderMiniPiece(null, { empty: true, label: '暂存区为空' });
+  return `
+      <span class="spa-tt-hold-head">
+        <span class="spa-tt-hold-title">暂存</span>
+        <span class="spa-tt-hold-led${used ? ' is-off' : ''}" aria-hidden="true"></span>
+      </span>
+      ${preview}
+      <span class="spa-tt-hold-cta">${state.canHold ? '⇄ 切换暂存' : '本块已用'}</span>
+    `;
+}
+
+/**
+ * Full surgical DOM updater for Tetris: keeps all 200 board cells and all
+ * controls permanently mounted, updating ONLY changed cells, counters, mini
+ * previews, flash banners and overlays without running full-tree morphdom on
+ * every lock, hard drop, line clear or hold.
+ */
+export function bindTetrisView(root, initialState, initialOptions = {}) {
+  const host = root.querySelector?.('.spa-tt');
+  const stage = root.querySelector?.('.spa-tt-stage');
+  const cells = root.querySelectorAll?.('.spa-tt-cell');
+  if (!host || !stage || cells?.length !== VISIBLE_ROWS * BOARD_COLS) return null;
+
+  const scoreEl = root.querySelector('[data-role="score"]');
+  const bestEl = root.querySelector('[data-role="best"]');
+  const levelEl = root.querySelector('[data-role="level"]');
+  const linesEl = root.querySelector('[data-role="lines"]');
+  const comboEl = root.querySelector('[data-role="combo"]');
+  const b2bEl = root.querySelector('.spa-tt-tac-b2b');
+  const nextListEl = root.querySelector('.spa-tt-next-list');
+  const holdBtn = root.querySelector('.spa-tt-holdkey');
+  const pauseBtn = root.querySelector('.spa-tt-sys-row [data-tt-act="pause"]');
+  const newBtn = root.querySelector('.spa-tt-sys-row [data-tt-act="new"]');
+  if (!scoreEl || !bestEl || !levelEl || !linesEl || !comboEl || !b2bEl || !nextListEl || !holdBtn || !pauseBtn || !newBtn) {
+    return null;
+  }
+
+  const totalCells = VISIBLE_ROWS * BOARD_COLS;
+  let prevMoving = movingCells(initialState);
+  let prevLocked = new Array(totalCells);
+  for (let i = 0; i < totalCells; i += 1) {
+    const x = i % BOARD_COLS;
+    const y = HIDDEN_ROWS + Math.floor(i / BOARD_COLS);
+    prevLocked[i] = initialState.board[y][x];
+  }
+  let prevBoardRef = initialState.board;
+  let prevPieceType = initialState.current?.type || '';
+  let prevStatus = initialState.status;
+  let prevScore = initialState.score;
+  let prevBest = initialState.bestScore;
+  let prevLevel = initialState.level;
+  let prevLines = initialState.lines;
+  let prevCombo = Number(initialState.combo) || 0;
+  let prevB2b = Boolean(initialState.b2b);
+  let prevNextKey = (initialState.next || []).join(',');
+  let prevHoldKey = `${initialState.hold || ''}|${initialState.canHold ? 1 : 0}|${initialState.status === 'playing' ? 1 : 0}`;
+  let prevNewArmed = Boolean(initialOptions.newArmed);
+  let prevFlashHtml = formatFlash(initialOptions.flash);
+  let prevOverlayHtml = renderOverlay(initialState, { newArmed: prevNewArmed });
+
+  function updateMotion(next) {
+    const moving = movingCells(next);
+    const typeChanged = (next.current?.type || '') !== prevPieceType;
+    for (const i of new Set([...prevMoving.keys(), ...moving.keys()])) {
+      const role = moving.get(i);
+      if (!typeChanged && prevMoving.get(i) === role) continue;
+      const { className, label } = cellView(next, i, role);
+      cells[i].className = className;
+      cells[i].setAttribute('aria-label', label);
+    }
+    prevMoving = moving;
+    prevPieceType = next.current?.type || '';
+    if (next.score !== prevScore) {
+      prevScore = next.score;
+      scoreEl.textContent = String(next.score);
+    }
+    if (next.bestScore !== prevBest) {
+      prevBest = next.bestScore;
+      bestEl.textContent = String(next.bestScore);
+    }
+  }
+
+  function sync(next, options = {}) {
+    const nextFlash = options.flash ?? null;
+    const nextNewArmed = Boolean(options.newArmed);
+
+    if (next.status !== prevStatus) {
+      host.className = `spa-tt is-${next.status}`;
+      host.dataset.status = next.status;
+    }
+
+    const moving = movingCells(next);
+    const typeChanged = (next.current?.type || '') !== prevPieceType;
+    if (next.board === prevBoardRef) {
+      for (const i of new Set([...prevMoving.keys(), ...moving.keys()])) {
+        const role = moving.get(i);
+        if (!typeChanged && prevMoving.get(i) === role) continue;
+        const { className, label } = cellView(next, i, role);
+        cells[i].className = className;
+        cells[i].setAttribute('aria-label', label);
+      }
+    } else {
+      for (let i = 0; i < totalCells; i += 1) {
+        const x = i % BOARD_COLS;
+        const y = HIDDEN_ROWS + Math.floor(i / BOARD_COLS);
+        const locked = next.board[y][x];
+        const role = moving.get(i);
+        const prevRole = prevMoving.get(i);
+        if (locked === prevLocked[i] && role === prevRole && !(typeChanged && role)) continue;
+        prevLocked[i] = locked;
+        const { className, label } = cellView(next, i, role);
+        cells[i].className = className;
+        cells[i].setAttribute('aria-label', label);
+      }
+      prevBoardRef = next.board;
+    }
+    prevMoving = moving;
+    prevPieceType = next.current?.type || '';
+
+    if (next.score !== prevScore) {
+      prevScore = next.score;
+      scoreEl.textContent = String(next.score);
+    }
+    if (next.bestScore !== prevBest) {
+      prevBest = next.bestScore;
+      bestEl.textContent = String(next.bestScore);
+    }
+    if (next.level !== prevLevel) {
+      prevLevel = next.level;
+      levelEl.textContent = String(next.level);
+    }
+    if (next.lines !== prevLines) {
+      prevLines = next.lines;
+      linesEl.textContent = String(next.lines);
+    }
+
+    const nextCombo = Number(next.combo) || 0;
+    if (nextCombo !== prevCombo) {
+      prevCombo = nextCombo;
+      comboEl.textContent = nextCombo >= 2 ? `×${nextCombo}` : '—';
+    }
+    const nextB2b = Boolean(next.b2b);
+    if (nextB2b !== prevB2b) {
+      prevB2b = nextB2b;
+      b2bEl.className = `spa-tt-tac-b2b${nextB2b ? ' is-on' : ''}`;
+    }
+
+    const nextKey = (next.next || []).join(',');
+    if (nextKey !== prevNextKey) {
+      prevNextKey = nextKey;
+      nextListEl.innerHTML = renderNextSlotsHtml(next);
+    }
+
+    const holdKey = `${next.hold || ''}|${next.canHold ? 1 : 0}|${next.status === 'playing' ? 1 : 0}`;
+    if (holdKey !== prevHoldKey) {
+      prevHoldKey = holdKey;
+      const used = !next.canHold || next.status !== 'playing';
+      holdBtn.className = `spa-tt-holdkey${used ? ' is-used' : ''}`;
+      if (used) holdBtn.setAttribute('aria-disabled', 'true');
+      else holdBtn.removeAttribute('aria-disabled');
+      holdBtn.innerHTML = renderHoldInnerHtml(next);
+    }
+
+    if (next.status !== prevStatus) {
+      const paused = next.status === 'paused';
+      pauseBtn.setAttribute('aria-label', paused ? '继续游戏' : '暂停游戏');
+      const span = pauseBtn.querySelector('span');
+      if (span) span.textContent = paused ? '继续' : '暂停';
+    }
+    if (nextNewArmed !== prevNewArmed) {
+      newBtn.className = `spa-key spa-tt-sys-btn${nextNewArmed ? ' is-armed' : ''}`;
+      newBtn.setAttribute('aria-label', nextNewArmed ? '再次点击确认重新开始' : '重新开始');
+      const span = newBtn.querySelector('span');
+      if (span) span.textContent = nextNewArmed ? '确认?' : '重开';
+    }
+
+    const flashHtml = formatFlash(nextFlash);
+    if (flashHtml !== prevFlashHtml) {
+      prevFlashHtml = flashHtml;
+      const oldFlash = stage.querySelector('[data-role="flash"]');
+      if (oldFlash) oldFlash.remove();
+      if (flashHtml) {
+        const tmp = stage.ownerDocument.createElement('div');
+        tmp.innerHTML = flashHtml;
+        const node = tmp.firstElementChild;
+        if (node) {
+          const ov = stage.querySelector('.spa-tt-overlay');
+          if (ov) stage.insertBefore(node, ov);
+          else stage.appendChild(node);
+        }
+      }
+    }
+
+    const overlayHtml = renderOverlay(next, { newArmed: nextNewArmed });
+    if (overlayHtml !== prevOverlayHtml) {
+      prevOverlayHtml = overlayHtml;
+      const oldOv = stage.querySelector('.spa-tt-overlay');
+      if (oldOv) oldOv.remove();
+      if (overlayHtml) {
+        const tmp = stage.ownerDocument.createElement('div');
+        tmp.innerHTML = overlayHtml;
+        const node = tmp.firstElementChild;
+        if (node) stage.appendChild(node);
+      }
+    }
+
+    prevStatus = next.status;
+    prevNewArmed = nextNewArmed;
+  }
+
+  return { updateMotion, sync };
+}
+
 export function renderBoard(state, options = {}) {
   const moving = movingCells(state);
   let cells = '';
@@ -350,11 +583,7 @@ export function renderMarkup(state, options = {}) {
     <div class="spa-tt is-${state.status}" data-status="${state.status}">
       ${renderStats(state)}
       <div class="spa-tt-stage-row">
-        <div class="spa-tt-stage">
-          ${renderBoard(state, { clearingRows })}
-          ${formatFlash(flash)}
-          ${renderOverlay(state, { newArmed })}
-        </div>
+        <div class="spa-tt-stage">${renderBoard(state, { clearingRows })}${formatFlash(flash).trim()}${renderOverlay(state, { newArmed }).trim()}</div>
         ${renderRightPanel(state, { newArmed })}
       </div>
       ${renderControls(state)}
