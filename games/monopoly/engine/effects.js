@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const { board, choices, shops, place, sites } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
-const { spirits, badGod, cards, stocks } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { spirits, gods, badGod, cards, stocks } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { events } = await import(new URL(`../data/events.js${query}`, import.meta.url).href);
 const { active, name, note, owned, random, draw, detain } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
@@ -12,7 +12,7 @@ export function improve(lot) {
   lot.level++;
   return true;
 }
-export function possess(s, p, god) {
+export function possess(s, p, god, cues = null) {
   p.god = god;
   p.days = god ? 5 : 0;
   if (!god) return;
@@ -20,7 +20,15 @@ export function possess(s, p, god) {
     const city = board(s)[p.pos].city;
     for (const t of owned(s, p)) if (t.city === city) improve(s.plots[t.id]);
   }
-  note(s, name(p) + '遇见' + god + '，附身五天');
+  const tip = gods[god];
+  note(s, name(p) + '遇见' + god + '（附身 5 天）：' + tip);
+  if (cues && p.id === 0)
+    cues.alert = {
+      actor: 0,
+      tag: (badGod(god) ? '恶神 · ' : '善神 · ') + god,
+      text: `${god}附身 5 天：${tip}`,
+      hostile: badGod(god),
+    };
 }
 export function spawn(s) {
   const free = board(s).filter(
@@ -47,7 +55,7 @@ export function pass(s, p, t, cues = null) {
     if (cues && p.id === 0) cues.alert = { actor: p.id, tag: '路障', text, hostile: false };
   }
   if (s.spirits[id]) {
-    possess(s, p, s.spirits[id]);
+    possess(s, p, s.spirits[id], cues);
     delete s.spirits[id];
   }
   const lot = s.plots[id];
@@ -74,13 +82,22 @@ export function pass(s, p, t, cues = null) {
       if (lot?.owner === p.id && !lot.level) improve(lot);
       break;
     case '土地公':
-      if (lot?.type === 'land' && lot.owner !== p.id && !lot.loan && lot.level <= 2) {
+      if (t.kind === 'land' && !lot) {
+        s.plots[id] = { owner: p.id, level: 0, loan: 0, closed: 0, type: 'land' };
+        note(s, '土地公帮' + name(p) + '免费收下了' + t.landmark + '空地');
+        if (cues && p.id === 0) cues.pop = { tile: id, text: '土地公收地', tone: 'good' };
+      } else if (lot?.type === 'land' && lot.owner !== p.id && !lot.loan && lot.level <= 2) {
         lot.owner = p.id;
         note(s, '土地公帮' + name(p) + '收下了' + t.landmark + '地产');
+        if (cues && p.id === 0) cues.pop = { tile: id, text: '土地公抢地', tone: 'good' };
       }
       break;
     case '恶魔':
-      if (lot?.type === 'land' && lot.level && lot.owner !== p.id && !lot.loan) lot.level--;
+      if (lot?.type === 'land' && lot.level && !lot.loan) {
+        lot.level--;
+        note(s, '恶魔拆掉了' + t.landmark + '一层住宅');
+        if (cues && (p.id === 0 || lot.owner === 0)) cues.pop = { tile: id, text: '恶魔拆楼', tone: 'bad' };
+      }
       break;
   }
   return !p.out;
@@ -139,10 +156,10 @@ export function event(s, p, kind, cues = null) {
         };
       break;
     case 'bless':
-      possess(s, p, spirits[random(s, 6)]);
+      possess(s, p, spirits[random(s, 6)], cues);
       break;
     case 'curse':
-      possess(s, p, spirits[6 + random(s, 4)]);
+      possess(s, p, spirits[6 + random(s, 4)], cues);
       break;
     case 'bike':
       p.dice = 2;
@@ -194,7 +211,7 @@ function share(players) {
 export function useCard(s, { card, target, source, building }, cues = null) {
   const p = active(s),
     slot = p.hand.indexOf(card);
-  if (slot < 0 || s.phase !== 'ready' || s.used) return false;
+  if (slot < 0 || s.phase !== 'ready') return false;
   const kind = cards[card][0],
     t = board(s)[target],
     lot = s.plots[target],
@@ -208,7 +225,7 @@ export function useCard(s, { card, target, source, building }, cues = null) {
   let focusTile;
   switch (card) {
     case '遥控骰子':
-      if (target < 1 || target > 6 || p.slow) return false;
+      if (target < 1 || target > 6 || p.slow || p.control) return false;
       p.control = target;
       detail = name(p) + '使用遥控骰子，定为 ' + target + ' 步';
       break;
@@ -355,20 +372,26 @@ export function useCard(s, { card, target, source, building }, cues = null) {
       hostile = q.id === 0;
       break;
     }
-    case '嫁祸卡':
+    case '嫁祸卡': {
       if (!p.bomb && !badGod(p.god)) return false;
+      const movedGod = badGod(p.god) ? p.god : '';
       if (p.bomb) {
         q.bomb = p.bomb;
         p.bomb = 0;
       }
-      if (badGod(p.god)) {
-        q.god = p.god;
+      if (movedGod) {
+        q.god = movedGod;
         q.days = p.days;
         possess(s, p, '');
       }
-      detail = name(p) + '把厄运嫁祸给了' + name(q);
+      detail =
+        name(p) +
+        '把厄运嫁祸给了' +
+        name(q) +
+        (movedGod ? `（${movedGod}：${gods[movedGod]}）` : '');
       hostile = q.id === 0;
       break;
+    }
     case '陷害卡':
       detain(s, q, 'jail');
       detail = name(p) + '使用陷害卡，' + name(q) + '被送进监狱 2 天';
@@ -379,11 +402,14 @@ export function useCard(s, { card, target, source, building }, cues = null) {
       detail = name(p) + '使用冬眠卡，其余人原地休眠 2 天';
       hostile = p.id !== 0;
       break;
-    case '均贫卡':
-      share([p, q]);
-      detail = name(p) + '对' + name(q) + '使用均贫卡，平分双方现金';
-      hostile = q.id === 0;
+    case '均贫卡': {
+      const alive = s.players.filter((a) => !a.out);
+      const low = Math.min(...alive.map((a) => a.cash));
+      for (const a of alive) a.cash = low;
+      detail = name(p) + '使用均贫卡，全场现金拉齐为 ' + low;
+      hostile = p.id !== 0;
       break;
+    }
     case '均富卡':
       share(s.players.filter((a) => !a.out));
       detail = name(p) + '使用均富卡，全场平分现金';
@@ -391,7 +417,7 @@ export function useCard(s, { card, target, source, building }, cues = null) {
     case '请神卡': {
       const god = spirits[random(s, 6)];
       possess(s, p, god);
-      detail = name(p) + '使用请神卡，请来' + god;
+      detail = `${name(p)}请来${god}（5天）：${gods[god]}`;
       break;
     }
     case '送神卡':
@@ -411,7 +437,21 @@ export function useCard(s, { card, target, source, building }, cues = null) {
   p.hand.splice(slot, 1);
   s.used = true;
   note(s, detail);
-  const fx = ['飞弹', '怪兽卡', '拆屋卡', '陷害卡', '冬眠卡', '定时炸弹', '购地卡', '查封卡', '抢夺卡', '乌龟卡', '地雷'].includes(card);
+  const fx = [
+    '飞弹',
+    '怪兽卡',
+    '拆屋卡',
+    '陷害卡',
+    '冬眠卡',
+    '定时炸弹',
+    '购地卡',
+    '查封卡',
+    '抢夺卡',
+    '乌龟卡',
+    '地雷',
+    '请神卡',
+    '均贫卡',
+  ].includes(card);
   if (cues) cues.alert = { actor: p.id, tag: card, text: detail, hostile, focusTile, fx };
   return true;
 }

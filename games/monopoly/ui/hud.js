@@ -69,6 +69,13 @@ export function dock(s, ui) {
   return `<div class="mp-dock">${ui.target ? key('cancel', '取消选格') : key('roll', roll, '', 'mp-primary', !ready)}${key('open', '卡片 ' + me.hand.length, 'hand', 'mp-gold')}${key('player', '资产', 0)}${key('speed', ['1x', '2x', '极速'][ui.speed])}</div>`;
 }
 export function tools(s, ui) {
+  const me = s.players[0];
+  const anyGod = s.players.some((p) => !p.out && p.god);
+  const godPill = me.god
+    ? `<button type="button" class="mp-god-pill ${badGod(me.god) ? 'mp-god-bad' : 'mp-god-good'}" data-mp="open" data-value="gods"><b>${me.god} · ${me.days}天</b><span>看效果</span></button>`
+    : anyGod
+      ? `<button type="button" class="mp-god-pill mp-god-other" data-mp="open" data-value="gods"><b>场上神明</b><span>看效果</span></button>`
+      : '';
   return (
     `<span>${maps[s.map].name} · ${maps[s.map].tiles.length}格</span>` +
     key('follow', icon('<circle cx="10" cy="10" r="8"/><circle cx="10" cy="10" r="3"/>') + '跟人') +
@@ -76,6 +83,7 @@ export function tools(s, ui) {
       'overview',
       icon('<rect x="2" y="2" width="16" height="16" rx="2"/><path d="M6 10h8"/>') +
         (ui.overview ? '详图' : '概览')
-    )
+    ) +
+    godPill
   );
 }

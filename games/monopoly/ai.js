@@ -78,8 +78,11 @@ function strategy(s, p) {
       } else if (cards[card][0] === 'stock') {
         const holdings = card === '红卡' ? p.shares : rival.shares;
         target = holdings.indexOf(Math.max(...holdings));
-      } else if (card === '均贫卡' || card === '查税卡') {
-        if (card === '均贫卡' && enemy.cash <= p.cash) continue;
+      } else if (card === '均贫卡') {
+        const minOther = Math.min(...others.map((q) => q.cash));
+        const maxOther = Math.max(...others.map((q) => q.cash));
+        if (p.cash > minOther || maxOther <= p.cash + 1500) continue;
+      } else if (card === '查税卡') {
         target = enemy.id;
       } else if (
         (card === '抢夺卡' && !rival.hand.length) ||

@@ -731,7 +731,7 @@ export function createMap(stage, s) {
         return;
       }
       const p = Math.min(1, (now - glide.start) / glide.duration);
-      const e = 1 - Math.pow(1 - p, 3);
+      const e = glide.mode === 'linear' ? p : glide.mode === 'quad' ? 1 - (1 - p) * (1 - p) : 1 - Math.pow(1 - p, 3);
       const wx = glide.fx + (glide.tx - glide.fx) * e;
       const wy = glide.fy + (glide.ty - glide.fy) * e;
       const z = glide.fz + (glide.tz - glide.fz) * e;
@@ -790,7 +790,7 @@ export function createMap(stage, s) {
       return true;
     }
     stopGlide(false);
-    glide = { mode: 'ease', fx: cur.wx, fy: cur.wy, fz: cur.z, tx, ty, tz: z, start: performance.now(), duration };
+    glide = { mode, fx: cur.wx, fy: cur.wy, fz: cur.z, tx, ty, tz: z, start: performance.now(), duration };
     startLoop();
     return true;
   }
@@ -980,31 +980,23 @@ export function createMap(stage, s) {
         }
         if (previous && motion?.kind === 'hop' && p.id === next.turn) {
           const [a, b] = position(previous, previous.players[p.id]);
-          const mark = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
-          mark.setAttribute('cx', a);
-          mark.setAttribute('cy', b);
-          mark.setAttribute('rx', 12);
-          mark.setAttribute('ry', 5);
-          mark.setAttribute('fill', '#ffce69');
-          trail.append(mark);
-          mark.animate([{ opacity: 0.75 }, { opacity: 0 }], {
-            duration: motion.duration * 2.2,
-            fill: 'forwards',
-          }).onfinish = () => mark.remove();
           node._hopAnim?.cancel();
           node._hopAnim = node.firstElementChild.animate(
             [
               { transform: `translate(${a - x}px,${b - y}px)` },
-              { transform: `translate(${(a - x) / 2}px,${(b - y) / 2 - 17}px)` },
+              { transform: `translate(${(a - x) / 2}px,${(b - y) / 2 - 14}px)` },
               { transform: 'translate(0,0)' },
             ],
-            { duration: motion.duration, easing: 'ease-in-out', fill: 'backwards' }
+            { duration: motion.duration, easing: motion.stop ? 'ease-out' : 'linear', fill: 'backwards' }
           );
         }
       }
-      const dotMarkup = dots(next);
-      miniDots.innerHTML = dotMarkup;
-      if (layer.classList.contains('mp-far')) farDots.innerHTML = dotMarkup;
+      const midHop = motion?.kind === 'hop' && !motion.stop;
+      if (!midHop) {
+        const dotMarkup = dots(next);
+        miniDots.innerHTML = dotMarkup;
+        if (layer.classList.contains('mp-far')) farDots.innerHTML = dotMarkup;
+      }
       // Only re-engage auto-follow for the human player's actions or turn return,
       // never hijack the camera while the user is inspecting the map during AI turns.
       if ((!next.turn && motion) || (previous?.turn && !next.turn && !overview) || motion?.hostile) {
@@ -1019,9 +1011,10 @@ export function createMap(stage, s) {
         if (!fastAI || next.phase !== 'move' || motion?.hostile) {
           if (motion?.kind === 'hop') {
             if (motion.stop) {
-              panned = focus(dest, 1, !fastAI, Math.max(120, motion.duration - 25), 'ease');
+              panned = focus(dest, 1, !fastAI, Math.max(130, motion.duration), 'quad');
             } else {
-              panned = focus(dest, 1, !fastAI, motion.duration, 'chase');
+              // Seamless constant-velocity handoff (+20ms prevents deceleration pause between steps)
+              panned = focus(dest, 1, !fastAI, motion.duration + 20, 'linear');
             }
           } else {
             const turnSwitch = previous.turn !== next.turn;

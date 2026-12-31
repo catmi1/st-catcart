@@ -252,7 +252,7 @@ test('all stocks obey daily limits, integer lots, cost basis and monthly settlem
   assert.equal(b.players[0].points, 90);
   assert.equal(b.players[0].hand.length, 5);
 });
-test('all cards charge one valid play, stay immutable and reject a second card', () => {
+test('all cards charge one valid play, stay immutable and allow multi-card combos before rolling', () => {
   const checks = {
     遥控骰子: (s) => active(s).control === 1,
     乌龟卡: (s) => s.players[1].slow === 3,
@@ -277,7 +277,7 @@ test('all cards charge one valid play, stay immutable and reject a second card',
     嫁祸卡: (s) => s.players[1].bomb === 2 && s.players[1].god === '恶魔' && !active(s).god,
     陷害卡: (s) => s.players[1].jail === 2,
     冬眠卡: (s) => s.players.slice(1).every((p) => p.sleep === 2),
-    均贫卡: (s) => active(s).cash === 22000,
+    均贫卡: (s) => s.players.every((p) => p.cash === 20000),
     均富卡: (s) => active(s).cash === 23000,
     请神卡: (s) => active(s).days === 5,
     送神卡: (s) => !active(s).god,
@@ -300,9 +300,20 @@ test('all cards charge one valid play, stay immutable and reject a second card',
     const d = go(s, 'card', { card, target: card === '改建卡' ? 0 : 1, building: 'lab' });
     assert.ok(checks[card](d), card);
     assert.equal(active(s).hand.length, 2);
-    assert.equal(dispatch(d, { type: 'card', card: '免费卡' }), d);
+    const second = dispatch(d, { type: 'card', card: '免费卡' });
+    if (card === '免费卡' || d.phase !== 'ready') assert.equal(second, d);
+    else assert.ok(active(second).free, card + ' should allow comboing a second card in the same turn');
     if (cards[card][0] !== 'self') assert.equal(dispatch(s, { type: 'card', card, target: 999 }), s);
   }
+  // Duplicate remote dice in the same turn should not burn a second card.
+  const combo = base();
+  active(combo).hand = ['请神卡', '遥控骰子', '遥控骰子', '路障'];
+  const afterGod = go(combo, 'card', { card: '请神卡' });
+  const afterDice = go(afterGod, 'card', { card: '遥控骰子', target: 3 });
+  assert.equal(dispatch(afterDice, { type: 'card', card: '遥控骰子', target: 4 }), afterDice);
+  const afterBlock = go(afterDice, 'card', { card: '路障', target: 2 });
+  assert.equal(afterBlock.traps[2], '路障');
+  assert.equal(active(afterBlock).control, 3);
 });
 test('shop limits, teleport targets, timers and failures', () => {
   const s = base();
@@ -358,9 +369,19 @@ test('ten gods, expiry and exemptions', () => {
   possess(s, q, '恶魔');
   pass(s, q, t);
   assert.equal(s.plots[1].level, 2);
+  // 恶魔不分敌我：路过自家有房地块也会拆一层
+  possess(s, p, '恶魔');
+  pass(s, p, t);
+  assert.equal(s.plots[1].level, 1);
+  assert.match(s.log[0], /恶魔拆掉了/);
   possess(s, q, '土地公');
   pass(s, q, t);
   assert.equal(s.plots[1].owner, 1);
+  // 土地公也会免费收下路过的无主空地
+  const freeLand = board(s).find((tile) => tile.kind === 'land' && !s.plots[tile.id]);
+  pass(s, q, freeLand);
+  assert.equal(s.plots[freeLand.id]?.owner, 1);
+  assert.equal(s.plots[freeLand.id]?.level, 0);
   for (const key of ['jail', 'hospital']) {
     q[key] = 2;
     assert.equal(rent(s, t), 0);

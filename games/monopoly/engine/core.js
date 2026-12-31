@@ -316,7 +316,7 @@ function apply(s, c, cues) {
     case 'magic':
       if (c.type !== 'spell' || p.points < 25 || !['bless', 'draw', 'slow'].includes(c.spell)) return false;
       p.points -= 25;
-      if (c.spell === 'bless') possess(s, p, spirits[random(s, 6)]);
+      if (c.spell === 'bless') possess(s, p, spirits[random(s, 6)], cues);
       if (c.spell === 'draw') draw(s, p, 2);
       if (c.spell === 'slow') for (const a of s.players) if (!a.out && a.id !== p.id) a.slow = 2;
       s.phase = 'end';

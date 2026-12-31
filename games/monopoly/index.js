@@ -168,7 +168,9 @@ export const monopolyGame = {
           ctx.toast?.(st.game.log[0], 'info');
         }
       };
-      if (ui.motion && !['speed', 'follow', 'overview'].includes(action)) return;
+      const dismissibleAlert = ui.motion?.kind === 'alert' && !game.turn && game.phase === 'ready';
+      if (ui.motion && !dismissibleAlert && !['speed', 'follow', 'overview'].includes(action)) return;
+      if (dismissibleAlert && !['speed', 'follow', 'overview'].includes(action)) edit({ motion: null });
       if (action === 'tile' && map.dragged()) return;
       ctx.sound?.play?.('click');
       switch (action) {

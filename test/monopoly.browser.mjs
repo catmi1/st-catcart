@@ -528,7 +528,8 @@ try {
     await tap('quote', 1);
     await tap('marketCard', card);
     assert.equal((await save()).market[1].trend, trend);
-    assert.equal(await loc('marketCard').count(), 0);
+    assert.equal(await loc('marketCard', card).count(), 0);
+    assert.equal(await loc('marketCard').count(), 1);
     assert.ok((await page.locator('.mp-wind').innerText()).includes(stocks[1] + ' · ' + card));
     if (trend > 0) await shot('stocks-card');
     await tap('qty', 0);

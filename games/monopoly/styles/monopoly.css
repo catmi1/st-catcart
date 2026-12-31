@@ -262,6 +262,8 @@ body[data-theme='light'] .spa-mp {
   max-height: none;
 }
 .spa-mp .mp-board-svg {
+  transform: translateZ(0);
+  contain: layout style paint;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }
@@ -269,6 +271,10 @@ body[data-theme='light'] .spa-mp {
   position: absolute;
   left: 0;
   top: 0;
+  transform: translateZ(0);
+  contain: layout style paint;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
   pointer-events: none;
 }
 .spa-mp .mp-fx-ring {
@@ -344,6 +350,83 @@ body[data-theme='light'] .spa-mp {
   flex: 1;
   background: var(--spa-surface);
   pointer-events: auto;
+}
+.spa-mp .mp-god-pill {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-gold);
+  background: var(--spa-surface);
+  color: var(--spa-text);
+  font-size: 10px;
+  font-weight: 700;
+  pointer-events: auto;
+}
+.spa-mp .mp-god-pill b {
+  color: var(--spa-gold);
+}
+.spa-mp .mp-god-pill span {
+  flex-basis: auto;
+  padding: 0;
+  background: none;
+  font-size: 9px;
+  color: var(--spa-muted);
+}
+.spa-mp .mp-god-bad {
+  border-color: var(--spa-bad);
+  background: color-mix(in srgb, var(--spa-bad) 16%, var(--spa-surface));
+}
+.spa-mp .mp-god-bad b {
+  color: var(--spa-bad);
+}
+.spa-mp .mp-god-other {
+  border-color: var(--spa-border);
+}
+.spa-mp .mp-god-card {
+  border: 1px solid var(--spa-border);
+  border-radius: 8px;
+  padding: 9px 10px;
+  background: var(--spa-surface);
+  display: grid;
+  gap: 5px;
+}
+.spa-mp .mp-god-card-good {
+  border-color: var(--spa-gold);
+}
+.spa-mp .mp-god-card-bad {
+  border-color: var(--spa-bad);
+  background: color-mix(in srgb, var(--spa-bad) 10%, var(--spa-surface));
+}
+.spa-mp .mp-god-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+.spa-mp .mp-god-top i {
+  font-style: normal;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: var(--spa-surface-2);
+  color: var(--spa-gold);
+}
+.spa-mp .mp-god-card-bad .mp-god-top i {
+  color: var(--spa-bad);
+}
+.spa-mp .mp-god-card p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--spa-text);
+}
+.spa-mp .mp-god-card .mp-god-hint {
+  font-size: 11px;
+  color: var(--spa-muted);
 }
 .spa-mp .mp-dock {
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.8fr);
@@ -512,15 +595,7 @@ body[data-theme='light'] .spa-mp {
   display: block;
 }
 .spa-mp .mp-aura {
-  animation: mp-breathe 1.8s ease-in-out infinite alternate;
-}
-@keyframes mp-breathe {
-  from {
-    opacity: 0.45;
-  }
-  to {
-    opacity: 0.95;
-  }
+  opacity: 0.85;
 }
 .spa-mp .mp-ping {
   fill: none;

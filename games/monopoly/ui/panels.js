@@ -3,7 +3,7 @@ const { key, fmt, icon, location, status } = await import(new URL(`./hud.js${que
 const { maps, board, here, choices, shops, sites, isProperty, buildings } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { cards, gods, roles, stocks } = await import(
+const { cards, gods, badGod, roles, stocks } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { name, owned } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
@@ -162,7 +162,7 @@ function offer(s, t, detail = false) {
         (s.spirits[t.id] ? row(s.spirits[t.id], gods[s.spirits[t.id]]) : '') +
         (s.traps[t.id] || '') +
         t.travel.map((id) => row('前往', board(s)[id].city)).join(''),
-      (p.hand.includes('路障') && !s.turn && s.phase === 'ready' && !s.used
+      (p.hand.includes('路障') && !s.turn && s.phase === 'ready'
         ? key('block', '放路障', t.id, '', !!s.traps[t.id] || s.players.some((q) => !q.out && q.pos === t.id))
         : '') + close
     );
@@ -184,10 +184,10 @@ function offer(s, t, detail = false) {
 }
 function hand(s, ui) {
   const list = s.players[0].hand;
-  const locked = s.turn !== 0 || s.phase !== 'ready' || s.used;
+  const locked = s.turn !== 0 || s.phase !== 'ready';
   return section(
     '手牌道具 · ' + list.length + ' / 8',
-    `<div class="mp-row"><span>${s.used ? '本回合已用卡' : '掷骰前点选一张使用'}</span><b>${list.length} / 8 张</b></div>` +
+    `<div class="mp-row"><span>${locked ? '轮到你且掷骰前可用' : '掷骰前可连续使用多张卡'}</span><b>${list.length} / 8 张</b></div>` +
       `<div class="mp-cards mp-stock">${list
         .map((c) =>
           key(
@@ -245,11 +245,37 @@ export function prompt(s) {
   if (s.phase === 'move') return choices(s).length > 1 ? 'route' : '';
   return ['ready', 'end', 'skip'].includes(s.phase) ? '' : s.phase;
 }
+function godPanel(s) {
+  const me = s.players[0];
+  const cardOf = (p) => {
+    const evil = badGod(p.god);
+    const tip =
+      p.id === 0 && evil
+        ? me.hand.includes('送神卡') || me.hand.includes('嫁祸卡')
+          ? '<p class="mp-god-hint">你手里有送神卡或嫁祸卡，掷骰前点下方「打开手牌」就能立刻甩掉。</p>'
+          : '<p class="mp-god-hint">路过道具屋可买「送神卡」送走，或「嫁祸卡」转给对手。</p>'
+        : '';
+    return `<div class="mp-god-card ${evil ? 'mp-god-card-bad' : 'mp-god-card-good'}">
+      <div class="mp-god-top"><strong>${name(p)} · ${p.god}</strong><i>${evil ? '恶神' : '善神'} · 剩 ${p.days} 天</i></div>
+      <p>${gods[p.god]}</p>${tip}</div>`;
+  };
+  const active = s.players.filter((p) => !p.out && p.god);
+  const body = active.length
+    ? active.map(cardOf).join('')
+    : '<div class="mp-note">当前还没有神明或恶魔附身，路过地图上的神明或使用请神卡就会附身 5 天。</div>';
+  const openHand =
+    me.god && badGod(me.god) && s.turn === 0 && s.phase === 'ready' && (me.hand.includes('送神卡') || me.hand.includes('嫁祸卡'))
+      ? key('open', '打开手牌甩掉', 'hand', 'mp-primary')
+      : '';
+  return section('当前附身神明', body, openHand + close);
+}
 export function panel(s, ui) {
   const me = s.players[0],
     t = here(s),
     fee = fare(s, t);
   switch (ui.panel || prompt(s)) {
+    case 'gods':
+      return godPanel(s);
     case 'rules':
       return guide(ui, section);
     case 'setup':
