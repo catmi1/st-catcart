@@ -1,3 +1,5 @@
+const query = new URL(import.meta.url).search;
+const { landmarks } = await import(new URL(`./landmarks.js${query}`, import.meta.url).href);
 // 定稿折线投影到斜轴网格。S/E/W/N 依次为右下、右上、左下、左上。
 // 相交街道共用同一编号，隔海交通单列，绝不靠屏幕距离猜邻居。
 const plans = {
@@ -114,7 +116,11 @@ const plans = {
     start: 11,
     frame: [680, 328, 14.8, 1.76],
     roads: [
-      [22, 16, 'SSWWWWNWWNWSSSSSSSWSWWSWWSWWWWWNWNWWNNWNWNWNNNNNNWNNNENNNENENENEEEEESSESESSEESESESEEESEEEEESES'],
+      [
+        22,
+        16,
+        'SSWWWWNWWNWSSSSSSSWSWWSWWSWWWWWNWNWWNNWNWNWNNNNNNWNNNENNNENENENEEEEESSESESSEESESESEEESEEEEESES',
+      ],
       [22, 9, 'WWSWWSSWWSSWSWSSSWS'],
       [14, 2, 'SSWSSSWSWSWSSESESEESEESESEEESE'],
       [17, 5, 'SWSSWSWNNW'],
@@ -210,6 +216,7 @@ function compile(id, plan) {
     }
   }
   const tiles = [...nodes.values()];
+  const offsets = new Map();
   let city;
   const bonus = ['chance', 'news', 'chest', 'fate'];
   for (const t of tiles) {
@@ -229,10 +236,14 @@ function compile(id, plan) {
         t.kind = 'port';
         t.travel.push(pair.find((n) => n !== i));
       }
+    if (isProperty(t)) {
+      const offset = offsets.get(city) || 0;
+      t.landmark = landmarks[id][city].split(' ')[offset];
+      offsets.set(city, offset + 1);
+    }
   }
   return { id, name: plan.name, tiles, start: plan.start, width: w / k, height: (h * r) / k };
 }
-export const maps = Object.fromEntries(Object.entries(plans).map(([id, p]) => [id, compile(id, p)]));
 export const sites = {
   land: '地皮',
   mall: '购物中心',
@@ -260,3 +271,25 @@ export const choices = (s, p = s.players[s.turn]) => {
   const links = board(s)[p.pos].links;
   return p.reverse && links.includes(p.prev) ? [p.prev] : links.filter((i) => i !== p.prev);
 };
+
+export const maps = Object.fromEntries(Object.entries(plans).map(([id, p]) => [id, compile(id, p)]));
+
+export const place = (t) => t.landmark || sites[t.kind];
+
+// Follow actual forward links at every fork, without consuming RNG or altering a save.
+export function routeGuide(s, limit = 6) {
+  const result = [],
+    seen = new Set();
+  function visit(p, step) {
+    if (step > limit) return;
+    for (const id of choices(s, p)) {
+      const key = [p.pos, id, step].join('/');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push({ from: p.pos, to: id, step });
+      if (!s.traps[id]) visit({ pos: id, prev: p.pos }, step + 1);
+    }
+  }
+  visit(s.players[s.turn], 1);
+  return result;
+}

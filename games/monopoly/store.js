@@ -1,7 +1,11 @@
 const query = new URL(import.meta.url).search;
-const { createStore } = await import(new URL(`../../vendor/zustand-vanilla.mjs${query}`, import.meta.url).href);
+const { createStore } = await import(
+  new URL(`../../vendor/zustand-vanilla.mjs${query}`, import.meta.url).href
+);
 const { default: mitt } = await import(new URL(`../../vendor/mitt.mjs${query}`, import.meta.url).href);
-const { newGame, dispatch, defaults } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
+const { newGame, transition, defaults } = await import(
+  new URL(`./engine/core.js${query}`, import.meta.url).href
+);
 const { validate } = await import(new URL(`./engine/validate.js${query}`, import.meta.url).href);
 
 export function createSession(ctx) {
@@ -27,7 +31,9 @@ export function createSession(ctx) {
   const ui = {
     panel: !prefs.monopolyGuideSeen ? 'rules' : saved ? '' : 'setup',
     fresh: !saved,
-    speed: 1,
+    speed: 0,
+    shelf: 0,
+    motion: null,
     qty: 10,
     card: '',
     target: '',
@@ -69,15 +75,47 @@ export function createSession(ctx) {
     const { ui } = store.getState();
     store.setState({
       game: newGame(ui.config),
-      ui: { ...ui, panel: '', fresh: false, overview: false, card: '', target: '', source: undefined },
+      ui: {
+        ...ui,
+        panel: '',
+        fresh: false,
+        shelf: 0,
+        motion: null,
+        overview: false,
+        card: '',
+        target: '',
+        source: undefined,
+      },
     });
     persist(true);
   }
   function send(command, patch = {}) {
     const { game, ui } = store.getState();
-    const next = dispatch(game, command);
+    const { game: next, faces, to } = transition(game, command);
     if (next === game) return false;
-    store.setState({ game: next, ui: { ...ui, ...patch } });
+    const fastAI = game.turn !== 0 && ui.speed === 2;
+    let motion = null;
+    if (!fastAI) {
+      if (faces) motion = { kind: 'dice', faces, duration: ui.speed ? 380 : 540 };
+      if (to !== undefined)
+        motion = {
+          kind: 'hop',
+          to,
+          duration: ui.speed ? 130 : 205,
+          stop: next.phase !== 'move' || command.type === 'travel',
+          faces: ui.motion?.faces || null,
+        };
+    }
+    store.setState({
+      game: next,
+      ui: {
+        ...ui,
+        ...patch,
+        motion,
+        ...(motion ? { overview: false } : {}),
+        ...(game.phase !== 'shop' ? { shelf: 0 } : {}),
+      },
+    });
     const ended = next.phase === 'over';
     persist(false);
     if (!protectedSave && (ended || next.peak > game.peak)) {

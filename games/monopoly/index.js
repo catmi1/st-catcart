@@ -2,8 +2,10 @@ const query = new URL(import.meta.url).search;
 const { createSession } = await import(new URL(`./store.js${query}`, import.meta.url).href);
 const { validate } = await import(new URL(`./engine/validate.js${query}`, import.meta.url).href);
 const { decide } = await import(new URL(`./ai.js${query}`, import.meta.url).href);
+const { board } = await import(new URL(`./data/maps.js${query}`, import.meta.url).href);
 const { cards } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
 const { shell, hud, dock, tools } = await import(new URL(`./ui/hud.js${query}`, import.meta.url).href);
+const { cue } = await import(new URL(`./ui/motion.js${query}`, import.meta.url).href);
 const { createMap } = await import(new URL(`./ui/map.js${query}`, import.meta.url).href);
 const { panel, prompt } = await import(new URL(`./ui/panels.js${query}`, import.meta.url).href);
 const { patchHtml } = await import(new URL(`../../shell/dom-patch.js${query}`, import.meta.url).href);
@@ -27,6 +29,7 @@ export const monopolyGame = {
     const host = root.closest('.spa-shell');
     const [head, stage, bottom, modal] = root.children;
     const controls = stage.querySelector('.mp-tools');
+    const feedback = stage.querySelector('.mp-cue');
     let map,
       disposed = false,
       paused = false,
@@ -41,19 +44,44 @@ export const monopolyGame = {
     function advance() {
       timer = null;
       if (paused || disposed) return;
-      const { game } = getState();
+      const { game, ui } = getState();
+      const motion = ui.motion;
+      if (motion?.kind === 'hop' && (motion.stop || prompt(game))) {
+        edit({ motion: { kind: 'arrival', to: motion.to, duration: ui.speed ? 300 : 360 } });
+        return;
+      }
+      if (
+        motion?.kind === 'arrival' &&
+        !game.turn &&
+        game.phase === 'end' &&
+        ['news', 'chance', 'chest', 'fate'].includes(board(game)[motion.to].kind)
+      ) {
+        edit({ motion: { kind: 'event', duration: ui.speed ? 900 : 1300 } });
+        return;
+      }
+      if (motion?.kind === 'arrival' || motion?.kind === 'event' || (motion && prompt(game))) {
+        edit({ motion: null });
+        return;
+      }
       const command = decide(game);
       if (!send(command) && game.turn) send({ type: game.phase === 'ready' ? 'roll' : 'done' });
     }
     function schedule() {
       cancel();
       const { game, ui } = getState();
-      if (disposed || paused || ui.panel || prompt(game) || (!game.turn && game.phase === 'ready')) return;
-      const delay = [420, 205, 35][ui.speed];
+      if (
+        disposed ||
+        paused ||
+        ui.panel ||
+        (!ui.motion && (prompt(game) || (!game.turn && game.phase === 'ready')))
+      )
+        return;
+      const delay =
+        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 80 : [360, 180, 35][ui.speed]);
       timer = scheduler ? scheduler.schedule(advance, delay, 'monopoly') : setTimeout(advance, delay);
     }
     function render({ game, ui }, prev) {
-      // Panzoom needs an attached viewport with layout metrics.
+      // A detached shell can be torn down before it ever gets a layout.
       if (
         root.isConnected &&
         (!map ||
@@ -64,11 +92,19 @@ export const monopolyGame = {
         map?.destroy();
         map = createMap(stage, game);
       }
-      map?.update(game);
+      // A trap or event can relocate the traveller in the very same engine step.
+      // Show the actual square crossed before following the relocation.
+      const to = ui.motion?.to;
+      const display =
+        to != null && game.players[game.turn].pos !== to
+          ? { ...game, players: game.players.map((p) => (p.id === game.turn ? { ...p, pos: to } : p)) }
+          : game;
+      map?.update(display, ui.motion, ui.speed);
+      patchHtml(feedback, cue(display, ui.motion));
       patchHtml(head, hud(game, ui));
       patchHtml(controls, tools(game, ui));
       patchHtml(bottom, dock(game, ui));
-      const html = panel(game, ui);
+      const html = ui.motion ? '' : panel(game, ui);
       patchHtml(modal, html, { scrollSelectors: '.mp-scroll' });
       host?.classList.toggle('spa-shell-modal-open', !!html);
       schedule();
@@ -87,6 +123,7 @@ export const monopolyGame = {
           ctx.toast?.(cards[card][2] + '，当前条件不符', 'warning');
         }
       };
+      if (ui.motion && action !== 'speed') return;
       if (action === 'tile' && map.dragged()) return;
       ctx.sound?.play?.('click');
       switch (action) {
@@ -116,6 +153,16 @@ export const monopolyGame = {
           break;
         case 'speed':
           edit({ speed: (ui.speed + 1) % 3 });
+          break;
+        case 'locate':
+          if (game.players[n].out) edit({ ...clear, panel: 'player', player: n });
+          else {
+            map.locate(n);
+            edit({ overview: false });
+          }
+          break;
+        case 'shelf':
+          edit({ shelf: n });
           break;
         case 'player':
           edit({ ...clear, panel: 'player', player: n });
@@ -187,10 +234,20 @@ export const monopolyGame = {
     root.addEventListener('click', click);
     const unsubscribe = session.subscribe(render);
     render(getState());
+    let attachment;
+    if (!root.isConnected && typeof ResizeObserver === 'function') {
+      attachment = new ResizeObserver(() => {
+        if (disposed || !root.isConnected) return;
+        attachment.disconnect();
+        if (!map) render(getState());
+      });
+      attachment.observe(stage);
+    }
     function unmount({ skipPersist = false } = {}) {
       if (disposed) return;
       disposed = true;
       cancel();
+      attachment?.disconnect();
       unsubscribe();
       bus.all.clear();
       root.removeEventListener('click', click);

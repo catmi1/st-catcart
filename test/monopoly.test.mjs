@@ -1,14 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { maps, board, choices, here } from '../games/monopoly/data/maps.js';
+import { maps, board, choices, here, isProperty, place, routeGuide } from '../games/monopoly/data/maps.js';
 import { cards, deck, spirits } from '../games/monopoly/data/catalog.js';
 import { events } from '../games/monopoly/data/events.js';
-import { newGame, dispatch } from '../games/monopoly/engine/core.js';
+import { newGame, dispatch, transition } from '../games/monopoly/engine/core.js';
 import { active, draw } from '../games/monopoly/engine/base.js';
-import { worth, pay, rent, trade, property, value, cost, openMarket } from '../games/monopoly/engine/economy.js';
+import {
+  worth,
+  pay,
+  rent,
+  trade,
+  property,
+  value,
+  cost,
+  openMarket,
+} from '../games/monopoly/engine/economy.js';
 import { possess, pass } from '../games/monopoly/engine/effects.js';
 import { decide } from '../games/monopoly/ai.js';
 import { validate } from '../games/monopoly/engine/validate.js';
+import { categories, stock } from '../games/monopoly/ui/shop.js';
 import { createSession } from '../games/monopoly/store.js';
 import {
   createDefaultRecords,
@@ -333,7 +343,10 @@ test('save rejects malformed commands and preserves peaks across restarts, impor
   const records = createDefaultRecords(),
     s = base({ mode: 'goal' });
   active(s).cash = 150000;
-  const play = createSession({ getPrefs: () => ({ monopolyGuideSeen: true }), storage: { getGameData: () => s } });
+  const play = createSession({
+    getPrefs: () => ({ monopolyGuideSeen: true }),
+    storage: { getGameData: () => s },
+  });
   play.bus.on('result', (ev) => recordGameResult(records, ev));
   assert.ok(play.send({ type: 'roll' }));
   assert.equal(play.getState().game.winner, 0);
@@ -384,4 +397,105 @@ test('commercial rents, monthly production, magic, bail, AI bankruptcy and elimi
     if (count === 2) assert.equal(broke.winner, 0);
     else assert.equal(go(broke, 'next').turn, 2);
   }
+});
+
+test('every residential and commercial property has a distinct landmark and keeps its district', () => {
+  const names = [];
+  for (const { tiles } of Object.values(maps)) {
+    for (const t of tiles) {
+      assert.ok(t.city && place(t));
+      for (const id of t.links) assert.notEqual(place(t), place(tiles[id]));
+      if (isProperty(t)) {
+        assert.ok(t.landmark && t.landmark !== t.city);
+        names.push(t.landmark);
+      }
+    }
+  }
+  assert.equal(names.length, 254);
+  assert.equal(new Set(names).size, names.length);
+});
+
+test('route predictions agree with forward links on every map and stop at obstacles', () => {
+  for (const map of Object.keys(maps)) {
+    const s = base({ map });
+    for (const t of board(s)) {
+      for (const prev of t.links) {
+        Object.assign(active(s), { pos: t.id, prev });
+        const guide = routeGuide(s);
+        assert.deepEqual(
+          guide.filter((e) => e.step === 1).map((e) => e.to),
+          choices(s)
+        );
+        assert.deepEqual([...new Set(guide.map((e) => e.step))], [1, 2, 3, 4, 5, 6]);
+        for (const { from, to, step } of guide) {
+          assert.ok(board(s)[from].links.includes(to));
+          if (step > 1) assert.ok(guide.some((e) => e.step === step - 1 && e.to === from && e.from !== to));
+        }
+      }
+    }
+  }
+  const s = base();
+  active(s).reverse = true;
+  assert.equal(routeGuide(s)[0].to, 63);
+  active(s).reverse = false;
+  s.traps[3] = '路障';
+  assert.deepEqual(
+    routeGuide(s).map((e) => e.to),
+    [1, 2, 3]
+  );
+});
+
+test('one deterministic roll drives the dice display and every saved movement checkpoint', () => {
+  for (const dice of [1, 2, 3]) {
+    const s = base();
+    Object.assign(active(s), { dice, ride: 1 });
+    const { game, faces } = transition(s, { type: 'roll' });
+    assert.equal(faces.length, dice);
+    assert.equal(
+      faces.reduce((a, b) => a + b),
+      game.left
+    );
+    assert.deepEqual(game, go(s, 'roll'));
+    assert.equal(active(game).dice, 1);
+    let current = game;
+    while (current.phase === 'move') {
+      const saved = JSON.parse(JSON.stringify(current));
+      const step = { id: choices(saved)[0] };
+      const moved = go(current, 'step', step);
+      assert.deepEqual(moved, go(saved, 'step', step));
+      assert.equal(moved.left, current.left - 1);
+      current = moved;
+    }
+  }
+  const controlled = base();
+  active(controlled).control = 5;
+  assert.deepEqual(transition(controlled, { type: 'roll' }).faces, [5]);
+  active(controlled).slow = 1;
+  assert.deepEqual(transition(controlled, { type: 'roll' }).faces, [1]);
+});
+
+test('all 29 shop cards are categorized once and featured picks rotate without consuming RNG', () => {
+  assert.deepEqual(
+    Object.values(categories)
+      .flatMap((group) => Object.keys(group))
+      .sort(),
+    [...deck].sort()
+  );
+  assert.equal(new Set(Object.values(categories).flatMap((group) => Object.values(group))).size, 29);
+  for (let day = 1; day <= 90; day++) {
+    assert.equal(new Set(stock(day, 0)).size, 6);
+    assert.ok(stock(day, 0).every((c) => Object.hasOwn(cards, c)));
+    assert.notDeepEqual(stock(day, 0), stock(day + 1, 0));
+  }
+});
+
+test('adjacent properties use the district for rent even though each street has its own name', () => {
+  const s = base(),
+    tile = board(s)[2];
+  s.plots[2] = lot(1);
+  const single = rent(s, tile);
+  s.plots[3] = lot(1);
+  assert.equal(rent(s, tile), single);
+  s.plots[1] = lot(1);
+  assert.equal(rent(s, tile), Math.floor(single * 1.2));
 });

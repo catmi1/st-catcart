@@ -2,13 +2,19 @@
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { deck } from '../games/monopoly/data/catalog.js';
+import { maps, place } from '../games/monopoly/data/maps.js';
 import { newGame } from '../games/monopoly/engine/core.js';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 const output = new URL('../.audit-tmp/', import.meta.url);
 await fs.mkdir(output, { recursive: true });
 try {
-  const page = await browser.newPage({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
+  const page = await browser.newPage({
+    viewport: { width: 360, height: 740 },
+    isMobile: true,
+    hasTouch: true,
+  });
   page.setDefaultTimeout(5000);
   const errors = [],
     modules = [];
@@ -34,11 +40,11 @@ try {
       import {createStorageManager} from '/shell/storage.js?beta';
       const storage=createStorageManager({backend:localStorage});
       window.state=()=>storage.getGameData('monopoly');
-      window.mount=(save)=>{
+      window.mount=(save,container=document.querySelector('.spa-body'))=>{
         window.inst?.destroy({skipPersist:true});
         if(save&&!monopolyGame.validateState(save))throw Error('Invalid fixture');
         if(save)storage.setGameData('monopoly',save,{immediate:true});
-        window.inst=monopolyGame.mount({container:document.querySelector('.spa-body'),storage,getPrefs:()=>storage.getPrefs()});
+        window.inst=monopolyGame.mount({container,storage,getPrefs:()=>storage.getPrefs()});
       };window.mount();</script>`,
       });
     if (pathname === '/favicon.ico') return route.fulfill({ status: 204 });
@@ -79,6 +85,94 @@ try {
     await page.screenshot({ path: fileURLToPath(new URL('monopoly-' + label + '.png', output)) });
     await check(label);
   }
+  async function centered(id, opening = false) {
+    const metrics = await page.evaluate(
+      ({ id, opening }) => {
+        const stage = document.querySelector('.mp-stage').getBoundingClientRect();
+        const mid = (r) => [r.left + r.width / 2, r.top + r.height / 2];
+        const [x, y] = mid(stage);
+        const loc = document.querySelector(`[data-mp="tile"][data-value="${state().players[id].pos}"]`);
+        const [a, b] = mid(loc.querySelector('path:nth-child(3)').getBoundingClientRect());
+        const pawns = [...document.querySelectorAll('[data-pawn]')]
+          .sort((a, b) => a.dataset.pawn - b.dataset.pawn)
+          .map((p) => {
+            const r = p.getBoundingClientRect();
+            const [u, v] = mid(r);
+            return {
+              x: u - x,
+              y: v - y,
+              visible:
+                r.width > 20 &&
+                r.height > 41 &&
+                r.left >= stage.left &&
+                r.right <= stage.right &&
+                r.top >= stage.top &&
+                r.bottom <= stage.bottom &&
+                getComputedStyle(p).visibility === 'visible',
+            };
+          });
+        return { dx: a - x, dy: b - y, pawns };
+      },
+      { id, opening }
+    );
+    assert.ok(Math.abs(metrics.dx) < 1 && Math.abs(metrics.dy) < 1, JSON.stringify(metrics));
+    const pawn = metrics.pawns[id];
+    assert.ok(pawn.visible && Math.abs(pawn.x) < 60 && Math.abs(pawn.y) < 52, JSON.stringify(metrics));
+    if (opening) {
+      assert.equal(metrics.pawns.length, 4);
+      assert.ok(metrics.pawns.every((p) => p.visible));
+      assert.ok(Math.abs(pawn.x) < 20);
+    }
+  }
+  async function street(map) {
+    const visual = await page.evaluate(() => {
+      const world = document.querySelector('.mp-world');
+      const stage = document.querySelector('.mp-stage').getBoundingClientRect();
+      const marks = [...world.querySelectorAll('.mp-step')]
+        .filter((el) => {
+          const rect = el.querySelector('circle').getBoundingClientRect();
+          return (
+            rect.width > 16 &&
+            rect.left > stage.left &&
+            rect.right < stage.right &&
+            rect.top > stage.top &&
+            rect.bottom < stage.bottom
+          );
+        })
+        .map((el) => +el.dataset.step);
+      const labels = {};
+      for (const tile of world.querySelectorAll('[data-mp="tile"]'))
+        labels[tile.dataset.value] = tile.querySelector('.mp-street').textContent;
+      const coasts = [...world.querySelectorAll('svg svg > *')];
+      const roads = [...world.querySelectorAll('.mp-road')];
+      const shown = roads.some((r) => {
+        const path = r.firstElementChild;
+        const pt = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+        return document.elementFromPoint(pt.x, pt.y)?.closest('.mp-road') === r;
+      });
+      return {
+        marks,
+        labels,
+        shown,
+        roadCount: roads.length,
+        safe:
+          coasts.length > 0 &&
+          coasts.every(
+            (p) =>
+              getComputedStyle(p).stroke === 'none' ||
+              getComputedStyle(p).vectorEffect === 'non-scaling-stroke'
+          ),
+      };
+    });
+    assert.ok(visual.safe);
+    assert.ok(visual.shown, 'road visible through the gap between tiles');
+    assert.equal(visual.roadCount, map.tiles.reduce((n, t) => n + t.links.length, 0) / 2);
+    for (const t of map.tiles) {
+      assert.equal(visual.labels[t.id], place(t));
+      for (const i of t.links) assert.notEqual(visual.labels[t.id], visual.labels[i]);
+    }
+    if (map.id === 'taiwan') assert.deepEqual(visual.marks, [1, 2, 3, 4, 5, 6]);
+  }
   await page.goto('https://trip.test/');
   await page.waitForSelector('.mp-sheet');
   assert.ok(modules.every((m) => m.endsWith('?beta')) && modules.some((m) => m.includes('panzoom.mjs')));
@@ -87,6 +181,8 @@ try {
   await shot('setup');
   await tap('start');
   await shot('dark');
+  await centered(0, true);
+  await street(maps.taiwan);
   const world = page.locator('.mp-world');
   const transform = () => world.evaluate((el) => el.style.transform);
   const scale = () => world.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
@@ -135,6 +231,7 @@ try {
   await tap('trade', '0,1');
   await tap('close');
   await shot('light');
+  await centered(0, true);
   await tap('open', 'hand');
   await tap('pick', '遥控骰子');
   await shot('hand');
@@ -194,43 +291,212 @@ try {
   for (const map of ['gba', 'china']) {
     const g = newGame({ map }, 45);
     await load(g);
+    await page.waitForSelector('.mp-world:visible');
+    await centered(0, true);
+    await street(maps[map]);
     await tap('overview');
     await shot(map);
     assert.equal(await loc('tile').count(), map === 'gba' ? 118 : 148);
   }
   // Reload at facility checkpoints to drive the same UI used after a suspended turn.
-  const trip = newGame({map:'china'}, 101);
+  const trip = newGame({ map: 'china' }, 101);
   trip.phase = 'travel';
   trip.spirits = {};
   await load(trip);
   await tap('travel', 122);
-  assert.equal((await save()).players[0].pos,122);
+  assert.equal((await save()).players[0].pos, 122);
+  // Fast-forward affects AI only. A player still sees all dice, the landing
+  // and the event, and can safely resume a save interrupted during a hop.
+  for (const dice of [2, 3]) {
+    const ride = newGame({}, 103);
+    Object.assign(ride.players[0], { dice, ride: 1 });
+    await load(ride);
+    await tap('speed');
+    if (dice === 3) await tap('speed');
+    await tap('roll');
+    await page.locator('.mp-dice').waitFor();
+    const faces = await page.locator('.mp-die').evaluateAll((els) => els.map((el) => +el.dataset.face));
+    assert.equal(faces.length, dice);
+    assert.equal(
+      faces.reduce((a, b) => a + b),
+      (await save()).left
+    );
+  }
+  const detour = newGame({}, 99);
+  detour.spirits = {};
+  detour.traps[2] = '路障';
+  detour.players[0].control = 5;
+  await load(detour);
+  await tap('speed');
+  await tap('speed');
+  await tap('roll');
+  await page.locator('.mp-dice').waitFor();
+  await page.locator('.mp-arrival').waitFor();
+  await loc('buy').waitFor();
+  assert.equal((await save()).players[0].pos, 2);
+  assert.equal((await save()).left, 0);
+  await centered(0);
+  const event = newGame({}, 32);
+  event.spirits = {};
+  event.players[0].control = 4;
+  await load(event);
+  await tap('roll');
+  await page.locator('.mp-hop').waitFor();
+  const halfway = await save();
+  assert.ok(halfway.left > 0 && halfway.left < 4);
+  await load(halfway);
+  await page.locator('.mp-event').waitFor();
+  assert.equal((await save()).players[0].pos, 4);
+  const through = newGame({}, 28);
+  through.spirits = {};
+  Object.assign(through.players[0], { pos: 65, prev: 64, control: 2 });
+  await load(through);
+  await tap('roll');
+  await loc('bank', 1000).waitFor();
+  assert.equal((await save()).left, 1);
+  await tap('done');
+  await tap('step', 67);
+  await loc('buy').waitFor();
+  assert.equal((await save()).players[0].pos, 67);
+  const opponents = newGame({ count: 2 }, 5);
+  opponents.spirits = {};
+  opponents.turn = 1;
+  opponents.players[1].control = 2;
+  opponents.players[1].hand = [];
+  opponents.used = true;
+  await load(opponents);
+  await page.locator('.mp-dice').waitFor();
+  assert.match(await page.locator('.mp-dice').textContent(), /金岚掷出 2 点/);
+  await page.locator('.mp-arrival').waitFor();
+  await centered(1);
+  await page.waitForFunction(() => state().turn === 0);
+  await page.waitForTimeout(350);
+  await centered(0);
+  await load(opponents);
+  await page.evaluate(() => {
+    const speed = document.querySelector('[data-mp="speed"]');
+    speed.click();
+    speed.click();
+  });
+  await page.waitForFunction(() => state().turn === 0);
+  assert.ok((await save()).log.some((entry) => entry.includes('金岚到达 · 大稻埕')));
   const shopping = newGame({}, 101);
   shopping.players[0].pos = 5;
   shopping.players[0].prev = 4;
   shopping.phase = 'shop';
-  await load(shopping);
+  const journey = newGame({}, 101);
+  journey.spirits = { 1: '小福神' };
+  journey.players[0].control = 5;
+  await page.evaluate(async (fixture) => {
+    const shell = document.querySelector('.spa-shell');
+    const container = shell.querySelector('.spa-body');
+    shell.remove();
+    mount(fixture, container);
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    document.body.append(shell);
+  }, journey);
+  await page.waitForSelector('.mp-world:visible');
+  await centered(0, true);
+  await page.evaluate(() => (document.querySelector('.spa-body').style.display = 'none'));
+  await load(journey);
+  await page.waitForTimeout(80);
+  await page.evaluate(() => (document.querySelector('.spa-body').style.display = ''));
+  await page.waitForSelector('.mp-world:visible');
+  await centered(0, true);
+  assert.ok(
+    await page.evaluate(() => {
+      const notice = document.querySelector('[data-mp="tile"][data-value="1"] rect').getBoundingClientRect();
+      return [...document.querySelectorAll('[data-pawn]')].every((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          r.right <= notice.x || r.left >= notice.right || r.bottom <= notice.y || r.top >= notice.bottom
+        );
+      });
+    })
+  );
+  await page.evaluate(() => {
+    window.trace = [];
+    const stage = document.querySelector('.mp-stage');
+    window.observer = new MutationObserver(() => {
+      const pawn = stage.querySelector('[data-pawn="0"]');
+      const cue = stage.querySelector('.mp-cue').firstElementChild;
+      const record = {
+        kind: cue?.className,
+        pos: state().players[0].pos,
+        modal: !!document.querySelector('.mp-mask'),
+        label: cue?.textContent,
+        animating: pawn.getAnimations().length > 0,
+        at: performance.now(),
+      };
+      if (
+        record.kind !== trace.at(-1)?.kind ||
+        record.pos !== trace.at(-1)?.pos ||
+        record.modal !== trace.at(-1)?.modal
+      )
+        trace.push(record);
+    });
+    observer.observe(document.querySelector('.spa-mp'), {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+  await tap('roll');
+  await page.locator('.mp-dice [data-face="5"]').waitFor();
+  assert.equal((await save()).players[0].pos, 0);
+  await page.locator('.mp-hop .mp-die').waitFor();
+  await page.screenshot({ path: fileURLToPath(new URL('monopoly-dice-move.png', output)) });
+  await loc('shelf', 0).waitFor();
+  const trace = await page.evaluate(() => {
+    observer.disconnect();
+    return window.trace;
+  });
+  const hops = trace.filter((e) => e.kind === 'mp-hop');
+  assert.deepEqual(
+    hops.map((e) => e.pos),
+    [1, 2, 3, 4, 5],
+    JSON.stringify(trace)
+  );
+  assert.ok(hops.every((e) => e.animating && !e.modal && e.label.includes('还剩 ' + (5 - e.pos) + ' 步')));
+  const arrival = trace.find((e) => e.kind === 'mp-arrival');
+  assert.ok(arrival.label.includes('到达 · 道具屋') && !arrival.modal);
+  assert.ok(trace.find((e) => e.modal).at - arrival.at >= 285, JSON.stringify(trace));
+  assert.equal(await loc('shop').count(), 6);
+  await shot('shop');
+  const stocked = [];
+  for (const i of [1, 2, 3, 4]) {
+    await tap('shelf', i);
+    await check('shop ' + i);
+    stocked.push(...(await loc('shop').evaluateAll((list) => list.map((el) => el.dataset.value))));
+    assert.equal(await page.locator('.mp-good svg').count(), await loc('shop').count());
+  }
+  assert.deepEqual(stocked.sort(), [...deck].sort());
   await tap('shop', '红卡');
-  assert.equal((await save()).players[0].points,20);
+  assert.equal((await save()).players[0].points, 20);
   assert.ok(await loc('shop', '红卡').isDisabled());
-  shopping.phase='ready';
-  shopping.players[0].hand=['红卡'];
+  assert.match(await loc('shop', '红卡').innerText(), /点券不足/);
+  shopping.players[0].hand = Array(8).fill('红卡');
   await load(shopping);
-  await tap('open','hand');
-  await tap('pick','红卡');
+  assert.equal(await page.locator('.mp-stock button:enabled').count(), 0);
+  assert.match(await page.locator('.mp-scroll').innerText(), /手牌已满/);
+  shopping.phase = 'ready';
+  shopping.players[0].hand = ['红卡'];
+  await load(shopping);
+  await tap('open', 'hand');
+  await tap('pick', '红卡');
   await tap('use');
-  await tap('fire',2);
-  assert.equal((await save()).market[2].trend,3);
-  await tap('open','more');
-  await tap('open','setup');
-  await tap('config','map,gba');
-  await tap('config','mode,goal');
-  await tap('config','target,300000');
+  await tap('fire', 2);
+  assert.equal((await save()).market[2].trend, 3);
+  await tap('open', 'more');
+  await tap('open', 'setup');
+  await tap('config', 'map,gba');
+  await tap('config', 'mode,goal');
+  await tap('config', 'target,300000');
   await tap('start');
-  assert.equal((await save()).map,'taiwan');
+  assert.equal((await save()).map, 'taiwan');
   await tap('new');
-  assert.equal((await save()).target,300000);
-  assert.equal((await save()).map,'gba');
+  assert.equal((await save()).target, 300000);
+  assert.equal((await save()).map, 'gba');
   await page.evaluate(() => (document.body.dataset.theme = 'dark'));
   const showcase = newGame({ map: 'china' }, 42);
   showcase.players[0].pos = 103;
@@ -241,6 +507,39 @@ try {
   });
   await load(showcase);
   await shot('buildings');
+  await centered(0);
+  const chips = page.locator('.mp-edge:visible');
+  assert.equal(await chips.count(), 3);
+  assert.ok(
+    await chips.evaluateAll((els) =>
+      els.every((el) => {
+        const r = el.getBoundingClientRect();
+        return (
+          document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === el &&
+          els.every((other) => {
+            const q = other.getBoundingClientRect();
+            return (
+              other === el || q.left >= r.right || q.right <= r.left || q.top >= r.bottom || q.bottom <= r.top
+            );
+          })
+        );
+      })
+    )
+  );
+  await chips.first().tap();
+  await page.waitForTimeout(340);
+  await centered(1);
+  for (const id of [0, 2, 3, 0]) {
+    await tap('locate', id);
+    await page.waitForTimeout(350);
+    await centered(id);
+    assert.equal(await page.locator('.mp-mask').count(), 0);
+    assert.ok(await page.locator(`[data-pawn="${id}"] .mp-ping`).count());
+  }
+  await tap('player', 0);
+  await page.locator('.mp-panel [data-mp="player"][data-value="3"]').tap();
+  assert.match(await page.locator('.mp-sheet h3').innerText(), /雷鸣/);
+  await tap('close');
   await loc('tile', 105).locator('text').first().tap();
   await loc('block').waitFor();
   await tap('block');
@@ -249,7 +548,10 @@ try {
   await tap('open', 'rules');
   await check('short');
   await tap('close');
-  await page.evaluate(()=>{document.body.dataset.themePref='tavern';document.body.dataset.theme='light';});
+  await page.evaluate(() => {
+    document.body.dataset.themePref = 'tavern';
+    document.body.dataset.theme = 'light';
+  });
   await check('tavern');
   await page.evaluate(() => {
     inst.destroy({ skipPersist: true });

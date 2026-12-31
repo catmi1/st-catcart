@@ -6,7 +6,8 @@ export const value = (s, t, level = s.plots[t.id]?.level || 0) =>
   Math.floor((t.base * index(s) * (2 + level)) / 200);
 export const cost = (s, p, t) =>
   Math.floor(
-    ((s.plots[t.id]?.owner === p.id ? value(s, t, 0) / 2 : value(s, t)) * (p.god === '小穷神' ? 130 : 100)) / 100
+    ((s.plots[t.id]?.owner === p.id ? value(s, t, 0) / 2 : value(s, t)) * (p.god === '小穷神' ? 130 : 100)) /
+      100
   );
 export const equity = (s, p) => p.shares.reduce((v, n, i) => v + n * s.market[i].price, 0);
 export const worth = (s, p) =>
@@ -27,7 +28,9 @@ export function rent(s, t, visitor = null, preview = null) {
     visitor?.free
   )
     return 0;
-  const adjacent = t.links.filter((i) => s.plots[i]?.owner === owner.id).length;
+  const adjacent = t.links.filter(
+    (i) => board(s)[i].city === t.city && s.plots[i]?.owner === owner.id
+  ).length;
   const factor = lot.type === 'mall' ? 2 : 1;
   const due = Math.floor(
     (value(s, t, 0) * [20, 38, 65, 100, 150, 220][lot.level] * (100 + 20 * adjacent * factor)) / 10000
@@ -52,7 +55,7 @@ export function purchase(s, p, t, takeover = false) {
     if (takeover) old.owner = p.id;
     else old.level++;
   } else s.plots[t.id] = { owner: p.id, level: 0, loan: 0, closed: 0, type: t.kind };
-  note(s, name(p) + (old && !takeover ? '加盖' : '买下') + t.city + '地产，花费 ' + price);
+  note(s, name(p) + (old && !takeover ? '加盖' : '买下') + t.landmark + '地产，花费 ' + price);
   return true;
 }
 export function property(s, p, id, action) {

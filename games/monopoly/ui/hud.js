@@ -7,15 +7,17 @@ export const fmt = (n) => n.toLocaleString('en-US');
 export const key = (act, title, value = '', cls = '', disabled = false) =>
   `<button type="button" class="mp-key ${cls}" data-mp="${act}" data-value="${value}" ${disabled ? 'disabled' : ''}>${title}</button>`;
 export const location = (s, t) =>
-  t.city +
+  (t.landmark || t.city) +
   ' · ' +
   (t.kind === 'land' ? buildings[s.plots[t.id]?.level || 0] : sites[s.plots[t.id]?.type || t.kind]) +
   ' #' +
   (t.id + 1);
 export const icon = (body, angle = 0) =>
   `<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><g transform="rotate(${angle} 10 10)">${body}</g></svg>`;
-const dice = icon('<rect x="2" y="2" width="16" height="16" rx="3"/><path d="M5 6h2m6 0h2M9 10h2m-6 4h2m6 0h2"/>');
-export const shell = `<div class="mp-head"></div><div class="mp-stage"><div class="mp-view"><div class="mp-world"></div></div><svg class="mp-mini" aria-label="小地图"></svg><div class="mp-tools"></div></div><div class="mp-bottom"></div><div class="mp-panel"></div>`;
+const dice = icon(
+  '<rect x="2" y="2" width="16" height="16" rx="3"/><path d="M5 6h2m6 0h2M9 10h2m-6 4h2m6 0h2"/>'
+);
+export const shell = `<div class="mp-head"></div><div class="mp-stage"><div class="mp-view"></div><svg class="mp-mini" aria-label="小地图"></svg><div class="mp-edges"></div><div class="mp-cue" role="status"></div><div class="mp-tools"></div></div><div class="mp-bottom"></div><div class="mp-panel"></div>`;
 export function status(p) {
   return [
     ['医', p.hospital],
@@ -35,19 +37,23 @@ export function hud(s, ui) {
     .map(
       (
         p
-      ) => `<button type="button" data-mp="player" data-value="${p.id}" class="mp-pl ${s.turn === p.id ? 'mp-turn' : ''}">
+      ) => `<button type="button" data-mp="locate" aria-label="定位${name(p)}" data-value="${p.id}" class="mp-pl ${s.turn === p.id ? 'mp-turn' : ''}">
     <span><i style="background:var(--spa-seat-${p.id})"></i>${name(p)}<b class="${badGod(p.god) || p.jail || p.hospital ? 'mp-red' : ''}">${status(p).slice(0, 2).join('')}</b></span>
     <span>${p.out ? '出局' : fmt(worth(s, p))}<small>${owned(s, p).length}地</small></span></button>`
     )
     .join('');
-  const news = ui.target ? `使用${ui.card} · ${ui.target === 'source' ? '点路障或神明' : '点选目标格'}` : s.log[0];
+  const news = ui.target
+    ? `使用${ui.card} · ${ui.target === 'source' ? '点路障或神明' : '点选目标格'}`
+    : s.log[0];
   return `<div class="mp-hud"><strong>第${s.day}天</strong>${[
     ['现金', me.cash],
     ['存款', me.bank],
     ['点券', me.points],
   ]
     .map(([title, n]) => `<span><small>${title}</small>${fmt(n)}</span>`)
-    .join('')}${key('open', '股市', 'stocks')}${key('open', '规则', 'rules')}${key('open', '更多', 'more')}</div>
+    .join(
+      ''
+    )}${key('open', '股市', 'stocks')}${key('open', '规则', 'rules')}${key('open', '更多', 'more')}</div>
     <div class="mp-players">${players}</div>
     <button type="button" class="mp-news" data-mp="${ui.target ? 'cancel' : 'open'}" data-value="log"><strong>${ui.target ? '取消' : '新闻'}</strong><span>${news}</span></button>`;
 }
@@ -57,7 +63,7 @@ export function dock(s, ui) {
   const roll = ready
     ? dice + (me.control ? '走 ' + me.control + ' 步' : me.ride ? me.dice + ' 颗骰子' : '掷骰子')
     : s.left
-      ? '余 ' + s.left + ' 步'
+      ? '还剩 ' + s.left + ' 步'
       : name(s.players[s.turn]) + '回合';
   return `<div class="mp-dock">${ui.target ? key('cancel', '取消选格') : key('roll', roll, '', 'mp-primary', !ready)}${key('open', '卡片 ' + me.hand.length, 'hand', 'mp-gold')}${key('player', '资产', 0)}${key('speed', ['1x', '2x', '极速'][ui.speed])}</div>`;
 }

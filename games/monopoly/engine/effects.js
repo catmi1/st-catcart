@@ -68,7 +68,7 @@ export function pass(s, p, t) {
     case '土地公':
       if (lot?.type === 'land' && lot.owner !== p.id && !lot.loan && lot.level <= 2) {
         lot.owner = p.id;
-        note(s, '土地公帮' + name(p) + '收下了' + t.city + '地产');
+        note(s, '土地公帮' + name(p) + '收下了' + t.landmark + '地产');
       }
       break;
     case '恶魔':
@@ -215,7 +215,8 @@ export function useCard(s, { card, target, source, building }) {
         p.reverse = false;
         s.phase = 'arrive';
       } else {
-        if (!Number.isInteger(source) || !board(s)[source] || s.traps[target] || s.spirits[target]) return false;
+        if (!Number.isInteger(source) || !board(s)[source] || s.traps[target] || s.spirits[target])
+          return false;
         const group = s.spirits[source] ? s.spirits : s.traps;
         if (!group[source] || group[source] === '地雷') return false;
         group[target] = group[source];

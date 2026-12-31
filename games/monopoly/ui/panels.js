@@ -3,7 +3,7 @@ const { key, fmt, icon, location, status } = await import(new URL(`./hud.js${que
 const { maps, board, here, choices, shops, sites, isProperty, buildings } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { cards, deck, gods, roles, stocks } = await import(
+const { cards, gods, roles, stocks } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { name, owned } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
@@ -11,6 +11,7 @@ const { worth, value, cost, rent, index, equity } = await import(
   new URL(`../engine/economy.js${query}`, import.meta.url).href
 );
 const { fare, ranking } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
+const { shop } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
 const { art } = await import(new URL(`./art.js${query}`, import.meta.url).href);
 
 const row = (a, b) => `<div class="mp-row"><span>${a}</span><b>${b}</b></div>`;
@@ -20,14 +21,17 @@ const done = key('done', '继续前行');
 const section = (title, body, actions = close, style = '') =>
   `<div class="mp-mask ${style}"><section class="mp-sheet" role="dialog" aria-label="${title}"><h3>${title}</h3><div class="mp-scroll" data-node-key="${title}">${body}</div>${group(actions)}</section></div>`;
 const rulebook = [
-  ['怎么开始', '先选地图、人数和赛制。每天每人走一回合，金边表示轮到谁。掷骰前可用一张卡，路口点箭头选方向。'],
+  [
+    '怎么开始',
+    '先选地图、人数和赛制。每天每人走一回合，金边表示轮到谁。掷骰前可用一张卡，金色数字是前方步数，路口点箭头选方向。',
+  ],
   [
     '看地图',
     '单指拖动，双指缩放。点小地图跳过去，点跟人回到当前玩家。点地砖看价格、神明和路障。飞机和船能跨区，途中换乘保留余下步数。',
   ],
   [
     '买地收租',
-    '停在空地可以买地，再停到自己的住宅就能加盖。相邻每多一块自家地加收两成，购物中心加成翻倍。旅馆让对手休息两天，研究所每三天送卡，公园每天送券。',
+    '停在空地可以买地，再停到自己的住宅就能加盖。同一商圈内每多一块相邻的自家地加收两成，购物中心加成翻倍。旅馆让对手休息两天，研究所每三天送卡，公园每天送券。',
   ],
   [
     '钱与股票',
@@ -35,7 +39,7 @@ const rulebook = [
   ],
   [
     '用卡与神明',
-    '道具屋用点券买卡，最多八张，满手时赠卡折为十点券。路遇神明会附身五天，后来的会替换前一位。住院或入狱期间收不到租金。点头像看状态。',
+    '道具屋用点券买卡，最多八张，满手时赠卡折为十点券。路遇神明会附身五天，后来的会替换前一位。住院或入狱期间收不到租金。点顶栏头像定位，点资产查看全员状态。',
   ],
   [
     '怎样获胜',
@@ -45,7 +49,9 @@ const rulebook = [
 function setup(ui) {
   const c = ui.config;
   const options = (field, items) =>
-    group(...items.map(([v, title]) => key('config', title, field + ',' + v, c[field] === v ? 'mp-gold' : '')));
+    group(
+      ...items.map(([v, title]) => key('config', title, field + ',' + v, c[field] === v ? 'mp-gold' : ''))
+    );
   return section(
     '开启旅程',
     row('路线', '从小到大') +
@@ -91,7 +97,13 @@ function market(s, ui) {
       const n = me.shares[i];
       const buttons = ['买', '卖']
         .map((label, j) =>
-          key('trade', label, i + ',' + j, '', !canManage(s) || (j ? n : Math.floor(me.cash / price)) < (qty || 1))
+          key(
+            'trade',
+            label,
+            i + ',' + j,
+            '',
+            !canManage(s) || (j ? n : Math.floor(me.cash / price)) < (qty || 1)
+          )
         )
         .join('');
       return `<div class="mp-quote"><span>${stocks[i]}<small>${n ? '持 ' + n + ' 股 · 成本 ' + Math.round(me.basis[i] / n) : '未持有'}</small></span><b class="${change > 0 ? 'mp-red' : change < 0 ? 'mp-green' : ''}">${price}<small>${change > 0 ? '+' : ''}${change}%${trend ? (trend > 0 ? ' 红' : ' 黑') + Math.abs(trend) : ''}</small></b>${buttons}</div>`;
@@ -134,7 +146,9 @@ function assets(s, ui) {
     .join('');
   return section(
     name(p) + ' · ' + roles[p.role].join(' · '),
-    row('总资产', fmt(worth(s, p))) +
+    group(...s.players.map((q) => key('player', name(q), q.id, p.id === q.id ? 'mp-gold' : ''))) +
+      row('所在位置', p.out ? '出局' : location(s, board(s)[p.pos])) +
+      row('总资产', fmt(worth(s, p))) +
       row('现金 / 存款', fmt(p.cash) + ' / ' + fmt(p.bank)) +
       row('持股市值', fmt(equity(s, p))) +
       row('点券 / 手牌', p.points + ' / ' + p.hand.length) +
@@ -160,7 +174,8 @@ function offer(s, t, detail = false) {
       title,
       preview +
         (isProperty(t)
-          ? row('归属', lot ? name(s.players[lot.owner]) : '待售') +
+          ? row('商圈', t.city) +
+            row('归属', lot ? name(s.players[lot.owner]) : '待售') +
             row('市值', fmt(value(s, t))) +
             row('过路费', fmt(rent(s, t, p, lot || next))) +
             (lot?.closed ? '查封剩 ' + lot.closed + ' 天' : '') +
@@ -176,6 +191,7 @@ function offer(s, t, detail = false) {
   return section(
     title,
     preview +
+      row('商圈', t.city) +
       row(lot ? '加盖费用' : '购地价格', fmt(price)) +
       row('建成后过路费', fmt(rent(s, t, null, next))) +
       (kind === 'land' && next.level < 5
@@ -188,17 +204,14 @@ function offer(s, t, detail = false) {
     'mp-low'
   );
 }
-function hand(s, ui, shop) {
-  const p = s.players[0],
-    list = shop ? deck : p.hand;
+function hand(s, ui) {
+  const list = s.players[0].hand;
   return section(
-    (shop ? '道具屋 · ' + p.points + ' 点券' : '手牌道具') + ' · ' + p.hand.length + ' / 8',
-    (!shop && s.used ? '本回合已用卡' : !shop ? '掷骰前可用一张卡' : '') +
-      `<div class="mp-cards">${list.map((c) => key(shop ? 'shop' : 'pick', `<b>${c}${shop ? ' · ' + cards[c][1] + '券' : ''}</b><small>${cards[c][2]}</small>`, c, ui.card === c ? 'mp-gold' : '', shop ? p.points < cards[c][1] || p.hand.length >= 8 : s.turn !== 0 || s.phase !== 'ready' || s.used)).join('')}</div>` +
+    '手牌道具 · ' + list.length + ' / 8',
+    (s.used ? '本回合已用卡' : '掷骰前可用一张卡') +
+      `<div class="mp-cards">${list.map((c) => key('pick', `<b>${c}</b><small>${cards[c][2]}</small>`, c, ui.card === c ? 'mp-gold' : '', s.turn !== 0 || s.phase !== 'ready' || s.used)).join('')}</div>` +
       (!list.length ? '手牌用完了，路过道具屋记得补充' : ''),
-    shop
-      ? key('done', '离开道具屋')
-      : (ui.card ? key('use', '使用 · ' + ui.card, '', 'mp-primary') : '') + key('close', '收起手牌'),
+    (ui.card ? key('use', '使用 · ' + ui.card, '', 'mp-primary') : '') + key('close', '收起手牌'),
     'mp-low'
   );
 }
@@ -252,7 +265,9 @@ export function panel(s, ui) {
       return section(
         '大富翁 · 玩法说明',
         rulebook
-          .map(([title, text], i) => `<details ${i ? '' : 'open'}><summary>${title}</summary>${text}</details>`)
+          .map(
+            ([title, text], i) => `<details ${i ? '' : 'open'}><summary>${title}</summary>${text}</details>`
+          )
           .join('') +
           `<details><summary>十位神明</summary>${Object.entries(gods)
             .map(([g, d]) => row(g, d))
@@ -292,9 +307,9 @@ export function panel(s, ui) {
     case 'stocks':
       return market(s, ui);
     case 'hand':
-      return hand(s, ui, false);
+      return hand(s, ui);
     case 'shop':
-      return hand(s, ui, true);
+      return shop(s, ui, section);
     case 'targets':
       return targets(s, ui);
     case 'detail':

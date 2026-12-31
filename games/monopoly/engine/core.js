@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const { produce } = await import(new URL(`../../../vendor/immer.mjs${query}`, import.meta.url).href);
-const { maps, board, choices, here, isProperty } = await import(
+const { maps, board, choices, here, isProperty, place } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
 const { cards, spirits, stocks } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
@@ -119,7 +119,8 @@ function dawn(s) {
         if (s.mode === 'knockout') pay(s, p, s.day * 40);
       }
     }
-  if (s.day % 5 === 0) note(s, s.mode === 'knockout' ? '城市维护费每人 ' + s.day * 40 : '城市分红到账，每人 1800');
+  if (s.day % 5 === 0)
+    note(s, s.mode === 'knockout' ? '城市维护费每人 ' + s.day * 40 : '城市分红到账，每人 1800');
 }
 function next(s) {
   s.left = 0;
@@ -201,18 +202,21 @@ function arrive(s) {
 function roll(s, p) {
   const dice = Array.from({ length: p.dice }, () => random(s, 6) + 1);
   s.left = p.slow ? 1 : p.control || dice.reduce((a, b) => a + b);
-  note(s, name(p) + '掷出 ' + (p.control || p.slow ? s.left : dice.join(' + ')) + '，出发');
+  const faces = p.control || p.slow ? [s.left] : dice;
+  note(s, name(p) + '掷出 ' + faces.join(' + ') + '，出发');
   p.control = 0;
   if (p.slow) p.slow--;
   if (p.ride && !--p.ride) p.dice = 1;
   s.phase = 'move';
+  return faces;
 }
-function apply(s, c) {
+function apply(s, c, cues) {
   const p = active(s),
     t = here(s);
   if (s.phase === 'over') return false;
   if (c.type === 'trade' && ['ready', 'offer', 'bank'].includes(s.phase)) return trade(s, p, c.i, c.buy, c.n);
-  if (c.type === 'property' && ['ready', 'offer', 'bank'].includes(s.phase)) return property(s, p, c.id, c.action);
+  if (c.type === 'property' && ['ready', 'offer', 'bank'].includes(s.phase))
+    return property(s, p, c.id, c.action);
   if (c.type === 'done' && ['bank', 'travel', 'offer', 'shop', 'magic', 'bail'].includes(s.phase)) {
     if (s.phase === 'bail') s.phase = 'skip';
     else s.phase = s.left ? 'move' : 'end';
@@ -220,7 +224,7 @@ function apply(s, c) {
   }
   switch (s.phase) {
     case 'ready':
-      if (c.type === 'roll') roll(s, p);
+      if (c.type === 'roll') cues.faces = roll(s, p);
       else if (c.type === 'card' && useCard(s, c)) {
         if (s.phase === 'land') land(s);
         if (s.phase === 'arrive') arrive(s);
@@ -230,15 +234,20 @@ function apply(s, c) {
       const options = choices(s);
       const id = c.id ?? (options.length === 1 ? options[0] : null);
       if (c.type !== 'step' || !options.includes(id)) return false;
+      cues.to = id;
       p.prev = p.pos;
       p.pos = id;
       p.reverse = false;
       s.left--;
+      const destination = here(s);
+      if (!s.left || s.traps[id] || destination.kind === 'bank' || destination.travel.length)
+        note(s, name(p) + '到达 · ' + place(destination));
       arrive(s);
       break;
     }
     case 'bank': {
-      if (c.type !== 'bank' || !Number.isSafeInteger(c.n) || !c.n || c.n > p.cash || -c.n > p.bank) return false;
+      if (c.type !== 'bank' || !Number.isSafeInteger(c.n) || !c.n || c.n > p.cash || -c.n > p.bank)
+        return false;
       p.cash -= c.n;
       p.bank += c.n;
       break;
@@ -251,6 +260,7 @@ function apply(s, c) {
       const fee = fare(s, t);
       if (c.type !== 'travel' || !t.travel.includes(c.id) || p.cash < fee) return false;
       p.cash -= fee;
+      cues.to = c.id;
       p.pos = c.id;
       p.prev = -1;
       p.reverse = false;
@@ -268,7 +278,12 @@ function apply(s, c) {
       s.phase = 'end';
       break;
     case 'shop':
-      if (c.type !== 'shop' || !Object.hasOwn(cards, c.card) || p.points < cards[c.card][1] || p.hand.length >= 8)
+      if (
+        c.type !== 'shop' ||
+        !Object.hasOwn(cards, c.card) ||
+        p.points < cards[c.card][1] ||
+        p.hand.length >= 8
+      )
         return false;
       p.points -= cards[c.card][1];
       p.hand.push(c.card);
@@ -294,9 +309,15 @@ function apply(s, c) {
   }
   return true;
 }
-export function dispatch(s, c) {
-  return produce(s, (draft) => {
-    if (!apply(draft, c)) return s;
+// Presentation cues are derived in the same transition as the save, never replayed into it.
+export function transition(s, c) {
+  const cues = {};
+  const game = produce(s, (draft) => {
+    if (!apply(draft, c, cues)) return s;
     if (draft.phase !== 'over') result(draft);
   });
+  return { game, ...cues };
+}
+export function dispatch(s, c) {
+  return transition(s, c).game;
 }
