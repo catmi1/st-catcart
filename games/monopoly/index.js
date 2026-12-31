@@ -234,8 +234,7 @@ export const monopolyGame = {
           send({ type: action, id: Number(a), action: b }, { panel: 'player' });
           break;
         case 'buy':
-          if (v === 'house') send({ type: action, buildHouse: true });
-          else send({ type: action, building: v || undefined });
+          send({ type: action, building: v || undefined });
           break;
         case 'roll':
         case 'done':

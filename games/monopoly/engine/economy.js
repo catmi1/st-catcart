@@ -52,12 +52,9 @@ export function rent(s, t, visitor = null, preview = null) {
       100
   );
 }
-export const buildCost = (s, p, t) =>
-  Math.floor((value(s, t, 0) * (p.god === '小穷神' ? 65 : 50)) / 100);
-export function purchase(s, p, t, { takeover = false, building, buildHouse = false } = {}) {
+export function purchase(s, p, t, { takeover = false, building } = {}) {
   const old = s.plots[t.id],
-    extra = buildHouse && !old && !takeover && t.kind === 'land' ? buildCost(s, p, t) : 0,
-    price = cost(s, p, t) + extra;
+    price = cost(s, p, t);
   if (!isProperty(t) || p.cash < price || old?.loan || old?.closed) return false;
   const build = !old && t.kind === 'estate';
   if (build ? !shops.includes(building) : building !== undefined) return false;
@@ -70,16 +67,10 @@ export function purchase(s, p, t, { takeover = false, building, buildHouse = fal
     if (takeover) old.owner = p.id;
     else old.level = levelOf(old) + 1;
   } else {
-    s.plots[t.id] = {
-      owner: p.id,
-      level: build || extra ? 1 : 0,
-      loan: 0,
-      closed: 0,
-      type: building || 'land',
-    };
+    s.plots[t.id] = { owner: p.id, level: build ? 1 : 0, loan: 0, closed: 0, type: building || 'land' };
   }
   const lot = s.plots[t.id];
-  const title = t.kind === 'estate' ? sites[lot.type] + ' Lv.' + lot.level : extra ? '并建平房' : '地产';
+  const title = t.kind === 'estate' ? sites[lot.type] + ' Lv.' + lot.level : '地产';
   note(s, name(p) + (old && !takeover ? '加盖' : '买下') + t.landmark + title + '，花费 ' + price);
   return true;
 }

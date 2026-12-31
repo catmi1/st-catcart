@@ -20,6 +20,13 @@
   --mp-win-frame: #4f3d2d;
   --mp-glass-l: #6e94b0;
   --mp-glass-r: #476882;
+  --mp-meadow: #25322a;
+  --mp-hill-l: #445e4e;
+  --mp-hill-r: #2d4035;
+  --mp-tree-l: #5c8a69;
+  --mp-tree-d: #395c45;
+  --mp-pond: #2f5e76;
+  --mp-roof-muted: #84594c;
   height: 100%;
   min-height: 0;
   display: flex;
@@ -42,6 +49,13 @@ body[data-theme='light'] .spa-mp {
   --mp-wall-line: #3f342b;
   --mp-win: #56738a;
   --mp-win-frame: #364959;
+  --mp-meadow: #e4ead9;
+  --mp-hill-l: #b4c7aa;
+  --mp-hill-r: #8ba382;
+  --mp-tree-l: #6ea079;
+  --mp-tree-d: #497555;
+  --mp-pond: #7eb8cf;
+  --mp-roof-muted: #b87c68;
 }
 .spa-mp [style*='--mp-color'],
 .spa-mp .mp-model {
@@ -490,6 +504,9 @@ body[data-theme='light'] .spa-mp {
 .spa-mp .mp-overdots,
 .spa-mp .mp-far :is(.mp-men, .mp-guide, .mp-boat) {
   display: none;
+}
+.spa-mp .mp-far .mp-scenery {
+  opacity: 0.78;
 }
 .spa-mp .mp-far .mp-overdots {
   display: block;

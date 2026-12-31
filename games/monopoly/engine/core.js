@@ -16,7 +16,7 @@ const { useCard, event, pass, spawn, possess } = await import(
   new URL(`./effects.js${query}`, import.meta.url).href
 );
 
-export const defaults = { map: 'taiwan', count: 4, role: 0, mode: 'time', limit: 30, target: 150000 };
+export const defaults = { map: 'taiwan', count: 4, role: 0, mode: 'time', limit: 60, target: 150000 };
 export function newGame(config = {}, seed = Date.now()) {
   const { map, count, role, mode, limit, target } = { ...defaults, ...config };
   const tiles = board({ map });
@@ -292,11 +292,10 @@ function apply(s, c, cues) {
     }
     case 'offer': {
       const before = p.cash;
-      if (c.type !== 'buy' || !purchase(s, p, t, { building: c.building, buildHouse: !!c.buildHouse }))
-        return false;
+      if (c.type !== 'buy' || !purchase(s, p, t, { building: c.building })) return false;
       const spent = before - p.cash;
       const lot = s.plots[t.id];
-      const tag = c.buildHouse ? '建平房' : lot.level ? '升至 Lv.' + lot.level : '购地';
+      const tag = lot.level ? '升至 Lv.' + lot.level : '购地';
       cues.pop = { tile: t.id, text: `${tag} -${spent}`, tone: 'gold' };
       s.phase = 'end';
       break;

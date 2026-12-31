@@ -104,6 +104,311 @@ const ISLAND_LOOPS = {
   ],
   china: [[0, 93]],
 };
+function pointInPoly(px, py, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i],
+      [xj, yj] = poly[j];
+    if (yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+function ptSegDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax,
+    dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  if (!len2) return Math.hypot(px - ax, py - ay);
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+function scenery(map) {
+  const polys = ISLAND_LOOPS[map.id].map(([a, b]) =>
+    map.tiles.slice(a, b + 1).map((t) => [t.x * X, t.y * Y])
+  );
+  const tilePts = map.tiles.map((t) => [t.x * X, t.y * Y - 4]);
+  const plazaCenters = map.tiles
+    .filter((t) => t.plaza)
+    .map((t) => [t.plaza.x * X, t.plaza.y * Y]);
+  const plazaCells = map.tiles.flatMap((t) =>
+    t.plaza ? t.plaza.cells.map((c) => [c.x * X, c.y * Y]) : []
+  );
+  const segs = [];
+  for (const t of map.tiles) {
+    const [ax, ay] = xy(t);
+    for (const i of t.links) {
+      if (i > t.id) {
+        const [bx, by] = xy(map.tiles[i]);
+        segs.push([ax, ay, bx, by]);
+      }
+    }
+    if (t.plaza) {
+      const [bx, by] = xy(t.plaza.gate);
+      segs.push([ax, ay, bx, by]);
+    }
+  }
+  const onIsland = (sx, sy) => polys.some((poly) => pointInPoly(sx, sy, poly));
+  const clearOfBoard = (sx, sy, txR, tyR, segR) => {
+    for (const [px, py] of plazaCenters) {
+      if (Math.hypot((sx - px) / (txR + 62), (sy - py) / (tyR + 32)) < 1) return false;
+    }
+    for (const [cx, cy] of plazaCells) {
+      if (Math.hypot((sx - cx) / txR, (sy - cy) / tyR) < 1) return false;
+    }
+    for (const [tx, ty] of tilePts) {
+      if (Math.hypot((sx - tx) / txR, (sy - ty) / tyR) < 1) return false;
+    }
+    for (const [ax, ay, bx, by] of segs) {
+      if (ptSegDist(sx, sy, ax, ay, bx, by) < segR) return false;
+    }
+    return true;
+  };
+  const placed = [];
+  const clearOfProps = (sx, sy, rx, ry) =>
+    placed.every((p) => Math.hypot((sx - p.x) / (rx + p.rx), (sy - p.y) / (ry + p.ry)) >= 1);
+  const w = map.width * X,
+    h = map.height * Y;
+  const hash = (a, b, s = 0) => (((a * 73856093) ^ (b * 19349663) ^ (s * 83492791)) >>> 0);
+  const addProp = (x, y, rx, ry, svg) => placed.push({ x, y, rx, ry, svg });
+
+  // Pass 1: Grand landmarks in spacious interior island basins (mountains, lakes, mini towns)
+  for (let row = 0, sy = 90; sy < h - 70; row++, sy += 66) {
+    for (let col = 0, sx = 90 + (row % 2) * 48; sx < w - 70; col++, sx += 96) {
+      const k = hash(col, row, 1);
+      const px = Math.round(sx + ((k % 15) - 7) * 2.2);
+      const py = Math.round(sy + (((k >>> 4) % 13) - 6) * 1.8);
+      if (!onIsland(px, py)) continue;
+      if (!clearOfBoard(px, py, 74, 46, 36) || !clearOfProps(px, py, 48, 30)) continue;
+      const kind = k % 4;
+      if (kind === 0 || kind === 1) {
+        addProp(
+          px,
+          py,
+          48,
+          30,
+          `<g transform="translate(${px} ${py})" class="mp-prop-range">
+            <ellipse cx="2" cy="12" rx="48" ry="20" fill="var(--mp-meadow)" opacity=".8"/>
+            <path d="M-42 12 -14-24 14 12Z" fill="var(--mp-hill-l)"/>
+            <path d="M-14-24 14 12 0 12Z" fill="var(--mp-hill-r)"/>
+            <path d="M-21-15 -14-24 -7-15 -14-18Z" fill="var(--mp-wall-l)" opacity=".55"/>
+            <path d="M-6 15 18-17 44 15Z" fill="var(--mp-hill-l)"/>
+            <path d="M18-17 44 15 30 15Z" fill="var(--mp-hill-r)"/>
+            <path d="M12-9 18-17 24-9 18-12Z" fill="var(--mp-wall-l)" opacity=".5"/>
+            <path d="M-24 16 -8-4 8 16Z" fill="var(--mp-tree-d)" opacity=".85"/>
+            <path d="M-32 14 -26 2 -20 14Z M28 16 33 5 38 16Z M4 17 9 6 14 17Z" fill="var(--mp-tree-l)"/>
+          </g>`
+        );
+      } else if (kind === 2) {
+        addProp(
+          px,
+          py,
+          46,
+          28,
+          `<g transform="translate(${px} ${py})" class="mp-prop-lake">
+            <ellipse cx="0" cy="4" rx="46" ry="21" fill="var(--mp-meadow)" opacity=".85"/>
+            <path d="M-34 2C-36-10 -12-16 8-13C26-10 38-2 32 9C25 18 -4 19 -22 14C-31 11 -33 7 -34 2Z" fill="var(--mp-pond)" stroke="var(--mp-hill-r)" stroke-width="1.6"/>
+            <path d="M-16 1q7-3.5 14 0t14 0M-8 7q6-2.5 12 0t10 0" fill="none" stroke="#d8f0fb" stroke-width="1.2" stroke-linecap="round" opacity=".5"/>
+            <g transform="translate(22 -8)">
+              <path d="M-8 3 0-4 8 3Z" fill="var(--mp-roof-muted)"/>
+              <path d="M-5 3H5V8H-5Z" fill="var(--mp-wall-r)"/>
+            </g>
+            <circle cx="-26" cy="-8" r="7" fill="var(--mp-tree-d)"/>
+            <circle cx="-28" cy="-10" r="5" fill="var(--mp-tree-l)"/>
+            <circle cx="-17" cy="-12" r="5.5" fill="var(--mp-tree-l)"/>
+            <circle cx="28" cy="7" r="5.5" fill="var(--mp-tree-d)"/>
+            <circle cx="26" cy="5" r="4" fill="var(--mp-tree-l)"/>
+          </g>`
+        );
+      } else {
+        addProp(
+          px,
+          py,
+          44,
+          28,
+          `<g transform="translate(${px} ${py})" class="mp-prop-town">
+            <ellipse cx="0" cy="6" rx="44" ry="19" fill="var(--mp-meadow)" opacity=".82"/>
+            <g transform="translate(-14 -2)">
+              <path d="M-10 0 0 5V12L-10 7Z" fill="var(--mp-wall-l)"/>
+              <path d="M10 0 0 5V12L10 7Z" fill="var(--mp-wall-r)"/>
+              <path d="M-12 0 0-8 12 0 0 6Z" fill="var(--mp-roof-muted)"/>
+            </g>
+            <g transform="translate(13 3)">
+              <path d="M-9 0 0 4.5V10.5L-9 6Z" fill="var(--mp-wall-l)"/>
+              <path d="M9 0 0 4.5V10.5L9 6Z" fill="var(--mp-wall-r)"/>
+              <path d="M-11 0 0-7 11 0 0 5Z" fill="var(--mp-hill-l)"/>
+            </g>
+            <g transform="translate(3 -11)">
+              <path d="M-7 0 0 3.5V8.5L-7 5Z" fill="var(--mp-wall-l)"/>
+              <path d="M7 0 0 3.5V8.5L7 5Z" fill="var(--mp-wall-r)"/>
+              <path d="M-8.5 0 0-5.5 8.5 0 0 4Z" fill="var(--mp-roof-muted)"/>
+            </g>
+            <circle cx="-27" cy="5" r="6" fill="var(--mp-tree-d)"/>
+            <circle cx="-28" cy="3" r="4.5" fill="var(--mp-tree-l)"/>
+            <circle cx="27" cy="-3" r="6" fill="var(--mp-tree-d)"/>
+            <circle cx="26" cy="-5" r="4.5" fill="var(--mp-tree-l)"/>
+            <circle cx="-4" cy="13" r="4.5" fill="var(--mp-tree-l)"/>
+          </g>`
+        );
+      }
+    }
+  }
+
+  // Pass 2: Medium scenic props filling mid-sized pockets inside the island
+  for (let row = 0, sy = 64; sy < h - 54; row++, sy += 46) {
+    for (let col = 0, sx = 64 + (row % 2) * 34; sx < w - 54; col++, sx += 68) {
+      const k = hash(col, row, 2);
+      const px = Math.round(sx + ((k % 11) - 5) * 2.2);
+      const py = Math.round(sy + (((k >>> 4) % 9) - 4) * 1.8);
+      if (!onIsland(px, py)) continue;
+      if (!clearOfBoard(px, py, 56, 35, 26) || !clearOfProps(px, py, 30, 20)) continue;
+      const kind = k % 5;
+      if (kind === 0) {
+        addProp(
+          px,
+          py,
+          28,
+          19,
+          `<g transform="translate(${px} ${py})" class="mp-prop-hill">
+            <ellipse cx="0" cy="8" rx="30" ry="13" fill="var(--mp-meadow)" opacity=".78"/>
+            <path d="M-26 8 -8-14 10 8Z" fill="var(--mp-hill-l)"/>
+            <path d="M-8-14 10 8 0 8Z" fill="var(--mp-hill-r)"/>
+            <path d="M-2 10 13-9 29 10Z" fill="var(--mp-hill-l)"/>
+            <path d="M13-9 29 10 19 10Z" fill="var(--mp-hill-r)"/>
+            <path d="M-19 10 -14 0 -9 10Z" fill="var(--mp-tree-l)"/>
+          </g>`
+        );
+      } else if (kind === 1 || kind === 2) {
+        addProp(
+          px,
+          py,
+          26,
+          18,
+          `<g transform="translate(${px} ${py})" class="mp-prop-tree">
+            <ellipse cx="0" cy="7" rx="26" ry="11" fill="var(--mp-meadow)" opacity=".82"/>
+            <g transform="translate(-12 3)"><path d="M0-13 7.5 0H-7.5Z" fill="var(--mp-tree-d)"/><path d="M0-18 5.5-7H-5.5Z" fill="var(--mp-tree-l)"/></g>
+            <g transform="translate(11 4)"><path d="M0-11 6.5 1H-6.5Z" fill="var(--mp-tree-d)"/><path d="M0-16 5-6H-5Z" fill="var(--mp-tree-l)"/></g>
+            <g transform="translate(0 -2)"><path d="M0-15 8.5 0H-8.5Z" fill="var(--mp-tree-d)"/><path d="M0-21 6.5-8H-6.5Z" fill="var(--mp-tree-l)"/></g>
+            <circle cx="17" cy="7" r="4" fill="var(--mp-tree-d)"/>
+          </g>`
+        );
+      } else if (kind === 3) {
+        addProp(
+          px,
+          py,
+          26,
+          17,
+          `<g transform="translate(${px} ${py})" class="mp-prop-pond">
+            <ellipse cx="0" cy="2" rx="27" ry="12" fill="var(--mp-meadow)" opacity=".75"/>
+            <ellipse rx="21" ry="9.5" fill="var(--mp-pond)" stroke="var(--mp-hill-r)" stroke-width="1.3"/>
+            <path d="M-9-1q4.5-2.5 9 0t9 0" fill="none" stroke="#d8f0fb" stroke-width="1.1" stroke-linecap="round" opacity=".5"/>
+            <circle cx="-17" cy="-6" r="5" fill="var(--mp-tree-l)"/>
+            <circle cx="16" cy="-5" r="4.5" fill="var(--mp-tree-d)"/>
+          </g>`
+        );
+      } else {
+        addProp(
+          px,
+          py,
+          25,
+          17,
+          `<g transform="translate(${px} ${py})" class="mp-prop-hamlet">
+            <ellipse cx="0" cy="6" rx="26" ry="11" fill="var(--mp-meadow)" opacity=".8"/>
+            <path d="M-11 0 -2 4.5V10L-11 5.5Z" fill="var(--mp-wall-l)"/>
+            <path d="M7 0 -2 4.5V10L7 5.5Z" fill="var(--mp-wall-r)"/>
+            <path d="M-13 0 -2-6.5 9 0 -2 5Z" fill="var(--mp-roof-muted)"/>
+            <circle cx="14" cy="2" r="5.5" fill="var(--mp-tree-d)"/>
+            <circle cx="13" cy="0" r="4" fill="var(--mp-tree-l)"/>
+            <circle cx="-17" cy="5" r="4.5" fill="var(--mp-tree-l)"/>
+          </g>`
+        );
+      }
+    }
+  }
+
+  // Pass 3: Street-side miniature groves & grassy knolls in smaller interior gaps
+  for (let row = 0, sy = 50; sy < h - 42; row++, sy += 34) {
+    for (let col = 0, sx = 50 + (row % 2) * 26; sx < w - 42; col++, sx += 52) {
+      const k = hash(col, row, 3);
+      const px = Math.round(sx + ((k % 9) - 4) * 1.8);
+      const py = Math.round(sy + (((k >>> 4) % 7) - 3) * 1.6);
+      if (!onIsland(px, py)) continue;
+      if (!clearOfBoard(px, py, 48, 29, 20) || !clearOfProps(px, py, 18, 12)) continue;
+      const kind = k % 3;
+      if (kind === 0) {
+        addProp(
+          px,
+          py,
+          17,
+          11,
+          `<g transform="translate(${px} ${py})" class="mp-prop-shrub">
+            <ellipse cx="0" cy="4" rx="16" ry="7" fill="var(--mp-meadow)" opacity=".85"/>
+            <path d="M-5 3 0-9 5 3Z" fill="var(--mp-tree-d)"/>
+            <path d="M-4-2 0-12 4-2Z" fill="var(--mp-tree-l)"/>
+            <circle cx="8" cy="2" r="4" fill="var(--mp-tree-l)"/>
+            <circle cx="-8" cy="4" r="3.5" fill="var(--mp-tree-d)"/>
+          </g>`
+        );
+      } else if (kind === 1) {
+        addProp(
+          px,
+          py,
+          16,
+          11,
+          `<g transform="translate(${px} ${py})" class="mp-prop-grove">
+            <ellipse cx="0" cy="3" rx="17" ry="7.5" fill="var(--mp-meadow)" opacity=".8"/>
+            <circle cx="-4" cy="-1" r="5.5" fill="var(--mp-tree-d)"/>
+            <circle cx="-5" cy="-3" r="4" fill="var(--mp-tree-l)"/>
+            <circle cx="6" cy="1" r="4.5" fill="var(--mp-tree-l)"/>
+          </g>`
+        );
+      } else {
+        addProp(
+          px,
+          py,
+          16,
+          11,
+          `<g transform="translate(${px} ${py})" class="mp-prop-knoll">
+            <ellipse cx="0" cy="4" rx="17" ry="7" fill="var(--mp-meadow)" opacity=".78"/>
+            <path d="M-13 4 -2-6 9 4Z" fill="var(--mp-hill-l)"/>
+            <path d="M-2-6 9 4 3 4Z" fill="var(--mp-hill-r)"/>
+            <circle cx="10" cy="2" r="3.5" fill="var(--mp-tree-l)"/>
+          </g>`
+        );
+      }
+    }
+  }
+
+  // Pass 4: Restrained open-sea waves and occasional distant sailboats well off the coast
+  for (let row = 0, sy = 90; sy < h - 70; row++, sy += 110) {
+    for (let col = 0, sx = 90 + (row % 2) * 80; sx < w - 70; col++, sx += 160) {
+      const k = hash(col, row, 4);
+      if (k % 3 !== 0) continue;
+      const px = Math.round(sx + ((k % 13) - 6) * 4);
+      const py = Math.round(sy + (((k >>> 4) % 11) - 5) * 3);
+      if (onIsland(px, py)) continue;
+      if (!clearOfBoard(px, py, 108, 66, 60)) continue;
+      if (k % 9 === 0) {
+        addProp(
+          px,
+          py,
+          30,
+          18,
+          `<g transform="translate(${px} ${py}) scale(.72)" opacity=".58"><path d="M-14 0h28l-5 6h-18Z" fill="var(--spa-gold)"/><path d="M-1-20V-2h-11Z" fill="var(--mp-wall-l)"/><path d="M2-16V-2h10Z" fill="var(--spa-bar-clean)"/><path d="M-18 9h28" stroke="var(--spa-bar-clean)" stroke-width="1.4" stroke-linecap="round" opacity=".5"/></g>`
+        );
+      } else {
+        addProp(
+          px,
+          py,
+          26,
+          14,
+          `<g transform="translate(${px} ${py})" opacity=".35"><path d="M-18 0q6-3 12 0t12 0t12 0M-10 7q5-2.5 10 0t10 0" fill="none" stroke="var(--spa-bar-clean)" stroke-width="1.5" stroke-linecap="round"/></g>`
+        );
+      }
+    }
+  }
+
+  placed.sort((a, b) => a.y - b.y);
+  return `<g class="mp-scenery" pointer-events="none">${placed.map((p) => p.svg).join('')}</g>`;
+}
 export function landmass(map) {
   // The outer roads are closed loops. Stroke them in grid space before projecting
   // so every diamond, including its front wall, sits inside one continuous coast.
@@ -227,6 +532,7 @@ export function createMap(stage, s) {
   layer.style.height = h + 'px';
   layer.innerHTML = `<svg class="mp-board-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
     ${landmass(map)}
+    ${scenery(map)}
     ${
       map.id === 'taiwan'
         ? `<g transform="translate(${17 * X + 88} ${5 * Y - 99})" opacity=".76" class="mp-boat">
@@ -338,7 +644,8 @@ export function createMap(stage, s) {
   }
   let previous,
     frame,
-    animating = false,
+    glideFrame = 0,
+    glide = null,
     ready = false,
     selected,
     follow = true,
@@ -350,7 +657,23 @@ export function createMap(stage, s) {
   function listen(el, type, fn, opts = {}) {
     el.addEventListener(type, fn, { signal: abort.signal, passive: false, ...opts });
   }
-  const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  // Pure math using ONLY cached viewW/viewH (NEVER reads DOM layout inside rAF -> 0 forced reflows!).
+  const worldToPan = (wx, wy, z) => ({
+    x: (viewW - w) / (2 * z) + w / 2 - wx,
+    y: (viewH - h) / (2 * z) + h / 2 - wy,
+    z,
+  });
+  const panToWorld = (x, y, z) => ({
+    wx: (viewW - w) / (2 * z) + w / 2 - x,
+    wy: (viewH - h) / (2 * z) + h / 2 - y,
+    z,
+  });
+  function paintOnly(x, y, z) {
+    camX = x;
+    camY = y;
+    camZ = z;
+    layer.style.transform = `scale(${z}) translate3d(${x}px, ${y}px, 0)`;
+  }
   function syncPanzoom(x, y, z) {
     camX = x;
     camY = y;
@@ -359,66 +682,121 @@ export function createMap(stage, s) {
     const target = { startX: x, startY: y, startScale: z };
     camera.setOptions(target);
     camera.reset({ ...target, animate: false, force: true });
+    layer.style.transition = 'none';
+    paintOnly(x, y, z);
   }
-  function ensurePanzoomSynced() {
-    if (!camera) return;
-    if (animating) {
-      animating = false;
-      const m = new DOMMatrix(getComputedStyle(layer).transform);
-      const z = m.a || camZ || 1;
-      camX = m.e / z;
-      camY = m.f / z;
-      camZ = z;
-      layer.style.transition = 'none';
-      layer.style.transform = `scale(${camZ}) translate3d(${camX}px, ${camY}px, 0)`;
+  function stopGlide(syncPan = false) {
+    if (glideFrame) {
+      cancelAnimationFrame(glideFrame);
+      glideFrame = 0;
     }
-    const cur = camera.getPan();
-    if (
-      Math.abs(cur.x - camX) > 0.2 ||
-      Math.abs(cur.y - camY) > 0.2 ||
-      Math.abs(camera.getScale() - camZ) > 0.001
-    ) {
-      syncPanzoom(camX, camY, camZ);
+    glide = null;
+    if (syncPan && camera) {
+      const cur = camera.getPan();
+      if (
+        Math.abs(cur.x - camX) > 0.2 ||
+        Math.abs(cur.y - camY) > 0.2 ||
+        Math.abs(camera.getScale() - camZ) > 0.001
+      ) {
+        syncPanzoom(camX, camY, camZ);
+      }
     }
   }
-  // 100% GPU compositor smooth camera (ZERO JS rAF loop, ZERO forced reflows, ZERO panzoom 16ms delay):
-  // writes transition + translate3d synchronously in-phase with pawn hops!
-  function focus(t, z = 1, animate = true, duration = 240, easing = EASE_OUT) {
+  function startLoop() {
+    if (glideFrame) return;
+    layer.style.transition = 'none';
+    const tick = (now) => {
+      glideFrame = 0;
+      if (!glide || !camera || !viewW || !viewH) return;
+      if (glide.mode === 'chase') {
+        const dt = Math.min(40, Math.max(4, now - glide.last));
+        glide.last = now;
+        const alpha = 1 - Math.exp((-glide.rate * dt) / 1000);
+        glide.wx += (glide.tx - glide.wx) * alpha;
+        glide.wy += (glide.ty - glide.wy) * alpha;
+        glide.z += (glide.tz - glide.z) * alpha;
+        const done =
+          Math.hypot(glide.tx - glide.wx, glide.ty - glide.wy) < 0.4 &&
+          Math.abs(glide.tz - glide.z) < 0.002;
+        if (done) {
+          const p = worldToPan(glide.tx, glide.ty, glide.tz);
+          glide = null;
+          paintOnly(p.x, p.y, p.z);
+          viewport({ detail: { x: p.x, y: p.y, scale: p.z } });
+          return;
+        }
+        const p = worldToPan(glide.wx, glide.wy, glide.z);
+        paintOnly(p.x, p.y, p.z);
+        glideFrame = requestAnimationFrame(tick);
+        return;
+      }
+      const p = Math.min(1, (now - glide.start) / glide.duration);
+      const e = 1 - Math.pow(1 - p, 3);
+      const wx = glide.fx + (glide.tx - glide.fx) * e;
+      const wy = glide.fy + (glide.ty - glide.fy) * e;
+      const z = glide.fz + (glide.tz - glide.fz) * e;
+      const pan = worldToPan(wx, wy, z);
+      paintOnly(pan.x, pan.y, pan.z);
+      if (p >= 1) {
+        glide = null;
+        viewport({ detail: { x: pan.x, y: pan.y, scale: pan.z } });
+        return;
+      }
+      glideFrame = requestAnimationFrame(tick);
+    };
+    glideFrame = requestAnimationFrame(tick);
+  }
+  // Zero-reflow, zero-flash 60fps smooth camera: transition stays 'none' ALWAYS (no Android
+  // CSS transition blink!), and rAF executes ONLY one translate3d write with cached viewW/viewH!
+  function focus(t, z = 1, animate = true, duration = 230, mode = 'ease') {
     if (!camera || !viewW || !viewH) return false;
-    const target = center(t, z);
-    if (
-      Math.abs(camX - target.startX) < 0.5 &&
-      Math.abs(camY - target.startY) < 0.5 &&
-      Math.abs(camZ - target.startScale) < 0.002
-    )
-      return false;
-    camX = target.startX;
-    camY = target.startY;
-    camZ = target.startScale;
-    const isFar = camZ < 0.42;
-    const wasFar = layer.classList.contains('mp-far');
-    if (isFar !== wasFar) {
-      layer.classList.toggle('mp-far', isFar);
-      if (isFar && previous) farDots.innerHTML = dots(previous);
-    }
+    const tx = t.x * X,
+      ty = t.y * Y;
+    const target = worldToPan(tx, ty, z);
     if (!animate || !duration) {
-      animating = false;
-      layer.style.transition = 'none';
-      layer.style.transform = `scale(${camZ}) translate3d(${camX}px, ${camY}px, 0)`;
-      syncPanzoom(camX, camY, camZ);
-      viewport({ detail: { x: camX, y: camY, scale: camZ } });
+      stopGlide(false);
+      syncPanzoom(target.x, target.y, target.z);
+      viewport({ detail: { x: target.x, y: target.y, scale: target.z } });
       return true;
     }
-    animating = true;
-    camera.setOptions(target);
-    layer.style.transition = `transform ${duration}ms ${easing}`;
-    layer.style.transform = `scale(${camZ}) translate3d(${camX}px, ${camY}px, 0)`;
-    viewport({ detail: { x: camX, y: camY, scale: camZ } });
+    const cur =
+      glide?.mode === 'chase'
+        ? { wx: glide.wx, wy: glide.wy, z: glide.z }
+        : panToWorld(camX, camY, camZ);
+    if (Math.hypot(tx - cur.wx, ty - cur.wy) < 0.5 && Math.abs(z - cur.z) < 0.002) {
+      stopGlide(false);
+      return false;
+    }
+    if (mode === 'chase') {
+      if (glide?.mode === 'chase') {
+        glide.tx = tx;
+        glide.ty = ty;
+        glide.tz = z;
+      } else {
+        stopGlide(false);
+        glide = {
+          mode: 'chase',
+          wx: cur.wx,
+          wy: cur.wy,
+          z: cur.z,
+          tx,
+          ty,
+          tz: z,
+          rate: 8.2,
+          last: performance.now(),
+        };
+      }
+      startLoop();
+      return true;
+    }
+    stopGlide(false);
+    glide = { mode: 'ease', fx: cur.wx, fy: cur.wy, fz: cur.z, tx, ty, tz: z, start: performance.now(), duration };
+    startLoop();
     return true;
   }
   function viewport({ detail: { x, y, scale } }) {
     if (!viewW || !viewH) return;
-    if (!animating) {
+    if (!glide) {
       camX = x;
       camY = y;
       camZ = scale;
@@ -449,15 +827,10 @@ export function createMap(stage, s) {
       viewH
     );
   }
-  listen(layer, 'transitionend', (e) => {
-    if (e.target !== layer || !animating) return;
-    animating = false;
-    layer.style.transition = 'none';
-  });
-  listen(view, 'pointerdown', () => ensurePanzoomSynced(), { capture: true });
+  listen(view, 'pointerdown', () => stopGlide(true), { capture: true });
   listen(layer, 'panzoomchange', viewport);
   listen(layer, 'panzoomstart', (e) => {
-    animating = false;
+    stopGlide(false);
     layer.style.transition = 'none';
     drag = false;
     velocity = null;
@@ -492,7 +865,7 @@ export function createMap(stage, s) {
     }
   });
   listen(view, 'wheel', (e) => {
-    ensurePanzoomSynced();
+    stopGlide(true);
     selected = null;
     follow = false;
     camera?.zoomWithWheel(e);
@@ -502,7 +875,7 @@ export function createMap(stage, s) {
     selected = null;
     follow = false;
     overview = false;
-    focus({ x: pt.x / X, y: pt.y / Y }, 1, true, 220, EASE_OUT);
+    focus({ x: pt.x / X, y: pt.y / Y }, 1, true, 220, 'ease');
   });
   function layout() {
     cancelAnimationFrame(frame);
@@ -530,7 +903,7 @@ export function createMap(stage, s) {
       follow = false;
       overview = false;
       selected = id;
-      focus(map.tiles[previous.players[id].pos], 1, true, 210, EASE_OUT);
+      focus(map.tiles[previous.players[id].pos], 1, true, 210, 'ease');
       const token = seats[id].firstElementChild;
       token.animate([{ filter: 'none' }, { filter: 'drop-shadow(0 0 7px #ffcc48)' }, { filter: 'none' }], {
         duration: 520,
@@ -553,14 +926,14 @@ export function createMap(stage, s) {
       selected = null;
       follow = true;
       overview = false;
-      focus(here(previous), 1, true, 220, EASE_OUT);
+      focus(here(previous), 1, true, 220, 'ease');
     },
     toggle() {
       selected = null;
       overview = !overview;
       follow = !overview;
-      if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit(), true, 190, EASE_OUT);
-      else focus(here(previous), 1, true, 190, EASE_OUT);
+      if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit(), true, 190, 'ease');
+      else focus(here(previous), 1, true, 190, 'ease');
       return overview;
     },
     update(next, motion, speed) {
@@ -645,21 +1018,24 @@ export function createMap(stage, s) {
           motion?.focusTile != null ? map.tiles[motion.focusTile] : here(next);
         if (!fastAI || next.phase !== 'move' || motion?.hostile) {
           if (motion?.kind === 'hop') {
-            // Pure GPU-compositor linear glide synced 0ms with each hop, cushioned ease-out on stop!
-            panned = focus(dest, 1, !fastAI, motion.duration, motion.stop ? EASE_OUT : 'linear');
+            if (motion.stop) {
+              panned = focus(dest, 1, !fastAI, Math.max(120, motion.duration - 25), 'ease');
+            } else {
+              panned = focus(dest, 1, !fastAI, motion.duration, 'chase');
+            }
           } else {
             const turnSwitch = previous.turn !== next.turn;
-            const dur = motion?.kind === 'arrival' ? 180 : turnSwitch ? 240 : 210;
-            panned = focus(dest, motion ? 1 : camZ, !fastAI, dur, EASE_OUT);
+            const dur = motion?.kind === 'arrival' ? 180 : turnSwitch ? 230 : 200;
+            panned = focus(dest, motion ? 1 : camZ, !fastAI, dur, 'ease');
           }
         }
       }
       previous = next;
-      if (ready && !panned && !animating) viewport({ detail: { x: camX, y: camY, scale: camZ } });
+      if (ready && !panned && !glide) viewport({ detail: { x: camX, y: camY, scale: camZ } });
     },
     destroy() {
       cancelAnimationFrame(frame);
-      animating = false;
+      stopGlide(false);
       observer.disconnect();
       abort.abort();
       camera?.destroy();

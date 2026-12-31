@@ -7,7 +7,7 @@ const { cards, gods, roles, stocks } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { name, owned } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
-const { worth, value, cost, buildCost, rent, index, equity } = await import(
+const { worth, value, cost, rent, index, equity } = await import(
   new URL(`../engine/economy.js${query}`, import.meta.url).href
 );
 const { fare, ranking } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
@@ -166,24 +166,18 @@ function offer(s, t, detail = false) {
         ? key('block', '放路障', t.id, '', !!s.traps[t.id] || s.players.some((q) => !q.out && q.pos === t.id))
         : '') + close
     );
-  const houseTotal = !lot && !t.plaza ? price + buildCost(s, p, t) : 0;
-  const houseNext = !lot && !t.plaza ? { owner: 0, level: 1, type: 'land' } : null;
   return section(
     title,
     preview +
       row('商圈', t.city) +
       row(lot ? '加盖费用' : '购地价格', fmt(price)) +
-      row(lot ? '加盖后过路费' : '空地过路费', fmt(rent(s, t, null, next))) +
-      (houseNext ? row('一步建平房过路费', fmt(rent(s, t, null, houseNext))) : '') +
+      row('建成后过路费', fmt(rent(s, t, null, next))) +
       (t.plaza ? row('加盖后', effect(kind, next.level)) : '') +
-      (kind === 'land' && next.level < 5 && lot
-        ? row('下次加盖', fmt(buildCost(s, p, t)))
+      (kind === 'land' && next.level < 5
+        ? row('下次加盖', fmt(Math.floor((value(s, t, 0) * (p.god === '小穷神' ? 65 : 50)) / 100)))
         : '') +
       balance,
-    (houseTotal
-      ? key('buy', '买地建平房 · ' + fmt(houseTotal), 'house', 'mp-primary', p.cash < houseTotal) +
-        key('buy', '仅买空地 · ' + fmt(price), '', 'mp-gold', p.cash < price)
-      : key('buy', label + ' · ' + fmt(price), '', 'mp-primary', p.cash < price)) +
+    key('buy', label + ' · ' + fmt(price), '', 'mp-primary', p.cash < price) +
       key('done', '暂不' + (lot ? '加盖' : '购买')),
     'mp-low'
   );

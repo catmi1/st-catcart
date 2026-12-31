@@ -450,7 +450,7 @@ try {
   assert.ok(await world.evaluate((el) => el === window.first));
   await tap('buy');
   assert.equal((await save()).plots[1].owner, 0);
-  assert.equal((await save()).plots[1].level, 1);
+  assert.equal((await save()).plots[1].level, 0);
   await page.evaluate(() => inst.unmount());
   await page.reload();
   await page.waitForFunction(() => window.state?.()?.plots[1]?.owner === 0);
