@@ -849,3 +849,25 @@ test('continuous gameplay saves the newest progress by the first deadline even w
   }
   manager.dispose();
 });
+
+test('shell overlays (.spa-drawer / .spa-records-host / .spa-update-modal-host / .spa-toast) stack strictly above every cartridge modal', async () => {
+  const fs = await import('node:fs');
+  const styleCss = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  const zOf = (sel) => {
+    const m = styleCss.match(new RegExp(`\\${sel}\\s*\\{[^}]*z-index:\\s*(\\d+)`, 's'));
+    assert.ok(m, `missing z-index for ${sel}`);
+    return Number(m[1]);
+  };
+  const zDrawer = zOf('.spa-drawer');
+  const zRecords = zOf('.spa-records-host');
+  const zUpdate = zOf('.spa-update-modal-host');
+  const zToast = zOf('.spa-toast');
+  assert.ok(zDrawer > 48, `drawer z-index ${zDrawer} must exceed max cartridge modal z-index (48)`);
+  assert.ok(zRecords > zDrawer, `records z-index ${zRecords} must sit above drawer ${zDrawer}`);
+  assert.ok(zUpdate > zRecords, `update modal z-index ${zUpdate} must sit above records ${zRecords} and every cartridge modal`);
+  assert.ok(zToast > zUpdate, `toast z-index ${zToast} must sit above update modal ${zUpdate}`);
+
+  const cnCss = fs.readFileSync(new URL('../games/catnest/styles/catnest.css', import.meta.url), 'utf8');
+  const cnZ = Number(cnCss.match(/\.cn-modal-backdrop\s*\{[^}]*z-index:\s*(\d+)/s)?.[1] || 0);
+  assert.ok(cnZ > 0 && cnZ < zDrawer && cnZ < zUpdate, `catnest modal z-index ${cnZ} must stay below shell overlays`);
+});

@@ -149,6 +149,7 @@ export function renderProcessPage(state, uiState, nowMs) {
           const can3 = g.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * 3);
           const can5 = g.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * 5);
           const bpHtml = (g.byproducts || []).map((b) => renderItemSourceLink(b.id, `${ITEMS[b.id]?.name || b.id}×${b.qty}`)).join('、');
+          const curT = procDiag.hasAnyCooking2 ? (Number(procTargetsMap[g.id]?.targetQty) || 0) : 0;
           return `
             <div data-node-key="good:${escapeHtml(g.id)}" class="cn-row${can1 ? ' is-ready' : ''}">
               <div class="cn-row-head">
@@ -160,11 +161,15 @@ export function renderProcessPage(state, uiState, nowMs) {
                 <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="start-processing" data-id="${g.id}" data-qty="1"${can1 ? '' : ' disabled'}>排单 ×1</button>
                 <button type="button" class="cn-btn cn-btn-sm" data-act="start-processing" data-id="${g.id}" data-qty="3"${can3 ? '' : ' disabled'}>排单 ×3</button>
                 <button type="button" class="cn-btn cn-btn-sm" data-act="start-processing" data-id="${g.id}" data-qty="5"${can5 ? '' : ' disabled'}>排单 ×5</button>
-                ${procDiag.hasAnyCooking2 ? (() => {
-                  const curT = Number(procTargetsMap[g.id]?.targetQty) || 0;
-                  return `<button type="button" class="cn-btn cn-btn-sm${curT > 0 ? ' cn-btn-warn' : ''}" data-act="set-proc-auto-target" data-id="${g.id}" data-delta="4" data-apply-quality="1">${curT > 0 ? `常备 ${curT} (+4)` : '设常备'}</button>`;
-                })() : ''}
+                ${procDiag.hasAnyCooking2 && curT <= 0 ? `<button type="button" class="cn-btn cn-btn-sm" data-act="set-proc-auto-target" data-id="${g.id}" data-delta="4" data-apply-quality="1">设常备</button>` : ''}
               </div>
+              ${curT > 0 ? `
+                <div class="cn-actions-wrap">
+                  <button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="set-proc-auto-target" data-id="${g.id}" data-delta="-4">常备 ${curT} (-4)</button>
+                  <button type="button" class="cn-btn cn-btn-sm" data-act="set-proc-auto-target" data-id="${g.id}" data-delta="4" data-apply-quality="1"${curT >= 99 ? ' disabled' : ''}>${curT >= 99 ? '已满 99' : '常备 +4'}</button>
+                  <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="set-proc-auto-target" data-id="${g.id}" data-target="0">取消常备</button>
+                </div>
+              ` : ''}
             </div>
           `;
         }).join('')}
@@ -337,7 +342,7 @@ export function renderProcessPage(state, uiState, nowMs) {
                     ${td.status === 'blocked' && td.reason !== procDiag.blockedGlobal ? `<div class="cn-row-meta">${escapeHtml(td.reason)}</div>` : ''}
                     <div class="cn-actions-wrap">
                       <button type="button" class="cn-btn cn-btn-sm" data-act="set-proc-auto-target" data-id="${escapeHtml(td.good.id)}" data-delta="-2">-2</button>
-                      <button type="button" class="cn-btn cn-btn-sm" data-act="set-proc-auto-target" data-id="${escapeHtml(td.good.id)}" data-delta="2">+2</button>
+                      <button type="button" class="cn-btn cn-btn-sm" data-act="set-proc-auto-target" data-id="${escapeHtml(td.good.id)}" data-delta="2"${td.targetQty >= 99 ? ' disabled' : ''}>${td.targetQty >= 99 ? '已满 99' : '+2'}</button>
                       <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="set-proc-auto-target" data-id="${escapeHtml(td.good.id)}" data-target="0">移除</button>
                     </div>
                   </div>
