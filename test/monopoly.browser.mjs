@@ -444,12 +444,13 @@ try {
   await tap('fire', 1);
   assert.equal((await save()).players[0].control, 1);
   await tap('roll');
-  await loc('buy').waitFor();
+  await loc('buy').first().waitFor();
   await shot('buy');
   assert.equal((await save()).players[0].pos, 1);
   assert.ok(await world.evaluate((el) => el === window.first));
   await tap('buy');
   assert.equal((await save()).plots[1].owner, 0);
+  assert.equal((await save()).plots[1].level, 1);
   await page.evaluate(() => inst.unmount());
   await page.reload();
   await page.waitForFunction(() => window.state?.()?.plots[1]?.owner === 0);
@@ -617,7 +618,7 @@ try {
   await tap('roll');
   await page.locator('.mp-dice').waitFor();
   await page.locator('.mp-arrival').waitFor();
-  await loc('buy').waitFor();
+  await loc('buy').first().waitFor();
   assert.equal((await save()).players[0].pos, 2);
   assert.equal((await save()).left, 0);
   await centered(0);
@@ -641,7 +642,7 @@ try {
   assert.equal((await save()).left, 1);
   await tap('done');
   await tap('step', 67);
-  await loc('buy').waitFor();
+  await loc('buy').first().waitFor();
   assert.equal((await save()).players[0].pos, 67);
   const opponents = newGame({ count: 2 }, 5);
   opponents.spirits = {};

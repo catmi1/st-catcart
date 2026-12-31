@@ -47,6 +47,7 @@ export const monopolyGame = {
       const { game, ui } = getState();
       const motion = ui.motion;
       if (motion?.kind === 'hop' && (motion.stop || prompt(game))) {
+        if (motion.pop) map?.popFloat(motion.pop.tile, motion.pop.text, motion.pop.tone);
         if (motion.alert) {
           edit({
             motion: {
@@ -55,12 +56,13 @@ export const monopolyGame = {
               text: motion.alert.text,
               hostile: !!motion.alert.hostile,
               fxTile: motion.to,
-              duration: motion.alert.hostile ? [2350, 1600, 1450][ui.speed] : [1850, 1250, 1000][ui.speed],
+              duration: motion.alert.hostile ? [2150, 1500, 1350][ui.speed] : [1650, 1150, 950][ui.speed],
             },
           });
           return;
         }
-        edit({ motion: { kind: 'arrival', to: motion.to, duration: [980, 500, 420][ui.speed] } });
+        const arriveDur = game.turn ? [540, 340, 280][ui.speed] : [920, 480, 400][ui.speed];
+        edit({ motion: { kind: 'arrival', to: motion.to, duration: arriveDur } });
         return;
       }
       if (
@@ -95,7 +97,7 @@ export const monopolyGame = {
       )
         return;
       const delay =
-        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 100 : [980, 480, 85][ui.speed]);
+        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 95 : [540, 310, 75][ui.speed]);
       timer = scheduler ? scheduler.schedule(advance, delay, 'monopoly') : setTimeout(advance, delay);
     }
     function patchCached(el, html, opts) {
@@ -123,6 +125,7 @@ export const monopolyGame = {
           ? { ...game, players: game.players.map((p) => (p.id === game.turn ? { ...p, pos: to } : p)) }
           : game;
       map?.update(display, ui.motion, ui.speed);
+      if (ui.pop && prev?.ui.pop !== ui.pop) map?.popFloat(ui.pop.tile, ui.pop.text, ui.pop.tone);
       if (ui.motion?.kind === 'dice' && prev?.ui.motion !== ui.motion) ctx.sound?.play?.('mp_dice');
       if (ui.motion?.kind === 'alert' && prev?.ui.motion !== ui.motion) {
         const boom = ['飞弹', '地雷', '定时炸弹', '怪兽卡', '拆屋卡'].includes(ui.motion.tag);
@@ -231,7 +234,8 @@ export const monopolyGame = {
           send({ type: action, id: Number(a), action: b }, { panel: 'player' });
           break;
         case 'buy':
-          send({ type: action, building: v || undefined });
+          if (v === 'house') send({ type: action, buildHouse: true });
+          else send({ type: action, building: v || undefined });
           break;
         case 'roll':
         case 'done':

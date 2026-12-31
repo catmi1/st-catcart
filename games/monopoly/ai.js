@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const { board, here, choices, isProperty } = await import(new URL(`./data/maps.js${query}`, import.meta.url).href);
 const { badGod, cards } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
 const { active } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
-const { cost, rent, worth } = await import(new URL(`./engine/economy.js${query}`, import.meta.url).href);
+const { cost, buildCost, rent, worth } = await import(new URL(`./engine/economy.js${query}`, import.meta.url).href);
 const { fare } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
 
 // Look ahead only as far as the visible roll. Avoid mines even on intermediate tiles.
@@ -127,6 +127,8 @@ export function decide(s) {
     case 'offer':
       if (p.cash >= cost(s, p, t) + (p.role === 0 ? 0 : 1200)) {
         if (t.kind === 'estate' && !s.plots[t.id]) return { type: 'buy', building: chooseBusiness(s, p, t) };
+        if (t.kind === 'land' && !s.plots[t.id] && p.cash >= cost(s, p, t) + buildCost(s, p, t) + 5500)
+          return { type: 'buy', buildHouse: true };
         return { type: 'buy' };
       }
       break;

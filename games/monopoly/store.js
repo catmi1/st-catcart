@@ -34,6 +34,7 @@ export function createSession(ctx) {
     speed: 0,
     shelf: 0,
     shopNotice: null,
+    pop: null,
     motion: null,
     qty: 10,
     quote: 0,
@@ -87,6 +88,7 @@ export function createSession(ctx) {
         qty: 10,
         shelf: 0,
         shopNotice: null,
+        pop: null,
         motion: null,
         overview: false,
         card: '',
@@ -98,14 +100,22 @@ export function createSession(ctx) {
   }
   function send(command, patch = {}) {
     const { game, ui } = store.getState();
-    const { game: next, faces, to, alert } = transition(game, command);
+    const { game: next, faces, to, alert, pop } = transition(game, command);
     if (next === game) return false;
-    const fastAI = game.turn !== 0 && ui.speed === 2;
-    const pace = [
-      { dice: 1120, hop: 450, alert: 1950, hostile: 2350 },
-      { dice: 700, hop: 240, alert: 1300, hostile: 1600 },
-      { dice: 600, hop: 195, alert: 1100, hostile: 1550 },
-    ][ui.speed];
+    const isAI = game.turn !== 0;
+    const fastAI = isAI && ui.speed === 2;
+    // Keep Player 0's turn calm & readable while making AI turns brisker so there's far less waiting!
+    const pace = isAI
+      ? [
+          { dice: 680, hop: 270, alert: 1450, hostile: 2150 },
+          { dice: 480, hop: 185, alert: 1050, hostile: 1500 },
+          { dice: 460, hop: 170, alert: 950, hostile: 1450 },
+        ][ui.speed]
+      : [
+          { dice: 1050, hop: 410, alert: 1750, hostile: 2150 },
+          { dice: 680, hop: 230, alert: 1200, hostile: 1550 },
+          { dice: 600, hop: 190, alert: 1050, hostile: 1450 },
+        ][ui.speed];
     let motion = null;
     if (!fastAI) {
       if (faces) motion = { kind: 'dice', faces, duration: pace.dice };
@@ -117,8 +127,9 @@ export function createSession(ctx) {
           stop: next.phase !== 'move' || command.type === 'travel',
           faces: ui.motion?.faces || null,
           alert: alert || null,
+          pop: pop || null,
         };
-      else if (alert && (game.turn !== 0 || alert.hostile || alert.fx))
+      else if (alert && (isAI || alert.hostile || alert.fx))
         motion = {
           kind: 'alert',
           tag: alert.tag,
@@ -146,6 +157,7 @@ export function createSession(ctx) {
         ...ui,
         ...patch,
         motion,
+        pop: pop && !to ? { ...pop, at: Date.now() } : ui.pop,
         ...(motion && !game.turn ? { overview: false } : {}),
         ...(next.phase !== 'shop' ? { shelf: 0, shopNotice: null } : {}),
       },

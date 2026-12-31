@@ -11,6 +11,7 @@ const { pawn, edgeButtons, positionEdges } = await import(
   new URL(`./pawns.js${query}`, import.meta.url).href
 );
 const { value, rent, index } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
+const { badGod } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const X = 70,
   Y = 36;
 const seat = (i) => `var(--spa-seat-${i})`;
@@ -179,20 +180,28 @@ function guide(s) {
     })
     .join('');
 }
+function hasBuilding(s, t) {
+  if (t.plaza) return false;
+  if (t.kind === 'land') return (s.plots[t.id]?.level || 0) > 0;
+  return ['shop', 'bank', 'hospital', 'jail', 'airport', 'port', 'magic'].includes(t.kind);
+}
 function position(s, p) {
   const group = s.players.filter((q) => !q.out && q.pos === p.pos);
-  const [x, y] = xy(maps[s.map].tiles[p.pos]);
+  const t = maps[s.map].tiles[p.pos];
+  const [x, y] = xy(t);
+  // Stand neatly in the front-left foreground when visiting a building so the building is never hidden!
+  if (group.length === 1 && hasBuilding(s, t)) return [x - 16, y + 6];
   // Keep the lead avatar near the middle, with a whole name tag per seat.
-  const slots = [[], [0], [-18, 18], [0, -36, 36], [-18, 18, -54, 54]];
+  const slots = [[], [0], [-18, 18], [0, -34, 34], [-16, 16, -46, 46]];
   const dx = slots[group.length][group.indexOf(p)] || 0;
-  return [x + dx, y - 9 - Math.abs(dx) * 0.09];
+  return [x + dx, y - 5 - Math.abs(dx) * 0.08];
 }
 function dots(s) {
   return s.players
     .filter((p) => !p.out)
     .map((p) => {
-      const [x, y] = position(s, p);
-      return `<circle cx="${x}" cy="${y}" r="33" fill="${seat(p.id)}" stroke="var(--spa-gold)" stroke-width="6"/>`;
+      const [x, y] = xy(maps[s.map].tiles[p.pos]);
+      return `<circle cx="${x}" cy="${y - 5}" r="33" fill="${seat(p.id)}" stroke="var(--spa-gold)" stroke-width="6"/>`;
     })
     .join('');
 }
@@ -275,19 +284,34 @@ export function createMap(stage, s) {
     fxLayer.append(g);
     setTimeout(() => g.remove(), 1100);
   }
+  function popFloat(tileId, text, tone = 'gold') {
+    const t = map.tiles[tileId];
+    if (!t || !fxLayer || !text) return;
+    const [tx, ty] = xy(t);
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('transform', `translate(${tx} ${ty - 24})`);
+    const fill = tone === 'bad' ? '#ff7a8a' : tone === 'good' ? '#6ee7a8' : '#ffe08a';
+    const boxW = Math.max(52, text.length * 11 + 14);
+    g.innerHTML = `<g class="mp-float-pop"><rect x="${-boxW / 2}" y="-11" width="${boxW}" height="21" rx="10" fill="var(--spa-surface)" stroke="${fill}" stroke-width="1.3"/><text y="3" fill="${fill}" font-size="11">${text}</text></g>`;
+    fxLayer.append(g);
+    setTimeout(() => g.remove(), 1250);
+  }
   mini.setAttribute('viewBox', `0 0 ${w} ${h}`);
   mini.innerHTML = `${landmass(map)}${roads(map)}${map.tiles.map((t) => `<circle cx="${t.x * X}" cy="${t.y * Y}" r="15" fill="var(--spa-muted)"/>`).join('')}<g></g><rect stroke="var(--spa-gold)" stroke-width="9" fill="none"/>`;
   const miniDots = mini.lastElementChild.previousElementSibling,
     box = mini.lastElementChild;
+  // Cache viewport dimensions strictly inside ResizeObserver to guarantee ZERO forced reflows.
+  let viewW = 0,
+    viewH = 0;
   // Panzoom's HTML focal zoom uses 50% 50% and scale(z) translate(x,y).
   // Invert that transform at the visual centre of the actual viewport.
   const center = (t, z) => ({
     startScale: z,
-    startX: (view.clientWidth - w) / (2 * z) + w / 2 - t.x * X,
-    startY: (view.clientHeight - h) / (2 * z) + h / 2 - t.y * Y,
+    startX: (viewW - w) / (2 * z) + w / 2 - t.x * X,
+    startY: (viewH - h) / (2 * z) + h / 2 - t.y * Y,
   });
   // The mainland drawing includes a wider offshore margin on both sides.
-  const fit = () => Math.min(view.clientWidth / (map.id === 'china' ? w * 0.92 : w), view.clientHeight / h);
+  const fit = () => Math.min(viewW / (map.id === 'china' ? w * 0.92 : w), viewH / h);
   let camera;
   let camX = 0,
     camY = 0,
@@ -314,9 +338,7 @@ export function createMap(stage, s) {
   }
   let previous,
     frame,
-    glideFrame = 0,
-    glide = null,
-    lastAux = 0,
+    animating = false,
     ready = false,
     selected,
     follow = true,
@@ -328,30 +350,8 @@ export function createMap(stage, s) {
   function listen(el, type, fn, opts = {}) {
     el.addEventListener(type, fn, { signal: abort.signal, passive: false, ...opts });
   }
-  const worldToPan = (wx, wy, z) => ({
-    x: (view.clientWidth - w) / (2 * z) + w / 2 - wx,
-    y: (view.clientHeight - h) / (2 * z) + h / 2 - wy,
-    z,
-  });
-  const panToWorld = (x, y, z) => ({
-    wx: (view.clientWidth - w) / (2 * z) + w / 2 - x,
-    wy: (view.clientHeight - h) / (2 * z) + h / 2 - y,
-    z,
-  });
-  function paintDirect(x, y, z) {
-    camX = x;
-    camY = y;
-    camZ = z;
-    layer.style.transition = 'none';
-    layer.style.transform = `scale(${z}) translate3d(${x}px, ${y}px, 0)`;
-    const isFar = z < 0.42;
-    const wasFar = layer.classList.contains('mp-far');
-    if (isFar !== wasFar) {
-      layer.classList.toggle('mp-far', isFar);
-      if (isFar && previous) farDots.innerHTML = dots(previous);
-    }
-  }
-  function syncCamera(x, y, z) {
+  const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  function syncPanzoom(x, y, z) {
     camX = x;
     camY = y;
     camZ = z;
@@ -359,110 +359,72 @@ export function createMap(stage, s) {
     const target = { startX: x, startY: y, startScale: z };
     camera.setOptions(target);
     camera.reset({ ...target, animate: false, force: true });
-    paintDirect(x, y, z);
-    viewport({ detail: { x, y, scale: z } });
   }
-  function stopGlide(commit = false) {
-    if (glideFrame) {
-      cancelAnimationFrame(glideFrame);
-      glideFrame = 0;
+  function ensurePanzoomSynced() {
+    if (!camera) return;
+    if (animating) {
+      animating = false;
+      const m = new DOMMatrix(getComputedStyle(layer).transform);
+      const z = m.a || camZ || 1;
+      camX = m.e / z;
+      camY = m.f / z;
+      camZ = z;
+      layer.style.transition = 'none';
+      layer.style.transform = `scale(${camZ}) translate3d(${camX}px, ${camY}px, 0)`;
     }
-    const had = !!glide;
-    glide = null;
-    if (commit && had) syncCamera(camX, camY, camZ);
-  }
-  function startLoop() {
-    if (glideFrame) return;
-    const tick = (now) => {
-      glideFrame = 0;
-      if (!glide || !camera || !view.isConnected) return;
-      if (glide.mode === 'chase') {
-        const dt = Math.min(40, Math.max(4, now - glide.last));
-        glide.last = now;
-        const alpha = 1 - Math.exp((-glide.rate * dt) / 1000);
-        glide.wx += (glide.tx - glide.wx) * alpha;
-        glide.wy += (glide.ty - glide.wy) * alpha;
-        glide.z += (glide.tz - glide.z) * alpha;
-        const done =
-          Math.hypot(glide.tx - glide.wx, glide.ty - glide.wy) < 0.4 &&
-          Math.abs(glide.tz - glide.z) < 0.002;
-        if (done) {
-          const p = worldToPan(glide.tx, glide.ty, glide.tz);
-          glide = null;
-          syncCamera(p.x, p.y, p.z);
-          return;
-        }
-        const p = worldToPan(glide.wx, glide.wy, glide.z);
-        paintDirect(p.x, p.y, p.z);
-        if (now - lastAux > 75) {
-          lastAux = now;
-          viewport({ detail: { x: p.x, y: p.y, scale: p.z } });
-        }
-        glideFrame = requestAnimationFrame(tick);
-        return;
-      }
-      const p = Math.min(1, (now - glide.start) / glide.duration);
-      const e = 1 - Math.pow(1 - p, 3);
-      const wx = glide.fx + (glide.tx - glide.fx) * e;
-      const wy = glide.fy + (glide.ty - glide.fy) * e;
-      const z = glide.fz + (glide.tz - glide.fz) * e;
-      const pan = worldToPan(wx, wy, z);
-      if (p >= 1) {
-        glide = null;
-        syncCamera(pan.x, pan.y, pan.z);
-        return;
-      }
-      paintDirect(pan.x, pan.y, pan.z);
-      if (now - lastAux > 75) {
-        lastAux = now;
-        viewport({ detail: { x: pan.x, y: pan.y, scale: pan.z } });
-      }
-      glideFrame = requestAnimationFrame(tick);
-    };
-    glideFrame = requestAnimationFrame(tick);
-  }
-  // Direct-GPU 60fps smooth camera: 'chase' glides continuously across multi-tile
-  // hops with zero inter-step pause; 'ease' smoothly eases for landings, locates & overview.
-  function focus(t, z = 1, animate = true, duration = 230, mode = 'ease') {
-    if (!camera || !view.clientWidth || !view.clientHeight) return false;
-    const tx = t.x * X,
-      ty = t.y * Y;
-    const target = worldToPan(tx, ty, z);
-    if (!animate || !duration) {
-      stopGlide(false);
-      syncCamera(target.x, target.y, target.z);
-      return true;
+    const cur = camera.getPan();
+    if (
+      Math.abs(cur.x - camX) > 0.2 ||
+      Math.abs(cur.y - camY) > 0.2 ||
+      Math.abs(camera.getScale() - camZ) > 0.001
+    ) {
+      syncPanzoom(camX, camY, camZ);
     }
-    const cur = glide?.mode === 'chase' ? { wx: glide.wx, wy: glide.wy, z: glide.z } : panToWorld(camX, camY, camZ);
-    if (Math.hypot(tx - cur.wx, ty - cur.wy) < 0.5 && Math.abs(z - cur.z) < 0.002) {
-      stopGlide(false);
+  }
+  // 100% GPU compositor smooth camera (ZERO JS rAF loop, ZERO forced reflows, ZERO panzoom 16ms delay):
+  // writes transition + translate3d synchronously in-phase with pawn hops!
+  function focus(t, z = 1, animate = true, duration = 240, easing = EASE_OUT) {
+    if (!camera || !viewW || !viewH) return false;
+    const target = center(t, z);
+    if (
+      Math.abs(camX - target.startX) < 0.5 &&
+      Math.abs(camY - target.startY) < 0.5 &&
+      Math.abs(camZ - target.startScale) < 0.002
+    )
       return false;
+    camX = target.startX;
+    camY = target.startY;
+    camZ = target.startScale;
+    const isFar = camZ < 0.42;
+    const wasFar = layer.classList.contains('mp-far');
+    if (isFar !== wasFar) {
+      layer.classList.toggle('mp-far', isFar);
+      if (isFar && previous) farDots.innerHTML = dots(previous);
     }
-    if (mode === 'chase') {
-      if (glide?.mode === 'chase') {
-        glide.tx = tx;
-        glide.ty = ty;
-        glide.tz = z;
-      } else {
-        stopGlide(false);
-        glide = { mode: 'chase', wx: cur.wx, wy: cur.wy, z: cur.z, tx, ty, tz: z, rate: 7.2, last: performance.now() };
-      }
-      startLoop();
+    if (!animate || !duration) {
+      animating = false;
+      layer.style.transition = 'none';
+      layer.style.transform = `scale(${camZ}) translate3d(${camX}px, ${camY}px, 0)`;
+      syncPanzoom(camX, camY, camZ);
+      viewport({ detail: { x: camX, y: camY, scale: camZ } });
       return true;
     }
-    stopGlide(false);
-    glide = { mode: 'ease', fx: cur.wx, fy: cur.wy, fz: cur.z, tx, ty, tz: z, start: performance.now(), duration };
-    startLoop();
+    animating = true;
+    camera.setOptions(target);
+    layer.style.transition = `transform ${duration}ms ${easing}`;
+    layer.style.transform = `scale(${camZ}) translate3d(${camX}px, ${camY}px, 0)`;
+    viewport({ detail: { x: camX, y: camY, scale: camZ } });
     return true;
   }
   function viewport({ detail: { x, y, scale } }) {
-    if (!glide) {
+    if (!viewW || !viewH) return;
+    if (!animating) {
       camX = x;
       camY = y;
       camZ = scale;
     }
-    const width = view.clientWidth / scale,
-      height = view.clientHeight / scale;
+    const width = viewW / scale,
+      height = viewH / scale;
     const isFar = scale < 0.42;
     const wasFar = layer.classList.contains('mp-far');
     layer.classList.toggle('mp-far', isFar);
@@ -479,18 +441,24 @@ export function createMap(stage, s) {
       (p) => {
         const [a, b] = position(previous || s, p);
         return [
-          (a + x - w / 2) * scale + (w - view.clientWidth) / 2,
-          (b + y - 25 - h / 2) * scale + (h - view.clientHeight) / 2,
+          (a + x - w / 2) * scale + (w - viewW) / 2,
+          (b + y - 22 - h / 2) * scale + (h - viewH) / 2,
         ];
       },
-      view.clientWidth,
-      view.clientHeight
+      viewW,
+      viewH
     );
   }
-  listen(view, 'pointerdown', () => stopGlide(true), { capture: true });
+  listen(layer, 'transitionend', (e) => {
+    if (e.target !== layer || !animating) return;
+    animating = false;
+    layer.style.transition = 'none';
+  });
+  listen(view, 'pointerdown', () => ensurePanzoomSynced(), { capture: true });
   listen(layer, 'panzoomchange', viewport);
   listen(layer, 'panzoomstart', (e) => {
-    stopGlide(false);
+    animating = false;
+    layer.style.transition = 'none';
     drag = false;
     velocity = null;
     last = { ...e.detail, time: performance.now() };
@@ -524,7 +492,7 @@ export function createMap(stage, s) {
     }
   });
   listen(view, 'wheel', (e) => {
-    stopGlide(true);
+    ensurePanzoomSynced();
     selected = null;
     follow = false;
     camera?.zoomWithWheel(e);
@@ -534,12 +502,14 @@ export function createMap(stage, s) {
     selected = null;
     follow = false;
     overview = false;
-    focus({ x: pt.x / X, y: pt.y / Y }, 1, true, 220, 'ease');
+    focus({ x: pt.x / X, y: pt.y / Y }, 1, true, 220, EASE_OUT);
   });
   function layout() {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
       if (!view.isConnected || !view.clientWidth || !view.clientHeight) return;
+      viewW = view.clientWidth;
+      viewH = view.clientHeight;
       if (!camera) attachCamera();
       camera.setOptions({ minScale: fit() });
       if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit(), false);
@@ -555,11 +525,12 @@ export function createMap(stage, s) {
   return {
     dragged: () => drag,
     playEffect,
+    popFloat,
     locate(id) {
       follow = false;
       overview = false;
       selected = id;
-      focus(map.tiles[previous.players[id].pos], 1, true, 210, 'ease');
+      focus(map.tiles[previous.players[id].pos], 1, true, 210, EASE_OUT);
       const token = seats[id].firstElementChild;
       token.animate([{ filter: 'none' }, { filter: 'drop-shadow(0 0 7px #ffcc48)' }, { filter: 'none' }], {
         duration: 520,
@@ -582,14 +553,14 @@ export function createMap(stage, s) {
       selected = null;
       follow = true;
       overview = false;
-      focus(here(previous), 1, true, 220, 'ease');
+      focus(here(previous), 1, true, 220, EASE_OUT);
     },
     toggle() {
       selected = null;
       overview = !overview;
       follow = !overview;
-      if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit(), true, 190, 'ease');
-      else focus(here(previous), 1, true, 190, 'ease');
+      if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit(), true, 190, EASE_OUT);
+      else focus(here(previous), 1, true, 190, EASE_OUT);
       return overview;
     },
     update(next, motion, speed) {
@@ -625,6 +596,15 @@ export function createMap(stage, s) {
         if (p.out) continue;
         const [x, y] = position(next, p);
         node.setAttribute('transform', `translate(${x} ${y})`);
+        const godSlot = node.querySelector('.mp-god-slot');
+        if (godSlot && godSlot._god !== p.god) {
+          godSlot._god = p.god;
+          const short = p.god ? p.god.replace(/^[大小]/, '').slice(0, 1) : '';
+          const evil = badGod(p.god);
+          godSlot.innerHTML = short
+            ? `<g transform="translate(15 -34)"><circle r="7.5" fill="${evil ? '#5a222b' : '#4a3a18'}" stroke="${evil ? '#ff7a8a' : '#ffda79'}" stroke-width="1.2"/><text y="3.2" font-size="9" fill="${evil ? '#ffd2d7' : '#ffe9a8'}">${short}</text></g>`
+            : '';
+        }
         if (previous && motion?.kind === 'hop' && p.id === next.turn) {
           const [a, b] = position(previous, previous.players[p.id]);
           const mark = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
@@ -665,26 +645,21 @@ export function createMap(stage, s) {
           motion?.focusTile != null ? map.tiles[motion.focusTile] : here(next);
         if (!fastAI || next.phase !== 'move' || motion?.hostile) {
           if (motion?.kind === 'hop') {
-            if (motion.stop) {
-              // Smooth ease-out landing right in sync with the final hop.
-              panned = focus(dest, 1, !fastAI, Math.max(120, motion.duration - 25), 'ease');
-            } else {
-              // Continuous velocity-matched classic Monopoly smooth follow across every hop!
-              panned = focus(dest, 1, !fastAI, motion.duration, 'chase');
-            }
+            // Pure GPU-compositor linear glide synced 0ms with each hop, cushioned ease-out on stop!
+            panned = focus(dest, 1, !fastAI, motion.duration, motion.stop ? EASE_OUT : 'linear');
           } else {
             const turnSwitch = previous.turn !== next.turn;
             const dur = motion?.kind === 'arrival' ? 180 : turnSwitch ? 240 : 210;
-            panned = focus(dest, motion ? 1 : camZ, !fastAI, dur, 'ease');
+            panned = focus(dest, motion ? 1 : camZ, !fastAI, dur, EASE_OUT);
           }
         }
       }
       previous = next;
-      if (ready && !panned && !glide) viewport({ detail: { x: camX, y: camY, scale: camZ } });
+      if (ready && !panned && !animating) viewport({ detail: { x: camX, y: camY, scale: camZ } });
     },
     destroy() {
       cancelAnimationFrame(frame);
-      stopGlide(false);
+      animating = false;
       observer.disconnect();
       abort.abort();
       camera?.destroy();

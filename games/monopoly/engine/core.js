@@ -16,7 +16,7 @@ const { useCard, event, pass, spawn, possess } = await import(
   new URL(`./effects.js${query}`, import.meta.url).href
 );
 
-export const defaults = { map: 'taiwan', count: 4, role: 0, mode: 'time', limit: 60, target: 150000 };
+export const defaults = { map: 'taiwan', count: 4, role: 0, mode: 'time', limit: 30, target: 150000 };
 export function newGame(config = {}, seed = Date.now()) {
   const { map, count, role, mode, limit, target } = { ...defaults, ...config };
   const tiles = board({ map });
@@ -178,10 +178,17 @@ function land(s, cues = null) {
             detain(s, p, 'sleep', stay);
             const text = `${name(p)}入住${name(owner)}的大旅馆，交租 ${paid} 并休息 ${stay} 天`;
             s.log[0] = text;
+            if (cues) cues.pop = { tile: t.id, text: '-' + paid, tone: 'bad' };
             if (cues && p.id === 0) cues.alert = { actor: 0, tag: '旅馆', text, hostile: true };
           } else {
             const text = name(p) + '向' + name(owner) + '交租 ' + paid;
             note(s, text);
+            if (cues)
+              cues.pop = {
+                tile: t.id,
+                text: owner.id === 0 ? '收租 +' + paid : '交租 -' + paid,
+                tone: owner.id === 0 ? 'good' : 'bad',
+              };
             if (cues && (p.id === 0 || owner.id === 0))
               cues.alert = { actor: p.id, tag: p.id === 0 ? '交租' : '收租', text, hostile: p.id === 0 };
           }
@@ -204,6 +211,7 @@ function land(s, cues = null) {
       p.points += 30;
       draw(s, p);
       note(s, name(p) + '开宝箱，获得 30 点券和一张卡');
+      if (cues) cues.pop = { tile: t.id, text: '+30 券 +1卡', tone: 'good' };
       break;
     case 'jail':
     case 'hospital':
@@ -282,10 +290,17 @@ function apply(s, c, cues) {
       p.bank += c.n;
       break;
     }
-    case 'offer':
-      if (c.type !== 'buy' || !purchase(s, p, t, { building: c.building })) return false;
+    case 'offer': {
+      const before = p.cash;
+      if (c.type !== 'buy' || !purchase(s, p, t, { building: c.building, buildHouse: !!c.buildHouse }))
+        return false;
+      const spent = before - p.cash;
+      const lot = s.plots[t.id];
+      const tag = c.buildHouse ? '建平房' : lot.level ? '升至 Lv.' + lot.level : '购地';
+      cues.pop = { tile: t.id, text: `${tag} -${spent}`, tone: 'gold' };
       s.phase = 'end';
       break;
+    }
     case 'travel': {
       const fee = fare(s, t);
       if (c.type !== 'travel' || !t.travel.includes(c.id) || p.cash < fee) return false;

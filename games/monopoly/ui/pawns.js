@@ -44,9 +44,10 @@ const heads = [
 export function figurine(p) {
   const me = !p.id;
   return `
-    ${me ? '<ellipse class="mp-aura" rx="18" ry="8" stroke="#ebd08c" stroke-width="2.2" fill="#ebd08c33"/>' : ''}
-    <ellipse rx="13.5" ry="5.6" cy="2.6" fill="#2c221b"/>
-    <ellipse rx="13.5" ry="5.6" fill="var(--mp-color)" stroke="${me ? '#ebd08c' : '#e7dec8'}" stroke-width="1.4"/>
+    ${me ? '<ellipse class="mp-aura" rx="13.5" ry="5.5" cy="1.5" stroke="#ebd08c" stroke-width="1.8" fill="#ebd08c22"/>' : ''}
+    <ellipse rx="10" ry="4" cy="2.2" fill="#1a1410" fill-opacity=".48"/>
+    <ellipse rx="9.5" ry="3.8" fill="var(--mp-color)" fill-opacity=".86" stroke="${me ? '#ebd08c' : '#e7dec8'}" stroke-width="1.15"/>
+    <g transform="scale(.88)">
     <path d="M-9-6q-1.5-11 9-11t9 11q-9 4.5-18 0Z" fill="var(--mp-color)" stroke="var(--mp-wall-line)" stroke-width="1"/>
     <path d="M-9-6q9 4 18 0v-2.6q-9 4-18 0Z" fill="var(--mp-dark)" opacity=".55"/>
     ${outfits[p.role]}
@@ -56,16 +57,18 @@ export function figurine(p) {
     <circle cx="-3.5" cy="-23.5" r="1.2" fill="#36261d"/>
     <circle cx="3.5" cy="-23.5" r="1.2" fill="#36261d"/>
     <path d="M-1.9-19.6q1.9 1.4 3.8 0" fill="none" stroke="#855a45" stroke-width=".85" stroke-linecap="round"/>
-    ${heads[p.role]}`;
+    ${heads[p.role]}
+    </g>`;
 }
 
 export function pawn(p) {
   const me = !p.id;
   return `<g class="mp-pawn" data-pawn="${p.id}" style="--mp-color:var(--spa-seat-${p.id})">
     ${figurine(p)}
-    <g class="mp-tag" transform="translate(0 -55)">
-      <rect x="-16" y="-8" width="32" height="16" rx="7" fill="${me ? '#ffda7b' : 'var(--spa-surface)'}" stroke="${me ? '#fff3ba' : 'var(--mp-color)'}"/>
-      <text y="4" font-size="11" fill="${me ? '#52360e' : 'var(--spa-text)'}">${me ? '▼ 你' : name(p)}</text>
+    <g class="mp-god-slot"></g>
+    <g class="mp-tag" transform="translate(0 -48)">
+      <rect x="-15" y="-7.5" width="30" height="15" rx="7" fill="${me ? '#ffda7b' : 'var(--spa-surface)'}" stroke="${me ? '#fff3ba' : 'var(--mp-color)'}"/>
+      <text y="3.8" font-size="10.5" fill="${me ? '#52360e' : 'var(--spa-text)'}">${me ? '▼ 你' : name(p)}</text>
     </g>
   </g>`;
 }
@@ -110,8 +113,7 @@ export function positionEdges(nodes, s, project, width, height) {
       break;
     }
     placed.push([left, top]);
-    el.style.left = left + 'px';
-    el.style.top = top + 'px';
+    el.style.transform = `translate3d(${Math.round(left)}px,${Math.round(top)}px,0) translate(-50%,-50%)`;
     el.firstElementChild.style.transform = `rotate(${Math.atan2(y, x)}rad)`;
   }
 }
