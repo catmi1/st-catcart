@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { maps, board, choices, here, isProperty, place, routeGuide } from '../games/monopoly/data/maps.js';
+import { maps, shops, board, choices, here, isProperty, place, routeGuide } from '../games/monopoly/data/maps.js';
 import { cards, deck, spirits, roles, sectors } from '../games/monopoly/data/catalog.js';
 import { events } from '../games/monopoly/data/events.js';
 import { newGame, dispatch, transition } from '../games/monopoly/engine/core.js';
@@ -17,7 +17,10 @@ import {
 } from '../games/monopoly/engine/economy.js';
 import { possess, pass } from '../games/monopoly/engine/effects.js';
 import { decide } from '../games/monopoly/ai.js';
-import { validate } from '../games/monopoly/engine/validate.js';
+import { validate, restoreGame } from '../games/monopoly/engine/validate.js';
+import { art } from '../games/monopoly/ui/art.js';
+import { landmass } from '../games/monopoly/ui/map.js';
+import { readFile } from 'node:fs/promises';
 import { categories, stock } from '../games/monopoly/ui/shop.js';
 import { createSession } from '../games/monopoly/store.js';
 import {
@@ -71,10 +74,7 @@ for (const [id, count] of Object.entries({ taiwan: 96, gba: 118, china: 148 })) 
     assert.equal(seen.size, count);
     assert.equal(tiles.filter((t) => t.links.length > 2).length >= 4, true);
     for (const type of [
-      'hotel',
-      'mall',
-      'park',
-      'lab',
+      'estate',
       'shop',
       'port',
       'hospital',
@@ -562,4 +562,166 @@ test('adjacent properties use the district for rent even though each street has 
   assert.equal(rent(s, tile), single);
   s.plots[1] = lot(1);
   assert.equal(rent(s, tile), Math.floor(single * 1.2));
+});
+
+test('all 23 plazas are adjacent 2×2 plots with four exclusive cells on the island', () => {
+  for (const map of Object.values(maps)) {
+    const occupied = new Set(map.tiles.map(({ x, y }) => [x, y].join()));
+    const entrances = map.tiles.filter((t) => t.kind === 'estate');
+    assert.equal(entrances.length, { taiwan: 6, gba: 8, china: 9 }[map.id]);
+    assert.ok(map.tiles.every((t) => !!t.plaza === (t.kind === 'estate') && !shops.includes(t.kind)));
+    const coast = landmass(map);
+    for (const t of entrances) {
+      const { x, y, cells, gate } = t.plaza;
+      assert.equal(cells.length, 4);
+      assert.ok(cells.includes(gate));
+      assert.equal(Math.abs(t.x - gate.x), 1);
+      assert.equal(Math.abs(t.y - gate.y), 1);
+      for (const c of cells) {
+        const key = [c.x, c.y].join();
+        assert.equal(Math.abs(x - c.x) + Math.abs(y - c.y), 1);
+        assert.ok(!occupied.has(key), map.id + ' ' + key);
+        occupied.add(key);
+        assert.ok(c.x >= 1 && c.x <= map.width - 1 && c.y >= 1 && c.y <= map.height - 1);
+      }
+      const shape = cells.map((c) => [c.x, c.y]).join('L');
+      assert.equal(coast.split(`data-estate="${t.id}" d="M${shape}Z"`).length, 3);
+    }
+  }
+});
+
+test('building windows use wall-aligned paths, never bare rectangles', async () => {
+  assert.doesNotMatch(await readFile(new URL('../games/monopoly/ui/art.js', import.meta.url), 'utf8'), /<rect\b/i);
+  for (const kind of ['land1', 'land2', 'land3', 'land4', 'land5', 'hospital', 'jail', 'shop', ...shops, 'estate']) {
+    assert.ok(art[kind]);
+    assert.doesNotMatch(art[kind], /<rect\b/i);
+  }
+});
+
+test('entrance requires an affordable explicit choice, upgrades on visits and preserves levels on conversion', () => {
+  const offer = go(at(34, 33), 'step');
+  const t = here(offer);
+  assert.equal(t.kind, 'estate');
+  assert.equal(offer.phase, 'offer');
+  for (const building of [undefined, 'land', 'bank', 'estate'])
+    assert.equal(dispatch(offer, { type: 'buy', building }), offer);
+  assert.deepEqual(go(offer, 'done').plots, {});
+  for (const building of shops) {
+    const poor = structuredClone(offer);
+    active(poor).cash = cost(poor, active(poor), t) - 1;
+    assert.equal(dispatch(poor, { type: 'buy', building }), poor);
+    let s = go(offer, 'buy', { building });
+    assert.deepEqual(s.plots[35], lot(0, 1, building));
+    assert.equal(worth(s, active(s)), 34000);
+    for (let level = 2; level <= 6; level++) {
+      const visit = at(34, 33);
+      visit.plots = structuredClone(s.plots);
+      const next = go(visit, 'step');
+      if (level === 6) {
+        assert.equal(next.phase, 'end');
+        break;
+      }
+      assert.equal(next.phase, 'offer');
+      assert.equal(dispatch(next, { type: 'buy', building: 'lab' }), next);
+      s = go(next, 'buy');
+      assert.equal(active(s).cash, 24000 - cost(next, active(next), t));
+      assert.deepEqual(s.plots[35], lot(0, level, building));
+      assert.ok(rent(s, t) > rent(next, t));
+    }
+    const ready = base();
+    ready.plots = structuredClone(s.plots);
+    active(ready).hand = ['改建卡'];
+    for (const type of shops) {
+      const command = { card: '改建卡', target: 35, building: type };
+      if (type === building) assert.equal(dispatch(ready, { type: 'card', ...command }), ready);
+      else assert.deepEqual(go(ready, 'card', command).plots[35], lot(0, 5, type));
+    }
+    for (const legacy of [undefined, 0, 1, 5]) {
+      const raw = structuredClone(ready);
+      if (legacy === undefined) delete raw.plots[35].level;
+      else raw.plots[35].level = legacy;
+      assert.ok(validate(raw));
+      const loaded = restoreGame(raw);
+      assert.deepEqual(loaded.plots[35], lot(0, legacy || 1, building));
+      assert.equal(raw.plots[35].level, legacy);
+      assert.ok(validate(loaded));
+    }
+    const invalid = structuredClone(ready);
+    invalid.plots[35].level = 6;
+    assert.equal(restoreGame(invalid), null);
+  }
+  const bad = base();
+  bad.plots[1] = lot(0);
+  delete bad.plots[1].level;
+  assert.equal(restoreGame(bad), null);
+});
+
+test('upgraded hotels, laboratories, parks and malls apply their displayed benefits', () => {
+  const visit = at(34, 33);
+  visit.plots[35] = lot(1, 5, 'hotel');
+  const hotel = go(visit, 'step');
+  assert.equal(active(hotel).sleep, 3);
+  assert.equal(hotel.players[1].points, 72);
+  const s = base();
+  Object.assign(s, { turn: 3, phase: 'end' });
+  s.plots[17] = lot(0, 5, 'lab');
+  s.plots[11] = lot(0, 5, 'park');
+  const day2 = go(s, 'next');
+  assert.equal(active(day2).hand.length, 5);
+  assert.equal(active(day2).points, 80);
+  const paused = structuredClone(s);
+  paused.plots[17].closed = 1;
+  paused.plots[11].loan = 100;
+  assert.equal(active(go(paused, 'next')).points, 60);
+  const mall = base();
+  mall.plots[0] = lot(0, 5, 'mall');
+  const t = here(mall);
+  const single = rent(mall, t);
+  mall.plots[1] = lot(0);
+  assert.equal(rent(mall, t), Math.floor(single * 220 / 100));
+});
+
+test('AI selects businesses by role, neighbours and hand and never changes a type on upgrade', () => {
+  for (const [role, pair] of [['hotel', 'mall'], ['park', 'mall'], ['park', 'lab'], ['hotel', 'lab']].entries()) {
+    for (const [linked, building] of pair.entries()) {
+      const s = base();
+      Object.assign(s, { turn: 1, phase: 'offer' });
+      Object.assign(active(s), { pos: 0, prev: 63, role });
+      if (linked) {
+        active(s).hand = [];
+        s.plots[1] = lot(1);
+      }
+      assert.deepEqual(decide(s), { type: 'buy', building });
+      const built = go(s, 'buy', decide(s));
+      const upgrade = { ...built, phase: 'offer' };
+      assert.deepEqual(decide(upgrade), { type: 'buy' });
+      assert.deepEqual(go(upgrade, 'buy').plots[0], lot(1, 2, building));
+    }
+  }
+});
+
+test('AI skips hostile attack cards on Days 1-2 and emits clear alerts for hostile cards and skips', () => {
+  const day1 = base({ map: 'gba', count: 4 });
+  day1.turn = 3;
+  day1.players[3].role = 3;
+  day1.players[3].hand = ['飞弹', '抢夺卡', '陷害卡'];
+  assert.equal(decide(day1).type, 'roll', 'Day 1 AI must not gank Player 0 with hostile cards');
+  day1.day = 2;
+  assert.equal(decide(day1).type, 'roll', 'Day 2 AI must keep opening grace period');
+  const day3 = structuredClone(day1);
+  day3.day = 3;
+  day3.players[0].cash += 5000;
+  const cmd = decide(day3);
+  assert.equal(cmd.type, 'card');
+  assert.equal(cmd.card, '飞弹');
+  const struck = transition(day3, cmd);
+  assert.equal(struck.game.players[0].hospital, 2);
+  assert.equal(struck.alert?.hostile, true);
+  assert.match(struck.alert?.text || '', /飞弹.*住院 2 天/);
+  const skipped = base();
+  skipped.players[0].hospital = 2;
+  skipped.phase = 'skip';
+  const res = transition(skipped, { type: 'next' });
+  assert.equal(res.alert?.hostile, true);
+  assert.match(res.alert?.text || '', /住院休养中.*本回合跳过/);
 });

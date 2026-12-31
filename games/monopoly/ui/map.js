@@ -4,7 +4,7 @@ const { default: Panzoom } = await import(
 );
 const { art } = await import(new URL(`./art.js${query}`, import.meta.url).href);
 const { labels } = await import(new URL(`../data/terrain.js${query}`, import.meta.url).href);
-const { maps, place, isProperty, here, routeGuide } = await import(
+const { maps, place, sites, isProperty, here, routeGuide } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
 const { pawn, edgeButtons, positionEdges } = await import(
@@ -43,17 +43,53 @@ function tileArt(s, t) {
   const mark = s.traps[t.id] || s.spirits[t.id];
   // Empty lots have room for the notice on the tile itself. A floating
   // notice there would sit behind a pawn on the preceding diagonal.
-  const noticeY = key === 'land0' ? -8 : key === 'land5' ? -49 : -36;
-  const offset = ['bank', 'airport', 'hotel', 'shop'].includes(kind) ? 0 : -10;
+  const noticeY = t.plaza ? -17 : key === 'land0' ? -8 : key === 'land5' ? -49 : -36;
+  const offset = -9;
   return `<g style="--mp-color:${color}">
     <path d="M-39 0 0 21V27L-39 6Z" fill="var(--mp-left)" stroke="var(--spa-border-muted)"/>
     <path d="M39 0 0 21V27L39 6Z" fill="var(--mp-right)" stroke="var(--spa-border-muted)"/>
     <path d="M0-21 39 0 0 21-39 0Z" fill="var(--mp-top)" stroke="${color}" stroke-width="${lot ? 2.6 : 1.5}"/>
+    ${t.plaza ? `<g class="mp-gate">
+      <rect x="-24" y="0" width="48" height="17" rx="5" fill="var(--spa-surface)" stroke="${color}"/>
+      <text y="12" fill="var(--spa-text)">广场入口</text></g>` : `
     <g transform="translate(0 ${offset})">${mark && key === 'land0' ? '' : art[key]}</g>
     <text class="mp-street" y="7" fill="var(--spa-text)">${label}</text>
-    <text class="mp-price" y="18" font-size="10" fill="var(--spa-gold)">${sub}</text>
+    <text class="mp-price" y="18" font-size="10" fill="var(--spa-gold)">${sub}</text>`}
     ${mark ? `<g transform="translate(0 ${noticeY})"><rect x="-18" y="-10" rx="4" width="36" height="15" fill="var(--spa-surface)" stroke="var(--spa-warn)"/><text y="1" fill="var(--spa-gold)">${mark}</text></g>` : ''}
   </g>`;
+}
+function plazaArt(s, t) {
+  const lot = s.plots[t.id];
+  const color = lot ? seat(lot.owner) : 'var(--spa-gold)';
+  const title = lot ? sites[lot.type] + ' · Lv.' + lot.level : place(t) + ' · 4格大型空地';
+  const sub = !lot ? '购地 ' + value(s, t) : lot.loan ? '已抵押' : lot.closed ? '查封 ' + lot.closed + ' 天' : '租金 ' + rent(s, t);
+  const paving = t.plaza.cells.map((c, i) => {
+    const x = (c.x - t.plaza.x) * 60, y = (c.y - t.plaza.y) * 31;
+    return `<path class="mp-slab" transform="translate(${x} ${y})" d="M0-31 60 0 0 31-60 0Z" fill="${i % 2 ? 'var(--mp-top)' : 'var(--mp-paving)'}" stroke="var(--mp-copper)"/>`;
+  }).join('');
+  const posts = [[0,-54],[104,0],[0,54],[-104,0]].map(([x,y]) =>
+    `<g transform="translate(${x} ${y})"><path d="M-3 0V-8H3V0L0 2Z" fill="var(--mp-copper)"/><path d="M-4-8 0-10 4-8 0-6Z" fill="#ffe3a0"/></g>`
+  ).join('');
+  return `<g style="--mp-color:${color}">
+    <g transform="scale(.81)">
+    <path d="M-120 0 0 62V71L-120 9Z" fill="var(--mp-left)"/>
+    <path d="M120 0 0 62V71L120 9Z" fill="var(--mp-right)"/>
+    ${paving}
+    <path class="mp-rim" d="M0-62 120 0 0 62-120 0Z" fill="var(--mp-color)" fill-opacity=".1" stroke="var(--mp-color)" stroke-width="${lot ? 4 : 2}"/>
+    ${lot ? '' : `<path d="M0-54 104 0 0 54-104 0Z M-52-27 52 27 M52-27-52 27" fill="none" stroke="var(--spa-gold)" stroke-width="2.5" stroke-dasharray="6 4"/>${posts}`}
+    </g>
+    ${lot ? `<g class="mp-tower" transform="translate(0 -6) scale(1.75)">${art[lot.type]}</g>` : ''}
+    <g class="mp-plaque" transform="translate(0 ${lot ? 18 : -26})">
+      <rect x="${lot ? -45 : -65}" y="-15" width="${lot ? 90 : 130}" height="33" rx="8" fill="var(--spa-surface)" stroke="var(--mp-color)"/>
+      <text y="-2" fill="var(--spa-text)">${title}</text>
+      <text y="12" fill="var(--spa-gold)">${sub}</text>
+    </g>
+  </g>`;
+}
+function walkway(t) {
+  const d = `M${xy(t)}L${xy(t.plaza.gate)}`;
+  return `<g class="mp-walk"><path d="${d}" stroke="var(--mp-copper)" stroke-width="17"/>
+    <path d="${d}" stroke="var(--mp-paving)" stroke-width="14" stroke-dasharray="6 2"/></g>`;
 }
 const ISLAND_LOOPS = {
   taiwan: [
@@ -67,7 +103,7 @@ const ISLAND_LOOPS = {
   ],
   china: [[0, 93]],
 };
-function landmass(map) {
+export function landmass(map) {
   // The outer roads are closed loops. Stroke them in grid space before projecting
   // so every diamond, including its front wall, sits inside one continuous coast.
   const coasts = ISLAND_LOOPS[map.id]
@@ -76,8 +112,11 @@ function landmass(map) {
       return `<path d="M${points.join('L')}Z"/>`;
     })
     .join('');
+  const extensions = map.tiles.filter((t) => t.plaza).map(({ id, plaza }) =>
+    `<path class="mp-shore" data-estate="${id}" d="M${plaza.cells.map((c) => [c.x, c.y]).join('L')}Z"/>`
+  ).join('');
   const coast = (y, fill) =>
-    `<g transform="translate(0 ${y}) scale(${X} ${Y})" fill="${fill}" stroke="${fill}" stroke-width="1.9" stroke-linejoin="round">${coasts}</g>`;
+    `<g transform="translate(0 ${y}) scale(${X} ${Y})" fill="${fill}" stroke="${fill}" stroke-width="1.9" stroke-linejoin="round">${coasts}${extensions}</g>`;
   const rivers =
     map.id === 'china'
       ? `<svg viewBox="0 0 680 328" width="100%" height="100%" preserveAspectRatio="none"><path d="M226 146 Q290 132 346 112 Q392 108 424 140 Q472 146 526 130M218 196 Q288 214 358 202 Q434 196 554 176" fill="none" stroke="var(--mp-river)" stroke-width="1.3" stroke-linecap="round"/></svg>`
@@ -170,7 +209,11 @@ export function createMap(stage, s) {
   view.replaceChildren(layer);
   const edges = stage.querySelector('.mp-edges');
   edges.innerHTML = edgeButtons(s);
-  const tiles = [...map.tiles].sort((a, b) => a.y - b.y);
+  const estates = map.tiles.filter((t) => t.plaza);
+  const objects = [
+    ...map.tiles.map((t) => ({ t, point: t, action: 'tile' })),
+    ...estates.map((t) => ({ t, point: t.plaza, action: 'plaza' })),
+  ].sort((a, b) => a.point.y - b.point.y);
   layer.style.width = w + 'px';
   layer.style.height = h + 'px';
   layer.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
@@ -181,7 +224,7 @@ export function createMap(stage, s) {
     <rect width="100%" height="100%" fill="url(#mp-grid)"/>
     ${
       map.id === 'taiwan'
-        ? `<g transform="translate(${17 * X - 80} ${5 * Y - 94})" opacity=".76" class="mp-boat">
+        ? `<g transform="translate(${17 * X + 88} ${5 * Y - 99})" opacity=".76" class="mp-boat">
       <path d="M-17 0h34l-6 7h-22Z" fill="var(--spa-gold)"/>
       <path d="M-1-27V-3h-14Z" fill="var(--mp-wall-l)"/><path d="M2-21V-3h12Z" fill="var(--spa-bar-clean)"/>
       <path d="M-26 11h38m-21 5h27" stroke="var(--spa-bar-clean)" stroke-linecap="round" opacity=".55"/>
@@ -189,7 +232,8 @@ export function createMap(stage, s) {
     </g>`
         : ''
     }${roads(map)}
-    ${tiles.map((t) => `<g data-mp="tile" data-value="${t.id}" transform="translate(${xy(t)})"></g>`).join('')}
+    ${estates.map(walkway).join('')}
+    ${objects.map(({ t, point, action }) => `<g data-mp="${action}" data-value="${t.id}" transform="translate(${xy(point)})"></g>`).join('')}
     <g class="mp-guide" pointer-events="none"></g>
     <g class="mp-trail" pointer-events="none"></g>
     <g class="mp-men" pointer-events="none">${s.players.map((p) => `<g>${pawn(p)}</g>`).join('')}</g>
@@ -240,11 +284,14 @@ export function createMap(stage, s) {
   function listen(el, type, fn) {
     el.addEventListener(type, fn, { signal: abort.signal, passive: false });
   }
-  function focus(t, z = 1, animate = true, duration = 240) {
+  // GPU-composited smooth camera glide: linear across consecutive walking tiles
+  // (zero stop-start jerk) and gentle cubic ease-out on final stops, locates & overview.
+  const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  function focus(t, z = 1, animate = true, duration = 260, easing = EASE_OUT) {
     if (!camera || !view.clientWidth || !view.clientHeight) return;
     const target = center(t, z);
     camera.setOptions(target);
-    camera.reset({ ...target, animate, duration, easing: 'ease-in-out' });
+    camera.reset({ ...target, animate, duration, easing });
   }
   function viewport({ detail: { x, y, scale } }) {
     const width = view.clientWidth / scale,
@@ -314,7 +361,7 @@ export function createMap(stage, s) {
     selected = null;
     follow = false;
     overview = false;
-    focus({ x: pt.x / X, y: pt.y / Y });
+    focus({ x: pt.x / X, y: pt.y / Y }, 1, true, 240, EASE_OUT);
   });
   function layout() {
     cancelAnimationFrame(frame);
@@ -338,7 +385,7 @@ export function createMap(stage, s) {
       follow = false;
       overview = false;
       selected = id;
-      focus(map.tiles[previous.players[id].pos]);
+      focus(map.tiles[previous.players[id].pos], 1, true, 240, EASE_OUT);
       const token = seats[id].firstElementChild;
       token.animate([{ filter: 'none' }, { filter: 'drop-shadow(0 0 7px #ffcc48)' }, { filter: 'none' }], {
         duration: 520,
@@ -361,14 +408,14 @@ export function createMap(stage, s) {
       selected = null;
       follow = true;
       overview = false;
-      focus(here(previous));
+      focus(here(previous), 1, true, 250, EASE_OUT);
     },
     toggle() {
       selected = null;
       overview = !overview;
       follow = !overview;
-      if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit());
-      else focus(here(previous));
+      if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit(), true, 220, EASE_OUT);
+      else focus(here(previous), 1, true, 220, EASE_OUT);
       return overview;
     },
     update(next, motion, speed) {
@@ -383,9 +430,9 @@ export function createMap(stage, s) {
           ['god', 'hospital', 'jail'].every((k) => p[k] === previous.players[i][k])
         );
       if (!unchanged)
-        tiles.forEach((t, i) => {
+        objects.forEach(({ t, action }, i) => {
           const node = tileNodes[i],
-            markup = tileArt(next, t);
+            markup = action === 'plaza' ? plazaArt(next, t) : tileArt(next, t);
           if (node._art !== markup) {
             node.innerHTML = markup;
             node._art = markup;
@@ -422,14 +469,25 @@ export function createMap(stage, s) {
         }
       }
       miniDots.innerHTML = farDots.innerHTML = dots(next);
-      if (motion || (previous?.turn && !next.turn)) {
+      // Only re-engage auto-follow for the human player's actions or turn return,
+      // never hijack the camera while the user is inspecting the map during AI turns.
+      if ((!next.turn && motion) || (previous?.turn && !next.turn && !overview) || motion?.hostile) {
         selected = null;
         overview = false;
         follow = true;
       }
-      if (ready && previous && follow && (motion || here(previous) !== here(next))) {
-        if (!fastAI || next.phase !== 'move')
-          focus(here(next), motion ? 1 : camera.getScale(), !fastAI, motion?.duration || 220);
+      if (ready && previous && follow && !overview && (motion || here(previous) !== here(next))) {
+        const dest =
+          motion?.focusTile != null ? map.tiles[motion.focusTile] : here(next);
+        if (!fastAI || next.phase !== 'move' || motion?.hostile) {
+          if (motion?.kind === 'hop') {
+            focus(dest, 1, !fastAI, motion.duration, motion.stop ? EASE_OUT : 'linear');
+          } else {
+            const turnSwitch = previous.turn !== next.turn;
+            const dur = motion?.kind === 'arrival' ? 200 : turnSwitch ? 270 : 240;
+            focus(dest, motion ? 1 : camera.getScale(), !fastAI, dur, EASE_OUT);
+          }
+        }
       }
       previous = next;
       if (ready) viewport({ detail: { ...camera.getPan(), scale: camera.getScale() } });

@@ -17,13 +17,34 @@ function score(s, p, id, prev, left) {
   if (isProperty(t)) return bonus + (p.cash >= cost(s, p, t) ? 1200 : 0);
   return bonus + (t.kind === 'shop' && p.points > 20 ? 1000 : 300);
 }
+const HOSTILE_CARDS = new Set([
+  '飞弹',
+  '定时炸弹',
+  '地雷',
+  '路障',
+  '抢夺卡',
+  '陷害卡',
+  '冬眠卡',
+  '乌龟卡',
+  '查税卡',
+  '均贫卡',
+  '拆屋卡',
+  '怪兽卡',
+  '查封卡',
+  '购地卡',
+]);
 function strategy(s, p) {
-  const rival = s.players.filter((q) => !q.out && q.id !== p.id).sort((a, b) => worth(s, b) - worth(s, a))[0];
+  const others = s.players.filter((q) => !q.out && q.id !== p.id);
+  // Break equal-worth ties across rounds instead of always dogpiling Player 0.
+  const order = (q) => (q.id + s.day + p.id) % s.players.length;
+  const rival = others.slice().sort((a, b) => worth(s, b) - worth(s, a) || order(a) - order(b))[0];
   if (!s.used) {
-    const enemy = s.players.filter((q) => !q.out && q.id !== p.id).sort((a, b) => b.cash - a.cash)[0];
+    const enemy = others.slice().sort((a, b) => b.cash - a.cash || order(a) - order(b))[0];
     const priority = [['购地卡'], ['红卡'], ['抢夺卡', '冬眠卡'], ['飞弹', '定时炸弹', '地雷']][p.role];
     for (const card of [...priority, ...p.hand]) {
       if (!p.hand.includes(card)) continue;
+      // Opening grace period: let everyone establish positions on Days 1-2 before hostile card attacks.
+      if (s.day <= 2 && HOSTILE_CARDS.has(card)) continue;
       let target = rival.id;
       if (card === '遥控骰子') {
         if (p.slow) continue;
@@ -35,7 +56,8 @@ function strategy(s, p) {
         target = choices(s, rival).find((i) => !s.traps[i] && !s.players.some((q) => q.pos === i));
         if (target === undefined) continue;
       } else if (card === '飞弹') {
-        if (p.pos === rival.pos) continue;
+        const lot = s.plots[rival.pos];
+        if (p.pos === rival.pos || rival.hospital || (!lot?.level && worth(s, rival) <= worth(s, p))) continue;
         target = rival.pos;
       } else if (card === '购地卡') {
         target = board(s).find(
@@ -50,7 +72,7 @@ function strategy(s, p) {
       } else if (['拆屋卡', '怪兽卡', '查封卡'].includes(card)) {
         target = board(s).find((t) => {
           const l = s.plots[t.id];
-          return l?.owner === rival.id && !l.loan && !l.closed && (l.level || card === '查封卡');
+          return l?.owner === rival.id && !l.loan && !l.closed && ((l.type === 'land' && l.level) || card === '查封卡');
         })?.id;
         if (target === undefined) continue;
       } else if (cards[card][0] === 'stock') {
@@ -81,6 +103,16 @@ function strategy(s, p) {
     return { type: 'trade', i: picks[0].i, buy: true, n: 10 };
   return { type: 'roll' };
 }
+function chooseBusiness(s, p, t) {
+  const linked = t.links.some((id) => board(s)[id].city === t.city && s.plots[id]?.owner === p.id);
+  const wantsCards = p.hand.length < 4;
+  return [
+    linked ? 'mall' : 'hotel',
+    linked ? 'mall' : 'park',
+    wantsCards ? 'lab' : 'park',
+    wantsCards ? 'lab' : 'hotel',
+  ][p.role];
+}
 export function decide(s) {
   const p = active(s),
     t = here(s);
@@ -93,7 +125,10 @@ export function decide(s) {
         id: choices(s).sort((a, b) => score(s, p, b, p.pos, s.left) - score(s, p, a, p.pos, s.left))[0],
       };
     case 'offer':
-      if (p.cash >= cost(s, p, t) + (p.role === 0 ? 0 : 1200)) return { type: 'buy' };
+      if (p.cash >= cost(s, p, t) + (p.role === 0 ? 0 : 1200)) {
+        if (t.kind === 'estate' && !s.plots[t.id]) return { type: 'buy', building: chooseBusiness(s, p, t) };
+        return { type: 'buy' };
+      }
       break;
     case 'bank':
       if (p.cash < 4000 && p.bank) return { type: 'bank', n: -p.bank };

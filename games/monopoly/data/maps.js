@@ -9,7 +9,7 @@ const plans = {
     starts: [0, 16, 33, 48],
     frame: [330, 274, 11.6, 1.76],
     roads: [
-      [11, 6, 'SWSSWSWSWSWSWWSSWWSWSWWSWWSWWSWNNENNENENENENNEENNEENENENEEENEESE'],
+      [11, 6, 'SWSSWSWSWSWSWWSSWWSWSWWSWWSWWSWNNENNENENENENNNEENEENENENEEENEESE'],
       [14, -3, 'SESESSE'],
       [16, -2, 'WSSWWSSWNWN'],
       [12, -7, 'SWSWWNENEE'],
@@ -39,20 +39,22 @@ const plans = {
       [25, 94],
     ],
     airports: [],
+    plazas: {
+      0: [16, 3],
+      11: [16, 15],
+      17: [20, 23],
+      35: [10, 33],
+      49: [8, 17],
+      72: [12, 21],
+    },
     sites: {
-      0: 'mall',
       5: 'shop',
-      11: 'park',
-      17: 'lab',
       23: 'magic',
       31: 'shop',
-      35: 'hotel',
       40: 'bank',
-      49: 'mall',
       53: 'magic',
       58: 'shop',
       66: 'bank',
-      72: 'park',
       78: 'hospital',
       90: 'jail',
     },
@@ -63,7 +65,7 @@ const plans = {
     starts: [23, 40, 58, 94],
     frame: [330, 274, 10.8, 1.68],
     roads: [
-      [11, -8, 'ENNEENNEENEEESEESESESESESSEESSESWSSSWSWWWWNNNNNNENNWWSWWWSWWWSWNWNWNWN'],
+      [11, -8, 'ENNEENNEENEEESEESESESESESSEESSESWSSSWSWWWWNNNNNNENNWWSWWWSWSWWWNWNWNWN'],
       [15, -5, 'ESESESEESEESE'],
       [22, -7, 'SESSESWSSWWWWWNWNWNNENNEENEESE'],
       [22, -7, 'SWSWSWSWS'],
@@ -92,25 +94,27 @@ const plans = {
     },
     ports: [[67, 108]],
     airports: [42, 87],
+    plazas: {
+      18: [10, 3],
+      29: [23, 4],
+      35: [28, 9],
+      56: [11, 12],
+      62: [10, 17],
+      94: [20, 39],
+      102: [13, 34],
+      114: [18, 33],
+    },
     sites: {
       0: 'hospital',
       6: 'shop',
       12: 'magic',
-      18: 'hotel',
       23: 'bank',
-      29: 'lab',
-      35: 'mall',
       38: 'jail',
       45: 'shop',
       50: 'bank',
-      56: 'park',
-      62: 'hotel',
       75: 'magic',
       81: 'bank',
       85: 'shop',
-      94: 'mall',
-      102: 'park',
-      114: 'lab',
     },
   },
   china: {
@@ -125,7 +129,7 @@ const plans = {
         'SSWWWWNWWNWSSSSSSSWSWWSWWSWWWWWNWNWWNNWNWNWNNNNNNWNNNENNNENENENEEEEESSESESSEESESESEEESEEEEESES',
       ],
       [22, 9, 'WWSWWSSWWSSWSWSSSWS'],
-      [14, 2, 'SSWSSSWSWSWSSESESEESEESESEEESE'],
+      [14, 2, 'SSWSSSWSWSWSSESESEESEESEESEESE'],
       [17, 5, 'SWSSWSWNNW'],
     ],
     districts: {
@@ -168,32 +172,48 @@ const plans = {
       [20, 29],
     ],
     airports: [11, 18, 122, 30],
+    plazas: {
+      10: [33, 10],
+      22: [34, 25],
+      40: [21, 30],
+      60: [10, 17],
+      84: [27, 8],
+      97: [27, 16],
+      126: [24, 27],
+      135: [32, 19],
+      144: [25, 20],
+    },
     sites: {
       0: 'jail',
       6: 'shop',
-      10: 'mall',
-      22: 'lab',
       26: 'shop',
       34: 'bank',
-      40: 'park',
       46: 'magic',
       53: 'shop',
-      60: 'hotel',
       64: 'hospital',
       70: 'bank',
       77: 'shop',
-      84: 'park',
       90: 'magic',
-      97: 'hotel',
       103: 'bank',
       108: 'shop',
       115: 'magic',
-      126: 'lab',
-      135: 'mall',
-      144: 'hotel',
     },
   },
 };
+
+// On the projected lattice a 2×2 block has four cell centres around an odd-parity vertex.
+// The entrance shares an edge with one cell. The other three never become movement nodes.
+function plazaAt(t, [x, y], occupied) {
+  const cells = [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([dx, dy]) => ({ x: x + dx, y: y + dy }));
+  const gate = cells.find((c) => Math.abs(c.x - t.x) === 1 && Math.abs(c.y - t.y) === 1);
+  if (!gate) throw Error('Disconnected plaza at ' + t.id);
+  for (const c of cells) {
+    const key = c.x + ',' + c.y;
+    if (occupied.has(key)) throw Error('Overlapping plaza cell ' + key);
+    occupied.add(key);
+  }
+  return { x, y, cells, gate };
+}
 
 function compile(id, plan) {
   const nodes = new Map();
@@ -219,6 +239,7 @@ function compile(id, plan) {
     }
   }
   const tiles = [...nodes.values()];
+  const occupied = new Set(nodes.keys());
   const offsets = new Map();
   let city;
   const bonus = ['chance', 'news', 'chest', 'fate'];
@@ -229,7 +250,11 @@ function compile(id, plan) {
     t.kind = plan.sites[i] || (i % 5 === 4 ? bonus[Math.floor(i / 5) % 4] : 'land');
     t.base = 1600 + ((i * 7) % 9) * 200;
     if (['上海', '北京', '台北', '香港'].includes(city)) t.base += 800;
-    if (['hotel', 'lab', 'park', 'mall'].includes(t.kind)) t.base *= 2;
+    if (plan.plazas[i]) {
+      t.kind = 'estate';
+      t.plaza = plazaAt(t, plan.plazas[i], occupied);
+      t.base *= 2;
+    }
     if (plan.airports.includes(i)) {
       t.kind = 'airport';
       t.travel = plan.airports.filter((n) => n !== i);
@@ -257,9 +282,10 @@ function compile(id, plan) {
 }
 export const sites = {
   land: '地皮',
+  estate: '4格大型空地',
   mall: '购物中心',
   lab: '研究所',
-  park: '公园',
+  park: '大公园',
   hotel: '大旅馆',
   shop: '道具屋',
   bank: '银行',
@@ -275,7 +301,7 @@ export const sites = {
 };
 export const buildings = ['空地', '平房', '洋房', '公寓', '商厦', '摩天楼'];
 export const shops = ['hotel', 'lab', 'park', 'mall'];
-export const isProperty = (t) => t.kind === 'land' || shops.includes(t.kind);
+export const isProperty = (t) => t.kind === 'land' || t.kind === 'estate';
 export const board = (s) => maps[s.map].tiles;
 export const here = (s) => board(s)[s.players[s.turn].pos];
 export const choices = (s, p = s.players[s.turn]) => {

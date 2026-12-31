@@ -33,6 +33,7 @@ export function createSession(ctx) {
     fresh: !saved,
     speed: 0,
     shelf: 0,
+    shopNotice: null,
     motion: null,
     qty: 10,
     quote: 0,
@@ -85,6 +86,7 @@ export function createSession(ctx) {
         quote: 0,
         qty: 10,
         shelf: 0,
+        shopNotice: null,
         motion: null,
         overview: false,
         card: '',
@@ -96,20 +98,45 @@ export function createSession(ctx) {
   }
   function send(command, patch = {}) {
     const { game, ui } = store.getState();
-    const { game: next, faces, to } = transition(game, command);
+    const { game: next, faces, to, alert } = transition(game, command);
     if (next === game) return false;
     const fastAI = game.turn !== 0 && ui.speed === 2;
+    const pace = [
+      { dice: 740, hop: 330, alert: 1450, hostile: 1850 },
+      { dice: 480, hop: 195, alert: 1000, hostile: 1350 },
+      { dice: 440, hop: 165, alert: 900, hostile: 1200 },
+    ][ui.speed];
     let motion = null;
     if (!fastAI) {
-      if (faces) motion = { kind: 'dice', faces, duration: ui.speed ? 380 : 540 };
+      if (faces) motion = { kind: 'dice', faces, duration: pace.dice };
       if (to !== undefined)
         motion = {
           kind: 'hop',
           to,
-          duration: ui.speed ? 130 : 205,
+          duration: pace.hop,
           stop: next.phase !== 'move' || command.type === 'travel',
           faces: ui.motion?.faces || null,
+          alert: alert || null,
         };
+      else if (alert && (game.turn !== 0 || alert.hostile))
+        motion = {
+          kind: 'alert',
+          tag: alert.tag,
+          text: alert.text,
+          hostile: !!alert.hostile,
+          focusTile: alert.focusTile,
+          duration: alert.hostile ? pace.hostile : pace.alert,
+        };
+    } else if (alert?.hostile) {
+      // Even in 极速 mode, never hide a hostile card/detain hitting the player.
+      motion = {
+        kind: 'alert',
+        tag: alert.tag,
+        text: alert.text,
+        hostile: true,
+        focusTile: alert.focusTile,
+        duration: pace.hostile,
+      };
     }
     store.setState({
       game: next,
@@ -117,8 +144,8 @@ export function createSession(ctx) {
         ...ui,
         ...patch,
         motion,
-        ...(motion ? { overview: false } : {}),
-        ...(game.phase !== 'shop' ? { shelf: 0 } : {}),
+        ...(motion && !game.turn ? { overview: false } : {}),
+        ...(next.phase !== 'shop' ? { shelf: 0, shopNotice: null } : {}),
       },
     });
     const ended = next.phase === 'over';

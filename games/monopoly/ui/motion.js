@@ -18,10 +18,12 @@ function die(n) {
 export function cue(s, motion) {
   if (!motion) return '';
   const player = name(s.players[s.turn]);
+  if (motion.kind === 'alert')
+    return `<div class="mp-arrival ${motion.hostile ? 'mp-alert-danger' : 'mp-alert-card'}"><i>${motion.tag || '提示'}</i><span>${motion.text}</span></div>`;
   if (motion.kind === 'event') return `<div class="mp-arrival mp-event">${s.log[0]}</div>`;
   if (motion.kind === 'arrival')
     return `<div class="mp-arrival">${s.turn ? player : ''}到达 · ${place(here(s))}</div>`;
   const { faces, kind } = motion;
   const label = kind === 'dice' ? player + '掷出 ' + s.left + ' 点' : player + '还剩 ' + s.left + ' 步';
-  return `<div class="mp-${kind}" style="--mp-roll-time:${Math.min(motion.duration * 0.72, 380)}ms">${faces?.map(die).join('') || ''}<b>${label}</b></div>`;
+  return `<div class="mp-${kind}" style="--mp-roll-time:${Math.min(motion.duration * 0.72, 420)}ms">${faces?.map(die).join('') || ''}<b>${label}</b></div>`;
 }

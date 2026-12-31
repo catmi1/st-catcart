@@ -47,7 +47,19 @@ export const monopolyGame = {
       const { game, ui } = getState();
       const motion = ui.motion;
       if (motion?.kind === 'hop' && (motion.stop || prompt(game))) {
-        edit({ motion: { kind: 'arrival', to: motion.to, duration: ui.speed ? 300 : 360 } });
+        if (motion.alert) {
+          edit({
+            motion: {
+              kind: 'alert',
+              tag: motion.alert.tag,
+              text: motion.alert.text,
+              hostile: !!motion.alert.hostile,
+              duration: motion.alert.hostile ? [1850, 1350, 1200][ui.speed] : [1400, 950, 800][ui.speed],
+            },
+          });
+          return;
+        }
+        edit({ motion: { kind: 'arrival', to: motion.to, duration: [580, 380, 330][ui.speed] } });
         return;
       }
       if (
@@ -56,10 +68,15 @@ export const monopolyGame = {
         game.phase === 'end' &&
         ['news', 'chance', 'chest', 'fate'].includes(board(game)[motion.to].kind)
       ) {
-        edit({ motion: { kind: 'event', duration: ui.speed ? 900 : 1300 } });
+        edit({ motion: { kind: 'event', duration: [1500, 1000, 900][ui.speed] } });
         return;
       }
-      if (motion?.kind === 'arrival' || motion?.kind === 'event' || (motion && prompt(game))) {
+      if (
+        motion?.kind === 'arrival' ||
+        motion?.kind === 'event' ||
+        motion?.kind === 'alert' ||
+        (motion && prompt(game))
+      ) {
         edit({ motion: null });
         return;
       }
@@ -77,7 +94,7 @@ export const monopolyGame = {
       )
         return;
       const delay =
-        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 80 : [360, 180, 35][ui.speed]);
+        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 90 : [620, 310, 55][ui.speed]);
       timer = scheduler ? scheduler.schedule(advance, delay, 'monopoly') : setTimeout(advance, delay);
     }
     function render({ game, ui }, prev) {
@@ -114,16 +131,19 @@ export const monopolyGame = {
       const node = e.target.closest('[data-mp]');
       if (!node || node.disabled || disposed || paused) return;
       const { game, ui } = getState(),
-        action = node.dataset.mp,
+        action = node.dataset.mp === 'plaza' ? 'tile' : node.dataset.mp,
         v = node.dataset.value || '',
         n = Number(v);
       const [a, b] = v.split(',');
       const fire = (target, building, card = ui.card) => {
         if (!send({ type: 'card', card, target, source: ui.source, building }, clear)) {
           ctx.toast?.(cards[card][2] + '，当前条件不符', 'warning');
+        } else {
+          ctx.sound?.play?.('mj_chi');
+          ctx.toast?.(getState().game.log[0], 'info');
         }
       };
-      if (ui.motion && action !== 'speed') return;
+      if (ui.motion && !['speed', 'follow', 'overview'].includes(action)) return;
       if (action === 'tile' && map.dragged()) return;
       ctx.sound?.play?.('click');
       switch (action) {
@@ -174,7 +194,10 @@ export const monopolyGame = {
           edit({ [action]: n });
           break;
         case 'marketCard':
-          if (!game.turn && cards[v]?.[0] === 'stock') send({ type: 'card', card: v, target: ui.quote });
+          if (!game.turn && cards[v]?.[0] === 'stock' && send({ type: 'card', card: v, target: ui.quote })) {
+            ctx.sound?.play?.('mj_chi');
+            ctx.toast?.(getState().game.log[0], 'info');
+          }
           break;
         case 'trade':
           send({ type: action, i: Number(a), n: ui.qty, buy: b === '0' }, { quote: Number(a) });
@@ -185,8 +208,10 @@ export const monopolyGame = {
         case 'property':
           send({ type: action, id: Number(a), action: b }, { panel: 'player' });
           break;
-        case 'roll':
         case 'buy':
+          send({ type: action, building: v || undefined });
+          break;
+        case 'roll':
         case 'done':
         case 'bail':
           send({ type: action });
@@ -202,7 +227,13 @@ export const monopolyGame = {
           send({ type: action, spell: v });
           break;
         case 'shop':
-          send({ type: action, card: v });
+          if (send({ type: action, card: v })) {
+            const owned = getState().game.players[0].hand.filter((c) => c === v).length;
+            const price = cards[v][1];
+            edit({ shopNotice: { card: v, price, owned } });
+            ctx.sound?.play?.('g2048_merge');
+            ctx.toast?.(`已获得「${v}」（-${price} 点券 · 已有 ×${owned}）`, 'success');
+          }
           break;
         case 'pick':
           edit({ card: v });
@@ -222,8 +253,11 @@ export const monopolyGame = {
           else if (ui.target === 'source') {
             if (game.spirits[n] || game.traps[n] === '路障') edit({ source: n, target: 'tile' });
             else ctx.toast?.('请点路障或神明', 'warning');
-          } else if (ui.card === '改建卡') edit({ tile: n, panel: 'targets' });
-          else fire(n);
+          } else if (ui.card === '改建卡') {
+            const lot = game.plots[n];
+            if (lot?.owner === 0 && !lot.loan && board(game)[n].plaza) edit({ tile: n, panel: 'targets' });
+            else ctx.toast?.('请点自家未抵押的商业广场', 'warning');
+          } else fire(n);
           break;
         case 'fire':
           fire(n);

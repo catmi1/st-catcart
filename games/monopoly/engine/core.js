@@ -9,7 +9,7 @@ const { cards, spirits, stocks, signatureCards } = await import(
 const { active, name, note, random, draw, detain } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
-const { worth, pay, rent, purchase, property, trade, openingMarket, openMarket } = await import(
+const { worth, pay, rent, benefits, levelOf, purchase, property, trade, openingMarket, openMarket } = await import(
   new URL(`./economy.js${query}`, import.meta.url).href
 );
 const { useCard, event, pass, spawn, possess } = await import(
@@ -115,8 +115,13 @@ function dawn(s) {
     if (lot.closed) lot.closed--;
     else if (!lot.loan) {
       const owner = s.players[lot.owner];
-      if (lot.type === 'lab' && s.day % 3 === 0) draw(s, owner);
-      if (lot.type === 'park') owner.points += 4;
+      if (lot.type === 'land') continue;
+      const { labDays, labPoints, parkPoints } = benefits(levelOf(lot));
+      if (lot.type === 'lab' && s.day % labDays === 0) {
+        draw(s, owner);
+        owner.points += labPoints;
+      }
+      if (lot.type === 'park') owner.points += parkPoints;
     }
   }
   for (const p of s.players)
@@ -145,26 +150,41 @@ function next(s) {
   const p = active(s);
   s.phase = p.hospital || p.sleep ? 'skip' : p.jail ? 'bail' : 'ready';
 }
-function land(s) {
+function land(s, cues = null) {
   const p = active(s),
     t = here(s),
     lot = s.plots[t.id];
   s.phase = 'end';
   if (isProperty(t)) {
     if (!lot || lot.owner === p.id) {
-      if (!lot || (!lot.loan && !lot.closed && lot.type === 'land' && lot.level < 5)) s.phase = 'offer';
-      else if (!lot.closed && !lot.loan && lot.type === 'lab') draw(s, p);
+      if (!lot || (!lot.loan && !lot.closed)) {
+        if (lot?.type === 'lab') draw(s, p);
+        if (levelOf(lot) < 5) s.phase = 'offer';
+      }
     } else {
       const owner = s.players[lot.owner];
       if (rent(s, t) > 0 && p.free && p.god !== '大财神') {
         p.free = false;
-        note(s, name(p) + '出示免费卡，免交租金');
+        const text = name(p) + '出示免费卡，免交租金';
+        note(s, text);
+        if (cues && p.id === 0) cues.alert = { actor: 0, tag: '免租', text, hostile: false };
       } else {
         const amount = rent(s, t, p);
         if (amount) {
           const paid = pay(s, p, amount, owner);
-          note(s, name(p) + '向' + name(owner) + '交租 ' + paid);
-          if (!p.out && lot.type === 'hotel') detain(s, p, 'sleep');
+          if (!p.out && lot.type === 'hotel') {
+            const { stay, hotelPoints } = benefits(levelOf(lot));
+            owner.points += hotelPoints;
+            detain(s, p, 'sleep', stay);
+            const text = `${name(p)}入住${name(owner)}的大旅馆，交租 ${paid} 并休息 ${stay} 天`;
+            s.log[0] = text;
+            if (cues && p.id === 0) cues.alert = { actor: 0, tag: '旅馆', text, hostile: true };
+          } else {
+            const text = name(p) + '向' + name(owner) + '交租 ' + paid;
+            note(s, text);
+            if (cues && (p.id === 0 || owner.id === 0))
+              cues.alert = { actor: p.id, tag: p.id === 0 ? '交租' : '收租', text, hostile: p.id === 0 };
+          }
         } else note(s, name(p) + '免交租金');
       }
     }
@@ -190,19 +210,19 @@ function land(s) {
       note(s, name(p) + '到访' + t.city + '，平安离开');
       break;
     default:
-      event(s, p, t.kind);
+      event(s, p, t.kind, cues);
   }
 }
-function arrive(s) {
+function arrive(s, cues = null) {
   const t = here(s),
     p = active(s);
-  if (!pass(s, p, t)) {
+  if (!pass(s, p, t, cues)) {
     s.left = 0;
     s.phase = 'end';
     return;
   }
   if (!s.left) {
-    land(s);
+    land(s, cues);
     return;
   }
   if (t.kind === 'bank') s.phase = 'bank';
@@ -235,9 +255,9 @@ function apply(s, c, cues) {
   switch (s.phase) {
     case 'ready':
       if (c.type === 'roll') cues.faces = roll(s, p);
-      else if (c.type === 'card' && useCard(s, c)) {
-        if (s.phase === 'land') land(s);
-        if (s.phase === 'arrive') arrive(s);
+      else if (c.type === 'card' && useCard(s, c, cues)) {
+        if (s.phase === 'land') land(s, cues);
+        if (s.phase === 'arrive') arrive(s, cues);
       } else return false;
       break;
     case 'move': {
@@ -252,7 +272,7 @@ function apply(s, c, cues) {
       const destination = here(s);
       if (!s.left || s.traps[id] || destination.kind === 'bank' || destination.travel.length)
         note(s, name(p) + '到达 · ' + place(destination));
-      arrive(s);
+      arrive(s, cues);
       break;
     }
     case 'bank': {
@@ -263,7 +283,7 @@ function apply(s, c, cues) {
       break;
     }
     case 'offer':
-      if (c.type !== 'buy' || !purchase(s, p, t)) return false;
+      if (c.type !== 'buy' || !purchase(s, p, t, { building: c.building })) return false;
       s.phase = 'end';
       break;
     case 'travel': {
@@ -275,7 +295,7 @@ function apply(s, c, cues) {
       p.prev = -1;
       p.reverse = false;
       note(s, name(p) + '抵达' + here(s).city + '，交通费 ' + fee);
-      if (!pass(s, p, here(s))) s.left = 0;
+      if (!pass(s, p, here(s), cues)) s.left = 0;
       s.phase = s.left ? 'move' : 'end';
       break;
     }
@@ -297,6 +317,7 @@ function apply(s, c, cues) {
         return false;
       p.points -= cards[c.card][1];
       p.hand.push(c.card);
+      note(s, name(p) + '在道具屋购入「' + c.card + '」（-' + cards[c.card][1] + '点券）');
       break;
     case 'bail':
       if (c.type !== 'bail' || p.cash < 1200) return false;
@@ -304,12 +325,22 @@ function apply(s, c, cues) {
       p.jail = 0;
       s.phase = 'ready';
       break;
-    case 'skip':
+    case 'skip': {
       if (c.type !== 'next') return false;
-      note(s, name(p) + '暂停一回合');
+      const reason = p.hospital
+        ? `住院休养中（余 ${p.hospital} 天）`
+        : p.sleep
+          ? `休息中（余 ${p.sleep} 天）`
+          : p.jail
+            ? `服刑中（余 ${p.jail} 天）`
+            : '暂停一回合';
+      const text = name(p) + reason + '，本回合跳过';
+      note(s, text);
+      if (p.id === 0) cues.alert = { actor: 0, tag: p.hospital ? '住院' : p.jail ? '服刑' : '休息', text, hostile: true };
       for (const key of ['sleep', 'hospital', 'jail']) if (p[key]) p[key]--;
       s.phase = 'end';
       break;
+    }
     case 'end':
       if (c.type !== 'next') return false;
       next(s);

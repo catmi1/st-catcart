@@ -1,26 +1,62 @@
 const query = new URL(import.meta.url).search;
 const { name } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
 
-// Distinct silhouettes even when the player changes roles.
-const hats = [
-  '<path d="M-9-31v-6q9-5 18 0v6M-13-30q13-4 26 0v2h-26" fill="#82543a"/><path d="M-9-33h18" stroke="#f5c76f" stroke-width="3"/><path d="M-6-18q4-6 6-2 2-4 6 2l-6 1Z" fill="#925e40"/>',
-  '<path d="M-10-21Q-16-40 0-38T10-19L7-30Q1-26-7-29Z" fill="#623f35"/><circle cy="-39" r="5" fill="#784534"/><path d="M-5-35h10" stroke="#f6bf53" stroke-width="3"/>',
-  '<path d="M-11-25Q-12-38 0-38T11-25L3-31Q-4-25-11-25" fill="#cb6537"/><path d="M0-36q0-8-8-6 2 6 8 6M0-36q2-7 8-5-2 6-8 5" fill="#85be64"/>',
-  '<path d="M-10-23l-3-12 7 2-2-7 8 5 6-6 1 5 7-1-5 13-2-5-9 2 1-4-7 3Z" fill="#414153"/><path d="M-10-30l18-2" stroke="var(--mp-color)" stroke-width="3"/>',
+// 现代都市潮玩手办风四角色（零古风）：温润手办质感 + 暖褐柔和轮廓 + 低饱和瓷釉阵营穿搭。
+const outfits = [
+  // 老周：白衬衫领 + 复古酒红小领结 + 金扣马甲
+  '<path d="M-4.4-15.4 0-9.6 4.4-15.4" fill="#f7f2e8" stroke="var(--mp-wall-line)" stroke-width=".6"/><path d="M-2.8-12.3 0-11 2.8-12.3v2.4L0-11-2.8-9.9Z" fill="#9e3b45" stroke="#4a2026" stroke-width=".45"/><circle cx="0" cy="-7.6" r=".85" fill="#ebd08c"/>',
+  // 林薇：利落白衬V领 + 金色小胸针
+  '<path d="M-4.8-15.5 0-8.8 4.8-15.5" fill="#faf6ee" stroke="var(--mp-wall-line)" stroke-width=".6"/><path d="M-4.8-15.5-2.6-11.2 0-8.8 2.6-11.2 4.8-15.5" fill="none" stroke="#e8e0d0" stroke-width=".8"/><circle cx="4.5" cy="-11.5" r="1.15" fill="#ebd08c" stroke="#5e4620" stroke-width=".4"/>',
+  // 小夏：现代连帽卫衣圆领 + 两条奶油白抽绳
+  '<path d="M-5.2-15.4q5.2 2.4 10.4 0" fill="none" stroke="#f5ede0" stroke-width="1.6" stroke-linecap="round"/><path d="M-2.4-14.2v4.6M2.4-14.2v4.6" stroke="#f5ede0" stroke-width="1.05" stroke-linecap="round"/>',
+  // 阿杰：运动夹克白拉链内搭 + 翻领饰边
+  '<path d="M-3.4-15.4h6.8l-1 6.8h-4.8Z" fill="#f4eee4" stroke="var(--mp-wall-line)" stroke-width=".55"/><line x1="0" y1="-15.2" x2="0" y2="-8.8" stroke="#6c594c" stroke-width=".75"/>',
+];
+
+const heads = [
+  // 老周：短发 + 圆框金丝眼镜 + 复古驼色报童帽
+  '<path d="M-9.6-24.8q-0.6-6.2 4.4-8.4h10.4q5 2.2 4.4 8.4-2.2-3.4-9.6-3.4t-9.6 3.4Z" fill="#5e524b" stroke="#362c27" stroke-width=".8"/>' +
+    '<circle cx="-3.6" cy="-23.4" r="2.75" fill="none" stroke="#c89e48" stroke-width=".95"/><circle cx="3.6" cy="-23.4" r="2.75" fill="none" stroke="#c89e48" stroke-width=".95"/><line x1="-0.85" y1="-23.4" x2="0.85" y2="-23.4" stroke="#c89e48" stroke-width=".85"/>' +
+    '<path d="M-11.2-30.4q11.2-3.6 22.4 0 0 2.3-11.2 2.2t-11.2-2.2Z" fill="#b89365" stroke="#543c24" stroke-width=".9"/>' +
+    '<path d="M-9.6-30.8q0-6.2 9.6-6.2t9.6 6.2q-9.6 2-19.2 0Z" fill="#d3b181" stroke="#543c24" stroke-width=".9"/>' +
+    '<circle cx="0" cy="-37" r="1.2" fill="#8f6b40"/>',
+
+  // 林薇：干练深栗齐肩波波头 + 侧分刘海 + 珍珠耳钉
+  '<path d="M-11.2-19.2q-1.2-15.4 11.2-16.4 12.4 1 11.2 16.4-2-1.8-2.6-6.4-3-4-8.6-3.8-5.6-0.2-8.6 3.8-0.6 4.6-2.6 6.4Z" fill="#47332b" stroke="#291c17" stroke-width=".9"/>' +
+    '<path d="M-8.8-27.8q5.8 2 12.6-1.8 3.2 1.2 5 3.6-2-6.8-8.8-7.4-7.2-0.4-8.8 5.6Z" fill="#594036"/>' +
+    '<circle cx="-9.7" cy="-21.4" r="1.35" fill="#faf4e6" stroke="#857463" stroke-width=".5"/><circle cx="9.7" cy="-21.4" r="1.35" fill="#faf4e6" stroke="#857463" stroke-width=".5"/>',
+
+  // 小夏：暖栗短发 + 现代俏皮双丸子 + 奶油金头戴无线耳机
+  '<circle cx="-9.2" cy="-33.2" r="4.1" fill="#8b5539" stroke="#4d2c1b" stroke-width=".85"/><circle cx="9.2" cy="-33.2" r="4.1" fill="#8b5539" stroke="#4d2c1b" stroke-width=".85"/>' +
+    '<path d="M-9.8-24.2q0-10.6 9.8-10.6t9.8 10.6q-4.6-4.2-9.8-2.2-5.2-2-9.8 2.2Z" fill="#9c6141" stroke="#4d2c1b" stroke-width=".85"/>' +
+    '<path d="M-10.4-24.6a10.6 11.4 0 0 1 20.8 0" fill="none" stroke="#ebd08c" stroke-width="2" stroke-linecap="round"/>' +
+    '<rect x="-12.2" y="-26.2" width="3.1" height="5.6" rx="1.4" fill="#f3e6cc" stroke="#5e4620" stroke-width=".75"/>' +
+    '<rect x="9.1" y="-26.2" width="3.1" height="5.6" rx="1.4" fill="#f3e6cc" stroke="#5e4620" stroke-width=".75"/>',
+
+  // 阿杰：利落深棕短发 + 反戴现代棒球帽（帽檐朝右侧露出）
+  '<path d="M-9.4-24.6q0.5-6.6 9.4-6.8t9.4 6.8q-3.2-2.6-9.4-2.6t-9.4 2.6Z" fill="#463830" stroke="#261e1a" stroke-width=".8"/>' +
+    '<path d="M6.4-30.2q5.6-1 8.4 0.8-1.4 2.6-6.8 2.6Z" fill="#9e3943" stroke="#4a1d22" stroke-width=".85"/>' +
+    '<path d="M-9.8-29.4q0.6-7.6 9.8-7.6t9.8 7.6q-9.8 2.2-19.6 0Z" fill="#c44d58" stroke="#4a1d22" stroke-width=".9"/>' +
+    '<path d="M-3.5-29.1q3.5 0.9 7 0v-2.1q-3.5-0.8-7 0Z" fill="#f5ede0" stroke="#4a1d22" stroke-width=".55"/>' +
+    '<circle cx="0" cy="-37.1" r="1.15" fill="#ebd08c"/>',
 ];
 
 export function figurine(p) {
   const me = !p.id;
   return `
-    ${me ? '<ellipse class="mp-aura" rx="18" ry="8" stroke="#ffd16b" stroke-width="3" fill="#ffbf4544"/>' : ''}
-    <ellipse rx="14" ry="6" cy="2" fill="#513b33"/>
-    <ellipse rx="14" ry="6" fill="var(--mp-color)" stroke="${me ? '#ffdc79' : '#fff4db'}" stroke-width="1.7"/>
-    <path d="M-6-3v-4M6-3v-4" stroke="#503d38" stroke-width="5" stroke-linecap="round"/>
-    <path d="M-9-7Q-11-18 0-18T9-7Q0-2-9-7" fill="var(--mp-color)" stroke="var(--mp-bright)" stroke-width="1.7"/>
-    <path d="M-4-15L0-9 4-15" fill="#fff2cd"/>
-    <circle cy="-25" r="10.7" fill="#ffdfae" stroke="#8a5638"/>
-    <path d="M-4-24v1M4-24v1" stroke="#3d2c2b" stroke-linecap="round" stroke-width="2.8"/>
-    ${hats[p.role]}`;
+    ${me ? '<ellipse class="mp-aura" rx="18" ry="8" stroke="#ebd08c" stroke-width="2.2" fill="#ebd08c33"/>' : ''}
+    <ellipse rx="13.5" ry="5.6" cy="2.6" fill="#2c221b"/>
+    <ellipse rx="13.5" ry="5.6" fill="var(--mp-color)" stroke="${me ? '#ebd08c' : '#e7dec8'}" stroke-width="1.4"/>
+    <path d="M-9-6q-1.5-11 9-11t9 11q-9 4.5-18 0Z" fill="var(--mp-color)" stroke="var(--mp-wall-line)" stroke-width="1"/>
+    <path d="M-9-6q9 4 18 0v-2.6q-9 4-18 0Z" fill="var(--mp-dark)" opacity=".55"/>
+    ${outfits[p.role]}
+    <circle cy="-24" r="9.5" fill="#f5d9bf" stroke="#6d4f3d" stroke-width="1"/>
+    <circle cx="-5.5" cy="-21.4" r="1.65" fill="#df9b8b" opacity=".5"/>
+    <circle cx="5.5" cy="-21.4" r="1.65" fill="#df9b8b" opacity=".5"/>
+    <circle cx="-3.5" cy="-23.5" r="1.2" fill="#36261d"/>
+    <circle cx="3.5" cy="-23.5" r="1.2" fill="#36261d"/>
+    <path d="M-1.9-19.6q1.9 1.4 3.8 0" fill="none" stroke="#855a45" stroke-width=".85" stroke-linecap="round"/>
+    ${heads[p.role]}`;
 }
 
 export function pawn(p) {

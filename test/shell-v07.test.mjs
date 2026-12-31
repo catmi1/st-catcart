@@ -1147,7 +1147,7 @@ test('v0.7 sound: every Sudoku/Spider/Tetris/Water Sort/Snake cue has a preset',
   const requiredCues = [
     'sd_place', 'sd_error', 'sd_note', 'sd_erase', 'sd_hint', 'sd_win',
     'sp_move', 'sp_deal', 'sp_complete', 'sp_undo', 'sp_win', 'sp_invalid',
-    'tt_move', 'tt_rotate', 'tt_drop', 'tt_lock', 'tt_clear', 'tt_tetris',
+    'tt_move', 'tt_rotate', 'tt_blocked', 'tt_drop', 'tt_lock', 'tt_clear', 'tt_tetris',
     'tt_tspin', 'tt_gameover', 'tt_hold',
     'ws_pour', 'ws_complete', 'ws_win', 'ws_invalid', 'ws_undo', 'ws_select',
     'sn_turn', 'sn_eat', 'sn_bonus', 'sn_gameover', 'sn_win',

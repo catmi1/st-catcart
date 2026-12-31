@@ -11,10 +11,10 @@ const { worth, value, cost, rent, index, equity } = await import(
   new URL(`../engine/economy.js${query}`, import.meta.url).href
 );
 const { fare, ranking } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
-const { shop } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
+const { shop, cardLabel } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
 const { art } = await import(new URL(`./art.js${query}`, import.meta.url).href);
 
-const { guide } = await import(new URL(`./guide.js${query}`, import.meta.url).href);
+const { guide, model, effect } = await import(new URL(`./guide.js${query}`, import.meta.url).href);
 const { market } = await import(new URL(`./market.js${query}`, import.meta.url).href);
 const row = (a, b) => `<div class="mp-row"><span>${a}</span><b>${b}</b></div>`;
 const group = (...children) => `<div class="mp-actions">${children.join('')}</div>`;
@@ -107,13 +107,41 @@ function assets(s, ui) {
     close
   );
 }
+function businessChoices(s, t) {
+  const lot = s.plots[t.id];
+  const price = cost(s, s.players[0], t);
+  const level = lot?.level || 1;
+  return `<div class="mp-cards mp-business">${shops.map((type) => {
+    const due = rent(s, t, null, { ...lot, owner: 0, level, type });
+    return key(
+      lot ? 'rebuild' : 'buy',
+      model(type) + `<b>${sites[type]}</b><small>${effect(type, level)}</small><strong>租金 ${fmt(due)}</strong>`,
+      type,
+      '',
+      lot ? lot.type === type : s.players[0].cash < price
+    );
+  }).join('')}</div>`;
+}
 function offer(s, t, detail = false) {
   const p = s.players[0],
     lot = s.plots[t.id],
     price = cost(s, p, t);
-  const next = { owner: 0, level: lot ? lot.level + 1 : 0, type: t.kind };
+  const balance = row(p.cash >= price ? '支付后余现金' : '现金还差', fmt(Math.abs(p.cash - price))) +
+    (price > p.cash ? group(key('player', '处理资产', 0), key('open', '卖出股票', 'stocks')) : '');
+  if (t.plaza && !lot && !detail)
+    return section(
+      '4 格大型商业空地 · 买下并修建',
+      row(t.city + ' · ' + t.landmark, '地价 ' + fmt(price)) +
+        balance + '<b>点选一座建筑，立即买地并建成 Lv.1</b>' + businessChoices(s, t),
+      key('done', '暂不购买'),
+      'mp-low'
+    );
+  if (!detail && (lot?.loan || lot?.closed || lot?.level >= 5))
+    return section(location(s, t), lot.loan ? '已抵押，赎回后可加盖' : lot.closed ? '查封期间不能加盖' : '已经满级',
+      (lot.loan ? key('player', '处理资产', 0) : '') + key('done', '继续前行'));
+  const next = { owner: 0, level: lot ? lot.level + 1 : 0, type: lot?.type || t.kind };
   const title = location(s, t),
-    label = lot ? '加盖' + buildings[next.level] : '买下地块';
+    label = t.plaza ? '加盖至 Lv.' + next.level : lot ? '加盖' + buildings[next.level] : '买下地块';
   const kind = lot?.type || t.kind;
   const drawing = art[kind === 'land' ? 'land' + (lot?.level || 0) : kind];
   const preview = `<svg class="mp-model" viewBox="-34 -50 68 70"><path d="M-32 0 0-17 32 0 0 17Z" fill="var(--mp-top)" stroke="var(--spa-gold)"/>${drawing}</svg>`;
@@ -125,7 +153,9 @@ function offer(s, t, detail = false) {
           ? row('商圈', t.city) +
             row('归属', lot ? name(s.players[lot.owner]) : '待售') +
             row('市值', fmt(value(s, t))) +
-            row('过路费', fmt(rent(s, t, p, lot || next))) +
+            (t.plaza && !lot ? row('停在入口', '买地后四选一修建') :
+              row('过路费', fmt(rent(s, t, p, lot || next)))) +
+            (t.plaza && lot ? row('建筑效果', effect(kind, lot.level)) : '') +
             (lot?.closed ? '查封剩 ' + lot.closed + ' 天' : '') +
             (lot?.loan ? '已抵押' : '')
           : '') +
@@ -142,11 +172,11 @@ function offer(s, t, detail = false) {
       row('商圈', t.city) +
       row(lot ? '加盖费用' : '购地价格', fmt(price)) +
       row('建成后过路费', fmt(rent(s, t, null, next))) +
+      (t.plaza ? row('加盖后', effect(kind, next.level)) : '') +
       (kind === 'land' && next.level < 5
         ? row('下次加盖', fmt(Math.floor((value(s, t, 0) * (p.god === '小穷神' ? 65 : 50)) / 100)))
         : '') +
-      row(p.cash >= price ? '购后余现金' : '现金还差', fmt(Math.abs(p.cash - price))) +
-      (price > p.cash ? group(key('player', '处理资产', 0), key('open', '卖出股票', 'stocks')) : ''),
+      balance,
     key('buy', label + ' · ' + fmt(price), '', 'mp-primary', p.cash < price) +
       key('done', '暂不' + (lot ? '加盖' : '购买')),
     'mp-low'
@@ -154,16 +184,29 @@ function offer(s, t, detail = false) {
 }
 function hand(s, ui) {
   const list = s.players[0].hand;
+  const locked = s.turn !== 0 || s.phase !== 'ready' || s.used;
   return section(
     '手牌道具 · ' + list.length + ' / 8',
-    (s.used ? '本回合已用卡' : '掷骰前可用一张卡') +
-      `<div class="mp-cards">${list.map((c) => key('pick', `<b>${c}</b><small>${cards[c][2]}</small>`, c, ui.card === c ? 'mp-gold' : '', s.turn !== 0 || s.phase !== 'ready' || s.used)).join('')}</div>` +
-      (!list.length ? '手牌用完了，路过道具屋记得补充' : ''),
+    `<div class="mp-row"><span>${s.used ? '本回合已用卡' : '掷骰前点选一张使用'}</span><b>${list.length} / 8 张</b></div>` +
+      `<div class="mp-cards mp-stock">${list
+        .map((c) =>
+          key(
+            'pick',
+            `${cardLabel(c, { showPrice: false })}<small>${cards[c][2]}</small>`,
+            c,
+            ui.card === c ? 'mp-gold' : '',
+            locked
+          )
+        )
+        .join('')}</div>` +
+      (!list.length ? '<div class="mp-note">手牌用完了，路过道具屋或踩宝箱记得补充</div>' : ''),
     (ui.card ? key('use', '使用 · ' + ui.card, '', 'mp-primary') : '') + key('close', '收起手牌'),
     'mp-low'
   );
 }
 function targets(s, ui) {
+  if (ui.card === '改建卡')
+    return section(ui.card, cards[ui.card][2] + businessChoices(s, board(s)[ui.tile]), key('open', '返回手牌', 'hand'));
   const kind = cards[ui.card][0];
   const buttons =
     kind === 'steps'
@@ -175,9 +218,7 @@ function targets(s, ui) {
               .slice(1)
               .filter((p) => !p.out)
               .map((p) => key('fire', name(p) + ' · ' + fmt(p.cash), p.id))
-          : kind === 'warp'
-            ? [key('aim', '自己移动', 'tile'), key('aim', '移动路障或神明', 'source')]
-            : shops.map((k) => key('rebuild', sites[k], k, '', s.plots[ui.tile]?.type === k));
+          : [key('aim', '自己移动', 'tile'), key('aim', '移动路障或神明', 'source')];
   return section(ui.card, cards[ui.card][2] + group(...buttons), key('open', '返回手牌', 'hand'));
 }
 function route(s) {

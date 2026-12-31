@@ -4,7 +4,7 @@ const { maps, board, here, isProperty, shops } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
 const { deck, spirits } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
-const { historyLimit } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
+const { historyLimit, levelOf } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
 const integer = (low, high = Number.MAX_SAFE_INTEGER) =>
   v.pipe(v.number(), v.integer(), v.minValue(low), v.maxValue(high));
 const nat = integer(0),
@@ -79,7 +79,7 @@ const schema = v.strictObject({
   plots: byTile(
     v.strictObject({
       owner: seat,
-      level: integer(0, 5),
+      level: v.optional(integer(0, 5)),
       loan: nat,
       closed: seat,
       type: v.picklist(['land', ...shops]),
@@ -120,7 +120,7 @@ export function validate(s) {
         s.players[l.owner] &&
         !s.players[l.owner].out &&
         isProperty(tiles[i]) &&
-        (tiles[i].kind === 'land' ? l.type === 'land' : shops.includes(l.type) && l.level === 0)
+        (tiles[i].kind === 'land' ? l.type === 'land' && l.level !== undefined : shops.includes(l.type))
     )
   )
     return false;
@@ -147,6 +147,9 @@ export function restoreGame(saved) {
   if (!validate(saved)) return null;
   return {
     ...saved,
+    plots: Object.fromEntries(
+      Object.entries(saved.plots).map(([id, lot]) => [id, { ...lot, level: levelOf(lot) }])
+    ),
     market: saved.market.map((m) =>
       m.history ? m : { ...m, history: [m.price], byCard: Math.abs(m.trend) > 1 }
     ),

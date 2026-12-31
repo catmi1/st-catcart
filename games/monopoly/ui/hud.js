@@ -10,6 +10,7 @@ export const location = (s, t) =>
   (t.landmark || t.city) +
   ' · ' +
   (t.kind === 'land' ? buildings[s.plots[t.id]?.level || 0] : sites[s.plots[t.id]?.type || t.kind]) +
+  (t.plaza && s.plots[t.id] ? ' Lv.' + s.plots[t.id].level : '') +
   ' #' +
   (t.id + 1);
 export const icon = (body, angle = 0) =>

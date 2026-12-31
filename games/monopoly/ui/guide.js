@@ -7,7 +7,7 @@ const { cards, gods, roles, signatureCards, badGod } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { buildings, shops, sites } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
-const { rentRates } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
+const { rentRates, benefits } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
 
 const heading = (title, caption) =>
   `<div class="mp-chapter"><strong>${title}</strong><span>${caption}</span></div>`;
@@ -56,16 +56,20 @@ function quick() {
     )
   );
 }
-function model(kind) {
-  return `<svg class="mp-model" viewBox="-31 -47 62 67" aria-hidden="true"><path d="M-29 0 0 15 29 0V4L0 19-29 4Z" fill="var(--mp-right)"/><path d="M-29 0 0-15 29 0 0 15Z" fill="var(--mp-top)" stroke="var(--mp-copper)"/>${art[kind]}</svg>`;
+export function model(kind, seat) {
+  const tone = seat == null ? '' : ` style="--mp-color:var(--spa-seat-${seat})"`;
+  return `<svg class="mp-model" viewBox="-31 -47 62 67"${tone} aria-hidden="true"><path d="M-29 0 0 15 29 0V4L0 19-29 4Z" fill="var(--mp-right)"/><path d="M-29 0 0-15 29 0 0 15Z" fill="var(--mp-top)" stroke="var(--mp-copper)"/>${art[kind]}</svg>`;
+}
+export function effect(kind, level) {
+  const b = benefits(level);
+  return {
+    hotel: '住客休息 ' + b.stay + ' 天' + (b.hotelPoints ? '，店主得 ' + b.hotelPoints + ' 券' : ''),
+    lab: '每 ' + b.labDays + ' 天送 1 张卡' + (b.labPoints ? '和 ' + b.labPoints + ' 券' : ''),
+    park: '每天送 ' + b.parkPoints + ' 点券',
+    mall: '连片加成 ×' + b.mallFactor,
+  }[kind];
 }
 function architecture() {
-  const business = {
-    hotel: '交租后休息 2 天',
-    lab: '每 3 天送一张卡',
-    park: '每天送 4 点券',
-    mall: '连片加成翻倍',
-  };
   const facilities = {
     bank: '存取款，每 15 天收一成利息和宝箱',
     shop: '用点券买卡，最多带 8 张',
@@ -75,17 +79,19 @@ function architecture() {
     hospital: '住院时不能走动或收租',
     jail: '入狱时停租，花 1,200 可保释',
   };
+  const houseSeats = [0, 1, 0, 2, 3, 0];
   return (
-    heading('普通住宅', '基础租金按当日地价计算') +
+    heading('1 格小地块 · 普通住宅 Lv.0~Lv.5', '租金按地价算，屋顶随房主阵营色变化') +
     grid(
       buildings,
-      (name, i) => `${model('land' + i)}<b>Lv.${i} ${name}</b><p>租金 ${rentRates[i]}%</p>`,
+      (name, i) => `${model('land' + i, houseSeats[i])}<b>Lv.${i} ${name}</b><p>租金 ${rentRates[i]}%</p>`,
       'mp-thirds mp-houses'
     ) +
-    heading('商业建筑', '用改建卡更换用途') +
+    heading('4 格大地块 · 大型商业空地', '买下四选一') +
+    `<div class="mp-estate-intro">${model('estate')}<p>停在入口买地建楼，再来可加盖至 Lv.5。<br>四种都收租，用改建卡换用途保留等级。</p></div>` +
     grid(
       shops,
-      (kind) => `${model(kind)}<div><b>${sites[kind]}</b><p>${business[kind]}</p></div>`,
+      (kind) => `${model(kind)}<div><b>${sites[kind]}</b><p>${effect(kind, 1)}</p></div>`,
       'mp-sites'
     ) +
     heading('关键功能格', '正常路过医院和监狱不会被扣留') +

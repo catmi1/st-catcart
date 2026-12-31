@@ -51,21 +51,28 @@ export function stock(day, index) {
     return choices[(day - 1 + offsets[i]) % choices.length];
   });
 }
-export function cardLabel(c) {
+const groupNames = Object.keys(categories);
+export function cardLabel(c, { showPrice = true } = {}) {
   const i = groups.findIndex((group) => Object.hasOwn(group, c));
   const price = cards[c][1];
   const icon = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="${groups[i][c]}"/></svg>`;
+  const badge = showPrice ? `<strong>${price} 券</strong>` : `<strong class="mp-cat-tag">${groupNames[i]}</strong>`;
   return `<span class="mp-good" style="--mp-ink:var(--spa-seat-${i})">
-    ${icon}<b>${c}</b><strong>${price} 券</strong></span>`;
+    ${icon}<b>${c}</b>${badge}</span>`;
 }
-function item(c, p) {
+function item(c, p, justBought) {
   const [, price, description] = cards[c];
   const short = p.points < price;
+  const ownedCount = p.hand.filter((card) => card === c).length;
+  const foot =
+    ownedCount || short
+      ? `<span class="mp-stock-foot">${ownedCount ? `<span class="mp-shop-owned">已有 ×${ownedCount}</span>` : '<span></span>'}${short ? '<em>点券不足</em>' : ''}</span>`
+      : '';
   return key(
     'shop',
-    `${cardLabel(c)}<small>${description}</small>${short ? '<em>点券不足</em>' : ''}`,
+    `${cardLabel(c)}<small>${description}</small>${foot}`,
     c,
-    '',
+    justBought ? 'mp-bought' : '',
     short || p.hand.length >= 8
   );
 }
@@ -75,11 +82,18 @@ export function shop(s, ui, section) {
     .map((tab, i) => key('shelf', tab, i, i === ui.shelf ? 'mp-gold' : ''))
     .join('');
   const list = stock(s.day, ui.shelf);
+  const full = p.hand.length >= 8;
+  const bought = ui.shopNotice;
+  const banner = bought
+    ? `<div class="mp-shop-banner mp-shop-ok"><span>已获得<b>「${bought.card}」</b>（-${bought.price} 点券）</span><b>已有 ×${bought.owned}</b></div>`
+    : full
+      ? '<div class="mp-shop-banner mp-shop-full"><span>手牌已满，最多携带 8 张</span><b>8 / 8</b></div>'
+      : `<div class="mp-shop-banner"><span>点选卡片立即购入</span><b>余 ${p.points} 点券</b></div>`;
   return section(
     '道具屋 · ' + p.points + ' 点券 · ' + p.hand.length + ' / 8',
     `<div class="mp-tabs">${tabs}</div>` +
-      (p.hand.length === 8 ? '<b class="mp-red">手牌已满，最多携带 8 张</b>' : '') +
-      `<div class="mp-cards mp-stock" data-node-key="shelf-${ui.shelf}">${list.map((c) => item(c, p)).join('')}</div>`,
+      banner +
+      `<div class="mp-cards mp-stock" data-node-key="shelf-${ui.shelf}">${list.map((c) => item(c, p, bought?.card === c)).join('')}</div>`,
     key('done', '离开道具屋', '', 'mp-primary'),
     'mp-low'
   );
