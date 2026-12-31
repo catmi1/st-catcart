@@ -12,7 +12,7 @@ const { worth, value, cost, rent, index, equity } = await import(
 );
 const { fare, ranking } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
 const { shop, cardLabel } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
-const { art } = await import(new URL(`./art.js${query}`, import.meta.url).href);
+const { art, artFor } = await import(new URL(`./art.js${query}`, import.meta.url).href);
 
 const { guide, model, effect } = await import(new URL(`./guide.js${query}`, import.meta.url).href);
 const { market } = await import(new URL(`./market.js${query}`, import.meta.url).href);
@@ -113,11 +113,12 @@ function businessChoices(s, t) {
   const level = lot?.level || 1;
   return `<div class="mp-cards mp-business">${shops.map((type) => {
     const free = type === 'park' || type === 'lab';
-    const due = free ? 0 : rent(s, t, null, { ...lot, owner: lot?.owner ?? 0, level: type === 'park' ? 1 : level, type });
+    const nextLv = type === 'park' ? 1 : level;
+    const due = free ? 0 : rent(s, t, null, { ...lot, owner: lot?.owner ?? 0, level: nextLv, type });
     return key(
       lot ? 'rebuild' : 'buy',
-      model(type) +
-        `<b>${sites[type]}</b><small>${effect(type, type === 'park' ? 1 : level)}</small><strong>${free ? '免过路费' : '租金 ' + fmt(due)}</strong>`,
+      model(type === 'park' ? 'park' : type + nextLv) +
+        `<b>${sites[type]}</b><small>${effect(type, nextLv)}</small><strong>${free ? '免过路费' : '租金 ' + fmt(due)}</strong>`,
       type,
       '',
       lot ? lot.type === type : s.players[0].cash < price
@@ -154,7 +155,7 @@ function offer(s, t, detail = false) {
   const title = location(s, t),
     label = t.plaza ? '加盖至 Lv.' + next.level : lot ? '加盖' + buildings[next.level] : '买下地块';
   const kind = lot?.type || t.kind;
-  const drawing = art[kind === 'land' ? 'land' + (lot?.level || 0) : kind];
+  const drawing = artFor(kind, lot ? lot.level : 0);
   const preview = `<svg class="mp-model" viewBox="-34 -50 68 70"><path d="M-32 0 0-17 32 0 0 17Z" fill="var(--mp-top)" stroke="var(--spa-gold)"/>${drawing}</svg>`;
   if (detail)
     return section(

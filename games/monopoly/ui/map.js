@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const { zoom, zoomIdentity, select } = await import(
   new URL(`../../../vendor/d3-zoom.mjs${query}`, import.meta.url).href
 );
-const { art } = await import(new URL(`./art.js${query}`, import.meta.url).href);
+const { art, artFor } = await import(new URL(`./art.js${query}`, import.meta.url).href);
 const { labels } = await import(new URL(`../data/terrain.js${query}`, import.meta.url).href);
 const { maps, place, sites, isProperty, here, routeGuide } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
@@ -87,7 +87,7 @@ function tileArt(s, t) {
       : t.city;
   const mark = s.traps[t.id] || s.spirits[t.id];
   const noticeY = t.plaza ? -17 : key === 'land0' ? -8 : key === 'land5' ? -49 : -36;
-  const offset = -9;
+  const offset = -8;
   return `<g style="--mp-color:${color}">
     <path d="M-39 0 0 21V27L-39 6Z" fill="var(--mp-left)" stroke="var(--spa-border-muted)"/>
     <path d="M39 0 0 21V27L39 6Z" fill="var(--mp-right)" stroke="var(--spa-border-muted)"/>
@@ -145,8 +145,8 @@ function plazaArt(s, t) {
     <path class="mp-rim" d="M0-62 120 0 0 62-120 0Z" fill="var(--mp-color)" fill-opacity=".1" stroke="var(--mp-color)" stroke-width="${lot ? 4 : 2}"/>
     ${lot ? '' : `<path d="M0-54 104 0 0 54-104 0Z M-52-27 52 27 M52-27-52 27" fill="none" stroke="var(--spa-gold)" stroke-width="2.5" stroke-dasharray="6 4"/>${posts}`}
     </g>
-    ${lot ? `<g class="mp-tower" transform="translate(0 -6) scale(1.75)">${art[lot.type]}</g>` : ''}
-    <g class="mp-plaque" transform="translate(0 ${lot ? 18 : -26})">
+    ${lot ? `<g class="mp-tower" transform="translate(0 -5) scale(1.68)">${artFor(lot.type, lot.level)}</g>` : ''}
+    <g class="mp-plaque" transform="translate(0 ${lot ? 30 : -26})">
       <rect x="${lot ? -45 : -65}" y="-15" width="${lot ? 90 : 130}" height="33" rx="8" fill="var(--spa-surface)" stroke="var(--mp-color)"/>
       <text y="-2" fill="var(--spa-text)">${title}</text>
       <text y="12" fill="var(--spa-gold)">${sub}</text>
@@ -606,10 +606,19 @@ export function createMap(stage, s, opts = {}) {
   ].sort((a, b) => a.point.y - b.point.y);
   const hitObjects = objects.slice().reverse();
 
-  // Keep offscreen textures well below Android's 4096px GPU texture ceiling.
-  const bakeScale = Math.min(1.85, 3600 / Math.max(w, h));
-  const bw = Math.round(w * bakeScale),
-    bh = Math.round(h * bakeScale);
+  // High-resolution 2-chunk horizontal split (2.2x crispness across all 3 maps, every
+  // chunk strictly <= 3550x3400px < 4096px GPU limit, fast bake + 1-2 GPU blits/frame).
+  const cols = 2,
+    rows = 1;
+  const chunkW = w / cols,
+    chunkH = h;
+  const bakeScale = 2.2;
+  const cw = Math.round(chunkW * bakeScale),
+    ch = Math.round(chunkH * bakeScale);
+  const chunks = [
+    { x: 0, y: 0, w: chunkW, h: chunkH },
+    { x: chunkW, y: 0, w: chunkW, h: chunkH },
+  ];
 
   const terrainMarkup = `${landmass(map)}${scenery(map)}${
     map.id === 'taiwan'
@@ -628,8 +637,8 @@ export function createMap(stage, s, opts = {}) {
     box = mini.lastElementChild;
 
   let palette = readPalette(stage);
-  let terrainCanvas = null,
-    tilesCanvas = null,
+  let terrainChunks = null,
+    tileChunks = null,
     pawnSprites = [];
   let bakeGen = 0,
     tilesGen = 0,
@@ -667,7 +676,7 @@ export function createMap(stage, s, opts = {}) {
 
   const sel = select(canvas);
   const zoomBehavior = zoom()
-    .scaleExtent([0.15, 2.5])
+    .scaleExtent([0.15, 2.2])
     .on('start', (ev) => {
       if (!ev.sourceEvent) return;
       glide = null;
@@ -721,26 +730,33 @@ export function createMap(stage, s, opts = {}) {
       current,
       (p) => {
         const [a, b] = position(current, p);
-        return [a * k + x, (b - 22) * k + y];
+        return [a * k + x - viewW / 2, (b - 22) * k + y - viewH / 2];
       },
       viewW,
       viewH
     );
   }
 
+  function bakeChunks(markup, pal) {
+    return Promise.all(
+      chunks.map((c) => bakeSvg(markup, `${c.x} ${c.y} ${c.w} ${c.h}`, cw, ch, pal.style))
+    );
+  }
+
   function bakeStatic(forceAll = false) {
     const pal = readPalette(stage);
-    if (!forceAll && pal.sig === palette.sig && terrainCanvas && pawnSprites.length === s.players.length)
+    if (!forceAll && pal.sig === palette.sig && terrainChunks && pawnSprites.length === s.players.length)
       return;
     palette = pal;
     const gen = ++bakeGen;
-    bakeSvg(terrainMarkup, `0 0 ${w} ${h}`, bw, bh, pal.style).then((off) => {
-      if (destroyed || gen !== bakeGen || !off) return;
-      terrainCanvas = off;
+    bakeChunks(terrainMarkup, pal).then((list) => {
+      if (destroyed || gen !== bakeGen || !list.every(Boolean)) return;
+      terrainChunks = list;
       scheduleDraw();
     });
+    // Generous viewBox (-34 -68 68 88) baked at 3x (204x264) prevents any top-edge name clipping and stays crisp on zoom.
     Promise.all(
-      s.players.map((p) => bakeSvg(pawn(p), '-28 -52 56 74', 112, 148, pal.style))
+      s.players.map((p) => bakeSvg(pawn(p), '-34 -68 68 88', 204, 264, pal.style))
     ).then((sprites) => {
       if (destroyed || gen !== bakeGen) return;
       pawnSprites = sprites;
@@ -751,15 +767,25 @@ export function createMap(stage, s, opts = {}) {
 
   function bakeTiles(state, pal = palette) {
     const gen = ++tilesGen;
-    const markup = objects
-      .map(
-        ({ t, point, action }) =>
-          `<g transform="translate(${xy(point)})">${action === 'plaza' ? plazaArt(state, t) : tileArt(state, t)}</g>`
-      )
-      .join('');
-    bakeSvg(markup, `0 0 ${w} ${h}`, bw, bh, pal.style).then((off) => {
-      if (destroyed || gen !== tilesGen || !off) return;
-      tilesCanvas = off;
+    Promise.all(
+      chunks.map((c) => {
+        const minX = c.x - 150,
+          maxX = c.x + c.w + 150;
+        const markup = objects
+          .filter(({ point }) => {
+            const px = point.x * X;
+            return px >= minX && px <= maxX;
+          })
+          .map(
+            ({ t, point, action }) =>
+              `<g transform="translate(${xy(point)})">${action === 'plaza' ? plazaArt(state, t) : tileArt(state, t)}</g>`
+          )
+          .join('');
+        return bakeSvg(markup, `${c.x} ${c.y} ${c.w} ${c.h}`, cw, ch, pal.style);
+      })
+    ).then((list) => {
+      if (destroyed || gen !== tilesGen || !list.every(Boolean)) return;
+      tileChunks = list;
       scheduleDraw();
     });
   }
@@ -876,7 +902,7 @@ export function createMap(stage, s, opts = {}) {
         ctx.restore();
       }
       const sprite = pawnSprites[p.id];
-      if (sprite) ctx.drawImage(sprite, px - 28, py - 52, 56, 74);
+      if (sprite) ctx.drawImage(sprite, px - 34, py - 68, 68, 88);
       if (p.god) {
         const short = p.god.replace(/^[大小]/, '').slice(0, 1);
         const evil = badGod(p.god);
@@ -1026,17 +1052,25 @@ export function createMap(stage, s, opts = {}) {
 
     // 3. Prune completed overlays
     pings = pings.filter((r) => now - r.start < 1100);
-    effects = effects.filter((fx) => now - fx.start < 900);
+    effects = effects.filter((fx) => now - fx.start < 1150);
     floats = floats.filter((fl) => now - fl.start < 1200);
     if (pings.length || effects.length || floats.length) keepGoing = true;
 
-    // 4. Paint viewport canvas (2 GPU texture blits + lightweight overlays = <0.5ms!)
+    // 4. Paint viewport canvas (blit ONLY visible chunks intersecting viewport = <0.5ms!)
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, viewW, viewH);
     const { x, y, k } = transform;
     ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * x, dpr * y);
-    if (terrainCanvas) ctx.drawImage(terrainCanvas, 0, 0, w, h);
-    if (tilesCanvas) ctx.drawImage(tilesCanvas, 0, 0, w, h);
+    const minWX = -x / k,
+      minWY = -y / k,
+      maxWX = (viewW - x) / k,
+      maxWY = (viewH - y) / k;
+    for (let i = 0; i < chunks.length; i++) {
+      const c = chunks[i];
+      if (c.x + c.w < minWX || c.x > maxWX || c.y + c.h < minWY || c.y > maxWY) continue;
+      if (terrainChunks?.[i]) ctx.drawImage(terrainChunks[i], c.x, c.y, c.w, c.h);
+      if (tileChunks?.[i]) ctx.drawImage(tileChunks[i], c.x, c.y, c.w, c.h);
+    }
     if (k < 0.42) {
       drawOverview();
     } else {
@@ -1135,14 +1169,14 @@ export function createMap(stage, s, opts = {}) {
       if (destroyed || !view.isConnected || !view.clientWidth || !view.clientHeight) return;
       viewW = view.clientWidth;
       viewH = view.clientHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, 3);
       canvas.width = Math.round(viewW * dpr);
       canvas.height = Math.round(viewH * dpr);
-      zoomBehavior.scaleExtent([fit(), 2.5]).extent([
+      zoomBehavior.scaleExtent([fit(), 2.2]).extent([
         [0, 0],
         [viewW, viewH],
       ]);
-      if (!terrainCanvas) bakeStatic(true);
+      if (!terrainChunks) bakeStatic(true);
       if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit(), false);
       else if (selected != null) focus(map.tiles[current.players[selected].pos], 1, false);
       else if (!ready || follow) focus(here(current), ready ? transform.k : 1, false);
@@ -1166,7 +1200,7 @@ export function createMap(stage, s, opts = {}) {
   canvas._mpDebug = {
     getTransform: () => ({ x: transform.x, y: transform.y, k: transform.k }),
     worldSize: () => ({ w, h }),
-    isReady: () => ready && !!terrainCanvas && !!tilesCanvas && pawnSprites.length === s.players.length,
+    isReady: () => ready && !!terrainChunks && !!tileChunks && pawnSprites.length === s.players.length,
     isOverview: () => transform.k < 0.42,
     isHopping: () => !!hop,
     isPinging: (id) => pings.some((r) => r.id === id),
@@ -1309,8 +1343,8 @@ export function createMap(stage, s, opts = {}) {
       themeObs.disconnect();
       abort.abort();
       sel.on('.zoom', null);
-      terrainCanvas = null;
-      tilesCanvas = null;
+      terrainChunks = null;
+      tileChunks = null;
       pawnSprites = [];
     },
   };
