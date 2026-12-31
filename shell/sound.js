@@ -225,6 +225,10 @@ export const SOUND_PRESETS = Object.freeze({
     { freq: 520, endFreq: 680, duration: 0.032, type: 'triangle', gain: 0.06, delay: 0 },
     { freq: 1040, endFreq: 1220, duration: 0.02, type: 'sine', gain: 0.03, delay: 0.018 },
   ],
+  // Tetris: soft muted wood-knock when a rotation cannot fit any SRS kick
+  tt_blocked: [
+    { freq: 148, endFreq: 112, duration: 0.036, type: 'triangle', gain: 0.06, delay: 0 },
+  ],
   // Tetris: hard-drop thump
   tt_drop: [
     { freq: 230, endFreq: 118, duration: 0.075, type: 'triangle', gain: 0.11, delay: 0 },

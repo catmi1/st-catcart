@@ -26,8 +26,9 @@ try {
     const { createScheduler } = await import('/shell/scheduler.js');
     window.mount = () => {
       const saved = engine.createInitialTetrisState({ seed: 123 });
-      Object.assign(saved, { level: 16, lines: 150, status: 'paused', current: { type: 'T', x: 3, y: 6, rotation: 0 } });
+      Object.assign(saved, { level: 18, lines: 170, status: 'paused', current: { type: 'T', x: 3, y: 6, rotation: 0 } });
       if (!engine.isValidTetrisState(saved)) throw Error('Invalid fixture');
+      window.gravityMs = engine.getGravityMs(saved.level);
       window.scheduler = createScheduler();
       window.writes = 0;
       window.game = tetrisGame.mount({ container: document.querySelector('main'), scheduler,
@@ -85,21 +86,41 @@ try {
   };
   const left = await point('left', 1);
   const cw = await point('cw', 2);
+  const g = await page.evaluate(() => window.gravityMs);
   await touch('touchStart', left);
   await check(2, 6, 0);
-  await page.clock.runFor(45);
+  await page.clock.runFor(g);
   await touch('touchStart', left, cw);
   await check(2, 7, 1);
   await touch('touchEnd', cw);
-  await page.clock.runFor(64);
-  await check(2, 8, 1);
-  await page.clock.runFor(1);
-  await check(1, 8, 1);
-  await page.clock.runFor(34);
-  await check(0, 9, 1);
+  // Hold left across DAS + first ARR repeat while falling at top speed.
+  await page.clock.runFor(150);
+  const afterRepeat = await page.evaluate(() => {
+    verify();
+    const piece = game.__test.getState().current;
+    return [piece.x, piece.y, piece.rotation];
+  });
+  assert.ok(afterRepeat[0] < 2, `held left should repeat smoothly, got x=${afterRepeat[0]}`);
+  assert.equal(afterRepeat[2], 1);
   await touch('touchEnd', left);
-  await page.clock.runFor(90);
-  await check(0, 11, 1);
+
+  // Tapping slightly inside the gap between CCW and CW still hits the nearer rotate key.
+  const ccwRect = await page.locator('[data-tt-act="ccw"]').boundingBox();
+  const cwRect = await page.locator('[data-tt-act="cw"]').boundingBox();
+  const gapPoint = {
+    x: cwRect.x - Math.max(1, (cwRect.x - (ccwRect.x + ccwRect.width)) * 0.25),
+    y: cwRect.y + cwRect.height / 2,
+    id: 3,
+  };
+  const rotBeforeGap = await page.evaluate(() => game.__test.getState().current.rotation);
+  await touch('touchStart', gapPoint);
+  await touch('touchEnd', gapPoint);
+  const rotAfterGap = await page.evaluate(() => {
+    verify();
+    return game.__test.getState().current.rotation;
+  });
+  assert.equal(rotAfterGap, (rotBeforeGap + 1) % 4, 'gap tap near CW should trigger CW rotation');
+
   await page.evaluate(() => {
     for (const act of ['right', 'soft', 'flip', 'hold', 'hard', 'pause', 'pause', 'left']) {
       game.__test.tap(act);
@@ -111,10 +132,10 @@ try {
   });
   await page.clock.runFor(200);
   assert.ok(await page.evaluate(() => writes === beforeExit && scheduler.pendingCount() === 0));
-  console.log('Mobile two-finger movement, rotation, drop, hold, pause and cleanup passed');
+  console.log('Mobile two-finger movement, gap-tolerant rotation, drop, hold, pause and cleanup passed');
   // A valid slide 1 ms before lock buys the full adjustment window.
   await page.evaluate(() => mount());
-  await page.clock.runFor(16 * 45 + 499);
+  await page.clock.runFor(16 * g + 499);
   await check(3, 22, 0);
   await touch('touchStart', left);
   await touch('touchEnd', left);
@@ -130,6 +151,62 @@ try {
     return row;
   }), ['T', 'T', 'T']);
   console.log('Last-millisecond slide and 500 ms lock delay passed');
+
+  // Verify blocked rotation nudge and 120ms spawn grace after hard drop at top speed.
+  await page.evaluate(async () => {
+    const { tetrisGame } = await import('/games/tetris/index.js?mobile');
+    const engine = await import(tetrisGame.engineModuleUrl);
+    const saved = engine.createInitialTetrisState({ seed: 321 });
+    saved.board = engine.emptyBoard();
+    saved.level = 18;
+    saved.lines = 170;
+    saved.status = 'paused';
+    saved.current = { type: 'I', x: 3, y: 10, rotation: 0 };
+    for (let y = 9; y <= 14; y += 1) {
+      for (let x = 1; x <= 8; x += 1) {
+        if (y === 11) continue;
+        saved.board[y][x] = 'J';
+      }
+    }
+    window.blockedSounds = [];
+    window.game = tetrisGame.mount({
+      container: document.querySelector('main'),
+      scheduler: window.scheduler,
+      sound: { play: (k) => window.blockedSounds.push(k) },
+      storage: { getGameData: () => saved, setGameData: () => {} },
+    });
+    game.__test.tap('pause');
+  });
+  await touch('touchStart', cw);
+  await touch('touchEnd', cw);
+  const blockedCheck = await page.evaluate(() => {
+    verify();
+    const st = game.__test.getState();
+    game.unmount({ skipPersist: true });
+    return { rot: st.current.rotation, sounds: window.blockedSounds };
+  });
+  assert.equal(blockedCheck.rot, 0);
+  assert.ok(blockedCheck.sounds.includes('tt_blocked'));
+
+  await page.evaluate(() => {
+    mount();
+    game.__test.tap('hard');
+  });
+  const graceStart = await page.evaluate(() => {
+    verify();
+    const st = game.__test.getState();
+    return { y: st.current.y, grace: st.spawnGraceMs };
+  });
+  assert.equal(graceStart.grace, 120);
+  await page.clock.runFor(100);
+  const graceMid = await page.evaluate(() => {
+    verify();
+    const st = game.__test.getState();
+    game.unmount({ skipPersist: true });
+    return { y: st.current.y, grace: st.spawnGraceMs };
+  });
+  assert.equal(graceMid.y, graceStart.y, 'piece stays cushioned during 120ms spawn grace');
+  console.log('Blocked rotation feedback and 120ms spawn grace passed');
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

@@ -20,6 +20,8 @@ export const HIDDEN_ROWS = 4;
 export const BOARD_ROWS = VISIBLE_ROWS + HIDDEN_ROWS;
 export const LOCK_DELAY_MS = 500;
 export const MAX_LOCK_RESETS = 15;
+export const MIN_GRAVITY_MS = 90;
+export const SPAWN_GRACE_MS = 120;
 export const NEXT_COUNT = 3;
 export const BAG_SIZE = 7;
 export const LINES_PER_LEVEL = 10;
@@ -373,10 +375,10 @@ export function getGhostCells(state) {
   return getPieceCells(getGhostPiece(state.board, state.current));
 }
 
-/** Speed curve: level 1 = 850ms, progressively faster, clamped at 45ms. */
+/** Speed curve: level 1 = 850ms, progressively faster, clamped at 90ms for mobile playability. */
 export function getGravityMs(level) {
   const safeLevel = Math.max(1, Math.floor(Number(level) || 1));
-  return Math.max(45, Math.round(850 * Math.pow(0.82, safeLevel - 1)));
+  return Math.max(MIN_GRAVITY_MS, Math.round(850 * Math.pow(0.87, safeLevel - 1)));
 }
 
 export function levelForLines(lines) {
@@ -398,17 +400,20 @@ function createPiece(type) {
   };
 }
 
-function spawnInto(state, type) {
+function spawnInto(state, type, options = {}) {
   const nextState = state;
   nextState.current = createPiece(type);
   nextState.lockElapsedMs = 0;
   nextState.gravityAccumMs = 0;
   nextState.lockResets = 0;
+  nextState.lowestY = nextState.current.y;
   nextState.lastAction = 'spawn';
   nextState.lastKickIndex = -1;
   nextState.lastRotation = 0;
   nextState.lastRotateTurns = 0;
   nextState.grounded = isGroundedPiece(nextState.board, nextState.current);
+  const graceMs = Number.isInteger(options.graceMs) && options.graceMs > 0 ? options.graceMs : 0;
+  nextState.spawnGraceMs = nextState.grounded ? 0 : graceMs;
   if (collides(nextState.board, nextState.current)) {
     nextState.status = 'gameover';
     return { ok: false, events: [] };
@@ -416,7 +421,7 @@ function spawnInto(state, type) {
   return { ok: true, events: [] };
 }
 
-function spawnNextPiece(state) {
+function spawnNextPiece(state, options = {}) {
   const filled = fillNextQueue(state.next, state.bag, state.rngState, NEXT_COUNT);
   let next = filled.next;
   let bag = filled.bag;
@@ -434,7 +439,7 @@ function spawnNextPiece(state) {
   state.next = after.next;
   state.bag = after.bag;
   state.rngState = after.rngState;
-  return spawnInto(state, type);
+  return spawnInto(state, type, options);
 }
 
 /* ------------------------------------------------------------------ *
@@ -481,6 +486,8 @@ export function createInitialTetrisState(options = {}) {
     grounded: false,
     lockElapsedMs: 0,
     lockResets: 0,
+    lowestY: SPAWN[first]?.y ?? SPAWN.T.y,
+    spawnGraceMs: 0,
     gravityAccumMs: 0,
     lastAction: 'spawn',
     lastKickIndex: -1,
@@ -570,6 +577,13 @@ export function isValidTetrisState(raw) {
   if (typeof raw.grounded !== 'boolean') return false;
   if (!isNonNegativeInt(raw.lockElapsedMs)) return false;
   if (!isNonNegativeInt(raw.lockResets) || raw.lockResets > MAX_LOCK_RESETS) return false;
+  if (
+    raw.lowestY !== undefined &&
+    (!Number.isInteger(raw.lowestY) || raw.lowestY < -HIDDEN_ROWS - 4 || raw.lowestY > BOARD_ROWS + 2)
+  ) {
+    return false;
+  }
+  if (raw.spawnGraceMs !== undefined && !isNonNegativeInt(raw.spawnGraceMs)) return false;
   if (!isNonNegativeInt(raw.gravityAccumMs)) return false;
   if (!VALID_LAST_ACTION.has(raw.lastAction)) return false;
   if (!Number.isInteger(raw.lastKickIndex) || raw.lastKickIndex < -1 || raw.lastKickIndex > 10) {
@@ -896,7 +910,7 @@ function lockCurrent(state) {
     if (next.combo >= 2) events.push({ type: 'COMBO', combo: next.combo });
   }
 
-  const spawned = spawnNextPiece(next);
+  const spawned = spawnNextPiece(next, { graceMs: SPAWN_GRACE_MS });
   if (!spawned.ok) {
     events.push({ type: 'GAMEOVER', score: next.score, lines: next.lines });
   }
@@ -906,6 +920,20 @@ function lockCurrent(state) {
 /* ------------------------------------------------------------------ *
  * Movement / rotation
  * ------------------------------------------------------------------ */
+
+/**
+ * Guideline Extended Placement: reaching a new deepest row clears the 15-move
+ * lock-reset counter, while staying at or above the prior lowest row keeps it.
+ */
+function trackLowestRow(state, prevY) {
+  const baseline = Number.isInteger(state.lowestY) ? Math.max(state.lowestY, prevY) : prevY;
+  if (state.current.y > baseline) {
+    state.lowestY = state.current.y;
+    state.lockResets = 0;
+  } else {
+    state.lowestY = baseline;
+  }
+}
 
 function refreshGrounding(state, options = {}) {
   const wasGrounded = Boolean(state.grounded);
@@ -986,11 +1014,13 @@ export function rotatePiece(state, direction) {
       y: next.current.y + dy,
     };
     if (!collides(next.board, candidate)) {
+      const prevY = next.current.y;
       next.current = candidate;
       next.lastAction = 'rotate';
       next.lastKickIndex = kickIndex;
       next.lastRotation = to;
       next.lastRotateTurns = is180 ? 2 : 1;
+      trackLowestRow(next, prevY);
       refreshGrounding(next, { resetLock: true });
       return {
         state: next,
@@ -1025,9 +1055,12 @@ function softDrop(state) {
       events: [{ type: 'SOFT_DROP_BLOCKED', grounded: next.grounded }],
     };
   }
+  const prevY = next.current.y;
   next.current.y += 1;
+  next.spawnGraceMs = 0;
   next.lastAction = 'softdrop';
   addScore(next, 1);
+  trackLowestRow(next, prevY);
   refreshGrounding(next, { resetLock: false });
   return {
     state: next,
@@ -1137,12 +1170,25 @@ function tickState(state, deltaMs) {
     iterations += 1;
 
     if (next.grounded) {
+      next.spawnGraceMs = 0;
       next.lockElapsedMs += budget;
       budget = 0;
       if (next.lockElapsedMs >= LOCK_DELAY_MS) {
         lockTriggered = true;
       }
       break;
+    }
+
+    if ((next.spawnGraceMs || 0) > 0) {
+      const grace = next.spawnGraceMs;
+      if (budget < grace) {
+        next.spawnGraceMs = grace - budget;
+        budget = 0;
+        break;
+      }
+      budget -= grace;
+      next.spawnGraceMs = 0;
+      if (budget <= 0) break;
     }
 
     const wait = Math.max(1, gravityMs - next.gravityAccumMs);
@@ -1155,12 +1201,14 @@ function tickState(state, deltaMs) {
     budget -= wait;
     next.gravityAccumMs = 0;
     if (canMovePiece(next.board, next.current, 0, 1)) {
+      const prevY = next.current.y;
       next.current.y += 1;
       changed = true;
       next.lockElapsedMs = 0;
       next.lastAction = 'none';
       next.lastKickIndex = -1;
       next.lastRotateTurns = 0;
+      trackLowestRow(next, prevY);
       next.grounded = isGroundedPiece(next.board, next.current);
     } else {
       next.grounded = true;
@@ -1206,6 +1254,7 @@ function resumeState(state) {
   }
   next.status = 'playing';
   next.gravityAccumMs = 0;
+  next.spawnGraceMs = 0;
   next.grounded = isGroundedPiece(next.board, next.current);
   return { state: next, events: [{ type: 'RESUMED' }] };
 }
