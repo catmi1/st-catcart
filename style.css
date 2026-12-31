@@ -1447,11 +1447,11 @@
   margin-bottom: 8px;
 }
 
-/* Settings & save drawer */
+/* Settings & save drawer (strictly above all cartridge modals <= 48) */
 .spa-drawer {
   position: absolute;
   inset: 0;
-  z-index: 20;
+  z-index: 60;
   background: rgba(8, 10, 16, 0.72);
   display: flex;
   flex-direction: column;
@@ -1467,7 +1467,7 @@
 .spa-update-modal-host {
   position: absolute;
   inset: 0;
-  z-index: 25;
+  z-index: 80;
   background: rgba(8, 10, 16, 0.74);
   display: flex;
   align-items: center;
@@ -1500,6 +1500,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .spa-upd-title {
@@ -1531,9 +1532,12 @@
 .spa-upd-ver-row {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 .spa-upd-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   max-height: 48vh;
   background: var(--spa-surface-2);
@@ -1575,12 +1579,14 @@
 .spa-upd-status {
   font-size: 11px;
   text-align: center;
+  flex-shrink: 0;
 }
 
 .spa-upd-foot {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .spa-drawer-card {
@@ -1766,7 +1772,7 @@
   position: absolute;
   left: 50%;
   bottom: clamp(48px, 14%, 84px);
-  z-index: 50;
+  z-index: 90;
   transform: translate(-50%, 6px);
   opacity: 0;
   pointer-events: none;
@@ -2358,7 +2364,7 @@
 .spa-records-host {
   position: absolute;
   inset: 0;
-  z-index: 40;
+  z-index: 70;
 }
 
 .spa-records-host[hidden] {

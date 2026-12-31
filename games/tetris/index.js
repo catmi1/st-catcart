@@ -129,7 +129,11 @@ export const tetrisGame = {
     let disposed = false;
     let paused = state.status !== 'playing';
     let tickHandle = null;
-    let updatePiece = null;
+    let tickScheduledAt = 0;
+    let tickLastDelay = 0;
+    let tickOverrunMs = 0;
+    let view = null;
+    let lastMoveSoundAt = 0;
     let saveTimer = null;
     let flash = null;
     let flashTimer = null;
@@ -158,6 +162,11 @@ export const tetrisGame = {
     }
 
     function playSound(kind) {
+      if (kind === 'tt_move') {
+        const now = Date.now();
+        if (now - lastMoveSoundAt < 45) return;
+        lastMoveSoundAt = now;
+      }
       try {
         ctx.sound?.play?.(kind);
       } catch (_) {}
@@ -172,7 +181,7 @@ export const tetrisGame = {
     // transitions always supersede it with the latest state.
     function queueMoveSave() {
       if (saveTimer !== null) return;
-      saveTimer = setTimeout(() => persist(), 100);
+      saveTimer = setTimeout(() => persist(), 400);
     }
 
     function persist(immediate = false) {
@@ -198,6 +207,9 @@ export const tetrisGame = {
         clearScheduled(tickHandle);
         tickHandle = null;
       }
+      tickScheduledAt = 0;
+      tickLastDelay = 0;
+      tickOverrunMs = 0;
     }
 
     function clearDas() {
@@ -271,12 +283,16 @@ export const tetrisGame = {
 
     function render() {
       if (disposed) return;
+      if (view) {
+        view.sync(state, { flash, newArmed });
+        return;
+      }
       patchHtml(root, ui.renderMarkup(state, { flash, newArmed }));
-      updatePiece = ui.bindFallingPiece(root, state);
+      view = ui.bindTetrisView(root, state, { flash, newArmed });
     }
 
     function renderMotion() {
-      if (updatePiece) updatePiece(state);
+      if (view) view.updateMotion(state);
       else render();
     }
 
@@ -298,20 +314,33 @@ export const tetrisGame = {
     }
 
     function scheduleTick() {
+      const prevOverrun = tickOverrunMs;
       clearTick();
       if (disposed || state.status !== 'playing') return;
       const delay = nextTickMs(state);
+      // Compensate mobile WebView setTimeout wake-up jitter so late-game
+      // gravity keeps a steady visual cadence without altering fake-clock tests.
+      const wait = prevOverrun > 0
+        ? Math.max(1, delay - Math.min(prevOverrun, Math.floor(delay * 0.5)))
+        : delay;
+      tickScheduledAt = Date.now();
+      tickLastDelay = wait;
       const run = () => {
+        const now = Date.now();
+        const elapsed = tickScheduledAt > 0 ? now - tickScheduledAt : 0;
+        tickOverrunMs = elapsed > tickLastDelay && elapsed < tickLastDelay * 3
+          ? elapsed - tickLastDelay
+          : 0;
         tickHandle = null;
         if (!disposed && state.status === 'playing') advance(delay);
       };
       if (ctx.scheduler && typeof ctx.scheduler.schedule === 'function') {
         tickHandle = {
           kind: 'scheduler',
-          id: ctx.scheduler.schedule(run, delay, 'tetris-tick'),
+          id: ctx.scheduler.schedule(run, wait, 'tetris-tick'),
         };
       } else {
-        tickHandle = { kind: 'timeout', id: setTimeout(run, delay) };
+        tickHandle = { kind: 'timeout', id: setTimeout(run, wait) };
       }
     }
 

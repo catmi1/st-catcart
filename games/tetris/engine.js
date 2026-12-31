@@ -608,10 +608,10 @@ export function migrateTetrisState(raw) {
  * State copy
  * ------------------------------------------------------------------ */
 
-function copyState(state) {
+function copyState(state, cloneBoardData = false) {
   return {
     ...state,
-    board: cloneBoard(state.board),
+    board: cloneBoardData ? cloneBoard(state.board) : state.board,
     current: { ...state.current },
     next: state.next.slice(),
     bag: state.bag.slice(),
@@ -784,7 +784,7 @@ function clearFullRows(board) {
 }
 
 function lockCurrent(state) {
-  const next = copyState(state);
+  const next = copyState(state, true);
   const cells = getPieceCells(next.current);
   const tspin = detectTSpin(next);
   const events = [];

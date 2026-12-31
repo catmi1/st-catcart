@@ -6701,3 +6701,50 @@ test('鱼塘水质区与养殖位清晰分区，且水产倒计时统一用预�
   assert.match(html, /投苗到 活水塘 #2[\s\S]*可收<\/em>/);
   assert.doesNotMatch(html, /投苗到 活水塘 #2[\s\S]*>熟<\/em>/);
 });
+
+test('庄园图鉴花色页完整标出全部基础与 7 款探险限定花色出处', () => {
+  const t = makeBaseTime();
+  const s = makeRichState(t, 20);
+  const ui = { ...createDefaultUiState(), modal: 'codex', codexTab: 'pets' };
+  const html = renderMarkup(s, ui, t);
+  assert.match(html, /奶霜虎斑 \(商店→动物领养\)/);
+  assert.match(html, /溪露白 \[限定\] \(浅溪小径探险 · Lv\.3 · 探索100%必得\)/);
+  assert.match(html, /蜜桃斑 \[限定\] \(红果旧园探险 · Lv\.5 · 探索100%必得\)/);
+  assert.match(html, /银纹灰 \[限定\] \(石桥河湾探险 · Lv\.7 · 探索100%必得\)/);
+  assert.match(html, /松烟棕 \[限定\] \(松针深林探险 · Lv\.10 · 探索100%必得\)/);
+  assert.match(html, /稻穗金 \[限定\] \(云梯稻田探险 · Lv\.13 · 探索100%必得\)/);
+  assert.match(html, /深海蓝 \[限定\] \(远帆海湾探险 · Lv\.16 · 探索100%必得\)/);
+  assert.match(html, /暮色渐层 \[限定\] \(高岭古宅探险 · Lv\.20 · 探索100%必得\)/);
+});
+
+test('加工品卡片支持直接减量、上限灰态提示与一键取消常备，不再卡死在 99', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t, 12);
+  s = dispatchCatnestCommand(s, { type: 'hatch_egg', eggUid: s.petEggs[0].uid }, t + 2 * HOUR_MS).state;
+  s.pets[0].certs.cooking = 2;
+  const ui = { ...createDefaultUiState(), tab: 'process', processSubtab: 'standard' };
+  const html0 = renderMarkup(s, ui, t);
+  assert.match(html0, /data-node-key="good:flour"[\s\S]*设常备/);
+  assert.doesNotMatch(html0, /取消常备/);
+
+  // 设为常备 4 后，卡片直接出现 减4 / 加4 / 取消常备 三个按钮
+  s = dispatchCatnestCommand(s, { type: 'set_processing_auto_target', recipeId: 'flour', delta: 4 }, t).state;
+  const html4 = renderMarkup(s, ui, t);
+  assert.match(html4, /data-act="set-proc-auto-target" data-id="flour" data-delta="-4">常备 4 \(-4\)</);
+  assert.match(html4, /data-act="set-proc-auto-target" data-id="flour" data-delta="4" data-apply-quality="1">常备 \+4</);
+  assert.match(html4, /data-act="set-proc-auto-target" data-id="flour" data-target="0">取消常备</);
+
+  // 到达上限 99 时，加 4 按钮置灰显示「已满 99」，但仍可直接点「取消常备」或「-4」
+  s = dispatchCatnestCommand(s, { type: 'set_processing_auto_target', recipeId: 'flour', targetQty: 99 }, t).state;
+  const html99 = renderMarkup(s, ui, t);
+  assert.match(html99, /常备 99 \(-4\)/);
+  assert.match(html99, /data-id="flour" data-delta="4" data-apply-quality="1" disabled>已满 99</);
+  assert.match(html99, /data-id="flour" data-target="0">取消常备</);
+
+  // 点击取消常备立即清空，恢复「设常备」
+  s = dispatchCatnestCommand(s, { type: 'set_processing_auto_target', recipeId: 'flour', targetQty: 0 }, t).state;
+  assert.equal(s.processingAuto.targets.flour, undefined);
+  const htmlCleared = renderMarkup(s, ui, t);
+  assert.match(htmlCleared, /data-node-key="good:flour"[\s\S]*设常备/);
+  assert.doesNotMatch(htmlCleared, /取消常备/);
+});

@@ -155,7 +155,7 @@ test('every game toolbar is one flush row with reset keys left and undo last', a
 
   const ws = renderWatersortToolbar({ undoStack: [], assist: false, extraBottleUsed: false });
   assert.match(ws, /class="spa-ws-actions spa-dock"/);
-  assert.deepEqual(actOrder(ws), ['restart', 'assist', 'add-bottle', 'undo']);
+  assert.deepEqual(actOrder(ws), ['reset-progress', 'restart', 'assist', 'add-bottle', 'undo']);
 
   const tt = renderTetrisSideButtons({ status: 'playing' });
   assert.match(tt, /class="spa-tt-sys-row spa-dock"/);
@@ -198,7 +198,7 @@ test('each game stylesheet owns an equal full-width row without a tray', () => {
     ['games/freecell/styles/freecell.css', /\.spa-fc-actions\s*\{[^}]*display:\s*grid;[^}]*1\.55fr\) repeat\(4[^}]*gap:\s*5px/],
     ['games/sudoku/styles/sudoku.css', /\.spa-sd-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(5[^}]*gap:\s*5px/],
     ['games/spider/styles/spider.css', /\.spa-sp-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(6[^}]*gap:\s*4px/],
-    ['games/watersort/styles/watersort.css', /\.spa-ws-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(4[^}]*gap:\s*6px/],
+    ['games/watersort/styles/watersort.css', /\.spa-ws-actions\s*\{[^}]*display:\s*grid;[^}]*repeat\(5[^}]*gap:\s*5px/],
     ['games/snake/styles/snake.css', /\.spa-sn-dock\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*stretch;[^}]*gap:\s*4px/],
     ['games/tetris/styles/tetris.css', /\.spa-tt-sys-row\s*\{[^}]*display:\s*grid;[^}]*repeat\(2/],
   ];

@@ -71,6 +71,7 @@
   background: var(--spa-surface, #1c1c20);
   box-shadow: var(--spa-shadow-card, 0 2px 0 #09090b);
   overflow: hidden;
+  contain: layout style paint;
 }
 
 .spa-tt-stat {
@@ -143,6 +144,7 @@
   width: 100%;
   aspect-ratio: 10 / 20;
   background: var(--tt-well-bg);
+  contain: layout style paint;
 }
 
 .spa-tt-cell {

@@ -349,7 +349,6 @@ export function createStorageManager({
         updatedAt: nextUpdatedAt,
         writerTabId: tabId,
       };
-      assertPureJson(candidate, 'root');
       getBackend().setItem(STORAGE_KEY, JSON.stringify(candidate));
       root = candidate;
       dirty = false;
@@ -405,7 +404,9 @@ export function createStorageManager({
     if (Object.prototype.hasOwnProperty.call(next, 'gameOrder')) {
       next.gameOrder = sanitizeGameOrder(next.gameOrder);
     }
-    root.prefs = { ...root.prefs, ...next };
+    const merged = { ...root.prefs, ...next };
+    assertPureJson(merged, 'prefs');
+    root.prefs = merged;
     scheduleWrite();
     return getPrefs();
   }

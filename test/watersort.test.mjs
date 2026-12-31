@@ -1006,17 +1006,20 @@ test('markup renders the slim 4-cell HUD, four retro keys and layered shelves', 
   assert.match(toolbar, /加瓶 ×1/);
   assert.match(spentToolbar, /加瓶已用/);
   assert.match(spentToolbar, /data-act="add-bottle"[^>]*disabled/);
+  assert.match(html, /重置/);
   assert.match(html, /重开/);
   assert.match(html, /色标 关/);
   assert.match(toolbar, /class="spa-ws-actions spa-dock"/);
+  assert.match(toolbar, /class="spa-key spa-ws-btn" data-act="reset-progress"/);
   assert.match(toolbar, /class="spa-key spa-ws-btn" data-act="restart"/);
   assert.match(toolbar, /class="spa-key spa-ws-btn spa-ws-assist-btn/);
   assert.match(toolbar, /class="spa-key spa-ws-btn spa-ws-add-btn is-soft/);
   assert.ok(
-    toolbar.indexOf('data-act="restart"') < toolbar.indexOf('data-act="assist"') &&
+    toolbar.indexOf('data-act="reset-progress"') < toolbar.indexOf('data-act="restart"') &&
+      toolbar.indexOf('data-act="restart"') < toolbar.indexOf('data-act="assist"') &&
       toolbar.indexOf('data-act="assist"') < toolbar.indexOf('data-act="add-bottle"') &&
       toolbar.indexOf('data-act="add-bottle"') < toolbar.indexOf('data-act="undo"'),
-    'left restart/assist, right rescue-bottle/undo with undo last',
+    'left reset/restart/assist, right rescue-bottle/undo with undo last',
   );
   assert.match(html, /aria-pressed="true"/);
   assert.match(html, /点瓶选起，再点同色顶层或空瓶倒入/);
@@ -2174,5 +2177,112 @@ test('v0.13.8.2 adding or undoing the rescue bottle never shifts existing bottle
     assert.equal(sizesBefore, sizesAfter, `Lv.${lv}: shelf row sizes must stay identical after ADD_BOTTLE`);
     assert.equal((htmlBefore.match(/spa-ws-bottle-spacer/g) || []).length, 1, `Lv.${lv}: reserves 1 trailing spacer before ADD_BOTTLE`);
     assert.equal((htmlAfter.match(/spa-ws-bottle-spacer/g) || []).length, 0, `Lv.${lv}: extra bottle fills spacer cleanly`);
+  }
+});
+
+test('RESET_PROGRESS returns to Lv.1 with fresh board while preserving assist and records', () => {
+  const state = createInitialWatersortState({
+    level: 12,
+    seed: 20261231,
+    assist: true,
+    bestLevel: 15,
+    clearedLevels: 14,
+  });
+  const added = dispatchWatersortCommand(state, { type: 'ADD_BOTTLE' }).state;
+  const reset = dispatchWatersortCommand(added, { type: 'RESET_PROGRESS', seed: 987654 });
+  assert.deepEqual(reset.events, [{ type: 'PROGRESS_RESET', level: 1, previousLevel: 12 }]);
+  assert.equal(reset.state.level, 1);
+  assert.equal(reset.state.seed, 987654);
+  assert.equal(reset.state.moves, 0);
+  assert.equal(reset.state.status, 'playing');
+  assert.equal(reset.state.assist, true);
+  assert.equal(reset.state.bestLevel, 15);
+  assert.equal(reset.state.clearedLevels, 14);
+  assert.equal(reset.state.extraBottleUsed, false);
+  assert.deepEqual(reset.state.undoStack, []);
+  assert.equal(reset.state.bottles.length, 5);
+  assert.equal(isValidWatersortState(reset.state), true);
+
+  // Default seed derivation stays deterministic and differs from prior seed
+  const resetDefault = dispatchWatersortCommand(state, { type: 'RESET_PROGRESS' });
+  assert.equal(resetDefault.state.level, 1);
+  assert.notEqual(resetDefault.state.seed, state.seed);
+  assert.equal(isValidWatersortState(resetDefault.state), true);
+});
+
+test('controller reset button enforces two-step confirmation and safely resets to Lv.1', () => {
+  const env = createFakeDomEnv();
+  try {
+    const saved = createInitialWatersortState({
+      level: 8,
+      seed: 445566,
+      assist: true,
+      bestLevel: 10,
+      clearedLevels: 9,
+    });
+    const view = mountWaterSort(env, saved);
+
+    // 1. First tap opens confirmation overlay; progress is untouched
+    view.tap(0);
+    assert.equal(view.instance.__test.getSelection(), 0);
+    view.click('reset-progress');
+    assert.equal(view.instance.__test.isConfirmResetOpen(), true);
+    assert.equal(view.instance.__test.getSelection(), null);
+    assert.equal(view.instance.__test.getState().level, 8);
+    assert.match(view.instance.__test.getHtml(), /data-overlay="confirm-reset"/);
+    assert.match(view.instance.__test.getHtml(), /从第 1 关重新开始？/);
+    assert.match(view.instance.__test.getHtml(), /当前第 8 关进度将清零（保留最高纪录 Lv 10）/);
+
+    // 2. While dialog is open, bottle taps and shortcuts (except Escape) are blocked
+    view.tap(0);
+    assert.equal(view.instance.__test.getSelection(), null);
+    view.key('a');
+    assert.equal(view.instance.__test.getState().extraBottleUsed, false);
+    view.key('r');
+    assert.equal(view.instance.__test.getState().level, 8);
+
+    // 3. Cancel button closes overlay without resetting
+    view.click('cancel-reset');
+    assert.equal(view.instance.__test.isConfirmResetOpen(), false);
+    assert.doesNotMatch(view.instance.__test.getHtml(), /data-overlay="confirm-reset"/);
+    assert.equal(view.instance.__test.getState().level, 8);
+
+    // 4. Escape and backdrop click also cancel cleanly
+    view.click('reset-progress');
+    assert.equal(view.instance.__test.isConfirmResetOpen(), true);
+    view.key('Escape');
+    assert.equal(view.instance.__test.isConfirmResetOpen(), false);
+    assert.equal(view.instance.__test.getState().level, 8);
+
+    view.click('reset-progress');
+    view.root.dispatch('click', {
+      target: {
+        dataset: { overlay: 'confirm-reset' },
+        closest() { return null; },
+      },
+    });
+    assert.equal(view.instance.__test.isConfirmResetOpen(), false);
+    assert.equal(view.instance.__test.getState().level, 8);
+
+    // 5. Confirming resets to Lv.1, persists immediately, and keeps bestLevel/clearedLevels/assist
+    view.click('reset-progress');
+    view.click('confirm-reset');
+    assert.equal(view.instance.__test.isConfirmResetOpen(), false);
+    assert.doesNotMatch(view.instance.__test.getHtml(), /data-overlay="confirm-reset"/);
+    const after = view.instance.__test.getState();
+    assert.equal(after.level, 1);
+    assert.equal(after.moves, 0);
+    assert.equal(after.status, 'playing');
+    assert.equal(after.assist, true);
+    assert.equal(after.bestLevel, 10);
+    assert.equal(after.clearedLevels, 9);
+    assert.equal(after.bottles.length, 5);
+    assert.equal(view.getStored().level, 1);
+    assert.equal(view.getStored().bestLevel, 10);
+    assert.equal(view.writes.at(-1).immediate, true);
+
+    view.instance.unmount();
+  } finally {
+    env.restore();
   }
 });
