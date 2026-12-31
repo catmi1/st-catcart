@@ -6,7 +6,7 @@ const { default: mitt } = await import(new URL(`../../vendor/mitt.mjs${query}`, 
 const { newGame, transition, defaults } = await import(
   new URL(`./engine/core.js${query}`, import.meta.url).href
 );
-const { validate } = await import(new URL(`./engine/validate.js${query}`, import.meta.url).href);
+const { restoreGame } = await import(new URL(`./engine/validate.js${query}`, import.meta.url).href);
 
 export function createSession(ctx) {
   const bus = mitt(),
@@ -15,10 +15,10 @@ export function createSession(ctx) {
     protectedSave = false,
     warned = false;
   try {
-    saved = storage?.getGameData?.('monopoly');
-    if (saved != null && !validate(saved)) {
+    const raw = storage?.getGameData?.('monopoly');
+    saved = raw == null ? null : restoreGame(raw);
+    if (raw != null && !saved) {
       protectedSave = !storage.backupCrashSnapshot?.('monopoly:invalid_save');
-      saved = null;
       if (!protectedSave) ctx.toast?.('旧存档异常，已保留备份', 'warning');
     }
   } catch {
@@ -35,6 +35,9 @@ export function createSession(ctx) {
     shelf: 0,
     motion: null,
     qty: 10,
+    quote: 0,
+    guideTab: 0,
+    guideShelf: 1,
     card: '',
     target: '',
     source: undefined,
@@ -79,6 +82,8 @@ export function createSession(ctx) {
         ...ui,
         panel: '',
         fresh: false,
+        quote: 0,
+        qty: 10,
         shelf: 0,
         motion: null,
         overview: false,

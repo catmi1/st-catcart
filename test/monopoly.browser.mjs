@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { deck } from '../games/monopoly/data/catalog.js';
+import { deck, roles, stocks } from '../games/monopoly/data/catalog.js';
 import { maps, place } from '../games/monopoly/data/maps.js';
 import { newGame } from '../games/monopoly/engine/core.js';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -25,6 +25,52 @@ try {
     errors.push(e.message);
     console.error(e);
   });
+  // Open the actual cartridge list in a separate page so the game fixture remains a first run.
+  const lobby = await browser.newPage({ viewport: page.viewportSize(), isMobile: true, hasTouch: true });
+  lobby.setDefaultTimeout(8000);
+  await lobby.route('**/*', async (route) => {
+    const { origin, pathname } = new URL(route.request().url());
+    if (origin !== 'https://lobby.test') return route.abort();
+    if (pathname === '/')
+      return route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><body><script type="module" src="/index.js"></script></body>',
+      });
+    if (pathname === '/api/extensions/discover') return route.fulfill({ json: [] });
+    if (pathname === '/manifest.json')
+      return route.fulfill({
+        contentType: 'application/json',
+        body: await fs.readFile(new URL('../manifest.json', import.meta.url)),
+      });
+    if (!/^\/(?:index\.js|style\.css|(?:games|shell|vendor)\/[\w/-]+\.(?:m?js|css))$/.test(pathname))
+      return route.abort();
+    return route.fulfill({
+      contentType: pathname.endsWith('.css') ? 'text/css' : 'text/javascript',
+      body: await fs.readFile(new URL('..' + pathname, import.meta.url)),
+    });
+  });
+  await lobby.goto('https://lobby.test/');
+  await lobby.locator('.spa-fab').click();
+  const cartridge = lobby.locator('[data-launch-game="monopoly"]');
+  await cartridge.locator('.spa-game-icon svg').waitFor();
+  await cartridge.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await lobby.waitForTimeout(350);
+  assert.ok(
+    await cartridge.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return (
+        r.top > 0 &&
+        r.bottom < innerHeight &&
+        innerWidth === 360 &&
+        [...document.querySelectorAll('.spa-game-ready')].filter((e) => {
+          const b = e.getBoundingClientRect();
+          return b.top > 0 && b.bottom < innerHeight;
+        }).length >= 3
+      );
+    })
+  );
+  await lobby.screenshot({ path: fileURLToPath(new URL('monopoly-lobby.png', output)) });
+  await lobby.close();
   await page.route('**/*', async (route) => {
     const { origin, pathname, search } = new URL(route.request().url());
     assert.equal(origin, 'https://trip.test');
@@ -69,7 +115,7 @@ try {
       if (mask && (mask.clientHeight < shell.clientHeight - 2 || mask.clientWidth < shell.clientWidth - 2))
         result.push('mask-size');
       for (const el of shell.querySelectorAll(
-        '.mp-scroll>*,.mp-sheet,.mp-dock,.mp-hud,.mp-head,.mp-players,.mp-pl,.mp-key'
+        '.mp-scroll>*,.mp-sheet,.mp-plates>div,.mp-good,.mp-quote,.mp-dock,.mp-hud,.mp-head,.mp-players,.mp-pl,.mp-key'
       )) {
         if (el.scrollWidth > el.clientWidth + 2) result.push('width ' + el.className + ' ' + el.innerText);
         if (el.matches('.mp-scroll>*') && getComputedStyle(el).flexShrink !== '0') result.push('shrink');
@@ -84,6 +130,28 @@ try {
     await page.waitForTimeout(270);
     await page.screenshot({ path: fileURLToPath(new URL('monopoly-' + label + '.png', output)) });
     await check(label);
+    if (Object.hasOwn(maps, label)) {
+      const clashes = await page.evaluate(() => {
+        const root = document.querySelector('.mp-world');
+        const tiles = [
+          ...root.querySelectorAll('[data-mp="tile"] > g > path:nth-child(3),.mp-overdots circle'),
+        ].map((t) => t.getBoundingClientRect());
+        const labels = [...root.querySelectorAll('.mp-labels text')];
+        return labels
+          .filter((el) => {
+            const rect = el.getBoundingClientRect();
+            return (
+              !rect.width ||
+              tiles.some(
+                (r) =>
+                  rect.right > r.left && rect.left < r.right && rect.bottom > r.top && rect.top < r.bottom
+              )
+            );
+          })
+          .map((el) => el.textContent);
+      });
+      assert.deepEqual(clashes, [], label + ' labels must clear the board');
+    }
   }
   async function centered(id, opening = false) {
     const metrics = await page.evaluate(
@@ -120,12 +188,13 @@ try {
     assert.ok(pawn.visible && Math.abs(pawn.x) < 60 && Math.abs(pawn.y) < 52, JSON.stringify(metrics));
     if (opening) {
       assert.equal(metrics.pawns.length, 4);
-      assert.ok(metrics.pawns.every((p) => p.visible));
       assert.ok(Math.abs(pawn.x) < 20);
+      const distinctStarts = await page.evaluate(() => new Set(state().players.map((p) => p.pos)).size);
+      assert.equal(distinctStarts, 4);
     }
   }
   async function street(map) {
-    const visual = await page.evaluate(() => {
+    const visual = await page.evaluate((tiles) => {
       const world = document.querySelector('.mp-world');
       const stage = document.querySelector('.mp-stage').getBoundingClientRect();
       const marks = [...world.querySelectorAll('.mp-step')]
@@ -143,7 +212,29 @@ try {
       const labels = {};
       for (const tile of world.querySelectorAll('[data-mp="tile"]'))
         labels[tile.dataset.value] = tile.querySelector('.mp-street').textContent;
-      const coasts = [...world.querySelectorAll('svg svg > *')];
+      const coasts = [...world.querySelectorAll('.mp-landmass > g[stroke] > path')];
+      const contains = (path, x, y) => {
+        const pt = path.ownerSVGElement.createSVGPoint();
+        pt.x = x;
+        pt.y = y;
+        return path.isPointInFill(pt) || path.isPointInStroke(pt);
+      };
+      const leaks = tiles
+        .filter((t) => {
+          if (t.city === '港珠澳桥') return coasts.some((p) => contains(p, t.x, t.y));
+          return !coasts.some((path) =>
+            [
+              [0, -21],
+              [39, 0],
+              [39, 6],
+              [0, 27],
+              [-39, 6],
+              [-39, 0],
+              [0, 0],
+            ].every(([x, y]) => contains(path, t.x + x / 70, t.y + y / 36))
+          );
+        })
+        .map((t) => t.id);
       const roads = [...world.querySelectorAll('.mp-road')];
       const shown = roads.some((r) => {
         const path = r.firstElementChild;
@@ -155,16 +246,12 @@ try {
         labels,
         shown,
         roadCount: roads.length,
-        safe:
-          coasts.length > 0 &&
-          coasts.every(
-            (p) =>
-              getComputedStyle(p).stroke === 'none' ||
-              getComputedStyle(p).vectorEffect === 'non-scaling-stroke'
-          ),
+        leaks,
+        islands: coasts.length,
       };
-    });
-    assert.ok(visual.safe);
+    }, map.tiles);
+    assert.equal(visual.islands, { taiwan: 3, gba: 2, china: 1 }[map.id]);
+    assert.deepEqual(visual.leaks, [], map.id + ' land or bridge coverage');
     assert.ok(visual.shown, 'road visible through the gap between tiles');
     assert.equal(visual.roadCount, map.tiles.reduce((n, t) => n + t.links.length, 0) / 2);
     for (const t of map.tiles) {
@@ -176,11 +263,49 @@ try {
   await page.goto('https://trip.test/');
   await page.waitForSelector('.mp-sheet');
   assert.ok(modules.every((m) => m.endsWith('?beta')) && modules.some((m) => m.includes('panzoom.mjs')));
-  await shot('rules');
+  await shot('rules-quick');
+  assert.equal(
+    await page
+      .locator('.mp-steps')
+      .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length),
+    1
+  );
+  assert.equal(await loc('guideTab').count(), 4);
+  assert.equal(await page.locator('.mp-steps>div').count(), 3);
+  assert.equal(await page.locator('.mp-cast svg').count(), 4);
+  await tap('guideTab', 1);
+  await shot('rules-bldg');
+  assert.equal(
+    await page
+      .locator('.mp-houses')
+      .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length),
+    3
+  );
+  assert.equal(await page.locator('.mp-plates .mp-model').count(), 17);
+  await page.locator('.mp-scroll').evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await shot('rules-sites');
+  await tap('guideTab', 2);
+  await shot('rules-gods');
+  assert.equal(await page.locator('.mp-gods svg').count(), 10);
+  assert.equal(await page.locator('.mp-scroll').evaluate((el) => el.scrollTop), 0);
+  await tap('guideTab', 3);
+  const illustrated = [];
+  for (const i of [1, 2, 3, 4]) {
+    await tap('guideShelf', i);
+    await check('guide ' + i);
+    illustrated.push(...(await page.locator('.mp-card-book .mp-good b').allTextContents()));
+  }
+  assert.deepEqual(illustrated.sort(), [...deck].sort());
+  await shot('rules-cards');
   await tap('close');
+  for (const i of [1, 2, 3, 0]) {
+    await tap('config', 'role,' + i);
+    assert.ok((await page.locator('.mp-note').innerText()).includes(roles[i][2]));
+  }
   await shot('setup');
   await tap('start');
   await shot('dark');
+  assert.equal(await page.locator('.mp-edge:visible').count(), 3);
   await centered(0, true);
   await street(maps.taiwan);
   const world = page.locator('.mp-world');
@@ -226,9 +351,17 @@ try {
   await tap('open', 'stocks');
   await tap('trade', '0,0');
   assert.equal((await save()).players[0].shares[0], 10);
+  assert.equal(await page.locator('.mp-quote svg').count(), 6);
+  assert.equal(await page.locator('.mp-basis').count(), 1);
+  await shot('stocks-dark');
+  await tap('quote', 2);
+  assert.equal(await page.locator('.mp-ticker strong').innerText(), stocks[2]);
+  assert.equal(await page.locator('.mp-basis').count(), 0);
+  await tap('quote', 0);
   await page.evaluate(() => (document.body.dataset.theme = 'light'));
-  await shot('stocks');
+  await shot('stocks-light');
   await tap('trade', '0,1');
+  assert.equal(await page.locator('.mp-basis').count(), 0);
   await tap('close');
   await shot('light');
   await centered(0, true);
@@ -250,6 +383,40 @@ try {
   await page.waitForFunction(() => window.state?.()?.plots[1]?.owner === 0);
   // Reject bad fixtures explicitly so they cannot silently open a new map.
   const load = async (s) => page.evaluate((s) => mount(s), s);
+  const legacy = newGame({}, 17);
+  for (const m of legacy.market) delete m.history;
+  await load(legacy);
+  await tap('open', 'stocks');
+  await check('legacy prices');
+  await tap('trade', '0,0');
+  assert.deepEqual((await save()).market[0].history, [120]);
+  for (const [card, trend] of [
+    ['红卡', 3],
+    ['黑卡', -3],
+  ]) {
+    const investor = newGame({ role: 1 }, 42);
+    investor.players[0].hand.push('黑卡');
+    await load(investor);
+    await tap('open', 'stocks');
+    await tap('qty', 50);
+    await tap('trade', '3,0');
+    assert.equal((await save()).players[0].shares[3], 50);
+    assert.equal(await page.locator('.mp-ticker strong').innerText(), stocks[3]);
+    if (trend > 0) await shot('stocks');
+    assert.ok(
+      await page.locator('.mp-market .mp-scroll').evaluate((el) => el.scrollHeight === el.clientHeight)
+    );
+    await tap('quote', 1);
+    await tap('marketCard', card);
+    assert.equal((await save()).market[1].trend, trend);
+    assert.equal(await loc('marketCard').count(), 0);
+    assert.ok((await page.locator('.mp-wind').innerText()).includes(stocks[1] + ' · ' + card));
+    if (trend > 0) await shot('stocks-card');
+    await tap('qty', 0);
+    await tap('trade', '3,1');
+    assert.equal((await save()).players[0].shares[3], 0);
+    assert.ok(await loc('trade', '3,1').isDisabled());
+  }
   const game = newGame({}, 1);
   game.spirits = {};
   game.players[0].pos = 1;
@@ -379,7 +546,7 @@ try {
     speed.click();
   });
   await page.waitForFunction(() => state().turn === 0);
-  assert.ok((await save()).log.some((entry) => entry.includes('金岚到达 · 大稻埕')));
+  assert.ok((await save()).log.some((entry) => entry.includes('金岚到达 · 知本温泉')));
   const shopping = newGame({}, 101);
   shopping.players[0].pos = 5;
   shopping.players[0].prev = 4;
@@ -547,6 +714,12 @@ try {
   await page.setViewportSize({ width: 360, height: 510 });
   await tap('open', 'rules');
   await check('short');
+  await tap('guideTab', 3);
+  await tap('guideShelf', 2);
+  await check('short guide');
+  await tap('close');
+  await tap('open', 'stocks');
+  await check('short market');
   await tap('close');
   await page.evaluate(() => {
     document.body.dataset.themePref = 'tavern';

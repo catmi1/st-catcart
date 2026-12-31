@@ -9,9 +9,9 @@ const hats = [
   '<path d="M-10-23l-3-12 7 2-2-7 8 5 6-6 1 5 7-1-5 13-2-5-9 2 1-4-7 3Z" fill="#414153"/><path d="M-10-30l18-2" stroke="var(--mp-color)" stroke-width="3"/>',
 ];
 
-export function pawn(p) {
+export function figurine(p) {
   const me = !p.id;
-  return `<g class="mp-pawn" data-pawn="${p.id}" style="--mp-color:var(--spa-seat-${p.id})">
+  return `
     ${me ? '<ellipse class="mp-aura" rx="18" ry="8" stroke="#ffd16b" stroke-width="3" fill="#ffbf4544"/>' : ''}
     <ellipse rx="14" ry="6" cy="2" fill="#513b33"/>
     <ellipse rx="14" ry="6" fill="var(--mp-color)" stroke="${me ? '#ffdc79' : '#fff4db'}" stroke-width="1.7"/>
@@ -20,7 +20,13 @@ export function pawn(p) {
     <path d="M-4-15L0-9 4-15" fill="#fff2cd"/>
     <circle cy="-25" r="10.7" fill="#ffdfae" stroke="#8a5638"/>
     <path d="M-4-24v1M4-24v1" stroke="#3d2c2b" stroke-linecap="round" stroke-width="2.8"/>
-    ${hats[p.role]}
+    ${hats[p.role]}`;
+}
+
+export function pawn(p) {
+  const me = !p.id;
+  return `<g class="mp-pawn" data-pawn="${p.id}" style="--mp-color:var(--spa-seat-${p.id})">
+    ${figurine(p)}
     <g class="mp-tag" transform="translate(0 -55)">
       <rect x="-16" y="-8" width="32" height="16" rx="7" fill="${me ? '#ffda7b' : 'var(--spa-surface)'}" stroke="${me ? '#fff3ba' : 'var(--mp-color)'}"/>
       <text y="4" font-size="11" fill="${me ? '#52360e' : 'var(--spa-text)'}">${me ? '▼ 你' : name(p)}</text>

@@ -337,11 +337,21 @@
   line-height: 1.45;
 }
 .spa-mp .mp-row,
-.spa-mp .mp-quote,
-.spa-mp details {
+.spa-mp .mp-note {
   padding: 7px;
   background: var(--spa-surface-2);
   border-radius: 6px;
+}
+.spa-mp .mp-note {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--spa-muted);
+  border: 1px solid var(--spa-warn-border);
+  background: var(--spa-warn-bg);
+}
+.spa-mp .mp-note b {
+  color: var(--spa-gold);
+  margin-right: 4px;
 }
 .spa-mp .mp-row {
   display: flex;
@@ -351,18 +361,6 @@
 }
 .spa-mp .mp-row span {
   flex-shrink: 0;
-}
-.spa-mp .mp-quote {
-  display: grid;
-  grid-template-columns: 1fr auto 36px 36px;
-  align-items: center;
-  gap: 6px;
-}
-.spa-mp .mp-quote b {
-  text-align: right;
-}
-.spa-mp .mp-quote small {
-  color: inherit;
 }
 .spa-mp .mp-model {
   height: 70px;
@@ -375,15 +373,6 @@
 .spa-mp .mp-green {
   color: var(--spa-good);
 }
-.spa-mp details {
-  line-height: 1.65;
-}
-.spa-mp summary {
-  cursor: pointer;
-  font-weight: 700;
-  color: var(--spa-gold);
-}
-
 .spa-mp .mp-labels {
   display: none;
 }
@@ -597,4 +586,319 @@
   color: inherit;
   font-weight: 500;
   opacity: 0.87;
+}
+
+/* Exchange and field guide share the cartridge's paper and metal colours. */
+.spa-mp :is(.mp-market, .mp-guidebook) {
+  --mp-hairline: color-mix(in srgb, var(--spa-border) 38%, transparent);
+  --mp-paper: linear-gradient(
+    140deg,
+    var(--spa-surface-2),
+    color-mix(in srgb, var(--spa-surface-2) 65%, var(--spa-surface))
+  );
+  padding: 9px;
+}
+.spa-mp :is(.mp-market, .mp-guidebook) .mp-sheet {
+  padding: 11px;
+  gap: 8px;
+}
+.spa-mp :is(.mp-ledger > div, .mp-ticker, .mp-quote, .mp-plates > div) {
+  border: 1px solid var(--mp-hairline);
+  border-radius: 9px;
+  background: var(--mp-paper);
+}
+.spa-mp :is(.mp-plates, .mp-ledger, .mp-orders, .mp-filters) {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.spa-mp :is(.mp-ledger, .mp-thirds) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  text-align: center;
+}
+.spa-mp .mp-ledger > div {
+  padding: 7px 2px;
+  color: var(--spa-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.spa-mp .mp-ledger b {
+  display: block;
+  font-size: 15px;
+  margin-top: 2px;
+}
+.spa-mp .mp-ledger b:not([class^='mp-']) {
+  color: var(--spa-text);
+}
+.spa-mp :is(.mp-wind, .mp-ticker > div, .mp-chapter) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--spa-muted);
+  font-size: 11px;
+}
+.spa-mp .mp-wind {
+  padding: 1px 5px;
+}
+.spa-mp .mp-wind strong {
+  margin-right: auto;
+  color: var(--spa-text);
+}
+.spa-mp .mp-ticker {
+  padding: 8px 9px 4px;
+}
+.spa-mp .mp-ticker strong {
+  font-size: 14px;
+  color: var(--spa-text);
+}
+.spa-mp .mp-ticker b {
+  color: var(--spa-gold);
+  margin-left: auto;
+}
+.spa-mp .mp-ticker b::before {
+  content: '';
+  display: inline-block;
+  width: 13px;
+  border-top: 2px dashed;
+  margin: 0 4px 3px 0;
+}
+.spa-mp .mp-chart {
+  display: block;
+  width: 100%;
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+.spa-mp .mp-chart > path:first-of-type {
+  stroke: var(--mp-hairline);
+}
+.spa-mp .mp-quotes {
+  display: grid;
+  gap: 5px;
+}
+.spa-mp .mp-quote {
+  display: grid;
+  align-items: center;
+  gap: 5px;
+  grid-template-columns: minmax(0, 1fr) 34px 34px;
+  padding: 3px 6px;
+}
+.spa-mp .mp-quote.mp-selected {
+  border-color: var(--spa-gold);
+  background: var(--spa-warn-bg);
+}
+.spa-mp .mp-quote [data-mp='quote'] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 52px 49px;
+  gap: 6px;
+  border: none;
+  box-shadow: none;
+  background: none;
+  padding: 1px 3px 1px 0;
+  text-align: left;
+  color: var(--spa-text);
+  font-size: 13px;
+}
+.spa-mp .mp-quote em {
+  display: inline-block;
+  font-size: 10px;
+  font-style: normal;
+  color: var(--spa-gold);
+  margin-left: 4px;
+  padding: 1px 3px;
+  background: var(--spa-warn-bg);
+  border-radius: 4px;
+}
+.spa-mp .mp-quote small {
+  display: block;
+  font-size: 10px;
+  font-weight: 500;
+  margin-top: 3px;
+  color: var(--spa-muted);
+  overflow-wrap: anywhere;
+}
+.spa-mp .mp-last {
+  text-align: right;
+  font-size: 15px;
+  line-height: 1.1;
+}
+.spa-mp .mp-last small {
+  color: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 6px;
+  width: fit-content;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  margin: 2px 0 0 auto;
+}
+.spa-mp .mp-market .mp-actions {
+  grid-template-columns: 1fr;
+  text-align: center;
+}
+.spa-mp .mp-orders {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+}
+.spa-mp .mp-orders .mp-key {
+  padding: 3px;
+}
+.spa-mp .mp-guidebook .mp-sheet {
+  height: min(100%, 700px);
+}
+.spa-mp .mp-guidebook .mp-scroll {
+  flex: 1;
+}
+.spa-mp .mp-guidebook :is(.mp-tabs, .mp-filters) {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex-shrink: 0;
+  padding: 0;
+}
+.spa-mp .mp-filters .mp-key {
+  min-height: 28px;
+  padding: 3px;
+  font-size: 11px;
+}
+.spa-mp .mp-chapter {
+  justify-content: space-between;
+  padding: 4px 1px 0;
+  gap: 4px;
+}
+.spa-mp .mp-chapter strong {
+  color: var(--spa-gold);
+  font-size: 13px;
+}
+.spa-mp .mp-plates > div {
+  padding: 8px;
+}
+.spa-mp .mp-plates p {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: color-mix(in srgb, var(--spa-muted) 60%, var(--spa-text));
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.spa-mp .mp-steps {
+  grid-template-columns: 1fr;
+}
+.spa-mp :is(.mp-steps, .mp-cast, .mp-sites) > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.spa-mp .mp-steps > div {
+  gap: 12px;
+  padding: 9px 11px;
+}
+.spa-mp .mp-steps i {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  color: var(--mp-ink);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border-radius: 12px;
+}
+.spa-mp .mp-steps b {
+  font-size: 13px;
+}
+.spa-mp .mp-steps b span {
+  margin-right: 4px;
+  color: var(--spa-gold);
+}
+.spa-mp .mp-cast svg {
+  width: 33px;
+  flex-shrink: 0;
+}
+.spa-mp .mp-cast > div {
+  padding: 5px 10px;
+}
+.spa-mp .mp-thirds > div {
+  padding: 8px 1px;
+}
+.spa-mp .mp-houses > div {
+  padding: 3px 1px 6px;
+}
+.spa-mp .mp-houses .mp-model {
+  display: block;
+  height: 63px;
+  margin-bottom: 3px;
+}
+.spa-mp .mp-houses p {
+  margin-top: 1px;
+  color: var(--spa-gold);
+}
+.spa-mp .mp-sites > div {
+  gap: 4px;
+  padding: 4px;
+}
+.spa-mp .mp-sites .mp-model {
+  width: 42px;
+  height: 48px;
+  flex-shrink: 0;
+  margin-top: -5px;
+}
+.spa-mp .mp-facilities > div:last-child {
+  grid-column: 1/-1;
+}
+.spa-mp .mp-gods {
+  --mp-ink: var(--spa-gold);
+}
+.spa-mp .mp-evil {
+  --mp-ink: var(--spa-bad);
+}
+.spa-mp .mp-gods > div {
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--mp-ink) 9%, var(--spa-surface)),
+    var(--spa-surface-2)
+  );
+}
+.spa-mp .mp-gods b {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.spa-mp .mp-gods :is(i, svg) {
+  color: var(--mp-ink);
+}
+.spa-mp .mp-gods i {
+  margin-left: auto;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  border-radius: 5px;
+  font-size: 10px;
+  font-style: normal;
+  padding: 2px 5px;
+}
+.spa-mp .mp-card-book > div {
+  padding: 8px 6px;
+}
+.spa-mp .mp-card-book .mp-good b::before {
+  display: none;
+}
+.spa-mp .mp-card-book p {
+  margin-top: 6px;
+}
+@media (max-width: 340px) {
+  .spa-mp .mp-quote {
+    grid-template-columns: minmax(0, 1fr) 30px 30px;
+    gap: 3px;
+    padding: 3px;
+  }
+  .spa-mp .mp-quote [data-mp='quote'] {
+    grid-template-columns: minmax(0, 1fr) 42px 45px;
+    gap: 3px;
+    font-size: 12px;
+  }
+  .spa-mp .mp-quote svg {
+    max-width: 100%;
+  }
+  .spa-mp .mp-card-book .mp-good {
+    gap: 2px;
+    font-size: 11px;
+  }
 }

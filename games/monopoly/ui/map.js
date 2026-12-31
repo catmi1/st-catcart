@@ -3,7 +3,7 @@ const { default: Panzoom } = await import(
   new URL(`../../../vendor/panzoom.mjs${query}`, import.meta.url).href
 );
 const { art } = await import(new URL(`./art.js${query}`, import.meta.url).href);
-const { terrain, labels } = await import(new URL(`../data/terrain.js${query}`, import.meta.url).href);
+const { labels } = await import(new URL(`../data/terrain.js${query}`, import.meta.url).href);
 const { maps, place, isProperty, here, routeGuide } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
@@ -54,6 +54,35 @@ function tileArt(s, t) {
     <text class="mp-price" y="18" font-size="10" fill="var(--spa-gold)">${sub}</text>
     ${mark ? `<g transform="translate(0 ${noticeY})"><rect x="-18" y="-10" rx="4" width="36" height="15" fill="var(--spa-surface)" stroke="var(--spa-warn)"/><text y="1" fill="var(--spa-gold)">${mark}</text></g>` : ''}
   </g>`;
+}
+const ISLAND_LOOPS = {
+  taiwan: [
+    [0, 63],
+    [78, 87],
+    [88, 95],
+  ],
+  gba: [
+    [0, 69],
+    [81, 110],
+  ],
+  china: [[0, 93]],
+};
+function landmass(map) {
+  // The outer roads are closed loops. Stroke them in grid space before projecting
+  // so every diamond, including its front wall, sits inside one continuous coast.
+  const coasts = ISLAND_LOOPS[map.id]
+    .map(([a, b]) => {
+      const points = map.tiles.slice(a, b + 1).map((t) => [t.x, t.y]);
+      return `<path d="M${points.join('L')}Z"/>`;
+    })
+    .join('');
+  const coast = (y, fill) =>
+    `<g transform="translate(0 ${y}) scale(${X} ${Y})" fill="${fill}" stroke="${fill}" stroke-width="1.9" stroke-linejoin="round">${coasts}</g>`;
+  const rivers =
+    map.id === 'china'
+      ? `<svg viewBox="0 0 680 328" width="100%" height="100%" preserveAspectRatio="none"><path d="M226 146 Q290 132 346 112 Q392 108 424 140 Q472 146 526 130M218 196 Q288 214 358 202 Q434 196 554 176" fill="none" stroke="var(--mp-river)" stroke-width="1.3" stroke-linecap="round"/></svg>`
+      : '';
+  return `<g class="mp-landmass"><g opacity=".7">${coast(10, 'var(--mp-land-edge)')}</g>${coast(0, 'var(--mp-land)')}${rivers}</g>`;
 }
 function overviewLabels(map, w, h) {
   const [width, height] = map.id === 'china' ? [680, 328] : [330, 274];
@@ -148,7 +177,7 @@ export function createMap(stage, s) {
     <defs><pattern id="mp-waves" width="118" height="74" patternUnits="userSpaceOnUse">
       <path d="M5 19q6 4 12 0t12 0m32 33q5 4 10 0t10 0m-13 5h6" fill="none" stroke="var(--spa-bar-clean)" stroke-width="1.6" stroke-linecap="round" opacity=".2"/>
     </pattern></defs><rect width="100%" height="100%" fill="url(#mp-waves)"/>
-    ${terrain[s.map]}<defs><pattern id="mp-grid" width="140" height="72" patternUnits="userSpaceOnUse"><path d="M0 0 140 72M0 72 140 0" stroke="var(--spa-muted)" opacity=".06"/></pattern></defs>
+    ${landmass(map)}<defs><pattern id="mp-grid" width="140" height="72" patternUnits="userSpaceOnUse"><path d="M0 0 140 72M0 72 140 0" stroke="var(--spa-muted)" opacity=".06"/></pattern></defs>
     <rect width="100%" height="100%" fill="url(#mp-grid)"/>
     ${
       map.id === 'taiwan'
@@ -172,7 +201,7 @@ export function createMap(stage, s) {
     trail = layer.querySelector('.mp-trail'),
     farDots = layer.querySelector('.mp-overdots');
   mini.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  mini.innerHTML = `${terrain[s.map]}${roads(map)}${map.tiles.map((t) => `<circle cx="${t.x * X}" cy="${t.y * Y}" r="15" fill="var(--spa-muted)"/>`).join('')}<g></g><rect stroke="var(--spa-gold)" stroke-width="9" fill="none"/>`;
+  mini.innerHTML = `${landmass(map)}${roads(map)}${map.tiles.map((t) => `<circle cx="${t.x * X}" cy="${t.y * Y}" r="15" fill="var(--spa-muted)"/>`).join('')}<g></g><rect stroke="var(--spa-gold)" stroke-width="9" fill="none"/>`;
   const miniDots = mini.lastElementChild.previousElementSibling,
     box = mini.lastElementChild;
   // Panzoom's HTML focal zoom uses 50% 50% and scale(z) translate(x,y).
@@ -182,7 +211,8 @@ export function createMap(stage, s) {
     startX: (view.clientWidth - w) / (2 * z) + w / 2 - t.x * X,
     startY: (view.clientHeight - h) / (2 * z) + h / 2 - t.y * Y,
   });
-  const fit = () => Math.min(view.clientWidth / w, view.clientHeight / h);
+  // The mainland drawing includes a wider offshore margin on both sides.
+  const fit = () => Math.min(view.clientWidth / (map.id === 'china' ? w * 0.92 : w), view.clientHeight / h);
   let camera;
   function attachCamera() {
     const current = previous || s;

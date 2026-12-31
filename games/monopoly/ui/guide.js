@@ -1,0 +1,155 @@
+const query = new URL(import.meta.url).search;
+const { key } = await import(new URL(`./hud.js${query}`, import.meta.url).href);
+const { art } = await import(new URL(`./art.js${query}`, import.meta.url).href);
+const { figurine } = await import(new URL(`./pawns.js${query}`, import.meta.url).href);
+const { categories, stock, cardLabel } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
+const { cards, gods, roles, signatureCards, badGod } = await import(
+  new URL(`../data/catalog.js${query}`, import.meta.url).href
+);
+const { buildings, shops, sites } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
+const { rentRates } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
+
+const heading = (title, caption) =>
+  `<div class="mp-chapter"><strong>${title}</strong><span>${caption}</span></div>`;
+const grid = (rows, render, style = '') =>
+  `<div class="mp-plates ${style}">${rows.map((item, i) => `<div>${render(item, i)}</div>`).join('')}</div>`;
+const badge = (path) =>
+  `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+function quick() {
+  const steps = [
+    [categories.走位.遥控骰子, '掷骰走步', '金边亮起就轮到你。按金色数字看落点，遇到岔路点箭头选方向。'],
+    [categories.地产.购地卡, '买地连片', '停到空地就能买，再来能盖楼。同商圈每连一块自家地，租金多收两成。'],
+    [categories.资本.红卡, '炒股用卡', '看走势低买高卖，记得留钱交租。掷骰前能用一张卡，试试遥控骰子。'],
+  ];
+  const modes = [
+    ['财富榜', '到期比总资产'],
+    ['资产赛', '最先达标获胜'],
+    ['淘汰赛', '坚持到最后'],
+  ];
+  return (
+    grid(
+      steps,
+      ([path, title, tip], i) =>
+        `<i style="--mp-ink:var(--spa-seat-${i})">${badge(path)}</i><div><b><span>0${i + 1}</span> ${title}</b><p>${tip}</p></div>`,
+      'mp-steps'
+    ) +
+    heading('三种赛制', '总资产相同，座次靠前者胜') +
+    grid(modes, ([title, tip]) => `<b>${title}</b><p>${tip}</p>`, 'mp-thirds') +
+    heading('四位角色', '开局各带一张特色卡') +
+    grid(
+      roles,
+      ([name, style], i) =>
+        `<svg viewBox="-20 -46 40 56" style="--mp-color:var(--spa-seat-${i})" aria-hidden="true">${figurine({ id: i, role: i })}</svg><div><b>${name} · ${style}</b><p>${signatureCards[i]}</p></div>`,
+      'mp-cast'
+    ) +
+    heading('随手查', '每天每人走一回合') +
+    grid(
+      [
+        ['看地图', '拖动或双指缩放，点小地图跳转。点头像找人，点跟人回到当前玩家。'],
+        ['算家底', '现金、存款、持股和地产市值相加，再减抵押款。点资产看明细。'],
+        ['缺现金', '先取存款，再卖股、抵押、卖地。抵押期间停租，仍不够就破产。'],
+        ['记日子', '每 5 天物价涨 5 点。淘汰赛还要交当天数乘 40 的维护费。'],
+        ['看行情', '每日最多涨跌一成。点股票看走势，持股后金色虚线就是均价。'],
+        ['买卡片', '到道具屋用点券换卡。手里最多放 8 张，满手时赠卡折成点券。'],
+      ],
+      ([title, tip]) => `<b>${title}</b><p>${tip}</p>`
+    )
+  );
+}
+function model(kind) {
+  return `<svg class="mp-model" viewBox="-31 -47 62 67" aria-hidden="true"><path d="M-29 0 0 15 29 0V4L0 19-29 4Z" fill="var(--mp-right)"/><path d="M-29 0 0-15 29 0 0 15Z" fill="var(--mp-top)" stroke="var(--mp-copper)"/>${art[kind]}</svg>`;
+}
+function architecture() {
+  const business = {
+    hotel: '交租后休息 2 天',
+    lab: '每 3 天送一张卡',
+    park: '每天送 4 点券',
+    mall: '连片加成翻倍',
+  };
+  const facilities = {
+    bank: '存取款，每 15 天收一成利息和宝箱',
+    shop: '用点券买卡，最多带 8 张',
+    airport: '花 800 飞往另一座机场',
+    port: '坐船换区，换乘后接着走',
+    magic: '花 25 点券请神、抽卡或让对手慢行',
+    hospital: '住院时不能走动或收租',
+    jail: '入狱时停租，花 1,200 可保释',
+  };
+  return (
+    heading('普通住宅', '基础租金按当日地价计算') +
+    grid(
+      buildings,
+      (name, i) => `${model('land' + i)}<b>Lv.${i} ${name}</b><p>租金 ${rentRates[i]}%</p>`,
+      'mp-thirds mp-houses'
+    ) +
+    heading('商业建筑', '用改建卡更换用途') +
+    grid(
+      shops,
+      (kind) => `${model(kind)}<div><b>${sites[kind]}</b><p>${business[kind]}</p></div>`,
+      'mp-sites'
+    ) +
+    heading('关键功能格', '正常路过医院和监狱不会被扣留') +
+    grid(
+      Object.keys(facilities),
+      (kind) => `${model(kind)}<div><b>${sites[kind]}</b><p>${facilities[kind]}</p></div>`,
+      'mp-sites mp-facilities'
+    )
+  );
+}
+function pantheon() {
+  const { 攻防, 地产, 资本 } = categories;
+  const emblems = {
+    大财神: 资本.均富卡,
+    小财神: 资本.免费卡,
+    大福神: 地产.改建卡,
+    小福神: 攻防.抢夺卡,
+    土地公: 地产.购地卡,
+    天使: 攻防.请神卡,
+    大穷神: 资本.查税卡,
+    小穷神: 资本.黑卡,
+    大衰神: 攻防.乌龟卡,
+    恶魔: 地产.怪兽卡,
+  };
+  return (
+    [false, true]
+      .map(
+        (bad) =>
+          heading(
+            bad ? '四位恶神' : '六位善神',
+            bad ? '用送神卡送走，或用嫁祸卡转给对手' : '路过就附身，持续 5 天'
+          ) +
+          grid(
+            Object.keys(gods).filter((god) => badGod(god) === bad),
+            (god) => `<b>${badge(emblems[god])}${god}<i>${bad ? '恶' : '善'}</i></b><p>${gods[god]}</p>`,
+            bad ? 'mp-gods mp-evil' : 'mp-gods'
+          )
+      )
+      .join('') +
+    '<div class="mp-note">每次只能有一位神明跟着你。遇到新神明，原来的就离开，附身天数从头算。</div>'
+  );
+}
+function handbook(ui) {
+  return (
+    heading(`经典卡片 · ${Object.keys(cards).length} 张`, '满手时获赠的卡折成 10 点券') +
+    grid(stock(1, ui.guideShelf), (c) => `${cardLabel(c)}<p>${cards[c][2]}</p>`, 'mp-card-book')
+  );
+}
+export function guide(ui, section) {
+  const tabs = ['速览', '建筑', '神明', '卡片']
+    .map((label, i) => key('guideTab', label, i, i === ui.guideTab ? 'mp-gold' : ''))
+    .join('');
+  const filters =
+    ui.guideTab === 3
+      ? `<div class="mp-filters">${Object.keys(categories)
+          .map((label, i) => key('guideShelf', label, i + 1, i + 1 === ui.guideShelf ? 'mp-gold' : ''))
+          .join('')}</div>`
+      : '';
+  return section(
+    '大富翁 · 玩法说明',
+    [quick, architecture, pantheon, handbook][ui.guideTab](ui),
+    key('close', ui.fresh ? '选择地图' : '知道了', '', 'mp-primary'),
+    'mp-guidebook',
+    `<div class="mp-tabs">${tabs}</div>` + filters,
+    `guide-${ui.guideTab}-${ui.guideShelf}`
+  );
+}

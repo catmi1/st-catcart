@@ -4,6 +4,7 @@ const { maps, board, here, isProperty, shops } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
 const { deck, spirits } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { historyLimit } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
 const integer = (low, high = Number.MAX_SAFE_INTEGER) =>
   v.pipe(v.number(), v.integer(), v.minValue(low), v.maxValue(high));
 const nat = integer(0),
@@ -36,6 +37,17 @@ const player = v.strictObject({
   sleep: seat,
   bomb: seat,
 });
+const price = integer(10, 100000);
+const quote = v.pipe(
+  v.strictObject({
+    price,
+    change: integer(-10, 10),
+    trend: integer(-3, 3),
+    byCard: v.optional(flag),
+    history: v.optional(v.pipe(v.array(price), v.minLength(1), v.maxLength(historyLimit))),
+  }),
+  v.check((m) => !m.history || m.history.at(-1) === m.price)
+);
 const schema = v.strictObject({
   v: v.literal(1),
   map: v.picklist(Object.keys(maps)),
@@ -50,8 +62,20 @@ const schema = v.strictObject({
   seed: integer(0, 4294967295),
   peak: nat,
   winner: integer(-1, 3),
-  phase: v.picklist(['ready', 'move', 'offer', 'bank', 'travel', 'shop', 'magic', 'bail', 'skip', 'end', 'over']),
-  market: six(v.strictObject({ price: integer(10, 100000), change: integer(-10, 10), trend: integer(-3, 3) })),
+  phase: v.picklist([
+    'ready',
+    'move',
+    'offer',
+    'bank',
+    'travel',
+    'shop',
+    'magic',
+    'bail',
+    'skip',
+    'end',
+    'over',
+  ]),
+  market: six(quote),
   plots: byTile(
     v.strictObject({
       owner: seat,
@@ -116,4 +140,15 @@ export function validate(s) {
   if (['bank', 'shop', 'magic'].includes(s.phase)) return s.phase === t.kind;
   if (s.phase === 'bail') return p.jail > 0;
   return true;
+}
+
+// The shell also calls validate on imports. Only migrate a validated save when loading it.
+export function restoreGame(saved) {
+  if (!validate(saved)) return null;
+  return {
+    ...saved,
+    market: saved.market.map((m) =>
+      m.history ? m : { ...m, history: [m.price], byCard: Math.abs(m.trend) > 1 }
+    ),
+  };
 }

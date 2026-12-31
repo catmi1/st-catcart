@@ -345,8 +345,8 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
       degraded: !monopolyGame,
       phase: 'Phase 15',
       stylesheet: './games/monopoly/styles/monopoly.css',
-      badgeBg: '#3c3449',
-      badgeBorder: '#241e31',
+      badgeBg: '#4c2620',
+      badgeBorder: '#28110e',
       module: monopolyGame || null,
     },
     {

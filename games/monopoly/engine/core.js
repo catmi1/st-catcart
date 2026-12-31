@@ -3,11 +3,13 @@ const { produce } = await import(new URL(`../../../vendor/immer.mjs${query}`, im
 const { maps, board, choices, here, isProperty, place } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { cards, spirits, stocks } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { cards, spirits, stocks, signatureCards } = await import(
+  new URL(`../data/catalog.js${query}`, import.meta.url).href
+);
 const { active, name, note, random, draw, detain } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
-const { worth, pay, rent, purchase, property, trade, openMarket } = await import(
+const { worth, pay, rent, purchase, property, trade, openingMarket, openMarket } = await import(
   new URL(`./economy.js${query}`, import.meta.url).href
 );
 const { useCard, event, pass, spawn, possess } = await import(
@@ -17,32 +19,40 @@ const { useCard, event, pass, spawn, possess } = await import(
 export const defaults = { map: 'taiwan', count: 4, role: 0, mode: 'time', limit: 60, target: 150000 };
 export function newGame(config = {}, seed = Date.now()) {
   const { map, count, role, mode, limit, target } = { ...defaults, ...config };
-  const start = maps[map].start;
-  const players = Array.from({ length: count }, (_, id) => ({
-    id,
-    role: (role + id) % 4,
-    pos: start,
-    prev: board({ map })[start].links.at(-1),
-    reverse: false,
-    cash: 24000,
-    bank: 10000,
-    points: 60,
-    out: false,
-    shares: stocks.map(() => 0),
-    basis: stocks.map(() => 0),
-    hand: ['遥控骰子', '路障', '请神卡', ['购地卡', '红卡', '抢夺卡', '飞弹'][(role + id) % 4]],
-    dice: 1,
-    ride: 0,
-    control: 0,
-    slow: 0,
-    free: false,
-    god: '',
-    days: 0,
-    hospital: 0,
-    jail: 0,
-    sleep: 0,
-    bomb: 0,
-  }));
+  const tiles = board({ map });
+  const starts = maps[map].starts || [maps[map].start];
+  const prevFor = (pos) => {
+    const links = tiles[pos].links;
+    return links.includes(pos - 1) ? pos - 1 : links.at(-1);
+  };
+  const players = Array.from({ length: count }, (_, id) => {
+    const pos = starts[id % starts.length];
+    return {
+      id,
+      role: (role + id) % 4,
+      pos,
+      prev: prevFor(pos),
+      reverse: false,
+      cash: 24000,
+      bank: 10000,
+      points: 60,
+      out: false,
+      shares: stocks.map(() => 0),
+      basis: stocks.map(() => 0),
+      hand: ['遥控骰子', '路障', '请神卡', signatureCards[(role + id) % 4]],
+      dice: 1,
+      ride: 0,
+      control: 0,
+      slow: 0,
+      free: false,
+      god: '',
+      days: 0,
+      hospital: 0,
+      jail: 0,
+      sleep: 0,
+      bomb: 0,
+    };
+  });
   const state = {
     v: 1,
     map,
@@ -56,11 +66,11 @@ export function newGame(config = {}, seed = Date.now()) {
     used: false,
     phase: 'ready',
     seed: seed >>> 0,
-    market: [120, 80, 55, 165, 100, 210].map((price) => ({ price, change: 0, trend: 0 })),
+    market: openingMarket(seed),
     plots: {},
     spirits: {},
     traps: {},
-    log: ['从' + board({ map })[start].city + '出发，先用卡或掷骰子'],
+    log: ['四路出发，你从' + tiles[starts[0]].city + '启程，先用卡或掷骰子'],
     peak: 34000,
     winner: -1,
   };

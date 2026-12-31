@@ -14,6 +14,7 @@ export const worth = (s, p) =>
   p.out
     ? 0
     : p.cash + p.bank + equity(s, p) + owned(s, p).reduce((a, t) => a + value(s, t) - s.plots[t.id].loan, 0);
+export const rentRates = [20, 38, 65, 100, 150, 220];
 export function rent(s, t, visitor = null, preview = null) {
   const lot = preview || s.plots[t.id];
   if (!lot) return 0;
@@ -32,9 +33,7 @@ export function rent(s, t, visitor = null, preview = null) {
     (i) => board(s)[i].city === t.city && s.plots[i]?.owner === owner.id
   ).length;
   const factor = lot.type === 'mall' ? 2 : 1;
-  const due = Math.floor(
-    (value(s, t, 0) * [20, 38, 65, 100, 150, 220][lot.level] * (100 + 20 * adjacent * factor)) / 10000
-  );
+  const due = Math.floor((value(s, t, 0) * rentRates[lot.level] * (100 + 20 * adjacent * factor)) / 10000);
   return Math.floor(
     (due *
       (owner.god === '大财神' ? 2 : 1) *
@@ -86,13 +85,35 @@ export function trade(s, p, i, buy, n) {
   p.shares[i] += buy ? qty : -qty;
   return true;
 }
+export const historyLimit = 10;
+const changeFrom = (price, old) => Math.round(((price - old) * 100) / old);
+export function openingMarket(seed) {
+  // Reverse the walk from each fixed opening price on a separate random stream.
+  const stream = { seed: ~seed >>> 0 };
+  const sign = () => (random(stream, 2) ? 1 : -1);
+  const first = sign();
+  return [120, 80, 55, 165, 100, 210].map((price, i) => {
+    const history = [price];
+    // Guarantee both colours at the open and at least one reversal on each chart.
+    const direction = i === 0 ? first : i === 1 ? -first : sign();
+    const reversal = 2 + random(stream, 6);
+    for (let day = 1; day <= 7; day++) {
+      const move = day === 1 ? direction : day === reversal ? -direction : sign();
+      const percent = move * (3 + random(stream, 6));
+      history.unshift(Math.round((history[0] * 100) / (100 + percent)));
+    }
+    return { price, history, change: changeFrom(price, history.at(-2)), trend: 0 };
+  });
+}
 export function openMarket(s) {
   for (const stock of s.market) {
     const percent = stock.trend ? Math.sign(stock.trend) * 10 : random(s, 21) - 10;
     const old = stock.price;
     stock.price = Math.max(10, Math.min(100000, old + Math.trunc((old * percent) / 100)));
-    stock.change = Math.round(((stock.price - old) * 100) / old);
+    stock.change = changeFrom(stock.price, old);
+    stock.history = [...(stock.history ?? [old]), stock.price].slice(-historyLimit);
     stock.trend -= Math.sign(stock.trend);
+    if (!stock.trend && stock.byCard) delete stock.byCard;
   }
 }
 // 强制支出依次动用存款、卖股、抵押与出售。只将实际收到的部分转给债主。

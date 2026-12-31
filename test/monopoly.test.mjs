@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { maps, board, choices, here, isProperty, place, routeGuide } from '../games/monopoly/data/maps.js';
-import { cards, deck, spirits } from '../games/monopoly/data/catalog.js';
+import { cards, deck, spirits, roles, sectors } from '../games/monopoly/data/catalog.js';
 import { events } from '../games/monopoly/data/events.js';
 import { newGame, dispatch, transition } from '../games/monopoly/engine/core.js';
 import { active, draw } from '../games/monopoly/engine/base.js';
@@ -162,6 +162,68 @@ test('purchase, five levels, rent, mortgage, redeem, insolvency', () => {
   assert.equal(paid, 100 + Math.floor((value(d, t, 5) * 8) / 10));
   assert.equal(q.cash, old + paid);
   assert.ok(p.out);
+});
+test('four distinct, connected starts and matching role descriptions', () => {
+  for (const [map, starts] of Object.entries({
+    taiwan: [0, 16, 33, 48],
+    gba: [23, 40, 58, 94],
+    china: [11, 18, 30, 122],
+  })) {
+    const s = base({ map });
+    assert.ok(validate(s));
+    assert.deepEqual(
+      s.players.map((p) => p.pos),
+      starts
+    );
+    assert.equal(new Set(starts).size, 4);
+    for (const p of s.players) {
+      assert.ok(board(s)[p.pos].links.includes(p.prev) && choices(s, p).length);
+      const [name, style, description] = roles[p.role];
+      assert.ok(name && style && description.includes(p.hand.at(-1)) && description.includes('电脑'));
+    }
+  }
+});
+test('seeded opening prices do not consume dice rolls and keep at most ten integer closes', () => {
+  const s = newGame({}, 42);
+  assert.equal(s.seed, 4271921684);
+  assert.deepEqual(transition(newGame({}, 42), { type: 'roll' }).faces, [6]);
+  assert.deepEqual(s.market, newGame({}, 42).market);
+  assert.equal(new Set(sectors).size, 6);
+  assert.ok(s.market.some((m) => m.change > 0) && s.market.some((m) => m.change < 0));
+  for (const m of s.market) {
+    assert.equal(m.history.length, 8);
+    assert.equal(m.history.at(-1), m.price);
+    assert.ok(m.change && m.history.every(Number.isInteger));
+    assert.equal(m.change, Math.round(((m.price - m.history.at(-2)) * 100) / m.history.at(-2)));
+  }
+  const prices = s.market.map((m) => [...m.history]);
+  for (let i = 0; i < 12; i++) {
+    openMarket(s);
+    s.market.forEach((m, j) => {
+      prices[j].push(m.price);
+      assert.deepEqual(m.history, prices[j].slice(-10));
+    });
+    assert.ok(validate(JSON.parse(JSON.stringify(s))));
+  }
+});
+test('legacy saves start a new history at the current price, corrupt histories are rejected', () => {
+  const old = base();
+  for (const m of old.market) delete m.history;
+  assert.ok(validate(old));
+  const session = createSession({
+    storage: { getGameData: () => old },
+    getPrefs: () => ({ monopolyGuideSeen: true }),
+  });
+  const { game, ui } = session.getState();
+  assert.equal(ui.fresh, false);
+  for (const m of game.market) assert.deepEqual(m.history, [m.price]);
+  openMarket(game);
+  for (const m of game.market) assert.equal(m.history.length, 2);
+  for (const history of [null, [], [119], [111.1, 120], [9, 120], [100001, 120], Array(11).fill(120)]) {
+    const invalid = base();
+    invalid.market[0].history = history;
+    assert.equal(validate(invalid), false);
+  }
 });
 test('all stocks obey daily limits, integer lots, cost basis and monthly settlement', () => {
   const s = base(),
@@ -388,6 +450,8 @@ test('commercial rents, monthly production, magic, bail, AI bankruptcy and elimi
     s.phase = 'move';
     s.left = 1;
     const ai = active(s);
+    ai.pos = 0;
+    ai.prev = 63;
     ai.cash = 20;
     ai.bank = 0;
     s.plots[1] = lot(0, 2);

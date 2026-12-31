@@ -337,14 +337,22 @@ const BADGE_ART = {
     <circle cx="29" cy="29" r="3.4" fill="#f7f1e1" stroke="#6c5838" stroke-width="0.8"/>
   `,
   monopoly: `
-    <path d="M2 25 20 15 38 25 20 36Z" fill="var(--spa-gold)" stroke="var(--spa-border)" stroke-width="2"/>
-    <path d="M7 16 19 22V31L7 25Z" fill="var(--spa-key-on-fg)"/>
-    <path d="M19 22 29 16V25L19 31Z" fill="var(--spa-muted)"/>
-    <path d="M4 16 17 4 32 15 19 23Z" fill="var(--spa-accent)"/>
-    <path d="M17 4 32 15 19 23Z" fill="var(--spa-accent-border)"/>
-    <rect x="11" y="21" width="4" height="5" fill="var(--spa-warn)"/>
-    <rect x="23" y="20" width="14" height="14" rx="3" fill="var(--spa-key-on-fg)" stroke="var(--spa-border)"/>
-    <path d="M26 24h2m1 3h2m1 3h2" stroke="var(--spa-accent)" stroke-width="2"/>
+    <circle cx="19.5" cy="19.5" r="14" fill="#291210" opacity=".55"/>
+    <path d="M5.2 26.8 19.5 34.4 33.8 26.8v2.7L19.5 37 5.2 29.5Z" fill="#b8893a" stroke="#21120c" stroke-width="1.3" stroke-linejoin="round"/>
+    <path d="M5.2 26.8 19.5 19.2 33.8 26.8 19.5 34.4Z" fill="#ebd08c" stroke="#21120c" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M9.6 15.8v9.4l8.8 4.6v-9.4Z" fill="#faf4e6" stroke="#21120c" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M18.4 20.4v9.4l8.4-4.4V16Z" fill="#dfd5bf" stroke="#21120c" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M7.6 16.4 17.8 7.6l11 8.4-10.4 5.4Z" fill="#c93247" stroke="#21120c" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M17.8 7.6 28.8 16l-10.4 5.4Z" fill="#8f1c2d" stroke="#21120c" stroke-width="1.3" stroke-linejoin="round"/>
+    <rect x="12.2" y="20.4" width="3.4" height="4.2" rx=".7" fill="#ebd08c" stroke="#21120c" stroke-width="1"/>
+    <rect x="20.8" y="20.2" width="3.2" height="3.8" rx=".7" fill="#ebd08c" stroke="#21120c" stroke-width="1"/>
+    <g transform="rotate(-10 29.2 28.8)">
+      <rect x="23" y="22.6" width="12.4" height="12.4" rx="2.7" fill="#faf4e6" stroke="#21120c" stroke-width="1.5"/>
+      <path d="M24.8 24.4h8.8" stroke="#ffffff" stroke-width="1" stroke-linecap="round" opacity=".7"/>
+      <circle cx="26.4" cy="26" r="1.25" fill="#21120c"/>
+      <circle cx="29.2" cy="28.8" r="1.45" fill="#b8293d"/>
+      <circle cx="32" cy="31.6" r="1.25" fill="#21120c"/>
+    </g>
   `,
   bubble: `
     <circle cx="16" cy="17" r="9.4" fill="none" stroke="#f7f2e2" stroke-width="2.2"/>

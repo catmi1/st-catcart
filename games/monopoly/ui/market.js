@@ -1,0 +1,93 @@
+const query = new URL(import.meta.url).search;
+const { stocks, sectors } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { equity, historyLimit } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
+const { key, fmt } = await import(new URL(`./hud.js${query}`, import.meta.url).href);
+
+const tone = (n) => (n > 0 ? 'mp-red' : n < 0 ? 'mp-green' : '');
+const signed = (n) => (n > 0 ? '+' : '') + fmt(n);
+const average = (p, i) => (p.shares[i] ? Math.round(p.basis[i] / p.shares[i]) : null);
+
+// Keep the actual extrema as tick labels, even when the cost line extends the scale.
+function chart({ history, change }, basis = null, mini = false) {
+  const high = Math.max(...history),
+    low = Math.min(...history);
+  const top = Math.max(high, basis ?? high),
+    bottom = Math.min(low, basis ?? low);
+  const left = mini ? 2 : 44,
+    right = mini ? 50 : 280,
+    pad = mini ? 3 : 11,
+    height = mini ? 22 : 88;
+  const y = (price) =>
+    top === bottom ? height / 2 : pad + Math.round(((top - price) * (height - pad * 2)) / (top - bottom));
+  const points = history.map((price, i) => [
+    history.length === 1 ? right : left + Math.round((i * (right - left)) / (history.length - 1)),
+    y(price),
+  ]);
+  const line = `M${points.join('L')}`;
+  const stroke = `<path d="${line}" fill="none" stroke="currentColor" stroke-width="${mini ? 2 : 2.5}" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${right}" cy="${points.at(-1)[1]}" r="${mini ? 2 : 3.5}" fill="currentColor"/>`;
+  if (mini)
+    return `<svg class="${tone(change)}" viewBox="0 0 52 22" width="52" height="22" aria-hidden="true">${stroke}</svg>`;
+  const ticks = [...new Set([low, high])]
+    .map((price, i) => {
+      const offset = low !== high && y(low) - y(high) < 14 ? (i ? -6 : 6) : 0;
+      return `<text x="36" y="${y(price) + 4 + offset}" text-anchor="end" fill="var(--spa-muted)">${price}</text>`;
+    })
+    .join('');
+  return `<svg class="mp-chart ${tone(change)}" viewBox="0 0 288 88" role="img" aria-label="最近 ${history.length} 日，最高 ${high}，最低 ${low}">
+  <defs><linearGradient id="mp-price-wash" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity=".02"/></linearGradient></defs>
+  <path d="M44 11H280M44 44H280M44 77H280M44 11V77M103 11V77M162 11V77M221 11V77M280 11V77" fill="none" stroke="var(--spa-divider)" stroke-dasharray="3 3"/>
+  ${ticks}
+  ${history.length > 1 ? `<path d="${line}V86H${left}Z" fill="url(#mp-price-wash)"/>` : ''}
+  ${basis === null ? '' : `<path class="mp-basis" d="M${left} ${y(basis)}H${right}" stroke="var(--spa-gold)" stroke-dasharray="5 4" stroke-width="1.5"/>`}
+  ${stroke}</svg>`;
+}
+function outlook({ trend, byCard }) {
+  return byCard ? (trend > 0 ? '红卡' : '黑卡') : trend > 0 ? '看涨' : '看跌';
+}
+function wind(market, selected) {
+  const count = (sign) => market.filter((m) => Math.sign(m.change) === sign).length;
+  const active = market.filter((m) => m.trend);
+  const focus = market[selected].trend ? market[selected] : active[0];
+  const tag = focus
+    ? `<b class="${tone(focus.trend)}">${stocks[market.indexOf(focus)]} · ${outlook(focus)} ${Math.abs(focus.trend)} 天${active.length > 1 ? ' 等' + active.length + '只' : ''}</b>`
+    : `<b class="mp-red">${count(1)} 涨</b><b>${count(0)} 平</b><b class="mp-green">${count(-1)} 跌</b>`;
+  return `<div class="mp-wind"><strong>市场风向</strong>${tag}</div>`;
+}
+export function market(s, ui, section, enabled) {
+  const me = s.players[0],
+    value = equity(s, me),
+    profit = value - me.basis.reduce((a, b) => a + b, 0);
+  const { qty, quote } = ui,
+    selected = s.market[quote],
+    basis = average(me, quote);
+  const stats = `<div class="mp-ledger"><div>可用现金<b>${fmt(me.cash)}</b></div><div>持股市值<b>${fmt(value)}</b></div><div>持仓盈亏<b class="${tone(profit)}">${signed(profit)}</b></div></div>`;
+  const detail = `<div class="mp-ticker"><div><strong>${stocks[quote]}</strong><span>近 ${historyLimit} 日走势</span>${basis === null ? '' : `<b>持仓均价 ${basis}</b>`}</div>${chart(selected, basis)}</div>`;
+  const list = s.market
+    .map((m, i) => {
+      const n = me.shares[i];
+      const info = `<span><strong>${stocks[i]}</strong><em>${sectors[i]}</em><small>${n ? n + '股 · 均价 ' + average(me, i) : '未持有'}${m.trend ? ` <b class="${tone(m.trend)}">${outlook(m)}${Math.abs(m.trend)}</b>` : ''}</small></span>
+      ${chart(m, null, true)}<span class="mp-last ${tone(m.change)}">${m.price}<small>${signed(m.change)}%</small></span>`;
+      return `<div class="mp-quote ${quote === i ? 'mp-selected' : ''}">
+      ${key('quote', info, i)}
+      ${key('trade', '买', i + ',0', 'mp-primary', !enabled || Math.floor(me.cash / m.price) < (qty || 1))}
+      ${key('trade', '卖', i + ',1', '', !enabled || n < (qty || 1))}</div>`;
+    })
+    .join('');
+  const shortcuts =
+    !s.turn && s.phase === 'ready' && !s.used
+      ? ['红卡', '黑卡']
+          .filter((c) => me.hand.includes(c))
+          .map((c) => key('marketCard', c, c, c === '红卡' ? 'mp-primary' : ''))
+          .join('')
+      : '';
+  const orders = [10, 50, 0]
+    .map((n) => key('qty', n ? n + ' 股' : '全仓', n, n === qty ? 'mp-gold' : ''))
+    .join('');
+  return section(
+    '证券行情 · 第' + s.day + '天',
+    stats + wind(s.market, quote) + detail + `<div class="mp-quotes">${list}</div>`,
+    (enabled ? `<div class="mp-orders">${orders}${shortcuts}</div>` : '<span>轮到你时可交易</span>') +
+      key('close', '返回棋盘'),
+    'mp-market'
+  );
+}

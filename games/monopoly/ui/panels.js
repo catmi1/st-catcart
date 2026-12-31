@@ -14,38 +14,14 @@ const { fare, ranking } = await import(new URL(`../engine/core.js${query}`, impo
 const { shop } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
 const { art } = await import(new URL(`./art.js${query}`, import.meta.url).href);
 
+const { guide } = await import(new URL(`./guide.js${query}`, import.meta.url).href);
+const { market } = await import(new URL(`./market.js${query}`, import.meta.url).href);
 const row = (a, b) => `<div class="mp-row"><span>${a}</span><b>${b}</b></div>`;
 const group = (...children) => `<div class="mp-actions">${children.join('')}</div>`;
 const close = key('close', '返回棋盘');
 const done = key('done', '继续前行');
-const section = (title, body, actions = close, style = '') =>
-  `<div class="mp-mask ${style}"><section class="mp-sheet" role="dialog" aria-label="${title}"><h3>${title}</h3><div class="mp-scroll" data-node-key="${title}">${body}</div>${group(actions)}</section></div>`;
-const rulebook = [
-  [
-    '怎么开始',
-    '先选地图、人数和赛制。每天每人走一回合，金边表示轮到谁。掷骰前可用一张卡，金色数字是前方步数，路口点箭头选方向。',
-  ],
-  [
-    '看地图',
-    '单指拖动，双指缩放。点小地图跳过去，点跟人回到当前玩家。点地砖看价格、神明和路障。飞机和船能跨区，途中换乘保留余下步数。',
-  ],
-  [
-    '买地收租',
-    '停在空地可以买地，再停到自己的住宅就能加盖。同一商圈内每多一块相邻的自家地加收两成，购物中心加成翻倍。旅馆让对手休息两天，研究所每三天送卡，公园每天送券。',
-  ],
-  [
-    '钱与股票',
-    '路过银行能存取，每十五天存款加一成，另送月度宝箱。每五天物价涨五点。股票每天最多涨跌一成。缺钱会自动取款、卖股、抵押再卖地。抵押期间停租。',
-  ],
-  [
-    '用卡与神明',
-    '道具屋用点券买卡，最多八张，满手时赠卡折为十点券。路遇神明会附身五天，后来的会替换前一位。住院或入狱期间收不到租金。点顶栏头像定位，点资产查看全员状态。',
-  ],
-  [
-    '怎样获胜',
-    '资产是现金、存款、股票和房价之和，扣掉抵押款。限时赛到期比资产，目标赛先达标获胜。淘汰赛每五天扣当天数乘四十的维护费，撑到最后获胜。资产相同按座次排。',
-  ],
-];
+const section = (title, body, actions = close, style = '', header = '', scrollKey = title) =>
+  `<div class="mp-mask ${style}"><section class="mp-sheet" role="dialog" aria-label="${title}"><h3>${title}</h3>${header}<div class="mp-scroll" data-node-key="${scrollKey}">${body}</div>${group(actions)}</section></div>`;
 function setup(ui) {
   const c = ui.config;
   const options = (field, items) =>
@@ -69,6 +45,7 @@ function setup(ui) {
         'role',
         roles.map(([n, r], i) => [i, n + ' · ' + r])
       ) +
+      `<div class="mp-note"><b>${roles[c.role][0]}（${roles[c.role][1]}）</b>${roles[c.role][2]}</div>` +
       row('赛制', '') +
       options('mode', [
         ['time', '财富榜'],
@@ -87,36 +64,6 @@ function setup(ui) {
             ])
           : '每五天缴纳维护费，最后一人获胜'),
     key('start', '开始游戏', '', 'mp-primary') + (ui.fresh ? '' : close)
-  );
-}
-function market(s, ui) {
-  const me = s.players[0],
-    qty = ui.qty;
-  const line = s.market
-    .map(({ price, change, trend }, i) => {
-      const n = me.shares[i];
-      const buttons = ['买', '卖']
-        .map((label, j) =>
-          key(
-            'trade',
-            label,
-            i + ',' + j,
-            '',
-            !canManage(s) || (j ? n : Math.floor(me.cash / price)) < (qty || 1)
-          )
-        )
-        .join('');
-      return `<div class="mp-quote"><span>${stocks[i]}<small>${n ? '持 ' + n + ' 股 · 成本 ' + Math.round(me.basis[i] / n) : '未持有'}</small></span><b class="${change > 0 ? 'mp-red' : change < 0 ? 'mp-green' : ''}">${price}<small>${change > 0 ? '+' : ''}${change}%${trend ? (trend > 0 ? ' 红' : ' 黑') + Math.abs(trend) : ''}</small></b>${buttons}</div>`;
-    })
-    .join('');
-  return section(
-    '证券行情 · 第' + s.day + '天',
-    row('现金', fmt(me.cash)) +
-      group(...[10, 50, 0].map((n) => key('qty', n ? n + ' 股' : '全仓', n, n === qty ? 'mp-gold' : ''))) +
-      line +
-      row('持股市值', fmt(equity(s, me))) +
-      row('持仓盈亏', fmt(equity(s, me) - me.basis.reduce((a, b) => a + b))) +
-      (!canManage(s) ? '轮到你时可交易' : '')
   );
 }
 const canManage = (s) => s.turn === 0 && ['ready', 'bank', 'offer'].includes(s.phase);
@@ -145,8 +92,9 @@ function assets(s, ui) {
     })
     .join('');
   return section(
-    name(p) + ' · ' + roles[p.role].join(' · '),
+    name(p) + ' · ' + roles[p.role][0] + '（' + roles[p.role][1] + '）',
     group(...s.players.map((q) => key('player', name(q), q.id, p.id === q.id ? 'mp-gold' : ''))) +
+      `<div class="mp-note">${roles[p.role][2]}</div>` +
       row('所在位置', p.out ? '出局' : location(s, board(s)[p.pos])) +
       row('总资产', fmt(worth(s, p))) +
       row('现金 / 存款', fmt(p.cash) + ' / ' + fmt(p.bank)) +
@@ -262,18 +210,7 @@ export function panel(s, ui) {
     fee = fare(s, t);
   switch (ui.panel || prompt(s)) {
     case 'rules':
-      return section(
-        '大富翁 · 玩法说明',
-        rulebook
-          .map(
-            ([title, text], i) => `<details ${i ? '' : 'open'}><summary>${title}</summary>${text}</details>`
-          )
-          .join('') +
-          `<details><summary>十位神明</summary>${Object.entries(gods)
-            .map(([g, d]) => row(g, d))
-            .join('')}</details>`,
-        key('close', ui.fresh ? '选择地图' : '知道了', '', 'mp-primary')
-      );
+      return guide(ui, section);
     case 'setup':
       return setup(ui);
     case 'confirm':
@@ -305,7 +242,7 @@ export function panel(s, ui) {
         key('property', '确认卖出', ui.tile + ',sell', 'mp-primary') + key('player', '取消', 0)
       );
     case 'stocks':
-      return market(s, ui);
+      return market(s, ui, section, canManage(s));
     case 'hand':
       return hand(s, ui);
     case 'shop':

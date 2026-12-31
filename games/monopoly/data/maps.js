@@ -6,6 +6,7 @@ const plans = {
   taiwan: {
     name: '宝岛环游',
     start: 0,
+    starts: [0, 16, 33, 48],
     frame: [330, 274, 11.6, 1.76],
     roads: [
       [11, 6, 'SWSSWSWSWSWSWWSSWWSWSWWSWWSWWSWNNENNENENENENNEENNEENENENEEENEESE'],
@@ -59,6 +60,7 @@ const plans = {
   gba: {
     name: '粤港澳琼',
     start: 23,
+    starts: [23, 40, 58, 94],
     frame: [330, 274, 10.8, 1.68],
     roads: [
       [11, -8, 'ENNEENNEENEEESEESESESESESSEESSESWSSSWSWWWWNNNNNNENNWWSWWWSWWWSWNWNWNWN'],
@@ -114,6 +116,7 @@ const plans = {
   china: {
     name: '华夏神州',
     start: 11,
+    starts: [11, 18, 30, 122],
     frame: [680, 328, 14.8, 1.76],
     roads: [
       [
@@ -242,7 +245,15 @@ function compile(id, plan) {
       offsets.set(city, offset + 1);
     }
   }
-  return { id, name: plan.name, tiles, start: plan.start, width: w / k, height: (h * r) / k };
+  return {
+    id,
+    name: plan.name,
+    tiles,
+    start: plan.start,
+    starts: plan.starts || [plan.start],
+    width: w / k,
+    height: (h * r) / k,
+  };
 }
 export const sites = {
   land: '地皮',

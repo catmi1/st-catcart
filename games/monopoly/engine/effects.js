@@ -112,6 +112,7 @@ export function event(s, p, kind) {
     case 'rise':
     case 'fall':
       s.market[n].trend = effect === 'rise' ? 1 : -1;
+      delete s.market[n].byCard;
       break;
     case 'hospital':
     case 'jail':
@@ -303,6 +304,7 @@ export function useCard(s, { card, target, source, building }) {
     case '红卡':
     case '黑卡':
       s.market[target].trend = card === '红卡' ? 3 : -3;
+      s.market[target].byCard = true;
       break;
     default:
       return false;

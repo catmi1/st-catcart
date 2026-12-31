@@ -167,11 +167,17 @@ export const monopolyGame = {
         case 'player':
           edit({ ...clear, panel: 'player', player: n });
           break;
+        case 'guideTab':
+        case 'guideShelf':
+        case 'quote':
         case 'qty':
-          edit({ qty: n });
+          edit({ [action]: n });
+          break;
+        case 'marketCard':
+          if (!game.turn && cards[v]?.[0] === 'stock') send({ type: 'card', card: v, target: ui.quote });
           break;
         case 'trade':
-          send({ type: action, i: Number(a), n: ui.qty, buy: b === '0' });
+          send({ type: action, i: Number(a), n: ui.qty, buy: b === '0' }, { quote: Number(a) });
           break;
         case 'sell':
           edit({ panel: 'sell', tile: n });

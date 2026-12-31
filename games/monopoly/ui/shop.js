@@ -51,16 +51,19 @@ export function stock(day, index) {
     return choices[(day - 1 + offsets[i]) % choices.length];
   });
 }
-function item(c, p) {
+export function cardLabel(c) {
   const i = groups.findIndex((group) => Object.hasOwn(group, c));
+  const price = cards[c][1];
+  const icon = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="${groups[i][c]}"/></svg>`;
+  return `<span class="mp-good" style="--mp-ink:var(--spa-seat-${i})">
+    ${icon}<b>${c}</b><strong>${price} 券</strong></span>`;
+}
+function item(c, p) {
   const [, price, description] = cards[c];
   const short = p.points < price;
-  const icon = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="${groups[i][c]}"/></svg>`;
   return key(
     'shop',
-    `<span class="mp-good" style="--mp-ink:var(--spa-seat-${i})">
-    ${icon}<b>${c}</b><strong>${price} 券</strong></span>
-    <small>${description}</small>${short ? '<em>点券不足</em>' : ''}`,
+    `${cardLabel(c)}<small>${description}</small>${short ? '<em>点券不足</em>' : ''}`,
     c,
     '',
     short || p.hand.length >= 8
