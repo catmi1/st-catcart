@@ -216,12 +216,8 @@ export function createMap(stage, s) {
   ].sort((a, b) => a.point.y - b.point.y);
   layer.style.width = w + 'px';
   layer.style.height = h + 'px';
-  layer.innerHTML = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-    <defs><pattern id="mp-waves" width="118" height="74" patternUnits="userSpaceOnUse">
-      <path d="M5 19q6 4 12 0t12 0m32 33q5 4 10 0t10 0m-13 5h6" fill="none" stroke="var(--spa-bar-clean)" stroke-width="1.6" stroke-linecap="round" opacity=".2"/>
-    </pattern></defs><rect width="100%" height="100%" fill="url(#mp-waves)"/>
-    ${landmass(map)}<defs><pattern id="mp-grid" width="140" height="72" patternUnits="userSpaceOnUse"><path d="M0 0 140 72M0 72 140 0" stroke="var(--spa-muted)" opacity=".06"/></pattern></defs>
-    <rect width="100%" height="100%" fill="url(#mp-grid)"/>
+  layer.innerHTML = `<svg class="mp-board-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+    ${landmass(map)}
     ${
       map.id === 'taiwan'
         ? `<g transform="translate(${17 * X + 88} ${5 * Y - 99})" opacity=".76" class="mp-boat">
@@ -234,16 +230,51 @@ export function createMap(stage, s) {
     }${roads(map)}
     ${estates.map(walkway).join('')}
     ${objects.map(({ t, point, action }) => `<g data-mp="${action}" data-value="${t.id}" transform="translate(${xy(point)})"></g>`).join('')}
-    <g class="mp-guide" pointer-events="none"></g>
-    <g class="mp-trail" pointer-events="none"></g>
-    <g class="mp-men" pointer-events="none">${s.players.map((p) => `<g>${pawn(p)}</g>`).join('')}</g>
-    <g class="mp-overdots" pointer-events="none"></g><g class="mp-labels" pointer-events="none">${overviewLabels(map, w, h)}</g></svg>`;
+    <g class="mp-labels" pointer-events="none">${overviewLabels(map, w, h)}</g></svg>
+    <svg class="mp-actors-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" pointer-events="none">
+    <g class="mp-guide"></g>
+    <g class="mp-trail"></g>
+    <g class="mp-men">${s.players.map((p) => `<g>${pawn(p)}</g>`).join('')}</g>
+    <g class="mp-fx"></g>
+    <g class="mp-overdots"></g></svg>`;
   const tileNodes = [...layer.querySelectorAll('[data-mp]')],
     men = layer.querySelector('.mp-men'),
     seats = [...men.children],
     hints = layer.querySelector('.mp-guide'),
     trail = layer.querySelector('.mp-trail'),
+    fxLayer = layer.querySelector('.mp-fx'),
     farDots = layer.querySelector('.mp-overdots');
+  function playEffect(tileId, tag) {
+    const t = map.tiles[tileId];
+    if (!t || !fxLayer) return;
+    const [tx, ty] = xy(t);
+    const isBoom = ['飞弹', '地雷', '定时炸弹', '怪兽卡', '拆屋卡'].includes(tag);
+    const isFrost = ['冬眠卡', '乌龟卡'].includes(tag);
+    const isLock = ['陷害卡', '查封卡', '路障'].includes(tag);
+    const color = isBoom ? '#f05a4f' : isFrost ? '#5db8e6' : isLock ? '#d96b75' : '#f2ca6b';
+    const sub = isBoom ? '#ffbe55' : isFrost ? '#b8e8ff' : isLock ? '#f2d08c' : '#6ee7a8';
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('transform', `translate(${tx} ${ty - 6})`);
+    const missile =
+      tag === '飞弹'
+        ? `<g class="mp-fx-missile"><path d="M-8 6 10-12q4-4 7-1t-1 7L-2 12Z" fill="#f5efe2" stroke="#9e2a34" stroke-width="1.5"/><path d="M6-8 14-16 16-6Z" fill="#d9424b"/><path d="M-8 6-18 16" stroke="#ffbe55" stroke-width="3.5" stroke-linecap="round"/></g>`
+        : '';
+    const sparks = Array.from({ length: 8 }, (_, i) => {
+      const ang = (i * Math.PI) / 4;
+      const x1 = (Math.cos(ang) * 14).toFixed(1),
+        y1 = (Math.sin(ang) * 9).toFixed(1);
+      const x2 = (Math.cos(ang) * 32).toFixed(1),
+        y2 = (Math.sin(ang) * 20).toFixed(1);
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${i % 2 ? sub : color}" stroke-width="2.6" stroke-linecap="round"/>`;
+    }).join('');
+    g.innerHTML = `${missile}
+      <ellipse class="mp-fx-core" rx="22" ry="13" fill="${color}" fill-opacity="0.45"/>
+      <ellipse class="mp-fx-ring" rx="28" ry="16" stroke="${color}"/>
+      <ellipse class="mp-fx-ring2" rx="24" ry="14" stroke="${sub}"/>
+      <g class="mp-fx-sparks">${sparks}</g>`;
+    fxLayer.append(g);
+    setTimeout(() => g.remove(), 1100);
+  }
   mini.setAttribute('viewBox', `0 0 ${w} ${h}`);
   mini.innerHTML = `${landmass(map)}${roads(map)}${map.tiles.map((t) => `<circle cx="${t.x * X}" cy="${t.y * Y}" r="15" fill="var(--spa-muted)"/>`).join('')}<g></g><rect stroke="var(--spa-gold)" stroke-width="9" fill="none"/>`;
   const miniDots = mini.lastElementChild.previousElementSibling,
@@ -258,21 +289,34 @@ export function createMap(stage, s) {
   // The mainland drawing includes a wider offshore margin on both sides.
   const fit = () => Math.min(view.clientWidth / (map.id === 'china' ? w * 0.92 : w), view.clientHeight / h);
   let camera;
+  let camX = 0,
+    camY = 0,
+    camZ = 1;
   function attachCamera() {
     const current = previous || s;
     const target = selected == null ? here(current) : map.tiles[current.players[selected].pos];
+    const init = center(target, 1);
+    camX = init.startX;
+    camY = init.startY;
+    camZ = init.startScale;
     camera = Panzoom(layer, {
-      ...center(target, 1),
+      ...init,
       origin: '50% 50%',
       canvas: true,
       minScale: fit(),
       maxScale: 2.5,
       duration: 220,
       step: 0.42,
+      setTransform(elem, { x, y, scale }) {
+        elem.style.transform = `scale(${scale}) translate3d(${x}px, ${y}px, 0)`;
+      },
     });
   }
   let previous,
     frame,
+    glideFrame = 0,
+    glide = null,
+    lastAux = 0,
     ready = false,
     selected,
     follow = true,
@@ -281,40 +325,142 @@ export function createMap(stage, s) {
     last,
     velocity;
   const abort = new AbortController();
-  function listen(el, type, fn) {
-    el.addEventListener(type, fn, { signal: abort.signal, passive: false });
+  function listen(el, type, fn, opts = {}) {
+    el.addEventListener(type, fn, { signal: abort.signal, passive: false, ...opts });
   }
-  // Smooth camera with safe-zone framing: while walking inside the center safe zone
-  // the map stays 100% rock-steady (zero per-step stutter or flash). Only pan smoothly
-  // when the pawn nears the edge, lands on its final square, or switches turns.
-  const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
-  function focus(t, z = 1, animate = true, duration = 260, easing = EASE_OUT) {
-    if (!camera || !view.clientWidth || !view.clientHeight) return false;
-    const target = center(t, z);
-    const cur = camera.getPan();
-    const curZ = camera.getScale();
-    if (
-      Math.abs(cur.x - target.startX) < 0.5 &&
-      Math.abs(cur.y - target.startY) < 0.5 &&
-      Math.abs(curZ - target.startScale) < 0.002
-    )
-      return false;
+  const worldToPan = (wx, wy, z) => ({
+    x: (view.clientWidth - w) / (2 * z) + w / 2 - wx,
+    y: (view.clientHeight - h) / (2 * z) + h / 2 - wy,
+    z,
+  });
+  const panToWorld = (x, y, z) => ({
+    wx: (view.clientWidth - w) / (2 * z) + w / 2 - x,
+    wy: (view.clientHeight - h) / (2 * z) + h / 2 - y,
+    z,
+  });
+  function paintDirect(x, y, z) {
+    camX = x;
+    camY = y;
+    camZ = z;
+    layer.style.transition = 'none';
+    layer.style.transform = `scale(${z}) translate3d(${x}px, ${y}px, 0)`;
+    const isFar = z < 0.42;
+    const wasFar = layer.classList.contains('mp-far');
+    if (isFar !== wasFar) {
+      layer.classList.toggle('mp-far', isFar);
+      if (isFar && previous) farDots.innerHTML = dots(previous);
+    }
+  }
+  function syncCamera(x, y, z) {
+    camX = x;
+    camY = y;
+    camZ = z;
+    if (!camera) return;
+    const target = { startX: x, startY: y, startScale: z };
     camera.setOptions(target);
-    camera.reset({ ...target, animate, duration, easing });
+    camera.reset({ ...target, animate: false, force: true });
+    paintDirect(x, y, z);
+    viewport({ detail: { x, y, scale: z } });
+  }
+  function stopGlide(commit = false) {
+    if (glideFrame) {
+      cancelAnimationFrame(glideFrame);
+      glideFrame = 0;
+    }
+    const had = !!glide;
+    glide = null;
+    if (commit && had) syncCamera(camX, camY, camZ);
+  }
+  function startLoop() {
+    if (glideFrame) return;
+    const tick = (now) => {
+      glideFrame = 0;
+      if (!glide || !camera || !view.isConnected) return;
+      if (glide.mode === 'chase') {
+        const dt = Math.min(40, Math.max(4, now - glide.last));
+        glide.last = now;
+        const alpha = 1 - Math.exp((-glide.rate * dt) / 1000);
+        glide.wx += (glide.tx - glide.wx) * alpha;
+        glide.wy += (glide.ty - glide.wy) * alpha;
+        glide.z += (glide.tz - glide.z) * alpha;
+        const done =
+          Math.hypot(glide.tx - glide.wx, glide.ty - glide.wy) < 0.4 &&
+          Math.abs(glide.tz - glide.z) < 0.002;
+        if (done) {
+          const p = worldToPan(glide.tx, glide.ty, glide.tz);
+          glide = null;
+          syncCamera(p.x, p.y, p.z);
+          return;
+        }
+        const p = worldToPan(glide.wx, glide.wy, glide.z);
+        paintDirect(p.x, p.y, p.z);
+        if (now - lastAux > 75) {
+          lastAux = now;
+          viewport({ detail: { x: p.x, y: p.y, scale: p.z } });
+        }
+        glideFrame = requestAnimationFrame(tick);
+        return;
+      }
+      const p = Math.min(1, (now - glide.start) / glide.duration);
+      const e = 1 - Math.pow(1 - p, 3);
+      const wx = glide.fx + (glide.tx - glide.fx) * e;
+      const wy = glide.fy + (glide.ty - glide.fy) * e;
+      const z = glide.fz + (glide.tz - glide.fz) * e;
+      const pan = worldToPan(wx, wy, z);
+      if (p >= 1) {
+        glide = null;
+        syncCamera(pan.x, pan.y, pan.z);
+        return;
+      }
+      paintDirect(pan.x, pan.y, pan.z);
+      if (now - lastAux > 75) {
+        lastAux = now;
+        viewport({ detail: { x: pan.x, y: pan.y, scale: pan.z } });
+      }
+      glideFrame = requestAnimationFrame(tick);
+    };
+    glideFrame = requestAnimationFrame(tick);
+  }
+  // Direct-GPU 60fps smooth camera: 'chase' glides continuously across multi-tile
+  // hops with zero inter-step pause; 'ease' smoothly eases for landings, locates & overview.
+  function focus(t, z = 1, animate = true, duration = 230, mode = 'ease') {
+    if (!camera || !view.clientWidth || !view.clientHeight) return false;
+    const tx = t.x * X,
+      ty = t.y * Y;
+    const target = worldToPan(tx, ty, z);
+    if (!animate || !duration) {
+      stopGlide(false);
+      syncCamera(target.x, target.y, target.z);
+      return true;
+    }
+    const cur = glide?.mode === 'chase' ? { wx: glide.wx, wy: glide.wy, z: glide.z } : panToWorld(camX, camY, camZ);
+    if (Math.hypot(tx - cur.wx, ty - cur.wy) < 0.5 && Math.abs(z - cur.z) < 0.002) {
+      stopGlide(false);
+      return false;
+    }
+    if (mode === 'chase') {
+      if (glide?.mode === 'chase') {
+        glide.tx = tx;
+        glide.ty = ty;
+        glide.tz = z;
+      } else {
+        stopGlide(false);
+        glide = { mode: 'chase', wx: cur.wx, wy: cur.wy, z: cur.z, tx, ty, tz: z, rate: 7.2, last: performance.now() };
+      }
+      startLoop();
+      return true;
+    }
+    stopGlide(false);
+    glide = { mode: 'ease', fx: cur.wx, fy: cur.wy, fz: cur.z, tx, ty, tz: z, start: performance.now(), duration };
+    startLoop();
     return true;
   }
-  function inSafeZone(t) {
-    if (!camera || !view.clientWidth || !view.clientHeight) return false;
-    const pan = camera.getPan();
-    const z = camera.getScale();
-    if (Math.abs(z - 1) > 0.08) return false;
-    const camWX = (view.clientWidth - w) / (2 * z) + w / 2 - pan.x;
-    const camWY = (view.clientHeight - h) / (2 * z) + h / 2 - pan.y;
-    const dx = Math.abs(t.x * X - camWX) * z;
-    const dy = Math.abs(t.y * Y - camWY) * z;
-    return dx <= view.clientWidth * 0.28 && dy <= view.clientHeight * 0.24;
-  }
   function viewport({ detail: { x, y, scale } }) {
+    if (!glide) {
+      camX = x;
+      camY = y;
+      camZ = scale;
+    }
     const width = view.clientWidth / scale,
       height = view.clientHeight / scale;
     const isFar = scale < 0.42;
@@ -341,8 +487,10 @@ export function createMap(stage, s) {
       view.clientHeight
     );
   }
+  listen(view, 'pointerdown', () => stopGlide(true), { capture: true });
   listen(layer, 'panzoomchange', viewport);
   listen(layer, 'panzoomstart', (e) => {
+    stopGlide(false);
     drag = false;
     velocity = null;
     last = { ...e.detail, time: performance.now() };
@@ -376,6 +524,7 @@ export function createMap(stage, s) {
     }
   });
   listen(view, 'wheel', (e) => {
+    stopGlide(true);
     selected = null;
     follow = false;
     camera?.zoomWithWheel(e);
@@ -385,7 +534,7 @@ export function createMap(stage, s) {
     selected = null;
     follow = false;
     overview = false;
-    focus({ x: pt.x / X, y: pt.y / Y }, 1, true, 240, EASE_OUT);
+    focus({ x: pt.x / X, y: pt.y / Y }, 1, true, 220, 'ease');
   });
   function layout() {
     cancelAnimationFrame(frame);
@@ -405,11 +554,12 @@ export function createMap(stage, s) {
   layout();
   return {
     dragged: () => drag,
+    playEffect,
     locate(id) {
       follow = false;
       overview = false;
       selected = id;
-      focus(map.tiles[previous.players[id].pos], 1, true, 240, EASE_OUT);
+      focus(map.tiles[previous.players[id].pos], 1, true, 210, 'ease');
       const token = seats[id].firstElementChild;
       token.animate([{ filter: 'none' }, { filter: 'drop-shadow(0 0 7px #ffcc48)' }, { filter: 'none' }], {
         duration: 520,
@@ -432,14 +582,14 @@ export function createMap(stage, s) {
       selected = null;
       follow = true;
       overview = false;
-      focus(here(previous), 1, true, 250, EASE_OUT);
+      focus(here(previous), 1, true, 220, 'ease');
     },
     toggle() {
       selected = null;
       overview = !overview;
       follow = !overview;
-      if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit(), true, 220, EASE_OUT);
-      else focus(here(previous), 1, true, 220, EASE_OUT);
+      if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit(), true, 190, 'ease');
+      else focus(here(previous), 1, true, 190, 'ease');
       return overview;
     },
     update(next, motion, speed) {
@@ -516,29 +666,25 @@ export function createMap(stage, s) {
         if (!fastAI || next.phase !== 'move' || motion?.hostile) {
           if (motion?.kind === 'hop') {
             if (motion.stop) {
-              // Single smooth glide to center the landing square in sync with the final hop.
-              panned = focus(dest, 1, !fastAI, motion.duration, EASE_OUT);
-            } else if (!inSafeZone(dest)) {
-              // Only pan mid-walk when approaching the viewport edge, with gentle lookahead.
-              const prevTile = here(previous);
-              const lead = {
-                x: Math.max(0.5, Math.min(map.width - 0.5, dest.x + (dest.x - prevTile.x) * 1.1)),
-                y: Math.max(0.5, Math.min(map.height - 0.5, dest.y + (dest.y - prevTile.y) * 1.1)),
-              };
-              panned = focus(lead, 1, !fastAI, 340, EASE_OUT);
+              // Smooth ease-out landing right in sync with the final hop.
+              panned = focus(dest, 1, !fastAI, Math.max(120, motion.duration - 25), 'ease');
+            } else {
+              // Continuous velocity-matched classic Monopoly smooth follow across every hop!
+              panned = focus(dest, 1, !fastAI, motion.duration, 'chase');
             }
           } else {
             const turnSwitch = previous.turn !== next.turn;
-            const dur = motion?.kind === 'arrival' ? 200 : turnSwitch ? 270 : 240;
-            panned = focus(dest, motion ? 1 : camera.getScale(), !fastAI, dur, EASE_OUT);
+            const dur = motion?.kind === 'arrival' ? 180 : turnSwitch ? 240 : 210;
+            panned = focus(dest, motion ? 1 : camZ, !fastAI, dur, 'ease');
           }
         }
       }
       previous = next;
-      if (ready && !panned) viewport({ detail: { ...camera.getPan(), scale: camera.getScale() } });
+      if (ready && !panned && !glide) viewport({ detail: { x: camX, y: camY, scale: camZ } });
     },
     destroy() {
       cancelAnimationFrame(frame);
+      stopGlide(false);
       observer.disconnect();
       abort.abort();
       camera?.destroy();

@@ -54,12 +54,13 @@ export const monopolyGame = {
               tag: motion.alert.tag,
               text: motion.alert.text,
               hostile: !!motion.alert.hostile,
-              duration: motion.alert.hostile ? [1850, 1350, 1200][ui.speed] : [1400, 950, 800][ui.speed],
+              fxTile: motion.to,
+              duration: motion.alert.hostile ? [2350, 1600, 1450][ui.speed] : [1850, 1250, 1000][ui.speed],
             },
           });
           return;
         }
-        edit({ motion: { kind: 'arrival', to: motion.to, duration: [580, 380, 330][ui.speed] } });
+        edit({ motion: { kind: 'arrival', to: motion.to, duration: [980, 500, 420][ui.speed] } });
         return;
       }
       if (
@@ -68,7 +69,7 @@ export const monopolyGame = {
         game.phase === 'end' &&
         ['news', 'chance', 'chest', 'fate'].includes(board(game)[motion.to].kind)
       ) {
-        edit({ motion: { kind: 'event', duration: [1500, 1000, 900][ui.speed] } });
+        edit({ motion: { kind: 'event', duration: [2200, 1300, 1100][ui.speed] } });
         return;
       }
       if (
@@ -94,8 +95,13 @@ export const monopolyGame = {
       )
         return;
       const delay =
-        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 90 : [620, 310, 55][ui.speed]);
+        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 100 : [980, 480, 85][ui.speed]);
       timer = scheduler ? scheduler.schedule(advance, delay, 'monopoly') : setTimeout(advance, delay);
+    }
+    function patchCached(el, html, opts) {
+      if (el._mpHtml === html) return;
+      el._mpHtml = html;
+      patchHtml(el, html, opts);
     }
     function render({ game, ui }, prev) {
       // A detached shell can be torn down before it ever gets a layout.
@@ -118,12 +124,17 @@ export const monopolyGame = {
           : game;
       map?.update(display, ui.motion, ui.speed);
       if (ui.motion?.kind === 'dice' && prev?.ui.motion !== ui.motion) ctx.sound?.play?.('mp_dice');
-      patchHtml(feedback, cue(display, ui.motion));
-      patchHtml(head, hud(game, ui));
-      patchHtml(controls, tools(game, ui));
-      patchHtml(bottom, dock(game, ui));
+      if (ui.motion?.kind === 'alert' && prev?.ui.motion !== ui.motion) {
+        const boom = ['飞弹', '地雷', '定时炸弹', '怪兽卡', '拆屋卡'].includes(ui.motion.tag);
+        ctx.sound?.play?.(boom ? 'ms_boom' : ui.motion.hostile ? 'mj_alert' : 'mj_chi');
+        if (ui.motion.fxTile != null) map?.playEffect(ui.motion.fxTile, ui.motion.tag);
+      }
+      patchCached(feedback, cue(display, ui.motion));
+      patchCached(head, hud(game, ui));
+      patchCached(controls, tools(game, ui));
+      patchCached(bottom, dock(game, ui));
       const html = ui.motion ? '' : panel(game, ui);
-      patchHtml(modal, html, { scrollSelectors: '.mp-scroll' });
+      patchCached(modal, html, { scrollSelectors: '.mp-scroll' });
       host?.classList.toggle('spa-shell-modal-open', !!html);
       schedule();
     }
@@ -140,8 +151,18 @@ export const monopolyGame = {
         if (!send({ type: 'card', card, target, source: ui.source, building }, clear)) {
           ctx.toast?.(cards[card][2] + '，当前条件不符', 'warning');
         } else {
-          ctx.sound?.play?.('mj_chi');
-          ctx.toast?.(getState().game.log[0], 'info');
+          const st = getState();
+          if (!st.ui.motion) {
+            ctx.sound?.play?.('mj_chi');
+            const fxPos =
+              cards[card][0] === 'tile' || cards[card][0] === 'warp'
+                ? target
+                : cards[card][0] === 'enemy'
+                  ? st.game.players[target]?.pos
+                  : st.game.players[0].pos;
+            if (fxPos != null) map?.playEffect(fxPos, card);
+          }
+          ctx.toast?.(st.game.log[0], 'info');
         }
       };
       if (ui.motion && !['speed', 'follow', 'overview'].includes(action)) return;

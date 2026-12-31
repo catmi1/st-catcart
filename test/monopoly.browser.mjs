@@ -15,7 +15,7 @@ try {
     isMobile: true,
     hasTouch: true,
   });
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(9000);
   const errors = [],
     modules = [];
   page.on('console', (m) => {
@@ -862,7 +862,7 @@ try {
     document.body.dataset.theme = 'light';
   });
   await check('tavern');
-  // Verify hostile AI card alert and hospital skip alert are unmistakably displayed on screen.
+  // Verify hostile AI card alert, missile FX animation, and hospital skip alert are unmistakably displayed on screen.
   await page.setViewportSize({ width: 360, height: 740 });
   await page.evaluate(() => (document.body.dataset.theme = 'dark'));
   const raid = newGame({ map: 'taiwan', count: 4 }, 77);
@@ -874,6 +874,7 @@ try {
   raid.players[3].hand = ['飞弹'];
   await load(raid);
   await page.locator('.mp-alert-danger').waitFor();
+  assert.ok((await page.locator('.mp-fx .mp-fx-missile').count()) >= 1, 'missile card triggers map FX animation');
   assert.match(await page.locator('.mp-alert-danger').innerText(), /飞弹.*住院 2 天/);
   await shot('alert-missile');
   const hospitalSkip = newGame({ map: 'taiwan', count: 2 }, 78);

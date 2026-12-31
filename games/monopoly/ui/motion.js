@@ -3,15 +3,16 @@ const { here, place } = await import(new URL(`../data/maps.js${query}`, import.m
 const { name } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
 
 const pips = ['', '4', '08', '048', '0268', '02468', '023568'];
-// Exact final 3D orientation (rx, ry) so each face lands cleanly facing the viewer.
-const faceRot = [
-  [0, 0],
-  [0, 0],
-  [0, -90],
-  [-90, 0],
-  [90, 0],
-  [0, 90],
-  [0, 180],
+// Orient each rolled face cleanly onto the TOP face of the 3D cube (like a real die on a table).
+// Base cube faces: 1=front, 6=back, 2=right, 5=left, 3=top, 4=bottom.
+const faceTopRot = [
+  [0, 0, 0],
+  [90, 0, 0],   // 1: front -> top
+  [0, 0, -90],  // 2: right -> top
+  [0, 0, 0],    // 3: already top
+  [180, 0, 0],  // 4: bottom -> top
+  [0, 0, 90],   // 5: left -> top
+  [-90, 0, 0],  // 6: back -> top
 ];
 function facePips(n) {
   const red = n === 1 || n === 4;
@@ -24,14 +25,14 @@ function facePips(n) {
     .join('');
 }
 function die3d(n, idx) {
-  const [rx, ry] = faceRot[n] || [0, 0];
+  const [rx, ry, rz] = faceTopRot[n] || [0, 0, 0];
   const faces = [1, 2, 3, 4, 5, 6]
-    .map((f) => `<span class="mp-face mp-face-${f}">${facePips(f)}</span>`)
+    .map((f) => `<span class="mp-face mp-face-${f}${f === n ? ' mp-face-win' : ''}">${facePips(f)}</span>`)
     .join('');
-  return `<span class="mp-die mp-die-3d" data-face="${n}" style="--rx:${rx}deg;--ry:${ry}deg;--i:${idx}" aria-hidden="true">
+  return `<span class="mp-die mp-die-3d" data-face="${n}" style="--rx:${rx}deg;--ry:${ry}deg;--rz:${rz}deg;--i:${idx}" aria-hidden="true">
     <span class="mp-die-shadow"></span>
     <span class="mp-die-ring"></span>
-    <span class="mp-die-arc"><span class="mp-die-cube">${faces}</span></span>
+    <span class="mp-die-arc"><span class="mp-die-view"><span class="mp-die-cube">${faces}</span></span></span>
   </span>`;
 }
 function dieMini(n) {

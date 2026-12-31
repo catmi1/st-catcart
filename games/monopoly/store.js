@@ -102,9 +102,9 @@ export function createSession(ctx) {
     if (next === game) return false;
     const fastAI = game.turn !== 0 && ui.speed === 2;
     const pace = [
-      { dice: 920, hop: 330, alert: 1450, hostile: 1850 },
-      { dice: 620, hop: 195, alert: 1000, hostile: 1350 },
-      { dice: 560, hop: 165, alert: 900, hostile: 1200 },
+      { dice: 1120, hop: 450, alert: 1950, hostile: 2350 },
+      { dice: 700, hop: 240, alert: 1300, hostile: 1600 },
+      { dice: 600, hop: 195, alert: 1100, hostile: 1550 },
     ][ui.speed];
     let motion = null;
     if (!fastAI) {
@@ -118,13 +118,14 @@ export function createSession(ctx) {
           faces: ui.motion?.faces || null,
           alert: alert || null,
         };
-      else if (alert && (game.turn !== 0 || alert.hostile))
+      else if (alert && (game.turn !== 0 || alert.hostile || alert.fx))
         motion = {
           kind: 'alert',
           tag: alert.tag,
           text: alert.text,
           hostile: !!alert.hostile,
           focusTile: alert.focusTile,
+          fxTile: alert.focusTile ?? next.players[alert.actor ?? next.turn].pos,
           duration: alert.hostile ? pace.hostile : pace.alert,
         };
     } else if (alert?.hostile) {
@@ -135,6 +136,7 @@ export function createSession(ctx) {
         text: alert.text,
         hostile: true,
         focusTile: alert.focusTile,
+        fxTile: alert.focusTile ?? next.players[alert.actor ?? next.turn].pos,
         duration: pace.hostile,
       };
     }

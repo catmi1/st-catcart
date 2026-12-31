@@ -411,6 +411,7 @@ export function useCard(s, { card, target, source, building }, cues = null) {
   p.hand.splice(slot, 1);
   s.used = true;
   note(s, detail);
-  if (cues) cues.alert = { actor: p.id, tag: card, text: detail, hostile, focusTile };
+  const fx = ['飞弹', '怪兽卡', '拆屋卡', '陷害卡', '冬眠卡', '定时炸弹', '购地卡', '查封卡', '抢夺卡', '乌龟卡', '地雷'].includes(card);
+  if (cues) cues.alert = { actor: p.id, tag: card, text: detail, hostile, focusTile, fx };
   return true;
 }
