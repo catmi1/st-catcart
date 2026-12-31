@@ -102,9 +102,9 @@ export function createSession(ctx) {
     if (next === game) return false;
     const fastAI = game.turn !== 0 && ui.speed === 2;
     const pace = [
-      { dice: 740, hop: 330, alert: 1450, hostile: 1850 },
-      { dice: 480, hop: 195, alert: 1000, hostile: 1350 },
-      { dice: 440, hop: 165, alert: 900, hostile: 1200 },
+      { dice: 920, hop: 330, alert: 1450, hostile: 1850 },
+      { dice: 620, hop: 195, alert: 1000, hostile: 1350 },
+      { dice: 560, hop: 165, alert: 900, hostile: 1200 },
     ][ui.speed];
     let motion = null;
     if (!fastAI) {

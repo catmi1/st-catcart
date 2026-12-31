@@ -117,6 +117,7 @@ export const monopolyGame = {
           ? { ...game, players: game.players.map((p) => (p.id === game.turn ? { ...p, pos: to } : p)) }
           : game;
       map?.update(display, ui.motion, ui.speed);
+      if (ui.motion?.kind === 'dice' && prev?.ui.motion !== ui.motion) ctx.sound?.play?.('mp_dice');
       patchHtml(feedback, cue(display, ui.motion));
       patchHtml(head, hud(game, ui));
       patchHtml(controls, tools(game, ui));

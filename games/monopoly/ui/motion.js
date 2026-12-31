@@ -3,13 +3,44 @@ const { here, place } = await import(new URL(`../data/maps.js${query}`, import.m
 const { name } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
 
 const pips = ['', '4', '08', '048', '0268', '02468', '023568'];
-function die(n) {
+// Exact final 3D orientation (rx, ry) so each face lands cleanly facing the viewer.
+const faceRot = [
+  [0, 0],
+  [0, 0],
+  [0, -90],
+  [-90, 0],
+  [90, 0],
+  [0, 90],
+  [0, 180],
+];
+function facePips(n) {
+  const red = n === 1 || n === 4;
+  return [...pips[n]]
+    .map((i) => {
+      const col = i % 3;
+      const row = Math.floor(i / 3);
+      return `<i class="mp-pip${red ? ' mp-pip-red' : ''}${n === 1 ? ' mp-pip-ace' : ''}" style="--c:${col};--r:${row}"></i>`;
+    })
+    .join('');
+}
+function die3d(n, idx) {
+  const [rx, ry] = faceRot[n] || [0, 0];
+  const faces = [1, 2, 3, 4, 5, 6]
+    .map((f) => `<span class="mp-face mp-face-${f}">${facePips(f)}</span>`)
+    .join('');
+  return `<span class="mp-die mp-die-3d" data-face="${n}" style="--rx:${rx}deg;--ry:${ry}deg;--i:${idx}" aria-hidden="true">
+    <span class="mp-die-shadow"></span>
+    <span class="mp-die-ring"></span>
+    <span class="mp-die-arc"><span class="mp-die-cube">${faces}</span></span>
+  </span>`;
+}
+function dieMini(n) {
   const dots = [...pips[n]]
     .map(
       (i) => `<circle cx="${10 + (i % 3) * 9}" cy="${10 + Math.floor(i / 3) * 9}" r="${n === 1 ? 5 : 3}"/>`
     )
     .join('');
-  return `<svg class="mp-die" data-face="${n}" width="43" height="46" viewBox="0 0 42 45" aria-hidden="true">
+  return `<svg class="mp-die" data-face="${n}" width="24" height="26" viewBox="0 0 42 45" aria-hidden="true">
     <rect x="4" y="6" width="37" height="38" rx="8" fill="#a16c42"/>
     <rect x="2" y="3" width="38" height="39" rx="8" fill="#e5bd81"/>
     <rect x="1" y="1" width="36" height="36" rx="8" fill="#fff5dc" stroke="#ffdc95" stroke-width="2"/>
@@ -24,6 +55,11 @@ export function cue(s, motion) {
   if (motion.kind === 'arrival')
     return `<div class="mp-arrival">${s.turn ? player : ''}到达 · ${place(here(s))}</div>`;
   const { faces, kind } = motion;
-  const label = kind === 'dice' ? player + '掷出 ' + s.left + ' 点' : player + '还剩 ' + s.left + ' 步';
-  return `<div class="mp-${kind}" style="--mp-roll-time:${Math.min(motion.duration * 0.72, 420)}ms">${faces?.map(die).join('') || ''}<b>${label}</b></div>`;
+  if (kind === 'dice') {
+    const rollMs = Math.max(420, Math.min(motion.duration - 120, 680));
+    const label = player + '掷出 ' + s.left + ' 点';
+    return `<div class="mp-dice" style="--mp-roll-time:${rollMs}ms"><div class="mp-dice-tray">${faces?.map((n, i) => die3d(n, i)).join('') || ''}</div><b class="mp-dice-label">${label}</b></div>`;
+  }
+  const label = player + '还剩 ' + s.left + ' 步';
+  return `<div class="mp-hop">${faces?.map(dieMini).join('') || ''}<b>${label}</b></div>`;
 }

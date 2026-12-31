@@ -284,19 +284,43 @@ export function createMap(stage, s) {
   function listen(el, type, fn) {
     el.addEventListener(type, fn, { signal: abort.signal, passive: false });
   }
-  // GPU-composited smooth camera glide: linear across consecutive walking tiles
-  // (zero stop-start jerk) and gentle cubic ease-out on final stops, locates & overview.
+  // Smooth camera with safe-zone framing: while walking inside the center safe zone
+  // the map stays 100% rock-steady (zero per-step stutter or flash). Only pan smoothly
+  // when the pawn nears the edge, lands on its final square, or switches turns.
   const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
   function focus(t, z = 1, animate = true, duration = 260, easing = EASE_OUT) {
-    if (!camera || !view.clientWidth || !view.clientHeight) return;
+    if (!camera || !view.clientWidth || !view.clientHeight) return false;
     const target = center(t, z);
+    const cur = camera.getPan();
+    const curZ = camera.getScale();
+    if (
+      Math.abs(cur.x - target.startX) < 0.5 &&
+      Math.abs(cur.y - target.startY) < 0.5 &&
+      Math.abs(curZ - target.startScale) < 0.002
+    )
+      return false;
     camera.setOptions(target);
     camera.reset({ ...target, animate, duration, easing });
+    return true;
+  }
+  function inSafeZone(t) {
+    if (!camera || !view.clientWidth || !view.clientHeight) return false;
+    const pan = camera.getPan();
+    const z = camera.getScale();
+    if (Math.abs(z - 1) > 0.08) return false;
+    const camWX = (view.clientWidth - w) / (2 * z) + w / 2 - pan.x;
+    const camWY = (view.clientHeight - h) / (2 * z) + h / 2 - pan.y;
+    const dx = Math.abs(t.x * X - camWX) * z;
+    const dy = Math.abs(t.y * Y - camWY) * z;
+    return dx <= view.clientWidth * 0.28 && dy <= view.clientHeight * 0.24;
   }
   function viewport({ detail: { x, y, scale } }) {
     const width = view.clientWidth / scale,
       height = view.clientHeight / scale;
-    layer.classList.toggle('mp-far', scale < 0.42);
+    const isFar = scale < 0.42;
+    const wasFar = layer.classList.contains('mp-far');
+    layer.classList.toggle('mp-far', isFar);
+    if (isFar && !wasFar && previous) farDots.innerHTML = dots(previous);
     box.setAttribute('x', (w / 2) * (1 - 1 / scale) - x);
     box.setAttribute('y', (h / 2) * (1 - 1 / scale) - y);
     box.setAttribute('width', width);
@@ -438,7 +462,11 @@ export function createMap(stage, s) {
             node._art = markup;
           }
         });
-      hints.innerHTML = guide(next);
+      const nextGuide = guide(next);
+      if (hints._html !== nextGuide) {
+        hints.innerHTML = nextGuide;
+        hints._html = nextGuide;
+      }
       const fastAI = next.turn && speed === 2;
       if (previous?.turn !== next.turn) men.append(seats[next.turn]);
       for (const p of next.players) {
@@ -456,19 +484,24 @@ export function createMap(stage, s) {
           mark.setAttribute('ry', 5);
           mark.setAttribute('fill', '#ffce69');
           trail.append(mark);
-          mark.animate([{ opacity: 0.8 }, { opacity: 0 }], motion.duration * 2.4).onfinish = () =>
-            mark.remove();
-          node.firstElementChild.animate(
+          mark.animate([{ opacity: 0.75 }, { opacity: 0 }], {
+            duration: motion.duration * 2.2,
+            fill: 'forwards',
+          }).onfinish = () => mark.remove();
+          node._hopAnim?.cancel();
+          node._hopAnim = node.firstElementChild.animate(
             [
               { transform: `translate(${a - x}px,${b - y}px)` },
               { transform: `translate(${(a - x) / 2}px,${(b - y) / 2 - 17}px)` },
               { transform: 'translate(0,0)' },
             ],
-            { duration: motion.duration, easing: 'ease-in-out' }
+            { duration: motion.duration, easing: 'ease-in-out', fill: 'backwards' }
           );
         }
       }
-      miniDots.innerHTML = farDots.innerHTML = dots(next);
+      const dotMarkup = dots(next);
+      miniDots.innerHTML = dotMarkup;
+      if (layer.classList.contains('mp-far')) farDots.innerHTML = dotMarkup;
       // Only re-engage auto-follow for the human player's actions or turn return,
       // never hijack the camera while the user is inspecting the map during AI turns.
       if ((!next.turn && motion) || (previous?.turn && !next.turn && !overview) || motion?.hostile) {
@@ -476,21 +509,33 @@ export function createMap(stage, s) {
         overview = false;
         follow = true;
       }
+      let panned = false;
       if (ready && previous && follow && !overview && (motion || here(previous) !== here(next))) {
         const dest =
           motion?.focusTile != null ? map.tiles[motion.focusTile] : here(next);
         if (!fastAI || next.phase !== 'move' || motion?.hostile) {
           if (motion?.kind === 'hop') {
-            focus(dest, 1, !fastAI, motion.duration, motion.stop ? EASE_OUT : 'linear');
+            if (motion.stop) {
+              // Single smooth glide to center the landing square in sync with the final hop.
+              panned = focus(dest, 1, !fastAI, motion.duration, EASE_OUT);
+            } else if (!inSafeZone(dest)) {
+              // Only pan mid-walk when approaching the viewport edge, with gentle lookahead.
+              const prevTile = here(previous);
+              const lead = {
+                x: Math.max(0.5, Math.min(map.width - 0.5, dest.x + (dest.x - prevTile.x) * 1.1)),
+                y: Math.max(0.5, Math.min(map.height - 0.5, dest.y + (dest.y - prevTile.y) * 1.1)),
+              };
+              panned = focus(lead, 1, !fastAI, 340, EASE_OUT);
+            }
           } else {
             const turnSwitch = previous.turn !== next.turn;
             const dur = motion?.kind === 'arrival' ? 200 : turnSwitch ? 270 : 240;
-            focus(dest, motion ? 1 : camera.getScale(), !fastAI, dur, EASE_OUT);
+            panned = focus(dest, motion ? 1 : camera.getScale(), !fastAI, dur, EASE_OUT);
           }
         }
       }
       previous = next;
-      if (ready) viewport({ detail: { ...camera.getPan(), scale: camera.getScale() } });
+      if (ready && !panned) viewport({ detail: { ...camera.getPan(), scale: camera.getScale() } });
     },
     destroy() {
       cancelAnimationFrame(frame);

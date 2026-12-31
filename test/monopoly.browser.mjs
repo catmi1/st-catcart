@@ -701,7 +701,11 @@ try {
   );
   await page.evaluate(() => {
     window.trace = [];
+    window.walkPans = 0;
     const stage = document.querySelector('.mp-stage');
+    stage.querySelector('.mp-world').addEventListener('panzoomchange', () => {
+      window.walkPans++;
+    });
     window.observer = new MutationObserver(() => {
       const pawn = stage.querySelector('[data-pawn="0"]');
       const cue = stage.querySelector('.mp-cue').firstElementChild;
@@ -728,14 +732,17 @@ try {
   });
   await tap('roll');
   await page.locator('.mp-dice [data-face="5"]').waitFor();
+  assert.equal(await page.locator('.mp-dice .mp-die-cube .mp-face').count(), 6);
   assert.equal((await save()).players[0].pos, 0);
   await page.locator('.mp-hop .mp-die').waitFor();
   await page.screenshot({ path: fileURLToPath(new URL('monopoly-dice-move.png', output)) });
   await loc('shelf', 0).waitFor();
-  const trace = await page.evaluate(() => {
+  const { trace, walkPans } = await page.evaluate(() => {
     observer.disconnect();
-    return window.trace;
+    return { trace: window.trace, walkPans: window.walkPans };
   });
+  // Safe-zone walking must avoid per-step camera pans (<= 2 pans across a 5-step walk).
+  assert.ok(walkPans <= 2, 'too many camera pans during 5-step walk: ' + walkPans);
   const hops = trace.filter((e) => e.kind === 'mp-hop');
   assert.deepEqual(
     hops.map((e) => e.pos),
