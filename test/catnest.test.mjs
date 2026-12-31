@@ -3044,6 +3044,7 @@ test('15.1 vendor files match the MIT inventory and load as standalone ES module
     'majiang-ai.mjs': 'MajiangAI',
     'mitt.mjs': 'default',
     'morphdom.mjs': 'default',
+    'panzoom.mjs': 'default',
     'sabaki-go-board.mjs': 'GoBoard',
     'sabaki-influence.mjs': 'map',
     'valibot.mjs': 'is',

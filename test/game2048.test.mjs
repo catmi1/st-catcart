@@ -1131,7 +1131,7 @@ test('registry lobby: 麻将全集, ready 2048 right after it, planned games mar
   assert.ok(freecell.module);
 
   const phases = {
-    monopoly: ['大富翁', '规划中'],
+    monopoly: ['大富翁', 'Phase 15'],
     bubble: ['泡泡龙', '规划中'],
     breakout: ['打砖块', '规划中'],
     'dice-probe': ['骰子验机', 'Phase 0 验机'],
@@ -1140,7 +1140,7 @@ test('registry lobby: 麻将全集, ready 2048 right after it, planned games mar
     const entry = getGameEntry(id);
     assert.equal(entry.name, name);
     assert.equal(entry.phase, phase);
-    if (id === 'dice-probe') {
+    if (id === 'dice-probe' || id === 'monopoly') {
       assert.equal(entry.status, 'ready');
     } else {
       assert.equal(entry.status, 'planned');

@@ -881,7 +881,7 @@ test('registry lists ready Minesweeper right after 2048 and preserves 麻将全�
   assert.equal(freecell.phase, 'Phase 4');
   assert.ok(freecell.module);
 
-  for (const id of ['monopoly', 'bubble', 'breakout']) {
+  for (const id of ['bubble', 'breakout']) {
     const planned = getGameEntry(id);
     assert.equal(planned.status, 'planned');
     assert.equal(planned.phase, '规划中');

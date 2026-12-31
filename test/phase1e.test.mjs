@@ -934,6 +934,7 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1, rese
     replyScrollTopEnabled: true,
     texasholdemGuideDismissed: false,
     catnestPetGuideSeen: false,
+    monopolyGuideSeen: false,
     goTutorialDismissed: false,
     goAdvisor: true,
     goShowTerritory: false,

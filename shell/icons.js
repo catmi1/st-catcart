@@ -337,16 +337,14 @@ const BADGE_ART = {
     <circle cx="29" cy="29" r="3.4" fill="#f7f1e1" stroke="#6c5838" stroke-width="0.8"/>
   `,
   monopoly: `
-    <rect x="6.6" y="6.6" width="26.8" height="26.8" rx="5" fill="#f7f2e2" stroke="#20231c" stroke-width="2"/>
-    <circle cx="13.4" cy="13.4" r="2.2" fill="#b22e46"/>
-    <circle cx="20" cy="13.4" r="2.2" fill="#b22e46"/>
-    <circle cx="26.6" cy="13.4" r="2.2" fill="#b22e46"/>
-    <circle cx="13.4" cy="20" r="2.2" fill="#b22e46"/>
-    <circle cx="20" cy="20" r="2.2" fill="#b22e46"/>
-    <circle cx="26.6" cy="20" r="2.2" fill="#b22e46"/>
-    <circle cx="13.4" cy="26.6" r="2.2" fill="#b22e46"/>
-    <circle cx="20" cy="26.6" r="2.2" fill="#b22e46"/>
-    <circle cx="26.6" cy="26.6" r="2.2" fill="#b22e46"/>
+    <path d="M2 25 20 15 38 25 20 36Z" fill="var(--spa-gold)" stroke="var(--spa-border)" stroke-width="2"/>
+    <path d="M7 16 19 22V31L7 25Z" fill="var(--spa-key-on-fg)"/>
+    <path d="M19 22 29 16V25L19 31Z" fill="var(--spa-muted)"/>
+    <path d="M4 16 17 4 32 15 19 23Z" fill="var(--spa-accent)"/>
+    <path d="M17 4 32 15 19 23Z" fill="var(--spa-accent-border)"/>
+    <rect x="11" y="21" width="4" height="5" fill="var(--spa-warn)"/>
+    <rect x="23" y="20" width="14" height="14" rx="3" fill="var(--spa-key-on-fg)" stroke="var(--spa-border)"/>
+    <path d="M26 24h2m1 3h2m1 3h2" stroke="var(--spa-accent)" stroke-width="2"/>
   `,
   bubble: `
     <circle cx="16" cy="17" r="9.4" fill="none" stroke="#f7f2e2" stroke-width="2.2"/>

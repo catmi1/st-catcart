@@ -1,0 +1,302 @@
+const query = new URL(import.meta.url).search;
+const { produce } = await import(new URL(`../../../vendor/immer.mjs${query}`, import.meta.url).href);
+const { maps, board, choices, here, isProperty } = await import(
+  new URL(`../data/maps.js${query}`, import.meta.url).href
+);
+const { cards, spirits, stocks } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { active, name, note, random, draw, detain } = await import(
+  new URL(`./base.js${query}`, import.meta.url).href
+);
+const { worth, pay, rent, purchase, property, trade, openMarket } = await import(
+  new URL(`./economy.js${query}`, import.meta.url).href
+);
+const { useCard, event, pass, spawn, possess } = await import(
+  new URL(`./effects.js${query}`, import.meta.url).href
+);
+
+export const defaults = { map: 'taiwan', count: 4, role: 0, mode: 'time', limit: 60, target: 150000 };
+export function newGame(config = {}, seed = Date.now()) {
+  const { map, count, role, mode, limit, target } = { ...defaults, ...config };
+  const start = maps[map].start;
+  const players = Array.from({ length: count }, (_, id) => ({
+    id,
+    role: (role + id) % 4,
+    pos: start,
+    prev: board({ map })[start].links.at(-1),
+    reverse: false,
+    cash: 24000,
+    bank: 10000,
+    points: 60,
+    out: false,
+    shares: stocks.map(() => 0),
+    basis: stocks.map(() => 0),
+    hand: ['遥控骰子', '路障', '请神卡', ['购地卡', '红卡', '抢夺卡', '飞弹'][(role + id) % 4]],
+    dice: 1,
+    ride: 0,
+    control: 0,
+    slow: 0,
+    free: false,
+    god: '',
+    days: 0,
+    hospital: 0,
+    jail: 0,
+    sleep: 0,
+    bomb: 0,
+  }));
+  const state = {
+    v: 1,
+    map,
+    mode,
+    limit,
+    target,
+    players,
+    day: 1,
+    turn: 0,
+    left: 0,
+    used: false,
+    phase: 'ready',
+    seed: seed >>> 0,
+    market: [120, 80, 55, 165, 100, 210].map((price) => ({ price, change: 0, trend: 0 })),
+    plots: {},
+    spirits: {},
+    traps: {},
+    log: ['从' + board({ map })[start].city + '出发，先用卡或掷骰子'],
+    peak: 34000,
+    winner: -1,
+  };
+  for (let i = 0; i < 5; i++) spawn(state);
+  return state;
+}
+export const fare = (s, t) => (t.kind === 'airport' ? 800 : s.map === 'taiwan' ? 0 : 300);
+export const ranking = (s) => s.players.slice().sort((a, b) => worth(s, b) - worth(s, a) || a.id - b.id);
+function result(s, timeout = false) {
+  s.peak = Math.max(s.peak, worth(s, s.players[0]));
+  const alive = s.players.filter((p) => !p.out);
+  if (
+    !timeout &&
+    !s.players[0].out &&
+    alive.length > 1 &&
+    !(s.mode === 'goal' && alive.some((p) => worth(s, p) >= s.target))
+  )
+    return false;
+  s.winner = (ranking(s).find((p) => !p.out) || ranking(s)[0]).id;
+  s.phase = 'over';
+  s.left = 0;
+  return true;
+}
+function dawn(s) {
+  if (s.day % 15 === 0) {
+    for (const p of s.players)
+      if (!p.out) {
+        p.bank += Math.floor(p.bank / 10);
+        p.points += 30;
+        draw(s, p);
+      }
+    note(s, '月结到账 · 存款利息一成，宝箱送 30 点券和一张卡');
+  }
+  if (s.mode === 'time' && s.day >= s.limit) {
+    result(s, true);
+    return;
+  }
+  s.day++;
+  openMarket(s);
+  spawn(s);
+  for (const lot of Object.values(s.plots)) {
+    if (lot.closed) lot.closed--;
+    else if (!lot.loan) {
+      const owner = s.players[lot.owner];
+      if (lot.type === 'lab' && s.day % 3 === 0) draw(s, owner);
+      if (lot.type === 'park') owner.points += 4;
+    }
+  }
+  for (const p of s.players)
+    if (!p.out) {
+      if (p.god === '小福神') p.points += 10;
+      if (p.days && !--p.days) possess(s, p, '');
+      if (p.bomb && !--p.bomb) detain(s, p, 'hospital');
+      if (s.day % 5 === 0) {
+        p.cash += s.mode === 'knockout' ? 0 : 1800;
+        if (s.mode === 'knockout') pay(s, p, s.day * 40);
+      }
+    }
+  if (s.day % 5 === 0) note(s, s.mode === 'knockout' ? '城市维护费每人 ' + s.day * 40 : '城市分红到账，每人 1800');
+}
+function next(s) {
+  s.left = 0;
+  s.used = false;
+  do {
+    s.turn = (s.turn + 1) % s.players.length;
+    if (!s.turn) {
+      dawn(s);
+      if (s.phase === 'over' || result(s)) return;
+    }
+  } while (active(s).out);
+  const p = active(s);
+  s.phase = p.hospital || p.sleep ? 'skip' : p.jail ? 'bail' : 'ready';
+}
+function land(s) {
+  const p = active(s),
+    t = here(s),
+    lot = s.plots[t.id];
+  s.phase = 'end';
+  if (isProperty(t)) {
+    if (!lot || lot.owner === p.id) {
+      if (!lot || (!lot.loan && !lot.closed && lot.type === 'land' && lot.level < 5)) s.phase = 'offer';
+      else if (!lot.closed && !lot.loan && lot.type === 'lab') draw(s, p);
+    } else {
+      const owner = s.players[lot.owner];
+      if (rent(s, t) > 0 && p.free && p.god !== '大财神') {
+        p.free = false;
+        note(s, name(p) + '出示免费卡，免交租金');
+      } else {
+        const amount = rent(s, t, p);
+        if (amount) {
+          const paid = pay(s, p, amount, owner);
+          note(s, name(p) + '向' + name(owner) + '交租 ' + paid);
+          if (!p.out && lot.type === 'hotel') detain(s, p, 'sleep');
+        } else note(s, name(p) + '免交租金');
+      }
+    }
+    return;
+  }
+  switch (t.kind) {
+    case 'shop':
+    case 'magic':
+    case 'bank':
+      s.phase = t.kind;
+      break;
+    case 'port':
+    case 'airport':
+      s.phase = 'travel';
+      break;
+    case 'chest':
+      p.points += 30;
+      draw(s, p);
+      note(s, name(p) + '开宝箱，获得 30 点券和一张卡');
+      break;
+    case 'jail':
+    case 'hospital':
+      note(s, name(p) + '到访' + t.city + '，平安离开');
+      break;
+    default:
+      event(s, p, t.kind);
+  }
+}
+function arrive(s) {
+  const t = here(s),
+    p = active(s);
+  if (!pass(s, p, t)) {
+    s.left = 0;
+    s.phase = 'end';
+    return;
+  }
+  if (!s.left) {
+    land(s);
+    return;
+  }
+  if (t.kind === 'bank') s.phase = 'bank';
+  else if (t.travel.length) s.phase = 'travel';
+  else s.phase = 'move';
+}
+function roll(s, p) {
+  const dice = Array.from({ length: p.dice }, () => random(s, 6) + 1);
+  s.left = p.slow ? 1 : p.control || dice.reduce((a, b) => a + b);
+  note(s, name(p) + '掷出 ' + (p.control || p.slow ? s.left : dice.join(' + ')) + '，出发');
+  p.control = 0;
+  if (p.slow) p.slow--;
+  if (p.ride && !--p.ride) p.dice = 1;
+  s.phase = 'move';
+}
+function apply(s, c) {
+  const p = active(s),
+    t = here(s);
+  if (s.phase === 'over') return false;
+  if (c.type === 'trade' && ['ready', 'offer', 'bank'].includes(s.phase)) return trade(s, p, c.i, c.buy, c.n);
+  if (c.type === 'property' && ['ready', 'offer', 'bank'].includes(s.phase)) return property(s, p, c.id, c.action);
+  if (c.type === 'done' && ['bank', 'travel', 'offer', 'shop', 'magic', 'bail'].includes(s.phase)) {
+    if (s.phase === 'bail') s.phase = 'skip';
+    else s.phase = s.left ? 'move' : 'end';
+    return true;
+  }
+  switch (s.phase) {
+    case 'ready':
+      if (c.type === 'roll') roll(s, p);
+      else if (c.type === 'card' && useCard(s, c)) {
+        if (s.phase === 'land') land(s);
+        if (s.phase === 'arrive') arrive(s);
+      } else return false;
+      break;
+    case 'move': {
+      const options = choices(s);
+      const id = c.id ?? (options.length === 1 ? options[0] : null);
+      if (c.type !== 'step' || !options.includes(id)) return false;
+      p.prev = p.pos;
+      p.pos = id;
+      p.reverse = false;
+      s.left--;
+      arrive(s);
+      break;
+    }
+    case 'bank': {
+      if (c.type !== 'bank' || !Number.isSafeInteger(c.n) || !c.n || c.n > p.cash || -c.n > p.bank) return false;
+      p.cash -= c.n;
+      p.bank += c.n;
+      break;
+    }
+    case 'offer':
+      if (c.type !== 'buy' || !purchase(s, p, t)) return false;
+      s.phase = 'end';
+      break;
+    case 'travel': {
+      const fee = fare(s, t);
+      if (c.type !== 'travel' || !t.travel.includes(c.id) || p.cash < fee) return false;
+      p.cash -= fee;
+      p.pos = c.id;
+      p.prev = -1;
+      p.reverse = false;
+      note(s, name(p) + '抵达' + here(s).city + '，交通费 ' + fee);
+      if (!pass(s, p, here(s))) s.left = 0;
+      s.phase = s.left ? 'move' : 'end';
+      break;
+    }
+    case 'magic':
+      if (c.type !== 'spell' || p.points < 25 || !['bless', 'draw', 'slow'].includes(c.spell)) return false;
+      p.points -= 25;
+      if (c.spell === 'bless') possess(s, p, spirits[random(s, 6)]);
+      if (c.spell === 'draw') draw(s, p, 2);
+      if (c.spell === 'slow') for (const a of s.players) if (!a.out && a.id !== p.id) a.slow = 2;
+      s.phase = 'end';
+      break;
+    case 'shop':
+      if (c.type !== 'shop' || !Object.hasOwn(cards, c.card) || p.points < cards[c.card][1] || p.hand.length >= 8)
+        return false;
+      p.points -= cards[c.card][1];
+      p.hand.push(c.card);
+      break;
+    case 'bail':
+      if (c.type !== 'bail' || p.cash < 1200) return false;
+      p.cash -= 1200;
+      p.jail = 0;
+      s.phase = 'ready';
+      break;
+    case 'skip':
+      if (c.type !== 'next') return false;
+      note(s, name(p) + '暂停一回合');
+      for (const key of ['sleep', 'hospital', 'jail']) if (p[key]) p[key]--;
+      s.phase = 'end';
+      break;
+    case 'end':
+      if (c.type !== 'next') return false;
+      next(s);
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
+export function dispatch(s, c) {
+  return produce(s, (draft) => {
+    if (!apply(draft, c)) return s;
+    if (draft.phase !== 'over') result(draft);
+  });
+}

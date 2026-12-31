@@ -43,6 +43,7 @@ const KNOWN_VALIDATED_GAME_IDS = new Set([
   'catnest',
   'go',
   'gomoku',
+  'monopoly',
   'dice-probe',
 ]);
 

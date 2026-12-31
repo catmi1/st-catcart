@@ -941,6 +941,7 @@ const READY_IDS_V08 = [
   'catnest',
   'go',
   'gomoku',
+  'monopoly',
 ];
 
 test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and declarative badge colours', async () => {
@@ -951,7 +952,7 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
   assert.deepEqual(ready.map((entry) => entry.id), READY_IDS_V08, 'all eleven ready cartridges load in lobby order');
   assert.deepEqual(
     GAME_CATALOG.filter((entry) => entry.status === 'planned').map((entry) => entry.id),
-    ['monopoly', 'bubble', 'breakout'],
+    ['bubble', 'breakout'],
     'planned slots stay after the real cartridges',
   );
   assert.equal(getGameEntry('dice-probe')?.hidden, true, 'dice-probe stays hidden');
@@ -971,6 +972,7 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
     './games/catnest/styles/catnest.css',
     './games/go/styles/go.css',
     './games/gomoku/styles/gomoku.css',
+    './games/monopoly/styles/monopoly.css',
   ];
   assert.deepEqual(ready.map((entry) => entry.stylesheet), stylesheets);
 
@@ -1006,7 +1008,7 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
     renderBadge,
     icon,
   });
-  assert.equal((html.match(/class="spa-cart-code">CAT-\d{2}<\/span>/g) || []).length, 14, 'CAT-01..CAT-14 cover all ready cartridges');
+  assert.equal((html.match(/class="spa-cart-code">CAT-\d{2}<\/span>/g) || []).length, 15, 'CAT-01..CAT-15 cover all ready cartridges');
   assert.match(html, /class="spa-cart-code">CAT-10<\/span>/, 'the tenth cartridge uses CAT-10');
   assert.match(html, /class="spa-cart-code">CAT-11<\/span>/, 'the eleventh cartridge uses CAT-11');
   assert.match(html, /class="spa-cart-code">CAT-12<\/span>/, 'the twelfth cartridge uses CAT-12');

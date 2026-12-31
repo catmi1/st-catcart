@@ -1,0 +1,74 @@
+const query = new URL(import.meta.url).search;
+const { maps, sites, buildings } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
+const { badGod } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { name, owned } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
+const { worth } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
+export const fmt = (n) => n.toLocaleString('en-US');
+export const key = (act, title, value = '', cls = '', disabled = false) =>
+  `<button type="button" class="mp-key ${cls}" data-mp="${act}" data-value="${value}" ${disabled ? 'disabled' : ''}>${title}</button>`;
+export const location = (s, t) =>
+  t.city +
+  ' · ' +
+  (t.kind === 'land' ? buildings[s.plots[t.id]?.level || 0] : sites[s.plots[t.id]?.type || t.kind]) +
+  ' #' +
+  (t.id + 1);
+export const icon = (body, angle = 0) =>
+  `<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><g transform="rotate(${angle} 10 10)">${body}</g></svg>`;
+const dice = icon('<rect x="2" y="2" width="16" height="16" rx="3"/><path d="M5 6h2m6 0h2M9 10h2m-6 4h2m6 0h2"/>');
+export const shell = `<div class="mp-head"></div><div class="mp-stage"><div class="mp-view"><div class="mp-world"></div></div><svg class="mp-mini" aria-label="小地图"></svg><div class="mp-tools"></div></div><div class="mp-bottom"></div><div class="mp-panel"></div>`;
+export function status(p) {
+  return [
+    ['医', p.hospital],
+    ['牢', p.jail],
+    ['眠', p.sleep],
+    ['爆', p.bomb],
+    [p.god.replace(/^[大小]/, '').slice(0, 1), p.days],
+    ['慢', p.slow],
+    ['车', p.ride],
+  ]
+    .filter(([, n]) => n)
+    .map(([label, n]) => label + n);
+}
+export function hud(s, ui) {
+  const me = s.players[0];
+  const players = s.players
+    .map(
+      (
+        p
+      ) => `<button type="button" data-mp="player" data-value="${p.id}" class="mp-pl ${s.turn === p.id ? 'mp-turn' : ''}">
+    <span><i style="background:var(--spa-seat-${p.id})"></i>${name(p)}<b class="${badGod(p.god) || p.jail || p.hospital ? 'mp-red' : ''}">${status(p).slice(0, 2).join('')}</b></span>
+    <span>${p.out ? '出局' : fmt(worth(s, p))}<small>${owned(s, p).length}地</small></span></button>`
+    )
+    .join('');
+  const news = ui.target ? `使用${ui.card} · ${ui.target === 'source' ? '点路障或神明' : '点选目标格'}` : s.log[0];
+  return `<div class="mp-hud"><strong>第${s.day}天</strong>${[
+    ['现金', me.cash],
+    ['存款', me.bank],
+    ['点券', me.points],
+  ]
+    .map(([title, n]) => `<span><small>${title}</small>${fmt(n)}</span>`)
+    .join('')}${key('open', '股市', 'stocks')}${key('open', '规则', 'rules')}${key('open', '更多', 'more')}</div>
+    <div class="mp-players">${players}</div>
+    <button type="button" class="mp-news" data-mp="${ui.target ? 'cancel' : 'open'}" data-value="log"><strong>${ui.target ? '取消' : '新闻'}</strong><span>${news}</span></button>`;
+}
+export function dock(s, ui) {
+  const ready = s.turn === 0 && s.phase === 'ready',
+    me = s.players[0];
+  const roll = ready
+    ? dice + (me.control ? '走 ' + me.control + ' 步' : me.ride ? me.dice + ' 颗骰子' : '掷骰子')
+    : s.left
+      ? '余 ' + s.left + ' 步'
+      : name(s.players[s.turn]) + '回合';
+  return `<div class="mp-dock">${ui.target ? key('cancel', '取消选格') : key('roll', roll, '', 'mp-primary', !ready)}${key('open', '卡片 ' + me.hand.length, 'hand', 'mp-gold')}${key('player', '资产', 0)}${key('speed', ['1x', '2x', '极速'][ui.speed])}</div>`;
+}
+export function tools(s, ui) {
+  return (
+    `<span>${maps[s.map].name} · ${maps[s.map].tiles.length}格</span>` +
+    key('follow', icon('<circle cx="10" cy="10" r="8"/><circle cx="10" cy="10" r="3"/>') + '跟人') +
+    key(
+      'overview',
+      icon('<rect x="2" y="2" width="16" height="16" rx="2"/><path d="M6 10h8"/>') +
+        (ui.overview ? '详图' : '概览')
+    )
+  );
+}

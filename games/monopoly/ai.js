@@ -1,0 +1,121 @@
+const query = new URL(import.meta.url).search;
+const { board, here, choices, isProperty } = await import(new URL(`./data/maps.js${query}`, import.meta.url).href);
+const { badGod, cards } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
+const { active } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
+const { cost, rent, worth } = await import(new URL(`./engine/economy.js${query}`, import.meta.url).href);
+const { fare } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
+
+// Look ahead only as far as the visible roll. Avoid mines even on intermediate tiles.
+function score(s, p, id, prev, left) {
+  const t = board(s)[id],
+    lot = s.plots[id];
+  if (s.traps[id] === '地雷') return -9000;
+  const bonus = s.spirits[id] ? (badGod(s.spirits[id]) ? -2500 : 1500) : 0;
+  if (left > 1 && !s.traps[id])
+    return bonus + Math.max(...t.links.filter((i) => i !== prev).map((i) => score(s, p, i, id, left - 1)));
+  if (lot) return bonus + (lot.owner === p.id ? 800 : -rent(s, t, p));
+  if (isProperty(t)) return bonus + (p.cash >= cost(s, p, t) ? 1200 : 0);
+  return bonus + (t.kind === 'shop' && p.points > 20 ? 1000 : 300);
+}
+function strategy(s, p) {
+  const rival = s.players.filter((q) => !q.out && q.id !== p.id).sort((a, b) => worth(s, b) - worth(s, a))[0];
+  if (!s.used) {
+    const enemy = s.players.filter((q) => !q.out && q.id !== p.id).sort((a, b) => b.cash - a.cash)[0];
+    const priority = [['购地卡'], ['红卡'], ['抢夺卡', '冬眠卡'], ['飞弹', '定时炸弹', '地雷']][p.role];
+    for (const card of [...priority, ...p.hand]) {
+      if (!p.hand.includes(card)) continue;
+      let target = rival.id;
+      if (card === '遥控骰子') {
+        if (p.slow) continue;
+        const scores = Array.from({ length: 6 }, (_, i) =>
+          Math.max(...choices(s).map((id) => score(s, p, id, p.pos, i + 1)))
+        );
+        target = scores.indexOf(Math.max(...scores)) + 1;
+      } else if (['路障', '地雷'].includes(card)) {
+        target = choices(s, rival).find((i) => !s.traps[i] && !s.players.some((q) => q.pos === i));
+        if (target === undefined) continue;
+      } else if (card === '飞弹') {
+        if (p.pos === rival.pos) continue;
+        target = rival.pos;
+      } else if (card === '购地卡') {
+        target = board(s).find(
+          (t) =>
+            t.kind === 'land' &&
+            s.plots[t.id]?.owner === rival.id &&
+            !s.plots[t.id].loan &&
+            !s.plots[t.id].closed &&
+            cost(s, p, t) + 2000 < p.cash
+        )?.id;
+        if (target === undefined) continue;
+      } else if (['拆屋卡', '怪兽卡', '查封卡'].includes(card)) {
+        target = board(s).find((t) => {
+          const l = s.plots[t.id];
+          return l?.owner === rival.id && !l.loan && !l.closed && (l.level || card === '查封卡');
+        })?.id;
+        if (target === undefined) continue;
+      } else if (cards[card][0] === 'stock') {
+        const holdings = card === '红卡' ? p.shares : rival.shares;
+        target = holdings.indexOf(Math.max(...holdings));
+      } else if (card === '均贫卡' || card === '查税卡') {
+        if (card === '均贫卡' && enemy.cash <= p.cash) continue;
+        target = enemy.id;
+      } else if (
+        (card === '抢夺卡' && !rival.hand.length) ||
+        (card === '定时炸弹' && rival.bomb) ||
+        (card === '免费卡' && p.free) ||
+        (card === '送神卡' && !badGod(p.god)) ||
+        (card === '嫁祸卡' && !badGod(p.god) && !p.bomb) ||
+        ['传送卡', '改建卡', '转向卡', '均富卡', '停留卡'].includes(card)
+      )
+        continue;
+      return { type: 'card', card, target };
+    }
+  }
+  const i = p.shares.findIndex((n, i) => n > 0 && (p.cash < 1600 || s.market[i].trend < 0));
+  if (i >= 0) return { type: 'trade', i, buy: false, n: 0 };
+  const picks = s.market
+    .map((m, i) => ({ ...m, i }))
+    .filter((m) => m.trend >= 0 && m.price * 10 + 6000 <= p.cash)
+    .sort((a, b) => b.trend - a.trend || b.change - a.change);
+  if (picks.length && p.shares.every((n) => n === 0) && (p.role === 1 || picks[0].trend > 0))
+    return { type: 'trade', i: picks[0].i, buy: true, n: 10 };
+  return { type: 'roll' };
+}
+export function decide(s) {
+  const p = active(s),
+    t = here(s);
+  switch (s.phase) {
+    case 'ready':
+      return strategy(s, p);
+    case 'move':
+      return {
+        type: 'step',
+        id: choices(s).sort((a, b) => score(s, p, b, p.pos, s.left) - score(s, p, a, p.pos, s.left))[0],
+      };
+    case 'offer':
+      if (p.cash >= cost(s, p, t) + (p.role === 0 ? 0 : 1200)) return { type: 'buy' };
+      break;
+    case 'bank':
+      if (p.cash < 4000 && p.bank) return { type: 'bank', n: -p.bank };
+      if (p.cash > 12000) return { type: 'bank', n: p.cash - 9000 };
+      break;
+    case 'travel':
+      if (p.cash >= fare(s, t) && (t.kind === 'airport' || s.map !== 'taiwan' || p.pos >= 78))
+        return { type: 'travel', id: t.travel[s.day % t.travel.length] };
+      break;
+    case 'bail':
+      if (p.cash > 3500) return { type: 'bail' };
+      break;
+    case 'shop':
+      if (p.points >= 25 && p.hand.length < (p.role === 2 ? 7 : 4))
+        return { type: 'shop', card: ['遥控骰子', '机车卡', '抢夺卡', '地雷'][p.role] };
+      break;
+    case 'magic':
+      if (p.points >= 25) return { type: 'spell', spell: 'bless' };
+      break;
+    case 'skip':
+    case 'end':
+      return { type: 'next' };
+  }
+  return { type: 'done' };
+}

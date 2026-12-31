@@ -531,7 +531,7 @@ test('records-ui: renders global leaderboard tabs, notice, upload drawer, mahjon
     iconSvg,
   });
   assert.ok(!htmlRanks.includes('data-rec-act="dismiss-notice"'));
-  assert.equal(LEADERBOARD_GAME_FILTERS.length, 14);
+  assert.equal(LEADERBOARD_GAME_FILTERS.length, 15);
   for (const g of LEADERBOARD_GAME_FILTERS) {
     assert.ok(htmlRanks.includes(g.label), `missing filter label ${g.label}`);
   }
@@ -1486,6 +1486,7 @@ test('2048、俄罗斯方块与贪吃蛇在结局前重开，分数和分模式�
 
 test('隔离榜逐项核对全部游戏和分榜，重复结算较差成绩不降低纪录', async () => {
   const groups = {
+    monopoly: ['taiwan', 'gba', 'china'],
     minesweeper: ['beginner', 'intermediate', 'expert', 'master', 'hell', 'nightmare'],
     sudoku: ['easy', 'medium', 'hard', 'expert'], spider: ['1suit', '2suit', '4suit'],
     snake: ['classic', 'wrap'], texasholdem: ['standard', 'headsup'],
@@ -1510,7 +1511,7 @@ test('隔离榜逐项核对全部游戏和分榜，重复结算较差成绩不�
             if (gameId === 'mahjong') {
               rec.highlights.push({ id: subId, presetId: subId, presetName: subId, fanTotal: n + i + 20,
                 scoreDelta: 100 - n, shared: true, handTiles: [i, i, i], createdAt: Date.now() });
-            } else if (gameId === 'snake' || gameId === 'texasholdem') {
+            } else if (gameId === 'snake' || gameId === 'texasholdem' || gameId === 'monopoly') {
               result({ score: n * 1000 + i });
               result({ score: 10 });
             } else if (gameId === 'go' || gameId === 'gomoku') {
@@ -1540,6 +1541,13 @@ test('隔离榜逐项核对全部游戏和分榜，重复结算较差成绩不�
         assert.ok(res.ok);
       }
       const { games } = await (await fetch(srv.baseUrl + '/api/boards')).json();
+      // Older deployed ranking services only return the original games. Keep checking every original board.
+      if (!Object.hasOwn(games, 'monopoly')) delete groups.monopoly;
+      else for (const [i, map] of groups.monopoly.entries()) {
+        const best = games.monopoly.subs[map][0];
+        assert.equal(best.metric, 2000 + i);
+        assert.equal(best.valSub, '最高资产');
+      }
       assert.deepEqual(Object.keys(games).sort(), [...singles, ...Object.keys(groups)].sort());
       for (const id of singles) assert.deepEqual(games[id].map(r => r.playerId), ids, id);
       for (const [id, modes] of Object.entries(groups)) {

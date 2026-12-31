@@ -130,6 +130,7 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
     catnestGame,
     goGame,
     gomokuGame,
+    monopolyGame,
     diceProbeGame,
   ] = await Promise.all([
     safeLoadModule(baseUrl, './games/mahjong/index.js', 'mahjongGame', shellQuery),
@@ -146,6 +147,7 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
     safeLoadModule(baseUrl, './games/catnest/index.js', 'catnestGame', shellQuery),
     safeLoadModule(baseUrl, './games/go/index.js', 'goGame', shellQuery),
     safeLoadModule(baseUrl, './games/gomoku/index.js', 'gomokuGame', shellQuery),
+    safeLoadModule(baseUrl, './games/monopoly/index.js', 'monopolyGame', shellQuery),
     safeLoadModule(baseUrl, './games/dice-probe/index.js', 'diceProbeGame', shellQuery),
   ]);
 
@@ -336,12 +338,16 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
     },
     {
       id: 'monopoly',
-      name: '大富翁',
-      icon: '🎲',
-      subtitle: '买地盖楼 · 机会命运卡 · 单机3电脑',
-      status: 'planned',
-      phase: '规划中',
-      module: null,
+      name: monopolyGame?.name || '大富翁',
+      icon: 'monopoly',
+      subtitle: monopolyGame?.subtitle || '三地漫游 · 买地盖楼 · 卡片与股市',
+      status: monopolyGame ? 'ready' : 'planned',
+      degraded: !monopolyGame,
+      phase: 'Phase 15',
+      stylesheet: './games/monopoly/styles/monopoly.css',
+      badgeBg: '#3c3449',
+      badgeBorder: '#241e31',
+      module: monopolyGame || null,
     },
     {
       id: 'bubble',

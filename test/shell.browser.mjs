@@ -83,7 +83,7 @@ try {
   await page.setViewportSize({ width: 360, height: 740 });
   const ready = await page.locator('.spa-game-ready[data-launch-game]').evaluateAll(
     (nodes) => nodes.map((el) => el.dataset.launchGame));
-  const games = ['2048', 'blackjack', 'catnest', 'freecell', 'go', 'gomoku', 'mahjong', 'minesweeper',
+  const games = ['2048', 'blackjack', 'catnest', 'freecell', 'go', 'gomoku', 'mahjong', 'minesweeper', 'monopoly',
     'snake', 'spider', 'sudoku', 'tetris', 'texasholdem', 'watersort'];
   for (const id of games) assert.ok(ready.includes(id), id);
   const act = (name) => page.locator(`.spa-body [data-act="${name}"]`).first().click();
@@ -158,6 +158,10 @@ try {
         await act('close-guide');
         await checkPhone(preset);
       }
+    } else if (id === 'monopoly') {
+      await page.click('[data-mp="close"]');
+      await page.click('[data-mp="start"]');
+      await page.waitForSelector('.mp-world [data-mp="tile"]');
     } else if (id === 'go' || id === 'gomoku') {
       if (id === 'go') await act('close-tut');
       await act('toggle-advisor');
@@ -187,7 +191,7 @@ try {
     assert.match(await page.locator('.spa-body [data-act="toggle-advisor"]').innerText(), /关/);
     await page.click('[data-shell-act="back"]');
   }
-  console.log('360px passed: 14 cartridges, four Mahjong guides, both boards and all ten classic games exercised');
+  console.log(`360px passed: ${games.length} cartridges, including Monopoly, four Mahjong guides and both boards`);
   await page.evaluate(() => window.__stCatCart.destroy());
   assert.equal(await page.locator('#spa-root').count(), 0);
   assert.deepEqual(errors, []);
