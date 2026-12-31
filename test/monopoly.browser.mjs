@@ -616,7 +616,7 @@ try {
   await waitCanvas();
   for (const isPlaza of [false, true]) {
     await tapBoardTile(0, isPlaza);
-    assert.match(await page.locator('.mp-sheet h3').innerText(), /西门町.*大旅馆.*Lv.2/);
+    assert.match(await page.locator('.mp-sheet h3').innerText(), new RegExp(place(maps.taiwan.tiles[0]) + '.*大旅馆.*Lv\\.2'));
     await tap('close');
   }
   await tap('open', 'hand');
@@ -818,7 +818,7 @@ try {
   await tap('speed');
   await tap('speed');
   await tap('roll');
-  await page.locator('.mp-dice').waitFor();
+  await page.locator('.mp-dice, .mp-hop, .mp-arrival').first().waitFor();
   await page.locator('.mp-arrival').waitFor();
   await loc('buy').first().waitFor();
   assert.equal((await save()).players[0].pos, 2);
@@ -868,7 +868,7 @@ try {
     speed.click();
   });
   await page.waitForFunction(() => state().turn === 0);
-  assert.ok((await save()).log.some((entry) => entry.includes('林薇到达 · 知本温泉')));
+  assert.ok((await save()).log.some((entry) => entry.includes('林薇到达 · ' + place(maps.taiwan.tiles[18]))));
   const shopping = newGame({}, 101);
   shopping.players[0].pos = 5;
   shopping.players[0].prev = 4;
@@ -988,11 +988,21 @@ try {
   await tap('config', 'map,gba');
   await tap('config', 'mode,goal');
   await tap('config', 'target,300000');
+  for (const option of ['lease,60', 'vehicle,bike', 'lease,30', 'vehicle,car']) {
+    await tap('config', option);
+    assert.ok(await loc('config', option).evaluate((el) => el.classList.contains('mp-gold')));
+  }
+  await shot('batch3-setup');
   await tap('start');
   assert.equal((await save()).map, 'taiwan');
   await tap('new');
   assert.equal((await save()).target, 300000);
   assert.equal((await save()).map, 'gba');
+  const configured = await save();
+  assert.equal(configured.lease, 30);
+  assert.equal(configured.vehicle, 'car');
+  assert.ok(configured.players.every((p) => p.dice === 3 && p.ride === 3));
+  assert.match(await loc('roll').innerText(), /3 颗骰子/);
   await page.evaluate(() => (document.body.dataset.theme = 'dark'));
   const city = newGame({}, 42);
   city.spirits = {};
@@ -1110,8 +1120,108 @@ try {
   await load(jailVisit);
   await loc('facility', 'thief').waitFor();
   await shot('jail-visit');
+  for (const key of ['thief', 'robber']) {
+    const text = await loc('facility', key).innerText();
+    assert.match(text, /保释(小偷|强盗)\s*· (60|80)券/);
+    assert.ok(await loc('facility', key).locator('span > span').evaluate((el) => el.getClientRects().length === 1));
+  }
   await tap('facility', 'thief');
-  assert.equal((await save()).players[0].points, 70);
+  const released = await save();
+  assert.equal(released.players[0].points, 40);
+  assert.equal(released.players[1].points, 60);
+  assert.equal(released.roamers[0].kind, '小偷');
+  assert.ok(jailTile.links.includes(released.roamers[0].pos));
+  await shot('batch3-thief');
+
+  const hospitalTile = maps.taiwan.tiles.find((t) => t.kind === 'hospital');
+  for (const [command, kind, fee] of [['spy', '间谍', 65], ['thug', '流氓', 70]]) {
+    const visit = newGame({}, 88);
+    visit.spirits = {};
+    Object.assign(visit.players[0], { pos: hospitalTile.id, prev: -1, points: 100 });
+    visit.phase = 'hospital';
+    await load(visit);
+    await loc('facility', command).waitFor();
+    const keys = await boxes('.mp-sheet > .mp-actions > button');
+    assert.equal(keys.length, 4);
+    assert.ok(keys[0][0] === keys[2][0] && keys[1][0] === keys[3][0] && keys[1][0] > keys[0][0]);
+    assert.ok(keys[0][1] === keys[1][1] && keys[2][1] === keys[3][1] && keys[2][1] > keys[0][1]);
+    assert.ok(await loc('facility', 'cure').isDisabled());
+    if (command === 'spy') await shot('batch3-hospital');
+    await tap('facility', command);
+    const hired = await save();
+    assert.equal(hired.players[0].points, 100 - fee);
+    assert.deepEqual(hired.players.slice(1), visit.players.slice(1));
+    assert.equal(hired.roamers.length, 1);
+    assert.equal(hired.roamers[0].kind, kind);
+    assert.ok(hospitalTile.links.includes(hired.roamers[0].pos));
+    await shot('batch3-' + command);
+  }
+
+  const roaming = newGame({ lease: 60 }, 99);
+  roaming.spirits = {};
+  roaming.plots[1] = { owner: 1, level: 0, type: 'land', loan: 0, closed: 0, expires: 41 };
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
+    roaming.roamers = ['野狗', '间谍', '强盗', theme === 'dark' ? '小偷' : '流氓'].map((kind, i) => ({
+      id: i + 1, kind, pos: [63, 1, 62, 2][i], prev: -1, owner: i ? 1 : -1, ttl: i ? 8 : 10,
+    }));
+    await load(roaming);
+    await centered(0);
+    await shot('batch3-roamers-' + theme);
+    const visible = await world.evaluate((canvas) => {
+      const box = canvas.getBoundingClientRect();
+      const ratio = canvas.width / box.width;
+      const ctx = canvas.getContext('2d');
+      const scale = canvas._mpDebug.getTransform().k;
+      return state().roamers.map((r) => {
+        const { x, y } = canvas._mpDebug.tileScreenPos(r.pos);
+        const data = ctx.getImageData((x - box.left - 13 * scale) * ratio, (y - box.top - 31 * scale) * ratio,
+          26 * scale * ratio, 26 * scale * ratio).data;
+        const [red, green, blue] = r.kind === '野狗' ? [77, 50, 22] : [70, 31, 50];
+        let count = 0;
+        for (let j = 0; j < data.length; j += 4)
+          if (data[j] === red && data[j + 1] === green && data[j + 2] === blue) count++;
+        return count;
+      });
+    });
+    assert.ok(visible.every((n) => n > 20), 'missing roamer medallion ' + theme + ' ' + visible);
+    assert.match(await page.locator('.mp-news').innerText(), /游荡 4/);
+    await tapBoardTile(1);
+    await page.locator('.mp-sheet').waitFor();
+    assert.match(await page.locator('.mp-sheet').innerText(), /土地期限.*还剩 40 天.*间谍.*还剩 8 天/s);
+    if (theme === 'light') await shot('batch3-detail');
+    await tap('close');
+  }
+  await page.evaluate(() => (document.body.dataset.theme = 'dark'));
+  // Verify upgraded site detail card (Magic House has full plain-language rules, no #id) & News Headline banner
+  const magicTile = maps.taiwan.tiles.find((t) => t.kind === 'magic');
+  const inspectSite = newGame({}, 55);
+  inspectSite.spirits = {};
+  inspectSite.players[0].pos = magicTile.id;
+  inspectSite.players[0].prev = -1;
+  await load(inspectSite);
+  await centered(0);
+  await tapBoardTile(magicTile.id);
+  await page.locator('.mp-sheet').waitFor();
+  assert.match(await page.locator('.mp-sheet').innerText(), /魔法屋玩法.*施展随机魔法/s);
+  assert.doesNotMatch(await page.locator('.mp-sheet h3').innerText(), /#\d+/);
+  await shot('detail-magic');
+  await tap('close');
+  const newsTile = maps.taiwan.tiles.find((t) => t.kind === 'news');
+  const newsGame = newGame({}, 55);
+  newsGame.spirits = {};
+  newsGame.players[0].pos = newsTile.id - 1;
+  newsGame.players[0].prev = newsTile.id - 2;
+  newsGame.players[0].control = 1;
+  await load(newsGame);
+  await tap('roll');
+  await page.waitForFunction(() => {
+    const b = document.querySelector('.mp-alert-card, .mp-alert-danger');
+    if (!b || !b.innerText.includes('新闻头条')) return false;
+    inst.pause();
+    return true;
+  });
+  await shot('news-headline');
   const hospitalSkip = newGame({ map: 'taiwan', count: 2 }, 78);
   hospitalSkip.spirits = {};
   hospitalSkip.players[0].hospital = 2;

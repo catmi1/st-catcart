@@ -76,8 +76,10 @@ export function destroyDice() {
 export function cue(s, motion) {
   if (!motion) return '';
   const player = name(s.players[s.turn]);
-  if (motion.kind === 'alert')
-    return `<div class="mp-arrival ${motion.hostile ? 'mp-alert-danger' : 'mp-alert-card'}"><i>${motion.tag || '提示'}</i><span>${motion.text}</span></div>`;
+  if (motion.kind === 'alert') {
+    const isEvent = ['新闻头条', '机会奇遇', '命运事件'].includes(motion.tag);
+    return `<div class="mp-arrival ${motion.hostile ? 'mp-alert-danger' : 'mp-alert-card'}${isEvent ? ' mp-event' : ''}"><i>${motion.tag || '提示'}</i><span>${motion.text}</span></div>`;
+  }
   if (motion.kind === 'event') return `<div class="mp-arrival mp-event">${s.log[0]}</div>`;
   if (motion.kind === 'arrival')
     return `<div class="mp-arrival">${s.turn ? player : ''}到达 · ${place(here(s))}</div>`;

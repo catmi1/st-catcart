@@ -54,6 +54,7 @@ const plans = {
       40: 'bank',
       53: 'magic',
       58: 'shop',
+      59: 'arcade',
       66: 'bank',
       78: 'hospital',
       90: 'jail',

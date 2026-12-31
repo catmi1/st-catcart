@@ -10,6 +10,7 @@ const { name, owned, allied } = await import(new URL(`../engine/base.js${query}`
 const { worth, value, cost, rent, index, equity, loanLimit } = await import(
   new URL(`../engine/economy.js${query}`, import.meta.url).href
 );
+const { hires, roamerLimit } = await import(new URL(`../engine/roamers.js${query}`, import.meta.url).href);
 const { fare, ranking } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
 const { arcadePanel } = await import(new URL(`./arcade.js${query}`, import.meta.url).href);
 const { shop, cardLabel } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
@@ -63,7 +64,11 @@ function setup(ui) {
               [150000, '150,000'],
               [300000, '300,000'],
             ])
-          : '<small>不限天数，把对手全部逼破产即获胜（经典大富翁默认玩法）</small>'),
+          : '<small>不限天数，对手全部破产即获胜</small>') +
+      row('土地期限', '加盖可续期') +
+      options('lease', [[0, '不限'], [30, '30 天'], [60, '60 天']]) +
+      row('初始载具', '全员相同，车辆可用三回合') +
+      options('vehicle', [['foot', '步行'], ['bike', '机车'], ['car', '汽车']]),
     key('start', '开始游戏', '', 'mp-primary') + (ui.fresh ? '' : close)
   );
 }
@@ -156,6 +161,29 @@ function businessChoices(s, t) {
     })
     .join('')}</div>`;
 }
+const SITE_GUIDE = {
+  magic: ['魔法屋玩法', '停下后可免费指定场上任意玩家施展随机魔法（请善神、送恶神、全场换位、强制休眠或收保护费）'],
+  fate: ['命运事件', '停下触发随机命运：可能拾获汇款、偶遇福星，也可能遭遇台风修房、爆胎慢行或意外住院/入狱'],
+  chance: ['机会奇遇', '停下触发好运奇遇：直接领现金、得点券、抽卡片、顺风车双骰、免费加盖或请来善神'],
+  news: ['新闻头条', '停下播报大富翁突发头条：带动某只股票明日看涨/看跌，或触发全场地产/存款/现金奖惩与补助'],
+  chest: ['路边宝箱', '停下直接开启宝箱：立得 30 点券并随机抽取 1 张卡片'],
+  arcade: ['路边游戏亭', '停下可游玩「猜大小 / 接金币 / 射气球」赚取 15~85 点券，也可随时切换或一键跳过'],
+  shop: ['道具屋规则', '停下可用点券购买 36 种经典功能卡，每人手牌上限 8 张'],
+  bank: ['银行服务', '路过或停下均可随时存取款、借高息贷款或提前还款；每 30 天存款自动结算 10% 月息'],
+  hospital: ['医院说明', '受伤住院休养地；正常走过来不会住院，可花点券急诊驱邪或雇佣流氓/间谍上街游荡'],
+  jail: ['监狱说明', '被陷害入狱禁足地；正常走过来不会坐牢，可花点券保释小偷或强盗上街游荡'],
+  port: ['跨海渡口', '路过或停下均可购票乘船直达离岛与对岸港口'],
+  airport: ['跨城机场', '路过或停下均可购票直飞其他核心枢纽城市'],
+};
+const TRAP_GUIDE = {
+  路障: '拦停下一位经过的玩家并迫使其停在此格',
+  地雷: '踩中即炸伤住院 2 天，也可炸飞经过的恶人与野狗',
+};
+function roamerRow(s, r, showPlace = false) {
+  const owner = r.owner === -1 ? '遇上玩家咬伤住院 2 天' : name(s.players[r.owner]) + '雇佣';
+  const where = showPlace ? ' · ' + (board(s)[r.pos]?.landmark || board(s)[r.pos]?.city || '') : '';
+  return row(r.kind + where, owner + ' · 还剩 ' + r.ttl + ' 天');
+}
 function offer(s, t, detail = false) {
   const p = s.players[0],
     lot = s.plots[t.id],
@@ -204,33 +232,43 @@ function offer(s, t, detail = false) {
   const kind = lot?.type || t.kind;
   const drawing = artFor(kind, lot ? lot.level : 0) + (lot?.chain ? art.chainMark : '');
   const preview = `<svg class="mp-model" viewBox="-34 -50 68 70"><path d="M-32 0 0-17 32 0 0 17Z" fill="var(--mp-top)" stroke="var(--spa-gold)"/>${drawing}</svg>`;
-  if (detail)
+  if (detail) {
+    const siteInfo = !isProperty(t) && SITE_GUIDE[t.kind];
     return section(
       title,
       preview +
         (isProperty(t)
-          ? row('商圈', t.city) +
-            row('归属', lot ? name(s.players[lot.owner]) : '待售') +
-            row('市值', fmt(value(s, t))) +
+          ? row('所属商圈', t.city) +
+            row('当前归属', lot ? name(s.players[lot.owner]) : '无主待售') +
+            row(lot ? '当前估值' : '购地价', fmt(value(s, t))) +
+            (lot && s.lease ? row('土地期限', '还剩 ' + (lot.expires - s.day) + ' 天') : '') +
             (t.plaza && !lot
-              ? row('停在入口', '买地后五选一修建')
+              ? row('建造规则', '买下后可在旅馆/研究所/公园/购物中心/加油站五选一')
               : kind === 'gas'
-                ? row('车辆油费', '按本回合总步数计算')
+                ? row('车辆油费', '步行免费，机车/汽车按步数收 600/步（至少 1,200）')
                 : row(
-                    '过路费',
+                    lot ? '过路费' : '买下后基础路费',
                     kind === 'park' || kind === 'lab' ? '免过路费' : fmt(rent(s, t, p, lot || next))
                   )) +
+            (!lot && !t.plaza
+              ? row('经营说明', '同商圈连片收租递增，再次停靠可加盖升级（最高 5 级）或建连锁店')
+              : '') +
             (t.plaza && lot ? row('建筑效果', effect(kind, lot.level)) : '') +
-            (lot?.closed ? '查封剩 ' + lot.closed + ' 天' : '') +
-            (lot?.loan ? '已抵押' : '')
-          : '') +
-        (s.spirits[t.id] ? row(s.spirits[t.id], gods[s.spirits[t.id]]) : '') +
-        (s.traps[t.id] || '') +
-        t.travel.map((id) => row('前往', board(s)[id].city)).join(''),
+            (lot?.chain ? row('连锁加成', '与同主全图连锁店互相叠加租金') : '') +
+            (lot?.closed ? row('查封状态', '查封中，还剩 ' + lot.closed + ' 天停收租') : '') +
+            (lot?.loan ? row('抵押状态', '已抵押给银行，赎回前停收租') : '')
+          : siteInfo
+            ? `<p class="mp-note"><b>${siteInfo[0]}：</b>${siteInfo[1]}</p>`
+            : '') +
+        (s.spirits[t.id] ? row('地上神明 · ' + s.spirits[t.id], gods[s.spirits[t.id]]) : '') +
+        s.roamers.filter((r) => r.pos === t.id).map((r) => roamerRow(s, r)).join('') +
+        (s.traps[t.id] ? row('地面陷阱 · ' + s.traps[t.id], TRAP_GUIDE[s.traps[t.id]] || s.traps[t.id]) : '') +
+        t.travel.map((id) => row(t.kind === 'airport' ? '直飞航线' : '渡轮航线', board(s)[id].city + ' · 票价 ' + fmt(fare(s, t)))).join(''),
       (p.hand.includes('路障') && !p.sleepwalk && !s.turn && s.phase === 'ready'
         ? key('block', '放路障', t.id, '', !!s.traps[t.id] || s.players.some((q) => !q.out && q.pos === t.id))
         : '') + close
     );
+  }
   return section(
     title,
     preview +
@@ -312,7 +350,7 @@ function route(s) {
           '<path d="M2 10H18M11 3l7 7-7 7"/>',
           (Math.atan2(a.y - t.y, a.x - t.x) * 180) / Math.PI
         );
-        return key('step', arrow + location(s, a) + ' ' + (s.traps[i] || s.spirits[i] || ''), i);
+        return key('step', arrow + location(s, a) + ' ' + (s.traps[i] || s.roamers.find((r) => r.pos === i)?.kind || s.spirits[i] || ''), i);
       })
       .join(''),
     '',
@@ -409,7 +447,11 @@ export function panel(s, ui) {
           group(key('open', '新闻回顾', 'log'), key('open', '重新开局', 'setup'))
       );
     case 'log':
-      return section('新闻回顾', s.log.map((m) => `<div class="mp-row">${m}</div>`).join(''));
+      return section(
+        '新闻回顾',
+        s.roamers.map((r) => roamerRow(s, r, true)).join('') +
+          s.log.map((m) => `<div class="mp-row">${m}</div>`).join('')
+      );
     case 'player':
       return assets(s, ui);
     case 'sell':
@@ -473,29 +515,27 @@ export function panel(s, ui) {
         key('done', '离开')
       );
     case 'jail':
-      return section(
-        t.city + '监狱 · 雇佣恶人（' + me.points + ' 点券）',
-        '<div class="mp-note">正常路过监狱不会坐牢，可以花点券保释里面的小偷或强盗替你干活：</div>' +
-          row('保释小偷 · 60 点券', '偷点券最多对手一半点券 + 清前方 6 步障碍') +
-          row('保释强盗 · 80 点券', '抢现金最多对手 15% 现金 + 抽走一张手牌') +
-          group(
-            key('facility', '保释小偷 · 60券', 'thief', 'mp-gold', me.points < 60),
-            key('facility', '保释强盗 · 80券', 'robber', 'mp-primary', me.points < 80)
-          ),
-        key('done', '平安离开')
-      );
     case 'hospital': {
+      const hospital = s.phase === 'hospital';
       const cursed = badGod(me.god) || me.bomb > 0;
+      const full = s.roamers.length >= roamerLimit;
+      const offers = Object.entries(hires).filter(([, h]) => h.site === s.phase);
+      const buttons = offers.map(([keyName, h]) => {
+        const disabled = full || me.points < h.fee;
+        const label = hospital
+          ? '雇佣' + h.kind + ' · ' + h.fee + '券'
+          : `<span>保释${h.kind} <span style="white-space:nowrap">· ${h.fee}券</span></span>`;
+        return key('facility', label, keyName, disabled ? '' : 'mp-gold', disabled);
+      });
+      if (hospital)
+        buttons.unshift(key('facility', '急诊驱邪 · 30券', 'cure', '', me.points < 30 || !cursed));
       return section(
-        t.city + '医院 · 大厅服务（' + me.points + ' 点券）',
-        '<div class="mp-note">正常路过医院不会住院，可以花点券急诊驱邪或雇佣流氓收保护费：</div>' +
-          row('急诊驱邪 · 30 点券', cursed ? '立刻送走恶神/拆定时炸弹' : '当前未染恶神或炸弹') +
-          row('雇佣流氓 · 70 点券', '向地产最多对手收每处 500（保底 1,000）保护费') +
-          group(
-            key('facility', '急诊驱邪 · 30券', 'cure', 'mp-gold', me.points < 30 || !cursed),
-            key('facility', '雇佣流氓 · 70券', 'thug', 'mp-primary', me.points < 70)
-          ),
-        key('done', '平安离开')
+        t.city + sites[s.phase] + ' · ' + me.points + ' 点券',
+        '<div class="mp-note">' + (full ? '地图已有 4 名游荡者，暂时无法雇人。'
+          : '出门先走一步，每天走 1 到 3 步，最多 8 天。遇到对手出手一次，放过盟友。') + '</div>' +
+          (hospital ? row('急诊驱邪', cursed ? '送走恶神，拆除定时炸弹' : '没有恶神或定时炸弹') : '') +
+          offers.map(([, h]) => row(h.kind, h.effect)).join(''),
+        buttons.join('') + key('done', '平安离开')
       );
     }
     case 'over':

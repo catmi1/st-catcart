@@ -553,12 +553,12 @@ export function landmass(map) {
     .join('');
   const coast = (y, fill, sw = 1.9, extra = '', tagged = true) =>
     `<g transform="translate(0 ${y}) scale(${X} ${Y})" fill="${fill}" stroke="${fill}" stroke-width="${sw}" stroke-linejoin="round"${extra}>${coasts}${tagged ? extensions : extensionsPlain}</g>`;
-  const foamRing = `<g transform="scale(${X} ${Y})" fill="none" stroke="var(--mp-sea-foam)" stroke-width="2.9" stroke-linejoin="round" stroke-dasharray=".45 .35">${coasts}${extensionsPlain}</g>`;
+  const foamRing = `<g transform="translate(0 5) scale(${X} ${Y})" fill="none" stroke="var(--mp-sea-foam)" stroke-width="3.4" stroke-linejoin="round" stroke-dasharray=".48 .36">${coasts}${extensionsPlain}</g>`;
   const rivers =
     map.id === 'china'
       ? `<svg viewBox="0 0 680 328" width="100%" height="100%" preserveAspectRatio="none"><path d="M226 146 Q290 132 346 112 Q392 108 424 140 Q472 146 526 130M218 196 Q288 214 358 202 Q434 196 554 176" fill="none" stroke="var(--mp-river)" stroke-width="1.3" stroke-linecap="round"/></svg>`
       : '';
-  return `<g class="mp-landmass">${coast(4, 'var(--mp-sea-shallow)', 3.6, ' opacity=".58"', false)}${foamRing}${coast(10, 'var(--mp-land-edge)', 2.1, ' opacity=".92"', true)}${coast(0, 'var(--mp-land)', 1.9, '', true)}${rivers}</g>`;
+  return `<g class="mp-landmass">${coast(6, 'var(--mp-sea-shallow)', 4.2, ' opacity=".58"', false)}${foamRing}${coast(10, 'var(--mp-land-edge)', 2.1, ' opacity=".92"', true)}${coast(0, 'var(--mp-land)', 1.9, '', true)}${rivers}</g>`;
 }
 
 function roads(map) {
@@ -1127,22 +1127,66 @@ export function createMap(stage, s, opts = {}) {
       ctx.strokeStyle = pal['--spa-gold'] || '#e2bd73';
       ctx.stroke();
     }
-    // Crisp city overview labels
+    // Crisp meme region overview labels (refined vintage atlas gold styling)
     const [lw, lh] = map.id === 'china' ? [680, 328] : [330, 274];
-    const fontSize = Math.round(w / 34);
+    const fontSize = Math.round(w / 42);
     ctx.save();
     ctx.font = `800 ${fontSize}px system-ui, -apple-system, 'PingFang SC', sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'alphabetic';
     ctx.lineJoin = 'round';
-    ctx.lineWidth = Math.max(8, fontSize * 0.35);
-    ctx.strokeStyle = pal['--spa-bg'] || '#161513';
-    ctx.fillStyle = pal['--spa-text'] || '#f0e6d6';
+    ctx.lineWidth = Math.max(7, fontSize * 0.34);
+    ctx.strokeStyle = isLightTheme(pal) ? 'rgba(255, 250, 240, 0.92)' : 'rgba(16, 18, 20, 0.92)';
+    ctx.fillStyle = pal['--spa-gold'] || '#e2bd73';
     for (const [lx, ly, text] of labels[map.id]) {
       const px = (lx * w) / lw,
         py = (ly * h) / lh;
       ctx.strokeText(text, px, py);
       ctx.fillText(text, px, py);
+    }
+    ctx.restore();
+  }
+
+  function drawRoamers() {
+    if (!current.roamers.length) return;
+    const font = "system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif";
+    const glyph = { 小偷: '偷', 强盗: '盗', 流氓: '氓', 间谍: '谍', 野狗: '犬' };
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const r of current.roamers) {
+      const dog = r.kind === '野狗';
+      const tile = map.tiles[r.pos], [tx, ty] = xy(tile);
+      const nearby = current.roamers.filter((other) => other.pos === r.pos);
+      const offset = current.spirits[r.pos] || current.traps[r.pos] ||
+        current.players.some((p) => !p.out && p.pos === r.pos);
+      const x = tx + (nearby.indexOf(r) * 2 - nearby.length + 1) * 16 + (offset ? 32 : 0);
+      const y = ty - (tile.plaza ? 22 : tile.kind !== 'land' ? 42 : [18, 42, 42, 42, 42, 56][current.plots[r.pos]?.level || 0]);
+      const fill = dog ? '#4d3216' : '#461f32', ring = dog ? '#f4a84d' : '#e87a98';
+      const ink = dog ? '#ffedb5' : '#ffdce0';
+      ctx.beginPath();
+      ctx.arc(x, y, 16, 0, Math.PI * 2);
+      ctx.fillStyle = ring + '44';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x, y, 11, 0, Math.PI * 2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = ring;
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.font = `900 11px ${font}`;
+      ctx.fillText(glyph[r.kind], x, y);
+      ctx.beginPath();
+      ctx.roundRect(x - 15, y + 10, 30, 13, 4);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.font = `800 8px ${font}`;
+      ctx.fillStyle = ink;
+      ctx.fillText(r.kind, x, y + 16);
     }
     ctx.restore();
   }
@@ -1348,6 +1392,7 @@ export function createMap(stage, s, opts = {}) {
       drawOverview();
     } else {
       drawLabels(minWX, minWY, maxWX, maxWY);
+      drawRoamers();
       drawGuide();
       drawPawns(now);
       if (effects.length || floats.length) drawEffects(now);

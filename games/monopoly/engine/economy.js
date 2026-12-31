@@ -59,6 +59,9 @@ export function rent(s, t, visitor = null, preview = null) {
       100
   );
 }
+export function renewLease(s, lot, upgrade = false) {
+  if (s.lease) lot.expires = (upgrade ? lot.expires ?? s.day : s.day) + s.lease;
+}
 export function purchase(s, p, t, { takeover = false, building } = {}) {
   const old = s.plots[t.id],
     price = cost(s, p, t);
@@ -86,6 +89,7 @@ export function purchase(s, p, t, { takeover = false, building } = {}) {
     s.plots[t.id] = { owner: p.id, level: build ? 1 : 0, loan: 0, closed: 0, type: building || 'land' };
   }
   const lot = s.plots[t.id];
+  renewLease(s, lot, old && !takeover);
   const title = t.kind === 'estate' ? sites[lot.type] + ' Lv.' + lot.level : lot.chain ? '连锁店' : '地产';
   note(s, name(p) + (old && !takeover ? '加盖' : '买下') + t.landmark + title + '，花费 ' + price);
   return true;
@@ -212,6 +216,7 @@ export function pay(s, p, amount, recipient, auction = true) {
   if (actual < amount) {
     disband(s, p);
     p.out = true;
+    if (s.roamers.length) s.roamers = s.roamers.filter((r) => r.owner !== p.id);
     p.loanDebt = p.loanDue = 0;
     if (reserved) consign(s, p, reserved, recipient?.id, amount - actual);
     note(s, name(p) + '破产离场');
@@ -272,6 +277,7 @@ export function bid(s, n) {
   if (winner) {
     winner.cash -= a.price;
     s.plots[a.tile] = { ...a.lot, owner: winner.id, loan: 0 };
+    renewLease(s, s.plots[a.tile]);
     note(s, name(winner) + '以 ' + a.price + ' 拍得' + title);
   } else note(s, title + '流拍，银行按底价收回');
   const net = Math.max(0, a.price - a.lot.loan);

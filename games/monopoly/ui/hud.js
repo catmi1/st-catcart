@@ -14,9 +14,7 @@ export const location = (s, t) =>
     : t.kind === 'land'
       ? buildings[s.plots[t.id]?.level || 0]
       : sites[s.plots[t.id]?.type || t.kind]) +
-  (t.plaza && s.plots[t.id] ? ' Lv.' + s.plots[t.id].level : '') +
-  ' #' +
-  (t.id + 1);
+  (t.plaza && s.plots[t.id] ? ' Lv.' + s.plots[t.id].level : '');
 export const icon = (body, angle = 0) =>
   `<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><g transform="rotate(${angle} 10 10)">${body}</g></svg>`;
 const dice = icon(
@@ -65,7 +63,7 @@ export function hud(s, ui) {
       ''
     )}${key('open', '股市', 'stocks')}${key('open', '规则', 'rules')}${key('open', '更多', 'more')}</div>
     <div class="mp-players">${players}</div>
-    <button type="button" class="mp-news" data-mp="${ui.target ? 'cancel' : 'open'}" data-value="log"><strong>${ui.target ? '取消' : '新闻'}</strong><span>${news}</span></button>`;
+    <button type="button" class="mp-news" data-mp="${ui.target ? 'cancel' : 'open'}" data-value="log"><strong>${ui.target ? '取消' : s.roamers.length ? '新闻 · 游荡 ' + s.roamers.length : '新闻'}</strong><span>${news}</span></button>`;
 }
 export function dock(s, ui) {
   const ready = s.turn === 0 && s.phase === 'ready' && !s.players[0].sleepwalk,

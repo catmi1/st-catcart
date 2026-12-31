@@ -229,7 +229,7 @@ export const monopolyGame = {
           edit({ ...clear, panel: ui.fresh ? 'setup' : '' });
           break;
         case 'config':
-          edit({ config: { ...ui.config, [a]: ['map', 'mode'].includes(a) ? b : Number(b) } });
+          edit({ config: { ...ui.config, [a]: ['map', 'mode', 'vehicle'].includes(a) ? b : Number(b) } });
           break;
         case 'start':
           if (ui.fresh || game.phase === 'over') session.start();
@@ -308,7 +308,7 @@ export const monopolyGame = {
           send({ type: action, spell: v });
           break;
         case 'facility':
-          if (send({ type: action, kind: v })) {
+          if (send({ type: action, kind: v }) && !getState().ui.motion) {
             ctx.sound?.play?.('mj_chi');
             ctx.toast?.(getState().game.log[0], 'info');
           }

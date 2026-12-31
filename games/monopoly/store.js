@@ -54,6 +54,8 @@ export function createSession(ctx) {
       mode: game.mode,
       target: game.target,
       limit: game.limit,
+      lease: game.lease,
+      vehicle: game.vehicle,
     },
   };
   if (protectedSave) ctx.toast?.('存档读取或备份失败，本次仅可试玩，不会覆盖旧进度', 'warning');

@@ -6,7 +6,7 @@ const { maps, board, choices, here, isProperty, place, fixedLevel, previous } = 
 const { cards, spirits, badGod, stocks, arcadeGames } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
-const { active, name, note, owned, random, draw, detain, allied, disband, cardDefaults } = await import(
+const { active, name, note, random, draw, detain, allied, disband, cardDefaults } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
 const {
@@ -17,6 +17,7 @@ const {
   benefits,
   levelOf,
   purchase,
+  renewLease,
   property,
   trade,
   openingMarket,
@@ -29,13 +30,20 @@ const {
   buyTicket,
   midMonth,
 } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
-const { useCard, event, pass, spawn, possess, clearRoad, damage, improve } = await import(
+const { useCard, event, pass, spawn, possess, damage, improve } = await import(
   new URL(`./effects.js${query}`, import.meta.url).href
 );
 
-export const defaults = { map: 'taiwan', count: 4, role: 0, mode: 'knockout', limit: 90, target: 150000 };
+const { hire, moveRoamers, spawnDog, meetRoamers } = await import(
+  new URL(`./roamers.js${query}`, import.meta.url).href
+);
+
+export const defaults = {
+  map: 'taiwan', count: 4, role: 0, mode: 'knockout', limit: 90, target: 150000,
+  lease: 0, vehicle: 'foot',
+};
 export function newGame(config = {}, seed = Date.now()) {
-  const { map, count, role, mode, limit, target } = { ...defaults, ...config };
+  const { map, count, role, mode, limit, target, lease, vehicle } = { ...defaults, ...config };
   const tiles = board({ map });
   const starts = maps[map].starts || [maps[map].start];
   const players = Array.from({ length: count }, (_, id) => {
@@ -56,8 +64,8 @@ export function newGame(config = {}, seed = Date.now()) {
       shares: stocks.map(() => 0),
       basis: stocks.map(() => 0),
       hand: ['遥控骰子', '路障', '请神卡'],
-      dice: 1,
-      ride: 0,
+      dice: { foot: 1, bike: 2, car: 3 }[vehicle],
+      ride: vehicle === 'foot' ? 0 : 3,
       control: 0,
       slow: 0,
       free: false,
@@ -76,6 +84,9 @@ export function newGame(config = {}, seed = Date.now()) {
     mode,
     limit,
     target,
+    lease,
+    vehicle,
+    roamers: [],
     players,
     day: 1,
     turn: 0,
@@ -134,7 +145,15 @@ function dawn(s, cues) {
   openMarket(s);
   if (s.day % 30 === 15) midMonth(s, cues);
   spawn(s);
-  for (const lot of Object.values(s.plots)) {
+  for (const [id, lot] of Object.entries(s.plots)) {
+    if (s.lease && lot.expires <= s.day) {
+      const text = name(s.players[lot.owner]) + '的' + place(board(s)[id]) + '土地到期，已恢复为空地';
+      delete s.plots[id];
+      note(s, text);
+      if (!lot.owner && !cues.alert)
+        cues.alert = { actor: 0, tag: '土地到期', text, hostile: true, focusTile: Number(id) };
+      continue;
+    }
     if (lot.closed) lot.closed--;
     else if (!lot.loan) {
       const owner = s.players[lot.owner];
@@ -147,6 +166,7 @@ function dawn(s, cues) {
       if (lot.type === 'park') owner.points += parkPoints;
     }
   }
+  const departing = [];
   for (const p of s.players)
     if (!p.out) {
       if (p.allyDays && p.id < p.ally) {
@@ -154,7 +174,10 @@ function dawn(s, cues) {
         else s.players[p.ally].allyDays = --p.allyDays;
       }
       if (p.god === '小福神') p.points += 10;
-      if (p.days && !--p.days) possess(s, p, '');
+      if (p.days && !--p.days) {
+        if (p.god === '土地公') departing.push(p);
+        possess(s, p, '');
+      }
       if (p.bomb && !--p.bomb) {
         const hit = damage(s.plots[p.pos]);
         detain(s, p, 'hospital');
@@ -163,6 +186,9 @@ function dawn(s, cues) {
         if (!p.id && !cues.alert) cues.alert = { actor: p.id, tag: '定时炸弹', text, hostile: true };
       }
     }
+  moveRoamers(s, cues);
+  for (const p of departing) spawnDog(s, p);
+  if (s.day % 10 === 0) spawnDog(s);
   settleLoans(s);
 }
 function beginTurn(s) {
@@ -191,12 +217,14 @@ function land(s, cues = null) {
     if (p.god === '土地公') {
       if (!lot && !t.plaza) {
         s.plots[t.id] = { owner: p.id, level: 0, loan: 0, closed: 0, type: 'land' };
+        renewLease(s, s.plots[t.id]);
         note(s, '土地公显灵，帮' + name(p) + '免费收下了' + t.landmark + '空地');
         if (cues && p.id === 0) cues.pop = { tile: t.id, text: '土地公收地', tone: 'good' };
         return;
       }
       if (lot && lot.owner !== p.id && !lot.loan) {
         lot.owner = p.id;
+        renewLease(s, s.plots[t.id]);
         note(s, '土地公显灵，帮' + name(p) + '免费占领了' + t.landmark);
         if (cues && (p.id === 0 || lot.owner === 0)) cues.pop = { tile: t.id, text: '土地公占领', tone: 'good' };
         return;
@@ -204,13 +232,13 @@ function land(s, cues = null) {
     }
     if (!lot || lot.owner === p.id) {
       if (lot && lot.owner === p.id && !lot.loan && !lot.closed) {
-        if (p.god === '大福神' && improve(lot)) {
+        if (p.god === '大福神' && improve(s, lot)) {
           if (random(s, 3) === 0) draw(s, p);
           note(s, '大福神显灵，帮' + name(p) + '免费加盖了' + t.landmark);
           if (cues && p.id === 0) cues.pop = { tile: t.id, text: '福神加盖', tone: 'good' };
           return;
         }
-        if (p.god === '小福神' && !lot.level && improve(lot)) {
+        if (p.god === '小福神' && !lot.level && improve(s, lot)) {
           note(s, '小福神显灵，帮' + name(p) + '免费建起平房');
           if (cues && p.id === 0) cues.pop = { tile: t.id, text: '福神建房', tone: 'good' };
           return;
@@ -393,7 +421,10 @@ function apply(s, c, cues) {
     case 'ready':
       if (c.type === 'roll') cues.faces = roll(s, p);
       else if (c.type === 'card' && useCard(s, c, cues)) {
-        if (s.phase === 'land') land(s, cues);
+        if (s.phase === 'land') {
+          if (meetRoamers(s, p, cues)) land(s, cues);
+          else s.phase = 'end';
+        }
         if (s.phase === 'arrive') arrive(s, cues);
       } else return false;
       break;
@@ -452,45 +483,10 @@ function apply(s, c, cues) {
       if (c.spell === 'slow') for (const a of s.players) if (!a.out && a.id !== p.id) a.slow = 2;
       s.phase = 'end';
       break;
-    case 'jail': {
-      const others = s.players.filter((a) => !a.out && a.id !== p.id);
-      if (c.type !== 'facility' || !['thief', 'robber'].includes(c.kind) || !others.length) return false;
-      if (c.kind === 'thief') {
-        if (p.points < 60) return false;
-        p.points -= 60;
-        const victim = others.slice().sort((a, b) => b.points - a.points || a.id - b.id)[0];
-        const stolen = Math.floor(victim.points / 2);
-        victim.points -= stolen;
-        p.points += stolen;
-        clearRoad(s, p);
-        const text = `${name(p)}在监狱保释小偷，偷走${name(victim)} ${stolen} 点券并清除了前方障碍`;
-        note(s, text);
-        cues.alert = { actor: p.id, tag: '小偷', text, hostile: victim.id === 0 };
-        cues.pop = { tile: t.id, text: stolen ? `+${stolen} 券` : '清障完成', tone: 'good' };
-      } else {
-        if (p.points < 80) return false;
-        p.points -= 80;
-        const victim = others.slice().sort((a, b) => b.cash - a.cash || a.id - b.id)[0];
-        const cash = Math.floor((victim.cash * 15) / 100);
-        pay(s, victim, cash, p);
-        let cardNote = '';
-        if (victim.hand.length && p.hand.length < 8) {
-          const [card] = victim.hand.splice(random(s, victim.hand.length), 1);
-          p.hand.push(card);
-          cardNote = `并抢走「${card}」`;
-        }
-        const text = `${name(p)}在监狱保释强盗，抢走${name(victim)} ${cash} 现金${cardNote}`;
-        note(s, text);
-        cues.alert = { actor: p.id, tag: '强盗', text, hostile: victim.id === 0 };
-        cues.pop = { tile: t.id, text: `+${cash}`, tone: 'gold' };
-      }
-      s.phase = 'end';
-      break;
-    }
+    case 'jail':
     case 'hospital': {
-      const others = s.players.filter((a) => !a.out && a.id !== p.id);
-      if (c.type !== 'facility' || !['cure', 'thug'].includes(c.kind)) return false;
-      if (c.kind === 'cure') {
+      if (c.type !== 'facility') return false;
+      if (s.phase === 'hospital' && c.kind === 'cure') {
         if (p.points < 30 || (!badGod(p.god) && !p.bomb)) return false;
         p.points -= 30;
         const removed = [];
@@ -506,19 +502,7 @@ function apply(s, c, cues) {
         note(s, text);
         cues.alert = { actor: p.id, tag: '驱邪', text, hostile: false };
         cues.pop = { tile: t.id, text: '已清除厄运', tone: 'good' };
-      } else {
-        if (p.points < 70 || !others.length) return false;
-        p.points -= 70;
-        const victim = others
-          .slice()
-          .sort((a, b) => owned(s, b).length - owned(s, a).length || a.id - b.id)[0];
-        const fee = Math.max(1000, owned(s, victim).length * 500);
-        const got = pay(s, victim, fee, p);
-        const text = `${name(p)}在医院雇佣流氓，向${name(victim)}收走保护费 ${got}`;
-        note(s, text);
-        cues.alert = { actor: p.id, tag: '流氓', text, hostile: victim.id === 0 };
-        cues.pop = { tile: t.id, text: `+${got}`, tone: 'gold' };
-      }
+      } else if (!hire(s, p, c.kind, cues)) return false;
       s.phase = 'end';
       break;
     }
@@ -547,7 +531,8 @@ function apply(s, c, cues) {
     case 'stay':
       if (c.type !== 'next') return false;
       p.stay = false;
-      land(s, cues);
+      if (meetRoamers(s, p, cues)) land(s, cues);
+      else s.phase = 'end';
       break;
     case 'skip': {
       if (c.type !== 'next') return false;
@@ -586,7 +571,17 @@ export function transition(s, c) {
       draft.left = 0;
     } else if (draft.phase !== 'over') result(draft);
   });
-  return { game, ...cues };
+  // One step can both trigger an encounter and collect rent or attach a spirit.
+  const { encounter, ...feedback } = cues;
+  if (encounter && encounter !== feedback.alert) {
+    feedback.alert = {
+      ...feedback.alert,
+      text: encounter.text + '。' + feedback.alert.text,
+      hostile: encounter.hostile || feedback.alert.hostile,
+      critical: true,
+    };
+  }
+  return { game, ...feedback };
 }
 export function dispatch(s, c) {
   return transition(s, c).game;

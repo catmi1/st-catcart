@@ -7,6 +7,7 @@ const { cards, gods, roles, badGod } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { buildings, shops, sites } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
+const { hires } = await import(new URL(`../engine/roamers.js${query}`, import.meta.url).href);
 const { rentRates, benefits } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
 
 const heading = (title, caption) =>
@@ -45,6 +46,8 @@ function quick() {
     heading('随手查', '每天每人走一回合') +
     grid(
       [
+        ['土地期限', '默认不限。可选 30 或 60 天，每次加盖再续一期。到期连同建筑一起收回，点地块查剩余天数。'],
+        ['初始载具', '全员默认步行，也可一起骑机车或开汽车。前三回合分别掷两颗或三颗骰子。'],
         ['看地图', '拖动或双指缩放，点小地图跳转。点头像找人，点跟人回到当前玩家。'],
         ['算家底', '现金、存款、持股和地产市值相加，再减抵押款和贷款本息。点资产看明细。'],
         ['缺现金', '先取存款，再卖股、抵押、卖地。强制卖股不受休市或跌停限制。抵押、冬眠、住院或入狱时停租。'],
@@ -83,8 +86,8 @@ function architecture() {
     airport: '花 800 飞往另一座机场',
     port: '坐船换区，换乘后接着走',
     magic: '花 25 点券请神、抽卡或让对手慢行',
-    hospital: '住院时不能走动或收租；主动路过可花点券急诊驱邪或雇流氓',
-    jail: '入狱时停租可花 1,200 保释；主动路过可花点券保释小偷或强盗',
+    hospital: '住院时不能走动或收租。到访可驱邪或雇流氓、间谍',
+    jail: '入狱时停租，花 1,200 可保释自己。到访可保释小偷或强盗',
   };
   const houseSeats = [0, 1, 0, 2, 3, 0];
   return (
@@ -140,7 +143,11 @@ function pantheon() {
           )
       )
       .join('') +
-    '<div class="mp-note">每次只能有一位神明跟着你。遇到新神明，原来的就离开，附身天数从头算。</div>'
+    '<div class="mp-note">每次只能有一位神明跟着你。遇到新神明，原来的就离开，附身天数从头算。</div>' +
+    heading('四大恶人与野狗', '地图最多同时出现 4 个') +
+    grid(Object.values(hires), (h) => `<b>${h.kind} · ${h.fee} 券</b><p>${h.effect}</p>`) +
+    '<div class="mp-note">恶人出门先走一步，每天走 1 到 3 步，最多 8 天。路过或停下相遇都会出手，完成一次就离开，雇主和盟友安全。小偷回到监狱也会离开。</div>' +
+    '<div class="mp-note">土地公期满或每 10 天地图上没有野狗时可能出现野狗，最多 2 只。每天走 1 到 2 步，最多 10 天。咬伤任何人都会让其住院 2 天，免罪卡无效。恶人与野狗踩雷会消失，也能用机器娃娃或核子飞弹清除。</div>'
   );
 }
 function handbook(ui) {

@@ -10,6 +10,7 @@ const { deck, spirits, arcadeGames } = await import(
 const { historyLimit, levelOf, newLottery, value } = await import(
   new URL(`./economy.js${query}`, import.meta.url).href
 );
+const { hires, roamerLimit } = await import(new URL(`./roamers.js${query}`, import.meta.url).href);
 const integer = (low, high = Number.MAX_SAFE_INTEGER) =>
   v.pipe(v.number(), v.integer(), v.minValue(low), v.maxValue(high));
 const nat = integer(0),
@@ -61,7 +62,16 @@ const quote = v.pipe(
   }),
   v.check((m) => !m.history || m.history.at(-1) === m.price)
 );
+const roamer = v.strictObject({
+  id: nat,
+  kind: v.picklist(['野狗', ...Object.values(hires).map((h) => h.kind)]),
+  pos: nat,
+  prev: integer(-1),
+  owner: integer(-1, 3),
+  ttl: integer(1, 10),
+});
 const plot = v.strictObject({
+  expires: v.optional(integer(1)),
   owner: seat,
   level: v.optional(integer(0, 5)),
   loan: nat,
@@ -84,6 +94,9 @@ const schema = v.strictObject({
   mode: v.picklist(['time', 'goal', 'knockout']),
   limit: v.picklist([30, 60, 90, 180]),
   target: v.picklist([150000, 300000]),
+  lease: v.optional(v.picklist([0, 30, 60])),
+  vehicle: v.optional(v.picklist(['foot', 'bike', 'car'])),
+  roamers: v.optional(v.pipe(v.array(roamer), v.maxLength(roamerLimit))),
   players: v.pipe(v.array(player), v.minLength(2), v.maxLength(4)),
   day: integer(1),
   turn: seat,
@@ -160,7 +173,17 @@ export function validate(s) {
     )
   )
     return false;
+  const roamers = s.roamers ?? [];
+  if (
+    new Set(roamers.map((r) => r.id)).size !== roamers.length ||
+    roamers.filter((r) => r.kind === '野狗').length > 2 ||
+    roamers.some((r) =>
+      !tiles[r.pos] || (r.prev !== -1 && !tiles[r.pos].links.includes(r.prev)) ||
+      (r.kind === '野狗' ? r.owner !== -1 : r.ttl > 8 || !s.players[r.owner] || s.players[r.owner].out)
+    )
+  ) return false;
   const validPlot = (i, lot) =>
+    (lot.expires === undefined || (s.lease && lot.expires > s.day)) &&
     tiles[i] &&
     isProperty(tiles[i]) &&
     s.players[lot.owner] &&
@@ -221,15 +244,22 @@ export function validate(s) {
 // The shell also calls validate on imports. Only migrate a validated save when loading it.
 export function restoreGame(saved) {
   if (!validate(saved)) return null;
+  const normalizeLot = (lot) => ({
+    ...lot, level: levelOf(lot),
+    ...(saved.lease ? { expires: lot.expires ?? saved.day + saved.lease } : {}),
+  });
   return {
     ...saved,
+    lease: saved.lease ?? 0,
+    vehicle: saved.vehicle ?? 'foot',
+    roamers: saved.roamers ?? [],
     lottery: saved.lottery ?? newLottery(),
     arcade: saved.arcade ?? null,
-    auction: saved.auction ?? null,
+    auction: saved.auction ? { ...saved.auction, lot: normalizeLot(saved.auction.lot) } : null,
     drive: saved.drive ?? 0,
     players: saved.players.map((p) => ({ ...cardDefaults, loanDebt: 0, loanDue: 0, stay: false, ...p })),
     plots: Object.fromEntries(
-      Object.entries(saved.plots).map(([id, lot]) => [id, { ...lot, level: levelOf(lot) }])
+      Object.entries(saved.plots).map(([id, lot]) => [id, normalizeLot(lot)])
     ),
     market: saved.market.map((m) =>
       m.history ? m : { ...m, history: [m.price], byCard: Math.abs(m.trend) > 1 }

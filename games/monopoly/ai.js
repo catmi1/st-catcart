@@ -10,13 +10,14 @@ const { cost, rent, worth, tradeLimit, closedMarket, value } = await import(
 const { canBuild, blastZone, threatened } = await import(
   new URL(`./engine/effects.js${query}`, import.meta.url).href
 );
+const { dangerous, hires, roamerLimit } = await import(new URL(`./engine/roamers.js${query}`, import.meta.url).href);
 const { fare, sleepwalkAction } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
 
 // Look ahead only as far as the visible roll. Avoid mines even on intermediate tiles.
 function score(s, p, id, prev, left) {
   const t = board(s)[id],
     lot = s.plots[id];
-  if (s.traps[id] === '地雷') return -9000;
+  if (s.traps[id] === '地雷' || s.roamers.some((r) => r.pos === id && dangerous(s, r, p))) return -9000;
   const bonus = s.spirits[id] ? (badGod(s.spirits[id]) ? -2500 : 1500) : 0;
   if (left > 1 && !s.traps[id])
     return bonus + Math.max(...t.links.filter((i) => i !== prev).map((i) => score(s, p, i, id, left - 1)));
@@ -211,13 +212,17 @@ export function decide(s) {
       if (p.points >= 25) return { type: 'spell', spell: 'bless' };
       break;
     case 'jail':
-      if (s.day > 2 && p.points >= 80) return { type: 'facility', kind: 'robber' };
-      if (s.day > 2 && p.points >= 60) return { type: 'facility', kind: 'thief' };
+    case 'hospital': {
+      if (s.phase === 'hospital' && p.points >= 30 && (badGod(p.god) || p.bomb))
+        return { type: 'facility', kind: 'cure' };
+      const rivals = s.players.filter((q) => !q.out && q !== p && !allied(p, q));
+      if (s.day <= 2 || s.roamers.length >= roamerLimit || !rivals.length) break;
+      const order = s.phase === 'jail' ? ['robber', 'thief']
+        : rivals.some((q) => q.hand.some((c) => cards[c][1] >= 40)) ? ['spy', 'thug'] : ['thug', 'spy'];
+      const kind = order.find((key) => p.points >= hires[key].fee);
+      if (kind) return { type: 'facility', kind };
       break;
-    case 'hospital':
-      if (p.points >= 30 && (badGod(p.god) || p.bomb)) return { type: 'facility', kind: 'cure' };
-      if (s.day > 2 && p.points >= 70) return { type: 'facility', kind: 'thug' };
-      break;
+    }
     case 'stay':
     case 'skip':
     case 'end':
