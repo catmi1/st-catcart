@@ -16,7 +16,7 @@ const { useCard, event, pass, spawn, possess } = await import(
   new URL(`./effects.js${query}`, import.meta.url).href
 );
 
-export const defaults = { map: 'taiwan', count: 4, role: 0, mode: 'time', limit: 60, target: 150000 };
+export const defaults = { map: 'taiwan', count: 4, role: 0, mode: 'knockout', limit: 90, target: 150000 };
 export function newGame(config = {}, seed = Date.now()) {
   const { map, count, role, mode, limit, target } = { ...defaults, ...config };
   const tiles = board({ map });
@@ -95,7 +95,7 @@ function result(s, timeout = false) {
   return true;
 }
 function dawn(s) {
-  if (s.day % 15 === 0) {
+  if (s.day % 30 === 0) {
     for (const p of s.players)
       if (!p.out) {
         p.bank += Math.floor(p.bank / 10);
@@ -129,13 +129,7 @@ function dawn(s) {
       if (p.god === '小福神') p.points += 10;
       if (p.days && !--p.days) possess(s, p, '');
       if (p.bomb && !--p.bomb) detain(s, p, 'hospital');
-      if (s.day % 5 === 0) {
-        p.cash += s.mode === 'knockout' ? 0 : 1800;
-        if (s.mode === 'knockout') pay(s, p, s.day * 40);
-      }
     }
-  if (s.day % 5 === 0)
-    note(s, s.mode === 'knockout' ? '城市维护费每人 ' + s.day * 40 : '城市分红到账，每人 1800');
 }
 function next(s) {
   s.left = 0;
@@ -159,7 +153,7 @@ function land(s, cues = null) {
     if (!lot || lot.owner === p.id) {
       if (!lot || (!lot.loan && !lot.closed)) {
         if (lot?.type === 'lab') draw(s, p);
-        if (levelOf(lot) < 5) s.phase = 'offer';
+        if (lot?.type !== 'park' && levelOf(lot) < 5) s.phase = 'offer';
       }
     } else {
       const owner = s.players[lot.owner];

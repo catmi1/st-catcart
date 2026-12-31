@@ -22,9 +22,9 @@ function quick() {
     [categories.资本.红卡, '炒股用卡', '看走势低买高卖，记得留钱交租。掷骰前可连续用多张卡，试试遥控骰子。'],
   ];
   const modes = [
-    ['财富榜', '到期比总资产'],
+    ['破产制', '默认不限天数，逼破产对手获胜'],
+    ['限时赛', '到期比总资产'],
     ['资产赛', '最先达标获胜'],
-    ['淘汰赛', '坚持到最后'],
   ];
   return (
     grid(
@@ -48,7 +48,7 @@ function quick() {
         ['看地图', '拖动或双指缩放，点小地图跳转。点头像找人，点跟人回到当前玩家。'],
         ['算家底', '现金、存款、持股和地产市值相加，再减抵押款。点资产看明细。'],
         ['缺现金', '先取存款，再卖股、抵押、卖地。抵押期间停租，仍不够就破产。'],
-        ['记日子', '每 5 天物价涨 5 点。淘汰赛还要交当天数乘 40 的维护费。'],
+        ['记日子', '每 5 天物价涨 5 点，每 30 天银行月结发一成利息与宝箱。'],
         ['看行情', '每日最多涨跌一成。点股票看走势，持股后金色虚线就是均价。'],
         ['买卡片', '到道具屋用点券换卡。手里最多放 8 张，满手时赠卡折成点券。'],
       ],
@@ -64,14 +64,14 @@ export function effect(kind, level) {
   const b = benefits(level);
   return {
     hotel: '住客休息 ' + b.stay + ' 天' + (b.hotelPoints ? '，店主得 ' + b.hotelPoints + ' 券' : ''),
-    lab: '每 ' + b.labDays + ' 天送 1 张卡' + (b.labPoints ? '和 ' + b.labPoints + ' 券' : ''),
-    park: '每天送 ' + b.parkPoints + ' 点券',
+    lab: '免过路费 · 每 ' + b.labDays + ' 天送 1 张卡' + (b.labPoints ? '和 ' + b.labPoints + ' 券' : ''),
+    park: '免过路费 · 固定 1 级，每天送 ' + b.parkPoints + ' 点券',
     mall: '连片加成 ×' + b.mallFactor,
   }[kind];
 }
 function architecture() {
   const facilities = {
-    bank: '存取款，每 15 天收一成利息和宝箱',
+    bank: '存取款，每 30 天收一成利息和宝箱',
     shop: '用点券买卡，最多带 8 张',
     airport: '花 800 飞往另一座机场',
     port: '坐船换区，换乘后接着走',
@@ -88,7 +88,7 @@ function architecture() {
       'mp-thirds mp-houses'
     ) +
     heading('4 格大地块 · 大型商业空地', '买下四选一') +
-    `<div class="mp-estate-intro">${model('estate')}<p>停在入口买地建楼，再来可加盖至 Lv.5。<br>四种都收租，用改建卡换用途保留等级。</p></div>` +
+    `<div class="mp-estate-intro">${model('estate')}<p>停在入口买地四选一：旅馆与购物中心收租，研究所与大公园免过路费（公园固定 1 级）。<br>改建卡可改建场上任意未抵押商业广场（能把对手商厦改公园）。</p></div>` +
     grid(
       shops,
       (kind) => `${model(kind)}<div><b>${sites[kind]}</b><p>${effect(kind, 1)}</p></div>`,

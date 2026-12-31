@@ -27,7 +27,7 @@ export const worth = (s, p) =>
 export const rentRates = [20, 38, 65, 100, 150, 220];
 export function rent(s, t, visitor = null, preview = null) {
   const lot = preview || s.plots[t.id];
-  if (!lot) return 0;
+  if (!lot || lot.type === 'park' || lot.type === 'lab') return 0;
   const owner = s.players[lot.owner];
   if (
     lot.loan ||
@@ -48,7 +48,7 @@ export function rent(s, t, visitor = null, preview = null) {
   return Math.floor(
     (due *
       (owner.god === '大财神' ? 2 : 1) *
-      (visitor?.god === '大穷神' ? 150 : visitor?.god === '小财神' ? 50 : 100)) /
+      (visitor?.god === '大穷神' ? 200 : visitor?.god === '小财神' ? 50 : 100)) /
       100
   );
 }
@@ -61,7 +61,7 @@ export function purchase(s, p, t, { takeover = false, building } = {}) {
   if (takeover) {
     if (t.kind !== 'land' || old?.owner === p.id) return false;
     if (old) s.players[old.owner].cash += price;
-  } else if (old && (old.owner !== p.id || levelOf(old) >= 5)) return false;
+  } else if (old && (old.owner !== p.id || old.type === 'park' || levelOf(old) >= 5)) return false;
   p.cash -= price;
   if (old) {
     if (takeover) old.owner = p.id;

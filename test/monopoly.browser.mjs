@@ -553,7 +553,7 @@ try {
   await tap('open', 'hand');
   await tap('pick', '请神卡');
   await tap('use');
-  assert.equal((await save()).players[0].days, 5);
+  assert.equal((await save()).players[0].days, 7);
   await tap('roll');
   await loc('step').first().waitFor();
   await shot('fork');

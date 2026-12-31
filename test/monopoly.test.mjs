@@ -100,7 +100,7 @@ for (const [id, count] of Object.entries({ taiwan: 96, gba: 118, china: 148 })) 
       );
   });
   test(id + ' seeded AI full game saves and terminates', () => {
-    let s = base({ map: id, count: 4, limit: 30 });
+    let s = base({ map: id, count: 4, mode: 'time', limit: 30 });
     for (let i = 0; i < 2200 && s.phase !== 'over'; i++) {
       const command = decide(s);
       const next = dispatch(s, command);
@@ -246,7 +246,7 @@ test('all stocks obey daily limits, integer lots, cost basis and monthly settlem
   }
   s.turn = 3;
   s.phase = 'end';
-  s.day = 15;
+  s.day = 30;
   const b = go(s, 'next');
   assert.equal(b.players[0].bank, 11000);
   assert.equal(b.players[0].points, 90);
@@ -279,7 +279,7 @@ test('all cards charge one valid play, stay immutable and allow multi-card combo
     冬眠卡: (s) => s.players.slice(1).every((p) => p.sleep === 2),
     均贫卡: (s) => s.players.every((p) => p.cash === 20000),
     均富卡: (s) => active(s).cash === 23000,
-    请神卡: (s) => active(s).days === 5,
+    请神卡: (s) => active(s).days === 7,
     送神卡: (s) => !active(s).god,
     红卡: (s) => s.market[1].trend === 3,
     黑卡: (s) => s.market[1].trend === -3,
@@ -354,7 +354,7 @@ test('ten gods, expiry and exemptions', () => {
   possess(s, q, '小财神');
   assert.equal(rent(s, t, q), normal);
   possess(s, q, '大穷神');
-  assert.equal(rent(s, t, q), normal * 3);
+  assert.equal(rent(s, t, q), normal * 4);
   pass(s, q, t);
   assert.equal(q.cash, 23900);
   possess(s, p, '大衰神');
@@ -634,11 +634,12 @@ test('entrance requires an affordable explicit choice, upgrades on visits and pr
     let s = go(offer, 'buy', { building });
     assert.deepEqual(s.plots[35], lot(0, 1, building));
     assert.equal(worth(s, active(s)), 34000);
+    if (building === 'park' || building === 'lab') assert.equal(rent(s, t), 0);
     for (let level = 2; level <= 6; level++) {
       const visit = at(34, 33);
       visit.plots = structuredClone(s.plots);
       const next = go(visit, 'step');
-      if (level === 6) {
+      if (building === 'park' || level === 6) {
         assert.equal(next.phase, 'end');
         break;
       }
@@ -647,15 +648,26 @@ test('entrance requires an affordable explicit choice, upgrades on visits and pr
       s = go(next, 'buy');
       assert.equal(active(s).cash, 24000 - cost(next, active(next), t));
       assert.deepEqual(s.plots[35], lot(0, level, building));
-      assert.ok(rent(s, t) > rent(next, t));
+      if (building === 'lab') assert.equal(rent(s, t), 0);
+      else assert.ok(rent(s, t) > rent(next, t));
     }
     const ready = base();
     ready.plots = structuredClone(s.plots);
     active(ready).hand = ['改建卡'];
+    const curLevel = s.plots[35].level;
     for (const type of shops) {
       const command = { card: '改建卡', target: 35, building: type };
       if (type === building) assert.equal(dispatch(ready, { type: 'card', ...command }), ready);
-      else assert.deepEqual(go(ready, 'card', command).plots[35], lot(0, 5, type));
+      else assert.deepEqual(go(ready, 'card', command).plots[35], lot(0, type === 'park' ? 1 : curLevel, type));
+    }
+    // 改建卡也可改建对手的高级商业广场（如改为免租大公园）
+    if (building === 'hotel') {
+      const rival = base();
+      rival.plots[35] = lot(1, 5, 'hotel');
+      active(rival).hand = ['改建卡'];
+      const nerfed = go(rival, 'card', { card: '改建卡', target: 35, building: 'park' });
+      assert.deepEqual(nerfed.plots[35], lot(1, 1, 'park'));
+      assert.equal(rent(nerfed, t), 0);
     }
     for (const legacy of [undefined, 0, 1, 5]) {
       const raw = structuredClone(ready);
@@ -715,8 +727,12 @@ test('AI selects businesses by role, neighbours and hand and never changes a typ
       assert.deepEqual(decide(s), { type: 'buy', building });
       const built = go(s, 'buy', decide(s));
       const upgrade = { ...built, phase: 'offer' };
-      assert.deepEqual(decide(upgrade), { type: 'buy' });
-      assert.deepEqual(go(upgrade, 'buy').plots[0], lot(1, 2, building));
+      if (building === 'park') {
+        assert.equal(decide(upgrade).type, 'done');
+      } else {
+        assert.deepEqual(decide(upgrade), { type: 'buy' });
+        assert.deepEqual(go(upgrade, 'buy').plots[0], lot(1, 2, building));
+      }
     }
   }
 });

@@ -282,8 +282,8 @@ export const monopolyGame = {
             else ctx.toast?.('请点路障或神明', 'warning');
           } else if (ui.card === '改建卡') {
             const lot = game.plots[n];
-            if (lot?.owner === 0 && !lot.loan && board(game)[n].plaza) edit({ tile: n, panel: 'targets' });
-            else ctx.toast?.('请点自家未抵押的商业广场', 'warning');
+            if (lot && !lot.loan && board(game)[n].plaza) edit({ tile: n, panel: 'targets' });
+            else ctx.toast?.('请点场上已建成且未抵押的商业广场', 'warning');
           } else fire(n);
           break;
         case 'fire':

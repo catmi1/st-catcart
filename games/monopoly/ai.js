@@ -128,6 +128,7 @@ export function decide(s) {
         id: choices(s).sort((a, b) => score(s, p, b, p.pos, s.left) - score(s, p, a, p.pos, s.left))[0],
       };
     case 'offer':
+      if (s.plots[t.id]?.type === 'park') break;
       if (p.cash >= cost(s, p, t) + (p.role === 0 ? 0 : 1200)) {
         if (t.kind === 'estate' && !s.plots[t.id]) return { type: 'buy', building: chooseBusiness(s, p, t) };
         return { type: 'buy' };

@@ -48,21 +48,21 @@ function setup(ui) {
       `<div class="mp-note"><b>${roles[c.role][0]}（${roles[c.role][1]}）</b>${roles[c.role][2]}</div>` +
       row('赛制', '') +
       options('mode', [
-        ['time', '财富榜'],
+        ['knockout', '破产制'],
+        ['time', '限时赛'],
         ['goal', '资产赛'],
-        ['knockout', '淘汰赛'],
       ]) +
       (c.mode === 'time'
         ? options(
             'limit',
-            [30, 60, 90].map((n) => [n, n + ' 天'])
+            [30, 90, 180].map((n) => [n, n + ' 天'])
           )
         : c.mode === 'goal'
           ? options('target', [
               [150000, '150,000'],
               [300000, '300,000'],
             ])
-          : '每五天缴纳维护费，最后一人获胜'),
+          : '<small>不限天数，把对手全部逼破产即获胜（经典大富翁默认玩法）</small>'),
     key('start', '开始游戏', '', 'mp-primary') + (ui.fresh ? '' : close)
   );
 }
@@ -112,10 +112,12 @@ function businessChoices(s, t) {
   const price = cost(s, s.players[0], t);
   const level = lot?.level || 1;
   return `<div class="mp-cards mp-business">${shops.map((type) => {
-    const due = rent(s, t, null, { ...lot, owner: 0, level, type });
+    const free = type === 'park' || type === 'lab';
+    const due = free ? 0 : rent(s, t, null, { ...lot, owner: lot?.owner ?? 0, level: type === 'park' ? 1 : level, type });
     return key(
       lot ? 'rebuild' : 'buy',
-      model(type) + `<b>${sites[type]}</b><small>${effect(type, level)}</small><strong>租金 ${fmt(due)}</strong>`,
+      model(type) +
+        `<b>${sites[type]}</b><small>${effect(type, type === 'park' ? 1 : level)}</small><strong>${free ? '免过路费' : '租金 ' + fmt(due)}</strong>`,
       type,
       '',
       lot ? lot.type === type : s.players[0].cash < price
@@ -136,9 +138,18 @@ function offer(s, t, detail = false) {
       key('done', '暂不购买'),
       'mp-low'
     );
-  if (!detail && (lot?.loan || lot?.closed || lot?.level >= 5))
-    return section(location(s, t), lot.loan ? '已抵押，赎回后可加盖' : lot.closed ? '查封期间不能加盖' : '已经满级',
-      (lot.loan ? key('player', '处理资产', 0) : '') + key('done', '继续前行'));
+  if (!detail && (lot?.loan || lot?.closed || lot?.type === 'park' || lot?.level >= 5))
+    return section(
+      location(s, t),
+      lot.loan
+        ? '已抵押，赎回后可加盖'
+        : lot.closed
+          ? '查封期间不能加盖'
+          : lot.type === 'park'
+            ? '大公园固定 1 级，免收过路费'
+            : '已经满级',
+      (lot.loan ? key('player', '处理资产', 0) : '') + key('done', '继续前行')
+    );
   const next = { owner: 0, level: lot ? lot.level + 1 : 0, type: lot?.type || t.kind };
   const title = location(s, t),
     label = t.plaza ? '加盖至 Lv.' + next.level : lot ? '加盖' + buildings[next.level] : '买下地块';
@@ -154,7 +165,7 @@ function offer(s, t, detail = false) {
             row('归属', lot ? name(s.players[lot.owner]) : '待售') +
             row('市值', fmt(value(s, t))) +
             (t.plaza && !lot ? row('停在入口', '买地后四选一修建') :
-              row('过路费', fmt(rent(s, t, p, lot || next)))) +
+              row('过路费', kind === 'park' || kind === 'lab' ? '免过路费' : fmt(rent(s, t, p, lot || next)))) +
             (t.plaza && lot ? row('建筑效果', effect(kind, lot.level)) : '') +
             (lot?.closed ? '查封剩 ' + lot.closed + ' 天' : '') +
             (lot?.loan ? '已抵押' : '')
@@ -171,7 +182,7 @@ function offer(s, t, detail = false) {
     preview +
       row('商圈', t.city) +
       row(lot ? '加盖费用' : '购地价格', fmt(price)) +
-      row('建成后过路费', fmt(rent(s, t, null, next))) +
+      row('建成后过路费', kind === 'park' || kind === 'lab' ? '免过路费' : fmt(rent(s, t, null, next))) +
       (t.plaza ? row('加盖后', effect(kind, next.level)) : '') +
       (kind === 'land' && next.level < 5
         ? row('下次加盖', fmt(Math.floor((value(s, t, 0) * (p.god === '小穷神' ? 65 : 50)) / 100)))
@@ -262,7 +273,7 @@ function godPanel(s) {
   const active = s.players.filter((p) => !p.out && p.god);
   const body = active.length
     ? active.map(cardOf).join('')
-    : '<div class="mp-note">当前还没有神明或恶魔附身，路过地图上的神明或使用请神卡就会附身 5 天。</div>';
+    : '<div class="mp-note">当前还没有神明或恶魔附身，路过地图上的神明或使用请神卡就会附身 7 天。</div>';
   const openHand =
     me.god && badGod(me.god) && s.turn === 0 && s.phase === 'ready' && (me.hand.includes('送神卡') || me.hand.includes('嫁祸卡'))
       ? key('open', '打开手牌甩掉', 'hand', 'mp-primary')
@@ -291,10 +302,10 @@ export function panel(s, ui) {
         '更多',
         row(
           maps[s.map].name,
-          s.mode === 'time' ? s.limit + ' 天财富榜' : s.mode === 'goal' ? fmt(s.target) + ' 资产赛' : '淘汰赛'
+          s.mode === 'time' ? s.limit + ' 天限时赛' : s.mode === 'goal' ? fmt(s.target) + ' 资产赛' : '无限期破产制'
         ) +
           row('物价指数', index(s) + '%') +
-          row('距离月结', 15 - ((s.day - 1) % 15) + ' 天') +
+          row('距离月结', 30 - ((s.day - 1) % 30) + ' 天') +
           row('本局最高资产', fmt(s.peak)) +
           group(key('open', '新闻回顾', 'log'), key('open', '重新开局', 'setup'))
       );
@@ -327,7 +338,7 @@ export function panel(s, ui) {
         t.city + '银行',
         row('现金', fmt(me.cash)) +
           row('存款', fmt(me.bank)) +
-          row('月息 10%', '还有 ' + (15 - ((s.day - 1) % 15)) + ' 天月结') +
+          row('月息 10%', '还有 ' + (30 - ((s.day - 1) % 30)) + ' 天月结') +
           group(
             ...[1000, 5000, 0].flatMap((n) => [
               key('bank', n ? '存 ' + fmt(n) : '全存', n || me.cash, '', !me.cash || me.cash < n),

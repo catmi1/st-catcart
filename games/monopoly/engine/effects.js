@@ -14,19 +14,19 @@ export function improve(lot) {
 }
 export function possess(s, p, god, cues = null) {
   p.god = god;
-  p.days = god ? 5 : 0;
+  p.days = god ? 7 : 0;
   if (!god) return;
   if (god === '天使') {
     const city = board(s)[p.pos].city;
     for (const t of owned(s, p)) if (t.city === city) improve(s.plots[t.id]);
   }
   const tip = gods[god];
-  note(s, name(p) + '遇见' + god + '（附身 5 天）：' + tip);
+  note(s, name(p) + '遇见' + god + '（附身 7 天）：' + tip);
   if (cues && p.id === 0)
     cues.alert = {
       actor: 0,
       tag: (badGod(god) ? '恶神 · ' : '善神 · ') + god,
-      text: `${god}附身 5 天：${tip}`,
+      text: `${god}附身 7 天：${tip}`,
       hostile: badGod(god),
     };
 }
@@ -318,16 +318,18 @@ export function useCard(s, { card, target, source, building }, cues = null) {
       break;
     }
     case '改建卡':
-      if (
-        lot?.owner !== p.id ||
-        lot.loan ||
-        !shops.includes(lot.type) ||
-        !shops.includes(building) ||
-        building === lot.type
-      )
+      if (!lot || lot.loan || !shops.includes(lot.type) || !shops.includes(building) || building === lot.type)
         return false;
+      hostile = lot.owner === 0 && p.id !== 0;
       lot.type = building;
-      detail = name(p) + '把' + place(t) + '改建为' + sites[building];
+      if (building === 'park') lot.level = 1;
+      detail =
+        name(p) +
+        '把' +
+        (lot.owner === p.id ? '' : name(s.players[lot.owner]) + '的') +
+        place(t) +
+        '改建为' +
+        sites[building];
       focusTile = target;
       break;
     case '拆屋卡':
@@ -417,7 +419,7 @@ export function useCard(s, { card, target, source, building }, cues = null) {
     case '请神卡': {
       const god = spirits[random(s, 6)];
       possess(s, p, god);
-      detail = `${name(p)}请来${god}（5天）：${gods[god]}`;
+      detail = `${name(p)}请来${god}（7天）：${gods[god]}`;
       break;
     }
     case '送神卡':

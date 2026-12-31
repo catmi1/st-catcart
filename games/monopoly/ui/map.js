@@ -63,7 +63,15 @@ function plazaArt(s, t) {
   const lot = s.plots[t.id];
   const color = lot ? seat(lot.owner) : 'var(--spa-gold)';
   const title = lot ? sites[lot.type] + ' · Lv.' + lot.level : place(t) + ' · 4格大型空地';
-  const sub = !lot ? '购地 ' + value(s, t) : lot.loan ? '已抵押' : lot.closed ? '查封 ' + lot.closed + ' 天' : '租金 ' + rent(s, t);
+  const sub = !lot
+    ? '购地 ' + value(s, t)
+    : lot.loan
+      ? '已抵押'
+      : lot.closed
+        ? '查封 ' + lot.closed + ' 天'
+        : lot.type === 'park' || lot.type === 'lab'
+          ? '免过路费'
+          : '租金 ' + rent(s, t);
   const paving = t.plaza.cells.map((c, i) => {
     const x = (c.x - t.plaza.x) * 60, y = (c.y - t.plaza.y) * 31;
     return `<path class="mp-slab" transform="translate(${x} ${y})" d="M0-31 60 0 0 31-60 0Z" fill="${i % 2 ? 'var(--mp-top)' : 'var(--mp-paving)'}" stroke="var(--mp-copper)"/>`;
