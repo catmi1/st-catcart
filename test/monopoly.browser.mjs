@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { deck, roles, stocks } from '../games/monopoly/data/catalog.js';
 import { maps, place } from '../games/monopoly/data/maps.js';
-import { newGame } from '../games/monopoly/engine/core.js';
+import { newGame, dispatch } from '../games/monopoly/engine/core.js';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 const output = new URL('../.audit-tmp/', import.meta.url);
@@ -151,7 +151,8 @@ try {
   }
   async function centered(id, opening = false) {
     await waitCanvas();
-    const metrics = await page.evaluate(
+    // Arrival appears at the start of a 180 ms camera glide. Sample its settled frame.
+    const frame = await page.waitForFunction(
       ({ id }) => {
         const stage = document.querySelector('.mp-stage').getBoundingClientRect();
         const mid = (r) => [r.left + r.width / 2, r.top + r.height / 2];
@@ -159,10 +160,14 @@ try {
         const dbg = document.querySelector('.mp-canvas')._mpDebug;
         const pos = dbg.tileScreenPos(state().players[id].pos);
         const svgCount = document.querySelectorAll('.mp-view svg, .mp-view svg *').length;
-        return { dx: pos.x - x, dy: pos.y - y, svgCount };
+        const dx = pos.x - x, dy = pos.y - y;
+        return Math.abs(dx) < 2 && Math.abs(dy) < 2 && { dx, dy, svgCount };
       },
-      { id }
+      { id },
+      { timeout: 1500 }
     );
+    const metrics = await frame.jsonValue();
+    await frame.dispose();
     assert.equal(metrics.svgCount, 0, 'map viewport must stay zero-SVG pure canvas');
     assert.ok(Math.abs(metrics.dx) < 2 && Math.abs(metrics.dy) < 2, JSON.stringify(metrics));
     if (opening) {
@@ -205,15 +210,15 @@ try {
   await shot('rules-bldg-light');
   await page.evaluate(() => (document.body.dataset.theme = 'dark'));
   assert.match(await page.locator('.mp-scroll').innerText(), /1 格小地块.*普通住宅/s);
-  assert.match(await page.locator('.mp-scroll').innerText(), /4 格大地块.*买下四选一/s);
+  assert.match(await page.locator('.mp-scroll').innerText(), /4 格大地块.*买下五选一/s);
   assert.equal(
     await page
       .locator('.mp-houses')
       .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length),
     3
   );
-  assert.equal(await page.locator('.mp-plates .mp-model').count(), 17);
-  assert.equal(await page.locator('.mp-estate-intro .mp-model').count(), 1);
+  assert.equal(await page.locator('.mp-plates .mp-model').count(), 18);
+  assert.equal(await page.locator('.mp-estate-intro .mp-model').count(), 2);
   await page.locator('.mp-scroll').evaluate((el) => (el.scrollTop = el.scrollHeight));
   await shot('rules-sites');
   await tap('guideTab', 2);
@@ -232,7 +237,8 @@ try {
   await tap('close');
   for (const i of [1, 2, 3, 0]) {
     await tap('config', 'role,' + i);
-    assert.ok((await page.locator('.mp-note').innerText()).includes(roles[i][2]));
+    assert.match(await page.locator('.mp-scroll').innerText(), /四位角色属性完全公平/);
+    assert.equal(await loc('config', 'role,' + i).innerText(), roles[i][0]);
   }
   await shot('setup');
   await tap('start');
@@ -324,7 +330,7 @@ try {
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
     await shot(theme === 'light' ? 'hand-light' : 'hand');
-    assert.equal(await loc('pick').count(), 4);
+    assert.equal(await loc('pick').count(), 3);
     assert.ok(await loc('pick').evaluateAll((cards) => cards.every((card) => {
       const bounds = card.getBoundingClientRect();
       const [icon, name, tag, text] = [...card.querySelectorAll('svg,b,.mp-cat-tag,small')].map((el) => el.getBoundingClientRect());
@@ -350,6 +356,75 @@ try {
   await page.waitForFunction(() => window.state?.()?.plots[1]?.owner === 0);
   // Reject bad fixtures explicitly so they cannot silently open a new map.
   const load = async (s) => page.evaluate((s) => mount(s), s);
+  const boxes = (selector) => page.locator(selector).evaluateAll((nodes) => nodes.map((el) => {
+    const { x, y, width, height } = el.getBoundingClientRect();
+    return [x, y, width, height];
+  }));
+  const play = async (card) => {
+    await tap('open', 'hand');
+    await tap('pick', card);
+    await tap('use');
+  };
+  const fresh = newGame({}, 42);
+  fresh.spirits = {};
+  await load(fresh);
+  await tap('open', 'more');
+  await tap('open', 'lottery');
+  const numbers = await boxes('[data-mp="ticket"]');
+  assert.equal(numbers.length, 30);
+  for (const n of [1, 15, 30]) {
+    await tap('ticket', n);
+    assert.deepEqual(await boxes('[data-mp="ticket"]'), numbers, 'ticket positions');
+  }
+  assert.equal(await page.locator('[data-mp="ticket"]:enabled').count(), 0);
+  assert.equal((await save()).lottery.pool, 6500);
+  await shot('lottery');
+  await tap('close');
+  await tap('player', 0);
+  await shot('profile');
+  await tap('close');
+  const draw = { ...structuredClone(fresh), phase: 'end', turn: 3, day: 14 };
+  const dryRun = dispatch(structuredClone(draw), { type: 'next' });
+  const lucky = Number(dryRun.log.find((line) => line.includes('乐透开出')).match(/\d+/)[0]);
+  draw.lottery = { pool: 5500, tickets: { [lucky]: 0 } };
+  draw.players[0].cash -= 500;
+  await load(draw);
+  await page.waitForFunction(() => {
+    if (!document.querySelector('.mp-alert-card')?.textContent.includes('乐透喜报')) return false;
+    inst.pause();
+    return true;
+  });
+  assert.equal((await save()).players[0].cash, 29000);
+  await shot('jackpot');
+  const rival = structuredClone(fresh);
+  rival.players[0].hand = ['抢夺卡', '乌龟卡', '转向卡'];
+  rival.players[1].hand = ['飞弹', '汽车卡', '请神卡', '冬眠卡'];
+  await load(rival);
+  await play('乌龟卡');
+  assert.equal(await loc('fire').count(), 4);
+  await shot('actors');
+  await tap('fire', 0);
+  assert.equal((await save()).players[0].slow, 3);
+  await play('抢夺卡');
+  await tap('fire', 1);
+  assert.equal(await loc('steal').locator('svg').count(), 4);
+  await shot('steal');
+  await tap('steal', 1);
+  assert.equal((await save()).players[0].hand.at(-1), '汽车卡');
+  const sunday = structuredClone(fresh);
+  sunday.day = 7;
+  sunday.players[1].shares[0] = 40;
+  await load(sunday);
+  await tap('open', 'stocks');
+  assert.match(await page.locator('.mp-sheet h3').innerText(), /今日周日休市/);
+  assert.match(await loc('quote', 0).innerText(), /董事长 · 林薇/);
+  assert.equal(await page.locator('[data-mp="trade"]:enabled').count(), 0);
+  await shot('sunday');
+  sunday.day = 8;
+  sunday.players[0].bank = 0;
+  await load(sunday);
+  await tap('open', 'stocks');
+  assert.match(await page.locator('.mp-sheet h3').innerText(), /去银行存钱/);
   const estate = newGame({}, 17);
   estate.spirits = {};
   Object.assign(estate.players[0], { pos: 63, prev: 62, control: 1 });
@@ -359,7 +434,9 @@ try {
   await loc('buy', 'hotel').waitFor();
   assert.equal((await save()).players[0].pos, 0);
   assert.equal((await save()).plots[0], undefined);
-  assert.equal(await loc('buy').locator('svg').count(), 4);
+  assert.equal(await loc('buy').locator('svg').count(), 5);
+  const shopBoxes = await boxes('.mp-business button');
+  assert.equal(shopBoxes[4][2], shopBoxes[1][0] + shopBoxes[1][2] - shopBoxes[0][0]);
   await shot('estate-buy');
   await tap('buy', 'hotel');
   const purchased = await save();
@@ -368,7 +445,7 @@ try {
   short.phase = 'offer';
   Object.assign(short.players[0], { pos: 0, prev: 63, cash: 1 });
   await load(short);
-  assert.equal(await page.locator('.mp-business button:disabled').count(), 4);
+  assert.equal(await page.locator('.mp-business button:disabled').count(), 5);
   await check('unaffordable');
   await tap('done');
   assert.equal((await save()).plots[0], undefined);
@@ -392,11 +469,44 @@ try {
   await tap('use');
   await tapBoardTile(0, true);
   assert.ok(await loc('rebuild', 'hotel').isDisabled());
+  await shot('estate-rebuild');
   await tap('rebuild', 'lab');
   assert.equal((await save()).plots[0].type, 'lab');
   assert.equal((await save()).plots[0].level, 2);
   await page.evaluate(() => (document.body.dataset.theme = 'light'));
+  const gas = structuredClone(upgraded);
+  gas.players[0].hand.push('改建卡');
+  gas.plots[1] = { owner: 0, level: 2, type: 'land', closed: 0, loan: 0, chain: true };
+  await load(gas);
+  await play('改建卡');
+  await tapBoardTile(0, true);
+  await tap('rebuild', 'gas');
+  assert.equal((await save()).plots[0].level, 1);
+  assert.equal((await save()).plots[0].type, 'gas');
+  await shot('gas-chain');
+  await tapBoardTile(0, true);
+  await shot('gas-detail');
+  await tap('close');
+  await tapBoardTile(1);
+  assert.match(await page.locator('.mp-sheet h3').innerText(), /连锁店/);
+  await shot('chain-detail');
+  await tap('close');
+  await play('改建卡');
+  await tapBoardTile(1);
+  await shot('chain-rebuild');
+  await tap('rebuild', 'land');
+  assert.ok(!(await save()).plots[1].chain);
+  assert.equal((await save()).plots[1].level, 2);
   const legacy = newGame({}, 17);
+  delete legacy.auction;
+  delete legacy.drive;
+  delete legacy.lottery;
+  legacy.players.forEach((p) => {
+    delete p.loanDebt;
+    delete p.loanDue;
+    delete p.stay;
+    p.hand.push('购地卡');
+  });
   for (const m of legacy.market) delete m.history;
   await load(legacy);
   await tap('open', 'stocks');
@@ -408,11 +518,13 @@ try {
     ['黑卡', -3],
   ]) {
     const investor = newGame({ role: 1 }, 42);
-    investor.players[0].hand.push('黑卡');
+    investor.players[0].hand.push('红卡', '黑卡');
     await load(investor);
     await tap('open', 'stocks');
     await tap('qty', 50);
+    const stockRows = await boxes('.mp-quote, [data-mp="trade"]');
     await tap('trade', '3,0');
+    assert.deepEqual(await boxes('.mp-quote, [data-mp="trade"]'), stockRows, 'share purchase positions');
     assert.equal((await save()).players[0].shares[3], 50);
     assert.equal(await page.locator('.mp-ticker strong').innerText(), stocks[3]);
     if (trend > 0) await shot('stocks');
@@ -422,9 +534,13 @@ try {
     await tap('quote', 1);
     await tap('marketCard', card);
     assert.equal((await save()).market[1].trend, trend);
-    assert.equal(await loc('marketCard', card).count(), 0);
-    assert.equal(await loc('marketCard').count(), 1);
+    assert.ok(await loc('marketCard', card).isDisabled());
+    assert.equal(await page.locator('[data-mp="marketCard"]:enabled').count(), 1);
     assert.ok((await page.locator('.mp-wind').innerText()).includes(stocks[1] + ' · ' + card));
+    const locked = loc('trade', trend > 0 ? '1,0' : '1,1');
+    assert.ok(await locked.isDisabled());
+    assert.equal(await locked.textContent(), trend > 0 ? '涨停禁买' : '跌停禁卖');
+    assert.deepEqual(await boxes('.mp-quote, [data-mp="trade"]'), stockRows, 'price limit positions');
     if (trend > 0) await shot('stocks-card');
     await tap('qty', 0);
     await tap('trade', '3,1');
@@ -438,8 +554,10 @@ try {
   game.plots[1] = { owner: 0, level: 0, type: 'land', closed: 0, loan: 0 };
   game.phase = 'offer';
   await load(game);
-  await tap('buy');
+  await shot('housing');
+  await tap('buy', 'chain');
   assert.equal((await save()).plots[1].level, 1);
+  assert.ok((await save()).plots[1].chain);
   game.phase = 'ready';
   game.players[0].pos = 14;
   game.players[0].prev = 13;
@@ -469,6 +587,33 @@ try {
   assert.equal((await save()).players[0].bank, 11000);
   await tap('bank', -1000);
   assert.equal((await save()).players[0].bank, 10000);
+  const bankButtons = await boxes('[data-mp="bank"]');
+  assert.ok(await loc('borrow', 20000).isDisabled());
+  await tap('borrow', 10000);
+  assert.equal((await save()).players[0].loanDebt, 11000);
+  assert.deepEqual(await boxes('[data-mp="bank"]'), bankButtons, 'bank after borrowing');
+  await shot('loan');
+  await tap('repay');
+  assert.deepEqual(await boxes('[data-mp="bank"]'), bankButtons, 'bank after repayment');
+  assert.equal((await save()).players[0].cash, 23000);
+  const due = newGame({ count: 3 }, 32);
+  Object.assign(due, { day: 30, phase: 'end', turn: 2 });
+  Object.assign(due.players[1], { cash: 10500, bank: 0, loanDebt: 11000, loanDue: 31 });
+  due.plots[1] = { owner: 1, type: 'land', level: 3, loan: 0, closed: 0, chain: true };
+  const auction = dispatch(due, { type: 'next' });
+  await load(auction);
+  const bids = await boxes('[data-mp="bid"]');
+  assert.equal(bids.length, 4);
+  await shot('auction');
+  await tap('bid', 0);
+  await page.waitForFunction(() => state().auction?.bidder === 2);
+  await page.reload();
+  await loc('bid', -1).waitFor();
+  assert.deepEqual(await boxes('[data-mp="bid"]'), bids, 'auction after AI raise and reload');
+  assert.ok(await loc('bid', 0).isDisabled());
+  await tap('bid', -1);
+  assert.equal((await save()).plots[1].owner, 2);
+  assert.equal((await save()).auction, null);
   for (const map of ['gba', 'china']) {
     const g = newGame({ map }, 45);
     await load(g);
@@ -494,12 +639,20 @@ try {
     await tap('speed');
     if (dice === 3) await tap('speed');
     await tap('roll');
-    await page.locator('.mp-dice').waitFor();
-    const faces = await page.locator('.mp-die').evaluateAll((els) => els.map((el) => +el.dataset.face));
+    const handle = await page.waitForFunction(() => {
+      const box = document.querySelector('.mp-dice');
+      if (!box) return null;
+      return {
+        faces: [...box.querySelectorAll('.mp-die')].map((el) => +el.dataset.face),
+        left: state().left,
+      };
+    });
+    const { faces, left } = await handle.jsonValue();
+    await handle.dispose();
     assert.equal(faces.length, dice);
     assert.equal(
       faces.reduce((a, b) => a + b),
-      (await save()).left
+      left
     );
   }
   const detour = newGame({}, 99);
@@ -545,8 +698,9 @@ try {
   opponents.players[1].hand = [];
   opponents.used = true;
   await load(opponents);
-  await page.locator('.mp-dice').waitFor();
-  assert.match(await page.locator('.mp-dice').textContent(), /林薇掷出 2 点/);
+  const diceHandle = await page.waitForFunction(() => document.querySelector('.mp-dice')?.textContent || null);
+  assert.match(await diceHandle.jsonValue(), /林薇掷出 2 点/);
+  await diceHandle.dispose();
   await page.locator('.mp-arrival').waitFor();
   await centered(1);
   await page.waitForFunction(() => state().turn === 0);
@@ -611,9 +765,18 @@ try {
     });
   });
   await tap('roll');
-  await page.locator('.mp-dice [data-face="5"]').waitFor();
-  assert.equal(await page.locator('.mp-dice .mp-die-cube .mp-face').count(), 6);
+  await page.waitForFunction(() => {
+    if (!document.querySelector('.mp-dice [data-face="5"]')) return false;
+    if (!document.querySelector('.mp-dice .mp-dice-canvas, .mp-dice .mp-dice-fallback')) return false;
+    inst.pause();
+    return true;
+  });
+  const dieBox = await page.locator('.mp-dice .mp-dice-stage').boundingBox();
+  assert.ok(dieBox && dieBox.width >= 90 && dieBox.height >= 80, '3D dice stage missing');
   assert.equal((await save()).players[0].pos, 0);
+  await page.waitForTimeout(720);
+  await page.screenshot({ path: fileURLToPath(new URL('monopoly-dice-3d.png', output)) });
+  await page.evaluate(() => inst.resume());
   await page.locator('.mp-hop .mp-die').waitFor();
   await page.screenshot({ path: fileURLToPath(new URL('monopoly-dice-move.png', output)) });
   await loc('shelf', 0).waitFor();
@@ -754,13 +917,21 @@ try {
   raid.players[0].cash += 5000;
   raid.players[3].role = 3;
   raid.players[3].hand = ['飞弹'];
-  await load(raid);
-  await page.locator('.mp-alert-danger').waitFor();
-  assert.ok(
-    await page.evaluate(() => document.querySelector('.mp-canvas')._mpDebug.hasEffect('飞弹')),
-    'missile card triggers canvas map FX animation'
-  );
-  assert.match(await page.locator('.mp-alert-danger').innerText(), /飞弹.*住院 2 天/);
+  // Capture the effect and its alert in the same rendered frame, before the shorter animation expires.
+  await page.evaluate((fixture) => {
+    mount(fixture);
+    window.raidFrame = null;
+    const observe = () => {
+      const banner = document.querySelector('.mp-alert-danger');
+      if (banner && document.querySelector('.mp-canvas')._mpDebug.hasEffect('飞弹')) {
+        window.raidFrame = banner.innerText;
+        inst.pause();
+      } else requestAnimationFrame(observe);
+    };
+    requestAnimationFrame(observe);
+  }, raid);
+  await page.waitForFunction(() => window.raidFrame);
+  assert.match(await page.evaluate(() => window.raidFrame), /飞弹.*住院 2 天/s);
   await shot('alert-missile');
   // Verify voluntary Jail visit opens thief/robber hire panel and works cleanly.
   const jailVisit = newGame({ map: 'taiwan', count: 2 }, 79);
@@ -787,6 +958,7 @@ try {
     inst.unmount();
   });
   assert.equal(await page.locator('.spa-mp,.spa-shell-modal-open').count(), 0);
+  assert.ok(modules.every((m) => m.endsWith('?beta')) && modules.some((m) => m.includes('three-dice.mjs')));
   assert.deepEqual(errors, []);
   console.log('Monopoly Chromium regression passed');
 } finally {

@@ -337,7 +337,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## d3-zoom@3.0.0 + d3-selection@3.0.0 + d3-transition@3.0.1
 
-- `d3-zoom.mjs` bundled from `d3-zoom`, `d3-selection`, `d3-transition` (Mike Bostock, ISC License)
+- `d3-zoom.mjs` bundled from `d3-zoom`, `d3-selection`, `d3-transition` (Mike Bostock, ISC License) SHA-256 `534445714771ae4f107f1f40005ccb8e00d55799f3dbef1fc4f5e3cdba0ac0bb`
 
 ```text
 Copyright 2010-2026 Mike Bostock
@@ -353,4 +353,33 @@ INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
 OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
 TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
+```
+
+
+## three@0.188.0
+
+- `three-dice.mjs` bundled from `three@0.188.0` + `three/examples/jsm/geometries/RoundedBoxGeometry.js` (MIT License) SHA-256 `8bfb3415237b62f04f623f8ac99dc86921369e6a07f3a73ecbe69695e53cf47c`
+
+```text
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```

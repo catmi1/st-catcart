@@ -1,18 +1,34 @@
 const query = new URL(import.meta.url).search;
 const { produce } = await import(new URL(`../../../vendor/immer.mjs${query}`, import.meta.url).href);
-const { maps, board, choices, here, isProperty, place } = await import(
+const { maps, board, choices, here, isProperty, place, fixedLevel, previous } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { cards, spirits, badGod, stocks, signatureCards } = await import(
+const { cards, spirits, badGod, stocks } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { active, name, note, owned, random, draw, detain } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
-const { worth, pay, rent, benefits, levelOf, purchase, property, trade, openingMarket, openMarket } = await import(
-  new URL(`./economy.js${query}`, import.meta.url).href
-);
-const { useCard, event, pass, spawn, possess, clearRoad } = await import(
+const {
+  worth,
+  pay,
+  rent,
+  benefits,
+  levelOf,
+  purchase,
+  property,
+  trade,
+  openingMarket,
+  openMarket,
+  borrow,
+  repay,
+  settleLoans,
+  bid,
+  newLottery,
+  buyTicket,
+  midMonth,
+} = await import(new URL(`./economy.js${query}`, import.meta.url).href);
+const { useCard, event, pass, spawn, possess, clearRoad, damage } = await import(
   new URL(`./effects.js${query}`, import.meta.url).href
 );
 
@@ -21,25 +37,24 @@ export function newGame(config = {}, seed = Date.now()) {
   const { map, count, role, mode, limit, target } = { ...defaults, ...config };
   const tiles = board({ map });
   const starts = maps[map].starts || [maps[map].start];
-  const prevFor = (pos) => {
-    const links = tiles[pos].links;
-    return links.includes(pos - 1) ? pos - 1 : links.at(-1);
-  };
   const players = Array.from({ length: count }, (_, id) => {
     const pos = starts[id % starts.length];
     return {
       id,
       role: (role + id) % 4,
       pos,
-      prev: prevFor(pos),
+      prev: previous(tiles[pos]),
       reverse: false,
       cash: 24000,
       bank: 10000,
+      loanDebt: 0,
+      loanDue: 0,
+      stay: false,
       points: 60,
       out: false,
       shares: stocks.map(() => 0),
       basis: stocks.map(() => 0),
-      hand: ['遥控骰子', '路障', '请神卡', signatureCards[(role + id) % 4]],
+      hand: ['遥控骰子', '路障', '请神卡'],
       dice: 1,
       ride: 0,
       control: 0,
@@ -67,6 +82,9 @@ export function newGame(config = {}, seed = Date.now()) {
     phase: 'ready',
     seed: seed >>> 0,
     market: openingMarket(seed),
+    lottery: newLottery(),
+    auction: null,
+    drive: 0,
     plots: {},
     spirits: {},
     traps: {},
@@ -94,7 +112,7 @@ function result(s, timeout = false) {
   s.left = 0;
   return true;
 }
-function dawn(s) {
+function dawn(s, cues) {
   if (s.day % 30 === 0) {
     for (const p of s.players)
       if (!p.out) {
@@ -110,6 +128,7 @@ function dawn(s) {
   }
   s.day++;
   openMarket(s);
+  if (s.day % 30 === 15) midMonth(s, cues);
   spawn(s);
   for (const lot of Object.values(s.plots)) {
     if (lot.closed) lot.closed--;
@@ -128,32 +147,43 @@ function dawn(s) {
     if (!p.out) {
       if (p.god === '小福神') p.points += 10;
       if (p.days && !--p.days) possess(s, p, '');
-      if (p.bomb && !--p.bomb) detain(s, p, 'hospital');
+      if (p.bomb && !--p.bomb) {
+        const hit = damage(s.plots[p.pos]);
+        detain(s, p, 'hospital');
+        const text = name(p) + '的定时炸弹爆炸，住院 2 天' + (hit ? '，所在建筑降了一级' : '');
+        note(s, text);
+        if (!p.id && !cues.alert) cues.alert = { actor: p.id, tag: '定时炸弹', text, hostile: true };
+      }
     }
+  settleLoans(s);
 }
-function next(s) {
-  s.left = 0;
+function beginTurn(s) {
+  const p = active(s);
+  s.phase = p.hospital || p.sleep ? 'skip' : p.jail ? 'bail' : p.stay ? 'stay' : 'ready';
+}
+function next(s, cues) {
+  s.left = s.drive = 0;
   s.used = false;
   do {
     s.turn = (s.turn + 1) % s.players.length;
     if (!s.turn) {
-      dawn(s);
-      if (s.phase === 'over' || result(s)) return;
+      dawn(s, cues);
+      if (s.auction || s.phase === 'over' || result(s)) return;
     }
   } while (active(s).out);
-  const p = active(s);
-  s.phase = p.hospital || p.sleep ? 'skip' : p.jail ? 'bail' : 'ready';
+  beginTurn(s);
 }
 function land(s, cues = null) {
   const p = active(s),
     t = here(s),
     lot = s.plots[t.id];
   s.phase = 'end';
+  if (lot?.type === 'gas') return; // Fuel was charged once on crossing the entrance.
   if (isProperty(t)) {
     if (!lot || lot.owner === p.id) {
       if (!lot || (!lot.loan && !lot.closed)) {
         if (lot?.type === 'lab') draw(s, p);
-        if (lot?.type !== 'park' && levelOf(lot) < 5) s.phase = 'offer';
+        if (!fixedLevel(lot?.type) && levelOf(lot) < 5) s.phase = 'offer';
       }
     } else {
       const owner = s.players[lot.owner];
@@ -234,6 +264,7 @@ function arrive(s, cues = null) {
 function roll(s, p) {
   const dice = Array.from({ length: p.dice }, () => random(s, 6) + 1);
   s.left = p.slow ? 1 : p.control || dice.reduce((a, b) => a + b);
+  s.drive = p.dice > 1 ? s.left : 0;
   const faces = p.control || p.slow ? [s.left] : dice;
   note(s, name(p) + '掷出 ' + faces.join(' + ') + '，出发');
   p.control = 0;
@@ -246,10 +277,24 @@ function apply(s, c, cues) {
   const p = active(s),
     t = here(s);
   if (s.phase === 'over') return false;
+  if (s.phase === 'auction') {
+    const bankruptcy = s.players[s.auction.lot.owner].out;
+    if (c.type !== 'bid' || !bid(s, c.n)) return false;
+    if (!s.auction) {
+      if (bankruptcy) s.phase = 'end';
+      else beginTurn(s);
+    }
+    return true;
+  }
+  if (c.type === 'ticket' && !p.out && !['skip', 'stay', 'end', 'bail'].includes(s.phase))
+    return buyTicket(s, p, c.n);
   if (c.type === 'trade' && ['ready', 'offer', 'bank'].includes(s.phase)) return trade(s, p, c.i, c.buy, c.n);
   if (c.type === 'property' && ['ready', 'offer', 'bank'].includes(s.phase))
     return property(s, p, c.id, c.action);
-  if (c.type === 'done' && ['bank', 'travel', 'offer', 'shop', 'magic', 'jail', 'hospital', 'bail'].includes(s.phase)) {
+  if (
+    c.type === 'done' &&
+    ['bank', 'travel', 'offer', 'shop', 'magic', 'jail', 'hospital', 'bail'].includes(s.phase)
+  ) {
     if (s.phase === 'bail') s.phase = 'skip';
     else s.phase = s.left ? 'move' : 'end';
     return true;
@@ -278,6 +323,8 @@ function apply(s, c, cues) {
       break;
     }
     case 'bank': {
+      if (c.type === 'borrow') return borrow(s, p, c.n);
+      if (c.type === 'repay') return repay(s, p);
       if (c.type !== 'bank' || !Number.isSafeInteger(c.n) || !c.n || c.n > p.cash || -c.n > p.bank)
         return false;
       p.cash -= c.n;
@@ -399,7 +446,12 @@ function apply(s, c, cues) {
       if (c.type !== 'bail' || p.cash < 1200) return false;
       p.cash -= 1200;
       p.jail = 0;
-      s.phase = 'ready';
+      beginTurn(s);
+      break;
+    case 'stay':
+      if (c.type !== 'next') return false;
+      p.stay = false;
+      land(s, cues);
       break;
     case 'skip': {
       if (c.type !== 'next') return false;
@@ -412,14 +464,15 @@ function apply(s, c, cues) {
             : '暂停一回合';
       const text = name(p) + reason + '，本回合跳过';
       note(s, text);
-      if (p.id === 0) cues.alert = { actor: 0, tag: p.hospital ? '住院' : p.jail ? '服刑' : '休息', text, hostile: true };
+      if (p.id === 0)
+        cues.alert = { actor: 0, tag: p.hospital ? '住院' : p.jail ? '服刑' : '休息', text, hostile: true };
       for (const key of ['sleep', 'hospital', 'jail']) if (p[key]) p[key]--;
       s.phase = 'end';
       break;
     }
     case 'end':
       if (c.type !== 'next') return false;
-      next(s);
+      next(s, cues);
       break;
     default:
       return false;
@@ -431,7 +484,10 @@ export function transition(s, c) {
   const cues = {};
   const game = produce(s, (draft) => {
     if (!apply(draft, c, cues)) return s;
-    if (draft.phase !== 'over') result(draft);
+    if (draft.auction) {
+      draft.phase = 'auction';
+      draft.left = 0;
+    } else if (draft.phase !== 'over') result(draft);
   });
   return { game, ...cues };
 }

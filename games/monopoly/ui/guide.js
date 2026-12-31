@@ -3,7 +3,7 @@ const { key } = await import(new URL(`./hud.js${query}`, import.meta.url).href);
 const { art } = await import(new URL(`./art.js${query}`, import.meta.url).href);
 const { figurine } = await import(new URL(`./pawns.js${query}`, import.meta.url).href);
 const { categories, stock, cardLabel } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
-const { cards, gods, roles, signatureCards, badGod } = await import(
+const { cards, gods, roles, badGod } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { buildings, shops, sites } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
@@ -35,30 +35,34 @@ function quick() {
     ) +
     heading('三种赛制', '总资产相同，座次靠前者胜') +
     grid(modes, ([title, tip]) => `<b>${title}</b><p>${tip}</p>`, 'mp-thirds') +
-    heading('四位角色', '开局各带一张特色卡') +
+    heading('四位角色', '四位角色属性完全公平') +
     grid(
       roles,
-      ([name, style], i) =>
-        `<svg viewBox="-20 -46 40 56" style="--mp-color:var(--spa-seat-${i})" aria-hidden="true">${figurine({ id: i, role: i })}</svg><div><b>${name} · ${style}</b><p>${signatureCards[i]}</p></div>`,
+      ([name], i) =>
+        `<svg viewBox="-20 -46 40 56" style="--mp-color:var(--spa-seat-${i})" aria-hidden="true">${figurine({ id: i, role: i })}</svg><b>${name}</b>`,
       'mp-cast'
     ) +
     heading('随手查', '每天每人走一回合') +
     grid(
       [
         ['看地图', '拖动或双指缩放，点小地图跳转。点头像找人，点跟人回到当前玩家。'],
-        ['算家底', '现金、存款、持股和地产市值相加，再减抵押款。点资产看明细。'],
-        ['缺现金', '先取存款，再卖股、抵押、卖地。抵押期间停租，仍不够就破产。'],
+        ['算家底', '现金、存款、持股和地产市值相加，再减抵押款和贷款本息。点资产看明细。'],
+        ['缺现金', '先取存款，再卖股、抵押、卖地。强制卖股不受休市或跌停限制。抵押、冬眠、住院或入狱时停租。'],
         ['记日子', '每 5 天物价涨 5 点，每 30 天银行月结发一成利息与宝箱。'],
-        ['看行情', '每日最多涨跌一成。点股票看走势，持股后金色虚线就是均价。'],
+        ['看行情', '买卖用存款，周日休市。涨停禁买，跌停禁卖。红黑卡互相抵消。'],
+        ['股东分红', '持股最多者任董事长。每月 15 日按持股市值的 5% 发到存款。'],
+        ['乐透彩票', '更多里选 1 到 30 号，每注 500 现金，每期最多 3 注。每月 15 日开奖，保底 5,000 加票款，空奖滚存。'],
+        ['银行贷款', '可借 1 万或 2 万，最多总资产一半。限一笔，30 天还本加一成利息，可提前还清。'],
+        ['地产拍卖', '违约或破产时拍卖最贵的地。市价六折起，现金轮流竞价，放弃即退出，流拍由银行按底价收回。'],
         ['买卡片', '到道具屋用点券换卡。手里最多放 8 张，满手时赠卡折成点券。'],
       ],
       ([title, tip]) => `<b>${title}</b><p>${tip}</p>`
     )
   );
 }
-export function model(kind, seat) {
+export function model(kind, seat, chain = false) {
   const tone = seat == null ? '' : ` style="--mp-color:var(--spa-seat-${seat})"`;
-  return `<svg class="mp-model" viewBox="-31 -47 62 67"${tone} aria-hidden="true"><path d="M-29 0 0 15 29 0V4L0 19-29 4Z" fill="var(--mp-right)"/><path d="M-29 0 0-15 29 0 0 15Z" fill="var(--mp-top)" stroke="var(--mp-copper)"/>${art[kind]}</svg>`;
+  return `<svg class="mp-model" viewBox="-31 -47 62 67"${tone} aria-hidden="true"><path d="M-29 0 0 15 29 0V4L0 19-29 4Z" fill="var(--mp-right)"/><path d="M-29 0 0-15 29 0 0 15Z" fill="var(--mp-top)" stroke="var(--mp-copper)"/>${art[kind]}${chain ? art.chainMark : ''}</svg>`;
 }
 export function effect(kind, level) {
   const b = benefits(level);
@@ -66,6 +70,7 @@ export function effect(kind, level) {
     hotel: '住客休息 ' + b.stay + ' 天' + (b.hotelPoints ? '，店主得 ' + b.hotelPoints + ' 券' : ''),
     lab: '免过路费 · 每 ' + b.labDays + ' 天送 1 张卡' + (b.labPoints ? '和 ' + b.labPoints + ' 券' : ''),
     park: '免过路费 · 固定 1 级，每天送 ' + b.parkPoints + ' 点券',
+    gas: '固定 1 级，步行免费，车辆每步 600，至少 1,200',
     mall: '连片加成 ×' + b.mallFactor,
   }[kind];
 }
@@ -87,8 +92,10 @@ function architecture() {
       (name, i) => `${model('land' + i, houseSeats[i])}<b>Lv.${i} ${name}</b><p>租金 ${rentRates[i]}%</p>`,
       'mp-thirds mp-houses'
     ) +
-    heading('4 格大地块 · 大型商业空地', '买下四选一') +
-    `<div class="mp-estate-intro">${model('estate')}<p>停在入口买地四选一：旅馆与购物中心收租，研究所与大公园免过路费（公园固定 1 级）。<br>改建卡可改建场上任意未抵押商业广场（能把对手商厦改公园）。</p></div>` +
+    heading('商业连锁店', '首层二选一') +
+    `<div class="mp-estate-intro">${model('land1', 0, true)}<p>住宅每相邻一块同商圈自家地加租 20%。连锁店改按全图同业主门店数，每多一家加租 35%，最多算 5 家。自家有房可用改建卡保级互换。</p></div>` +
+    heading('4 格大地块 · 大型商业空地', '买下五选一') +
+    `<div class="mp-estate-intro">${model('estate')}<p>停在入口买地建楼。车辆经过或停在加油站，按当回合总步数付油费。改建卡可改建任意未抵押商业广场。</p></div>` +
     grid(
       shops,
       (kind) => `${model(kind)}<div><b>${sites[kind]}</b><p>${effect(kind, 1)}</p></div>`,
@@ -122,7 +129,7 @@ function pantheon() {
         (bad) =>
           heading(
             bad ? '四位恶神' : '六位善神',
-            bad ? '用送神卡送走，或用嫁祸卡转给对手' : '路过就附身，持续 5 天'
+            bad ? '用送神卡送走，或用嫁祸卡转给对手' : '路过就附身，持续 7 天'
           ) +
           grid(
             Object.keys(gods).filter((god) => badGod(god) === bad),

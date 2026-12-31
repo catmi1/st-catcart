@@ -286,6 +286,7 @@ export const sites = {
   mall: '购物中心',
   lab: '研究所',
   park: '大公园',
+  gas: '加油站',
   hotel: '大旅馆',
   shop: '道具屋',
   bank: '银行',
@@ -300,10 +301,12 @@ export const sites = {
   news: '新闻',
 };
 export const buildings = ['空地', '平房', '洋房', '公寓', '商厦', '摩天楼'];
-export const shops = ['hotel', 'lab', 'park', 'mall'];
+export const shops = ['hotel', 'lab', 'park', 'mall', 'gas'];
+export const fixedLevel = (kind) => kind === 'park' || kind === 'gas';
 export const isProperty = (t) => t.kind === 'land' || t.kind === 'estate';
 export const board = (s) => maps[s.map].tiles;
 export const here = (s) => board(s)[s.players[s.turn].pos];
+export const previous = (tile) => tile.links.includes(tile.id - 1) ? tile.id - 1 : tile.links.at(-1);
 export const choices = (s, p = s.players[s.turn]) => {
   const links = board(s)[p.pos].links;
   return p.reverse && links.includes(p.prev) ? [p.prev] : links.filter((i) => i !== p.prev);

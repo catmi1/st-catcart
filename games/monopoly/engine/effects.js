@@ -1,11 +1,15 @@
 const query = new URL(import.meta.url).search;
-const { board, choices, shops, place, sites } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
-const { spirits, gods, badGod, cards, stocks } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { board, choices, shops, fixedLevel, previous, place, sites } = await import(
+  new URL(`../data/maps.js${query}`, import.meta.url).href
+);
+const { spirits, gods, badGod, cards, stocks } = await import(
+  new URL(`../data/catalog.js${query}`, import.meta.url).href
+);
 const { events } = await import(new URL(`../data/events.js${query}`, import.meta.url).href);
 const { active, name, note, owned, random, draw, detain } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
-const { pay, purchase } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
+const { pay, purchase, collecting } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
 
 export function improve(lot) {
   if (!lot || lot.loan || lot.type !== 'land' || lot.level >= 5) return false;
@@ -16,10 +20,6 @@ export function possess(s, p, god, cues = null) {
   p.god = god;
   p.days = god ? 7 : 0;
   if (!god) return;
-  if (god === '天使') {
-    const city = board(s)[p.pos].city;
-    for (const t of owned(s, p)) if (t.city === city) improve(s.plots[t.id]);
-  }
   const tip = gods[god];
   note(s, name(p) + '遇见' + god + '（附身 7 天）：' + tip);
   if (cues && p.id === 0)
@@ -37,8 +37,34 @@ export function spawn(s) {
   if (free.length && Object.keys(s.spirits).length < 8)
     s.spirits[free[random(s, free.length)].id] = spirits[random(s, spirits.length)];
 }
+export function damage(lot) {
+  if (lot?.type !== 'land' || !lot.level || lot.loan) return false;
+  if (!--lot.level) delete lot.chain;
+  return true;
+}
 export function pass(s, p, t, cues = null) {
   const id = t.id;
+  if (p.bomb) {
+    const q = s.players.find((a) => a.id !== p.id && !a.out && a.pos === id && !a.bomb);
+    if (q) {
+      q.bomb = p.bomb;
+      p.bomb = 0;
+      const text = name(p) + '将定时炸弹转交给' + name(q) + '，还剩 ' + q.bomb + ' 天';
+      note(s, text);
+      if (cues) cues.alert = { actor: p.id, tag: '炸弹转手', text, hostile: !q.id };
+    }
+  }
+  const station = s.plots[id];
+  if (station?.type === 'gas' && station.owner !== p.id && (s.drive || p.dice > 1)) {
+    const owner = s.players[station.owner];
+    if (collecting(owner, station)) {
+      const fee = pay(s, p, Math.max(1200, (s.drive || s.left) * 600), owner);
+      const text = name(p) + '向' + name(owner) + '支付油费 ' + fee;
+      note(s, text);
+      if (cues && (!p.id || !owner.id)) cues.alert = { actor: p.id, tag: '加油站', text, hostile: !p.id };
+      if (p.out) return false;
+    }
+  }
   if (s.traps[id]) {
     const trap = s.traps[id];
     delete s.traps[id];
@@ -92,9 +118,14 @@ export function pass(s, p, t, cues = null) {
         if (cues && p.id === 0) cues.pop = { tile: id, text: '土地公抢地', tone: 'good' };
       }
       break;
+    case '天使':
+      if (lot?.level && improve(lot)) {
+        note(s, '天使为' + t.landmark + '加盖一层');
+        if (cues && (!p.id || !lot.owner)) cues.pop = { tile: id, text: '天使加盖', tone: 'good' };
+      }
+      break;
     case '恶魔':
-      if (lot?.type === 'land' && lot.level && !lot.loan) {
-        lot.level--;
+      if (damage(lot)) {
         note(s, '恶魔拆掉了' + t.landmark + '一层住宅');
         if (cues && (p.id === 0 || lot.owner === 0)) cues.pop = { tile: id, text: '恶魔拆楼', tone: 'bad' };
       }
@@ -181,7 +212,7 @@ export function event(s, p, kind, cues = null) {
         break;
       }
       for (const lot of targets.slice(0, n))
-        if (effect === 'damage') lot.level--;
+        if (effect === 'damage') damage(lot);
         else improve(lot);
     }
   }
@@ -208,16 +239,17 @@ function share(players) {
   });
 }
 // 先验证所有目标再消费卡。落地结算由回合控制器统一接手。
-export function useCard(s, { card, target, source, building }, cues = null) {
+export function useCard(s, { card, target, source, building, cardIndex }, cues = null) {
   const p = active(s),
     slot = p.hand.indexOf(card);
   if (slot < 0 || s.phase !== 'ready') return false;
-  const kind = cards[card][0],
-    t = board(s)[target],
+  const kind = cards[card][0];
+  if (['转向卡', '停留卡'].includes(card) && target === undefined) target = p.id;
+  const t = board(s)[target],
     lot = s.plots[target],
     q = s.players[target];
   if (kind !== 'self' && !Number.isInteger(target)) return false;
-  if (kind === 'enemy' && (!q || q.out || q.id === p.id)) return false;
+  if (['actor', 'enemy'].includes(kind) && (!q || q.out || (kind === 'enemy' && q.id === p.id))) return false;
   if ((kind === 'tile' || kind === 'warp') && !t) return false;
   if (kind === 'stock' && !s.market[target]) return false;
   let detail = name(p) + '使用了' + card;
@@ -232,16 +264,21 @@ export function useCard(s, { card, target, source, building }, cues = null) {
     case '乌龟卡':
       q.slow = 3;
       detail = name(p) + '对' + name(q) + '使用乌龟卡，三回合只能走 1 步';
-      hostile = q.id === 0;
+      hostile = !q.id && !!p.id;
       break;
     case '停留卡':
-      s.phase = 'land';
-      detail = name(p) + '使用停留卡，原地再办一次业务';
+      if (q.id === p.id) s.phase = 'land';
+      else if (q.stay) return false;
+      else q.stay = true;
+      detail = name(p) + '使用停留卡，' + (p.id === q.id ? '原地再办一次业务' : name(q) + '下回合原地停留');
+      hostile = !q.id && !!p.id;
       break;
     case '转向卡':
-      if (p.prev === -1) return false;
-      p.reverse = !p.reverse;
-      detail = name(p) + '使用转向卡，掉头前行';
+      // After teleportation there is no incoming edge. Use the same orientation as a fresh start.
+      if (q.prev === -1) q.prev = previous(board(s)[q.pos]);
+      q.reverse = !q.reverse;
+      detail = name(p) + '使用转向卡，让' + name(q) + '掉头前行';
+      hostile = !q.id && !!p.id;
       break;
     case '路障':
     case '地雷':
@@ -284,7 +321,7 @@ export function useCard(s, { card, target, source, building }, cues = null) {
       break;
     case '飞弹': {
       const hitNames = [];
-      if (lot?.type === 'land' && lot.level && !lot.loan) lot.level--;
+      damage(lot);
       for (const a of s.players)
         if (!a.out && a.pos === target) {
           detain(s, a, 'hospital');
@@ -318,11 +355,20 @@ export function useCard(s, { card, target, source, building }, cues = null) {
       break;
     }
     case '改建卡':
+      if (lot?.type === 'land') {
+        if (lot.owner !== p.id || lot.loan || !lot.level || building !== (lot.chain ? 'land' : 'chain'))
+          return false;
+        if (lot.chain) delete lot.chain;
+        else lot.chain = true;
+        detail = name(p) + '把' + place(t) + '改建为' + (lot.chain ? '连锁店' : '普通住宅');
+        focusTile = target;
+        break;
+      }
       if (!lot || lot.loan || !shops.includes(lot.type) || !shops.includes(building) || building === lot.type)
         return false;
       hostile = lot.owner === 0 && p.id !== 0;
       lot.type = building;
-      if (building === 'park') lot.level = 1;
+      if (fixedLevel(building)) lot.level = 1;
       detail =
         name(p) +
         '把' +
@@ -334,9 +380,18 @@ export function useCard(s, { card, target, source, building }, cues = null) {
       break;
     case '拆屋卡':
     case '怪兽卡':
-      if (lot?.type !== 'land' || !lot.level || lot.loan) return false;
+      if (card === '拆屋卡' && (lot?.type !== 'land' || !lot.level) && s.traps[target]) {
+        detail = name(p) + '用拆屋卡清除了' + place(t) + '的' + s.traps[target];
+        delete s.traps[target];
+        focusTile = target;
+        break;
+      }
+      if (!damage(lot)) return false;
       hostile = lot.owner === 0;
-      lot.level = card === '怪兽卡' ? 0 : lot.level - 1;
+      if (card === '怪兽卡') {
+        lot.level = 0;
+        delete lot.chain;
+      }
       detail =
         name(p) +
         '用' +
@@ -368,7 +423,9 @@ export function useCard(s, { card, target, source, building }, cues = null) {
       break;
     case '抢夺卡': {
       if (!q.hand.length) return false;
-      const [stolen] = q.hand.splice(random(s, q.hand.length), 1);
+      if (cardIndex === undefined) cardIndex = random(s, q.hand.length);
+      if (!Number.isInteger(cardIndex) || !q.hand[cardIndex]) return false;
+      const [stolen] = q.hand.splice(cardIndex, 1);
       p.hand.push(stolen);
       detail = name(p) + '使用抢夺卡，抢走了' + name(q) + '的「' + stolen + '」';
       hostile = q.id === 0;
@@ -386,11 +443,7 @@ export function useCard(s, { card, target, source, building }, cues = null) {
         q.days = p.days;
         possess(s, p, '');
       }
-      detail =
-        name(p) +
-        '把厄运嫁祸给了' +
-        name(q) +
-        (movedGod ? `（${movedGod}：${gods[movedGod]}）` : '');
+      detail = name(p) + '把厄运嫁祸给了' + name(q) + (movedGod ? `（${movedGod}：${gods[movedGod]}）` : '');
       hostile = q.id === 0;
       break;
     }
@@ -405,11 +458,9 @@ export function useCard(s, { card, target, source, building }, cues = null) {
       hostile = p.id !== 0;
       break;
     case '均贫卡': {
-      const alive = s.players.filter((a) => !a.out);
-      const low = Math.min(...alive.map((a) => a.cash));
-      for (const a of alive) a.cash = low;
-      detail = name(p) + '使用均贫卡，全场现金拉齐为 ' + low;
-      hostile = p.id !== 0;
+      share([p, q]);
+      detail = name(p) + '使用均贫卡，与' + name(q) + '平分现金';
+      hostile = q.id === 0;
       break;
     }
     case '均富卡':
@@ -429,9 +480,19 @@ export function useCard(s, { card, target, source, building }, cues = null) {
       break;
     case '红卡':
     case '黑卡':
+      if (
+        s.market[target].byCard &&
+        (card === '红卡' ? s.market[target].trend < 0 : s.market[target].trend > 0)
+      ) {
+        s.market[target].trend = 0;
+        delete s.market[target].byCard;
+        detail = stocks[target] + '的红卡与黑卡互相抵消，恢复正常波动';
+        break;
+      }
       s.market[target].trend = card === '红卡' ? 3 : -3;
       s.market[target].byCard = true;
-      detail = name(p) + '对' + stocks[target] + '使用' + card + '，连' + (card === '红卡' ? '涨' : '跌') + ' 3 天';
+      detail =
+        name(p) + '对' + stocks[target] + '使用' + card + '，连' + (card === '红卡' ? '涨' : '跌') + ' 3 天';
       break;
     default:
       return false;

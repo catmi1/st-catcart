@@ -1,8 +1,12 @@
 const query = new URL(import.meta.url).search;
-const { board, here, choices, isProperty } = await import(new URL(`./data/maps.js${query}`, import.meta.url).href);
+const { board, here, choices, isProperty, fixedLevel } = await import(
+  new URL(`./data/maps.js${query}`, import.meta.url).href
+);
 const { badGod, cards } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
 const { active } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
-const { cost, rent, worth } = await import(new URL(`./engine/economy.js${query}`, import.meta.url).href);
+const { cost, rent, worth, tradeLimit, closedMarket, value } = await import(
+  new URL(`./engine/economy.js${query}`, import.meta.url).href
+);
 const { fare } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
 
 // Look ahead only as far as the visible roll. Avoid mines even on intermediate tiles.
@@ -72,16 +76,20 @@ function strategy(s, p) {
       } else if (['拆屋卡', '怪兽卡', '查封卡'].includes(card)) {
         target = board(s).find((t) => {
           const l = s.plots[t.id];
-          return l?.owner === rival.id && !l.loan && !l.closed && ((l.type === 'land' && l.level) || card === '查封卡');
+          return (
+            l?.owner === rival.id &&
+            !l.loan &&
+            !l.closed &&
+            ((l.type === 'land' && l.level) || card === '查封卡')
+          );
         })?.id;
         if (target === undefined) continue;
       } else if (cards[card][0] === 'stock') {
         const holdings = card === '红卡' ? p.shares : rival.shares;
         target = holdings.indexOf(Math.max(...holdings));
       } else if (card === '均贫卡') {
-        const minOther = Math.min(...others.map((q) => q.cash));
-        const maxOther = Math.max(...others.map((q) => q.cash));
-        if (p.cash > minOther || maxOther <= p.cash + 1500) continue;
+        if (enemy.cash <= p.cash + 1500) continue;
+        target = enemy.id;
       } else if (card === '查税卡') {
         target = enemy.id;
       } else if (
@@ -93,14 +101,27 @@ function strategy(s, p) {
         ['传送卡', '改建卡', '转向卡', '均富卡', '停留卡'].includes(card)
       )
         continue;
+      if (card === '抢夺卡') {
+        const prices = rival.hand.map((c) => cards[c][1]);
+        return { type: 'card', card, target, cardIndex: prices.indexOf(Math.max(...prices)) };
+      }
       return { type: 'card', card, target };
     }
   }
-  const i = p.shares.findIndex((n, i) => n > 0 && (p.cash < 1600 || s.market[i].trend < 0));
+  if (s.day > 2 && p.id && p.cash >= 5500 && !Object.values(s.lottery.tickets).includes(p.id)) {
+    const n = Array.from({ length: 30 }, (_, i) => 1 + ((s.seed + i + p.id) % 30)).find(
+      (n) => s.lottery.tickets[n] == null
+    );
+    if (n) return { type: 'ticket', n };
+  }
+  if (closedMarket(s)) return { type: 'roll' };
+  const i = p.shares.findIndex(
+    (n, i) => n > 0 && !tradeLimit(s.market[i], false) && (p.bank < 1600 || s.market[i].trend < 0)
+  );
   if (i >= 0) return { type: 'trade', i, buy: false, n: 0 };
   const picks = s.market
     .map((m, i) => ({ ...m, i }))
-    .filter((m) => m.trend >= 0 && m.price * 10 + 6000 <= p.cash)
+    .filter((m) => !tradeLimit(m, true) && m.trend >= 0 && m.price * 10 + 6000 <= p.bank)
     .sort((a, b) => b.trend - a.trend || b.change - a.change);
   if (picks.length && p.shares.every((n) => n === 0) && (p.role === 1 || picks[0].trend > 0))
     return { type: 'trade', i: picks[0].i, buy: true, n: 10 };
@@ -108,7 +129,8 @@ function strategy(s, p) {
 }
 function chooseBusiness(s, p, t) {
   const linked = t.links.some((id) => board(s)[id].city === t.city && s.plots[id]?.owner === p.id);
-  const wantsCards = p.hand.length < 4;
+  const wantsCards = p.hand.length < 3;
+  if (p.role === 3 && s.players.some((q) => !q.out && q.id !== p.id && q.ride)) return 'gas';
   return [
     linked ? 'mall' : 'hotel',
     linked ? 'mall' : 'park',
@@ -120,6 +142,13 @@ export function decide(s) {
   const p = active(s),
     t = here(s);
   switch (s.phase) {
+    case 'auction': {
+      const a = s.auction,
+        bidder = s.players[a.queue[0]];
+      const limit = Math.min(bidder.cash - 1500, value(s, board(s)[a.tile], a.lot.level));
+      const n = a.bidder < 0 ? 0 : 500;
+      return { type: 'bid', n: a.price + n <= limit ? n : -1 };
+    }
     case 'ready':
       return strategy(s, p);
     case 'move':
@@ -128,9 +157,15 @@ export function decide(s) {
         id: choices(s).sort((a, b) => score(s, p, b, p.pos, s.left) - score(s, p, a, p.pos, s.left))[0],
       };
     case 'offer':
-      if (s.plots[t.id]?.type === 'park') break;
+      if (fixedLevel(s.plots[t.id]?.type)) break;
       if (p.cash >= cost(s, p, t) + (p.role === 0 ? 0 : 1200)) {
         if (t.kind === 'estate' && !s.plots[t.id]) return { type: 'buy', building: chooseBusiness(s, p, t) };
+        if (
+          t.kind === 'land' &&
+          s.plots[t.id]?.level === 0 &&
+          !t.links.some((id) => s.plots[id]?.owner === p.id)
+        )
+          return { type: 'buy', building: 'chain' };
         return { type: 'buy' };
       }
       break;
@@ -160,6 +195,7 @@ export function decide(s) {
       if (p.points >= 30 && (badGod(p.god) || p.bomb)) return { type: 'facility', kind: 'cure' };
       if (s.day > 2 && p.points >= 70) return { type: 'facility', kind: 'thug' };
       break;
+    case 'stay':
     case 'skip':
     case 'end':
       return { type: 'next' };

@@ -139,13 +139,13 @@ export function createSession(ctx) {
           fxTile: alert.focusTile ?? next.players[alert.actor ?? next.turn].pos,
           duration: alert.hostile ? pace.hostile : pace.alert,
         };
-    } else if (alert?.hostile) {
+    } else if (alert?.hostile || alert?.tag === '乐透喜报') {
       // Even in 极速 mode, never hide a hostile card/detain hitting the player.
       motion = {
         kind: 'alert',
         tag: alert.tag,
         text: alert.text,
-        hostile: true,
+        hostile: !!alert.hostile,
         focusTile: alert.focusTile,
         fxTile: alert.focusTile ?? next.players[alert.actor ?? next.turn].pos,
         duration: pace.hostile,

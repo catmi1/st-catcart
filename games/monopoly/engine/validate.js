@@ -4,7 +4,9 @@ const { maps, board, here, isProperty, shops } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
 const { deck, spirits } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
-const { historyLimit, levelOf } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
+const { historyLimit, levelOf, newLottery, value } = await import(
+  new URL(`./economy.js${query}`, import.meta.url).href
+);
 const integer = (low, high = Number.MAX_SAFE_INTEGER) =>
   v.pipe(v.number(), v.integer(), v.minValue(low), v.maxValue(high));
 const nat = integer(0),
@@ -20,6 +22,9 @@ const player = v.strictObject({
   reverse: flag,
   cash: nat,
   bank: nat,
+  loanDebt: v.optional(v.picklist([0, 11000, 22000])),
+  loanDue: v.optional(nat),
+  stay: v.optional(flag),
   points: nat,
   out: flag,
   shares: six(nat),
@@ -48,6 +53,23 @@ const quote = v.pipe(
   }),
   v.check((m) => !m.history || m.history.at(-1) === m.price)
 );
+const plot = v.strictObject({
+  owner: seat,
+  level: v.optional(integer(0, 5)),
+  loan: nat,
+  closed: seat,
+  type: v.picklist(['land', ...shops]),
+  chain: v.optional(flag),
+});
+const auction = v.strictObject({
+  tile: nat,
+  lot: plot,
+  price: nat,
+  bidder: integer(-1, 3),
+  queue: v.pipe(v.array(seat), v.minLength(1), v.maxLength(3)),
+  creditor: integer(-1, 3),
+  unpaid: nat,
+});
 const schema = v.strictObject({
   v: v.literal(1),
   map: v.picklist(Object.keys(maps)),
@@ -58,12 +80,17 @@ const schema = v.strictObject({
   day: integer(1),
   turn: seat,
   left: integer(0, 18),
+  drive: v.optional(integer(0, 18)),
+  lottery: v.optional(v.strictObject({ pool: integer(5000), tickets: byTile(seat) })),
+  auction: v.optional(v.nullable(auction)),
   used: flag,
   seed: integer(0, 4294967295),
   peak: nat,
   winner: integer(-1, 3),
   phase: v.picklist([
     'ready',
+    'stay',
+    'auction',
     'move',
     'offer',
     'bank',
@@ -78,15 +105,7 @@ const schema = v.strictObject({
     'over',
   ]),
   market: six(quote),
-  plots: byTile(
-    v.strictObject({
-      owner: seat,
-      level: v.optional(integer(0, 5)),
-      loan: nat,
-      closed: seat,
-      type: v.picklist(['land', ...shops]),
-    })
-  ),
+  plots: byTile(plot),
   spirits: byTile(v.picklist(spirits)),
   traps: byTile(v.picklist(['地雷', '路障'])),
   log: v.pipe(
@@ -106,6 +125,7 @@ export function validate(s) {
         q.id !== i ||
         !tiles[q.pos] ||
         (q.prev !== -1 && !tiles[q.pos].links.includes(q.prev)) ||
+        !!q.loanDebt !== !!q.loanDue ||
         !!q.days !== !!q.god
     )
   )
@@ -116,16 +136,43 @@ export function validate(s) {
     )
   )
     return false;
-  if (
-    !Object.entries(s.plots).every(
-      ([i, l]) =>
-        s.players[l.owner] &&
-        !s.players[l.owner].out &&
-        isProperty(tiles[i]) &&
-        (tiles[i].kind === 'land' ? l.type === 'land' && l.level !== undefined : shops.includes(l.type))
+  const validPlot = (i, lot) =>
+    tiles[i] &&
+    isProperty(tiles[i]) &&
+    s.players[lot.owner] &&
+    (!lot.chain || (lot.type === 'land' && lot.level > 0)) &&
+    (tiles[i].kind === 'land' ? lot.type === 'land' && lot.level !== undefined : shops.includes(lot.type)) &&
+    (lot.type !== 'gas' || lot.level === 1);
+  if (Object.entries(s.plots).some(([i, l]) => !validPlot(i, l) || s.players[l.owner].out)) return false;
+  if (s.lottery) {
+    const entries = Object.entries(s.lottery.tickets);
+    if (
+      entries.some(([n, owner]) => +n < 1 || +n > 30 || !s.players[owner]) ||
+      s.players.some((q) => entries.filter(([, id]) => id === q.id).length > 3) ||
+      s.lottery.pool < 5000 + entries.length * 500
     )
-  )
-    return false;
+      return false;
+  }
+  if (!!s.auction !== (s.phase === 'auction')) return false;
+  if (s.auction) {
+    const { tile, lot, price, bidder, queue, creditor, unpaid } = s.auction;
+    if (s.left || s.winner !== -1 || s.plots[tile] || !validPlot(tile, lot) || lot.level === undefined)
+      return false;
+    const seller = s.players[lot.owner],
+      start = Math.floor((value(s, tiles[tile], lot.level) * 6) / 10);
+    return (
+      (seller.out ? unpaid > 0 : seller.loanDebt > 0 && seller.loanDue <= s.day && s.turn === 0) &&
+      price >= start &&
+      (price - start) % 500 === 0 &&
+      (bidder < 0 ? price === start : s.players[bidder]?.cash >= price) &&
+      (creditor < 0 || !!s.players[creditor]) &&
+      new Set(queue).size === queue.length &&
+      !queue.includes(bidder) &&
+      [...queue, ...(bidder < 0 ? [] : [bidder])].every(
+        (id) => s.players[id] && !s.players[id].out && id !== seller.id
+      )
+    );
+  }
   const t = here(s);
   if (s.phase === 'over') return !!s.players[s.winner];
   if (
@@ -140,6 +187,7 @@ export function validate(s) {
   if (s.phase === 'offer') return isProperty(t) && (!s.plots[t.id] || s.plots[t.id].owner === p.id);
   if (s.phase === 'travel') return t.travel.length > 0;
   if (['bank', 'shop', 'magic', 'jail', 'hospital'].includes(s.phase)) return s.phase === t.kind;
+  if (s.phase === 'stay') return !!p.stay;
   if (s.phase === 'bail') return p.jail > 0;
   return true;
 }
@@ -149,6 +197,10 @@ export function restoreGame(saved) {
   if (!validate(saved)) return null;
   return {
     ...saved,
+    lottery: saved.lottery ?? newLottery(),
+    auction: saved.auction ?? null,
+    drive: saved.drive ?? 0,
+    players: saved.players.map((p) => ({ loanDebt: 0, loanDue: 0, stay: false, ...p })),
     plots: Object.fromEntries(
       Object.entries(saved.plots).map(([id, lot]) => [id, { ...lot, level: levelOf(lot) }])
     ),

@@ -13,9 +13,11 @@ const files = ['shell', 'games', 'vendor'].flatMap((dir) =>
   fs.readdirSync(path.join(root, dir), { recursive: true })
     .filter((name) => /\.m?js$/.test(name)).map((name) => path.join(dir, name)));
 const tracked = files.filter(
-  (file) => /^(shell|games\/catnest|vendor)\//.test(file)
+  (file) => /^(shell|games\/(?:catnest|monopoly)|vendor)\//.test(file)
+    && file !== 'vendor/panzoom.mjs' // Retained on disk, replaced by d3-zoom on the game map.
     && file !== 'vendor/katago-engine.mjs'
-    && file !== 'vendor/dealbreaker-engine.mjs',
+    && file !== 'vendor/dealbreaker-engine.mjs'
+    && file !== 'vendor/three-dice.mjs', // Lazy-loaded when Monopoly mounts so lobby startup stays light.
 );
 
 test('runtime modules have no static imports or re-exports, missing queries or cycles', () => {
@@ -164,6 +166,7 @@ test('real bootstrap, two hot reloads, import rejection, mount rollback and reco
       assert.equal(search, query, file);
       seen.add(file);
     }
+    assert.ok(!seen.has('vendor/panzoom.mjs'), 'the obsolete zoom engine must stay unloaded');
     for (const file of tracked) assert.ok(seen.has(file), 'not loaded: ' + file);
     checkStyles(query);
   }

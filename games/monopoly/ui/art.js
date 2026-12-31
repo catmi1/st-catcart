@@ -376,6 +376,38 @@ export const art = {
     </g>
   </g>`,
 
+  // 加油站：固定 1 级（等轴复古红金顶棚 + 四立柱 + 双加油机 + 车道线 + 屋顶金油滴标，步行免费、开车/机车按步收油费）
+  gas: `<g stroke="var(--mp-wall-line)" stroke-width=".75" stroke-linejoin="round">
+    <polygon points="-18,0 0,9 0,11.2 -18,2.2" fill="#8f8980"/>
+    <polygon points="18,0 0,9 0,11.2 18,2.2" fill="#6b665f"/>
+    <polygon points="-18,0 0,-9 18,0 0,9" fill="#59554f"/>
+    <path d="M-12 0 0 6 12 0" fill="none" stroke="#ebd08c" stroke-width="1" stroke-dasharray="2.5 2"/>
+    <g transform="translate(-5,-1)">
+      <polygon points="-2.5,-4 0,-2.75 0,2.5 -2.5,1.25" fill="#d94e58"/>
+      <polygon points="2.5,-4 0,-2.75 0,2.5 2.5,1.25" fill="#9c2f3a"/>
+      <polygon points="-2.5,-4 0,-5.25 2.5,-4 0,-2.75" fill="#f2eadc"/>
+    </g>
+    <g transform="translate(5,1.5)">
+      <polygon points="-2.5,-4 0,-2.75 0,2.5 -2.5,1.25" fill="#d94e58"/>
+      <polygon points="2.5,-4 0,-2.75 0,2.5 2.5,1.25" fill="#9c2f3a"/>
+      <polygon points="-2.5,-4 0,-5.25 2.5,-4 0,-2.75" fill="#f2eadc"/>
+    </g>
+    <path d="M-11 -2.5v-11M11 -2.5v-11M0 -8v-11M0 3.5v-11" stroke="#e8e0cf" stroke-width="1.5" stroke-linecap="round"/>
+    <polygon points="-16,-14.5 0,-6.5 0,-4 -16,-12" fill="#c2424d"/>
+    <polygon points="16,-14.5 0,-6.5 0,-4 16,-12" fill="#8f2934"/>
+    <polygon points="-16,-14.5 0,-22.5 16,-14.5 0,-6.5" fill="#f2ebdc"/>
+    <path d="M-16,-13.2 0,-5.2 16,-13.2" fill="none" stroke="#ebd08c" stroke-width="1.4"/>
+    <path d="M0-29.5q4.2 5 4.2 7.8a4.2 4.2 0 1 1-8.4 0q0-2.8 4.2-7.8Z" fill="#ebd08c" stroke="#5e431a" stroke-width=".85"/>
+  </g>`,
+
+  // 商业连锁店徽章叠层（叠加在 1 格住宅屋顶/门前，一眼区分连锁店与普通住宅）
+  chainMark: `<g stroke="var(--mp-wall-line)" stroke-width=".65" stroke-linejoin="round">
+    <polygon points="-11,2.5 -1,7.5 -3.4,8.7 -13.4,3.7" fill="#c2424d"/>
+    <path d="M-9 3.5l-2.4 1.2M-6.2 4.9l-2.4 1.2M-3.4 6.3l-2.4 1.2" stroke="#f7f0e2" stroke-width="1.2"/>
+    <circle cx="0" cy="-28" r="5" fill="#d8b566" stroke="#593f17" stroke-width=".9"/>
+    <path d="M-2.2-28a1.6 1.6 0 0 1 1.6-1.6h1.2a1.6 1.6 0 0 1 0 3.2h-1.2a1.6 1.6 0 0 1-1.6-1.6Z" fill="none" stroke="#4a3110" stroke-width="1.15"/>
+  </g>`,
+
   // 中心医院：双翼现代医疗大楼（主楼 + 急诊翼 + 医疗青蓝饰带 + 急诊雨棚 + 居中屋顶红十字立牌）
   hospital: `<g stroke="var(--mp-wall-line)" stroke-width=".75" stroke-linejoin="round">
     <polygon points="-16,-16 -2,-9 -2,7 -16,0" fill="#f8f6f0"/>

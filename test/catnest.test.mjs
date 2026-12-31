@@ -3033,10 +3033,11 @@ test('14.1 UI redesign: 5-step onboarding guide, empty ranch cart purchase, coll
   assert.equal(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(css), false, 'catnest.css must have 0 hardcoded colors');
 });
 
-test('15.1 vendor files match the MIT inventory and load as standalone ES modules', async () => {
+test('15.1 vendor files match the license inventory and load as standalone ES modules', async () => {
   const dir = path.join(rootDir, 'vendor');
   const licenses = fs.readFileSync(path.join(dir, 'THIRD_PARTY_LICENSES.md'), 'utf8');
   const expected = {
+    'd3-zoom.mjs': 'zoom',
     'dealbreaker-engine.mjs': 'Solver',
     'gomoku-ai.mjs': 'GomokuSolution',
     'immer.mjs': 'produce',
@@ -3047,6 +3048,7 @@ test('15.1 vendor files match the MIT inventory and load as standalone ES module
     'panzoom.mjs': 'default',
     'sabaki-go-board.mjs': 'GoBoard',
     'sabaki-influence.mjs': 'map',
+    'three-dice.mjs': 'createDiceTray',
     'valibot.mjs': 'is',
     'zustand-middleware.mjs': 'subscribeWithSelector',
     'zustand-vanilla.mjs': 'createStore',

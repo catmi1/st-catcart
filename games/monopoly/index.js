@@ -5,7 +5,9 @@ const { decide } = await import(new URL(`./ai.js${query}`, import.meta.url).href
 const { board } = await import(new URL(`./data/maps.js${query}`, import.meta.url).href);
 const { cards } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
 const { shell, hud, dock, tools } = await import(new URL(`./ui/hud.js${query}`, import.meta.url).href);
-const { cue } = await import(new URL(`./ui/motion.js${query}`, import.meta.url).href);
+const { cue, mountDice, preloadDice, destroyDice } = await import(
+  new URL(`./ui/motion.js${query}`, import.meta.url).href
+);
 const { createMap } = await import(new URL(`./ui/map.js${query}`, import.meta.url).href);
 const { panel, prompt } = await import(new URL(`./ui/panels.js${query}`, import.meta.url).href);
 const { patchHtml } = await import(new URL(`../../shell/dom-patch.js${query}`, import.meta.url).href);
@@ -30,6 +32,7 @@ export const monopolyGame = {
     const [head, stage, bottom, modal] = root.children;
     const controls = stage.querySelector('.mp-tools');
     const feedback = stage.querySelector('.mp-cue');
+    preloadDice();
     let map,
       disposed = false,
       paused = false,
@@ -137,6 +140,7 @@ export const monopolyGame = {
           ctx.toast?.(ui.motion.text, ui.motion.hostile ? 'warning' : 'success');
       }
       patchCached(feedback, cue(display, ui.motion));
+      if (ui.motion?.kind === 'dice' && prev?.ui.motion !== ui.motion) mountDice(feedback, ui.motion);
       patchCached(head, hud(game, ui));
       patchCached(controls, tools(game, ui));
       patchCached(bottom, dock(game, ui));
@@ -158,8 +162,8 @@ export const monopolyGame = {
         else ctx.toast?.('请点路障或神明', 'warning');
       } else if (ui.card === '改建卡') {
         const lot = game.plots[n];
-        if (lot && !lot.loan && board(game)[n].plaza) edit({ tile: n, panel: 'targets' });
-        else ctx.toast?.('请点场上已建成且未抵押的商业广场', 'warning');
+        if (lot && !lot.loan && (board(game)[n].plaza || (!lot.owner && lot.level))) edit({ tile: n, panel: 'targets' });
+        else ctx.toast?.('请点未抵押的商业广场或自家有房地块', 'warning');
       } else {
         if (!send({ type: 'card', card: ui.card, target: n, source: ui.source }, clear)) {
           ctx.toast?.(cards[ui.card][2] + '，当前条件不符', 'warning');
@@ -182,8 +186,8 @@ export const monopolyGame = {
         v = node.dataset.value || '',
         n = Number(v);
       const [a, b] = v.split(',');
-      const fire = (target, building, card = ui.card) => {
-        if (!send({ type: 'card', card, target, source: ui.source, building }, clear)) {
+      const fire = (target, building, card = ui.card, cardIndex) => {
+        if (!send({ type: 'card', card, target, source: ui.source, building, cardIndex }, clear)) {
           ctx.toast?.(cards[card][2] + '，当前条件不符', 'warning');
         } else {
           const st = getState();
@@ -192,7 +196,7 @@ export const monopolyGame = {
             const fxPos =
               cards[card][0] === 'tile' || cards[card][0] === 'warp'
                 ? target
-                : cards[card][0] === 'enemy'
+                : ['enemy', 'actor'].includes(cards[card][0])
                   ? st.game.players[target]?.pos
                   : st.game.players[0].pos;
             if (fxPos != null) map?.playEffect(fxPos, card);
@@ -275,6 +279,10 @@ export const monopolyGame = {
         case 'bail':
           send({ type: action });
           break;
+        case 'repay':
+        case 'borrow':
+        case 'ticket':
+        case 'bid':
         case 'bank':
           send({ type: action, n });
           break;
@@ -317,7 +325,14 @@ export const monopolyGame = {
           handleTile(n);
           break;
         case 'fire':
-          fire(n);
+          if (ui.card === '抢夺卡') edit({ panel: 'steal', player: n });
+          else fire(n);
+          break;
+        case 'pickRival':
+          edit({ panel: 'targets' });
+          break;
+        case 'steal':
+          fire(ui.player, undefined, ui.card, n);
           break;
         case 'block':
           fire(n, undefined, '路障');
@@ -348,6 +363,7 @@ export const monopolyGame = {
       unsubscribe();
       bus.all.clear();
       root.removeEventListener('click', click);
+      destroyDice();
       map?.destroy();
       host?.classList.remove('spa-shell-modal-open');
       root.remove();

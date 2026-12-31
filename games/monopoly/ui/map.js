@@ -13,6 +13,9 @@ const { pawn, edgeButtons, positionEdges } = await import(
 const { value, rent, index } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
 const { badGod } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 
+// A busy frame can be timestamped before an effect created during that frame.
+export const frameProgress = (now, start, duration) => Math.min(1, Math.max(0, (now - start) / duration));
+
 const X = 70,
   Y = 36;
 const seat = (i) => `var(--spa-seat-${i})`;
@@ -60,10 +63,10 @@ const THEME_VARS = [
   '--mp-roof-muted',
 ];
 
-function tileArt(s, t) {
+function tileAccent(s, t) {
   const lot = s.plots[t.id],
     kind = lot?.type || t.kind;
-  const color = lot
+  return lot
     ? seat(lot.owner)
     : kind === 'land'
       ? 'var(--spa-border)'
@@ -74,51 +77,30 @@ function tileArt(s, t) {
           port: 'var(--spa-bar-clean)',
           chance: 'var(--spa-bar-clean)',
         }[kind] || 'var(--spa-gold)';
+}
+
+function tileArt(s, t) {
+  const lot = s.plots[t.id],
+    kind = lot?.type || t.kind;
+  const color = tileAccent(s, t);
   const key = kind === 'land' ? 'land' + (lot?.level || 0) : kind;
-  const label = place(t);
-  const sub = lot
-    ? lot.loan
-      ? '抵押'
-      : lot.closed
-        ? '封' + lot.closed
-        : '租' + rent(s, t)
-    : isProperty(t)
-      ? value(s, t)
-      : t.city;
   const mark = s.traps[t.id] || s.spirits[t.id];
-  const noticeY = t.plaza ? -17 : key === 'land0' ? -8 : key === 'land5' ? -49 : -36;
-  const offset = -8;
+  const offset = -10;
   return `<g style="--mp-color:${color}">
     <path d="M-39 0 0 21V27L-39 6Z" fill="var(--mp-left)" stroke="var(--spa-border-muted)"/>
     <path d="M39 0 0 21V27L39 6Z" fill="var(--mp-right)" stroke="var(--spa-border-muted)"/>
     <path d="M0-21 39 0 0 21-39 0Z" fill="var(--mp-top)" stroke="${color}" stroke-width="${lot ? 2.6 : 1.5}"/>
     ${
       t.plaza
-        ? `<g class="mp-gate">
-      <rect x="-24" y="0" width="48" height="17" rx="5" fill="var(--spa-surface)" stroke="${color}"/>
-      <text y="12" fill="var(--spa-text)">广场入口</text></g>`
-        : `
-    <g transform="translate(0 ${offset})">${mark && key === 'land0' ? '' : art[key]}</g>
-    <text class="mp-street" y="7" fill="var(--spa-text)">${label}</text>
-    <text class="mp-price" y="18" font-size="10" fill="var(--spa-gold)">${sub}</text>`
+        ? ''
+        : `<g transform="translate(0 ${offset})">${mark && key === 'land0' ? '' : art[key]}${lot?.chain ? art.chainMark : ''}</g>`
     }
-    ${mark ? `<g transform="translate(0 ${noticeY})"><rect x="-18" y="-10" rx="4" width="36" height="15" fill="var(--spa-surface)" stroke="var(--spa-warn)"/><text y="1" fill="var(--spa-gold)">${mark}</text></g>` : ''}
   </g>`;
 }
 
 function plazaArt(s, t) {
   const lot = s.plots[t.id];
   const color = lot ? seat(lot.owner) : 'var(--spa-gold)';
-  const title = lot ? sites[lot.type] + ' · Lv.' + lot.level : place(t) + ' · 4格大型空地';
-  const sub = !lot
-    ? '购地 ' + value(s, t)
-    : lot.loan
-      ? '已抵押'
-      : lot.closed
-        ? '查封 ' + lot.closed + ' 天'
-        : lot.type === 'park' || lot.type === 'lab'
-          ? '免过路费'
-          : '租金 ' + rent(s, t);
   const paving = t.plaza.cells
     .map((c, i) => {
       const x = (c.x - t.plaza.x) * 60,
@@ -146,18 +128,48 @@ function plazaArt(s, t) {
     ${lot ? '' : `<path d="M0-54 104 0 0 54-104 0Z M-52-27 52 27 M52-27-52 27" fill="none" stroke="var(--spa-gold)" stroke-width="2.5" stroke-dasharray="6 4"/>${posts}`}
     </g>
     ${lot ? `<g class="mp-tower" transform="translate(0 -5) scale(1.68)">${artFor(lot.type, lot.level)}</g>` : ''}
-    <g class="mp-plaque" transform="translate(0 ${lot ? 30 : -26})">
-      <rect x="${lot ? -45 : -65}" y="-15" width="${lot ? 90 : 130}" height="33" rx="8" fill="var(--spa-surface)" stroke="var(--mp-color)"/>
-      <text y="-2" fill="var(--spa-text)">${title}</text>
-      <text y="12" fill="var(--spa-gold)">${sub}</text>
-    </g>
   </g>`;
 }
 
 function walkway(t) {
-  const d = `M${xy(t)}L${xy(t.plaza.gate)}`;
-  return `<g class="mp-walk"><path d="${d}" stroke="var(--mp-copper)" stroke-width="17"/>
-    <path d="${d}" stroke="var(--mp-paving)" stroke-width="14" stroke-dasharray="6 2"/></g>`;
+  const [ax, ay] = xy(t),
+    [bx, by] = xy(t.plaza.gate);
+  const dx = bx - ax,
+    dy = by - ay,
+    len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len,
+    uy = dy / len;
+  const nx = -uy,
+    ny = ux;
+  const hw = 9.5,
+    iw = 6.5;
+  const pt = (x, y, off) => `${(x + nx * off).toFixed(1)},${(y + ny * off).toFixed(1)}`;
+  const outer = `M${pt(ax, ay, -hw)}L${pt(bx, by, -hw)}L${pt(bx, by, hw)}L${pt(ax, ay, hw)}Z`;
+  const inner = `M${pt(ax, ay, -iw)}L${pt(bx, by, -iw)}L${pt(bx, by, iw)}L${pt(ax, ay, iw)}Z`;
+  const sgn = ny >= 0 ? 1 : -1;
+  const skirt = `M${pt(ax, ay, hw * sgn)}L${pt(bx, by, hw * sgn)}L${(bx + nx * hw * sgn).toFixed(1)},${(by + ny * hw * sgn + 4.5).toFixed(1)}L${(ax + nx * hw * sgn).toFixed(1)},${(ay + ny * hw * sgn + 4.5).toFixed(1)}Z`;
+  let joints = '';
+  for (let d = 14; d < len - 10; d += 11) {
+    const mx = ax + ux * d,
+      my = ay + uy * d;
+    joints += `M${pt(mx, my, -iw + 0.6)}L${pt(mx, my, iw - 0.6)}`;
+  }
+  const gx = bx - ux * 6,
+    gy = by - uy * 6;
+  const bollards = [-hw + 1, hw - 1]
+    .map((off) => {
+      const px = (gx + nx * off).toFixed(1),
+        py = (gy + ny * off).toFixed(1);
+      return `<g transform="translate(${px} ${py})"><path d="M-2.2 0V-5.5H2.2V0L0 1.4Z" fill="var(--mp-copper)"/><circle cy="-6" r="1.9" fill="#f3d89b"/></g>`;
+    })
+    .join('');
+  return `<g class="mp-walk">
+    <path d="${skirt}" fill="var(--mp-right)" opacity=".88"/>
+    <path d="${outer}" fill="var(--mp-copper)" stroke="var(--mp-wall-line)" stroke-width=".75"/>
+    <path d="${inner}" fill="var(--mp-paving)"/>
+    ${joints ? `<path d="${joints}" stroke="var(--mp-copper)" stroke-width="1" opacity=".68"/>` : ''}
+    ${bollards}
+  </g>`;
 }
 
 const ISLAND_LOOPS = {
@@ -591,7 +603,8 @@ export function createMap(stage, s, opts = {}) {
     h = Math.ceil(map.height * Y);
   const view = stage.querySelector('.mp-view'),
     mini = stage.querySelector('.mp-mini'),
-    edges = stage.querySelector('.mp-edges');
+    edges = stage.querySelector('.mp-edges'),
+    toolsEl = stage.querySelector('.mp-tools');
   const canvas = document.createElement('canvas');
   canvas.className = 'mp-canvas';
   canvas.setAttribute('aria-label', map.name + '棋盘');
@@ -725,6 +738,7 @@ export function createMap(stage, s, opts = {}) {
       for (const btn of edges.children) btn.hidden = true;
       return;
     }
+    const topLeftInset = toolsEl ? Math.max(89, toolsEl.offsetHeight + 22) : 89;
     positionEdges(
       edges.children,
       current,
@@ -733,7 +747,8 @@ export function createMap(stage, s, opts = {}) {
         return [a * k + x - viewW / 2, (b - 22) * k + y - viewH / 2];
       },
       viewW,
-      viewH
+      viewH,
+      topLeftInset
     );
   }
 
@@ -790,15 +805,156 @@ export function createMap(stage, s, opts = {}) {
     });
   }
 
+  function resolveVar(pal, token) {
+    if (!token) return '#d4af6a';
+    if (token.startsWith('var(')) return pal[token.slice(4, -1)] || '#d4af6a';
+    return token;
+  }
+
+  function isLightTheme(pal) {
+    const bg = (pal['--spa-surface'] || '').trim().toLowerCase();
+    return bg.startsWith('#f') || bg.startsWith('#e') || bg.startsWith('rgb(2');
+  }
+
+  function drawLabels(minWX, minWY, maxWX, maxWY) {
+    const pal = palette.map;
+    const light = isLightTheme(pal);
+    const pillBg = light ? 'rgba(255, 251, 243, 0.94)' : 'rgba(22, 19, 17, 0.90)';
+    const textCol = pal['--spa-text'] || (light ? '#2d241c' : '#f3eadb');
+    const goldCol = pal['--spa-gold'] || (light ? '#9c6a1f' : '#e6c373');
+    const warnCol = pal['--spa-warn'] || '#e6a84c';
+    const fontFamily = "system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif";
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // 1. Regular tiles & gate tiles (native 3x crisp framed nameplates)
+    for (const t of map.tiles) {
+      const [tx, ty] = xy(t);
+      if (tx < minWX - 90 || tx > maxWX + 90 || ty < minWY - 70 || ty > maxWY + 70) continue;
+      const lot = current.plots[t.id];
+      const accent = resolveVar(pal, tileAccent(current, t));
+      const mark = current.traps[t.id] || current.spirits[t.id];
+      const key = (lot?.type || t.kind) === 'land' ? 'land' + (lot?.level || 0) : lot?.type || t.kind;
+
+      if (t.plaza) {
+        const wBox = 52,
+          hBox = 17;
+        ctx.fillStyle = pillBg;
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.roundRect(tx - wBox / 2, ty + 1, wBox, hBox, 5.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = textCol;
+        ctx.font = `800 9.5px ${fontFamily}`;
+        ctx.fillText('广场入口', tx, ty + 9.8);
+      } else {
+        const title = lot?.chain ? '连锁店' : place(t);
+        const sub = lot
+          ? lot.loan
+            ? '已抵押'
+            : lot.closed
+              ? '查封' + lot.closed + '天'
+              : '路费 ' + rent(current, t)
+          : isProperty(t)
+            ? '地价 ' + value(current, t)
+            : t.city;
+        ctx.font = `800 9.5px ${fontFamily}`;
+        const w1 = ctx.measureText(title).width;
+        ctx.font = `700 8.5px ${fontFamily}`;
+        const w2 = ctx.measureText(sub).width;
+        const wBox = Math.max(46, Math.ceil(Math.max(w1, w2)) + 12);
+        const hBox = 23;
+        const bx = tx - wBox / 2,
+          by = ty - 0.5;
+        ctx.fillStyle = pillBg;
+        ctx.strokeStyle = lot ? accent : light ? 'rgba(130, 108, 78, 0.55)' : 'rgba(226, 189, 115, 0.36)';
+        ctx.lineWidth = lot ? 1.3 : 0.95;
+        ctx.beginPath();
+        ctx.roundRect(bx, by, wBox, hBox, 5.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = textCol;
+        ctx.font = `800 9.5px ${fontFamily}`;
+        ctx.fillText(title, tx, by + 7.2);
+        ctx.fillStyle = lot?.loan || lot?.closed ? warnCol : goldCol;
+        ctx.font = `700 8.5px ${fontFamily}`;
+        ctx.fillText(sub, tx, by + 17.2);
+      }
+
+      if (mark) {
+        const noticeY = t.plaza ? -17 : key === 'land0' ? -10 : key === 'land5' ? -51 : -38;
+        ctx.font = `800 9.5px ${fontFamily}`;
+        const mw = Math.max(34, Math.ceil(ctx.measureText(mark).width) + 12);
+        ctx.fillStyle = pillBg;
+        ctx.strokeStyle = warnCol;
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.roundRect(tx - mw / 2, ty + noticeY - 8, mw, 15.5, 4.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = goldCol;
+        ctx.fillText(mark, tx, ty + noticeY);
+      }
+    }
+
+    // 2. 4-grid commercial plaza plaques (native 3x crisp)
+    for (const t of estates) {
+      const [px, py] = xy(t.plaza);
+      if (px < minWX - 150 || px > maxWX + 150 || py < minWY - 110 || py > maxWY + 110) continue;
+      const lot = current.plots[t.id];
+      const accent = lot ? resolveVar(pal, seat(lot.owner)) : goldCol;
+      const title = lot ? sites[lot.type] + ' · Lv.' + lot.level : place(t) + ' · 4格大型空地';
+      const sub = !lot
+        ? '地价 ' + value(current, t)
+        : lot.loan
+          ? '已抵押'
+          : lot.closed
+            ? '查封 ' + lot.closed + ' 天'
+            : lot.type === 'park' || lot.type === 'lab'
+              ? '免收费'
+              : lot.type === 'gas'
+                ? '油费 600/步'
+                : '路费 ' + rent(current, t);
+      ctx.font = `800 10.5px ${fontFamily}`;
+      const w1 = ctx.measureText(title).width;
+      ctx.font = `700 9.8px ${fontFamily}`;
+      const w2 = ctx.measureText(sub).width;
+      const wBox = Math.max(lot ? 86 : 122, Math.ceil(Math.max(w1, w2)) + 18);
+      const hBox = 30;
+      const by = py + (lot ? 18 : -40);
+      ctx.fillStyle = pillBg;
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.35;
+      ctx.beginPath();
+      ctx.roundRect(px - wBox / 2, by, wBox, hBox, 7.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = textCol;
+      ctx.font = `800 10.5px ${fontFamily}`;
+      ctx.fillText(title, px, by + 9.8);
+      ctx.fillStyle = lot?.loan || lot?.closed ? warnCol : goldCol;
+      ctx.font = `700 9.8px ${fontFamily}`;
+      ctx.fillText(sub, px, by + 22);
+    }
+
+    ctx.restore();
+  }
+
   function drawGuide() {
     if (current.turn || current.phase !== 'ready') return;
+    const pal = palette.map;
+    const light = isLightTheme(pal);
     const tiles = map.tiles;
     const paths = routeGuide(current);
     const dirs = new Set(paths.map(({ from, to }) => from + ':' + to));
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '800 12px system-ui, -apple-system, sans-serif';
+    ctx.font = "800 10.5px system-ui, -apple-system, 'PingFang SC', sans-serif";
     for (const { from, to, step } of paths) {
       const [x, y] = xy(tiles[from]),
         [a, b] = xy(tiles[to]);
@@ -809,32 +965,53 @@ export function createMap(stage, s, opts = {}) {
         cy = (y + b) / 2 + offset * Math.cos(angle);
       ctx.save();
       ctx.translate(cx, cy);
+
+      // Sleek tapered champagne-gold directional chevron ahead of the medallion
       ctx.save();
       ctx.rotate(angle);
       ctx.beginPath();
-      ctx.moveTo(-17, -4);
-      ctx.lineTo(13, -4);
-      ctx.lineTo(13, -8);
-      ctx.lineTo(24, 0);
-      ctx.lineTo(13, 8);
-      ctx.lineTo(13, 4);
-      ctx.lineTo(-17, 4);
+      ctx.moveTo(-16, 0);
+      ctx.lineTo(13, 0);
+      ctx.strokeStyle = light ? 'rgba(164, 114, 38, 0.52)' : 'rgba(230, 195, 115, 0.45)';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(12, -5.2);
+      ctx.lineTo(21.5, 0);
+      ctx.lineTo(12, 5.2);
+      ctx.lineTo(14.6, 0);
       ctx.closePath();
-      ctx.fillStyle = '#ffda79';
-      ctx.strokeStyle = '#80542b';
-      ctx.lineWidth = 1;
+      ctx.fillStyle = light ? '#b57b24' : '#ebd08c';
+      ctx.strokeStyle = light ? '#6b4512' : '#4a3514';
+      ctx.lineWidth = 0.8;
       ctx.fill();
       ctx.stroke();
       ctx.restore();
+
+      // Dark-enamel & champagne-gold double-ring step medallion
       ctx.beginPath();
-      ctx.arc(0, 0, 10, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffe4a0';
-      ctx.strokeStyle = '#9c6c30';
-      ctx.lineWidth = 1.5;
+      ctx.arc(0, 1.2, 9.6, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
       ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 9.4, 0, Math.PI * 2);
+      ctx.fillStyle = light ? '#fffaf0' : '#241e18';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = light ? '#b57b24' : '#e6c373';
       ctx.stroke();
-      ctx.fillStyle = '#55351a';
-      ctx.fillText(String(step), 0, 0.5);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 7.1, 0, Math.PI * 2);
+      ctx.lineWidth = 0.7;
+      ctx.strokeStyle = light ? 'rgba(181, 123, 36, 0.35)' : 'rgba(230, 195, 115, 0.35)';
+      ctx.stroke();
+
+      ctx.fillStyle = light ? '#6b4512' : '#f5d996';
+      ctx.fillText(String(step), 0, 0.4);
       ctx.restore();
     }
     ctx.restore();
@@ -881,7 +1058,7 @@ export function createMap(stage, s, opts = {}) {
     for (const p of order) {
       let [px, py] = position(current, p);
       if (hop && hop.id === p.id) {
-        const hp = Math.min(1, Math.max(0, (now - hop.start) / hop.duration));
+        const hp = frameProgress(now, hop.start, hop.duration);
         const he = hop.stop ? 1 - (1 - hp) * (1 - hp) : hp;
         px = hop.fromX + (hop.toX - hop.fromX) * he;
         py = hop.fromY + (hop.toY - hop.fromY) * he - Math.sin(hp * Math.PI) * 14;
@@ -889,7 +1066,7 @@ export function createMap(stage, s, opts = {}) {
       // Locate ping ring under target pawn
       for (const ring of pings) {
         if (ring.id !== p.id) continue;
-        const elapsed = (now - ring.start) % 550;
+        const elapsed = Math.max(0, now - ring.start) % 550;
         const rp = elapsed / 550;
         const sc = 0.7 + rp * 1.1;
         ctx.save();
@@ -926,7 +1103,7 @@ export function createMap(stage, s, opts = {}) {
 
   function drawEffects(now) {
     for (const fx of effects) {
-      const p = Math.min(1, (now - fx.start) / 900);
+      const p = frameProgress(now, fx.start, 900);
       const [tx, ty] = fx.pos;
       ctx.save();
       ctx.translate(tx, ty - 6);
@@ -966,7 +1143,7 @@ export function createMap(stage, s, opts = {}) {
     }
     const pal = palette.map;
     for (const fl of floats) {
-      const p = Math.min(1, (now - fl.start) / 1200);
+      const p = frameProgress(now, fl.start, 1200);
       const [tx, ty] = fl.pos;
       const rise = p * 34;
       const alpha = p < 0.72 ? 1 : (1 - p) / 0.28;
@@ -999,7 +1176,7 @@ export function createMap(stage, s, opts = {}) {
     // 1. Advance live pawn hop (synchronized with camera in the exact same frame!)
     let hopLive = null;
     if (hop) {
-      const hp = Math.min(1, Math.max(0, (now - hop.start) / hop.duration));
+      const hp = frameProgress(now, hop.start, hop.duration);
       const he = hop.stop ? 1 - (1 - hp) * (1 - hp) : hp;
       hopLive = [hop.fromX + (hop.toX - hop.fromX) * he, hop.fromY + (hop.toY - hop.fromY) * he];
       if (hp >= 1) hop = null;
@@ -1033,7 +1210,7 @@ export function createMap(stage, s, opts = {}) {
           syncAux(false);
         }
       } else {
-        const p = Math.min(1, Math.max(0, (now - glide.start) / glide.duration));
+        const p = frameProgress(now, glide.start, glide.duration);
         const e = 1 - Math.pow(1 - p, 3);
         const wx = glide.fx + (glide.tx - glide.fx) * e;
         const wy = glide.fy + (glide.ty - glide.fy) * e;
@@ -1074,6 +1251,7 @@ export function createMap(stage, s, opts = {}) {
     if (k < 0.42) {
       drawOverview();
     } else {
+      drawLabels(minWX, minWY, maxWX, maxWY);
       drawGuide();
       drawPawns(now);
       if (effects.length || floats.length) drawEffects(now);
@@ -1287,7 +1465,7 @@ export function createMap(stage, s, opts = {}) {
         prev.traps === next.traps &&
         index(next) === index(prev) &&
         next.players.every((p, i) =>
-          ['god', 'hospital', 'jail'].every((k) => p[k] === prev.players[i][k])
+          ['god', 'hospital', 'jail', 'sleep'].every((k) => p[k] === prev.players[i][k])
         );
       if (prev && !boardUnchanged) bakeTiles(next);
 

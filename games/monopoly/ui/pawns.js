@@ -84,8 +84,8 @@ export function edgeButtons(s) {
 }
 
 // Intersect the player bearing with an inset rectangle. Reserve the mini map
-// and slide colliding markers along the same edge.
-export function positionEdges(nodes, s, project, width, height) {
+// and top-left god/tools controls, and slide colliding markers along the same edge.
+export function positionEdges(nodes, s, project, width, height, topLeftInset = 89) {
   const placed = [];
   const cx = width / 2,
     cy = height / 2;
@@ -99,14 +99,17 @@ export function positionEdges(nodes, s, project, width, height) {
     const slope = Math.max(Math.abs(x) / marginX, Math.abs(y) / marginY);
     const vertical = Math.abs(x) / marginX >= Math.abs(y) / marginY;
     const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
-    const inset = Math.min(89, height / 3);
-    let left = cx + x / slope,
-      top = Math.max(inset, cy + y / slope);
+    const baseInset = Math.min(89, height / 3);
+    const leftInset = Math.min(Math.max(baseInset, topLeftInset), height * 0.42);
+    let left = cx + x / slope;
+    const inset = left < width * 0.56 ? leftInset : baseInset;
+    let top = Math.max(inset, cy + y / slope);
     // Clamp before packing, so stacked players never fall back to the same spot
     // even where the corner controls leave less than one button of free space.
     for (const step of [0, -1, 1, -2, 2, -3, 3]) {
       const a = clamp(left + (vertical ? 0 : 62 * step), 33, width - 33);
-      const b = clamp(top + (vertical ? 32 * step : 0), inset, height - 17);
+      const stepInset = a < width * 0.56 ? leftInset : baseInset;
+      const b = clamp(top + (vertical ? 32 * step : 0), stepInset, height - 17);
       if (placed.some(([u, v]) => Math.abs(a - u) < 60 && Math.abs(b - v) < 30)) continue;
       left = a;
       top = b;

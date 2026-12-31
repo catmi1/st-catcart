@@ -1,13 +1,13 @@
 const query = new URL(import.meta.url).search;
 const { key, fmt, icon, location, status } = await import(new URL(`./hud.js${query}`, import.meta.url).href);
-const { maps, board, here, choices, shops, sites, isProperty, buildings } = await import(
+const { maps, board, here, choices, shops, sites, isProperty, buildings, fixedLevel } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
 const { cards, gods, badGod, roles, stocks } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { name, owned } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
-const { worth, value, cost, rent, index, equity } = await import(
+const { worth, value, cost, rent, index, equity, loanLimit } = await import(
   new URL(`../engine/economy.js${query}`, import.meta.url).href
 );
 const { fare, ranking } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
@@ -22,12 +22,13 @@ const close = key('close', '返回棋盘');
 const done = key('done', '继续前行');
 const section = (title, body, actions = close, style = '', header = '', scrollKey = title) =>
   `<div class="mp-mask ${style}"><section class="mp-sheet" role="dialog" aria-label="${title}"><h3>${title}</h3>${header}<div class="mp-scroll" data-node-key="${scrollKey}">${body}</div>${group(actions)}</section></div>`;
+const { figurine } = await import(new URL(`./pawns.js${query}`, import.meta.url).href);
+const portrait = (role, id = role) =>
+  `<svg width="30" height="38" viewBox="-20 -43 40 52" style="--mp-color:var(--spa-seat-${id})" aria-hidden="true">${figurine({ role, id })}</svg>`;
 function setup(ui) {
   const c = ui.config;
   const options = (field, items) =>
-    group(
-      ...items.map(([v, title]) => key('config', title, field + ',' + v, c[field] === v ? 'mp-gold' : ''))
-    );
+    group(...items.map(([v, title]) => key('config', title, field + ',' + v, c[field] === v ? 'mp-gold' : '')));
   return section(
     '开启旅程',
     row('路线', '从小到大') +
@@ -40,12 +41,11 @@ function setup(ui) {
         'count',
         [2, 3, 4].map((n) => [n, n + ' 人'])
       ) +
-      row('角色', '其余角色担任对手') +
+      row('角色', '四位角色属性完全公平') +
       options(
         'role',
-        roles.map(([n, r], i) => [i, n + ' · ' + r])
+        roles.map(([n], i) => [i, portrait(i) + n])
       ) +
-      `<div class="mp-note"><b>${roles[c.role][0]}（${roles[c.role][1]}）</b>${roles[c.role][2]}</div>` +
       row('赛制', '') +
       options('mode', [
         ['knockout', '破产制'],
@@ -92,12 +92,13 @@ function assets(s, ui) {
     })
     .join('');
   return section(
-    name(p) + ' · ' + roles[p.role][0] + '（' + roles[p.role][1] + '）',
+    roles[p.role][0] + (me ? ' · 你' : ' · 资产'),
     group(...s.players.map((q) => key('player', name(q), q.id, p.id === q.id ? 'mp-gold' : ''))) +
-      `<div class="mp-note">${roles[p.role][2]}</div>` +
+      row(portrait(p.role, p.id) + roles[p.role][0], '四位角色属性完全公平') +
       row('所在位置', p.out ? '出局' : location(s, board(s)[p.pos])) +
       row('总资产', fmt(worth(s, p))) +
       row('现金 / 存款', fmt(p.cash) + ' / ' + fmt(p.bank)) +
+      (p.loanDebt ? row('待还本息', fmt(p.loanDebt) + ' · 第 ' + p.loanDue + ' 天到期') : '') +
       row('持股市值', fmt(equity(s, p))) +
       row('点券 / 手牌', p.points + ' / ' + p.hand.length) +
       row('当前状态', status(p).join(' ') || '自由行动') +
@@ -107,39 +108,77 @@ function assets(s, ui) {
     close
   );
 }
+function housing(s, t, rebuild = false) {
+  const lot = s.plots[t.id],
+    level = rebuild ? lot.level : 1;
+  return `<div class="mp-cards mp-business">${['land', 'chain']
+    .map((kind) => {
+      const chain = kind === 'chain';
+      const due = rent(s, t, null, { ...lot, level, chain });
+      return key(
+        rebuild ? 'rebuild' : 'buy',
+        model('land' + level, 0, chain) +
+          '<b>' +
+          (chain ? '商业连锁店' : '普通住宅') +
+          '</b>' +
+          '<small>' +
+          (chain ? '全图每多一家 +35%' : '商圈每邻一地 +20%') +
+          '</small><strong>租金 ' +
+          fmt(due) +
+          '</strong>',
+        kind,
+        '',
+        rebuild ? !!lot.chain === chain : s.players[0].cash < cost(s, s.players[0], t)
+      );
+    })
+    .join('')}</div>`;
+}
 function businessChoices(s, t) {
   const lot = s.plots[t.id];
+  if (lot?.type === 'land') return housing(s, t, true);
   const price = cost(s, s.players[0], t);
   const level = lot?.level || 1;
-  return `<div class="mp-cards mp-business">${shops.map((type) => {
-    const free = type === 'park' || type === 'lab';
-    const nextLv = type === 'park' ? 1 : level;
-    const due = free ? 0 : rent(s, t, null, { ...lot, owner: lot?.owner ?? 0, level: nextLv, type });
-    return key(
-      lot ? 'rebuild' : 'buy',
-      model(type === 'park' ? 'park' : type + nextLv) +
-        `<b>${sites[type]}</b><small>${effect(type, nextLv)}</small><strong>${free ? '免过路费' : '租金 ' + fmt(due)}</strong>`,
-      type,
-      '',
-      lot ? lot.type === type : s.players[0].cash < price
-    );
-  }).join('')}</div>`;
+  return `<div class="mp-cards mp-business">${shops
+    .map((type) => {
+      const free = type === 'park' || type === 'lab';
+      const nextLv = fixedLevel(type) ? 1 : level;
+      const due = free ? 0 : rent(s, t, null, { ...lot, owner: lot?.owner ?? 0, level: nextLv, type });
+      return key(
+        lot ? 'rebuild' : 'buy',
+        model(fixedLevel(type) ? type : type + nextLv) +
+          `<b>${sites[type]}</b><small>${effect(type, nextLv)}</small><strong>${type === 'gas' ? '路过或停下收油费' : free ? '免过路费' : '租金 ' + fmt(due)}</strong>`,
+        type,
+        '',
+        lot ? lot.type === type : s.players[0].cash < price
+      );
+    })
+    .join('')}</div>`;
 }
 function offer(s, t, detail = false) {
   const p = s.players[0],
     lot = s.plots[t.id],
     price = cost(s, p, t);
-  const balance = row(p.cash >= price ? '支付后余现金' : '现金还差', fmt(Math.abs(p.cash - price))) +
-    (price > p.cash ? group(key('player', '处理资产', 0), key('open', '卖出股票', 'stocks')) : '');
+  const balance =
+    row(p.cash >= price ? '支付后余现金' : '现金还差', fmt(Math.abs(p.cash - price))) +
+    (price > p.cash ? group(key('player', '处理资产', 0)) : '');
   if (t.plaza && !lot && !detail)
     return section(
       '4 格大型商业空地 · 买下并修建',
       row(t.city + ' · ' + t.landmark, '地价 ' + fmt(price)) +
-        balance + '<b>点选一座建筑，立即买地并建成 Lv.1</b>' + businessChoices(s, t),
+        balance +
+        '<b>点选一座建筑，立即买地并建成 Lv.1</b>' +
+        businessChoices(s, t),
       key('done', '暂不购买'),
       'mp-low'
     );
-  if (!detail && (lot?.loan || lot?.closed || lot?.type === 'park' || lot?.level >= 5))
+  if (!detail && lot?.type === 'land' && !lot.level && !lot.loan && !lot.closed)
+    return section(
+      '首层建设 · ' + t.landmark,
+      row('建造费用', fmt(price)) + balance + housing(s, t),
+      key('done', '暂不加盖'),
+      'mp-low'
+    );
+  if (!detail && (lot?.loan || lot?.closed || fixedLevel(lot?.type) || lot?.level >= 5))
     return section(
       location(s, t),
       lot.loan
@@ -151,11 +190,17 @@ function offer(s, t, detail = false) {
             : '已经满级',
       (lot.loan ? key('player', '处理资产', 0) : '') + key('done', '继续前行')
     );
-  const next = { owner: 0, level: lot ? lot.level + 1 : 0, type: lot?.type || t.kind };
+  const next = { ...lot, owner: 0, level: lot ? lot.level + 1 : 0, type: lot?.type || t.kind };
   const title = location(s, t),
-    label = t.plaza ? '加盖至 Lv.' + next.level : lot ? '加盖' + buildings[next.level] : '买下地块';
+    label = t.plaza
+      ? '加盖至 Lv.' + next.level
+      : lot
+        ? lot.chain
+          ? '加盖连锁店 Lv.' + next.level
+          : '加盖' + buildings[next.level]
+        : '买下地块';
   const kind = lot?.type || t.kind;
-  const drawing = artFor(kind, lot ? lot.level : 0);
+  const drawing = artFor(kind, lot ? lot.level : 0) + (lot?.chain ? art.chainMark : '');
   const preview = `<svg class="mp-model" viewBox="-34 -50 68 70"><path d="M-32 0 0-17 32 0 0 17Z" fill="var(--mp-top)" stroke="var(--spa-gold)"/>${drawing}</svg>`;
   if (detail)
     return section(
@@ -165,8 +210,14 @@ function offer(s, t, detail = false) {
           ? row('商圈', t.city) +
             row('归属', lot ? name(s.players[lot.owner]) : '待售') +
             row('市值', fmt(value(s, t))) +
-            (t.plaza && !lot ? row('停在入口', '买地后四选一修建') :
-              row('过路费', kind === 'park' || kind === 'lab' ? '免过路费' : fmt(rent(s, t, p, lot || next)))) +
+            (t.plaza && !lot
+              ? row('停在入口', '买地后五选一修建')
+              : kind === 'gas'
+                ? row('车辆油费', '按本回合总步数计算')
+                : row(
+                    '过路费',
+                    kind === 'park' || kind === 'lab' ? '免过路费' : fmt(rent(s, t, p, lot || next))
+                  )) +
             (t.plaza && lot ? row('建筑效果', effect(kind, lot.level)) : '') +
             (lot?.closed ? '查封剩 ' + lot.closed + ' 天' : '') +
             (lot?.loan ? '已抵押' : '')
@@ -218,18 +269,32 @@ function hand(s, ui) {
 }
 function targets(s, ui) {
   if (ui.card === '改建卡')
-    return section(ui.card, cards[ui.card][2] + businessChoices(s, board(s)[ui.tile]), key('open', '返回手牌', 'hand'));
+    return section(
+      ui.card,
+      cards[ui.card][2] + businessChoices(s, board(s)[ui.tile]),
+      key('open', '返回手牌', 'hand')
+    );
   const kind = cards[ui.card][0];
   const buttons =
     kind === 'steps'
       ? [1, 2, 3, 4, 5, 6].map((i) => key('fire', i + ' 步', i))
       : kind === 'stock'
         ? stocks.map((n, i) => key('fire', n, i))
-        : kind === 'enemy'
+        : kind === 'enemy' || kind === 'actor'
           ? s.players
-              .slice(1)
+              .slice(kind === 'actor' ? 0 : 1)
               .filter((p) => !p.out)
-              .map((p) => key('fire', name(p) + ' · ' + fmt(p.cash), p.id))
+              .map((p) =>
+                key(
+                  'fire',
+                  (p.id ? name(p) : '自己') +
+                    ' · ' +
+                    (ui.card === '抢夺卡' ? p.hand.length + ' 张' : fmt(p.cash)),
+                  p.id,
+                  '',
+                  (ui.card === '抢夺卡' && !p.hand.length) || (ui.card === '停留卡' && !!p.stay)
+                )
+              )
           : [key('aim', '自己移动', 'tile'), key('aim', '移动路障或神明', 'source')];
   return section(ui.card, cards[ui.card][2] + group(...buttons), key('open', '返回手牌', 'hand'));
 }
@@ -253,9 +318,10 @@ function route(s) {
 }
 export function prompt(s) {
   if (s.phase === 'over') return 'over';
+  if (s.auction) return s.auction.queue[0] === 0 ? 'auction' : '';
   if (s.turn) return '';
   if (s.phase === 'move') return choices(s).length > 1 ? 'route' : '';
-  return ['ready', 'end', 'skip'].includes(s.phase) ? '' : s.phase;
+  return ['ready', 'end', 'skip', 'stay'].includes(s.phase) ? '' : s.phase;
 }
 function godPanel(s) {
   const me = s.players[0];
@@ -276,7 +342,11 @@ function godPanel(s) {
     ? active.map(cardOf).join('')
     : '<div class="mp-note">当前还没有神明或恶魔附身，路过地图上的神明或使用请神卡就会附身 7 天。</div>';
   const openHand =
-    me.god && badGod(me.god) && s.turn === 0 && s.phase === 'ready' && (me.hand.includes('送神卡') || me.hand.includes('嫁祸卡'))
+    me.god &&
+    badGod(me.god) &&
+    s.turn === 0 &&
+    s.phase === 'ready' &&
+    (me.hand.includes('送神卡') || me.hand.includes('嫁祸卡'))
       ? key('open', '打开手牌甩掉', 'hand', 'mp-primary')
       : '';
   return section('当前附身神明', body, openHand + close);
@@ -285,7 +355,25 @@ export function panel(s, ui) {
   const me = s.players[0],
     t = here(s),
     fee = fare(s, t);
-  switch (ui.panel || prompt(s)) {
+  switch (ui.panel || (s.auction ? 'auction' : prompt(s))) {
+    case 'auction':
+      return auctionPanel(s);
+    case 'lottery':
+      return lotteryPanel(s);
+    case 'steal': {
+      const rival = s.players[ui.player];
+      return section(
+        '挑选' + name(rival) + '的手牌',
+        '<div class="mp-cards mp-stock">' +
+          rival.hand
+            .map((c, i) =>
+              key('steal', cardLabel(c, { showPrice: false }) + '<small>' + cards[c][2] + '</small>', i)
+            )
+            .join('') +
+          '</div>',
+        key('pickRival', '重选对手') + close
+      );
+    }
     case 'gods':
       return godPanel(s);
     case 'rules':
@@ -301,10 +389,15 @@ export function panel(s, ui) {
     case 'more':
       return section(
         '更多',
-        row(
-          maps[s.map].name,
-          s.mode === 'time' ? s.limit + ' 天限时赛' : s.mode === 'goal' ? fmt(s.target) + ' 资产赛' : '无限期破产制'
-        ) +
+        key('open', '乐透彩票 · 奖池 ' + fmt(s.lottery.pool), 'lottery', 'mp-gold') +
+          row(
+            maps[s.map].name,
+            s.mode === 'time'
+              ? s.limit + ' 天限时赛'
+              : s.mode === 'goal'
+                ? fmt(s.target) + ' 资产赛'
+                : '无限期破产制'
+          ) +
           row('物价指数', index(s) + '%') +
           row('距离月结', 30 - ((s.day - 1) % 30) + ' 天') +
           row('本局最高资产', fmt(s.peak)) +
@@ -345,7 +438,8 @@ export function panel(s, ui) {
               key('bank', n ? '存 ' + fmt(n) : '全存', n || me.cash, '', !me.cash || me.cash < n),
               key('bank', n ? '取 ' + fmt(n) : '全取', -(n || me.bank), '', !me.bank || me.bank < n),
             ])
-          ),
+          ) +
+          loanPanel(s, me),
         done
       );
     case 'bail':
@@ -411,4 +505,83 @@ export function panel(s, ui) {
     default:
       return '';
   }
+}
+
+function lotteryPanel(s) {
+  const { pool, tickets } = s.lottery,
+    p = s.players[0];
+  const count = Object.values(tickets).filter((id) => !id).length;
+  const allowed = !s.turn && !['auction', 'skip', 'stay', 'end', 'bail', 'over'].includes(s.phase);
+  const hint = !allowed
+    ? '轮到你时可购买'
+    : count >= 3
+      ? '本期已买满'
+      : p.cash < 500
+        ? '现金不足'
+        : '点号码立即购买';
+  const buttons = Array.from({ length: 30 }, (_, i) => {
+    const n = i + 1,
+      owner = tickets[n];
+    return key(
+      'ticket',
+      '<b>' + n + '</b><small>' + (owner == null ? '未售' : name(s.players[owner])) + '</small>',
+      n,
+      owner === 0 ? 'mp-mine' : '',
+      !allowed || count >= 3 || p.cash < 500 || owner != null
+    );
+  });
+  const days = (15 - (s.day % 30) + 30) % 30 || 30;
+  return section(
+    '乐透彩票 · 每月 15 日开奖',
+    row('本期奖池', fmt(pool) + ' · ' + days + ' 天后开奖') +
+      row('每注 500 · 已买 ' + count + ' / 3', '现金 ' + fmt(p.cash)) +
+      '<div class="mp-numbers">' +
+      buttons.join('') +
+      '</div>' +
+      '<div class="mp-note">' +
+      hint +
+      ' · 无人中奖则奖池滚存</div>',
+    close
+  );
+}
+function loanPanel(s, p) {
+  if (p.loanDebt)
+    return (
+      row('贷款本息 ' + fmt(p.loanDebt), '第 ' + p.loanDue + ' 天到期') +
+      group(key('repay', '提前还清 · ' + fmt(p.loanDebt), '', 'mp-gold', p.bank + p.cash < p.loanDebt))
+    );
+  const limit = loanLimit(s, p);
+  return (
+    row('向银行贷款', '30 天 · 月息 10% · 限一笔') +
+    group(...[10000, 20000].map((n) => key('borrow', '借 ' + fmt(n), n, '', n > limit)))
+  );
+}
+function auctionPanel(s) {
+  const a = s.auction,
+    t = board(s)[a.tile],
+    lot = a.lot,
+    bidder = s.players[a.queue[0]];
+  const title = lot.chain ? '连锁店' : lot.type === 'land' ? buildings[lot.level] : sites[lot.type];
+  const raise = (n, label) =>
+    key('bid', label, n, '', (n === 0 && a.bidder >= 0) || !!bidder.id || bidder.cash < a.price + n);
+  const reason = s.players[lot.owner].out ? '破产' : '贷款到期';
+  return section(
+    '地产拍卖会 · ' + reason,
+    '<svg class="mp-model" viewBox="-34 -50 68 70">' +
+      artFor(lot.type, lot.level) +
+      (lot.chain ? art.chainMark : '') +
+      '</svg>' +
+      row(t.landmark, title + ' · Lv.' + lot.level) +
+      row('市值', fmt(value(s, t, lot.level))) +
+      row(a.bidder < 0 ? '六折底价' : '领先 · ' + name(s.players[a.bidder]), fmt(a.price)) +
+      row('轮到' + name(bidder) + '出价', '现金 ' + fmt(bidder.cash)) +
+      group(
+        raise(0, '按底价'),
+        raise(500, '+500'),
+        raise(1000, '+1000'),
+        key('bid', '放弃', -1, '', !!bidder.id)
+      ),
+    '',
+    'mp-auction'
+  );
 }

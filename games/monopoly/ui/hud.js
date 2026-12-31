@@ -9,7 +9,11 @@ export const key = (act, title, value = '', cls = '', disabled = false) =>
 export const location = (s, t) =>
   (t.landmark || t.city) +
   ' · ' +
-  (t.kind === 'land' ? buildings[s.plots[t.id]?.level || 0] : sites[s.plots[t.id]?.type || t.kind]) +
+  (s.plots[t.id]?.chain
+    ? '连锁店 Lv.' + s.plots[t.id].level
+    : t.kind === 'land'
+      ? buildings[s.plots[t.id]?.level || 0]
+      : sites[s.plots[t.id]?.type || t.kind]) +
   (t.plaza && s.plots[t.id] ? ' Lv.' + s.plots[t.id].level : '') +
   ' #' +
   (t.id + 1);
@@ -25,6 +29,7 @@ export function status(p) {
     ['牢', p.jail],
     ['眠', p.sleep],
     ['爆', p.bomb],
+    ['停', Number(p.stay)],
     [p.god.replace(/^[大小]/, '').slice(0, 1), p.days],
     ['慢', p.slow],
     ['车', p.ride],
@@ -40,7 +45,7 @@ export function hud(s, ui) {
         p
       ) => `<button type="button" data-mp="locate" aria-label="定位${name(p)}" data-value="${p.id}" class="mp-pl ${s.turn === p.id ? 'mp-turn' : ''}">
     <span><i style="background:var(--spa-seat-${p.id})"></i>${name(p)}<b class="${badGod(p.god) || p.jail || p.hospital ? 'mp-red' : ''}">${status(p).slice(0, 2).join('')}</b></span>
-    <span>${p.out ? '出局' : fmt(worth(s, p))}<small>${owned(s, p).length}地</small></span></button>`
+    <span>${p.out ? '出局' : fmt(worth(s, p))}<small>${owned(s, p).length + Number(!p.out && s.auction?.lot.owner === p.id)}地</small></span></button>`
     )
     .join('');
   const news = ui.target
