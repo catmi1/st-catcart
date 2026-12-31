@@ -371,6 +371,32 @@ export function panel(s, ui) {
           ),
         key('done', '离开')
       );
+    case 'jail':
+      return section(
+        t.city + '监狱 · 雇佣恶人（' + me.points + ' 点券）',
+        '<div class="mp-note">正常路过监狱不会坐牢，可以花点券保释里面的小偷或强盗替你干活：</div>' +
+          row('保释小偷 · 60 点券', '偷点券最多对手一半点券 + 清前方 6 步障碍') +
+          row('保释强盗 · 80 点券', '抢现金最多对手 15% 现金 + 抽走一张手牌') +
+          group(
+            key('facility', '保释小偷 · 60券', 'thief', 'mp-gold', me.points < 60),
+            key('facility', '保释强盗 · 80券', 'robber', 'mp-primary', me.points < 80)
+          ),
+        key('done', '平安离开')
+      );
+    case 'hospital': {
+      const cursed = badGod(me.god) || me.bomb > 0;
+      return section(
+        t.city + '医院 · 大厅服务（' + me.points + ' 点券）',
+        '<div class="mp-note">正常路过医院不会住院，可以花点券急诊驱邪或雇佣流氓收保护费：</div>' +
+          row('急诊驱邪 · 30 点券', cursed ? '立刻送走恶神/拆定时炸弹' : '当前未染恶神或炸弹') +
+          row('雇佣流氓 · 70 点券', '向地产最多对手收每处 500（保底 1,000）保护费') +
+          group(
+            key('facility', '急诊驱邪 · 30券', 'cure', 'mp-gold', me.points < 30 || !cursed),
+            key('facility', '雇佣流氓 · 70券', 'thug', 'mp-primary', me.points < 70)
+          ),
+        key('done', '平安离开')
+      );
+    }
     case 'over':
       return section(
         s.winner === 0 ? '恭喜夺冠' : name(s.players[s.winner]) + '夺冠',

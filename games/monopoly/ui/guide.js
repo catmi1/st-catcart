@@ -76,8 +76,8 @@ function architecture() {
     airport: '花 800 飞往另一座机场',
     port: '坐船换区，换乘后接着走',
     magic: '花 25 点券请神、抽卡或让对手慢行',
-    hospital: '住院时不能走动或收租',
-    jail: '入狱时停租，花 1,200 可保释',
+    hospital: '住院时不能走动或收租；主动路过可花点券急诊驱邪或雇流氓',
+    jail: '入狱时停租可花 1,200 保释；主动路过可花点券保释小偷或强盗',
   };
   const houseSeats = [0, 1, 0, 2, 3, 0];
   return (

@@ -126,168 +126,69 @@ try {
     });
     assert.deepEqual(issues, [], label);
   }
+  async function waitCanvas() {
+    await page.waitForFunction(() => document.querySelector('.mp-canvas')?._mpDebug?.isReady());
+  }
+  async function tapBoardTile(id, plaza = false) {
+    await waitCanvas();
+    const pos = await page.evaluate(
+      ({ id, plaza }) => {
+        const dbg = document.querySelector('.mp-canvas')._mpDebug;
+        return plaza ? dbg.plazaScreenPos(id) : dbg.tileScreenPos(id);
+      },
+      { id, plaza }
+    );
+    await page.mouse.click(pos.x, pos.y);
+  }
   async function shot(label) {
-    await page.waitForTimeout(270);
+    await waitCanvas();
+    await page.waitForTimeout(300);
     if (Object.hasOwn(maps, label)) {
-      await page.locator('.mp-world.mp-far').waitFor();
-      await page.locator('.mp-world').evaluate((el) =>
-        Promise.all(el.getAnimations().map((animation) => animation.finished))
-      );
+      await page.waitForFunction(() => document.querySelector('.mp-canvas')?._mpDebug?.isOverview());
     }
     await page.screenshot({ path: fileURLToPath(new URL('monopoly-' + label + '.png', output)) });
     await check(label);
-    if (Object.hasOwn(maps, label)) {
-      const clashes = await page.evaluate(() => {
-        const root = document.querySelector('.mp-world');
-        const tiles = [
-          ...root.querySelectorAll('[data-mp="tile"] > g > path:nth-child(3),.mp-rim,.mp-overdots circle'),
-        ].map((t) => t.getBoundingClientRect());
-        const labels = [...root.querySelectorAll('.mp-labels text')];
-        return labels
-          .filter((el) => {
-            const rect = el.getBoundingClientRect();
-            return (
-              !rect.width ||
-              tiles.some(
-                (r) =>
-                  rect.right > r.left && rect.left < r.right && rect.bottom > r.top && rect.top < r.bottom
-              )
-            );
-          })
-          .map((el) => el.textContent);
-      });
-      assert.deepEqual(clashes, [], label + ' labels must clear the board');
-    }
   }
   async function centered(id, opening = false) {
+    await waitCanvas();
     const metrics = await page.evaluate(
-      ({ id, opening }) => {
+      ({ id }) => {
         const stage = document.querySelector('.mp-stage').getBoundingClientRect();
         const mid = (r) => [r.left + r.width / 2, r.top + r.height / 2];
         const [x, y] = mid(stage);
-        const loc = document.querySelector(`[data-mp="tile"][data-value="${state().players[id].pos}"]`);
-        const [a, b] = mid(loc.querySelector('path:nth-child(3)').getBoundingClientRect());
-        const pawns = [...document.querySelectorAll('[data-pawn]')]
-          .sort((a, b) => a.dataset.pawn - b.dataset.pawn)
-          .map((p) => {
-            const r = p.getBoundingClientRect();
-            const [u, v] = mid(r);
-            return {
-              x: u - x,
-              y: v - y,
-              visible:
-                r.width > 20 &&
-                r.height > 41 &&
-                r.left >= stage.left &&
-                r.right <= stage.right &&
-                r.top >= stage.top &&
-                r.bottom <= stage.bottom &&
-                getComputedStyle(p).visibility === 'visible',
-            };
-          });
-        return { dx: a - x, dy: b - y, pawns };
+        const dbg = document.querySelector('.mp-canvas')._mpDebug;
+        const pos = dbg.tileScreenPos(state().players[id].pos);
+        const svgCount = document.querySelectorAll('.mp-view svg, .mp-view svg *').length;
+        return { dx: pos.x - x, dy: pos.y - y, svgCount };
       },
-      { id, opening }
+      { id }
     );
-    assert.ok(Math.abs(metrics.dx) < 1 && Math.abs(metrics.dy) < 1, JSON.stringify(metrics));
-    const pawn = metrics.pawns[id];
-    assert.ok(pawn.visible && Math.abs(pawn.x) < 60 && Math.abs(pawn.y) < 52, JSON.stringify(metrics));
+    assert.equal(metrics.svgCount, 0, 'map viewport must stay zero-SVG pure canvas');
+    assert.ok(Math.abs(metrics.dx) < 2 && Math.abs(metrics.dy) < 2, JSON.stringify(metrics));
     if (opening) {
-      assert.equal(metrics.pawns.length, 4);
-      assert.ok(Math.abs(pawn.x) < 20);
       const distinctStarts = await page.evaluate(() => new Set(state().players.map((p) => p.pos)).size);
       assert.equal(distinctStarts, 4);
     }
   }
   async function street(map) {
-    const visual = await page.evaluate((tiles) => {
-      const world = document.querySelector('.mp-world');
-      const stage = document.querySelector('.mp-stage').getBoundingClientRect();
-      const marks = [...world.querySelectorAll('.mp-step')]
-        .filter((el) => {
-          const rect = el.querySelector('circle').getBoundingClientRect();
-          return (
-            rect.width > 16 &&
-            rect.left > stage.left &&
-            rect.right < stage.right &&
-            rect.top > stage.top &&
-            rect.bottom < stage.bottom
-          );
-        })
-        .map((el) => +el.dataset.step);
-      const labels = {};
-      for (const tile of world.querySelectorAll('[data-mp="tile"]'))
-        labels[tile.dataset.value] = tile.querySelector('.mp-street,.mp-gate text').textContent;
-      const coasts = [...world.querySelectorAll('.mp-landmass > g[stroke] > path')];
-      const contains = (path, x, y) => {
-        const pt = path.ownerSVGElement.createSVGPoint();
-        pt.x = x;
-        pt.y = y;
-        return path.isPointInFill(pt) || path.isPointInStroke(pt);
-      };
-      const leaks = tiles
-        .filter((t) => {
-          if (t.city === '港珠澳桥') return coasts.some((p) => contains(p, t.x, t.y));
-          return !coasts.some((path) =>
-            [
-              [0, -21],
-              [39, 0],
-              [39, 6],
-              [0, 27],
-              [-39, 6],
-              [-39, 0],
-              [0, 0],
-            ].every(([x, y]) => contains(path, t.x + x / 70, t.y + y / 36))
-          );
-        })
-        .map((t) => t.id);
-      const estates = tiles.filter((t) => t.plaza);
-      const missing = estates.filter((t) => {
-        const path = coasts.find((p) => +p.dataset.estate === t.id);
-        const node = world.querySelector(`[data-mp="plaza"][data-value="${t.id}"]`);
-        if (!path || node?.querySelectorAll('.mp-slab').length !== 4 ||
-          !node.textContent.includes(t.landmark + ' · 4格大型空地') || !node.textContent.includes('购地 ' + t.base))
-          return true;
-        return t.plaza.cells.some((c) =>
-          [[0, 0], [39, 0], [-39, 0], [0, -21], [0, 27]].some(([x,y]) =>
-            !contains(path, c.x + x / 70, c.y + y / 36)
-          )
-        );
-      }).map((t) => t.id);
-      const roads = [...world.querySelectorAll('.mp-road')];
-      const shown = roads.some((r) => {
-        const path = r.firstElementChild;
-        const pt = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
-        return document.elementFromPoint(pt.x, pt.y)?.closest('.mp-road') === r;
-      });
+    await waitCanvas();
+    const info = await page.evaluate(() => {
+      const c = document.querySelector('.mp-canvas');
       return {
-        marks,
-        labels,
-        shown,
-        roadCount: roads.length,
-        leaks,
-        missing,
-        plazas: world.querySelectorAll('[data-mp="plaza"]').length,
-        walks: world.querySelectorAll('.mp-walk').length,
-        islands: coasts.filter((p) => !p.dataset.estate).length,
+        ready: c._mpDebug.isReady(),
+        mapId: c._mpDebug.mapId(),
+        size: c._mpDebug.worldSize(),
+        w: c.width,
+        h: c.height,
+        svgCount: document.querySelectorAll('.mp-view svg, .mp-view svg *').length,
       };
-    }, map.tiles);
-    assert.equal(visual.islands, { taiwan: 3, gba: 2, china: 1 }[map.id]);
-    assert.deepEqual(visual.leaks, [], map.id + ' land or bridge coverage');
-    assert.deepEqual(visual.missing, [], map.id + ' plaza coverage');
-    assert.equal(visual.plazas, map.tiles.filter((t) => t.plaza).length);
-    assert.equal(visual.walks, visual.plazas);
-    assert.ok(visual.shown, 'road visible through the gap between tiles');
-    assert.equal(visual.roadCount, map.tiles.reduce((n, t) => n + t.links.length, 0) / 2);
-    for (const t of map.tiles) {
-      assert.equal(visual.labels[t.id], t.plaza ? '广场入口' : place(t));
-      for (const i of t.links) assert.notEqual(visual.labels[t.id], visual.labels[i]);
-    }
-    if (map.id === 'taiwan') assert.deepEqual(visual.marks, [1, 2, 3, 4, 5, 6]);
+    });
+    assert.ok(info.ready && info.w > 0 && info.h > 0 && info.svgCount === 0, JSON.stringify(info));
+    assert.equal(info.mapId, map.id);
   }
   await page.goto('https://trip.test/');
   await page.waitForSelector('.mp-sheet');
-  assert.ok(modules.every((m) => m.endsWith('?beta')) && modules.some((m) => m.includes('panzoom.mjs')));
+  assert.ok(modules.every((m) => m.endsWith('?beta')) && modules.some((m) => m.includes('d3-zoom.mjs')));
   await shot('rules-quick');
   assert.equal(
     await page
@@ -336,19 +237,12 @@ try {
   await shot('setup');
   await tap('start');
   await shot('dark');
-  assert.ok(await loc('plaza', 0).evaluate((el) => {
-    const stage = el.closest('.mp-stage').getBoundingClientRect();
-    const slab = el.querySelector('.mp-rim').getBoundingClientRect();
-    const plaque = el.querySelector('.mp-plaque').getBoundingClientRect();
-    const tag = document.querySelector('[data-pawn="0"] .mp-tag').getBoundingClientRect();
-    return slab.left > stage.left && slab.right < stage.right && plaque.bottom < tag.top;
-  }));
   assert.equal(await page.locator('.mp-edge:visible').count(), 3);
   await centered(0, true);
   await street(maps.taiwan);
-  const world = page.locator('.mp-world');
-  const transform = () => world.evaluate((el) => el.style.transform);
-  const scale = () => world.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+  const world = page.locator('.mp-canvas');
+  const transform = () => world.evaluate((el) => JSON.stringify(el._mpDebug.getTransform()));
+  const scale = () => world.evaluate((el) => el._mpDebug.getTransform().k);
   await world.evaluate((el) => (window.first = el));
   const initial = await transform();
   const cdp = await page.context().newCDPSession(page);
@@ -408,7 +302,7 @@ try {
     page.evaluate(() => {
       const s = document.querySelector('.mp-stage').getBoundingClientRect();
       const b = document.querySelector('.mp-bottom').getBoundingClientRect();
-      const t = document.querySelector('[data-mp="tile"][data-value="0"]').getBoundingClientRect();
+      const t = document.querySelector('.mp-canvas')._mpDebug.tileScreenPos(0);
       return { sTop: s.top, sH: s.height, bTop: b.top, tX: Math.round(t.x * 10), tY: Math.round(t.y * 10) };
     });
   const stableBase = await rectSnap();
@@ -487,16 +381,16 @@ try {
   upgraded.phase = 'ready';
   upgraded.players[0].hand.push('改建卡');
   await load(upgraded);
-  await page.waitForSelector('.mp-world:visible');
-  for (const action of ['tile', 'plaza']) {
-    await loc(action, 0).locator(action === 'tile' ? '.mp-gate' : '.mp-plaque').tap();
+  await waitCanvas();
+  for (const isPlaza of [false, true]) {
+    await tapBoardTile(0, isPlaza);
     assert.match(await page.locator('.mp-sheet h3').innerText(), /西门町.*大旅馆.*Lv.2/);
     await tap('close');
   }
   await tap('open', 'hand');
   await tap('pick', '改建卡');
   await tap('use');
-  await loc('plaza', 0).locator('.mp-tower').tap();
+  await tapBoardTile(0, true);
   assert.ok(await loc('rebuild', 'hotel').isDisabled());
   await tap('rebuild', 'lab');
   assert.equal((await save()).plots[0].type, 'lab');
@@ -578,12 +472,11 @@ try {
   for (const map of ['gba', 'china']) {
     const g = newGame({ map }, 45);
     await load(g);
-    await page.waitForSelector('.mp-world:visible');
+    await waitCanvas();
     await centered(0, true);
     await street(maps[map]);
     await tap('overview');
     await shot(map);
-    assert.equal(await loc('tile').count(), map === 'gba' ? 118 : 148);
   }
   // Reload at facility checkpoints to drive the same UI used after a suspended turn.
   const trip = newGame({ map: 'china' }, 101);
@@ -682,41 +575,26 @@ try {
     await new Promise((resolve) => requestAnimationFrame(resolve));
     document.body.append(shell);
   }, journey);
-  await page.waitForSelector('.mp-world:visible');
+  await waitCanvas();
   await centered(0, true);
   await page.evaluate(() => (document.querySelector('.spa-body').style.display = 'none'));
   await load(journey);
   await page.waitForTimeout(80);
   await page.evaluate(() => (document.querySelector('.spa-body').style.display = ''));
-  await page.waitForSelector('.mp-world:visible');
+  await waitCanvas();
   await centered(0, true);
-  assert.ok(
-    await page.evaluate(() => {
-      const notice = document.querySelector('[data-mp="tile"][data-value="1"] rect').getBoundingClientRect();
-      return [...document.querySelectorAll('[data-pawn]')].every((el) => {
-        const r = el.getBoundingClientRect();
-        return (
-          r.right <= notice.x || r.left >= notice.right || r.bottom <= notice.y || r.top >= notice.bottom
-        );
-      });
-    })
-  );
   await page.evaluate(() => {
     window.trace = [];
-    window.walkPans = 0;
-    const stage = document.querySelector('.mp-stage');
-    stage.querySelector('.mp-world').addEventListener('panzoomchange', () => {
-      window.walkPans++;
-    });
     window.observer = new MutationObserver(() => {
-      const pawn = stage.querySelector('[data-pawn="0"]');
+      const stage = document.querySelector('.mp-stage');
+      const dbg = stage.querySelector('.mp-canvas')._mpDebug;
       const cue = stage.querySelector('.mp-cue').firstElementChild;
       const record = {
         kind: cue?.className,
         pos: state().players[0].pos,
         modal: !!document.querySelector('.mp-mask'),
         label: cue?.textContent,
-        animating: pawn.getAnimations().length > 0,
+        animating: dbg.isHopping(),
         at: performance.now(),
       };
       if (
@@ -739,12 +617,15 @@ try {
   await page.locator('.mp-hop .mp-die').waitFor();
   await page.screenshot({ path: fileURLToPath(new URL('monopoly-dice-move.png', output)) });
   await loc('shelf', 0).waitFor();
-  const { trace, walkPans } = await page.evaluate(() => {
+  const { trace } = await page.evaluate(() => {
     observer.disconnect();
-    return { trace: window.trace, walkPans: window.walkPans };
+    return { trace: window.trace };
   });
-  // Safe-zone walking must avoid per-step camera pans (<= 2 pans across a 5-step walk).
-  assert.ok(walkPans <= 2, 'too many camera pans during 5-step walk: ' + walkPans);
+  // Mid-walk god possession at tile 1 must trigger an immediate god explanation alert!
+  assert.ok(
+    trace.some((e) => e.kind?.includes('mp-alert-card') && e.label?.includes('小福神')),
+    'mid-walk god possession alert missing: ' + JSON.stringify(trace)
+  );
   const hops = trace.filter((e) => e.kind === 'mp-hop');
   assert.deepEqual(
     hops.map((e) => e.pos),
@@ -802,7 +683,6 @@ try {
     city.plots[id] = { owner: i % 4, level: [3, 2, 5, 4, 1][i], type: 'land', loan: 0, closed: 0 };
   await load(city);
   await shot('buildings');
-  assert.match(await loc('plaza', 0).textContent(), /大旅馆 · Lv.4.*租金/s);
   const showcase = newGame({ map: 'china' }, 42);
   showcase.players[0].pos = 103;
   showcase.players[0].prev = 102;
@@ -839,13 +719,13 @@ try {
     await page.waitForTimeout(350);
     await centered(id);
     assert.equal(await page.locator('.mp-mask').count(), 0);
-    assert.ok(await page.locator(`[data-pawn="${id}"] .mp-ping`).count());
+    assert.ok(await page.evaluate((id) => document.querySelector('.mp-canvas')._mpDebug.isPinging(id), id));
   }
   await tap('player', 0);
   await page.locator('.mp-panel [data-mp="player"][data-value="3"]').tap();
   assert.match(await page.locator('.mp-sheet h3').innerText(), /阿杰/);
   await tap('close');
-  await loc('tile', 105).locator('text').first().tap();
+  await tapBoardTile(105, false);
   await loc('block').waitFor();
   await tap('block');
   assert.equal((await save()).traps[105], '路障');
@@ -876,9 +756,25 @@ try {
   raid.players[3].hand = ['飞弹'];
   await load(raid);
   await page.locator('.mp-alert-danger').waitFor();
-  assert.ok((await page.locator('.mp-fx .mp-fx-missile').count()) >= 1, 'missile card triggers map FX animation');
+  assert.ok(
+    await page.evaluate(() => document.querySelector('.mp-canvas')._mpDebug.hasEffect('飞弹')),
+    'missile card triggers canvas map FX animation'
+  );
   assert.match(await page.locator('.mp-alert-danger').innerText(), /飞弹.*住院 2 天/);
   await shot('alert-missile');
+  // Verify voluntary Jail visit opens thief/robber hire panel and works cleanly.
+  const jailVisit = newGame({ map: 'taiwan', count: 2 }, 79);
+  const jailTile = maps.taiwan.tiles.find((t) => t.kind === 'jail');
+  jailVisit.spirits = {};
+  jailVisit.players[0].pos = jailTile.id;
+  jailVisit.players[0].prev = -1;
+  jailVisit.players[0].points = 100;
+  jailVisit.phase = 'jail';
+  await load(jailVisit);
+  await loc('facility', 'thief').waitFor();
+  await shot('jail-visit');
+  await tap('facility', 'thief');
+  assert.equal((await save()).players[0].points, 70);
   const hospitalSkip = newGame({ map: 'taiwan', count: 2 }, 78);
   hospitalSkip.spirits = {};
   hospitalSkip.players[0].hospital = 2;

@@ -3,16 +3,16 @@ const { produce } = await import(new URL(`../../../vendor/immer.mjs${query}`, im
 const { maps, board, choices, here, isProperty, place } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { cards, spirits, stocks, signatureCards } = await import(
+const { cards, spirits, badGod, stocks, signatureCards } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
-const { active, name, note, random, draw, detain } = await import(
+const { active, name, note, owned, random, draw, detain } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
 const { worth, pay, rent, benefits, levelOf, purchase, property, trade, openingMarket, openMarket } = await import(
   new URL(`./economy.js${query}`, import.meta.url).href
 );
-const { useCard, event, pass, spawn, possess } = await import(
+const { useCard, event, pass, spawn, possess, clearRoad } = await import(
   new URL(`./effects.js${query}`, import.meta.url).href
 );
 
@@ -209,7 +209,7 @@ function land(s, cues = null) {
       break;
     case 'jail':
     case 'hospital':
-      note(s, name(p) + '到访' + t.city + '，平安离开');
+      s.phase = t.kind;
       break;
     default:
       event(s, p, t.kind, cues);
@@ -249,7 +249,7 @@ function apply(s, c, cues) {
   if (c.type === 'trade' && ['ready', 'offer', 'bank'].includes(s.phase)) return trade(s, p, c.i, c.buy, c.n);
   if (c.type === 'property' && ['ready', 'offer', 'bank'].includes(s.phase))
     return property(s, p, c.id, c.action);
-  if (c.type === 'done' && ['bank', 'travel', 'offer', 'shop', 'magic', 'bail'].includes(s.phase)) {
+  if (c.type === 'done' && ['bank', 'travel', 'offer', 'shop', 'magic', 'jail', 'hospital', 'bail'].includes(s.phase)) {
     if (s.phase === 'bail') s.phase = 'skip';
     else s.phase = s.left ? 'move' : 'end';
     return true;
@@ -315,6 +315,74 @@ function apply(s, c, cues) {
       if (c.spell === 'slow') for (const a of s.players) if (!a.out && a.id !== p.id) a.slow = 2;
       s.phase = 'end';
       break;
+    case 'jail': {
+      const others = s.players.filter((a) => !a.out && a.id !== p.id);
+      if (c.type !== 'facility' || !['thief', 'robber'].includes(c.kind) || !others.length) return false;
+      if (c.kind === 'thief') {
+        if (p.points < 60) return false;
+        p.points -= 60;
+        const victim = others.slice().sort((a, b) => b.points - a.points || a.id - b.id)[0];
+        const stolen = Math.floor(victim.points / 2);
+        victim.points -= stolen;
+        p.points += stolen;
+        clearRoad(s, p);
+        const text = `${name(p)}在监狱保释小偷，偷走${name(victim)} ${stolen} 点券并清除了前方障碍`;
+        note(s, text);
+        cues.alert = { actor: p.id, tag: '小偷', text, hostile: victim.id === 0 };
+        cues.pop = { tile: t.id, text: stolen ? `+${stolen} 券` : '清障完成', tone: 'good' };
+      } else {
+        if (p.points < 80) return false;
+        p.points -= 80;
+        const victim = others.slice().sort((a, b) => b.cash - a.cash || a.id - b.id)[0];
+        const cash = Math.floor((victim.cash * 15) / 100);
+        pay(s, victim, cash, p);
+        let cardNote = '';
+        if (victim.hand.length && p.hand.length < 8) {
+          const [card] = victim.hand.splice(random(s, victim.hand.length), 1);
+          p.hand.push(card);
+          cardNote = `并抢走「${card}」`;
+        }
+        const text = `${name(p)}在监狱保释强盗，抢走${name(victim)} ${cash} 现金${cardNote}`;
+        note(s, text);
+        cues.alert = { actor: p.id, tag: '强盗', text, hostile: victim.id === 0 };
+        cues.pop = { tile: t.id, text: `+${cash}`, tone: 'gold' };
+      }
+      s.phase = 'end';
+      break;
+    }
+    case 'hospital': {
+      const others = s.players.filter((a) => !a.out && a.id !== p.id);
+      if (c.type !== 'facility' || !['cure', 'thug'].includes(c.kind)) return false;
+      if (c.kind === 'cure') {
+        if (p.points < 30 || (!badGod(p.god) && !p.bomb)) return false;
+        p.points -= 30;
+        const removed = [];
+        if (badGod(p.god)) {
+          removed.push(p.god);
+          possess(s, p, '');
+        }
+        if (p.bomb) {
+          removed.push('定时炸弹');
+          p.bomb = 0;
+        }
+        const text = `${name(p)}在医院急诊驱邪，送走了${removed.join('与')}`;
+        note(s, text);
+        cues.alert = { actor: p.id, tag: '驱邪', text, hostile: false };
+        cues.pop = { tile: t.id, text: '已清除厄运', tone: 'good' };
+      } else {
+        if (p.points < 70 || !others.length) return false;
+        p.points -= 70;
+        const victim = others.slice().sort((a, b) => owned(s, b).length - owned(s, a).length || a.id - b.id)[0];
+        const fee = Math.max(1000, owned(s, victim).length * 500);
+        const got = pay(s, victim, fee, p);
+        const text = `${name(p)}在医院雇佣流氓，向${name(victim)}收走保护费 ${got}`;
+        note(s, text);
+        cues.alert = { actor: p.id, tag: '流氓', text, hostile: victim.id === 0 };
+        cues.pop = { tile: t.id, text: `+${got}`, tone: 'gold' };
+      }
+      s.phase = 'end';
+      break;
+    }
     case 'shop':
       if (
         c.type !== 'shop' ||

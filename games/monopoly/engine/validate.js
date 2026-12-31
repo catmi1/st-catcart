@@ -70,6 +70,8 @@ const schema = v.strictObject({
     'travel',
     'shop',
     'magic',
+    'jail',
+    'hospital',
     'bail',
     'skip',
     'end',
@@ -137,7 +139,7 @@ export function validate(s) {
   if (s.phase === 'move') return s.left > 0;
   if (s.phase === 'offer') return isProperty(t) && (!s.plots[t.id] || s.plots[t.id].owner === p.id);
   if (s.phase === 'travel') return t.travel.length > 0;
-  if (['bank', 'shop', 'magic'].includes(s.phase)) return s.phase === t.kind;
+  if (['bank', 'shop', 'magic', 'jail', 'hospital'].includes(s.phase)) return s.phase === t.kind;
   if (s.phase === 'bail') return p.jail > 0;
   return true;
 }

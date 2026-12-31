@@ -152,6 +152,14 @@ export function decide(s) {
     case 'magic':
       if (p.points >= 25) return { type: 'spell', spell: 'bless' };
       break;
+    case 'jail':
+      if (s.day > 2 && p.points >= 80) return { type: 'facility', kind: 'robber' };
+      if (s.day > 2 && p.points >= 60) return { type: 'facility', kind: 'thief' };
+      break;
+    case 'hospital':
+      if (p.points >= 30 && (badGod(p.god) || p.bomb)) return { type: 'facility', kind: 'cure' };
+      if (s.day > 2 && p.points >= 70) return { type: 'facility', kind: 'thug' };
+      break;
     case 'skip':
     case 'end':
       return { type: 'next' };

@@ -244,38 +244,13 @@ body[data-theme='light'] .spa-mp {
   touch-action: none;
   contain: strict;
 }
-.spa-mp .mp-world {
-  max-width: none;
-  max-height: none;
-  position: absolute;
-  left: 0;
-  top: 0;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  font-size: 11px;
-  font-weight: 800;
-  text-anchor: middle;
-}
-.spa-mp .mp-world svg {
+.spa-mp .mp-canvas {
   display: block;
-  max-width: none;
-  max-height: none;
-}
-.spa-mp .mp-board-svg {
-  transform: translateZ(0);
-  contain: layout style paint;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-}
-.spa-mp .mp-actors-svg {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform: translateZ(0);
-  contain: layout style paint;
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  pointer-events: none;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .spa-mp .mp-fx-ring {
   fill: none;

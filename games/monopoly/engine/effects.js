@@ -186,7 +186,7 @@ export function event(s, p, kind, cues = null) {
     }
   }
 }
-function clearRoad(s, p) {
+export function clearRoad(s, p) {
   let paths = [[p.pos, p.prev]];
   const seen = new Set([p.pos]);
   for (let i = 0; i < 6; i++) {

@@ -46,7 +46,7 @@ export const monopolyGame = {
       if (paused || disposed) return;
       const { game, ui } = getState();
       const motion = ui.motion;
-      if (motion?.kind === 'hop' && (motion.stop || prompt(game))) {
+      if (motion?.kind === 'hop') {
         if (motion.pop) map?.popFloat(motion.pop.tile, motion.pop.text, motion.pop.tone);
         if (motion.alert) {
           edit({
@@ -56,14 +56,16 @@ export const monopolyGame = {
               text: motion.alert.text,
               hostile: !!motion.alert.hostile,
               fxTile: motion.to,
-              duration: motion.alert.hostile ? [2150, 1500, 1350][ui.speed] : [1650, 1150, 950][ui.speed],
+              duration: motion.alert.hostile ? [2200, 1550, 1350][ui.speed] : [1750, 1200, 950][ui.speed],
             },
           });
           return;
         }
-        const arriveDur = game.turn ? [540, 340, 280][ui.speed] : [920, 480, 400][ui.speed];
-        edit({ motion: { kind: 'arrival', to: motion.to, duration: arriveDur } });
-        return;
+        if (motion.stop || prompt(game)) {
+          const arriveDur = game.turn ? [540, 340, 280][ui.speed] : [920, 480, 400][ui.speed];
+          edit({ motion: { kind: 'arrival', to: motion.to, duration: arriveDur } });
+          return;
+        }
       }
       if (
         motion?.kind === 'arrival' &&
@@ -115,7 +117,7 @@ export const monopolyGame = {
           (prev?.ui.panel === 'confirm' && game !== prev.game))
       ) {
         map?.destroy();
-        map = createMap(stage, game);
+        map = createMap(stage, game, { onTile: handleTile });
       }
       // A trap or event can relocate the traveller in the very same engine step.
       // Show the actual square crossed before following the relocation.
@@ -131,6 +133,8 @@ export const monopolyGame = {
         const boom = ['飞弹', '地雷', '定时炸弹', '怪兽卡', '拆屋卡'].includes(ui.motion.tag);
         ctx.sound?.play?.(boom ? 'ms_boom' : ui.motion.hostile ? 'mj_alert' : 'mj_chi');
         if (ui.motion.fxTile != null) map?.playEffect(ui.motion.fxTile, ui.motion.tag);
+        if (/^(善神|恶神)/.test(ui.motion.tag || ''))
+          ctx.toast?.(ui.motion.text, ui.motion.hostile ? 'warning' : 'success');
       }
       patchCached(feedback, cue(display, ui.motion));
       patchCached(head, hud(game, ui));
@@ -140,6 +144,34 @@ export const monopolyGame = {
       patchCached(modal, html, { scrollSelectors: '.mp-scroll' });
       host?.classList.toggle('spa-shell-modal-open', !!html);
       schedule();
+    }
+    function handleTile(n) {
+      if (disposed || paused) return;
+      const { game, ui } = getState();
+      const dismissibleAlert = ui.motion?.kind === 'alert' && !game.turn && game.phase === 'ready';
+      if (ui.motion && !dismissibleAlert) return;
+      if (dismissibleAlert) edit({ motion: null });
+      ctx.sound?.play?.('click');
+      if (!ui.target) edit({ panel: 'detail', tile: n });
+      else if (ui.target === 'source') {
+        if (game.spirits[n] || game.traps[n] === '路障') edit({ source: n, target: 'tile' });
+        else ctx.toast?.('请点路障或神明', 'warning');
+      } else if (ui.card === '改建卡') {
+        const lot = game.plots[n];
+        if (lot && !lot.loan && board(game)[n].plaza) edit({ tile: n, panel: 'targets' });
+        else ctx.toast?.('请点场上已建成且未抵押的商业广场', 'warning');
+      } else {
+        if (!send({ type: 'card', card: ui.card, target: n, source: ui.source }, clear)) {
+          ctx.toast?.(cards[ui.card][2] + '，当前条件不符', 'warning');
+        } else {
+          const st = getState();
+          if (!st.ui.motion) {
+            ctx.sound?.play?.('mj_chi');
+            map?.playEffect(n, ui.card);
+          }
+          ctx.toast?.(st.game.log[0], 'info');
+        }
+      }
     }
     const clear = { panel: '', target: '', card: '', source: undefined };
     function click(e) {
@@ -253,6 +285,12 @@ export const monopolyGame = {
         case 'spell':
           send({ type: action, spell: v });
           break;
+        case 'facility':
+          if (send({ type: action, kind: v })) {
+            ctx.sound?.play?.('mj_chi');
+            ctx.toast?.(getState().game.log[0], 'info');
+          }
+          break;
         case 'shop':
           if (send({ type: action, card: v })) {
             const owned = getState().game.players[0].hand.filter((c) => c === v).length;
@@ -276,15 +314,7 @@ export const monopolyGame = {
           edit({ target: v, panel: '' });
           break;
         case 'tile':
-          if (!ui.target) edit({ panel: 'detail', tile: n });
-          else if (ui.target === 'source') {
-            if (game.spirits[n] || game.traps[n] === '路障') edit({ source: n, target: 'tile' });
-            else ctx.toast?.('请点路障或神明', 'warning');
-          } else if (ui.card === '改建卡') {
-            const lot = game.plots[n];
-            if (lot && !lot.loan && board(game)[n].plaza) edit({ tile: n, panel: 'targets' });
-            else ctx.toast?.('请点场上已建成且未抵押的商业广场', 'warning');
-          } else fire(n);
+          handleTile(n);
           break;
         case 'fire':
           fire(n);

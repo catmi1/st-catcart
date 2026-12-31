@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
-const { default: Panzoom } = await import(
-  new URL(`../../../vendor/panzoom.mjs${query}`, import.meta.url).href
+const { zoom, zoomIdentity, select } = await import(
+  new URL(`../../../vendor/d3-zoom.mjs${query}`, import.meta.url).href
 );
 const { art } = await import(new URL(`./art.js${query}`, import.meta.url).href);
 const { labels } = await import(new URL(`../data/terrain.js${query}`, import.meta.url).href);
@@ -12,10 +12,54 @@ const { pawn, edgeButtons, positionEdges } = await import(
 );
 const { value, rent, index } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
 const { badGod } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+
 const X = 70,
   Y = 36;
 const seat = (i) => `var(--spa-seat-${i})`;
 const xy = (t) => [t.x * X, t.y * Y];
+
+const THEME_VARS = [
+  '--spa-seat-0',
+  '--spa-seat-1',
+  '--spa-seat-2',
+  '--spa-seat-3',
+  '--spa-surface',
+  '--spa-surface-2',
+  '--spa-dock-bg',
+  '--spa-bg',
+  '--spa-text',
+  '--spa-muted',
+  '--spa-gold',
+  '--spa-border',
+  '--spa-border-muted',
+  '--spa-bad',
+  '--spa-warn',
+  '--spa-bar-clean',
+  '--mp-land',
+  '--mp-copper',
+  '--mp-paving',
+  '--mp-land-edge',
+  '--mp-river',
+  '--mp-sea',
+  '--mp-top',
+  '--mp-left',
+  '--mp-right',
+  '--mp-wall-l',
+  '--mp-wall-r',
+  '--mp-wall-line',
+  '--mp-win',
+  '--mp-win-frame',
+  '--mp-glass-l',
+  '--mp-glass-r',
+  '--mp-meadow',
+  '--mp-hill-l',
+  '--mp-hill-r',
+  '--mp-tree-l',
+  '--mp-tree-d',
+  '--mp-pond',
+  '--mp-roof-muted',
+];
+
 function tileArt(s, t) {
   const lot = s.plots[t.id],
     kind = lot?.type || t.kind;
@@ -42,23 +86,26 @@ function tileArt(s, t) {
       ? value(s, t)
       : t.city;
   const mark = s.traps[t.id] || s.spirits[t.id];
-  // Empty lots have room for the notice on the tile itself. A floating
-  // notice there would sit behind a pawn on the preceding diagonal.
   const noticeY = t.plaza ? -17 : key === 'land0' ? -8 : key === 'land5' ? -49 : -36;
   const offset = -9;
   return `<g style="--mp-color:${color}">
     <path d="M-39 0 0 21V27L-39 6Z" fill="var(--mp-left)" stroke="var(--spa-border-muted)"/>
     <path d="M39 0 0 21V27L39 6Z" fill="var(--mp-right)" stroke="var(--spa-border-muted)"/>
     <path d="M0-21 39 0 0 21-39 0Z" fill="var(--mp-top)" stroke="${color}" stroke-width="${lot ? 2.6 : 1.5}"/>
-    ${t.plaza ? `<g class="mp-gate">
+    ${
+      t.plaza
+        ? `<g class="mp-gate">
       <rect x="-24" y="0" width="48" height="17" rx="5" fill="var(--spa-surface)" stroke="${color}"/>
-      <text y="12" fill="var(--spa-text)">广场入口</text></g>` : `
+      <text y="12" fill="var(--spa-text)">广场入口</text></g>`
+        : `
     <g transform="translate(0 ${offset})">${mark && key === 'land0' ? '' : art[key]}</g>
     <text class="mp-street" y="7" fill="var(--spa-text)">${label}</text>
-    <text class="mp-price" y="18" font-size="10" fill="var(--spa-gold)">${sub}</text>`}
+    <text class="mp-price" y="18" font-size="10" fill="var(--spa-gold)">${sub}</text>`
+    }
     ${mark ? `<g transform="translate(0 ${noticeY})"><rect x="-18" y="-10" rx="4" width="36" height="15" fill="var(--spa-surface)" stroke="var(--spa-warn)"/><text y="1" fill="var(--spa-gold)">${mark}</text></g>` : ''}
   </g>`;
 }
+
 function plazaArt(s, t) {
   const lot = s.plots[t.id];
   const color = lot ? seat(lot.owner) : 'var(--spa-gold)';
@@ -72,13 +119,24 @@ function plazaArt(s, t) {
         : lot.type === 'park' || lot.type === 'lab'
           ? '免过路费'
           : '租金 ' + rent(s, t);
-  const paving = t.plaza.cells.map((c, i) => {
-    const x = (c.x - t.plaza.x) * 60, y = (c.y - t.plaza.y) * 31;
-    return `<path class="mp-slab" transform="translate(${x} ${y})" d="M0-31 60 0 0 31-60 0Z" fill="${i % 2 ? 'var(--mp-top)' : 'var(--mp-paving)'}" stroke="var(--mp-copper)"/>`;
-  }).join('');
-  const posts = [[0,-54],[104,0],[0,54],[-104,0]].map(([x,y]) =>
-    `<g transform="translate(${x} ${y})"><path d="M-3 0V-8H3V0L0 2Z" fill="var(--mp-copper)"/><path d="M-4-8 0-10 4-8 0-6Z" fill="#ffe3a0"/></g>`
-  ).join('');
+  const paving = t.plaza.cells
+    .map((c, i) => {
+      const x = (c.x - t.plaza.x) * 60,
+        y = (c.y - t.plaza.y) * 31;
+      return `<path class="mp-slab" transform="translate(${x} ${y})" d="M0-31 60 0 0 31-60 0Z" fill="${i % 2 ? 'var(--mp-top)' : 'var(--mp-paving)'}" stroke="var(--mp-copper)"/>`;
+    })
+    .join('');
+  const posts = [
+    [0, -54],
+    [104, 0],
+    [0, 54],
+    [-104, 0],
+  ]
+    .map(
+      ([x, y]) =>
+        `<g transform="translate(${x} ${y})"><path d="M-3 0V-8H3V0L0 2Z" fill="var(--mp-copper)"/><path d="M-4-8 0-10 4-8 0-6Z" fill="#ffe3a0"/></g>`
+    )
+    .join('');
   return `<g style="--mp-color:${color}">
     <g transform="scale(.81)">
     <path d="M-120 0 0 62V71L-120 9Z" fill="var(--mp-left)"/>
@@ -95,11 +153,13 @@ function plazaArt(s, t) {
     </g>
   </g>`;
 }
+
 function walkway(t) {
   const d = `M${xy(t)}L${xy(t.plaza.gate)}`;
   return `<g class="mp-walk"><path d="${d}" stroke="var(--mp-copper)" stroke-width="17"/>
     <path d="${d}" stroke="var(--mp-paving)" stroke-width="14" stroke-dasharray="6 2"/></g>`;
 }
+
 const ISLAND_LOOPS = {
   taiwan: [
     [0, 63],
@@ -112,6 +172,7 @@ const ISLAND_LOOPS = {
   ],
   china: [[0, 93]],
 };
+
 function pointInPoly(px, py, poly) {
   let inside = false;
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -121,6 +182,7 @@ function pointInPoly(px, py, poly) {
   }
   return inside;
 }
+
 function ptSegDist(px, py, ax, ay, bx, by) {
   const dx = bx - ax,
     dy = by - ay;
@@ -129,6 +191,7 @@ function ptSegDist(px, py, ax, ay, bx, by) {
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2));
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
+
 function scenery(map) {
   const polys = ISLAND_LOOPS[map.id].map(([a, b]) =>
     map.tiles.slice(a, b + 1).map((t) => [t.x * X, t.y * Y])
@@ -178,7 +241,6 @@ function scenery(map) {
   const hash = (a, b, s = 0) => (((a * 73856093) ^ (b * 19349663) ^ (s * 83492791)) >>> 0);
   const addProp = (x, y, rx, ry, svg) => placed.push({ x, y, rx, ry, svg });
 
-  // Pass 1: Grand landmarks in spacious interior island basins (mountains, lakes, mini towns)
   for (let row = 0, sy = 90; sy < h - 70; row++, sy += 66) {
     for (let col = 0, sx = 90 + (row % 2) * 48; sx < w - 70; col++, sx += 96) {
       const k = hash(col, row, 1);
@@ -193,7 +255,7 @@ function scenery(map) {
           py,
           48,
           30,
-          `<g transform="translate(${px} ${py})" class="mp-prop-range">
+          `<g transform="translate(${px} ${py})">
             <ellipse cx="2" cy="12" rx="48" ry="20" fill="var(--mp-meadow)" opacity=".8"/>
             <path d="M-42 12 -14-24 14 12Z" fill="var(--mp-hill-l)"/>
             <path d="M-14-24 14 12 0 12Z" fill="var(--mp-hill-r)"/>
@@ -211,7 +273,7 @@ function scenery(map) {
           py,
           46,
           28,
-          `<g transform="translate(${px} ${py})" class="mp-prop-lake">
+          `<g transform="translate(${px} ${py})">
             <ellipse cx="0" cy="4" rx="46" ry="21" fill="var(--mp-meadow)" opacity=".85"/>
             <path d="M-34 2C-36-10 -12-16 8-13C26-10 38-2 32 9C25 18 -4 19 -22 14C-31 11 -33 7 -34 2Z" fill="var(--mp-pond)" stroke="var(--mp-hill-r)" stroke-width="1.6"/>
             <path d="M-16 1q7-3.5 14 0t14 0M-8 7q6-2.5 12 0t10 0" fill="none" stroke="#d8f0fb" stroke-width="1.2" stroke-linecap="round" opacity=".5"/>
@@ -232,7 +294,7 @@ function scenery(map) {
           py,
           44,
           28,
-          `<g transform="translate(${px} ${py})" class="mp-prop-town">
+          `<g transform="translate(${px} ${py})">
             <ellipse cx="0" cy="6" rx="44" ry="19" fill="var(--mp-meadow)" opacity=".82"/>
             <g transform="translate(-14 -2)">
               <path d="M-10 0 0 5V12L-10 7Z" fill="var(--mp-wall-l)"/>
@@ -260,7 +322,6 @@ function scenery(map) {
     }
   }
 
-  // Pass 2: Medium scenic props filling mid-sized pockets inside the island
   for (let row = 0, sy = 64; sy < h - 54; row++, sy += 46) {
     for (let col = 0, sx = 64 + (row % 2) * 34; sx < w - 54; col++, sx += 68) {
       const k = hash(col, row, 2);
@@ -275,7 +336,7 @@ function scenery(map) {
           py,
           28,
           19,
-          `<g transform="translate(${px} ${py})" class="mp-prop-hill">
+          `<g transform="translate(${px} ${py})">
             <ellipse cx="0" cy="8" rx="30" ry="13" fill="var(--mp-meadow)" opacity=".78"/>
             <path d="M-26 8 -8-14 10 8Z" fill="var(--mp-hill-l)"/>
             <path d="M-8-14 10 8 0 8Z" fill="var(--mp-hill-r)"/>
@@ -290,7 +351,7 @@ function scenery(map) {
           py,
           26,
           18,
-          `<g transform="translate(${px} ${py})" class="mp-prop-tree">
+          `<g transform="translate(${px} ${py})">
             <ellipse cx="0" cy="7" rx="26" ry="11" fill="var(--mp-meadow)" opacity=".82"/>
             <g transform="translate(-12 3)"><path d="M0-13 7.5 0H-7.5Z" fill="var(--mp-tree-d)"/><path d="M0-18 5.5-7H-5.5Z" fill="var(--mp-tree-l)"/></g>
             <g transform="translate(11 4)"><path d="M0-11 6.5 1H-6.5Z" fill="var(--mp-tree-d)"/><path d="M0-16 5-6H-5Z" fill="var(--mp-tree-l)"/></g>
@@ -304,7 +365,7 @@ function scenery(map) {
           py,
           26,
           17,
-          `<g transform="translate(${px} ${py})" class="mp-prop-pond">
+          `<g transform="translate(${px} ${py})">
             <ellipse cx="0" cy="2" rx="27" ry="12" fill="var(--mp-meadow)" opacity=".75"/>
             <ellipse rx="21" ry="9.5" fill="var(--mp-pond)" stroke="var(--mp-hill-r)" stroke-width="1.3"/>
             <path d="M-9-1q4.5-2.5 9 0t9 0" fill="none" stroke="#d8f0fb" stroke-width="1.1" stroke-linecap="round" opacity=".5"/>
@@ -318,7 +379,7 @@ function scenery(map) {
           py,
           25,
           17,
-          `<g transform="translate(${px} ${py})" class="mp-prop-hamlet">
+          `<g transform="translate(${px} ${py})">
             <ellipse cx="0" cy="6" rx="26" ry="11" fill="var(--mp-meadow)" opacity=".8"/>
             <path d="M-11 0 -2 4.5V10L-11 5.5Z" fill="var(--mp-wall-l)"/>
             <path d="M7 0 -2 4.5V10L7 5.5Z" fill="var(--mp-wall-r)"/>
@@ -332,7 +393,6 @@ function scenery(map) {
     }
   }
 
-  // Pass 3: Street-side miniature groves & grassy knolls in smaller interior gaps
   for (let row = 0, sy = 50; sy < h - 42; row++, sy += 34) {
     for (let col = 0, sx = 50 + (row % 2) * 26; sx < w - 42; col++, sx += 52) {
       const k = hash(col, row, 3);
@@ -347,7 +407,7 @@ function scenery(map) {
           py,
           17,
           11,
-          `<g transform="translate(${px} ${py})" class="mp-prop-shrub">
+          `<g transform="translate(${px} ${py})">
             <ellipse cx="0" cy="4" rx="16" ry="7" fill="var(--mp-meadow)" opacity=".85"/>
             <path d="M-5 3 0-9 5 3Z" fill="var(--mp-tree-d)"/>
             <path d="M-4-2 0-12 4-2Z" fill="var(--mp-tree-l)"/>
@@ -361,7 +421,7 @@ function scenery(map) {
           py,
           16,
           11,
-          `<g transform="translate(${px} ${py})" class="mp-prop-grove">
+          `<g transform="translate(${px} ${py})">
             <ellipse cx="0" cy="3" rx="17" ry="7.5" fill="var(--mp-meadow)" opacity=".8"/>
             <circle cx="-4" cy="-1" r="5.5" fill="var(--mp-tree-d)"/>
             <circle cx="-5" cy="-3" r="4" fill="var(--mp-tree-l)"/>
@@ -374,7 +434,7 @@ function scenery(map) {
           py,
           16,
           11,
-          `<g transform="translate(${px} ${py})" class="mp-prop-knoll">
+          `<g transform="translate(${px} ${py})">
             <ellipse cx="0" cy="4" rx="17" ry="7" fill="var(--mp-meadow)" opacity=".78"/>
             <path d="M-13 4 -2-6 9 4Z" fill="var(--mp-hill-l)"/>
             <path d="M-2-6 9 4 3 4Z" fill="var(--mp-hill-r)"/>
@@ -385,7 +445,6 @@ function scenery(map) {
     }
   }
 
-  // Pass 4: Restrained open-sea waves and occasional distant sailboats well off the coast
   for (let row = 0, sy = 90; sy < h - 70; row++, sy += 110) {
     for (let col = 0, sx = 90 + (row % 2) * 80; sx < w - 70; col++, sx += 160) {
       const k = hash(col, row, 4);
@@ -417,18 +476,21 @@ function scenery(map) {
   placed.sort((a, b) => a.y - b.y);
   return `<g class="mp-scenery" pointer-events="none">${placed.map((p) => p.svg).join('')}</g>`;
 }
+
 export function landmass(map) {
-  // The outer roads are closed loops. Stroke them in grid space before projecting
-  // so every diamond, including its front wall, sits inside one continuous coast.
   const coasts = ISLAND_LOOPS[map.id]
     .map(([a, b]) => {
       const points = map.tiles.slice(a, b + 1).map((t) => [t.x, t.y]);
       return `<path d="M${points.join('L')}Z"/>`;
     })
     .join('');
-  const extensions = map.tiles.filter((t) => t.plaza).map(({ id, plaza }) =>
-    `<path class="mp-shore" data-estate="${id}" d="M${plaza.cells.map((c) => [c.x, c.y]).join('L')}Z"/>`
-  ).join('');
+  const extensions = map.tiles
+    .filter((t) => t.plaza)
+    .map(
+      ({ id, plaza }) =>
+        `<path class="mp-shore" data-estate="${id}" d="M${plaza.cells.map((c) => [c.x, c.y]).join('L')}Z"/>`
+    )
+    .join('');
   const coast = (y, fill) =>
     `<g transform="translate(0 ${y}) scale(${X} ${Y})" fill="${fill}" stroke="${fill}" stroke-width="1.9" stroke-linejoin="round">${coasts}${extensions}</g>`;
   const rivers =
@@ -437,15 +499,7 @@ export function landmass(map) {
       : '';
   return `<g class="mp-landmass"><g opacity=".7">${coast(10, 'var(--mp-land-edge)')}</g>${coast(0, 'var(--mp-land)')}${rivers}</g>`;
 }
-function overviewLabels(map, w, h) {
-  const [width, height] = map.id === 'china' ? [680, 328] : [330, 274];
-  return labels[map.id]
-    .map(
-      ([x, y, text]) =>
-        `<text x="${(x * w) / width}" y="${(y * h) / height}" font-size="${w / 34}">${text}</text>`
-    )
-    .join('');
-}
+
 function roads(map) {
   return map.tiles
     .map((t) =>
@@ -468,47 +522,23 @@ function roads(map) {
     )
     .join('');
 }
-function guide(s) {
-  if (s.turn || s.phase !== 'ready') return '';
-  const tiles = maps[s.map].tiles;
-  const paths = routeGuide(s);
-  const directions = new Set(paths.map(({ from, to }) => from + ':' + to));
-  return paths
-    .map(({ from, to, step }) => {
-      const [x, y] = xy(tiles[from]),
-        [a, b] = xy(tiles[to]);
-      // Small islands can be circled in either direction after a ferry crossing.
-      const paired = directions.has(to + ':' + from);
-      const offset = paired ? 11 : 0;
-      const angle = Math.atan2(b - y, a - x);
-      const cx = (x + a) / 2 - offset * Math.sin(angle),
-        cy = (y + b) / 2 + offset * Math.cos(angle);
-      return `<g class="mp-step" data-step="${step}" data-to="${to}" transform="translate(${cx} ${cy})">
-      <g transform="rotate(${(angle * 180) / Math.PI})" fill="#ffda79" stroke="#80542b" stroke-width="1">
-        <path d="M-17-4H13V-8L24 0 13 8V4H-17Z"/>
-      </g>
-      <circle r="10" fill="#ffe4a0" stroke="#9c6c30" stroke-width="1.5"/>
-      <text y="4" font-size="12" fill="#55351a">${step}</text>
-    </g>`;
-    })
-    .join('');
-}
+
 function hasBuilding(s, t) {
   if (t.plaza) return false;
   if (t.kind === 'land') return (s.plots[t.id]?.level || 0) > 0;
   return ['shop', 'bank', 'hospital', 'jail', 'airport', 'port', 'magic'].includes(t.kind);
 }
+
 function position(s, p) {
   const group = s.players.filter((q) => !q.out && q.pos === p.pos);
   const t = maps[s.map].tiles[p.pos];
   const [x, y] = xy(t);
-  // Stand neatly in the front-left foreground when visiting a building so the building is never hidden!
   if (group.length === 1 && hasBuilding(s, t)) return [x - 16, y + 6];
-  // Keep the lead avatar near the middle, with a whole name tag per seat.
   const slots = [[], [0], [-18, 18], [0, -34, 34], [-16, 16, -46, 46]];
   const dx = slots[group.length][group.indexOf(p)] || 0;
   return [x + dx, y - 5 - Math.abs(dx) * 0.08];
 }
+
 function dots(s) {
   return s.players
     .filter((p) => !p.out)
@@ -518,391 +548,674 @@ function dots(s) {
     })
     .join('');
 }
-export function createMap(stage, s) {
+
+function readPalette(stage) {
+  const root = stage.closest('.spa-mp') || stage;
+  const cs = getComputedStyle(root);
+  const map = {};
+  for (const k of THEME_VARS) map[k] = cs.getPropertyValue(k).trim();
+  const cssVars = THEME_VARS.map((k) => `${k}:${map[k]};`).join('');
+  return {
+    map,
+    sig: THEME_VARS.map((k) => map[k]).join('|'),
+    style: `<style>svg{font-family:system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;font-size:11px;font-weight:800;text-anchor:middle;${cssVars}}[style*="--mp-color"]{--mp-bright:color-mix(in srgb,var(--mp-color,${map['--spa-seat-0'] || '#4c7ba3'}) 86%,#f8f2e6);--mp-dark:color-mix(in srgb,var(--mp-color,${map['--spa-seat-0'] || '#4c7ba3'}) 64%,#1b1613)}.mp-street{paint-order:stroke;stroke:var(--mp-top);stroke-width:2.5px;stroke-linejoin:round}.mp-gate text{font-size:10px;font-weight:800}.mp-plaque text{font-size:12px;font-weight:800}.mp-aura{opacity:.85}</style>`,
+  };
+}
+
+function bakeSvg(markup, viewBox, cw, ch, style) {
+  return new Promise((resolve) => {
+    const raw = `<svg xmlns="http://www.w3.org/2000/svg" width="${cw}" height="${ch}" viewBox="${viewBox}">${style}${markup}</svg>`;
+    const blob = new Blob([raw], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      const off = document.createElement('canvas');
+      off.width = cw;
+      off.height = ch;
+      const octx = off.getContext('2d');
+      octx.drawImage(img, 0, 0, cw, ch);
+      URL.revokeObjectURL(url);
+      resolve(off);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
+
+export function createMap(stage, s, opts = {}) {
   const map = maps[s.map],
     w = Math.ceil(map.width * X),
     h = Math.ceil(map.height * Y);
-  // Panzoom schedules initial writes. A previous instance must never touch a new board.
   const view = stage.querySelector('.mp-view'),
-    layer = document.createElement('div'),
-    mini = stage.querySelector('.mp-mini');
-  layer.className = 'mp-world';
-  layer.style.visibility = 'hidden';
-  view.replaceChildren(layer);
-  const edges = stage.querySelector('.mp-edges');
+    mini = stage.querySelector('.mp-mini'),
+    edges = stage.querySelector('.mp-edges');
+  const canvas = document.createElement('canvas');
+  canvas.className = 'mp-canvas';
+  canvas.setAttribute('aria-label', map.name + '棋盘');
+  view.replaceChildren(canvas);
   edges.innerHTML = edgeButtons(s);
+  const ctx = canvas.getContext('2d');
+
   const estates = map.tiles.filter((t) => t.plaza);
   const objects = [
     ...map.tiles.map((t) => ({ t, point: t, action: 'tile' })),
     ...estates.map((t) => ({ t, point: t.plaza, action: 'plaza' })),
   ].sort((a, b) => a.point.y - b.point.y);
-  layer.style.width = w + 'px';
-  layer.style.height = h + 'px';
-  layer.innerHTML = `<svg class="mp-board-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
-    ${landmass(map)}
-    ${scenery(map)}
-    ${
-      map.id === 'taiwan'
-        ? `<g transform="translate(${17 * X + 88} ${5 * Y - 99})" opacity=".76" class="mp-boat">
+  const hitObjects = objects.slice().reverse();
+
+  // Keep offscreen textures well below Android's 4096px GPU texture ceiling.
+  const bakeScale = Math.min(1.85, 3600 / Math.max(w, h));
+  const bw = Math.round(w * bakeScale),
+    bh = Math.round(h * bakeScale);
+
+  const terrainMarkup = `${landmass(map)}${scenery(map)}${
+    map.id === 'taiwan'
+      ? `<g transform="translate(${17 * X + 88} ${5 * Y - 99})" opacity=".76">
       <path d="M-17 0h34l-6 7h-22Z" fill="var(--spa-gold)"/>
       <path d="M-1-27V-3h-14Z" fill="var(--mp-wall-l)"/><path d="M2-21V-3h12Z" fill="var(--spa-bar-clean)"/>
       <path d="M-26 11h38m-21 5h27" stroke="var(--spa-bar-clean)" stroke-linecap="round" opacity=".55"/>
       <path d="M30-33q5-2 8 3 3-5 8-3m9 10q4-2 7 2 2-4 6-2" stroke="var(--spa-muted)" stroke-width="1.6" stroke-linecap="round" fill="none"/>
     </g>`
-        : ''
-    }${roads(map)}
-    ${estates.map(walkway).join('')}
-    ${objects.map(({ t, point, action }) => `<g data-mp="${action}" data-value="${t.id}" transform="translate(${xy(point)})"></g>`).join('')}
-    <g class="mp-labels" pointer-events="none">${overviewLabels(map, w, h)}</g></svg>
-    <svg class="mp-actors-svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" pointer-events="none">
-    <g class="mp-guide"></g>
-    <g class="mp-trail"></g>
-    <g class="mp-men">${s.players.map((p) => `<g>${pawn(p)}</g>`).join('')}</g>
-    <g class="mp-fx"></g>
-    <g class="mp-overdots"></g></svg>`;
-  const tileNodes = [...layer.querySelectorAll('[data-mp]')],
-    men = layer.querySelector('.mp-men'),
-    seats = [...men.children],
-    hints = layer.querySelector('.mp-guide'),
-    trail = layer.querySelector('.mp-trail'),
-    fxLayer = layer.querySelector('.mp-fx'),
-    farDots = layer.querySelector('.mp-overdots');
-  function playEffect(tileId, tag) {
-    const t = map.tiles[tileId];
-    if (!t || !fxLayer) return;
-    const [tx, ty] = xy(t);
-    const isBoom = ['飞弹', '地雷', '定时炸弹', '怪兽卡', '拆屋卡'].includes(tag);
-    const isFrost = ['冬眠卡', '乌龟卡'].includes(tag);
-    const isLock = ['陷害卡', '查封卡', '路障'].includes(tag);
-    const color = isBoom ? '#f05a4f' : isFrost ? '#5db8e6' : isLock ? '#d96b75' : '#f2ca6b';
-    const sub = isBoom ? '#ffbe55' : isFrost ? '#b8e8ff' : isLock ? '#f2d08c' : '#6ee7a8';
-    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    g.setAttribute('transform', `translate(${tx} ${ty - 6})`);
-    const missile =
-      tag === '飞弹'
-        ? `<g class="mp-fx-missile"><path d="M-8 6 10-12q4-4 7-1t-1 7L-2 12Z" fill="#f5efe2" stroke="#9e2a34" stroke-width="1.5"/><path d="M6-8 14-16 16-6Z" fill="#d9424b"/><path d="M-8 6-18 16" stroke="#ffbe55" stroke-width="3.5" stroke-linecap="round"/></g>`
-        : '';
-    const sparks = Array.from({ length: 8 }, (_, i) => {
-      const ang = (i * Math.PI) / 4;
-      const x1 = (Math.cos(ang) * 14).toFixed(1),
-        y1 = (Math.sin(ang) * 9).toFixed(1);
-      const x2 = (Math.cos(ang) * 32).toFixed(1),
-        y2 = (Math.sin(ang) * 20).toFixed(1);
-      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${i % 2 ? sub : color}" stroke-width="2.6" stroke-linecap="round"/>`;
-    }).join('');
-    g.innerHTML = `${missile}
-      <ellipse class="mp-fx-core" rx="22" ry="13" fill="${color}" fill-opacity="0.45"/>
-      <ellipse class="mp-fx-ring" rx="28" ry="16" stroke="${color}"/>
-      <ellipse class="mp-fx-ring2" rx="24" ry="14" stroke="${sub}"/>
-      <g class="mp-fx-sparks">${sparks}</g>`;
-    fxLayer.append(g);
-    setTimeout(() => g.remove(), 1100);
-  }
-  function popFloat(tileId, text, tone = 'gold') {
-    const t = map.tiles[tileId];
-    if (!t || !fxLayer || !text) return;
-    const [tx, ty] = xy(t);
-    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-    g.setAttribute('transform', `translate(${tx} ${ty - 24})`);
-    const fill = tone === 'bad' ? '#ff7a8a' : tone === 'good' ? '#6ee7a8' : '#ffe08a';
-    const boxW = Math.max(52, text.length * 11 + 14);
-    g.innerHTML = `<g class="mp-float-pop"><rect x="${-boxW / 2}" y="-11" width="${boxW}" height="21" rx="10" fill="var(--spa-surface)" stroke="${fill}" stroke-width="1.3"/><text y="3" fill="${fill}" font-size="11">${text}</text></g>`;
-    fxLayer.append(g);
-    setTimeout(() => g.remove(), 1250);
-  }
+      : ''
+  }${roads(map)}${estates.map(walkway).join('')}`;
+
   mini.setAttribute('viewBox', `0 0 ${w} ${h}`);
   mini.innerHTML = `${landmass(map)}${roads(map)}${map.tiles.map((t) => `<circle cx="${t.x * X}" cy="${t.y * Y}" r="15" fill="var(--spa-muted)"/>`).join('')}<g></g><rect stroke="var(--spa-gold)" stroke-width="9" fill="none"/>`;
   const miniDots = mini.lastElementChild.previousElementSibling,
     box = mini.lastElementChild;
-  // Cache viewport dimensions strictly inside ResizeObserver to guarantee ZERO forced reflows.
+
+  let palette = readPalette(stage);
+  let terrainCanvas = null,
+    tilesCanvas = null,
+    pawnSprites = [];
+  let bakeGen = 0,
+    tilesGen = 0,
+    destroyed = false;
+
   let viewW = 0,
-    viewH = 0;
-  // Panzoom's HTML focal zoom uses 50% 50% and scale(z) translate(x,y).
-  // Invert that transform at the visual centre of the actual viewport.
-  const center = (t, z) => ({
-    startScale: z,
-    startX: (viewW - w) / (2 * z) + w / 2 - t.x * X,
-    startY: (viewH - h) / (2 * z) + h / 2 - t.y * Y,
-  });
-  // The mainland drawing includes a wider offshore margin on both sides.
-  const fit = () => Math.min(viewW / (map.id === 'china' ? w * 0.92 : w), viewH / h);
-  let camera;
-  let camX = 0,
-    camY = 0,
-    camZ = 1;
-  function attachCamera() {
-    const current = previous || s;
-    const target = selected == null ? here(current) : map.tiles[current.players[selected].pos];
-    const init = center(target, 1);
-    camX = init.startX;
-    camY = init.startY;
-    camZ = init.startScale;
-    camera = Panzoom(layer, {
-      ...init,
-      origin: '50% 50%',
-      canvas: true,
-      minScale: fit(),
-      maxScale: 2.5,
-      duration: 220,
-      step: 0.42,
-      setTransform(elem, { x, y, scale }) {
-        elem.style.transform = `scale(${scale}) translate3d(${x}px, ${y}px, 0)`;
-      },
-    });
-  }
-  let previous,
-    frame,
-    glideFrame = 0,
-    glide = null,
+    viewH = 0,
+    dpr = 1;
+  let transform = zoomIdentity;
+  let current = s,
+    previous = null,
     ready = false,
-    selected,
+    selected = null,
     follow = true,
     overview = false,
     drag = false,
-    last,
-    velocity;
-  const abort = new AbortController();
-  function listen(el, type, fn, opts = {}) {
-    el.addEventListener(type, fn, { signal: abort.signal, passive: false, ...opts });
-  }
-  // Pure math using ONLY cached viewW/viewH (NEVER reads DOM layout inside rAF -> 0 forced reflows!).
-  const worldToPan = (wx, wy, z) => ({
-    x: (viewW - w) / (2 * z) + w / 2 - wx,
-    y: (viewH - h) / (2 * z) + h / 2 - wy,
-    z,
-  });
-  const panToWorld = (x, y, z) => ({
-    wx: (viewW - w) / (2 * z) + w / 2 - x,
-    wy: (viewH - h) / (2 * z) + h / 2 - y,
-    z,
-  });
-  function paintOnly(x, y, z) {
-    camX = x;
-    camY = y;
-    camZ = z;
-    layer.style.transform = `scale(${z}) translate3d(${x}px, ${y}px, 0)`;
-  }
-  function syncPanzoom(x, y, z) {
-    camX = x;
-    camY = y;
-    camZ = z;
-    if (!camera) return;
-    const target = { startX: x, startY: y, startScale: z };
-    camera.setOptions(target);
-    camera.reset({ ...target, animate: false, force: true });
-    layer.style.transition = 'none';
-    paintOnly(x, y, z);
-  }
-  function stopGlide(syncPan = false) {
-    if (glideFrame) {
-      cancelAnimationFrame(glideFrame);
-      glideFrame = 0;
-    }
-    glide = null;
-    if (syncPan && camera) {
-      const cur = camera.getPan();
-      if (
-        Math.abs(cur.x - camX) > 0.2 ||
-        Math.abs(cur.y - camY) > 0.2 ||
-        Math.abs(camera.getScale() - camZ) > 0.001
-      ) {
-        syncPanzoom(camX, camY, camZ);
+    dragOrigin = null;
+
+  let hop = null;
+  let glide = null;
+  let pings = [];
+  let effects = [];
+  let floats = [];
+  let rafId = 0,
+    layoutFrame = 0,
+    lastAuxSync = 0;
+
+  const fit = () => {
+    if (!viewW || !viewH) return 0.25;
+    return Math.min(viewW / (map.id === 'china' ? w * 0.92 : w), viewH / h);
+  };
+  const centerTransform = (wx, wy, k) =>
+    zoomIdentity.translate(viewW / 2 - wx * k, viewH / 2 - wy * k).scale(k);
+  const worldCenter = () => [(viewW / 2 - transform.x) / transform.k, (viewH / 2 - transform.y) / transform.k];
+
+  const sel = select(canvas);
+  const zoomBehavior = zoom()
+    .scaleExtent([0.15, 2.5])
+    .on('start', (ev) => {
+      if (!ev.sourceEvent) return;
+      glide = null;
+      drag = false;
+      const se = ev.sourceEvent.touches?.[0] || ev.sourceEvent;
+      dragOrigin = se ? [se.clientX, se.clientY] : null;
+    })
+    .on('zoom', (ev) => {
+      if (!ev.sourceEvent) return;
+      const se = ev.sourceEvent.touches?.[0] || ev.sourceEvent;
+      if (dragOrigin && se && Math.hypot(se.clientX - dragOrigin[0], se.clientY - dragOrigin[1]) > 5) {
+        drag = true;
       }
-    }
-  }
-  function startLoop() {
-    if (glideFrame) return;
-    layer.style.transition = 'none';
-    const tick = (now) => {
-      glideFrame = 0;
-      if (!glide || !camera || !viewW || !viewH) return;
-      if (glide.mode === 'chase') {
-        const dt = Math.min(40, Math.max(4, now - glide.last));
-        glide.last = now;
-        const alpha = 1 - Math.exp((-glide.rate * dt) / 1000);
-        glide.wx += (glide.tx - glide.wx) * alpha;
-        glide.wy += (glide.ty - glide.wy) * alpha;
-        glide.z += (glide.tz - glide.z) * alpha;
-        const done =
-          Math.hypot(glide.tx - glide.wx, glide.ty - glide.wy) < 0.4 &&
-          Math.abs(glide.tz - glide.z) < 0.002;
-        if (done) {
-          const p = worldToPan(glide.tx, glide.ty, glide.tz);
-          glide = null;
-          paintOnly(p.x, p.y, p.z);
-          viewport({ detail: { x: p.x, y: p.y, scale: p.z } });
-          return;
-        }
-        const p = worldToPan(glide.wx, glide.wy, glide.z);
-        paintOnly(p.x, p.y, p.z);
-        glideFrame = requestAnimationFrame(tick);
-        return;
+      if (ev.sourceEvent.type === 'wheel' || ev.sourceEvent.touches?.length >= 2) drag = true;
+      if (drag) {
+        selected = null;
+        follow = false;
+        overview = false;
       }
-      const p = Math.min(1, (now - glide.start) / glide.duration);
-      const e = glide.mode === 'linear' ? p : glide.mode === 'quad' ? 1 - (1 - p) * (1 - p) : 1 - Math.pow(1 - p, 3);
-      const wx = glide.fx + (glide.tx - glide.fx) * e;
-      const wy = glide.fy + (glide.ty - glide.fy) * e;
-      const z = glide.fz + (glide.tz - glide.fz) * e;
-      const pan = worldToPan(wx, wy, z);
-      paintOnly(pan.x, pan.y, pan.z);
-      if (p >= 1) {
-        glide = null;
-        viewport({ detail: { x: pan.x, y: pan.y, scale: pan.z } });
-        return;
-      }
-      glideFrame = requestAnimationFrame(tick);
-    };
-    glideFrame = requestAnimationFrame(tick);
+      transform = ev.transform;
+      syncAux(true);
+      scheduleDraw();
+    })
+    .on('end', () => {
+      dragOrigin = null;
+      syncAux(true);
+    });
+
+  sel.call(zoomBehavior).on('dblclick.zoom', null);
+
+  function syncD3() {
+    canvas.__zoom = transform;
   }
-  // Zero-reflow, zero-flash 60fps smooth camera: transition stays 'none' ALWAYS (no Android
-  // CSS transition blink!), and rAF executes ONLY one translate3d write with cached viewW/viewH!
-  function focus(t, z = 1, animate = true, duration = 230, mode = 'ease') {
-    if (!camera || !viewW || !viewH) return false;
-    const tx = t.x * X,
-      ty = t.y * Y;
-    const target = worldToPan(tx, ty, z);
-    if (!animate || !duration) {
-      stopGlide(false);
-      syncPanzoom(target.x, target.y, target.z);
-      viewport({ detail: { x: target.x, y: target.y, scale: target.z } });
-      return true;
-    }
-    const cur =
-      glide?.mode === 'chase'
-        ? { wx: glide.wx, wy: glide.wy, z: glide.z }
-        : panToWorld(camX, camY, camZ);
-    if (Math.hypot(tx - cur.wx, ty - cur.wy) < 0.5 && Math.abs(z - cur.z) < 0.002) {
-      stopGlide(false);
-      return false;
-    }
-    if (mode === 'chase') {
-      if (glide?.mode === 'chase') {
-        glide.tx = tx;
-        glide.ty = ty;
-        glide.tz = z;
-      } else {
-        stopGlide(false);
-        glide = {
-          mode: 'chase',
-          wx: cur.wx,
-          wy: cur.wy,
-          z: cur.z,
-          tx,
-          ty,
-          tz: z,
-          rate: 8.2,
-          last: performance.now(),
-        };
-      }
-      startLoop();
-      return true;
-    }
-    stopGlide(false);
-    glide = { mode, fx: cur.wx, fy: cur.wy, fz: cur.z, tx, ty, tz: z, start: performance.now(), duration };
-    startLoop();
-    return true;
-  }
-  function viewport({ detail: { x, y, scale } }) {
+
+  function syncAux(force = false) {
     if (!viewW || !viewH) return;
-    if (!glide) {
-      camX = x;
-      camY = y;
-      camZ = scale;
+    const now = performance.now();
+    if (!force && now - lastAuxSync < 48) return;
+    lastAuxSync = now;
+    const { x, y, k } = transform;
+    box.setAttribute('x', -x / k);
+    box.setAttribute('y', -y / k);
+    box.setAttribute('width', viewW / k);
+    box.setAttribute('height', viewH / k);
+    if (k < 0.42) {
+      for (const btn of edges.children) btn.hidden = true;
+      return;
     }
-    const width = viewW / scale,
-      height = viewH / scale;
-    const isFar = scale < 0.42;
-    const wasFar = layer.classList.contains('mp-far');
-    layer.classList.toggle('mp-far', isFar);
-    if (isFar && !wasFar && previous) farDots.innerHTML = dots(previous);
-    box.setAttribute('x', (w / 2) * (1 - 1 / scale) - x);
-    box.setAttribute('y', (h / 2) * (1 - 1 / scale) - y);
-    box.setAttribute('width', width);
-    box.setAttribute('height', height);
-    if (ready && layer.style.visibility && x === camera.getPan().x && y === camera.getPan().y)
-      layer.style.visibility = '';
     positionEdges(
       edges.children,
-      previous || s,
+      current,
       (p) => {
-        const [a, b] = position(previous || s, p);
-        return [
-          (a + x - w / 2) * scale + (w - viewW) / 2,
-          (b + y - 22 - h / 2) * scale + (h - viewH) / 2,
-        ];
+        const [a, b] = position(current, p);
+        return [a * k + x, (b - 22) * k + y];
       },
       viewW,
       viewH
     );
   }
-  listen(view, 'pointerdown', () => stopGlide(true), { capture: true });
-  listen(layer, 'panzoomchange', viewport);
-  listen(layer, 'panzoomstart', (e) => {
-    stopGlide(false);
-    layer.style.transition = 'none';
-    drag = false;
-    velocity = null;
-    last = { ...e.detail, time: performance.now() };
-  });
-  listen(layer, 'panzoompan', ({ detail: d }) => {
-    if (!d.originalEvent || !last) return;
-    const time = performance.now(),
-      dt = Math.max(12, time - last.time);
-    const dx = d.x - last.x,
-      dy = d.y - last.y;
-    if (Math.hypot(dx, dy) * d.scale > 3 || drag) {
-      drag = true;
+
+  function bakeStatic(forceAll = false) {
+    const pal = readPalette(stage);
+    if (!forceAll && pal.sig === palette.sig && terrainCanvas && pawnSprites.length === s.players.length)
+      return;
+    palette = pal;
+    const gen = ++bakeGen;
+    bakeSvg(terrainMarkup, `0 0 ${w} ${h}`, bw, bh, pal.style).then((off) => {
+      if (destroyed || gen !== bakeGen || !off) return;
+      terrainCanvas = off;
+      scheduleDraw();
+    });
+    Promise.all(
+      s.players.map((p) => bakeSvg(pawn(p), '-28 -52 56 74', 112, 148, pal.style))
+    ).then((sprites) => {
+      if (destroyed || gen !== bakeGen) return;
+      pawnSprites = sprites;
+      scheduleDraw();
+    });
+    bakeTiles(current, pal);
+  }
+
+  function bakeTiles(state, pal = palette) {
+    const gen = ++tilesGen;
+    const markup = objects
+      .map(
+        ({ t, point, action }) =>
+          `<g transform="translate(${xy(point)})">${action === 'plaza' ? plazaArt(state, t) : tileArt(state, t)}</g>`
+      )
+      .join('');
+    bakeSvg(markup, `0 0 ${w} ${h}`, bw, bh, pal.style).then((off) => {
+      if (destroyed || gen !== tilesGen || !off) return;
+      tilesCanvas = off;
+      scheduleDraw();
+    });
+  }
+
+  function drawGuide() {
+    if (current.turn || current.phase !== 'ready') return;
+    const tiles = map.tiles;
+    const paths = routeGuide(current);
+    const dirs = new Set(paths.map(({ from, to }) => from + ':' + to));
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 12px system-ui, -apple-system, sans-serif';
+    for (const { from, to, step } of paths) {
+      const [x, y] = xy(tiles[from]),
+        [a, b] = xy(tiles[to]);
+      const paired = dirs.has(to + ':' + from);
+      const offset = paired ? 11 : 0;
+      const angle = Math.atan2(b - y, a - x);
+      const cx = (x + a) / 2 - offset * Math.sin(angle),
+        cy = (y + b) / 2 + offset * Math.cos(angle);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.save();
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(-17, -4);
+      ctx.lineTo(13, -4);
+      ctx.lineTo(13, -8);
+      ctx.lineTo(24, 0);
+      ctx.lineTo(13, 8);
+      ctx.lineTo(13, 4);
+      ctx.lineTo(-17, 4);
+      ctx.closePath();
+      ctx.fillStyle = '#ffda79';
+      ctx.strokeStyle = '#80542b';
+      ctx.lineWidth = 1;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffe4a0';
+      ctx.strokeStyle = '#9c6c30';
+      ctx.lineWidth = 1.5;
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#55351a';
+      ctx.fillText(String(step), 0, 0.5);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawOverview() {
+    const pal = palette.map;
+    // Colored player dots
+    for (const p of current.players) {
+      if (p.out) continue;
+      const [px, py] = xy(map.tiles[p.pos]);
+      ctx.beginPath();
+      ctx.arc(px, py - 5, 33, 0, Math.PI * 2);
+      ctx.fillStyle = pal[`--spa-seat-${p.id}`] || '#4c7ba3';
+      ctx.fill();
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = pal['--spa-gold'] || '#e2bd73';
+      ctx.stroke();
+    }
+    // Crisp city overview labels
+    const [lw, lh] = map.id === 'china' ? [680, 328] : [330, 274];
+    const fontSize = Math.round(w / 34);
+    ctx.save();
+    ctx.font = `800 ${fontSize}px system-ui, -apple-system, 'PingFang SC', sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(8, fontSize * 0.35);
+    ctx.strokeStyle = pal['--spa-bg'] || '#161513';
+    ctx.fillStyle = pal['--spa-text'] || '#f0e6d6';
+    for (const [lx, ly, text] of labels[map.id]) {
+      const px = (lx * w) / lw,
+        py = (ly * h) / lh;
+      ctx.strokeText(text, px, py);
+      ctx.fillText(text, px, py);
+    }
+    ctx.restore();
+  }
+
+  function drawPawns(now) {
+    const order = current.players
+      .filter((p) => !p.out)
+      .sort((a, b) => (a.id === current.turn ? 1 : b.id === current.turn ? -1 : a.id - b.id));
+    for (const p of order) {
+      let [px, py] = position(current, p);
+      if (hop && hop.id === p.id) {
+        const hp = Math.min(1, Math.max(0, (now - hop.start) / hop.duration));
+        const he = hop.stop ? 1 - (1 - hp) * (1 - hp) : hp;
+        px = hop.fromX + (hop.toX - hop.fromX) * he;
+        py = hop.fromY + (hop.toY - hop.fromY) * he - Math.sin(hp * Math.PI) * 14;
+      }
+      // Locate ping ring under target pawn
+      for (const ring of pings) {
+        if (ring.id !== p.id) continue;
+        const elapsed = (now - ring.start) % 550;
+        const rp = elapsed / 550;
+        const sc = 0.7 + rp * 1.1;
+        ctx.save();
+        ctx.globalAlpha = 1 - rp;
+        ctx.strokeStyle = '#ffda79';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.ellipse(px, py, 20 * sc, 10 * sc, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      const sprite = pawnSprites[p.id];
+      if (sprite) ctx.drawImage(sprite, px - 28, py - 52, 56, 74);
+      if (p.god) {
+        const short = p.god.replace(/^[大小]/, '').slice(0, 1);
+        const evil = badGod(p.god);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(px + 15, py - 34, 7.5, 0, Math.PI * 2);
+        ctx.fillStyle = evil ? '#5a222b' : '#4a3a18';
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = evil ? '#ff7a8a' : '#ffda79';
+        ctx.stroke();
+        ctx.fillStyle = evil ? '#ffd2d7' : '#ffe9a8';
+        ctx.font = '800 9px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(short, px + 15, py - 33.5);
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawEffects(now) {
+    for (const fx of effects) {
+      const p = Math.min(1, (now - fx.start) / 900);
+      const [tx, ty] = fx.pos;
+      ctx.save();
+      ctx.translate(tx, ty - 6);
+      if (fx.tag === '飞弹' && p < 0.42) {
+        const mp = p / 0.42;
+        const mx = 64 * (1 - mp),
+          my = -110 * (1 - mp);
+        ctx.strokeStyle = '#ffbe55';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(mx - 8, my + 6);
+        ctx.lineTo(mx + 14, my - 16);
+        ctx.stroke();
+        ctx.fillStyle = '#d9424b';
+        ctx.beginPath();
+        ctx.arc(mx, my, 5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      const r1 = 0.25 + p * 1.85;
+      ctx.globalAlpha = Math.max(0, 1 - p);
+      ctx.strokeStyle = fx.color;
+      ctx.lineWidth = Math.max(1, 5 * (1 - p));
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 28 * r1, 16 * r1, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      if (p > 0.14) {
+        const p2 = (p - 0.14) / 0.86;
+        const r2 = 0.25 + p2 * 1.7;
+        ctx.globalAlpha = Math.max(0, 1 - p2);
+        ctx.strokeStyle = fx.sub;
+        ctx.lineWidth = Math.max(1, 4 * (1 - p2));
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 24 * r2, 14 * r2, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    const pal = palette.map;
+    for (const fl of floats) {
+      const p = Math.min(1, (now - fl.start) / 1200);
+      const [tx, ty] = fl.pos;
+      const rise = p * 34;
+      const alpha = p < 0.72 ? 1 : (1 - p) / 0.28;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, alpha);
+      ctx.font = '800 11px system-ui, -apple-system, sans-serif';
+      const boxW = Math.max(54, ctx.measureText(fl.text).width + 18);
+      const x = tx - boxW / 2,
+        y = ty - 34 - rise;
+      ctx.fillStyle = pal['--spa-surface'] || '#201e1c';
+      ctx.strokeStyle = fl.fill;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(x, y, boxW, 21, 10);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = fl.fill;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(fl.text, tx, y + 10.5);
+      ctx.restore();
+    }
+  }
+
+  function renderFrame(now) {
+    rafId = 0;
+    if (destroyed || !viewW || !viewH) return;
+    let keepGoing = false;
+
+    // 1. Advance live pawn hop (synchronized with camera in the exact same frame!)
+    let hopLive = null;
+    if (hop) {
+      const hp = Math.min(1, Math.max(0, (now - hop.start) / hop.duration));
+      const he = hop.stop ? 1 - (1 - hp) * (1 - hp) : hp;
+      hopLive = [hop.fromX + (hop.toX - hop.fromX) * he, hop.fromY + (hop.toY - hop.fromY) * he];
+      if (hp >= 1) hop = null;
+      else keepGoing = true;
+    }
+
+    // 2. Advance camera glide
+    if (glide) {
+      if (glide.mode === 'track') {
+        const dt = Math.min(40, Math.max(4, now - glide.last));
+        glide.last = now;
+        const tx = hopLive ? hopLive[0] : glide.tx;
+        const ty = hopLive ? hopLive[1] : glide.ty;
+        const alpha = 1 - Math.exp((-12 * dt) / 1000);
+        glide.wx += (tx - glide.wx) * alpha;
+        glide.wy += (ty - glide.wy) * alpha;
+        glide.k += (glide.tk - glide.k) * alpha;
+        transform = centerTransform(glide.wx, glide.wy, glide.k);
+        syncD3();
+        const settled =
+          !hop &&
+          Math.hypot(tx - glide.wx, ty - glide.wy) < 0.4 &&
+          Math.abs(glide.tk - glide.k) < 0.002;
+        if (settled) {
+          transform = centerTransform(tx, ty, glide.tk);
+          syncD3();
+          glide = null;
+          syncAux(true);
+        } else {
+          keepGoing = true;
+          syncAux(false);
+        }
+      } else {
+        const p = Math.min(1, Math.max(0, (now - glide.start) / glide.duration));
+        const e = 1 - Math.pow(1 - p, 3);
+        const wx = glide.fx + (glide.tx - glide.fx) * e;
+        const wy = glide.fy + (glide.ty - glide.fy) * e;
+        const k = glide.fk + (glide.tk - glide.fk) * e;
+        transform = centerTransform(wx, wy, k);
+        syncD3();
+        if (p >= 1) {
+          glide = null;
+          syncAux(true);
+        } else {
+          keepGoing = true;
+          syncAux(false);
+        }
+      }
+    }
+
+    // 3. Prune completed overlays
+    pings = pings.filter((r) => now - r.start < 1100);
+    effects = effects.filter((fx) => now - fx.start < 900);
+    floats = floats.filter((fl) => now - fl.start < 1200);
+    if (pings.length || effects.length || floats.length) keepGoing = true;
+
+    // 4. Paint viewport canvas (2 GPU texture blits + lightweight overlays = <0.5ms!)
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, viewW, viewH);
+    const { x, y, k } = transform;
+    ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * x, dpr * y);
+    if (terrainCanvas) ctx.drawImage(terrainCanvas, 0, 0, w, h);
+    if (tilesCanvas) ctx.drawImage(tilesCanvas, 0, 0, w, h);
+    if (k < 0.42) {
+      drawOverview();
+    } else {
+      drawGuide();
+      drawPawns(now);
+      if (effects.length || floats.length) drawEffects(now);
+    }
+
+    if (keepGoing) rafId = requestAnimationFrame(renderFrame);
+  }
+
+  function scheduleDraw() {
+    if (!rafId && !destroyed) rafId = requestAnimationFrame(renderFrame);
+  }
+
+  function focus(t, k = 1, animate = true, duration = 220, mode = 'ease') {
+    if (!viewW || !viewH) return false;
+    const tx = t.x * X,
+      ty = t.y * Y;
+    if (!animate || !duration) {
+      glide = null;
+      transform = centerTransform(tx, ty, k);
+      syncD3();
+      syncAux(true);
+      scheduleDraw();
+      return true;
+    }
+    const [cx, cy] = glide?.mode === 'track' ? [glide.wx, glide.wy] : worldCenter();
+    const ck = glide?.mode === 'track' ? glide.k : transform.k;
+    if (mode === 'track') {
+      if (glide?.mode === 'track') {
+        glide.tx = tx;
+        glide.ty = ty;
+        glide.tk = k;
+      } else {
+        glide = { mode: 'track', wx: cx, wy: cy, k: ck, tx, ty, tk: k, last: performance.now() };
+      }
+      scheduleDraw();
+      return true;
+    }
+    if (Math.hypot(tx - cx, ty - cy) < 0.5 && Math.abs(k - ck) < 0.002) {
+      glide = null;
+      return false;
+    }
+    glide = { mode: 'ease', fx: cx, fy: cy, fk: ck, tx, ty, tk: k, start: performance.now(), duration };
+    scheduleDraw();
+    return true;
+  }
+
+  function hitTest(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const [wx, wy] = transform.invert([clientX - rect.left, clientY - rect.top]);
+    for (const { t, action } of hitObjects) {
+      if (action === 'plaza') {
+        const [px, py] = xy(t.plaza);
+        const inSlab = Math.abs(wx - px) / 100 + Math.abs(wy - py) / 54 <= 1;
+        const inPlaque = Math.abs(wx - px) <= 66 && wy >= py - 44 && wy <= py + 38;
+        if (inSlab || inPlaque) return t.id;
+      } else {
+        const [tx, ty] = xy(t);
+        if (Math.abs(wx - tx) / 42 + Math.abs(wy - ty) / 24 <= 1) return t.id;
+      }
+    }
+    return null;
+  }
+
+  const abort = new AbortController();
+  canvas.addEventListener(
+    'click',
+    (e) => {
+      if (drag) {
+        drag = false;
+        return;
+      }
+      const id = hitTest(e.clientX, e.clientY);
+      if (id != null) opts.onTile?.(id);
+    },
+    { signal: abort.signal }
+  );
+
+  mini.addEventListener(
+    'click',
+    (e) => {
+      const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(mini.getScreenCTM().inverse());
       selected = null;
       follow = false;
-      velocity = { x: dx / dt, y: dy / dt };
-      last = { ...d, time };
-    }
-  });
-  listen(layer, 'panzoomend', () => {
-    if (velocity && performance.now() - last.time < 80) {
-      const inertia = (n) => Math.max(-90, Math.min(90, n * 55));
-      camera.pan(inertia(velocity.x), inertia(velocity.y), { relative: true, animate: true });
-    }
-    last = null;
-  });
-  listen(layer, 'panzoomzoom', (e) => {
-    if (e.detail.originalEvent) {
-      selected = null;
-      drag = true;
-      follow = false;
-    }
-  });
-  listen(view, 'wheel', (e) => {
-    stopGlide(true);
-    selected = null;
-    follow = false;
-    camera?.zoomWithWheel(e);
-  });
-  listen(mini, 'click', (e) => {
-    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(mini.getScreenCTM().inverse());
-    selected = null;
-    follow = false;
-    overview = false;
-    focus({ x: pt.x / X, y: pt.y / Y }, 1, true, 220, 'ease');
-  });
+      overview = false;
+      focus({ x: pt.x / X, y: pt.y / Y }, 1, true, 220, 'ease');
+    },
+    { signal: abort.signal }
+  );
+
   function layout() {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      if (!view.isConnected || !view.clientWidth || !view.clientHeight) return;
+    cancelAnimationFrame(layoutFrame);
+    layoutFrame = requestAnimationFrame(() => {
+      if (destroyed || !view.isConnected || !view.clientWidth || !view.clientHeight) return;
       viewW = view.clientWidth;
       viewH = view.clientHeight;
-      if (!camera) attachCamera();
-      camera.setOptions({ minScale: fit() });
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(viewW * dpr);
+      canvas.height = Math.round(viewH * dpr);
+      zoomBehavior.scaleExtent([fit(), 2.5]).extent([
+        [0, 0],
+        [viewW, viewH],
+      ]);
+      if (!terrainCanvas) bakeStatic(true);
       if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit(), false);
-      else if (selected != null) focus(map.tiles[previous.players[selected].pos], 1, false);
-      else if (!ready || follow) focus(here(previous || s), ready ? camera.getScale() : 1, false);
-      else viewport({ detail: { ...camera.getPan(), scale: camera.getScale() } });
+      else if (selected != null) focus(map.tiles[current.players[selected].pos], 1, false);
+      else if (!ready || follow) focus(here(current), ready ? transform.k : 1, false);
+      else {
+        syncAux(true);
+        scheduleDraw();
+      }
       ready = true;
     });
   }
-  const observer = new ResizeObserver(layout);
-  observer.observe(view);
+
+  const resizeObs = new ResizeObserver(layout);
+  resizeObs.observe(view);
+
+  const themeObs = new MutationObserver(() => bakeStatic(false));
+  const spaRoot = stage.closest('.spa-root');
+  themeObs.observe(document.body, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+  if (spaRoot) themeObs.observe(spaRoot, { attributes: true, attributeFilter: ['data-theme', 'class'] });
+
+  // Clean read-only debug/test inspection interface on the canvas element
+  canvas._mpDebug = {
+    getTransform: () => ({ x: transform.x, y: transform.y, k: transform.k }),
+    worldSize: () => ({ w, h }),
+    isReady: () => ready && !!terrainCanvas && !!tilesCanvas && pawnSprites.length === s.players.length,
+    isOverview: () => transform.k < 0.42,
+    isHopping: () => !!hop,
+    isPinging: (id) => pings.some((r) => r.id === id),
+    hasEffect: (tag) => effects.some((fx) => !tag || fx.tag === tag),
+    tileScreenPos: (id) => {
+      const [tx, ty] = xy(map.tiles[id]);
+      const rect = canvas.getBoundingClientRect();
+      return { x: rect.left + tx * transform.k + transform.x, y: rect.top + ty * transform.k + transform.y };
+    },
+    plazaScreenPos: (id) => {
+      const [px, py] = xy(map.tiles[id].plaza);
+      const rect = canvas.getBoundingClientRect();
+      return { x: rect.left + px * transform.k + transform.x, y: rect.top + py * transform.k + transform.y };
+    },
+    labels: () => labels[map.id],
+    mapId: () => map.id,
+  };
+
+  function playEffect(tileId, tag) {
+    const t = map.tiles[tileId];
+    if (!t) return;
+    const isBoom = ['飞弹', '地雷', '定时炸弹', '怪兽卡', '拆屋卡'].includes(tag);
+    const isFrost = ['冬眠卡', '乌龟卡'].includes(tag);
+    const isLock = ['陷害卡', '查封卡', '路障'].includes(tag);
+    effects.push({
+      pos: xy(t),
+      tag,
+      color: isBoom ? '#f05a4f' : isFrost ? '#5db8e6' : isLock ? '#d96b75' : '#f2ca6b',
+      sub: isBoom ? '#ffbe55' : isFrost ? '#b8e8ff' : isLock ? '#f2d08c' : '#6ee7a8',
+      start: performance.now(),
+    });
+    scheduleDraw();
+  }
+
+  function popFloat(tileId, text, tone = 'gold') {
+    const t = map.tiles[tileId];
+    if (!t || !text) return;
+    floats.push({
+      pos: xy(t),
+      text,
+      fill: tone === 'bad' ? '#ff7a8a' : tone === 'good' ? '#6ee7a8' : '#ffe08a',
+      start: performance.now(),
+    });
+    scheduleDraw();
+  }
+
+  miniDots.innerHTML = dots(s);
   layout();
+
   return {
     dragged: () => drag,
     playEffect,
@@ -911,136 +1224,94 @@ export function createMap(stage, s) {
       follow = false;
       overview = false;
       selected = id;
-      focus(map.tiles[previous.players[id].pos], 1, true, 210, 'ease');
-      const token = seats[id].firstElementChild;
-      token.animate([{ filter: 'none' }, { filter: 'drop-shadow(0 0 7px #ffcc48)' }, { filter: 'none' }], {
-        duration: 520,
-        iterations: 2,
-      });
-      const ring = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
-      ring.setAttribute('class', 'mp-ping');
-      ring.setAttribute('rx', 20);
-      ring.setAttribute('ry', 10);
-      token.prepend(ring);
-      ring.animate(
-        [
-          { opacity: 1, transform: 'scale(.7)' },
-          { opacity: 0, transform: 'scale(1.8)' },
-        ],
-        { duration: 550, iterations: 2 }
-      ).onfinish = () => ring.remove();
+      focus(map.tiles[current.players[id].pos], 1, true, 220, 'ease');
+      pings.push({ id, start: performance.now() });
+      scheduleDraw();
     },
     follow() {
       selected = null;
       follow = true;
       overview = false;
-      focus(here(previous), 1, true, 220, 'ease');
+      focus(here(current), 1, true, 220, 'ease');
     },
     toggle() {
       selected = null;
       overview = !overview;
       follow = !overview;
-      if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit(), true, 190, 'ease');
-      else focus(here(previous), 1, true, 190, 'ease');
+      if (overview) focus({ x: w / 2 / X, y: h / 2 / Y }, fit(), true, 200, 'ease');
+      else focus(here(current), 1, true, 200, 'ease');
       return overview;
     },
     update(next, motion, speed) {
-      if (next === previous) return;
-      const unchanged =
-        previous &&
-        previous.plots === next.plots &&
-        previous.spirits === next.spirits &&
-        previous.traps === next.traps &&
-        index(next) === index(previous) &&
+      if (next === current && previous) return;
+      const prev = previous;
+      current = next;
+      const boardUnchanged =
+        prev &&
+        prev.plots === next.plots &&
+        prev.spirits === next.spirits &&
+        prev.traps === next.traps &&
+        index(next) === index(prev) &&
         next.players.every((p, i) =>
-          ['god', 'hospital', 'jail'].every((k) => p[k] === previous.players[i][k])
+          ['god', 'hospital', 'jail'].every((k) => p[k] === prev.players[i][k])
         );
-      if (!unchanged)
-        objects.forEach(({ t, action }, i) => {
-          const node = tileNodes[i],
-            markup = action === 'plaza' ? plazaArt(next, t) : tileArt(next, t);
-          if (node._art !== markup) {
-            node.innerHTML = markup;
-            node._art = markup;
-          }
-        });
-      const nextGuide = guide(next);
-      if (hints._html !== nextGuide) {
-        hints.innerHTML = nextGuide;
-        hints._html = nextGuide;
-      }
+      if (prev && !boardUnchanged) bakeTiles(next);
+
       const fastAI = next.turn && speed === 2;
-      if (previous?.turn !== next.turn) men.append(seats[next.turn]);
-      for (const p of next.players) {
-        const node = seats[p.id];
-        node.style.display = p.out ? 'none' : '';
-        if (p.out) continue;
-        const [x, y] = position(next, p);
-        node.setAttribute('transform', `translate(${x} ${y})`);
-        const godSlot = node.querySelector('.mp-god-slot');
-        if (godSlot && godSlot._god !== p.god) {
-          godSlot._god = p.god;
-          const short = p.god ? p.god.replace(/^[大小]/, '').slice(0, 1) : '';
-          const evil = badGod(p.god);
-          godSlot.innerHTML = short
-            ? `<g transform="translate(15 -34)"><circle r="7.5" fill="${evil ? '#5a222b' : '#4a3a18'}" stroke="${evil ? '#ff7a8a' : '#ffda79'}" stroke-width="1.2"/><text y="3.2" font-size="9" fill="${evil ? '#ffd2d7' : '#ffe9a8'}">${short}</text></g>`
-            : '';
-        }
-        if (previous && motion?.kind === 'hop' && p.id === next.turn) {
-          const [a, b] = position(previous, previous.players[p.id]);
-          node._hopAnim?.cancel();
-          node._hopAnim = node.firstElementChild.animate(
-            [
-              { transform: `translate(${a - x}px,${b - y}px)` },
-              { transform: `translate(${(a - x) / 2}px,${(b - y) / 2 - 14}px)` },
-              { transform: 'translate(0,0)' },
-            ],
-            { duration: motion.duration, easing: motion.stop ? 'ease-out' : 'linear', fill: 'backwards' }
-          );
-        }
+      if (prev && motion?.kind === 'hop' && !fastAI) {
+        const [a, b] = position(prev, prev.players[next.turn]);
+        const [x, y] = position(next, next.players[next.turn]);
+        hop = {
+          id: next.turn,
+          fromX: a,
+          fromY: b,
+          toX: x,
+          toY: y,
+          start: performance.now(),
+          duration: motion.duration,
+          stop: !!motion.stop,
+        };
+      } else {
+        hop = null;
       }
+
       const midHop = motion?.kind === 'hop' && !motion.stop;
-      if (!midHop) {
-        const dotMarkup = dots(next);
-        miniDots.innerHTML = dotMarkup;
-        if (layer.classList.contains('mp-far')) farDots.innerHTML = dotMarkup;
-      }
-      // Only re-engage auto-follow for the human player's actions or turn return,
-      // never hijack the camera while the user is inspecting the map during AI turns.
-      if ((!next.turn && motion) || (previous?.turn && !next.turn && !overview) || motion?.hostile) {
+      if (!midHop) miniDots.innerHTML = dots(next);
+
+      if ((!next.turn && motion) || (prev?.turn && !next.turn && !overview) || motion?.hostile) {
         selected = null;
         overview = false;
         follow = true;
       }
+
       let panned = false;
-      if (ready && previous && follow && !overview && (motion || here(previous) !== here(next))) {
-        const dest =
-          motion?.focusTile != null ? map.tiles[motion.focusTile] : here(next);
+      if (ready && prev && follow && !overview && (motion || here(prev) !== here(next))) {
+        const dest = motion?.focusTile != null ? map.tiles[motion.focusTile] : here(next);
         if (!fastAI || next.phase !== 'move' || motion?.hostile) {
           if (motion?.kind === 'hop') {
-            if (motion.stop) {
-              panned = focus(dest, 1, !fastAI, Math.max(130, motion.duration), 'quad');
-            } else {
-              // Seamless constant-velocity handoff (+20ms prevents deceleration pause between steps)
-              panned = focus(dest, 1, !fastAI, motion.duration + 20, 'linear');
-            }
+            panned = focus(dest, 1, !fastAI, motion.duration, 'track');
           } else {
-            const turnSwitch = previous.turn !== next.turn;
+            const turnSwitch = prev.turn !== next.turn;
             const dur = motion?.kind === 'arrival' ? 180 : turnSwitch ? 230 : 200;
-            panned = focus(dest, motion ? 1 : camZ, !fastAI, dur, 'ease');
+            panned = focus(dest, motion ? 1 : transform.k, !fastAI, dur, 'ease');
           }
         }
       }
       previous = next;
-      if (ready && !panned && !glide) viewport({ detail: { x: camX, y: camY, scale: camZ } });
+      if (ready && !panned && !glide) syncAux(true);
+      scheduleDraw();
     },
     destroy() {
-      cancelAnimationFrame(frame);
-      stopGlide(false);
-      observer.disconnect();
+      destroyed = true;
+      cancelAnimationFrame(rafId);
+      cancelAnimationFrame(layoutFrame);
+      resizeObs.disconnect();
+      themeObs.disconnect();
       abort.abort();
-      camera?.destroy();
-      camera?.resetStyle();
+      sel.on('.zoom', null);
+      terrainCanvas = null;
+      tilesCanvas = null;
+      pawnSprites = [];
     },
   };
 }

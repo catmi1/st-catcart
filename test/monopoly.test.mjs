@@ -459,6 +459,33 @@ test('commercial rents, monthly production, magic, bail, AI bankruptcy and elimi
   const magic = go(go(at(22, 21), 'step'), 'spell', { spell: 'draw' });
   assert.equal(active(magic).hand.length, 6);
   assert.equal(active(magic).points, 35);
+  // 主动路过监狱可保释小偷/强盗；主动路过医院可急诊驱邪或雇佣流氓
+  const jailTile = board(base()).find((t) => t.kind === 'jail');
+  const visitJail = base();
+  visitJail.players[0].pos = jailTile.id;
+  visitJail.players[0].prev = -1;
+  visitJail.players[0].points = 100;
+  visitJail.phase = 'jail';
+  visitJail.traps[jailTile.links[0]] = '路障';
+  const afterThief = go(visitJail, 'facility', { kind: 'thief' });
+  assert.equal(afterThief.phase, 'end');
+  assert.equal(afterThief.traps[jailTile.links[0]], undefined);
+  assert.equal(afterThief.players[0].points, 70); // -60 + half of 60 = 70
+  const afterRobber = go(visitJail, 'facility', { kind: 'robber' });
+  assert.equal(afterRobber.phase, 'end');
+  assert.ok(afterRobber.players[0].cash > 24000);
+  const hospTile = board(base()).find((t) => t.kind === 'hospital');
+  const visitHosp = base();
+  visitHosp.players[0].pos = hospTile.id;
+  visitHosp.players[0].prev = -1;
+  visitHosp.players[0].points = 80;
+  possess(visitHosp, visitHosp.players[0], '恶魔');
+  visitHosp.phase = 'hospital';
+  const afterCure = go(visitHosp, 'facility', { kind: 'cure' });
+  assert.equal(afterCure.players[0].god, '');
+  assert.equal(afterCure.players[0].points, 50);
+  const afterThug = go(visitHosp, 'facility', { kind: 'thug' });
+  assert.equal(afterThug.players[0].cash, 25000);
   const jail = base();
   active(jail).jail = 2;
   jail.phase = 'bail';
