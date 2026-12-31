@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const { board, isProperty, shops, sites, fixedLevel } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { name, note, owned, random } = await import(new URL(`./base.js${query}`, import.meta.url).href);
+const { name, note, owned, random, allied, disband } = await import(new URL(`./base.js${query}`, import.meta.url).href);
 export const index = (s) => 100 + Math.floor((s.day - 1) / 5) * 5;
 // A new business includes its first floor in the purchase price.
 export const levelOf = (lot) => lot?.level || (lot && lot.type !== 'land' ? 1 : 0);
@@ -38,7 +38,7 @@ export function rent(s, t, visitor = null, preview = null) {
   const lot = preview || s.plots[t.id];
   if (!lot || lot.type === 'park' || lot.type === 'lab' || lot.type === 'gas') return 0;
   const owner = s.players[lot.owner];
-  if (!collecting(owner, lot) || visitor?.god === '大财神' || visitor?.free) return 0;
+  if (allied(visitor, owner) || !collecting(owner, lot) || visitor?.god === '大财神' || visitor?.free) return 0;
   const adjacent = t.links.filter((i) => board(s)[i].city === t.city && s.plots[i]?.owner === owner.id).length;
   const level = levelOf(lot);
   const factor = lot.type === 'mall' ? benefits(level).mallFactor : 1;
@@ -210,6 +210,7 @@ export function pay(s, p, amount, recipient, auction = true) {
   p.cash -= actual;
   if (recipient) recipient.cash += actual;
   if (actual < amount) {
+    disband(s, p);
     p.out = true;
     p.loanDebt = p.loanDue = 0;
     if (reserved) consign(s, p, reserved, recipient?.id, amount - actual);

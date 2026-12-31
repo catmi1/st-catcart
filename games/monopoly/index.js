@@ -8,6 +8,7 @@ const { shell, hud, dock, tools } = await import(new URL(`./ui/hud.js${query}`, 
 const { cue, mountDice, preloadDice, destroyDice } = await import(
   new URL(`./ui/motion.js${query}`, import.meta.url).href
 );
+const { mountArcade } = await import(new URL(`./ui/arcade.js${query}`, import.meta.url).href);
 const { createMap } = await import(new URL(`./ui/map.js${query}`, import.meta.url).href);
 const { panel, prompt } = await import(new URL(`./ui/panels.js${query}`, import.meta.url).href);
 const { patchHtml } = await import(new URL(`../../shell/dom-patch.js${query}`, import.meta.url).href);
@@ -34,6 +35,7 @@ export const monopolyGame = {
     const feedback = stage.querySelector('.mp-cue');
     preloadDice();
     let map,
+      arcade,
       disposed = false,
       paused = false,
       timer = null;
@@ -98,7 +100,7 @@ export const monopolyGame = {
         disposed ||
         paused ||
         ui.panel ||
-        (!ui.motion && (prompt(game) || (!game.turn && game.phase === 'ready')))
+        (!ui.motion && (prompt(game) || (!game.turn && !game.players[0].sleepwalk && game.phase === 'ready')))
       )
         return;
       const delay =
@@ -133,7 +135,7 @@ export const monopolyGame = {
       if (ui.pop && prev?.ui.pop !== ui.pop) map?.popFloat(ui.pop.tile, ui.pop.text, ui.pop.tone);
       if (ui.motion?.kind === 'dice' && prev?.ui.motion !== ui.motion) ctx.sound?.play?.('mp_dice');
       if (ui.motion?.kind === 'alert' && prev?.ui.motion !== ui.motion) {
-        const boom = ['飞弹', '地雷', '定时炸弹', '怪兽卡', '拆屋卡'].includes(ui.motion.tag);
+        const boom = ['飞弹', '核子飞弹', '地雷', '定时炸弹', '怪兽卡', '拆屋卡'].includes(ui.motion.tag);
         ctx.sound?.play?.(boom ? 'ms_boom' : ui.motion.hostile ? 'mj_alert' : 'mj_chi');
         if (ui.motion.fxTile != null) map?.playEffect(ui.motion.fxTile, ui.motion.tag);
         if (/^(善神|恶神)/.test(ui.motion.tag || ''))
@@ -145,7 +147,15 @@ export const monopolyGame = {
       patchCached(controls, tools(game, ui));
       patchCached(bottom, dock(game, ui));
       const html = ui.motion ? '' : panel(game, ui);
+      const playing = game.phase === 'arcade' && !ui.motion && !ui.panel;
+      if (!playing && arcade) {
+        arcade.destroy();
+        arcade = null;
+      }
       patchCached(modal, html, { scrollSelectors: '.mp-scroll' });
+      if (playing && !arcade) {
+        arcade = mountArcade(modal, game.arcade, (points) => send({ type: 'arcade', points }));
+      }
       host?.classList.toggle('spa-shell-modal-open', !!html);
       schedule();
     }
@@ -162,7 +172,8 @@ export const monopolyGame = {
         else ctx.toast?.('请点路障或神明', 'warning');
       } else if (ui.card === '改建卡') {
         const lot = game.plots[n];
-        if (lot && !lot.loan && (board(game)[n].plaza || (!lot.owner && lot.level))) edit({ tile: n, panel: 'targets' });
+        if (lot && !lot.loan && (board(game)[n].plaza || (!lot.owner && lot.level)))
+          edit({ tile: n, panel: 'targets' });
         else ctx.toast?.('请点未抵押的商业广场或自家有房地块', 'warning');
       } else {
         if (!send({ type: 'card', card: ui.card, target: n, source: ui.source }, clear)) {
@@ -274,6 +285,9 @@ export const monopolyGame = {
         case 'buy':
           send({ type: action, building: v || undefined });
           break;
+        case 'pardon':
+          fire(undefined, undefined, '免罪卡');
+          break;
         case 'roll':
         case 'done':
         case 'bail':
@@ -359,6 +373,7 @@ export const monopolyGame = {
       if (disposed) return;
       disposed = true;
       cancel();
+      arcade?.destroy();
       attachment?.disconnect();
       unsubscribe();
       bus.all.clear();
@@ -371,10 +386,12 @@ export const monopolyGame = {
     }
     const pause = () => {
       paused = true;
+      arcade?.pause();
       cancel();
     };
     const resume = () => {
       paused = false;
+      arcade?.resume();
       schedule();
     };
     return {

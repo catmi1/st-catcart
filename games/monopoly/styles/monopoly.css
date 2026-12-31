@@ -1,32 +1,40 @@
 .spa-mp {
-  /* 复古瓷釉四阵营色板（低饱和宝石色，仅作用于大富翁卡带，告别刺眼荧光塑料感） */
-  --spa-seat-0: #4c7ba3;
-  --spa-seat-1: #4b8a6b;
-  --spa-seat-2: #82639e;
-  --spa-seat-3: #bc4752;
-  --mp-land: var(--spa-surface);
-  --mp-copper: color-mix(in srgb, var(--spa-gold) 66%, var(--mp-land));
-  --mp-paving: color-mix(in srgb, var(--spa-gold) 21%, var(--mp-land));
-  --mp-land-edge: color-mix(in srgb, var(--spa-bar-clean) 35%, transparent);
-  --mp-river: color-mix(in srgb, var(--spa-bar-clean) 26%, transparent);
-  --mp-sea: color-mix(in srgb, var(--spa-bg) 91%, var(--spa-bar-clean));
-  --mp-top: color-mix(in srgb, var(--spa-surface-2) 90%, var(--spa-gold));
-  --mp-left: color-mix(in srgb, var(--spa-dock-bg) 72%, var(--spa-border));
-  --mp-right: color-mix(in srgb, var(--spa-dock-bg) 50%, var(--spa-border-muted));
+  /* 复古瓷釉四阵营色板 + 微缩桌面沙盘地貌令牌（低饱和宝石色，黑夜沙盘） */
+  --spa-seat-0: #4f84b0;
+  --spa-seat-1: #4b916f;
+  --spa-seat-2: #8a68a8;
+  --spa-seat-3: #c44e59;
+  --mp-sea: #13202c;
+  --mp-sea-shallow: #1d3140;
+  --mp-sea-foam: rgba(154, 206, 224, 0.28);
+  --mp-land: #202b24;
+  --mp-land-edge: #28362e;
+  --mp-copper: #927448;
+  --mp-paving: #453c32;
+  --mp-river: rgba(114, 178, 206, 0.34);
+  --mp-top: #302a24;
+  --mp-left: #221d18;
+  --mp-right: #181411;
+  --mp-plaza-a: #3b332a;
+  --mp-plaza-b: #312a23;
+  --mp-lantern: #ffe08a;
   --mp-wall-l: #f0e7d8;
-  --mp-wall-r: #cabca6;
-  --mp-wall-line: #332720;
-  --mp-win: #f4ce74;
+  --mp-wall-r: #c4b59e;
+  --mp-wall-line: #2f251e;
+  --mp-win: #ffcf6e;
   --mp-win-frame: #4f3d2d;
   --mp-glass-l: #6e94b0;
   --mp-glass-r: #476882;
-  --mp-meadow: #25322a;
-  --mp-hill-l: #445e4e;
-  --mp-hill-r: #2d4035;
-  --mp-tree-l: #5c8a69;
-  --mp-tree-d: #395c45;
-  --mp-pond: #2f5e76;
-  --mp-roof-muted: #84594c;
+  --mp-meadow: #27362d;
+  --mp-hill-l: #42614f;
+  --mp-hill-r: #213429;
+  --mp-hill-cap: #698a75;
+  --mp-tree-l: #5e8f68;
+  --mp-tree-d: #2b4a36;
+  --mp-pond: #2a607c;
+  --mp-pond-deep: #1b435b;
+  --mp-pond-rim: #3b4f43;
+  --mp-roof-muted: #9b554c;
   height: 100%;
   min-height: 0;
   display: flex;
@@ -40,22 +48,39 @@
 .spa-root[data-theme='light'] .spa-mp,
 .spa-root.spa-theme-light .spa-mp,
 body[data-theme='light'] .spa-mp {
-  --spa-seat-0: #3c6991;
-  --spa-seat-1: #3b785a;
-  --spa-seat-2: #6f528c;
-  --spa-seat-3: #a83944;
-  --mp-wall-l: #fbf7ef;
-  --mp-wall-r: #d8cfc0;
-  --mp-wall-line: #3f342b;
+  --spa-seat-0: #3d6d96;
+  --spa-seat-1: #3b7d5e;
+  --spa-seat-2: #725491;
+  --spa-seat-3: #ad3c47;
+  --mp-sea: #bcd5e1;
+  --mp-sea-shallow: #d3e7ef;
+  --mp-sea-foam: rgba(255, 255, 255, 0.65);
+  --mp-land: #e6e4d4;
+  --mp-land-edge: #b4aa93;
+  --mp-copper: #a88753;
+  --mp-paving: #e8decb;
+  --mp-river: rgba(94, 156, 181, 0.42);
+  --mp-top: #f4ecdc;
+  --mp-left: #d5c7ad;
+  --mp-right: #beb093;
+  --mp-plaza-a: #f6eedf;
+  --mp-plaza-b: #e8dec8;
+  --mp-lantern: #f2b63d;
+  --mp-wall-l: #fcf8f0;
+  --mp-wall-r: #d8cebe;
+  --mp-wall-line: #44372c;
   --mp-win: #56738a;
   --mp-win-frame: #364959;
-  --mp-meadow: #e4ead9;
-  --mp-hill-l: #b4c7aa;
-  --mp-hill-r: #8ba382;
-  --mp-tree-l: #6ea079;
-  --mp-tree-d: #497555;
-  --mp-pond: #7eb8cf;
-  --mp-roof-muted: #b87c68;
+  --mp-meadow: #d8dfca;
+  --mp-hill-l: #9db894;
+  --mp-hill-r: #61805d;
+  --mp-hill-cap: #cadbc0;
+  --mp-tree-l: #84b389;
+  --mp-tree-d: #4b7755;
+  --mp-pond: #79b5cc;
+  --mp-pond-deep: #5a97b0;
+  --mp-pond-rim: #c3bd9f;
+  --mp-roof-muted: #b26455;
 }
 .spa-mp [style*='--mp-color'],
 .spa-mp .mp-model {
@@ -1296,4 +1321,26 @@ body[data-theme='light'] .spa-mp {
 }
 .spa-mp .mp-orders:has(> :nth-child(3):last-child) {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.spa-mp .mp-arcade .mp-playfield {
+  width: 100%;
+  height: clamp(155px, 33dvh, 260px);
+  background: linear-gradient(var(--mp-sea), var(--mp-top));
+  color: var(--spa-text);
+  border-radius: 9px;
+  touch-action: none;
+}
+.spa-mp .mp-play-tip,
+.spa-mp .mp-play-buttons > span {
+  text-align: center;
+  color: var(--spa-muted);
+  line-height: 20px;
+}
+.spa-mp .mp-play-buttons {
+  height: 40px;
+  touch-action: manipulation;
+}
+.spa-mp .mp-play-buttons > span {
+  place-self: center;
 }

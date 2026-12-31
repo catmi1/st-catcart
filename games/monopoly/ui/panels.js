@@ -6,11 +6,12 @@ const { maps, board, here, choices, shops, sites, isProperty, buildings, fixedLe
 const { cards, gods, badGod, roles, stocks } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
-const { name, owned } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
+const { name, owned, allied } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
 const { worth, value, cost, rent, index, equity, loanLimit } = await import(
   new URL(`../engine/economy.js${query}`, import.meta.url).href
 );
 const { fare, ranking } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
+const { arcadePanel } = await import(new URL(`./arcade.js${query}`, import.meta.url).href);
 const { shop, cardLabel } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
 const { art, artFor } = await import(new URL(`./art.js${query}`, import.meta.url).href);
 
@@ -66,7 +67,7 @@ function setup(ui) {
     key('start', '开始游戏', '', 'mp-primary') + (ui.fresh ? '' : close)
   );
 }
-const canManage = (s) => s.turn === 0 && ['ready', 'bank', 'offer'].includes(s.phase);
+const canManage = (s) => s.turn === 0 && !s.players[0].sleepwalk && ['ready', 'bank', 'offer'].includes(s.phase);
 function assets(s, ui) {
   const p = s.players[ui.player],
     me = p.id === 0;
@@ -102,6 +103,7 @@ function assets(s, ui) {
       row('持股市值', fmt(equity(s, p))) +
       row('点券 / 手牌', p.points + ' / ' + p.hand.length) +
       row('当前状态', status(p).join(' ') || '自由行动') +
+      (p.allyDays ? row('盟友', name(s.players[p.ally]) + ' · 余 ' + p.allyDays + ' 天') : '') +
       (p.free ? '下次免租' : '') +
       (p.god ? row(p.god, gods[p.god]) : '') +
       actions,
@@ -225,7 +227,7 @@ function offer(s, t, detail = false) {
         (s.spirits[t.id] ? row(s.spirits[t.id], gods[s.spirits[t.id]]) : '') +
         (s.traps[t.id] || '') +
         t.travel.map((id) => row('前往', board(s)[id].city)).join(''),
-      (p.hand.includes('路障') && !s.turn && s.phase === 'ready'
+      (p.hand.includes('路障') && !p.sleepwalk && !s.turn && s.phase === 'ready'
         ? key('block', '放路障', t.id, '', !!s.traps[t.id] || s.players.some((q) => !q.out && q.pos === t.id))
         : '') + close
     );
@@ -247,10 +249,10 @@ function offer(s, t, detail = false) {
 }
 function hand(s, ui) {
   const list = s.players[0].hand;
-  const locked = s.turn !== 0 || s.phase !== 'ready';
+  const locked = s.players[0].sleepwalk || s.turn !== 0 || s.phase !== 'ready';
   return section(
     '手牌道具 · ' + list.length + ' / 8',
-    `<div class="mp-row"><span>${locked ? '轮到你且掷骰前可用' : '掷骰前可连续使用多张卡'}</span><b>${list.length} / 8 张</b></div>` +
+    `<div class="mp-row"><span>${s.players[0].sleepwalk ? '梦游中，暂时不能用卡' : locked ? '轮到你且掷骰前可用' : '掷骰前可连续使用多张卡'}</span><b>${list.length} / 8 张</b></div>` +
       `<div class="mp-cards mp-stock">${list
         .map((c) =>
           key(
@@ -292,6 +294,7 @@ function targets(s, ui) {
                     (ui.card === '抢夺卡' ? p.hand.length + ' 张' : fmt(p.cash)),
                   p.id,
                   '',
+                  (ui.card !== '同盟卡' && allied(s.players[0], p)) ||
                   (ui.card === '抢夺卡' && !p.hand.length) || (ui.card === '停留卡' && !!p.stay)
                 )
               )
@@ -319,7 +322,7 @@ function route(s) {
 export function prompt(s) {
   if (s.phase === 'over') return 'over';
   if (s.auction) return s.auction.queue[0] === 0 ? 'auction' : '';
-  if (s.turn) return '';
+  if (s.turn || (s.players[0].sleepwalk && s.phase !== 'arcade')) return '';
   if (s.phase === 'move') return choices(s).length > 1 ? 'route' : '';
   return ['ready', 'end', 'skip', 'stay'].includes(s.phase) ? '' : s.phase;
 }
@@ -344,7 +347,7 @@ function godPanel(s) {
   const openHand =
     me.god &&
     badGod(me.god) &&
-    s.turn === 0 &&
+    s.turn === 0 && !me.sleepwalk &&
     s.phase === 'ready' &&
     (me.hand.includes('送神卡') || me.hand.includes('嫁祸卡'))
       ? key('open', '打开手牌甩掉', 'hand', 'mp-primary')
@@ -356,6 +359,8 @@ export function panel(s, ui) {
     t = here(s),
     fee = fare(s, t);
   switch (ui.panel || (s.auction ? 'auction' : prompt(s))) {
+    case 'arcade':
+      return arcadePanel(section);
     case 'auction':
       return auctionPanel(s);
     case 'lottery':
@@ -446,6 +451,7 @@ export function panel(s, ui) {
       return section(
         '服刑中',
         '还有 ' + me.jail + ' 天，保释后可立即行动',
+        (me.hand.includes('免罪卡') ? key('pardon', '使用免罪卡') : '') +
         key('bail', '保释 · 1,200', '', 'mp-primary', me.cash < 1200) + key('done', '继续服刑')
       );
     case 'travel':
@@ -511,7 +517,7 @@ function lotteryPanel(s) {
   const { pool, tickets } = s.lottery,
     p = s.players[0];
   const count = Object.values(tickets).filter((id) => !id).length;
-  const allowed = !s.turn && !['auction', 'skip', 'stay', 'end', 'bail', 'over'].includes(s.phase);
+  const allowed = !s.turn && !s.players[0].sleepwalk && !['arcade', 'auction', 'skip', 'stay', 'end', 'bail', 'over'].includes(s.phase);
   const hint = !allowed
     ? '轮到你时可购买'
     : count >= 3

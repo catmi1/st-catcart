@@ -1,6 +1,14 @@
 const query = new URL(import.meta.url).search;
 const { board } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
 const { deck, roles } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+export const cardDefaults = { sleepwalk: 0, pardon: false, ally: null, allyDays: 0, revenge: false };
+export const allied = (p, q) => !!p?.allyDays && p.ally === q?.id;
+export function disband(s, p) {
+  if (!p.allyDays) return;
+  const partner = s.players[p.ally];
+  partner.ally = p.ally = null;
+  partner.allyDays = p.allyDays = 0;
+}
 export const active = (s) => s.players[s.turn];
 export const name = (p) => (p.id === 0 ? '你' : roles[p.role][0]);
 export function note(s, text) {
@@ -18,7 +26,14 @@ export function draw(s, p, count = 1) {
     else p.points += 10;
   }
 }
-export function detain(s, p, kind, days = 2) {
+export function detain(s, p, kind, days = 2, cues = null) {
+  if (kind === 'jail' && p.pardon) {
+    p.pardon = false;
+    const text = name(p) + '的免罪卡生效，免于入狱';
+    note(s, text);
+    if (cues) cues.alert = { actor: p.id, tag: '免罪卡', text, hostile: false, fx: true };
+    return false;
+  }
   p[kind] = Math.max(p[kind], days);
   if (kind !== 'sleep') {
     p.pos = board(s).find((t) => t.kind === kind).id;
@@ -26,5 +41,6 @@ export function detain(s, p, kind, days = 2) {
     p.reverse = false;
   }
   note(s, name(p) + { hospital: '住院', jail: '入狱', sleep: '休息' }[kind] + days + '天');
+  return true;
 }
 export const owned = (s, p) => board(s).filter((t) => s.plots[t.id]?.owner === p.id);

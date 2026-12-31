@@ -81,7 +81,7 @@ export function market(s, ui, section, enabled) {
     })
     .join('');
   const shortcuts =
-    !s.turn && s.phase === 'ready'
+    !s.turn && !me.sleepwalk && s.phase === 'ready'
       ? ['红卡', '黑卡']
           .map((c) => key('marketCard', c, c, c === '红卡' ? 'mp-primary' : '', !me.hand.includes(c)))
           .join('')

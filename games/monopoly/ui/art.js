@@ -543,6 +543,7 @@ export const art = {
   </g>`,
 
   // 宝箱、新闻、机会、命运：统一落稳格心
+  arcade: '<g transform="translate(0 2)"><path d="M-14 0 0 7V-13L-14-20Z" fill="var(--mp-wall-l)" stroke="var(--mp-wall-line)"/><path d="M14 0 0 7V-13L14-20Z" fill="var(--mp-wall-r)" stroke="var(--mp-wall-line)"/><path d="M-16-20 0-28 16-20 0-12Z" fill="#9c4a55" stroke="var(--mp-wall-line)"/><path d="M-11-16 -2-11V-5L-11-10Z" fill="#2b3d54" stroke="#e6c373" stroke-width=".9"/><path d="M3-11 11-15V-9L3-5Z" fill="#e6c373" opacity=".85"/><circle cx="-6.5" cy="-11.5" r="1.4" fill="#ffda79"/><circle cx="7" cy="-10" r="1.4" fill="#9c4a55"/><path d="M0-28V-34" stroke="var(--spa-gold)" stroke-width="1.6"/><circle cx="0" cy="-35.5" r="2.8" fill="#e6c373" stroke="#5a3b14" stroke-width=".8"/></g>',
   chest: `<g transform="translate(0,4)" stroke="var(--mp-wall-line)" stroke-width=".75" stroke-linejoin="round">
     <polygon points="-11,-7 0,-1.5 0,5.5 -11,0" fill="#c7953e"/>
     <polygon points="11,-7 0,-1.5 0,5.5 11,0" fill="#9c7026"/>

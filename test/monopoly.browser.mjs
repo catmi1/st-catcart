@@ -217,7 +217,7 @@ try {
       .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length),
     3
   );
-  assert.equal(await page.locator('.mp-plates .mp-model').count(), 18);
+  assert.equal(await page.locator('.mp-plates .mp-model').count(), 19);
   assert.equal(await page.locator('.mp-estate-intro .mp-model').count(), 2);
   await page.locator('.mp-scroll').evaluate((el) => (el.scrollTop = el.scrollHeight));
   await shot('rules-sites');
@@ -367,6 +367,161 @@ try {
   };
   const fresh = newGame({}, 42);
   fresh.spirits = {};
+  // Batch 2. Use the real hand, board hit-testing, target panels and saved session.
+  const batch = structuredClone(fresh);
+  batch.players[0].hand = ['机器工人', '机器娃娃', '免罪卡', '复仇卡', '同盟卡', '梦游卡', '核子飞弹'];
+  batch.plots[1] = { owner: 0, level: 1, type: 'land', loan: 0, closed: 0 };
+  batch.traps[10] = '地雷';
+  batch.spirits[6] = '恶魔';
+  await load(batch);
+  await tap('open', 'hand');
+  await shot('batch2-hand');
+  assert.equal(await loc('pick').locator('svg').count(), 7);
+  await tap('close');
+  await play('机器工人');
+  await tapBoardTile(1);
+  assert.equal((await save()).plots[1].level, 2);
+  await play('机器娃娃');
+  assert.deepEqual((await save()).traps, {});
+  assert.deepEqual((await save()).spirits, {});
+  await play('免罪卡');
+  await play('复仇卡');
+  await play('同盟卡');
+  await tap('fire', 1);
+  const protectedPlayer = (await save()).players[0];
+  assert.ok(protectedPlayer.pardon && protectedPlayer.revenge && protectedPlayer.ally === 1);
+  await tap('player', 0);
+  await shot('batch2-alliance');
+  assert.match(await page.locator('.mp-sheet').innerText(), /盟友.*林薇/s);
+  await tap('close');
+  await play('梦游卡');
+  assert.ok(await loc('fire', 1).isDisabled());
+  await tap('fire', 2);
+  assert.match(await page.locator('.mp-pl[data-value="2"]').innerText(), /梦游3/);
+  await play('核子飞弹');
+  await tapBoardTile(1);
+  await page.waitForFunction(() => document.querySelector('.mp-canvas')._mpDebug.hasEffect('核子飞弹'));
+  await shot('batch2-nuclear');
+  assert.equal((await save()).players[0].hospital, 3);
+  assert.equal((await save()).plots[1].level, 0);
+  for (const [card, shield, message] of [
+    ['陷害卡', 'pardon', '免罪卡'],
+    ['梦游卡', 'revenge', '反弹'],
+    ['梦游卡', null, '梦游'],
+  ]) {
+    const attack = structuredClone(fresh);
+    attack.day = 3;
+    attack.turn = 3;
+    attack.players[3].hand = [card];
+    attack.players[0].cash += 5000;
+    if (shield) attack.players[0][shield] = true;
+    await load(attack);
+    await page.locator('.mp-cue .mp-arrival').filter({ hasText: message }).waitFor();
+    await shot('batch2-' + (shield || 'dream'));
+    const result = await save();
+    if (shield) assert.equal(result.players[0][shield], false);
+    assert.equal(result.players[0].jail, 0);
+    if (card === '梦游卡') assert.equal(result.players[shield ? 3 : 0].sleepwalk, 3);
+  }
+  const dream = structuredClone(fresh);
+  Object.assign(dream.players[0], { sleepwalk: 3, control: 1 });
+  await load(dream);
+  assert.ok(await loc('roll').isDisabled());
+  await page.waitForFunction(() => state().plots[1]?.owner === 0);
+  assert.equal(await page.locator('.mp-sheet').count(), 0);
+  const visit = structuredClone(fresh);
+  Object.assign(visit.players[0], { pos: 23, prev: 22, control: 1 });
+  await load(visit);
+  await shot('batch2-kiosk');
+  await tap('roll');
+  await loc('arcadeSkip').waitFor();
+  assert.equal((await save()).phase, 'arcade');
+  await tap('arcadeSkip');
+  assert.equal(await page.locator('.mp-arcade').count(), 0);
+  assert.equal((await save()).players[0].points, 60);
+  await page.waitForFunction(() => state().turn === 1);
+  Object.assign(visit.players[0], { pos: 24, prev: 23, control: 0 });
+  Object.assign(visit, { phase: 'arcade', arcade: { game: 'hi_lo', seed: 0 } });
+  const gameBounds = () =>
+    boxes('.mp-arcade .mp-sheet,.mp-playfield,.mp-play-buttons,[data-mp="arcadeSkip"]');
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((t) => (document.body.dataset.theme = t), theme);
+    await load(visit);
+    await waitCanvas();
+    const layout = await gameBounds();
+    await tap('guess', 'low');
+    await shot('batch2-guess-' + theme);
+    assert.deepEqual(await gameBounds(), layout);
+    for (const game of ['coins', 'balloons']) {
+      await tap('arcadeGame', game);
+      if (game === 'balloons') {
+        await page.locator('.mp-playfield').evaluate((canvas) => {
+          // Read the actual on-screen centre rather than estimating frame timing on a busy host.
+          const ctx = canvas.getContext('2d'),
+            ellipse = ctx.ellipse;
+          ctx.ellipse = function (...args) {
+            const { e, f } = this.getTransform();
+            if (e === 92 * 3) canvas.dataset.balloonY = f / this.canvas.height;
+            return ellipse.apply(this, args);
+          };
+        });
+      }
+      await tap('arcadeStart');
+      if (game === 'coins') {
+        await tap('arcadeMove', 40);
+        await tap('arcadeMove', -40);
+        const r = await page.locator('.mp-playfield').boundingBox();
+        await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(r.x + r.width / 3, r.y + r.height / 2);
+        await page.mouse.up();
+        await page.waitForFunction(
+          () => document.querySelector('.mp-arcade .mp-row b').innerText === '25 点券'
+        );
+      } else {
+        await page.waitForFunction(
+          () => Number(document.querySelector('.mp-playfield').dataset.balloonY) < 0.7
+        );
+        await page.evaluate(() => inst.pause());
+        const r = await page.locator('.mp-playfield').boundingBox();
+        const before = await page.locator('.mp-arcade .mp-row').innerText();
+        await page.waitForTimeout(1100);
+        assert.equal(await page.locator('.mp-arcade .mp-row').innerText(), before);
+        const y = await page.locator('.mp-playfield').evaluate((c) => Number(c.dataset.balloonY));
+        await page.evaluate(() => inst.resume());
+        // Seed 0 starts with a gold balloon, awarding 10 on top of the 15 base.
+        await page.touchscreen.tap(r.x + (r.width * 92) / 300, r.y + r.height * y);
+        await page.waitForFunction(
+          () => document.querySelector('.mp-arcade .mp-row b').innerText === '25 点券'
+        );
+      }
+      await shot('batch2-' + game + '-' + theme);
+      assert.deepEqual(await gameBounds(), layout);
+      if (theme === 'dark') {
+        await page.waitForFunction(() => state().phase !== 'arcade', null, { timeout: 14000 });
+        const earned = (await save()).players[0].points - 60;
+        assert.ok(earned >= 15 && earned <= 85 && Number.isInteger(earned));
+        assert.equal(await page.locator('.mp-arcade').count(), 0);
+        await load(visit);
+        await waitCanvas();
+      }
+    }
+    if (theme === 'light') {
+      await tap('arcadeSkip');
+      assert.equal((await save()).players[0].points, 60);
+      assert.equal(await page.locator('.mp-arcade').count(), 0);
+    }
+  }
+  await load(visit);
+  await waitCanvas();
+  for (const side of ['low', 'low', 'high']) await tap('guess', side);
+  assert.equal((await save()).players[0].points, 140);
+  await shot('batch2-reward');
+  await load(visit);
+  await tap('arcadeGame', 'coins');
+  await tap('arcadeStart');
+  await page.evaluate(() => inst.destroy({ skipPersist: true }));
+  assert.equal(await page.locator('.mp-arcade,.spa-shell-modal-open').count(), 0);
   await load(fresh);
   await tap('open', 'more');
   await tap('open', 'lottery');
@@ -846,6 +1001,17 @@ try {
     city.plots[id] = { owner: i % 4, level: [3, 2, 5, 4, 1][i], type: 'land', loan: 0, closed: 0 };
   await load(city);
   await shot('buildings');
+  // Dedicated diorama close-up of GBA Yalong Bay (tile 94) + glowing god orbs & true isometric plaza walkway
+  const yalong = newGame({ map: 'gba' }, 42);
+  yalong.players[0].pos = 94;
+  yalong.players[0].prev = 93;
+  yalong.spirits = { 93: '小福神', 96: '大衰神' };
+  yalong.plots[95] = { owner: 1, level: 2, type: 'land', loan: 0, closed: 0 };
+  await load(yalong);
+  await shot('diorama-yalong-dark');
+  await page.evaluate(() => (document.body.dataset.theme = 'light'));
+  await shot('diorama-yalong-light');
+  await page.evaluate(() => (document.body.dataset.theme = 'dark'));
   const showcase = newGame({ map: 'china' }, 42);
   showcase.players[0].pos = 103;
   showcase.players[0].prev = 102;

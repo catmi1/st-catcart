@@ -242,12 +242,12 @@ function compile(id, plan) {
   const occupied = new Set(nodes.keys());
   const offsets = new Map();
   let city;
-  const bonus = ['chance', 'news', 'chest', 'fate'];
+  const bonus = ['chance', 'news', 'chest', 'fate', 'arcade'];
   for (const t of tiles) {
     const i = t.id;
     city = plan.districts[i] || city;
     t.city = city;
-    t.kind = plan.sites[i] || (i % 5 === 4 ? bonus[Math.floor(i / 5) % 4] : 'land');
+    t.kind = plan.sites[i] || (i % 5 === 4 ? bonus[Math.floor(i / 5) % bonus.length] : 'land');
     t.base = 1600 + ((i * 7) % 9) * 200;
     if (['上海', '北京', '台北', '香港'].includes(city)) t.base += 800;
     if (plan.plazas[i]) {
@@ -299,6 +299,7 @@ export const sites = {
   fate: '命运',
   chest: '宝箱',
   news: '新闻',
+  arcade: '路边游戏亭',
 };
 export const buildings = ['空地', '平房', '洋房', '公寓', '商厦', '摩天楼'];
 export const shops = ['hotel', 'lab', 'park', 'mall', 'gas'];

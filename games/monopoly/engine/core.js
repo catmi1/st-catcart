@@ -3,13 +3,14 @@ const { produce } = await import(new URL(`../../../vendor/immer.mjs${query}`, im
 const { maps, board, choices, here, isProperty, place, fixedLevel, previous } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { cards, spirits, badGod, stocks } = await import(
+const { cards, spirits, badGod, stocks, arcadeGames } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
-const { active, name, note, owned, random, draw, detain } = await import(
+const { active, name, note, owned, random, draw, detain, allied, disband, cardDefaults } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
 const {
+  cost,
   worth,
   pay,
   rent,
@@ -28,7 +29,7 @@ const {
   buyTicket,
   midMonth,
 } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
-const { useCard, event, pass, spawn, possess, clearRoad, damage } = await import(
+const { useCard, event, pass, spawn, possess, clearRoad, damage, improve } = await import(
   new URL(`./effects.js${query}`, import.meta.url).href
 );
 
@@ -65,6 +66,7 @@ export function newGame(config = {}, seed = Date.now()) {
       hospital: 0,
       jail: 0,
       sleep: 0,
+      ...cardDefaults,
       bomb: 0,
     };
   });
@@ -83,6 +85,7 @@ export function newGame(config = {}, seed = Date.now()) {
     seed: seed >>> 0,
     market: openingMarket(seed),
     lottery: newLottery(),
+    arcade: null,
     auction: null,
     drive: 0,
     plots: {},
@@ -108,6 +111,7 @@ function result(s, timeout = false) {
   )
     return false;
   s.winner = (ranking(s).find((p) => !p.out) || ranking(s)[0]).id;
+  s.arcade = null;
   s.phase = 'over';
   s.left = 0;
   return true;
@@ -145,6 +149,10 @@ function dawn(s, cues) {
   }
   for (const p of s.players)
     if (!p.out) {
+      if (p.allyDays && p.id < p.ally) {
+        if (p.allyDays === 1) disband(s, p);
+        else s.players[p.ally].allyDays = --p.allyDays;
+      }
       if (p.god === '小福神') p.points += 10;
       if (p.days && !--p.days) possess(s, p, '');
       if (p.bomb && !--p.bomb) {
@@ -180,13 +188,44 @@ function land(s, cues = null) {
   s.phase = 'end';
   if (lot?.type === 'gas') return; // Fuel was charged once on crossing the entrance.
   if (isProperty(t)) {
+    if (p.god === '土地公') {
+      if (!lot && !t.plaza) {
+        s.plots[t.id] = { owner: p.id, level: 0, loan: 0, closed: 0, type: 'land' };
+        note(s, '土地公显灵，帮' + name(p) + '免费收下了' + t.landmark + '空地');
+        if (cues && p.id === 0) cues.pop = { tile: t.id, text: '土地公收地', tone: 'good' };
+        return;
+      }
+      if (lot && lot.owner !== p.id && !lot.loan) {
+        lot.owner = p.id;
+        note(s, '土地公显灵，帮' + name(p) + '免费占领了' + t.landmark);
+        if (cues && (p.id === 0 || lot.owner === 0)) cues.pop = { tile: t.id, text: '土地公占领', tone: 'good' };
+        return;
+      }
+    }
     if (!lot || lot.owner === p.id) {
+      if (lot && lot.owner === p.id && !lot.loan && !lot.closed) {
+        if (p.god === '大福神' && improve(lot)) {
+          if (random(s, 3) === 0) draw(s, p);
+          note(s, '大福神显灵，帮' + name(p) + '免费加盖了' + t.landmark);
+          if (cues && p.id === 0) cues.pop = { tile: t.id, text: '福神加盖', tone: 'good' };
+          return;
+        }
+        if (p.god === '小福神' && !lot.level && improve(lot)) {
+          note(s, '小福神显灵，帮' + name(p) + '免费建起平房');
+          if (cues && p.id === 0) cues.pop = { tile: t.id, text: '福神建房', tone: 'good' };
+          return;
+        }
+      }
       if (!lot || (!lot.loan && !lot.closed)) {
         if (lot?.type === 'lab') draw(s, p);
         if (!fixedLevel(lot?.type) && levelOf(lot) < 5) s.phase = 'offer';
       }
     } else {
       const owner = s.players[lot.owner];
+      if (allied(p, owner)) {
+        note(s, name(p) + '与' + name(owner) + '结盟，免交租金');
+        return;
+      }
       if (rent(s, t) > 0 && p.free && p.god !== '大财神') {
         p.free = false;
         const text = name(p) + '出示免费卡，免交租金';
@@ -231,6 +270,15 @@ function land(s, cues = null) {
     case 'airport':
       s.phase = 'travel';
       break;
+    case 'arcade': {
+      if (p.id) awardArcade(s, p, 20 + random(s, 31), cues);
+      else {
+        const games = Object.keys(arcadeGames);
+        s.arcade = { game: games[random(s, games.length)], seed: s.seed };
+        s.phase = 'arcade';
+      }
+      break;
+    }
     case 'chest':
       p.points += 30;
       draw(s, p);
@@ -273,6 +321,38 @@ function roll(s, p) {
   s.phase = 'move';
   return faces;
 }
+function awardArcade(s, p, points, cues) {
+  p.points += points;
+  note(s, name(p) + (points ? '在路边游戏亭赢得 ' + points + ' 点券' : '离开了路边游戏亭'));
+  if (points && cues) cues.pop = { tile: p.pos, text: '+' + points + ' 点券', tone: 'good' };
+  s.arcade = null;
+  s.phase = 'end';
+}
+
+// Both the human scheduler and AI follow this blind route, without evaluating rivals or retaining cash.
+export function sleepwalkAction(s) {
+  const p = active(s);
+  if (!p.sleepwalk || s.auction || ['arcade', 'over'].includes(s.phase)) return null;
+  switch (s.phase) {
+    case 'ready':
+      return { type: 'roll' };
+    case 'move':
+      return { type: 'step', id: choices(s)[0] };
+    case 'offer': {
+      const t = here(s);
+      const lot = s.plots[t.id];
+      if (p.cash < cost(s, p, t) || lot?.loan || lot?.closed || fixedLevel(lot?.type) || levelOf(lot) >= 5)
+        return { type: 'done' };
+      return t.plaza && !s.plots[t.id] ? { type: 'buy', building: 'hotel' } : { type: 'buy' };
+    }
+    case 'stay':
+    case 'skip':
+    case 'end':
+      return { type: 'next' };
+    default:
+      return { type: 'done' };
+  }
+}
 function apply(s, c, cues) {
   const p = active(s),
     t = here(s);
@@ -285,6 +365,16 @@ function apply(s, c, cues) {
       else beginTurn(s);
     }
     return true;
+  }
+  if (s.phase === 'arcade') {
+    if (c.type !== 'arcade' || !Number.isSafeInteger(c.points) || c.points < 0 || c.points > 90) return false;
+    awardArcade(s, p, c.points, cues);
+    return true;
+  }
+  const automatic = sleepwalkAction(s);
+  if (automatic) {
+    if (automatic.type !== c.type) return false;
+    c = automatic;
   }
   if (c.type === 'ticket' && !p.out && !['skip', 'stay', 'end', 'bail'].includes(s.phase))
     return buyTicket(s, p, c.n);
@@ -419,7 +509,9 @@ function apply(s, c, cues) {
       } else {
         if (p.points < 70 || !others.length) return false;
         p.points -= 70;
-        const victim = others.slice().sort((a, b) => owned(s, b).length - owned(s, a).length || a.id - b.id)[0];
+        const victim = others
+          .slice()
+          .sort((a, b) => owned(s, b).length - owned(s, a).length || a.id - b.id)[0];
         const fee = Math.max(1000, owned(s, victim).length * 500);
         const got = pay(s, victim, fee, p);
         const text = `${name(p)}在医院雇佣流氓，向${name(victim)}收走保护费 ${got}`;
@@ -443,6 +535,10 @@ function apply(s, c, cues) {
       note(s, name(p) + '在道具屋购入「' + c.card + '」（-' + cards[c.card][1] + '点券）');
       break;
     case 'bail':
+      if (c.type === 'card' && c.card === '免罪卡' && useCard(s, c, cues)) {
+        beginTurn(s);
+        break;
+      }
       if (c.type !== 'bail' || p.cash < 1200) return false;
       p.cash -= 1200;
       p.jail = 0;
@@ -472,6 +568,7 @@ function apply(s, c, cues) {
     }
     case 'end':
       if (c.type !== 'next') return false;
+      if (p.sleepwalk) p.sleepwalk--;
       next(s, cues);
       break;
     default:

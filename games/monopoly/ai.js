@@ -3,11 +3,14 @@ const { board, here, choices, isProperty, fixedLevel } = await import(
   new URL(`./data/maps.js${query}`, import.meta.url).href
 );
 const { badGod, cards } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
-const { active } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
+const { active, allied } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
 const { cost, rent, worth, tradeLimit, closedMarket, value } = await import(
   new URL(`./engine/economy.js${query}`, import.meta.url).href
 );
-const { fare } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
+const { canBuild, blastZone, threatened } = await import(
+  new URL(`./engine/effects.js${query}`, import.meta.url).href
+);
+const { fare, sleepwalkAction } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
 
 // Look ahead only as far as the visible roll. Avoid mines even on intermediate tiles.
 function score(s, p, id, prev, left) {
@@ -23,6 +26,9 @@ function score(s, p, id, prev, left) {
 }
 const HOSTILE_CARDS = new Set([
   '飞弹',
+  '核子飞弹',
+  '梦游卡',
+  '嫁祸卡',
   '定时炸弹',
   '地雷',
   '路障',
@@ -38,7 +44,7 @@ const HOSTILE_CARDS = new Set([
   '购地卡',
 ]);
 function strategy(s, p) {
-  const others = s.players.filter((q) => !q.out && q.id !== p.id);
+  const others = s.players.filter((q) => !q.out && q.id !== p.id && !allied(p, q));
   // Break equal-worth ties across rounds instead of always dogpiling Player 0.
   const order = (q) => (q.id + s.day + p.id) % s.players.length;
   const rival = others.slice().sort((a, b) => worth(s, b) - worth(s, a) || order(a) - order(b))[0];
@@ -49,7 +55,8 @@ function strategy(s, p) {
       if (!p.hand.includes(card)) continue;
       // Opening grace period: let everyone establish positions on Days 1-2 before hostile card attacks.
       if (s.day <= 2 && HOSTILE_CARDS.has(card)) continue;
-      let target = rival.id;
+      if (!rival && (HOSTILE_CARDS.has(card) || ['同盟卡', '黑卡'].includes(card))) continue;
+      let target = rival?.id;
       if (card === '遥控骰子') {
         if (p.slow) continue;
         const scores = Array.from({ length: 6 }, (_, i) =>
@@ -59,9 +66,16 @@ function strategy(s, p) {
       } else if (['路障', '地雷'].includes(card)) {
         target = choices(s, rival).find((i) => !s.traps[i] && !s.players.some((q) => q.pos === i));
         if (target === undefined) continue;
+      } else if (card === '机器工人') {
+        target = board(s).find((t) => canBuild(p, s.plots[t.id]))?.id;
+        if (target === undefined) continue;
+      } else if (card === '核子飞弹') {
+        target = rival.pos;
+        if (rival.hospital || blastZone(s, target).has(p.pos)) continue;
       } else if (card === '飞弹') {
         const lot = s.plots[rival.pos];
-        if (p.pos === rival.pos || rival.hospital || (!lot?.level && worth(s, rival) <= worth(s, p))) continue;
+        if (p.pos === rival.pos || rival.hospital || (!lot?.level && worth(s, rival) <= worth(s, p)))
+          continue;
         target = rival.pos;
       } else if (card === '购地卡') {
         target = board(s).find(
@@ -96,11 +110,15 @@ function strategy(s, p) {
         (card === '抢夺卡' && !rival.hand.length) ||
         (card === '定时炸弹' && rival.bomb) ||
         (card === '免费卡' && p.free) ||
+        (card === '免罪卡' && p.pardon) ||
+        (card === '复仇卡' && p.revenge) ||
+        (card === '梦游卡' && rival.sleepwalk) ||
         (card === '送神卡' && !badGod(p.god)) ||
         (card === '嫁祸卡' && !badGod(p.god) && !p.bomb) ||
         ['传送卡', '改建卡', '转向卡', '均富卡', '停留卡'].includes(card)
       )
         continue;
+      if (threatened(s, card, target).some((a) => allied(p, a))) continue;
       if (card === '抢夺卡') {
         const prices = rival.hand.map((c) => cards[c][1]);
         return { type: 'card', card, target, cardIndex: prices.indexOf(Math.max(...prices)) };
@@ -139,6 +157,8 @@ function chooseBusiness(s, p, t) {
   ][p.role];
 }
 export function decide(s) {
+  const automatic = sleepwalkAction(s);
+  if (automatic) return automatic;
   const p = active(s),
     t = here(s);
   switch (s.phase) {
@@ -149,6 +169,8 @@ export function decide(s) {
       const n = a.bidder < 0 ? 0 : 500;
       return { type: 'bid', n: a.price + n <= limit ? n : -1 };
     }
+    case 'arcade':
+      return { type: 'arcade', points: 0 };
     case 'ready':
       return strategy(s, p);
     case 'move':
@@ -178,6 +200,7 @@ export function decide(s) {
         return { type: 'travel', id: t.travel[s.day % t.travel.length] };
       break;
     case 'bail':
+      if (p.hand.includes('免罪卡')) return { type: 'card', card: '免罪卡' };
       if (p.cash > 3500) return { type: 'bail' };
       break;
     case 'shop':

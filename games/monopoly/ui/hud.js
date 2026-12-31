@@ -25,6 +25,8 @@ const dice = icon(
 export const shell = `<div class="mp-head"></div><div class="mp-stage"><div class="mp-view"></div><svg class="mp-mini" aria-label="小地图"></svg><div class="mp-edges"></div><div class="mp-cue" role="status"></div><div class="mp-tools"></div></div><div class="mp-bottom"></div><div class="mp-panel"></div>`;
 export function status(p) {
   return [
+    ['梦游', p.sleepwalk],
+    ['盟', p.allyDays],
     ['医', p.hospital],
     ['牢', p.jail],
     ['眠', p.sleep],
@@ -33,9 +35,11 @@ export function status(p) {
     [p.god.replace(/^[大小]/, '').slice(0, 1), p.days],
     ['慢', p.slow],
     ['车', p.ride],
+    ['免罪', p.pardon],
+    ['复仇', p.revenge],
   ]
     .filter(([, n]) => n)
-    .map(([label, n]) => label + n);
+    .map(([label, n]) => n === true ? label : label + n);
 }
 export function hud(s, ui) {
   const me = s.players[0];
@@ -44,7 +48,7 @@ export function hud(s, ui) {
       (
         p
       ) => `<button type="button" data-mp="locate" aria-label="定位${name(p)}" data-value="${p.id}" class="mp-pl ${s.turn === p.id ? 'mp-turn' : ''}">
-    <span><i style="background:var(--spa-seat-${p.id})"></i>${name(p)}<b class="${badGod(p.god) || p.jail || p.hospital ? 'mp-red' : ''}">${status(p).slice(0, 2).join('')}</b></span>
+    <span><i style="background:var(--spa-seat-${p.id})"></i>${name(p)}<b class="${badGod(p.god) || p.sleepwalk || p.jail || p.hospital ? 'mp-red' : ''}">${status(p).slice(0, 2).join('')}</b></span>
     <span>${p.out ? '出局' : fmt(worth(s, p))}<small>${owned(s, p).length + Number(!p.out && s.auction?.lot.owner === p.id)}地</small></span></button>`
     )
     .join('');
@@ -64,7 +68,7 @@ export function hud(s, ui) {
     <button type="button" class="mp-news" data-mp="${ui.target ? 'cancel' : 'open'}" data-value="log"><strong>${ui.target ? '取消' : '新闻'}</strong><span>${news}</span></button>`;
 }
 export function dock(s, ui) {
-  const ready = s.turn === 0 && s.phase === 'ready',
+  const ready = s.turn === 0 && s.phase === 'ready' && !s.players[0].sleepwalk,
     me = s.players[0];
   const roll = ready
     ? dice + (me.control ? '走 ' + me.control + ' 步' : me.ride ? me.dice + ' 颗骰子' : '掷骰子')

@@ -6,10 +6,12 @@ const { spirits, gods, badGod, cards, stocks } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { events } = await import(new URL(`../data/events.js${query}`, import.meta.url).href);
-const { active, name, note, owned, random, draw, detain } = await import(
+const { active, name, note, owned, random, draw, detain, allied, disband } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
-const { pay, purchase, collecting } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
+const { pay, purchase, collecting, levelOf } = await import(
+  new URL(`./economy.js${query}`, import.meta.url).href
+);
 
 export function improve(lot) {
   if (!lot || lot.loan || lot.type !== 'land' || lot.level >= 5) return false;
@@ -57,7 +59,7 @@ export function pass(s, p, t, cues = null) {
   const station = s.plots[id];
   if (station?.type === 'gas' && station.owner !== p.id && (s.drive || p.dice > 1)) {
     const owner = s.players[station.owner];
-    if (collecting(owner, station)) {
+    if (!allied(p, owner) && collecting(owner, station)) {
       const fee = pay(s, p, Math.max(1200, (s.drive || s.left) * 600), owner);
       const text = name(p) + '向' + name(owner) + '支付油费 ' + fee;
       note(s, text);
@@ -98,26 +100,6 @@ export function pass(s, p, t, cues = null) {
         return false;
       }
       break;
-    case '大福神':
-      if (lot?.owner === p.id) {
-        improve(lot);
-        if (random(s, 3) === 0) draw(s, p);
-      }
-      break;
-    case '小福神':
-      if (lot?.owner === p.id && !lot.level) improve(lot);
-      break;
-    case '土地公':
-      if (t.kind === 'land' && !lot) {
-        s.plots[id] = { owner: p.id, level: 0, loan: 0, closed: 0, type: 'land' };
-        note(s, '土地公帮' + name(p) + '免费收下了' + t.landmark + '空地');
-        if (cues && p.id === 0) cues.pop = { tile: id, text: '土地公收地', tone: 'good' };
-      } else if (lot?.type === 'land' && lot.owner !== p.id && !lot.loan && lot.level <= 2) {
-        lot.owner = p.id;
-        note(s, '土地公帮' + name(p) + '收下了' + t.landmark + '地产');
-        if (cues && p.id === 0) cues.pop = { tile: id, text: '土地公抢地', tone: 'good' };
-      }
-      break;
     case '天使':
       if (lot?.level && improve(lot)) {
         note(s, '天使为' + t.landmark + '加盖一层');
@@ -146,6 +128,21 @@ export function event(s, p, kind, cues = null) {
           ? `，休息 ${n} 天`
           : '';
   const summary = name(p) + ' · ' + title + extra;
+  if (['hospital', 'jail', 'sleep'].includes(effect)) {
+    if (!detain(s, p, effect, n, cues)) {
+      s.log[0] = title + '，' + s.log[0];
+      return;
+    }
+    s.log[0] = summary;
+    if (cues && !p.id)
+      cues.alert = {
+        actor: 0,
+        tag: { hospital: '住院', jail: '入狱', sleep: '休息' }[effect],
+        text: summary,
+        hostile: true,
+      };
+    return;
+  }
   note(s, summary);
   switch (effect) {
     case 'card':
@@ -171,20 +168,6 @@ export function event(s, p, kind, cues = null) {
     case 'fall':
       s.market[n].trend = effect === 'rise' ? 1 : -1;
       delete s.market[n].byCard;
-      break;
-    case 'hospital':
-    case 'jail':
-    case 'sleep':
-      detain(s, p, effect, n);
-      // Keep the combined reason + penalty on top of the log so the player sees WHY they were detained.
-      s.log[0] = summary;
-      if (cues && p.id === 0)
-        cues.alert = {
-          actor: 0,
-          tag: { hospital: '住院', jail: '入狱', sleep: '休息' }[effect],
-          text: summary,
-          hostile: true,
-        };
       break;
     case 'bless':
       possess(s, p, spirits[random(s, 6)], cues);
@@ -217,20 +200,70 @@ export function event(s, p, kind, cues = null) {
     }
   }
 }
-export function clearRoad(s, p) {
+export function clearRoad(s, p, steps = 6, sweep = false) {
   let paths = [[p.pos, p.prev]];
   const seen = new Set([p.pos]);
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < steps; i++) {
     const next = [];
     for (const [pos, prev] of paths)
       for (const id of choices(s, { pos, prev, reverse: i === 0 && p.reverse })) {
         if (seen.has(id)) continue;
         seen.add(id);
         delete s.traps[id];
+        if (sweep) sweepHostiles(s, id);
         next.push([id, pos]);
       }
     paths = next;
   }
+}
+// One visit per reachable road tile, including branches. Roving enemies can be removed here too.
+function sweepHostiles(s, id) {
+  if (badGod(s.spirits[id])) delete s.spirits[id];
+}
+export function canBuild(p, lot) {
+  return lot?.owner === p.id && !lot.loan && !lot.closed && !fixedLevel(lot.type) && levelOf(lot) < 5;
+}
+export function blastZone(s, target) {
+  const tiles = board(s);
+  const zone = new Set([target]);
+  for (const id of tiles[target].links) {
+    zone.add(id);
+    for (const next of tiles[id].links) zone.add(next);
+  }
+  return zone;
+}
+const counterable = new Set([
+  '飞弹',
+  '核子飞弹',
+  '陷害卡',
+  '查税卡',
+  '抢夺卡',
+  '嫁祸卡',
+  '定时炸弹',
+  '乌龟卡',
+  '梦游卡',
+  '怪兽卡',
+  '拆屋卡',
+  '查封卡',
+  '均贫卡',
+]);
+function vulnerable(lot, card) {
+  return card === '查封卡' ? lot && !lot.closed : lot?.type === 'land' && lot.level && !lot.loan;
+}
+// Resolve all affected rivals before mutating anything. A blast can trigger at most one counter.
+export function threatened(s, card, target) {
+  const kind = cards[card][0];
+  if (kind === 'enemy' || kind === 'actor') return card === '同盟卡' ? [] : [s.players[target]];
+  const missile = card === '飞弹' || card === '核子飞弹';
+  if (!missile && !['怪兽卡', '拆屋卡', '查封卡', '购地卡', '改建卡'].includes(card)) return [];
+  const zone = card === '核子飞弹' ? blastZone(s, target) : new Set([target]);
+  const victims = new Set();
+  for (const id of zone) {
+    if (missile) for (const a of s.players) if (!a.out && a.pos === id) victims.add(a);
+    const lot = s.plots[id];
+    if (lot && (card !== '拆屋卡' || vulnerable(lot, card))) victims.add(s.players[lot.owner]);
+  }
+  return [...victims];
 }
 function share(players) {
   const total = players.reduce((sum, p) => sum + p.cash, 0);
@@ -240,22 +273,97 @@ function share(players) {
 }
 // 先验证所有目标再消费卡。落地结算由回合控制器统一接手。
 export function useCard(s, { card, target, source, building, cardIndex }, cues = null) {
-  const p = active(s),
-    slot = p.hand.indexOf(card);
-  if (slot < 0 || s.phase !== 'ready') return false;
+  const caster = active(s),
+    slot = caster.hand.indexOf(card);
+  if (slot < 0 || caster.sleepwalk || (s.phase !== 'ready' && !(card === '免罪卡' && s.phase === 'bail')))
+    return false;
+  let p = caster;
   const kind = cards[card][0];
   if (['转向卡', '停留卡'].includes(card) && target === undefined) target = p.id;
-  const t = board(s)[target],
+  let t = board(s)[target],
     lot = s.plots[target],
     q = s.players[target];
   if (kind !== 'self' && !Number.isInteger(target)) return false;
   if (['actor', 'enemy'].includes(kind) && (!q || q.out || (kind === 'enemy' && q.id === p.id))) return false;
   if ((kind === 'tile' || kind === 'warp') && !t) return false;
   if (kind === 'stock' && !s.market[target]) return false;
+  if (
+    (card === '定时炸弹' && q.bomb) ||
+    (card === '抢夺卡' &&
+      (!q.hand.length ||
+        (cardIndex !== undefined && (!Number.isInteger(cardIndex) || !q.hand[cardIndex])))) ||
+    (card === '嫁祸卡' && !p.bomb && !badGod(p.god)) ||
+    (card === '查封卡' && !vulnerable(lot, card)) ||
+    (['拆屋卡', '怪兽卡'].includes(card) &&
+      !vulnerable(lot, card) &&
+      !(card === '拆屋卡' && (lot?.type !== 'land' || !lot.level) && s.traps[target]))
+  )
+    return false;
+  const victims = threatened(s, card, target);
+  if (victims.some((a) => allied(p, a))) return false;
+  const counter = counterable.has(card) && victims.find((a) => a !== p && a.revenge);
+
+  if (counter) {
+    counter.revenge = false;
+    p = counter;
+    q = caster;
+    if (kind === 'tile') {
+      target = ['飞弹', '核子飞弹'].includes(card)
+        ? caster.pos
+        : owned(s, caster).find((tile) => vulnerable(s.plots[tile.id], card))?.id;
+      t = board(s)[target];
+      lot = s.plots[target];
+    }
+  }
   let detail = name(p) + '使用了' + card;
   let hostile = false;
   let focusTile;
-  switch (card) {
+  // Reflected demolition and seals share one fallback when the attacker owns no eligible plot.
+  switch (target === undefined && counter ? null : card) {
+    case null:
+      detain(s, caster, 'hospital');
+      s.phase = 'end';
+      detail = name(caster) + '没有可反击的地产，住院 2 天';
+      hostile = !caster.id;
+      break;
+    case '机器工人':
+      if (!canBuild(p, lot)) return false;
+      lot.level = levelOf(lot) + 1;
+      detail = name(p) + '派机器工人为' + place(t) + '免费加盖至 ' + lot.level + ' 级';
+      focusTile = target;
+      break;
+    case '机器娃娃':
+      clearRoad(s, p, 10, true);
+      detail = name(p) + '派机器娃娃扫清了前方十步的陷阱和恶神';
+      break;
+    case '梦游卡':
+      q.sleepwalk = 3;
+      detail = name(q) + '开始梦游，三回合内自动掷骰、买地盖楼，不能用卡';
+      hostile = !q.id;
+      break;
+    case '免罪卡':
+      if (p.jail) {
+        p.jail = 0;
+        detail = name(p) + '使用免罪卡，立即出狱';
+      } else {
+        if (p.pardon) return false;
+        p.pardon = true;
+        detail = name(p) + '启用免罪卡，下次免于入狱';
+      }
+      break;
+    case '同盟卡':
+      disband(s, p);
+      disband(s, q);
+      p.ally = q.id;
+      q.ally = p.id;
+      p.allyDays = q.allyDays = 5;
+      detail = name(p) + '与' + name(q) + '结盟五天，互免租金和油费';
+      break;
+    case '复仇卡':
+      if (p.revenge) return false;
+      p.revenge = true;
+      detail = name(p) + '启用复仇卡，下一次受到攻击时反弹';
+      break;
     case '遥控骰子':
       if (target < 1 || target > 6 || p.slow || p.control) return false;
       p.control = target;
@@ -314,28 +422,38 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
       }
       break;
     case '定时炸弹':
-      if (q.bomb) return false;
       q.bomb = 3;
       detail = name(p) + '给' + name(q) + '安放定时炸弹，3 天后爆炸';
       hostile = q.id === 0;
       break;
+    case '核子飞弹':
     case '飞弹': {
-      const hitNames = [];
-      damage(lot);
-      for (const a of s.players)
-        if (!a.out && a.pos === target) {
-          detain(s, a, 'hospital');
-          hitNames.push(name(a));
-          if (a.id === 0) hostile = true;
-        }
+      const nuclear = card === '核子飞弹',
+        days = nuclear ? 3 : 2;
+      const zone = nuclear ? blastZone(s, target) : new Set([target]);
+      const hits = s.players.filter((a) => !a.out && zone.has(a.pos) && a !== counter);
+      for (const id of zone) {
+        const plot = s.plots[id];
+        if (nuclear) delete s.traps[id];
+        if (!plot || plot.loan || plot.owner === counter?.id) continue;
+        if (!nuclear) damage(plot);
+        else if (plot.type === 'land') {
+          plot.level = 0;
+          plot.chain = false;
+        } else delete s.plots[id];
+        if (!plot.owner && caster.id) hostile = true;
+      }
+      for (const a of hits) detain(s, a, 'hospital', days);
+      hostile ||= hits.some((a) => !a.id);
       detail =
         name(p) +
         '向' +
         place(t) +
-        '发射飞弹' +
-        (hitNames.length ? '，' + hitNames.join('、') + '受伤住院 2 天' : '，炸毁一层建筑');
+        '发射' +
+        card +
+        (hits.length ? '，' + hits.map(name).join('、') + '受伤住院 ' + days + ' 天' : '');
       focusTile = target;
-      if (p.hospital) s.phase = 'end';
+      if (caster.hospital) s.phase = 'end';
       break;
     }
     case '工程车':
@@ -422,17 +540,25 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
       detail = name(p) + '开启免费卡，下次免付过路费';
       break;
     case '抢夺卡': {
-      if (!q.hand.length) return false;
-      if (cardIndex === undefined) cardIndex = random(s, q.hand.length);
-      if (!Number.isInteger(cardIndex) || !q.hand[cardIndex]) return false;
+      // The spent card cannot itself be stolen on reflection.
+      if (counter) cardIndex = q.hand.findIndex((_, i) => i !== slot);
+      else if (cardIndex === undefined) cardIndex = random(s, q.hand.length);
+      if (cardIndex < 0) {
+        detail = name(q) + '已无其他手牌';
+        break;
+      }
       const [stolen] = q.hand.splice(cardIndex, 1);
-      p.hand.push(stolen);
+      if (counter && p.hand.length === 8) p.points += 10;
+      else p.hand.push(stolen);
       detail = name(p) + '使用抢夺卡，抢走了' + name(q) + '的「' + stolen + '」';
       hostile = q.id === 0;
       break;
     }
     case '嫁祸卡': {
-      if (!p.bomb && !badGod(p.god)) return false;
+      if (counter) {
+        detail = '厄运仍留在' + name(caster) + '身上';
+        break;
+      }
       const movedGod = badGod(p.god) ? p.god : '';
       if (p.bomb) {
         q.bomb = p.bomb;
@@ -448,14 +574,18 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
       break;
     }
     case '陷害卡':
-      detain(s, q, 'jail');
+      if (!detain(s, q, 'jail', 2, cues)) {
+        detail = s.log.shift();
+        break;
+      }
+      if (counter) s.phase = 'end';
       detail = name(p) + '使用陷害卡，' + name(q) + '被送进监狱 2 天';
       hostile = q.id === 0;
       break;
     case '冬眠卡':
-      for (const a of s.players) if (!a.out && a.id !== p.id) detain(s, a, 'sleep');
-      detail = name(p) + '使用冬眠卡，其余人原地休眠 2 天';
-      hostile = p.id !== 0;
+      for (const a of s.players) if (!a.out && a.id !== p.id && !allied(p, a)) detain(s, a, 'sleep');
+      detail = name(p) + '使用冬眠卡，非盟友原地休眠 2 天';
+      hostile = !!p.id && !allied(p, s.players[0]);
       break;
     case '均贫卡': {
       share([p, q]);
@@ -497,24 +627,39 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
     default:
       return false;
   }
-  p.hand.splice(slot, 1);
+  caster.hand.splice(counter && card === '抢夺卡' ? caster.hand.indexOf(card) : slot, 1);
+  if (counter) detail = name(counter) + '发动复仇卡！' + card + '反弹，' + detail;
   s.used = true;
   note(s, detail);
-  const fx = [
-    '飞弹',
-    '怪兽卡',
-    '拆屋卡',
-    '陷害卡',
-    '冬眠卡',
-    '定时炸弹',
-    '购地卡',
-    '查封卡',
-    '抢夺卡',
-    '乌龟卡',
-    '地雷',
-    '请神卡',
-    '均贫卡',
-  ].includes(card);
-  if (cues) cues.alert = { actor: p.id, tag: card, text: detail, hostile, focusTile, fx };
+  const fx =
+    !!counter ||
+    [
+      '核子飞弹',
+      '梦游卡',
+      '机器工人',
+      '飞弹',
+      '怪兽卡',
+      '拆屋卡',
+      '陷害卡',
+      '冬眠卡',
+      '定时炸弹',
+      '购地卡',
+      '查封卡',
+      '抢夺卡',
+      '乌龟卡',
+      '地雷',
+      '请神卡',
+      '均贫卡',
+    ].includes(card);
+  if (cues)
+    cues.alert = {
+      actor: caster.id,
+      tag: cues.alert?.tag || card,
+      text: detail,
+      hostile,
+      focusTile,
+      fx: fx || !!cues.alert?.fx,
+      critical: !!counter || cues.alert?.tag === '免罪卡' || card === '核子飞弹',
+    };
   return true;
 }

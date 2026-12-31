@@ -44,9 +44,14 @@ const THEME_VARS = [
   '--mp-land-edge',
   '--mp-river',
   '--mp-sea',
+  '--mp-sea-shallow',
+  '--mp-sea-foam',
   '--mp-top',
   '--mp-left',
   '--mp-right',
+  '--mp-plaza-a',
+  '--mp-plaza-b',
+  '--mp-lantern',
   '--mp-wall-l',
   '--mp-wall-r',
   '--mp-wall-line',
@@ -57,9 +62,12 @@ const THEME_VARS = [
   '--mp-meadow',
   '--mp-hill-l',
   '--mp-hill-r',
+  '--mp-hill-cap',
   '--mp-tree-l',
   '--mp-tree-d',
   '--mp-pond',
+  '--mp-pond-deep',
+  '--mp-pond-rim',
   '--mp-roof-muted',
 ];
 
@@ -71,6 +79,7 @@ function tileAccent(s, t) {
     : kind === 'land'
       ? 'var(--spa-border)'
       : {
+          arcade: 'var(--spa-gold)',
           shop: 'var(--spa-seat-2)',
           hospital: 'var(--spa-bad)',
           jail: 'var(--spa-bad)',
@@ -86,12 +95,26 @@ function tileArt(s, t) {
   const key = kind === 'land' ? 'land' + (lot?.level || 0) : kind;
   const mark = s.traps[t.id] || s.spirits[t.id];
   const offset = -10;
+  // Exact 39:20 diamond ratio (~70:36 grid slope) with grounded 3D plinth & deed-pin inlay
+  const emptyDeed =
+    !lot && !t.plaza && key === 'land0' && !mark
+      ? `<path d="M0-13 25 0 0 13-25 0Z" fill="var(--spa-gold)" fill-opacity=".09" stroke="var(--mp-copper)" stroke-width=".9"/>
+         <circle cy="-13" r="1.4" fill="var(--spa-gold)"/><circle cx="25" r="1.4" fill="var(--spa-gold)"/>
+         <circle cy="13" r="1.4" fill="var(--spa-gold)"/><circle cx="-25" r="1.4" fill="var(--spa-gold)"/>`
+      : '';
+  const ownedRim = lot
+    ? `<path d="M0-16.2 31.6 0 0 16.2-31.6 0Z" fill="${color}" fill-opacity=".16" stroke="${color}" stroke-width=".75" stroke-opacity=".52"/>`
+    : t.plaza
+      ? `<path d="M0-14 27 0 0 14-27 0Z" fill="none" stroke="var(--spa-gold)" stroke-width="1" stroke-opacity=".35"/>`
+      : '';
   return `<g style="--mp-color:${color}">
-    <path d="M-39 0 0 21V27L-39 6Z" fill="var(--mp-left)" stroke="var(--spa-border-muted)"/>
-    <path d="M39 0 0 21V27L39 6Z" fill="var(--mp-right)" stroke="var(--spa-border-muted)"/>
-    <path d="M0-21 39 0 0 21-39 0Z" fill="var(--mp-top)" stroke="${color}" stroke-width="${lot ? 2.6 : 1.5}"/>
+    <path d="M0-20 40 0 0 20-40 0Z" transform="translate(0 7.5)" fill="#000" fill-opacity=".22"/>
+    <path d="M-39 0 0 20V27L-39 7Z" fill="var(--mp-left)" stroke="var(--mp-wall-line)" stroke-width=".6"/>
+    <path d="M39 0 0 20V27L39 7Z" fill="var(--mp-right)" stroke="var(--mp-wall-line)" stroke-width=".6"/>
+    <path d="M0-20 39 0 0 20-39 0Z" fill="var(--mp-top)" stroke="${color}" stroke-width="${lot ? 2.3 : 1.4}"/>
+    ${ownedRim}${emptyDeed}
     ${
-      t.plaza
+      t.plaza || (!lot && key === 'land0')
         ? ''
         : `<g transform="translate(0 ${offset})">${mark && key === 'land0' ? '' : art[key]}${lot?.chain ? art.chainMark : ''}</g>`
     }
@@ -101,73 +124,87 @@ function tileArt(s, t) {
 function plazaArt(s, t) {
   const lot = s.plots[t.id];
   const color = lot ? seat(lot.owner) : 'var(--spa-gold)';
+  // Exact 70:36 grid-aligned 4-cell travertine courtyard (RX=112, RY=57.6 => 56 x 28.8 per sub-cell)
   const paving = t.plaza.cells
     .map((c, i) => {
-      const x = (c.x - t.plaza.x) * 60,
-        y = (c.y - t.plaza.y) * 31;
-      return `<path class="mp-slab" transform="translate(${x} ${y})" d="M0-31 60 0 0 31-60 0Z" fill="${i % 2 ? 'var(--mp-top)' : 'var(--mp-paving)'}" stroke="var(--mp-copper)"/>`;
+      const x = (c.x - t.plaza.x) * 56,
+        y = (c.y - t.plaza.y) * 28.8;
+      return `<path class="mp-slab" transform="translate(${x} ${y})" d="M0-28.8 56 0 0 28.8-56 0Z" fill="${i % 2 ? 'var(--mp-plaza-a)' : 'var(--mp-plaza-b)'}" stroke="var(--mp-copper)" stroke-width=".8"/>`;
     })
     .join('');
-  const posts = [
-    [0, -54],
-    [104, 0],
-    [0, 54],
-    [-104, 0],
+  const lanterns = [
+    [0, -50],
+    [97.2, 0],
+    [0, 50],
+    [-97.2, 0],
   ]
     .map(
       ([x, y]) =>
-        `<g transform="translate(${x} ${y})"><path d="M-3 0V-8H3V0L0 2Z" fill="var(--mp-copper)"/><path d="M-4-8 0-10 4-8 0-6Z" fill="#ffe3a0"/></g>`
+        `<g transform="translate(${x} ${y})"><path d="M-2.2 0V-6.5H2.2V0L0 1.4Z" fill="var(--mp-copper)"/><circle cy="-7.2" r="4.2" fill="var(--mp-lantern)" opacity=".22"/><circle cy="-7.2" r="2.2" fill="var(--mp-lantern)"/></g>`
     )
     .join('');
   return `<g style="--mp-color:${color}">
-    <g transform="scale(.81)">
-    <path d="M-120 0 0 62V71L-120 9Z" fill="var(--mp-left)"/>
-    <path d="M120 0 0 62V71L120 9Z" fill="var(--mp-right)"/>
+    <path d="M0-58 114 0 0 58-114 0Z" transform="translate(0 10.5)" fill="#000" fill-opacity=".24"/>
+    <path d="M-112 0 0 57.6V66.6L-112 9Z" fill="var(--mp-left)" stroke="var(--mp-wall-line)" stroke-width=".7"/>
+    <path d="M112 0 0 57.6V66.6L112 9Z" fill="var(--mp-right)" stroke="var(--mp-wall-line)" stroke-width=".7"/>
     ${paving}
-    <path class="mp-rim" d="M0-62 120 0 0 62-120 0Z" fill="var(--mp-color)" fill-opacity=".1" stroke="var(--mp-color)" stroke-width="${lot ? 4 : 2}"/>
-    ${lot ? '' : `<path d="M0-54 104 0 0 54-104 0Z M-52-27 52 27 M52-27-52 27" fill="none" stroke="var(--spa-gold)" stroke-width="2.5" stroke-dasharray="6 4"/>${posts}`}
-    </g>
-    ${lot ? `<g class="mp-tower" transform="translate(0 -5) scale(1.68)">${artFor(lot.type, lot.level)}</g>` : ''}
+    <path class="mp-rim" d="M0-57.6 112 0 0 57.6-112 0Z" fill="var(--mp-color)" fill-opacity=".11" stroke="var(--mp-color)" stroke-width="${lot ? 3.2 : 2}"/>
+    ${lot ? '' : `<path d="M0-49.6 96.4 0 0 49.6-96.4 0Z" fill="none" stroke="var(--spa-gold)" stroke-width="1.3" stroke-dasharray="6 4" opacity=".68"/>${lanterns}`}
+    ${lot ? `<g class="mp-tower" transform="translate(0 -6) scale(1.68)">${artFor(lot.type, lot.level)}</g>` : ''}
   </g>`;
 }
 
 function walkway(t) {
-  const [ax, ay] = xy(t),
-    [bx, by] = xy(t.plaza.gate);
-  const dx = bx - ax,
-    dy = by - ay,
-    len = Math.hypot(dx, dy) || 1;
-  const ux = dx / len,
-    uy = dy / len;
-  const nx = -uy,
-    ny = ux;
-  const hw = 9.5,
-    iw = 6.5;
-  const pt = (x, y, off) => `${(x + nx * off).toFixed(1)},${(y + ny * off).toFixed(1)}`;
+  const [tx, ty] = xy(t);
+  const g = t.plaza.gate;
+  const sx = Math.sign(g.x - t.x) || 1,
+    sy = Math.sign(g.y - t.y) || 1;
+  // Strictly isometric travel axis u=(±70, ±36) & conjugate diamond-edge axis v=(±70, ∓36)
+  const ux0 = sx * X,
+    uy0 = sy * Y;
+  const vLen = Math.hypot(X, Y);
+  const vx = (sx * X) / vLen,
+    vy = (-sy * Y) / vLen;
+
+  // Tucked cleanly under tileArt at s=0 and under plazaArt at s=0.84 (visible span s=0.50..0.72)
+  const ax = tx,
+    ay = ty;
+  const bx = tx + ux0 * 0.84,
+    by = ty + uy0 * 0.84;
+  const hw = 10.6,
+    iw = 7.6;
+  const pt = (x, y, off) => `${(x + vx * off).toFixed(1)},${(y + vy * off).toFixed(1)}`;
   const outer = `M${pt(ax, ay, -hw)}L${pt(bx, by, -hw)}L${pt(bx, by, hw)}L${pt(ax, ay, hw)}Z`;
   const inner = `M${pt(ax, ay, -iw)}L${pt(bx, by, -iw)}L${pt(bx, by, iw)}L${pt(ax, ay, iw)}Z`;
-  const sgn = ny >= 0 ? 1 : -1;
-  const skirt = `M${pt(ax, ay, hw * sgn)}L${pt(bx, by, hw * sgn)}L${(bx + nx * hw * sgn).toFixed(1)},${(by + ny * hw * sgn + 4.5).toFixed(1)}L${(ax + nx * hw * sgn).toFixed(1)},${(ay + ny * hw * sgn + 4.5).toFixed(1)}Z`;
+  // 3D vertical stone side skirt drops straight down (+6px) from the lower-facing long rail
+  const sgn = vy >= 0 ? 1 : -1;
+  const sideFill = vx * sgn >= 0 ? 'var(--mp-right)' : 'var(--mp-left)';
+  const skirt = `M${pt(ax, ay, hw * sgn)}L${pt(bx, by, hw * sgn)}L${(bx + vx * hw * sgn).toFixed(1)},${(by + vy * hw * sgn + 6).toFixed(1)}L${(ax + vx * hw * sgn).toFixed(1)},${(ay + vy * hw * sgn + 6).toFixed(1)}Z`;
   let joints = '';
-  for (let d = 14; d < len - 10; d += 11) {
-    const mx = ax + ux * d,
-      my = ay + uy * d;
-    joints += `M${pt(mx, my, -iw + 0.6)}L${pt(mx, my, iw - 0.6)}`;
+  for (const s of [0.51, 0.58, 0.65, 0.72]) {
+    const mx = tx + ux0 * s,
+      my = ty + uy0 * s;
+    joints += `M${pt(mx, my, -iw + 0.5)}L${pt(mx, my, iw - 0.5)}`;
   }
-  const gx = bx - ux * 6,
-    gy = by - uy * 6;
+  const cx1 = (tx + ux0 * 0.45).toFixed(1),
+    cy1 = (ty + uy0 * 0.45).toFixed(1);
+  const cx2 = (tx + ux0 * 0.74).toFixed(1),
+    cy2 = (ty + uy0 * 0.74).toFixed(1);
+  const gx = tx + ux0 * 0.69,
+    gy = ty + uy0 * 0.69;
   const bollards = [-hw + 1, hw - 1]
     .map((off) => {
-      const px = (gx + nx * off).toFixed(1),
-        py = (gy + ny * off).toFixed(1);
-      return `<g transform="translate(${px} ${py})"><path d="M-2.2 0V-5.5H2.2V0L0 1.4Z" fill="var(--mp-copper)"/><circle cy="-6" r="1.9" fill="#f3d89b"/></g>`;
+      const px = (gx + vx * off).toFixed(1),
+        py = (gy + vy * off).toFixed(1);
+      return `<g transform="translate(${px} ${py})"><path d="M-2 0V-5.8H2V0L0 1.2Z" fill="var(--mp-copper)"/><circle cy="-6.3" r="3.4" fill="var(--mp-lantern)" opacity=".22"/><circle cy="-6.3" r="1.8" fill="var(--mp-lantern)"/></g>`;
     })
     .join('');
   return `<g class="mp-walk">
-    <path d="${skirt}" fill="var(--mp-right)" opacity=".88"/>
-    <path d="${outer}" fill="var(--mp-copper)" stroke="var(--mp-wall-line)" stroke-width=".75"/>
+    <path d="${skirt}" fill="${sideFill}" stroke="var(--mp-wall-line)" stroke-width=".6"/>
+    <path d="${outer}" fill="var(--mp-copper)" stroke="var(--mp-wall-line)" stroke-width=".7"/>
     <path d="${inner}" fill="var(--mp-paving)"/>
-    ${joints ? `<path d="${joints}" stroke="var(--mp-copper)" stroke-width="1" opacity=".68"/>` : ''}
+    <path d="M${cx1},${cy1}L${cx2},${cy2}" stroke="var(--spa-gold)" stroke-width="1.3" opacity=".32"/>
+    <path d="${joints}" stroke="var(--mp-copper)" stroke-width="1" opacity=".74"/>
     ${bollards}
   </g>`;
 }
@@ -268,15 +305,16 @@ function scenery(map) {
           48,
           30,
           `<g transform="translate(${px} ${py})">
-            <ellipse cx="2" cy="12" rx="48" ry="20" fill="var(--mp-meadow)" opacity=".8"/>
-            <path d="M-42 12 -14-24 14 12Z" fill="var(--mp-hill-l)"/>
-            <path d="M-14-24 14 12 0 12Z" fill="var(--mp-hill-r)"/>
-            <path d="M-21-15 -14-24 -7-15 -14-18Z" fill="var(--mp-wall-l)" opacity=".55"/>
-            <path d="M-6 15 18-17 44 15Z" fill="var(--mp-hill-l)"/>
-            <path d="M18-17 44 15 30 15Z" fill="var(--mp-hill-r)"/>
-            <path d="M12-9 18-17 24-9 18-12Z" fill="var(--mp-wall-l)" opacity=".5"/>
-            <path d="M-24 16 -8-4 8 16Z" fill="var(--mp-tree-d)" opacity=".85"/>
-            <path d="M-32 14 -26 2 -20 14Z M28 16 33 5 38 16Z M4 17 9 6 14 17Z" fill="var(--mp-tree-l)"/>
+            <ellipse cx="2" cy="14" rx="48" ry="18" fill="var(--mp-meadow)" opacity=".82"/>
+            <path d="M-42 13Q-22-18 -14-24Q-4-10 14 13Z" fill="var(--mp-hill-l)"/>
+            <path d="M-14-24Q-4-10 14 13L-2 13Q-9-2 -14-24Z" fill="var(--mp-hill-r)"/>
+            <path d="M-14-24Q-20-15 -26-8L-15-12L-8-7Q-11-16 -14-24Z" fill="var(--mp-hill-cap)" opacity=".58"/>
+            <path d="M-10 16Q12-13 21-19Q33-4 46 16Z" fill="var(--mp-hill-l)"/>
+            <path d="M21-19Q33-4 46 16L27 16Q23 0 21-19Z" fill="var(--mp-hill-r)"/>
+            <path d="M21-19Q14-10 10-4L20-9L27-5Q23-13 21-19Z" fill="var(--mp-hill-cap)" opacity=".6"/>
+            <g transform="translate(-25 14)"><path d="M-5 2 0-9 5 2Z" fill="var(--mp-tree-d)"/><path d="M-3.5-3 0-12 3.5-3Z" fill="var(--mp-tree-l)"/></g>
+            <g transform="translate(3 17)"><circle cx="-3.5" cy="-2" r="4.8" fill="var(--mp-tree-d)"/><circle cx="3" cy="-1.5" r="4.2" fill="var(--mp-tree-d)"/><circle cy="-5.2" r="4.8" fill="var(--mp-tree-l)"/></g>
+            <g transform="translate(32 16)"><path d="M-4.5 2 0-8 4.5 2Z" fill="var(--mp-tree-d)"/><path d="M-3-2.5 0-10.5 3-2.5Z" fill="var(--mp-tree-l)"/></g>
           </g>`
         );
       } else if (kind === 2) {
@@ -286,18 +324,22 @@ function scenery(map) {
           46,
           28,
           `<g transform="translate(${px} ${py})">
-            <ellipse cx="0" cy="4" rx="46" ry="21" fill="var(--mp-meadow)" opacity=".85"/>
-            <path d="M-34 2C-36-10 -12-16 8-13C26-10 38-2 32 9C25 18 -4 19 -22 14C-31 11 -33 7 -34 2Z" fill="var(--mp-pond)" stroke="var(--mp-hill-r)" stroke-width="1.6"/>
-            <path d="M-16 1q7-3.5 14 0t14 0M-8 7q6-2.5 12 0t10 0" fill="none" stroke="#d8f0fb" stroke-width="1.2" stroke-linecap="round" opacity=".5"/>
-            <g transform="translate(22 -8)">
-              <path d="M-8 3 0-4 8 3Z" fill="var(--mp-roof-muted)"/>
-              <path d="M-5 3H5V8H-5Z" fill="var(--mp-wall-r)"/>
+            <ellipse cx="0" cy="4" rx="46" ry="20" fill="var(--mp-pond-rim)" opacity=".78"/>
+            <path d="M-36 3C-38-10 -14-15 10-12C28-9 39-1 33 9C26 17 -6 18 -25 13C-33 10 -35 7 -36 3Z" fill="var(--mp-pond-deep)"/>
+            <path d="M-31 2C-32-6 -12-10 8-8C22-6 31 0 26 7C20 13 -5 14 -21 10Z" fill="var(--mp-pond)"/>
+            <path d="M-18 1q7-2.5 14 0t13 0M-8 6q6-2 12 0" fill="none" stroke="#d8f0fb" stroke-width="1.1" stroke-linecap="round" opacity=".55"/>
+            <path d="M-4 7Q4 0 12 7" fill="none" stroke="var(--mp-wall-l)" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M-4 8Q4 2 12 8" fill="none" stroke="var(--mp-copper)" stroke-width=".8"/>
+            <g transform="translate(22 -7)">
+              <path d="M-4.5 2H4.5V7.5H-4.5Z" fill="var(--mp-wall-r)"/>
+              <path d="M-8 2 0-5.5 8 2Z" fill="var(--mp-roof-muted)" stroke="var(--mp-wall-line)" stroke-width=".6"/>
+              <circle cy="-6" r="1.2" fill="var(--spa-gold)"/>
             </g>
-            <circle cx="-26" cy="-8" r="7" fill="var(--mp-tree-d)"/>
-            <circle cx="-28" cy="-10" r="5" fill="var(--mp-tree-l)"/>
-            <circle cx="-17" cy="-12" r="5.5" fill="var(--mp-tree-l)"/>
-            <circle cx="28" cy="7" r="5.5" fill="var(--mp-tree-d)"/>
-            <circle cx="26" cy="5" r="4" fill="var(--mp-tree-l)"/>
+            <circle cx="-27" cy="-6" r="6.5" fill="var(--mp-tree-d)"/>
+            <circle cx="-29" cy="-8" r="4.8" fill="var(--mp-tree-l)"/>
+            <circle cx="-17" cy="-10" r="5" fill="var(--mp-tree-l)"/>
+            <circle cx="28" cy="7" r="5" fill="var(--mp-tree-d)"/>
+            <circle cx="26" cy="5" r="3.6" fill="var(--mp-tree-l)"/>
           </g>`
         );
       } else {
@@ -307,27 +349,29 @@ function scenery(map) {
           44,
           28,
           `<g transform="translate(${px} ${py})">
-            <ellipse cx="0" cy="6" rx="44" ry="19" fill="var(--mp-meadow)" opacity=".82"/>
+            <ellipse cx="0" cy="6" rx="44" ry="18" fill="var(--mp-meadow)" opacity=".82"/>
             <g transform="translate(-14 -2)">
-              <path d="M-10 0 0 5V12L-10 7Z" fill="var(--mp-wall-l)"/>
-              <path d="M10 0 0 5V12L10 7Z" fill="var(--mp-wall-r)"/>
-              <path d="M-12 0 0-8 12 0 0 6Z" fill="var(--mp-roof-muted)"/>
+              <path d="M-10 0 0 5V12L-10 7Z" fill="var(--mp-wall-l)" stroke="var(--mp-wall-line)" stroke-width=".5"/>
+              <path d="M10 0 0 5V12L10 7Z" fill="var(--mp-wall-r)" stroke="var(--mp-wall-line)" stroke-width=".5"/>
+              <path d="M-12 0 0-7.5 12 0 0 5.5Z" fill="var(--mp-roof-muted)" stroke="var(--mp-wall-line)" stroke-width=".5"/>
+              <path d="M-6.5 4.5 -3.5 6V8.6L-6.5 7.1Z" fill="var(--mp-win)"/>
             </g>
             <g transform="translate(13 3)">
-              <path d="M-9 0 0 4.5V10.5L-9 6Z" fill="var(--mp-wall-l)"/>
-              <path d="M9 0 0 4.5V10.5L9 6Z" fill="var(--mp-wall-r)"/>
-              <path d="M-11 0 0-7 11 0 0 5Z" fill="var(--mp-hill-l)"/>
+              <path d="M-9 0 0 4.5V10.5L-9 6Z" fill="var(--mp-wall-l)" stroke="var(--mp-wall-line)" stroke-width=".5"/>
+              <path d="M9 0 0 4.5V10.5L9 6Z" fill="var(--mp-wall-r)" stroke="var(--mp-wall-line)" stroke-width=".5"/>
+              <path d="M-11 0 0-6.5 11 0 0 4.8Z" fill="var(--mp-hill-l)" stroke="var(--mp-wall-line)" stroke-width=".5"/>
+              <path d="M3 5 6 3.5V6L3 7.5Z" fill="var(--mp-win)"/>
             </g>
             <g transform="translate(3 -11)">
-              <path d="M-7 0 0 3.5V8.5L-7 5Z" fill="var(--mp-wall-l)"/>
-              <path d="M7 0 0 3.5V8.5L7 5Z" fill="var(--mp-wall-r)"/>
-              <path d="M-8.5 0 0-5.5 8.5 0 0 4Z" fill="var(--mp-roof-muted)"/>
+              <path d="M-7 0 0 3.5V8.5L-7 5Z" fill="var(--mp-wall-l)" stroke="var(--mp-wall-line)" stroke-width=".45"/>
+              <path d="M7 0 0 3.5V8.5L7 5Z" fill="var(--mp-wall-r)" stroke="var(--mp-wall-line)" stroke-width=".45"/>
+              <path d="M-8.5 0 0-5.2 8.5 0 0 3.8Z" fill="var(--mp-roof-muted)" stroke="var(--mp-wall-line)" stroke-width=".45"/>
             </g>
-            <circle cx="-27" cy="5" r="6" fill="var(--mp-tree-d)"/>
-            <circle cx="-28" cy="3" r="4.5" fill="var(--mp-tree-l)"/>
-            <circle cx="27" cy="-3" r="6" fill="var(--mp-tree-d)"/>
-            <circle cx="26" cy="-5" r="4.5" fill="var(--mp-tree-l)"/>
-            <circle cx="-4" cy="13" r="4.5" fill="var(--mp-tree-l)"/>
+            <circle cx="-27" cy="5" r="5.8" fill="var(--mp-tree-d)"/>
+            <circle cx="-28" cy="3" r="4.3" fill="var(--mp-tree-l)"/>
+            <circle cx="27" cy="-3" r="5.8" fill="var(--mp-tree-d)"/>
+            <circle cx="26" cy="-5" r="4.3" fill="var(--mp-tree-l)"/>
+            <circle cx="-4" cy="13" r="4.2" fill="var(--mp-tree-l)"/>
           </g>`
         );
       }
@@ -503,13 +547,18 @@ export function landmass(map) {
         `<path class="mp-shore" data-estate="${id}" d="M${plaza.cells.map((c) => [c.x, c.y]).join('L')}Z"/>`
     )
     .join('');
-  const coast = (y, fill) =>
-    `<g transform="translate(0 ${y}) scale(${X} ${Y})" fill="${fill}" stroke="${fill}" stroke-width="1.9" stroke-linejoin="round">${coasts}${extensions}</g>`;
+  const extensionsPlain = map.tiles
+    .filter((t) => t.plaza)
+    .map(({ plaza }) => `<path class="mp-shore" d="M${plaza.cells.map((c) => [c.x, c.y]).join('L')}Z"/>`)
+    .join('');
+  const coast = (y, fill, sw = 1.9, extra = '', tagged = true) =>
+    `<g transform="translate(0 ${y}) scale(${X} ${Y})" fill="${fill}" stroke="${fill}" stroke-width="${sw}" stroke-linejoin="round"${extra}>${coasts}${tagged ? extensions : extensionsPlain}</g>`;
+  const foamRing = `<g transform="scale(${X} ${Y})" fill="none" stroke="var(--mp-sea-foam)" stroke-width="2.9" stroke-linejoin="round" stroke-dasharray=".45 .35">${coasts}${extensionsPlain}</g>`;
   const rivers =
     map.id === 'china'
       ? `<svg viewBox="0 0 680 328" width="100%" height="100%" preserveAspectRatio="none"><path d="M226 146 Q290 132 346 112 Q392 108 424 140 Q472 146 526 130M218 196 Q288 214 358 202 Q434 196 554 176" fill="none" stroke="var(--mp-river)" stroke-width="1.3" stroke-linecap="round"/></svg>`
       : '';
-  return `<g class="mp-landmass"><g opacity=".7">${coast(10, 'var(--mp-land-edge)')}</g>${coast(0, 'var(--mp-land)')}${rivers}</g>`;
+  return `<g class="mp-landmass">${coast(4, 'var(--mp-sea-shallow)', 3.6, ' opacity=".58"', false)}${foamRing}${coast(10, 'var(--mp-land-edge)', 2.1, ' opacity=".92"', true)}${coast(0, 'var(--mp-land)', 1.9, '', true)}${rivers}</g>`;
 }
 
 function roads(map) {
@@ -522,12 +571,13 @@ function roads(map) {
             [a, b] = xy(map.tiles[i]),
             via = t.travel.includes(i);
           if (via)
-            return `<path d="M${x} ${y} Q${(x + a) / 2 + 65} ${(y + b) / 2 - 75} ${a} ${b}" fill="none" stroke="${t.kind === 'port' ? 'var(--spa-bar-clean)' : 'var(--spa-seat-2)'}" stroke-width="2" stroke-dasharray="6 6" opacity=".7"/>`;
+            return `<path d="M${x} ${y} Q${(x + a) / 2 + 65} ${(y + b) / 2 - 75} ${a} ${b}" fill="none" stroke="${t.kind === 'port' ? 'var(--spa-bar-clean)' : 'var(--spa-gold)'}" stroke-width="1.6" stroke-dasharray="5 7" opacity=".34"/>`;
           const d = `M${x} ${y}L${a} ${b}`;
           return `<g class="mp-road" data-link="${t.id}-${i}">
-            <path d="${d}" stroke="var(--mp-copper)" stroke-width="10"/>
-            <path d="${d}" stroke="var(--mp-paving)" stroke-width="7"/>
-            <path d="${d}" stroke="var(--mp-copper)" stroke-width="1.5" stroke-dasharray="5 4"/>
+            <path d="${d}" transform="translate(0 3)" stroke="#000" stroke-width="11.5" opacity=".24"/>
+            <path d="${d}" stroke="var(--mp-copper)" stroke-width="11"/>
+            <path d="${d}" stroke="var(--mp-paving)" stroke-width="7.8"/>
+            <path d="${d}" stroke="var(--spa-gold)" stroke-width="1.4" stroke-dasharray="5 5" opacity=".36"/>
           </g>`;
         })
         .join('')
@@ -727,7 +777,7 @@ export function createMap(stage, s, opts = {}) {
   function syncAux(force = false) {
     if (!viewW || !viewH) return;
     const now = performance.now();
-    if (!force && now - lastAuxSync < 48) return;
+    if (!force && now - lastAuxSync < 80) return;
     lastAuxSync = now;
     const { x, y, k } = transform;
     box.setAttribute('x', -x / k);
@@ -738,7 +788,9 @@ export function createMap(stage, s, opts = {}) {
       for (const btn of edges.children) btn.hidden = true;
       return;
     }
-    const topLeftInset = toolsEl ? Math.max(89, toolsEl.offsetHeight + 22) : 89;
+    // Zero DOM layout reads during animation: derive top-left god pill height purely from game state!
+    const hasGodPill = current.players.some((p) => !p.out && p.god);
+    const topLeftInset = hasGodPill ? 124 : 89;
     positionEdges(
       edges.children,
       current,
@@ -829,85 +881,132 @@ export function createMap(stage, s, opts = {}) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // 1. Regular tiles & gate tiles (native 3x crisp framed nameplates)
+    // 1. Regular tiles & gate tiles (clean visual subtraction: single-line default, toll only on rival/abnormal lots)
     for (const t of map.tiles) {
       const [tx, ty] = xy(t);
       if (tx < minWX - 90 || tx > maxWX + 90 || ty < minWY - 70 || ty > maxWY + 70) continue;
       const lot = current.plots[t.id];
       const accent = resolveVar(pal, tileAccent(current, t));
-      const mark = current.traps[t.id] || current.spirits[t.id];
+      const spirit = current.spirits[t.id];
+      const trap = current.traps[t.id];
       const key = (lot?.type || t.kind) === 'land' ? 'land' + (lot?.level || 0) : lot?.type || t.kind;
 
       if (t.plaza) {
-        const wBox = 52,
-          hBox = 17;
+        const wBox = 36,
+          hBox = 14.5;
         ctx.fillStyle = pillBg;
-        ctx.strokeStyle = accent;
-        ctx.lineWidth = 1.1;
+        ctx.strokeStyle = light ? 'rgba(154, 112, 46, 0.45)' : 'rgba(226, 190, 118, 0.42)';
+        ctx.lineWidth = 0.95;
         ctx.beginPath();
-        ctx.roundRect(tx - wBox / 2, ty + 1, wBox, hBox, 5.5);
+        ctx.roundRect(tx - wBox / 2, ty + 3, wBox, hBox, 4.5);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = textCol;
-        ctx.font = `800 9.5px ${fontFamily}`;
-        ctx.fillText('广场入口', tx, ty + 9.8);
+        ctx.fillStyle = goldCol;
+        ctx.font = `800 8.5px ${fontFamily}`;
+        ctx.fillText('入口', tx, ty + 10.4);
       } else {
         const title = lot?.chain ? '连锁店' : place(t);
+        const toll = lot ? rent(current, t) : 0;
         const sub = lot
           ? lot.loan
             ? '已抵押'
             : lot.closed
               ? '查封' + lot.closed + '天'
-              : '路费 ' + rent(current, t)
-          : isProperty(t)
-            ? '地价 ' + value(current, t)
-            : t.city;
-        ctx.font = `800 9.5px ${fontFamily}`;
+              : lot.owner !== 0 && toll > 0
+                ? '路费 ' + toll
+                : ''
+          : '';
+        ctx.font = `800 9px ${fontFamily}`;
         const w1 = ctx.measureText(title).width;
-        ctx.font = `700 8.5px ${fontFamily}`;
-        const w2 = ctx.measureText(sub).width;
-        const wBox = Math.max(46, Math.ceil(Math.max(w1, w2)) + 12);
-        const hBox = 23;
+        ctx.font = `700 8px ${fontFamily}`;
+        const w2 = sub ? ctx.measureText(sub).width : 0;
+        const wBox = Math.max(38, Math.ceil(Math.max(w1, w2)) + 10);
+        const hBox = sub ? 20.5 : 14.5;
         const bx = tx - wBox / 2,
-          by = ty - 0.5;
+          by = ty + (sub ? 3.5 : 5);
         ctx.fillStyle = pillBg;
-        ctx.strokeStyle = lot ? accent : light ? 'rgba(130, 108, 78, 0.55)' : 'rgba(226, 189, 115, 0.36)';
-        ctx.lineWidth = lot ? 1.3 : 0.95;
+        ctx.strokeStyle = light ? 'rgba(154, 112, 46, 0.34)' : 'rgba(226, 190, 118, 0.24)';
+        ctx.lineWidth = 0.85;
         ctx.beginPath();
-        ctx.roundRect(bx, by, wBox, hBox, 5.5);
+        ctx.roundRect(bx, by, wBox, hBox, 4.5);
         ctx.fill();
         ctx.stroke();
+        if (lot) {
+          ctx.beginPath();
+          ctx.moveTo(bx + 7, by + 0.6);
+          ctx.lineTo(bx + wBox - 7, by + 0.6);
+          ctx.strokeStyle = accent;
+          ctx.lineWidth = 2;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+        }
         ctx.fillStyle = textCol;
-        ctx.font = `800 9.5px ${fontFamily}`;
-        ctx.fillText(title, tx, by + 7.2);
-        ctx.fillStyle = lot?.loan || lot?.closed ? warnCol : goldCol;
-        ctx.font = `700 8.5px ${fontFamily}`;
-        ctx.fillText(sub, tx, by + 17.2);
+        ctx.font = `800 9px ${fontFamily}`;
+        ctx.fillText(title, tx, sub ? by + 6.8 : by + 7.5);
+        if (sub) {
+          ctx.fillStyle = lot.loan || lot.closed ? warnCol : goldCol;
+          ctx.font = `700 8px ${fontFamily}`;
+          ctx.fillText(sub, tx, by + 15.6);
+        }
       }
 
-      if (mark) {
-        const noticeY = t.plaza ? -17 : key === 'land0' ? -10 : key === 'land5' ? -51 : -38;
-        ctx.font = `800 9.5px ${fontFamily}`;
-        const mw = Math.max(34, Math.ceil(ctx.measureText(mark).width) + 12);
-        ctx.fillStyle = pillBg;
-        ctx.strokeStyle = warnCol;
-        ctx.lineWidth = 1.25;
+      if (spirit) {
+        const evil = badGod(spirit);
+        const short = spirit.replace(/^[大小]/, '').slice(0, 1);
+        const oy = ty + (t.plaza ? -22 : key === 'land0' ? -18 : key === 'land5' ? -56 : -42);
+        // Unmistakable glowing god/demon emblem medallion so players spot spirits at a glance
+        ctx.save();
         ctx.beginPath();
-        ctx.roundRect(tx - mw / 2, ty + noticeY - 8, mw, 15.5, 4.5);
+        ctx.arc(tx, oy, 15.5, 0, Math.PI * 2);
+        ctx.fillStyle = evil ? 'rgba(235, 78, 96, 0.24)' : 'rgba(246, 206, 102, 0.28)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(tx, oy, 11, 0, Math.PI * 2);
+        ctx.fillStyle = evil ? '#5a1e28' : '#4a3612';
+        ctx.fill();
+        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = evil ? '#ff7c8d' : '#ffe082';
+        ctx.stroke();
+        ctx.fillStyle = evil ? '#ffd6db' : '#fff0b8';
+        ctx.font = `900 11px ${fontFamily}`;
+        ctx.fillText(short, tx, oy + 0.5);
+        // Crisp compact name tag directly below the glowing orb
+        ctx.font = `800 8.2px ${fontFamily}`;
+        const nw = Math.max(30, Math.ceil(ctx.measureText(spirit).width) + 8);
+        ctx.fillStyle = evil ? 'rgba(84, 24, 34, 0.94)' : 'rgba(56, 41, 14, 0.94)';
+        ctx.strokeStyle = evil ? '#ff7c8d' : '#f2ca6b';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(tx - nw / 2, oy + 9.5, nw, 12.5, 4);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = goldCol;
-        ctx.fillText(mark, tx, ty + noticeY);
+        ctx.fillStyle = evil ? '#ffdce0' : '#ffedb5';
+        ctx.fillText(spirit, tx, oy + 15.8);
+        ctx.restore();
+      } else if (trap) {
+        const isMine = trap === '地雷';
+        const oy = ty + (t.plaza ? -17 : key === 'land0' ? -11 : -38);
+        ctx.font = `800 8.5px ${fontFamily}`;
+        const mw = Math.max(32, Math.ceil(ctx.measureText(trap).width) + 10);
+        ctx.fillStyle = isMine ? 'rgba(92, 24, 32, 0.94)' : 'rgba(72, 48, 16, 0.94)';
+        ctx.strokeStyle = isMine ? '#ff7582' : '#f4be5e';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.roundRect(tx - mw / 2, oy - 7, mw, 14.5, 4.5);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = isMine ? '#ffd8dc' : '#ffe8a8';
+        ctx.fillText(trap, tx, oy + 0.4);
       }
     }
 
-    // 2. 4-grid commercial plaza plaques (native 3x crisp)
+    // 2. 4-grid commercial plaza plaques (compact beveled architectural crest)
     for (const t of estates) {
       const [px, py] = xy(t.plaza);
       if (px < minWX - 150 || px > maxWX + 150 || py < minWY - 110 || py > maxWY + 110) continue;
       const lot = current.plots[t.id];
       const accent = lot ? resolveVar(pal, seat(lot.owner)) : goldCol;
-      const title = lot ? sites[lot.type] + ' · Lv.' + lot.level : place(t) + ' · 4格大型空地';
+      const title = lot ? sites[lot.type] + ' · Lv.' + lot.level : place(t) + ' · 大空地';
       const sub = !lot
         ? '地价 ' + value(current, t)
         : lot.loan
@@ -919,26 +1018,33 @@ export function createMap(stage, s, opts = {}) {
               : lot.type === 'gas'
                 ? '油费 600/步'
                 : '路费 ' + rent(current, t);
-      ctx.font = `800 10.5px ${fontFamily}`;
+      ctx.font = `800 9.8px ${fontFamily}`;
       const w1 = ctx.measureText(title).width;
-      ctx.font = `700 9.8px ${fontFamily}`;
+      ctx.font = `700 8.8px ${fontFamily}`;
       const w2 = ctx.measureText(sub).width;
-      const wBox = Math.max(lot ? 86 : 122, Math.ceil(Math.max(w1, w2)) + 18);
-      const hBox = 30;
-      const by = py + (lot ? 18 : -40);
+      const wBox = Math.max(lot ? 78 : 98, Math.ceil(Math.max(w1, w2)) + 16);
+      const hBox = 26;
+      const by = py + (lot ? 20 : -36);
       ctx.fillStyle = pillBg;
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 1.35;
+      ctx.strokeStyle = light ? 'rgba(154, 112, 46, 0.38)' : 'rgba(226, 190, 118, 0.32)';
+      ctx.lineWidth = 1.05;
       ctx.beginPath();
-      ctx.roundRect(px - wBox / 2, by, wBox, hBox, 7.5);
+      ctx.roundRect(px - wBox / 2, by, wBox, hBox, 6.5);
       ctx.fill();
       ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(px - wBox / 2 + 12, by + 0.8);
+      ctx.lineTo(px + wBox / 2 - 12, by + 0.8);
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.stroke();
       ctx.fillStyle = textCol;
-      ctx.font = `800 10.5px ${fontFamily}`;
-      ctx.fillText(title, px, by + 9.8);
+      ctx.font = `800 9.8px ${fontFamily}`;
+      ctx.fillText(title, px, by + 8.8);
       ctx.fillStyle = lot?.loan || lot?.closed ? warnCol : goldCol;
-      ctx.font = `700 9.8px ${fontFamily}`;
-      ctx.fillText(sub, px, by + 22);
+      ctx.font = `700 8.8px ${fontFamily}`;
+      ctx.fillText(sub, px, by + 19.2);
     }
 
     ctx.restore();
@@ -954,7 +1060,7 @@ export function createMap(stage, s, opts = {}) {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = "800 10.5px system-ui, -apple-system, 'PingFang SC', sans-serif";
+    ctx.font = "800 10px system-ui, -apple-system, 'PingFang SC', sans-serif";
     for (const { from, to, step } of paths) {
       const [x, y] = xy(tiles[from]),
         [a, b] = xy(tiles[to]);
@@ -966,51 +1072,41 @@ export function createMap(stage, s, opts = {}) {
       ctx.save();
       ctx.translate(cx, cy);
 
-      // Sleek tapered champagne-gold directional chevron ahead of the medallion
+      // Sleek open champagne-gold directional chevron (1:1 mockup style, zero clunky stem)
       ctx.save();
       ctx.rotate(angle);
       ctx.beginPath();
-      ctx.moveTo(-16, 0);
-      ctx.lineTo(13, 0);
-      ctx.strokeStyle = light ? 'rgba(164, 114, 38, 0.52)' : 'rgba(230, 195, 115, 0.45)';
-      ctx.lineWidth = 2.2;
+      ctx.moveTo(11.2, -4.8);
+      ctx.lineTo(17.2, 0);
+      ctx.lineTo(11.2, 4.8);
+      ctx.strokeStyle = light ? '#b57b24' : '#ebd08c';
+      ctx.lineWidth = 2.1;
       ctx.lineCap = 'round';
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(12, -5.2);
-      ctx.lineTo(21.5, 0);
-      ctx.lineTo(12, 5.2);
-      ctx.lineTo(14.6, 0);
-      ctx.closePath();
-      ctx.fillStyle = light ? '#b57b24' : '#ebd08c';
-      ctx.strokeStyle = light ? '#6b4512' : '#4a3514';
-      ctx.lineWidth = 0.8;
-      ctx.fill();
+      ctx.lineJoin = 'round';
       ctx.stroke();
       ctx.restore();
 
       // Dark-enamel & champagne-gold double-ring step medallion
       ctx.beginPath();
-      ctx.arc(0, 1.2, 9.6, 0, Math.PI * 2);
+      ctx.arc(0, 1.2, 9.2, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
       ctx.fill();
 
       ctx.beginPath();
-      ctx.arc(0, 0, 9.4, 0, Math.PI * 2);
-      ctx.fillStyle = light ? '#fffaf0' : '#241e18';
+      ctx.arc(0, 0, 9.0, 0, Math.PI * 2);
+      ctx.fillStyle = light ? '#fffaf0' : '#201a15';
       ctx.fill();
       ctx.lineWidth = 1.6;
-      ctx.strokeStyle = light ? '#b57b24' : '#e6c373';
+      ctx.strokeStyle = light ? '#b57b24' : '#e4bf6f';
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(0, 0, 7.1, 0, Math.PI * 2);
-      ctx.lineWidth = 0.7;
-      ctx.strokeStyle = light ? 'rgba(181, 123, 36, 0.35)' : 'rgba(230, 195, 115, 0.35)';
+      ctx.arc(0, 0, 6.7, 0, Math.PI * 2);
+      ctx.lineWidth = 0.65;
+      ctx.strokeStyle = light ? 'rgba(181, 123, 36, 0.36)' : 'rgba(228, 191, 111, 0.38)';
       ctx.stroke();
 
-      ctx.fillStyle = light ? '#6b4512' : '#f5d996';
+      ctx.fillStyle = light ? '#6b4512' : '#f7dc98';
       ctx.fillText(String(step), 0, 0.4);
       ctx.restore();
     }
@@ -1152,7 +1248,7 @@ export function createMap(stage, s, opts = {}) {
       ctx.font = '800 11px system-ui, -apple-system, sans-serif';
       const boxW = Math.max(54, ctx.measureText(fl.text).width + 18);
       const x = tx - boxW / 2,
-        y = ty - 34 - rise;
+        y = ty - 60 - rise;
       ctx.fillStyle = pal['--spa-surface'] || '#201e1c';
       ctx.strokeStyle = fl.fill;
       ctx.lineWidth = 1.4;
@@ -1173,12 +1269,12 @@ export function createMap(stage, s, opts = {}) {
     if (destroyed || !viewW || !viewH) return;
     let keepGoing = false;
 
-    // 1. Advance live pawn hop (synchronized with camera in the exact same frame!)
-    let hopLive = null;
+    // 1. Advance live pawn hop (track tile-center camera rail so passing buildings never jerks camera!)
+    let camLive = null;
     if (hop) {
       const hp = frameProgress(now, hop.start, hop.duration);
       const he = hop.stop ? 1 - (1 - hp) * (1 - hp) : hp;
-      hopLive = [hop.fromX + (hop.toX - hop.fromX) * he, hop.fromY + (hop.toY - hop.fromY) * he];
+      camLive = [hop.camFromX + (hop.camToX - hop.camFromX) * he, hop.camFromY + (hop.camToY - hop.camFromY) * he];
       if (hp >= 1) hop = null;
       else keepGoing = true;
     }
@@ -1188,9 +1284,9 @@ export function createMap(stage, s, opts = {}) {
       if (glide.mode === 'track') {
         const dt = Math.min(40, Math.max(4, now - glide.last));
         glide.last = now;
-        const tx = hopLive ? hopLive[0] : glide.tx;
-        const ty = hopLive ? hopLive[1] : glide.ty;
-        const alpha = 1 - Math.exp((-12 * dt) / 1000);
+        const tx = camLive ? camLive[0] : glide.tx;
+        const ty = camLive ? camLive[1] : glide.ty;
+        const alpha = 1 - Math.exp((-10 * dt) / 1000);
         glide.wx += (tx - glide.wx) * alpha;
         glide.wy += (ty - glide.wy) * alpha;
         glide.k += (glide.tk - glide.k) * alpha;
@@ -1304,8 +1400,8 @@ export function createMap(stage, s, opts = {}) {
     for (const { t, action } of hitObjects) {
       if (action === 'plaza') {
         const [px, py] = xy(t.plaza);
-        const inSlab = Math.abs(wx - px) / 100 + Math.abs(wy - py) / 54 <= 1;
-        const inPlaque = Math.abs(wx - px) <= 66 && wy >= py - 44 && wy <= py + 38;
+        const inSlab = Math.abs(wx - px) / 112 + Math.abs(wy - py) / 58 <= 1;
+        const inPlaque = Math.abs(wx - px) <= 66 && wy >= py - 44 && wy <= py + 46;
         if (inSlab || inPlaque) return t.id;
       } else {
         const [tx, ty] = xy(t);
@@ -1400,7 +1496,7 @@ export function createMap(stage, s, opts = {}) {
   function playEffect(tileId, tag) {
     const t = map.tiles[tileId];
     if (!t) return;
-    const isBoom = ['飞弹', '地雷', '定时炸弹', '怪兽卡', '拆屋卡'].includes(tag);
+    const isBoom = ['飞弹', '核子飞弹', '地雷', '定时炸弹', '怪兽卡', '拆屋卡'].includes(tag);
     const isFrost = ['冬眠卡', '乌龟卡'].includes(tag);
     const isLock = ['陷害卡', '查封卡', '路障'].includes(tag);
     effects.push({
@@ -1473,12 +1569,18 @@ export function createMap(stage, s, opts = {}) {
       if (prev && motion?.kind === 'hop' && !fastAI) {
         const [a, b] = position(prev, prev.players[next.turn]);
         const [x, y] = position(next, next.players[next.turn]);
+        const [cx0, cy0] = xy(map.tiles[prev.players[next.turn].pos]);
+        const [cx1, cy1] = xy(map.tiles[next.players[next.turn].pos]);
         hop = {
           id: next.turn,
           fromX: a,
           fromY: b,
           toX: x,
           toY: y,
+          camFromX: cx0,
+          camFromY: cy0,
+          camToX: cx1,
+          camToY: cy1,
           start: performance.now(),
           duration: motion.duration,
           stop: !!motion.stop,
