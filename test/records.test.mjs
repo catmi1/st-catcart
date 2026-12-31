@@ -1549,3 +1549,124 @@ test('隔离榜逐项核对全部游戏和分榜，重复结算较差成绩不�
     } finally { await srv.stop(); }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
+
+test('records-ui: minesweeper, sudoku & spider summaries always display highest cleared difficulty instead of lowest-difficulty shortest time', () => {
+  const rec = createDefaultRecords();
+  rec.profile.nickname = '阿八八八';
+
+  // Minesweeper: beginner 00:11 .. hell 08:02 cleared, nightmare 0/39 unwon
+  recordGameResult(rec, { gameId: 'minesweeper', subId: 'beginner', won: true, timeSec: 11 });
+  recordGameResult(rec, { gameId: 'minesweeper', subId: 'intermediate', won: true, timeSec: 78 });
+  recordGameResult(rec, { gameId: 'minesweeper', subId: 'expert', won: true, timeSec: 170 });
+  recordGameResult(rec, { gameId: 'minesweeper', subId: 'master', won: true, timeSec: 244 });
+  recordGameResult(rec, { gameId: 'minesweeper', subId: 'hell', won: true, timeSec: 482 });
+  recordGameResult(rec, { gameId: 'minesweeper', subId: 'nightmare', won: false });
+
+  // Sudoku: easy 02:27 + medium 03:33
+  recordGameResult(rec, { gameId: 'sudoku', subId: 'easy', won: true, timeSec: 147 });
+  recordGameResult(rec, { gameId: 'sudoku', subId: 'medium', won: true, timeSec: 213 });
+
+  // Spider: 1suit 04:00 + 2suit 10:40 + 4suit unwon
+  recordGameResult(rec, { gameId: 'spider', subId: '1suit', won: true, timeSec: 240, moves: 90 });
+  recordGameResult(rec, { gameId: 'spider', subId: '2suit', won: true, timeSec: 640, moves: 130 });
+  recordGameResult(rec, { gameId: 'spider', subId: '4suit', won: false });
+
+  const mineHtml = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: true,
+    noticeDismissed: true,
+    uiState: { tab: 'mine', expandedGameIds: ['minesweeper', 'sudoku', 'spider'] },
+    catalog: TEST_CATALOG,
+    renderBadge: renderGameBadgeSvg,
+    renderTileSvg,
+    iconSvg,
+  });
+
+  // Mine tab header summaries & KPI cards must show highest cleared tier
+  assert.match(mineHtml, /data-game-id="minesweeper"[\s\S]*?<div class="spa-rec-game-best">地狱 08:02<\/div>/);
+  assert.match(mineHtml, /data-game-id="sudoku"[\s\S]*?<div class="spa-rec-game-best">中等 03:33<\/div>/);
+  assert.match(mineHtml, /data-game-id="spider"[\s\S]*?<div class="spa-rec-game-best">双花色 10:40<\/div>/);
+  assert.doesNotMatch(mineHtml, /<div class="spa-rec-game-best">初级 00:11<\/div>/);
+  assert.doesNotMatch(mineHtml, /<div class="spa-rec-game-best">简单 02:27<\/div>/);
+  assert.match(mineHtml, /最高通关<\/span>\s*<strong[^>]*>地狱 08:02<\/strong>/);
+  assert.match(mineHtml, /最高通关<\/span>\s*<strong[^>]*>中等 03:33<\/strong>/);
+  assert.match(mineHtml, /最高通关<\/span>\s*<strong[^>]*>双花色 10:40<\/strong>/);
+
+  // Players tab expanded card must show highest cleared tier, including win-only sub without time & legacy spider fallback
+  const playersHtml = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: true,
+    noticeDismissed: true,
+    uiState: { tab: 'players', expandedPlayerId: 'cc_p_diff' },
+    boardsData: {
+      players: [
+        {
+          playerId: 'cc_p_diff',
+          nickname: '阿八八八',
+          avatarGameId: 'minesweeper',
+          totalPlayMs: 3600000,
+          games: {
+            minesweeper: rec.games.minesweeper,
+            sudoku: rec.games.sudoku,
+            spider: {
+              playMs: 120000,
+              wins: 5,
+              played: 9,
+              bestTimeSec: 240,
+              subs: {
+                '1suit': { wins: 3, played: 4, bestTimeSec: 240 },
+                '4suit': { wins: 1, played: 3, bestTimeSec: 1100 },
+              },
+            },
+          },
+        },
+      ],
+    },
+    catalog: TEST_CATALOG,
+    renderBadge: renderGameBadgeSvg,
+    renderTileSvg,
+    iconSvg,
+  });
+
+  assert.match(playersHtml, /<strong class="spa-rec-pg-best">地狱 08:02<\/strong>/);
+  assert.match(playersHtml, /<strong class="spa-rec-pg-best">中等 03:33<\/strong>/);
+  assert.match(playersHtml, /<strong class="spa-rec-pg-best">四花色 18:20<\/strong>/);
+  assert.doesNotMatch(playersHtml, /<strong class="spa-rec-pg-best">初级 00:11<\/strong>/);
+  assert.doesNotMatch(playersHtml, /<strong class="spa-rec-pg-best">简单 02:27<\/strong>/);
+
+  // Edge cases: highest cleared sub without bestTimeSec (win-only) & legacy spider without subs
+  const edgeHtml = renderRecordsModalMarkup({
+    records: rec,
+    leaderboardEnabled: true,
+    noticeDismissed: true,
+    uiState: { tab: 'players', expandedPlayerId: 'cc_p_edge' },
+    boardsData: {
+      players: [
+        {
+          playerId: 'cc_p_edge',
+          nickname: '老玩家',
+          avatarGameId: 'spider',
+          games: {
+            minesweeper: {
+              playMs: 60000,
+              wins: 2,
+              played: 2,
+              bestTimeSec: 11,
+              subs: {
+                beginner: { wins: 1, played: 1, bestTimeSec: 11 },
+                hell: { wins: 1, played: 1 },
+              },
+            },
+            spider: { playMs: 60000, wins: 3, played: 5, bestTimeSec: 300 },
+          },
+        },
+      ],
+    },
+    catalog: TEST_CATALOG,
+    renderBadge: renderGameBadgeSvg,
+    renderTileSvg,
+    iconSvg,
+  });
+  assert.match(edgeHtml, /<strong class="spa-rec-pg-best">地狱 1胜<\/strong>/);
+  assert.match(edgeHtml, /<strong class="spa-rec-pg-best">3 胜 · 最快 05:00<\/strong>/);
+});

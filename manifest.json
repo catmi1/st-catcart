@@ -6,14 +6,20 @@
   "js": "index.js",
   "css": "style.css",
   "author": "catmi1",
-  "version": "0.13.17.1",
+  "version": "0.13.17.2",
   "channel": "beta",
   "auto_update": false,
   "homePage": "https://github.com/catmi1/st-catcart",
   "release_notes": [
-    "测试版基线已对齐正式版 v0.13.17"
+    "修复战绩馆「玩家名单」与「我的战绩」中扫雷、数独、蜘蛛纸牌摘要错显最低难度最短用时的问题，现统一优先展示已通关的最高难度最佳成绩"
   ],
   "changelog": [
+    {
+      "version": "0.13.17.2",
+      "notes": [
+        "修复战绩馆「玩家名单」与「我的战绩」中扫雷、数独、蜘蛛纸牌摘要错显最低难度最短用时的问题，现统一优先展示已通关的最高难度最佳成绩"
+      ]
+    },
     {
       "version": "0.13.17.1",
       "notes": [

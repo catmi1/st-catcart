@@ -247,6 +247,33 @@ function resolveWatersortCleared(entry) {
   return 0;
 }
 
+function pickHighestClearedSub(gameId, entry) {
+  if (!entry || !entry.subs || typeof entry.subs !== 'object') return null;
+  const meta = LEADERBOARD_GAME_FILTERS.find((g) => g.id === gameId);
+  if (!meta?.subs || meta.subs.length === 0) return null;
+  for (let i = meta.subs.length - 1; i >= 0; i -= 1) {
+    const sm = meta.subs[i];
+    const sub = entry.subs[sm.id];
+    if (!sub) continue;
+    const hasTime = hasNum(sub.bestTimeSec);
+    const wins = Number(sub.wins) || 0;
+    if (!hasTime && wins <= 0) continue;
+    return {
+      id: sm.id,
+      label: sm.label,
+      sec: hasTime ? Number(sub.bestTimeSec) : null,
+      wins,
+    };
+  }
+  return null;
+}
+
+function formatHighestClearedSubText(bestSub) {
+  if (!bestSub) return '';
+  if (bestSub.sec !== null) return `${bestSub.label} ${formatSeconds(bestSub.sec)}`;
+  return `${bestSub.label} ${bestSub.wins}胜`;
+}
+
 function formatGameBestSummary(gameId, entry) {
   if (!entry) return '暂无纪录';
   if (gameId === 'catnest') {
@@ -310,25 +337,21 @@ function formatGameBestSummary(gameId, entry) {
   if (gameId === 'texasholdem') {
     if (hasNum(entry.bestScore) && Number(entry.bestScore) > 0) return `最高 ${Number(entry.bestScore)} 筹码`;
   }
-  if (gameId === 'freecell' || gameId === 'spider') {
+  if (gameId === 'freecell') {
     if (hasNum(entry.wins) && Number(entry.wins) > 0) {
       const t = hasNum(entry.bestTimeSec) ? ` · 最快 ${formatSeconds(entry.bestTimeSec)}` : '';
       return `${Number(entry.wins)} 胜${t}`;
     }
     if (hasNum(entry.bestTimeSec)) return `最快 ${formatSeconds(entry.bestTimeSec)}`;
   }
-  if (gameId === 'minesweeper' || gameId === 'sudoku') {
-    const meta = LEADERBOARD_GAME_FILTERS.find((g) => g.id === gameId);
-    if (meta?.subs && entry.subs && typeof entry.subs === 'object') {
-      let bestSub = null;
-      for (const sm of meta.subs) {
-        const sub = entry.subs[sm.id];
-        if (sub && hasNum(sub.bestTimeSec)) {
-          const sec = Number(sub.bestTimeSec);
-          if (!bestSub || sec < bestSub.sec) bestSub = { label: sm.label, sec };
-        }
+  if (gameId === 'minesweeper' || gameId === 'sudoku' || gameId === 'spider') {
+    const bestSub = pickHighestClearedSub(gameId, entry);
+    if (bestSub) return formatHighestClearedSubText(bestSub);
+    if (gameId === 'spider') {
+      if (hasNum(entry.wins) && Number(entry.wins) > 0) {
+        const t = hasNum(entry.bestTimeSec) ? ` · 最快 ${formatSeconds(entry.bestTimeSec)}` : '';
+        return `${Number(entry.wins)} 胜${t}`;
       }
-      if (bestSub) return `${bestSub.label} ${formatSeconds(bestSub.sec)}`;
     }
     if (hasNum(entry.bestTimeSec)) {
       return `最快 ${formatSeconds(entry.bestTimeSec)}`;
@@ -674,27 +697,36 @@ function buildGameKpiItems(gameId, stat, highlights = []) {
     ];
   }
   if (gameId === 'minesweeper') {
+    const bestSub = pickHighestClearedSub('minesweeper', s);
     return [
       { k: '总局数', v: `${played}` },
       { k: '通关数', v: `${wins}` },
       { k: '胜率', v: formatPct(wins, played) },
-      { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
+      bestSub
+        ? { k: '最高通关', v: formatHighestClearedSubText(bestSub), gold: true }
+        : { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
     ];
   }
   if (gameId === 'sudoku') {
+    const bestSub = pickHighestClearedSub('sudoku', s);
     return [
       { k: '总局数', v: `${played}` },
       { k: '通关数', v: `${wins}` },
       { k: '0失误局', v: `${Number(s.perfectWins) || 0}` },
-      { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
+      bestSub
+        ? { k: '最高通关', v: formatHighestClearedSubText(bestSub), gold: true }
+        : { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
     ];
   }
   if (gameId === 'spider') {
+    const bestSub = pickHighestClearedSub('spider', s);
     return [
       { k: '总局数', v: `${played}` },
       { k: '胜场', v: `${wins}` },
       { k: '胜率', v: formatPct(wins, played) },
-      { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
+      bestSub
+        ? { k: '最高通关', v: formatHighestClearedSubText(bestSub), gold: true }
+        : { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
     ];
   }
   if (gameId === 'freecell') {
