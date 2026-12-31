@@ -171,6 +171,7 @@ export function renderHud(state) {
 export function renderToolbar(state) {
   const canUndo = Array.isArray(state.undoStack) && state.undoStack.length > 0;
   return `<div class="spa-ws-actions spa-dock" role="group" aria-label="倒水瓶工具栏">
+      <button type="button" class="spa-key spa-ws-btn" data-act="reset-progress" aria-label="重置进度，从第 1 关重新开始"><span>重置</span></button>
       <button type="button" class="spa-key spa-ws-btn" data-act="restart" aria-label="重开本关"><span>重开</span></button>
       <button type="button" class="spa-key spa-ws-btn spa-ws-assist-btn ${state.assist ? 'is-on' : ''}" data-act="assist" aria-pressed="${state.assist ? 'true' : 'false'}" aria-label="切换色标辅助"><span>色标 ${state.assist ? '开' : '关'}</span></button>
       <button type="button" class="spa-key spa-ws-btn spa-ws-add-btn is-soft${state.extraBottleUsed ? ' is-spent' : ''}" data-act="add-bottle" ${state.extraBottleUsed ? 'disabled' : ''} aria-label="加一个空瓶救场，本关限一次"><span>${state.extraBottleUsed ? '加瓶已用' : '加瓶 ×1'}</span></button>
@@ -216,7 +217,19 @@ export function renderShelves(state, selection, invalidIndex) {
     .join('\n      ');
 }
 
-export function renderOverlay(state) {
+export function renderOverlay(state, options = {}) {
+  if (options.confirmReset === true) {
+    return `<div class="spa-ws-overlay spa-ws-overlay-confirm" data-overlay="confirm-reset" role="dialog" aria-modal="true" aria-label="确认重置进度">
+      <div class="spa-ws-win-card spa-ws-confirm-card">
+        <div class="spa-ws-win-title">从第 1 关重新开始？</div>
+        <div class="spa-ws-win-sub">当前第 ${state.level} 关进度将清零（保留最高纪录 Lv ${state.bestLevel}）</div>
+        <div class="spa-ws-confirm-actions">
+          <button type="button" class="spa-btn spa-ws-confirm-cancel" data-act="cancel-reset">取消</button>
+          <button type="button" class="spa-btn spa-btn-primary spa-ws-confirm-ok" data-act="confirm-reset">确认重置</button>
+        </div>
+      </div>
+    </div>`;
+  }
   if (state.status !== 'won') return '';
   const config = getLevelConfig(state.level);
   const next = getLevelConfig(state.level + 1);
@@ -238,6 +251,7 @@ export function renderMarkup(state, options = {}) {
   const invalidIndex = Number.isInteger(options.invalidIndex)
     ? options.invalidIndex
     : null;
+  const confirmReset = options.confirmReset === true;
   const slotCapacity = reservedBottleCapacity(state);
   const columns = columnsForBottleCount(slotCapacity);
   const layout = shelfLayoutForBottleCount(slotCapacity);
@@ -251,7 +265,7 @@ export function renderMarkup(state, options = {}) {
       <div class="spa-ws-grid" style="--ws-cols:${columns}" data-ws-bottles="${state.bottles.length}" data-ws-capacity="${slotCapacity}" data-ws-columns="${columns}" data-ws-rows="${layout.length}" data-ws-row-sizes="${layout.join(',')}">
       ${renderShelves(state, selection, invalidIndex)}
       </div>
-      ${renderOverlay(state)}
+      ${renderOverlay(state, { confirmReset })}
     </div>
     <div class="spa-ws-tip">点瓶选起，再点同色顶层或空瓶倒入 · 满 4 格自动封口 · 色标开启可看 A–N</div>
   </div>`;

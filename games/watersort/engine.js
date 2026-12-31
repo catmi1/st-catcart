@@ -836,6 +836,30 @@ function dispatchRestart(state) {
   };
 }
 
+function dispatchResetProgress(state, command = {}) {
+  const nextSeed =
+    command.seed !== undefined
+      ? normalizeSeed(command.seed)
+      : ((state.seed + 0x9e3779b1) >>> 0);
+  const fresh = createInitialWatersortState({
+    seed: nextSeed,
+    level: 1,
+    assist: state.assist,
+    bestLevel: Math.max(1, state.bestLevel),
+    clearedLevels: state.clearedLevels,
+  });
+  return {
+    state: fresh,
+    events: [
+      {
+        type: 'PROGRESS_RESET',
+        level: fresh.level,
+        previousLevel: state.level,
+      },
+    ],
+  };
+}
+
 function dispatchNextLevel(state) {
   if (state.status !== 'won') {
     return { state, events: [{ type: 'NEXT_BLOCKED', reason: 'not-won' }] };
@@ -890,6 +914,8 @@ export function dispatchWatersortCommand(state, command) {
       return dispatchAddBottle(state);
     case 'RESTART_LEVEL':
       return dispatchRestart(state);
+    case 'RESET_PROGRESS':
+      return dispatchResetProgress(state, command);
     case 'NEXT_LEVEL':
       return dispatchNextLevel(state);
     case 'TOGGLE_ASSIST':

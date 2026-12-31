@@ -129,17 +129,18 @@
   color: var(--ws-gold);
 }
 
-/* ------------------------------------------------- 4 retro cartridge keys */
+/* ------------------------------------------------- 5 retro cartridge keys */
 .spa-ws-actions {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
 }
 
-.spa-ws-btn {
+.spa-root .spa-dock .spa-ws-btn {
   width: 100%;
-  gap: 3px;
-  padding: 0 5px;
+  gap: 2px;
+  padding: 0 3px;
+  font-size: 11px;
 }
 
 .spa-ws-btn > span {
@@ -591,6 +592,42 @@
   box-shadow: var(--spa-shadow-accent, 0 2px 0 #59101a);
 }
 
+.spa-ws-confirm-card {
+  gap: 8px;
+}
+
+.spa-ws-confirm-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin-top: 2px;
+}
+
+.spa-ws-confirm-cancel,
+.spa-ws-confirm-ok {
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.spa-ws-confirm-cancel {
+  border: 1px solid var(--spa-key-border);
+  background: var(--spa-key-bg);
+  color: var(--spa-key-fg);
+  box-shadow: 0 1px 0 var(--spa-key-border);
+}
+
+.spa-ws-confirm-ok {
+  border: 2px solid var(--ws-accent-border);
+  background: var(--ws-accent);
+  color: var(--ws-accent-fg);
+  box-shadow: var(--spa-shadow-accent, 0 2px 0 #59101a);
+}
+
 /* ------------------------------------------------------------------- tip */
 .spa-ws-tip {
   padding: 0 3px;
@@ -888,6 +925,11 @@
 
   .spa-ws-actions {
     gap: 4px;
+  }
+
+  .spa-root .spa-dock .spa-ws-btn {
+    padding: 0 2px;
+    font-size: 10.5px;
   }
 
 

@@ -103,6 +103,7 @@ export const watersortGame = {
     let selection = null;
     let invalidIndex = null;
     let invalidTimer = null;
+    let confirmReset = false;
     let usedUndoThisLevel = Boolean(state.usedUndo);
     let runSeq = 0;
     const reportedWinKeys = new Set();
@@ -152,7 +153,7 @@ export const watersortGame = {
     }
 
     function render() {
-      root.innerHTML = ui.renderMarkup(state, { selection, invalidIndex });
+      root.innerHTML = ui.renderMarkup(state, { selection, invalidIndex, confirmReset });
     }
 
     function toast(message, kind = 'info') {
@@ -209,6 +210,11 @@ export const watersortGame = {
           runSeq += 1;
           playSound('tap');
           break;
+        case 'PROGRESS_RESET':
+          usedUndoThisLevel = false;
+          runSeq += 1;
+          playSound('tap');
+          break;
         case 'LEVEL_STARTED':
           usedUndoThisLevel = false;
           runSeq += 1;
@@ -239,6 +245,7 @@ export const watersortGame = {
           ev.type === 'POURED' ||
           ev.type === 'UNDONE' ||
           ev.type === 'LEVEL_RESTARTED' ||
+          ev.type === 'PROGRESS_RESET' ||
           ev.type === 'LEVEL_STARTED' ||
           ev.type === 'EXTRA_BOTTLE_ADDED'
         ) {
@@ -335,6 +342,31 @@ export const watersortGame = {
       runCommand({ type: 'RESTART_LEVEL' });
     }
 
+    function requestResetProgress() {
+      if (disposed || paused) return;
+      confirmReset = true;
+      selection = null;
+      invalidIndex = null;
+      clearInvalidTimer();
+      playSound('tap');
+      render();
+    }
+
+    function cancelResetProgress() {
+      if (disposed || paused || !confirmReset) return;
+      confirmReset = false;
+      playSound('tap');
+      render();
+    }
+
+    function confirmResetProgress() {
+      if (disposed || paused || !confirmReset) return;
+      confirmReset = false;
+      const nextSeed = (Date.now() ^ Math.imul((state.seed >>> 0) + 1, 0x9e3779b1)) >>> 0;
+      runCommand({ type: 'RESET_PROGRESS', seed: nextSeed });
+      persist(true);
+    }
+
     function requestAddBottle() {
       if (disposed || paused) return;
       runCommand({ type: 'ADD_BOTTLE' });
@@ -363,11 +395,23 @@ export const watersortGame = {
       if (disposed || paused) return;
       const target = ev?.target;
 
+      if (confirmReset) {
+        const action = pickAction(target);
+        const act = action && !action.disabled ? action.dataset?.act : null;
+        if (act === 'confirm-reset') {
+          confirmResetProgress();
+        } else if (act === 'cancel-reset' || target?.dataset?.overlay === 'confirm-reset') {
+          cancelResetProgress();
+        }
+        return;
+      }
+
       const action = pickAction(target);
       if (action) {
         if (action.disabled) return;
         const act = action.dataset?.act;
         if (act === 'undo') requestUndo();
+        else if (act === 'reset-progress') requestResetProgress();
         else if (act === 'restart') requestRestart();
         else if (act === 'add-bottle' || act === 'add') requestAddBottle();
         else if (act === 'assist') requestAssist();
@@ -404,6 +448,13 @@ export const watersortGame = {
 
       const key = typeof ev.key === 'string' ? ev.key : '';
       const lower = key.toLowerCase();
+      if (confirmReset) {
+        if (lower === 'escape') {
+          ev.preventDefault?.();
+          cancelResetProgress();
+        }
+        return;
+      }
       if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && lower === 'z') {
         ev.preventDefault?.();
         requestUndo();
@@ -467,6 +518,7 @@ export const watersortGame = {
 
     function pauseInternal() {
       paused = true;
+      confirmReset = false;
       selection = null;
       invalidIndex = null;
       clearInvalidTimer();
@@ -479,6 +531,7 @@ export const watersortGame = {
       if (!opts?.skipPersist) persist(true);
       disposed = true;
       paused = true;
+      confirmReset = false;
       selection = null;
       invalidIndex = null;
       clearInvalidTimer();
@@ -538,6 +591,10 @@ export const watersortGame = {
         },
         undo: requestUndo,
         restart: requestRestart,
+        requestResetProgress,
+        confirmResetProgress,
+        cancelResetProgress,
+        isConfirmResetOpen: () => confirmReset,
         addBottle: requestAddBottle,
         toggleAssist: requestAssist,
         nextLevel: requestNextLevel,
