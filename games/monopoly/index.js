@@ -5,7 +5,8 @@ const { readExchange, updateExchangeField } = await import(new URL(`./ui/exchang
 const { evaluateExchange } = await import(new URL(`./engine/exchange.js${query}`, import.meta.url).href);
 const { decide, incomingOffer } = await import(new URL(`./ai.js${query}`, import.meta.url).href);
 const { board } = await import(new URL(`./data/maps.js${query}`, import.meta.url).href);
-const { cards } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
+const { maxDice } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
+const { badGod, cards } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
 const { shell, hud, dock, tools } = await import(new URL(`./ui/hud.js${query}`, import.meta.url).href);
 const { cue, mountDice, preloadDice, destroyDice } = await import(
   new URL(`./ui/motion.js${query}`, import.meta.url).href
@@ -170,15 +171,15 @@ export const monopolyGame = {
       ctx.sound?.play?.('click');
       if (!ui.target) edit({ panel: 'detail', tile: n, destination: null });
       else if (ui.target === 'source') {
-        if (game.spirits[n] || game.traps[n] === '路障') edit({ source: n, target: 'tile' });
-        else ctx.toast?.('请点路障或神明', 'warning');
-      } else if (ui.card === '改建卡') {
-        const lot = game.plots[n];
-        if (lot?.level && !lot.loan && (board(game)[n].plaza || !lot.owner || (n === game.players[0].pos && !lot.chain)))
-          edit({ tile: n, panel: 'targets' });
-        else ctx.toast?.('请选择已建商业设施、自家楼房或脚下住宅', 'warning');
+        const ok = ui.mode === 'building' ? (game.plots[n] || game.vacant[n])?.level
+          : ui.mode === 'roamer' ? game.roamers.some((r) => r.pos === n && r.kind !== '野狗')
+          : game.spirits[n] || game.traps[n];
+        if (ok) edit({ source: n, target: 'tile' });
+        else ctx.toast?.('这里没有可移动的目标', 'warning');
+      } else if (ui.card === '拆屋卡' && game.traps[n] && (game.plots[n] || game.vacant[n])?.level) {
+        edit({ tile: n, panel: 'demolish' });
       } else {
-        if (!send({ type: 'card', card: ui.card, target: n, source: ui.source }, clear)) {
+        if (!send({ type: 'card', card: ui.card, target: n, source: ui.source, actor: ui.actor, mode: ui.mode }, clear)) {
           ctx.toast?.(cards[ui.card][2] + '，当前条件不符', 'warning');
         } else {
           const st = getState();
@@ -190,7 +191,7 @@ export const monopolyGame = {
         }
       }
     }
-    const clear = { panel: '', target: '', card: '', source: undefined };
+    const clear = { panel: '', target: '', card: '', source: undefined, actor: undefined, mode: undefined };
     function click(e) {
       const node = e.target.closest('[data-mp]');
       if (!node || node.disabled || disposed || paused) return;
@@ -224,7 +225,7 @@ export const monopolyGame = {
       ctx.sound?.play?.('click');
       switch (action) {
         case 'open':
-          edit({ ...clear, panel: v });
+          edit({ ...clear, panel: v, ...(v === 'hand' ? { bag: game.players[0].hand.length ? 0 : 1 } : {}) });
           break;
         case 'cancel':
         case 'close':
@@ -258,7 +259,7 @@ export const monopolyGame = {
           }
           break;
         case 'shelf':
-          edit({ shelf: n });
+          edit({ shelf: n, shopNotice: null });
           break;
         case 'player':
           edit({ ...clear, panel: 'player', player: n });
@@ -305,10 +306,35 @@ export const monopolyGame = {
         case 'buy':
           send({ type: action, building: v || undefined });
           break;
-        case 'pardon':
-          fire(undefined, undefined, '免罪卡');
+        case 'bag':
+          edit({ bag: n, card: '' });
           break;
         case 'roll':
+          if (maxDice(game.players[0]) > 1) edit({ panel: 'dice' });
+          else send({ type: 'roll' });
+          break;
+        case 'dice':
+          send({ type: 'roll', dice: n }, clear);
+          break;
+        case 'discard':
+          send({ type: 'discard', index: n }, clear);
+          break;
+        case 'respond':
+          send({ type: action, card: a, target: Number(b) }, clear);
+          break;
+        case 'roamer':
+          send({ type: 'card', card: ui.card, roamer: n }, clear);
+          break;
+        case 'warpActor':
+          edit({ panel: '', target: 'tile', actor: n });
+          break;
+        case 'clean':
+          send({ type: 'card', card: ui.card, mode: v }, clear);
+          break;
+        case 'demolish':
+          if (!send({ type: 'card', card: ui.card, target: ui.tile, structure: !!n }, clear))
+            ctx.toast?.('这栋建筑不能拆除', 'warning');
+          break;
         case 'done':
         case 'bail':
           send({ type: action });
@@ -353,26 +379,26 @@ export const monopolyGame = {
           }
           break;
         case 'shop':
-          if (send({ type: action, card: v })) {
-            const owned = getState().game.players[0].hand.filter((c) => c === v).length;
-            const price = cards[v][1];
-            edit({ shopNotice: { card: v, price, owned } });
-            ctx.sound?.play?.('g2048_merge');
-            ctx.toast?.(`已获得「${v}」（-${price} 点券 · 已有 ×${owned}）`, 'success');
-          }
+        case 'sell':
+          if (send({ type: action, card: v }, { shopNotice: v })) ctx.sound?.play?.('g2048_merge');
           break;
         case 'pick':
           edit({ card: v });
           break;
         case 'use': {
           const kind = cards[ui.card][0];
-          if (kind === 'self') fire();
+          const me = game.players[0];
+          if (ui.card === '改建卡') {
+            if (game.plots[me.pos]?.level && !game.plots[me.pos].loan) edit({ panel: 'targets', tile: me.pos });
+            else ctx.toast?.('脚下没有可改建的建筑', 'warning');
+          } else if (ui.card === '送神卡' && badGod(me.god) && me.bombs.length) edit({ panel: 'remove' });
+          else if (kind === 'self') fire();
           else if (kind === 'tile') edit({ panel: '', target: 'tile' });
           else edit({ panel: 'targets' });
           break;
         }
         case 'aim':
-          edit({ target: v, panel: '' });
+          edit({ mode: v, target: 'source', panel: '' });
           break;
         case 'tile':
           handleTile(n);

@@ -1758,3 +1758,10 @@ body[data-theme='light'] .spa-mp {
 .spa-mp .mp-dial b { grid-area: 1 / 1; }
 @keyframes mp-spin { from { transform: rotate(0deg); } }
 @media (prefers-reduced-motion: reduce) { .spa-mp .mp-dial { animation: none; } }
+
+.spa-mp .mp-sheet > .mp-actions { flex-shrink: 0; }
+.spa-mp .mp-shop .mp-stock-foot { flex-wrap: wrap; column-gap: 4px; font-size: 11px; }
+.spa-mp .mp-shop .mp-stock small { line-height: 1.45; }
+.spa-mp .mp-shop .mp-good svg { width: 21px; height: 21px; }
+.spa-mp .mp-shop .mp-good b { font-size: 12px; }
+.spa-mp .mp-shop .mp-good strong { padding-inline: 2px; }

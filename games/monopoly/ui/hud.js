@@ -29,11 +29,12 @@ export function status(p) {
     ['医', p.hospital],
     [p.magicJail ? '魔法牢' : '牢', p.jail],
     ['眠', p.sleep],
-    ['爆', p.bomb],
+    ['爆', p.bombs?.length && Math.min(...p.bombs)],
     ['停', Number(p.stay)],
     [p.god.replace(/^[大小]/, '').slice(0, 1), p.days],
     ['慢', p.slow],
-    ['车', p.ride],
+    ['工程', p.engineer],
+    [p.dice === 3 ? '汽车' : '机车', !!p.ride],
     ['免罪', p.pardon],
     ['复仇', p.revenge],
   ]
@@ -52,7 +53,7 @@ export function hud(s, ui, hasBid = false) {
     )
     .join('');
   const news = ui.target
-    ? `使用${ui.card} · ${ui.target === 'source' ? '点路障或神明' : '点选目标格'}`
+    ? `使用${ui.card} · ${ui.target === 'source' ? '点选要移动的物件或建筑' : '点选目标格'}`
     : s.log[0];
   return `<div class="mp-hud"><strong>第${s.day}天</strong>${[
     ['现金', me.cash],
@@ -70,11 +71,11 @@ export function dock(s, ui) {
   const ready = s.turn === 0 && s.phase === 'ready' && !s.players[0].sleepwalk,
     me = s.players[0];
   const roll = ready
-    ? dice + (me.control ? '走 ' + me.control + ' 步' : me.ride ? me.dice + ' 颗骰子' : '掷骰子')
+    ? dice + (me.control ? '走 ' + me.control + ' 步' : me.engineer || me.slow ? '掷单骰' : me.ride ? '选骰子' : '掷骰子')
     : s.left
       ? '还剩 ' + s.left + ' 步'
       : name(s.players[s.turn]) + '回合';
-  return `<div class="mp-dock">${ui.target ? key('cancel', '取消选格') : key('roll', roll, '', 'mp-primary', !ready)}${key('open', '卡片 ' + me.hand.length, 'hand', 'mp-gold')}${key('player', '资产', 0)}${key('speed', ['1x', '2x', '极速'][ui.speed])}</div>`;
+  return `<div class="mp-dock">${ui.target ? key('cancel', '取消选格') : key('roll', roll, '', 'mp-primary', !ready)}${key('open', '背包', 'hand', 'mp-gold')}${key('player', '资产', 0)}${key('speed', ['1x', '2x', '极速'][ui.speed])}</div>`;
 }
 export function tools(s, ui) {
   const me = s.players[0];

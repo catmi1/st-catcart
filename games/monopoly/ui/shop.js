@@ -1,5 +1,6 @@
 const query = new URL(import.meta.url).search;
-const { cards, saleCards } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { cards, saleCards, equipment, resale } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { items, quantity } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
 const { key } = await import(new URL(`./hud.js${query}`, import.meta.url).href);
 
 export const categories = {
@@ -7,12 +8,11 @@ export const categories = {
     遥控骰子: 'M5 4h14q2 0 2 2v13q0 2-2 2H5q-2 0-2-2V6q0-2 2-2M7 8h.4M17 8h.4M12 12.5h.4M7 17h.4M17 17h.4',
     停留卡: 'M8 5v14M16 5v14M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0',
     转向卡: 'M9 4 3 10l6 6M3 10h10q7 0 7 6v4',
-    机车卡:
+    机车:
       'M2 16a4 4 0 1 0 8 0 4 4 0 1 0-8 0M14 16a4 4 0 1 0 8 0 4 4 0 1 0-8 0M6 16l4-7h6l2 7M13 5h3l1 4M4 9h6',
-    汽车卡: 'M3 17v-6l4-6h10l4 6v6H3ZM5 17v3m14-3v3M4 11h16M6 14h2m8 0h2',
+    汽车: 'M3 17v-6l4-6h10l4 6v6H3ZM5 17v3m14-3v3M4 11h16M6 14h2m8 0h2',
     时光机: 'M4 6a10 10 0 1 1-1 9M4 2v6h6M12 6v6l4 3',
     传送机: 'M2 12h20M15 5l7 7-7 7M4 5v14',
-    传送卡: 'M4 19 20 3l-5 18-4-8-8-4L20 3',
     工程车: 'M2 16h15V9h-5l-2-5H5v9H2zM5 19h9M17 12l5-5v9h-5M6 9h6',
     机器娃娃: 'M12 2v3M7 7h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM9 11h.5M14.5 11h.5M9 15h6M4 12H2M22 12h-2M9 18v3M15 18v3',
   },
@@ -35,6 +35,12 @@ export const categories = {
     核子飞弹: 'M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0-4 0M12 3a9 9 0 0 1 7.8 4.5l-4.2 2.4A4.2 4.2 0 0 0 12 7.8V3ZM4.2 7.5A9 9 0 0 1 12 3v4.8a4.2 4.2 0 0 0-3.6 2.1L4.2 7.5ZM12 21a9 9 0 0 1-7.8-4.5l4.2-2.4a4.2 4.2 0 0 0 7.2 0l4.2 2.4A9 9 0 0 1 12 21Z',
   },
   地产: {
+    换地卡: 'M3 7h17l-4-4M21 17H4l4 4M6 10v4m12-4v4',
+    换屋卡: 'M2 10l10-8 10 8M5 10v10h14V10M8 12h8l-3-3m3 7H8l3 3',
+    拍卖卡: 'M4 21h16M3 11l9-9 6 6-9 9zM13 13l8 8',
+    天使卡: 'M12 20Q2 18 2 5q9 2 10 9 1-7 10-9 0 13-10 15M8 3h8',
+    恶魔卡: 'M3 2l5 5h8l5-5-1 14-8 6-8-6zM7 11l3 2m7-2-3 2',
+    涨价卡: 'M3 20h18M6 15V9m6 6V3l-4 4m4-4 4 4m2 8v-5',
     购地卡: 'M2 11l10-8 10 8M5 10v11h14V10M12 11v7m-3-4h6',
     改建卡: 'M3 20V8l7-4v16M10 10h10v10M2 20h20M6 10v1m0 4v1m8-2h2',
     拆屋卡: 'M4 19 15 8m-4-4 3-2 8 8-3 3zM3 21h18',
@@ -52,59 +58,34 @@ export const categories = {
   },
 };
 const groups = Object.values(categories);
-const shelves = groups.map((group) => Object.keys(group).filter((card) => saleCards.includes(card)));
-export function stock(day, index) {
-  if (index) return shelves[index - 1];
-  const offsets = [0, 0, 0, 0, 1, 2];
-  return [0, 1, 2, 3, 0, 1].map((group, i) => {
-    const choices = shelves[group];
-    return choices[(day - 1 + offsets[i]) % choices.length];
-  });
-}
 const groupNames = Object.keys(categories);
-export function cardLabel(c, { showPrice = true } = {}) {
+export function cardLabel(c, { showPrice = true, selling = false } = {}) {
   const i = groups.findIndex((group) => Object.hasOwn(group, c));
-  const price = cards[c][1];
+  const price = selling ? resale(c) : cards[c][1];
   const icon = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="${groups[i][c]}"/></svg>`;
-  const badge = showPrice ? `<strong>${saleCards.includes(c) ? price + ' 券' : '非卖品'}</strong>` : `<strong class="mp-cat-tag">${groupNames[i]}</strong>`;
+  const badge = showPrice ? `<strong>${selling || saleCards.includes(c) ? price + ' 券' : '非卖品'}</strong>` : `<strong class="mp-cat-tag">${groupNames[i]}</strong>`;
   return `<span class="mp-good" style="--mp-ink:var(--spa-seat-${i})">
     ${icon}<b>${c}</b>${badge}</span>`;
 }
-function item(c, p, justBought) {
-  const [, price, description] = cards[c];
-  const short = p.points < price;
-  const ownedCount = p.hand.filter((card) => card === c).length;
-  const foot =
-    ownedCount || short
-      ? `<span class="mp-stock-foot">${ownedCount ? `<span class="mp-shop-owned">已有 ×${ownedCount}</span>` : '<span></span>'}${short ? '<em>点券不足</em>' : ''}</span>`
-      : '';
-  return key(
-    'shop',
-    `${cardLabel(c)}<small>${description}</small>${foot}`,
-    c,
-    justBought ? 'mp-bought' : '',
-    short || p.hand.length >= 8
-  );
-}
 export function shop(s, ui, section) {
-  const p = s.players[0];
-  const tabs = ['精选 6 张', ...Object.keys(categories)]
-    .map((tab, i) => key('shelf', tab, i, i === ui.shelf ? 'mp-gold' : ''))
-    .join('');
-  const list = stock(s.day, ui.shelf);
-  const full = p.hand.length >= 8;
-  const bought = ui.shopNotice;
-  const banner = bought
-    ? `<div class="mp-shop-banner mp-shop-ok"><span>已获得<b>「${bought.card}」</b>（-${bought.price} 点券）</span><b>已有 ×${bought.owned}</b></div>`
-    : full
-      ? '<div class="mp-shop-banner mp-shop-full"><span>手牌已满，最多携带 8 张</span><b>8 / 8</b></div>'
-      : `<div class="mp-shop-banner"><span>点选卡片立即购入</span><b>余 ${p.points} 点券</b></div>`;
-  return section(
-    '道具屋 · ' + p.points + ' 点券 · ' + p.hand.length + ' / 8',
-    `<div class="mp-tabs">${tabs}</div>` +
-      banner +
-      `<div class="mp-cards mp-stock" data-node-key="shelf-${ui.shelf}">${list.map((c) => item(c, p, bought?.card === c)).join('')}</div>`,
-    key('done', '离开道具屋', '', 'mp-primary'),
-    'mp-low mp-shop', '', 'shop-' + ui.shelf, 'shop'
-  );
+  const p = s.players[0], selling = ui.shelf === 2;
+  const tabs = ['卡片', '道具', '出售换券'].map((tab, i) =>
+    key('shelf', tab, i, i === ui.shelf ? 'mp-gold' : '')).join('');
+  const list = selling ? [...new Set(items(p))]
+    : (s.shelf?.list || []).filter((c) => equipment.includes(c) === (ui.shelf === 1));
+  const item = (c) => {
+    const count = quantity(p, c), sold = s.shelf?.bought.includes(c);
+    const reason = selling ? '' : sold ? '本次已购' : equipment.includes(c) && count >= 9 ? '已满 9 件'
+      : p.points < cards[c][1] ? '点券不足' : '';
+    const info = selling ? '持有 ×' + count : '库存 ' + s.stock[c] + (count ? ' · 有' + count : '');
+    return key(selling ? 'sell' : 'shop', cardLabel(c, { selling }) + '<small>' + cards[c][2] +
+      '</small><span class="mp-stock-foot">' + info + (reason ? '<em>' + reason + '</em>' : '') + '</span>',
+      c, ui.shopNotice === c ? 'mp-bought' : '', !!reason);
+  };
+  const banner = ui.shopNotice ? s.log[0] : selling ? '点选卖出一件，研究所道具也能回收' : '每格限购一次，每月补货';
+  return section('道具屋 · ' + p.points + ' 点券',
+    '<div class="mp-shop-banner">' + banner + '</div><div class="mp-cards mp-stock">' +
+      (list.map(item).join('') || '<p>暂无可选物品</p>') + '</div>',
+    key('done', '离开道具屋', '', 'mp-primary'), 'mp-low mp-shop', '<div class="mp-actions">' + tabs + '</div>',
+    'shop-' + ui.shelf, 'shop');
 }

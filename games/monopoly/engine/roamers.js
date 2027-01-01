@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const { board, choices, tileLabel } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
 const { vouchers } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
-const { name, note, random, owned, detain, allied, openRoad } = await import(
+const { name, note, random, owned, detain, give, allied, openRoad } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
 
@@ -35,9 +35,8 @@ function report(s, cues, r, text, victim) {
 
 function stealCard(s, r, owner, victim) {
   if (!victim.hand.length) return '，对方没有手牌';
-  if (owner.hand.length >= 8) return '，雇主手牌已满无法领取';
   const [card] = victim.hand.splice(random(s, victim.hand.length), 1);
-  owner.hand.push(card);
+  give(s, owner, card);
   return '，夺走「' + card + '」';
 }
 
@@ -49,7 +48,7 @@ function extort(s, victim) {
 
 // True consumes this roamer. Check each crossed tile, including intermediate steps.
 function encounter(s, r, p, cues) {
-  if (r.kind === '间谍' || p.pos !== r.pos || p.out || p.jail || p.hospital || !dangerous(s, r, p)) return false;
+  if (r.sleep || r.jail || r.kind === '间谍' || p.pos !== r.pos || p.out || p.jail || p.hospital || !dangerous(s, r, p)) return false;
   const owner = s.players[r.owner];
   if (!owner) {
     detain(s, p, 'hospital', 2);
@@ -109,13 +108,17 @@ function visitPlot(s, r, tile, cues) {
 function walk(s, r, steps, cues) {
   for (let i = 0; i < steps; i++) {
     const links = choices(s, r);
+    delete r.reverse;
     r.prev = r.pos;
     r.pos = links[random(s, links.length)];
     const trap = s.traps[r.pos];
     if (trap && r.kind === '小偷') {
       delete s.traps[r.pos];
       report(s, cues, r, '小偷清除了' + trap);
-    } else if (trap === '地雷') {
+    } else if (trap === '路障') {
+      delete s.traps[r.pos];
+      steps = i + 1;
+    } else if (trap === '地雷' && i === steps - 1) {
       delete s.traps[r.pos];
       report(s, cues, r, r.kind + '踩中地雷，被炸离场');
       return false;
@@ -164,7 +167,12 @@ export function spawnDog(s, p = null) {
 export function moveRoamers(s, cues) {
   if (!s.roamers.length) return;
   s.roamers = s.roamers.filter((r) => {
-    if (!walk(s, r, 1 + random(s, r.kind === '野狗' ? 2 : 3), cues)) return false;
+    if (r.jail) { r.jail--; return true; }
+    if (r.sleep) { r.sleep--; return true; }
+    if (r.stay) { r.stay = false; return true; }
+    const steps = r.slow ? 1 : 1 + random(s, r.kind === '野狗' ? 2 : 3);
+    if (r.slow) r.slow--;
+    if (!walk(s, r, steps, cues)) return false;
     if (--r.ttl) return true;
     note(s, r.kind + '已离开地图');
     return false;

@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const { board } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
-const { saleCards } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { cards, handCards, equipment } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 export const cardDefaults = { magicJail: false, sleepwalk: 0, pardon: false, ally: null, allyDays: 0, revenge: false };
 export const allied = (p, q) => !!p?.allyDays && p.ally === q?.id;
 export function disband(s, p) {
@@ -11,7 +11,7 @@ export function disband(s, p) {
 }
 // Existing buildings do not occupy the road. Moving pawns may still meet on it.
 export const openRoad = (s, id) =>
-  !s.traps[id] && !s.spirits[id] && !s.roamers.some((r) => r.pos === id) &&
+  (board(s)[id]?.kind !== 'chest' || s.cleared?.[id]) && !s.traps[id] && !s.spirits[id] && !s.roamers.some((r) => r.pos === id) &&
   !s.players.some((p) => !p.out && p.pos === id);
 export const active = (s) => s.players[s.turn];
 export const name = (p) => (p.id === 0 ? '你' : '电脑' + p.id);
@@ -24,31 +24,89 @@ export function random(s, n) {
   s.seed = (Math.imul(s.seed, 1664525) + 1013904223) >>> 0;
   return Math.floor((s.seed * n) / 4294967296);
 }
-export function draw(s, p, count = 1) {
-  for (let i = 0; i < count; i++) {
-    if (p.hand.length < 8) p.hand.push(saleCards[random(s, saleCards.length)]);
-    else note(s, name(p) + '手牌已满，无法领取');
+export const items = (p) => [...p.hand, ...equipment.filter((c) => p.tools?.[c])];
+export const quantity = (p, c) => equipment.includes(c) ? p.tools?.[c] || 0 : p.hand.filter((x) => x === c).length;
+export function remove(p, c) {
+  if (equipment.includes(c) && p.tools?.[c]) {
+    if (!--p.tools[c]) delete p.tools[c];
+  } else {
+    const i = p.hand.indexOf(c);
+    if (i < 0) return false;
+    p.hand.splice(i, 1);
   }
+  return true;
 }
-
+export function give(s, p, c) {
+  if (equipment.includes(c)) {
+    if (quantity(p, c) >= 9) return false;
+    p.tools[c] = quantity(p, c) + 1;
+  } else if (p.hand.length < 15) p.hand.push(c);
+  else if (p.id) {
+    p.hand.push(c);
+    p.hand.splice(cheapest(p.hand), 1);
+  } else (s.discards ??= []).push(c);
+  return true;
+}
+export const cheapest = (list) => list.reduce((best, c, i) => cards[c][1] < cards[list[best]][1] ? i : best, 0);
+export function draw(s, p, count = 1) {
+  for (let i = 0; i < count; i++) give(s, p, handCards[random(s, handCards.length)]);
+}
 export function cardReward(s, p, count, points = 0) {
-  const before = p.hand.length, balance = p.points;
   p.points += points;
   draw(s, p, count);
-  const gained = p.hand.length - before, paid = p.points - balance;
-  const rewards = [paid && paid + ' 点券', gained && gained + ' 张卡片'].filter(Boolean).join('和 ');
   return {
-    text: rewards + (gained < count ? (rewards ? '，' : '') + '手牌已满无法领卡' : ''),
-    pop: [paid && '+' + paid + ' 券', gained && '+' + gained + ' 卡', gained < count && '手满'].filter(Boolean).join(' '),
+    text: [points && points + ' 点券', count && count + ' 张卡片'].filter(Boolean).join('和 '),
+    pop: [points && '+' + points + ' 券', count && '+' + count + ' 卡'].filter(Boolean).join(' '),
   };
 }
-export function detain(s, p, kind, days = 2, cues = null, magic = false) {
+
+// Re-run a suspended command from its original seed. No half-applied payments,
+// mutable callbacks or Immer proxies are stored in the save.
+const decisions = new WeakMap();
+export function answering(s, answers) {
+  decisions.set(s, [...answers]);
+}
+export class Ask extends Error {
+  constructor(reason, options, targets) {
+    super(reason);
+    this.question = { reason, options, targets };
+  }
+}
+export function respond(s, p, reason, allowed) {
+  const targets = s.players.filter((q) => q !== p && !q.out).map((q) => q.id);
+  const options = allowed.filter((c) => p.hand.includes(c) && (c !== '嫁祸卡' || targets.length));
+  if (!options.length || p.out || p.sleepwalk) return {};
+  let answer;
+  if (!p.id) {
+    const queue = decisions.get(s);
+    if (!queue) return {};
+    if (!queue.length) throw new Ask(reason, options, targets);
+    answer = queue.shift();
+  } else {
+    const rivals = targets.map((id) => s.players[id]).filter((q) => !allied(p, q));
+    const richest = rivals.sort((a, b) => b.cash + b.bank - a.cash - a.bank)[0];
+    answer = { card: options.find((c) => c !== '嫁祸卡' || richest), target: richest?.id };
+  }
+  const { card, target } = answer;
+  if (!card || !options.includes(card) || (card === '嫁祸卡' && !targets.includes(target))) return {};
+  remove(p, card);
+  const other = card === '嫁祸卡' ? s.players[target] : null;
+  if (other && allied(p, other)) disband(s, p);
+  note(s, name(p) + '发动' + card + (other ? '，转给' + name(other) : ''));
+  return { card, other };
+}
+export function detain(s, p, kind, days = 2, cues = null, magic = false, resolved = false) {
   if (kind === 'jail' && p.pardon && !magic) {
     p.pardon = false;
     const text = name(p) + '的免罪卡生效，免于入狱';
     note(s, text);
     if (cues) cues.alert = { actor: p.id, tag: '免罪卡', text, hostile: false, fx: true };
     return false;
+  }
+  if (kind === 'jail' && !resolved && !p.pardon) {
+    const { card, other } = respond(s, p, '入狱 ' + days + ' 天', ['免罪卡', '嫁祸卡']);
+    if (card === '免罪卡') return false;
+    if (other) p = other;
   }
   if (kind === 'jail' && magic) p.magicJail = true;
   p[kind] = Math.max(p[kind], days);

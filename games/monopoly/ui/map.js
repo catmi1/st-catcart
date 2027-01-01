@@ -86,7 +86,7 @@ export function badgeForTile(s, tileId) {
   const [cls, ico] = trap ? ['trap', 'cone']
     : first === spirit ? (danger ? ['evil', 'mask'] : ['god', 'star'])
     : first === '野狗' ? ['dog', 'paw'] : ['thief', 'mask'];
-  const short = first === spirit ? shortGod(first) : first;
+  const short = first === spirit ? shortGod(first) : first === '定时炸弹' ? '炸弹' : first;
   const label = labels.length > 1 ? short + ' +' + (labels.length - 1) : short;
   return { cls, ico, label, title: labels.join('、') };
 }
@@ -210,7 +210,7 @@ export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
     : '';
   const stripe = lot?.owner != null ? `style="background:var(--spa-seat-${lot.owner})"` : '';
   const lv = lot?.level || 0;
-  const status = lot?.loan ? '已抵押' : lot?.closed ? '查封中' : '';
+  const status = lot?.loan ? '已抵押' : lot?.closed ? '查封中' : s.cleared?.[t.id] ? '已清空' : s.districts?.[t.district] > 0 && !t.plaza ? '租金翻倍' : '';
   const foot = status ? `<span class="mpc-price">${status}</span>` : isProperty(t)
     ? lot
       ? `<div class="mpc-pips">${Array.from(

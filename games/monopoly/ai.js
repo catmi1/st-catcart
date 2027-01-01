@@ -2,26 +2,27 @@ const query = new URL(import.meta.url).search;
 const { board, here, choices, isProperty, fixedLevel } = await import(
   new URL(`./data/maps.js${query}`, import.meta.url).href
 );
-const { badGod, cards, vouchers, research } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
-const { active, allied, openRoad } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
+const { badGod, cards, vouchers, research, equipment } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
+const { active, allied, openRoad, items, quantity, cheapest } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
 const { cost, rent, worth, tradeLimit, closedMarket, value, bankMode, loanLimit, index } = await import(
   new URL(`./engine/economy.js${query}`, import.meta.url).href
 );
+const { nearby, nearest } = await import(new URL(`./engine/road.js${query}`, import.meta.url).href);
 const { canBuild, blastZone, threatened } = await import(
   new URL(`./engine/effects.js${query}`, import.meta.url).href
 );
 const { inventory, partners, evaluateExchange } = await import(new URL(`./engine/exchange.js${query}`, import.meta.url).href);
 const { dangerous, roamerLimit } = await import(new URL(`./engine/roamers.js${query}`, import.meta.url).href);
 const { targets } = await import(new URL(`./engine/magic.js${query}`, import.meta.url).href);
-const { fare, sleepwalkAction } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
+const { fare, sleepwalkAction, maxDice } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
 
-// Look ahead only as far as the visible roll. Avoid mines even on intermediate tiles.
+// Look ahead only as far as the visible roll. Passing mines is safe. Bombs attach even on intermediate tiles.
 function score(s, p, id, prev, left, distance = s.drive || left) {
   const t = board(s)[id],
     lot = s.plots[id];
-  if (s.traps[id] === '地雷' || s.roamers.some((r) => r.kind !== '间谍' && r.pos === id && dangerous(s, r, p))) return -9000;
+  if ((s.traps[id] === '地雷' && left === 1) || s.traps[id] === '定时炸弹' || s.roamers.some((r) => r.kind !== '间谍' && r.pos === id && dangerous(s, r, p))) return -9000;
   let bonus = s.spirits[id] ? (badGod(s.spirits[id]) ? -2500 : 1500) : 0;
-  if (left > 1 && !s.traps[id])
+  if (left > 1 && s.traps[id] !== '路障')
     return bonus + Math.max(...t.links.filter((i) => i !== prev).map((i) => score(s, p, i, id, left - 1, distance)));
   if (lot) {
     if (lot.owner === p.id) return bonus + (lot.type === 'plot' || (lot.type === 'lab' && !lot.project) ? 2200 : 800);
@@ -37,7 +38,7 @@ const HOSTILE_CARDS = new Set([
   '飞弹',
   '核子飞弹',
   '梦游卡',
-  '嫁祸卡',
+  '恶魔卡', '拍卖卡', '换地卡', '换屋卡',
   '定时炸弹',
   '地雷',
   '路障',
@@ -60,61 +61,68 @@ function strategy(s, p) {
   if (!s.used) {
     const enemy = others.slice().sort((a, b) => b.cash - a.cash || order(a) - order(b))[0];
     const priority = [['购地卡'], ['红卡'], ['抢夺卡', '冬眠卡'], ['飞弹', '定时炸弹', '地雷']][p.role];
-    for (const card of [...priority, ...p.hand]) {
-      if (!p.hand.includes(card)) continue;
+    const bag = items(p);
+    for (const card of new Set([...priority, ...bag])) {
+      if (!bag.includes(card) || cards[card][0] === 'passive') continue;
       // Opening grace period: let everyone establish positions on Days 1-2 before hostile card attacks.
       if (s.day <= 2 && HOSTILE_CARDS.has(card)) continue;
       if (!rival && (HOSTILE_CARDS.has(card) || ['同盟卡', '黑卡'].includes(card))) continue;
       let target = rival?.id;
       if (card === '遥控骰子') {
-        if (p.slow) continue;
+        if (p.slow || p.control) continue;
         const scores = Array.from({ length: 6 }, (_, i) =>
           Math.max(...choices(s).map((id) => score(s, p, id, p.pos, i + 1)))
         );
         target = scores.indexOf(Math.max(...scores)) + 1;
       } else if (card === '时光机') {
         const before = s.previous?.players[p.id];
-        if (!before?.hand.includes(card) || worth(s.previous, before) <= worth(s, p) + 5000) continue;
+        if (!before || !quantity(before, card) || worth(s.previous, before) <= worth(s, p) + 5000) continue;
         return { type: 'card', card };
-      } else if (card === '传送机' || card === '传送卡') {
+      } else if (card === '传送机') {
         target = board(s).find((tile) => {
           const lot = s.plots[tile.id];
           return lot?.owner === p.id && !lot.loan && !lot.closed && !s.traps[tile.id] &&
             ((lot.type === 'plot' && p.cash >= cost(s, p, tile)) || (lot.type === 'lab' && !lot.project));
         })?.id;
         if (target === undefined) continue;
-      } else if (['路障', '地雷'].includes(card)) {
-        target = choices(s, rival).find((i) => openRoad(s, i));
+      } else if (['路障', '地雷', '定时炸弹'].includes(card)) {
+        target = choices(s, rival).find((i) => openRoad(s, i) && (card !== '路障' || nearby(s, p, i)));
         if (target === undefined) continue;
       } else if (card === '改建卡') {
-        const home = board(s).find((t) => {
-          const lot = s.plots[t.id];
-          return lot?.owner === p.id && lot.type === 'land' && lot.level === 1 && !lot.chain && !lot.loan &&
-            !board(s).some((b) => b.id !== t.id && b.city === t.city && s.plots[b.id]?.owner === p.id && !s.plots[b.id].chain);
-        });
-        if (!home) continue;
-        return { type: 'card', card, target: home.id, building: 'chain' };
+        const home = s.plots[p.pos];
+        if (home?.owner !== p.id || home.type !== 'land' || home.level !== 1 || home.chain || home.loan) continue;
+        return { type: 'card', card, target: p.pos, building: 'chain' };
       } else if (card === '机器工人') {
-        target = board(s).find((t) => canBuild(p, s.plots[t.id]))?.id;
+        target = board(s).find((t) => s.plots[t.id]?.owner === p.id && canBuild(p, s.plots[t.id]) && nearby(s, p, t.id))?.id;
         if (target === undefined) continue;
       } else if (card === '核子飞弹') {
         target = rival.pos;
         if (rival.hospital || blastZone(s, target).has(p.pos)) continue;
       } else if (card === '飞弹') {
         const lot = s.plots[rival.pos];
-        if (p.pos === rival.pos || rival.hospital || (!lot?.level && worth(s, rival) <= worth(s, p)))
+        if (blastZone(s, rival.pos, 1).has(p.pos) || rival.hospital || (!lot?.level && worth(s, rival) <= worth(s, p)))
           continue;
         target = rival.pos;
-      } else if (card === '购地卡') {
-        target = board(s).find(
-          (t) =>
-            t.kind === 'land' &&
-            s.plots[t.id]?.owner === rival.id &&
-            !s.plots[t.id].loan &&
-            !s.plots[t.id].closed &&
-            cost(s, p, t) + 2000 < p.cash
-        )?.id;
-        if (target === undefined) continue;
+      } else if (card === '购地卡' || card === '拍卖卡') {
+        const l = s.plots[p.pos];
+        if (l?.owner !== rival.id || l.loan || l.closed ||
+            (card === '购地卡' && cost(s, p, here(s)) + 2000 > p.cash) ||
+            (card === '拍卖卡' && !others.some((a) => !a.hospital && !a.sleep && !a.jail && !a.sleepwalk))) continue;
+        target = p.pos;
+      } else if (card === '换地卡' || card === '换屋卡') {
+        const foot = s.plots[p.pos];
+        if (foot?.owner !== p.id || foot.loan) continue;
+        target = board(s).find((t) => t.kind === here(s).kind && s.plots[t.id]?.owner === rival.id &&
+          !s.plots[t.id].loan && s.plots[t.id].level > foot.level)?.id;
+        if (target == null) continue;
+      } else if (['天使卡', '恶魔卡', '涨价卡'].includes(card)) {
+        const evil = card === '恶魔卡';
+        target = board(s).find((t) => {
+          const l = s.plots[t.id];
+          return l?.owner === (evil ? rival.id : p.id) && l.type === 'land' && !l.chain && !l.loan &&
+            (evil ? l.level > 0 : card === '涨价卡' ? !(s.districts[t.district] > 0) : l.level < 5);
+        })?.id;
+        if (target == null) continue;
       } else if (['拆屋卡', '怪兽卡', '查封卡'].includes(card)) {
         target = board(s).find((t) => {
           const l = s.plots[t.id];
@@ -122,7 +130,7 @@ function strategy(s, p) {
             l?.owner === rival.id &&
             !l.loan &&
             !l.closed &&
-            ((l.type === 'land' && l.level) || card === '查封卡')
+            (l.level || (card === '查封卡' && !t.plaza))
           );
         })?.id;
         if (target === undefined) continue;
@@ -135,20 +143,20 @@ function strategy(s, p) {
       } else if (card === '查税卡') {
         target = enemy.id;
       } else if (
-        (card === '抢夺卡' && !rival.hand.length) ||
-        (card === '定时炸弹' && rival.bomb) ||
-        (card === '免费卡' && p.free) ||
-        (card === '免罪卡' && p.pardon) ||
-        (card === '复仇卡' && p.revenge) ||
         (card === '梦游卡' && rival.sleepwalk) ||
-        (card === '送神卡' && !badGod(p.god)) ||
-        (card === '嫁祸卡' && !badGod(p.god) && !p.bomb) ||
+        (card === '请神卡' && (nearest(s, p) == null || badGod(s.spirits[nearest(s, p)]))) ||
+        (card === '送神卡' && !badGod(p.god) && !p.bombs.length) ||
+        (card === '机车' && p.dice >= 2) || (card === '汽车' && p.dice === 3) ||
+        (card === '工程车' && p.engineer) ||
+        (card === '机器娃娃' && !Object.keys(s.traps).length && !s.roamers.length) ||
         ['转向卡', '均富卡', '停留卡'].includes(card)
       )
         continue;
-      if (threatened(s, card, target).some((a) => allied(p, a))) continue;
+      if (['飞弹', '核子飞弹', '拆屋卡', '怪兽卡', '恶魔卡', '查封卡'].includes(card) &&
+          threatened(s, card, target).some((a) => allied(p, a))) continue;
       if (card === '抢夺卡') {
-        const prices = rival.hand.map((c) => cards[c][1]);
+        const prices = items(rival).map((c) => equipment.includes(c) && quantity(p, c) >= 9 ? -1 : cards[c][1]);
+        if (Math.max(...prices) < 0) continue;
         return { type: 'card', card, target, cardIndex: prices.indexOf(Math.max(...prices)) };
       }
       return { type: 'card', card, target };
@@ -181,6 +189,11 @@ function chooseBusiness(s, p, t) {
   return p.role === 1 || (p.role === 0 && linked) ? 'mall' : 'hotel';
 }
 export function decide(s) {
+  if (s.discards) return { type: 'discard', index: cheapest([...s.players[0].hand, s.discards[0]]) };
+  if (s.pending) {
+    const target = s.pending.targets.find((id) => !allied(s.players[0], s.players[id]));
+    return { type: 'respond', card: s.pending.options.find((c) => c !== '嫁祸卡' || target != null), target };
+  }
   const automatic = sleepwalkAction(s);
   if (automatic) return automatic;
   const p = active(s),
@@ -195,8 +208,14 @@ export function decide(s) {
     }
     case 'arcade':
       return { type: 'arcade', points: 0 };
-    case 'ready':
-      return strategy(s, p);
+    case 'ready': {
+      const move = strategy(s, p);
+      if (move.type === 'roll' && maxDice(p) > 1) {
+        const nearBomb = p.bombs.some((steps) => steps < 12);
+        move.dice = nearBomb || p.cash + p.bank < 3000 ? 1 : maxDice(p);
+      }
+      return move;
+    }
     case 'move':
       return {
         type: 'step',
@@ -205,8 +224,8 @@ export function decide(s) {
     case 'offer': {
       const lot = s.plots[t.id];
       if (lot?.closed || lot?.loan || lot?.chain || fixedLevel(lot?.type)) break;
-      if (lot?.type === 'lab' && !lot.project && p.hand.length < 8) {
-        const card = research.slice(0, lot.level).reverse().find((item) => !p.hand.includes(item));
+      if (lot?.type === 'lab' && !lot.project) {
+        const card = research.slice(0, lot.level).reverse().find((item) => !quantity(p, item));
         if (card) return { type: 'research', card };
       }
       if (lot?.level >= 5) break;
@@ -231,13 +250,17 @@ export function decide(s) {
         return { type: 'travel', id: t.travel[s.day % t.travel.length] };
       break;
     case 'bail':
-      if (p.hand.includes('免罪卡')) return { type: 'card', card: '免罪卡' };
       if (p.cash > 3500 * index(s)) return { type: 'bail' };
       break;
-    case 'shop':
-      if (p.points >= 25 && p.hand.length < (p.role === 2 ? 7 : 4))
-        return { type: 'shop', card: ['遥控骰子', '机车卡', '抢夺卡', '地雷'][p.role] };
+    case 'shop': {
+      const surplus = items(p).find((c) => quantity(p, c) > 2 && !s.shelf.bought.includes(c));
+      if (surplus && p.points < 35) return { type: 'sell', card: surplus };
+      const desired = ['免费卡', '免罪卡', '遥控骰子', p.dice === 1 && '机车', '查税卡', '机器娃娃', ...s.shelf.list];
+      const card = desired.find((c) => s.shelf.list.includes(c) && !s.shelf.bought.includes(c) &&
+        !quantity(p, c) && cards[c][1] <= p.points && (equipment.includes(c) || p.hand.length < 15));
+      if (card) return { type: 'shop', card };
       break;
+    }
     case 'magic': {
       const group = targets(s);
       const friendly = group.some((q) => q.id === p.id || allied(p, q));
@@ -280,7 +303,7 @@ export function incomingOffer(s) {
       if (kind === 'plot' && !board(s).some((t) => t.city === board(s)[id].city &&
         s.plots[t.id]?.owner === peer.id && !s.plots[t.id].chain)) continue;
       if (kind === 'stock' && (!peer.shares[id] || s.market[id].change <= 0)) continue;
-      if (kind === 'card' && (peer.hand.length >= 3 || peer.hand.includes(id))) continue;
+      if (kind === 'card' && (peer.hand.length >= 3 || quantity(peer, id))) continue;
       const qty = Math.min(10, max);
       const offer = { type: 'exchange', partner: peer.id, give: { key, qty }, take: null, cash: -price * qty };
       const { a, error } = evaluateExchange(s, offer);

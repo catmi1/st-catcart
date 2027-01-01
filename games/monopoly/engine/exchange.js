@@ -1,11 +1,11 @@
 const query = new URL(import.meta.url).search;
 const { sites } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
-const { stocks, cards } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
-const { name, note, owned } = await import(new URL(`./base.js${query}`, import.meta.url).href);
+const { stocks, cards, equipment } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { name, note, owned, items: possessions, quantity, give, remove } = await import(new URL(`./base.js${query}`, import.meta.url).href);
 const { value, canBid, closedMarket, tradeLimit } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
 
 export function partners(s) {
-  if (s.phase !== 'ready' || s.turn || !canBid(s.players[0])) return [];
+  if (s.pending || s.discards || s.phase !== 'ready' || s.turn || !canBid(s.players[0])) return [];
   return s.players.slice(1).filter(canBid);
 }
 
@@ -26,7 +26,7 @@ export function inventory(s, p) {
     if (max && !tradeLimit(m, true) && !tradeLimit(m, false))
       items.push({ key: 'stock:' + id, kind: 'stock', id, label: stocks[id], price: m.price, max });
   });
-  for (const card of new Set(p.hand)) {
+  for (const card of new Set(possessions(p))) {
     items.push({ key: 'card:' + card, kind: 'card', id: card, label: card, price: cards[card][1] * 40, max: 1 });
   }
   return items;
@@ -53,9 +53,10 @@ export function evaluateExchange(s, { partner, give, take, cash }) {
   if (!Number.isSafeInteger(cash) || (!a.key && cash <= 0) || (!b.key && cash >= 0))
     return { error: '请核对付款方和整数金额' };
   if (cash > me.cash || -cash > peer.cash) return { error: '付款方现金不足' };
-  const delta = Number(b.kind === 'card') - Number(a.kind === 'card');
-  if ((delta > 0 && me.hand.length >= 8) || (delta < 0 && peer.hand.length >= 8))
-    return { error: '接收方手牌已满，可用手牌互换' };
+  for (const [item, recipient] of [[a, peer], [b, me]]) {
+    if (item.kind === 'card' && equipment.includes(item.id) && quantity(recipient, item.id) >= 9)
+      return { error: '接收方该道具已满 9 件' };
+  }
   // A cash sale records the amount actually paid. For swaps, use the
   // counter-asset's quoted value plus the cash paid by the new holder.
   a.basis = Math.max(0, b.total - cash);
@@ -78,10 +79,6 @@ function deliver(s, from, to, item) {
     delete s.plots[id].project;
     s.plots[id].owner = to.id;
   }
-  if (item.kind === 'card') {
-    from.hand.splice(from.hand.indexOf(id), 1);
-    to.hand.push(id);
-  }
   if (item.kind === 'stock') {
     from.basis[id] = Math.floor(from.basis[id] * (from.shares[id] - qty) / from.shares[id]);
     from.shares[id] -= qty;
@@ -94,6 +91,11 @@ export function exchange(s, command) {
   const { peer, a, b, error } = evaluateExchange(s, command);
   if (error) return false;
   const me = s.players[0], cash = command.cash;
+  // Clear both outgoing slots before testing either recipient's capacity.
+  if (a.kind === 'card') remove(me, a.id);
+  if (b.kind === 'card') remove(peer, b.id);
+  if (a.kind === 'card') give(s, peer, a.id);
+  if (b.kind === 'card') give(s, me, b.id);
   deliver(s, me, peer, a);
   deliver(s, peer, me, b);
   me.cash -= cash;

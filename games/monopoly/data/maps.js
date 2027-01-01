@@ -336,7 +336,7 @@ export function routeGuide(s, limit = 6) {
     const to = exits[0];
     if (to == null) break;
     result.push({ from: cursor.pos, to, step, fork: exits.length > 1 });
-    if (s.traps[to]) break;
+    if (s.traps[to] === '路障') break;
     cursor = { prev: cursor.pos, pos: to };
   }
   return result;

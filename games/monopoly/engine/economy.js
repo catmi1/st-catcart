@@ -38,7 +38,7 @@ export function updatePrices(s) {
 export const rentRates = [15, 40, 80, 140, 230, 360];
 export function collecting(owner, lot) {
   return !!owner && !owner.out && !lot.loan && !lot.closed && !owner.hospital && !owner.jail &&
-    !owner.sleep && owner.god !== '大衰神';
+    !owner.sleepwalk && !owner.sleep && owner.god !== '大衰神';
 }
 function rate(owner, visitor) {
   if (allied(visitor, owner) || visitor?.god === '大财神' || visitor?.free) return 0;
@@ -62,8 +62,10 @@ function network(s, t, lot) {
     if (lot.chain) {
       if (holder.id === owner.id) base += 2000;
       else if (allied(owner, holder)) partner += 2000;
-    } else if (holder.id === owner.id && tile.city === t.city) {
-      base += Math.floor(tile.base * rentRates[other.level] / 100);
+     } else if (tile.city === t.city) {
+      const part = Math.floor(tile.base * rentRates[other.level] / 100);
+      if (holder.id === owner.id) base += part;
+      else if (allied(owner, holder)) partner += part;
     }
   }
   return { base: base + partner, partner };
@@ -82,14 +84,14 @@ export function rent(s, t, visitor = null, preview = null, settle = false, spin 
       base = (hotel ? hotelRates : mallRates)[levelOf(lot) - 1] * (settle ? random(s, hotel ? 4 : 6) + 1 : spin);
       break;
     }
-    case 'land': base = network(s, t, lot).base; break;
+    case 'land': base = network(s, t, lot).base * (s.districts?.[t.district] > 0 ? 2 : 1); break;
     default: return 0;
   }
   return Math.floor(base * index(s) * factor / 100);
 }
 export function collectRent(s, t, visitor, amount) {
   const lot = s.plots[t.id], owner = s.players[lot.owner];
-  const split = lot.chain && network(s, t, lot);
+  const split = lot.type === 'land' && network(s, t, lot);
   const paid = pay(s, visitor, amount);
   const share = split?.partner ? Math.floor(paid * split.partner / split.base) : 0;
   owner.bank += paid - share;
@@ -109,7 +111,7 @@ export function release(s, id) {
 }
 export function claim(s, p, t) {
   const lot = s.plots[t.id] = { type: t.plaza ? 'plot' : 'land', level: 0,
-    ...s.vacant?.[t.id], owner: p.id, loan: 0, closed: 0 };
+    ...s.vacant?.[t.id], owner: p.id, loan: 0, closed: t.plaza ? 0 : Math.max(0, -(s.districts?.[t.district] || 0)) };
   if (s.vacant) delete s.vacant[t.id];
   renewLease(s, lot);
   return lot;
@@ -120,8 +122,9 @@ export function purchase(s, p, t, { takeover = false, building } = {}) {
   const buildingNow = old?.type === 'plot' && !takeover;
   if (buildingNow ? !shops.includes(building) : building !== undefined) return false;
   if (takeover) {
-    if (t.kind !== 'land' || old?.owner === p.id) return false;
-    if (old) s.players[old.owner].cash += price;
+    if (!old || old.owner === p.id || t.id !== p.pos) return false;
+    s.players[old.owner].bank += price;
+    delete old.project;
   } else if (old && (old.owner !== p.id || old.chain || fixedLevel(old.type) || levelOf(old) >= 5)) return false;
   p.cash -= price;
   const lot = old || claim(s, p, t);
@@ -279,6 +282,15 @@ export function settleLoans(s) {
   }
 }
 
+export function auctionCard(s, p) {
+  const tile = p.pos, lot = s.plots[tile];
+  const queue = s.players.filter((q) => q !== p && canBid(q)).map((q) => q.id);
+  if (!lot || lot.loan || !queue.length) return false;
+  const price = auctionFloor(s, tile, lot.level);
+  s.auction = { tile, lot: { ...lot }, price, bidder: -1, creditor: -1, unpaid: 0, queue, caster: p.id };
+  delete s.plots[tile];
+  return true;
+}
 export function bid(s, n) {
   const a = s.auction;
   const id = a.queue[0],
@@ -301,7 +313,7 @@ export function resumeBidding(s) {
   a.queue = a.queue.filter((id) => canBid(s.players[id]));
   if (a.bidder >= 0 && !canBid(s.players[a.bidder])) {
     a.bidder = -1;
-    a.price = auctionFloor(s, a.tile, a.lot.level, !a.rest);
+    a.price = auctionFloor(s, a.tile, a.lot.level, !a.rest && a.caster == null);
   }
   if (!a.queue.length) finishAuction(s);
 }
@@ -310,6 +322,17 @@ function finishAuction(s) {
   const seller = s.players[a.lot.owner],
     winner = s.players[a.bidder];
   const title = board(s)[a.tile].landmark;
+  if (a.caster != null) {
+    if (!winner) {
+      s.plots[a.tile] = a.lot;
+      note(s, title + '流拍，归还原地主');
+      s.auction = null;
+      return;
+    }
+    s.players[a.caster].cash += a.price;
+    delete a.lot.project;
+    note(s, name(s.players[a.caster]) + '收到拍卖款 ' + a.price);
+  }
   if (winner) {
     winner.cash -= a.price;
     s.plots[a.tile] = { ...a.lot, owner: winner.id, loan: 0 };
@@ -320,6 +343,7 @@ function finishAuction(s) {
     if (a.lot.level) s.vacant[a.tile] = { type: a.lot.type, level: a.lot.level, ...(a.lot.chain ? { chain: true } : {}) };
   }
   s.auction = null;
+  if (a.caster != null) return;
   if (a.rest) {
     startAuction(s, seller, a.rest, a.dawn);
     if (!s.auction && a.dawn) settleLoans(s);

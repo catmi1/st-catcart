@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const { key } = await import(new URL(`./hud.js${query}`, import.meta.url).href);
 const { glyph, portrait } = await import(new URL(`./icons.js${query}`, import.meta.url).href);
 const { categories, cardLabel } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
-const { cards, gods, roles, badGod, saleCards, research, vouchers } = await import(
+const { cards, gods, roles, badGod, resale, research, vouchers } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { buildings, shops, sites } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
@@ -46,7 +46,7 @@ function quick() {
     grid(
       [
         ['土地期限', '默认不限。可选 30 或 60 天，加盖不续期。到期保留建筑，解除产权，点地块查剩余天数。'],
-        ['初始载具', '全员默认步行，也可一起骑机车或开汽车。前三回合分别掷两颗或三颗骰子。'],
+        ['初始载具', '全员默认步行，也可一起骑机车或开汽车。机车可选 1 到 2 颗，汽车可选 1 到 3 颗，爆炸毁车。'],
         ['看棋盘', '单指拖动，双指缩放。点概览看全图，点跟人回到当前玩家。'],
         ['算家底', '现金、存款、持股、原始地价和现有各层建设成本相加，再减旧抵押款和欠款。点资产看明细。'],
         ['缺现金', '交费先用现金再扣存款，不足即破产。股票变现加入乐透，建筑保留。旧抵押地可赎回。'],
@@ -60,7 +60,9 @@ function quick() {
         ['银行贷款', '停在银行可借总资产减欠款的余额，直接入存款。90 天免息，周日或月结日顺延。追加不延期，分次还款先扣存款。旧贷款按原欠款和日期结清。'],
         ['地产拍卖', '破产时超过 3 块地就随机拍 3 块，估值六折起。住院、坐牢、休息和梦游不能出价。跳过只放弃当前地，流拍保留建筑。'],
         ['游乐厅', '停下免费玩猜大小、接金币或射气球。随时能换游戏，跳过不领券。'],
-        ['买卡片', `道具屋有 ${saleCards.length} 张卡，用点券换。手里最多放 8 张，满手无法领取赠卡。`],
+        ['背包', '卡片最多 15 张，满时自选弃一张。道具每种最多 9 件。被动卡遇事询问，不用提前打开。'],
+        ['道具屋', '每次随机陈列 6 到 15 张卡和有库存的普通道具，每格限购一次，每月补货。卖出按标价九折取整。'],
+        ['研究所回收', research.map((c) => c + ' ' + resale(c) + ' 券').join('、')],
       ],
       ([title, tip]) => `<b>${title}</b><p>${tip}</p>`
     )
@@ -83,14 +85,14 @@ export function effect(kind, level, s = { day: 1 }, lot = null) {
 // The board inspector and the handbook describe the very same actions.
 export const facilities = {
   bank: '路过可输入金额存取款，停留银行才可贷款或分次还款。借款未还时暂停存款利息，其他人每 30 天领 10%。',
-  shop: '停下后用点券买卡，手牌最多 8 张。',
-  magic: '免费抽取一组在场玩家，再选一项魔法。所有符合条件的人一起生效，魔法导致的住院、坐牢不能用卡抵挡。',
+  shop: '用点券买卡或道具，也能卖出换券。',
+  magic: '免费抽取一组在场玩家，再选一项魔法。所有符合条件的人一起生效，魔法导致的住院不能抵挡。',
   hospital: '正常到访不会住院。30 券帮他人出院，300 券雇流氓或间谍。恶神可用送神卡或嫁祸卡处理。',
-  jail: '正常到访不会入狱。30 券帮他人出狱，300 券保释小偷或强盗。普通服刑可用免罪卡或花 1,200 乘物价保释自己。',
+  jail: '正常到访不会入狱。30 券帮他人出狱，300 券保释小偷或强盗。入狱时可用免罪卡，普通服刑可花 1,200 乘物价保释自己。',
   news: '停下后播报新闻，可能影响股价，或给玩家发补贴、收取费用。',
   chance: '停下可能获得现金、点券、卡片、机车或免费加盖等奖励。',
   fate: '停下可能收到汇款、遇到神明，也可能受伤住院或入狱。',
-  chest: '停下领取 60 点券和一张卡。手牌已满只能领券。',
+  chest: '停下领取 60 点券和一张卡。卡片满时自选弃一张。',
   arcade: '免费游玩。猜大小三轮全中得 80 点券。接金币和射气球各玩 12 秒，最多得 85 点券。',
   airport: '路过或停下都能花 800 乘物价飞往其他机场，抵达后继续走剩余步数。',
   port: '按固定航道直达对岸，猫爪群岛免费，其他地图 300 乘物价。到岸继续走剩余步数。',
@@ -105,7 +107,7 @@ function architecture() {
       'mp-thirds mp-houses'
     ) +
     heading('商业连锁店', '先盖住宅再用改建卡') +
-    `<div class="mp-estate-intro">${glyph('chain', 0)}<p>同商圈普通住宅按各自地价和等级合计收租。连锁店固定 1 级，收 2,000 乘全图自家和盟友营业店数，按店数分账。查封、抵押或地主停收租的地不计。租金乘物价，直接进存款。</p></div>` +
+    `<div class="mp-estate-intro">${glyph('chain', 0)}<p>同商圈自家与盟友住宅合收，按各自租金分账。连锁店固定 1 级，收 2,000 乘全图自家和盟友营业店数，按店数分账。查封、抵押或地主停收租的地不计。租金乘物价，直接进存款。</p></div>` +
     heading('4 格大地块 · 大型商业空地', '购地后再来五选一') +
     `<div class="mp-estate-intro">${glyph('estate')}<p>先买产权，再到付费建造，以后可加盖至 5 级，公园与加油站除外。改建卡可改建未抵押的已建设施。</p></div>` +
     grid(
@@ -161,7 +163,7 @@ function pantheon() {
 }
 function handbook(ui) {
   return (
-    heading(`经典卡片 · ${Object.keys(cards).length} 张`, '手牌已满无法领取赠卡') +
+    heading('30 种卡片 · 13 种道具', '卡片 15 张，道具每种 9 件') +
     grid(Object.keys(Object.values(categories)[ui.guideShelf - 1]), (c) => `${cardLabel(c)}<p>${cards[c][2]}</p>`, 'mp-card-book')
   );
 }

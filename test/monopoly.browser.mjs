@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { deck, saleCards, stocks } from '../games/monopoly/data/catalog.js';
+import { deck, equipment, tools, resale, stocks } from '../games/monopoly/data/catalog.js';
 import { maps, place } from '../games/monopoly/data/maps.js';
 import { newGame, dispatch } from '../games/monopoly/engine/core.js';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -329,8 +329,9 @@ try {
   await page.evaluate(() => (document.body.dataset.theme = 'light'));
   await tap('use');
   await tap('fire', 1);
-  assert.equal((await save()).players[0].control, 1);
-  await tap('roll');
+  assert.equal((await save()).phase, 'move');
+  assert.equal((await save()).players[0].control, 0);
+  assert.ok(await loc('roll').isDisabled());
   await loc('buy').first().waitFor();
   await shot('buy');
   assert.equal((await save()).players[0].pos, 1);
@@ -349,6 +350,7 @@ try {
   }));
   const play = async (card) => {
     await tap('open', 'hand');
+    if (equipment.includes(card)) await tap('bag', 1);
     await tap('pick', card);
     await tap('use');
   };
@@ -396,11 +398,11 @@ try {
     await tap('player', 0);
     await tap('partner', 0);
     await field('give').selectOption('card:路障');
-    assert.match(await page.locator('.mp-deal-item small:visible').innerText(), /参考价 600/);
+    assert.match(await page.locator('.mp-deal-item small:visible').innerText(), /参考价 1,?200/);
     await field('payer').selectOption('peer');
-    await field('cash').fill('600');
+    await field('cash').fill('1200');
     await tap('exchange');
-    assert.deepEqual((await save()).players[1].hand, ['路障']);
+    assert.equal((await save()).players[1].tools.路障, 2);
     await load(game);
     await tap('player', 0);
     await tap('partner', 0);
@@ -559,12 +561,16 @@ try {
   fresh.spirits = {};
   // Batch 2. Use the real hand, board hit-testing, target panels and saved session.
   const batch = structuredClone(fresh);
-  batch.players[0].hand = ['机器工人', '机器娃娃', '免罪卡', '复仇卡', '同盟卡', '梦游卡', '核子飞弹'];
+  batch.players[0].hand = ['免罪卡', '复仇卡', '同盟卡', '梦游卡'];
+  batch.players[0].tools.核子飞弹 = 1;
   batch.plots[1] = { owner: 0, level: 1, type: 'land', loan: 0, closed: 0 };
-  batch.traps[10] = '地雷';
+  batch.traps[9] = '地雷';
   batch.spirits[6] = '恶魔';
   await load(batch);
   await tap('open', 'hand');
+  assert.equal(await loc('pick').count(),4);
+  assert.ok(await loc('pick','免罪卡').isDisabled());
+  await tap('bag',1);
   await shot('batch2-hand');
   assert.equal(await loc('pick').locator('svg').count(), 7);
   await tap('close');
@@ -574,50 +580,134 @@ try {
   await play('机器娃娃');
   assert.deepEqual((await save()).traps, {});
   assert.deepEqual((await save()).spirits, {});
-  await play('免罪卡');
-  await play('复仇卡');
   await play('同盟卡');
   await tap('fire', 1);
   const protectedPlayer = (await save()).players[0];
-  assert.ok(protectedPlayer.pardon && protectedPlayer.revenge && protectedPlayer.ally === 1);
+  assert.ok(protectedPlayer.hand.includes('免罪卡') && protectedPlayer.hand.includes('复仇卡') && protectedPlayer.ally === 1);
   await tap('player', 0);
   await shot('batch2-alliance');
   assert.match(await page.locator('.mp-sheet').innerText(), /盟友.*电脑1/s);
   await tap('close');
   await play('梦游卡');
-  assert.ok(await loc('fire', 1).isDisabled());
+  assert.ok(await loc('fire', 1).isEnabled());
   await tap('fire', 2);
-  assert.match(await page.locator('.mp-pl[data-value="2"]').innerText(), /梦游3/);
+  assert.match(await page.locator('.mp-pl[data-value="2"]').innerText(), /梦游5/);
   await play('核子飞弹');
   await tapBoardTile(1);
   await page.waitForFunction(() => document.querySelector('[data-tile="1"].is-fx'));
   await shot('batch2-nuclear');
   assert.equal((await save()).players[0].hospital, 3);
-  assert.equal((await save()).plots[1].level, 0);
-  for (const [card, shield, message] of [
-    ['陷害卡', 'pardon', '免罪卡'],
-    ['梦游卡', 'revenge', '反弹'],
-    ['梦游卡', null, '梦游'],
-  ]) {
-    const attack = structuredClone(fresh);
-    attack.day = 3;
-    attack.turn = 3;
-    attack.players[3].hand = [card];
-    attack.players[0].cash += 5000;
-    if (shield) attack.players[0][shield] = true;
-    await load(attack);
-    await page.locator('.mp-cue .mp-arrival').filter({ hasText: message }).waitFor();
-    await shot('batch2-' + (shield || 'dream'));
-    const result = await save();
-    if (shield) assert.equal(result.players[0][shield], false);
-    assert.equal(result.players[0].jail, 0);
-    if (card === '梦游卡') assert.equal(result.players[shield ? 3 : 0].sleepwalk, 3);
+  assert.equal((await save()).plots[1], undefined);
+  for (const theme of ['dark','light']) {
+    await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
+    const inspect = async (label) => {
+      await check(label);
+      const issues = await page.locator('.mp-sheet').evaluate((el) => {
+        const rect = el.getBoundingClientRect(), issues = [];
+        if (rect.left < 0 || rect.right > innerWidth || rect.top < 0 || rect.bottom > innerHeight) issues.push('sheet');
+        const scroll = el.querySelector('.mp-scroll');
+        const sRect = scroll ? scroll.getBoundingClientRect() : null;
+        const footer = el.querySelector(':scope > .mp-actions:last-child');
+        const fRect = footer ? footer.getBoundingClientRect() : null;
+        if (sRect && fRect && fRect.height > 0 && sRect.bottom > fRect.top + 1) issues.push('scroll overlaps footer');
+        const visibleRect = (b) => {
+          const r = b.getBoundingClientRect();
+          if (!sRect || !scroll.contains(b)) return r;
+          const top = Math.max(r.top, sRect.top), bottom = Math.min(r.bottom, sRect.bottom);
+          const left = Math.max(r.left, sRect.left), right = Math.min(r.right, sRect.right);
+          return bottom > top + 1 && right > left + 1 ? { top, bottom, left, right } : null;
+        };
+        const buttons = [...el.querySelectorAll('button')];
+        for (const [i, b] of buttons.entries()) {
+          const raw = b.getBoundingClientRect();
+          if (b.scrollHeight > b.clientHeight + 2 || raw.left < rect.left || raw.right > rect.right) issues.push(b.innerText);
+          const r = visibleRect(b);
+          for (const other of buttons.slice(i+1)) {
+            const sameScroll = Boolean(scroll && scroll.contains(b) && scroll.contains(other));
+            const a = sameScroll ? other.getBoundingClientRect() : visibleRect(other);
+            const cur = sameScroll ? raw : r;
+            if (!cur || !a) continue;
+            if (Math.min(cur.bottom,a.bottom)>Math.max(cur.top,a.top)+1 && Math.min(cur.right,a.right)>Math.max(cur.left,a.left)+1)
+              issues.push(b.innerText + ' overlaps ' + other.innerText);
+          }
+        }
+        return issues;
+      });
+      assert.deepEqual(issues, [], label);
+    };
+    const full = newGame({vehicle:'car'},33);
+    full.players[0].hand = Array(15).fill('免费卡');
+    full.players[0].tools = Object.fromEntries(equipment.map((c) => [c, 8]));
+    await load(full);
+    await tap('open','hand');
+    assert.equal(await loc('pick').count(),15);
+    await inspect(theme + ' cards');
+    await tap('bag',1);
+    assert.equal(await loc('pick').count(),13);
+    await inspect(theme + ' tools');
+    await tap('close');
+    await tap('roll');
+    assert.equal(await loc('dice').count(),3);
+    await inspect(theme + ' dice');
+    await tap('dice',1);
+    assert.equal((await save()).players[0].dice,3);
+    const store = structuredClone(full);
+    Object.assign(store.players[0], {pos:5,prev:4,points:1000});
+    store.phase = 'shop';
+    await load(store);
+    await inspect(theme + ' buy cards');
+    const sku = await loc('shop').first().getAttribute('data-value');
+    await tap('shop',sku);
+    assert.equal(await loc('discard').count(),16);
+    await inspect(theme + ' discard');
+    await tap('discard',0);
+    assert.ok(await loc('shop',sku).isDisabled());
+    await tap('shelf',1);
+    assert.deepEqual((await loc('shop').evaluateAll(list=>list.map(b=>b.dataset.value))).sort(),[...tools].sort());
+    await inspect(theme + ' buy tools');
+    await tap('shop','机车');
+    assert.equal((await save()).players[0].tools.机车,9);
+    assert.ok(await loc('shop','机车').isDisabled());
+    await tap('shelf',2);
+    await inspect(theme + ' recycle');
+    for (const card of ['核子飞弹','机车','免费卡']) {
+      const before = (await save()).players[0].points;
+      await tap('sell',card);
+      assert.equal((await save()).players[0].points,before+resale(card));
+    }
+    for (const [card, shield] of [['陷害卡','免罪卡'],['梦游卡','复仇卡'],['梦游卡','嫁祸卡'],['查税卡','免费卡'],['梦游卡','']]) {
+      const attack = structuredClone(fresh);
+      attack.day = 3;
+      attack.turn = 3;
+      attack.players[3].hand = [card];
+      attack.players[3].tools = {};
+      attack.players[0].cash += 5000;
+      attack.players[0].hand = ['免费卡','免罪卡','复仇卡','嫁祸卡'];
+      await load(attack);
+      await loc('respond').first().waitFor();
+      await inspect(theme + ' counter ' + shield);
+      if (shield === '免罪卡') await shot('counter-' + theme);
+      const pending = await save();
+      assert.ok(pending.pending);
+      await load(pending);
+      await tap('respond',shield === '嫁祸卡' ? '嫁祸卡,2' : shield);
+      const result = await save();
+      assert.equal(result.pending,undefined);
+      if (shield) assert.ok(!result.players[0].hand.includes(shield));
+      assert.equal(result.players[0].jail,0);
+      if (card==='查税卡') assert.equal(result.players[0].cash,105000);
+      if (card==='梦游卡') {
+        assert.equal(result.players[shield==='嫁祸卡'?2:0].sleepwalk,5);
+        if (shield==='复仇卡') assert.equal(result.players[3].sleepwalk,5);
+      }
+    }
   }
   const dream = structuredClone(fresh);
   Object.assign(dream.players[0], { sleepwalk: 3, control: 1 });
   await load(dream);
   assert.ok(await loc('roll').isDisabled());
-  await page.waitForFunction(() => state().plots[1]?.owner === 0);
+  await page.waitForFunction(() => state().players[0].pos === 1 && state().phase === 'end');
+  assert.equal((await save()).plots[1],undefined);
   assert.equal(await page.locator('.mp-sheet').count(), 0);
   const visit = structuredClone(fresh);
   Object.assign(visit.players[0], { pos: 23, prev: 22, control: 1 });
@@ -743,7 +833,8 @@ try {
   await shot('jackpot');
   const rival = structuredClone(fresh);
   rival.players[0].hand = ['抢夺卡', '乌龟卡', '转向卡'];
-  rival.players[1].hand = ['飞弹', '汽车卡', '请神卡', '冬眠卡'];
+  rival.players[1].hand = ['请神卡', '冬眠卡'];
+  rival.players[1].tools = { 飞弹:1, 汽车:1 };
   await load(rival);
   await play('乌龟卡');
   assert.equal(await loc('fire').count(), 4);
@@ -754,8 +845,8 @@ try {
   await tap('fire', 1);
   assert.equal(await loc('steal').locator('svg').count(), 4);
   await shot('steal');
-  await tap('steal', 1);
-  assert.equal((await save()).players[0].hand.at(-1), '汽车卡');
+  await tap('steal', 2);
+  assert.equal((await save()).players[0].tools.汽车, 1);
   const sunday = structuredClone(fresh);
   sunday.day = 7;
   sunday.players[1].shares[0] = 40;
@@ -853,7 +944,6 @@ try {
   await tap('open', 'hand');
   await tap('pick', '改建卡');
   await tap('use');
-  await tapBoardTile(0, true);
   assert.ok(await loc('rebuild', 'hotel').isDisabled());
   await shot('estate-rebuild');
   await tap('rebuild', 'lab');
@@ -865,7 +955,6 @@ try {
   gas.plots[1] = { owner: 0, level: 2, type: 'land', closed: 0, loan: 0, chain: true };
   await load(gas);
   await play('改建卡');
-  await tapBoardTile(0, true);
   await tap('rebuild', 'gas');
   assert.equal((await save()).plots[0].level, 1);
   assert.equal((await save()).plots[0].type, 'gas');
@@ -877,8 +966,10 @@ try {
   assert.match(await page.locator('.mp-sheet h3').innerText(), /连锁店/);
   await shot('chain-detail');
   await tap('close');
+  const chainSave = await save();
+  Object.assign(chainSave.players[0],{pos:1,prev:0});
+  await load(chainSave);
   await play('改建卡');
-  await tapBoardTile(1);
   await shot('chain-rebuild');
   await tap('rebuild', 'land');
   assert.ok(!(await save()).plots[1].chain);
@@ -947,6 +1038,7 @@ try {
   assert.ok(!(await save()).plots[1].chain);
   game.phase = 'ready';
   game.players[0].hand.push('请神卡');
+  game.spirits[15] = '天使';
   game.players[0].pos = 14;
   game.players[0].prev = 13;
   await load(game);
@@ -1034,6 +1126,8 @@ try {
     await tap('speed');
     if (dice === 3) await tap('speed');
     await tap('roll');
+    assert.equal(await loc('dice').count(),dice);
+    await tap('dice',dice);
     const handle = await page.waitForFunction(() => {
       const box = document.querySelector('.mp-dice');
       if (!box) return null;
@@ -1195,27 +1289,14 @@ try {
   const arrival = trace.find((e) => e.kind === 'mp-arrival');
   assert.ok(arrival.label.includes('到达 · 道具屋') && !arrival.modal);
   assert.ok(trace.find((e) => e.modal).at - arrival.at >= 285, JSON.stringify(trace));
-  assert.equal(await loc('shop').count(), 6);
+  assert.ok(await loc('shop').count() >= 6 && await loc('shop').count() <= 15);
   await shot('shop');
-  const stocked = [];
-  for (const i of [1, 2, 3, 4]) {
-    await tap('shelf', i);
-    await check('shop ' + i);
-    stocked.push(...(await loc('shop').evaluateAll((list) => list.map((el) => el.dataset.value))));
-    assert.equal(await page.locator('.mp-good svg').count(), await loc('shop').count());
-  }
-  assert.deepEqual(stocked.sort(), [...saleCards].sort());
-  await tap('shop', '红卡');
-  assert.equal((await save()).players[0].points, 20);
-  assert.match(await page.locator('.mp-shop-banner.mp-shop-ok').innerText(), /已获得「红卡」.*已有 ×1/s);
-  assert.match(await loc('shop', '红卡').innerText(), /已有 ×1/);
-  assert.ok(await loc('shop', '红卡').isDisabled());
-  assert.match(await loc('shop', '红卡').innerText(), /点券不足/);
+  await tap('shelf',1);
+  await tap('shop', '路障');
+  assert.equal((await save()).players[0].points, 30);
+  assert.match(await page.locator('.mp-shop-banner').innerText(), /购入「路障」/);
+  assert.ok(await loc('shop','路障').isDisabled());
   await shot('shop-bought');
-  shopping.players[0].hand = Array(8).fill('红卡');
-  await load(shopping);
-  assert.equal(await page.locator('.mp-stock button:enabled').count(), 0);
-  assert.match(await page.locator('.mp-scroll').innerText(), /手牌已满/);
   shopping.phase = 'ready';
   shopping.players[0].hand = ['红卡'];
   await load(shopping);
@@ -1243,8 +1324,8 @@ try {
   const configured = await save();
   assert.equal(configured.lease, 30);
   assert.equal(configured.vehicle, 'car');
-  assert.ok(configured.players.every((p) => p.dice === 3 && p.ride === 3));
-  assert.match(await loc('roll').innerText(), /3 颗骰子/);
+  assert.ok(configured.players.every((p) => p.dice === 3 && p.ride === 1));
+  assert.match(await loc('roll').innerText(), /选骰子/);
   await page.evaluate(() => (document.body.dataset.theme = 'dark'));
   const city = newGame({}, 42);
   city.spirits = {};
@@ -1334,7 +1415,7 @@ try {
   raid.turn = 3;
   raid.players[0].cash += 5000;
   raid.players[3].role = 3;
-  raid.players[3].hand = ['飞弹'];
+  raid.players[3].tools = { 飞弹: 1 };
   // Capture the effect and its alert in the same rendered frame, before the shorter animation expires.
   await page.evaluate((fixture) => {
     mount(fixture);
@@ -1349,7 +1430,7 @@ try {
     requestAnimationFrame(observe);
   }, raid);
   await page.waitForFunction(() => window.raidFrame);
-  assert.match(await page.evaluate(() => window.raidFrame), /飞弹.*住院 2 天/s);
+  assert.match(await page.evaluate(() => window.raidFrame), /飞弹.*住院 3 天/s);
   await shot('alert-missile');
   // Verify voluntary Jail visit opens thief/robber hire panel and works cleanly.
   const jailVisit = newGame({ map: 'taiwan', count: 2 }, 79);
