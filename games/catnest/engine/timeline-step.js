@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   CROPS, FERTILIZERS, ANIMALS, ANIMAL_STAGES, ANIMAL_AGED_OUT, ANIMAL_PERSONALITIES,
-  POND_POOLS, AQUATICS, POND_EVENTS, RECIPES, EXPEDITION_MAPS, PET_COATS,
+  POND_POOLS, POND_MATURE_SPOIL_MIN_HOURS, POND_DIRTY_PENALTY_HOURS, POND_DIRTY_SPOIL_HOURS, AQUATICS, POND_EVENTS, RECIPES, EXPEDITION_MAPS, PET_COATS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { resolveExpedition, summarizeExpeditionRewards } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 const {
@@ -374,7 +374,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
           slot.grownMs = slot.batchHours * HOUR_MS;
           slot.status = 'mature';
           slot.dirtySinceMs = null;
-          slot.spoilAt = nextT + Math.max(2, slot.batchHours) * HOUR_MS;
+          slot.spoilAt = nextT + Math.max(POND_MATURE_SPOIL_MIN_HOURS, slot.batchHours * 2) * HOUR_MS;
           if (!slot.eventTriggered) {
             const rng = nextSeeded(state);
             const eventProb = 0.45 + (effects.expWaterFindBonus || 0) + (maxPondHCertStep1 >= 2 ? 0.10 : 0);
@@ -387,7 +387,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
           briefCtx.completedItems.push(`${POND_POOLS[poolId].name} #${slot.id + 1}（${AQUATICS[slot.fishId]?.name}）已长成可收${kingNote}`);
         } else if (!slot.dirtySinceMs && pool.water.remainingMs === 0) {
           slot.dirtySinceMs = nextT;
-        } else if (slot.dirtySinceMs && !slot.dirtyYieldPenalty && nextT - slot.dirtySinceMs >= 24 * HOUR_MS) {
+        } else if (slot.dirtySinceMs && !slot.dirtyYieldPenalty && nextT - slot.dirtySinceMs >= POND_DIRTY_PENALTY_HOURS * HOUR_MS) {
           slot.dirtyYieldPenalty = true;
         }
       }
@@ -672,7 +672,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
   for (const [poolId, pool] of Object.entries(state.ponds)) {
     if (!pool.unlocked) continue;
     for (const slot of pool.slots) {
-      if ((slot.status === 'mature' && slot.spoilAt <= nextT) || (slot.status === 'growing' && slot.dirtySinceMs && slot.dirtySinceMs + 48 * HOUR_MS <= nextT)) {
+      if ((slot.status === 'mature' && slot.spoilAt <= nextT) || (slot.status === 'growing' && slot.dirtySinceMs && slot.dirtySinceMs + POND_DIRTY_SPOIL_HOURS * HOUR_MS <= nextT)) {
         slot.status = 'spoiled';
         slot.dirtySinceMs = null;
         slot.readySizeType = null;

@@ -3,7 +3,7 @@ const { renderStationHeading } = await import(new URL(`./station.js${query}`, im
 const {
   PLOT_BUG_GROWTH_RATE, getStationSpeedBonusPct, getBatchOutputForHours, formatHoursShort, CROPS, FERTILIZERS,
   ANIMALS, ANIMAL_DIET_ITEMS, ANIMAL_GROWTH_ITEMS, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
-  POND_POOLS, POND_CLEAN_COST, AQUATICS, BAITS, POND_EVENTS, FEED_AND_BAIT_RECIPES, EXPANSION_COSTS,
+  POND_POOLS, POND_CLEAN_COST, POND_PURIFIER_HOURS, POND_DIRTY_PENALTY_HOURS, POND_DIRTY_SPOIL_HOURS, AQUATICS, BAITS, POND_EVENTS, FEED_AND_BAIT_RECIPES, EXPANSION_COSTS,
   ANIMAL_PERSONALITIES, ANIMAL_STAGES, ANIMAL_AGED_OUT, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
@@ -156,6 +156,15 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, manage
           </div>
         ` : ''}
         ${renderPlotAutoPlanBlock(state, uiState, plot, canAutoRepeat, plotDiag, unlockedCrops)}
+        ${uiState.uprootPlotId === plot.id ? `
+          <div class="cn-row-expand">
+            <div class="cn-muted">拔除后清空此地块，已种种子与肥药不退。</div>
+            <div class="cn-actions">
+              <button type="button" class="cn-btn cn-btn-sm" data-act="cancel-uproot">取消</button>
+              <button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="uproot-plot" data-plot-id="${plot.id}">确认拔除</button>
+            </div>
+          </div>
+        ` : `<div class="cn-actions-wrap"><button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="uproot-plot" data-plot-id="${plot.id}">拔除重种</button></div>`}
       </div>
     `;
   }
@@ -772,7 +781,6 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
             ${spSick > 0 ? `<span class="cn-tag cn-tag-danger cn-num">生病 ${spSick}</span>` : ''}
             ${spHungry > 0 ? `<span class="cn-tag cn-tag-danger cn-num">断粮 ${spHungry}</span>` : ''}
             ${spDirty > 0 ? `<span class="cn-tag cn-tag-warn cn-num">需清洁 ${spDirty}</span>` : ''}
-            ${!hasToolCabinet && spPending > pendingCount(nextReady) ? `<span class="cn-tag cn-tag-ok cn-num">待收${escapeHtml(prodName)} ×${spPending}</span>` : ''}
           </div>
         </div>
         ${renderAnimalBars(list, nowMs, troughHours)}
@@ -780,12 +788,15 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
         <div class="cn-actions-wrap">
           ${hasRoundMat && feed && remainFeedHours < troughHours ? `<button type="button" class="cn-btn cn-btn-sm" data-act="feed-species-animals" data-species-id="${spId}">各喂1份</button>` : ''}
           <button type="button" class="cn-btn cn-btn-sm${!isExpanded && (spDirty > 0 || spSick > 0 || spHungry > 0) ? ' cn-btn-warn' : ''}" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">${isExpanded ? '收起个体' : '逐只照料'}</button>
-          ${renderAnimalCollectButton(nextReady, prodName, hasToolCabinet ? spPending : pendingCount(nextReady), hasToolCabinet ? spId : null)}
+          ${renderAnimalCollectButton(nextReady, prodName, spPending, spId)}
         </div>
         ${detailHtml}
       </div>
     `;
   }).join('');
+
+  const nextRanchStep = EXPANSION_COSTS.ranchCapacitySteps.find((s) => s.cap > state.ranchCapacity) || null;
+  const maxRanchCap = EXPANSION_COSTS.ranchCapacitySteps.at(-1)?.cap || 16;
 
   return `
     <div class="cn-quick-strip">
@@ -798,6 +809,12 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
       </div>
     </div>
     <div class="cn-entity-list">${speciesHtml}</div>
+    ${nextRanchStep ? `
+      <div class="cn-quick-strip">
+        <span class="cn-strip-label">牧栏扩建（当前 ${state.ranchCapacity}/上限 ${maxRanchCap}）</span>
+        <button type="button" class="cn-mini-btn is-gold" data-act="run-expand" data-expand-id="ranch"${state.gold < nextRanchStep.cost ? ' disabled' : ''}>扩至 ${nextRanchStep.cap} 位 (${fmtNum(nextRanchStep.cost)}金)</button>
+      </div>
+    ` : ''}
   `;
 }
 
@@ -875,7 +892,7 @@ function renderPondSubpage(state, uiState, nowMs) {
           </div>
           <div class="cn-pond-water-actions">
             <button type="button" class="cn-mini-btn${waterPct <= 25 ? ' is-gold' : ''}" data-act="clean-pond" data-pool-id="${def.id}"${full || insufficientGold ? ' disabled' : ''}>${cleanLabel}</button>
-            ${purifierAvail ? `<button type="button" class="cn-mini-btn" data-act="clean-pond" data-pool-id="${def.id}" data-purifier="1"${!canUsePondPurifier(pState) ? ' disabled' : ''}>净水剂 (${purifierAvail}) <span class="cn-action-note">24h</span></button>` : ''}
+            ${purifierAvail ? `<button type="button" class="cn-mini-btn" data-act="clean-pond" data-pool-id="${def.id}" data-purifier="1"${!canUsePondPurifier(pState) ? ' disabled' : ''}>净水剂 (${purifierAvail}) <span class="cn-action-note">${POND_PURIFIER_HOURS}h</span></button>` : ''}
           </div>
         </div>
         <div class="cn-pond-slots-head">养殖位</div>
@@ -896,8 +913,8 @@ function renderPondSubpage(state, uiState, nowMs) {
               progPct = clampPct(((Number(slot.grownMs) || 0) / totalMs) * 100);
               if (isDirty) {
                 rowCls = ' is-danger';
-                const penaltyAt = Number(slot.dirtySinceMs) + 24 * HOUR_MS;
-                const spoilAt = Number(slot.dirtySinceMs) + 48 * HOUR_MS;
+                const penaltyAt = Number(slot.dirtySinceMs) + POND_DIRTY_PENALTY_HOURS * HOUR_MS;
+                const spoilAt = Number(slot.dirtySinceMs) + POND_DIRTY_SPOIL_HOURS * HOUR_MS;
                 badgeHtml = `<span class="cn-tag cn-tag-danger cn-num">脏水停长</span>`;
                 metaParts.push(
                   nowMs >= penaltyAt || slot.dirtyYieldPenalty

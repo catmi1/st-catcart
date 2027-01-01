@@ -29,6 +29,7 @@ export const farmActions = {
     const { ui } = tx;
     ui.farmPlotId = Number(ds.plotId);
     ui.farmRepeatCropId = null;
+    ui.uprootPlotId = null;
   },
   'select-farm-crop'(tx, ds) {
     const { ui } = tx;
@@ -169,6 +170,21 @@ export const farmActions = {
   'clear-withered-plot'(tx, ds) {
     const { runCommand } = tx;
     runCommand({ type: 'clear_withered_plot', plotId: Number(ds.plotId) });
+  },
+  'uproot-plot'(tx, ds) {
+    const plotId = Number(ds.plotId);
+    if (tx.ui.uprootPlotId !== plotId) {
+      tx.ui.uprootPlotId = plotId;
+      return;
+    }
+    const res = tx.runCommand({ type: 'uproot_plot', plotId });
+    if (res?.ok) {
+      tx.ui.uprootPlotId = null;
+      if (res.message) tx.toast(res.message, 'info');
+    }
+  },
+  'cancel-uproot'(tx) {
+    tx.ui.uprootPlotId = null;
   },
   'toggle-plot-plan-editor'(tx, ds) {
     const { ui } = tx;
