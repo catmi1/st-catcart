@@ -352,12 +352,16 @@ export const ANIMAL_DIET_ITEMS = Object.freeze({
 });
 
 export const POND_CLEAN_COST = 3;
+export const POND_PURIFIER_HOURS = 48;
+export const POND_MATURE_SPOIL_MIN_HOURS = 24;
+export const POND_DIRTY_PENALTY_HOURS = 48;
+export const POND_DIRTY_SPOIL_HOURS = 96;
 
 /** 三级鱼塘（每池默认自带 2 个养殖位，可扩建至 6 位，费用与菜园节奏对齐） */
 export const POND_POOLS = Object.freeze({
-  shallow: Object.freeze({ id: 'shallow', name: '浅水池', waterHours: 6, unlockLevel: 2, unlockCost: 0, maxSlots: 6, slotCosts: [0, 0, 240, 600, 1400, 2800] }),
-  flowing: Object.freeze({ id: 'flowing', name: '活水塘', waterHours: 8, unlockLevel: 5, unlockCost: 500, maxSlots: 6, slotCosts: [0, 0, 500, 1200, 2400, 4200] }),
-  deep_sea: Object.freeze({ id: 'deep_sea', name: '深水咸水池', waterHours: 12, unlockLevel: 7, unlockCost: 1500, maxSlots: 6, slotCosts: [0, 0, 1000, 2200, 4000, 6500] }),
+  shallow: Object.freeze({ id: 'shallow', name: '浅水池', waterHours: 12, unlockLevel: 2, unlockCost: 0, maxSlots: 6, slotCosts: [0, 0, 240, 600, 1400, 2800] }),
+  flowing: Object.freeze({ id: 'flowing', name: '活水塘', waterHours: 16, unlockLevel: 5, unlockCost: 500, maxSlots: 6, slotCosts: [0, 0, 500, 1200, 2400, 4200] }),
+  deep_sea: Object.freeze({ id: 'deep_sea', name: '深水咸水池', waterHours: 24, unlockLevel: 7, unlockCost: 1500, maxSlots: 6, slotCosts: [0, 0, 1000, 2200, 4000, 6500] }),
 });
 
 /** 15 种三池水产（养殖时长减半以跟上菜园节奏） */
@@ -868,6 +872,8 @@ export const PET_PERSONALITIES = Object.freeze({
   independent: Object.freeze({ id: 'independent', name: '独立', desc: '独自或长途探险更省体力与补给；去【打工】选「货栈搬运」「庄园顾问」工资 +5%' }),
   clingy: Object.freeze({ id: 'clingy', name: '黏人', desc: '2 只及以上组队探险时全队疲劳 -15%' }),
 });
+
+export const PET_TALENT_REROLL_COST = 150;
 
 /** 16 种咪芽天赋 */
 export const PET_TALENTS = Object.freeze({

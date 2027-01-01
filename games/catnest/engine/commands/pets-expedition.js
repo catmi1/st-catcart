@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   formatHoursShort, getPetSlotLimits, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
-  BASIC_PET_EGGS, getPetStageForCareHours, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, isPetCareFull, PET_TALENTS,
+  BASIC_PET_EGGS, getPetStageForCareHours, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, isPetCareFull, PET_TALENTS, PET_TALENT_REROLL_COST,
   ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
@@ -215,6 +215,29 @@ export const petsCommands = {
     state.gold -= cost;
     pet.talents.push(command.talentId);
     return succeed(`${pet.name} 习得第二天赋「${PET_TALENTS[command.talentId].name}」`);
+  },
+
+  reroll_pet_talent({ state, command, t, fail, succeed }) {
+    const pet = state.pets.find((p) => p.uid === command.petUid);
+    if (!pet) return fail('咪芽不存在');
+    if (!['idle', 'station', 'resting', 'recovering'].includes(pet.status)) {
+      return fail('外出或学习中的咪芽暂不可重抽天赋');
+    }
+    if (!Array.isArray(pet.talents) || pet.talents.length === 0) return fail('该咪芽暂无可重抽的天赋');
+    const slotIndex = Number.isInteger(Number(command.slotIndex)) ? Number(command.slotIndex) : 0;
+    if (slotIndex < 0 || slotIndex >= pet.talents.length) return fail('天赋槽位无效');
+    const cost = PET_TALENT_REROLL_COST;
+    if (state.gold < cost) return fail(`金币不足（重抽需 ${cost} 金）`);
+    const currentSet = new Set(pet.talents);
+    const pool = Object.keys(PET_TALENTS).filter((id) => !currentSet.has(id));
+    if (pool.length === 0) return fail('暂无其他可抽取的天赋');
+    const oldId = pet.talents[slotIndex];
+    const newId = nextSeeded(state).pick(pool);
+    state.gold -= cost;
+    pet.talents[slotIndex] = newId;
+    const oldName = PET_TALENTS[oldId]?.name || oldId;
+    const newDef = PET_TALENTS[newId];
+    return succeed(`${pet.name} 重抽天赋：「${oldName}」→「${newDef.name}」（${newDef.desc}）`);
   },
 
   start_pet_job: startPetJob,

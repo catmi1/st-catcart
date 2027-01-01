@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   QUALITIES, CROPS, PLOT_BUG_GROWTH_RATE, getBatchOutputForHours, ANIMALS, ANIMAL_PERSONALITIES,
-  FEED_TROUGH_LEVELS, POND_POOLS, PROCESSED_GOODS, RECIPES, getPetStageForCareHours,
+  FEED_TROUGH_LEVELS, POND_POOLS, POND_DIRTY_PENALTY_HOURS, POND_DIRTY_SPOIL_HOURS, PROCESSED_GOODS, RECIPES, getPetStageForCareHours,
   getStationSpeedBonus, EXPANSION_COSTS, computeRecipePricing, getDishSalePrice,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
@@ -522,10 +522,10 @@ function findNextDiscreteEventMs(state, curT, maxT) {
         }
         if (slot.dirtySinceMs) {
           if (!slot.dirtyYieldPenalty) {
-            const penaltyAt = slot.dirtySinceMs + 24 * HOUR_MS;
+            const penaltyAt = slot.dirtySinceMs + POND_DIRTY_PENALTY_HOURS * HOUR_MS;
             if (penaltyAt > curT && penaltyAt < nextT) nextT = penaltyAt;
           }
-          const spoilDirty = slot.dirtySinceMs + 48 * HOUR_MS;
+          const spoilDirty = slot.dirtySinceMs + POND_DIRTY_SPOIL_HOURS * HOUR_MS;
           if (spoilDirty > curT && spoilDirty < nextT) nextT = spoilDirty;
         }
       } else if (slot.status === 'mature') {

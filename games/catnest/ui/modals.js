@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  CROPS, ANIMALS, ANIMAL_PRODUCTS, POND_POOLS, POND_CLEAN_COST, AQUATICS, BYPRODUCTS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
+  CROPS, ANIMALS, ANIMAL_PRODUCTS, POND_POOLS, POND_CLEAN_COST, POND_PURIFIER_HOURS, POND_MATURE_SPOIL_MIN_HOURS, POND_DIRTY_PENALTY_HOURS, POND_DIRTY_SPOIL_HOURS, AQUATICS, BYPRODUCTS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
   EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPE_MASTERY_TIERS, getMasteryTier, SHARDS,
   RECIPES, EXPEDITION_MAPS, PET_COATS, CHORES, ITEMS, formatHoursShort, getRecipeCookHours, getItemSourceDetail, getItemUsages,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
@@ -628,7 +628,8 @@ const GUIDE_SECTIONS = Object.freeze([
     how: [
       '去【商店 → 动物】买动物，首只家禽会免费送你永久诱虫箱。',
       '平时需要自己点「喂食」从仓库喂粮；后期花钱解锁【设施 → 自动饲料槽】并手动往槽里填粮，或派持牧渔证的小宠驻场，才会自动续粮。',
-      '点红色按钮收产物。同种动物合在一张卡上，每点收一只，建好四格工具柜就能一次收齐同种。点「逐只照料」可清洁、治病或查看性格。',
+      '点红色按钮收产物。同种动物合在一张卡上，点按钮直接收齐同种；点「逐只照料」可清洁、治病或查看性格。',
+      '牧栏初始 4 位，可在牧场下方直接扩建（上限 16 位）。',
     ],
     tips: '同种动物的三条分别显示最低值。寿命归零后进入养老期，仍有一半产量。幼年期暂不产出，可在【商店 → 工具】买促长剂或促长膏加速成年。断粮超 24h 会离场。',
   },
@@ -641,7 +642,7 @@ const GUIDE_SECTIONS = Object.freeze([
       '每口池子开启默认自带 2 个养殖位，最高可扩建至 6 位；「在养 2/2 位 · 可扩至 6 位」表示当前 2 坑满养，想再加坑点扩建。',
       '水产养大可收时有小概率出现稀有「鱼王」（遇「巨物踪迹」事件、用深海特级饵或派牧渔大师驻守可提高概率）；只有真的出了鱼王才会亮出「留鱼王进图鉴 / 卖鱼王」选项，平时点「收获」直接入仓库。',
     ],
-    tips: `同塘共用水质，浅水池、活水塘、深水咸水池分别能养 6h、8h、12h。空塘不耗水，收鱼换鱼也不换水。水质未满随时可清，整塘一次 ${POND_CLEAN_COST} 金。用净水剂可换水 24h，不另扣金。水质 25% 及以下清塘可得水草。降到 0% 停长，停长 24h 减产 30%，48h 报废。`,
+    tips: `同塘共用水质，浅水池、活水塘、深水咸水池分别能养 ${POND_POOLS.shallow.waterHours}h、${POND_POOLS.flowing.waterHours}h、${POND_POOLS.deep_sea.waterHours}h。空塘不耗水，收鱼换鱼也不换水。水质未满随时可清，整塘一次 ${POND_CLEAN_COST} 金。用净水剂可换水 ${POND_PURIFIER_HOURS}h，不另扣金。水质 25% 及以下清塘可得水草。长成后至少保留 ${POND_MATURE_SPOIL_MIN_HOURS}h；水质降到 0% 停长，停长 ${POND_DIRTY_PENALTY_HOURS}h 减产 30%，${POND_DIRTY_SPOIL_HOURS}h 报废。`,
   },
   {
     id: 'facilities',

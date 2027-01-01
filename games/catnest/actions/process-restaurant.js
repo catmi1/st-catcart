@@ -43,6 +43,7 @@ export const processActions = {
   'select-stove'(tx, ds) {
     const { ui } = tx;
     ui.restStoveId = Number(ds.stoveId);
+    ui.cancelCookStoveId = null;
   },
   'set-rest-cuisine'(tx, ds) {
     const { ui } = tx;
@@ -112,6 +113,21 @@ export const processActions = {
   'clear-burned-stove'(tx, ds) {
     const res = tx.runCommand({ type: 'clear_burned_stove', stoveId: Number(ds.stoveId) });
     if (res?.ok && res.message) tx.toast(res.message, 'info');
+  },
+  'cancel-cook'(tx, ds) {
+    const stoveId = Number(ds.stoveId);
+    if (tx.ui.cancelCookStoveId !== stoveId) {
+      tx.ui.cancelCookStoveId = stoveId;
+      return;
+    }
+    const res = tx.runCommand({ type: 'cancel_cook', stoveId });
+    if (res?.ok) {
+      tx.ui.cancelCookStoveId = null;
+      if (res.message) tx.toast(res.message, 'info');
+    }
+  },
+  'dismiss-cancel-cook'(tx) {
+    tx.ui.cancelCookStoveId = null;
   },
   'withdraw-showcase'(tx, ds) {
     const { runCommand } = tx;

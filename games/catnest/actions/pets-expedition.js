@@ -87,6 +87,8 @@ export const petsActions = {
   'select-pet'(tx, ds) {
     const { ui } = tx;
     ui.selectedPetUid = ds.uid || null;
+    ui.petRerollUid = null;
+    ui.petRerollSlot = 0;
     if (ui.selectedPetUid) syncSecondTalentDefault(tx, ui.selectedPetUid);
   },
   'select-pet-care-tab'(tx, ds) {
@@ -131,6 +133,28 @@ export const petsActions = {
     const { ui, runCommand } = tx;
     syncSecondTalentDefault(tx, ds.uid);
     runCommand({ type: 'train_second_talent', petUid: ds.uid, talentId: ui.petSecondTalentId }, { immediate: true });
+  },
+  'toggle-reroll-talent'(tx, ds) {
+    const { ui } = tx;
+    const uid = ds.uid || null;
+    if (ui.petRerollUid === uid) {
+      ui.petRerollUid = null;
+    } else {
+      ui.petRerollUid = uid;
+      ui.petRerollSlot = 0;
+    }
+  },
+  'select-reroll-slot'(tx, ds) {
+    tx.ui.petRerollSlot = Math.max(0, Number(ds.slot) || 0);
+  },
+  'reroll-pet-talent'(tx, ds) {
+    const { ui, runCommand, toast } = tx;
+    const slotIndex = ds.slot !== undefined ? Number(ds.slot) : (Number(ui.petRerollSlot) || 0);
+    const res = runCommand({ type: 'reroll_pet_talent', petUid: ds.uid, slotIndex }, { immediate: true });
+    if (res?.ok) {
+      ui.petRerollUid = null;
+      if (res.message) toast(res.message, 'info');
+    }
   },
   'start-academy'(tx, ds) {
     const { runCommand } = tx;

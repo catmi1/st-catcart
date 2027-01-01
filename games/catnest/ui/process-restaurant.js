@@ -491,7 +491,21 @@ export function renderRestaurantPage(state, uiState, nowMs) {
     </div>
   `;
 
-  const selectedStoveActionHtml = activeStove && (activeStove.status === 'ready' || activeStove.status === 'burned') ? `
+  const selectedStoveActionHtml = activeStove && activeStove.status === 'cooking' ? `
+    <div class="cn-sheet cn-serve-sheet">
+      ${uiState.cancelCookStoveId === activeStove.id ? `
+        <div class="cn-muted">取消后清空灶台，已投入原料不退，不计进度。</div>
+        <div class="cn-actions">
+          <button type="button" class="cn-btn cn-btn-sm" data-act="dismiss-cancel-cook">继续烹制</button>
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="cancel-cook" data-stove-id="${activeStove.id}">确认取消</button>
+        </div>
+      ` : `
+        <div class="cn-actions cn-actions-1">
+          <button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="cancel-cook" data-stove-id="${activeStove.id}">取消烹制</button>
+        </div>
+      `}
+    </div>
+  ` : (activeStove && (activeStove.status === 'ready' || activeStove.status === 'burned') ? `
     <div class="cn-sheet cn-serve-sheet">
       <div class="cn-sheet-head">
         <span>${activeStove.id + 1}号灶 · ${activeStove.status === 'ready' ? '已出锅' : '糊菜降价 (7折)'}</span>
@@ -506,7 +520,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
         </div>
       `}
     </div>
-  ` : '';
+  ` : '');
 
   const selectedStoveAutoHtml = activeStove ? (() => {
     const plan = activeStove.autoPlan || null;

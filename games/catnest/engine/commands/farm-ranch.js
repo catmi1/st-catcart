@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   formatHoursShort, CROPS, FERTILIZERS, ANIMALS, ANIMAL_PERSONALITIES, ANIMAL_GROWTH_ITEMS, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
-  ANIMAL_DIET_ITEMS, POND_POOLS, POND_CLEAN_COST, AQUATICS, BAITS, ITEMS,
+  ANIMAL_DIET_ITEMS, POND_POOLS, POND_CLEAN_COST, POND_PURIFIER_HOURS, AQUATICS, BAITS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, DAY_MS, createEmptyPondSlot, isPondDirty, pondWaterPercent, canUsePondPurifier, cleanPondWater, nextSeeded, getDayKey, makeUid, addInventory, getAvailableInventory,
@@ -192,6 +192,14 @@ export const farmCommands = {
     resetPlotToEmpty(plot, false);
     addInventory(state, 'basic_compost', 1, 'normal');
     return succeed('已清理枯萎作物，回收基础堆肥 ×1');
+  },
+
+  uproot_plot({ state, command, t, fail, succeed }) {
+    const plot = state.plots.find((p) => p.id === command.plotId);
+    if (!plot || plot.status !== 'growing') return fail('仅生长中的地块可拔除');
+    const cropName = CROPS[plot.cropId]?.name || plot.cropId;
+    resetPlotToEmpty(plot, false);
+    return succeed(`已拔除「${cropName}」（种子与肥药不退）`);
   },
 
   set_plot_auto_repeat({ state, command, t, fail, succeed }) {
@@ -420,7 +428,9 @@ export const farmCommands = {
   },
 
   collect_all_animals({ state, command, t, fail, succeed }) {
-    if (!state.furniture?.tool_cabinet?.built) return fail('需先建造家具「四格工具柜」解锁牧场一键全收');
+    if (!command.speciesId && !state.furniture?.tool_cabinet?.built) {
+      return fail('需先建造家具「四格工具柜」解锁牧场一键全收');
+    }
     let total = 0;
     for (const a of state.animals) {
       if (command.speciesId && a.speciesId !== command.speciesId) continue;
@@ -433,6 +443,11 @@ export const farmCommands = {
           total += n;
         }
       }
+    }
+    if (command.speciesId) {
+      if (total === 0) return fail('暂无可收产物');
+      const prodName = ITEMS[ANIMALS[command.speciesId]?.productId]?.name || '产物';
+      return succeed(`收取 ${prodName} ×${total}`);
     }
     return succeed(`共收取牧场产物 ×${total}`);
   },
@@ -634,7 +649,7 @@ export const farmCommands = {
 
     const weedQty = quality <= 25 ? 1 + getMapPermBonuses(state).pondWeedExtra : 0;
     if (weedQty) addInventory(state, 'waterweed', weedQty, 'normal');
-    const cost = command.usePurifier ? '净水剂已生效，清水期 24h' : `花费 ${POND_CLEAN_COST} 金`;
+    const cost = command.usePurifier ? `净水剂已生效，清水期 ${POND_PURIFIER_HOURS}h` : `花费 ${POND_CLEAN_COST} 金`;
     return succeed(`已清塘换水，${cost}${weedQty ? `，获得水草 ×${weedQty}` : ''}`);
   },
 

@@ -560,44 +560,47 @@ function chickenTotalPending(a) {
   return (a.pendingProducts.normal || 0) + (a.pendingProducts.fine || 0) + (a.pendingProducts.prime || 0);
 }
 
-test('3.4 pond 3-stage water degradation (pause -> 24h -30% yield -> 48h spoil) and 1x post-mature spoil', () => {
+test('3.4 pond 3-stage water degradation (pause -> 48h -30% yield -> 96h spoil) and 24h+ post-mature spoil', () => {
   const t0 = makeBaseTime();
 
-  // 两批银鳅同时停长，分支验证清整塘后的减产与不清塘的报废。
+  // 两批银鳅在清水耗尽前先消耗前段，第 16h 停长，停长 48h 减产、96h 报废。
   let s = makeRichState(t0, 10);
   addInv(s, 'fry_silver_loach', 2);
   addInv(s, 'bug_meat_bait', 4);
+  s.ponds.flowing.water.remainingMs = 8 * HOUR_MS;
   for (const slotId of [0, 1]) {
     s = dispatchCatnestCommand(s, { type: 'stock_pond', poolId: 'flowing', slotId, fishId: 'silver_loach', baitId: 'bug_meat_bait' }, t0).state;
   }
-  s = advanceCatnestTime(s, t0 + 32 * HOUR_MS);
+  s = advanceCatnestTime(s, t0 + 56 * HOUR_MS);
   for (const slot of s.ponds.flowing.slots) {
     assert.equal(slot.dirtySinceMs, t0 + 8 * HOUR_MS);
     assert.equal(slot.grownMs, 8 * HOUR_MS);
     assert.equal(slot.dirtyYieldPenalty, true);
   }
-  assert.equal(getPendingAlerts(s, t0 + 32 * HOUR_MS).filter(a => a.kind === 'pond_dirty').length, 1);
-  const spoiled = advanceCatnestTime(s, t0 + 56 * HOUR_MS);
+  assert.equal(getPendingAlerts(s, t0 + 56 * HOUR_MS).filter(a => a.kind === 'pond_dirty').length, 1);
+  const spoiled = advanceCatnestTime(s, t0 + 104 * HOUR_MS);
   assert.ok(spoiled.ponds.flowing.slots.every(slot => slot.status === 'spoiled'));
-  const cleared = dispatchCatnestCommand(spoiled, { type: 'clear_spoiled_pond', poolId: 'flowing', slotId: 0 }, t0 + 56 * HOUR_MS);
+  const cleared = dispatchCatnestCommand(spoiled, { type: 'clear_spoiled_pond', poolId: 'flowing', slotId: 0 }, t0 + 104 * HOUR_MS);
   assert.ok(cleared.ok);
   assert.equal(cleared.state.ponds.flowing.water.remainingMs, 0);
-  s = dispatchCatnestCommand(s, { type: 'clean_pond', poolId: 'flowing' }, t0 + 32 * HOUR_MS).state;
+  s = dispatchCatnestCommand(s, { type: 'clean_pond', poolId: 'flowing' }, t0 + 56 * HOUR_MS).state;
   assert.equal(getTotalInventory(s, 'waterweed'), 1);
-  s = advanceCatnestTime(s, t0 + 36 * HOUR_MS);
+  s = advanceCatnestTime(s, t0 + 60 * HOUR_MS);
   assert.ok(s.ponds.flowing.slots.every(slot => slot.status === 'mature'));
   s.ponds.flowing.slots[0].eventTriggered = null;
   s.ponds.flowing.slots[0].readySizeType = 'normal';
-  const hRes = dispatchCatnestCommand(s, { type: 'harvest_pond', poolId: 'flowing', slotId: 0 }, t0 + 36 * HOUR_MS);
+  const hRes = dispatchCatnestCommand(s, { type: 'harvest_pond', poolId: 'flowing', slotId: 0 }, t0 + 60 * HOUR_MS);
   assert.equal(hRes.ok, true);
   assert.equal(getTotalInventory(hRes.state, 'silver_loach'), 8);
 
-  // 2) 水质正常熟后超时报废（crucian 1h，中途未变脏，1h 熟，3h 报废）
+  // 2) 水质正常熟后至少保留 24h（crucian 1h 熟，12h 仍活着可收，超过 25h 才报废）
   let sSpoil = makeRichState(t0, 10);
   addInv(sSpoil, 'fry_crucian', 1);
   addInv(sSpoil, 'herb_bait', 1);
   sSpoil = dispatchCatnestCommand(sSpoil, { type: 'stock_pond', poolId: 'shallow', slotId: 0, fishId: 'crucian', baitId: 'herb_bait' }, t0).state;
-  sSpoil = advanceCatnestTime(sSpoil, t0 + 3 * HOUR_MS + 1000);
+  const sAlive = advanceCatnestTime(sSpoil, t0 + 12 * HOUR_MS);
+  assert.equal(sAlive.ponds.shallow.slots[0].status, 'mature');
+  sSpoil = advanceCatnestTime(sSpoil, t0 + 25 * HOUR_MS + 1000);
   assert.equal(sSpoil.ponds.shallow.slots[0].status, 'spoiled');
 
   // 3) 鱼王记录永久保留且没有任何菜谱强制依赖鱼王
@@ -4239,13 +4242,18 @@ test('批量入口与命令均需家具，手动全喂每只一份，安置可�
   s.animals[0].pendingProducts.normal = 2;
   const before = getTotalInventory(s, 'live_bug');
   assert.ok(before >= 2);
-  for (const type of ['apply_safe_brief', 'apply_recommended_reserves', 'queue_material_tree', 'feed_all_animals', 'collect_all_animals']) {
+  for (const type of ['apply_safe_brief', 'apply_recommended_reserves', 'queue_material_tree', 'feed_all_animals']) {
     const res = dispatchCatnestCommand(s, { type, speciesId: 'chicken', recipeId: 'cat_ear_bun' }, t);
     assert.equal(res.ok, false, type);
     assert.match(res.reason, /工具柜|食垫/);
   }
+  // 跨物种全收仍需四格工具柜；同种合并卡无需工具柜即可一次收齐
+  const noCabinetAll = dispatchCatnestCommand(s, { type: 'collect_all_animals' }, t);
+  assert.equal(noCabinetAll.ok, false);
+  assert.match(noCabinetAll.reason, /工具柜/);
   const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' };
-  assert.doesNotMatch(renderMarkup(s, ui, t), /data-act="(feed|collect)-species-animals"/);
+  assert.doesNotMatch(renderMarkup(s, ui, t), /data-act="feed-species-animals"/);
+  assert.match(renderMarkup(s, ui, t), /data-act="collect-species-animals" data-species-id="chicken">收鸡蛋 \(2\)/);
   s = dispatchCatnestCommand(s, { type: 'upgrade_feed_trough' }, t).state;
   s.feedTroughStock.live_bug = 4;
   s.furniture.round_mat.built = true;
@@ -6292,32 +6300,31 @@ test('活水塘四种常规水产直接养熟，银鳅八小时清塘，旧档�
     const stocked = dispatchCatnestCommand(s, { ...cmd, type: 'stock_pond', fishId, baitId: 'bug_meat_bait' }, t);
     assert.ok(stocked.ok, fishId);
     const slot = stocked.state.ponds.flowing.slots[0];
-    assert.equal(slot.nextDirtyAt, t + 8 * HOUR_MS);
+    assert.equal(slot.nextDirtyAt, t + 16 * HOUR_MS);
     const legacy = structuredClone(stocked.state);
     delete legacy.ponds.flowing.water;
     legacy.ponds.flowing.slots[0].nextDirtyAt = t + slot.batchHours * 0.6 * HOUR_MS;
     assert.ok(isValidCatnestState(legacy));
     assert.ok(upgradeLegacyRestaurantState(legacy));
-    assert.equal(legacy.ponds.flowing.water.remainingMs, 8 * HOUR_MS);
+    assert.equal(legacy.ponds.flowing.water.remainingMs, 16 * HOUR_MS);
     assert.equal(upgradeLegacyRestaurantState(legacy), false);
     const html = renderMarkup(stocked.state, ui, t);
     if (fishId === 'silver_loach') {
-      assert.match(visibleClockText(html), /需清塘 20:008h后/);
-      const dirty = advanceCatnestTime(stocked.state, t + 8 * HOUR_MS);
-      assert.equal(dirty.ponds.flowing.slots[0].dirtySinceMs, t + 8 * HOUR_MS);
-      const clean = dispatchCatnestCommand(dirty, { ...cmd, type: 'clean_pond' }, t + 8 * HOUR_MS);
-      assert.ok(clean.ok);
-      assert.equal(clean.state.ponds.flowing.slots[0].nextDirtyAt, t + 16 * HOUR_MS);
-      assert.equal(advanceCatnestTime(clean.state, t + 12 * HOUR_MS).ponds.flowing.slots[0].status, 'mature');
+      assert.match(html, /整塘水质 100%/);
+      assert.match(html, /还能养 16h/);
+      const readyLoach = advanceCatnestTime(stocked.state, t + 12 * HOUR_MS);
+      assert.equal(readyLoach.ponds.flowing.slots[0].status, 'mature');
+      assert.equal(readyLoach.ponds.flowing.slots[0].dirtySinceMs, null);
       const treated = dispatchCatnestCommand(stocked.state, { ...cmd, type: 'clean_pond', usePurifier: true }, t);
       assert.ok(treated.ok);
+      assert.equal(treated.state.ponds.flowing.water.remainingMs, 48 * HOUR_MS);
       delete treated.state.ponds.flowing.water;
       upgradeLegacyRestaurantState(treated.state);
-      assert.equal(treated.state.ponds.flowing.water.remainingMs, DAY_MS);
-      assert.equal(treated.state.ponds.flowing.slots[0].nextDirtyAt, t + DAY_MS);
+      assert.equal(treated.state.ponds.flowing.water.remainingMs, 48 * HOUR_MS);
+      assert.equal(treated.state.ponds.flowing.slots[0].nextDirtyAt, t + 48 * HOUR_MS);
     } else {
       assert.match(html, /整塘水质 100%/);
-      assert.match(html, /还能养 8h/);
+      assert.match(html, /还能养 16h/);
       const ready = advanceCatnestTime(stocked.state, t + 6 * HOUR_MS);
       assert.equal(ready.ponds.flowing.slots[0].status, 'mature', fishId);
       assert.equal(ready.ponds.flowing.slots[0].dirtySinceMs, null);
@@ -6370,7 +6377,7 @@ test('活水塘牧渔驻守手动和自动投苗都有 15% 清水加成，六小
   addInv(s, 'water_purifier', 2);
   s = dispatchCatnestCommand(s, { type: 'stock_pond', poolId: 'flowing', slotId: 0, fishId: 'bass', baitId: 'bug_meat_bait', autoRepeat: true }, t).state;
   const initial = s.ponds.flowing.slots[0];
-  assert.equal(initial.nextDirtyAt - t, 552 * 60000);
+  assert.equal(initial.nextDirtyAt - t, Math.round(16 * 60 * 1.15) * 60000);
   const after = advanceCatnestTime(s, t + 6 * HOUR_MS);
   const next = after.ponds.flowing.slots[0];
   assert.equal(next.status, 'growing');
@@ -6393,20 +6400,21 @@ test('同塘按实际养殖时间扣一次水质，换鱼、离线、收完空�
   stock(0, 0, 'bass');
   stock(1, 1, 'ayu');
   const early = advanceCatnestTime(s, t + 6 * HOUR_MS);
-  assert.equal(early.ponds.flowing.water.remainingMs, 2 * HOUR_MS);
+  assert.equal(early.ponds.flowing.water.remainingMs, 10 * HOUR_MS);
   const earlyClean = dispatchCatnestCommand(early, { type: 'clean_pond', poolId: 'flowing' }, t + 6 * HOUR_MS);
   assert.ok(earlyClean.ok);
-  assert.equal(earlyClean.state.ponds.flowing.water.remainingMs, 8 * HOUR_MS);
+  assert.equal(earlyClean.state.ponds.flowing.water.remainingMs, 16 * HOUR_MS);
   assert.equal(earlyClean.state.ponds.flowing.slots[1].grownMs, 5 * HOUR_MS);
   cmd(6, 'harvest_pond', { slotId: 0 });
   cmd(7, 'harvest_pond', { slotId: 1 });
   cmd(7, 'expand_pond_slot');
   s = JSON.parse(JSON.stringify(s));
   upgradeLegacyRestaurantState(s);
+  s.ponds.flowing.water.remainingMs = HOUR_MS;
   stock(31, 2, 'ayu');
   assert.equal(s.ponds.flowing.water.remainingMs, HOUR_MS);
-  assert.equal(s.ponds.shallow.water.remainingMs, 6 * HOUR_MS);
-  assert.equal(s.ponds.deep_sea.water.remainingMs, 12 * HOUR_MS);
+  assert.equal(s.ponds.shallow.water.remainingMs, 12 * HOUR_MS);
+  assert.equal(s.ponds.deep_sea.water.remainingMs, 24 * HOUR_MS);
   s = advanceCatnestTime(s, t + 33 * HOUR_MS);
   assert.equal(s.ponds.flowing.slots[2].grownMs, HOUR_MS);
   assert.equal(s.ponds.flowing.slots[2].dirtySinceMs, t + 32 * HOUR_MS);
@@ -6414,30 +6422,30 @@ test('同塘按实际养殖时间扣一次水质，换鱼、离线、收完空�
   assert.equal(blocked.ok, false);
   assert.deepEqual(blocked.state.inventory, s.inventory);
   cmd(33, 'clean_pond');
-  assert.equal(s.ponds.flowing.water.remainingMs, 8 * HOUR_MS);
+  assert.equal(s.ponds.flowing.water.remainingMs, 16 * HOUR_MS);
   assert.equal(advanceCatnestTime(s, t + 38 * HOUR_MS).ponds.flowing.slots[2].status, 'mature');
 });
 
 test('空塘脏水能清理，清水与成熟同刻不误停，净水剂按塘扣一次', () => {
   const t = makeBaseTime();
   let s = makeRichState(t, 13);
-  addInv(s, 'fry_carp', 4);
-  addInv(s, 'herb_bait', 4);
+  addInv(s, 'fry_carp', 8);
+  addInv(s, 'herb_bait', 8);
   addInv(s, 'water_purifier', 2);
   const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: 'shallow' };
-  for (const h of [0, 3]) {
+  for (const h of [0, 3, 6, 9]) {
     s = dispatchCatnestCommand(s, { type: 'stock_pond', poolId: 'shallow', slotId: 0, fishId: 'carp', baitId: 'herb_bait' }, t + h * HOUR_MS).state;
     s = advanceCatnestTime(s, t + (h + 3) * HOUR_MS);
     assert.equal(s.ponds.shallow.slots[0].status, 'mature');
     s = dispatchCatnestCommand(s, { type: 'harvest_pond', poolId: 'shallow', slotId: 0 }, t + (h + 3) * HOUR_MS).state;
   }
   assert.equal(s.ponds.shallow.water.remainingMs, 0);
-  const html = renderMarkup(s, ui, t + 6 * HOUR_MS);
+  const html = renderMarkup(s, ui, t + 12 * HOUR_MS);
   assert.match(html, /清塘 · 3 金/);
   assert.match(html, /请先清塘再投苗/);
-  const clean = dispatchCatnestCommand(s, { type: 'clean_pond', poolId: 'shallow', usePurifier: true }, t + 6 * HOUR_MS);
+  const clean = dispatchCatnestCommand(s, { type: 'clean_pond', poolId: 'shallow', usePurifier: true }, t + 12 * HOUR_MS);
   assert.ok(clean.ok);
-  assert.equal(clean.state.ponds.shallow.water.remainingMs, DAY_MS);
+  assert.equal(clean.state.ponds.shallow.water.remainingMs, 48 * HOUR_MS);
   assert.equal(getTotalInventory(clean.state, 'water_purifier'), 1);
 });
 
@@ -6449,6 +6457,7 @@ test('两位同时养殖，持证小宠只用一瓶净水剂，离线与分段�
   addInv(s, 'water_purifier', 2);
   addInv(s, 'fry_silver_loach', 2);
   addInv(s, 'bug_meat_bait', 4);
+  s.ponds.flowing.water.remainingMs = 8 * HOUR_MS;
   for (const slotId of [0, 1]) {
     const stocked = dispatchCatnestCommand(s, { type: 'stock_pond', poolId: 'flowing', slotId, fishId: 'silver_loach', baitId: 'bug_meat_bait' }, t);
     assert.ok(stocked.ok);
@@ -6459,7 +6468,7 @@ test('两位同时养殖，持证小宠只用一瓶净水剂，离线与分段�
   const stepped = advanceCatnestTime(advanceCatnestTime(s, t + 5 * HOUR_MS), atClean);
   for (const after of [direct, stepped]) {
     assert.equal(getTotalInventory(after, 'water_purifier'), 1);
-    assert.equal(after.ponds.flowing.water.remainingMs, DAY_MS);
+    assert.equal(after.ponds.flowing.water.remainingMs, 48 * HOUR_MS);
     assert.ok(after.ponds.flowing.slots.every(slot => slot.dirtySinceMs === null));
     assert.ok(isValidCatnestState(after));
   }
@@ -6473,7 +6482,7 @@ test('旧档已脏的养殖位保留停长时间，读档与重复清塘不能�
   s = dispatchCatnestCommand(s, { type: 'stock_pond', poolId: 'flowing', slotId: 0, fishId: 'bass', baitId: 'bug_meat_bait' }, t).state;
   const pool = s.ponds.flowing;
   delete pool.water;
-  Object.assign(pool.slots[0], { startedAt: t - 29 * HOUR_MS, dirtySinceMs: t - 25 * HOUR_MS, waterQuality: 25 });
+  Object.assign(pool.slots[0], { startedAt: t - 55 * HOUR_MS, dirtySinceMs: t - 49 * HOUR_MS, waterQuality: 25 });
   assert.ok(upgradeLegacyRestaurantState(s));
   assert.equal(pool.water.remainingMs, 0);
   const first = dispatchCatnestCommand(s, { type: 'clean_pond', poolId: 'flowing' }, t);
@@ -6523,6 +6532,7 @@ test('活水塘三只河蟹在水质 70% 提前清塘，保留进度、只付一
   s = dispatchCatnestCommand(s, { type: 'expand_pond_slot', poolId }, t).state;
   for (const item of ['fry_river_crab', 'bug_meat_bait', 'water_purifier']) addInv(s, item, 3);
   s.ponds.flowing.water.remainingMs = 336 * 60000;
+  s.ponds.flowing.water.capacityMs = 480 * 60000;
   for (const slotId of [0, 1, 2]) {
     const stocked = dispatchCatnestCommand(s, { type: 'stock_pond', poolId, slotId, fishId: 'river_crab', baitId: 'bug_meat_bait' }, t);
     assert.ok(stocked.ok, stocked.reason);
@@ -6534,7 +6544,7 @@ test('活水塘三只河蟹在水质 70% 提前清塘，保留进度、只付一
   assert.ok(paid.ok);
   assert.equal(paid.state.gold, s.gold - 3);
   assert.deepEqual(paid.state.inventory, s.inventory);
-  assert.ok(paid.state.ponds.flowing.slots.every(x => x.nextDirtyAt === t + 8 * HOUR_MS && x.waterQuality === 100));
+  assert.ok(paid.state.ponds.flowing.slots.every(x => x.nextDirtyAt === t + 16 * HOUR_MS && x.waterQuality === 100));
   assert.doesNotMatch(renderMarkup(paid.state, ui, t), /需清塘/);
   const repeat = dispatchCatnestCommand(paid.state, wash, t + 500);
   assert.equal(repeat.ok, false);
@@ -6550,7 +6560,7 @@ test('活水塘三只河蟹在水质 70% 提前清塘，保留进度、只付一
   assert.equal(getTotalInventory(secondBottle.state, 'water_purifier'), 2);
   const topped = dispatchCatnestCommand(treated.state, wash, t + 3 * HOUR_MS);
   assert.ok(topped.ok);
-  assert.equal(topped.state.ponds.flowing.water.remainingMs, 22 * HOUR_MS);
+  assert.equal(topped.state.ponds.flowing.water.remainingMs, 46 * HOUR_MS);
   assert.ok(topped.state.ponds.flowing.slots.every(x => x.grownMs === 3 * HOUR_MS));
 });
 
@@ -6580,19 +6590,28 @@ test('牧场个体三条独立，同种逐项取最低值，寿命包含已加�
   }
 });
 
-test('牧场收取排在右侧，仅合计不同于本次领取时额外列出待收', () => {
+test('牧场合并卡无需工具柜即可一次收齐同种，牧场页直接显示扩建入口', () => {
   const t = makeBaseTime();
   let s = makeRichState(t);
   for (const speciesId of ['chicken', 'chicken', 'cow']) s = dispatchCatnestCommand(s, { type: 'buy_animal', speciesId }, t).state;
   const ui = { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' };
   const empty = renderMarkup(s, ui, t);
   assert.doesNotMatch(empty, /待收(鸡蛋|牛奶) ×0/);
-  assert.match(empty, /逐只照料<\/button>\s*<button [^>]*data-act="collect-animal"[^>]* disabled>收鸡蛋 \(0\)/);
+  assert.match(empty, /逐只照料<\/button>\s*<button [^>]*data-act="collect-species-animals" data-species-id="chicken" disabled>收鸡蛋 \(0\)/);
+  assert.match(empty, /data-act="run-expand" data-expand-id="ranch"[^>]*>扩至 6 位 \(800金\)/);
   s.animals[0].pendingProducts.normal = 2;
   s.animals[1].pendingProducts.fine = 1;
-  assert.match(renderMarkup(s, ui, t), />待收鸡蛋 ×3</);
-  s.animals[0].cleanliness = 30;
-  assert.match(renderMarkup(s, ui, t), />待收鸡蛋 ×3</);
+  assert.match(renderMarkup(s, ui, t), /data-act="collect-species-animals" data-species-id="chicken">收鸡蛋 \(3\)/);
+  const session = createCatnestStore({ gameState: s, uiState: ui, now: () => t });
+  session.transact(getAction('collect-species-animals'), { speciesId: 'chicken' });
+  const after = session.store.getState().gameState;
+  assert.equal(after.inventory.egg.normal - (s.inventory.egg?.normal || 0), 2);
+  assert.equal(after.inventory.egg.fine - (s.inventory.egg?.fine || 0), 1);
+  assert.equal(after.animals[0].pendingProducts.normal, 0);
+  assert.equal(after.animals[1].pendingProducts.fine, 0);
+  // 牧场扩建 4 -> 6
+  session.transact(getAction('run-expand'), { expandId: 'ranch' });
+  assert.equal(session.store.getState().gameState.ranchCapacity, 6);
 });
 
 test('同种折叠卡有工具柜时一次收齐同种并保留三种品质，其他动物不动', () => {
@@ -6747,4 +6766,86 @@ test('加工品卡片支持直接减量、上限灰态提示与一键取消常�
   const htmlCleared = renderMarkup(s, ui, t);
   assert.match(htmlCleared, /data-node-key="good:flour"[\s\S]*设常备/);
   assert.doesNotMatch(htmlCleared, /取消常备/);
+});
+
+test('菜园拔除重种不退种子，餐厅取消烹制不退原料', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t, 12);
+  const startWheatSeeds = getTotalInventory(s, 'seed_wheat');
+  addInv(s, 'seed_wheat', 2);
+  addInv(s, 'basic_compost', 1);
+  // 播种小麦 12h 档并施肥
+  const pRes = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 12, fertilizerId: 'basic_compost' }, t);
+  assert.ok(pRes.ok);
+  s = pRes.state;
+  const uiF = { ...createDefaultUiState(), tab: 'farm', farmPlotId: 0 };
+  assert.match(renderMarkup(s, uiF, t), /data-act="uproot-plot" data-plot-id="0">拔除重种/);
+  const sessionF = createCatnestStore({ gameState: s, uiState: uiF, now: () => t });
+  // 第一次点击只展开二次确认，不拔除
+  sessionF.transact(getAction('uproot-plot'), { plotId: '0' });
+  assert.equal(sessionF.store.getState().gameState.plots[0].status, 'growing');
+  assert.match(renderMarkup(sessionF.store.getState().gameState, sessionF.store.getState().uiState, t), /种子与肥药不退/);
+  // 第二次点击确认拔除，种子与肥料均不退
+  sessionF.transact(getAction('uproot-plot'), { plotId: '0' });
+  const afterUproot = sessionF.store.getState().gameState;
+  assert.equal(afterUproot.plots[0].status, 'empty');
+  assert.equal(getTotalInventory(afterUproot, 'seed_wheat'), startWheatSeeds + 1);
+  assert.equal(getTotalInventory(afterUproot, 'basic_compost'), 0);
+
+  // 餐厅取消烹制：清空灶台且原料不退
+  const rec = Object.values(DATA.RECIPES).find((r) => r.unlockLevel <= 5 && r.ingredients.length >= 1);
+  assert.ok(rec);
+  const sCook = makeRichState(t, 12);
+  for (const ing of rec.ingredients) {
+    sCook.inventory[ing.id] = { normal: 0, fine: ing.qty * 2, prime: 0 };
+  }
+  const cRes = dispatchCatnestCommand(sCook, { type: 'cook_dish', stoveId: 0, recipeId: rec.id, batches: 1, quality: 'fine' }, t);
+  assert.ok(cRes.ok);
+  assert.ok(isValidCatnestState(cRes.state));
+  const uiR = { ...createDefaultUiState(), tab: 'restaurant', restStoveId: 0 };
+  assert.match(renderMarkup(cRes.state, uiR, t), /data-act="cancel-cook" data-stove-id="0">取消烹制/);
+  const sessionR = createCatnestStore({ gameState: cRes.state, uiState: uiR, now: () => t });
+  sessionR.transact(getAction('cancel-cook'), { stoveId: '0' });
+  assert.equal(sessionR.store.getState().gameState.restaurant.stoves[0].status, 'cooking');
+  assert.match(renderMarkup(sessionR.store.getState().gameState, sessionR.store.getState().uiState, t), /已投入原料不退/);
+  sessionR.transact(getAction('cancel-cook'), { stoveId: '0' });
+  const afterCancel = sessionR.store.getState().gameState;
+  assert.equal(afterCancel.restaurant.stoves[0].status, 'idle');
+  for (const ing of rec.ingredients) {
+    assert.equal(afterCancel.inventory[ing.id].fine, ing.qty);
+  }
+  assert.ok(isValidCatnestState(afterCancel));
+});
+
+test('小宠可花 150 金重抽天赋，必出未拥有的新天赋且双天赋可选槽位', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t, 12);
+  s.pets.push(makePet('p_rr', { talents: ['soil_affinity', 'harvest_hand'], status: 'idle' }));
+  const ui = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_rr' };
+  assert.match(renderMarkup(s, ui, t), /data-act="toggle-reroll-talent" data-uid="p_rr">重抽天赋/);
+
+  const startGold = s.gold;
+  const r1 = dispatchCatnestCommand(s, { type: 'reroll_pet_talent', petUid: 'p_rr', slotIndex: 1 }, t);
+  assert.ok(r1.ok);
+  assert.equal(r1.state.gold, startGold - DATA.PET_TALENT_REROLL_COST);
+  assert.equal(r1.state.pets[0].talents[0], 'soil_affinity');
+  assert.notEqual(r1.state.pets[0].talents[1], 'harvest_hand');
+  assert.notEqual(r1.state.pets[0].talents[1], 'soil_affinity');
+  assert.ok(DATA.PET_TALENTS[r1.state.pets[0].talents[1]]);
+
+  // 钱不够拒绝
+  const broke = structuredClone(r1.state);
+  broke.gold = DATA.PET_TALENT_REROLL_COST - 1;
+  assert.equal(dispatchCatnestCommand(broke, { type: 'reroll_pet_talent', petUid: 'p_rr', slotIndex: 0 }, t).ok, false);
+
+  // 外出学习/打工中拒绝
+  const busy = structuredClone(r1.state);
+  busy.pets[0].status = 'studying';
+  assert.equal(dispatchCatnestCommand(busy, { type: 'reroll_pet_talent', petUid: 'p_rr', slotIndex: 0 }, t).ok, false);
+
+  // 驻场中允许重抽
+  const stationed = structuredClone(r1.state);
+  stationed.pets[0].status = 'station';
+  stationed.pets[0].stationRole = { area: 'farm' };
+  assert.equal(dispatchCatnestCommand(stationed, { type: 'reroll_pet_talent', petUid: 'p_rr', slotIndex: 0 }, t).ok, true);
 });

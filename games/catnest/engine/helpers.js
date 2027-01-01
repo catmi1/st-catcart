@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  formatDurationMinutes, formatLocalClock, POND_POOLS, INSECT_BOX_LEVELS, getInsectBoxAlertThreshold, QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
+  formatDurationMinutes, formatLocalClock, POND_POOLS, POND_PURIFIER_HOURS, POND_DIRTY_PENALTY_HOURS, INSECT_BOX_LEVELS, getInsectBoxAlertThreshold, QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
   EXPANSION_COSTS, getJobProficiencyTier, ITEMS, computeRecipePricing, STOVE_BURN_MIN_HOURS, STOVE_BURN_COOK_MULT,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { createSeededRng } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
@@ -465,7 +465,7 @@ export function pumpProcessingLine(state, lineKey, nowMs) {
 
 // 每口塘共用一份水。只累计有水产生长的时间，空塘、成熟待收和暂停均不消耗。
 export function freshPondWater(poolId, purifier = false) {
-  const capacityMs = purifier ? DAY_MS : POND_POOLS[poolId].waterHours * HOUR_MS;
+  const capacityMs = (purifier ? POND_PURIFIER_HOURS : POND_POOLS[poolId].waterHours) * HOUR_MS;
   return { capacityMs, remainingMs: capacityMs };
 }
 
@@ -481,7 +481,7 @@ export function pondWaterPercent(pool) {
 }
 
 export function canUsePondPurifier(pool) {
-  return Math.round(100 * pool.water.remainingMs / DAY_MS) < 100;
+  return Math.round(100 * pool.water.remainingMs / (POND_PURIFIER_HOURS * HOUR_MS)) < 100;
 }
 
 export function cleanPondWater(pool, poolId, nowMs, purifier) {
@@ -496,7 +496,7 @@ export function cleanPondWater(pool, poolId, nowMs, purifier) {
   pool.water = fresh;
   for (const slot of pool.slots) {
     if (slot.status !== 'growing') continue;
-    if (slot.dirtySinceMs != null && nowMs - slot.dirtySinceMs >= DAY_MS) slot.dirtyYieldPenalty = true;
+    if (slot.dirtySinceMs != null && nowMs - slot.dirtySinceMs >= POND_DIRTY_PENALTY_HOURS * HOUR_MS) slot.dirtyYieldPenalty = true;
     slot.dirtySinceMs = null;
   }
 }
@@ -521,7 +521,7 @@ export function migratePondWater(pool, poolId, nowMs) {
     water.remainingMs = 0;
     for (const slot of growing) slot.dirtySinceMs ??= nowMs;
   } else if (protectedMs > 0) {
-    water.capacityMs = Math.max(DAY_MS, protectedMs);
+    water.capacityMs = Math.max(POND_PURIFIER_HOURS * HOUR_MS, protectedMs);
     water.remainingMs = protectedMs;
   } else {
     water.remainingMs = Math.max(1, water.capacityMs - used);
