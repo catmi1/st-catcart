@@ -108,17 +108,18 @@ export function createSession(ctx) {
     if (next === game) return false;
     const isAI = game.turn !== 0;
     const fastAI = isAI && ui.speed === 2;
-    // Keep Player 0's turn calm & readable while making AI turns brisker so there's far less waiting!
+    // Calm, comfortable 1x pace (plenty of time to read messages, zero dizzy whip-pan);
+    // players who want faster rounds can switch to 2x or 极速 anytime.
     const pace = isAI
       ? [
-          { dice: 680, hop: 270, alert: 1450, hostile: 2150 },
-          { dice: 480, hop: 185, alert: 1050, hostile: 1500 },
-          { dice: 460, hop: 170, alert: 950, hostile: 1450 },
+          { dice: 720, hop: 450, alert: 2350, hostile: 2850 },
+          { dice: 440, hop: 240, alert: 1450, hostile: 1850 },
+          { dice: 320, hop: 170, alert: 1050, hostile: 1450 },
         ][ui.speed]
       : [
-          { dice: 1050, hop: 340, alert: 1750, hostile: 2150 },
-          { dice: 680, hop: 220, alert: 1200, hostile: 1550 },
-          { dice: 600, hop: 185, alert: 1050, hostile: 1450 },
+          { dice: 820, hop: 500, alert: 2550, hostile: 2950 },
+          { dice: 500, hop: 270, alert: 1550, hostile: 1950 },
+          { dice: 380, hop: 185, alert: 1150, hostile: 1450 },
         ][ui.speed];
     let motion = null;
     if (!fastAI) {
@@ -150,8 +151,13 @@ export function createSession(ctx) {
             ? Math.max(alert.hostile ? pace.hostile : pace.alert, [1950, 1450, 1200][ui.speed])
             : alert.hostile ? pace.hostile : pace.alert,
         };
-    } else if (alert?.hostile || alert?.critical || alert?.tag === '乐透喜报') {
-      // Even in 极速 mode, never hide a hostile card/detain hitting the player.
+    } else if (
+      alert?.hostile ||
+      alert?.critical ||
+      alert?.tag === '乐透喜报' ||
+      ['地雷', '路障', '定时炸弹', '飞弹', '核子飞弹', '机器娃娃'].includes(alert?.tag)
+    ) {
+      // Even in 极速 mode, never hide a hostile card/detain or on-board trap/missile/robot.
       motion = {
         kind: 'alert',
         tag: alert.tag, wheel: alert.wheel,
@@ -164,7 +170,7 @@ export function createSession(ctx) {
         fxCleared: alert.fxCleared || null,
         fxFrom: alert.fxFrom ?? null,
         fxKind: alert.fxKind || null,
-        duration: pace.hostile,
+        duration: alert.fxPath?.length ? 1200 : alert.hostile ? pace.hostile : 1150,
       };
     }
     store.setState({

@@ -25,32 +25,39 @@ export const shell = `<div class="mp-head"></div><div class="mp-stage"><div clas
 export function status(p) {
   return [
     ['梦游', p.sleepwalk],
-    ['盟', p.allyDays],
+    ['同盟', p.allyDays],
     ['住院', p.hospital],
-    ['坐牢', p.jail], ['住宿', p.hotel],
+    ['坐牢', p.jail],
+    ['住宿', p.hotel],
     ['冬眠', p.sleep],
-    ['爆', p.bombs?.length && Math.min(...p.bombs)],
-    ['停', Number(p.stay)],
+    ['炸弹', p.bombs?.length && Math.min(...p.bombs)],
+    ['停留', Number(p.stay)],
     [p.god, p.days],
-    ['慢', p.slow],
+    ['乌龟', p.slow],
     ['工程', p.engineer],
     [p.dice === 3 ? '汽车' : '机车', !!p.ride],
-    ['免租', p.free], ['免罪', p.pardon],
+    ['免租', p.free],
+    ['免罪', p.pardon],
     ['复仇', p.revenge],
   ]
     .filter(([, n]) => n)
-    .map(([label, n]) => n === true ? label : label + n);
+    .map(([label, n]) => (n === true ? label : label + n));
 }
 export function hud(s, ui, hasBid = false) {
   const me = s.players[0];
   const players = s.players
-    .map(
-      (
-        p
-      ) => `<button type="button" data-mp="locate" aria-label="定位${name(p)}" data-value="${p.id}" class="mp-pl ${s.turn === p.id ? 'mp-turn' : ''}">
-    <span><i style="background:var(--spa-seat-${p.id})"></i>${name(p)}<b class="${badGod(p.god) || p.sleepwalk || p.jail || p.hospital ? 'mp-red' : ''}">${status(p).map((label) => '<em>' + label + '</em>').join('')}</b></span>
-    <span>${p.out ? '乞丐' : fmt(worth(s, p))}<small>${owned(s, p).length + Number(!p.out && s.auction?.lot.owner === p.id)}地</small></span></button>`
-    )
+    .map((p) => {
+      const tags = status(p);
+      const isBad = badGod(p.god) || p.sleepwalk || p.jail || p.hospital || p.bombs?.length || p.slow || p.sleep;
+      const tagBtn = tags.length
+        ? `<button type="button" class="mp-pl-tags" data-mp="status" data-value="${p.id}" aria-label="查看${name(p)}状态说明"><b class="${isBad ? 'mp-red' : ''}">${tags.map((label) => '<em>' + label + '</em>').join('')}</b></button>`
+        : '';
+      return `<div class="mp-pl ${s.turn === p.id ? 'mp-turn' : ''}" data-value="${p.id}">
+        <button type="button" class="mp-pl-main" data-mp="locate" aria-label="定位${name(p)}" data-value="${p.id}">
+          <span class="mp-pl-top"><i style="background:var(--spa-seat-${p.id})"></i><strong>${name(p)}</strong><small>${owned(s, p).length + Number(!p.out && s.auction?.lot.owner === p.id)}地</small></span>
+          <span class="mp-pl-val">${p.out ? '乞丐' : fmt(worth(s, p))}</span>
+        </button>${tagBtn}</div>`;
+    })
     .join('');
   const news = ui.target
     ? `使用${ui.card} · ${ui.target === 'source' ? '点选要移动的物件或建筑' : '点选目标格'}`

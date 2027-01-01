@@ -521,8 +521,13 @@ try {
     await load(badges);
     await waitBoard();
     await check('badges ' + theme);
-    for (const label of ['死神13', '爆38', '慢3', '工程6', '住宿4', '冬眠5', '坐牢3'])
+    for (const label of ['死神13', '炸弹38', '乌龟3', '工程6', '住宿4', '冬眠5', '坐牢3'])
       assert.ok((await page.locator('.mp-players').innerText()).includes(label));
+    // Tapping a player's status pills opens the plain-Chinese status explanation sheet
+    await page.locator('.mp-pl[data-value="0"] .mp-pl-tags').tap();
+    const statusTxt = await page.locator('.mp-sheet').innerText();
+    assert.match(statusTxt, /死神[\s\S]*定时炸弹[\s\S]*乌龟卡/);
+    await tap('close');
     for (const t of maps.taiwan.tiles.filter((t) => ['chest','gift','card','points'].includes(t.kind))) {
       const text = await page.locator(`[data-tile="${t.id}"]`).innerText();
       assert.ok(text.includes(t.points ? t.points + '点券' : place(t)));
@@ -1355,9 +1360,9 @@ try {
     return true;
   });
   const dieBox = await page.locator('.mp-dice .mp-dice-stage').boundingBox();
-  assert.ok(dieBox && dieBox.width >= 90 && dieBox.height >= 80, '3D dice stage missing');
+  assert.ok(dieBox && dieBox.width >= 90 && dieBox.height >= 48, 'flat dice stage missing');
   assert.equal((await save()).players[0].pos, 0);
-  await page.waitForTimeout(720);
+  await page.waitForTimeout(320);
   await page.screenshot({ path: fileURLToPath(new URL('monopoly-dice-3d.png', output)) });
   await page.evaluate(() => inst.resume());
   await page.locator('.mp-hop .mp-die').waitFor();
@@ -1455,7 +1460,7 @@ try {
       els.every((el) => {
         const r = el.getBoundingClientRect();
         return (
-          document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('button') === el &&
+          document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest('.mp-pl') === el &&
           els.every((other) => {
             const q = other.getBoundingClientRect();
             return (
@@ -1639,7 +1644,7 @@ try {
     inst.unmount();
   });
   assert.equal(await page.locator('.spa-mp,.spa-shell-modal-open').count(), 0);
-  assert.ok(modules.every((m) => m.endsWith('?beta')) && modules.some((m) => m.includes('three-dice.mjs')));
+  assert.ok(modules.every((m) => m.endsWith('?beta')) && !modules.some((m) => m.includes('three-dice.mjs')));
   assert.deepEqual(errors, []);
   console.log('Monopoly Chromium regression passed');
 } finally {

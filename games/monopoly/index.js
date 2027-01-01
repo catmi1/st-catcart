@@ -67,13 +67,13 @@ export const monopolyGame = {
               fxTile: motion.alert.focusTile ?? motion.to,
               fxTiles: motion.alert.fxTiles || [motion.to],
               fxKind: motion.alert.fxKind || null,
-              duration: motion.alert.hostile ? [2200, 1550, 1350][ui.speed] : [1750, 1200, 950][ui.speed],
+              duration: motion.alert.hostile ? [2850, 1850, 1350][ui.speed] : [2350, 1450, 1050][ui.speed],
             },
           });
           return;
         }
         if (motion.stop || prompt(game)) {
-          const arriveDur = game.turn ? [540, 340, 280][ui.speed] : [920, 480, 400][ui.speed];
+          const arriveDur = game.turn ? [760, 420, 280][ui.speed] : [1050, 560, 400][ui.speed];
           edit({ motion: { kind: 'arrival', to: motion.to, duration: arriveDur } });
           return;
         }
@@ -84,7 +84,7 @@ export const monopolyGame = {
         game.phase === 'end' &&
         ['news', 'chance', 'chest', 'gift', 'points', 'card', 'fate'].includes(board(game)[motion.to].kind)
       ) {
-        edit({ motion: { kind: 'event', duration: [2200, 1300, 1100][ui.speed] } });
+        edit({ motion: { kind: 'event', duration: [2750, 1650, 1150][ui.speed] } });
         return;
       }
       if (
@@ -110,7 +110,7 @@ export const monopolyGame = {
       )
         return;
       const delay =
-        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 16 : [540, 310, 75][ui.speed]);
+        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 16 : [720, 360, 95][ui.speed]);
       timer = scheduler ? scheduler.schedule(advance, delay, 'monopoly') : setTimeout(advance, delay);
     }
     function patchCached(el, html, opts) {
@@ -261,6 +261,9 @@ export const monopolyGame = {
             map.locate(n);
             edit({ overview: false });
           }
+          break;
+        case 'status':
+          edit({ ...clear, panel: 'status', player: n });
           break;
         case 'shelf':
           edit({ shelf: n, shopNotice: null });

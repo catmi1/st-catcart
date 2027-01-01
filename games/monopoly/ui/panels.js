@@ -594,6 +594,75 @@ export function prompt(s) {
   return ['ready', 'end', 'skip', 'stay'].includes(s.phase) ? '' : s.phase;
 }
 
+function statusPanel(s, ui) {
+  const p = s.players[ui.player] || s.players[0];
+  const entries = [];
+  if (p.god) {
+    const evil = badGod(p.god);
+    entries.push({
+      title: p.god,
+      badge: (evil ? '恶神' : '善神') + ' · 剩 ' + p.days + ' 天',
+      desc: gods[p.god],
+      hint: evil ? '可用「送神卡」送走，遇恶神也可提前留「嫁祸卡」转嫁。' : '',
+      tone: evil ? 'bad' : 'good',
+    });
+  }
+  if (p.bombs?.length) {
+    entries.push({
+      title: '定时炸弹',
+      badge: '余 ' + p.bombs.join('、') + ' 步',
+      desc: '再走满倒计时步数就会引爆，毁车、住院 5 天并拆脚下房子 1 层。',
+      hint: '走路擦肩经过别人会自动甩给对方；也可用「送神卡」提前拆掉。',
+      tone: 'bad',
+    });
+  }
+  if (p.hospital) entries.push({ title: '住院', badge: '剩 ' + p.hospital + ' 天', desc: '养伤期间跳过回合，不可收租，也不能参与拍卖。', tone: 'bad' });
+  if (p.jail) entries.push({ title: '坐牢', badge: '剩 ' + p.jail + ' 天', desc: '服刑期间跳过回合，不可收租，也不能参与拍卖。', tone: 'bad' });
+  if (p.hotel) entries.push({ title: '旅馆住宿', badge: '剩 ' + p.hotel + ' 天', desc: '在对手大旅馆留宿期间跳过回合。', tone: 'bad' });
+  if (p.sleep) entries.push({ title: '冬眠', badge: '剩 ' + p.sleep + ' 天', desc: '休眠期间跳过回合，暂停收租与拍卖。', tone: 'bad' });
+  if (p.sleepwalk) entries.push({ title: '梦游', badge: '剩 ' + p.sleepwalk + ' 天', desc: '自动行走且不触发买地、收租与交易。', tone: 'bad' });
+  if (p.slow) entries.push({ title: '乌龟卡', badge: '剩 ' + p.slow + ' 回合', desc: '掷骰固定只走 1 步。', tone: 'bad' });
+  if (p.stay) entries.push({ title: '停留', badge: '下回合', desc: '原地停留一回合，并再次触发当前格效果。', tone: 'bad' });
+  if (p.engineer) entries.push({ title: '工程车', badge: '剩 ' + p.engineer + ' 回合', desc: '固定掷单骰，沿途经过对手房子自动拆掉 1 层。', tone: 'good' });
+  if (p.ride) {
+    const car = p.dice === 3;
+    entries.push({
+      title: car ? '汽车' : '机车',
+      badge: '永久装备',
+      desc: `每次行动可自选掷 1–${p.dice} 颗骰子，遇恶犬直接撞飞；踩雷或中飞弹会毁车。`,
+      tone: 'good',
+    });
+  }
+  if (p.allyDays && s.players[p.ally]) {
+    entries.push({
+      title: '同盟 · ' + name(s.players[p.ally]),
+      badge: '剩 ' + p.allyDays + ' 天',
+      desc: '互免过路费与加油费，连锁店收益共享；互相攻击会立刻解盟。',
+      tone: 'good',
+    });
+  }
+  if (p.free) entries.push({ title: '免租', badge: '生效中', desc: '下次踩到对手地产可免付一次过路费。', tone: 'good' });
+  if (p.pardon) entries.push({ title: '免罪', badge: '生效中', desc: '下次被陷害或判罚入狱时自动免罪。', tone: 'good' });
+  if (p.revenge) entries.push({ title: '复仇', badge: '生效中', desc: '下次遭到对手攻击卡或飞弹打击时自动反击对方。', tone: 'good' });
+  const body = entries.length
+    ? entries
+        .map(
+          (e) => `<div class="mp-god-card ${e.tone === 'bad' ? 'mp-god-card-bad' : 'mp-god-card-good'}">
+          <div class="mp-god-top"><strong>${e.title}</strong><i>${e.badge}</i></div>
+          <p>${e.desc}</p>${e.hint ? `<p class="mp-god-hint">${e.hint}</p>` : ''}</div>`
+        )
+        .join('')
+    : '<div class="mp-note">当前没有任何特殊状态，可自由行动。</div>';
+  return section(
+    name(p) + ' · 当前状态',
+    body,
+    key('locate', '定位位置', p.id) + key('player', '查看资产', p.id) + close,
+    '',
+    '',
+    'status-' + p.id
+  );
+}
+
 function godPanel(s) {
   const me = s.players[0];
   const cardOf = (p) => {
@@ -685,6 +754,8 @@ export function panel(s, ui) {
     }
     case 'gods':
       return godPanel(s);
+    case 'status':
+      return statusPanel(s, ui);
     case 'rules':
       return guide(ui, section);
     case 'setup':

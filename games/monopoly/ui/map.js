@@ -351,6 +351,7 @@ export function createMap(stage, s) {
   let overview = false;
   let follow = true;
   let destroyed = false;
+  let dragging = false;
   let didDrag = false;
   let dragTimer = 0;
   let dragStart = zoomIdentity;
@@ -362,6 +363,7 @@ export function createMap(stage, s) {
   let userScale = 0.88;
   let lastTurnKey = `${s.turn}:${s.players[s.turn]?.pos ?? 0}`;
   let lastMotionRef = null;
+  let lastPhase = s.phase;
   let curT = { x: 0, y: 0, k: 1 };
   let goalT = null;
   let glideTau = 115;
@@ -557,6 +559,7 @@ export function createMap(stage, s) {
     .filter((event) => !event.button)
     .on('start', (event) => {
       if (event.sourceEvent) {
+        dragging = true;
         stopGlide();
         clearTimeout(dragTimer);
         didDrag = false;
@@ -580,6 +583,7 @@ export function createMap(stage, s) {
       worldEl.style.transform = `translate3d(${event.transform.x}px, ${event.transform.y}px, 0) scale(${event.transform.k})`;
     })
     .on('end', () => {
+      dragging = false;
       if (didDrag) dragTimer = setTimeout(() => { didDrag = false; }, 80);
     });
 
@@ -596,7 +600,7 @@ export function createMap(stage, s) {
     return { w: cachedW || 340, h: cachedH || 360 };
   }
 
-  function focusNode(node, k = 0.88, smooth = true, { fitPlaza = true, tau = 90 } = {}) {
+  function focusNode(node, k = 0.88, smooth = true, { fitPlaza = true, tau = 90, yRatio = 0.5 } = {}) {
     if (!node || destroyed) return;
     const { w, h } = viewSize(!smooth);
     // Only apply 2x2 plaza zoom/offset framing on static focus (mount/follow/locate/turn switch).
@@ -610,16 +614,17 @@ export function createMap(stage, s) {
       const fitY = (h * 0.78 - 6) / extent(node.y, nearby.y, nearby.h);
       k = Math.min(k, Math.max(0.55, Math.min(fitX, fitY)));
     }
-    function anchor(size, coord, start, span) {
-      if (start == null) return size / 2;
+    function anchor(size, coord, start, span, ratio = 0.5) {
+      const center = size * ratio;
+      if (start == null) return center;
       const min = 6 + (coord - start) * k;
       const max = size - 6 + (coord - start - span) * k;
-      const target = Math.min(max, Math.max(min, size / 2));
-      if (min > max || Math.abs(target - size / 2) > size * 0.28 + 0.01) return size / 2;
+      const target = Math.min(max, Math.max(min, center));
+      if (min > max || Math.abs(target - center) > size * 0.28 + 0.01) return center;
       return target;
     }
-    const x = anchor(w, node.x, nearby?.x, nearby?.w);
-    const y = anchor(h, node.y, nearby?.y, nearby?.h);
+    const x = anchor(w, node.x, nearby?.x, nearby?.w, 0.5);
+    const y = anchor(h, node.y, nearby?.y, nearby?.h, yRatio);
     const t = zoomIdentity.translate(x - node.x * k, y - node.y * k).scale(k);
     if (smooth && wrapEl.isConnected) {
       glideTo(t, tau);
@@ -677,31 +682,60 @@ export function createMap(stage, s) {
       if (next !== lastState) renderCards(next);
       const isHop = motion?.kind === 'hop';
       const isArrival = motion?.kind === 'arrival';
+      const isNewDice = motion?.kind === 'dice' && motion !== lastMotionRef;
       const isNewAlert = motion?.kind === 'alert' && motion !== lastMotionRef;
+      const enteredRoute = next.turn === 0 && next.phase === 'route' && lastPhase !== 'route';
       const alertFocus = isNewAlert ? (motion.focusTile ?? motion.fxTile) : null;
+      const forceBoardFxFocus =
+        alertFocus != null &&
+        !overview &&
+        !dragging &&
+        ['地雷', '路障', '定时炸弹', '飞弹', '核子飞弹', '机器娃娃', '怪兽卡', '拆屋卡', '天使卡', '恶魔卡', '机器工人'].includes(
+          motion.tag
+        );
+      // Auto re-engage camera follow when player rolls dice, starts their turn, or reaches a fork!
+      if (!dragging && ((next.turn === 0 && (isNewDice || enteredRoute || turnChanged)) || forceBoardFxFocus)) {
+        if (next.turn === 0 && (isNewDice || enteredRoute)) overview = false;
+        if (!overview) follow = true;
+      }
       const wasAlert = lastMotionRef?.kind === 'alert';
       const alertEnded = wasAlert && !motion;
       if (alertEnded) clearFxTimers();
-      if (follow && !overview && (turnKey !== lastTurnKey || isHop || isArrival || alertFocus != null || alertEnded)) {
-        const destId = alertFocus != null ? alertFocus : motion?.focusTile != null ? motion.focusTile : next.players[next.turn]?.pos ?? 0;
+      if (
+        follow &&
+        !overview &&
+        !dragging &&
+        (turnKey !== lastTurnKey || isHop || isArrival || isNewDice || enteredRoute || alertFocus != null || alertEnded)
+      ) {
+        const destId =
+          alertFocus != null ? alertFocus : motion?.focusTile != null ? motion.focusTile : next.players[next.turn]?.pos ?? 0;
+        const panTau = [165, 110, 80][speed] || 140;
         if (isHop) {
-          // Smooth constant-zoom glide along the road — zero mid-walk zoom bounce or stop-start jerk!
+          // Gentle velvety constant-zoom glide along the road — zero whip-pan or zoom bounce!
           const walkK = curT.k >= 0.62 && curT.k <= 1.2 ? curT.k : Math.max(0.75, userScale);
-          const hopTau = next.turn === 0 ? [125, 90, 75][speed] || 115 : [95, 75, 65][speed] || 85;
+          const hopTau = next.turn === 0 ? [190, 115, 80][speed] || 160 : [175, 105, 75][speed] || 145;
           focusNode(layout.nodes[destId], walkK, true, { fitPlaza: false, tau: hopTau });
+        } else if (enteredRoute) {
+          // Frame the fork cleanly in the upper visible half above the non-blocking bottom fork sheet!
+          focusNode(layout.nodes[destId], Math.max(0.82, Math.min(0.95, userScale)), true, {
+            fitPlaza: false,
+            tau: panTau,
+            yRatio: 0.36,
+          });
         } else if (alertFocus != null) {
-          // Pan directly to where an item, landmine, missile or robot actually acted!
+          // Pan gently straight to where an item, landmine, missile or robot actually acted!
           const alertK = curT.k >= 0.62 && curT.k <= 1.2 ? curT.k : Math.max(0.78, userScale);
-          focusNode(layout.nodes[destId], alertK, true, { fitPlaza: false, tau: 90 });
+          focusNode(layout.nodes[destId], alertK, true, { fitPlaza: false, tau: panTau });
         } else {
           focusNode(layout.nodes[destId], Math.max(0.75, userScale), true, {
             fitPlaza: turnChanged || isArrival || alertEnded || !next.left,
-            tau: 85,
+            tau: panTau,
           });
         }
       }
       lastTurnKey = turnKey;
       lastMotionRef = motion || null;
+      lastPhase = next.phase;
     },
     locate(id) {
       overview = false;
@@ -737,7 +771,7 @@ export function createMap(stage, s) {
       popEl.hidden = false;
       popTimer = setTimeout(() => {
         if (popEl) popEl.hidden = true;
-      }, 1500);
+      }, 2200);
     },
     playEffect(tile, tag = '', meta = {}) {
       fxTile = tile;

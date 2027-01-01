@@ -4,73 +4,61 @@ const { name } = await import(new URL(`../engine/base.js${query}`, import.meta.u
 
 const pips = ['', '4', '08', '048', '0268', '02468', '023568'];
 
-function dieMini(n, size = 24) {
+function dieFlat(n, size = 24, extraCls = '') {
   const dots = [...(pips[n] || '')]
     .map(
-      (i) => `<circle cx="${10 + (i % 3) * 9}" cy="${10 + Math.floor(i / 3) * 9}" r="${n === 1 ? 5 : 3}"/>`
+      (i) =>
+        `<circle cx="${10 + (i % 3) * 10}" cy="${10 + Math.floor(i / 3) * 10}" r="${n === 1 ? 4.4 : 3.1}"/>`
     )
     .join('');
-  return `<svg class="mp-die" data-face="${n}" width="${size}" height="${Math.round(size * 1.08)}" viewBox="0 0 42 45" aria-hidden="true">
-    <rect x="4" y="6" width="37" height="38" rx="8" fill="#a16c42"/>
-    <rect x="2" y="3" width="38" height="39" rx="8" fill="#e5bd81"/>
-    <rect x="1" y="1" width="36" height="36" rx="8" fill="#fff5dc" stroke="#ffdc95" stroke-width="2"/>
-    <g fill="${n === 1 || n === 4 ? '#c13d42' : '#493a32'}">${dots}</g></svg>`;
+  return `<svg class="mp-die ${extraCls}" data-face="${n}" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">
+    <rect x="2" y="2" width="36" height="36" rx="8" class="mp-die-bg"/>
+    <g class="${n === 1 || n === 4 ? 'mp-die-pip-red' : 'mp-die-pip'}">${dots}</g>
+  </svg>`;
 }
 
-let diceTray = null;
-let diceModPromise = null;
-let mountSeq = 0;
-let warmTimer = 0;
+let rollTimers = [];
 
-function loadDiceMod() {
-  if (!diceModPromise) {
-    diceModPromise = import(new URL(`../../../vendor/three-dice.mjs${query}`, import.meta.url).href).catch(
-      () => null
-    );
-  }
-  return diceModPromise;
+function clearRollTimers() {
+  for (const id of rollTimers) clearTimeout(id);
+  rollTimers = [];
 }
 
-export function preloadDice() {
-  clearTimeout(warmTimer);
-  const seq = mountSeq;
-  loadDiceMod().then((mod) => {
-    if (seq !== mountSeq || diceTray || !mod?.createDiceTray) return;
-    warmTimer = setTimeout(() => {
-      warmTimer = 0;
-      if (seq === mountSeq && !diceTray) diceTray = mod.createDiceTray();
-    }, 120);
-  });
-}
+export function preloadDice() {}
 
 export function mountDice(feedbackEl, motion) {
+  clearRollTimers();
   if (!feedbackEl || motion?.kind !== 'dice') return;
   const host = feedbackEl.querySelector('.mp-dice-stage');
   if (!host) return;
   const faces = motion.faces?.length ? motion.faces : [1];
-  const rollMs = Math.max(420, Math.min((motion.duration || 800) - 120, 680));
-  const seq = ++mountSeq;
-  clearTimeout(warmTimer);
-  warmTimer = 0;
-  loadDiceMod().then((mod) => {
-    if (seq !== mountSeq || !host.isConnected) return;
-    if (!diceTray && mod?.createDiceTray) diceTray = mod.createDiceTray();
-    if (diceTray) {
-      diceTray.roll(host, faces, rollMs);
-    } else {
-      host.innerHTML = `<div class="mp-dice-fallback">${faces.map((n) => dieMini(n, 48)).join('')}</div>`;
+  const size = faces.length > 2 ? 42 : 50;
+  const draw = (vals, cls = '') => {
+    host.innerHTML = `<div class="mp-dice-fallback">${vals.map((n) => dieFlat(n, size, cls)).join('')}</div>`;
+  };
+  // Snappy flat 2D tumble (3 quick intermediate faces -> crisp settle on rolled faces)
+  const frames = 3;
+  const stepMs = 65;
+  for (let f = 0; f < frames; f++) {
+    const sample = faces.map((n, i) => ((n + f * 2 + i * 3) % 6) + 1);
+    if (f === 0) draw(sample, 'is-rolling');
+    else {
+      rollTimers.push(
+        setTimeout(() => {
+          if (host.isConnected) draw(sample, 'is-rolling');
+        }, f * stepMs)
+      );
     }
-  });
+  }
+  rollTimers.push(
+    setTimeout(() => {
+      if (host.isConnected) draw(faces, 'is-landed');
+    }, frames * stepMs)
+  );
 }
 
 export function destroyDice() {
-  mountSeq++;
-  clearTimeout(warmTimer);
-  warmTimer = 0;
-  if (diceTray) {
-    diceTray.destroy();
-    diceTray = null;
-  }
+  clearRollTimers();
 }
 
 export function cue(s, motion) {
@@ -94,11 +82,11 @@ export function cue(s, motion) {
     return `<div class="mp-arrival">${s.turn ? player : ''}到达 · ${tileLabel(here(s))}</div>`;
   const { faces, kind } = motion;
   if (kind === 'dice') {
-    const rollMs = Math.max(420, Math.min(motion.duration - 120, 680));
+    const rollMs = Math.max(260, Math.min((motion.duration || 560) - 80, 420));
     const label = player + '掷出 ' + s.left + ' 点';
     const meta = (faces || []).map((n) => `<span class="mp-die" data-face="${n}"></span>`).join('');
     return `<div class="mp-dice" style="--mp-roll-time:${rollMs}ms"><div class="mp-dice-stage"></div><div class="mp-dice-meta" aria-hidden="true">${meta}</div><b class="mp-dice-label">${label}</b></div>`;
   }
   const label = player + '还剩 ' + s.left + ' 步';
-  return `<div class="mp-hop">${faces?.map((n) => dieMini(n)).join('') || ''}<b>${label}</b></div>`;
+  return `<div class="mp-hop">${faces?.map((n) => dieFlat(n, 22)).join('') || ''}<b>${label}</b></div>`;
 }
