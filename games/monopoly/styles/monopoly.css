@@ -1441,17 +1441,20 @@ body[data-theme='light'] .spa-mp {
 .spa-mp .mpc-board {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  grid-template-rows: repeat(7, 45px);
+  grid-template-rows: repeat(7, minmax(52px, auto));
   gap: 3px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 .spa-mp .mpc-tile {
   position: relative;
   min-width: 0;
-  min-height: 45px;
+  min-height: 52px;
   background: var(--spa-surface);
   border: 1px solid var(--spa-border-muted);
   border-radius: 7px;
-  padding: 10px 2px 2px;
+  padding: 10px 2px 3px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1522,7 +1525,7 @@ body[data-theme='light'] .spa-mp {
 .spa-mp .mpc-tile.is-big {
   background: color-mix(in srgb, var(--spa-gold) 11%, var(--spa-surface));
   border: 2px solid color-mix(in srgb, var(--spa-gold) 72%, transparent);
-  padding: 10px 2px 3px;
+  padding: 12px 2px 3px;
   justify-content: flex-end;
 }
 .spa-mp .mpc-tile.is-big .mpc-stripe {
@@ -1572,7 +1575,7 @@ body[data-theme='light'] .spa-mp {
   line-height: 1.25;
 }
 .spa-mp .mpc-tile.is-big .mpc-big-tag.is-top {
-  top: -6px;
+  top: -8px;
   bottom: auto;
   left: 2px;
   right: auto;
@@ -1596,14 +1599,23 @@ body[data-theme='light'] .spa-mp {
   display: block;
 }
 .spa-mp .mpc-name {
-  font-size: 9px;
+  font-size: 8.5px;
   font-weight: 800;
   line-height: 1.08;
-  white-space: nowrap;
+  text-align: center;
+  word-break: break-all;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
   max-width: 100%;
   flex-shrink: 0;
+}
+.spa-mp .mpc-tile.is-big.is-wide .mpc-name {
+  text-align: left;
+  font-size: 11px;
+  white-space: nowrap;
+  display: block;
 }
 .spa-mp .mpc-price,
 .spa-mp .mpc-kind {
@@ -1847,14 +1859,35 @@ body[data-theme='light'] .spa-mp {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 3px;
-  padding: 3px 6px;
+  gap: 2px;
+  padding: 3px 4px;
   border-radius: 6px;
   background: var(--spa-surface);
   border: 1px solid var(--spa-border-muted);
   font-size: 8.5px;
   font-weight: 700;
   color: var(--spa-muted);
+}
+.spa-mp .mpc-pan {
+  border: 1px solid var(--spa-border-muted);
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+  border-radius: 5px;
+  padding: 2px 6px;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  font-family: inherit;
+}
+.spa-mp .mpc-pan:active {
+  transform: translateY(1px);
+}
+.spa-mp .mpc-pan-tip {
+  text-align: center;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--spa-gold);
 }
 .spa-mp .mpc-lg {
   display: inline-flex;

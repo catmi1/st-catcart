@@ -38,7 +38,7 @@ function setup(ui) {
         'map',
         Object.values(maps).map((m) => [m.id, m.name + '<br>' + m.tiles.length + ' 格'])
       ) +
-      row('人数', '你和电脑对手（全员公平开局）') +
+      row('人数', '2–4 人') +
       options(
         'count',
         [2, 3, 4].map((n) => [n, n + ' 人'])
@@ -62,7 +62,7 @@ function setup(ui) {
           : '<small>不限天数，对手全部破产即获胜</small>') +
       row('土地期限', '加盖可续期') +
       options('lease', [[0, '不限'], [30, '30 天'], [60, '60 天']]) +
-      row('初始载具', '全员相同，车辆可用三回合') +
+      row('初始载具', '车辆可用三回合') +
       options('vehicle', [['foot', '步行'], ['bike', '机车'], ['car', '汽车']]),
     key('start', '开始游戏', '', 'mp-primary') + (ui.fresh ? '' : close)
   );
@@ -95,7 +95,7 @@ function assets(s, ui) {
   return section(
     name(p) + (me ? ' · 资产' : ' · 对手资产'),
     group(...s.players.map((q) => key('player', name(q), q.id, p.id === q.id ? 'mp-gold' : ''))) +
-      row(portrait(p.id) + name(p), '四位席位属性完全公平') +
+      row(portrait(p.id) + name(p), p.out ? '已出局' : '在场') +
       row('所在位置', p.out ? '出局' : location(s, board(s)[p.pos])) +
       row('总资产', fmt(worth(s, p))) +
       row('现金 / 存款', fmt(p.cash) + ' / ' + fmt(p.bank)) +

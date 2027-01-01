@@ -115,8 +115,9 @@ const RING_SLOTS = [
 ];
 
 const fmtNum = (n) => Math.round(n).toLocaleString('en-US');
-const shortName = (t, max = 4) => {
-  const full = (t.landmark || t.city || sites[t.kind] || '').replace(/·.*$/, '');
+const fullName = (t) => (t.landmark || t.city || sites[t.kind] || '').replace(/·.*$/, '').trim();
+const shortName = (t, max = 12) => {
+  const full = fullName(t);
   return full.length > max ? full.slice(0, max) : full;
 };
 const shortGod = (g) => g.replace(/^[大小]/, '');
@@ -269,7 +270,7 @@ function renderTileCard(s, item, aheadSet, focusId, fxTile) {
     : big && !badge
       ? '<span class="mpc-big-tag is-top">2×2</span>'
       : '';
-  const tileName = shortName(t, big && size === 'wide' ? 6 : 4);
+  const tileName = fullName(t);
   const body =
     big && size === 'wide'
       ? `<span class="mpc-ico">${ico}</span><div class="mpc-big-info"><span class="mpc-name">${tileName}</span>${foot}</div>${bigTag}`
@@ -411,11 +412,17 @@ export function createMap(stage, s) {
 
   let overview = false;
   let followId = null; // null => follow s.turn
+  let windowOffset = 0; // manual drag/pan offset along the road
+  let lastTurnKey = `${s.turn}:${s.players[s.turn]?.pos ?? 0}`;
   let lastState = s;
   let fxTile = null;
   let fxTimer = 0;
   let popEl = null;
   let popTimer = 0;
+  let didDrag = false;
+  let dragStart = null;
+  let dragLastOffset = 0;
+  const abort = new AbortController();
 
   view.classList.add('mpc-view');
   view.innerHTML = `<div class="mpc-root"></div><div class="mpc-float" hidden></div>`;
@@ -427,44 +434,115 @@ export function createMap(stage, s) {
     return st.players[st.turn] || st.players[0];
   }
 
+  function panBy(delta) {
+    const len = board(lastState).length;
+    if (!len) return;
+    windowOffset = ((windowOffset + delta) % len + len) % len;
+    render(lastState);
+  }
+
   function render(st) {
     lastState = st;
     if (overview) {
       patchHtml(root, renderOverview(st, getFocusPlayer(st).pos));
       return;
     }
+    const tiles = board(st);
+    const len = tiles.length;
     const focusPlayer = getFocusPlayer(st);
+    const centerId = ((focusPlayer.pos + windowOffset) % len + len) % len;
     const focusId = focusPlayer.pos;
-    const winTiles = walkWindow(st, focusId, RING_SLOTS.length);
+    const winTiles = walkWindow(st, centerId, RING_SLOTS.length);
     const placed = layoutRing(winTiles);
     const guides = routeGuide(st, 6);
     const aheadSet = new Set(guides.map((g) => g.to));
+    const panLabel = windowOffset ? `· 已浏览${windowOffset}格` : '';
     const html =
       `<div class="mpc-board">${placed.map((item) => renderTileCard(st, item, aheadSet, focusId, fxTile)).join('')}${renderCenterCard(st, focusId)}</div>` +
       `<div class="mpc-legend">` +
-      `<span class="mpc-lg"><i style="background:var(--spa-gold)"></i>双格地标</span>` +
-      `<span class="mpc-lg"><i style="background:#10b981"></i>善神</span>` +
+      `<button type="button" class="mpc-pan" data-mpc-pan="-6" aria-label="向前翻看">◀ 上段</button>` +
+      `<span class="mpc-lg"><i style="background:var(--spa-gold)"></i>双格</span>` +
+      `<span class="mpc-lg"><i style="background:#10b981"></i>神</span>` +
       `<span class="mpc-lg"><i style="background:#a855f7"></i>恶神</span>` +
       `<span class="mpc-lg"><i style="background:#e11d48"></i>恶人</span>` +
-      `<span class="mpc-lg"><i style="background:#f59e0b"></i>野狗</span>` +
-      `<span class="mpc-lg"><i style="background:#facc15"></i>路障</span>` +
+      `<span class="mpc-lg"><i style="background:#f59e0b"></i>狗</span>` +
+      `<button type="button" class="mpc-pan" data-mpc-pan="6" aria-label="向后翻看">下段 ▶</button>` +
       `</div>` +
+      (panLabel ? `<div class="mpc-pan-tip">拖动棋盘可继续浏览 ${panLabel}（点「跟人」回当前位置）</div>` : '') +
       renderAheadBar(st);
     patchHtml(root, html);
   }
 
+  // Tap browse buttons + drag/swipe anywhere on the card board to scroll along the full map road.
+  view.addEventListener(
+    'click',
+    (e) => {
+      const btn = e.target.closest?.('[data-mpc-pan]');
+      if (!btn) return;
+      e.stopPropagation();
+      panBy(Number(btn.dataset.mpcPan) || 0);
+    },
+    { signal: abort.signal, capture: true }
+  );
+  view.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (overview) return;
+      if (e.target.closest?.('.mpc-center, .mpc-pan, .mpc-ahead')) return;
+      didDrag = false;
+      dragStart = { x: e.clientX, y: e.clientY };
+      dragLastOffset = windowOffset;
+    },
+    { signal: abort.signal }
+  );
+  view.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!dragStart || overview) return;
+      const dx = e.clientX - dragStart.x;
+      const dy = e.clientY - dragStart.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 16) return;
+      didDrag = true;
+      const primary = Math.abs(dx) >= Math.abs(dy) ? -dx : -dy;
+      const step = Math.round(primary / 28);
+      const len = board(lastState).length;
+      const nextOffset = ((dragLastOffset + step) % len + len) % len;
+      if (nextOffset !== windowOffset) {
+        windowOffset = nextOffset;
+        render(lastState);
+      }
+    },
+    { signal: abort.signal }
+  );
+  const endDrag = () => {
+    if (!dragStart) return;
+    dragStart = null;
+    if (didDrag) setTimeout(() => { didDrag = false; }, 60);
+  };
+  view.addEventListener('pointerup', endDrag, { signal: abort.signal });
+  view.addEventListener('pointercancel', endDrag, { signal: abort.signal });
+  view.addEventListener('pointerleave', endDrag, { signal: abort.signal });
+
   return {
     update(next) {
+      const key = `${next.turn}:${next.players[next.turn]?.pos ?? 0}`;
+      if (key !== lastTurnKey) {
+        lastTurnKey = key;
+        if (followId == null) windowOffset = 0;
+      }
       render(next);
     },
     locate(id) {
       overview = false;
       followId = id;
+      windowOffset = 0;
       render(lastState);
     },
     follow() {
       overview = false;
       followId = null;
+      windowOffset = 0;
       render(lastState);
     },
     toggle() {
@@ -473,7 +551,7 @@ export function createMap(stage, s) {
       return overview;
     },
     dragged() {
-      return false;
+      return didDrag;
     },
     popFloat(_tile, text, tone = 'info') {
       if (!popEl || !text) return;
@@ -495,6 +573,7 @@ export function createMap(stage, s) {
       }, 550);
     },
     destroy() {
+      abort.abort();
       clearTimeout(fxTimer);
       clearTimeout(popTimer);
       view.classList.remove('mpc-view');
