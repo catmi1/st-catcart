@@ -63,7 +63,10 @@ export const monopolyGame = {
               tag: motion.alert.tag, wheel: motion.alert.wheel,
               text: motion.alert.text,
               hostile: !!motion.alert.hostile,
-              fxTile: motion.to,
+              focusTile: motion.alert.focusTile ?? motion.to,
+              fxTile: motion.alert.focusTile ?? motion.to,
+              fxTiles: motion.alert.fxTiles || [motion.to],
+              fxKind: motion.alert.fxKind || null,
               duration: motion.alert.hostile ? [2200, 1550, 1350][ui.speed] : [1750, 1200, 950][ui.speed],
             },
           });
@@ -140,7 +143,8 @@ export const monopolyGame = {
       if (ui.motion?.kind === 'alert' && prev?.ui.motion !== ui.motion) {
         const boom = ['飞弹', '核子飞弹', '地雷', '定时炸弹', '怪兽卡', '拆屋卡'].includes(ui.motion.tag);
         ctx.sound?.play?.(boom ? 'ms_boom' : ui.motion.hostile ? 'mj_alert' : 'mj_chi');
-        if (ui.motion.fxTile != null) map?.playEffect(ui.motion.fxTile, ui.motion.tag);
+        if (ui.motion.fxTile != null || ui.motion.fxPath?.length)
+          map?.playEffect(ui.motion.fxTile, ui.motion.tag, ui.motion);
         if (/^(善神|恶神)/.test(ui.motion.tag || ''))
           ctx.toast?.(ui.motion.text, ui.motion.hostile ? 'warning' : 'success');
       }

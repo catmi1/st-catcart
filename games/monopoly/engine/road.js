@@ -50,14 +50,30 @@ export function clearTile(s, id) {
 }
 export function clearRoad(s, p) {
   let cursor = p;
+  const path = [];
   const seen = new Set();
+  const cleared = [];
+  const clearedTiles = [];
   for (let i = 0; i < 9; i++) {
     const pos = choices(s, cursor)[0];
+    if (pos == null) break;
+    const hit = [];
+    if (s.traps[pos]) hit.push(s.traps[pos]);
+    if (s.spirits[pos]) hit.push(s.spirits[pos]);
+    const kind = board(s)[pos].kind;
+    if ((kind === 'chest' || kind === 'gift') && !s.cleared[pos]) hit.push(kind === 'chest' ? '宝箱' : '礼物盒');
+    for (const r of s.roamers) if (r.pos === pos) hit.push(r.kind);
+    if (hit.length) {
+      cleared.push(...hit);
+      clearedTiles.push({ tile: pos, label: hit.join('、') });
+    }
     clearTile(s, pos);
+    path.push(pos);
     seen.add(pos);
     cursor = { pos, prev: cursor.pos };
   }
   s.roamers = s.roamers.filter((r) => !seen.has(r.pos));
+  return { path, cleared, clearedTiles };
 }
 export function injure(s, p, days) {
   p.dice = 1;
@@ -87,7 +103,7 @@ export function crossRoad(s, p, id, cues, walking) {
       injure(s, p, 5);
       const text = name(p) + '的定时炸弹爆炸，住院 5 天';
       note(s, text);
-      if (cues) cues.alert = { actor: p.id, tag: '定时炸弹', text, hostile: !p.id };
+      if (cues) cues.alert = { actor: p.id, tag: '定时炸弹', text, hostile: !p.id, focusTile: id, fxTiles: [id], fxKind: 'blast' };
       return false;
     }
   }
@@ -101,7 +117,7 @@ export function crossRoad(s, p, id, cues, walking) {
     if (mine) injure(s, p, 3);
     const text = name(p) + (mine ? '踩中地雷，住院 3 天' : '被路障拦停在' + tileLabel(board(s)[id]));
     note(s, text);
-    if (cues) cues.alert = { actor: p.id, tag: trap, text, hostile: mine && !p.id };
+    if (cues) cues.alert = { actor: p.id, tag: trap, text, hostile: mine && !p.id, focusTile: id, fxTiles: [id], fxKind: mine ? 'blast' : 'trap' };
     if (mine) return false;
   }
   return true;

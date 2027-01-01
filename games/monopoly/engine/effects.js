@@ -487,7 +487,11 @@ export function useCard(s, command, cues = null) {
   const original = s.log[0];
   let detail = name(p) + '使用了' + card;
   let hostile = !!p.id && !npc && q?.id === 0 && kind !== 'self' && card !== '同盟卡';
-  const focusTile = ['tile', 'warp'].includes(kind) ? target : undefined;
+  let focusTile = ['tile', 'warp'].includes(kind) ? target : ['actor', 'enemy'].includes(kind) ? q?.pos : p.pos;
+  let fxTiles = focusTile != null ? [focusTile] : [];
+  let fxPath = null;
+  let fxCleared = null;
+  let fxFrom = null;
   // The whole draft is discarded for a rejected command, including this slot.
   remove(p, card);
   switch (card) {
@@ -496,10 +500,17 @@ export function useCard(s, command, cues = null) {
       lot.level = levelOf(lot) + 1;
       detail += '，' + tileLabel(t) + '加盖至 ' + lot.level + ' 级';
       break;
-    case '机器娃娃':
-      clearRoad(s, p);
-      detail += '，清扫前方 9 步';
+    case '机器娃娃': {
+      const swept = clearRoad(s, p);
+      fxPath = swept.path;
+      fxCleared = swept.clearedTiles;
+      fxTiles = swept.path;
+      focusTile = swept.path[Math.min(2, swept.path.length - 1)] ?? p.pos;
+      detail += swept.cleared.length
+        ? '，清扫前方 9 步，清除了 ' + swept.cleared.join('、')
+        : '，清扫前方 9 步，沿途无障碍';
       break;
+    }
     case '梦游卡':
     case '陷害卡':
     case '转向卡':
@@ -533,6 +544,7 @@ export function useCard(s, command, cues = null) {
       break;
     case '传送机': {
       const victim = s.players[command.actor] || s.players[s.plots[source]?.owner];
+      fxFrom = source != null ? source : (command.actor != null ? s.players[command.actor]?.pos : p.pos);
       if (!warp(s, p, command)) return false;
       if (victim && allied(p, victim)) disband(s, p);
       detail += '，目的地为' + tileLabel(t);
@@ -540,6 +552,7 @@ export function useCard(s, command, cues = null) {
     }
     case '核子飞弹':
     case '飞弹':
+      fxTiles = [...blastZone(s, target, card === '核子飞弹' ? 3 : 1)];
       [detail, hostile] = bombard(s, p, card, target);
       break;
     case '工程车': p.engineer = 7; break;
@@ -549,11 +562,15 @@ export function useCard(s, command, cues = null) {
       [lot.owner, foot.owner] = [foot.owner, lot.owner];
       delete lot.project;
       delete foot.project;
+      fxFrom = p.pos;
+      fxTiles = [p.pos, target];
       detail += '，与' + tileLabel(t) + '交换产权';
       break;
     case '换屋卡':
       if (!swapBuildings(s, p.pos, target)) return false;
       if ([foot, lot].some((l) => l && allied(p, s.players[l.owner]))) disband(s, p);
+      fxFrom = p.pos;
+      fxTiles = [p.pos, target];
       detail += '，与' + tileLabel(t) + '交换建筑';
       break;
     case '拍卖卡':
@@ -608,6 +625,7 @@ export function useCard(s, command, cues = null) {
       const victims = ['恶魔卡', '查封卡'].includes(card) ? threatened(s, card, target) : [];
       if (!districtCard(s, card, t)) return false;
       if (victims.some((a) => allied(p, a))) disband(s, p);
+      fxTiles = card === '查封卡' && t.plaza ? [target] : district(s, t).map((a) => a.id);
       detail += '，' + (card === '查封卡' && t.plaza ? tileLabel(t) : '第 ' + t.district + ' 商圈');
       break;
     }
@@ -616,10 +634,12 @@ export function useCard(s, command, cues = null) {
       if (allied(p, q)) disband(s, p);
       break;
     case '冬眠卡':
+      fxTiles = [];
       for (const a of s.players) {
         if (a === p || a.out || a.sleep || a.hotel || a.jail || a.hospital || a.sleepwalk) continue;
         if (allied(p, a)) disband(s, p);
         detain(s, a, 'sleep', 5);
+        fxTiles.push(a.pos);
       }
       for (const r of s.roamers) if (r.kind !== '恶犬' && !r.jail && !r.sleep) r.sleep = 5;
       detail += '，其他活跃角色休眠 5 天';
@@ -632,6 +652,7 @@ export function useCard(s, command, cues = null) {
     case '请神卡': {
       const id = nearest(s, p);
       if (id == null) return false;
+      fxFrom = id;
       possess(s, p, s.spirits[id], cues);
       delete s.spirits[id];
       break;
@@ -657,7 +678,8 @@ export function useCard(s, command, cues = null) {
   note(s, detail);
   if (cues && card !== '遥控骰子') cues.alert = {
     actor: p.id, tag: card, text: detail, hostile, focusTile,
-    fx: !['转向卡', '停留卡', '红卡', '黑卡', '同盟卡'].includes(card), critical: card === '核子飞弹',
+    fxTiles, fxPath, fxCleared, fxFrom,
+    fx: !['红卡', '黑卡'].includes(card), critical: card === '核子飞弹',
   };
   return true;
 }

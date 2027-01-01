@@ -648,8 +648,18 @@ try {
   await tapBoardTile(1);
   assert.equal((await save()).plots[1].level, 2);
   await play('机器娃娃');
+  assert.equal(await page.locator('.mpw-fx-robot').count(), 1);
+  assert.equal(await page.locator('.mpw-fx-sweep').count(), 9);
+  assert.equal(await page.locator('.mpw-fx-cleared').count(), 2);
+  await shot('fx-robot');
   assert.deepEqual((await save()).traps, {});
   assert.deepEqual((await save()).spirits, {});
+  await play('地雷');
+  await page.waitForTimeout(320);
+  await tapBoardTile(2);
+  assert.equal(await page.locator('.mpw-fx-burst.is-trap').count(), 1);
+  await shot('fx-mine');
+  assert.equal((await save()).traps[2], '地雷');
   await play('同盟卡');
   await tap('fire', 1);
   const protectedPlayer = (await save()).players[0];

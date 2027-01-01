@@ -336,7 +336,7 @@ export function createMap(stage, s) {
 
   view.classList.add('mpw-view');
   view.innerHTML =
-    `<div class="mpw-canvas-wrap"><div class="mpw-world" style="width:${layout.width}px;height:${layout.height}px">${layout.linksSvg}<svg class="mpw-guides-bg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-cards"></div><svg class="mpw-guides-fg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg></div><div class="mpc-float" hidden></div></div>` +
+    `<div class="mpw-canvas-wrap"><div class="mpw-world" style="width:${layout.width}px;height:${layout.height}px">${layout.linksSvg}<svg class="mpw-guides-bg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-cards"></div><svg class="mpw-guides-fg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-fx-layer" aria-hidden="true"></div></div><div class="mpc-float" hidden></div></div>` +
     `<div class="mpw-ahead-slot"></div>`;
 
   const wrapEl = view.querySelector('.mpw-canvas-wrap');
@@ -344,6 +344,7 @@ export function createMap(stage, s) {
   const guidesBgEl = view.querySelector('.mpw-guides-bg');
   const cardsEl = view.querySelector('.mpw-cards');
   const guidesFgEl = view.querySelector('.mpw-guides-fg');
+  const fxLayerEl = view.querySelector('.mpw-fx-layer');
   const aheadSlot = view.querySelector('.mpw-ahead-slot');
   const popEl = view.querySelector('.mpc-float');
 
@@ -355,10 +356,12 @@ export function createMap(stage, s) {
   let dragStart = zoomIdentity;
   let fxTile = null;
   let fxTimer = 0;
+  let fxTimers = [];
   let popTimer = 0;
   let lastState = s;
   let userScale = 0.88;
   let lastTurnKey = `${s.turn}:${s.players[s.turn]?.pos ?? 0}`;
+  let lastMotionRef = null;
   let curT = { x: 0, y: 0, k: 1 };
   let goalT = null;
   let glideTau = 115;
@@ -366,6 +369,138 @@ export function createMap(stage, s) {
   let glideLast = 0;
   let cachedW = 0;
   let cachedH = 0;
+
+  function clearFxTimers() {
+    clearTimeout(fxTimer);
+    fxTimer = 0;
+    for (const id of fxTimers) clearTimeout(id);
+    fxTimers = [];
+  }
+
+  const FX_SVG = {
+    mine: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="5" fill="currentColor" fill-opacity=".28"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2"/></svg>',
+    cone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 4L5 20h14L12 4Z" fill="currentColor" fill-opacity=".24"/><path d="M8.5 12h7M7 16h10"/></svg>',
+    bomb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="14" r="6" fill="currentColor" fill-opacity=".25"/><path d="M15 9l2.5-2.5M18 4v2M20 7h-2"/></svg>',
+    robot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M6 8h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z" fill="currentColor" fill-opacity=".22"/><circle cx="9.5" cy="12.5" r="1.2" fill="currentColor"/><circle cx="14.5" cy="12.5" r="1.2" fill="currentColor"/><path d="M9 16h6"/></svg>',
+    blast: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M12 2l2.4 5.2L20 5l-2.2 5.6L23 13l-5.2 2.2L20 21l-5.6-2.2L12 23l-2.4-4.2L4 21l2.2-5.8L1 13l5.2-2.4L4 5l5.6 2.2Z" fill="currentColor" fill-opacity=".3"/></svg>',
+    build: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
+    wreck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 10-12h-7l0-8Z" fill="currentColor" fill-opacity=".28"/></svg>',
+    portal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8" stroke-dasharray="4 3"/><circle cx="12" cy="12" r="3.5" fill="currentColor" fill-opacity=".3"/></svg>',
+    spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3Z" fill="currentColor" fill-opacity=".28"/></svg>',
+  };
+
+  function classifyFx(tag = '', meta = {}) {
+    if (tag === '机器娃娃' && meta.fxPath?.length) return { kind: 'robot', icon: 'robot', tone: 'cyan', label: '机器娃娃清扫' };
+    if (tag === '核子飞弹') return { kind: 'nuke', icon: 'blast', tone: 'danger', label: '核弹轰炸', shake: true };
+    if (tag === '飞弹' || meta.fxKind === 'blast') {
+      const label = tag === '飞弹' ? '飞弹命中' : tag === '定时炸弹' ? '炸弹爆炸' : '地雷引爆';
+      return { kind: 'blast', icon: 'blast', tone: 'danger', label, shake: true };
+    }
+    if (tag === '地雷') return { kind: 'trap', icon: 'mine', tone: 'amber', label: '埋下地雷' };
+    if (tag === '路障') return { kind: 'trap', icon: 'cone', tone: 'amber', label: meta.fxKind === 'trap' ? '路障拦停' : '设下路障' };
+    if (tag === '定时炸弹') return { kind: 'trap', icon: 'bomb', tone: 'amber', label: '放置炸弹' };
+    if (['机器工人', '天使卡', '涨价卡', '购地卡', '改建卡'].includes(tag)) {
+      const labels = { 机器工人: '加盖 +1 级', 天使卡: '全街加盖', 涨价卡: '全街涨价', 购地卡: '买下地产', 改建卡: '改建完成' };
+      return { kind: 'build', icon: 'build', tone: 'good', label: labels[tag] || tag };
+    }
+    if (['拆屋卡', '怪兽卡', '恶魔卡', '查封卡'].includes(tag)) {
+      const labels = { 拆屋卡: '拆屋受损', 怪兽卡: '怪兽夷平', 恶魔卡: '恶魔拆街', 查封卡: '查封 5 天' };
+      return { kind: 'wreck', icon: 'wreck', tone: 'danger', label: labels[tag] || tag, shake: tag !== '查封卡' };
+    }
+    if (['传送机', '换地卡', '换屋卡', '请神卡'].includes(tag)) {
+      const labels = { 传送机: '传送抵达', 换地卡: '交换产权', 换屋卡: '交换建筑', 请神卡: '请神附身' };
+      return { kind: 'portal', icon: 'portal', tone: 'gold', label: labels[tag] || tag };
+    }
+    return { kind: 'action', icon: 'spark', tone: meta.hostile ? 'danger' : 'gold', label: tag || '生效' };
+  }
+
+  function renderBoardFx(tile, tag, meta = {}) {
+    if (!fxLayerEl || destroyed) return;
+    clearFxTimers();
+    cardsEl.classList.remove('is-shaking');
+    fxLayerEl.innerHTML = '';
+
+    const spec = classifyFx(tag, meta);
+    const centerNode = tile != null ? layout.nodes[tile] : null;
+
+    if (spec.kind === 'robot') {
+      const pathNodes = meta.fxPath.map((id) => layout.nodes[id]).filter(Boolean);
+      if (!pathNodes.length) return;
+      const clearedByTile = new Map((meta.fxCleared || []).map((c) => [c.tile, c.label]));
+      const stepMs = 115;
+      const trailHtml = pathNodes
+        .map((n, i) => {
+          const hitLabel = clearedByTile.get(n.tile.id);
+          return `<div class="mpw-fx-sweep" style="left:${n.x}px;top:${n.y}px;animation-delay:${i * stepMs}ms"></div>` +
+            (hitLabel
+              ? `<div class="mpw-fx-cleared" style="left:${n.x}px;top:${n.y - 34}px;animation-delay:${i * stepMs + 50}ms">清除 ${hitLabel}</div>`
+              : '');
+        })
+        .join('');
+      const start = pathNodes[0];
+      fxLayerEl.innerHTML =
+        trailHtml +
+        `<div class="mpw-fx-robot" style="transform:translate3d(${start.x}px,${start.y}px,0)">${FX_SVG.robot}</div>`;
+      const botEl = fxLayerEl.querySelector('.mpw-fx-robot');
+      pathNodes.forEach((n, i) => {
+        if (i === 0) return;
+        fxTimers.push(
+          setTimeout(() => {
+            if (destroyed || !botEl?.isConnected) return;
+            botEl.style.transform = `translate3d(${n.x}px,${n.y}px,0)`;
+            if (follow && !overview && (i === 3 || i === 6 || i === pathNodes.length - 1)) {
+              const walkK = curT.k >= 0.62 && curT.k <= 1.2 ? curT.k : Math.max(0.75, userScale);
+              focusNode(n, walkK, true, { fitPlaza: false, tau: 110 });
+            }
+          }, i * stepMs)
+        );
+      });
+      fxTimer = setTimeout(() => {
+        if (fxLayerEl && !destroyed) fxLayerEl.innerHTML = '';
+      }, pathNodes.length * stepMs + 680);
+      return;
+    }
+
+    const parts = [];
+    const tileIds = [...new Set((meta.fxTiles?.length ? meta.fxTiles : tile != null ? [tile] : []).filter((id) => layout.nodes[id]))];
+
+    if (meta.fxFrom != null && meta.fxFrom !== tile && layout.nodes[meta.fxFrom]) {
+      const fn = layout.nodes[meta.fxFrom];
+      parts.push(`<div class="mpw-fx-origin is-${spec.tone}" style="left:${fn.x}px;top:${fn.y}px"></div>`);
+    }
+
+    for (const id of tileIds) {
+      const n = layout.nodes[id];
+      if (!n) continue;
+      parts.push(`<div class="mpw-fx-tile is-${spec.tone}" style="left:${n.x}px;top:${n.y}px"></div>`);
+    }
+
+    if (centerNode) {
+      const rings =
+        spec.kind === 'nuke'
+          ? '<i class="r1"></i><i class="r2"></i><i class="r3"></i>'
+          : spec.kind === 'blast' || spec.kind === 'trap'
+            ? '<i class="r1"></i><i class="r2"></i>'
+            : '<i class="r1"></i>';
+      parts.push(
+        `<div class="mpw-fx-burst is-${spec.kind} is-${spec.tone}" style="left:${centerNode.x}px;top:${centerNode.y}px">` +
+          `<div class="mpw-fx-rings">${rings}</div>` +
+          `<div class="mpw-fx-badge">${FX_SVG[spec.icon]}</div>` +
+          `<div class="mpw-fx-callout">${spec.label}</div>` +
+        `</div>`
+      );
+    }
+
+    fxLayerEl.innerHTML = parts.join('');
+    if (spec.shake) {
+      void cardsEl.offsetWidth;
+      cardsEl.classList.add('is-shaking');
+      fxTimers.push(setTimeout(() => cardsEl.classList.remove('is-shaking'), 340));
+    }
+    fxTimer = setTimeout(() => {
+      if (fxLayerEl && !destroyed) fxLayerEl.innerHTML = '';
+    }, Math.min(1800, Math.max(1050, (meta.duration || 1350) - 80)));
+  }
 
   function stopGlide() {
     goalT = null;
@@ -542,21 +677,31 @@ export function createMap(stage, s) {
       if (next !== lastState) renderCards(next);
       const isHop = motion?.kind === 'hop';
       const isArrival = motion?.kind === 'arrival';
-      if (follow && !overview && (turnKey !== lastTurnKey || isHop || isArrival)) {
-        const destId = motion?.focusTile != null ? motion.focusTile : next.players[next.turn]?.pos ?? 0;
+      const isNewAlert = motion?.kind === 'alert' && motion !== lastMotionRef;
+      const alertFocus = isNewAlert ? (motion.focusTile ?? motion.fxTile) : null;
+      const wasAlert = lastMotionRef?.kind === 'alert';
+      const alertEnded = wasAlert && !motion;
+      if (alertEnded) clearFxTimers();
+      if (follow && !overview && (turnKey !== lastTurnKey || isHop || isArrival || alertFocus != null || alertEnded)) {
+        const destId = alertFocus != null ? alertFocus : motion?.focusTile != null ? motion.focusTile : next.players[next.turn]?.pos ?? 0;
         if (isHop) {
           // Smooth constant-zoom glide along the road — zero mid-walk zoom bounce or stop-start jerk!
           const walkK = curT.k >= 0.62 && curT.k <= 1.2 ? curT.k : Math.max(0.75, userScale);
           const hopTau = next.turn === 0 ? [125, 90, 75][speed] || 115 : [95, 75, 65][speed] || 85;
           focusNode(layout.nodes[destId], walkK, true, { fitPlaza: false, tau: hopTau });
+        } else if (alertFocus != null) {
+          // Pan directly to where an item, landmine, missile or robot actually acted!
+          const alertK = curT.k >= 0.62 && curT.k <= 1.2 ? curT.k : Math.max(0.78, userScale);
+          focusNode(layout.nodes[destId], alertK, true, { fitPlaza: false, tau: 90 });
         } else {
           focusNode(layout.nodes[destId], Math.max(0.75, userScale), true, {
-            fitPlaza: turnChanged || isArrival || !next.left,
+            fitPlaza: turnChanged || isArrival || alertEnded || !next.left,
             tau: 85,
           });
         }
       }
       lastTurnKey = turnKey;
+      lastMotionRef = motion || null;
     },
     locate(id) {
       overview = false;
@@ -594,20 +739,22 @@ export function createMap(stage, s) {
         if (popEl) popEl.hidden = true;
       }, 1500);
     },
-    playEffect(tile) {
-      clearTimeout(fxTimer);
+    playEffect(tile, tag = '', meta = {}) {
       fxTile = tile;
       renderCards(lastState);
-      fxTimer = setTimeout(() => {
-        fxTile = null;
-        renderCards(lastState);
-      }, 550);
+      renderBoardFx(tile, tag, meta);
+      fxTimers.push(
+        setTimeout(() => {
+          fxTile = null;
+          if (!destroyed) renderCards(lastState);
+        }, 560)
+      );
     },
     destroy() {
       destroyed = true;
       stopGlide();
       resizeObs.disconnect();
-      clearTimeout(fxTimer);
+      clearFxTimers();
       clearTimeout(popTimer);
       clearTimeout(dragTimer);
       sel.interrupt().on('.zoom', null);

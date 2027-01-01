@@ -1248,7 +1248,11 @@ test('doll takes exactly one nine-step route and clears good and bad spirits as 
   }
   const s=base(), chest=board(s).find(t=>t.kind==='chest');
   Object.assign(active(s),{pos:chest.links[0],prev:chest.id,reverse:true,tools:{机器娃娃:1}});
-  assert.ok(go(s,'card',{card:'机器娃娃'}).cleared[chest.id]);
+  const dollRes = transition(s, { type: 'card', card: '机器娃娃' });
+  assert.ok(dollRes.game.cleared[chest.id]);
+  assert.equal(dollRes.alert?.fxPath?.length, 9);
+  assert.ok(dollRes.alert?.fxCleared?.some((c) => c.tile === chest.id && c.label === '宝箱'));
+  assert.match(dollRes.alert?.text || '', /清除了.*宝箱/);
 });
 test('sleepwalk is five walking turns with rent, purchases and trading suspended', () => {
   const s=base({vehicle:'car'});

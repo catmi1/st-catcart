@@ -141,7 +141,14 @@ export function createSession(ctx) {
           hostile: !!alert.hostile,
           focusTile: alert.focusTile,
           fxTile: alert.focusTile ?? next.players[alert.actor ?? next.turn].pos,
-          duration: alert.hostile ? pace.hostile : pace.alert,
+          fxTiles: alert.fxTiles || null,
+          fxPath: alert.fxPath || null,
+          fxCleared: alert.fxCleared || null,
+          fxFrom: alert.fxFrom ?? null,
+          fxKind: alert.fxKind || null,
+          duration: alert.fxPath?.length
+            ? Math.max(alert.hostile ? pace.hostile : pace.alert, [1950, 1450, 1200][ui.speed])
+            : alert.hostile ? pace.hostile : pace.alert,
         };
     } else if (alert?.hostile || alert?.critical || alert?.tag === '乐透喜报') {
       // Even in 极速 mode, never hide a hostile card/detain hitting the player.
@@ -152,6 +159,11 @@ export function createSession(ctx) {
         hostile: !!alert.hostile,
         focusTile: alert.focusTile,
         fxTile: alert.focusTile ?? next.players[alert.actor ?? next.turn].pos,
+        fxTiles: alert.fxTiles || null,
+        fxPath: alert.fxPath || null,
+        fxCleared: alert.fxCleared || null,
+        fxFrom: alert.fxFrom ?? null,
+        fxKind: alert.fxKind || null,
         duration: pace.hostile,
       };
     }
