@@ -77,6 +77,27 @@ export function reorderGameIds(gameIds, draggedId, targetIndex) {
   return rest;
 }
 
+/** Merge a reordered visible subset back into the stored full order without losing hidden ids. */
+export function mergeVisibleGameOrder(prevOrder, nextVisibleOrder) {
+  const visible = Array.isArray(nextVisibleOrder) ? nextVisibleOrder.filter((id) => typeof id === 'string') : [];
+  const visibleSet = new Set(visible);
+  const prev = Array.isArray(prevOrder) ? prevOrder.filter((id) => typeof id === 'string') : [];
+  const merged = [];
+  let vIdx = 0;
+  for (const id of prev) {
+    if (visibleSet.has(id)) {
+      if (vIdx < visible.length) merged.push(visible[vIdx++]);
+    } else if (!merged.includes(id)) {
+      merged.push(id);
+    }
+  }
+  while (vIdx < visible.length) {
+    const id = visible[vIdx++];
+    if (!merged.includes(id)) merged.push(id);
+  }
+  return merged;
+}
+
 /** Build the inline custom-property style for declarative badge colours. */
 export function badgeStyleAttr(game, escapeHtml = DEFAULT_ESCAPE) {
   const parts = [];
@@ -94,6 +115,7 @@ export function renderLobbyMarkup({
   readyGames = [],
   plannedGames = [],
   gameOrder = [],
+  hiddenGames = [],
   hasSave = () => false,
   renderBadge = (id) => '',
   icon = () => '',
@@ -102,7 +124,10 @@ export function renderLobbyMarkup({
   footerHtml = '',
 } = {}) {
   const orderedReady = sortCatalogByOrder(readyGames, gameOrder);
-  const cards = orderedReady.map((game, idx) => {
+  const hiddenSet = new Set(Array.isArray(hiddenGames) ? hiddenGames.filter((id) => typeof id === 'string') : []);
+  const visibleReady = orderedReady.filter((game) => !hiddenSet.has(game.id));
+  const hiddenCount = orderedReady.length - visibleReady.length;
+  const cards = visibleReady.map((game, idx) => {
     const saved = Boolean(hasSave(game.id));
     const badgeStyle = badgeStyleAttr(game, escapeHtml);
     return `
@@ -133,12 +158,24 @@ export function renderLobbyMarkup({
       </button>
     `).join('');
 
+  const countLabel = hiddenCount > 0
+    ? `${visibleReady.length} 款显示 · 已收起 ${hiddenCount} 款`
+    : `${visibleReady.length} 款可插卡`;
+
   return `
       <div class="spa-lobby">
         ${headerHtml ? headerHtml : ''}
         <div class="spa-lobby-section">
-          <div class="spa-lobby-section-label">${icon('paw', { size: 13 })}<span>卡带库 · CATCART</span><span class="spa-lobby-count">${orderedReady.length} 款可插卡</span></div>
-          <div class="spa-game-list">${cards}</div>
+          <div class="spa-lobby-section-label">${icon('paw', { size: 13 })}<span>卡带库 · CATCART</span><span class="spa-lobby-count">${countLabel}</span></div>
+          ${visibleReady.length > 0
+            ? `<div class="spa-game-list">${cards}</div>`
+            : `<div class="spa-lobby-empty">
+                <div class="spa-muted">已收起全部 ${hiddenCount} 款卡带（存档均已保留）。</div>
+                <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="open-hidden-games">去菜单恢复卡带</button>
+              </div>`}
+          ${hiddenCount > 0 && visibleReady.length > 0
+            ? `<button type="button" class="spa-shelf-footer-btn" data-shell-act="open-hidden-games">已收起 ${hiddenCount} 款卡带 · 点此在菜单恢复</button>`
+            : ''}
         </div>
         ${plannedGames.length ? `
           <div class="spa-planned-section">
@@ -571,7 +608,9 @@ export function createLobbyController({
     try {
       state.card?.releasePointerCapture?.(state.pointerId);
     } catch (_) {}
-    const nextOrder = reorderGameIds(state.ids, state.gameId, state.dropIndex);
+    const nextVisibleOrder = reorderGameIds(state.ids, state.gameId, state.dropIndex);
+    const prevOrder = storage?.getPrefs?.().gameOrder || [];
+    const nextOrder = mergeVisibleGameOrder(prevOrder, nextVisibleOrder);
     storage?.updatePrefs?.({ gameOrder: nextOrder });
     suppressLaunchUntil = now() + 700;
     render();
@@ -639,6 +678,7 @@ export function createLobbyController({
       readyGames: readyGames(),
       plannedGames: plannedGames(),
       gameOrder: storage?.getPrefs?.().gameOrder || [],
+      hiddenGames: storage?.getPrefs?.().hiddenGames || [],
       hasSave: (gameId) => Boolean(storage?.hasGameSave?.(gameId)),
       renderBadge: renderBadgeSvg,
       icon: iconSvg,

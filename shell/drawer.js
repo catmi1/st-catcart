@@ -7,15 +7,17 @@ const {
   resolveOsThemeMode,
   themeButtonLabel,
 } = await import(new URL(`./theme.js${shellQuery}`, import.meta.url).href);
+const { sortCatalogByOrder } = await import(new URL(`./lobby.js${shellQuery}`, import.meta.url).href);
 const SETTINGS_BLOCK_ID = 'spa-st-settings-block';
 
 export function createDrawer({
   rootEl, drawerEl, fileInputEl, themeBtn, muteBtn, versionDisplayText, sound, storage,
-  onDom, iconSvg, escapeHtml, showToast, fab, updater, openArcade, setDrawerOpen,
-  isLobbyOpen, renderLobby, getGamePrefs, getActiveInstance, getActiveGameId,
+  catalog = [], onDom, iconSvg, escapeHtml, showToast, fab, updater, openArcade, setDrawerOpen,
+  isLobbyOpen, renderLobby, refreshLobby, getGamePrefs, getActiveInstance, getActiveGameId,
   unmountActiveGame, launchGame, invalidateSyncEpoch, onLeaderboardChange, onReplyNoticeChange, onReplyScrollTopChange, onImported,
 }) {
   let disposed = false;
+  let shelfOpen = false;
   const { applyFabVisibility } = fab;
   const { checkExtensionUpdate, performHotUpdate } = updater;
   const downloads = new Map();
@@ -152,6 +154,12 @@ export function createDrawer({
     const { isUpdating, isCheckingUpdate } = updateState;
     const prefs = storage.getPrefs();
     const themePref = prefs.theme || 'tavern';
+    const readyGames = sortCatalogByOrder(
+      (Array.isArray(catalog) ? catalog : []).filter((g) => g && !g.hidden && g.status === 'ready' && g.module),
+      prefs.gameOrder || [],
+    );
+    const hiddenSet = new Set(Array.isArray(prefs.hiddenGames) ? prefs.hiddenGames : []);
+    const hiddenCount = readyGames.filter((g) => hiddenSet.has(g.id)).length;
     setDrawerOpen(true);
     drawerEl.innerHTML = `
       <div class="spa-drawer-card">
@@ -188,6 +196,26 @@ export function createDrawer({
           <span>启用全服排行榜</span>
           <input type="checkbox" data-pref="leaderboardEnabled" ${prefs.leaderboardEnabled !== false ? 'checked' : ''} />
         </label>
+        ${readyGames.length > 0 ? `
+          <div class="spa-shelf-box" data-role="shelf-box">
+            <div class="spa-shelf-head">
+              <span>卡带收纳${hiddenCount > 0 ? ` <small class="spa-muted">已收起 ${hiddenCount} 款</small>` : ''}</span>
+              <div class="spa-update-btns">
+                ${hiddenCount > 0 && shelfOpen ? '<button type="button" class="spa-btn spa-btn-sm" data-shell-act="show-all-games">全部显示</button>' : ''}
+                <button type="button" class="spa-btn spa-btn-sm" data-shell-act="toggle-hidden-games">${shelfOpen ? '收起' : '管理'}</button>
+              </div>
+            </div>
+            ${shelfOpen ? `
+              <div class="spa-muted spa-shelf-hint">点选把暂不想玩的卡带收起来（仅在大厅隐藏，不删存档，随时可放回）</div>
+              <div class="spa-shelf-grid">
+                ${readyGames.map((g) => {
+                  const isHidden = hiddenSet.has(g.id);
+                  return `<button type="button" class="spa-shelf-chip${isHidden ? ' is-hidden' : ''}" data-shell-act="toggle-hide-game" data-game-id="${escapeHtml(g.id)}" aria-pressed="${isHidden ? 'true' : 'false'}"><span>${escapeHtml(g.name)}</span><small>${isHidden ? '已收起' : '显示'}</small></button>`;
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
         <div class="spa-update-box" data-role="update-box">
           <div class="spa-update-head">
             <span>扩展版本 <strong>${escapeHtml(versionDisplayText)}</strong></span>
@@ -324,6 +352,35 @@ export function createDrawer({
     } else if (act === 'reset-fab') {
       fab.resetPosition();
       showToast('悬浮球位置已重置', 'info');
+    } else if (act === 'toggle-hidden-games') {
+      sound.play('tap');
+      shelfOpen = !shelfOpen;
+      renderDataDrawer();
+    } else if (act === 'open-hidden-games') {
+      sound.play('tap');
+      shelfOpen = true;
+      renderDataDrawer();
+    } else if (act === 'toggle-hide-game') {
+      const gid = String(actBtn?.dataset?.gameId || '').trim();
+      if (!gid) return;
+      sound.play('tap');
+      const cur = Array.isArray(storage.getPrefs().hiddenGames) ? storage.getPrefs().hiddenGames : [];
+      const next = cur.includes(gid) ? cur.filter((id) => id !== gid) : [...cur, gid];
+      storage.updatePrefs({ hiddenGames: next });
+      if (isLobbyOpen()) {
+        if (typeof refreshLobby === 'function') refreshLobby();
+        else renderLobby();
+      }
+      renderDataDrawer();
+    } else if (act === 'show-all-games') {
+      sound.play('tap');
+      storage.updatePrefs({ hiddenGames: [] });
+      if (isLobbyOpen()) {
+        if (typeof refreshLobby === 'function') refreshLobby();
+        else renderLobby();
+      }
+      renderDataDrawer();
+      showToast('已恢复显示全部卡带', 'info');
     }
   }
 

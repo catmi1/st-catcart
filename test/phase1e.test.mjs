@@ -947,6 +947,7 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1, rese
     spiderLandscape: false,
     catnestLandscape: false,
     gameOrder: [],
+    hiddenGames: [],
   };
 
   assert.equal(snapshot.prefs.leftHanded, false, 'Retired leftHanded is forcibly reset to false');
