@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const {
   formatHoursShort, QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_GROWTH_ITEMS, BAITS, INSECT_BOX_LEVELS,
   FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
-  EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS,
+  EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS, PET_TRAINING_ITEMS,
   ITEMS, getItemSellUnitPrice, getItemUsages,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
@@ -271,9 +271,9 @@ function sortPreviewEntries(list) {
 
 const POOL_GROUP_RANK = new Map(Object.keys(POND_POOLS).map((id, rank) => [id, rank]));
 const PET_CARE_GROUP = Object.freeze({
-  feed: { rank: 0, label: '喂食美食' },
-  clean: { rank: 1, label: '洗浴护理' },
-  play: { rank: 2, label: '逗乐玩具' },
+  feed: { rank: 2, label: '喂食美食' },
+  clean: { rank: 3, label: '洗浴护理' },
+  play: { rank: 4, label: '逗乐玩具' },
 });
 const TOOL_META_DESC = Object.freeze({
   anti_bug_powder: '喷洒后清除虫害，本批作物不再长虫',
@@ -343,28 +343,6 @@ export function getShopCatalogEntries(state, cat) {
         kind: 'animal',
       });
     }
-    const collectedCoats = state.expeditions?.permanentDiscoveries?.coats || [];
-    let eggIdx = 0;
-    for (const eg of Object.values(BASIC_PET_EGGS)) {
-      const hatching = (state.petEggs || []).some((e) => e.coatId === eg.coatId);
-      const owned = collectedCoats.includes(eg.coatId);
-      pushByLevel({
-        id: `egg_${eg.coatId}`,
-        cat: 'animal',
-        groupRank: 2,
-        groupLabel: '咪芽花色蛋',
-        orderRank: eggIdx++,
-        coatId: eg.coatId,
-        name: eg.name,
-        price: eg.buyPrice,
-        unlockLevel: eg.unlockLevel,
-        meta: `Lv.${eg.unlockLevel} · 孵化 1h${owned ? ' · 已收录' : ''}${hatching ? ' · 孵化中' : ''}`,
-        stock: owned ? 1 : 0,
-        unlocked: lv >= eg.unlockLevel,
-        lockReason: `需 Lv.${eg.unlockLevel}`,
-        kind: 'pet_egg',
-      });
-    }
   } else if (cat === 'fry') {
     for (const a of Object.values(AQUATICS)) {
       const fryId = `fry_${a.id}`;
@@ -419,12 +397,51 @@ export function getShopCatalogEntries(state, cat) {
       });
     }
   } else if (cat === 'pet') {
+    const collectedCoats = state.expeditions?.permanentDiscoveries?.coats || [];
+    let eggIdx = 0;
+    for (const eg of Object.values(BASIC_PET_EGGS)) {
+      const hatching = (state.petEggs || []).some((e) => e.coatId === eg.coatId);
+      const owned = collectedCoats.includes(eg.coatId);
+      pushByLevel({
+        id: `egg_${eg.coatId}`,
+        cat: 'pet',
+        groupRank: 0,
+        groupLabel: '咪芽花色蛋',
+        orderRank: eggIdx++,
+        coatId: eg.coatId,
+        name: eg.name,
+        price: eg.buyPrice,
+        unlockLevel: eg.unlockLevel,
+        meta: `Lv.${eg.unlockLevel} · 孵化 1h${owned ? ' · 已收录' : ''}${hatching ? ' · 孵化中' : ''}`,
+        stock: owned ? 1 : 0,
+        unlocked: lv >= eg.unlockLevel,
+        lockReason: `需 Lv.${eg.unlockLevel}`,
+        kind: 'pet_egg',
+      });
+    }
+    for (const pt of Object.values(PET_TRAINING_ITEMS)) {
+      pushByLevel({
+        id: pt.id,
+        cat: 'pet',
+        groupRank: 1,
+        groupLabel: '天赋与性格',
+        sortByPrice: true,
+        name: pt.name,
+        price: pt.buyPrice,
+        unlockLevel: pt.unlockLevel || 1,
+        meta: `${pt.desc} · Lv.${pt.unlockLevel || 1}`,
+        stock: getTotalInventory(state, pt.id),
+        unlocked: lv >= (pt.unlockLevel || 1),
+        lockReason: `需 Lv.${pt.unlockLevel || 1}`,
+        kind: 'item',
+      });
+    }
     const petIds = [...Object.keys(PET_CARE_ITEMS), 'pet_medicine'];
     for (const id of petIds) {
       const it = ITEMS[id];
       if (!it || !it.buyPrice) continue;
       const careDef = PET_CARE_ITEMS[id];
-      const grp = careDef ? (PET_CARE_GROUP[careDef.careAction] || { rank: 3, label: '其他用品' }) : { rank: 3, label: '医疗药品' };
+      const grp = careDef ? (PET_CARE_GROUP[careDef.careAction] || { rank: 5, label: '其他用品' }) : { rank: 5, label: '医疗药品' };
       const desc = it.desc || TOOL_META_DESC[id] || '';
       pushByLevel({
         id,

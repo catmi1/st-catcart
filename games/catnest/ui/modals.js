@@ -458,7 +458,7 @@ export function renderCodexModal(state, uiState) {
     const memorials = (state.pets || []).filter((p) => p.memorialBought);
     body = Object.values(PET_COATS).map((c) => {
       const mapDef = c.rare && c.mapId ? EXPEDITION_MAPS[c.mapId] : null;
-      const src = mapDef ? `${mapDef.name}探险 · Lv.${mapDef.unlockLevel} · 探索100%必得` : '商店→动物领养';
+      const src = mapDef ? `${mapDef.name}探险 · Lv.${mapDef.unlockLevel} · 探索100%必得` : '商店→小宠领养';
       return `<div data-node-key="codex-coat:${escapeHtml(c.id)}" class="cn-kv"><span class="cn-kv-k">${escapeHtml(c.name)}${c.rare ? ' [限定]' : ''} (${escapeHtml(src)})</span><span class="cn-kv-v">${coats.includes(c.id) ? '已收录' : '未获得'}</span></div>`;
     }).join('')
       + `<div class="cn-card-title">咪芽纪念物 (${memorials.length})</div>` + memorials.map((p) => `<div class="cn-muted">${escapeHtml(p.name)} 专属纪念物</div>`).join('');
@@ -687,7 +687,7 @@ const GUIDE_SECTIONS = Object.freeze([
       '去【学院】考 1~4 级证（幼芽期就能学！），考完在详情点开「证书与天赋」就能随时查看具体生效能力。',
       '满 24h 后可以打工或独自探险，出发需要至少 25 体力。休眠会冻结消耗。',
     ],
-    tips: '累趴会回家，最多恢复到 35% 体力，喂食可立即结束休养。基础花色蛋在【商店→动物】领养，7 款限定花色蛋分别产自 7 张探险地图（单图探索 100% 必保底，详见图鉴→花色）。家具全庄园共享，一档可在商店直接买。',
+    tips: '累趴会回家，最多恢复到 35% 体力，喂食可立即结束休养。基础花色蛋在【商店→小宠】领养，7 款限定花色蛋分别产自 7 张探险地图（单图探索 100% 必保底，详见图鉴→花色）。家具全庄园共享，一档可在商店直接买。',
   },
   {
     id: 'warehouse',

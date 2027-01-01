@@ -874,6 +874,27 @@ export const PET_PERSONALITIES = Object.freeze({
 });
 
 export const PET_TALENT_REROLL_COST = 150;
+export const PET_PERSONALITY_REROLL_COST = 150;
+
+/** 小宠定向修改道具（商店→小宠栏购买，价格高于随机重抽） */
+export const PET_TRAINING_ITEMS = Object.freeze({
+  personality_manual: Object.freeze({
+    id: 'personality_manual',
+    name: '定向性格书',
+    unlockLevel: 1,
+    buyPrice: 500,
+    sellPrice: 200,
+    desc: '在小宠「改名 · 休眠」中消耗 1 本，直接指定更换性格',
+  }),
+  talent_manual: Object.freeze({
+    id: 'talent_manual',
+    name: '定向天赋书',
+    unlockLevel: 1,
+    buyPrice: 600,
+    sellPrice: 240,
+    desc: '在小宠「改名 · 休眠」中消耗 1 本，直接指定替换 1 项天赋',
+  }),
+});
 
 /** 16 种咪芽天赋 */
 export const PET_TALENTS = Object.freeze({
@@ -1289,6 +1310,20 @@ function buildItemsCatalog() {
       sourceHint: `商店→小宠购买（${pc.buyPrice}金，Lv.${pc.unlockLevel}）`,
     });
   }
+  for (const pt of Object.values(PET_TRAINING_ITEMS)) {
+    map[pt.id] = Object.freeze({
+      id: pt.id,
+      name: pt.name,
+      category: 'tool',
+      subCategory: 'pet_training',
+      sellPrice: pt.sellPrice,
+      buyPrice: pt.buyPrice,
+      unlockLevel: pt.unlockLevel,
+      rare: false,
+      desc: pt.desc,
+      sourceHint: `商店→小宠购买（${pt.buyPrice}金）`,
+    });
+  }
   for (const care of Object.values(CLOTH_CARE_ITEMS)) {
     map[care.id] = Object.freeze({
       id: care.id,
@@ -1486,6 +1521,9 @@ export function getItemUsages(itemId) {
   if (PET_CARE_ITEMS[itemId]) {
     otherUses.push(`小宠道具：${PET_CARE_ITEMS[itemId].desc}`);
   }
+  if (PET_TRAINING_ITEMS[itemId]) {
+    otherUses.push(`小宠道具：${PET_TRAINING_ITEMS[itemId].desc}`);
+  }
   if (itemId === 'peach_ration') {
     otherUses.push('探险高级补给：提升特殊事件与珍稀收获触发率');
   }
@@ -1523,7 +1561,7 @@ function fmtIngredientsInline(ingredients = []) {
 function resolveShopCatForItem(itemId) {
   if (itemId.startsWith('seed_')) return { cat: 'seed', label: '商店→种子' };
   if (itemId.startsWith('fry_')) return { cat: 'fry', label: '商店→鱼苗' };
-  if (PET_CARE_ITEMS[itemId] || itemId === 'pet_medicine') return { cat: 'pet', label: '商店→小宠' };
+  if (PET_CARE_ITEMS[itemId] || PET_TRAINING_ITEMS[itemId] || itemId === 'pet_medicine') return { cat: 'pet', label: '商店→小宠' };
   if (FERTILIZERS[itemId] || ANIMAL_GROWTH_ITEMS[itemId] || CLOTH_CARE_ITEMS[itemId] || EXPEDITION_EQUIPMENT[itemId]
     || itemId === 'torch' || itemId === 'herb_trowel' || itemId === 'peach_ration'
     || itemId === 'anti_bug_powder' || itemId === 'water_purifier') {
