@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  formatHoursShort, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS,
+  formatHoursShort, getActiveStationPets, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS,
   getMasteryTier, getMaxCookBatches, RECIPES, ITEMS, computeRecipePricing, isRecipeUnlocked,
   STOVE_WARMER_UNLOCK,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
@@ -41,9 +41,21 @@ export const processCommands = {
         refundConsumedLog(state, consumedLog);
         return fail(`${ITEMS[ing.id]?.name || ing.id} 不足`);
       }
-      consumedLog.push({ id: ing.id, consumed: res.consumed });
+      consumedLog.push({ id: ing.id, consumed: res.consumed, lastQuality: res.lastQuality });
       totalWeight += res.qualityWeightSum;
       totalIngCount += ing.qty * qty;
+    }
+
+    // 精打细算天赋：驻加工坊排单时 10% 概率省下 1 份原料
+    const hasThriftyProc = getActiveStationPets(state, 'processing').some((p) => (p.talents || []).includes('thrifty_cook'));
+    if (hasThriftyProc) {
+      const saved = consumedLog.at(-1);
+      if (saved && nextSeeded(state).chance(0.10)) {
+        addInventory(state, saved.id, 1, saved.lastQuality);
+        if (saved.consumed && saved.consumed[saved.lastQuality] > 0) {
+          saved.consumed[saved.lastQuality] -= 1;
+        }
+      }
     }
 
     const avgWeight = totalIngCount > 0 ? totalWeight / totalIngCount : 0;
@@ -322,11 +334,11 @@ export const processCommands = {
       totalIngs += ing.qty * batches;
     }
 
-    // 精打细算天赋：批量烹饪（>=2锅）有概率省下 1 份辅料
+    // 精打细算天赋：批量烹饪（>=2锅）有 20% 概率省下 1 份辅料
     const hasThriftyCook = getStationedKitchenPets(state).some((p) => (p.talents || []).includes('thrifty_cook'));
     if (hasThriftyCook && batches >= 2) {
       const saved = consumedLog.at(-1);
-      if (saved && nextSeeded(state).chance(0.25)) {
+      if (saved && nextSeeded(state).chance(0.20)) {
         addInventory(state, saved.id, 1, saved.lastQuality);
       }
     }
