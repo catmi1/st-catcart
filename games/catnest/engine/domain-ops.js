@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const {
   formatHoursShort, getLevelForXp, getPetSlotLimits, QUALITIES, getBatchOutputForHours, getPondOutputForHours, CROPS, PLOT_BUG_CHANCE, FERTILIZERS,
   AQUATICS, BAITS, PROCESSED_GOODS, getMasteryXpForHours, RECIPES, EXPEDITION_MAPS, PET_COATS,
-  PET_PERSONALITIES, PET_TALENTS, TOWN_JOBS, STATION_AREA_NAMES, getActiveStationPets, getStationSpeedBonusPct, getPetDispatchMinStamina, ITEMS,
+  PET_PERSONALITIES, PET_TALENTS, TOWN_JOBS, STATION_AREA_NAMES, getActiveStationPets, getStationSpeedBonusPct, getPetDispatchMinStamina, canPetSwitchToTask, ITEMS,
   getStationSpeedBonus, getRecipeCookHours, computeRecipePricing, estimateCookQualityOutcome,
   STOVE_BURN_MIN_HOURS, STOVE_BURN_COOK_MULT, STOVE_BURNED_DISCOUNT, SHOWCASE_SLOT_CAPACITY, PREP_CABINET_CAPACITY,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
@@ -785,10 +785,12 @@ export function assignPetStation({ state, command, t, fail, succeed }) {
     if (pet.status === 'station') {
       pet.status = 'idle';
       pet.stationRole = null;
+    } else if (pet.status === 'resting') {
+      pet.status = 'idle';
     }
-    return succeed(`已取消 ${pet.name} 驻场`);
+    return succeed(`已让 ${pet.name} 回到庭院`);
   }
-  if (pet.status !== 'idle' && pet.status !== 'station') return fail('咪芽正在忙碌');
+  if (!canPetSwitchToTask(pet)) return fail('咪芽正在忙碌');
   if (!['farm', 'ranch', 'pond', 'processing', 'kitchen'].includes(command.area)) return fail('未知驻场区域');
   if (pet.sick) return fail('生病中无法驻场');
   if (pet.stamina <= 5) return fail('体力不足，请先喂食再驻场');
@@ -805,7 +807,7 @@ export function assignPetStation({ state, command, t, fail, succeed }) {
 
 export function startPetJob({ state, command, t, fail, succeed }) {
   const pet = state.pets.find((p) => p.uid === command.petUid);
-  if (!pet || pet.status !== 'idle') return fail('咪芽当前不可派遣打工');
+  if (!pet || !canPetSwitchToTask(pet)) return fail('咪芽当前不可派遣打工');
   if (pet.sick || pet.stamina < getPetDispatchMinStamina(pet)) return fail('状态或体力不足');
   const limits = getPetSlotLimits(state.level);
   const activeJobs = state.pets.filter((p) => p.status === 'working').length;
@@ -815,6 +817,9 @@ export function startPetJob({ state, command, t, fail, succeed }) {
   const wageRes = computeJobWage(state, pet, command.jobId, hours);
   if (!wageRes.ok) return fail(wageRes.reason);
 
+  const prevArea = pet.status === 'station' ? STATION_AREA_NAMES[pet.stationRole?.area] : '';
+  const wasResting = pet.status === 'resting';
+  pet.stationRole = null;
   pet.status = 'working';
   pet.task = {
     type: 'job',
@@ -830,5 +835,6 @@ export function startPetJob({ state, command, t, fail, succeed }) {
   const perkNote = wageRes.perkItemId && wageRes.perkQty > 0 && ITEMS[wageRes.perkItemId]
     ? ` + ${ITEMS[wageRes.perkItemId].name}×${wageRes.perkQty}`
     : '';
-  return succeed(`${pet.name} 前往「${TOWN_JOBS[command.jobId].name}」（${formatHoursShort(hours)}，预计 ${wageRes.wage} 金${perkNote}）`);
+  const switchNote = prevArea ? `，已自动撤离${prevArea}驻场` : (wasResting ? '，已自动结束休眠' : '');
+  return succeed(`${pet.name} 前往「${TOWN_JOBS[command.jobId].name}」（${formatHoursShort(hours)}，预计 ${wageRes.wage} 金${perkNote}${switchNote}）`);
 }

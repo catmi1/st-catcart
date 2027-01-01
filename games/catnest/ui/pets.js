@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  formatHoursShort, LEVEL_XP_THRESHOLDS, getPetSlotLimits, getPetDispatchMinStamina, getStationSpeedBonusPct, getActiveStationPets, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE,
+  formatHoursShort, LEVEL_XP_THRESHOLDS, getPetSlotLimits, getPetDispatchMinStamina, canPetSwitchToTask, getStationSpeedBonusPct, getActiveStationPets, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE,
   FURNITURE_REFINED_COST, SHARDS, EXPEDITION_MAPS, PET_COATS, PET_STAGES, PET_CARE_ITEMS,
   PET_BASIC_CARE_COSTS, isPetCareFull, PET_PERSONALITIES, PET_PERSONALITY_REROLL_COST,
   PET_TALENTS, PET_TALENT_REROLL_COST, PET_TRAINING_ITEMS, ACADEMY_BRANCHES,
@@ -194,7 +194,7 @@ function renderPetsSubList(state, uiState, nowMs) {
     const stg = PET_STAGES[activePet.stage] || PET_STAGES.sprout;
     const pers = PET_PERSONALITIES[activePet.personality] || {};
     const talents = (activePet.talents || []).map((tId) => PET_TALENTS[tId]).filter(Boolean);
-    const canTrain2nd = (activePet.stage === 'flower_tail' || activePet.stage === 'full_bloom') && (activePet.talents || []).length < 2 && activePet.status === 'idle';
+    const canTrain2nd = (activePet.stage === 'flower_tail' || activePet.stage === 'full_bloom') && (activePet.talents || []).length < 2 && canPetSwitchToTask(activePet);
     const availableTalents = Object.values(PET_TALENTS).filter((t) => !(activePet.talents || []).includes(t.id));
     const selectedSecondTalent = availableTalents.some((t) => t.id === uiState.petSecondTalentId)
       ? uiState.petSecondTalentId
@@ -205,7 +205,7 @@ function renderPetsSubList(state, uiState, nowMs) {
     const effects = getManorFurnitureEffects(state, nowMs);
     const secondTalentCost = Math.round(1500 * Math.max(0.5, 1 - (effects.talentSpeedBonus || 0)));
     const canAssignStation = !activePet.sick && activePet.stamina > 5
-      && (activePet.status === 'station' || (activePet.status === 'idle' && countBy('station') < limits.station));
+      && (activePet.status === 'station' || ((activePet.status === 'idle' || activePet.status === 'resting') && countBy('station') < limits.station));
     const canToggleRest = activePet.status === 'idle' || activePet.status === 'resting';
     const showMemorialBtn = (hasMaster || hasExpert) && !activePet.memorialBought;
     const manageKey = `pet_manage:${activePet.uid}`;
@@ -307,7 +307,7 @@ function renderPetsSubList(state, uiState, nowMs) {
           ['kitchen', '灶台'],
         ].map(([area, lbl]) => {
           const isCur = (activePet.status === 'station' && activePet.stationRole?.area === area) || (!area && activePet.status === 'idle');
-          return `<button type="button" class="cn-chip${isCur ? ' is-active' : ''}" data-act="assign-station" data-uid="${escapeHtml(activePet.uid)}" data-area="${area}"${(area ? canAssignStation : activePet.status === 'station') ? '' : ' disabled'}>${lbl}</button>`;
+          return `<button type="button" class="cn-chip${isCur ? ' is-active' : ''}" data-act="assign-station" data-uid="${escapeHtml(activePet.uid)}" data-area="${area}"${(area ? canAssignStation : (activePet.status === 'station' || activePet.status === 'resting')) ? '' : ' disabled'}>${lbl}</button>`;
         }).join('')}
       </div>
       ${renderPetCertsSection(activePet, uiState, pers, talents)}
@@ -493,6 +493,7 @@ function renderPetsSubAcademy(state, uiState, nowMs) {
           <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="academy_certs">4系 1~4 级全证书表<span>${uiState.expanded.academy_certs ? '收起' : '展开'}</span></button>
           ${uiState.expanded.academy_certs ? renderCertificateTable(activePet?.certs || {}) : ''}
           ${!activePet ? '<div class="cn-empty">先孵化一只咪芽再来报名。</div>' : `
+            ${activePet.status === 'station' || activePet.status === 'resting' ? `<div class="cn-muted">当前「${escapeHtml(getPetStatusLabel(activePet))}」，直接报名会自动撤离原状态并开始学习。</div>` : ''}
             <div class="cn-list">
               ${Object.values(ACADEMY_BRANCHES).map((br) => {
                 const curTier = activePet.certs?.[br.id] || 0;
@@ -516,7 +517,7 @@ function renderPetsSubAcademy(state, uiState, nowMs) {
                 const tCfg = ACADEMY_TIERS[nextCourse.tier - 1];
                 const cost = Math.round(tCfg.cost * (1 - effects.tuitionDiscount));
                 const actualHours = tCfg.hours / (1 + effects.studySpeedBonus + (activePet.talents.includes('sharp_memory') ? 0.10 : 0) + (activePet.personality === 'curious' ? 0.08 : 0));
-                const canEnroll = activePet.status === 'idle' && !activePet.sick && state.gold >= cost;
+                const canEnroll = canPetSwitchToTask(activePet) && !activePet.sick && state.gold >= cost;
                 return `
                   <div data-node-key="branch:${escapeHtml(br.id)}" class="cn-row">
                     <div class="cn-row-head">
@@ -545,7 +546,7 @@ function renderPetsSubJobs(state, uiState, nowMs) {
   const workingCount = pets.filter((p) => p.status === 'working').length;
   const minStam = getPetDispatchMinStamina(activePet);
   const blocked = !activePet ? '先孵化咪芽再来打工' : activePet.sick ? '先在名单里治病'
-    : activePet.status !== 'idle' ? '请选择在家的咪芽' : activePet.stage === 'sprout' ? '成长满 24h 可打工'
+    : !canPetSwitchToTask(activePet) ? `当前「${getPetStatusLabel(activePet)}」暂不可派遣` : activePet.stage === 'sprout' ? '成长满 24h 可打工'
     : activePet.stamina < minStam ? `体力至少 ${minStam}，请先喂食` : workingCount >= limits.job ? '打工名额已满' : '';
 
   return `
@@ -583,12 +584,12 @@ function renderPetsSubJobs(state, uiState, nowMs) {
             <small>${activePet ? escapeHtml(activePet.name) : '未选择'}</small>
           </div>
           <div class="cn-list">
-            ${blocked ? `<div class="cn-empty">${blocked}</div>` : ''}
+            ${blocked ? `<div class="cn-empty">${blocked}</div>` : (activePet && (activePet.status === 'station' || activePet.status === 'resting') ? `<div class="cn-muted">当前「${escapeHtml(getPetStatusLabel(activePet))}」，直接派遣会自动撤离原状态并出发打工。</div>` : '')}
             ${Object.values(TOWN_JOBS).filter((job) => !blocked || getPetJobHours(activePet, job.id) > 0).map((job) => {
               const profHours = activePet ? getPetJobHours(activePet, job.id) : 0;
               const profTier = getJobProficiencyTier(profHours);
               const wageRes = activePet ? computeJobWage(state, activePet, job.id, hours) : { ok: false, reason: '请先选择咪芽' };
-              const canSend = Boolean(activePet && activePet.stage !== 'sprout' && activePet.status === 'idle' && !activePet.sick && activePet.stamina >= minStam && workingCount < limits.job && wageRes.ok);
+              const canSend = Boolean(activePet && activePet.stage !== 'sprout' && canPetSwitchToTask(activePet) && !activePet.sick && activePet.stamina >= minStam && workingCount < limits.job && wageRes.ok);
               const perkName = job.perkItemId ? (ITEMS[job.perkItemId]?.name || job.perkItemId) : '';
               const perkQty = wageRes.ok ? (wageRes.perkQty || 0) : ((Number(job.perkQty?.[hours]) || 0) + (activePet?.personality === 'warmhearted' ? 1 : 0));
               const bonusBits = [];
@@ -673,7 +674,7 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
   const chosenPets = [...new Set(uiState.expPetIds || [])]
     .filter((id) => {
       const p = (state.pets || []).find((x) => x.uid === id);
-      return p && p.status === 'idle' && !p.sick && (p.stamina ?? 0) >= getPetDispatchMinStamina(p);
+      return p && canPetSwitchToTask(p) && !p.sick && (p.stamina ?? 0) >= getPetDispatchMinStamina(p);
     })
     .slice(0, 3);
   const hasAdult = chosenPets.some((id) => state.pets.find((p) => p.uid === id)?.stage !== 'sprout');
@@ -856,7 +857,8 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
                   ${(state.pets || []).map((p) => {
                     const picked = chosenPets.includes(p.uid);
                     const eligible = picked || (chosenPets.length < 3 && isPetEligibleForExpedition(p, selectedMapId, hasAdult));
-                    return `<button data-node-key="team:${escapeHtml(p.uid)}" type="button" class="cn-chip${picked ? ' is-active' : ''}" data-act="toggle-exp-pet" data-uid="${escapeHtml(p.uid)}"${eligible ? '' : ' disabled'}>${escapeHtml(p.name)} (${Math.round(p.stamina)})</button>`;
+                    const statusSuffix = p.status === 'station' ? '·驻' : (p.status === 'resting' ? '·休' : '');
+                    return `<button data-node-key="team:${escapeHtml(p.uid)}" type="button" class="cn-chip${picked ? ' is-active' : ''}" data-act="toggle-exp-pet" data-uid="${escapeHtml(p.uid)}"${eligible ? '' : ' disabled'}>${escapeHtml(p.name)}${statusSuffix} (${Math.round(p.stamina)})</button>`;
                   }).join('')}
                 </div>
                 <div class="cn-kv-k">补给 (最多 2 件)</div>
@@ -879,7 +881,7 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
                     return `<button type="button" class="cn-chip${picked ? ' is-active' : ''}" data-act="toggle-exp-eq" data-ref="${escapeHtml(ref)}"${!picked && chosenEqUids.length >= 2 ? ' disabled' : ''}>新·${escapeHtml(eq.name)} (${getAvailableInventory(state, eq.id)})</button>`;
                   }).join('')}
                 </div>
-                <div class="cn-muted cn-num">${chosenPets.length > 0 && !hasAdult ? '幼芽期咪芽不能单独出征' : (advPreview.ok ? `效率 ${Math.round((Number(advPreview.teamEfficiency) || 1) * 100)}% · 容量 ${advPreview.lootSlots} 格 · 耗干粮 ${advPreview.rationNeeded}` : escapeHtml(chosenPets.length ? advPreview.reason : '先选一只在家、健康、体力至少 25 的成年咪芽，幼芽可以跟队'))}</div>
+                <div class="cn-muted cn-num">${chosenPets.length > 0 && !hasAdult ? '幼芽期咪芽不能单独出征' : (advPreview.ok ? `效率 ${Math.round((Number(advPreview.teamEfficiency) || 1) * 100)}% · 容量 ${advPreview.lootSlots} 格 · 耗干粮 ${advPreview.rationNeeded}` : escapeHtml(chosenPets.length ? advPreview.reason : '选 1~3 只健康、体力至少 25 的成年咪芽（驻场/休眠宠点选出发会自动撤离，幼芽可跟队）'))}</div>
                 ${fullNotice}
                 <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="start-custom-expedition"${(!advPreview.ok || !hasAdult || teamsFull) ? ' disabled' : ''}>按自选阵容出发</button>
               </div>

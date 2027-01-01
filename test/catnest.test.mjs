@@ -819,13 +819,12 @@ test('5.1 unlimited pet collection vs strict level slot limits, mutual exclusion
   const stationFail = dispatchCatnestCommand(s, { type: 'assign_pet_station', petUid: 'p1', area: 'kitchen' }, t0);
   assert.equal(stationFail.ok, false);
 
-  // 同一只咪芽不能同时驻场和打工/上学/探险
-  const workWhileStation = dispatchCatnestCommand(s, { type: 'start_pet_job', petUid: 'p0', jobId: 'bakery_helper', hours: 6 }, t0);
-  assert.equal(workWhileStation.ok, false);
-  const studyWhileStation = dispatchCatnestCommand(s, { type: 'start_academy_course', petUid: 'p0', branch: 'farming', tier: 1 }, t0);
-  assert.equal(studyWhileStation.ok, false);
-
+  // 驻场中可直接一步切换至打工/学院，自动撤离原驻场；但已在打工/学习/探险中的咪芽严格互斥不可重复派遣
   s = dispatchCatnestCommand(s, { type: 'start_pet_job', petUid: 'p1', jobId: 'manor_advisor', hours: 24 }, t0).state;
+  const stationWhileWork = dispatchCatnestCommand(s, { type: 'assign_pet_station', petUid: 'p1', area: 'kitchen' }, t0);
+  assert.equal(stationWhileWork.ok, false);
+  const studyWhileWork = dispatchCatnestCommand(s, { type: 'start_academy_course', petUid: 'p1', branch: 'farming', tier: 1 }, t0);
+  assert.equal(studyWhileWork.ok, false);
   const jobLimitFail = dispatchCatnestCommand(s, { type: 'start_pet_job', petUid: 'p2', jobId: 'bakery_helper', hours: 6 }, t0);
   assert.equal(jobLimitFail.ok, false);
 
@@ -7136,4 +7135,56 @@ test('v0.13.18.33 食材消耗与餐厅节奏全面升级：大锅连做、双�
   sMore.plots[0] = { ...sMore.plots[0], status: 'mature', cropId: 'wheat', batchHours: 1, plantedAt: t - HOUR_MS, grownMs: HOUR_MS, lastTickAt: t, readyAt: t, witherAt: t + HOUR_MS, waterLevel: 1, nextWaterDryAt: t + HOUR_MS };
   const moreTodoHtml = renderMarkup(sMore, { ...createDefaultUiState(), modal: 'more' }, t);
   assert.match(moreTodoHtml, /cn-btn cn-btn-sm cn-btn-warn" data-act="open-modal" data-modal="brief">查看待处理位置 \(1\)</);
+});
+
+test('v0.13.18.35 驻场与休眠小宠可一步直派学院、打工、自选探险与换驻场，自动撤离原状态且保持真互斥', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t, 15);
+  s.gold = 5000;
+  addInv(s, 'ration', 20);
+  s.expeditions.maps.shallow_creek.unlocked = true;
+  s.pets = [
+    makePet('p_acad', { name: '豆包', status: 'station', stationRole: { area: 'farm' }, certs: { farming: 1, husbandry: 0, cooking: 0, exploration: 0 } }),
+    makePet('p_exp', { name: '团栗', status: 'station', stationRole: { area: 'kitchen' }, certs: { farming: 0, husbandry: 0, cooking: 1, exploration: 1 } }),
+    makePet('p_job', { name: '糯米', status: 'resting', certs: { farming: 0, husbandry: 0, cooking: 0, exploration: 0 } }),
+    makePet('p_idle', { name: '奶泡', status: 'idle', certs: { farming: 0, husbandry: 0, cooking: 0, exploration: 1 } }),
+  ];
+
+  // 1) 一键推荐探险只挑在家宠，不私自抽调驻场主力
+  const rec = EXPEDITION.recommendExpeditionTeam(s, 'shallow_creek', 'balanced');
+  assert.deepEqual(rec.petIds, ['p_idle']);
+
+  // 2) 学院：驻场小宠直接报名 2 级，自动撤离菜园驻场且界面直接开放报名按钮
+  const acadHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'academy', selectedPetUid: 'p_acad' }, t);
+  assert.match(acadHtml, /自动撤离原状态并开始学习/);
+  assert.match(acadHtml, /data-act="start-academy" data-uid="p_acad" data-branch="farming" data-tier="2">报名 2 级/);
+  const rAcad = dispatchCatnestCommand(s, { type: 'start_academy_course', petUid: 'p_acad', branch: 'farming', tier: 2 }, t);
+  assert.equal(rAcad.ok, true);
+  assert.match(rAcad.message, /自动撤离菜园驻场/);
+  const acadPet = rAcad.state.pets.find((p) => p.uid === 'p_acad');
+  assert.equal(acadPet.status, 'studying');
+  assert.equal(acadPet.stationRole, null);
+
+  // 3) 自选探险：驻场小宠直接可选并出发，自动撤离灶台驻场
+  const expHtml = renderMarkup(rAcad.state, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'expedition', expMapId: 'shallow_creek' }, t);
+  assert.match(expHtml, /data-act="toggle-exp-pet" data-uid="p_exp">团栗·驻/);
+  const rExp = dispatchCatnestCommand(rAcad.state, { type: 'start_expedition', mapId: 'shallow_creek', petIds: ['p_exp'], goal: 'balanced', strategy: 'safe' }, t);
+  assert.equal(rExp.ok, true);
+  const expPet = rExp.state.pets.find((p) => p.uid === 'p_exp');
+  assert.equal(expPet.status, 'expedition');
+  assert.equal(expPet.stationRole, null);
+
+  // 4) 打工：休眠小宠直接一步派遣，自动结束休眠
+  const jobHtml = renderMarkup(rExp.state, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'jobs', selectedPetUid: 'p_job' }, t);
+  assert.match(jobHtml, /自动撤离原状态并出发打工/);
+  const rJob = dispatchCatnestCommand(rExp.state, { type: 'start_pet_job', petUid: 'p_job', jobId: 'bakery_helper', hours: 2 }, t);
+  assert.equal(rJob.ok, true);
+  assert.match(rJob.message, /自动结束休眠/);
+  assert.equal(rJob.state.pets.find((p) => p.uid === 'p_job').status, 'working');
+
+  // 5) 正在学习 / 探险 / 打工的小宠依然严格互斥，不可被抢派
+  assert.equal(dispatchCatnestCommand(rJob.state, { type: 'start_pet_job', petUid: 'p_acad', jobId: 'bakery_helper', hours: 2 }, t).ok, false);
+  assert.equal(dispatchCatnestCommand(rJob.state, { type: 'start_academy_course', petUid: 'p_exp', branch: 'farming', tier: 1 }, t).ok, false);
+  assert.equal(dispatchCatnestCommand(rJob.state, { type: 'assign_pet_station', petUid: 'p_job', area: 'farm' }, t).ok, false);
+  assert.equal(isValidCatnestState(rJob.state), true);
 });

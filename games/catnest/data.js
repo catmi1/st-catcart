@@ -844,6 +844,11 @@ export function getPetDispatchMinStamina() {
   return 25;
 }
 
+/** 在家、驻场或休眠中的咪芽均可直接切换至学院/打工/探险/新驻场（引擎自动撤离原驻场或结束休眠） */
+export function canPetSwitchToTask(pet) {
+  return Boolean(pet && (pet.status === 'idle' || pet.status === 'station' || pet.status === 'resting'));
+}
+
 /** 驻守名单与实际提速共用，牧渔大师可同时照看两区。 */
 export function getActiveStationPets(state, area) {
   if (!state || !STATION_AREA_BRANCH[area]) return [];

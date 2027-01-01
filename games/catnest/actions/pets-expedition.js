@@ -1,17 +1,17 @@
 const query = new URL(import.meta.url).search;
-const { PET_PERSONALITIES, PET_TALENTS, getPetDispatchMinStamina } = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { PET_PERSONALITIES, PET_TALENTS, getPetDispatchMinStamina, canPetSwitchToTask } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { recommendExpeditionTeam } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 const { advanceCatnestTime, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 
 function sanitizeExpeditionSelection(tx) {
   const { ui } = tx;
-  const idleSet = new Set(
+  const eligibleSet = new Set(
     (tx.gameState.pets || [])
-      .filter((p) => p.status === 'idle' && !p.sick && (p.stamina ?? 0) >= getPetDispatchMinStamina(p))
+      .filter((p) => canPetSwitchToTask(p) && !p.sick && (p.stamina ?? 0) >= getPetDispatchMinStamina(p))
       .map((p) => p.uid),
   );
   ui.expPetIds = [...new Set(ui.expPetIds || [])]
-    .filter((id) => idleSet.has(id))
+    .filter((id) => eligibleSet.has(id))
     .slice(0, 3);
 
   const busyEqUids = new Set();
@@ -202,16 +202,18 @@ export const petsActions = {
     }
   },
   'start-academy'(tx, ds) {
-    const { runCommand } = tx;
-    runCommand({ type: 'start_academy_course', petUid: ds.uid, branch: ds.branch, tier: Number(ds.tier) }, { immediate: true });
+    const { runCommand, toast } = tx;
+    const res = runCommand({ type: 'start_academy_course', petUid: ds.uid, branch: ds.branch, tier: Number(ds.tier) }, { immediate: true });
+    if (res?.ok && res.message) toast(res.message, 'info');
   },
   'set-job-hours'(tx, ds) {
     const { ui } = tx;
     ui.jobHours = Number(ds.hours) || 2;
   },
   'start-pet-job'(tx, ds) {
-    const { ui, runCommand } = tx;
-    runCommand({ type: 'start_pet_job', petUid: ds.uid, jobId: ds.jobId, hours: ui.jobHours });
+    const { ui, runCommand, toast } = tx;
+    const res = runCommand({ type: 'start_pet_job', petUid: ds.uid, jobId: ds.jobId, hours: ui.jobHours });
+    if (res?.ok && res.message) toast(res.message, 'info');
   },
   'select-exp-map'(tx, ds) {
     const { ui } = tx;
@@ -292,7 +294,7 @@ export const petsActions = {
     }
   },
   'start-custom-expedition'(tx) {
-    const { ui, runCommand } = tx;
+    const { ui, runCommand, toast } = tx;
     sanitizeExpeditionSelection(tx);
     const res = runCommand({
       type: 'start_expedition',
@@ -307,6 +309,7 @@ export const petsActions = {
       ui.expPetIds = [];
       ui.expEquipmentUids = [];
       ui.expSupplies = [];
+      if (res.message) toast(res.message, 'info');
     }
   },
   'buy-map-memorial'(tx, ds) {

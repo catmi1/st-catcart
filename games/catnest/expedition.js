@@ -14,6 +14,7 @@ const {
   SHARDS,
   ITEMS,
   getPetDispatchMinStamina,
+  canPetSwitchToTask,
   PET_COATS,
   FURNITURE,
 } = dataMod;
@@ -911,7 +912,7 @@ export const MAP_EVENT_TEMPLATES = buildMapEventTemplates();
 /** 判断咪芽是否可参加该地图探险 */
 export function isPetEligibleForExpedition(pet, mapId, teamHasAdult = false) {
   if (!pet) return false;
-  if (pet.status !== 'idle') return false;
+  if (!canPetSwitchToTask(pet)) return false;
   if (pet.sick) return false;
   if ((pet.stamina ?? 0) < getPetDispatchMinStamina(pet)) return false;
   if (pet.stage === 'sprout' && !teamHasAdult) return false;
