@@ -137,6 +137,12 @@ export function detain(s, p, kind, days = 2, cues = null, magic = false, resolve
     if (card === '免罪卡') return false;
     if (other) p = other;
   }
+  if (kind === 'hospital' && p.insured) {
+    delete p.insured;
+    p.bank += 2000;
+    s.market[7].profit -= 2000;
+    note(s, name(p) + '获住院险理赔 2000，已存入银行');
+  }
   restrict(p, kind, Math.max(p[kind] || 0, days));
   if (kind === 'hospital' || kind === 'jail') {
     p.pos = board(s).find((t) => t.kind === kind).id;

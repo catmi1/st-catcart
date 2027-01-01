@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { deck, equipment, tools, resale, stocks } from '../games/monopoly/data/catalog.js';
 import { maps, place } from '../games/monopoly/data/maps.js';
+import { course, balloonY } from '../games/monopoly/engine/arcade.js';
 import { newGame, dispatch } from '../games/monopoly/engine/core.js';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -200,7 +201,7 @@ try {
       .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length),
     3
   );
-  assert.equal(await page.locator('.mp-plates .mp-glyph svg').count(), 26);
+  assert.equal(await page.locator('.mp-plates .mp-glyph svg').count(), 27);
   assert.equal(await page.locator('.mp-estate-intro .mp-glyph svg').count(), 2);
   await page.locator('.mp-scroll').evaluate((el) => (el.scrollTop = el.scrollHeight));
   await shot('rules-sites');
@@ -276,7 +277,7 @@ try {
   await tap('open', 'stocks');
   await tap('trade', '0,0');
   assert.equal((await save()).players[0].shares[0], 10);
-  assert.equal(await page.locator('.mp-quote svg').count(), 6);
+  assert.equal(await page.locator('.mp-quote svg').count(), 12);
   assert.equal(await page.locator('.mp-basis').count(), 1);
   await shot('stocks-dark');
   await tap('quote', 2);
@@ -767,109 +768,115 @@ try {
   assert.equal(await page.locator('.mp-arcade').count(), 0);
   assert.equal((await save()).players[0].points, 0);
   await page.waitForFunction(() => state().turn === 1);
-  Object.assign(visit.players[0], { pos: 24, prev: 23, control: 0 });
-  Object.assign(visit, { phase: 'arcade', arcade: { game: 'hi_lo', seed: 0 } });
-  const gameBounds = () =>
-    boxes('.mp-arcade .mp-sheet,.mp-playfield,.mp-play-buttons,[data-mp="arcadeSkip"]');
+  async function noOverlap(selector) {
+    const rects = await page.locator(selector).evaluateAll((nodes) => nodes.map((el) => {
+      const { left, top, right, bottom } = el.getBoundingClientRect();
+      return { left, top, right, bottom, clipped: el.scrollHeight > el.clientHeight + 2 || el.scrollWidth > el.clientWidth + 2 };
+    }));
+    assert.ok(rects.length);
+    for (const [i, r] of rects.entries()) {
+      assert.ok(!r.clipped && r.left >= 0 && r.right <= 360, selector + JSON.stringify(r));
+      for (const t of rects.slice(i + 1)) assert.ok(r.right <= t.left || r.left >= t.right ||
+        r.bottom <= t.top || r.top >= t.bottom, selector);
+    }
+  }
+  function landing(pos, phase) {
+    const game = structuredClone(fresh);
+    Object.assign(game.players[0], { pos, prev: -1 });
+    game.phase = phase;
+    if (phase === 'arcade') game.arcade = { game: maps.taiwan.tiles[pos].game, seed: 0 };
+    return game;
+  }
   for (const theme of ['dark', 'light']) {
     await page.evaluate((t) => (document.body.dataset.theme = t), theme);
-    await load(visit);
-    await waitBoard();
-    const layout = await gameBounds();
-    await tap('guess', 'low');
-    await shot('batch2-guess-' + theme);
-    assert.deepEqual(await gameBounds(), layout);
-    for (const game of ['coins', 'balloons']) {
-      await tap('arcadeGame', game);
-      if (game === 'balloons') {
-        await page.locator('.mp-playfield').evaluate((canvas) => {
-          // Read the actual on-screen centre rather than estimating frame timing on a busy host.
-          const ctx = canvas.getContext('2d'),
-            ellipse = ctx.ellipse;
-          ctx.ellipse = function (...args) {
-            const { e, f } = this.getTransform();
-            if (e === 92 * 3) canvas.dataset.balloonY = f / this.canvas.height;
-            return ellipse.apply(this, args);
-          };
-        });
-      }
+    await load(fresh);
+    await tap('open', 'more');
+    assert.equal(await loc('open','lottery').count(), 0);
+    await tap('close');
+    await tap('open', 'stocks');
+    await page.locator('[data-field-key="order"]').fill('17');
+    await tap('trade','11,0');
+    assert.equal((await save()).players[0].shares[11],17);
+    assert.match(await loc('quote',11).innerText(), /董事长 · 你/);
+    assert.equal(await loc('quote').count(),12);
+    await noOverlap('.mp-quote button');
+    await shot('market-12-' + theme);
+    await load(landing(40,'bank'));
+    await tap('open','subscription');
+    await page.locator('[data-field-key="subscribe-6"]').fill('37');
+    await tap('subscribe',6);
+    assert.equal((await save()).players[0].shares[6],37);
+    await tap('insure');
+    assert.ok((await save()).players[0].insured);
+    await noOverlap('.mp-enterprise input,.mp-enterprise .mp-scroll button');
+    await shot('subscription-' + theme);
+    await tap('close');
+    assert.match(await page.locator('.mp-scroll').innerText(), /银行董事长/);
+    const lottery = landing(44,'lottery');
+    lottery.lottery = { pool: 6000, tickets: { 1: 3 } };
+    await load(lottery);
+    assert.equal(await loc('ticket').count(),36);
+    assert.ok(await loc('ticket',1).isDisabled());
+    await noOverlap('[data-mp="ticket"]');
+    await shot('lottery-' + theme);
+    await tap('ticket',36);
+    assert.equal((await save()).lottery.pool,7000);
+    assert.equal(await loc('ticket').count(),0);
+    for (const id of [24,59,74]) {
+      const fixture = landing(id,'arcade'), { game } = fixture.arcade;
+      const items = course(fixture.arcade);
+      await load(fixture);
       await tap('arcadeStart');
-      if (game === 'coins') {
-        await tap('arcadeMove', 40);
-        await tap('arcadeMove', -40);
-        const r = await page.locator('.mp-playfield').boundingBox();
-        await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
-        await page.mouse.down();
-        await page.mouse.move(r.x + r.width / 3, r.y + r.height / 2);
-        await page.mouse.up();
-        await page.waitForFunction(
-          () => document.querySelector('.mp-arcade .mp-row b').innerText === '25 点券'
-        );
+      assert.equal(await loc('arcadeGame').count(),0);
+      const r = await page.locator('.mp-playfield').boundingBox();
+      const touch = (x,y) => page.touchscreen.tap(r.x + r.width*x/300,r.y + r.height*y/240);
+      await shot(game + '-' + theme);
+      await noOverlap('.mp-playfield,.mp-play-buttons,.mp-play-tip,.mp-arcade .mp-row');
+      if (game === 'dig') {
+        await page.waitForFunction(() => !document.querySelector('[data-mp="cashOut"]').disabled);
+        const slot = items.findIndex(Boolean);
+        await touch(45 + 70*(slot%4),58 + 68*Math.floor(slot/4));
+        const mid = await save();
+        assert.equal(mid.arcade.score,items[slot]);
+        await load(mid);
+        await tap('cashOut');
+        assert.equal((await save()).players[0].points,items[slot]);
+      } else if (game === 'catch') {
+        await tap('arcadeMove',60);
+        await tap('arcadeMove',-60);
+        await touch(items[0].x,180);
+        await page.waitForFunction(() => state().arcade.score > 0);
+        assert.equal((await save()).arcade.score, items[0].value * 5);
+        await tap('arcadeSkip');
+        assert.equal((await save()).players[0].points,0);
       } else {
-        await page.waitForFunction(
-          () => Number(document.querySelector('.mp-playfield').dataset.balloonY) < 0.7
-        );
         await page.evaluate(() => inst.pause());
-        const r = await page.locator('.mp-playfield').boundingBox();
-        const before = await page.locator('.mp-arcade .mp-row').innerText();
+        const row = await page.locator('.mp-arcade .mp-row').innerText();
         await page.waitForTimeout(1100);
-        assert.equal(await page.locator('.mp-arcade .mp-row').innerText(), before);
-        const y = await page.locator('.mp-playfield').evaluate((c) => Number(c.dataset.balloonY));
+        assert.equal(await page.locator('.mp-arcade .mp-row').innerText(),row);
+        const elapsed = await page.evaluate(() => Date.now() - state().arcade.started - 1100);
         await page.evaluate(() => inst.resume());
-        // Seed 0 starts with a gold balloon, awarding 10 on top of the 15 base.
-        await page.touchscreen.tap(r.x + (r.width * 92) / 300, r.y + r.height * y);
-        await page.waitForFunction(
-          () => document.querySelector('.mp-arcade .mp-row b').innerText === '25 点券'
-        );
+        await touch(items[0].x,balloonY(items[0], elapsed));
+        assert.equal((await save()).arcade.score,items[0].value);
+        if (theme === 'dark') {
+          await page.waitForFunction(() => state().phase !== 'arcade', null, { timeout: 14000 });
+          assert.equal((await save()).players[0].points, Math.floor(items[0].value/2));
+        } else {
+          await page.evaluate(() => inst.destroy({ skipPersist: true }));
+          assert.equal(await page.locator('.mp-arcade,.spa-shell-modal-open').count(), 0);
+        }
       }
-      await shot('batch2-' + game + '-' + theme);
-      assert.deepEqual(await gameBounds(), layout);
-      if (theme === 'dark') {
-        await page.waitForFunction(() => state().phase !== 'arcade', null, { timeout: 14000 });
-        const earned = (await save()).players[0].points;
-        assert.ok(earned >= 15 && earned <= 85 && Number.isInteger(earned));
-        assert.equal(await page.locator('.mp-arcade').count(), 0);
-        await load(visit);
-        await waitBoard();
-      }
-    }
-    if (theme === 'light') {
-      await tap('arcadeSkip');
-      assert.equal((await save()).players[0].points, 0);
-      assert.equal(await page.locator('.mp-arcade').count(), 0);
     }
   }
-  await load(visit);
-  await waitBoard();
-  for (const side of ['low', 'low', 'high']) await tap('guess', side);
-  assert.equal((await save()).players[0].points, 80);
-  await shot('batch2-reward');
-  await load(visit);
-  await tap('arcadeGame', 'coins');
-  await tap('arcadeStart');
-  await page.evaluate(() => inst.destroy({ skipPersist: true }));
-  assert.equal(await page.locator('.mp-arcade,.spa-shell-modal-open').count(), 0);
   await load(fresh);
-  await tap('open', 'more');
-  await tap('open', 'lottery');
-  const numbers = await boxes('[data-mp="ticket"]');
-  assert.equal(numbers.length, 30);
-  for (const n of [1, 15, 30]) {
-    await tap('ticket', n);
-    assert.deepEqual(await boxes('[data-mp="ticket"]'), numbers, 'ticket positions');
-  }
-  assert.equal(await page.locator('[data-mp="ticket"]:enabled').count(), 0);
-  assert.equal((await save()).lottery.pool, 6500);
-  await shot('lottery');
-  await tap('close');
   await tap('player', 0);
   await shot('profile');
   await tap('close');
   const draw = { ...structuredClone(fresh), phase: 'end', turn: 3, day: 14 };
   const dryRun = dispatch(structuredClone(draw), { type: 'next' });
   const lucky = Number(dryRun.log.find((line) => line.includes('乐透开出')).match(/\d+/)[0]);
-  draw.lottery = { pool: 5500, tickets: { [lucky]: 0 } };
-  draw.players[0].cash -= 500;
+  draw.lottery = { pool: 6000, tickets: { [lucky]: 0 } };
+  draw.players[0].cash -= 1000;
   await load(draw);
   await page.waitForFunction(() => {
     if (!document.querySelector('.mp-alert-card')?.textContent.includes('乐透喜报')) return false;
@@ -1053,7 +1060,7 @@ try {
     assert.equal(await page.locator('.mp-ticker strong').innerText(), stocks[3]);
     if (trend > 0) await shot('stocks');
     assert.ok(
-      await page.locator('.mp-market .mp-scroll').evaluate((el) => el.scrollHeight === el.clientHeight)
+      await page.locator('.mp-market .mp-scroll').evaluate((el) => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth)
     );
     await tap('quote', 1);
     await tap('marketCard', card);
@@ -1454,6 +1461,8 @@ try {
   await tap('close');
   await tap('open', 'stocks');
   await check('short market');
+  await loc('quote',11).scrollIntoViewIfNeeded();
+  assert.ok(await loc('quote',11).isVisible());
   await tap('close');
   await page.evaluate(() => {
     document.body.dataset.themePref = 'tavern';

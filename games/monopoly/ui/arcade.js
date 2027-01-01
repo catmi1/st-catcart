@@ -1,30 +1,24 @@
 const query = new URL(import.meta.url).search;
 const { arcadeGames } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
-const { random } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
+const { duration, preview, course, travelAt, balloonY, earned } = await import(new URL(`../engine/arcade.js${query}`, import.meta.url).href);
 const { key } = await import(new URL(`./hud.js${query}`, import.meta.url).href);
 const { patchHtml } = await import(new URL(`../../../shell/dom-patch.js${query}`, import.meta.url).href);
 
-const W = 300,
-  H = 240,
-  duration = 12000;
+const W = 300, H = 240;
 const tips = {
-  hi_lo: '每猜对一次得 20 券，三次全中再奖 20 券',
-  coins: '拖动或点左右移动，接金币和金锭，躲开炸弹',
-  balloons: '点破彩色气球，金色双倍，避开黑色炸弹',
+  dig: '记住宝石 3 秒，翻面后点格挖宝。碰炸弹全失，可随时收手。',
+  catch: '拖动篮子或点左右接宝。金币 5 券，金锭 10 券，接炸弹立即结算。',
+  balloons: '点数字得分，留意翻倍、减半、变速和加时。每 2 分换 1 券。',
 };
-
-export function arcadePanel(section) {
+export function arcadePanel(section, game) {
   return section(
-    '游乐厅 · 赢点券',
-    '<div class="mp-actions mp-games"></div><div class="mp-row"><span></span><b></b></div>' +
-      '<canvas class="mp-playfield" width="900" height="720"></canvas>' +
-      '<div class="mp-play-tip"></div><div class="mp-actions mp-play-buttons"></div>',
-    key('arcadeSkip', '跳过离开'),
-    'mp-arcade', '', 'arcade', 'arcade'
+    '游乐厅 · ' + arcadeGames[game],
+    '<div class="mp-row"><span></span><b></b></div>' +
+      '<canvas class="mp-playfield" width="900" height="720" aria-label="' + arcadeGames[game] + '"></canvas>' +
+      '<div class="mp-play-tip">' + tips[game] + '</div><div class="mp-actions mp-play-buttons"></div>',
+    key('arcadeSkip', '放弃离开'), 'mp-arcade', '', 'arcade', 'arcade'
   );
 }
-
-const PIPS = ['', '4', '08', '048', '0268', '02468', '023568'];
 
 function isLightCanvas(canvas) {
   const bg = getComputedStyle(canvas).backgroundColor || '';
@@ -82,72 +76,16 @@ function drawStageBg(ctx, light, balloon) {
   ctx.restore();
 }
 
-function drawDieCard(ctx, cx, cy, roll, light) {
-  ctx.save();
-  // Soft shadow
-  ctx.fillStyle = light ? 'rgba(56, 42, 22, 0.16)' : 'rgba(0, 0, 0, 0.42)';
-  ctx.beginPath();
-  ctx.roundRect(cx - 30, cy - 30, 62, 66, 13);
-  ctx.fill();
-
-  // Outer brass frame / ivory body
-  const bg = ctx.createLinearGradient(cx - 31, cy - 33, cx + 31, cy + 33);
-  if (roll) {
-    bg.addColorStop(0, '#fffcf2');
-    bg.addColorStop(1, '#e8d9ba');
-  } else if (light) {
-    bg.addColorStop(0, '#e6dcc8');
-    bg.addColorStop(1, '#d5c7ab');
-  } else {
-    bg.addColorStop(0, '#322b23');
-    bg.addColorStop(1, '#231e18');
-  }
-  ctx.fillStyle = bg;
-  ctx.strokeStyle = roll ? (roll.hit ? '#4b916f' : '#c44e59') : light ? '#b0915a' : '#c7a66b';
-  ctx.lineWidth = roll ? 2.2 : 1.3;
-  ctx.beginPath();
-  ctx.roundRect(cx - 31, cy - 33, 62, 66, 13);
-  ctx.fill();
-  ctx.stroke();
-
-  if (roll) {
-    const face = roll.face;
-    const isRed = face === 1 || face === 4;
-    ctx.fillStyle = isRed ? '#c13840' : '#282328';
-    for (const ch of PIPS[face] || '') {
-      const idx = +ch;
-      const px = cx + ((idx % 3) - 1) * 15;
-      const py = cy + (Math.floor(idx / 3) - 1) * 15;
-      ctx.beginPath();
-      ctx.arc(px, py, face === 1 ? 7.5 : 4.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Result pill under die
-    ctx.fillStyle = roll.hit ? '#3c7d5c' : '#b2424d';
-    ctx.beginPath();
-    ctx.roundRect(cx - 18, cy + 25, 36, 14, 7);
-    ctx.fill();
-    ctx.fillStyle = '#fff8ea';
-    ctx.font = 'bold 9.5px sans-serif';
-    ctx.fillText(roll.hit ? '猜中' : '未中', cx, cy + 32.2);
-  } else {
-    ctx.fillStyle = light ? '#8d6c36' : '#d6b46f';
-    ctx.font = 'bold 26px sans-serif';
-    ctx.fillText('?', cx, cy + 2);
-  }
-  ctx.restore();
-}
-
 function token(ctx, { x, y, value }, balloon, elapsed) {
-  const bomb = value < 0,
-    gold = value === 2;
+  const bomb = !balloon && value < 0,
+    gold = !balloon && value === 2;
   const color = bomb
     ? '#2b2d38'
     : gold
       ? '#eca938'
       : !balloon
         ? '#f5ca60'
-        : ['#5ca3b8', '#d66e7d', '#9884c8'][x % 3];
+        : ['#268fb1','#b94165','#9261ce','#b9841a','#148268','#d05a36','#486cce'][typeof value === 'number' ? value % 7 : 3];
   ctx.save();
   ctx.translate(x, y);
   if (balloon) {
@@ -191,6 +129,13 @@ function token(ctx, { x, y, value }, balloon, elapsed) {
     ctx.beginPath();
     ctx.ellipse(-5.5, -7.5, 3.2, 6, -0.35, 0, Math.PI * 2);
     ctx.fill();
+  }
+  if (balloon) {
+    ctx.fillStyle = '#fff';
+    ctx.font = typeof value === 'number' ? 'bold 17px sans-serif' : 'bold 11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(value, 0, 1);
   }
   if (bomb) {
     // Fuse spark
@@ -260,230 +205,131 @@ function drawBasket(ctx, bx) {
   ctx.restore();
 }
 
-// Positions depend on the seed and elapsed time, never on the display's refresh rate.
-function course(seed, balloon) {
-  const rng = { seed };
-  return Array.from({ length: 36 }, (_, i) => {
-    const roll = random(rng, 10);
-    return {
-      x: 20 + random(rng, W - 40),
-      value: roll < 2 ? -2 : roll < 4 ? 2 : 1,
-      start: i * (balloon ? 355 : 330) - 520,
-      speed: (balloon ? 85 : 116) + random(rng, 45),
-    };
+function drawDig(ctx, items, used, reveal, light) {
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  items.forEach((value, i) => {
+    const x = 45 + i % 4 * 70, y = 58 + Math.floor(i / 4) * 68;
+    const open = used.includes(i);
+    ctx.fillStyle = open ? '#26695e' : light ? '#fcf7ec' : '#353d4b';
+    ctx.strokeStyle = open ? '#63dcc2' : '#bd9758';
+    ctx.beginPath();
+    ctx.roundRect(x - 30, y - 29, 60, 58, 10);
+    ctx.fill();
+    ctx.stroke();
+    if (!open && !reveal) {
+      ctx.save();
+      ctx.translate(x,y);
+      const oval = (x,y,w,h,fill) => {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.ellipse(x,y,w,h,0,0,Math.PI*2);
+        ctx.fill();
+      };
+      for (const side of [-1,1]) oval(8*side,18,7,3,'#ecab45');
+      oval(0,0,17,21,'#192536');
+      oval(0,6,12,12,'#e7f6fe');
+      for (const side of [-1,1]) {
+        oval(5*side,-6,6,7,'#e7f6fe');
+        oval(5*side,-6,2,3,'#172535');
+      }
+      oval(0,-1,5,3,'#eca548');
+      ctx.restore();
+    } else if (!value) token(ctx, { x, y, value: -1 }, false, 0);
+    else {
+      ctx.fillStyle = open ? '#fff' : light ? '#126d83' : '#78dafa';
+      ctx.font = 'bold 22px sans-serif';
+      ctx.fillText('◆', x, y - 9);
+      ctx.font = 'bold 14px sans-serif';
+      ctx.fillText('+' + value, x, y + 13);
+    }
   });
 }
-
-export function mountArcade(modal, visit, submit) {
-  const root = modal.querySelector('.mp-arcade');
-  const canvas = root.querySelector('canvas'),
-    ctx = canvas.getContext('2d');
-  const clock = root.querySelector('.mp-row span'),
-    score = root.querySelector('.mp-row b');
-  const inputs = root.querySelector('.mp-play-buttons');
-  const controller = new AbortController();
-  const { signal } = controller;
-  let game, items, rng, elapsed, last, caught, rolls, basket, frame, dragging;
-  let pops = [];
-  let running = false,
-    paused = false;
+export function mountArcade(modal, read, send) {
+  const root = modal.querySelector('.mp-arcade'), canvas = root.querySelector('canvas');
+  const ctx = canvas.getContext('2d'), controls = root.querySelector('.mp-play-buttons');
+  const clock = root.querySelector('.mp-row span'), score = root.querySelector('.mp-row b');
+  const { game } = read(), items = course(read()), light = isLightCanvas(canvas);
+  const dig = game === 'dig', balloon = game === 'balloons';
+  const controller = new AbortController(), { signal } = controller;
+  let basket = read().used?.at(-1) || 150, frame, drag, paused, delay = 0, buttons;
   ctx.scale(canvas.width / W, canvas.height / H);
-  const points = () =>
-    game === 'hi_lo' ? caught * 20 + (caught === 3 ? 20 : 0) : Math.min(85, 15 + caught * 5);
-  function stop() {
-    running = false;
-    dragging = null;
-    cancelAnimationFrame(frame);
-  }
-  function finish(n) {
-    stop();
-    submit(n);
-  }
-  function addPop(x, y, val) {
-    pops.push({
-      x,
-      y,
-      at: elapsed,
-      text: val < 0 ? '-10' : val === 2 ? '+10' : '+5',
-      color: val < 0 ? '#ff7a8a' : val === 2 ? '#ffe082' : '#7ae3a9',
-    });
-  }
+  const now = () => Date.now() - delay;
+  const act = (action, input = {}) => send({ type: 'arcade', game, action, at: now(), ...input });
   function draw() {
-    const light = isLightCanvas(canvas);
-    const guessing = game === 'hi_lo',
-      balloon = game === 'balloons';
+    if (signal.aborted || paused) return;
+    const a = read(), started = a.started != null;
+    const elapsed = started ? Math.max(a.elapsed, now() - a.started) : 0;
+    const reveal = started && elapsed < preview;
+    if (started && balloon && elapsed >= a.duration) return act('timeout');
+    if (started && game === 'catch' && (elapsed >= duration || elapsed >= items[a.used.length].at)) {
+      act('catch', { x: basket });
+      if (signal.aborted) return;
+    }
+    const current = read();
+    const time = dig ? preview : current.duration || duration;
+    const timeLabel = !started ? '准备好了吗' : dig && !reveal ? '点格挖宝' :
+      (dig ? '记忆 ' : '剩余 ') + Math.ceil((time - elapsed) / 1000) + ' 秒';
+    const rewardLabel = (balloon ? (current.score || 0) + ' 分 · ' : '') + (started ? earned(current) : 0) + ' 券';
+    if (clock.textContent !== timeLabel) clock.textContent = timeLabel;
+    if (score.textContent !== rewardLabel) score.textContent = rewardLabel;
+    const html = !started ? key('arcadeStart', dig ? '开始记忆' : '开始 · 12 秒', '', 'mp-primary') :
+      dig ? key('cashOut', '收手领券', '', 'mp-primary', reveal) :
+      balloon ? '<span>飞行速度 ' + current.speed + '%</span>' :
+      key('arcadeMove','向左',-60) + key('arcadeMove','向右',60);
+    if (buttons !== html) patchHtml(controls, buttons = html);
     drawStageBg(ctx, light, balloon);
-    const caption = guessing
-      ? '第 ' + (rolls.length + 1) + ' / 3 轮'
-      : '剩余 ' + Math.ceil((duration - elapsed) / 1000) + ' 秒';
-    const count = (guessing || running ? points() : '15 至 85') + ' 点券';
-    if (clock.textContent !== caption) clock.textContent = caption;
-    if (score.textContent !== count) score.textContent = count;
-    if (guessing) {
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = light ? '#34271a' : '#f5ebd8';
-      ctx.font = 'bold 15px sans-serif';
-      ctx.fillText(
-        rolls.length
-          ? rolls.at(-1).hit
-            ? '猜对了，赢得 20 点券'
-            : '没猜中，再来一次'
-          : '下一颗骰子是大还是小？',
-        W / 2,
-        52
-      );
-      for (let i = 0; i < 3; i++) {
-        drawDieCard(ctx, 70 + i * 80, 120, rolls[i], light);
-      }
-      ctx.font = 'bold 13px sans-serif';
-      ctx.fillStyle = light ? '#7e551a' : '#e6c373';
-      ctx.fillText('已猜中 ' + caught + ' / 3 次', W / 2, 196);
-      return;
+    if (dig) drawDig(ctx, items, current.used || [], reveal, light);
+    else {
+      const travel = started && balloon ? travelAt(current, elapsed) : 0;
+      items.forEach((item, i) => {
+        if (balloon ? current.used?.includes(i) : i < current.used?.length) return;
+        const y = balloon ? balloonY(item, travel) : H - 36 - (item.at - elapsed) / 7;
+        if (y > -35 && y < H + 24) token(ctx, { ...item, y }, balloon, elapsed);
+      });
+      if (!balloon) drawBasket(ctx, basket);
     }
-    for (const item of items) {
-      if (item.used) continue;
-      const distance = ((elapsed - item.start) * item.speed) / 1000;
-      item.y = balloon ? H + 20 - distance : distance - 15;
-      if (!balloon && item.y >= H - 36) {
-        if (Math.abs(basket - item.x) <= 33) {
-          caught = Math.max(0, caught + item.value);
-          addPop(item.x, H - 40, item.value);
-        }
-        item.used = true;
-      } else if (item.y >= -36 && item.y <= H + 22) token(ctx, item, balloon, elapsed);
-    }
-    if (!balloon) drawBasket(ctx, basket);
-    // Crisp pop rings & score bursts
-    pops = pops.filter((p) => elapsed - p.at < 520);
-    for (const p of pops) {
-      const k = (elapsed - p.at) / 520;
-      ctx.save();
-      ctx.globalAlpha = 1 - k;
-      ctx.strokeStyle = p.color;
-      ctx.lineWidth = 2 * (1 - k);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 10 + k * 18, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.fillStyle = p.color;
-      ctx.font = 'bold 13px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(p.text, p.x, p.y - 8 - k * 18);
-      ctx.restore();
-    }
+    if (started && (!dig || reveal)) frame = requestAnimationFrame(draw);
   }
-  function tick(now) {
-    if (!running || paused || signal.aborted) return;
-    elapsed = Math.min(duration, elapsed + Math.max(0, now - last));
-    last = now;
-    draw();
-    if (elapsed === duration) finish(points());
-    else frame = requestAnimationFrame(tick);
-  }
-  function select(id) {
-    stop();
-    game = id;
-    rng = { seed: visit.seed };
-    rolls = [];
-    pops = [];
-    elapsed = caught = 0;
-    basket = W / 2;
-    items = course(visit.seed, id === 'balloons');
-    patchHtml(
-      root.querySelector('.mp-games'),
-      Object.entries(arcadeGames)
-        .map(([k, title]) => key('arcadeGame', title, k, k === id ? 'mp-gold' : ''))
-        .join('')
-    );
-    root.querySelector('.mp-play-tip').textContent = tips[id];
-    canvas.setAttribute('aria-label', arcadeGames[id]);
-    patchHtml(
-      inputs,
-      id === 'hi_lo'
-        ? key('guess', '小 · 1 至 3', 'low') + key('guess', '大 · 4 至 6', 'high')
-        : key('arcadeStart', '开始 · 12 秒', '', 'mp-primary')
-    );
-    draw();
-  }
-  const move = (x) => {
-    basket = Math.max(30, Math.min(W - 30, x));
-  };
-  root.addEventListener(
-    'click',
-    (e) => {
-      const button = e.target.closest('[data-mp]');
-      if (!button || paused) return;
-      const { mp, value } = button.dataset;
-      if (mp === 'arcadeSkip') return finish(0);
-      if (mp === 'arcadeGame' && value !== game) return select(value);
-      if (mp === 'guess') {
-        const face = 1 + random(rng, 6),
-          hit = face >= 4 === (value === 'high');
-        caught += Number(hit);
-        rolls.push({ face, hit });
-        if (rolls.length === 3) return finish(points());
-        draw();
-      }
-      if (mp === 'arcadeMove') move(basket + Number(value));
-      if (mp === 'arcadeStart' && !running) {
-        running = true;
-        last = performance.now();
-        patchHtml(
-          inputs,
-          game === 'coins'
-            ? key('arcadeMove', '向左', -40) + key('arcadeMove', '向右', 40)
-            : '<span>普通加 5 券 · 金色加 10 券 · 炸弹扣 10 券</span>'
-        );
-        frame = requestAnimationFrame(tick);
-      }
-    },
-    { signal }
-  );
+  const move = (x) => { basket = Math.max(30, Math.min(270, Math.round(x))); };
+  root.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-mp]');
+    if (!button || paused) return;
+    const { mp, value } = button.dataset;
+    if (mp === 'arcadeSkip') act('skip');
+    if (mp === 'cashOut') act('bank');
+    if (mp === 'arcadeMove') move(basket + Number(value));
+    if (mp === 'arcadeStart' && act('start')) draw();
+  }, { signal });
   function pointer(e) {
-    if (!running || paused) return;
+    if (paused || read().started == null) return;
     const rect = canvas.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) * W) / rect.width;
-    if (game === 'coins') {
+    const x = Math.round((e.clientX - rect.left) * W / rect.width);
+    const y = Math.round((e.clientY - rect.top) * H / rect.height);
+    if (game === 'catch') {
       if (e.type === 'pointerdown') {
-        dragging = e.pointerId;
-        canvas.setPointerCapture(dragging);
+        drag = e.pointerId;
+        canvas.setPointerCapture(drag);
       }
-      if (dragging === e.pointerId) move(x);
+      if (drag === e.pointerId) move(x);
     } else if (e.type === 'pointerdown') {
-      const y = ((e.clientY - rect.top) * H) / rect.height;
-      const hit = items.findLast((a) => !a.used && a.y > 0 && a.y < H && Math.hypot(x - a.x, y - a.y) <= 23);
-      if (hit) {
-        hit.used = true;
-        caught = Math.max(0, caught + hit.value);
-        addPop(hit.x, hit.y, hit.value);
-      }
+      if (balloon) act('shoot', { x, y });
+      else if (x >= 10 && x < 290 && y >= 24 && y < 228 &&
+        act('dig', { id: Math.floor((y - 24) / 68) * 4 + Math.floor((x - 10) / 70) })) draw();
     }
   }
   canvas.addEventListener('pointerdown', pointer, { signal });
   canvas.addEventListener('pointermove', pointer, { signal });
-  canvas.addEventListener(
-    'lostpointercapture',
-    () => {
-      dragging = null;
-    },
-    { signal }
-  );
-  select(visit.game);
+  canvas.addEventListener('lostpointercapture', () => { drag = null; }, { signal });
+  frame = requestAnimationFrame(draw);
   return {
-    pause() {
-      paused = true;
-      cancelAnimationFrame(frame);
-    },
+    pause() { paused ??= Date.now(); cancelAnimationFrame(frame); },
     resume() {
       if (!paused || signal.aborted) return;
-      paused = false;
-      last = performance.now();
-      if (running) frame = requestAnimationFrame(tick);
+      if (read().started != null) delay += Date.now() - paused;
+      paused = null;
+      draw();
     },
-    destroy() {
-      stop();
-      controller.abort();
-    },
+    destroy() { controller.abort(); cancelAnimationFrame(frame); },
   };
 }

@@ -10,7 +10,9 @@ const { cardDefaults, restrictions, restrict } = await import(new URL(`./base.js
 const { deck, spirits, pairs, arcadeGames, research, equipment, saleCards, handCards, aliases } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
-const { historyLimit, levelOf, newLottery, auctionFloor } = await import(
+const { elect, held, companiesAt } = await import(new URL(`./market.js${query}`, import.meta.url).href);
+const { validVisit, duration } = await import(new URL(`./arcade.js${query}`, import.meta.url).href);
+const { openingMarket, historyLimit, levelOf, newLottery, auctionFloor } = await import(
   new URL(`./economy.js${query}`, import.meta.url).href
 );
 const { conditions, targets, pickCondition } = await import(new URL(`./magic.js${query}`, import.meta.url).href);
@@ -20,7 +22,7 @@ const integer = (low, high = Number.MAX_SAFE_INTEGER) =>
 const nat = integer(0),
   flag = v.boolean(),
   seat = integer(0, 3);
-const six = (schema) => v.pipe(v.array(schema), v.length(6));
+const portfolio = (schema) => v.pipe(v.array(schema), v.check((a) => [6,12].includes(a.length)));
 const byTile = (schema) => v.record(v.pipe(v.string(), v.regex(/^(0|[1-9]\d{0,2})$/)), schema);
 const player = v.strictObject({
   id: seat,
@@ -35,8 +37,9 @@ const player = v.strictObject({
   stay: v.optional(flag),
   points: nat,
   out: flag,
-  shares: six(nat),
-  basis: six(nat),
+  insured: v.optional(flag),
+  shares: portfolio(nat),
+  basis: portfolio(nat),
   hand: v.optional(v.pipe(v.array(v.picklist([...deck, ...Object.keys(aliases)])), v.maxLength(15))),
   cards: v.optional(v.pipe(v.array(v.picklist([...deck, ...Object.keys(aliases)])), v.maxLength(15))),
   tools: v.optional(v.record(v.picklist(equipment), integer(1, 9))),
@@ -67,6 +70,11 @@ const quote = v.pipe(
     change: integer(-10, 10),
     trend: integer(-3, 3),
     byCard: v.optional(flag),
+    limit: v.optional(integer(-1,1)), profit: v.optional(integer(-Number.MAX_SAFE_INTEGER)),
+    chair: v.optional(v.nullable(seat)), issued: v.optional(integer(1)), float: v.optional(integer(1)),
+    quota: v.optional(integer(1)), bought: v.optional(nat),
+    halted: v.optional(flag), haltNext: v.optional(flag), newsDay: v.optional(flag), news: v.optional(v.picklist([-1,1])),
+    natural: v.optional(v.strictObject({ price, change: integer(-10,10), limit: integer(-1,1) })),
     history: v.optional(v.pipe(v.array(price), v.minLength(1), v.maxLength(historyLimit))),
   }),
   v.check((m) => !m.history || m.history.at(-1) === m.price)
@@ -133,11 +141,17 @@ const schema = v.strictObject({
   fateDraws: v.optional(integer(1, 2)),
   pendingTiles: v.optional(v.pipe(v.array(nat), v.minLength(1), v.maxLength(3))),
   pendingFates: v.optional(v.pipe(v.array(seat), v.minLength(1), v.maxLength(4))),
+  expanded: v.optional(flag), closedDay: v.optional(integer(1)), closeNext: v.optional(flag),
+  sales: v.optional(v.pipe(v.array(v.strictObject({ seller: seat, tiles: v.pipe(v.array(nat), v.length(3)) })), v.maxLength(3))),
   lottery: v.optional(v.strictObject({ pool: integer(5000), tickets: byTile(seat) })),
   arcade: v.optional(
     v.nullable(
       v.strictObject({
-        game: v.picklist(Object.keys(arcadeGames)),
+        game: v.picklist([...Object.keys(arcadeGames),'hi_lo','coins']),
+        inputs: v.optional(v.pipe(v.array(v.pipe(v.array(nat),v.minLength(2),v.maxLength(3))),v.maxLength(44))),
+        started: v.optional(nat), elapsed: v.optional(nat), score: v.optional(integer(0, 100000)),
+        used: v.optional(v.pipe(v.array(nat), v.maxLength(44))), speed: v.optional(v.picklist([65,100,150])),
+        duration: v.optional(integer(duration, duration + 4000)), travel: v.optional(nat),
         seed: integer(0, 4294967295),
       })
     )
@@ -149,7 +163,7 @@ const schema = v.strictObject({
   winner: integer(-1, 3),
   phase: v.picklist([
     'ready',
-    'arcade',
+    'arcade', 'company', 'lottery',
     'stay',
     'auction',
     'move',
@@ -165,7 +179,7 @@ const schema = v.strictObject({
     'end',
     'over',
   ]),
-  market: six(quote),
+  market: portfolio(quote),
   plots: byTile(plot),
   spirits: byTile(v.picklist(spirits)),
   traps: byTile(v.picklist(['地雷', '路障', '定时炸弹'])),
@@ -197,6 +211,12 @@ const schema = v.strictObject({
 });
 export function validate(s) {
   if (!v.safeParse(schema, s, { abortEarly: true }).success) return false;
+  if (s.players.some((p) => p.shares.length !== s.market.length || p.basis.length !== s.market.length)) return false;
+  if (s.market.length === 12 && s.market.some((m, i) => [m.limit, m.profit, m.issued, m.float, m.quota, m.bought, m.chair].includes(undefined) ||
+      m.issued < m.float || held(s, i) > m.float || m.bought > m.quota ||
+      (m.chair != null && !s.players[m.chair]) || (m.natural && (!m.byCard || !m.trend)))) return false;
+  if (s.sales && (!s.auction?.dawn || s.sales.some(({ seller, tiles }) => !s.players[seller]?.out ||
+      tiles.some((id) => !board(s)[id] || !isProperty(board(s)[id]) || s.plots[id])))) return false;
   if (s.discards && (s.pending || s.players[0].hand?.length !== 15)) return false;
   if (s.stock && saleCards.some((c) => s.stock[c] === undefined)) return false;
   if (s.shelf && (s.phase !== 'shop' || !s.stock || new Set(s.shelf.list).size !== s.shelf.list.length ||
@@ -281,14 +301,14 @@ export function validate(s) {
   if (s.lottery) {
     const entries = Object.entries(s.lottery.tickets);
     if (
-      entries.some(([n, owner]) => +n < 1 || +n > 30 || !s.players[owner]) ||
-      s.players.some((q) => entries.filter(([, id]) => id === q.id).length > 3) ||
+      entries.some(([n, owner]) => +n < 1 || +n > 36 || !s.players[owner]) ||
       s.lottery.pool < 5000 + entries.length * 500
     )
       return false;
   }
   if (!!s.arcade !== (s.phase === 'arcade') || (s.arcade && (s.turn || here(s).kind !== 'arcade')))
     return false;
+  if (s.arcade && s.market.length === 12 && !validVisit(s.arcade, here(s).game)) return false;
   if (!!s.auction !== (s.phase === 'auction')) return false;
   if (s.magic && (s.phase !== 'magic' || (s.magic !== '所有人' && !targets(s).length))) return false;
   if (s.pendingTiles && (!s.auction?.event || s.pendingFates || new Set(s.pendingTiles).size !== s.pendingTiles.length ||
@@ -339,7 +359,8 @@ export function validate(s) {
   if (s.phase === 'move') return s.left > 0;
   if (s.phase === 'offer') return isProperty(t) && (!s.plots[t.id] || s.plots[t.id].owner === p.id);
   if (s.phase === 'travel') return t.travel.length > 0;
-  if (['bank', 'shop', 'magic', 'jail', 'hospital'].includes(s.phase)) return s.phase === t.kind;
+  if (s.phase === 'company') return !!companiesAt(s).length;
+  if (['bank', 'shop', 'magic', 'jail', 'hospital','lottery'].includes(s.phase)) return s.phase === t.kind;
   if (s.phase === 'stay') return !!p.stay;
   if (s.phase === 'bail') return p.jail > 0;
   return true;
@@ -372,6 +393,10 @@ export function restoreGame(saved) {
     players: saved.players.map(({ hand, cards, bomb, ...p }) => {
       const q = { ...cardDefaults, loanDebt: 0, loanDue: 0, stay: false, engineer: 0,
         bombs: bomb ? [Math.min(38, bomb * 13)] : [], tools: {}, ...p, hand: [], ride: Number(p.dice > 1) };
+      if (p.shares.length === 6) {
+        q.shares = p.shares.concat(Array(6).fill(0));
+        q.basis = p.basis.concat(Array(6).fill(0));
+      }
       for (const item of hand || cards) {
         const c = aliases[item] || item;
         if (equipment.includes(c)) q.tools[c] = (q.tools[c] || 0) + 1;
@@ -387,9 +412,23 @@ export function restoreGame(saved) {
       Object.entries(saved.plots).map(([id, lot]) => [id, normalizeLot(lot)])
     ),
     market: saved.market.map((m) =>
-      m.history ? m : { ...m, history: [m.price], byCard: Math.abs(m.trend) > 1 }
+      m.history ? m : { ...m, history: [m.price] }
     ),
   };
+  if (saved.market.length === 6) {
+    game.market = openingMarket(saved.seed).map((base, i) => {
+      const old = game.market[i];
+      if (!old) return base;
+      const limit = Math.abs(old.change) === 10 ? Math.sign(old.change) : 0;
+      const m = { ...base, ...old, limit, float: Math.max(base.float, held(game, i)), issued: Math.max(base.issued, held(game, i)) };
+      if (m.trend && (m.byCard || Math.abs(m.trend) > 1)) m.byCard = true;
+      else if (m.trend) { m.news = m.trend; m.trend = 0; }
+      return m;
+    });
+    game.market.forEach((_, i) => elect(game, i));
+    if (game.arcade) game.arcade = { game: here(game).game, seed: game.arcade.seed };
+  }
+  for (const [n, owner] of Object.entries(game.lottery.tickets)) if (game.players[owner].out) delete game.lottery.tickets[n];
   if (game.phase === 'bail') game.phase = 'skip';
   for (const id of Object.keys(game.cleared))
     if (!['chest', 'gift'].includes(board(game)[id].kind)) delete game.cleared[id];

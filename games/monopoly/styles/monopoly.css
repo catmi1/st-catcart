@@ -1770,3 +1770,23 @@ body[data-theme='light'] .spa-mp {
 .spa-mp .mp-shop .mp-good svg { width: 21px; height: 21px; }
 .spa-mp .mp-shop .mp-good b { font-size: 12px; }
 .spa-mp .mp-shop .mp-good strong { padding-inline: 2px; }
+
+.spa-mp .mp-company {
+  display: grid;
+  gap: 3px;
+  border: 1px solid var(--mp-hairline);
+  border-radius: 9px;
+  padding: 7px 9px;
+  background: var(--mp-paper);
+  font-size: 12px;
+  line-height: 17px;
+}
+.spa-mp .mp-company > div { display: flex; flex-wrap: wrap; gap: 4px; justify-content: space-between; }
+.spa-mp .mp-company small { color: var(--spa-muted); min-height: 17px; }
+.spa-mp .mp-subscribe { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.spa-mp .mp-shares { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.spa-mp .mp-market .mp-quote [data-mp='quote'] { grid-template-columns: minmax(0,1fr) 36px 50px; }
+.spa-mp .mp-market .mp-quote em { display: block; width: fit-content; margin: 1px 0; }
+.spa-mp .mp-market .mp-quote small { margin-top: 1px; }
+.spa-mp .mp-market .mp-quote [data-mp='trade'] { white-space: normal; overflow-wrap: anywhere; }
+.spa-mp .mp-arcade .mp-play-buttons > span { grid-column: 1 / -1; }

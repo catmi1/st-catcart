@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const { maps, sites, buildings, tileLabel, isProperty } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
 const { badGod } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name, owned } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
-const { worth, buildingAt } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
+const { calendar, worth, buildingAt } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
 export const fmt = (n) => n.toLocaleString('en-US');
 export const key = (act, title, value = '', cls = '', disabled = false) =>
   `<button type="button" class="mp-key ${cls}" data-mp="${act}" data-value="${value}" ${disabled ? 'disabled' : ''}>${title}</button>`;
@@ -55,7 +55,8 @@ export function hud(s, ui, hasBid = false) {
   const news = ui.target
     ? `使用${ui.card} · ${ui.target === 'source' ? '点选要移动的物件或建筑' : '点选目标格'}`
     : s.log[0];
-  return `<div class="mp-hud"><strong>第${s.day}天</strong>${[
+  const { month, date } = calendar(s.day);
+  return `<div class="mp-hud"><strong>第${s.day}天<small>${month}/${date}</small></strong>${[
     ['现金', me.cash],
     ['存款', me.bank],
     ['点券', me.points],

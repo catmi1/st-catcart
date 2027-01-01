@@ -2,6 +2,7 @@ const query = new URL(import.meta.url).search;
 const { sites } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
 const { stocks, cards, equipment } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name, note, owned, items: possessions, quantity, give, remove } = await import(new URL(`./base.js${query}`, import.meta.url).href);
+const { elect } = await import(new URL(`./market.js${query}`, import.meta.url).href);
 const { value, canBid, closedMarket, tradeLimit } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
 
 export function partners(s) {
@@ -98,6 +99,7 @@ export function exchange(s, command) {
   if (b.kind === 'card') give(s, me, b.id);
   deliver(s, me, peer, a);
   deliver(s, peer, me, b);
+  for (const item of [a, b]) if (item.kind === 'stock') elect(s, item.id);
   me.cash -= cash;
   peer.cash += cash;
   const side = (item, amount) => [item.label, amount > 0 && amount + '现金'].filter(Boolean).join('和');

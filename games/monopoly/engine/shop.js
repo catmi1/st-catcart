@@ -2,6 +2,9 @@ const query = new URL(import.meta.url).search;
 const { cards, handCards, saleCards, tools, resale, deck } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { random, note, name, give, remove } = await import(new URL(`./base.js${query}`, import.meta.url).href);
 
+const { firm, leads, service } = await import(new URL(`./market.js${query}`, import.meta.url).href);
+const vehicle = (c) => ['机车','汽车'].includes(c);
+export const shopPrice = (s, p, c) => vehicle(c) && leads(s, p, firm.auto) ? Math.ceil(cards[c][1] / 2) : cards[c][1];
 export const restock = () => Object.fromEntries(saleCards.map((c) => [c, 6]));
 export function enterShop(s) {
   const pool = handCards.filter((c) => s.stock[c]);
@@ -14,17 +17,21 @@ export function enterShop(s) {
 }
 export function checkout(s, p, { type, card }) {
   if (!deck.includes(card)) return false;
+  const company = vehicle(card) ? firm.auto : firm.shop;
+  const price = shopPrice(s, p, card);
   if (type === 'sell') {
     if (!Number.isSafeInteger(p.points + resale(card)) || !remove(p, card)) return false;
     p.points += resale(card);
+    service(s, company, -resale(card));
     note(s, name(p) + '出售「' + card + '」，换得 ' + resale(card) + ' 点券');
   } else {
     if (type !== 'shop' || !s.shelf?.list.includes(card) || s.shelf.bought.includes(card) ||
-        !s.stock[card] || p.points < cards[card][1] || !give(s, p, card)) return false;
+        !s.stock[card] || p.points < price || !give(s, p, card)) return false;
     s.shelf.bought.push(card);
     s.stock[card]--;
-    p.points -= cards[card][1];
-    note(s, name(p) + '购入「' + card + '」，花费 ' + cards[card][1] + ' 点券');
+    p.points -= price;
+    service(s, company, price);
+    note(s, name(p) + '购入「' + card + '」，花费 ' + price + ' 点券');
   }
   return true;
 }

@@ -4,11 +4,12 @@ const { key, fmt, icon, location, status } = await import(new URL(`./hud.js${que
 const { maps, board, here, choices, shops, sites, isProperty, buildings, fixedLevel, tileLabel, gridPoint } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { cards, gods, badGod, unlucky, stocks, spells, vouchers, research, equipment } = await import(
+const { cards, gods, badGod, unlucky, stocks, arcadeGames, spells, vouchers, research, equipment } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { name, owned, allied, openRoad, items, quantity } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
-const { worth, value, cost, rent, index, equity, loanLimit, bankMode } = await import(
+const { companiesAt, canSubscribe, cardAllowed } = await import(new URL(`../engine/market.js${query}`, import.meta.url).href);
+const { worth, calendar, chairman, value, cost, rent, index, equity, loanLimit, bankMode } = await import(
   new URL(`../engine/economy.js${query}`, import.meta.url).href
 );
 const { hires, available } = await import(new URL(`../engine/roamers.js${query}`, import.meta.url).href);
@@ -23,10 +24,12 @@ const { guide, facilities, effect, mallRange } = await import(new URL(`./guide.j
 const { incomingOffer } = await import(new URL(`../ai.js${query}`, import.meta.url).href);
 const { exchangePanel } = await import(new URL(`./exchange.js${query}`, import.meta.url).href);
 const { partners } = await import(new URL(`../engine/exchange.js${query}`, import.meta.url).href);
-const { market } = await import(new URL(`./market.js${query}`, import.meta.url).href);
+const { market, subscription } = await import(new URL(`./market.js${query}`, import.meta.url).href);
 const row = (a, b) => `<div class="mp-row"><span>${a}</span><b>${b}</b></div>`;
 const group = (...children) => `<div class="mp-actions">${children.join('')}</div>`;
 const close = key('close', '返回棋盘');
+const companyLink = (s) => canSubscribe(s) && companiesAt(s).length ?
+  key('open', companiesAt(s).includes(7) ? '现金认购 · 住院险' : '企业股份 · 现金认购', 'subscription', 'mp-gold') : '';
 const done = key('done', '继续前行');
 const section = (title, body, actions = close, style = '', header = '', scrollKey = title, symbol = '') =>
   `<div class="mp-mask ${style}"><section class="mp-sheet" role="dialog" aria-label="${title}"><h3>${symbol ? glyph(symbol) : ''}${title}</h3>${header}<div class="mp-scroll" data-node-key="${scrollKey}">${body}</div>${group(actions)}</section></div>`;
@@ -177,7 +180,7 @@ function itinerary(s, t, ui) {
   const picker = t.travel.length > 1
     ? group(...t.travel.map((id) => key('destination', tileLabel(tiles[id]), id, id === to ? 'mp-gold' : '')))
     : '';
-  return row('前往' + tileLabel(tiles[to]), fare(s, t) ? '票价 ' + fmt(fare(s, t)) : '免费乘船') +
+  return row('前往' + tileLabel(tiles[to]), fare(s, t) ? '票价 ' + fmt(fare(s, t)) : t.kind === 'airport' ? '免费乘机' : '免费乘船') +
     `<svg class="mp-itinerary" role="img" aria-label="${tileLabel(t)}到${tileLabel(tiles[to])}" viewBox="${left} ${top} ${Math.max(...xs) - left + 2} ${Math.max(...ys) - top + 2}">
     <path d="${roads}" fill="none" stroke="var(--spa-muted)" stroke-width=".42" opacity=".55"/>
     <path d="M${x} ${y}H${tx}V${ty}" stroke="var(--spa-gold)" stroke-width=".42" stroke-dasharray=".65 .32" fill="none"/>
@@ -194,7 +197,7 @@ function offer(s, t, ui = null) {
   const p = s.players[0],
     lot = s.plots[t.id],
     price = cost(s, p, t);
-  const balance = row(p.cash >= price ? '支付后余现金' : '现金还差', fmt(Math.abs(p.cash - price)));
+  const balance = companyLink(s) + row(p.cash >= price ? '支付后余现金' : '现金还差', fmt(Math.abs(p.cash - price)));
   if (!detail && t.plaza && !lot)
     return section(location(s, t), row('商业地价', fmt(price)) + balance +
       (s.vacant?.[t.id] ? '购买后接手原有建筑' : '先买地，下次停在这里再选择设施。'),
@@ -203,9 +206,9 @@ function offer(s, t, ui = null) {
     return section(location(s, t), row('选择设施 · 1 级', '建设费 ' + fmt(price)) +
       balance + businessChoices(s, t), key('done', '暂不建设'), 'mp-low');
   if (!detail && lot?.type === 'lab' && !lot.loan && !lot.closed)
-    return section(location(s, t), progress(lot) + '<small>任选一项，5 个自身回合后入包。重选从头开始。</small>' +
+    return section(location(s, t), companyLink(s) + progress(lot) + '<small>任选一项，5 个自身回合后入包。重选从头开始。</small>' +
       group(...research.slice(0, lot.level).map((card) => key('research', card, card))) +
-      (lot.level < 5 ? row('升级解锁', research[lot.level]) + balance : ''),
+      (lot.level < 5 ? row('升级解锁', research[lot.level]) + row('升级费用',fmt(price)) : ''),
       (!unlucky(p) && lot.level < 5 ? key('buy', '升至 Lv.' + (lot.level + 1) + ' · ' + fmt(price), '', 'mp-primary', p.cash < price) : '') +
       key('done', '离开'), 'mp-low');
   if (!detail && lot?.chain)
@@ -249,7 +252,7 @@ function offer(s, t, ui = null) {
               ? row('建造规则', s.vacant?.[t.id] ? '购买后接手原有建筑' : '购地后再次停留，可付费五选一建造')
               : kind === 'gas'
                 ? row('车辆油费', '按本次总步数和物价计费')
-                : kind === 'mall' ? row('消费区间', mallRange(s, lot.level, lot))
+                : kind === 'mall' ? row('消费区间', mallRange(s, (lot || next).level, lot || next))
                 : row(
                     lot ? '过路费' : '买下后基础路费',
                     kind === 'park' || kind === 'lab' ? '免过路费' : quote(lot || next)
@@ -261,6 +264,7 @@ function offer(s, t, ui = null) {
               ? row('你现在到访需付', kind === 'mall' ? mallRange(s, lot.level, lot, p) : quote(lot, p))
               : '') +
             (t.plaza && lot && !['plot', 'mall'].includes(kind) ? row('建筑效果', effect(kind, lot.level, s, lot)) : '') +
+            (['gas','mall'].includes(kind) ? row('实收分账', '地主九成，企业一成') : '') +
             (kind === 'lab' && lot ? progress(lot) : '') +
             (lot?.chain ? row('连锁计费', '每店 2,000 乘物价，按双方营业店数分账') : '') +
             (s.districts?.[t.district] > 0 && !t.plaza ? row('租金翻倍', '还剩 ' + s.districts[t.district] + ' 天') : '') +
@@ -269,6 +273,7 @@ function offer(s, t, ui = null) {
           : siteInfo
             ? `<p class="mp-note">${siteInfo}</p>`
             : '') +
+        (t.game ? row('本格项目', arcadeGames[t.game]) : '') +
         (s.cleared[t.id] ? row('已清空', '下月初补充') : '') +
         (lot?.lastFee ? row('上次实收', fmt(lot.lastFee)) : '') +
         (s.spirits[t.id] ? row('地上神明 · ' + s.spirits[t.id], gods[s.spirits[t.id]]) : '') +
@@ -309,7 +314,7 @@ function hand(s, ui) {
       const badge = tools ? ' ×' + quantity(p, c) : passive ? '被动 · ' : '';
       return key('pick', cardLabel(c, { showPrice: false }) + '<small>' + badge +
         (tools ? ' · ' : '') + (missing ? '暂无上一回合可回退' : cards[c][2]) + '</small>', c,
-        ui.card === c ? 'mp-gold' : '', locked || passive || missing || (unlucky(p) && ['购地卡','机器工人'].includes(c)));
+        ui.card === c ? 'mp-gold' : '', locked || passive || missing || (cards[c][0] === 'stock' && !s.market.some((m) => cardAllowed(s,m))) || (unlucky(p) && ['购地卡','机器工人'].includes(c)));
     }).join('') + '</div>' + (!list.length ? '<p>这里还没有' + (tools ? '道具' : '卡片') + '</p>' : ''),
     (ui.card ? key('use', '使用 · ' + ui.card, '', 'mp-primary') : '') + key('close', '收起背包'),
     'mp-low', tabs, 'bag-' + Number(tools));
@@ -340,7 +345,7 @@ function targets(s, ui) {
     kind === 'steps'
       ? [1, 2, 3, 4, 5, 6].map((i) => key('fire', i + ' 步', i))
       : kind === 'stock'
-        ? stocks.map((n, i) => key('fire', n, i))
+        ? stocks.map((n, i) => key('fire', n, i, '', !cardAllowed(s, s.market[i])))
         : kind === 'enemy' || kind === 'actor'
           ? s.players
               .slice(kind === 'actor' ? 0 : 1)
@@ -432,7 +437,10 @@ export function panel(s, ui) {
     case 'remove': return section('送神卡', group(key('clean', '送走恶神', 'god'), key('clean', '解除炸弹', 'bomb')));
     case 'demolish': return section('拆屋卡', group(key('demolish', '拆建筑', 1), key('demolish', '清陷阱', 0)));
     case 'arcade':
-      return arcadePanel(section);
+      return arcadePanel(section, t.game);
+    case 'company':
+    case 'subscription':
+      return subscription(s, section, s.phase === 'company');
     case 'auction':
       return auctionPanel(s);
     case 'lottery':
@@ -472,7 +480,7 @@ export function panel(s, ui) {
       return section(
         '更多',
         (partners(s).length ? key('partner', incomingOffer(s) ? '交易公告栏 · 有新报价' : '交易公告栏', 0) : '') +
-        key('open', '乐透彩票 · 奖池 ' + fmt(s.lottery.pool), 'lottery', 'mp-gold') +
+        row('乐透奖池',fmt(s.lottery.pool)) +
           row(
             maps[s.map].name,
             s.mode === 'time'
@@ -482,7 +490,7 @@ export function panel(s, ui) {
                 : '无限期破产制'
           ) +
           row('物价指数', index(s) + ' 倍') +
-          row('距离月结', 30 - ((s.day - 1) % 30) + ' 天') +
+          row(calendar(s.day).month + ' 月 ' + calendar(s.day).date + ' 日 · 距月结', calendar(s.day).left + ' 天') +
           row('本局最高资产', fmt(s.peak)) +
           group(key('open', '新闻回顾', 'log'), key('open', '重新开局', 'setup'),
             ...(!s.turn && s.phase === 'ready' && !me.sleepwalk && me.god !== '死神' ?
@@ -501,7 +509,7 @@ export function panel(s, ui) {
     case 'hand':
       return hand(s, ui);
     case 'shop':
-      return shop(s, ui, section);
+      return shop(s, ui, section, companyLink(s));
     case 'targets':
       return targets(s, ui);
     case 'detail':
@@ -515,7 +523,7 @@ export function panel(s, ui) {
         sites.bank + (s.left ? ' · 路过' : ' · 停留'),
         row('现金', fmt(me.cash)) +
           row('存款', fmt(me.bank)) +
-          row(me.loanDebt ? '借款期间停发存息' : '月息 10%', '还有 ' + (30 - ((s.day - 1) % 30)) + ' 天月结') +
+          row(me.loanDebt ? '借款期间停发存息' : '月息 10%', '还有 ' + (calendar(s.day).left) + ' 天月结') +
           group(
             ...[1000, 5000, 0].flatMap((n) => [
               key('bank', n ? '存 ' + fmt(n) : '全存', n || me.cash, '', !me.cash || me.cash < n),
@@ -525,13 +533,13 @@ export function panel(s, ui) {
           '<div class="mp-transfer"><input data-field-key="bank-amount" aria-label="自定金额" inputmode="numeric" type="text" placeholder="输入整数" autocomplete="off">' +
           key('transfer', '存入', 'deposit', '', !me.cash) + key('transfer', '取出', 'withdraw', '', !me.bank) +
           (!s.left ? key('transfer', '还款', 'repay', '', !me.loanDebt || (!me.cash && !me.bank)) : '') + '</div>' +
-          (bankMode(s) === 'passBank' ? '<p>路过只能存取款，停留银行才可贷款/还款。</p>' : loanPanel(s, me)),
+          (bankMode(s) === 'passBank' ? '<p>路过只能存取款，停留银行才可贷款/还款。</p>' : loanPanel(s, me) + companyLink(s)),
         done, '', '', 'bank', 'bank'
       );
     case 'travel':
       return section(
         tileLabel(t),
-        itinerary(s, t, ui) + (me.cash < fee ? '<small>现金不足</small>' : ''),
+        companyLink(s) + itinerary(s, t, ui) + (me.cash < fee ? '<small>现金不足</small>' : ''),
         key('travel', '前往' + tileLabel(board(s)[destination(t, ui)]), destination(t, ui), 'mp-primary', me.cash < fee) + done,
         '', '', 'travel', t.kind
       );
@@ -564,7 +572,7 @@ export function panel(s, ui) {
         '<div class="mp-note">' + (full ? '地图已有 4 名游荡者，暂时无法雇人。'
           : '出门先走一步，每天走 1 到 3 步，最多 8 天。同种只雇一人，小偷可多次出手。') + '</div>' +
           (releases.length ? group(...releases) : row(hospital ? '代办出院' : '保释玩家', '暂无可帮助的玩家')) +
-          offers.map(([, h]) => row(h.kind, h.effect)).join(''),
+          companyLink(s) + offers.map(([, h]) => row(h.kind, h.effect)).join(''),
         buttons.join('') + key('done', '平安离开'), '', '', s.phase, s.phase
       );
     }
@@ -587,15 +595,9 @@ function lotteryPanel(s) {
   const { pool, tickets } = s.lottery,
     p = s.players[0];
   const count = Object.values(tickets).filter((id) => !id).length;
-  const allowed = !s.turn && !s.players[0].sleepwalk && !(s.phase === 'bank' && s.left) && !['magic', 'arcade', 'auction', 'skip', 'stay', 'end', 'over'].includes(s.phase);
-  const hint = !allowed
-    ? '轮到你时可购买'
-    : count >= 3
-      ? '本期已买满'
-      : p.cash < 500
-        ? '现金不足'
-        : '点号码立即购买';
-  const buttons = Array.from({ length: 30 }, (_, i) => {
+  const allowed = !s.turn && s.phase === 'lottery' && !p.sleepwalk;
+  const hint = p.cash < 1000 ? '现金不足' : '点号码立即购买，每次停留限一张';
+  const buttons = Array.from({ length: 36 }, (_, i) => {
     const n = i + 1,
       owner = tickets[n];
     return key(
@@ -603,26 +605,26 @@ function lotteryPanel(s) {
       '<b>' + n + '</b><small>' + (owner == null ? '未售' : name(s.players[owner])) + '</small>',
       n,
       owner === 0 ? 'mp-mine' : '',
-      !allowed || count >= 3 || p.cash < 500 || owner != null
+      !allowed || p.cash < 1000 || owner != null
     );
   });
-  const days = (15 - (s.day % 30) + 30) % 30 || 30;
+  const c = calendar(s.day), days = c.date < 15 ? 15 - c.date : c.days - c.date + 15;
   return section(
-    '乐透彩票 · 每月 15 日开奖',
+    '彩票屋 · 每月 15 日开奖',
     row('本期奖池', fmt(pool) + ' · ' + days + ' 天后开奖') +
-      row('每注 500 · 已买 ' + count + ' / 3', '现金 ' + fmt(p.cash)) +
+      row('每张 1000 · 已有 ' + count + ' 张', '现金 ' + fmt(p.cash)) +
       '<div class="mp-numbers">' +
       buttons.join('') +
       '</div>' +
       '<div class="mp-note">' +
       hint +
-      ' · 无人中奖则奖池滚存</div>',
-    close
+      ' · 空奖时号码和奖池一起滚存</div>',
+    key('done','离开彩票屋')
   );
 }
 function loanPanel(s, p) {
   const limit = loanLimit(s, p);
-  return (s.loanResume > s.day ? row('暂停放款', '第 ' + s.loanResume + ' 天恢复') : '') + row('90 天免息 · 存入银行', '还可借 ' + fmt(limit)) +
+  return (chairman(s,6)?.id === p.id ? row('银行董事长','已加 10000 融资额度') : '') + (s.loanResume > s.day ? row('暂停放款', '第 ' + s.loanResume + ' 天恢复') : '') + row('90 天免息 · 存入银行', '还可借 ' + fmt(limit)) +
     group(key('transfer', '按输入金额借款', 'borrow', '', !limit),
       key('borrow', '借 10,000', 10000, '', limit < 10000)) +
     row(p.loanDebt ? '待还 ' + fmt(p.loanDebt) : '暂无欠款',

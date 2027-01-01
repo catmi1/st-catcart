@@ -157,7 +157,7 @@ export const monopolyGame = {
       }
       patchCached(modal, html, { scrollSelectors: '.mp-scroll' });
       if (playing && !arcade) {
-        arcade = mountArcade(modal, game.arcade, (points) => send({ type: 'arcade', points }));
+        arcade = mountArcade(modal, () => getState().game.arcade, send);
       }
       host?.classList.toggle('spa-shell-modal-open', !!html);
       schedule();
@@ -267,9 +267,12 @@ export const monopolyGame = {
         case 'destination':
         case 'guideTab':
         case 'guideShelf':
-        case 'quote':
         case 'qty':
           edit({ [action]: n });
+          break;
+        case 'quote':
+          edit({ quote: n });
+          modal.querySelector('.mp-market .mp-scroll').scrollTop = 0;
           break;
         case 'marketCard':
           if (!game.turn && cards[v]?.[0] === 'stock' && send({ type: 'card', card: v, target: ui.quote })) {
@@ -292,6 +295,19 @@ export const monopolyGame = {
           const { error } = evaluateExchange(game, offer);
           if (error) form.querySelector('output').textContent = error;
           else send(offer, clear);
+          break;
+        }
+        case 'insure':
+          send({ type: action });
+          break;
+        case 'expand':
+          send({ type: action, id: n });
+          break;
+        case 'subscribe': {
+          const input = modal.querySelector('[data-field-key="subscribe-' + n + '"]');
+          if (!/^\d+$/.test(input.value) || !send({ type: action, i: n, n: Number(input.value) }))
+            ctx.toast?.('请输入可买范围内的整数股数', 'warning');
+          else ctx.toast?.(getState().game.log[0], 'success');
           break;
         }
         case 'trade':
@@ -424,7 +440,13 @@ export const monopolyGame = {
       }
     }
     bus.on('result', (ev) => ctx.onGameEvent?.(ev));
+    function orderInput(e) {
+      if (e.target.dataset.fieldKey !== 'order') return;
+      const raw = e.target.value;
+      edit({ qty: /^\d+$/.test(raw) && Number(raw) > 0 && Number.isSafeInteger(Number(raw)) ? Number(raw) : -1 });
+    }
     root.addEventListener('click', click);
+    modal.addEventListener('input', orderInput);
     modal.addEventListener('change', updateExchangeField);
     const unsubscribe = session.subscribe(render);
     render(getState());
@@ -446,6 +468,7 @@ export const monopolyGame = {
       unsubscribe();
       bus.all.clear();
       root.removeEventListener('click', click);
+      modal.removeEventListener('input', orderInput);
       modal.removeEventListener('change', updateExchangeField);
       destroyDice();
       map?.destroy();

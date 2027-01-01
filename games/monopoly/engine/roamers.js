@@ -5,12 +5,14 @@ const { name, note, random, supply, detain, give, allied, openRoad } = await imp
   new URL(`./base.js${query}`, import.meta.url).href
 );
 
+const { companiesAt } = await import(new URL(`./market.js${query}`, import.meta.url).href);
+const { stocks } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { index } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
 export const hires = {
   thief: { site: 'jail', kind: '小偷', fee: vouchers.hire, effect: '偷走对手一半点券，沿途收走陷阱、礼物盒和宝箱交给雇主，得手后继续走' },
   robber: { site: 'jail', kind: '强盗', fee: vouchers.hire, effect: '遇敌抢一张卡，经过或停在银行抢各对手 20% 存款' },
   thug: { site: 'hospital', kind: '流氓', fee: vouchers.hire, effect: '按落点与同街区该对手其他地价之和的 20% 乘物价收保护费，钱归流氓' },
-  spy: { site: 'hospital', kind: '间谍', fee: vouchers.hire, effect: '经过对手地产，偷取该地上一次实收费用交给雇主' },
+  spy: { site: 'hospital', kind: '间谍', fee: vouchers.hire, effect: '遇企业格或对手股东，偷走其中最高一笔正盈余。经过对手地产也能偷上次实收费用' },
 };
 export const roamerLimit = 5;
 export const available = (s, kind) => !s.roamers.some((r) => r.kind === kind);
@@ -53,9 +55,20 @@ function extort(s, victim, tile) {
   return '，收取保护费 ' + fee;
 }
 
+function stealProfit(s, r, indices, cues, victim) {
+  const i = indices.filter((i) => s.market[i].profit > 0).sort((a,b) => s.market[b].profit - s.market[a].profit)[0];
+  if (i == null) return false;
+  const amount = spyIncome(null, s.market[i]), owner = s.players[r.owner];
+  s.market[i].profit = 0;
+  owner.cash += amount;
+  report(s, cues, r, name(owner) + '雇的间谍偷走' + stocks[i] + '盈余 ' + amount, victim);
+  return true;
+}
+
 // True consumes this roamer. Check each crossed tile, including intermediate steps.
 function encounter(s, r, p, cues) {
-  if (r.sleep || r.jail || r.kind === '间谍' || p.pos !== r.pos || p.out || p.jail || p.hospital || p.hotel || !dangerous(s, r, p)) return false;
+  if (r.sleep || r.jail || p.pos !== r.pos || p.out || p.jail || p.hospital || p.hotel || !dangerous(s, r, p)) return false;
+  if (r.kind === '间谍') return stealProfit(s, r, p.shares.flatMap((n,i) => n ? [i] : []), cues, p);
   const owner = s.players[r.owner];
   if (!owner) {
     const hit = driving(p);
@@ -144,6 +157,7 @@ function walk(s, r, steps, cues) {
       report(s, cues, r, r.kind + '踩中地雷，被炸离场');
       return false;
     }
+    if (r.kind === '间谍' && stealProfit(s, r, companiesAt(s, tile), cues)) return false;
     if (r.kind === '强盗' && tile.kind === 'bank') {
       robBank(s, r, cues);
       return false;

@@ -4,6 +4,15 @@ const { board, isProperty, shops, sites, fixedLevel } = await import(
 );
 const { unlucky } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name, note, owned, random, allied, disband } = await import(new URL(`./base.js${query}`, import.meta.url).href);
+const market = await import(new URL(`./market.js${query}`, import.meta.url).href);
+export const { closedMarket, tradeLimit, chairman, trade, openingMarket, openMarket, historyLimit } = market;
+const { firm, leads, elect, held, service } = market;
+const months = [31,28,31,30,31,30,31,31,30,31,30,31];
+export function calendar(day) {
+  let date = (day - 1) % 365 + 1, i = 0;
+  while (date > months[i]) date -= months[i++];
+  return { month: i + 1, date, days: months[i], left: months[i] - date + 1 };
+}
 export const index = (s) => s.priceIndex ?? 1;
 export const levelOf = (lot) => lot?.level || (lot && !['land', 'plot'].includes(lot.type) ? 1 : 0);
 export const buildingAt = (s, id) => s.plots[id] ?? s.vacant?.[id];
@@ -20,7 +29,7 @@ export const mallPrices = (s, level) =>
 export function cost(s, p, t) {
   const lot = s.plots[t.id];
   const base = lot?.owner === p.id ? value(s, t, Math.min(5, levelOf(lot) + 1)) - value(s, t) : value(s, t);
-  return base;
+  return lot?.owner === p.id && lot.type === 'lab' && leads(s, p, firm.lab) ? Math.floor(base / 2) : base;
 }
 export const equity = (s, p) => p.shares.reduce((v, n, i) => v + n * s.market[i].price, 0);
 export function worth(s, p) {
@@ -77,7 +86,7 @@ export function rent(s, t, visitor = null, preview = null, settle = false, spin 
   if (!factor) return 0;
   let base;
   switch (lot.type) {
-    case 'gas': return Math.floor(fuelCost(s, s.driveDice, s.drive) * factor / 100);
+    case 'gas': return leads(s, visitor, firm.gas) ? 0 : Math.floor(fuelCost(s, s.driveDice, s.drive) * factor / 100);
     case 'mall':
     case 'hotel': {
       const hotel = lot.type === 'hotel';
@@ -93,9 +102,12 @@ export function collectRent(s, t, visitor, amount) {
   const lot = s.plots[t.id], owner = s.players[lot.owner];
   const split = lot.type === 'land' && network(s, t, lot);
   const paid = pay(s, visitor, amount);
+  // Only the franchise fee belongs to the listed company, never the owner's entire receipt.
+  const franchise = ['gas','mall'].includes(lot.type) ? Math.floor(paid / 10) : 0;
+  if (franchise) service(s, lot.type === 'gas' ? firm.gas : firm.shop, franchise);
   if (paid) lot.lastFee = paid;
   const share = split?.partner ? Math.floor(paid * split.partner / split.base) : 0;
-  owner.bank += paid - share;
+  owner.bank += paid - share - franchise;
   if (share) {
     s.players[owner.ally].bank += share;
     note(s, name(owner) + '分得 ' + (paid - share) + '，盟友分得 ' + share);
@@ -133,6 +145,7 @@ export function purchase(s, p, t, { takeover = false, building } = {}) {
     delete old.project;
   } else if (old && (old.owner !== p.id || old.chain || fixedLevel(old.type) || levelOf(old) >= 5)) return false;
   p.cash -= price;
+  if (!takeover && old) service(s, (building || old.type) === 'lab' ? firm.lab : firm.construction, price);
   const lot = old || claim(s, p, t);
   if (old && takeover) {
     lot.owner = p.id;
@@ -147,6 +160,22 @@ export function purchase(s, p, t, { takeover = false, building } = {}) {
   note(s, name(p) + (old && !takeover ? '建设' : '买下') + t.landmark + title + '，花费 ' + price);
   return true;
 }
+export function expansionPrice(s, p, id) {
+  const lot = s.plots[id];
+  if (s.phase !== 'ready' || s.expanded || !leads(s, p, firm.construction) || unlucky(p) ||
+      lot?.owner !== p.id || lot.closed || lot.loan || lot.chain || fixedLevel(lot.type) ||
+      lot.type === 'plot' || levelOf(lot) >= 5) return 0;
+  return Math.floor((value(s, board(s)[id], levelOf(lot) + 1) - value(s, board(s)[id])) / 2);
+}
+export function expand(s, p, id) {
+  const price = Number.isInteger(id) && expansionPrice(s, p, id);
+  if (!price || p.cash < price || !improve(s.plots[id])) return false;
+  p.cash -= price;
+  service(s, firm.construction, price);
+  s.expanded = true;
+  note(s, name(p) + '享建设董事长半价，花费 ' + price + ' 加盖' + board(s)[id].landmark);
+  return true;
+}
 export function property(s, p, id, action) {
   const lot = s.plots[id];
   if (lot?.owner !== p.id || action !== 'redeem' || !lot.loan || p.cash < lot.loan) return false;
@@ -154,61 +183,6 @@ export function property(s, p, id, action) {
   lot.loan = 0;
   return true;
 }
-export const closedMarket = (s) => s.day % 7 === 0;
-export function tradeLimit(m, buy) {
-  if (buy && (m.change >= 10 || (m.byCard && m.trend > 0))) return '涨停禁买';
-  if (!buy && (m.change <= -10 || (m.byCard && m.trend < 0))) return '跌停禁卖';
-  return '';
-}
-export function chairman(s, i) {
-  return s.players.reduce((best, p) => (!p.out && p.shares[i] > (best?.shares[i] || 0) ? p : best), null);
-}
-export function trade(s, p, i, buy, n) {
-  const stock = s.market[i];
-  if (!stock || !Number.isInteger(i) || ![10, 50, 0].includes(n)) return false;
-  if (p.out || typeof buy !== 'boolean' || closedMarket(s) || tradeLimit(stock, buy)) return false;
-  const max = buy ? Math.floor(p.bank / stock.price) : p.shares[i];
-  const qty = n || max;
-  if (qty <= 0 || qty > max) return false;
-  const total = qty * stock.price;
-  p.bank += buy ? -total : total;
-  p.basis[i] = buy ? p.basis[i] + total : Math.floor((p.basis[i] * (p.shares[i] - qty)) / p.shares[i]);
-  p.shares[i] += buy ? qty : -qty;
-  return true;
-}
-export const historyLimit = 10;
-const changeFrom = (price, old) => Math.round(((price - old) * 100) / old);
-export function openingMarket(seed) {
-  // Reverse the walk from each fixed opening price on a separate random stream.
-  const stream = { seed: ~seed >>> 0 };
-  const sign = () => (random(stream, 2) ? 1 : -1);
-  const first = sign();
-  return [120, 80, 55, 165, 100, 210].map((price, i) => {
-    const history = [price];
-    // Guarantee both colours at the open and at least one reversal on each chart.
-    const direction = i === 0 ? first : i === 1 ? -first : sign();
-    const reversal = 2 + random(stream, 6);
-    for (let day = 1; day <= 7; day++) {
-      const move = day === 1 ? direction : day === reversal ? -direction : sign();
-      const percent = move * (3 + random(stream, 6));
-      history.unshift(Math.round((history[0] * 100) / (100 + percent)));
-    }
-    return { price, history, change: changeFrom(price, history.at(-2)), trend: 0 };
-  });
-}
-export function openMarket(s) {
-  if (closedMarket(s)) return;
-  for (const stock of s.market) {
-    const percent = stock.trend ? Math.sign(stock.trend) * 10 : random(s, 21) - 10;
-    const old = stock.price;
-    stock.price = Math.max(10, Math.min(100000, old + Math.trunc((old * percent) / 100)));
-    stock.change = changeFrom(stock.price, old);
-    stock.history = [...(stock.history ?? [old]), stock.price].slice(-historyLimit);
-    stock.trend -= Math.sign(stock.trend);
-    if (!stock.trend && stock.byCard) delete stock.byCard;
-  }
-}
-
 export const canBid = (p) => !p.out && !p.hospital && !p.jail && !p.sleep && !p.hotel && !p.sleepwalk;
 export function auctionFloor(s, tile, level, legacy = false) {
   const t = board(s)[tile];
@@ -240,7 +214,9 @@ export function pay(s, p, amount, recipient, dawn = false) {
   if (actual === amount) return actual;
   disband(s, p);
   s.lottery.pool += equity(s, p);
+  for (const [n, owner] of Object.entries(s.lottery.tickets)) if (owner === p.id) delete s.lottery.tickets[n];
   p.shares.fill(0);
+  s.market.forEach((_, i) => elect(s, i));
   p.basis.fill(0);
   p.out = true;
   p.god = '';
@@ -252,13 +228,15 @@ export function pay(s, p, amount, recipient, dawn = false) {
   note(s, name(p) + '破产，成为乞丐，股票清算款转入乐透奖池');
   if (ids.length > 3) {
     const selected = Array.from({ length: 3 }, () => ids.splice(random(s, ids.length), 1)[0]);
-    startAuction(s, p, selected, dawn);
+    if (s.settling) (s.sales ??= []).push({ seller: p.id, tiles: selected });
+    else startAuction(s, p, selected, dawn);
   }
   return actual;
 }
 
-export const loanLimit = (s, p) => s.loanResume > s.day ? 0 : Math.max(0, worth(s, p) - p.loanDebt);
-const bankHoliday = (day) => day % 7 === 0 || day % 30 === 0;
+export const loanLimit = (s, p) => s.loanResume > s.day ? 0 : Math.max(0, worth(s, p) - p.loanDebt +
+  (s.phase === 'bank' && !s.left && leads(s, p, firm.bank) ? 10000 : 0));
+const bankHoliday = (day) => day % 7 === 0 || calendar(day).left === 1;
 export function borrow(s, p, n) {
   if (p.out || !Number.isSafeInteger(n) || n <= 0 || n > loanLimit(s, p) ||
       !Number.isSafeInteger(p.bank + n) || !Number.isSafeInteger(p.loanDebt + n)) return false;
@@ -284,6 +262,13 @@ export function repay(s, p, amount = p.loanDebt) {
 }
 // Pause dawn for each default. A saved auction resumes here, without repeating monthly awards.
 export function settleLoans(s) {
+  if (s.auction) return;
+  while (s.sales?.length) {
+    const { seller, tiles } = s.sales.shift();
+    if (!s.sales.length) delete s.sales;
+    startAuction(s, s.players[seller], tiles, true);
+    if (s.auction) return;
+  }
   for (const p of s.players) {
     if (p.out || !p.loanDebt || p.loanDue > s.day) continue;
     if (s.players[0].out || !s.players.some((q) => !q.out && q.id !== p.id)) return;
@@ -372,31 +357,36 @@ function finishAuction(s) {
 export const newLottery = (pool = 5000) => ({ pool, tickets: {} });
 export function buyTicket(s, p, n) {
   const { tickets } = s.lottery;
-  if (
-    !Number.isInteger(n) ||
-    n < 1 ||
-    n > 30 ||
-    tickets[n] != null ||
-    p.cash < 500 ||
-    Object.values(tickets).filter((id) => id === p.id).length >= 3
-  )
-    return false;
-  p.cash -= 500;
-  s.lottery.pool += 500;
+  if (s.phase !== 'lottery' || p.out || p.id !== s.turn || !Number.isInteger(n) ||
+      n < 1 || n > 36 || tickets[n] != null || p.cash < 1000) return false;
+  p.cash -= 1000;
+  s.lottery.pool += 1000;
   tickets[n] = p.id;
+  s.phase = 'end';
   note(s, name(p) + '购买了 ' + n + ' 号乐透彩票');
   return true;
 }
-export function midMonth(s, cues) {
-  for (const p of s.players) {
-    if (p.out) continue;
-    const dividend = Math.floor(equity(s, p) / 20);
-    if (!dividend) continue;
-    p.bank += dividend;
-    note(s, name(p) + '收到股东分红 ' + dividend + '，已存入银行');
+export function midMonth(s, cues = {}) {
+  // Fix the register before debiting anyone. Bankruptcy must not change another
+  // player's share of a loss, or overwrite an earlier player's pending auction.
+  const totals = s.players.map(() => 0);
+  for (const [i, m] of s.market.entries()) {
+    const total = held(s, i);
+    if (total) for (const p of s.players) if (!p.out && p.shares[i])
+      totals[p.id] += Math.trunc(m.profit * p.shares[i] / total);
+    m.profit = 0;
   }
+  s.settling = true;
+  for (const [id, amount] of totals.entries()) {
+    const p = s.players[id];
+    if (!amount) continue;
+    if (amount > 0) p.bank += amount;
+    else pay(s, p, -amount, null, true);
+    note(s, name(p) + (amount > 0 ? '收到股东分红 ' : '分担经营亏损 ') + Math.abs(amount));
+  }
+  delete s.settling;
   const { pool, tickets } = s.lottery;
-  const n = random(s, 30) + 1;
+  const n = random(s, 36) + 1;
   const winner = s.players[tickets[n]];
   const won = winner && !winner.out;
   if (won) winner.cash += pool;
@@ -404,5 +394,5 @@ export function midMonth(s, cues) {
     '乐透开出 ' + n + ' 号，' + (won ? name(winner) + '独得 ' + pool : '无人中奖，' + pool + ' 滚存下期');
   note(s, text);
   if (won) cues.alert = { actor: winner.id, tag: '乐透喜报', text, hostile: false, fx: true };
-  s.lottery = newLottery(won ? 5000 : pool);
+  if (won) s.lottery = newLottery();
 }

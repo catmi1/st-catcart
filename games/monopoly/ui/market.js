@@ -1,7 +1,8 @@
 const query = new URL(import.meta.url).search;
 const { stocks, sectors } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
-const { name } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
-const { equity, chairman, closedMarket, tradeLimit } = await import(
+const { firm, held, leads, privileges, companiesAt, availableShares, cardAllowed } = await import(new URL(`../engine/market.js${query}`, import.meta.url).href);
+const { name, owned } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
+const { equity, chairman, closedMarket, tradeLimit, expansionPrice, calendar } = await import(
   new URL(`../engine/economy.js${query}`, import.meta.url).href
 );
 const { key, fmt } = await import(new URL(`./hud.js${query}`, import.meta.url).href);
@@ -65,39 +66,73 @@ export function market(s, ui, section, enabled) {
     basis = average(me, quote);
   const stats = `<div class="mp-ledger"><div>可用存款<b>${fmt(me.bank)}</b></div><div>持股市值<b>${fmt(value)}</b></div><div>持仓盈亏<b class="${tone(profit)}">${signed(profit)}</b></div></div>`;
   const detail = `<div class="mp-ticker"><div><strong>${stocks[quote]}</strong><span>近 ${selected.history.length} 日走势</span>${basis === null ? '' : `<b>持仓均价 ${basis}</b>`}</div>${chart(selected, basis)}</div>`;
+  const info = companyInfo(s, quote);
+  const expansion = enabled && quote === firm.construction && leads(s, me, quote) ?
+    owned(s, me).map((t) => {
+      const price = expansionPrice(s,me,t.id);
+      return price ? key('expand', t.landmark + ' · 半价加盖 ' + fmt(price), t.id, '', me.cash < price) : '';
+    }).join('') : '';
   const list = s.market
     .map((m, i) => {
       const n = me.shares[i],
         leader = chairman(s, i);
       const buy = tradeLimit(m, true),
         sell = tradeLimit(m, false);
-      const locked = !enabled || closedMarket(s);
+      const locked = !enabled || closedMarket(s) || qty < 0;
       const info = `<span><strong>${stocks[i]}</strong><em>${leader ? '董事长 · ' + name(leader) : sectors[i]}</em><small>${n ? n + '股 · 均价 ' + average(me, i) : '未持有'}${m.trend ? ` <b class="${tone(m.trend)}">${outlook(m)}${Math.abs(m.trend)}</b>` : ''}</small></span>
       ${chart(m, null, true)}<span class="mp-last ${tone(m.change)}">${m.price}<small>${signed(m.change)}%</small></span>`;
       return `<div class="mp-quote ${quote === i ? 'mp-selected' : ''}">
       ${key('quote', info, i)}
-      ${key('trade', buy || '买', i + ',0', 'mp-primary', locked || !!buy || Math.floor(me.bank / m.price) < (qty || 1))}
+      ${key('trade', buy || '买', i + ',0', 'mp-primary', locked || !!buy || availableShares(s, me, i) < (qty || 1))}
       ${key('trade', sell || '卖', i + ',1', '', locked || !!sell || n < (qty || 1))}</div>`;
     })
     .join('');
   const shortcuts =
     !s.turn && !me.sleepwalk && s.phase === 'ready'
       ? ['红卡', '黑卡']
-          .map((c) => key('marketCard', c, c, c === '红卡' ? 'mp-primary' : '', !me.hand.includes(c)))
+          .map((c) => key('marketCard', c, c, c === '红卡' ? 'mp-primary' : '', !me.hand.includes(c) || !cardAllowed(s, selected)))
           .join('')
       : '';
   const orders = [10, 50, 0]
-    .map((n) => key('qty', n ? n + ' 股' : '全仓', n, n === qty ? 'mp-gold' : ''))
+    .map((n) => key('qty', n ? n + ' 股' : '最大', n, n === qty ? 'mp-gold' : ''))
     .join('');
   return section(
     closedMarket(s)
-      ? '证券行情 · 今日周日休市'
+      ? s.day % 7 ? '证券行情 · 今日临时休市' : '证券行情 · 今日周日休市'
       : me.bank < selected.price * (qty || 1)
         ? '证券行情 · 存款不足，先去银行存钱'
-        : '证券行情 · 第' + s.day + '天',
-    stats + wind(s.market, quote) + detail + `<div class="mp-quotes">${list}</div>`,
-    (enabled ? `<div class="mp-orders">${orders}${shortcuts}</div>` : '<span>轮到你时可交易</span>') +
+        : '证券行情 · ' + calendar(s.day).month + '月' + calendar(s.day).date + '日',
+    stats + wind(s.market, quote) + detail + info + (expansion ? `<div class="mp-actions">${expansion}</div>` : '') + `<div class="mp-quotes">${list}</div>`,
+    (enabled ? `<label class="mp-transfer mp-shares">交易股数<input type="text" inputmode="numeric" autocomplete="off" data-field-key="order" value="${qty > 0 ? qty : ''}" placeholder="${qty === 0 ? '最大' : '输入正整数'}"></label><div class="mp-orders">${orders}${shortcuts}</div>` : '<span>轮到你时可交易</span>') +
       key('close', '返回棋盘'),
     'mp-market', '', 'market'
   );
+}
+
+function companyInfo(s, i, cash = false) {
+  const m = s.market[i], me = s.players[0], leader = chairman(s, i);
+  const limit = closedMarket(s) ? '休市' : tradeLimit(m,true);
+  const news = [m.halted ? '停牌中' : m.newsDay ? '新闻定价' : '', s.closeNext && '将休市',
+    m.haltNext && '将停牌', m.news && (m.news > 0 ? '将涨停' : '将跌停')].filter(Boolean).join(' · ');
+  return `<div class="mp-company">
+    <div><b>${stocks[i]} · ${sectors[i]}</b><span>董事长 · ${leader ? name(leader) : '空缺'}</span></div>
+    <div>本期盈亏 <b class="${tone(m.profit)}">${signed(m.profit)}</b><span>发行 ${fmt(m.issued)} 股</span></div>
+    <div>流通 ${fmt(held(s,i))} / ${fmt(m.float)}<span>${limit || '可买 ' + fmt(availableShares(s,me,i,cash)) + ' 股'}</span></div>
+    <div>本回合已买 ${m.bought} / ${m.quota}<span>${news}</span></div>
+    <small>${privileges[i] ? '董事长 · ' + privileges[i] : '普通市场股 · 每月 15 日结算盈亏'}</small>
+  </div>`;
+}
+export function subscription(s, section, standalone) {
+  const me = s.players[0];
+  const body = companiesAt(s).map((i) => {
+    const max = availableShares(s,me,i,true);
+    const fee = leads(s,me,firm.insurance) ? 0 : 500;
+    return companyInfo(s,i,true) + `<div class="mp-transfer mp-subscribe">
+      <input type="text" inputmode="numeric" autocomplete="off" aria-label="${stocks[i]}认购股数" data-field-key="subscribe-${i}" placeholder="1 至 1000 股">
+      ${key('subscribe','每股 ' + s.market[i].price + ' · 认购',i,'mp-primary',!max)}
+      </div><small>持有 ${me.shares[i]} 股 · 现金 ${fmt(me.cash)}</small>` +
+      (i === firm.insurance ? key('insure', me.insured ? '已投保 · 下次住院赔 2000' :
+        '住院险 · 花 ' + fee + ' 赔 2000', '', '', me.insured || me.cash < fee) : '');
+  }).join('');
+  return section('企业服务 · 现金认购', body, key(standalone ? 'done' : 'close', standalone ? '离开' : '返回'), 'mp-enterprise');
 }

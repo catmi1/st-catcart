@@ -3,14 +3,14 @@ const { produce } = await import(new URL(`../../../vendor/immer.mjs${query}`, im
 const { maps, board, choices, here, isProperty, tileLabel, opening, fixedLevel, previous } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { research, vouchers, stocks, arcadeGames, unlucky } = await import(
+const { research, vouchers, stocks, unlucky } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { active, name, note, random, draw, supply, detain, restrictions, restrictionName, allied, disband, cardDefaults, give, remove, quantity, respond, answering, Ask, refillHand } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
 const {
-  cost,
+  calendar, chairman, expand, cost,
   worth,
   pay,
   rent,
@@ -31,12 +31,14 @@ const {
   buyTicket,
   midMonth,
 } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
+const { firm, service, leads, insure } = await import(new URL(`./market.js${query}`, import.meta.url).href);
 const { restock, enterShop, checkout } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
 const { exchange, partners } = await import(new URL(`./exchange.js${query}`, import.meta.url).href);
 const { useCard, event, pass, spawn, possess, damage, exitFacility } = await import(
   new URL(`./effects.js${query}`, import.meta.url).href
 );
 
+const { play } = await import(new URL(`./arcade.js${query}`, import.meta.url).href);
 const { pickCondition, cast, resolveFates, auctionTiles } = await import(new URL(`./magic.js${query}`, import.meta.url).href);
 const { deathToll } = await import(new URL(`./spirits.js${query}`, import.meta.url).href);
 const { hire, moveRoamers } = await import(
@@ -118,7 +120,7 @@ export function newGame(config = {}, seed = Date.now()) {
   for (let i = 0; i < 6; i++) spawn(state, true);
   return state;
 }
-export const fare = (s, t) => active(s).god === '大财神' ? 0 : index(s) * (t.kind === 'airport' ? 800 : s.map === 'taiwan' ? 0 : 300);
+export const fare = (s, t) => active(s).god === '大财神' || leads(s, active(s), firm[t.kind]) ? 0 : index(s) * (t.kind === 'airport' ? 800 : s.map === 'taiwan' ? 0 : 300);
 export const ranking = (s) => s.players.slice().sort((a, b) => worth(s, b) - worth(s, a) || a.id - b.id);
 function result(s, timeout = false) {
   s.peak = Math.max(s.peak, worth(s, s.players[0]));
@@ -138,16 +140,18 @@ function result(s, timeout = false) {
   return true;
 }
 function dawn(s, cues) {
-  if (s.day % 30 === 0) {
-    s.stock = restock();
-    s.cleared = {};
-    for (const p of s.players)
-      if (!p.out) {
-        if (!p.loanDebt) p.bank += Math.floor(p.bank / 10);
-        p.points += vouchers.month;
-        draw(s, p);
-      }
-    note(s, `月结到账 · 无贷款者存款利息一成，送 ${vouchers.month} 点券和一张卡，满 15 张需弃一张`);
+  const today = calendar(s.day);
+  if (today.left === 1) {
+    for (const p of s.players) if (!p.out && !p.loanDebt) {
+      const interest = Math.floor(p.bank / 10);
+      p.bank += interest;
+      service(s, firm.bank, -interest);
+    }
+    const leaders = ranking(s).filter((p) => !p.out);
+    const text = today.month + ' 月结息 · 无贷款者存款利息 10%，资产冠军' + name(leaders[0]) +
+      '，资产最低' + name(leaders.at(-1));
+    note(s, text);
+    cues.alert = { actor: 0, tag: '月度简报', text, fx: true, critical: true };
   }
   updatePrices(s);
   if (s.mode === 'time' && s.day >= s.limit) {
@@ -156,7 +160,18 @@ function dawn(s, cues) {
   }
   s.day++;
   openMarket(s);
-  if (s.day % 30 === 15) midMonth(s, cues);
+  if (today.left === 1) {
+    s.stock = restock();
+    s.cleared = {};
+  }
+  if (calendar(s.day).date === 15) {
+    midMonth(s, cues);
+    const leader = chairman(s, firm.shop);
+    if (leader) {
+      draw(s, leader);
+      note(s, '猫掌百货赠董事长' + name(leader) + '一张卡');
+    }
+  }
   for (const [id, lot] of Object.entries(s.plots)) {
     if (s.lease && lot.expires <= s.day) {
       const text = name(s.players[lot.owner]) + '的' + tileLabel(board(s)[id]) + '土地到期，保留建筑待售';
@@ -201,6 +216,8 @@ function beginTurn(s, newSeat = false) {
 function next(s, cues) {
   s.left = s.drive = s.driveDice = 0;
   s.used = false;
+  delete s.expanded;
+  for (const m of s.market) if (m.bought) m.bought = 0;
   do {
     s.turn = (s.turn + 1) % s.players.length;
     if (!s.turn) {
@@ -212,6 +229,10 @@ function next(s, cues) {
 }
 function visit(s, p, t, lot, cues) {
   const owner = s.players[lot.owner];
+  if (lot.type === 'gas' && leads(s, p, firm.gas)) {
+    note(s, name(p) + '是石油董事长，免付油费');
+    return;
+  }
   if (allied(p, owner) || p.god === '大财神' || !rent(s, t)) {
     note(s, name(p) + (allied(p, owner) ? '与' + name(owner) + '结盟，' : '') + '免交租金');
     return;
@@ -274,6 +295,8 @@ function land(s, cues = null) {
         if (!lot || lot.type === 'lab' || (!lot.chain && !fixedLevel(lot.type) && levelOf(lot) < 5)) s.phase = 'offer';
       }
     }
+    if (s.phase === 'end' && !p.out && !p.sleepwalk && !p.hotel && ['gas','mall','lab'].includes(lot?.type))
+      s.phase = 'company';
     return;
   }
   switch (t.kind) {
@@ -285,6 +308,7 @@ function land(s, cues = null) {
       enterShop(s);
       s.phase = 'shop';
       break;
+    case 'lottery':
     case 'bank':
       s.phase = t.kind;
       break;
@@ -293,10 +317,10 @@ function land(s, cues = null) {
       s.phase = 'travel';
       break;
     case 'arcade': {
-      if (p.id) awardArcade(s, p, 20 + random(s, 31), cues);
+      if (p.id) awardArcade(s, p, 50 + random(s, 20), cues);
       else {
-        const games = Object.keys(arcadeGames);
-        s.arcade = { game: games[random(s, games.length)], seed: s.seed };
+        random(s, 1);
+        s.arcade = { game: t.game, seed: s.seed };
         s.phase = 'arcade';
       }
       break;
@@ -411,8 +435,12 @@ function apply(s, c, cues) {
     return true;
   }
   if (s.phase === 'arcade') {
-    if (c.type !== 'arcade' || !Number.isSafeInteger(c.points) || c.points < 0 || c.points > 90) return false;
-    awardArcade(s, p, c.points, cues);
+    const outcome = play(s.arcade, c);
+    if (!outcome) return false;
+    if (outcome.award != null) {
+      awardArcade(s, p, outcome.award, cues);
+      if (outcome.bomb) note(s, '碰到炸弹，游戏结束，获得 ' + outcome.award + ' 点券');
+    }
     return true;
   }
   const automatic = sleepwalkAction(s);
@@ -426,14 +454,16 @@ function apply(s, c, cues) {
     s.offerDay = s.day;
     return true;
   }
-  if (c.type === 'ticket' && s.phase !== 'magic' && !p.out && !['skip', 'stay', 'end'].includes(s.phase))
-    return buyTicket(s, p, c.n);
+  if (c.type === 'ticket') return buyTicket(s, p, c.n);
+  if (c.type === 'subscribe') return trade(s, p, c.i, true, c.n, true);
+  if (c.type === 'insure') return insure(s, p);
+  if (c.type === 'expand') return expand(s, p, c.id);
   if (c.type === 'trade' && ['ready', 'offer', 'bank'].includes(s.phase)) return trade(s, p, c.i, c.buy, c.n);
   if (c.type === 'property' && ['ready', 'offer', 'bank'].includes(s.phase))
     return property(s, p, c.id, c.action);
   if (
     c.type === 'done' &&
-    ['bank', 'travel', 'offer', 'shop', 'magic', 'jail', 'hospital'].includes(s.phase)
+    ['bank', 'travel', 'offer', 'shop', 'magic', 'jail', 'hospital', 'company', 'lottery'].includes(s.phase)
   ) {
     if (s.phase === 'magic') delete s.magic;
     if (s.phase === 'shop') delete s.shelf;
@@ -502,6 +532,7 @@ function apply(s, c, cues) {
       const fee = fare(s, t);
       if (c.type !== 'travel' || !t.travel.includes(c.id) || p.cash < fee) return false;
       p.cash -= fee;
+      service(s, firm[t.kind], fee);
       cues.to = c.id;
       p.pos = c.id;
       p.prev = -1;

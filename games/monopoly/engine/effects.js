@@ -13,6 +13,7 @@ const { pay, purchase, levelOf, index, auctionCard, buildingAt, improve: upgrade
   new URL(`./economy.js${query}`, import.meta.url).href
 );
 
+const { elect, marketCard, cardAllowed } = await import(new URL(`./market.js${query}`, import.meta.url).href);
 const { meetRoamers } = await import(new URL(`./roamers.js${query}`, import.meta.url).href);
 
 const { damage, hitBuilding, blastZone, canBuild, clearTile, clearRoad, warp, swapBuildings,
@@ -139,6 +140,7 @@ export function event(s, p, kind, cues = null, magic = false) {
         if (!count) return;
         const sold = Math.ceil(count / n);
         p.shares[i] -= sold;
+        elect(s, i);
         p.basis[i] = Math.floor(p.basis[i] * p.shares[i] / count);
         total += sold * s.market[i].price;
       });
@@ -242,18 +244,28 @@ export function event(s, p, kind, cues = null, magic = false) {
       );
       return;
     }
+    case 'closure':
+      s.closeNext = true;
+      return showBanner(title + '，下个交易日休市', false, '', '', true);
+    case 'halt': {
+      const i = random(s, s.market.length);
+      s.market[i].haltNext = true;
+      return showBanner(title + '，' + stocks[i] + '下个交易日停牌', false, '', '', true);
+    }
+    case 'bull':
+    case 'bear':
     case 'rise':
-    case 'fall':
-      s.market[n].trend = effect === 'rise' ? 1 : -1;
-      delete s.market[n].byCard;
-      showBanner(
-        `${title}：「${stocks[n]}」明日看${effect === 'rise' ? '涨' : '跌'}`,
-        effect === 'fall',
-        stocks[n] + (effect === 'rise' ? '看涨' : '看跌'),
-        effect === 'rise' ? 'good' : 'bad',
-        true
-      );
-      return;
+    case 'fall': {
+      const all = ['bull', 'bear'].includes(effect);
+      const up = ['bull', 'rise'].includes(effect);
+      s.market.forEach((m, i) => {
+        if (!all && i !== n) return;
+        m.news = up ? 1 : -1;
+        if (!all) m.profit += up ? 1500 : -1500;
+      });
+      return showBanner(title + '，' + (all ? '全市' : stocks[n] + '经营' + (up ? '+1500' : '-1500')) +
+        '下次开盘' + (up ? '涨停' : '跌停'), false, '', '', true);
+    }
     case 'bless':
       note(s, name(p) + ' · ' + title);
       summon(s, p, false, cues);
@@ -305,6 +317,7 @@ function fine(s, p, bill, title, magic, pool = false, banner) {
   const large = bill >= 2000 * index(s) || bill > p.cash + p.bank;
   const { card, other } = respond(s, p, title + '，支付 ' + bill, large || magic ? ['免罪卡', '嫁祸卡'] : ['免罪卡']);
   const paid = card === '免罪卡' ? 0 : pay(s, other || p, bill);
+  if (!pool) s.lottery.pool += paid;
   if (pool) {
     s.lottery.pool += paid;
     banner(name(other || p) + ' · ' + title + '，入池 ' + paid, !!paid);
@@ -470,7 +483,7 @@ export function useCard(s, command, cues = null) {
   if (kind === 'passive' || (!npc && kind !== 'self' && !Number.isInteger(target))) return false;
   if (['actor', 'enemy'].includes(kind) && (!q || q.out || (kind === 'enemy' && q === p))) return false;
   if (['tile', 'warp'].includes(kind) && !t) return false;
-  if (kind === 'stock' && !s.market[target]) return false;
+  if (kind === 'stock' && !cardAllowed(s, s.market[target])) return false;
   const original = s.log[0];
   let detail = name(p) + '使用了' + card;
   let hostile = !!p.id && !npc && q?.id === 0 && kind !== 'self' && card !== '同盟卡';
@@ -630,16 +643,10 @@ export function useCard(s, command, cues = null) {
       break;
     case '红卡':
     case '黑卡': {
-      const quote = s.market[target], trend = card === '红卡' ? 3 : -3;
-      if (quote.byCard && quote.trend * trend < 0) {
-        quote.trend = 0;
-        delete quote.byCard;
-        detail = stocks[target] + '的红卡与黑卡互相抵消，恢复正常波动';
-      } else {
-        quote.trend = trend;
-        quote.byCard = true;
-        detail += '，' + stocks[target] + (trend > 0 ? '连涨' : '连跌') + ' 3 天';
-      }
+      const direction = card === '红卡' ? 1 : -1;
+      detail += marketCard(s.market[target], direction)
+        ? '，' + stocks[target] + '从今天起' + (direction > 0 ? '涨停' : '跌停') + ' 3 个交易日'
+        : '，' + stocks[target] + '红卡与黑卡互相抵消，恢复原行情';
       break;
     }
     default: return false;

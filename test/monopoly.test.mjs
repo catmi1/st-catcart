@@ -6,7 +6,7 @@ import { events } from '../games/monopoly/data/events.js';
 import { newGame, dispatch, transition } from '../games/monopoly/engine/core.js';
 import { random, detain, restrictions, active, draw, give, items, quantity, cardReward } from '../games/monopoly/engine/base.js';
 import {
-  mallPrices, hotelRates, rentRates, loanLimit, index,
+  calendar, midMonth, expansionPrice, mallPrices, hotelRates, rentRates, loanLimit, index,
   worth,
   pay,
   rent,
@@ -18,7 +18,9 @@ import {
   openMarket,
 } from '../games/monopoly/engine/economy.js';
 import { event, spawn, possess, pass, damage } from '../games/monopoly/engine/effects.js';
-import { moveRoamers } from '../games/monopoly/engine/roamers.js';
+import { course, balloonY, travelAt, earned } from '../games/monopoly/engine/arcade.js';
+import { firm, availableShares, tradeLimit, cardAllowed, companiesAt } from '../games/monopoly/engine/market.js';
+import { moveRoamers, meetRoamers } from '../games/monopoly/engine/roamers.js';
 import { targets, conditions } from '../games/monopoly/engine/magic.js';
 import { decide, incomingOffer } from '../games/monopoly/ai.js';
 import { validate, restoreGame } from '../games/monopoly/engine/validate.js';
@@ -210,7 +212,7 @@ test('seeded opening prices do not consume dice rolls and keep at most ten integ
   assert.equal(s.seed, 4271921684);
   assert.deepEqual(transition(newGame({}, 42), { type: 'roll' }).faces, [6]);
   assert.deepEqual(s.market, newGame({}, 42).market);
-  assert.equal(new Set(sectors).size, 6);
+  assert.equal(new Set(sectors).size, 12);
   assert.ok(s.market.some((m) => m.change > 0) && s.market.some((m) => m.change < 0));
   for (const m of s.market) {
     assert.equal(m.history.length, 8);
@@ -268,11 +270,11 @@ test('all stocks obey daily limits, integer lots, cost basis and monthly settlem
   }
   s.turn = 3;
   s.phase = 'end';
-  s.day = 30;
+  s.day = 31;
   const b = go(s, 'next');
   assert.equal(b.players[0].bank, 11000);
-  assert.equal(b.players[0].points, 400);
-  assert.equal(b.players[0].hand.length, 4);
+  assert.equal(b.players[0].points, 300);
+  assert.equal(b.players[0].hand.length, 3);
 });
 test('all 43 items are distinct and debited exactly once, passive cards cannot be primed', () => {
   assert.deepEqual([deck.length, handCards.length, normalTools.length, equipment.length], [43, 30, 8, 13]);
@@ -356,7 +358,7 @@ test('shops preserve random inventory and purchase locks, recycle all 43 items, 
     if (!list.includes(card)) assert.equal(dispatch(shop,{type:'shop',card}),shop);
   }
   const bought = go(shop,'shop',{card:'飞弹'});
-  const next = go({...go(bought,'done'),turn:3,day:30},'next');
+  const next = go({...go(bought,'done'),turn:3,day:31},'next');
   assert.deepEqual(next.stock,shop.stock);
   const full = structuredClone(shop);
   active(full).hand = Array(15).fill('免费卡');
@@ -743,7 +745,7 @@ test('entrance requires an affordable explicit choice, upgrades on visits and pr
       visit.plots = structuredClone(s.plots);
       const next = go(visit, 'step');
       if (['park', 'gas'].includes(building) || level === 6) {
-        assert.equal(next.phase, building === 'lab' ? 'offer' : 'end');
+        assert.equal(next.phase, building === 'lab' ? 'offer' : ['gas','mall'].includes(building) ? 'company' : 'end');
         assert.equal(dispatch(next, { type: 'buy' }), next);
         break;
       }
@@ -888,11 +890,11 @@ test('voluntary trades use deposits, insolvency clears stock into the lottery ev
   assert.equal(chairman(s, 0).id, 0);
   s.players[1].shares[0] = 20;
   assert.equal(chairman(s, 0).id, 1);
-  s.market[0].change = 10;
+  s.market[0].limit = 1;
   assert.ok(!trade(s, p, 0, true, 10));
   assert.ok(trade(s, p, 0, false, 10));
   assert.equal(p.bank, 10000);
-  s.market[0].change = -10;
+  s.market[0].limit = -1;
   assert.ok(trade(s, p, 0, true, 10));
   assert.ok(!trade(s, p, 0, false, 10));
   s.day = 7;
@@ -918,38 +920,42 @@ test('red and black limits cancel in either order, Sunday pauses the card timer'
     const rest = go(overnight(locked, 6), 'next');
     assert.deepEqual(rest.market, locked.market);
     assert.equal(dispatch(rest, { type: 'trade', i: 1, buy: false, n: 10 }), rest);
-    const cleared = go(rest, 'card', { card: other, target: 1 });
+    assert.equal(dispatch(rest,{type:'card',card:other,target:1}),rest);
+    const cleared = go(locked, 'card', { card: other, target: 1 });
     assert.equal(cleared.market[1].trend, 0);
     assert.ok(!cleared.market[1].byCard);
     assert.match(cleared.log[0], /互相抵消/);
   }
 });
-test('mid-month dividend, unique lottery tickets, winner, rollover and AI purchase cap', () => {
-  const s = base();
-  active(s).shares[0] = 20;
-  const preview = go(overnight(s, 14), 'next');
+test('lottery is a single purchase per stop, with unique numbers, rollover and release on insolvency', () => {
+  const s = go(at(43,42),'step');
+  assert.equal(s.phase,'lottery');
+  for (const n of [0,37,2.5,'1']) assert.equal(dispatch(s,{type:'ticket',n}),s);
+  const away = base();
+  assert.equal(dispatch(away, {type:'ticket',n:1}),away);
+  const preview = go(overnight(s,14),'next');
   const number = +preview.log.find((line) => line.includes('乐透开出')).match(/\d+/)[0];
-  const bought = go(s, 'ticket', { n: number });
-  assert.equal(bought.players[0].cash, 23500);
-  assert.equal(bought.lottery.pool, 5500);
-  for (const n of [number, 0, 31, 2.5]) {
-    const rival = { ...bought, turn: 1 };
-    assert.equal(dispatch(rival, { type: 'ticket', n }), rival);
-  }
-  const hit = transition(overnight(bought, 14), { type: 'next' });
-  assert.equal(hit.alert.tag, '乐透喜报');
-  assert.equal(active(hit.game).cash, 29000);
-  assert.equal(active(hit.game).bank, 10000 + hit.game.market[0].price);
-  assert.deepEqual(hit.game.lottery, { pool: 5000, tickets: {} });
-  const miss = go(s, 'ticket', { n: number % 30 + 1 });
-  const next = go(overnight(miss, 14), 'next');
-  assert.deepEqual(next.lottery, { pool: 5500, tickets: {} });
-  let full = next;
-  for (const n of [1, 2, 3]) full = go(full, 'ticket', { n });
-  assert.equal(dispatch(full, { type: 'ticket', n: 4 }), full);
-  const ai = { ...full, used: true, turn: 1 };
-  assert.equal(decide(ai).type, 'ticket');
-  assert.notEqual(decide(go(ai, 'ticket', decide(ai))).type, 'ticket');
+  const bought = go(s,'ticket',{n:number});
+  assert.equal(bought.players[0].cash,23000);
+  assert.equal(bought.lottery.pool,6000);
+  assert.equal(dispatch(bought,{type:'ticket',n:1}),bought);
+  const hit = transition(overnight(bought,14),{type:'next'});
+  assert.equal(hit.alert.tag,'乐透喜报');
+  assert.equal(active(hit.game).cash,29000);
+  assert.deepEqual(hit.game.lottery,{pool:5000,tickets:{}});
+  const miss = go(s,'ticket',{n:number%36+1});
+  const next = go(overnight(miss,14),'next');
+  assert.deepEqual(next.lottery,miss.lottery);
+  const ai = structuredClone(next);
+  Object.assign(ai,{phase:'lottery',turn:1});
+  Object.assign(active(ai),{pos:44,prev:-1});
+  assert.equal(dispatch(ai,{type:'ticket',n:number%36+1}),ai);
+  assert.equal(decide(ai).type,'ticket');
+  const paid = structuredClone(go(ai,'ticket',decide(ai)));
+  assert.notEqual(decide(paid).type,'ticket');
+  pay(paid,active(paid),999999);
+  assert.deepEqual(paid.lottery.tickets,next.lottery.tickets);
+  assert.equal(paid.lottery.pool,7000);
 });
 test('sleep suspends rent, actor cards target self or a rival and alert a human', () => {
   const s = base();
@@ -1059,8 +1065,9 @@ test('gas charges only at the final stop at the rolled distance, including the l
     const crossed = go(restoreGame(rolled), 'step', { id: 35 });
     const charge = steps === 1 ? (dice - 1) * 500 : 0;
     assert.equal(active(crossed).cash, 24000 - charge);
-    assert.equal(crossed.players[1].bank, 10000 + charge);
-    assert.equal(crossed.phase, steps === 1 ? 'end' : 'move');
+    assert.equal(crossed.players[1].bank, 10000 + charge - Math.floor(charge / 10));
+    assert.equal(crossed.market[6].profit + crossed.market[11].profit, Math.floor(charge / 10));
+    assert.equal(crossed.phase, steps === 1 ? 'company' : 'move');
   }
 });
 test('only built houses can convert to fixed chains, with uncapped network rent and demolition', () => {
@@ -1119,7 +1126,7 @@ test('90 day loan goes to deposits, shares a deadline, stops interest and repays
   assert.match(panel(debt, { panel: 'bank' }), /data-mp="repay"/);
   const early = go(debt, 'repay');
   assert.deepEqual([active(early).cash, active(early).bank, active(early).loanDue], [24000, 10000, 0]);
-  const month = go(overnight(added, 30), 'next');
+  const month = go(overnight(added, 31), 'next');
   assert.equal(active(month).bank, 44000);
   assert.equal(month.players[1].bank, 11000);
   const settled = go(overnight(month, 91), 'next');
@@ -1157,7 +1164,7 @@ test('saved ascending auction preserves three distinct lots, charges only winner
   assert.equal(ids.size, 3);
   assert.equal(s.phase, 'ready');
   assert.equal(s.day, 31);
-  assert.equal(s.players[0].bank, 11000);
+  assert.equal(s.players[0].bank, 10000);
   assert.equal(s.players[0].cash, 24000);
   assert.equal(s.players[2].cash, 24000 - spent);
   assert.ok(s.players[1].out && !s.players[1].loanDebt);
@@ -1203,8 +1210,8 @@ test('previous mobile saves retain hands, positions and assets without mutating 
   assert.equal(next.players[0].loanDebt, 0);
   assert.equal(next.auction, null);
   assert.equal(worth(next, active(next)), worth(s, active(s)));
-  assert.equal(go(next, 'ticket', { n: 30 }).lottery.pool, 5500);
-  assert.ok(!validate({ ...next, lottery: { pool: 5500, tickets: { 31: 0 } } }));
+  assert.deepEqual(next.lottery, { pool: 5000, tickets: {} });
+  assert.ok(!validate({ ...next, lottery: { pool: 5500, tickets: { 37: 0 } } }));
 });
 
 test('nearby worker adds a floor on either side, including business, never on vacant or fixed plots', () => {
@@ -1394,15 +1401,12 @@ test('arcades preserve special tiles, restore a seeded visit, settle once and re
   assert.deepEqual(visit.arcade, go(s, 'step').arcade);
   for (const points of [-1, 91, 2.5, NaN, '20', null, undefined])
     assert.equal(dispatch(visit, { type: 'arcade', points }), visit);
-  for (const points of [0, 15, 80, 85, 90]) {
-    const cmd = { type: 'arcade', points };
-    const { game, pop } = transition(visit, cmd);
-    assert.equal(active(game).points, 300 + points);
-    assert.equal(game.arcade, null);
-    assert.equal(game.phase, 'end');
-    if (points) assert.equal(pop.text, '+' + points + ' 点券');
-    assert.equal(dispatch(game, cmd), game);
-  }
+  const cmd = { type: 'arcade', action: 'skip', game: 'dig' };
+  for (const points of [0,15,80,85,90]) assert.equal(dispatch(visit,{...cmd,points}),visit);
+  const skipped = dispatch(visit,cmd);
+  assert.equal(active(skipped).points,300);
+  assert.equal(skipped.arcade,null);
+  assert.equal(dispatch(skipped,cmd),skipped);
   for (const arcade of [null, { game: 'other', seed: 0 }, { ...visit.arcade, seed: -1 }])
     assert.ok(!validate({ ...visit, arcade }));
   const ai = at(23, 22);
@@ -1411,7 +1415,7 @@ test('arcades preserve special tiles, restore a seeded visit, settle once and re
   const reward = go(ai, 'step');
   assert.equal(reward.phase, 'end');
   assert.deepEqual(reward, go(ai, 'step'));
-  assert.ok(active(reward).points >= 320 && active(reward).points <= 350);
+  assert.ok(active(reward).points >= 350 && active(reward).points <= 369);
   const legacy = base();
   delete legacy.arcade;
   for (const p of legacy.players)
@@ -1668,7 +1672,7 @@ test('lease resets at purchase, does not extend for paid or free upgrades, expir
     assert.equal(game.plots[1], undefined);
     assert.deepEqual(game.vacant[1], { type: 'land', level: 1 });
     assert.deepEqual(game.vacant[0], { type: 'park', level: 1 });
-    assert.equal(game.players[0].points, 400);
+    assert.equal(game.players[0].points, 300);
     assert.match(alert.text, /土地到期/);
   }
   const forever = go(go(at(0, 63), 'step'), 'buy');
@@ -1998,7 +2002,8 @@ test('hotel and mall spins use all tiers, price index and seeded replay. Parks n
       const charge = type === 'hotel' ? hotelRates[level - 1] * 2 * spin : mallPrices(s, level)[spin - 1];
       assert.equal(active(game).hotel, type === 'hotel' ? spin : 0);
       assert.equal(active(game).cash, active(s).cash - charge);
-      assert.equal(game.players[1].bank, 10000 + charge);
+      assert.equal(game.players[1].bank, 10000 + charge - (type === 'mall' ? Math.floor(charge / 10) : 0));
+      assert.equal(game.players[1].bank + game.market[6].profit + game.market[8].profit, 10000 + charge);
       seen.add(spin);
     }
     assert.equal(seen.size, type === 'hotel' ? 4 : 6);
@@ -2150,7 +2155,7 @@ test('teleport and both stay paths run encounters without inventing fuel mileage
       s.phase = 'stay';
     }
     const next = mode === 'forced' ? go(s, 'next') : go(s, 'card', { card, target: mode === 'warp' ? 35 : 0 });
-    assert.equal(next.phase, 'end');
+    assert.equal(next.phase, 'company');
     assert.deepEqual(next.players.slice(0, 2).map((a) => [a.cash, a.bombs]), [[24000, [2]], [24000, []]]);
     assert.equal(next.traps[35], undefined);
     assert.equal(next.spirits[35], undefined);
@@ -2204,14 +2209,14 @@ test('bidding skips unavailable seats and resolves an empty queue once, even on 
     assert.deepEqual(old, before);
     assert.equal(resumed.auction, null);
     assert.equal(resumed.players[1].loanDebt, 0);
-    assert.equal(resumed.players[0].bank, 11000);
+    assert.equal(resumed.players[0].bank, 10000);
     assert.ok(validate(resumed));
     assert.deepEqual(restoreGame(resumed), resumed);
     s.players[2].hospital = s.players[3].jail = 1;
     const closed = go(overnight(s, 30), 'next');
     assert.equal(closed.auction, null);
     assert.equal(closed.players[1].loanDebt, 0);
-    assert.equal(closed.players[0].bank, 11000);
+    assert.equal(closed.players[0].bank, 10000);
   }
 });
 
@@ -2326,6 +2331,10 @@ for (const [version, revision, expectedDebt] of [
     assert.deepEqual(saved, JSON.parse(raw));
     assert.deepEqual(restoreGame(game), game);
     assert.equal(game.seed, saved.seed);
+    assert.equal(saved.market.length,6);
+    assert.equal(game.market.length,12);
+    for (const p of saved.players) for (const field of ['shares','basis'])
+      assert.deepEqual(game.players[p.id][field],p[field].concat(Array(6).fill(0)));
     assert.equal(game.phase, saved.phase);
     assert.equal(game.turn, saved.turn);
     for (const p of saved.players) {
@@ -2341,8 +2350,8 @@ for (const [version, revision, expectedDebt] of [
   });
 }
 for (const map of Object.keys(maps)) {
-  test(map + ' finishes two and three player games across serializations', () => {
-    for (const [count, vehicle, lease] of [[2, 'bike', 30], [3, 'car', 60]])
+  test(map + ' finishes two, three and four player games across serializations', () => {
+    for (const [count, vehicle, lease] of [[2, 'bike', 30], [3, 'car', 60], [4,'foot',0]])
       playThrough(newGame({ count, vehicle, lease, mode: 'time', limit: 30, map }, 1717 * count));
   });
 }
@@ -2397,7 +2406,7 @@ test('exchange has no partial settlement for stale, forged, illiquid or restrict
   }
   for (const change of [-10, 10]) {
     const blocked = structuredClone(s);
-    blocked.market[0].change = change;
+    blocked.market[0].limit = Math.sign(change);
     assert.equal(dispatch(blocked, buy), blocked);
   }
   for (const key of ['loan', 'closed']) {
@@ -2785,7 +2794,7 @@ test('C5 and C6 settle the original owner before transfer and preserve simultane
     assert.equal(game.plots[id].owner, 0);
     assert.equal(game.plots[id].type, type);
     const paid = 24000 - active(game).cash;
-    assert.equal(game.players[1].bank, 10000 + paid);
+    assert.equal(game.players[1].bank, 10000 + paid - (['gas','mall'].includes(type) ? Math.floor(paid/10) : 0));
     if (['land', 'hotel', 'mall', 'gas'].includes(type)) {
       assert.ok(paid > 0);
       assert.equal(game.plots[id].lastFee, paid);
@@ -3052,7 +3061,7 @@ test('magic triple fate pauses on each defense or mid-draw sale, exactly three d
   assert.equal(sale.seed, stream.seed);
 });
 
-test('three boards supply every tier, boxes refresh on day 31 and repeatable tiles never empty', () => {
+test('three boards supply every tier, boxes refresh on day 32 and repeatable tiles never empty', () => {
   for (const map of Object.keys(maps)) {
     const tiles = maps[map].tiles;
     assert.deepEqual(tiles.filter((t) => t.points).map((t) => t.points), [10,30,50]);
@@ -3081,8 +3090,8 @@ test('three boards supply every tier, boxes refresh on day 31 and repeatable til
         else assert.ok(normalTools.includes(Object.keys(active(first).tools)[0]));
         assert.deepEqual(active(second), active(first));
         assert.equal(second.cleared[t.id], true);
-        const refill = go(overnight(second, 30), 'next');
-        assert.equal(refill.day, 31);
+        const refill = go(overnight(second, 31), 'next');
+        assert.equal(refill.day, 32);
         assert.ok(!refill.cleared[t.id]);
         assert.equal(revisit(refill).cleared[t.id], true);
       }
@@ -3090,13 +3099,14 @@ test('three boards supply every tier, boxes refresh on day 31 and repeatable til
   }
 });
 
-test('end of month discard refills when a robber takes a card during dawn', () => {
-  const s = overnight(base(), 30);
+test('the department chair gift refills the hand when a robber takes a card during dawn', () => {
+  const s = overnight(base(), 14);
+  s.players[0].shares[8] = 10;
   Object.assign(s.players[0], { pos: 3, prev: 2, hand: Array(15).fill('免费卡') });
   s.roamers = [{ ...wanderer('强盗', 2, 1, 1), slow: 1 }];
   const day = go(s, 'next');
   assert.equal(day.players[0].hand.length, 15);
-  assert.equal(day.players[1].hand.length, s.players[1].hand.length + 2); // monthly draw and stolen card
+  assert.equal(day.players[1].hand.length, s.players[1].hand.length + 1);
   assert.equal(day.discards, undefined);
   assert.deepEqual(restoreGame(day), day);
 });
@@ -3151,4 +3161,311 @@ test('legacy jail and sleep overlap uses the actual facility, older duplicate ro
   assert.deepEqual(game.roamers.map((r) => r.kind), ['小偷', '恶犬']);
   assert.deepEqual(Object.values(game.spirits), ['小福神']);
   assert.deepEqual(restoreGame(game), game);
+});
+
+test('C1 C2 immediate repricing, third rounded limit, no extra candle or random draw on cancellation', () => {
+  for (const sign of [1,-1]) {
+    const s = base(), p = active(s), m = s.market[2];
+    const card = sign > 0 ? '红卡' : '黑卡', other = sign > 0 ? '黑卡' : '红卡';
+    p.hand = [card,other];
+    p.shares[2] = 5;
+    // Choose a close for which the third session rounds to less than ten percent.
+    m.history = [sign > 0 ? 46 : 68, 55];
+    const hit = go(s,'card',{card,target:2});
+    const quote = hit.market[2];
+    const old = m.history[0];
+    assert.equal(quote.price, old + sign * Math.floor(old/10));
+    assert.equal(quote.history.length,2);
+    assert.equal(quote.limit,sign);
+    assert.equal(hit.seed,s.seed);
+    assert.deepEqual(go(hit,'card',{card:other,target:2}).market[2],m);
+    const second = go(overnight(hit,1),'next');
+    const third = go(overnight(second,2),'next');
+    const last = third.market[2];
+    assert.equal(last.trend,sign);
+    assert.equal(last.limit,sign);
+    assert.ok(Math.abs(last.change) < 10, JSON.stringify(last));
+    assert.ok(tradeLimit(last,sign > 0));
+    assert.equal(dispatch(third,{type:'trade',i:2,buy:sign>0,n:1}),third);
+    assert.equal(go(overnight(third,3),'next').market[2].trend,0);
+  }
+});
+
+test('C3 closure, suspension and news priority pause signed card sessions across reloads', () => {
+  let s = base();
+  active(s).hand = ['红卡','黑卡'];
+  s = structuredClone(go(s,'card',{card:'红卡',target:0}));
+  trigger(s,'news','closure');
+  trigger(s,'news','bear');
+  trigger(s,'news','rise',0);
+  s.market[0].haltNext = true;
+  const closed = go(overnight(s,1),'next');
+  assert.equal(closed.closedDay,2);
+  assert.equal(dispatch(closed,{type:'card',card:'黑卡',target:0}),closed);
+  const paused = go(overnight(restoreGame(closed),2),'next');
+  assert.equal(paused.market[0].halted,true);
+  assert.equal(paused.market[0].history.length,s.market[0].history.length);
+  assert.ok(paused.market.slice(1).every((m) => m.limit === -1));
+  assert.ok(!cardAllowed(paused,paused.market[0]));
+  const news = go(overnight(restoreGame(paused),3),'next');
+  assert.equal(news.market[0].limit,1);
+  assert.equal(news.market[0].trend,2);
+  assert.equal(dispatch(news,{type:'card',card:'黑卡',target:0}),news);
+  const resume = go(overnight(news,4),'next');
+  assert.equal(resume.market[0].trend,2);
+  assert.equal(go(overnight(resume,5),'next').market[0].trend,1);
+  const halt = base();
+  trigger(halt,'news','halt');
+  openMarket(halt);
+  assert.equal(halt.market.filter((m)=>m.halted).length,1);
+  trigger(halt,'news','bull');
+  openMarket(halt);
+  assert.ok(halt.market.every((m)=>m.limit===1));
+});
+
+test('twelve issues, float and turn caps, free integer trading, chair succession and cash subscription', () => {
+  for (const map of Object.keys(maps)) {
+    const s = base({map});
+    assert.equal(s.market.length,12);
+    assert.ok(s.market.every((m) => m.issued >= m.float && m.float > m.quota && m.quota >= 1000));
+    assert.ok(s.players.every((p)=>p.shares.length===12 && p.basis.length===12));
+    const m = s.market[11];
+    active(s).bank = 9000000;
+    for (const n of [-2,1.1,'2',NaN,Infinity,m.quota+1]) assert.ok(!trade(s,active(s),11,true,n));
+    assert.ok(trade(s,active(s),11,true,17));
+    assert.ok(trade(s,active(s),11,true,0));
+    assert.equal(active(s).shares[11],m.quota);
+    assert.ok(trade(s,active(s),11,false,0));
+    assert.equal(availableShares(s,active(s),11),0);
+    const reset = go({...structuredClone(s),phase:'end'},'next');
+    assert.equal(reset.market[11].bought,0);
+    s.players[1].shares[8] = s.market[8].float - 1;
+    assert.ok(!trade(s,active(s),8,true,2));
+    assert.ok(trade(s,active(s),8,true,1));
+    assert.equal(availableShares(s,active(s),8),0);
+    s.market[8].issued = 1;
+    assert.ok(!validate(s));
+  }
+  const s = base();
+  assert.ok(trade(s,s.players[3],6,true,21));
+  assert.ok(trade(s,s.players[0],6,true,21));
+  assert.equal(chairman(restoreGame(s),6).id,3);
+  assert.ok(trade(s,s.players[0],6,true,1));
+  assert.equal(chairman(s,6).id,0);
+  const b = at(39,38);
+  active(b).cash = 200000;
+  const bank = go(b,'step');
+  for (const [i,n] of [[8,10],[6,0],[6,1001],[7,1.5]]) assert.equal(dispatch(bank,{type:'subscribe',i,n}),bank);
+  const subscribed = go(bank,'subscribe',{i:6,n:1000});
+  assert.equal(active(subscribed).cash,200000-1000*bank.market[6].price);
+  assert.equal(active(subscribed).bank,10000);
+  assert.equal(loanLimit(subscribed,active(subscribed)),220000);
+  const passing = {...bank,left:1};
+  assert.equal(dispatch(passing,{type:'subscribe',i:6,n:1}),passing);
+  assert.equal(dispatch(s,{type:'subscribe',i:6,n:1}),s);
+});
+
+test('real service revenue and 15th pro-rata profits or losses, including concurrent bankruptcies', () => {
+  const port = base({map:'china'});
+  port.phase = 'travel';
+  const flight = go(port,'travel',{id:122});
+  assert.equal(flight.market[firm.airport].profit,792);
+  assert.equal(flight.market[firm.bank].profit,8);
+  const s = structuredClone(flight);
+  s.players[1].shares[9] = 3;
+  s.players[0].shares[9] = 1;
+  const paid = go(overnight(s,14),'next');
+  assert.deepEqual(paid.players.slice(0,2).map((p)=>p.bank),[10198,10594]);
+  assert.ok(paid.market.every((m)=>m.profit===0));
+  const none = go(overnight(paid,45),'next');
+  assert.equal(none.players[0].bank,10198);
+  const crash = base();
+  crash.market[8].profit = -80000;
+  for (const id of [1,2]) {
+    crash.players[id].shares[8] = 10;
+    for (const t of board(crash).filter((t)=>t.kind==='land').slice(id*4,id*4+4)) crash.plots[t.id]=lot(id,1);
+  }
+  let next = go(overnight(crash,14),'next');
+  assert.ok(next.players[1].out && next.players[2].out);
+  const tiles = new Set();
+  while (next.auction) {
+    tiles.add(next.auction.tile);
+    next = go(restoreGame(next),'bid',{n:-1});
+  }
+  assert.equal(tiles.size,6);
+  assert.equal(next.day,15);
+  assert.equal(next.lottery.pool,5000+20*next.market[8].price);
+  const loss = base();
+  loss.market[3].profit = -25000;
+  active(loss).shares[3] = 37;
+  midMonth(loss);
+  assert.deepEqual([active(loss).cash,active(loss).bank],[0,9000]);
+});
+
+test('company services cover insurance, building, department store, vehicles, research and fuel', () => {
+  const bank = go(at(39,38),'step');
+  const policy = structuredClone(go(bank,'insure'));
+  assert.equal(active(policy).cash,23500);
+  assert.equal(policy.market[7].profit,495);
+  assert.equal(dispatch(policy,{type:'insure'}),policy);
+  detain(policy,active(policy),'hospital',2);
+  assert.equal(policy.market[7].profit,-1505);
+  assert.equal(active(policy).bank,12000);
+  const chair = go(bank,'subscribe',{i:7,n:10});
+  assert.equal(active(go(chair,'insure')).cash,active(chair).cash);
+  const s = base();
+  for (const i of [3,5,8,9,10,11]) active(s).shares[i]=1;
+  s.plots[1] = lot(0,1);
+  s.plots[35] = lot(0,1,'lab');
+  const half = expansionPrice(s,active(s),1);
+  assert.equal(half*2,cost(s,active(s),board(s)[1]));
+  const built = go(s,'expand',{id:1});
+  assert.equal(built.plots[1].level,2);
+  assert.equal(dispatch(built,{type:'expand',id:1}),built);
+  assert.ok(built.market[5].profit > 0);
+  assert.equal(cost(s,active(s),board(s)[35])*2,value(s,board(s)[35],2)-value(s,board(s)[35],1));
+  assert.equal(active(go(overnight(built,14),'next')).hand.length,4);
+  const shop = structuredClone(go(at(4,3),'step'));
+  active(shop).shares[10]=1;
+  const car = go(shop,'shop',{card:'汽车'});
+  assert.equal(active(car).points,300-Math.ceil(cards.汽车[1]/2));
+  assert.ok(car.market[10].profit > 0);
+  const gas = at(34,33);
+  Object.assign(gas,{drive:5,driveDice:3});
+  gas.plots[35]=lot(1,1,'gas');
+  assert.ok(go(structuredClone(gas),'step').market[11].profit>0);
+  active(gas).shares[11]=1;
+  const waived = go(gas,'step');
+  assert.equal(active(waived).cash,24000);
+  assert.deepEqual(companiesAt(waived),[11]);
+  const flight = base({map:'china'});
+  flight.phase='travel';
+  active(flight).shares[9]=1;
+  assert.equal(active(go(flight,'travel',{id:122})).cash,24000);
+});
+
+test('spy empties one operating surplus from a service tile or passing shareholder', () => {
+  for (const tile of [false,true]) {
+    const s = base();
+    s.market[6].profit=4100;
+    if (tile) {
+      s.roamers=[{...wanderer('间谍',39,1,38),slow:1}];
+      moveRoamers(s);
+    } else {
+      s.roamers=[wanderer('间谍',active(s).pos)];
+      active(s).shares[6]=1;
+      meetRoamers(s,active(s));
+    }
+    assert.equal(s.market[6].profit,0);
+    assert.equal(s.players[1].cash,28100);
+    assert.equal(s.roamers.length,0);
+  }
+});
+
+test('calendar, month-end interest, incident and fine funding, rollover beyond February', () => {
+  for (const [day,month,date] of [[31,1,31],[32,2,1],[59,2,28],[60,3,1],[120,4,30],[365,12,31],[366,1,1]])
+    assert.deepEqual([calendar(day).month,calendar(day).date],[month,date]);
+  const s = base();
+  trigger(s,'news','fine');
+  trigger(s,'fate','cash',-500);
+  assert.equal(s.lottery.pool,6400);
+  const february = go(overnight(s,59),'next');
+  assert.equal(active(february).bank,11000);
+  assert.equal(active(february).points,300);
+  assert.deepEqual(active(february).hand,active(s).hand);
+  assert.match(february.log.join(''),/资产冠军/);
+  assert.match(go(overnight(s,73),'next').log.join(''),/乐透开出/);
+});
+
+test('C16 each map binds three games, dig preview, one-shot banking, no switch, restart or duplicate score', () => {
+  for (const {tiles} of Object.values(maps)) {
+    assert.deepEqual(new Set(tiles.filter((t)=>t.kind==='arcade').map((t)=>t.game)),new Set(['dig','balloons','catch']));
+    assert.equal(tiles.filter((t)=>t.kind==='lottery').length,1);
+  }
+  const start = go(at(23,22),'step');
+  const cmd = (action,at,id) => ({type:'arcade',game:'dig',action,at,id});
+  const shown = dispatch(start,cmd('start',100));
+  const cells = course(shown.arcade);
+  const id = cells.findIndex(Boolean);
+  assert.equal(dispatch(shown,cmd('dig',3099,id)),shown);
+  assert.equal(dispatch(shown,{...cmd('start',3100),game:'catch'}),shown);
+  assert.equal(dispatch(shown,cmd('start',3100)),shown);
+  const dug = restoreGame(dispatch(shown,cmd('dig',3100,id)));
+  assert.equal(dug.arcade.score,cells[id]);
+  assert.equal(dispatch(dug,cmd('dig',3110,id)),dug);
+  const bomb = dispatch(dug,cmd('dig',3120,cells.indexOf(0)));
+  assert.equal(active(bomb).points,300);
+  assert.equal(bomb.phase,'end');
+  const won = dispatch(dug,cmd('bank',3130));
+  assert.equal(active(won).points,300 + cells[id]);
+  assert.equal(dispatch(won,cmd('bank',3140)),won);
+  assert.ok(!validate({...dug,arcade:{...dug.arcade,game:'balloons'}}));
+});
+
+test('C16 catching scores only actual crossings, bomb ends immediately, no minimum or late rescue', () => {
+  const start = go(at(58,57),'step',{id:59});
+  const cmd = (action,at,x) => ({type:'arcade',game:'catch',action,at,x});
+  let run = dispatch(start,cmd('start',0));
+  const items = course(run.arcade);
+  assert.equal(dispatch(run,cmd('catch',100,items[0].x)),run);
+  assert.equal(active(dispatch(run,cmd('catch',12000,150))).points,300);
+  let points = 0;
+  for (const item of items) {
+    const next = dispatch(run,cmd('catch',item.at,item.x));
+    if (item.value < 0) {
+      assert.equal(next.phase,'end');
+      assert.equal(active(next).points,300 + points);
+      return;
+    }
+    points += item.value * 5;
+    assert.equal(next.arcade.score,points);
+    assert.ok(!validate({...next,arcade:{...next.arcade,score:points+1}}));
+    assert.equal(dispatch(next,cmd('catch',item.at,item.x)),next);
+    run = restoreGame(next);
+  }
+  assert.fail('seed must include a bomb');
+});
+
+test('C16 numeric balloons, doubling, halving, speed and extra time use one continuous flight clock', () => {
+  const fixture = go(at(73,72),'step',{id:74});
+  const cmd = (action,at,x,y) => ({type:'arcade',game:'balloons',action,at,x,y});
+  let run = dispatch(fixture,cmd('start',0));
+  const items = course(run.arcade);
+  assert.equal(active(dispatch(run,cmd('timeout',12000))).points,300);
+  for (const id of [0,1,3,7,11,15,19]) {
+    const a = run.arcade, item = items[id];
+    const at = a.elapsed + Math.ceil((item.start+1000-a.travel)*100/a.speed);
+    const y = Math.round(balloonY(item,travelAt(a,at)));
+    const hit = cmd('shoot',at,item.x,y);
+    const next = restoreGame(dispatch(run,hit));
+    assert.ok(next.arcade.used.includes(id));
+    assert.ok(!validate({...next,arcade:{...next.arcade,score:9999}}));
+    assert.equal(dispatch(next,hit),next);
+    if (id <= 1) assert.equal(next.arcade.score,a.score + item.value);
+    if (id === 3) assert.equal(next.arcade.score,a.score * 2);
+    if (id === 7) assert.equal(next.arcade.score,Math.floor(a.score/2));
+    if (id === 11) assert.equal(next.arcade.speed,150);
+    if (id === 15) assert.equal(next.arcade.speed,65);
+    if (id === 19) assert.equal(next.arcade.duration,14000);
+    run = next;
+  }
+  assert.equal(dispatch(run,cmd('timeout',12000)),run);
+  assert.equal(active(dispatch(run,cmd('timeout',14000))).points,300 + earned(run.arcade));
+});
+
+test('AI targets active holdings only on tradable days, subscribes at a bank and keeps a cash reserve', () => {
+  const s = base();
+  s.day=4;
+  const p=active(s);
+  p.hand=['红卡'];
+  p.shares[11]=90;
+  assert.deepEqual(decide(s),{type:'card',card:'红卡',target:11});
+  s.day=7;
+  assert.equal(decide(s).type,'roll');
+  const bank = {...go(at(39,38),'step'),day:4};
+  const move=decide(bank);
+  assert.equal(move.type,'subscribe');
+  const bought=dispatch(bank,move);
+  assert.ok(active(bought).cash>=5000);
+  assert.equal(chairman(bought,move.i).id,0);
 });

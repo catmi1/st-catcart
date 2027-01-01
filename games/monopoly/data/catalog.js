@@ -60,13 +60,13 @@ export const cards = {
   免罪卡: ['passive', 25, '魔法住院、被陷害、坐牢或罚款时可以抵消'],
   嫁祸卡: ['passive', 40, '魔法处罚、高额付款、入狱、梦游、恶神或炸弹可转给指定对手'],
   复仇卡: ['passive', 20, '受攻击时让出手者也承担后果'],
-  红卡: ['stock', 40, '指定股票连续三个交易日涨停，抵消黑卡'],
-  黑卡: ['stock', 40, '指定股票连续三个交易日跌停，抵消红卡'],
+  红卡: ['stock', 40, '指定股票从当天起三个交易日涨停，抵消黑卡'],
+  黑卡: ['stock', 40, '指定股票从当天起三个交易日跌停，抵消红卡'],
 };
-export const arcadeGames = { hi_lo: '猜大小', coins: '接金币', balloons: '射气球' };
+export const arcadeGames = { dig: '企鹅挖宝', catch: '喜从天降', balloons: '七彩气球' };
 export const deck = Object.keys(cards);
-export const stocks = ['猫爪高铁', '铃铛航运', '鱼干食品', '毛球科技', '薄荷茶业', '纸箱地产'];
-export const sectors = ['铁路', '航运', '消费', '科技', '茶饮', '地产'];
+export const stocks = ['猫爪高铁', '铃铛航运', '鱼干食品', '毛球科技', '薄荷茶业', '纸箱地产', '喵星银行', '九命保险', '猫掌百货', '云尾航空', '飞爪汽车', '黑猫石油'];
+export const sectors = ['铁路', '航运', '消费', '科技', '茶饮', '建设', '银行', '保险', '百货', '航空', '汽车', '石油'];
 
 export const research = ['机器工人', '时光机', '传送机', '工程车', '核子飞弹'];
 export const tools = ['遥控骰子', '路障', '机车', '汽车', '地雷', '定时炸弹', '飞弹', '机器娃娃'];
@@ -75,7 +75,7 @@ export const handCards = deck.filter((c) => !equipment.includes(c));
 export const saleCards = [...handCards, ...tools];
 export const resale = (c) => [27, 36, 85, 135, 225][research.indexOf(c)] ?? Math.floor(cards[c][1] * 9 / 10);
 export const aliases = { 传送卡: '传送机', 机车卡: '机车', 汽车卡: '汽车' };
-export const vouchers = { opening: 0, month: 100, chest: 500, release: 30, hire: 300 };
+export const vouchers = { opening: 0, chest: 500, release: 30, hire: 300 };
 export const spells = {
   sellcards: '变卖所有卡片', selltools: '变卖所有道具', build: '就地加盖房屋',
   reverse: '向后转', auction: '拍卖当格土地',

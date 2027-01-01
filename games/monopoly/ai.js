@@ -4,7 +4,9 @@ const { board, here, choices, isProperty, fixedLevel } = await import(
 );
 const { badGod, cards, vouchers, research, equipment, unlucky, spells } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
 const { active, allied, openRoad, items, quantity, cheapest } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
-const { cost, rent, worth, tradeLimit, closedMarket, value, bankMode, loanLimit, index } = await import(
+const { shopPrice } = await import(new URL(`./engine/shop.js${query}`, import.meta.url).href);
+const { firm, leads, canSubscribe, availableShares, cardAllowed, companiesAt } = await import(new URL(`./engine/market.js${query}`, import.meta.url).href);
+const { expansionPrice, cost, rent, worth, tradeLimit, closedMarket, value, bankMode, loanLimit, index } = await import(
   new URL(`./engine/economy.js${query}`, import.meta.url).href
 );
 const { nearby, nearest } = await import(new URL(`./engine/road.js${query}`, import.meta.url).href);
@@ -24,7 +26,7 @@ function score(s, p, id, prev, left, distance = s.drive || left) {
   let bonus = s.spirits[id] ? (badGod(s.spirits[id]) ? -2500 : 1500) : 0;
   if (left > 1 && s.traps[id] !== '路障')
     return bonus + Math.max(...t.links.filter((i) => i !== prev).map((i) => score(s, p, i, id, left - 1, distance)));
-  if (!s.cleared[id]) bonus += ({ chest: 5500, gift: 1000, points: t.points * 15, card: 900 })[t.kind] || 0;
+  if (!s.cleared[id]) bonus += ({ chest: 5500, gift: 1000, points: t.points * 15, card: 900, arcade: 1900, lottery: p.cash >= 5500 ? 700 : 0 })[t.kind] || 0;
   if (isProperty(t) && p.god === '土地公' && (!lot || (lot.owner !== p.id && !allied(p, s.players[lot.owner]))))
     bonus += value(s, t);
   if (isProperty(t) && unlucky(p) && (!lot || lot.owner === p.id)) return bonus;
@@ -141,7 +143,13 @@ function strategy(s, p) {
         if (target === undefined) continue;
       } else if (cards[card][0] === 'stock') {
         const holdings = card === '红卡' ? p.shares : rival.shares;
-        target = holdings.indexOf(Math.max(...holdings));
+        const scores = holdings.map((n, i) => {
+          const m = s.market[i], direction = card === '红卡' ? 1 : -1;
+          if (!cardAllowed(s,m) || m.trend * direction > 0 || (direction < 0 && p.shares[i] >= n)) return 0;
+          return n * m.price;
+        });
+        if (!Math.max(...scores)) continue;
+        target = scores.indexOf(Math.max(...scores));
       } else if (card === '均贫卡') {
         if (enemy.cash <= p.cash + 1500) continue;
         target = enemy.id;
@@ -167,11 +175,12 @@ function strategy(s, p) {
       return { type: 'card', card, target };
     }
   }
-  if (s.day > 2 && p.id && p.cash >= 5500 && !Object.values(s.lottery.tickets).includes(p.id)) {
-    const n = Array.from({ length: 30 }, (_, i) => 1 + ((s.seed + i + p.id) % 30)).find(
-      (n) => s.lottery.tickets[n] == null
-    );
-    if (n) return { type: 'ticket', n };
+  if (!s.expanded && leads(s,p,firm.construction)) {
+    const id = board(s).find((t) => {
+      const price = expansionPrice(s,p,t.id);
+      return price && p.cash >= price + 4000;
+    })?.id;
+    if (id != null) return { type: 'expand', id };
   }
   if (closedMarket(s)) return { type: 'roll' };
   const i = p.shares.findIndex(
@@ -180,9 +189,9 @@ function strategy(s, p) {
   if (i >= 0) return { type: 'trade', i, buy: false, n: 0 };
   const picks = s.market
     .map((m, i) => ({ ...m, i }))
-    .filter((m) => !tradeLimit(m, true) && m.trend >= 0 && m.price * 10 + 6000 <= p.bank)
-    .sort((a, b) => b.trend - a.trend || b.change - a.change);
-  if (picks.length && p.shares.every((n) => n === 0) && (p.role === 1 || picks[0].trend > 0))
+    .filter((m) => availableShares(s,p,m.i) >= 10 && m.trend >= 0 && m.profit >= 0 && m.price * 10 + 6000 <= p.bank)
+    .sort((a, b) => b.trend - a.trend || b.profit - a.profit || b.change - a.change);
+  if (picks.length && p.shares.every((n) => n === 0) && (p.role === 1 || picks[0].profit > 0 || picks[0].trend > 0))
     return { type: 'trade', i: picks[0].i, buy: true, n: 10 };
   return { type: 'roll' };
 }
@@ -203,7 +212,22 @@ export function decide(s) {
   if (automatic) return automatic;
   const p = active(s),
     t = here(s);
+  if ((s.phase !== 'hospital' || p.points < vouchers.hire) && canSubscribe(s) && p.cash >= 7000 && s.day > 2) {
+    for (const i of companiesAt(s)) {
+      if (i === firm.insurance && !p.insured) return { type: 'insure' };
+      const m = s.market[i];
+      if (leads(s,p,i) || m.bought || m.profit < 0 || m.trend < 0) continue;
+      const n = Math.min(availableShares(s,p,i,true), Math.floor((p.cash - 5000) / m.price),
+        40, Math.max(...s.players.map((q) => q.shares[i])) + 1 - p.shares[i]);
+      if (n > 0) return { type: 'subscribe', i, n };
+    }
+  }
   switch (s.phase) {
+    case 'lottery': {
+      const n = Array.from({ length: 36 }, (_, i) => 1 + (s.seed + i + p.id) % 36)
+        .find((n) => s.lottery.tickets[n] == null);
+      return n && p.cash >= 5500 ? { type: 'ticket', n } : { type: 'done' };
+    }
     case 'auction': {
       const a = s.auction,
         bidder = s.players[a.queue[0]];
@@ -212,7 +236,7 @@ export function decide(s) {
       return { type: 'bid', n: a.price + n <= limit ? n : -1 };
     }
     case 'arcade':
-      return { type: 'arcade', points: 0 };
+      return { type: 'arcade', action: 'skip', game: s.arcade.game };
     case 'ready': {
       const move = strategy(s, p);
       if (move.type === 'roll' && maxDice(p) > 1) {
@@ -259,7 +283,7 @@ export function decide(s) {
       if (surplus && p.points < 35) return { type: 'sell', card: surplus };
       const desired = ['免费卡', '免罪卡', '遥控骰子', p.dice === 1 && '机车', '查税卡', '机器娃娃', ...s.shelf.list];
       const card = desired.find((c) => s.shelf.list.includes(c) && !s.shelf.bought.includes(c) &&
-        !quantity(p, c) && cards[c][1] <= p.points && (equipment.includes(c) || p.hand.length < 15));
+        !quantity(p, c) && shopPrice(s,p,c) <= p.points && (equipment.includes(c) || p.hand.length < 15));
       if (card) return { type: 'shop', card };
       break;
     }
@@ -295,7 +319,7 @@ export function decide(s) {
       const rivals = s.players.filter((q) => !q.out && q.id !== p.id && !allied(p, q));
       if (s.day <= 2 || !rivals.length || p.points < vouchers.hire) break;
       const rich = rivals.some((q) => q.points >= vouchers.hire * 2);
-      const income = Object.values(s.plots).some((lot) => lot.lastFee && rivals.some((q) => q.id === lot.owner));
+      const income = s.market.some((m) => m.profit > 0) || Object.values(s.plots).some((lot) => lot.lastFee && rivals.some((q) => q.id === lot.owner));
       const order = s.phase === 'jail' ? (rich ? ['thief','robber'] : ['robber','thief'])
         : (income ? ['spy','thug'] : ['thug','spy']);
       const kind = order.find((key) => available(s, hires[key].kind));

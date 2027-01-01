@@ -268,6 +268,8 @@ function compile(id, plan) {
         t.travel.push(pair.find((n) => n !== i));
       }
     // Redistribute only repeated supply and event sites, keeping every property and road ID.
+    if (i === 44) t.kind = 'lottery';
+    if (t.kind === 'arcade') t.game = ({24:'dig', 49:'catch', 59:'catch', 74:'balloons', 99:'dig', 124:'catch'})[i];
     if (i === 39) t.kind = 'gift';
     if (i === 89) t.kind = 'card';
     const points = ({ taiwan: [54, 64, 84], gba: [54, 64, 84], china: [54, 114, 139] })[id].indexOf(i);
@@ -313,7 +315,7 @@ export const sites = {
   fate: '命运',
   chest: '宝箱', gift: '礼物盒', points: '点券格', card: '卡片格',
   news: '新闻',
-  arcade: '游乐厅',
+  arcade: '游乐厅', lottery: '彩票屋',
 };
 export const buildings = ['空地', '平房', '洋房', '公寓', '商厦', '摩天楼'];
 export const shops = ['hotel', 'lab', 'park', 'mall', 'gas'];
