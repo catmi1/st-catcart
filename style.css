@@ -1253,7 +1253,7 @@
   min-height: 44px;
   padding: 8px 14px;
   border-radius: 7px;
-  border: 1.5px solid var(--spa-border);
+  border: 2px solid var(--spa-border);
   background: var(--spa-surface);
   color: var(--spa-text);
   font-size: 14px;
@@ -1457,6 +1457,7 @@
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 10px;
 }
 
@@ -1539,6 +1540,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   max-height: 48vh;
   background: var(--spa-surface-2);
   border: 1px solid var(--spa-border-muted);
@@ -1578,6 +1580,8 @@
 
 .spa-upd-status {
   font-size: 11px;
+  line-height: 1.4;
+  min-height: 1.4em;
   text-align: center;
   flex-shrink: 0;
 }
@@ -1681,8 +1685,38 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: nowrap;
+  font-size: 12px;
+}
+
+.spa-update-head > span,
+.spa-shelf-head > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spa-update-head [data-shell-act="check-update"] {
+  min-width: 76px;
+  flex: 0 0 auto;
+  text-align: center;
+}
+
+.spa-shelf-head .spa-btn {
+  min-width: 52px;
+  text-align: center;
+}
+
+.spa-update-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
-  font-size: 13px;
+}
+
+.spa-update-actions[hidden] {
+  display: none !important;
 }
 
 .spa-shelf-hint {
@@ -1760,6 +1794,7 @@
 .spa-update-status {
   font-size: 11px;
   line-height: 1.4;
+  min-height: 2.8em;
 }
 
 .spa-btn[hidden] {

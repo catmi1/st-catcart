@@ -416,6 +416,7 @@
   min-height: 0;
   height: 100%;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding-right: 2px;
@@ -443,6 +444,7 @@
     min-height: 0;
     height: 100%;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
     padding-right: 2px;
@@ -563,7 +565,7 @@
   border-top-color: var(--spa-key-on-border-top, var(--spa-accent-border));
   color: var(--spa-key-on-fg, var(--spa-accent-fg));
   box-shadow: var(--spa-key-on-shadow, var(--spa-shadow-accent));
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .spa-cn-host .cn-nav-dot {
@@ -657,7 +659,6 @@
   background: var(--spa-key-warn-bg, var(--spa-gang-bg));
   border-color: var(--spa-key-warn-border, var(--spa-gold));
   color: var(--spa-key-warn-fg, var(--spa-gold));
-  font-weight: 700;
 }
 
 .spa-cn-host .cn-subtab.is-active,
@@ -858,14 +859,14 @@
 
 .spa-cn-host .cn-plot-tile {
   border-radius: var(--spa-radius, 8px);
-  padding: 8px 9px;
+  padding: 7px 9px;
   background: var(--spa-surface);
   border: 2px solid var(--spa-border);
   box-shadow: var(--spa-shadow-card);
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 5px;
+  gap: 3px;
   min-height: 86px;
   justify-content: space-between;
   text-align: left;
@@ -890,7 +891,7 @@
 .spa-cn-host .cn-plot-tile.is-empty .cn-plot-name::after {
   content: "";
   display: block;
-  height: 16px;
+  height: 20px;
 }
 
 .spa-cn-host .cn-serve-sheet .cn-sheet-head {
@@ -2407,8 +2408,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 8px;
+  justify-content: flex-start;
+  padding: 14px 8px 8px;
   overscroll-behavior: contain;
 }
 
@@ -2463,6 +2464,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding: 10px 11px;
@@ -2580,14 +2582,15 @@
 }
 
 .spa-cn-host .cn-cart-add-btn {
+  width: 28px;
   min-width: 28px;
   height: 28px;
-  padding: 0 7px;
+  padding: 0;
   border-radius: 6px;
   border: 1px solid var(--spa-key-on-border, var(--spa-accent-border));
   background: var(--spa-key-on-bg, var(--spa-accent));
   color: var(--spa-key-on-fg, var(--spa-accent-fg));
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
   line-height: 1;
   display: inline-flex;
@@ -2599,6 +2602,7 @@
 }
 
 .spa-cn-host .cn-cart-add-btn.is-added {
+  width: auto;
   font-size: 11px;
   padding: 0 8px;
   border-color: var(--spa-key-soft-border, var(--spa-call-border));

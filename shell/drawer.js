@@ -160,6 +160,7 @@ export function createDrawer({
     );
     const hiddenSet = new Set(Array.isArray(prefs.hiddenGames) ? prefs.hiddenGames : []);
     const hiddenCount = readyGames.filter((g) => hiddenSet.has(g.id)).length;
+    const prevScrollTop = drawerEl.scrollTop || 0;
     setDrawerOpen(true);
     drawerEl.innerHTML = `
       <div class="spa-drawer-card">
@@ -219,11 +220,11 @@ export function createDrawer({
         <div class="spa-update-box" data-role="update-box">
           <div class="spa-update-head">
             <span>扩展版本 <strong>${escapeHtml(versionDisplayText)}</strong></span>
-            <div class="spa-update-btns">
-              <button type="button" class="spa-btn spa-btn-sm" data-shell-act="open-update-modal" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>更新说明</button>
-              <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="do-update" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>${escapeHtml(updateButtonLabel(updateState))}</button>
-              <button type="button" class="spa-btn spa-btn-sm" data-shell-act="check-update" ${isUpdating || isCheckingUpdate ? 'disabled' : ''}>${isCheckingUpdate ? '检查中...' : '检查更新'}</button>
-            </div>
+            <button type="button" class="spa-btn spa-btn-sm" data-shell-act="check-update" ${isUpdating || isCheckingUpdate ? 'disabled' : ''}>${isCheckingUpdate ? '检查中...' : '检查更新'}</button>
+          </div>
+          <div class="spa-update-actions" ${updateState.hasUpdate ? '' : 'hidden'}>
+            <button type="button" class="spa-btn spa-btn-sm" data-shell-act="open-update-modal" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>更新说明</button>
+            <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="do-update" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>${escapeHtml(updateButtonLabel(updateState))}</button>
           </div>
           <div class="spa-muted spa-update-status" data-role="drawer-update-status">${escapeHtml(updateStatus(updateState.statusText, prefs.autoCheckUpdate !== false))}</div>
         </div>
@@ -236,6 +237,7 @@ export function createDrawer({
         <p class="spa-muted spa-drawer-note">${storage.isCorruptReadOnly?.() ? '当前处于坏档只读保护模式（原本地存档未被覆盖），请先导出原始坏档。' : '存档保存在当前浏览器的本地存储中，换角色卡不会丢失；导入失败不会破坏现有存档。'}</p>
       </div>
     `;
+    drawerEl.scrollTop = prevScrollTop;
   }
 
   function exportSaveText() {
@@ -483,9 +485,9 @@ export function createDrawer({
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
               <button id="spa-st-open-btn" type="button" class="menu_button" style="width:auto;margin:0;">打开猫窝卡带</button>
               <button id="spa-st-do-update" type="button" class="menu_button" style="display:none;width:auto;margin:0;">立即更新</button>
-              <button id="spa-st-check-update" type="button" class="menu_button" style="width:auto;margin:0;">检查更新</button>
+              <button id="spa-st-check-update" type="button" class="menu_button" style="width:auto;min-width:84px;text-align:center;margin:0;">检查更新</button>
             </div>
-            <div id="spa-st-update-status" style="font-size:12px;opacity:0.8;"></div>
+            <div id="spa-st-update-status" style="font-size:12px;line-height:1.5;min-height:18px;opacity:0.8;"></div>
           </div>
         </div>
       `;
