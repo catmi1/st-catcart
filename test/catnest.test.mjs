@@ -6825,6 +6825,10 @@ test('小宠可花 150 金重抽天赋，必出未拥有的新天赋且双天赋
   let s = makeRichState(t, 12);
   s.pets.push(makePet('p_rr', { talents: ['soil_affinity', 'harvest_hand'], status: 'idle' }));
   const ui = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_rr' };
+  const collapsedHtml = renderMarkup(s, ui, t);
+  assert.match(collapsedHtml, /改名 · 休眠 · 重抽天赋/);
+  assert.doesNotMatch(collapsedHtml, /data-act="toggle-reroll-talent"/);
+  ui.expanded['pet_manage:p_rr'] = true;
   assert.match(renderMarkup(s, ui, t), /data-act="toggle-reroll-talent" data-uid="p_rr">重抽天赋/);
 
   const startGold = s.gold;

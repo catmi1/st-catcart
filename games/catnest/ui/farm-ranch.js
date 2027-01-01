@@ -109,9 +109,18 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, manage
     return `
       <div data-node-key="plot-care:${plot.id}" class="cn-sheet cn-plot-detail">
         <div class="cn-sheet-head">
-          <span class="cn-detail-title">#${plot.id + 1} ${escapeHtml(crop?.name || plot.cropId)} <span class="cn-plot-cycle cn-num">${formatHoursShort(plot.batchHours)}档</span></span>
-          ${renderPlotManagerBadge(plot, managedByPlotId)}
+          <span class="cn-detail-title">#${plot.id + 1} ${escapeHtml(crop?.name || plot.cropId)} <span class="cn-plot-cycle cn-num">${formatHoursShort(plot.batchHours)}档</span>${renderPlotManagerBadge(plot, managedByPlotId)}</span>
+          <button type="button" class="cn-mini-btn${uiState.uprootPlotId === plot.id ? ' is-danger' : ''}" data-act="${uiState.uprootPlotId === plot.id ? 'cancel-uproot' : 'uproot-plot'}" data-plot-id="${plot.id}">拔除重种</button>
         </div>
+        ${uiState.uprootPlotId === plot.id ? `
+          <div class="cn-row-expand">
+            <div class="cn-muted">拔除后清空此地块，已种种子与肥药不退。</div>
+            <div class="cn-actions">
+              <button type="button" class="cn-btn cn-btn-sm" data-act="cancel-uproot">取消</button>
+              <button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="uproot-plot" data-plot-id="${plot.id}">确认拔除</button>
+            </div>
+          </div>
+        ` : ''}
         <div class="cn-care-rows is-compact">
           <div class="cn-care-row">
             <div class="cn-care-info">
@@ -156,15 +165,6 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, manage
           </div>
         ` : ''}
         ${renderPlotAutoPlanBlock(state, uiState, plot, canAutoRepeat, plotDiag, unlockedCrops)}
-        ${uiState.uprootPlotId === plot.id ? `
-          <div class="cn-row-expand">
-            <div class="cn-muted">拔除后清空此地块，已种种子与肥药不退。</div>
-            <div class="cn-actions">
-              <button type="button" class="cn-btn cn-btn-sm" data-act="cancel-uproot">取消</button>
-              <button type="button" class="cn-btn cn-btn-sm cn-btn-warn" data-act="uproot-plot" data-plot-id="${plot.id}">确认拔除</button>
-            </div>
-          </div>
-        ` : `<div class="cn-actions-wrap"><button type="button" class="cn-btn cn-btn-sm cn-btn-ghost" data-act="uproot-plot" data-plot-id="${plot.id}">拔除重种</button></div>`}
       </div>
     `;
   }
