@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { maps, shops, board, choices, here, isProperty, place, routeGuide } from '../games/monopoly/data/maps.js';
+import { maps, shops, board, choices, here, isProperty, place, routeGuide, sites, tileLabel } from '../games/monopoly/data/maps.js';
 import { cards, deck, spirits, roles, sectors } from '../games/monopoly/data/catalog.js';
 import { events } from '../games/monopoly/data/events.js';
 import { newGame, dispatch, transition } from '../games/monopoly/engine/core.js';
-import { active, draw } from '../games/monopoly/engine/base.js';
+import { active, draw, cardReward } from '../games/monopoly/engine/base.js';
 import {
   worth,
   pay,
@@ -20,7 +20,10 @@ import { possess, pass } from '../games/monopoly/engine/effects.js';
 import { decide } from '../games/monopoly/ai.js';
 import { validate, restoreGame } from '../games/monopoly/engine/validate.js';
 import { art } from '../games/monopoly/ui/art.js';
-import { landmass, frameProgress } from '../games/monopoly/ui/map.js';
+import { landmass, frameProgress, buildLayout, renderCardHtml, renderAheadBar } from '../games/monopoly/ui/map.js';
+import { panel } from '../games/monopoly/ui/panels.js';
+import { hud, tools, location, dock } from '../games/monopoly/ui/hud.js';
+import { cue } from '../games/monopoly/ui/motion.js';
 import { readFile } from 'node:fs/promises';
 import { categories, stock } from '../games/monopoly/ui/shop.js';
 import { createSession } from '../games/monopoly/store.js';
@@ -329,6 +332,20 @@ test('all cards charge one valid play, stay immutable and allow multi-card combo
   assert.equal(afterBlock.traps[2], '路障');
   assert.equal(active(afterBlock).control, 3);
 });
+test('chest and event messages reflect points credited for cards beyond the hand limit', () => {
+  const t = maps.taiwan.tiles.find((tile) => tile.kind === 'chest');
+  const from = maps.taiwan.tiles[t.links[0]];
+  const s = at(from.id, from.links.find((id) => id !== t.id));
+  active(s).hand = Array(8).fill('免费卡');
+  const { game, pop } = transition(s, { type: 'step', id: t.id });
+  assert.equal(active(game).points, active(s).points + 40);
+  assert.equal(pop.text, '+40 券');
+  assert.equal(game.log[0], '你开宝箱，获得 40 点券');
+  const eventGame = base();
+  active(eventGame).hand = Array(7).fill('免费卡');
+  assert.deepEqual(cardReward(eventGame, active(eventGame), 2), { text: '10 点券和 1 张卡片', pop: '+10 券 +1 卡' });
+});
+
 test('shop limits, teleport targets, timers and failures', () => {
   const s = base();
   active(s).hand = ['传送卡'];
@@ -583,6 +600,8 @@ test('every residential and commercial property has a distinct landmark and keep
   }
   assert.equal(names.length, 254);
   assert.equal(new Set(names).size, names.length);
+  for (const label of ['秋名山', '霍格沃茨', '同福客栈', '木叶村', '二仙桥', '成华大道'])
+    assert.ok(names.includes(label), label);
 });
 
 test('route predictions agree with forward links on every map and stop at obstacles', () => {
@@ -1675,4 +1694,135 @@ test('legacy saves normalize without mutation, malformed roamer and setup fields
     ...[{ kind: '猫' }, { owner: 0 }, { pos: 999 }, { prev: 7 }, { ttl: 0 }, { ttl: 11 },
       { kind: '小偷' }, { kind: '间谍', owner: 1, ttl: 9 }].map((patch) => ({ roamers: [{ ...dog, ...patch }] })),
   ]) assert.equal(restoreGame({ ...raw, ...bad }), null, JSON.stringify(bad));
+});
+
+test('card map keeps all road and plaza connectors orthogonal', () => {
+  let roads = 0, gates = 0;
+  for (const map of Object.values(maps)) {
+    const { linksSvg } = buildLayout(map);
+    const paths = linksSvg.match(/<(?:line|polyline) [^>]+>/g);
+    assert.equal(paths.length, map.tiles.reduce((sum, t) => sum + t.links.length / 2 + Number(!!t.plaza), 0));
+    for (const path of paths) {
+      if (path.includes('mpw-plaza-link')) gates++;
+      else roads++;
+      const coords = path.includes('points=')
+        ? path.match(/points="([^"]+)"/)[1].split(' ').map((p) => p.split(',').map(Number))
+        : ['1', '2'].map((i) => ['x', 'y'].map((k) => Number(path.match(new RegExp(k + i + '="([^"]+)"'))[1])));
+      for (let i = 1; i < coords.length; i++) {
+        const [x, y] = coords[i - 1], [tx, ty] = coords[i];
+        assert.notEqual(x === tx, y === ty, path);
+      }
+    }
+  }
+  assert.deepEqual([roads, gates], [370, 23]);
+});
+
+test('all board cards, details, travel routes, logs and six-step labels use public names only', () => {
+  const old = new RegExp([...new Set(Object.values(maps).flatMap((m) => m.tiles.map((t) => t.city)))].join('|')
+    + '|undefined|NaN|mp-model|路边游戏亭|粤港澳琼|华夏神州|宝岛环游|华夏高铁|南海航运|宝岛茶业|岭南地产|属性完全公平');
+  const clean = (html) => {
+    assert.ok(html);
+    assert.doesNotMatch(html, old);
+  };
+  let stops = 0, ferry = 0;
+  for (const map of Object.values(maps)) {
+    const s = base({ map: map.id });
+    const ui = createSession({ storage: { getGameData: () => s } }).getState().ui;
+    clean(s.log.join(''));
+    clean(tools(s, ui));
+    for (const node of buildLayout(map).nodes) {
+      const t = node.tile;
+      Object.assign(active(s), { pos: t.id, prev: t.links[0] });
+      const expected = isProperty(t) ? t.landmark : (t.station ? t.station + '号' : '') + sites[t.kind];
+      assert.equal(tileLabel(t), expected);
+      const card = renderCardHtml(s, node, new Set(), t.id, null);
+      assert.ok(card.includes('class="mpc-name">' + expected + '</span>'));
+      const detail = panel(s, { ...ui, panel: 'detail', tile: t.id });
+      assert.ok(detail.includes('<h3>' + location(s, t) + '</h3>'));
+      const ahead = renderAheadBar(s);
+      const chips = [...ahead.matchAll(/data-value="(\d+)"><span>[^<]+<\/span><b>([^<]+)<\/b>/g)];
+      assert.equal(chips.length, 6);
+      for (const [, id, label] of chips) assert.equal(label, tileLabel(map.tiles[id]));
+      if (t.links.length > 2) clean(panel(s, { ...ui, panel: 'route' }));
+      clean(card + detail + ahead + hud(s, ui) + cue(s, { kind: 'arrival' }) + panel(s, { ...ui, panel: 'player' }));
+      if (isProperty(t)) {
+        clean(panel({ ...s, phase: 'offer' }, { ...ui, panel: 'offer' }));
+        continue;
+      }
+      stops++;
+      assert.equal(location(s, t), expected);
+      if (t.travel.length) {
+        for (const id of t.travel) {
+          if (t.kind === 'port' && t.id < id) ferry++;
+          const game = { ...structuredClone(s), phase: 'travel' };
+          const travel = panel(game, { ...ui, panel: 'travel', destination: id });
+          assert.ok(travel.includes('data-stop="' + id + '"'));
+          assert.match(travel, /<path d="M-?[\d.]+ -?[\d.]+H-?[\d.]+V-?[\d.]+"/);
+          assert.ok(travel.includes('data-mp="travel" data-value="' + id + '"'));
+          clean(travel + go(game, 'travel', { id }).log.join(''));
+        }
+      } else if (['bank', 'shop', 'magic', 'jail', 'hospital', 'arcade'].includes(t.kind)) {
+        clean(panel({ ...s, phase: t.kind }, { ...ui, panel: t.kind }));
+      }
+    }
+    const lotId = map.tiles.find((t) => t.plaza).id;
+    s.plots[lotId] = lot(1, 5, 'mall');
+    clean(panel(s, { ...ui, panel: 'sell', tile: lotId }));
+    clean(panel(s, { ...ui, panel: 'steal', player: 1 }));
+    clean(panel(s, { ...ui, panel: 'targets', card: '改建卡', tile: lotId }));
+    const auction = { tile: lotId, lot: s.plots[lotId], bidder: -1, price: 5000, queue: [0, 1] };
+    clean(panel({ ...s, auction }, { ...ui, panel: 'auction' }));
+    for (let shelf = 1; shelf <= 4; shelf++) {
+      clean(panel(s, { ...ui, panel: 'rules', guideTab: 3, guideShelf: shelf }));
+      clean(panel(s, { ...ui, panel: 'shop', shelf }));
+    }
+    clean(dock(s, ui));
+    s.winner = 0;
+    for (const page of ['setup', 'log', 'more', 'stocks', 'over', 'hand', 'lottery', 'gods', 'confirm', 'bail'])
+      clean(panel(s, { ...ui, panel: page }));
+    for (let guideTab = 0; guideTab < 4; guideTab++)
+      clean(panel(s, { ...ui, panel: 'rules', guideTab }));
+  }
+  assert.deepEqual([stops, ferry], [108, 5]);
+  const start = base({ map: 'china' });
+  const ahead = renderAheadBar(start);
+  for (const label of ['小洋楼街', '煎饼河畔', '宝箱', '1号渡口']) assert.ok(ahead.includes('<b>' + label + '</b>'));
+  start.plots[12] = lot(1, 2);
+  start.spirits[13] = '恶魔';
+  start.traps[14] = '路障';
+  const risks = renderAheadBar(start);
+  assert.match(risks, /敌地.*小洋楼街.*恶魔.*煎饼河畔.*路障.*宝箱/);
+  assert.equal(risks.match(/mpc-chip is-risk/g).length, 3);
+});
+
+test('old travel, opening, actor and business names are migrated without mutating the save', () => {
+  const { roamers, lease, vehicle, ...early } = base();
+  early.log = ['你到达 · 西门町', '你到达 · 礁溪温泉'];
+  const updated = restoreGame(early);
+  assert.deepEqual(updated.log, ['你到达 · 小鱼干街', '你到达 · 猫薄荷巷']);
+  assert.deepEqual(restoreGame(updated).log, updated.log);
+  const game = base({ map: 'china' });
+  game.log = ['四路出发，你从北京启程，先用卡或掷骰子', '林薇抵达成都，交通费 800', '你对华夏高铁使用红卡', '你到达 · 大唐不夜城'];
+  const copy = structuredClone(game);
+  const restored = restoreGame(game);
+  assert.deepEqual(game, copy);
+  assert.deepEqual(restoreGame(restored).log, restored.log);
+  assert.equal(restored.log[1], '电脑1抵达' + tileLabel(maps.china.tiles[122]) + '，交通费 800');
+  assert.doesNotMatch(restored.log.join(''), /北京|成都|林薇|华夏|大唐不夜城/);
+  assert.deepEqual(restoreGame({ ...game, log: ['你到达 · 赛里木湖', '你到达 · 鸣沙山坡'] }).log,
+    ['你到达 · 蓝宝石湖', '你到达 · 沙丘弯道']);
+  for (const map of Object.values(maps)) {
+    const s = base({ map: map.id });
+    for (const tile of map.tiles) {
+      s.log = ['你到达 · ' + tileLabel(tile)];
+      assert.deepEqual(restoreGame(s).log, s.log);
+      if (tile.station) {
+        const fee = tile.kind === 'airport' ? 800 : map.id === 'taiwan' ? 0 : 300;
+        s.log = [`你抵达${tile.city}，交通费 ${fee}`];
+        const migrated = restoreGame(s);
+        assert.deepEqual(migrated.log, [`你抵达${tileLabel(tile)}，交通费 ${fee}`]);
+        assert.deepEqual(restoreGame(migrated).log, migrated.log);
+      }
+    }
+  }
 });

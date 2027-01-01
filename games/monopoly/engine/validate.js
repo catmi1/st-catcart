@@ -1,4 +1,5 @@
 const query = new URL(import.meta.url).search;
+const { restoreLog } = await import(new URL(`../data/legacy-log.js${query}`, import.meta.url).href);
 const v = await import(new URL(`../../../vendor/valibot.mjs${query}`, import.meta.url).href);
 const { maps, board, here, isProperty, shops } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
@@ -250,6 +251,7 @@ export function restoreGame(saved) {
   });
   return {
     ...saved,
+    log: restoreLog(saved),
     lease: saved.lease ?? 0,
     vehicle: saved.vehicle ?? 'foot',
     roamers: saved.roamers ?? [],

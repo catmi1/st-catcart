@@ -2,12 +2,12 @@
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { deck, roles, stocks } from '../games/monopoly/data/catalog.js';
+import { deck, stocks } from '../games/monopoly/data/catalog.js';
 import { maps, place } from '../games/monopoly/data/maps.js';
 import { newGame, dispatch } from '../games/monopoly/engine/core.js';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-const output = new URL('../.audit-tmp/', import.meta.url);
+const output = new URL('../.audit-tmp/monopoly-cards/', import.meta.url);
 await fs.mkdir(output, { recursive: true });
 try {
   const page = await browser.newPage({
@@ -121,75 +121,58 @@ try {
         if (el.matches('.mp-scroll>*') && getComputedStyle(el).flexShrink !== '0') result.push('shrink');
         if (el.matches('button') && el.clientHeight < 20) result.push('short ' + el.innerText);
       }
+      if (shell.querySelector('.mp-model')) result.push('legacy artwork');
       if (/\d+\.\d+|NaN|undefined|\p{Extended_Pictographic}/u.test(shell.innerText)) result.push('format');
       return result;
     });
     assert.deepEqual(issues, [], label);
   }
-  async function waitCanvas() {
-    await page.waitForFunction(() => document.querySelector('.mp-canvas')?._mpDebug?.isReady());
+  async function waitBoard() {
+    await page.waitForFunction(() => document.querySelector('.mpw-world')?.style.transform);
   }
   async function tapBoardTile(id, plaza = false) {
-    await waitCanvas();
-    const pos = await page.evaluate(
-      ({ id, plaza }) => {
-        const dbg = document.querySelector('.mp-canvas')._mpDebug;
-        return plaza ? dbg.plazaScreenPos(id) : dbg.tileScreenPos(id);
-      },
-      { id, plaza }
-    );
-    await page.mouse.click(pos.x, pos.y);
+    await waitBoard();
+    const target = page.locator(`.${plaza ? 'mpw-plaza' : 'mpw-card'}[data-value="${id}"]`);
+    await target.tap();
   }
   async function shot(label) {
-    await waitCanvas();
+    await waitBoard();
     await page.waitForTimeout(300);
     if (Object.hasOwn(maps, label)) {
-      await page.waitForFunction(() => document.querySelector('.mp-canvas')?._mpDebug?.isOverview());
+      assert.ok(await page.locator('.mpw-world').evaluate((el) => {
+        const world = el.getBoundingClientRect(), view = el.parentElement.getBoundingClientRect();
+        return world.left >= view.left && world.top >= view.top && world.right <= view.right && world.bottom <= view.bottom;
+      }));
     }
     await page.screenshot({ path: fileURLToPath(new URL('monopoly-' + label + '.png', output)) });
     await check(label);
   }
-  async function centered(id, opening = false) {
-    await waitCanvas();
-    // Arrival appears at the start of a 180 ms camera glide. Sample its settled frame.
-    const frame = await page.waitForFunction(
-      ({ id }) => {
-        const stage = document.querySelector('.mp-stage').getBoundingClientRect();
-        const mid = (r) => [r.left + r.width / 2, r.top + r.height / 2];
-        const [x, y] = mid(stage);
-        const dbg = document.querySelector('.mp-canvas')._mpDebug;
-        const pos = dbg.tileScreenPos(state().players[id].pos);
-        const svgCount = document.querySelectorAll('.mp-view svg, .mp-view svg *').length;
-        const dx = pos.x - x, dy = pos.y - y;
-        return Math.abs(dx) < 2 && Math.abs(dy) < 2 && { dx, dy, svgCount };
-      },
-      { id },
-      { timeout: 1500 }
-    );
-    const metrics = await frame.jsonValue();
-    await frame.dispose();
-    assert.equal(metrics.svgCount, 0, 'map viewport must stay zero-SVG pure canvas');
-    assert.ok(Math.abs(metrics.dx) < 2 && Math.abs(metrics.dy) < 2, JSON.stringify(metrics));
+  async function framed(id, opening = false) {
+    await waitBoard();
+    const game = await save();
+    const t = maps[game.map].tiles[game.players[id].pos];
+    const gate = t.plaza ? t.id : t.links.find((i) => maps[game.map].tiles[i].plaza);
+    await page.waitForFunction(({ id, gate }) => {
+      const view = document.querySelector('.mpw-canvas-wrap').getBoundingClientRect();
+      const tile = document.querySelector(`[data-tile="${state().players[id].pos}"]`).getBoundingClientRect();
+      const dx = Math.abs(tile.left + tile.right - view.left - view.right) / 2;
+      const dy = Math.abs(tile.top + tile.bottom - view.top - view.bottom) / 2;
+      if (gate == null) return dx < 2 && dy < 2;
+      const block = document.querySelector(`.mpw-plaza[data-value="${gate}"]`).getBoundingClientRect();
+      return dx <= view.width * .28 + .1 && dy <= view.height * .28 + .1 &&
+        block.left >= view.left && block.top >= view.top && block.right <= view.right && block.bottom <= view.bottom;
+    }, { id, gate }, { timeout: 1800 });
     if (opening) {
       const distinctStarts = await page.evaluate(() => new Set(state().players.map((p) => p.pos)).size);
       assert.equal(distinctStarts, 4);
     }
   }
   async function street(map) {
-    await waitCanvas();
-    const info = await page.evaluate(() => {
-      const c = document.querySelector('.mp-canvas');
-      return {
-        ready: c._mpDebug.isReady(),
-        mapId: c._mpDebug.mapId(),
-        size: c._mpDebug.worldSize(),
-        w: c.width,
-        h: c.height,
-        svgCount: document.querySelectorAll('.mp-view svg, .mp-view svg *').length,
-      };
-    });
-    assert.ok(info.ready && info.w > 0 && info.h > 0 && info.svgCount === 0, JSON.stringify(info));
-    assert.equal(info.mapId, map.id);
+    await waitBoard();
+    assert.equal(await page.locator('.mpw-card').count(), map.tiles.length);
+    assert.equal(await page.locator('.mpw-plaza').count(), map.tiles.filter((t) => t.plaza).length);
+    assert.deepEqual(await page.locator('.mpc-name').allTextContents(),
+      map.tiles.map((t) => t.station ? t.station + '号' + place(t) : place(t)));
   }
   await page.goto('https://trip.test/');
   await page.waitForSelector('.mp-sheet');
@@ -203,7 +186,7 @@ try {
   );
   assert.equal(await loc('guideTab').count(), 4);
   assert.equal(await page.locator('.mp-steps>div').count(), 3);
-  assert.equal(await page.locator('.mp-cast svg').count(), 4);
+  assert.equal(await page.locator('.mp-cast .mp-pawn-dot').count(), 4);
   await tap('guideTab', 1);
   await shot('rules-bldg');
   await page.evaluate(() => (document.body.dataset.theme = 'light'));
@@ -217,8 +200,8 @@ try {
       .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length),
     3
   );
-  assert.equal(await page.locator('.mp-plates .mp-model').count(), 19);
-  assert.equal(await page.locator('.mp-estate-intro .mp-model').count(), 2);
+  assert.equal(await page.locator('.mp-plates .mp-glyph svg').count(), 23);
+  assert.equal(await page.locator('.mp-estate-intro .mp-glyph svg').count(), 2);
   await page.locator('.mp-scroll').evaluate((el) => (el.scrollTop = el.scrollHeight));
   await shot('rules-sites');
   await tap('guideTab', 2);
@@ -235,20 +218,17 @@ try {
   assert.deepEqual(illustrated.sort(), [...deck].sort());
   await shot('rules-cards');
   await tap('close');
-  for (const i of [1, 2, 3, 0]) {
-    await tap('config', 'role,' + i);
-    assert.match(await page.locator('.mp-scroll').innerText(), /四位角色属性完全公平/);
-    assert.equal(await loc('config', 'role,' + i).innerText(), roles[i][0]);
-  }
+  assert.equal(await page.locator('[data-mp="config"][data-value^="role,"]').count(), 0);
+  assert.doesNotMatch(await page.locator('.mp-scroll').innerText(), /属性完全公平/);
   await shot('setup');
   await tap('start');
   await shot('dark');
-  assert.equal(await page.locator('.mp-edge:visible').count(), 3);
-  await centered(0, true);
+  assert.equal(await page.locator('.mp-pl:visible').count(), 4);
+  await framed(0, true);
   await street(maps.taiwan);
-  const world = page.locator('.mp-canvas');
-  const transform = () => world.evaluate((el) => JSON.stringify(el._mpDebug.getTransform()));
-  const scale = () => world.evaluate((el) => el._mpDebug.getTransform().k);
+  const world = page.locator('.mpw-canvas-wrap');
+  const transform = () => world.evaluate((el) => JSON.stringify(el.__zoom));
+  const scale = () => world.evaluate((el) => el.__zoom.k);
   await world.evaluate((el) => (window.first = el));
   const initial = await transform();
   const cdp = await page.context().newCDPSession(page);
@@ -278,7 +258,7 @@ try {
   await page.waitForTimeout(120);
   assert.ok((await scale()) < enlarged);
   const zoomed = await transform();
-  await page.locator('.mp-mini').tap();
+  await tap('follow');
   await page.waitForTimeout(300);
   assert.notEqual(await transform(), zoomed);
   await tap('overview');
@@ -302,13 +282,13 @@ try {
   assert.equal(await page.locator('.mp-basis').count(), 0);
   await tap('close');
   await shot('light');
-  await centered(0, true);
+  await framed(0, true);
   // Opening/closing any panel or tapping speed must never shift stage, dock or map coordinates.
   const rectSnap = () =>
     page.evaluate(() => {
       const s = document.querySelector('.mp-stage').getBoundingClientRect();
       const b = document.querySelector('.mp-bottom').getBoundingClientRect();
-      const t = document.querySelector('.mp-canvas')._mpDebug.tileScreenPos(0);
+      const t = document.querySelector('[data-tile="0"]').getBoundingClientRect();
       return { sTop: s.top, sH: s.height, bTop: b.top, tX: Math.round(t.x * 10), tY: Math.round(t.y * 10) };
     });
   const stableBase = await rectSnap();
@@ -365,6 +345,114 @@ try {
     await tap('pick', card);
     await tap('use');
   };
+  // Check actual border boxes inside every card, including hidden parts of the scrollable world.
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
+    for (const map of Object.values(maps)) {
+      const fixture = newGame({ map: map.id }, 317);
+      fixture.spirits = {};
+      const plazas = map.tiles.filter((t) => t.plaza);
+      for (const level of [0, 1, 2, 3, 4, 5, 'loan', 'closed']) {
+        for (const [i, t] of plazas.entries()) {
+          if (level) fixture.plots[t.id] = {
+            type: ['mall', 'lab', 'hotel'][i % 3], owner: 3,
+            level: typeof level === 'number' ? level : 5,
+            loan: level === 'loan' ? 1000 : 0, closed: level === 'closed' ? 3 : 0,
+          };
+          fixture.spirits[t.id] = '土地公';
+        }
+        const shared = plazas[0].id;
+        for (const p of fixture.players) Object.assign(p, { pos: shared, prev: -1 });
+        Object.assign(fixture.players[0], { god: '大财神', days: 7 });
+        await load(fixture);
+        await waitBoard();
+        const failures = await page.evaluate(() => {
+          const errors = [];
+          const bounds = (e) => e.getBoundingClientRect();
+          const rect = (selector) => bounds(document.querySelector(selector));
+          for (const tile of document.querySelectorAll('.mpc-tile')) {
+            const card = bounds(tile);
+            const parts = [...tile.children].filter((el) => !el.matches('.mpc-stripe') && bounds(el).width);
+            for (const [i, part] of parts.entries()) {
+              const r = bounds(part);
+              const label = tile.dataset.value + ' ' + part.className;
+              if (!part.matches('.mpc-toks,.mpc-ent') &&
+                  (r.left < card.left || r.right > card.right || r.top < card.top || r.bottom > card.bottom))
+                errors.push('outside ' + label);
+              if (part.scrollWidth > part.clientWidth + 1 || part.scrollHeight > part.clientHeight + 1)
+                errors.push('clipped ' + label);
+              for (const prev of parts.slice(0, i)) {
+                const b = bounds(prev);
+                if (r.left < b.right - .1 && r.right > b.left + .1 && r.top < b.bottom - .1 && r.bottom > b.top + .1)
+                  errors.push('overlap ' + label + ' ' + prev.className);
+              }
+            }
+          }
+          const view = rect('.mpw-canvas-wrap'), legend = rect('.mpw-legend-bar');
+          if (rect('.mp-tools').bottom > view.top || legend.top < view.bottom ||
+              rect('.mpw-ahead-slot').top < legend.bottom) errors.push('map controls overlap');
+          for (const el of document.querySelectorAll('.mp-tools,.mp-tools > span,.mpc-chip,.mpc-chip b,.mpw-legend-bar'))
+            if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+              errors.push('bar ' + el.className);
+          return errors;
+        });
+        assert.deepEqual(failures, [], theme + ' ' + map.id + ' ' + level);
+      }
+    }
+  }
+  for (const height of [640, 740]) {
+    await page.setViewportSize({ width: 360, height });
+    const opening = newGame({ map: 'china' }, 228);
+    opening.spirits = {};
+    await load(opening);
+    await framed(0);
+    await page.locator('.mpc-chip[data-value="14"]').tap();
+    assert.equal(await page.locator('.mp-sheet h3').innerText(), '宝箱');
+    await tap('close');
+    await tapBoardTile(10, true);
+    assert.match(await page.locator('.mp-sheet h3').innerText(), /豆汁小院/);
+    await tap('close');
+  }
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
+    const visit = newGame({ map: 'china' }, 123);
+    visit.spirits = {};
+    for (const kind of ['bank', 'magic', 'hospital', 'jail', 'shop', 'port', 'airport']) {
+      const stop = maps.china.tiles.find((t) => t.kind === kind && (kind !== 'port' || t.travel.length > 1));
+      Object.assign(visit.players[0], { pos: stop.id, prev: -1, points: 100 });
+      visit.phase = stop.travel.length ? 'travel' : kind;
+      await load(visit);
+      await check(theme + ' ' + kind);
+      const heading = await page.locator('.mp-sheet h3').innerText();
+      assert.ok(heading.includes(place(stop)) && !heading.includes(stop.city));
+      if (kind === 'magic') {
+        await tap('spell', 'draw');
+        const player = (await save()).players[0];
+        assert.equal(player.points, 75);
+        assert.equal(player.hand.length, visit.players[0].hand.length + 2);
+      }
+      if (stop.travel.length) {
+        const id = stop.travel.at(-1);
+        await tap('destination', id);
+        assert.equal(await page.locator('.mp-itinerary [data-stop]').getAttribute('data-stop'), String(id));
+        await tap('travel', id);
+        const player = (await save()).players[0];
+        assert.equal(player.pos, id);
+        assert.equal(player.cash, visit.players[0].cash - (kind === 'airport' ? 800 : 300));
+      }
+    }
+    visit.phase = 'over';
+    visit.winner = 1;
+    await load(visit);
+    await check(theme + ' result');
+    assert.match(await page.locator('.mp-sheet h3').innerText(), /电脑1夺冠/);
+    await tap('open', 'log');
+    await check(theme + ' result log');
+    await tap('close');
+    await tap('open', 'setup');
+    await tap('start');
+    assert.equal((await save()).phase, 'ready');
+  }
   const fresh = newGame({}, 42);
   fresh.spirits = {};
   // Batch 2. Use the real hand, board hit-testing, target panels and saved session.
@@ -392,7 +480,7 @@ try {
   assert.ok(protectedPlayer.pardon && protectedPlayer.revenge && protectedPlayer.ally === 1);
   await tap('player', 0);
   await shot('batch2-alliance');
-  assert.match(await page.locator('.mp-sheet').innerText(), /盟友.*林薇/s);
+  assert.match(await page.locator('.mp-sheet').innerText(), /盟友.*电脑1/s);
   await tap('close');
   await play('梦游卡');
   assert.ok(await loc('fire', 1).isDisabled());
@@ -400,7 +488,7 @@ try {
   assert.match(await page.locator('.mp-pl[data-value="2"]').innerText(), /梦游3/);
   await play('核子飞弹');
   await tapBoardTile(1);
-  await page.waitForFunction(() => document.querySelector('.mp-canvas')._mpDebug.hasEffect('核子飞弹'));
+  await page.waitForFunction(() => document.querySelector('[data-tile="1"].is-fx'));
   await shot('batch2-nuclear');
   assert.equal((await save()).players[0].hospital, 3);
   assert.equal((await save()).plots[1].level, 0);
@@ -447,7 +535,7 @@ try {
   for (const theme of ['dark', 'light']) {
     await page.evaluate((t) => (document.body.dataset.theme = t), theme);
     await load(visit);
-    await waitCanvas();
+    await waitBoard();
     const layout = await gameBounds();
     await tap('guess', 'low');
     await shot('batch2-guess-' + theme);
@@ -503,7 +591,7 @@ try {
         assert.ok(earned >= 15 && earned <= 85 && Number.isInteger(earned));
         assert.equal(await page.locator('.mp-arcade').count(), 0);
         await load(visit);
-        await waitCanvas();
+        await waitBoard();
       }
     }
     if (theme === 'light') {
@@ -513,7 +601,7 @@ try {
     }
   }
   await load(visit);
-  await waitCanvas();
+  await waitBoard();
   for (const side of ['low', 'low', 'high']) await tap('guess', side);
   assert.equal((await save()).players[0].points, 140);
   await shot('batch2-reward');
@@ -572,7 +660,7 @@ try {
   await load(sunday);
   await tap('open', 'stocks');
   assert.match(await page.locator('.mp-sheet h3').innerText(), /今日周日休市/);
-  assert.match(await loc('quote', 0).innerText(), /董事长 · 林薇/);
+  assert.match(await loc('quote', 0).innerText(), /董事长 · 电脑1/);
   assert.equal(await page.locator('[data-mp="trade"]:enabled').count(), 0);
   await shot('sunday');
   sunday.day = 8;
@@ -613,7 +701,7 @@ try {
   upgraded.phase = 'ready';
   upgraded.players[0].hand.push('改建卡');
   await load(upgraded);
-  await waitCanvas();
+  await waitBoard();
   for (const isPlaza of [false, true]) {
     await tapBoardTile(0, isPlaza);
     assert.match(await page.locator('.mp-sheet h3').innerText(), new RegExp(place(maps.taiwan.tiles[0]) + '.*大旅馆.*Lv\\.2'));
@@ -772,8 +860,8 @@ try {
   for (const map of ['gba', 'china']) {
     const g = newGame({ map }, 45);
     await load(g);
-    await waitCanvas();
-    await centered(0, true);
+    await waitBoard();
+    await framed(0, true);
     await street(maps[map]);
     await tap('overview');
     await shot(map);
@@ -783,6 +871,8 @@ try {
   trip.phase = 'travel';
   trip.spirits = {};
   await load(trip);
+  await tap('destination', 122);
+  assert.equal(await page.locator('.mp-itinerary [data-stop]').getAttribute('data-stop'), '122');
   await tap('travel', 122);
   assert.equal((await save()).players[0].pos, 122);
   // Fast-forward affects AI only. A player still sees all dice, the landing
@@ -823,7 +913,7 @@ try {
   await loc('buy').first().waitFor();
   assert.equal((await save()).players[0].pos, 2);
   assert.equal((await save()).left, 0);
-  await centered(0);
+  await framed(0);
   const event = newGame({}, 32);
   event.spirits = {};
   event.players[0].control = 4;
@@ -854,13 +944,13 @@ try {
   opponents.used = true;
   await load(opponents);
   const diceHandle = await page.waitForFunction(() => document.querySelector('.mp-dice')?.textContent || null);
-  assert.match(await diceHandle.jsonValue(), /林薇掷出 2 点/);
+  assert.match(await diceHandle.jsonValue(), /电脑1掷出 2 点/);
   await diceHandle.dispose();
   await page.locator('.mp-arrival').waitFor();
-  await centered(1);
+  await framed(1);
   await page.waitForFunction(() => state().turn === 0);
   await page.waitForTimeout(350);
-  await centered(0);
+  await framed(0);
   await load(opponents);
   await page.evaluate(() => {
     const speed = document.querySelector('[data-mp="speed"]');
@@ -868,7 +958,7 @@ try {
     speed.click();
   });
   await page.waitForFunction(() => state().turn === 0);
-  assert.ok((await save()).log.some((entry) => entry.includes('林薇到达 · ' + place(maps.taiwan.tiles[18]))));
+  assert.ok((await save()).log.some((entry) => entry.includes('电脑1到达 · ' + place(maps.taiwan.tiles[18]))));
   const shopping = newGame({}, 101);
   shopping.players[0].pos = 5;
   shopping.players[0].prev = 4;
@@ -884,26 +974,25 @@ try {
     await new Promise((resolve) => requestAnimationFrame(resolve));
     document.body.append(shell);
   }, journey);
-  await waitCanvas();
-  await centered(0, true);
+  await waitBoard();
+  await framed(0, true);
   await page.evaluate(() => (document.querySelector('.spa-body').style.display = 'none'));
   await load(journey);
   await page.waitForTimeout(80);
   await page.evaluate(() => (document.querySelector('.spa-body').style.display = ''));
-  await waitCanvas();
-  await centered(0, true);
+  await waitBoard();
+  await framed(0, true);
   await page.evaluate(() => {
     window.trace = [];
     window.observer = new MutationObserver(() => {
       const stage = document.querySelector('.mp-stage');
-      const dbg = stage.querySelector('.mp-canvas')._mpDebug;
       const cue = stage.querySelector('.mp-cue').firstElementChild;
       const record = {
         kind: cue?.className,
         pos: state().players[0].pos,
         modal: !!document.querySelector('.mp-mask'),
         label: cue?.textContent,
-        animating: dbg.isHopping(),
+        animating: !!stage.querySelector(`[data-tile="${state().players[0].pos}"].is-sel .is-me`),
         at: performance.now(),
       };
       if (
@@ -1011,16 +1100,16 @@ try {
     city.plots[id] = { owner: i % 4, level: [3, 2, 5, 4, 1][i], type: 'land', loan: 0, closed: 0 };
   await load(city);
   await shot('buildings');
-  // Dedicated diorama close-up of GBA Yalong Bay (tile 94) + glowing god orbs & true isometric plaza walkway
+  // Check a commercial entrance next to both helpful and hostile spirits.
   const yalong = newGame({ map: 'gba' }, 42);
   yalong.players[0].pos = 94;
   yalong.players[0].prev = 93;
   yalong.spirits = { 93: '小福神', 96: '大衰神' };
   yalong.plots[95] = { owner: 1, level: 2, type: 'land', loan: 0, closed: 0 };
   await load(yalong);
-  await shot('diorama-yalong-dark');
+  await shot('plaza-dark');
   await page.evaluate(() => (document.body.dataset.theme = 'light'));
-  await shot('diorama-yalong-light');
+  await shot('plaza-light');
   await page.evaluate(() => (document.body.dataset.theme = 'dark'));
   const showcase = newGame({ map: 'china' }, 42);
   showcase.players[0].pos = 103;
@@ -1031,8 +1120,8 @@ try {
   });
   await load(showcase);
   await shot('residential');
-  await centered(0);
-  const chips = page.locator('.mp-edge:visible');
+  await framed(0);
+  const chips = page.locator('.mp-pl:visible:not([data-value="0"])');
   assert.equal(await chips.count(), 3);
   assert.ok(
     await chips.evaluateAll((els) =>
@@ -1052,17 +1141,17 @@ try {
   );
   await chips.first().tap();
   await page.waitForTimeout(340);
-  await centered(1);
+  await framed(1);
   for (const id of [0, 2, 3, 0]) {
     await tap('locate', id);
     await page.waitForTimeout(350);
-    await centered(id);
+    await framed(id);
     assert.equal(await page.locator('.mp-mask').count(), 0);
-    assert.ok(await page.evaluate((id) => document.querySelector('.mp-canvas')._mpDebug.isPinging(id), id));
+    assert.equal(await page.locator(`[data-tile="${(await save()).players[id].pos}"] .mpc-tok`).count(), 1);
   }
   await tap('player', 0);
   await page.locator('.mp-panel [data-mp="player"][data-value="3"]').tap();
-  assert.match(await page.locator('.mp-sheet h3').innerText(), /阿杰/);
+  assert.match(await page.locator('.mp-sheet h3').innerText(), /电脑3/);
   await tap('close');
   await tapBoardTile(105, false);
   await loc('block').waitFor();
@@ -1099,7 +1188,7 @@ try {
     window.raidFrame = null;
     const observe = () => {
       const banner = document.querySelector('.mp-alert-danger');
-      if (banner && document.querySelector('.mp-canvas')._mpDebug.hasEffect('飞弹')) {
+      if (banner && document.querySelector('.mpw-card.is-fx')) {
         window.raidFrame = banner.innerText;
         inst.pause();
       } else requestAnimationFrame(observe);
@@ -1166,25 +1255,13 @@ try {
       id: i + 1, kind, pos: [63, 1, 62, 2][i], prev: -1, owner: i ? 1 : -1, ttl: i ? 8 : 10,
     }));
     await load(roaming);
-    await centered(0);
+    await framed(0);
     await shot('batch3-roamers-' + theme);
-    const visible = await world.evaluate((canvas) => {
-      const box = canvas.getBoundingClientRect();
-      const ratio = canvas.width / box.width;
-      const ctx = canvas.getContext('2d');
-      const scale = canvas._mpDebug.getTransform().k;
-      return state().roamers.map((r) => {
-        const { x, y } = canvas._mpDebug.tileScreenPos(r.pos);
-        const data = ctx.getImageData((x - box.left - 13 * scale) * ratio, (y - box.top - 31 * scale) * ratio,
-          26 * scale * ratio, 26 * scale * ratio).data;
-        const [red, green, blue] = r.kind === '野狗' ? [77, 50, 22] : [70, 31, 50];
-        let count = 0;
-        for (let j = 0; j < data.length; j += 4)
-          if (data[j] === red && data[j + 1] === green && data[j + 2] === blue) count++;
-        return count;
-      });
-    });
-    assert.ok(visible.every((n) => n > 20), 'missing roamer medallion ' + theme + ' ' + visible);
+    const visible = await world.evaluate((view) => state().roamers.map((r) => {
+      const badge = view.querySelector(`[data-tile="${r.pos}"] .mpc-ent`);
+      return badge?.querySelector('svg') && badge.getBoundingClientRect().height > 0 && badge.textContent === r.kind;
+    }));
+    assert.ok(visible.every(Boolean), 'missing roamer badge ' + theme + ' ' + visible);
     assert.match(await page.locator('.mp-news').innerText(), /游荡 4/);
     await tapBoardTile(1);
     await page.locator('.mp-sheet').waitFor();
@@ -1200,10 +1277,10 @@ try {
   inspectSite.players[0].pos = magicTile.id;
   inspectSite.players[0].prev = -1;
   await load(inspectSite);
-  await centered(0);
+  await framed(0);
   await tapBoardTile(magicTile.id);
   await page.locator('.mp-sheet').waitFor();
-  assert.match(await page.locator('.mp-sheet').innerText(), /魔法屋玩法.*施展随机魔法/s);
+  assert.match(await page.locator('.mp-sheet').innerText(), /魔法屋.*25 点券.*抽两张卡/s);
   assert.doesNotMatch(await page.locator('.mp-sheet h3').innerText(), /#\d+/);
   await shot('detail-magic');
   await tap('close');

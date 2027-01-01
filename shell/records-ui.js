@@ -94,9 +94,9 @@ export const LEADERBOARD_GAME_FILTERS = Object.freeze([
   Object.freeze({
     id: 'monopoly', label: '大富翁', metric: 'assets',
     subs: Object.freeze([
-      Object.freeze({ id: 'taiwan', label: '宝岛环游' }),
-      Object.freeze({ id: 'gba', label: '粤港澳琼' }),
-      Object.freeze({ id: 'china', label: '华夏神州' }),
+      Object.freeze({ id: 'taiwan', label: '猫爪群岛' }),
+      Object.freeze({ id: 'gba', label: '铃铛海湾' }),
+      Object.freeze({ id: 'china', label: '喵星都市' }),
     ]),
   }),
   Object.freeze({

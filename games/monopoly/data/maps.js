@@ -4,7 +4,7 @@ const { landmarks } = await import(new URL(`./landmarks.js${query}`, import.meta
 // 相交街道共用同一编号，隔海交通单列，绝不靠屏幕距离猜邻居。
 const plans = {
   taiwan: {
-    name: '宝岛环游',
+    name: '猫爪群岛',
     start: 0,
     starts: [0, 16, 33, 48],
     frame: [330, 274, 11.6, 1.76],
@@ -61,7 +61,7 @@ const plans = {
     },
   },
   gba: {
-    name: '粤港澳琼',
+    name: '铃铛海湾',
     start: 23,
     starts: [23, 40, 58, 94],
     frame: [330, 274, 10.8, 1.68],
@@ -119,7 +119,7 @@ const plans = {
     },
   },
   china: {
-    name: '华夏神州',
+    name: '喵星都市',
     start: 11,
     starts: [11, 18, 30, 122],
     frame: [680, 328, 14.8, 1.76],
@@ -242,6 +242,7 @@ function compile(id, plan) {
   const tiles = [...nodes.values()];
   const occupied = new Set(nodes.keys());
   const offsets = new Map();
+  const stations = { airport: 0, port: 0 };
   let city;
   const bonus = ['chance', 'news', 'chest', 'fate', 'arcade'];
   for (const t of tiles) {
@@ -265,7 +266,9 @@ function compile(id, plan) {
         t.kind = 'port';
         t.travel.push(pair.find((n) => n !== i));
       }
+    if (t.travel.length) t.station = ++stations[t.kind];
     if (isProperty(t)) {
+      t.district = Object.keys(landmarks[id]).indexOf(city) + 1;
       const offset = offsets.get(city) || 0;
       t.landmark = landmarks[id][city].split(' ')[offset];
       offsets.set(city, offset + 1);
@@ -300,7 +303,7 @@ export const sites = {
   fate: '命运',
   chest: '宝箱',
   news: '新闻',
-  arcade: '路边游戏亭',
+  arcade: '游乐厅',
 };
 export const buildings = ['空地', '平房', '洋房', '公寓', '商厦', '摩天楼'];
 export const shops = ['hotel', 'lab', 'park', 'mall', 'gas'];
@@ -316,7 +319,10 @@ export const choices = (s, p = s.players[s.turn]) => {
 
 export const maps = Object.fromEntries(Object.entries(plans).map(([id, p]) => [id, compile(id, p)]));
 
-export const place = (t) => t.landmark || sites[t.kind];
+export const place = (t) => isProperty(t) ? t.landmark : sites[t.kind];
+export const tileLabel = (t) => t.station ? t.station + '号' + place(t) : place(t);
+export const opening = '喵星都市之旅开始了，先用卡或掷骰子';
+export const gridPoint = ({ x, y }) => [(x + y) / 2, (y - x) / 2];
 
 // Follow actual forward links at every fork, without consuming RNG or altering a save.
 export function routeGuide(s, limit = 6) {

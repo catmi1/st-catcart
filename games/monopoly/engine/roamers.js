@@ -1,5 +1,5 @@
 const query = new URL(import.meta.url).search;
-const { board, choices, place } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
+const { board, choices, tileLabel } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
 const { cards } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name, note, random, owned, detain, allied } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
@@ -110,7 +110,7 @@ export function hire(s, p, key, cues) {
   note(s, name(p) + (s.phase === 'jail' ? '保释' : '雇佣') + r.kind + '，花费 ' + offer.fee + ' 点券');
   if (walk(s, r, 1, cues)) {
     s.roamers.push(r);
-    report(s, cues, r, name(p) + '雇的' + r.kind + '出发，已到' + place(board(s)[r.pos]) + '，行动 8 天');
+    report(s, cues, r, name(p) + '雇的' + r.kind + '出发，已到' + tileLabel(board(s)[r.pos]) + '，行动 8 天');
   }
   return true;
 }
@@ -127,7 +127,7 @@ export function spawnDog(s, p = null) {
   if (!options.length) return;
   const pos = options[random(s, options.length)];
   s.roamers.push({ id: freeId(s), kind: '野狗', pos, prev: -1, owner: -1, ttl: 10 });
-  note(s, (p ? name(p) + '的土地公离开，' : '') + place(tiles[pos]) + '出现了野狗');
+  note(s, (p ? name(p) + '的土地公离开，' : '') + tileLabel(tiles[pos]) + '出现了野狗');
 }
 
 export function moveRoamers(s, cues) {

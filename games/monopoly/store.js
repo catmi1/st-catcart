@@ -93,6 +93,7 @@ export function createSession(ctx) {
         pop: null,
         motion: null,
         overview: false,
+        destination: null,
         card: '',
         target: '',
         source: undefined,
@@ -158,6 +159,7 @@ export function createSession(ctx) {
       ui: {
         ...ui,
         ...patch,
+        destination: null,
         motion,
         pop: pop && !to ? { ...pop, at: Date.now() } : ui.pop,
         ...(motion && !game.turn ? { overview: false } : {}),

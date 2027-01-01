@@ -2,9 +2,10 @@ const query = new URL(import.meta.url).search;
 const { zoom, zoomIdentity, select } = await import(
   new URL(`../../../vendor/d3-zoom.mjs${query}`, import.meta.url).href
 );
-const { maps, board, sites, place, isProperty, routeGuide } = await import(
+const { maps, board, sites, tileLabel, isProperty, routeGuide, gridPoint } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
+const { ICONS } = await import(new URL(`./icons.js${query}`, import.meta.url).href);
 const { badGod } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
 const { value, rent } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
@@ -55,42 +56,6 @@ export function landmass(map) {
   return `<g class="mp-landmass">${coast(6, 'var(--mp-sea-shallow)', 4.2, ' opacity=".58"', false)}${foamRing}${coast(10, 'var(--mp-land-edge)', 2.1, ' opacity=".92"', true)}${coast(0, 'var(--mp-land)', 1.9, '', true)}${rivers}</g>`;
 }
 
-const ICONS = {
-  land: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/></svg>',
-  chain:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 6 0"/><path d="M5 11v10h14V11"/></svg>',
-  estate:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/></svg>',
-  shop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M4 9l1.5-5h13L20 9"/><path d="M4 9a2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 5 0 2.5 2.5 0 0 0 6 0"/><path d="M5 11v10h14V11"/></svg>',
-  bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M3 10l9-6 9 6H3Z"/><path d="M6 10v8M10 10v8M14 10v8M18 10v8M3 19h18"/></svg>',
-  hospital:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg>',
-  jail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 4v16M4 12h16"/></svg>',
-  magic:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 3l1.6 4.8L18.5 9l-4.9 1.6L12 15.5l-1.6-4.9L5.5 9l4.9-1.2L12 3Z"/></svg>',
-  airport:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M12 3l2 7 7 3-7 2-2 6-2-6-7-2 7-3 2-7Z"/></svg>',
-  port: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="5" r="2"/><path d="M12 7v14M6 13H4a8 8 0 0 0 16 0h-2"/></svg>',
-  mall: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M5 7h14l1 13H4L5 7Z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>',
-  hotel:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8.5 8h2M13.5 8h2M8.5 12h2M13.5 12h2M9.5 21v-4h5v4"/></svg>',
-  lab: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"/></svg>',
-  park: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="9" r="5"/><path d="M12 14v7M8 21h8"/></svg>',
-  gas: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="4" y="4" width="11" height="16" rx="2"/><path d="M15 8h2l2 2v7a2 2 0 0 1-4 0"/><path d="M7 8h5"/></svg>',
-  arcade:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="7" width="18" height="10" rx="4"/><path d="M7 12h4M9 10v4"/><circle cx="15.5" cy="11" r="1" fill="currentColor"/><circle cx="17.5" cy="13" r="1" fill="currentColor"/></svg>',
-  chest:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="7" width="18" height="12" rx="2"/><path d="M3 11h18M10 11v3h4v-3"/></svg>',
-  news: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 8h8M8 12h4M8 16h8"/></svg>',
-  chance:
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M9.5 9a2.5 2.5 0 1 1 3.7 2.2c-.8.4-1.2 1-1.2 1.8v.5"/><circle cx="12" cy="17.5" r="1" fill="currentColor"/></svg>',
-  fate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M12 5v9"/><circle cx="12" cy="18" r="1.1" fill="currentColor"/></svg>',
-  star: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.9 6.3L22 9.2l-5 4.8 1.2 6.8L12 17.5 5.8 20.8 7 14 2 9.2l7.1-.9L12 2Z"/></svg>',
-  mask: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 8c3-2 6-2 9 0 3-2 6-2 9 0v5c0 4-3.5 7-9 7s-9-3-9-7V8Zm5 4a1.6 1.6 0 1 0 0 3.2A1.6 1.6 0 0 0 8 12Zm8 0a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2Z"/></svg>',
-  paw: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="7.5" cy="8.5" r="2.2"/><circle cx="12" cy="6" r="2.2"/><circle cx="16.5" cy="8.5" r="2.2"/><path d="M12 11c-3.5 0-6 3-6 5.5 0 1.8 1.5 3 3.2 3 1.2 0 2-.5 2.8-.5s1.6.5 2.8.5c1.7 0 3.2-1.2 3.2-3C18 14 15.5 11 12 11Z"/></svg>',
-  cone: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 4 20h16L12 3Zm-3.1 11h6.2l.9 2H8l.9-2Z"/></svg>',
-};
-
 // Fixed 45° rotation maps every (±1, ±1) isometric road step onto a pure horizontal/vertical square grid!
 const STEP = 80; // grid cell pitch (px)
 const CARD_W = 70;
@@ -98,11 +63,6 @@ const CARD_H = 68;
 const PAD = 110;
 
 const fmtNum = (n) => Math.round(n).toLocaleString('en-US');
-const fullName = (t) => (t.landmark || t.city || sites[t.kind] || '').replace(/·.*$/, '').trim();
-const shortName = (t, max = 3) => {
-  const full = fullName(t);
-  return full.length > max ? full.slice(0, max) : full;
-};
 const shortGod = (g) => g.replace(/^[大小]/, '');
 const tileKindGroup = (t) => {
   if (isProperty(t)) return 'land';
@@ -121,6 +81,7 @@ function badgeForTile(s, tileId) {
   const spirit = s.spirits[tileId];
   const roamer = s.roamers.find((r) => r.pos === tileId);
   const trap = s.traps[tileId];
+  if (trap) return { cls: 'trap', ico: 'cone', label: trap };
   if (spirit) {
     const bad = badGod(spirit);
     return { cls: bad ? 'evil' : 'god', ico: bad ? 'mask' : 'star', label: shortGod(spirit) };
@@ -129,13 +90,11 @@ function badgeForTile(s, tileId) {
     const isDog = roamer.kind === '野狗';
     return { cls: isDog ? 'dog' : 'thief', ico: isDog ? 'paw' : 'mask', label: roamer.kind };
   }
-  if (trap) return { cls: 'trap', ico: 'cone', label: trap };
   return null;
 }
 
 // Compute permanent fixed world coordinates for every tile & 2x2 plaza extension on a map!
-function buildLayout(map) {
-  const toGR = (x, y) => [(x + y) / 2, (y - x) / 2];
+export function buildLayout(map) {
   let minC = Infinity,
     maxC = -Infinity,
     minR = Infinity,
@@ -147,11 +106,11 @@ function buildLayout(map) {
     if (r > maxR) maxR = r;
   };
   for (const t of map.tiles) {
-    const [c, r] = toGR(t.x, t.y);
+    const [c, r] = gridPoint(t);
     expand(c, r);
     if (t.plaza) {
       for (const cell of t.plaza.cells) {
-        const [pc, pr] = toGR(cell.x, cell.y);
+        const [pc, pr] = gridPoint(cell);
         expand(pc, pr);
       }
     }
@@ -161,11 +120,11 @@ function buildLayout(map) {
   const pos = (c, r) => [PAD + (c - minC) * STEP + STEP / 2, PAD + (r - minR) * STEP + STEP / 2];
 
   const nodes = map.tiles.map((t) => {
-    const [c, r] = toGR(t.x, t.y);
+    const [c, r] = gridPoint(t);
     const [x, y] = pos(c, r);
     let plazaRect = null;
     if (t.plaza) {
-      const pcs = t.plaza.cells.map((cell) => toGR(cell.x, cell.y));
+      const pcs = t.plaza.cells.map((cell) => gridPoint(cell));
       const c0 = Math.min(...pcs.map((p) => p[0]));
       const r0 = Math.min(...pcs.map((p) => p[1]));
       const [px0, py0] = pos(c0, r0);
@@ -232,7 +191,7 @@ function buildLayout(map) {
   return { width, height, nodes, linksSvg: `<svg class="mpw-links" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true">${linkPaths.join('')}</svg>` };
 }
 
-function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
+export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
   const t = node.tile;
   const lot = s.plots[t.id];
   const group = tileKindGroup(t);
@@ -253,14 +212,15 @@ function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
     : '';
   const stripe = lot ? `style="background:var(--spa-seat-${lot.owner})"` : '';
   const lv = lot?.level || 0;
-  const foot = isProperty(t)
+  const status = lot?.loan ? '已抵押' : lot?.closed ? '查封中' : '';
+  const foot = status ? `<span class="mpc-price">${status}</span>` : isProperty(t)
     ? lot
       ? `<div class="mpc-pips">${Array.from(
           { length: 5 },
           (_, k) => `<i class="${k < lv ? 'on' : ''}"></i>`
         ).join('')}</div>`
       : `<span class="mpc-price">¥${fmtNum(value(s, t))}</span>`
-    : `<span class="mpc-kind">${sites[t.kind] || '设施'}</span>`;
+    : '';
   const ico = ICONS[iconKey(s, t)];
   const cls = [
     'mp-tile',
@@ -272,37 +232,39 @@ function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
     aheadSet.has(t.id) ? 'is-ahead' : '',
     t.id === fxTile ? 'is-fx' : '',
     lot?.loan ? 'is-loan' : '',
-    lot?.sealed ? 'is-sealed' : '',
+    lot?.closed ? 'is-sealed' : '',
     t.plaza ? 'is-plaza-entry' : '',
+    herePlayers.length >= 3 ? 'is-crowded' : '',
   ]
     .filter(Boolean)
     .join(' ');
   const left = node.x - CARD_W / 2;
   const top = node.y - CARD_H / 2;
-  const mainCard = `<button type="button" class="${cls}" data-mp="tile" data-value="${t.id}" data-tile="${t.id}" style="left:${left}px;top:${top}px;width:${CARD_W}px;height:${CARD_H}px" aria-label="${place(t)}"><i class="mpc-stripe" ${stripe}></i>${ent}${toks}<span class="mpc-ico">${ico}</span><span class="mpc-name">${fullName(t)}</span>${foot}</button>`;
+  const mainCard = `<button type="button" class="${cls}" data-mp="tile" data-value="${t.id}" data-tile="${t.id}" style="left:${left}px;top:${top}px;width:${CARD_W}px;height:${CARD_H}px" aria-label="${tileLabel(t)}"><i class="mpc-stripe" ${stripe}></i>${ent}${toks}<span class="mpc-ico">${ico}</span><span class="mpc-name">${tileLabel(t)}</span>${foot}</button>`;
 
   if (!node.plazaRect) return mainCard;
 
   // Render the true fixed 2×2 giant commercial landmark block right on its real 4 grid squares!
   const pr = node.plazaRect;
   const pOwner = lot ? name(s.players[lot.owner]) : '无主';
-  const pRent = lot ? '租 ¥' + fmtNum(rent(s, t)) : '估 ¥' + fmtNum(value(s, t));
+  const pRent = status || (lot?.type === 'gas' ? '按步收油费' : lot ? '租 ¥' + fmtNum(rent(s, t)) : '地价 ¥' + fmtNum(value(s, t)));
   const pTitle = lot?.type ? sites[lot.type] : '4格商业地';
   const pCls = [
     'mp-tile',
     'mpw-plaza',
     'mpc-tile',
     'is-big',
+    lot?.loan ? 'is-loan' : '',
     t.id === focusId ? 'is-sel' : '',
     aheadSet.has(t.id) ? 'is-ahead' : '',
   ]
     .filter(Boolean)
     .join(' ');
-  const plazaCard = `<button type="button" class="${pCls}" data-mp="tile" data-value="${t.id}" style="left:${pr.x}px;top:${pr.y}px;width:${pr.w}px;height:${pr.h}px" aria-label="${place(t)}"><i class="mpc-stripe" ${stripe}></i><span class="mpw-plaza-ico">${ico}</span><span class="mpw-plaza-name">${fullName(t)}</span><span class="mpw-plaza-sub">${pTitle} · ${pOwner}${lot ? ' Lv.' + lv : ''}</span><span class="mpw-plaza-val">${pRent}</span><span class="mpc-big-tag">2×2 地标</span></button>`;
+  const plazaCard = `<button type="button" class="${pCls}" data-mp="tile" data-value="${t.id}" style="left:${pr.x}px;top:${pr.y}px;width:${pr.w}px;height:${pr.h}px" aria-label="${tileLabel(t)}"><i class="mpc-stripe" ${stripe}></i><span class="mpw-plaza-ico">${ico}</span><span class="mpw-plaza-name">${tileLabel(t)}</span><span class="mpw-plaza-sub">${pTitle}${lot ? ' Lv.' + lv : ''} · ${pOwner}</span><span class="mpw-plaza-val">${pRent}</span><span class="mpc-big-tag">2×2</span></button>`;
   return plazaCard + mainCard;
 }
 
-function renderAheadBar(s) {
+export function renderAheadBar(s) {
   const guides = routeGuide(s, 6);
   const byStep = new Map();
   for (const g of guides) {
@@ -315,35 +277,20 @@ function renderAheadBar(s) {
     const t = board(s)[id];
     const lot = s.plots[id];
     const badge = badgeForTile(s, id);
-    let cls = '',
-      sub = t.plaza ? '大格' : tileKindGroup(t) === 'evt' ? '事件' : tileKindGroup(t) === 'spec' ? '设施' : '空地';
-    if (lot) {
-      if (lot.owner === 0) {
-        cls = 'is-perk';
-        sub = '自家';
-      } else {
-        cls = 'is-risk';
-        sub = `¥${fmtNum(rent(s, t))}`;
-      }
-    }
-    if (badge) {
-      cls = badge.cls === 'god' ? 'is-perk' : 'is-risk';
-      sub = badge.label;
-    }
+    const status = lot?.loan ? '抵押' : lot?.closed ? '查封'
+      : lot ? (lot.owner ? '敌地' : '自家') : t.plaza ? '2×2' : isProperty(t) ? '空地' : '';
+    const cls = badge ? (badge.cls === 'god' ? 'is-perk' : 'is-risk')
+      : status === '敌地' ? 'is-risk' : status === '自家' ? 'is-perk' : '';
+    const sub = badge?.label || status;
     chips.push(
-      `<button type="button" class="mpc-chip ${cls}" data-mp="tile" data-value="${id}"><b>+${step}${shortName(t, 2)}</b><span>${sub}</span></button>`
+      `<button type="button" class="mpc-chip ${cls}" data-mp="tile" data-value="${id}"><span>+${step} ${sub}</span><b>${tileLabel(t)}</b></button>`
     );
   }
-  return `<div class="mpc-ahead"><div class="mpc-ahead-hd"><span>前方 1–6 步预警</span><span>拖动地图可自由查看</span></div><div class="mpc-ahead-row">${chips.join('')}</div></div>`;
+  return `<div class="mpc-ahead"><div class="mpc-ahead-hd"><span>前方 1–6 步预警</span><span>${guides.length > byStep.size ? '岔路显示首选方向' : '点格子看详情'}</span></div><div class="mpc-ahead-row">${chips.join('')}</div></div>`;
 }
 
 export function createMap(stage, s) {
   const view = stage.querySelector('.mp-view');
-  const mini = stage.querySelector('.mp-mini');
-  const edges = stage.querySelector('.mp-edges');
-  if (mini) mini.hidden = true;
-  if (edges) edges.hidden = true;
-
   const map = maps[s.map];
   const layout = buildLayout(map);
 
@@ -363,36 +310,45 @@ export function createMap(stage, s) {
   let follow = true;
   let destroyed = false;
   let didDrag = false;
+  let dragTimer = 0;
+  let dragStart = zoomIdentity;
   let fxTile = null;
   let fxTimer = 0;
   let popTimer = 0;
   let lastState = s;
-  let lastTransform = zoomIdentity;
+  let userScale = 0.88;
   let lastTurnKey = `${s.turn}:${s.players[s.turn]?.pos ?? 0}`;
 
+  // Keep transient dice and movement messages inside the board, clear of both docks.
+  const cue = stage.querySelector('.mp-cue');
+  wrapEl.append(cue);
   const sel = select(wrapEl);
   const zoomBehavior = zoom()
-    .scaleExtent([0.16, 1.35])
+    .scaleExtent([0.05, 1.35])
     .filter((event) => !event.button)
     .on('start', (event) => {
       if (event.sourceEvent) {
+        clearTimeout(dragTimer);
         didDrag = false;
-        follow = false;
+        dragStart = event.transform;
       }
     })
     .on('zoom', (event) => {
       if (event.sourceEvent) {
         const move =
-          Math.abs(event.transform.x - lastTransform.x) +
-          Math.abs(event.transform.y - lastTransform.y) +
-          Math.abs(event.transform.k - lastTransform.k) * 40;
-        if (move > 6) didDrag = true;
+          Math.abs(event.transform.x - dragStart.x) +
+          Math.abs(event.transform.y - dragStart.y) +
+          Math.abs(event.transform.k - dragStart.k) * 40;
+        if (move > 6) {
+          didDrag = true;
+          follow = false;
+        }
       }
-      lastTransform = event.transform;
+      if (event.sourceEvent) userScale = event.transform.k;
       worldEl.style.transform = `translate3d(${event.transform.x}px, ${event.transform.y}px, 0) scale(${event.transform.k})`;
     })
     .on('end', () => {
-      if (didDrag) setTimeout(() => { didDrag = false; }, 80);
+      if (didDrag) dragTimer = setTimeout(() => { didDrag = false; }, 80);
     });
 
   sel.call(zoomBehavior);
@@ -405,7 +361,26 @@ export function createMap(stage, s) {
   function focusNode(node, k = 0.88, smooth = true) {
     if (!node || destroyed) return;
     const { w, h } = viewSize();
-    const t = zoomIdentity.translate(w / 2 - node.x * k, h / 2 - node.y * k).scale(k);
+    // Prefer the centre, but keep the entrance and its whole 2×2 plot together.
+    // Never move the pawn off screen to fit a neighbour on a short display.
+    const nearby = node.plazaRect || node.tile.links.map((id) => layout.nodes[id].plazaRect).find(Boolean);
+    if (nearby && k <= 0.92) {
+      const extent = (coord, start, span) => Math.max(coord - start, start + span - coord);
+      const fitX = (w * 0.78 - 6) / extent(node.x, nearby.x, nearby.w);
+      const fitY = (h * 0.78 - 6) / extent(node.y, nearby.y, nearby.h);
+      k = Math.min(k, Math.max(0.55, Math.min(fitX, fitY)));
+    }
+    function anchor(size, coord, start, span) {
+      if (start == null) return size / 2;
+      const min = 6 + (coord - start) * k;
+      const max = size - 6 + (coord - start - span) * k;
+      const target = Math.min(max, Math.max(min, size / 2));
+      if (min > max || Math.abs(target - size / 2) > size * 0.28 + 0.01) return size / 2;
+      return target;
+    }
+    const x = anchor(w, node.x, nearby?.x, nearby?.w);
+    const y = anchor(h, node.y, nearby?.y, nearby?.h);
+    const t = zoomIdentity.translate(x - node.x * k, y - node.y * k).scale(k);
     if (smooth && wrapEl.isConnected) {
       sel.transition().duration(240).call(zoomBehavior.transform, t);
     } else {
@@ -415,7 +390,7 @@ export function createMap(stage, s) {
 
   function fitAll(smooth = true) {
     const { w, h } = viewSize();
-    const k = Math.max(0.16, Math.min(0.65, Math.min((w - 16) / layout.width, (h - 16) / layout.height)));
+    const k = Math.max(0.05, Math.min(0.65, Math.min((w - 16) / layout.width, (h - 16) / layout.height)));
     const t = zoomIdentity
       .translate(w / 2 - (layout.width / 2) * k, h / 2 - (layout.height / 2) * k)
       .scale(k);
@@ -441,7 +416,7 @@ export function createMap(stage, s) {
     if (overview) fitAll(false);
     else if (follow) focusNode(layout.nodes[lastState.players[lastState.turn]?.pos ?? 0], 0.88, false);
   });
-  resizeObs.observe(view);
+  resizeObs.observe(wrapEl);
 
   renderCards(s);
   requestAnimationFrame(() => {
@@ -451,22 +426,24 @@ export function createMap(stage, s) {
   return {
     update(next, motion) {
       const turnKey = `${next.turn}:${next.players[next.turn]?.pos ?? 0}`;
-      renderCards(next);
+      if (next !== lastState) renderCards(next);
       if (follow && !overview && (turnKey !== lastTurnKey || motion?.kind === 'hop')) {
         const destId = motion?.focusTile != null ? motion.focusTile : next.players[next.turn]?.pos ?? 0;
-        focusNode(layout.nodes[destId], Math.max(0.75, lastTransform.k), true);
+        focusNode(layout.nodes[destId], Math.max(0.75, userScale), true);
       }
       lastTurnKey = turnKey;
     },
     locate(id) {
       overview = false;
       follow = true;
+      userScale = 0.92;
       const p = lastState.players[id];
       if (p) focusNode(layout.nodes[p.pos], 0.92, true);
     },
     follow() {
       overview = false;
       follow = true;
+      userScale = 0.88;
       focusNode(layout.nodes[lastState.players[lastState.turn]?.pos ?? 0], 0.88, true);
     },
     toggle() {
@@ -474,6 +451,7 @@ export function createMap(stage, s) {
       if (overview) fitAll(true);
       else {
         follow = true;
+        userScale = 0.88;
         focusNode(layout.nodes[lastState.players[lastState.turn]?.pos ?? 0], 0.88, true);
       }
       return overview;
@@ -505,11 +483,11 @@ export function createMap(stage, s) {
       resizeObs.disconnect();
       clearTimeout(fxTimer);
       clearTimeout(popTimer);
-      sel.on('.zoom', null);
+      clearTimeout(dragTimer);
+      sel.interrupt().on('.zoom', null);
+      stage.append(cue);
       view.classList.remove('mpw-view');
       view.innerHTML = '';
-      if (mini) mini.hidden = false;
-      if (edges) edges.hidden = false;
     },
   };
 }

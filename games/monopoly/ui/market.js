@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const { stocks, sectors } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
-const { equity, historyLimit, chairman, closedMarket, tradeLimit } = await import(
+const { equity, chairman, closedMarket, tradeLimit } = await import(
   new URL(`../engine/economy.js${query}`, import.meta.url).href
 );
 const { key, fmt } = await import(new URL(`./hud.js${query}`, import.meta.url).href);
@@ -64,7 +64,7 @@ export function market(s, ui, section, enabled) {
     selected = s.market[quote],
     basis = average(me, quote);
   const stats = `<div class="mp-ledger"><div>可用存款<b>${fmt(me.bank)}</b></div><div>持股市值<b>${fmt(value)}</b></div><div>持仓盈亏<b class="${tone(profit)}">${signed(profit)}</b></div></div>`;
-  const detail = `<div class="mp-ticker"><div><strong>${stocks[quote]}</strong><span>近 ${historyLimit} 日走势</span>${basis === null ? '' : `<b>持仓均价 ${basis}</b>`}</div>${chart(selected, basis)}</div>`;
+  const detail = `<div class="mp-ticker"><div><strong>${stocks[quote]}</strong><span>近 ${selected.history.length} 日走势</span>${basis === null ? '' : `<b>持仓均价 ${basis}</b>`}</div>${chart(selected, basis)}</div>`;
   const list = s.market
     .map((m, i) => {
       const n = me.shares[i],
@@ -98,6 +98,6 @@ export function market(s, ui, section, enabled) {
     stats + wind(s.market, quote) + detail + `<div class="mp-quotes">${list}</div>`,
     (enabled ? `<div class="mp-orders">${orders}${shortcuts}</div>` : '<span>轮到你时可交易</span>') +
       key('close', '返回棋盘'),
-    'mp-market'
+    'mp-market', '', 'market'
   );
 }

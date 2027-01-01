@@ -1,12 +1,12 @@
 const query = new URL(import.meta.url).search;
-const { board, choices, shops, fixedLevel, previous, place, sites } = await import(
+const { board, choices, shops, fixedLevel, previous, tileLabel, sites } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
 const { spirits, gods, badGod, cards, stocks } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { events } = await import(new URL(`../data/events.js${query}`, import.meta.url).href);
-const { active, name, note, owned, random, draw, detain, allied, disband } = await import(
+const { active, name, note, owned, random, cardReward, detain, allied, disband } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
 const { pay, purchase, collecting, levelOf, renewLease } = await import(
@@ -82,7 +82,7 @@ export function pass(s, p, t, cues = null) {
       if (cues) cues.alert = { actor: p.id, tag: '地雷', text, hostile: p.id === 0 };
       return false;
     }
-    const text = name(p) + '被路障拦停在' + place(t);
+    const text = name(p) + '被路障拦停在' + tileLabel(t);
     note(s, text);
     if (cues && p.id === 0) cues.alert = { actor: p.id, tag: '路障', text, hostile: false };
   }
@@ -169,10 +169,11 @@ export function event(s, p, kind, cues = null) {
       showBanner(`${title}：现金最少的${name(winner)}领到补助 ${n}`, false, winner.id === 0 ? `+${n}` : '', 'good', true);
       return;
     }
-    case 'card':
-      draw(s, p, n);
-      showBanner(`${name(p)} · ${title}，获得 ${n} 张卡片`, false, `+${n} 卡`, 'good');
+    case 'card': {
+      const reward = cardReward(s, p, n);
+      showBanner(`${name(p)} · ${title}，获得 ${reward.text}`, false, reward.pop, 'good');
       return;
+    }
     case 'points':
       p.points = Math.max(0, p.points + n);
       showBanner(`${name(p)} · ${title}，点券 ${n > 0 ? '+' : ''}${n}`, n < 0, `${n > 0 ? '+' : ''}${n} 券`, n > 0 ? 'good' : 'bad');
@@ -215,7 +216,7 @@ export function event(s, p, kind, cues = null) {
       showBanner(
         `${title}：「${stocks[n]}」明日看${effect === 'rise' ? '涨' : '跌'}`,
         effect === 'fall',
-        stocks[n].slice(0, 2) + (effect === 'rise' ? '看涨' : '看跌'),
+        stocks[n] + (effect === 'rise' ? '看涨' : '看跌'),
         effect === 'rise' ? 'good' : 'bad',
         true
       );
@@ -396,7 +397,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
       if (!canBuild(p, lot)) return false;
       lot.level = levelOf(lot) + 1;
       renewLease(s, lot, true);
-      detail = name(p) + '派机器工人为' + place(t) + '免费加盖至 ' + lot.level + ' 级';
+      detail = name(p) + '派机器工人为' + tileLabel(t) + '免费加盖至 ' + lot.level + ' 级';
       focusTile = target;
       break;
     case '机器娃娃':
@@ -459,7 +460,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
     case '地雷':
       if (s.traps[target] || s.players.some((a) => !a.out && a.pos === target)) return false;
       s.traps[target] = card;
-      detail = name(p) + '在' + place(t) + '放置了' + card;
+      detail = name(p) + '在' + tileLabel(t) + '放置了' + card;
       focusTile = target;
       break;
     case '机车卡':
@@ -474,7 +475,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
         p.prev = -1;
         p.reverse = false;
         s.phase = 'arrive';
-        detail = name(p) + '传送至' + place(t);
+        detail = name(p) + '传送至' + tileLabel(t);
         focusTile = target;
       } else {
         if (!Number.isInteger(source) || !board(s)[source] || s.traps[target] || s.spirits[target])
@@ -484,7 +485,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
         const moved = group[source];
         group[target] = moved;
         delete group[source];
-        detail = name(p) + '把' + moved + '挪到了' + place(t);
+        detail = name(p) + '把' + moved + '挪到了' + tileLabel(t);
         focusTile = target;
       }
       break;
@@ -516,7 +517,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
       detail =
         name(p) +
         '向' +
-        place(t) +
+        tileLabel(t) +
         '发射' +
         card +
         (hits.length ? '，' + hits.map(name).join('、') + '受伤住院 ' + days + ' 天' : '');
@@ -535,7 +536,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
         name(p) +
         '使用购地卡，强买了' +
         (prevOwner != null ? name(s.players[prevOwner]) + '的' : '') +
-        place(t);
+        tileLabel(t);
       hostile = prevOwner === 0;
       focusTile = target;
       break;
@@ -546,7 +547,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
           return false;
         if (lot.chain) delete lot.chain;
         else lot.chain = true;
-        detail = name(p) + '把' + place(t) + '改建为' + (lot.chain ? '连锁店' : '普通住宅');
+        detail = name(p) + '把' + tileLabel(t) + '改建为' + (lot.chain ? '连锁店' : '普通住宅');
         focusTile = target;
         break;
       }
@@ -559,7 +560,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
         name(p) +
         '把' +
         (lot.owner === p.id ? '' : name(s.players[lot.owner]) + '的') +
-        place(t) +
+        tileLabel(t) +
         '改建为' +
         sites[building];
       focusTile = target;
@@ -567,7 +568,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
     case '拆屋卡':
     case '怪兽卡':
       if (card === '拆屋卡' && (lot?.type !== 'land' || !lot.level) && s.traps[target]) {
-        detail = name(p) + '用拆屋卡清除了' + place(t) + '的' + s.traps[target];
+        detail = name(p) + '用拆屋卡清除了' + tileLabel(t) + '的' + s.traps[target];
         delete s.traps[target];
         focusTile = target;
         break;
@@ -585,7 +586,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
         (card === '怪兽卡' ? '夷平了' : '拆毁了一层') +
         name(s.players[lot.owner]) +
         '的' +
-        place(t);
+        tileLabel(t);
       focusTile = target;
       break;
     case '查税卡': {
@@ -599,7 +600,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
       if (!lot || lot.closed) return false;
       lot.closed = 3;
       hostile = lot.owner === 0;
-      detail = name(p) + '查封了' + name(s.players[lot.owner]) + '的' + place(t) + ' 3 天';
+      detail = name(p) + '查封了' + name(s.players[lot.owner]) + '的' + tileLabel(t) + ' 3 天';
       focusTile = target;
       break;
     case '免费卡':

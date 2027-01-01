@@ -17,7 +17,7 @@ export const monopolyGame = {
   id: 'monopoly',
   name: '大富翁',
   icon: 'monopoly',
-  subtitle: '三地漫游 · 买地盖楼 · 卡片与股市',
+  subtitle: '喵星都市 · 买地盖楼 · 卡片与股市',
   engineModuleUrl: new URL(`./engine/core.js${query}`, import.meta.url).href,
   validateState: validate,
   mount(ctx) {
@@ -166,7 +166,7 @@ export const monopolyGame = {
       if (ui.motion && !dismissibleAlert) return;
       if (dismissibleAlert) edit({ motion: null });
       ctx.sound?.play?.('click');
-      if (!ui.target) edit({ panel: 'detail', tile: n });
+      if (!ui.target) edit({ panel: 'detail', tile: n, destination: null });
       else if (ui.target === 'source') {
         if (game.spirits[n] || game.traps[n] === '路障') edit({ source: n, target: 'tile' });
         else ctx.toast?.('请点路障或神明', 'warning');
@@ -261,6 +261,7 @@ export const monopolyGame = {
         case 'player':
           edit({ ...clear, panel: 'player', player: n });
           break;
+        case 'destination':
         case 'guideTab':
         case 'guideShelf':
         case 'quote':

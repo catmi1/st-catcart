@@ -15,12 +15,12 @@ const tips = {
 
 export function arcadePanel(section) {
   return section(
-    '路边游戏亭 · 赢点券',
+    '游乐厅 · 赢点券',
     '<div class="mp-actions mp-games"></div><div class="mp-row"><span></span><b></b></div>' +
       '<canvas class="mp-playfield" width="900" height="720"></canvas>' +
       '<div class="mp-play-tip"></div><div class="mp-actions mp-play-buttons"></div>',
     key('arcadeSkip', '跳过离开'),
-    'mp-arcade'
+    'mp-arcade', '', 'arcade', 'arcade'
   );
 }
 

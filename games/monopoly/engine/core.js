@@ -1,12 +1,12 @@
 const query = new URL(import.meta.url).search;
 const { produce } = await import(new URL(`../../../vendor/immer.mjs${query}`, import.meta.url).href);
-const { maps, board, choices, here, isProperty, place, fixedLevel, previous } = await import(
+const { maps, board, choices, here, isProperty, tileLabel, opening, fixedLevel, previous } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
 const { cards, spirits, badGod, stocks, arcadeGames } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
-const { active, name, note, random, draw, detain, allied, disband, cardDefaults } = await import(
+const { active, name, note, random, draw, cardReward, detain, allied, disband, cardDefaults } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
 const {
@@ -102,7 +102,7 @@ export function newGame(config = {}, seed = Date.now()) {
     plots: {},
     spirits: {},
     traps: {},
-    log: ['四路出发，你从' + tiles[starts[0]].city + '启程，先用卡或掷骰子'],
+    log: [opening],
     peak: 34000,
     winner: -1,
   };
@@ -135,7 +135,7 @@ function dawn(s, cues) {
         p.points += 30;
         draw(s, p);
       }
-    note(s, '月结到账 · 存款利息一成，宝箱送 30 点券和一张卡');
+    note(s, '月结到账 · 存款利息一成，宝箱送 30 点券和一张卡，手牌满时卡片折 10 点券');
   }
   if (s.mode === 'time' && s.day >= s.limit) {
     result(s, true);
@@ -147,7 +147,7 @@ function dawn(s, cues) {
   spawn(s);
   for (const [id, lot] of Object.entries(s.plots)) {
     if (s.lease && lot.expires <= s.day) {
-      const text = name(s.players[lot.owner]) + '的' + place(board(s)[id]) + '土地到期，已恢复为空地';
+      const text = name(s.players[lot.owner]) + '的' + tileLabel(board(s)[id]) + '土地到期，已恢复为空地';
       delete s.plots[id];
       note(s, text);
       if (!lot.owner && !cues.alert)
@@ -307,12 +307,12 @@ function land(s, cues = null) {
       }
       break;
     }
-    case 'chest':
-      p.points += 30;
-      draw(s, p);
-      note(s, name(p) + '开宝箱，获得 30 点券和一张卡');
-      if (cues) cues.pop = { tile: t.id, text: '+30 券 +1卡', tone: 'good' };
+    case 'chest': {
+      const reward = cardReward(s, p, 1, 30);
+      note(s, name(p) + '开宝箱，获得 ' + reward.text);
+      if (cues) cues.pop = { tile: t.id, text: reward.pop, tone: 'good' };
       break;
+    }
     case 'jail':
     case 'hospital':
       s.phase = t.kind;
@@ -351,7 +351,7 @@ function roll(s, p) {
 }
 function awardArcade(s, p, points, cues) {
   p.points += points;
-  note(s, name(p) + (points ? '在路边游戏亭赢得 ' + points + ' 点券' : '离开了路边游戏亭'));
+  note(s, name(p) + (points ? '在游乐厅赢得 ' + points + ' 点券' : '离开了游乐厅'));
   if (points && cues) cues.pop = { tile: p.pos, text: '+' + points + ' 点券', tone: 'good' };
   s.arcade = null;
   s.phase = 'end';
@@ -439,7 +439,7 @@ function apply(s, c, cues) {
       s.left--;
       const destination = here(s);
       if (!s.left || s.traps[id] || destination.kind === 'bank' || destination.travel.length)
-        note(s, name(p) + '到达 · ' + place(destination));
+        note(s, name(p) + '到达 · ' + tileLabel(destination));
       arrive(s, cues);
       break;
     }
@@ -470,7 +470,7 @@ function apply(s, c, cues) {
       p.pos = c.id;
       p.prev = -1;
       p.reverse = false;
-      note(s, name(p) + '抵达' + here(s).city + '，交通费 ' + fee);
+      note(s, name(p) + '抵达' + tileLabel(here(s)) + '，交通费 ' + fee);
       if (!pass(s, p, here(s), cues)) s.left = 0;
       s.phase = s.left ? 'move' : 'end';
       break;

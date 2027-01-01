@@ -1,5 +1,5 @@
 const query = new URL(import.meta.url).search;
-const { here, place } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
+const { here, tileLabel } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
 const { name } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
 
 const pips = ['', '4', '08', '048', '0268', '02468', '023568'];
@@ -82,7 +82,7 @@ export function cue(s, motion) {
   }
   if (motion.kind === 'event') return `<div class="mp-arrival mp-event">${s.log[0]}</div>`;
   if (motion.kind === 'arrival')
-    return `<div class="mp-arrival">${s.turn ? player : ''}到达 · ${place(here(s))}</div>`;
+    return `<div class="mp-arrival">${s.turn ? player : ''}到达 · ${tileLabel(here(s))}</div>`;
   const { faces, kind } = motion;
   if (kind === 'dice') {
     const rollMs = Math.max(420, Math.min(motion.duration - 120, 680));

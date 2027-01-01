@@ -26,6 +26,17 @@ export function draw(s, p, count = 1) {
     else p.points += 10;
   }
 }
+// A full hand turns some or all of a gift into points.
+export function cardReward(s, p, count, points = 0) {
+  const before = p.hand.length, balance = p.points;
+  p.points += points;
+  draw(s, p, count);
+  const gained = p.hand.length - before, paid = p.points - balance;
+  return {
+    text: [paid && paid + ' 点券', gained && gained + ' 张卡片'].filter(Boolean).join('和 '),
+    pop: [paid && '+' + paid + ' 券', gained && '+' + gained + ' 卡'].filter(Boolean).join(' '),
+  };
+}
 export function detain(s, p, kind, days = 2, cues = null) {
   if (kind === 'jail' && p.pardon) {
     p.pardon = false;

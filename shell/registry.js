@@ -340,7 +340,7 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
       id: 'monopoly',
       name: monopolyGame?.name || '大富翁',
       icon: 'monopoly',
-      subtitle: monopolyGame?.subtitle || '三地漫游 · 买地盖楼 · 卡片与股市',
+      subtitle: monopolyGame?.subtitle || '喵星都市 · 买地盖楼 · 卡片与股市',
       status: monopolyGame ? 'ready' : 'planned',
       degraded: !monopolyGame,
       phase: 'Phase 15',

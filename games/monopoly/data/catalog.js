@@ -53,5 +53,5 @@ export const cards = {
 };
 export const arcadeGames = { hi_lo: '猜大小', coins: '接金币', balloons: '射气球' };
 export const deck = Object.keys(cards);
-export const stocks = ['华夏高铁', '南海航运', '金穗食品', '云山科技', '宝岛茶业', '岭南地产'];
+export const stocks = ['猫爪高铁', '铃铛航运', '鱼干食品', '毛球科技', '薄荷茶业', '纸箱地产'];
 export const sectors = ['铁路', '航运', '消费', '科技', '茶饮', '地产'];

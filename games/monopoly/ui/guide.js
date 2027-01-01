@@ -1,7 +1,6 @@
 const query = new URL(import.meta.url).search;
 const { key } = await import(new URL(`./hud.js${query}`, import.meta.url).href);
-const { art } = await import(new URL(`./art.js${query}`, import.meta.url).href);
-const { figurine } = await import(new URL(`./pawns.js${query}`, import.meta.url).href);
+const { glyph, portrait } = await import(new URL(`./icons.js${query}`, import.meta.url).href);
 const { categories, stock, cardLabel } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
 const { cards, gods, roles, badGod } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
@@ -18,7 +17,7 @@ const badge = (path) =>
   `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
 function quick() {
   const steps = [
-    [categories.走位.遥控骰子, '掷骰走步', '金边亮起就轮到你。按金色数字看落点，遇到岔路点箭头选方向。'],
+    [categories.走位.遥控骰子, '掷骰走步', '金边亮起就轮到你。看下方六步预警，遇到岔路点箭头选方向。'],
     [categories.地产.购地卡, '买地连片', '停到空地就能买，再来能盖楼。同商圈每连一块自家地，租金多收两成。'],
     [categories.资本.红卡, '炒股用卡', '看走势低买高卖，记得留钱交租。掷骰前可连续用多张卡，试试遥控骰子。'],
   ];
@@ -40,7 +39,7 @@ function quick() {
     grid(
       roles,
       ([name], i) =>
-        `<svg viewBox="-20 -46 40 56" style="--mp-color:var(--spa-seat-${i})" aria-hidden="true">${figurine({ id: i, role: i })}</svg><b>${name}</b>`,
+        `${portrait(i)}<b>${name}</b>`,
       'mp-cast'
     ) +
     heading('随手查', '每天每人走一回合') +
@@ -48,7 +47,7 @@ function quick() {
       [
         ['土地期限', '默认不限。可选 30 或 60 天，每次加盖再续一期。到期连同建筑一起收回，点地块查剩余天数。'],
         ['初始载具', '全员默认步行，也可一起骑机车或开汽车。前三回合分别掷两颗或三颗骰子。'],
-        ['看棋盘', '单指拖动平移整张固定地图，双指缩放；点概览看全图，点跟人回到当前玩家。'],
+        ['看棋盘', '单指拖动，双指缩放。点概览看全图，点跟人回到当前玩家。'],
         ['算家底', '现金、存款、持股和地产市值相加，再减抵押款和贷款本息。点资产看明细。'],
         ['缺现金', '先取存款，再卖股、抵押、卖地。强制卖股不受休市或跌停限制。抵押、冬眠、住院或入狱时停租。'],
         ['记日子', '每 5 天物价涨 5 点，每 30 天银行月结发一成利息与宝箱。'],
@@ -57,16 +56,12 @@ function quick() {
         ['乐透彩票', '更多里选 1 到 30 号，每注 500 现金，每期最多 3 注。每月 15 日开奖，保底 5,000 加票款，空奖滚存。'],
         ['银行贷款', '可借 1 万或 2 万，最多总资产一半。限一笔，30 天还本加一成利息，可提前还清。'],
         ['地产拍卖', '违约或破产时拍卖最贵的地。市价六折起，现金轮流竞价，放弃即退出，流拍由银行按底价收回。'],
-        ['路边游戏亭', '停下后可选猜大小、接金币或射气球。随时能换游戏，跳过不领券。'],
+        ['游乐厅', '停下后可选猜大小、接金币或射气球。随时能换游戏，跳过不领券。'],
         ['买卡片', `道具屋有 ${Object.keys(cards).length} 张卡，用点券换。手里最多放 8 张，满手时赠卡折成点券。`],
       ],
       ([title, tip]) => `<b>${title}</b><p>${tip}</p>`
     )
   );
-}
-export function model(kind, seat, chain = false) {
-  const tone = seat == null ? '' : ` style="--mp-color:var(--spa-seat-${seat})"`;
-  return `<svg class="mp-model" viewBox="-31 -47 62 67"${tone} aria-hidden="true"><path d="M-29 0 0 15 29 0V4L0 19-29 4Z" fill="var(--mp-right)"/><path d="M-29 0 0-15 29 0 0 15Z" fill="var(--mp-top)" stroke="var(--mp-copper)"/>${art[kind]}${chain ? art.chainMark : ''}</svg>`;
 }
 export function effect(kind, level) {
   const b = benefits(level);
@@ -78,38 +73,43 @@ export function effect(kind, level) {
     mall: '连片加成 ×' + b.mallFactor,
   }[kind];
 }
+// The board inspector and the handbook describe the very same actions.
+export const facilities = {
+  bank: '路过或停下都能存取款、借款和还款。每 30 天结算一次存款利息。',
+  shop: '停下后用点券买卡，手牌最多 8 张。',
+  magic: '停下后花 25 点券任选一项。请善神、抽两张卡，或让所有对手慢行两天。',
+  hospital: '正常到访不会住院。可以驱邪、拆除定时炸弹，或雇流氓和间谍。',
+  jail: '正常到访不会入狱。可以保释小偷或强盗。服刑时可用免罪卡或花 1,200 保释自己。',
+  news: '停下后播报新闻，可能影响股价，或给玩家发补贴、收取费用。',
+  chance: '停下可能获得现金、点券、卡片、机车或免费加盖等奖励。',
+  fate: '停下可能收到汇款、遇到神明，也可能受伤住院或入狱。',
+  chest: '停下领取 30 点券和一张卡。手牌已满时，卡片换成 10 点券。',
+  arcade: '猜大小三轮全中得 80 点券。接金币和射气球各玩 12 秒，最多得 85 点券。',
+  airport: '路过或停下都能花 800 飞往其他机场，抵达后继续走剩余步数。',
+  port: '路过或停下都能乘船。选站查看航线和票价，抵达后继续走剩余步数。',
+};
 function architecture() {
-  const facilities = {
-    bank: '存取款，每 30 天收一成利息和宝箱',
-    arcade: '猜大小三轮全中得 80 点券，接金币和射气球各玩 12 秒，最多得 85 点券',
-    shop: '用点券买卡，最多带 8 张',
-    airport: '花 800 飞往另一座机场',
-    port: '坐船换区，换乘后接着走',
-    magic: '花 25 点券请神、抽卡或让对手慢行',
-    hospital: '住院时不能走动或收租。到访可驱邪或雇流氓、间谍',
-    jail: '入狱时停租，花 1,200 可保释自己。到访可保释小偷或强盗',
-  };
   const houseSeats = [0, 1, 0, 2, 3, 0];
   return (
-    heading('1 格小地块 · 普通住宅 Lv.0~Lv.5', '租金按地价算，屋顶随房主阵营色变化') +
+    heading('1 格小地块 · 普通住宅 Lv.0~Lv.5', '顶部色条代表房主，圆点代表等级') +
     grid(
       buildings,
-      (name, i) => `${model('land' + i, houseSeats[i])}<b>Lv.${i} ${name}</b><p>租金 ${rentRates[i]}%</p>`,
+      (name, i) => `${glyph('land', houseSeats[i])}<b>Lv.${i} ${name}</b><p>租金 ${rentRates[i]}%</p>`,
       'mp-thirds mp-houses'
     ) +
     heading('商业连锁店', '首层二选一') +
-    `<div class="mp-estate-intro">${model('land1', 0, true)}<p>住宅每相邻一块同商圈自家地加租 20%。连锁店改按全图同业主门店数，每多一家加租 35%，最多算 5 家。自家有房可用改建卡保级互换。</p></div>` +
+    `<div class="mp-estate-intro">${glyph('chain', 0)}<p>住宅每相邻一块同商圈自家地加租 20%。连锁店改按全图同业主门店数，每多一家加租 35%，最多算 5 家。自家有房可用改建卡保级互换。</p></div>` +
     heading('4 格大地块 · 大型商业空地', '买下五选一') +
-    `<div class="mp-estate-intro">${model('estate')}<p>停在入口买地建楼。车辆经过或停在加油站，按当回合总步数付油费。改建卡可改建任意未抵押商业广场。</p></div>` +
+    `<div class="mp-estate-intro">${glyph('estate')}<p>停在入口买地建楼。车辆经过或停在加油站，按当回合总步数付油费。改建卡可改建任意未抵押商业广场。</p></div>` +
     grid(
       shops,
-      (kind) => `${model(kind)}<div><b>${sites[kind]}</b><p>${effect(kind, 1)}</p></div>`,
+      (kind) => `${glyph(kind)}<div><b>${sites[kind]}</b><p>${effect(kind, 1)}</p></div>`,
       'mp-sites'
     ) +
     heading('关键功能格', '正常路过医院和监狱不会被扣留') +
     grid(
       Object.keys(facilities),
-      (kind) => `${model(kind)}<div><b>${sites[kind]}</b><p>${facilities[kind]}</p></div>`,
+      (kind) => `${glyph(kind)}<div><b>${sites[kind]}</b><p>${facilities[kind]}</p></div>`,
       'mp-sites mp-facilities'
     )
   );

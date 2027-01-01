@@ -85,7 +85,7 @@ function item(c, p, justBought) {
 }
 export function shop(s, ui, section) {
   const p = s.players[0];
-  const tabs = ['本期精选 6张', ...Object.keys(categories)]
+  const tabs = ['精选 6 张', ...Object.keys(categories)]
     .map((tab, i) => key('shelf', tab, i, i === ui.shelf ? 'mp-gold' : ''))
     .join('');
   const list = stock(s.day, ui.shelf);
@@ -102,6 +102,6 @@ export function shop(s, ui, section) {
       banner +
       `<div class="mp-cards mp-stock" data-node-key="shelf-${ui.shelf}">${list.map((c) => item(c, p, bought?.card === c)).join('')}</div>`,
     key('done', '离开道具屋', '', 'mp-primary'),
-    'mp-low'
+    'mp-low mp-shop', '', 'shop-' + ui.shelf, 'shop'
   );
 }

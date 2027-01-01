@@ -1,5 +1,5 @@
 const query = new URL(import.meta.url).search;
-const { maps, sites, buildings } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
+const { maps, sites, buildings, tileLabel, isProperty } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
 const { badGod } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name, owned } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
 const { worth } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
@@ -7,7 +7,8 @@ export const fmt = (n) => n.toLocaleString('en-US');
 export const key = (act, title, value = '', cls = '', disabled = false) =>
   `<button type="button" class="mp-key ${cls}" data-mp="${act}" data-value="${value}" ${disabled ? 'disabled' : ''}>${title}</button>`;
 export const location = (s, t) =>
-  (t.landmark || t.city) +
+  !isProperty(t) ? tileLabel(t) :
+  t.landmark +
   ' · ' +
   (s.plots[t.id]?.chain
     ? '连锁店 Lv.' + s.plots[t.id].level
@@ -20,7 +21,7 @@ export const icon = (body, angle = 0) =>
 const dice = icon(
   '<rect x="2" y="2" width="16" height="16" rx="3"/><path d="M5 6h2m6 0h2M9 10h2m-6 4h2m6 0h2"/>'
 );
-export const shell = `<div class="mp-head"></div><div class="mp-stage"><div class="mp-view"></div><svg class="mp-mini" aria-label="小地图"></svg><div class="mp-edges"></div><div class="mp-cue" role="status"></div><div class="mp-tools"></div></div><div class="mp-bottom"></div><div class="mp-panel"></div>`;
+export const shell = `<div class="mp-head"></div><div class="mp-stage"><div class="mp-view"></div><div class="mp-cue" role="status"></div><div class="mp-tools"></div></div><div class="mp-bottom"></div><div class="mp-panel"></div>`;
 export function status(p) {
   return [
     ['梦游', p.sleepwalk],
