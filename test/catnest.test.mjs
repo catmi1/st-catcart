@@ -7201,11 +7201,13 @@ test('v0.13.18.36 小宠详情拆分「天赋与性格」与「改名与休眠�
   s.gold = 3000;
   s.pets = [makePet('p_ui', { name: '团栗', stage: 'flower_tail', personality: 'diligent', talents: ['harvest_hand'] })];
 
-  // 1) 「学院证书 / 天赋性格 / 改名休眠」单行三段切换栏默认全收起，且「第二天赋」不摊在外面
+  // 1) 「学院证书 / 天赋性格 / 改名休眠」单行三段切换栏默认全收起且素色常静（不挂·新不常亮），且「第二天赋」不摊在外面
   const baseHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_ui' }, t);
-  assert.match(baseHtml, /学院证书/);
-  assert.match(baseHtml, /天赋性格·新/);
-  assert.match(baseHtml, /改名休眠/);
+  assert.match(baseHtml, />学院证书</);
+  assert.match(baseHtml, />天赋性格</);
+  assert.match(baseHtml, />改名休眠</);
+  assert.doesNotMatch(baseHtml, /天赋性格·新/, '不挂烦人的·新字');
+  assert.doesNotMatch(baseHtml, /cn-pet-detail-tabs[\s\S]*has-alert/, '底部三键默认不常亮');
   assert.doesNotMatch(baseHtml, /证书与天赋/, '不再出现「证书与天赋」「天赋与性格」重复命名');
   assert.doesNotMatch(baseHtml, /data-act="train-second-talent"/, '第二天赋默认不摊在外面');
 
