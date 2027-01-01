@@ -86,7 +86,7 @@ export function shop(s, ui, section, link = '') {
   const banner = ui.shopNotice ? s.log[0] : selling ? '点选卖出一件，研究所道具也能回收' : '每格限购一次，每月补货';
   return section('道具屋 · ' + p.points + ' 点券',
     link + '<div class="mp-shop-banner">' + banner + '</div><div class="mp-cards mp-stock">' +
-      (list.map(item).join('') || '<p>暂无可选物品</p>') + '</div>',
-    key('done', '离开道具屋', '', 'mp-primary'), 'mp-low mp-shop', '<div class="mp-actions">' + tabs + '</div>',
+      (list.map(item).join('') || '<div class="mp-empty">暂无可选物品</div>') + '</div>',
+    key('done', '离开道具屋', '', 'mp-primary'), 'mp-low mp-shop', '<div class="mp-seg">' + tabs + '</div>',
     'shop-' + ui.shelf, 'shop');
 }

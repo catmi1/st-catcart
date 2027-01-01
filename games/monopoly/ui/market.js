@@ -103,36 +103,61 @@ export function market(s, ui, section, enabled) {
         ? '证券行情 · 存款不足，先去银行存钱'
         : '证券行情 · ' + calendar(s.day).month + '月' + calendar(s.day).date + '日',
     stats + wind(s.market, quote) + detail + info + (expansion ? `<div class="mp-actions">${expansion}</div>` : '') + `<div class="mp-quotes">${list}</div>`,
-    (enabled ? `<label class="mp-transfer mp-shares">交易股数<input type="text" inputmode="numeric" autocomplete="off" data-field-key="order" value="${qty > 0 ? qty : ''}" placeholder="${qty === 0 ? '最大' : '输入正整数'}"></label><div class="mp-orders">${orders}${shortcuts}</div>` : '<span>轮到你时可交易</span>') +
-      key('close', '返回棋盘'),
+    (enabled
+      ? `<div class="mp-orders">${orders}${shortcuts}</div><div class="mp-market-foot"><label class="mp-transfer mp-shares"><span>股数</span><input type="text" inputmode="numeric" autocomplete="off" data-field-key="order" value="${qty > 0 ? qty : ''}" placeholder="${qty === 0 ? '最大' : '正整数'}"></label>${key('close', '返回棋盘')}</div>`
+      : '<span>轮到你时可交易</span>' + key('close', '返回棋盘')),
     'mp-market', '', 'market'
   );
 }
 
 function companyInfo(s, i, cash = false) {
   const m = s.market[i], me = s.players[0], leader = chairman(s, i);
-  const limit = closedMarket(s) ? '休市' : tradeLimit(m,true);
-  const news = [m.halted ? '停牌中' : m.newsDay ? '新闻定价' : '', s.closeNext && '将休市',
-    m.haltNext && '将停牌', m.news && (m.news > 0 ? '将涨停' : '将跌停')].filter(Boolean).join(' · ');
+  const limit = closedMarket(s) ? '休市' : tradeLimit(m, true);
+  const news = [
+    m.halted ? '停牌中' : m.newsDay ? '新闻定价' : '',
+    s.closeNext && '将休市',
+    m.haltNext && '将停牌',
+    m.news && (m.news > 0 ? '将涨停' : '将跌停'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
   return `<div class="mp-company">
-    <div><b>${stocks[i]} · ${sectors[i]}</b><span>董事长 · ${leader ? name(leader) : '空缺'}</span></div>
-    <div>本期盈亏 <b class="${tone(m.profit)}">${signed(m.profit)}</b><span>发行 ${fmt(m.issued)} 股</span></div>
-    <div>流通 ${fmt(held(s,i))} / ${fmt(m.float)}<span>${limit || '可买 ' + fmt(availableShares(s,me,i,cash)) + ' 股'}</span></div>
-    <div>本回合已买 ${m.bought} / ${m.quota}<span>${news}</span></div>
-    <small>${privileges[i] ? '董事长 · ' + privileges[i] : '普通市场股 · 每月 15 日结算盈亏'}</small>
+    <div class="mp-co-hd"><b>${stocks[i]} · ${sectors[i]}</b><span>董事长 · ${leader ? name(leader) : '空缺'}</span></div>
+    <div class="mp-co-grid">
+      <div><small>本期盈亏</small><b class="${tone(m.profit)}">${signed(m.profit)}</b></div>
+      <div><small>流通 / 总股</small><b>${fmt(held(s, i))} / ${fmt(m.float)}</b></div>
+      <div><small>本回合限额</small><b>${m.bought} / ${m.quota}</b></div>
+      <div><small>当前状态</small><b>${limit || '可买 ' + fmt(availableShares(s, me, i, cash))}</b></div>
+    </div>
+    ${news ? `<div class="mp-co-news">${news}</div>` : ''}
+    <small>${privileges[i] ? '董事长特权 · ' + privileges[i] : '普通市场股 · 每月 15 日结算盈亏'}</small>
   </div>`;
 }
 export function subscription(s, section, standalone) {
   const me = s.players[0];
-  const body = companiesAt(s).map((i) => {
-    const max = availableShares(s,me,i,true);
-    const fee = leads(s,me,firm.insurance) ? 0 : 500;
-    return companyInfo(s,i,true) + `<div class="mp-transfer mp-subscribe">
+  const body = companiesAt(s)
+    .map((i) => {
+      const max = availableShares(s, me, i, true);
+      const fee = leads(s, me, firm.insurance) ? 0 : 500;
+      return (
+        `<div class="mp-sub-card">` +
+        companyInfo(s, i, true) +
+        `<div class="mp-transfer mp-subscribe">
       <input type="text" inputmode="numeric" autocomplete="off" aria-label="${stocks[i]}认购股数" data-field-key="subscribe-${i}" placeholder="1 至 1000 股">
-      ${key('subscribe','每股 ' + s.market[i].price + ' · 认购',i,'mp-primary',!max)}
-      </div><small>持有 ${me.shares[i]} 股 · 现金 ${fmt(me.cash)}</small>` +
-      (i === firm.insurance ? key('insure', me.insured ? '已投保 · 下次住院赔 2000' :
-        '住院险 · 花 ' + fee + ' 赔 2000', '', '', me.insured || me.cash < fee) : '');
-  }).join('');
+      ${key('subscribe', '每股 ' + s.market[i].price + ' · 认购', i, 'mp-primary', !max)}
+      </div><div class="mp-form-tip">持有 ${me.shares[i]} 股 · 可用现金 ${fmt(me.cash)}</div>` +
+        (i === firm.insurance
+          ? key(
+              'insure',
+              me.insured ? '已投保 · 下次住院赔 2,000' : '住院险 · 花 ' + fee + ' 赔 2,000',
+              '',
+              me.insured ? '' : 'mp-gold mp-banner-btn',
+              me.insured || me.cash < fee
+            )
+          : '') +
+        `</div>`
+      );
+    })
+    .join('');
   return section('企业服务 · 现金认购', body, key(standalone ? 'done' : 'close', standalone ? '离开' : '返回'), 'mp-enterprise');
 }
