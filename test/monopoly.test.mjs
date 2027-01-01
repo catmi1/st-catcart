@@ -1765,7 +1765,7 @@ test('all board cards, details, travel routes, logs and six-step labels use publ
       const detail = panel(s, { ...ui, panel: 'detail', tile: t.id });
       assert.ok(detail.includes('<h3>' + location(s, t) + '</h3>'));
       const ahead = renderAheadBar(s);
-      const chips = [...ahead.matchAll(/data-value="(\d+)"><span>[^<]+<\/span><b>([^<]+)<\/b>/g)];
+      const chips = [...ahead.matchAll(/data-value="(\d+)"><span class="mpc-chip-top">[\s\S]*?<\/span><b>([^<]+)<\/b>/g)];
       assert.equal(chips.length, 6);
       for (const [, id, label] of chips) assert.equal(label, tileLabel(map.tiles[id]));
       if (t.links.length > 2) clean(panel(s, { ...ui, panel: 'route' }));

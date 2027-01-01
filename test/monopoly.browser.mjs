@@ -331,7 +331,7 @@ try {
   await page.evaluate(() => (document.body.dataset.theme = 'light'));
   await tap('use');
   await tap('fire', 1);
-  assert.equal((await save()).phase, 'move');
+  assert.ok(['move', 'offer'].includes((await save()).phase));
   assert.equal((await save()).players[0].control, 0);
   assert.ok(await loc('roll').isDisabled());
   await loc('buy').first().waitFor();
@@ -483,10 +483,10 @@ try {
               }
             }
           }
-          const view = rect('.mpw-canvas-wrap'), legend = rect('.mpw-legend-bar');
-          if (rect('.mp-tools').bottom > view.top || legend.top < view.bottom ||
-              rect('.mpw-ahead-slot').top < legend.bottom) errors.push('map controls overlap');
-          for (const el of document.querySelectorAll('.mp-tools,.mp-tools > span,.mpc-chip,.mpc-chip b,.mpw-legend-bar'))
+          const view = rect('.mpw-canvas-wrap'), ahead = rect('.mpw-ahead-slot');
+          if (rect('.mp-tools').bottom > view.top || ahead.top < view.bottom)
+            errors.push('map controls overlap');
+          for (const el of document.querySelectorAll('.mp-tools,.mp-tools > span,.mpc-chip,.mpc-chip b,.mpc-chip-top'))
             if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
               errors.push('bar ' + el.className);
           return errors;

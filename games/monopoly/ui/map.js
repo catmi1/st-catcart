@@ -260,7 +260,7 @@ export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
   ]
     .filter(Boolean)
     .join(' ');
-  const plazaCard = `<button type="button" class="${pCls}" data-mp="tile" data-value="${t.id}" style="left:${pr.x}px;top:${pr.y}px;width:${pr.w}px;height:${pr.h}px" aria-label="${tileLabel(t)}"><i class="mpc-stripe" ${stripe}></i><span class="mpw-plaza-ico">${ico}</span><span class="mpw-plaza-name">${tileLabel(t)}</span><span class="mpw-plaza-sub">${pTitle}${lv ? ' Lv.' + lv : ''} · ${pOwner}</span><span class="mpw-plaza-val">${pRent}</span><span class="mpc-big-tag">2×2</span></button>`;
+  const plazaCard = `<button type="button" class="${pCls}" data-mp="tile" data-value="${t.id}" style="left:${pr.x}px;top:${pr.y}px;width:${pr.w}px;height:${pr.h}px" aria-label="${tileLabel(t)}"><i class="mpc-stripe" ${stripe}></i><span class="mpw-plaza-ico">${ico}</span><span class="mpw-plaza-name">${tileLabel(t)}</span><span class="mpw-plaza-sub">${pTitle}${lv ? ' Lv.' + lv : ''} · ${pOwner}</span><span class="mpw-plaza-val">${pRent}</span></button>`;
   return plazaCard + mainCard;
 }
 
@@ -271,15 +271,15 @@ export function renderAheadBar(s, guides = routeGuide(s)) {
     const lot = s.plots[id];
     const badge = badgeForTile(s, id);
     const status = lot?.loan ? '抵押' : lot?.closed ? '查封'
-      : s.vacant?.[id] ? '待售' : lot?.type === 'plot' ? '未建' : lot ? (lot.owner ? '敌地' : '自家') : t.plaza ? '2×2' : isProperty(t) ? '空地' : '';
+      : s.vacant?.[id] ? '待售' : lot?.type === 'plot' ? '未建' : lot ? (lot.owner ? '敌地' : '自家') : t.plaza ? '商业地' : isProperty(t) ? '空地' : '';
     const cls = badge ? (badge.cls === 'god' ? 'is-perk' : 'is-risk')
       : status === '敌地' ? 'is-risk' : status === '自家' ? 'is-perk' : '';
     const sub = badge?.label || (s.cleared[id] ? '已空' : status);
     chips.push(
-      `<button type="button" class="mpc-chip ${cls}" data-mp="tile" data-value="${id}"><span>+${step} ${sub}</span><b>${tileLabel(t)}</b></button>`
+      `<button type="button" class="mpc-chip ${cls}" data-mp="tile" data-value="${id}"><span class="mpc-chip-top"><i class="mpc-step-dot">${step}</i>${sub ? `<em>${sub}</em>` : ''}</span><b>${tileLabel(t)}</b></button>`
     );
   }
-  return `<div class="mpc-ahead"><div class="mpc-ahead-hd"><span>前方 1–6 步预警</span><span>${guides.some((g) => g.fork) ? '岔路显示首选方向' : '点格子看详情'}</span></div><div class="mpc-ahead-row">${chips.join('')}</div></div>`;
+  return `<div class="mpc-ahead"><div class="mpc-ahead-row">${chips.join('')}</div></div>`;
 }
 
 export function renderGuides(layout, st, guides = routeGuide(st)) {
@@ -337,7 +337,6 @@ export function createMap(stage, s) {
   view.classList.add('mpw-view');
   view.innerHTML =
     `<div class="mpw-canvas-wrap"><div class="mpw-world" style="width:${layout.width}px;height:${layout.height}px">${layout.linksSvg}<svg class="mpw-guides-bg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-cards"></div><svg class="mpw-guides-fg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg></div><div class="mpc-float" hidden></div></div>` +
-    `<div class="mpw-legend-bar"><span class="mpc-lg"><i style="background:var(--spa-gold)"></i>2×2</span><span class="mpc-lg"><i style="background:#10b981"></i>神</span><span class="mpc-lg"><i style="background:#a855f7"></i>恶神</span><span class="mpc-lg"><i style="background:#e11d48"></i>恶人</span><span class="mpc-lg"><i style="background:#f59e0b"></i>狗</span><span class="mpc-lg"><i style="background:#facc15"></i>路障</span></div>` +
     `<div class="mpw-ahead-slot"></div>`;
 
   const wrapEl = view.querySelector('.mpw-canvas-wrap');
