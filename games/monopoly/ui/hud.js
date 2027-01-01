@@ -26,16 +26,16 @@ export function status(p) {
   return [
     ['梦游', p.sleepwalk],
     ['盟', p.allyDays],
-    ['医', p.hospital],
-    [p.magicJail ? '魔法牢' : '牢', p.jail],
-    ['眠', p.sleep],
+    ['住院', p.hospital],
+    ['坐牢', p.jail], ['住宿', p.hotel],
+    ['冬眠', p.sleep],
     ['爆', p.bombs?.length && Math.min(...p.bombs)],
     ['停', Number(p.stay)],
-    [p.god.replace(/^[大小]/, '').slice(0, 1), p.days],
+    [p.god, p.days],
     ['慢', p.slow],
     ['工程', p.engineer],
     [p.dice === 3 ? '汽车' : '机车', !!p.ride],
-    ['免罪', p.pardon],
+    ['免租', p.free], ['免罪', p.pardon],
     ['复仇', p.revenge],
   ]
     .filter(([, n]) => n)
@@ -48,7 +48,7 @@ export function hud(s, ui, hasBid = false) {
       (
         p
       ) => `<button type="button" data-mp="locate" aria-label="定位${name(p)}" data-value="${p.id}" class="mp-pl ${s.turn === p.id ? 'mp-turn' : ''}">
-    <span><i style="background:var(--spa-seat-${p.id})"></i>${name(p)}<b class="${badGod(p.god) || p.sleepwalk || p.jail || p.hospital ? 'mp-red' : ''}">${status(p).slice(0, 2).join('')}</b></span>
+    <span><i style="background:var(--spa-seat-${p.id})"></i>${name(p)}<b class="${badGod(p.god) || p.sleepwalk || p.jail || p.hospital ? 'mp-red' : ''}">${status(p).map((label) => '<em>' + label + '</em>').join('')}</b></span>
     <span>${p.out ? '乞丐' : fmt(worth(s, p))}<small>${owned(s, p).length + Number(!p.out && s.auction?.lot.owner === p.id)}地</small></span></button>`
     )
     .join('');

@@ -79,7 +79,7 @@ export const monopolyGame = {
         motion?.kind === 'arrival' &&
         !game.turn &&
         game.phase === 'end' &&
-        ['news', 'chance', 'chest', 'fate'].includes(board(game)[motion.to].kind)
+        ['news', 'chance', 'chest', 'gift', 'points', 'card', 'fate'].includes(board(game)[motion.to].kind)
       ) {
         edit({ motion: { kind: 'event', duration: [2200, 1300, 1100][ui.speed] } });
         return;
@@ -172,7 +172,7 @@ export const monopolyGame = {
       if (!ui.target) edit({ panel: 'detail', tile: n, destination: null });
       else if (ui.target === 'source') {
         const ok = ui.mode === 'building' ? (game.plots[n] || game.vacant[n])?.level
-          : ui.mode === 'roamer' ? game.roamers.some((r) => r.pos === n && r.kind !== '野狗')
+          : ui.mode === 'roamer' ? game.roamers.some((r) => r.pos === n && r.kind !== '恶犬')
           : game.spirits[n] || game.traps[n];
         if (ok) edit({ source: n, target: 'tile' });
         else ctx.toast?.('这里没有可移动的目标', 'warning');
@@ -335,8 +335,10 @@ export const monopolyGame = {
           if (!send({ type: 'card', card: ui.card, target: ui.tile, structure: !!n }, clear))
             ctx.toast?.('这栋建筑不能拆除', 'warning');
           break;
+        case 'surrender':
+          send({ type: action }, clear);
+          break;
         case 'done':
-        case 'bail':
           send({ type: action });
           break;
         case 'transfer': {

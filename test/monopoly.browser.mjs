@@ -172,7 +172,7 @@ try {
     assert.equal(await page.locator('.mpw-card').count(), map.tiles.length);
     assert.equal(await page.locator('.mpw-plaza').count(), map.tiles.filter((t) => t.plaza).length);
     assert.deepEqual(await page.locator('.mpc-name').allTextContents(),
-      map.tiles.map((t) => t.station ? t.station + '号' + place(t) : place(t)));
+      map.tiles.map((t) => t.points ? t.points + '点券' : t.station ? t.station + '号' + place(t) : place(t)));
   }
   await page.goto('https://trip.test/');
   await page.waitForSelector('.mp-sheet');
@@ -200,13 +200,13 @@ try {
       .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length),
     3
   );
-  assert.equal(await page.locator('.mp-plates .mp-glyph svg').count(), 23);
+  assert.equal(await page.locator('.mp-plates .mp-glyph svg').count(), 26);
   assert.equal(await page.locator('.mp-estate-intro .mp-glyph svg').count(), 2);
   await page.locator('.mp-scroll').evaluate((el) => (el.scrollTop = el.scrollHeight));
   await shot('rules-sites');
   await tap('guideTab', 2);
   await shot('rules-gods');
-  assert.equal(await page.locator('.mp-gods svg').count(), 10);
+  assert.equal(await page.locator('.mp-gods svg').count(), 12);
   assert.equal(await page.locator('.mp-scroll').evaluate((el) => el.scrollTop), 0);
   await tap('guideTab', 3);
   const illustrated = [];
@@ -426,18 +426,18 @@ try {
             level: typeof level === 'number' ? level : 5,
             loan: level === 'loan' ? 1000 : 0, closed: level === 'closed' ? 3 : 0,
           };
-          fixture.spirits[t.id] = '土地公';
+          if (!i) fixture.spirits[t.id] = '小衰神';
         }
         const shared = plazas[0].id;
         fixture.traps[shared] = '路障';
-        fixture.roamers = [{ id: 1, kind: '野狗', pos: shared, prev: -1, ttl: 5, owner: -1 }];
+        fixture.roamers = [{ id: 1, kind: '恶犬', pos: shared, prev: -1, ttl: 5, owner: -1 }];
         for (const p of fixture.players) Object.assign(p, { pos: shared, prev: -1 });
         Object.assign(fixture.players[0], { god: '大财神', days: 7 });
         await load(fixture);
         await waitBoard();
         const stacked = page.locator(`[data-tile="${shared}"] .mpc-ent`);
         assert.equal(await stacked.innerText(), '路障 +2');
-        assert.equal(await stacked.getAttribute('title'), '路障、土地公、野狗');
+        assert.equal(await stacked.getAttribute('title'), '路障、小衰神、恶犬');
         const failures = await page.evaluate(() => {
           const errors = [];
           const bounds = (e) => e.getBoundingClientRect();
@@ -487,13 +487,50 @@ try {
   }
   for (const theme of ['dark', 'light']) {
     await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
+    const badges = newGame({}, 215);
+    badges.spirits = { 14: '小衰神' };
+    badges.roamers = [];
+    badges.cleared = {14: true, 39: true};
+    Object.assign(badges.players[0], { god: '死神', days: 13, bombs: [38], slow: 3, engineer: 6 });
+    badges.players[1].hotel = 4;
+    badges.players[2].sleep = 5;
+    badges.players[3].jail = 3;
+    await load(badges);
+    await waitBoard();
+    await check('badges ' + theme);
+    for (const label of ['死神13', '爆38', '慢3', '工程6', '住宿4', '冬眠5', '坐牢3'])
+      assert.ok((await page.locator('.mp-players').innerText()).includes(label));
+    for (const t of maps.taiwan.tiles.filter((t) => ['chest','gift','card','points'].includes(t.kind))) {
+      const text = await page.locator(`[data-tile="${t.id}"]`).innerText();
+      assert.ok(text.includes(t.points ? t.points + '点券' : place(t)));
+      if (badges.cleared[t.id]) assert.match(text, /已清空/);
+    }
+    assert.equal(await page.locator('[data-tile="14"] .mpc-ent').innerText(), '小衰神');
+    assert.deepEqual(await page.evaluate(() => {
+      const errors = [];
+      for (const parent of document.querySelectorAll('.mp-pl b, [data-tile="14"], [data-tile="39"]')) {
+        const rect = parent.getBoundingClientRect();
+        const prev = [];
+        for (const el of parent.children) {
+          const r = el.getBoundingClientRect();
+          if (!r.width || el.matches('.mpc-stripe')) continue;
+          if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 ||
+              (!el.matches('.mpc-ent') && (r.left < rect.left - 1 || r.right > rect.right + 1 || r.bottom > rect.bottom + 1)) ||
+              prev.some((b) => b.right > r.left + 1 && b.left < r.right - 1 && b.bottom > r.top + 1 && b.top < r.bottom - 1))
+            errors.push(el.outerHTML.slice(0, 80));
+          prev.push(r);
+        }
+      }
+      return errors;
+    }), []);
+    await shot('new-status-' + theme);
     const visit = newGame({ map: 'china' }, 123);
     visit.spirits = {};
     for (const kind of ['bank', 'magic', 'hospital', 'jail', 'shop', 'port', 'airport']) {
       const stop = maps.china.tiles.find((t) => t.kind === kind && (kind !== 'port' || t.travel.length > 1));
       Object.assign(visit.players[0], { pos: stop.id, prev: -1, points: 100 });
       visit.phase = stop.travel.length ? 'travel' : kind;
-      if (kind === 'magic') visit.magic = '所有人';
+      if (kind === 'magic') visit.magic = '步行的人';
       else delete visit.magic;
       await load(visit);
       await check(theme + ' ' + kind);
@@ -529,6 +566,16 @@ try {
         assert.equal((await save()).players[0].loanDebt, 0);
       }
       if (kind === 'magic') {
+        assert.equal(await loc('spell').count(), 12);
+        const boxes = await loc('spell').evaluateAll((buttons) => buttons.map((b) => {
+          const { x, y, width, height } = b.getBoundingClientRect();
+          return { x, y, width, height, clipped: b.scrollHeight > b.clientHeight + 1 };
+        }));
+        for (const [i, b] of boxes.entries()) {
+          assert.ok(!b.clipped && b.x >= 0 && b.x + b.width <= 360);
+          assert.ok(boxes.slice(0,i).every((a) => a.x + a.width <= b.x || a.y + a.height <= b.y));
+        }
+        await shot('magic-12-' + theme);
         await tap('spell', 'draw');
         const player = (await save()).players[0];
         assert.equal(player.points, 100);
@@ -1127,17 +1174,24 @@ try {
     if (dice === 3) await tap('speed');
     await tap('roll');
     assert.equal(await loc('dice').count(),dice);
-    await tap('dice',dice);
-    const handle = await page.waitForFunction(() => {
-      const box = document.querySelector('.mp-dice');
-      if (!box) return null;
-      return {
-        faces: [...box.querySelectorAll('.mp-die')].map((el) => +el.dataset.face),
-        left: state().left,
-      };
+    // Sample the player's first dice frame before a slow WebGL frame can advance to another seat.
+    await page.evaluate(() => {
+      window.rollFrame = null;
+      const observer = new MutationObserver(() => {
+        const box = document.querySelector('.mp-dice');
+        if (!box) return;
+        window.rollFrame = {
+          faces: [...box.querySelectorAll('.mp-dice-meta .mp-die')].map((el) => +el.dataset.face),
+          left: state().left, seat: state().turn,
+        };
+        observer.disconnect();
+      });
+      observer.observe(document.querySelector('.mp-cue'), { subtree: true, childList: true });
     });
-    const { faces, left } = await handle.jsonValue();
-    await handle.dispose();
+    await tap('dice', dice);
+    await page.waitForFunction(() => window.rollFrame);
+    const { faces, left, seat } = await page.evaluate(() => window.rollFrame);
+    assert.equal(seat, 0);
     assert.equal(faces.length, dice);
     assert.equal(
       faces.reduce((a, b) => a + b),
@@ -1484,7 +1538,7 @@ try {
   roaming.plots[1] = { owner: 1, level: 0, type: 'land', loan: 0, closed: 0, expires: 41 };
   for (const theme of ['dark', 'light']) {
     await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
-    roaming.roamers = ['野狗', '间谍', '强盗', theme === 'dark' ? '小偷' : '流氓'].map((kind, i) => ({
+    roaming.roamers = ['恶犬', '间谍', '强盗', theme === 'dark' ? '小偷' : '流氓'].map((kind, i) => ({
       id: i + 1, kind, pos: [63, 1, 62, 2][i], prev: -1, owner: i ? 1 : -1, ttl: i ? 8 : 10,
     }));
     await load(roaming);
@@ -1538,7 +1592,7 @@ try {
   hospitalSkip.phase = 'skip';
   await load(hospitalSkip);
   await page.locator('.mp-alert-danger').waitFor();
-  assert.match(await page.locator('.mp-alert-danger').innerText(), /住院休养中.*本回合跳过/);
+  assert.match(await page.locator('.mp-alert-danger').innerText(), /住院中.*本回合跳过/);
   await page.evaluate(() => {
     inst.destroy({ skipPersist: true });
     inst.unmount();

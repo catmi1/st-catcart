@@ -4,14 +4,14 @@ const { key, fmt, icon, location, status } = await import(new URL(`./hud.js${que
 const { maps, board, here, choices, shops, sites, isProperty, buildings, fixedLevel, tileLabel, gridPoint } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { cards, gods, badGod, stocks, spells, vouchers, research, equipment } = await import(
+const { cards, gods, badGod, unlucky, stocks, spells, vouchers, research, equipment } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { name, owned, allied, openRoad, items, quantity } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
 const { worth, value, cost, rent, index, equity, loanLimit, bankMode } = await import(
   new URL(`../engine/economy.js${query}`, import.meta.url).href
 );
-const { hires, roamerLimit } = await import(new URL(`../engine/roamers.js${query}`, import.meta.url).href);
+const { hires, available } = await import(new URL(`../engine/roamers.js${query}`, import.meta.url).href);
 const { targets: magicTargets } = await import(new URL(`../engine/magic.js${query}`, import.meta.url).href);
 const { nearby } = await import(new URL(`../engine/road.js${query}`, import.meta.url).href);
 const { fare, ranking, capitals, maxDice } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
@@ -156,7 +156,7 @@ const TRAP_GUIDE = {
   地雷: cards.地雷[2], 定时炸弹: cards.定时炸弹[2],
 };
 function roamerRow(s, r, showPlace = false) {
-  const owner = r.owner === -1 ? '遇上玩家咬伤住院 2 天' : name(s.players[r.owner]) + '雇佣';
+  const owner = r.owner === -1 ? '步行被咬住院 3 天，载具撞飞恶犬' : name(s.players[r.owner]) + '雇佣';
   const where = showPlace ? ' · ' + tileLabel(board(s)[r.pos]) : '';
   return row(r.kind + where, owner + ' · 还剩 ' + r.ttl + ' 天');
 }
@@ -206,7 +206,7 @@ function offer(s, t, ui = null) {
     return section(location(s, t), progress(lot) + '<small>任选一项，5 个自身回合后入包。重选从头开始。</small>' +
       group(...research.slice(0, lot.level).map((card) => key('research', card, card))) +
       (lot.level < 5 ? row('升级解锁', research[lot.level]) + balance : ''),
-      (lot.level < 5 ? key('buy', '升至 Lv.' + (lot.level + 1) + ' · ' + fmt(price), '', 'mp-primary', p.cash < price) : '') +
+      (!unlucky(p) && lot.level < 5 ? key('buy', '升至 Lv.' + (lot.level + 1) + ' · ' + fmt(price), '', 'mp-primary', p.cash < price) : '') +
       key('done', '离开'), 'mp-low');
   if (!detail && lot?.chain)
     return section(location(s, t), '连锁店不可加盖，可用改建卡改回住宅。', done);
@@ -269,6 +269,8 @@ function offer(s, t, ui = null) {
           : siteInfo
             ? `<p class="mp-note">${siteInfo}</p>`
             : '') +
+        (s.cleared[t.id] ? row('已清空', '下月初补充') : '') +
+        (lot?.lastFee ? row('上次实收', fmt(lot.lastFee)) : '') +
         (s.spirits[t.id] ? row('地上神明 · ' + s.spirits[t.id], gods[s.spirits[t.id]]) : '') +
         s.roamers.filter((r) => r.pos === t.id).map((r) => roamerRow(s, r)).join('') +
         (s.traps[t.id] ? row('地面陷阱 · ' + s.traps[t.id], TRAP_GUIDE[s.traps[t.id]] || s.traps[t.id]) : '') +
@@ -307,7 +309,7 @@ function hand(s, ui) {
       const badge = tools ? ' ×' + quantity(p, c) : passive ? '被动 · ' : '';
       return key('pick', cardLabel(c, { showPrice: false }) + '<small>' + badge +
         (tools ? ' · ' : '') + (missing ? '暂无上一回合可回退' : cards[c][2]) + '</small>', c,
-        ui.card === c ? 'mp-gold' : '', locked || passive || missing);
+        ui.card === c ? 'mp-gold' : '', locked || passive || missing || (unlucky(p) && ['购地卡','机器工人'].includes(c)));
     }).join('') + '</div>' + (!list.length ? '<p>这里还没有' + (tools ? '道具' : '卡片') + '</p>' : ''),
     (ui.card ? key('use', '使用 · ' + ui.card, '', 'mp-primary') : '') + key('close', '收起背包'),
     'mp-low', tabs, 'bag-' + Number(tools));
@@ -354,10 +356,10 @@ function targets(s, ui) {
                   (ui.card === '抢夺卡' && !items(p).length) || (ui.card === '停留卡' && !!p.stay)
                 )
               )
-          : [...s.players.filter((p) => !p.out && !p.hospital && !p.jail).map((p) => key('warpActor', '传送' + name(p), p.id)),
+          : [...s.players.filter((p) => !p.out && !p.hospital && !p.jail && !p.hotel).map((p) => key('warpActor', '传送' + name(p), p.id)),
               key('aim', '神明或陷阱', 'object'), key('aim', '移动恶人', 'roamer'), key('aim', '迁移建筑', 'building')];
   if (kind === 'actor' || ui.card === '陷害卡') {
-    for (const r of s.roamers) if (r.kind !== '野狗')
+    for (const r of s.roamers) if (r.kind !== '恶犬')
       buttons.push(key('roamer', r.kind + ' · ' + tileLabel(board(s)[r.pos]), r.id));
   }
   return section(ui.card, cards[ui.card][2] + group(...buttons), key('open', '返回手牌', 'hand'));
@@ -463,6 +465,9 @@ export function panel(s, ui) {
       );
     case 'exchange':
       return exchangePanel(s, ui, section, close);
+    case 'surrender':
+      return section('向死神投降', '放弃本回合，死神附身 13 天。每回合丢卡和道具，另付 3000 乘物价。',
+        key('surrender', '确认投降') + close);
     case 'more':
       return section(
         '更多',
@@ -479,7 +484,9 @@ export function panel(s, ui) {
           row('物价指数', index(s) + ' 倍') +
           row('距离月结', 30 - ((s.day - 1) % 30) + ' 天') +
           row('本局最高资产', fmt(s.peak)) +
-          group(key('open', '新闻回顾', 'log'), key('open', '重新开局', 'setup'))
+          group(key('open', '新闻回顾', 'log'), key('open', '重新开局', 'setup'),
+            ...(!s.turn && s.phase === 'ready' && !me.sleepwalk && me.god !== '死神' ?
+              [key('open', '投降召唤死神', 'surrender')] : []))
       );
     case 'log':
       return section(
@@ -521,12 +528,6 @@ export function panel(s, ui) {
           (bankMode(s) === 'passBank' ? '<p>路过只能存取款，停留银行才可贷款/还款。</p>' : loanPanel(s, me)),
         done, '', '', 'bank', 'bank'
       );
-    case 'bail':
-      return section(
-        '服刑中',
-        '还有 ' + me.jail + ' 天，保释后可立即行动',
-        key('bail', '保释 · ' + fmt(1200 * index(s)), '', 'mp-primary', me.cash < 1200 * index(s)) + key('done', '继续服刑')
-      );
     case 'travel':
       return section(
         tileLabel(t),
@@ -537,9 +538,9 @@ export function panel(s, ui) {
     case 'magic':
       return section(
         '魔法屋 · 免费',
-        row('抽中条件', s.magic ?? '所有人') +
+        row('抽中条件', s.magic ?? '现金最多的人') +
           row('一起生效', magicTargets(s).map(name).join('、')) +
-          '<p>选一项魔法。魔法导致的住院、坐牢不能用卡抵挡。</p>' +
+          '<p>住院、坐牢和命运处罚可用免罪卡或嫁祸卡。变卖按九折换券。</p>' +
           group(...Object.entries(spells).map(([id, label]) => key('spell', label, id))),
         key('done', '离开'), '', '', 'magic', 'magic'
       );
@@ -549,10 +550,10 @@ export function panel(s, ui) {
       const releases = s.players.filter((q) => q.id && !q.out && q[s.phase]).map((q) =>
         key('release', '帮' + name(q) + (hospital ? '出院' : '出狱') + ' · ' + vouchers.release + '券',
           q.id, '', me.points < vouchers.release));
-      const full = s.roamers.length >= roamerLimit;
+      const full = Object.values(hires).every((h) => !available(s, h.kind));
       const offers = Object.entries(hires).filter(([, h]) => h.site === s.phase);
       const buttons = offers.map(([keyName, h]) => {
-        const disabled = full || me.points < h.fee;
+        const disabled = !available(s, h.kind) || me.points < h.fee;
         const label = hospital
           ? '雇佣' + h.kind + ' · ' + h.fee + '券'
           : `<span>保释${h.kind} <span style="white-space:nowrap">· ${h.fee}券</span></span>`;
@@ -561,7 +562,7 @@ export function panel(s, ui) {
       return section(
         sites[s.phase] + ' · ' + me.points + ' 点券',
         '<div class="mp-note">' + (full ? '地图已有 4 名游荡者，暂时无法雇人。'
-          : '出门先走一步，每天走 1 到 3 步，最多 8 天。完成一次任务后离开，放过盟友。') + '</div>' +
+          : '出门先走一步，每天走 1 到 3 步，最多 8 天。同种只雇一人，小偷可多次出手。') + '</div>' +
           (releases.length ? group(...releases) : row(hospital ? '代办出院' : '保释玩家', '暂无可帮助的玩家')) +
           offers.map(([, h]) => row(h.kind, h.effect)).join(''),
         buttons.join('') + key('done', '平安离开'), '', '', s.phase, s.phase
@@ -586,7 +587,7 @@ function lotteryPanel(s) {
   const { pool, tickets } = s.lottery,
     p = s.players[0];
   const count = Object.values(tickets).filter((id) => !id).length;
-  const allowed = !s.turn && !s.players[0].sleepwalk && !(s.phase === 'bank' && s.left) && !['magic', 'arcade', 'auction', 'skip', 'stay', 'end', 'bail', 'over'].includes(s.phase);
+  const allowed = !s.turn && !s.players[0].sleepwalk && !(s.phase === 'bank' && s.left) && !['magic', 'arcade', 'auction', 'skip', 'stay', 'end', 'over'].includes(s.phase);
   const hint = !allowed
     ? '轮到你时可购买'
     : count >= 3
@@ -621,7 +622,7 @@ function lotteryPanel(s) {
 }
 function loanPanel(s, p) {
   const limit = loanLimit(s, p);
-  return row('90 天免息 · 存入银行', '还可借 ' + fmt(limit)) +
+  return (s.loanResume > s.day ? row('暂停放款', '第 ' + s.loanResume + ' 天恢复') : '') + row('90 天免息 · 存入银行', '还可借 ' + fmt(limit)) +
     group(key('transfer', '按输入金额借款', 'borrow', '', !limit),
       key('borrow', '借 10,000', 10000, '', limit < 10000)) +
     row(p.loanDebt ? '待还 ' + fmt(p.loanDebt) : '暂无欠款',

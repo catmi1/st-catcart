@@ -2,14 +2,14 @@ const query = new URL(import.meta.url).search;
 const { board, choices, shops, fixedLevel, previous, tileLabel, sites } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { spirits, gods, badGod, cards, stocks, research } = await import(
+const { badGod, cards, stocks, research, unlucky, resale, tools } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { events } = await import(new URL(`../data/events.js${query}`, import.meta.url).href);
-const { active, name, note, owned, random, cardReward, detain, allied, disband, openRoad, respond, remove, items, give, quantity } = await import(
+const { active, name, note, owned, random, cardReward, detain, restrictions, allied, disband, openRoad, respond, remove, items, give, quantity } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
-const { pay, purchase, levelOf, index, auctionCard, buildingAt } = await import(
+const { pay, purchase, levelOf, index, auctionCard, buildingAt, improve: upgrade } = await import(
   new URL(`./economy.js${query}`, import.meta.url).href
 );
 
@@ -19,30 +19,15 @@ const { damage, hitBuilding, blastZone, canBuild, clearTile, clearRoad, warp, sw
   crossRoad, injure, nearby, nearest } = await import(new URL(`./road.js${query}`, import.meta.url).href);
 export { damage, blastZone, canBuild, clearRoad };
 
-export function improve(s, lot) {
-  if (!lot || lot.loan || lot.chain || lot.type !== 'land' || lot.level >= 5) return false;
-  lot.level++;
-  return true;
-}
-export function possess(s, p, god, cues = null) {
-  if (badGod(god)) p = respond(s, p, god + '附身', ['嫁祸卡']).other || p;
-  p.god = god;
-  p.days = god ? 7 : 0;
-  if (!god) return;
-  const tip = gods[god];
-  note(s, name(p) + '遇见' + god + '（附身 7 天）：' + tip);
-  if (cues && p.id === 0)
-    cues.alert = {
-      actor: 0,
-      tag: (badGod(god) ? '恶神 · ' : '善神 · ') + god,
-      text: `${god}附身 7 天：${tip}`,
-      hostile: badGod(god),
-    };
-}
-export function spawn(s) {
-  const free = board(s).filter((t) => openRoad(s, t.id));
-  if (free.length && Object.keys(s.spirits).length < 8)
-    s.spirits[free[random(s, free.length)].id] = spirits[random(s, spirits.length)];
+const { possess, summon, spawn } = await import(new URL(`./spirits.js${query}`, import.meta.url).href);
+export { possess, spawn };
+export const improve = (s, lot) => upgrade(lot);
+
+export function exitFacility(s, p, kind, cues) {
+  p[kind] = 0;
+  p.magicJail = false;
+  const id = p.pos;
+  if (crossRoad(s, p, id, cues, false) && s.spirits[id]) possess(s, p, s.spirits[id], cues);
 }
 export function pass(s, p, t, cues = null, walking = true) {
   const id = t.id;
@@ -60,28 +45,17 @@ export function pass(s, p, t, cues = null, walking = true) {
     possess(s, p, s.spirits[id], cues);
     delete s.spirits[id];
   }
-  const lot = s.plots[id];
+  if (s.left) return !p.out;
+  const lot = buildingAt(s, id);
   switch (p.god) {
-    case '大穷神':
-      pay(s, p, 100 * index(s));
-      break;
-    case '大衰神':
-      if (random(s, 20) === 0) {
-        detain(s, p, 'hospital');
-        const text = name(p) + '被大衰神绊倒，住院 2 天';
-        note(s, text);
-        if (cues) cues.alert = { actor: p.id, tag: '大衰神', text, hostile: p.id === 0 };
-        return false;
-      }
-      break;
     case '天使':
-      if (lot?.level && improve(s, lot)) {
+      if (improve(s, lot)) {
         note(s, '天使为' + t.landmark + '加盖一层');
         if (cues && (!p.id || !lot.owner)) cues.pop = { tile: id, text: '天使加盖', tone: 'good' };
       }
       break;
     case '恶魔':
-      if (damage(lot)) {
+      if (hitBuilding(s, id)) {
         note(s, '恶魔拆掉了' + t.landmark + '一层建筑');
         if (cues && (p.id === 0 || lot.owner === 0)) cues.pop = { tile: id, text: '恶魔拆楼', tone: 'bad' };
       }
@@ -92,50 +66,136 @@ export function pass(s, p, t, cues = null, walking = true) {
 export function event(s, p, kind, cues = null, magic = false) {
   const pool = events[kind];
   const [title, effect, raw] = pool[random(s, pool.length)];
-  const n = (raw < 0 && effect === 'cash') || effect === 'repair' ? raw * index(s) : raw;
+  const harmful = ['hospitalDays','jailDays'].includes(effect) ? raw > 0 : raw < 0 ||
+    ['hospital','jail','sleep','hotel','sleepwalk','fine','repair','curse','death','slow','damage','wreck',
+      'stocks','tools','auction','run','stay','reverse'].includes(effect);
+  const gain = (q, amount) => Math.ceil(amount * ({ 大财神: 200, 小财神: 150, 大穷神: 50, 恶魔: 50 }[q.god] || 100) / 100);
+  const loss = (q, amount) => Math.ceil(amount * ({ 小财神: 50, 大穷神: 200, 小穷神: 150,
+    大衰神: 200, 小衰神: 150, 恶魔: 200, 死神: 200 }[q.god] || 100) / 100);
+  const blocked = (q) => ['天使','大福神'].includes(q.god) || (q.god === '小福神' && random(s, 10) < 7) ||
+    (q.god === '大财神' && ['cash','fine','repair'].includes(effect));
+  let n = raw;
+  if (['cash','fine','repair','bank','points','card','dividend','build','damage','slow',
+       'hospital','jail','hotel','sleep','sleepwalk','tools'].includes(effect)) {
+    n = harmful ? Math.sign(raw) * loss(p, Math.abs(raw)) : gain(p, raw);
+    if (['fine','repair'].includes(effect) || (effect === 'cash' && n < 0)) n *= index(s);
+  }
   const tag = { news: '新闻头条', chance: '机会奇遇', fate: '命运事件' }[kind] || '随机事件';
   const showBanner = (text, hostile = false, popText = '', popTone = 'gold', force = false) => {
     note(s, text);
     if (cues && popText && (force || !p.id)) cues.pop = { tile: p.pos, text: popText, tone: popTone };
     if (cues && (force || !p.id)) cues.alert = { actor: p.id, tag, text, hostile };
   };
-  if (['hospital', 'jail', 'sleep'].includes(effect)) {
-    const extra = { hospital: `，住院 ${n} 天`, jail: `，入狱 ${n} 天`, sleep: `，休息 ${n} 天` }[effect];
-    const summary = name(p) + ' · ' + title + extra;
-    if (!detain(s, p, effect, n, cues, magic)) {
-      s.log[0] = title + '，' + s.log[0];
-      return;
+  const alive = s.players.filter((q) => !q.out);
+  if (effect === 'hospitalDays' || effect === 'jailDays') {
+    const key = effect === 'hospitalDays' ? 'hospital' : 'jail';
+    const changes = [];
+    for (const q of alive.filter((q) => q[key])) {
+      if (harmful && blocked(q)) { changes.push(name(q) + '获保护'); continue; }
+      q[key] = Math.max(0, q[key] + (harmful ? loss(q, raw) : -gain(q, -raw)));
+      changes.push(name(q) + (q[key] ? '余 ' + q[key] + ' 天' : '恢复自由'));
+      if (!q[key]) exitFacility(s, q, key, cues);
     }
-    s.log[0] = summary;
-    if (cues && !p.id)
-      cues.alert = {
-        actor: 0,
-        tag: { hospital: '住院', jail: '入狱', sleep: '休息' }[effect],
-        text: summary,
-        hostile: true,
-      };
+    showBanner(title + '，' + (changes.join('、') || '无人受影响'), harmful, '', '', true);
     return;
   }
-  const alive = s.players.filter((q) => !q.out);
+  if (effect === 'run') {
+    for (const q of alive) if (!blocked(q)) {
+      const amount = Math.min(q.bank, Math.floor(q.bank * loss(q, raw) / 100));
+      q.bank -= amount;
+      q.cash += amount;
+    }
+    showBanner(title + '，存款的 ' + raw + '% 转为现金，受神明影响', true, '', '', true);
+    return;
+  }
+  if (effect === 'auction' && kind === 'news') {
+    const sellers = alive.filter((q) => owned(s, q).some((t) => !s.plots[t.id].loan));
+    if (sellers.length) p = sellers[random(s, sellers.length)];
+  }
+  if (harmful && blocked(p)) return showBanner(name(p) + ' · ' + title + '，' + p.god + '挡下厄运');
+  if (restrictions.includes(effect)) {
+    detain(s, p, effect, n, cues, magic);
+    showBanner(name(p) + ' · ' + title + '，' + s.log[0], true);
+    return;
+  }
+  if (magic && harmful && !['cash','fine','repair','curse','death'].includes(effect)) {
+    const { card, other } = respond(s, p, title, ['免罪卡','嫁祸卡']);
+    if (card === '免罪卡') return;
+    if (other) p = other;
+  }
   switch (effect) {
+    case 'freeze':
+      s.loanResume = s.day + n;
+      return showBanner(title + '，第 ' + s.loanResume + ' 天恢复', true, '', '', true);
+    case 'fine':
+      return fine(s, p, n, title, magic, true, showBanner);
+    case 'wreck':
+      p.dice = 1;
+      p.ride = p.engineer = 0;
+      return showBanner(name(p) + ' · ' + title + '，改为步行', true);
+    case 'stocks': {
+      let total = 0;
+      p.shares.forEach((count, i) => {
+        if (!count) return;
+        const sold = Math.ceil(count / n);
+        p.shares[i] -= sold;
+        p.basis[i] = Math.floor(p.basis[i] * p.shares[i] / count);
+        total += sold * s.market[i].price;
+      });
+      p.bank += total;
+      return showBanner(name(p) + ' · ' + title + '，变卖股票存入 ' + total, true);
+    }
+    case 'tools': {
+      let total = 0;
+      for (let i = 0; i < n; i++) {
+        const list = Object.keys(p.tools);
+        if (!list.length) break;
+        const item = list[random(s, list.length)];
+        remove(p, item);
+        total += resale(item);
+      }
+      p.points += total;
+      return showBanner(name(p) + ' · ' + title + '，换得 ' + total + ' 点券', true);
+    }
+    case 'auction': {
+      const lots = owned(s, p).filter((t) => !s.plots[t.id].loan);
+      const tile = lots.length && lots[random(s, lots.length)];
+      const ok = tile && auctionCard(s, p, tile.id, true);
+      return showBanner(name(p) + ' · ' + title + '，' + (ok ? tile.landmark : '暂无可拍土地或竞买人'), true, '', '', true);
+    }
+    case 'gift': {
+      const list = tools.filter((c) => quantity(p, c) < 9);
+      if (!list.length) return showBanner(title + '，道具已满');
+      const item = list[random(s, list.length)];
+      give(s, p, item);
+      return showBanner(title + '，获得' + item);
+    }
+    case 'stay': p.stay = true; return showBanner(name(p) + ' · ' + title + '，下回合停留', true);
+    case 'reverse': turnAround(s, p); return showBanner(name(p) + ' · ' + title + '，调头', true);
+    case 'death':
+      note(s, name(p) + ' · ' + title);
+      return possess(s, p, '死神', cues, magic);
     case 'allPoints':
-      for (const q of alive) q.points += n;
-      showBanner(`${title}：全场在场玩家各得 ${n} 点券`, false, `+${n} 券`, 'good', true);
+      for (const q of alive) q.points += gain(q, n);
+      showBanner(`${title}：在场玩家领券，基础 ${n} 点券`, false, `+${gain(s.players[0], n)} 券`, 'good', true);
       return;
     case 'mostLand': {
       const winner = alive.reduce((best, q) => (owned(s, q).length > owned(s, best).length ? q : best), alive[0]);
+      n = gain(winner, n);
       winner.cash += n;
       showBanner(`${title}：地产最多的${name(winner)}获补贴 ${n}`, false, winner.id === 0 ? `+${n}` : '', 'good', true);
       return;
     }
     case 'mostBank': {
       const winner = alive.reduce((best, q) => (q.bank > best.bank ? q : best), alive[0]);
+      n = gain(winner, n);
       winner.bank += n;
       showBanner(`${title}：存款最多的${name(winner)}获红利 ${n}`, false, winner.id === 0 ? `存款 +${n}` : '', 'good', true);
       return;
     }
     case 'leastCash': {
       const winner = alive.reduce((best, q) => (q.cash < best.cash ? q : best), alive[0]);
+      n = gain(winner, n);
       winner.cash += n;
       showBanner(`${title}：现金最少的${name(winner)}领到补助 ${n}`, false, winner.id === 0 ? `+${n}` : '', 'good', true);
       return;
@@ -155,14 +215,14 @@ export function event(s, p, kind, cues = null, magic = false) {
       return;
     case 'cash':
       if (n < 0) {
-        if (fine(s, p, -n, title)) return;
+        if (fine(s, p, -n, title, magic)) return;
       }
       else p.cash += n;
       showBanner(`${name(p)} · ${title}，现金 ${n > 0 ? '+' : ''}${n}`, n < 0, `${n > 0 ? '+' : ''}${n}`, n > 0 ? 'good' : 'bad');
       return;
     case 'repair': {
       const bill = n * owned(s, p).length;
-      if (bill && fine(s, p, bill, title)) return;
+      if (bill && fine(s, p, bill, title, magic)) return;
       showBanner(
         bill ? `${name(p)} · ${title}，名下地产共支出 ${bill}` : `${name(p)} · ${title}，名下暂无地产免交费用`,
         bill > 0,
@@ -196,14 +256,15 @@ export function event(s, p, kind, cues = null, magic = false) {
       return;
     case 'bless':
       note(s, name(p) + ' · ' + title);
-      possess(s, p, spirits[random(s, 6)], cues);
+      summon(s, p, false, cues);
       return;
     case 'curse':
       note(s, name(p) + ' · ' + title);
-      possess(s, p, spirits[6 + random(s, 4)], cues);
+      summon(s, p, true, cues, magic);
       return;
+    case 'car':
     case 'bike':
-      p.dice = Math.max(2, p.dice);
+      p.dice = Math.max(effect === 'car' ? 3 : 2, p.dice);
       p.ride = 1;
       showBanner(`${name(p)} · ${title}，已装备载具`, false, '载具', 'good');
       return;
@@ -240,10 +301,14 @@ export function event(s, p, kind, cues = null, magic = false) {
     }
   }
 }
-function fine(s, p, bill, title) {
+function fine(s, p, bill, title, magic, pool = false, banner) {
   const large = bill >= 2000 * index(s) || bill > p.cash + p.bank;
-  const { card, other } = respond(s, p, title + '，支付 ' + bill, large ? ['免罪卡', '嫁祸卡'] : ['免罪卡']);
-  if (card !== '免罪卡') pay(s, other || p, bill);
+  const { card, other } = respond(s, p, title + '，支付 ' + bill, large || magic ? ['免罪卡', '嫁祸卡'] : ['免罪卡']);
+  const paid = card === '免罪卡' ? 0 : pay(s, other || p, bill);
+  if (pool) {
+    s.lottery.pool += paid;
+    banner(name(other || p) + ' · ' + title + '，入池 ' + paid, !!paid);
+  }
   return !!card;
 }
 function share(players) {
@@ -253,6 +318,10 @@ function share(players) {
 const control = {
   乌龟卡: '慢行 3 回合', 停留卡: '原地停留', 转向卡: '掉头', 陷害卡: '入狱 5 天', 梦游卡: '梦游 5 回合',
 };
+export function turnAround(s, q) {
+  if (q.prev === -1) q.prev = previous(board(s)[q.pos]);
+  q.reverse = !q.reverse;
+}
 function affect(s, q, card, cues) {
   const npc = !!q.kind;
   switch (card) {
@@ -262,14 +331,13 @@ function affect(s, q, card, cues) {
       else q.stay = true;
       break;
     case '转向卡':
-      if (q.prev === -1) q.prev = previous(board(s)[q.pos]);
-      q.reverse = !q.reverse;
+      turnAround(s, q);
       break;
     case '陷害卡':
       if (npc) q.jail = 5;
       else detain(s, q, 'jail', 5, cues, false, true);
       break;
-    case '梦游卡': q.sleepwalk = 5; break;
+    case '梦游卡': detain(s, q, 'sleepwalk', 5, cues, false, true); break;
   }
   note(s, (q.kind || name(q)) + control[card]);
 }
@@ -319,7 +387,7 @@ function bombard(s, p, card, target) {
   const hits = s.players.filter((q) => !q.out && zone.has(q.pos));
   const victims = threatened(s, card, target);
   const retaliate = victims.filter((q) => counter(s, p, q, card).card === '复仇卡');
-  if (nuclear) s.roamers = s.roamers.filter((r) => !zone.has(r.pos));
+  s.roamers = s.roamers.filter((r) => !zone.has(r.pos));
   for (const id of zone) {
     if (!nuclear) hitBuilding(s, id);
     else {
@@ -396,7 +464,7 @@ export function useCard(s, command, cues = null) {
   }
   if (kind === 'actor') target ??= p.id;
   const t = board(s)[target], lot = s.plots[target], foot = s.plots[p.pos];
-  const npc = roamer == null ? null : s.roamers.find((r) => r.id === roamer && r.kind !== '野狗');
+  const npc = roamer == null ? null : s.roamers.find((r) => r.id === roamer && r.kind !== '恶犬');
   if (roamer != null && (!npc || !['乌龟卡', '停留卡', '转向卡', '陷害卡'].includes(card))) return false;
   const q = npc || s.players[target];
   if (kind === 'passive' || (!npc && kind !== 'self' && !Number.isInteger(target))) return false;
@@ -411,7 +479,7 @@ export function useCard(s, command, cues = null) {
   remove(p, card);
   switch (card) {
     case '机器工人':
-      if (!nearby(s, p, target) || !canBuild(p, lot)) return false;
+      if (unlucky(p) || !nearby(s, p, target) || !canBuild(p, lot)) return false;
       lot.level = levelOf(lot) + 1;
       detail += '，' + tileLabel(t) + '加盖至 ' + lot.level + ' 级';
       break;
@@ -536,11 +604,11 @@ export function useCard(s, command, cues = null) {
       break;
     case '冬眠卡':
       for (const a of s.players) {
-        if (a === p || a.out || a.sleep || a.jail || a.hospital || a.sleepwalk) continue;
+        if (a === p || a.out || a.sleep || a.hotel || a.jail || a.hospital || a.sleepwalk) continue;
         if (allied(p, a)) disband(s, p);
         detain(s, a, 'sleep', 5);
       }
-      for (const r of s.roamers) if (r.kind !== '野狗' && !r.jail && !r.sleep) r.sleep = 5;
+      for (const r of s.roamers) if (r.kind !== '恶犬' && !r.jail && !r.sleep) r.sleep = 5;
       detail += '，其他活跃角色休眠 5 天';
       break;
     case '均贫卡':
@@ -577,6 +645,7 @@ export function useCard(s, command, cues = null) {
     default: return false;
   }
   if (s.log[0] !== original && !card.includes('飞弹')) detail += '，' + s.log[0];
+  if (p.out) s.phase = 'end';
   s.used = true;
   note(s, detail);
   if (cues && card !== '遥控骰子') cues.alert = {

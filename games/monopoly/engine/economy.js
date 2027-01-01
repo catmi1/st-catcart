@@ -2,6 +2,7 @@ const query = new URL(import.meta.url).search;
 const { board, isProperty, shops, sites, fixedLevel } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
+const { unlucky } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name, note, owned, random, allied, disband } = await import(new URL(`./base.js${query}`, import.meta.url).href);
 export const index = (s) => s.priceIndex ?? 1;
 export const levelOf = (lot) => lot?.level || (lot && !['land', 'plot'].includes(lot.type) ? 1 : 0);
@@ -19,7 +20,7 @@ export const mallPrices = (s, level) =>
 export function cost(s, p, t) {
   const lot = s.plots[t.id];
   const base = lot?.owner === p.id ? value(s, t, Math.min(5, levelOf(lot) + 1)) - value(s, t) : value(s, t);
-  return Math.floor(base * (p.god === '小穷神' ? 130 : 100) / 100);
+  return base;
 }
 export const equity = (s, p) => p.shares.reduce((v, n, i) => v + n * s.market[i].price, 0);
 export function worth(s, p) {
@@ -38,12 +39,11 @@ export function updatePrices(s) {
 export const rentRates = [15, 40, 80, 140, 230, 360];
 export function collecting(owner, lot) {
   return !!owner && !owner.out && !lot.loan && !lot.closed && !owner.hospital && !owner.jail &&
-    !owner.sleepwalk && !owner.sleep && owner.god !== '大衰神';
+    !owner.sleepwalk && !owner.sleep && !owner.hotel;
 }
 function rate(owner, visitor) {
   if (allied(visitor, owner) || visitor?.god === '大财神' || visitor?.free) return 0;
-  return (owner.god === '大财神' ? 2 : 1) *
-    (visitor?.god === '大穷神' ? 200 : visitor?.god === '小财神' ? 50 : 100);
+  return ({ 大穷神: 200, 小穷神: 150, 小财神: 50 })[visitor?.god] ?? 100;
 }
 export function mallQuote(s, lot, visitor = null) {
   const owner = s.players[lot.owner];
@@ -93,6 +93,7 @@ export function collectRent(s, t, visitor, amount) {
   const lot = s.plots[t.id], owner = s.players[lot.owner];
   const split = lot.type === 'land' && network(s, t, lot);
   const paid = pay(s, visitor, amount);
+  if (paid) lot.lastFee = paid;
   const share = split?.partner ? Math.floor(paid * split.partner / split.base) : 0;
   owner.bank += paid - share;
   if (share) {
@@ -116,9 +117,14 @@ export function claim(s, p, t) {
   renewLease(s, lot);
   return lot;
 }
+export function improve(lot) {
+  if (!lot || lot.loan || lot.chain || fixedLevel(lot.type) || lot.type === 'plot' || levelOf(lot) >= 5) return false;
+  lot.level = levelOf(lot) + 1;
+  return true;
+}
 export function purchase(s, p, t, { takeover = false, building } = {}) {
   const old = s.plots[t.id], price = cost(s, p, t);
-  if (!isProperty(t) || p.cash < price || old?.loan || old?.closed) return false;
+  if (unlucky(p) || !isProperty(t) || p.cash < price || old?.loan || old?.closed) return false;
   const buildingNow = old?.type === 'plot' && !takeover;
   if (buildingNow ? !shops.includes(building) : building !== undefined) return false;
   if (takeover) {
@@ -135,6 +141,8 @@ export function purchase(s, p, t, { takeover = false, building } = {}) {
     if (buildingNow) lot.type = building;
     lot.level = buildingNow ? 1 : levelOf(old) + 1;
   }
+  if (old && !takeover && ['大福神', '小福神'].includes(p.god) && improve(lot))
+    note(s, p.god + '为' + t.landmark + '免费追加一层');
   const title = t.plaza ? sites[lot.type] + (lot.level ? ' Lv.' + lot.level : '') : lot.chain ? '连锁店' : '地产';
   note(s, name(p) + (old && !takeover ? '建设' : '买下') + t.landmark + title + '，花费 ' + price);
   return true;
@@ -201,7 +209,7 @@ export function openMarket(s) {
   }
 }
 
-export const canBid = (p) => !p.out && !p.hospital && !p.jail && !p.sleep && !p.sleepwalk;
+export const canBid = (p) => !p.out && !p.hospital && !p.jail && !p.sleep && !p.hotel && !p.sleepwalk;
 export function auctionFloor(s, tile, level, legacy = false) {
   const t = board(s)[tile];
   if (!legacy) return Math.floor(value(s, t, level) * 6 / 10);
@@ -235,6 +243,8 @@ export function pay(s, p, amount, recipient, dawn = false) {
   p.shares.fill(0);
   p.basis.fill(0);
   p.out = true;
+  p.god = '';
+  p.days = 0;
   p.loanDebt = p.loanDue = 0;
   s.roamers = s.roamers.filter((r) => r.owner !== p.id);
   const ids = owned(s, p).map((t) => t.id);
@@ -247,7 +257,7 @@ export function pay(s, p, amount, recipient, dawn = false) {
   return actual;
 }
 
-export const loanLimit = (s, p) => Math.max(0, worth(s, p) - p.loanDebt);
+export const loanLimit = (s, p) => s.loanResume > s.day ? 0 : Math.max(0, worth(s, p) - p.loanDebt);
 const bankHoliday = (day) => day % 7 === 0 || day % 30 === 0;
 export function borrow(s, p, n) {
   if (p.out || !Number.isSafeInteger(n) || n <= 0 || n > loanLimit(s, p) ||
@@ -282,12 +292,12 @@ export function settleLoans(s) {
   }
 }
 
-export function auctionCard(s, p) {
-  const tile = p.pos, lot = s.plots[tile];
+export function auctionCard(s, p, tile = p.pos, event = false) {
+  const lot = s.plots[tile];
   const queue = s.players.filter((q) => q !== p && canBid(q)).map((q) => q.id);
   if (!lot || lot.loan || !queue.length) return false;
   const price = auctionFloor(s, tile, lot.level);
-  s.auction = { tile, lot: { ...lot }, price, bidder: -1, creditor: -1, unpaid: 0, queue, caster: p.id };
+  s.auction = { tile, lot: { ...lot }, price, bidder: -1, creditor: -1, unpaid: 0, queue, caster: p.id, ...(event && { event }) };
   delete s.plots[tile];
   return true;
 }

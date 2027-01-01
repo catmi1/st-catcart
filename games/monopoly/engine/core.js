@@ -3,10 +3,10 @@ const { produce } = await import(new URL(`../../../vendor/immer.mjs${query}`, im
 const { maps, board, choices, here, isProperty, tileLabel, opening, fixedLevel, previous } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { research, vouchers, stocks, arcadeGames } = await import(
+const { research, vouchers, stocks, arcadeGames, unlucky } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
-const { active, name, note, random, draw, cardReward, detain, allied, disband, cardDefaults, give, remove, quantity, respond, answering, Ask } = await import(
+const { active, name, note, random, draw, supply, detain, restrictions, restrictionName, allied, disband, cardDefaults, give, remove, quantity, respond, answering, Ask, refillHand } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
 const {
@@ -33,12 +33,13 @@ const {
 } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
 const { restock, enterShop, checkout } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
 const { exchange, partners } = await import(new URL(`./exchange.js${query}`, import.meta.url).href);
-const { useCard, event, pass, spawn, possess, damage, improve } = await import(
+const { useCard, event, pass, spawn, possess, damage, exitFacility } = await import(
   new URL(`./effects.js${query}`, import.meta.url).href
 );
 
-const { pickCondition, cast, resolveFates } = await import(new URL(`./magic.js${query}`, import.meta.url).href);
-const { hire, moveRoamers, spawnDog } = await import(
+const { pickCondition, cast, resolveFates, auctionTiles } = await import(new URL(`./magic.js${query}`, import.meta.url).href);
+const { deathToll } = await import(new URL(`./spirits.js${query}`, import.meta.url).href);
+const { hire, moveRoamers } = await import(
   new URL(`./roamers.js${query}`, import.meta.url).href
 );
 
@@ -79,7 +80,7 @@ export function newGame(config = {}, seed = Date.now()) {
       days: 0,
       hospital: 0,
       jail: 0,
-      sleep: 0,
+      sleep: 0, hotel: 0,
       ...cardDefaults,
       bombs: [],
     };
@@ -108,16 +109,16 @@ export function newGame(config = {}, seed = Date.now()) {
     drive: 0,
     driveDice: 0,
     plots: {},
-    spirits: {},
+    spirits: {}, rotation: {},
     traps: {}, stock: restock(), cleared: {}, districts: {},
     log: [opening],
     peak: capital,
     winner: -1,
   };
-  for (let i = 0; i < 5; i++) spawn(state);
+  for (let i = 0; i < 6; i++) spawn(state, true);
   return state;
 }
-export const fare = (s, t) => index(s) * (t.kind === 'airport' ? 800 : s.map === 'taiwan' ? 0 : 300);
+export const fare = (s, t) => active(s).god === '大财神' ? 0 : index(s) * (t.kind === 'airport' ? 800 : s.map === 'taiwan' ? 0 : 300);
 export const ranking = (s) => s.players.slice().sort((a, b) => worth(s, b) - worth(s, a) || a.id - b.id);
 function result(s, timeout = false) {
   s.peak = Math.max(s.peak, worth(s, s.players[0]));
@@ -156,7 +157,6 @@ function dawn(s, cues) {
   s.day++;
   openMarket(s);
   if (s.day % 30 === 15) midMonth(s, cues);
-  spawn(s);
   for (const [id, lot] of Object.entries(s.plots)) {
     if (s.lease && lot.expires <= s.day) {
       const text = name(s.players[lot.owner]) + '的' + tileLabel(board(s)[id]) + '土地到期，保留建筑待售';
@@ -172,22 +172,16 @@ function dawn(s, cues) {
     s.districts[id] -= Math.sign(s.districts[id]);
     if (!s.districts[id]) delete s.districts[id];
   }
-  const departing = [];
   for (const p of s.players)
     if (!p.out) {
       if (p.allyDays && p.id < p.ally) {
         if (p.allyDays === 1) disband(s, p);
         else s.players[p.ally].allyDays = --p.allyDays;
       }
-      if (p.god === '小福神') p.points += 10;
-      if (p.days && !--p.days) {
-        if (p.god === '土地公') departing.push(p);
-        possess(s, p, '');
-      }
+      if (p.days && !--p.days) possess(s, p, '');
     }
   moveRoamers(s, cues);
-  for (const p of departing) spawnDog(s, p);
-  if (s.day % 10 === 0) spawnDog(s);
+  spawn(s);
   settleLoans(s);
 }
 function beginTurn(s, newSeat = false) {
@@ -202,7 +196,7 @@ function beginTurn(s, newSeat = false) {
     }
   }
   const p = active(s);
-  s.phase = p.hospital || p.sleep || p.magicJail ? 'skip' : p.jail ? 'bail' : p.stay ? 'stay' : 'ready';
+  s.phase = p.hospital || p.sleep || p.hotel || p.jail ? 'skip' : p.stay ? 'stay' : 'ready';
 }
 function next(s, cues) {
   s.left = s.drive = s.driveDice = 0;
@@ -231,7 +225,7 @@ function visit(s, p, t, lot, cues) {
   const payer = reply.other || p;
   const paid = amount && reply.card !== '免费卡' ? collectRent(s, t, payer, amount) : 0;
   if (!amount) p.free = false;
-  if (hotel && !p.out) detain(s, p, 'sleep', spin);
+  if (hotel && !p.out) detain(s, p, 'hotel', spin);
   const tag = hotel ? '旅馆' : mall ? '购物中心' : gas ? '加油站' : !amount ? '免租' : p.id ? '收租' : '交租';
   const activity = hotel ? (p.out ? '住宿计费 ' : '入住 ') + spin + ' 天，住宿费 ' :
     mall ? '消费 ' + spin + ' 倍，支付 ' : gas ? '支付油费 ' : '交租 ';
@@ -250,45 +244,36 @@ function land(s, cues = null) {
     lot = s.plots[t.id];
   s.phase = 'end';
   if (isProperty(t)) {
-    if (p.engineer && !p.sleepwalk && lot && lot.owner !== p.id && damage(lot, lot.type === 'park')) {
+    if (p.engineer && !p.sleepwalk && lot && lot.owner !== p.id && !(p.god === '土地公' && allied(p, s.players[lot.owner])) && damage(lot, lot.type === 'park')) {
       if (allied(p, s.players[lot.owner])) disband(s, p);
       note(s, '工程车拆掉了' + tileLabel(t) + '一层建筑');
     }
     if (p.sleepwalk && (!lot || lot.owner === p.id)) return;
-    if (!p.sleepwalk && p.god === '土地公') {
-      if (!lot && !t.plaza) {
-        claim(s, p, t);
-        note(s, '土地公显灵，帮' + name(p) + '免费收下了' + t.landmark + '空地');
-        if (cues && p.id === 0) cues.pop = { tile: t.id, text: '土地公收地', tone: 'good' };
-        return;
-      }
-      if (lot && lot.owner !== p.id && !lot.loan) {
+    if (lot && lot.owner !== p.id) visit(s, p, t, lot, cues);
+    if (!p.out && !p.sleepwalk && p.god === '土地公' && (!lot ||
+        (lot.owner !== p.id && !lot.loan && !allied(p, s.players[lot.owner])))) {
+      if (lot) {
         delete lot.project;
         lot.owner = p.id;
         renewLease(s, lot);
-        note(s, '土地公显灵，帮' + name(p) + '免费占领了' + t.landmark);
-        if (cues && (p.id === 0 || lot.owner === 0)) cues.pop = { tile: t.id, text: '土地公占领', tone: 'good' };
-        return;
+      } else claim(s, p, t);
+      const text = '土地公帮' + name(p) + '占领了' + t.landmark;
+      note(s, text);
+      if (cues) {
+        cues.pop = { tile: t.id, text: '土地公占领', tone: p.id ? 'bad' : 'good' };
+        if (cues.alert) cues.alert.text += '。' + text;
       }
+      return;
     }
     if (!lot || lot.owner === p.id) {
-      if (lot && lot.owner === p.id && !lot.loan && !lot.closed) {
-        if (p.god === '大福神' && improve(s, lot)) {
-          if (random(s, 3) === 0) draw(s, p);
-          note(s, '大福神显灵，帮' + name(p) + '免费加盖了' + t.landmark);
-          if (cues && p.id === 0) cues.pop = { tile: t.id, text: '福神加盖', tone: 'good' };
-          return;
-        }
-        if (p.god === '小福神' && !lot.level && improve(s, lot)) {
-          note(s, '小福神显灵，帮' + name(p) + '免费建起平房');
-          if (cues && p.id === 0) cues.pop = { tile: t.id, text: '福神建房', tone: 'good' };
-          return;
-        }
+      if (unlucky(p) && lot?.type !== 'lab') {
+        note(s, p.god + '作祟，' + name(p) + '不能买地或建设');
+        return;
       }
       if (!lot || (!lot.loan && !lot.closed)) {
         if (!lot || lot.type === 'lab' || (!lot.chain && !fixedLevel(lot.type) && levelOf(lot) < 5)) s.phase = 'offer';
       }
-    } else visit(s, p, t, lot, cues);
+    }
     return;
   }
   switch (t.kind) {
@@ -316,11 +301,13 @@ function land(s, cues = null) {
       }
       break;
     }
+    case 'points':
+    case 'card':
+    case 'gift':
     case 'chest': {
-      if (s.cleared[t.id]) { note(s, '宝箱已清空'); break; }
-      const reward = cardReward(s, p, 1, vouchers.chest);
-      note(s, name(p) + '开宝箱，获得 ' + reward.text);
-      if (cues) cues.pop = { tile: t.id, text: reward.pop, tone: 'good' };
+      const text = supply(s, p, t);
+      note(s, name(p) + ' · ' + tileLabel(t) + '，' + text);
+      if (cues) cues.pop = { tile: t.id, text, tone: 'good' };
       break;
     }
     case 'jail':
@@ -390,8 +377,14 @@ export function sleepwalkAction(s) {
       return { type: 'done' };
   }
 }
-function afterBid(s, bankruptcy, cues, cardAuction) {
+function afterBid(s, bankruptcy, cues, cardAuction, eventAuction) {
   if (s.auction) return;
+  if (eventAuction) {
+    s.phase = 'end';
+    if (s.pendingTiles) auctionTiles(s, s.pendingTiles);
+    if (s.pendingFates) resolveFates(s, s.pendingFates, cues);
+    return;
+  }
   if (cardAuction) { s.phase = 'ready'; return; }
   if (bankruptcy) {
     s.phase = 'end';
@@ -400,9 +393,9 @@ function afterBid(s, bankruptcy, cues, cardAuction) {
 }
 export function resumeAuction(s) {
   const bankruptcy = !s.auction.dawn && s.players[s.auction.lot.owner].out;
-  const cardAuction = s.auction.caster != null;
+  const cardAuction = s.auction.caster != null, eventAuction = s.auction.event;
   resumeBidding(s);
-  afterBid(s, bankruptcy, {}, cardAuction);
+  afterBid(s, bankruptcy, {}, cardAuction, eventAuction);
   if (s.auction) s.phase = 'auction';
   else result(s);
 }
@@ -412,9 +405,9 @@ function apply(s, c, cues) {
   if (s.phase === 'over') return false;
   if (s.phase === 'auction') {
     const bankruptcy = !s.auction.dawn && s.players[s.auction.lot.owner].out;
-    const cardAuction = s.auction.caster != null;
+    const cardAuction = s.auction.caster != null, eventAuction = s.auction.event;
     if (c.type !== 'bid' || !bid(s, c.n)) return false;
-    afterBid(s, bankruptcy, cues, cardAuction);
+    afterBid(s, bankruptcy, cues, cardAuction, eventAuction);
     return true;
   }
   if (s.phase === 'arcade') {
@@ -433,24 +426,26 @@ function apply(s, c, cues) {
     s.offerDay = s.day;
     return true;
   }
-  if (c.type === 'ticket' && s.phase !== 'magic' && !p.out && !['skip', 'stay', 'end', 'bail'].includes(s.phase))
+  if (c.type === 'ticket' && s.phase !== 'magic' && !p.out && !['skip', 'stay', 'end'].includes(s.phase))
     return buyTicket(s, p, c.n);
   if (c.type === 'trade' && ['ready', 'offer', 'bank'].includes(s.phase)) return trade(s, p, c.i, c.buy, c.n);
   if (c.type === 'property' && ['ready', 'offer', 'bank'].includes(s.phase))
     return property(s, p, c.id, c.action);
   if (
     c.type === 'done' &&
-    ['bank', 'travel', 'offer', 'shop', 'magic', 'jail', 'hospital', 'bail'].includes(s.phase)
+    ['bank', 'travel', 'offer', 'shop', 'magic', 'jail', 'hospital'].includes(s.phase)
   ) {
     if (s.phase === 'magic') delete s.magic;
     if (s.phase === 'shop') delete s.shelf;
-    if (s.phase === 'bail') s.phase = 'skip';
-    else s.phase = s.left ? 'move' : 'end';
+    s.phase = s.left ? 'move' : 'end';
     return true;
   }
   switch (s.phase) {
     case 'ready':
-      if (c.type === 'roll') {
+      if (c.type === 'surrender' && !p.id && p.god !== '死神') {
+        possess(s, p, '死神', cues);
+        s.phase = 'end';
+      } else if (c.type === 'roll') {
         if (c.dice !== undefined && (!Number.isInteger(c.dice) || c.dice < 1 || c.dice > maxDice(p))) return false;
         cues.faces = roll(s, p, c.dice);
       }
@@ -526,21 +521,13 @@ function apply(s, c, cues) {
         if (!Number.isInteger(c.target) || !q || q.id === p.id || q.out || !q[s.phase] || p.points < vouchers.release)
           return false;
         p.points -= vouchers.release;
-        q[s.phase] = 0;
-        if (s.phase === 'jail') q.magicJail = false;
+        exitFacility(s, q, s.phase, cues);
         note(s, name(p) + '花 ' + vouchers.release + ' 点券帮' + name(q) + (s.phase === 'jail' ? '出狱' : '出院'));
       } else if (!hire(s, p, c.kind, cues)) return false;
       s.phase = 'end';
       break;
     }
     case 'shop': return checkout(s, p, c);
-    case 'bail':
-      if (p.magicJail) return false;
-      if (c.type !== 'bail' || p.cash < 1200 * index(s)) return false;
-      p.cash -= 1200 * index(s);
-      p.jail = 0;
-      beginTurn(s);
-      break;
     case 'stay':
       if (c.type !== 'next') return false;
       p.stay = false;
@@ -548,24 +535,23 @@ function apply(s, c, cues) {
       break;
     case 'skip': {
       if (c.type !== 'next') return false;
-      const reason = p.hospital
-        ? `住院休养中（余 ${p.hospital} 天）`
-        : p.sleep
-          ? `休息中（余 ${p.sleep} 天）`
-          : p.jail
-            ? `服刑中（余 ${p.jail} 天）`
-            : '暂停一回合';
-      const text = name(p) + reason + '，本回合跳过';
-      note(s, text);
-      if (p.id === 0)
-        cues.alert = { actor: 0, tag: p.hospital ? '住院' : p.jail ? '服刑' : '休息', text, hostile: true };
-      for (const key of ['sleep', 'hospital', 'jail']) if (p[key]) p[key]--;
-      if (!p.jail) p.magicJail = false;
+      const key = restrictions.find((k) => p[k]);
+      if (key) {
+        const tag = restrictionName[key];
+        const text = name(p) + tag + '中，余 ' + p[key] + ' 天，本回合跳过';
+        note(s, text);
+        if (!p.id) cues.alert = { actor: 0, tag, text, hostile: true };
+        if (!--p[key] && ['hospital','jail'].includes(key)) exitFacility(s, p, key, cues);
+      }
       s.phase = 'end';
       break;
     }
     case 'end':
       if (c.type !== 'next') return false;
+      if (p.god === '死神' && !p.out) {
+        deathToll(s, p);
+        if (s.auction || result(s)) break;
+      }
       if (p.sleepwalk) p.sleepwalk--;
       if (p.engineer) p.engineer--;
       next(s, cues);
@@ -623,7 +609,7 @@ function resolve(s, c, answers) {
       if (s.turnStart) draft.previous = s.turnStart;
       else delete draft.previous;
       delete draft.turnStart;
-    } else if (!s.turnStart && ['ready', 'skip', 'bail', 'stay'].includes(s.phase)) {
+    } else if (!s.turnStart && ['ready', 'skip', 'stay'].includes(s.phase)) {
       const { previous, ...start } = s;
       draft.turnStart = Object.isFrozen(s) ? start : structuredClone(start);
     }
@@ -632,6 +618,7 @@ function resolve(s, c, answers) {
       draft.left = 0;
     } else if (draft.phase !== 'over') result(draft);
     if (draft.phase === 'over') delete draft.discards;
+    else refillHand(draft);
     });
   } catch (error) {
     if (error === rejected) return { game: s };
@@ -640,7 +627,12 @@ function resolve(s, c, answers) {
     return { game: { ...s, pending: { ...error.question, command, answers } } };
   }
   // One step can both trigger an encounter and collect rent or attach a spirit.
-  const { encounter, ...feedback } = cues;
+  const { encounter, possessions = [], ...feedback } = cues;
+  for (const alert of possessions.reverse()) {
+    if (alert === feedback.alert || feedback.alert.text.includes(alert.text)) continue;
+    feedback.alert = { ...feedback.alert, text: alert.text + '。' + feedback.alert.text,
+      hostile: alert.hostile || feedback.alert.hostile, fx: true, critical: true };
+  }
   if (encounter && encounter !== feedback.alert) {
     feedback.alert = {
       ...feedback.alert,

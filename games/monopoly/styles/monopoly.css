@@ -162,10 +162,15 @@ body[data-theme='light'] .spa-mp {
   line-height: 12px;
 }
 .spa-mp .mp-pl b:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  column-gap: 3px;
   padding: 0 2px;
   background: var(--spa-warn-bg);
   border-radius: 3px;
 }
+.spa-mp .mp-pl em { font-style: normal; }
 .spa-mp .mp-news {
   display: flex;
   align-items: center;

@@ -267,6 +267,14 @@ function compile(id, plan) {
         t.kind = 'port';
         t.travel.push(pair.find((n) => n !== i));
       }
+    // Redistribute only repeated supply and event sites, keeping every property and road ID.
+    if (i === 39) t.kind = 'gift';
+    if (i === 89) t.kind = 'card';
+    const points = ({ taiwan: [54, 64, 84], gba: [54, 64, 84], china: [54, 114, 139] })[id].indexOf(i);
+    if (points >= 0) {
+      t.kind = 'points';
+      t.points = [10, 30, 50][points];
+    }
     if (t.travel.length) t.station = ++stations[t.kind];
     if (isProperty(t)) {
       t.district = Object.keys(landmarks[id]).indexOf(city) + 1;
@@ -303,7 +311,7 @@ export const sites = {
   jail: '监狱',
   chance: '机会',
   fate: '命运',
-  chest: '宝箱',
+  chest: '宝箱', gift: '礼物盒', points: '点券格', card: '卡片格',
   news: '新闻',
   arcade: '游乐厅',
 };
@@ -322,7 +330,7 @@ export const choices = (s, p = s.players[s.turn]) => {
 export const maps = Object.fromEntries(Object.entries(plans).map(([id, p]) => [id, compile(id, p)]));
 
 export const place = (t) => isProperty(t) ? t.landmark : sites[t.kind];
-export const tileLabel = (t) => t.station ? t.station + '号' + place(t) : place(t);
+export const tileLabel = (t) => t.station ? t.station + '号' + place(t) : t.points ? t.points + '点券' : place(t);
 export const opening = '喵星都市之旅开始了，先用卡或掷骰子';
 export const gridPoint = ({ x, y }) => [(x + y) / 2, (y - x) / 2];
 

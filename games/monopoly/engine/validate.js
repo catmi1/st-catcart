@@ -6,8 +6,8 @@ const { maps, board, here, isProperty, shops } = await import(
 );
 const { capitals, resumeAuction, transition } = await import(new URL(`./core.js${query}`, import.meta.url).href);
 const { restock, enterShop } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
-const { cardDefaults } = await import(new URL(`./base.js${query}`, import.meta.url).href);
-const { deck, spirits, arcadeGames, research, equipment, saleCards, handCards, aliases } = await import(
+const { cardDefaults, restrictions, restrict } = await import(new URL(`./base.js${query}`, import.meta.url).href);
+const { deck, spirits, pairs, arcadeGames, research, equipment, saleCards, handCards, aliases } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { historyLimit, levelOf, newLottery, auctionFloor } = await import(
@@ -49,7 +49,7 @@ const player = v.strictObject({
   free: flag,
   god: v.picklist(['', ...spirits]),
   days: nat,
-  hospital: nat,
+  hospital: nat, hotel: v.optional(nat),
   jail: nat,
   sleep: nat,
   magicJail: v.optional(flag),
@@ -73,7 +73,7 @@ const quote = v.pipe(
 );
 const roamer = v.strictObject({
   id: nat,
-  kind: v.picklist(['野狗', ...Object.values(hires).map((h) => h.kind)]),
+  kind: v.picklist(['野狗', '恶犬', ...Object.values(hires).map((h) => h.kind)]),
   pos: nat,
   prev: integer(-1),
   owner: integer(-1, 3),
@@ -82,6 +82,7 @@ const roamer = v.strictObject({
   slow: v.optional(integer(0, 3)), stay: v.optional(flag), reverse: v.optional(flag),
 });
 const plot = v.strictObject({
+  lastFee: v.optional(nat),
   expires: v.optional(integer(1)),
   owner: seat,
   level: v.optional(integer(0, 5)),
@@ -92,7 +93,7 @@ const plot = v.strictObject({
   chain: v.optional(flag),
 });
 const auction = v.strictObject({
-  caster: v.optional(seat),
+  caster: v.optional(seat), event: v.optional(v.literal(true)),
   tile: nat,
   lot: plot,
   price: nat,
@@ -126,8 +127,12 @@ const schema = v.strictObject({
   left: integer(0, 18),
   drive: v.optional(integer(0, 18)),
   driveDice: v.optional(v.picklist([0, 2, 3])),
-  magic: v.optional(v.picklist(conditions)),
-  pendingFates: v.optional(v.pipe(v.array(seat), v.minLength(1), v.maxLength(3))),
+  magic: v.optional(v.picklist([...conditions, '所有人'])),
+  loanResume: v.optional(integer(1)),
+  rotation: v.optional(byTile(v.picklist(pairs.flat()))),
+  fateDraws: v.optional(integer(1, 2)),
+  pendingTiles: v.optional(v.pipe(v.array(nat), v.minLength(1), v.maxLength(3))),
+  pendingFates: v.optional(v.pipe(v.array(seat), v.minLength(1), v.maxLength(4))),
   lottery: v.optional(v.strictObject({ pool: integer(5000), tickets: byTile(seat) })),
   arcade: v.optional(
     v.nullable(
@@ -174,7 +179,8 @@ const schema = v.strictObject({
     options: v.array(v.picklist(['免费卡', '嫁祸卡', '复仇卡', '免罪卡'])),
     targets: v.array(seat),
     command: v.strictObject({
-      type: v.picklist(['step', 'card', 'next', 'spell', 'travel', 'bid']),
+      type: v.picklist(['step', 'card', 'next', 'spell', 'travel', 'bid', 'facility', 'surrender']),
+      kind: v.optional(v.literal('release')), roamer: v.optional(nat),
       id: v.optional(nat), n: v.optional(integer(-1)), card: v.optional(v.picklist(deck)),
       target: v.optional(nat), actor: v.optional(seat), source: v.optional(nat),
       spell: v.optional(v.pipe(v.string(), v.regex(/^[a-z]+$/))),
@@ -232,7 +238,10 @@ export function validate(s) {
     )
   )
     return false;
-  if (Object.keys(s.cleared || {}).some((id) => tiles[id]?.kind !== 'chest')) return false;
+  if (Object.keys(s.cleared || {}).some((id) => !['chest','gift'].includes(tiles[id]?.kind) &&
+      !(!s.rotation && [64,89,114,139].includes(+id) && tiles[id]))) return false;
+  if (Object.entries(s.rotation || {}).some(([i, god]) => !pairs[i]?.includes(god))) return false;
+  if (s.players.some((q) => q.hotel != null && restrictions.filter((k) => q[k]).length > 1)) return false;
   if (s.pending) {
     const { pending, ...before } = s;
     if (!s.stock || !s.players.every((q) => q.tools && q.bombs)) return false;
@@ -251,9 +260,10 @@ export function validate(s) {
   if (
     new Set(roamers.map((r) => r.id)).size !== roamers.length ||
     roamers.filter((r) => r.kind === '野狗').length > 2 ||
+    (s.rotation && new Set(roamers.map((r) => r.kind)).size !== roamers.length) ||
     roamers.some((r) =>
       !tiles[r.pos] || (r.prev !== -1 && !tiles[r.pos].links.includes(r.prev)) ||
-      (r.kind === '野狗' ? r.owner !== -1 : r.ttl > 8 || !s.players[r.owner] || s.players[r.owner].out)
+      (['野狗','恶犬'].includes(r.kind) ? r.owner !== -1 : r.ttl > 8 || !s.players[r.owner] || s.players[r.owner].out)
     )
   ) return false;
   const validPlot = (i, lot) =>
@@ -280,8 +290,11 @@ export function validate(s) {
   if (!!s.arcade !== (s.phase === 'arcade') || (s.arcade && (s.turn || here(s).kind !== 'arcade')))
     return false;
   if (!!s.auction !== (s.phase === 'auction')) return false;
-  if (s.magic && (s.phase !== 'magic' || !targets(s).length)) return false;
-  if (s.pendingFates && (!s.auction || !s.players[s.auction.lot.owner]?.out ||
+  if (s.magic && (s.phase !== 'magic' || (s.magic !== '所有人' && !targets(s).length))) return false;
+  if (s.pendingTiles && (!s.auction?.event || s.pendingFates || new Set(s.pendingTiles).size !== s.pendingTiles.length ||
+      s.pendingTiles.some((id) => !tiles[id]))) return false;
+  if (s.fateDraws && (!s.pendingFates || !s.auction?.event)) return false;
+  if (s.pendingFates && (!s.auction || (!s.auction.event && !s.players[s.auction.lot.owner]?.out) ||
     s.pendingFates.some((id, i, ids) => !s.players[id] || s.players[id].out || (i && ids[i - 1] >= id)))) return false;
   if (s.auction) {
     const { tile, lot, price, bidder, queue, creditor, unpaid } = s.auction;
@@ -291,11 +304,11 @@ export function validate(s) {
       start = auctionFloor(s, tile, lot.level, !s.auction.rest && s.auction.caster == null);
     const rest = s.auction.rest;
     if (s.auction.caster != null) {
-      return s.turn === s.auction.caster && !seller.out && !rest && !s.vacant?.[tile] &&
+      return (s.auction.event ? lot.owner === s.auction.caster : s.turn === s.auction.caster) && !seller.out && !rest && !s.vacant?.[tile] &&
         price >= start && (price - start) % 500 === 0 &&
         (bidder < 0 ? price === start : s.players[bidder]?.cash >= price) &&
         new Set(queue).size === queue.length && !queue.includes(bidder) &&
-        [...queue, ...(bidder < 0 ? [] : [bidder])].every((id) => s.players[id] && !s.players[id].out && id !== s.turn);
+        [...queue, ...(bidder < 0 ? [] : [bidder])].every((id) => s.players[id] && !s.players[id].out && id !== s.auction.caster);
     }
     if (s.vacant?.[tile] || lot.project || !!rest !== (s.auction.dawn !== undefined) ||
         (rest && (!seller.out || (s.auction.dawn && s.turn !== 0) ||
@@ -342,7 +355,7 @@ export function restoreGame(saved) {
     ...(saved.lease ? { expires: lot.expires ?? saved.day + saved.lease } : {}),
   });
   const game = {
-    stock: restock(), districts: {}, cleared: {},
+    stock: restock(), districts: {}, cleared: {}, rotation: {},
     ...saved,
     capital: saved.capital ?? 34000,
     vacant: saved.vacant ?? {},
@@ -364,6 +377,10 @@ export function restoreGame(saved) {
         if (equipment.includes(c)) q.tools[c] = (q.tools[c] || 0) + 1;
         else q.hand.push(c);
       }
+      const site = board(saved)[p.pos].kind;
+      const key = ['hospital','jail'].includes(site) && q[site] ? site : restrictions.find((k) => q[k]);
+      const hotel = p.hotel == null && key === 'sleep' && saved.plots[p.pos]?.type === 'hotel';
+      restrict(q, hotel ? 'hotel' : key, q[key] || 0);
       return q;
     }),
     plots: Object.fromEntries(
@@ -373,9 +390,36 @@ export function restoreGame(saved) {
       m.history ? m : { ...m, history: [m.price], byCard: Math.abs(m.trend) > 1 }
     ),
   };
+  if (game.phase === 'bail') game.phase = 'skip';
+  for (const id of Object.keys(game.cleared))
+    if (!['chest', 'gift'].includes(board(game)[id].kind)) delete game.cleared[id];
+  const seen = new Set();
+  for (const p of game.players) if (p.god && !p.out) {
+    const pair = pairs.find((group) => group.includes(p.god));
+    if (!pair) continue;
+    if (seen.has(pair)) { p.god = ''; p.days = 0; }
+    else seen.add(pair);
+  }
+  game.roamers = game.roamers.filter((r) => {
+    if (r.kind === '野狗') r.kind = '恶犬';
+    const key = r.kind === '恶犬' ? pairs[5] : r.kind;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  for (const [id, god] of Object.entries(game.spirits)) {
+    const pair = pairs.find((group) => group.includes(god));
+    if (!pair || seen.has(pair)) delete game.spirits[id];
+    else seen.add(pair);
+  }
+  if (!saved.rotation) for (const [i, pair] of pairs.entries()) {
+    const god = [...game.players.map((p) => p.god), ...Object.values(game.spirits), ...game.roamers.map((r) => r.kind)]
+      .find((g) => pair.includes(g));
+    if (god) game.rotation[i] = pair.find((g) => g !== god);
+  }
   for (const key of ['previous', 'turnStart']) if (game[key]) game[key] = restoreGame(game[key]);
   if (game.phase === 'shop' && !game.shelf) enterShop(game);
-  if (game.phase === 'magic' && !game.magic) game.magic = pickCondition(game);
+  if (game.phase === 'magic' && (!game.magic || game.magic === '所有人')) game.magic = pickCondition(game);
   if (game.auction) resumeAuction(game);
   return game;
 }

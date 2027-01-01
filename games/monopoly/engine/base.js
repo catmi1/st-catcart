@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const { board } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
-const { cards, handCards, equipment } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { cards, handCards, equipment, tools, vouchers } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 export const cardDefaults = { magicJail: false, sleepwalk: 0, pardon: false, ally: null, allyDays: 0, revenge: false };
 export const allied = (p, q) => !!p?.allyDays && p.ally === q?.id;
 export function disband(s, p) {
@@ -11,7 +11,7 @@ export function disband(s, p) {
 }
 // Existing buildings do not occupy the road. Moving pawns may still meet on it.
 export const openRoad = (s, id) =>
-  (board(s)[id]?.kind !== 'chest' || s.cleared?.[id]) && !s.traps[id] && !s.spirits[id] && !s.roamers.some((r) => r.pos === id) &&
+  (!['chest', 'gift'].includes(board(s)[id]?.kind) || s.cleared?.[id]) && !s.traps[id] && !s.spirits[id] && !s.roamers.some((r) => r.pos === id) &&
   !s.players.some((p) => !p.out && p.pos === id);
 export const active = (s) => s.players[s.turn];
 export const name = (p) => (p.id === 0 ? '你' : '电脑' + p.id);
@@ -47,6 +47,13 @@ export function give(s, p, c) {
   } else (s.discards ??= []).push(c);
   return true;
 }
+// A second effect in the same command may consume a card before the discard prompt opens.
+export function refillHand(s) {
+  if (!s.discards) return;
+  const hand = s.players[0].hand;
+  while (hand.length < 15 && s.discards.length) hand.push(s.discards.shift());
+  if (!s.discards.length) delete s.discards;
+}
 export const cheapest = (list) => list.reduce((best, c, i) => cards[c][1] < cards[list[best]][1] ? i : best, 0);
 export function draw(s, p, count = 1) {
   for (let i = 0; i < count; i++) give(s, p, handCards[random(s, handCards.length)]);
@@ -58,6 +65,22 @@ export function cardReward(s, p, count, points = 0) {
     text: [points && points + ' 点券', count && count + ' 张卡片'].filter(Boolean).join('和 '),
     pop: [points && '+' + points + ' 券', count && '+' + count + ' 卡'].filter(Boolean).join(' '),
   };
+}
+
+export function supply(s, p, tile) {
+  if (s.cleared[tile.id]) return '已清空';
+  if (tile.kind === 'points') return cardReward(s, p, 0, tile.points).text;
+  if (tile.kind === 'card') return cardReward(s, p, 1).text;
+  if (tile.kind === 'gift') {
+    const pool = tools.filter((c) => quantity(p, c) < 9);
+    if (!pool.length) return '道具已满';
+    const item = pool[random(s, pool.length)];
+    give(s, p, item);
+    s.cleared[tile.id] = true;
+    return item;
+  }
+  s.cleared[tile.id] = true;
+  return cardReward(s, p, 0, vouchers.chest).text;
 }
 
 // Re-run a suspended command from its original seed. No half-applied payments,
@@ -95,27 +118,32 @@ export function respond(s, p, reason, allowed) {
   note(s, name(p) + '发动' + card + (other ? '，转给' + name(other) : ''));
   return { card, other };
 }
+export const restrictions = ['hospital', 'jail', 'hotel', 'sleep', 'sleepwalk'];
+export const restrictionName = { hospital: '住院', jail: '入狱', hotel: '住宿', sleep: '冬眠', sleepwalk: '梦游' };
+export function restrict(p, kind, days) {
+  for (const key of restrictions) p[key] = key === kind ? days : 0;
+  p.magicJail = false;
+}
 export function detain(s, p, kind, days = 2, cues = null, magic = false, resolved = false) {
-  if (kind === 'jail' && p.pardon && !magic) {
+  if (kind === 'jail' && p.pardon) {
     p.pardon = false;
     const text = name(p) + '的免罪卡生效，免于入狱';
     note(s, text);
     if (cues) cues.alert = { actor: p.id, tag: '免罪卡', text, hostile: false, fx: true };
     return false;
   }
-  if (kind === 'jail' && !resolved && !p.pardon) {
-    const { card, other } = respond(s, p, '入狱 ' + days + ' 天', ['免罪卡', '嫁祸卡']);
+  if (!resolved && (kind === 'jail' || magic)) {
+    const { card, other } = respond(s, p, restrictionName[kind] + ' ' + days + ' 天', ['免罪卡', '嫁祸卡']);
     if (card === '免罪卡') return false;
     if (other) p = other;
   }
-  if (kind === 'jail' && magic) p.magicJail = true;
-  p[kind] = Math.max(p[kind], days);
-  if (kind !== 'sleep') {
+  restrict(p, kind, Math.max(p[kind] || 0, days));
+  if (kind === 'hospital' || kind === 'jail') {
     p.pos = board(s).find((t) => t.kind === kind).id;
     p.prev = -1;
     p.reverse = false;
   }
-  note(s, name(p) + { hospital: '住院', jail: '入狱', sleep: '休息' }[kind] + days + '天');
+  note(s, name(p) + restrictionName[kind] + ' ' + days + ' 天');
   return true;
 }
 export const owned = (s, p) => board(s).filter((t) => s.plots[t.id]?.owner === p.id);

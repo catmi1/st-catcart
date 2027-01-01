@@ -63,10 +63,10 @@ const CARD_H = 68;
 const PAD = 110;
 
 const fmtNum = (n) => Math.round(n).toLocaleString('en-US');
-const shortGod = (g) => g.replace(/^[大小]/, '');
+const shortGod = (g) => g;
 const tileKindGroup = (t) => {
   if (isProperty(t)) return 'land';
-  if (['chance', 'fate', 'chest', 'news'].includes(t.kind)) return 'evt';
+  if (['chance', 'fate', 'chest', 'gift', 'points', 'card', 'news'].includes(t.kind)) return 'evt';
   return 'spec';
 };
 const iconKey = (s, t) => {
@@ -85,7 +85,7 @@ export function badgeForTile(s, tileId) {
   const first = danger || spirit;
   const [cls, ico] = trap ? ['trap', 'cone']
     : first === spirit ? (danger ? ['evil', 'mask'] : ['god', 'star'])
-    : first === '野狗' ? ['dog', 'paw'] : ['thief', 'mask'];
+    : first === '恶犬' ? ['dog', 'paw'] : ['thief', 'mask'];
   const short = first === spirit ? shortGod(first) : first === '定时炸弹' ? '炸弹' : first;
   const label = labels.length > 1 ? short + ' +' + (labels.length - 1) : short;
   return { cls, ico, label, title: labels.join('、') };
@@ -274,7 +274,7 @@ export function renderAheadBar(s, guides = routeGuide(s)) {
       : s.vacant?.[id] ? '待售' : lot?.type === 'plot' ? '未建' : lot ? (lot.owner ? '敌地' : '自家') : t.plaza ? '2×2' : isProperty(t) ? '空地' : '';
     const cls = badge ? (badge.cls === 'god' ? 'is-perk' : 'is-risk')
       : status === '敌地' ? 'is-risk' : status === '自家' ? 'is-perk' : '';
-    const sub = badge?.label || status;
+    const sub = badge?.label || (s.cleared[id] ? '已空' : status);
     chips.push(
       `<button type="button" class="mpc-chip ${cls}" data-mp="tile" data-value="${id}"><span>+${step} ${sub}</span><b>${tileLabel(t)}</b></button>`
     );

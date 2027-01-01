@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { maps, shops, board, choices, here, isProperty, place, routeGuide, sites, tileLabel } from '../games/monopoly/data/maps.js';
-import { cards, deck, handCards, equipment, tools as normalTools, resale, spirits, roles, sectors, research, saleCards, spells } from '../games/monopoly/data/catalog.js';
+import { pairs, cards, deck, handCards, equipment, tools as normalTools, resale, spirits, roles, sectors, research, saleCards, spells } from '../games/monopoly/data/catalog.js';
 import { events } from '../games/monopoly/data/events.js';
 import { newGame, dispatch, transition } from '../games/monopoly/engine/core.js';
-import { active, draw, give, items, quantity, cardReward } from '../games/monopoly/engine/base.js';
+import { random, detain, restrictions, active, draw, give, items, quantity, cardReward } from '../games/monopoly/engine/base.js';
 import {
   mallPrices, hotelRates, rentRates, loanLimit, index,
   worth,
@@ -17,7 +17,7 @@ import {
   cost,
   openMarket,
 } from '../games/monopoly/engine/economy.js';
-import { possess, pass, damage } from '../games/monopoly/engine/effects.js';
+import { event, spawn, possess, pass, damage } from '../games/monopoly/engine/effects.js';
 import { moveRoamers } from '../games/monopoly/engine/roamers.js';
 import { targets, conditions } from '../games/monopoly/engine/magic.js';
 import { decide, incomingOffer } from '../games/monopoly/ai.js';
@@ -48,6 +48,8 @@ function base(opts = {}) {
     Object.assign(p, { cash: 24000, bank: 10000, points: 300, hand: ['请神卡', '转向卡', '停留卡'], tools: {} });
   Object.assign(s, { capital: 34000, peak: 34000, target: 150000 });
   s.spirits = {};
+  s.roamers = [];
+  s.rotation[5] = '土地公';
   return s;
 }
 const go = (s, type, args = {}) => {
@@ -307,13 +309,13 @@ test('C4 remote movement commits immediately, while prior combos remain legal', 
   for (const card of ['遥控骰子', '乌龟卡']) assert.equal(dispatch(moved, { type:'card', card, target: 0 }), moved);
   assert.equal(go(go(moved, 'step'), 'step').left, 0);
 });
-test('chest, event and AI overflow retain 15 cards and offer each extra without converting to points', () => {
-  const t = maps.taiwan.tiles.find((tile) => tile.kind === 'chest');
+test('card tile, event and AI overflow retain 15 cards and offer each extra without converting to points', () => {
+  const t = maps.taiwan.tiles.find((tile) => tile.kind === 'card');
   const from = maps.taiwan.tiles[t.links[0]];
   const s = at(from.id, from.links.find((id) => id !== t.id));
   active(s).hand = Array(15).fill('免费卡');
   const game = go(s, 'step', { id: t.id });
-  assert.equal(active(game).points, active(s).points + 60);
+  assert.equal(active(game).points, active(s).points);
   assert.equal(game.discards.length, 1);
   const next = go(restoreGame(game), 'discard', { index: 0 });
   assert.equal(active(next).hand.at(-1), game.discards[0]);
@@ -361,7 +363,7 @@ test('shops preserve random inventory and purchase locks, recycle all 43 items, 
   assert.equal(go(full,'shop',{card:list[0]}).discards[0],list[0]);
   assert.ok(Object.values(events).flat().length >= 40);
 });
-test('ten gods, expiry and exemptions', () => {
+test('twelve gods, expiry and exemptions', () => {
   const s = base(),
     p = active(s),
     t = board(s)[1],
@@ -369,34 +371,31 @@ test('ten gods, expiry and exemptions', () => {
   s.plots[1] = lot(0, 0);
   const normal = rent(s, t);
   possess(s, p, '大财神');
-  assert.equal(rent(s, t), normal * 2);
+  assert.equal(rent(s, t), normal);
+  assert.equal(p.cash, 27000);
   possess(s, q, '大财神');
   assert.equal(rent(s, t, q), 0);
   possess(s, q, '小财神');
-  assert.equal(rent(s, t, q), normal);
+  assert.equal(rent(s, t, q), normal / 2);
+  assert.equal(q.cash, 28500);
   possess(s, q, '大穷神');
-  assert.equal(rent(s, t, q), normal * 4);
+  assert.equal(rent(s, t, q), normal * 2);
   pass(s, q, t);
-  assert.equal(q.cash, 23900);
-  possess(s, p, '大衰神');
-  assert.equal(rent(s, t), 0);
-  possess(s, p, '小穷神');
-  assert.equal(cost(s, p, t), (value(s, t) * 65) / 100);
-  // 土地公与大小福神遵循《大富翁 4》官方规则：仅最终停留格触发，路过绝不触发
+  assert.equal(q.cash, 25500);
+  possess(s, q, '小穷神');
+  assert.equal(rent(s, t, q), normal * 3 / 2);
+  assert.equal(q.cash, 24000);
+  assert.equal(cost(s, p, t), value(s, t) / 2);
   for (const god of ['小福神', '大福神']) {
-    possess(s, p, god);
-    pass(s, p, t);
-  }
-  assert.equal(s.plots[1].level, 0);
-  // 停留在自家空地/住宅时小福神、大福神免费建房/加盖
-  for (const god of ['小福神', '大福神']) {
-    const landing = newGame({}, 17);
-    landing.spirits = {};
-    landing.plots[1] = { owner: 0, type: 'land', level: god === '小福神' ? 0 : 1, loan: 0, closed: 0 };
-    possess(landing, landing.players[0], god);
-    landing.players[0].control = 1;
-    const after = go(go(landing, 'roll'), 'step', 1);
-    assert.equal(after.plots[1].level, god === '小福神' ? 1 : 2);
+    const landing = at(0, 63);
+    landing.plots[1] = lot(0, 1);
+    possess(landing, active(landing), god);
+    assert.equal(active(landing).hand.length, god === '小福神' ? 4 : 5);
+    const offer = go(landing, 'step');
+    assert.equal(offer.plots[1].level, 1);
+    const built = go(offer, 'buy');
+    assert.equal(built.plots[1].level, 3);
+    assert.equal(active(built).cash, 24000 - cost(offer, active(offer), t));
   }
   s.plots[1].level = 2;
   possess(s, p, '天使');
@@ -405,7 +404,7 @@ test('ten gods, expiry and exemptions', () => {
   possess(s, q, '恶魔');
   pass(s, q, t);
   assert.equal(s.plots[1].level, 2);
-  // 恶魔不分敌我：路过自家有房地块也会拆一层
+  // 恶魔不分敌我：落在自家有房地块也会拆一层
   possess(s, p, '恶魔');
   pass(s, p, t);
   assert.equal(s.plots[1].level, 1);
@@ -417,7 +416,7 @@ test('ten gods, expiry and exemptions', () => {
   const freeLand = board(s).find((tile) => tile.kind === 'land' && !s.plots[tile.id]);
   pass(s, q, freeLand);
   assert.equal(s.plots[freeLand.id], undefined);
-  // 土地公仅在最终停留格生效：停在无主空地免费收下，停在对手未抵押地产直接占领且免租
+  // 土地公仅在最终停留格生效：停在无主空地免费收下，停在对手未抵押地产先交租再占领
   {
     const claimFree = newGame({}, 17);
     claimFree.spirits = {};
@@ -439,7 +438,7 @@ test('ten gods, expiry and exemptions', () => {
     const cashBefore = claimRival.players[0].cash;
     const after = go(go(claimRival, 'roll'), 'step', 1);
     assert.equal(after.plots[1].owner, 0);
-    assert.equal(after.players[0].cash, cashBefore);
+    assert.equal(after.players[0].cash, cashBefore - rent(claimRival, board(claimRival)[1]));
   }
   s.plots[1].owner = 1;
   for (const key of ['jail', 'hospital']) {
@@ -447,7 +446,7 @@ test('ten gods, expiry and exemptions', () => {
     assert.equal(rent(s, t), 0);
     q[key] = 0;
   }
-  assert.equal(spirits.length, 10);
+  assert.equal(spirits.length, 12);
   p.days = 1;
   s.turn = 3;
   s.phase = 'end';
@@ -505,7 +504,7 @@ test('commercial rents, no passive production, magic, bail, AI bankruptcy and el
   const g = at(34, 33);
   g.plots[35] = lot(1, 0, 'hotel');
   const hotel = go(g, 'step');
-  assert.equal(active(hotel).sleep, 3);
+  assert.equal(active(hotel).hotel, 3);
   assert.ok(hotel.players[1].bank > 10000);
   const prod = base();
   prod.turn = 3;
@@ -551,9 +550,11 @@ test('commercial rents, no passive production, magic, bail, AI bankruptcy and el
   const jail = base();
   active(jail).jail = 2;
   jail.phase = 'bail';
-  const bailed = go(jail, 'bail');
-  assert.equal(active(bailed).jail, 0);
-  assert.equal(active(bailed).cash, 22800);
+  assert.equal(dispatch(jail, { type: 'bail' }), jail);
+  const migrated = restoreGame(jail);
+  assert.equal(migrated.phase, 'skip');
+  assert.equal(active(go(migrated, 'next')).jail, 1);
+  assert.equal(active(migrated).cash, 24000);
   for (const count of [2, 3]) {
     const s = base({ count, mode: 'knockout' });
     s.turn = 1;
@@ -796,7 +797,7 @@ test('upgraded hotels, laboratories, parks and malls apply their displayed benef
   const visit = at(34, 33);
   visit.plots[35] = lot(1, 5, 'hotel');
   const hotel = go(visit, 'step');
-  assert.equal(active(hotel).sleep, 3);
+  assert.equal(active(hotel).hotel, 3);
   assert.equal(hotel.players[1].points, 300);
   const s = base();
   Object.assign(s, { turn: 3, phase: 'end' });
@@ -866,7 +867,7 @@ test('AI skips hostile attack cards on Days 1-2 and emits clear alerts for hosti
   skipped.phase = 'skip';
   const res = transition(skipped, { type: 'next' });
   assert.equal(res.alert?.hostile, true);
-  assert.match(res.alert?.text || '', /住院休养中.*本回合跳过/);
+  assert.match(res.alert?.text || '', /住院中.*本回合跳过/);
 });
 
 test('delayed canvas frames cannot rewind effects or produce negative radii', () => {
@@ -1029,7 +1030,7 @@ test('C11 attachment, 38 real steps and independent timers survive transfer, red
   assert.equal(timer.plots[1].level,1);
   assert.deepEqual([active(timer).hospital,active(timer).dice],[5,1]);
 });
-test('angels and demons affect every eligible house only when passing', () => {
+test('angels and demons affect every eligible house only on landing', () => {
   const s = base(), p = active(s);
   for (const owner of [0, 1]) {
     for (const level of [0, 1, 4, 5]) {
@@ -1037,7 +1038,7 @@ test('angels and demons affect every eligible house only when passing', () => {
       possess(s, p, '天使');
       assert.equal(l.level, level);
       pass(s, p, board(s)[1]);
-      assert.equal(l.level, level ? Math.min(5, level + 1) : 0);
+      assert.equal(l.level, Math.min(5, level + 1));
       l.loan = 10;
       const before = l.level;
       for (const god of ['天使', '恶魔']) {
@@ -1432,9 +1433,9 @@ test('arcades preserve special tiles, restore a seeded visit, settle once and re
 });
 
 const wanderer = (kind, pos, id = 1, prev = -1) => ({
-  id, kind, pos, prev, owner: kind === '野狗' ? -1 : 1, ttl: kind === '野狗' ? 10 : 8,
+  id, kind, pos, prev, owner: kind === '恶犬' ? -1 : 1, ttl: kind === '恶犬' ? 10 : 8,
 });
-const kinds = ['小偷', '强盗', '流氓', '间谍', '野狗'];
+const kinds = ['小偷', '强盗', '流氓', '间谍', '恶犬'];
 
 test('facilities charge once, take an immediate road step and enforce price, capacity and location', () => {
   for (const [key, kind, site, fee] of [
@@ -1450,7 +1451,7 @@ test('facilities charge once, take an immediate road step and enforce price, cap
     const poor = structuredClone(s);
     assert.equal(dispatch(poor, cmd), poor);
     active(s).points = fee;
-    s.roamers = [wanderer('野狗', 6, 2)];
+    s.roamers = [wanderer('恶犬', 6, 2)];
     assert.equal(dispatch(s, { ...cmd, kind: site === 'jail' ? 'spy' : 'thief' }), s);
     const next = go(s, 'facility', cmd);
     const r = next.roamers[1];
@@ -1470,9 +1471,9 @@ test('facilities charge once, take an immediate road step and enforce price, cap
       continue;
     }
     const hired = transition(hit, cmd);
-    assert.deepEqual(hired.game.roamers, hit.roamers);
+    assert.equal(hired.game.roamers.length, hit.roamers.length + Number(kind === '小偷'));
     assert.equal(hired.alert.tag, kind);
-    assert.match(hired.alert.text, /离开/);
+    assert.match(hired.alert.text, kind === '小偷' ? /继续行动/ : /离开/);
   }
 });
 
@@ -1483,7 +1484,7 @@ test('each roamer follows seeded links across saves, expires and hits players in
     const moved = go(s, 'next');
     assert.deepEqual(go(restoreGame(JSON.parse(JSON.stringify(s))), 'next'), moved);
     const r = moved.roamers[0];
-    assert.ok(r.pos >= 3 && r.pos <= (kind === '野狗' ? 4 : 5));
+    assert.ok(r.pos >= 3 && r.pos <= (kind === '恶犬' ? 4 : 5));
     assert.equal(r.prev, r.pos - 1);
     assert.equal(r.ttl, s.roamers[0].ttl - 1);
     const last = structuredClone(s);
@@ -1497,9 +1498,9 @@ test('each roamer follows seeded links across saves, expires and hits players in
       assert.equal(game.players[0].sleep, 0);
       continue;
     }
-    assert.deepEqual(game.roamers, []);
+    assert.equal(game.roamers.length, Number(kind === '小偷'));
     assert.ok(alert.hostile && alert.tag === kind && validate(game));
-    assert.equal(game.phase, kind === '野狗' ? 'skip' : 'ready');
+    assert.equal(game.phase, kind === '恶犬' ? 'skip' : 'ready');
     for (const left of [1, 3]) {
       const walk = at(0, 63, left);
       walk.roamers = [wanderer(kind, 1)];
@@ -1508,19 +1509,19 @@ test('each roamer follows seeded links across saves, expires and hits players in
       const [victim, owner] = hit.players;
       assert.ok(validate(hit) && alert.hostile && alert.tag === kind);
       assert.ok(hit.log.includes(alert.text));
-      assert.equal(hit.roamers.length, 0);
+      assert.equal(hit.roamers.length, Number(kind === '小偷'));
       assert.ok(victim.pardon);
-      assert.equal(hit.phase, kind === '野狗' ? 'end' : left === 1 ? 'offer' : 'move');
-      assert.equal(hit.left, kind === '野狗' ? 0 : left - 1);
+      assert.equal(hit.phase, kind === '恶犬' ? 'end' : left === 1 ? 'offer' : 'move');
+      assert.equal(hit.left, kind === '恶犬' ? 0 : left - 1);
       if (kind === '小偷') assert.deepEqual([victim.points, owner.points], [150, 450]);
       if (kind === '强盗') {
         assert.deepEqual([victim.cash, owner.cash], [24000, 24000]);
         assert.deepEqual([...victim.hand, ...owner.hand].sort(), walk.players.slice(0, 2).flatMap((p) => p.hand).sort());
         assert.equal(owner.hand.length, 4);
       }
-      if (kind === '流氓') assert.deepEqual([victim.cash, owner.cash], [23500, 24000]);
-      if (kind === '野狗') {
-        assert.equal(victim.hospital, 2);
+      if (kind === '流氓') assert.deepEqual([victim.cash, owner.cash], [23160, 24000]);
+      if (kind === '恶犬') {
+        assert.equal(victim.hospital, 3);
         assert.equal(here(hit).kind, 'hospital');
       }
     }
@@ -1534,7 +1535,7 @@ test('a roamer encounter remains visible when the same landing also collects ren
   const { game, alert } = transition(s, { type: 'step' });
   assert.ok(validate(game) && alert.hostile);
   assert.match(alert.text, /小偷.*150 点券.*交租/);
-  assert.equal(game.roamers.length, 0);
+  assert.equal(game.roamers.length, 1);
   assert.equal(game.players[1].points, 450);
   assert.ok(game.players[2].bank > 10000);
 });
@@ -1547,7 +1548,7 @@ test('thief and thug cap losses, robber uses normal automatic discard when full'
     const [p, q] = go(s, 'step').players;
     assert.deepEqual([p.points, q.points], [points - n, 300 + n]);
   }
-  for (const [count, cash, n] of [[0, 0, 0], [2, 200, 200], [3, 9000, 1500], [9, 9000, 4000]]) {
+  for (const [count, cash, n] of [[0, 0, 0], [2, 200, 200], [3, 9000, 1600], [9, 9000, 1600]]) {
     const s = at(0, 63);
     active(s).cash = cash;
     for (const t of board(s).filter((t) => t.kind === 'land').slice(0, count)) s.plots[t.id] = lot(0);
@@ -1566,7 +1567,7 @@ test('thief and thug cap losses, robber uses normal automatic discard when full'
 test('owners, allies, detained and eliminated seats are skipped, AI avoids dangerous routes', () => {
   for (const kind of kinds) {
     for (const immune of ['owner', 'ally', 'jail', 'hospital', 'out']) {
-      if (kind === '野狗' && ['owner', 'ally'].includes(immune)) continue;
+      if (kind === '恶犬' && ['owner', 'ally'].includes(immune)) continue;
       const s = overnight(base());
       s.roamers = [wanderer(kind, 2, 1, 1)];
       const q = s.players[2];
@@ -1586,13 +1587,13 @@ test('owners, allies, detained and eliminated seats are skipped, AI avoids dange
   ai.phase = 'hospital';
   ai.day = 3;
   Object.assign(active(ai), { pos: 78, prev: -1, points: 300 });
-  ai.plots[1] = lot(1, 2);
+  ai.plots[1] = { ...lot(1, 2), lastFee: 900 };
   assert.deepEqual(decide(ai), { type: 'facility', kind: 'spy' });
   assert.equal(go(ai, 'facility', decide(ai)).roamers[0].kind, '间谍');
-  ai.roamers = [wanderer('强盗', 9, 1), wanderer('野狗', 8, 2)];
+  ai.roamers = [wanderer('强盗', 9, 1), wanderer('恶犬', 8, 2)];
   const bankrupt = structuredClone(ai);
   pay(bankrupt, bankrupt.players[1], 100000);
-  assert.deepEqual(bankrupt.roamers.map((r) => r.kind), ['野狗']);
+  assert.deepEqual(bankrupt.roamers.map((r) => r.kind), ['恶犬']);
 });
 
 test('mines, roadblocks, jail, doll and nuclear radius remove only affected roamers', () => {
@@ -1600,6 +1601,7 @@ test('mines, roadblocks, jail, doll and nuclear radius remove only affected roam
     const s = overnight(base());
     s.roamers = [wanderer(kind, 2, 1, 1)];
     s.traps[3] = '地雷';
+    s.roamers[0].slow = 1; // one step, so the mine is the landing tile
     const next = go(s, 'next');
     assert.equal(next.roamers.length, kind === '小偷' ? 1 : 0);
     assert.deepEqual(next.traps, {});
@@ -1607,37 +1609,36 @@ test('mines, roadblocks, jail, doll and nuclear radius remove only affected roam
     for (const card of ['机器娃娃', '核子飞弹']) {
       const sweep = base();
       active(sweep).tools[card] = 1;
-      sweep.roamers = [wanderer(kind, 10), wanderer('小偷', 11, 2), wanderer('间谍', 8, 3)];
+      const [a, b] = kinds.filter((k) => k !== kind);
+      sweep.roamers = [wanderer(kind, 10), wanderer(a, 11, 2), wanderer(b, 8, 3)];
       assert.deepEqual(go(sweep, 'card', { card, target: 8 }).roamers, card === '机器娃娃' ? sweep.roamers.slice(0,2) : []);
     }
   }
   const block = overnight(base());
-  block.roamers = [wanderer('小偷', 2, 1, 1), wanderer('小偷', 89, 2, 88)];
-  block.traps = { 3: '路障', 4: '路障' };
+  block.roamers = [wanderer('小偷', 2, 1, 1)];
+  block.traps = { 3: '路障' };
   const end = go(block, 'next');
   assert.equal(end.traps[3], undefined);
+  assert.equal(end.players[1].tools.路障, 1);
   assert.deepEqual(end.roamers.map((r) => r.id), [1]);
-  assert.match(end.log[0], /监狱/);
 });
 
-test('Land God expiry and ten-day empty-road spawning respect both dog and overall caps', () => {
-  const expired = overnight(base());
-  for (const p of expired.players) Object.assign(p, { god: '土地公', days: 1 });
+test('Land God and dog alternate independently of the four hires', () => {
+  const expired = overnight(newGame({}, 123));
+  possess(expired, expired.players[0], '土地公');
+  expired.players[0].days = 1;
+  expired.roamers = kinds.slice(0, 4).map((k, i) => ({ ...wanderer(k, 2 + i, i, 1 + i), stay: true }));
   const dogs = go(expired, 'next');
-  assert.equal(dogs.roamers.length, 2);
-  assert.ok(dogs.roamers.every((r) => r.kind === '野狗' && r.owner === -1 && r.ttl === 10));
-  assert.ok(dogs.players.every((p) => !p.god && !p.days));
-  const s = overnight(base());
-  s.day = 9;
-  const day10 = go(s, 'next');
-  const [dog] = day10.roamers;
-  assert.equal(day10.roamers.length, 1);
-  assert.ok(!day10.spirits[dog.pos] && !day10.traps[dog.pos] && !day10.plots[dog.pos]);
-  assert.ok(!day10.players.some((p) => p.pos === dog.pos));
-  const occupied = { ...s, roamers: [wanderer('野狗', 2, 1, 1)] };
-  assert.equal(go(occupied, 'next').roamers.length, 1);
-  const full = { ...expired, roamers: kinds.slice(0, 4).map((k, i) => wanderer(k, 2, i, 1)) };
-  assert.equal(go(full, 'next').roamers.filter((r) => r.kind === '野狗').length, 0);
+  assert.equal(dogs.roamers.length, 5);
+  const dog = dogs.roamers.at(-1);
+  assert.equal(dog.kind, '恶犬');
+  assert.equal(dog.ttl, 10);
+  assert.ok(!Object.values(dogs.spirits).includes('土地公'));
+  const last = structuredClone(dogs);
+  last.roamers.at(-1).ttl = 1;
+  const back = go(overnight(last), 'next');
+  assert.ok(Object.values(back.spirits).includes('土地公'));
+  assert.ok(!back.roamers.some((r) => r.kind === '恶犬'));
 });
 
 test('lease resets at purchase, does not extend for paid or free upgrades, expires before benefits', () => {
@@ -1699,11 +1700,11 @@ test('legacy saves normalize without mutation, malformed roamer and setup fields
   assert.deepEqual(restoreGame(raw), expected);
   assert.ok(!Object.hasOwn(raw, 'roamers'));
   assert.equal(restoreGame({ ...raw, lease: 30 }).plots[1].expires, 31);
-  const dog = wanderer('野狗', 1);
+  const dog = wanderer('恶犬', 1);
   for (const bad of [
     { lease: 45 }, { vehicle: 'boat' }, { plots: { 1: { ...lot(0), expires: -1 } } },
     { roamers: [dog, dog] }, { roamers: [1, 2, 3].map((id) => ({ ...dog, id })) },
-    { roamers: kinds.map((k, i) => wanderer(k, 2, i)) },
+    { roamers: [...kinds, '小偷'].map((k, i) => wanderer(k, 2, i)) },
     ...[{ kind: '猫' }, { owner: 0 }, { pos: 999 }, { prev: 7 }, { ttl: 0 }, { ttl: 11 },
       { kind: '小偷' }, { kind: '间谍', owner: 1, ttl: 9 }].map((patch) => ({ roamers: [{ ...dog, ...patch }] })),
   ]) assert.equal(restoreGame({ ...raw, ...bad }), null, JSON.stringify(bad));
@@ -1746,7 +1747,7 @@ test('all board cards, details, travel routes, logs and six-step labels use publ
     for (const node of buildLayout(map).nodes) {
       const t = node.tile;
       Object.assign(active(s), { pos: t.id, prev: t.links[0] });
-      const expected = isProperty(t) ? t.landmark : (t.station ? t.station + '号' : '') + sites[t.kind];
+      const expected = t.points ? t.points + '点券' : isProperty(t) ? t.landmark : (t.station ? t.station + '号' : '') + sites[t.kind];
       assert.equal(tileLabel(t), expected);
       const card = renderCardHtml(s, node, new Set(), t.id, null);
       assert.ok(card.includes('class="mpc-name">' + expected + '</span>'));
@@ -1791,7 +1792,7 @@ test('all board cards, details, travel routes, logs and six-step labels use publ
     }
     clean(dock(s, ui));
     s.winner = 0;
-    for (const page of ['setup', 'log', 'more', 'stocks', 'over', 'hand', 'lottery', 'gods', 'confirm', 'bail'])
+    for (const page of ['setup', 'log', 'more', 'stocks', 'over', 'hand', 'lottery', 'gods', 'confirm', 'surrender'])
       clean(panel(s, { ...ui, panel: page }));
     for (let guideTab = 0; guideTab < 4; guideTab++)
       clean(panel(s, { ...ui, panel: 'rules', guideTab }));
@@ -1881,25 +1882,28 @@ test('magic selects only populated groups, keeps every tie, and survives reload 
   const restored = restoreGame(old);
   assert.deepEqual(old, before);
   assert.deepEqual(restoreGame(old), restored);
-  assert.equal((panel(restored, { panel: 'magic' }).match(/data-mp="spell"/g) || []).length, 7);
+  assert.equal((panel(restored, { panel: 'magic' }).match(/data-mp="spell"/g) || []).length, 12);
   for (const spell of ['slow', 'bless']) assert.equal(dispatch(restored, { type: 'spell', spell }), restored);
 });
 
-test('magic affects all targets including the caster with no points, no pardon, and safe demolition', () => {
+test('magic affects every tied target, supports passive cards and safe demolition', () => {
   const s = visitSite('magic');
-  s.magic = '所有人';
-  Object.assign(active(s), { points: 0, pardon: true, hand: ['免罪卡', '嫁祸卡'] });
+  s.magic = '步行的人';
+  Object.assign(active(s), { points: 0, hand: ['免罪卡', '嫁祸卡'] });
   s.plots[1] = lot(2, 2);
   Object.assign(s.players[1], { pos: 1, prev: 0 });
-  assert.equal(Object.keys(spells).length, 7);
+  assert.equal(Object.keys(spells).length, 12);
   for (const spell of ['hospital', 'jail']) {
-    const hit = go(structuredClone(s), 'spell', { spell });
+    const ask = restoreGame(go(structuredClone(s), 'spell', { spell }));
+    assert.deepEqual(ask.pending.options, ['免罪卡','嫁祸卡']);
+    assert.equal(active(go(ask, 'respond', { card: '免罪卡' }))[spell], 0);
+    const hit = go(ask, 'respond');
     for (const p of hit.players) {
       assert.equal(p[spell], 3);
       assert.equal(board(hit)[p.pos].kind, spell);
     }
     assert.equal(rent(hit, board(hit)[1]), 0);
-    assert.ok(active(hit).pardon);
+    assert.ok(!active(hit).pardon);
     assert.deepEqual(active(hit).hand, active(s).hand);
     let turn = go(hit, 'next');
     assert.equal(turn.phase, 'skip');
@@ -1908,7 +1912,7 @@ test('magic affects all targets including the caster with no points, no pardon, 
     for (let i = 0; i < 24; i++) turn = go(turn, 'next');
     assert.equal(turn.phase, 'ready');
     assert.equal(active(turn)[spell], 0);
-    assert.ok(!turn.players[0].magicJail && turn.players[0].pardon);
+    assert.ok(!turn.players[0].magicJail && !turn.players[0].pardon);
   }
   assert.ok(go(structuredClone(s), 'spell', { spell: 'stay' }).players.every((p) => p.stay));
   assert.ok(go(structuredClone(s), 'spell', { spell: 'deposit' }).players.every((p) => p.cash === 0 && p.bank === 34000));
@@ -1923,14 +1927,14 @@ test('magic affects all targets including the caster with no points, no pardon, 
 
 test('three fates are bounded and resume other players after a bankruptcy auction', () => {
   const s = visitSite('magic');
-  s.seed = 450; // points, fine, prize
+  s.seed = 7781; // points, fine, prize
   s.magic = '现金最多的人';
   active(s).cash++;
   const result = go(structuredClone(s), 'spell', { spell: 'fate' });
   assert.equal(active(result).cash, 24651);
   assert.equal(active(result).points, 330);
-  s.magic = '所有人';
-  s.seed = 1200;
+  s.magic = '步行的人';
+  s.seed = 2067;
   Object.assign(active(s), { cash: 0, bank: 0 });
   s.plots[1] = { ...lot(0), loan: value(s, board(s)[1]) };
   for (const id of [2, 3, 6]) s.plots[id] = lot(0);
@@ -1992,7 +1996,7 @@ test('hotel and mall spins use all tiers, price index and seeded replay. Parks n
       const { spin } = alert.wheel;
       assert.deepEqual(go(restoreGame(s), 'step'), game);
       const charge = type === 'hotel' ? hotelRates[level - 1] * 2 * spin : mallPrices(s, level)[spin - 1];
-      assert.equal(active(game).sleep, type === 'hotel' ? spin : 0);
+      assert.equal(active(game).hotel, type === 'hotel' ? spin : 0);
       assert.equal(active(game).cash, active(s).cash - charge);
       assert.equal(game.players[1].bank, 10000 + charge);
       seen.add(spin);
@@ -2029,7 +2033,7 @@ test('hospital and jail release only other detained seats for 30 even with a ful
   }
 });
 
-test('robber must stop at the bank, thug keeps fees and spy redirects only collectable rent', () => {
+test('robber hits passing banks, thug keeps district fees and spy takes only actual receipts', () => {
   const s = base();
   function walk(state) {
     const game = structuredClone(state);
@@ -2043,15 +2047,15 @@ test('robber must stop at the bank, thug keeps fees and spy redirects only colle
   s.roamers = [wanderer('强盗', 65, 1, 64)];
   s.seed = 0;
   const robbed = walk(s);
-  assert.deepEqual(robbed.players.map((p) => p.bank), [5000, 20000, 10000, 5001]);
+  assert.deepEqual(robbed.players.map((p) => p.bank), [8000, 14000, 10000, 8001]);
   assert.equal(robbed.roamers.length, 0);
   const passed = walk({ ...s, seed: 400 });
-  assert.deepEqual(passed.players.map((p) => p.bank), s.players.map((p) => p.bank));
-  s.plots[3] = lot(0, 3);
+  assert.deepEqual(passed.players.map((p) => p.bank), robbed.players.map((p) => p.bank));
+  s.plots[3] = { ...lot(0, 3), lastFee: 1234 };
   for (const kind of ['间谍', '流氓']) {
     s.roamers = [wanderer(kind, 2, 1, 1)];
     const hit = walk(s);
-    const due = kind === '间谍' ? rent(s, board(s)[3]) : 500;
+    const due = kind === '间谍' ? 1234 : 520;
     assert.equal(hit.players[0].cash, 24000 - due);
     assert.equal(hit.players[1].cash, 24000 + (kind === '间谍' ? due : 0));
     assert.equal(hit.roamers.length, 0);
@@ -2060,7 +2064,7 @@ test('robber must stop at the bank, thug keeps fees and spy redirects only colle
     s.plots[3].owner = 0;
   }
   s.roamers = [wanderer('间谍', 2, 1, 1)];
-  s.players[0].hospital = 2;
+  delete s.plots[3].lastFee;
   assert.equal(walk(s).roamers.length, 1);
 });
 
@@ -2086,22 +2090,22 @@ test('waiving hotel charges still requires a stay, but an inactive hotel cannot 
   const guest = go(structuredClone(s), 'step');
   assert.equal(active(guest).cash, 24000);
   assert.equal(active(guest).free, false);
-  assert.equal(active(guest).sleep, 3);
+  assert.equal(active(guest).hotel, 3);
   s.players[1].jail = 1;
   const inactive = go(s, 'step');
   assert.ok(active(inactive).free);
-  assert.equal(active(inactive).sleep, 0);
+  assert.equal(active(inactive).hotel, 0);
 });
 
-test('fates from magic bypass pardon, and the last survivor cannot create an empty auction', () => {
+test('fates from magic respect pardon, and the last survivor cannot create an empty auction', () => {
   const s = visitSite('magic');
-  s.magic = '所有人';
-  s.seed = 0;
+  s.magic = '步行的人';
+  s.seed = 46304;
   active(s).pardon = true;
   const hit = go(structuredClone(s), 'spell', { spell: 'fate' });
-  assert.ok(active(hit).pardon && active(hit).magicJail);
+  assert.ok(!active(hit).pardon && !active(hit).jail);
   s.players.length = 2;
-  s.seed = 1200;
+  s.seed = 2067;
   for (const p of s.players) Object.assign(p, { cash: 0, bank: 0 });
   s.plots[1] = { ...lot(1), loan: value(s, board(s)[1]) };
   const ended = go(s, 'spell', { spell: 'fate' });
@@ -2222,21 +2226,20 @@ test('property details separate owner revenue and visitor discounts, without rol
   s.plots[1] = lot(1, 3);
   assert.match(detail(1), /过路费<\/span><b>[1-9].*你现在到访需付<\/span><b>0</);
   s.plots[35] = lot(1, 1, 'mall');
-  possess(s, s.players[1], '大财神');
   const seed = s.seed;
-  assert.match(detail(35), /3,000～18,000.*你现在到访需付<\/span><b>0</);
+  assert.match(detail(35), /1,500～9,000.*你现在到访需付<\/span><b>0</);
   possess(s, p, '小财神');
-  assert.match(detail(35), /3,000～18,000.*1,500～9,000/);
+  assert.match(detail(35), /1,500～9,000.*750～4,500/);
   assert.equal(s.seed, seed);
   const next = go(s, 'step');
-  assert.ok(mallPrices(s, 1).includes(p.cash - active(next).cash));
+  assert.ok(mallPrices(s, 1).includes(2 * (p.cash - active(next).cash)));
 });
 
 test('occupied road checks cover the card, teleport, quick button and stacked marker', () => {
   const s = base();
   active(s).tools = {路障:1,地雷:1,传送机:1};
   s.spirits[1] = '天使';
-  s.roamers = [wanderer('野狗', 2)];
+  s.roamers = [wanderer('恶犬', 2)];
   s.traps[3] = '地雷';
   s.traps[4] = '路障';
   s.spirits[5] = '恶魔';
@@ -2253,19 +2256,18 @@ test('occupied road checks cover the card, teleport, quick button and stacked ma
   s.traps[1] = '路障';
   s.roamers[0].pos = 1;
   const html = renderCardHtml(s, buildLayout(maps[s.map]).nodes[1], new Set());
-  assert.match(html, /路障、天使、野狗/);
+  assert.match(html, /路障、天使、恶犬/);
   assert.match(html, /路障 \+2/);
   assert.match(renderAheadBar(s), /路障 \+2/);
-  assert.match(panel(s, { panel: 'detail', tile: 1 }), /天使.*野狗.*路障/);
+  assert.match(panel(s, { panel: 'detail', tile: 1 }), /天使.*恶犬.*路障/);
 });
 
 test('save validation keeps nonnegative integers, known cards and reciprocal alliances', () => {
   const s = base();
-  Object.assign(active(s), { loanDebt: 34567, loanDue: 95, hospital: 10, jail: 9, sleep: 15,
-    sleepwalk: 7, bombs: [38, 1], god: '天使', days: 19, ally: 1, allyDays: 23, hand: handCards.slice(0,15) });
+  Object.assign(active(s), { loanDebt: 34567, loanDue: 95, hospital: 10, bombs: [38, 1], god: '天使', days: 19, ally: 1, allyDays: 23, hand: handCards.slice(0,15) });
   Object.assign(s.players[1], { ally: 0, allyDays: 23 });
   assert.deepEqual(restoreGame(s), s);
-  for (const patch of [{ loanDue: 0 }, { days: -1 }, { hospital: 3.5 }, { bombs: [39] }, { bombs:[0] }, { tools:{飞弹:10} }, {hand:handCards.slice(0,16)},
+  for (const patch of [{ jail: 1 }, { hotel: 2 }, { sleep: 1 }, { sleepwalk: 2 }, { loanDue: 0 }, { days: -1 }, { hospital: 3.5 }, { bombs: [39] }, { bombs:[0] }, { tools:{飞弹:10} }, {hand:handCards.slice(0,16)},
     { hand: ['无此卡'] }, { allyDays: 22 }]) {
     const invalid = structuredClone(s);
     Object.assign(active(invalid), patch);
@@ -2596,8 +2598,8 @@ test('hotel exempts the great fortune god, and gas bills a blocked final stop wi
   s.plots[35] = lot(1, 5, 'hotel');
   possess(s, active(s), '大财神');
   const guest = go(s, 'step');
-  assert.deepEqual([active(guest).sleep, active(guest).cash, guest.seed], [0, 24000, s.seed]);
-  for (const [god, fee] of [['大财神', 0], ['小财神', 5000], ['大穷神', 20200]]) {
+  assert.deepEqual([active(guest).hotel, active(guest).cash, guest.seed], [0, 27000, s.seed]);
+  for (const [god, fee] of [['大财神', 0], ['小财神', 5000], ['大穷神', 20000]]) {
     const drive = base({ vehicle: 'car' });
     drive.priceIndex = 2;
     drive.plots[35] = lot(1, 1, 'gas');
@@ -2605,7 +2607,7 @@ test('hotel exempts the great fortune god, and gas bills a blocked final stop wi
     Object.assign(active(drive), { pos: 34, prev: 33, control: 5, ride: 1 });
     possess(drive, active(drive), god);
     const stopped = go(go(drive, 'roll'), 'step');
-    assert.equal(active(stopped).cash, 24000 - fee);
+    assert.equal(active(stopped).cash + active(stopped).bank, active(drive).cash + active(drive).bank - fee);
     assert.equal(stopped.left, 0);
   }
 });
@@ -2753,4 +2755,400 @@ test('AI visits a plot by transporter and chooses a missing lower-level lab prod
   lab.plots[0] = lot(1, 5, 'lab');
   active(lab).tools = {核子飞弹:1,工程车:1};
   assert.deepEqual(decide(lab), { type: 'research', card: '传送机' });
+});
+
+function seedFor(kind, index) {
+  const state = {};
+  for (let seed = 0; seed < 3000; seed++) {
+    state.seed = seed;
+    if (random(state, events[kind].length) === index) return seed;
+  }
+  assert.fail(kind + ' missing event ' + index);
+}
+function trigger(s, kind, effect, amount) {
+  const index = events[kind].findIndex(([, key, n]) => key === effect && (amount == null || n === amount));
+  s.seed = seedFor(kind, index);
+  event(s, active(s), kind);
+}
+
+test('C5 and C6 settle the original owner before transfer and preserve simultaneous alerts', () => {
+  for (const type of ['land', 'plot', 'hotel', 'mall', 'lab', 'gas', 'park']) {
+    const id = type === 'land' ? 1 : 35;
+    const s = id === 1 ? at(0, 63) : at(34, 33);
+    s.spirits[id] = '土地公';
+    s.drive = 4;
+    s.driveDice = 2;
+    const empty = go(structuredClone(s), 'step');
+    assert.equal(empty.plots[id].owner, 0);
+    s.plots[id] = lot(1, type === 'plot' ? 0 : 1, type);
+    const { game, alert } = transition(structuredClone(s), { type: 'step' });
+    assert.equal(game.plots[id].owner, 0);
+    assert.equal(game.plots[id].type, type);
+    const paid = 24000 - active(game).cash;
+    assert.equal(game.players[1].bank, 10000 + paid);
+    if (['land', 'hotel', 'mall', 'gas'].includes(type)) {
+      assert.ok(paid > 0);
+      assert.equal(game.plots[id].lastFee, paid);
+      assert.match(alert.text, /土地公.*附身.*(交租|住宿费|消费|油费).*占领/);
+    }
+    Object.assign(active(s), { ally: 1, allyDays: 6, engineer: 2 });
+    Object.assign(s.players[1], { ally: 0, allyDays: 6 });
+    const protectedLot = go(s, 'step');
+    assert.deepEqual(protectedLot.plots[id], s.plots[id]);
+    assert.equal(active(protectedLot).ally, 1);
+  }
+  const s = at(8, 7);
+  s.seed = seedFor('news', 5);
+  s.spirits[9] = '大财神';
+  const { game, alert } = transition(s, { type: 'step', id: 9 });
+  assert.match(alert.text, /大财神.*附身.*房展/);
+  assert.equal(active(game).cash, 24000 + 3000 + 2600);
+});
+
+test('one representative of each pair rotates after possession, clearing and reload', () => {
+  for (const pair of pairs) {
+    const s = newGame({}, 191);
+    const names = () => [...Object.values(s.spirits), ...s.roamers.map((r) => r.kind),
+      ...s.players.map((p) => p.god)].filter((g) => pair.includes(g));
+    const [first] = names();
+    assert.deepEqual(names(), [first]);
+    possess(s, active(s), first);
+    for (let i = 0; i < 10; i++) spawn(s);
+    assert.deepEqual(names(), [first]);
+    possess(s, active(s), '');
+    spawn(s);
+    assert.deepEqual(names(), pair.filter((g) => g !== first));
+    assert.deepEqual(restoreGame(s), s);
+  }
+});
+
+test('minor and major misfortune block investment, death takes both inventories over 13 days', () => {
+  for (const god of ['小衰神', '大衰神']) {
+    const s = at(0, 63);
+    possess(s, active(s), god);
+    assert.equal(active(s).hand.length, god === '小衰神' ? 2 : 1);
+    assert.equal(go(structuredClone(s), 'step').phase, 'end');
+    s.plots[1] = lot(0, 1);
+    assert.equal(go(structuredClone(s), 'step').phase, 'end');
+    trigger(s, 'fate', 'cash', -500);
+    assert.equal(active(s).cash, 24000 - (god === '小衰神' ? 750 : 1000));
+    trigger(s, 'fate', 'jail');
+    assert.equal(active(s).jail, 2);
+  }
+  const s = base();
+  active(s).tools = { 飞弹: 2 };
+  let cursed = go(structuredClone(s), 'surrender');
+  assert.equal(active(cursed).days, 13);
+  assert.equal(active(cursed).god, '死神');
+  cursed = go(restoreGame(cursed), 'next');
+  assert.deepEqual([cursed.players[0].cash, cursed.players[0].hand.length, cursed.players[0].tools.飞弹], [21000, 2, 1]);
+  for (let day = 1; day <= 13; day++) {
+    cursed = go(overnight(structuredClone(cursed), day), 'next');
+    assert.equal(cursed.players[0].days, 13 - day);
+  }
+  trigger(s, 'fate', 'death');
+  assert.equal(active(s).days, 13);
+});
+
+test('every news, fate and chance entry resolves with integer state, penalties and divine modifiers', () => {
+  assert.ok(events.news.length >= 32 && events.chance.length + events.fate.length >= 42);
+  for (const [kind, pool] of Object.entries(events)) for (const [i, [title]] of pool.entries()) {
+    const t = maps.taiwan.tiles.find((t) => t.kind === kind);
+    const s = at(t.links[0], -1);
+    s.seed = seedFor(kind, i);
+    s.plots[1] = lot(0, 2);
+    const game = go(s, 'step', { id: t.id });
+    assert.ok(game.log.some((line) => line.includes(title)), title);
+    assert.deepEqual(restoreGame(game), game);
+  }
+  for (const [god, amount] of [['大财神', 0], ['小财神', 425], ['大穷神', 1700], ['小穷神', 1275],
+      ['恶魔', 1700], ['天使', 0], ['大福神', 0]]) {
+    const s = base();
+    possess(s, active(s), god);
+    const cash = active(s).cash;
+    trigger(s, 'news', 'cash', -850);
+    assert.equal(active(s).cash, cash - amount);
+  }
+  const s = base({ vehicle: 'car' });
+  const p = active(s);
+  trigger(s, 'news', 'run');
+  assert.ok(s.players.every((q) => q.bank === 8000 && q.cash === 26000));
+  trigger(s, 'news', 'freeze');
+  assert.equal(loanLimit(s, p), 0);
+  s.day += 3;
+  assert.ok(loanLimit(s, p));
+  trigger(s, 'news', 'wreck');
+  assert.equal(p.dice, 1);
+  p.shares[0] = 20;
+  p.basis[0] = 2000;
+  trigger(s, 'news', 'stocks');
+  assert.deepEqual([p.shares[0], p.basis[0], p.bank], [10, 1000, 9200]);
+  p.tools = { 汽车: 3 };
+  trigger(s, 'news', 'tools');
+  assert.equal(p.tools.汽车, 1);
+  assert.equal(p.points, 300 + resale('汽车') * 2);
+  trigger(s, 'news', 'fine');
+  assert.equal(s.lottery.pool, 5900);
+  trigger(s, 'news', 'hotel');
+  assert.equal(p.hotel, 2);
+});
+
+test('C12 mutually exclusive restrictions, migration, missile, release and sentence news', () => {
+  for (const before of restrictions) for (const after of restrictions) {
+    const s = base(), p = active(s);
+    detain(s, p, before, 3);
+    detain(s, p, after, 4);
+    assert.deepEqual(restrictions.filter((k) => p[k]), [after]);
+    assert.equal(p[after], 4);
+    assert.deepEqual(restoreGame(s), s);
+  }
+  const old = base();
+  delete active(old).hotel;
+  old.plots[35] = lot(1, 1, 'hotel');
+  Object.assign(active(old), { pos: 35, prev: -1, sleep: 3 });
+  assert.equal(active(restoreGame(old)).hotel, 3);
+  active(old).pos = 3;
+  assert.equal(active(restoreGame(old)).sleep, 3);
+  const missile = base();
+  detain(missile, missile.players[1], 'jail', 5);
+  active(missile).tools.飞弹 = 1;
+  const hit = go(missile, 'card', { card: '飞弹', target: missile.players[1].pos });
+  assert.deepEqual([hit.players[1].hospital, hit.players[1].jail], [3, 0]);
+  for (const kind of ['hospital', 'jail']) {
+    const s = base();
+    detain(s, active(s), kind, 1);
+    s.phase = 'skip';
+    const id = active(s).pos;
+    s.spirits[id] = '小福神';
+    s.traps[id] = '定时炸弹';
+    const free = go(s, 'next');
+    assert.equal(active(free).god, '小福神');
+    assert.deepEqual(active(free).bombs, [38]);
+    const news = base();
+    detain(news, news.players[1], kind, 1);
+    trigger(news, 'news', kind + 'Days', 2);
+    assert.equal(news.players[1][kind], 3);
+    trigger(news, 'news', kind + 'Days', -2);
+    news.traps[id] = '地雷';
+    trigger(news, 'news', kind + 'Days', -2);
+    assert.equal(news.players[1].hospital, 3);
+    assert.equal(news.players[1].jail, 0);
+  }
+});
+
+test('vehicles knock dogs away, dogs chase hires, all four independent hires take every control', () => {
+  for (const patch of [{ dice: 2, ride: 1 }, { dice: 3, ride: 1 }, { engineer: 6 }]) {
+    const s = at(0, 63, 2);
+    Object.assign(active(s), patch);
+    s.roamers = [wanderer('恶犬', 1)];
+    const hit = go(s, 'step');
+    assert.equal(active(hit).hospital, 0);
+    assert.equal(hit.left, 1);
+    assert.equal(hit.roamers.length, 0);
+    assert.match(hit.log[0], /撞飞/);
+  }
+  for (const kind of kinds.slice(0, 4)) {
+    const s = base();
+    s.roamers = [wanderer(kind, 2, 1, 1)];
+    for (const [card, key, value] of [['乌龟卡','slow',3],['停留卡','stay',true],['转向卡','reverse',true],
+      ['陷害卡','jail',5],['冬眠卡','sleep',5]]) {
+      active(s).hand = [card];
+      const hit = go(s, 'card', card === '冬眠卡' ? { card } : { card, roamer: 1 });
+      assert.equal(hit.roamers[0][key], value);
+      assert.deepEqual(restoreGame(hit), hit);
+    }
+    active(s).tools = { 传送机: 1, 飞弹: 1 };
+    assert.equal(go(s, 'card', { card: '传送机', mode: 'roamer', source: 2, target: 6 }).roamers[0].pos, 6);
+    assert.equal(go(s, 'card', { card: '飞弹', target: 3 }).roamers.length, 0);
+    s.roamers.push({ ...wanderer('恶犬', 3, 2), stay: true });
+    moveRoamers(s);
+    assert.deepEqual(s.roamers.map((r) => r.kind), ['恶犬']);
+  }
+  for (const [site, kind, key] of [['jail','小偷','thief'], ['jail','强盗','robber'],
+    ['hospital','流氓','thug'], ['hospital','间谍','spy']]) {
+    const s = visitSite(site);
+    s.roamers = [wanderer(kind, 3)];
+    assert.equal(dispatch(s, { type: 'facility', kind: key }), s);
+    assert.match(panel(s, { panel: site }), new RegExp('data-value="' + key + '" disabled'));
+  }
+});
+
+test('thief delivers traps, gifts and treasure and stays employed', () => {
+  for (const reward of ['路障', '地雷', '定时炸弹', 'gift', 'chest']) {
+    const s = base(), owner = s.players[1];
+    const tile = board(s).find((t) => t.kind === reward) || board(s)[3];
+    const pos = tile.links[0];
+    s.roamers = [{ ...wanderer('小偷', pos, 1, tile.id), reverse: true, slow: 1 }];
+    if (tile.id === 3) s.traps[3] = reward;
+    moveRoamers(s);
+    assert.equal(s.roamers[0].ttl, 7);
+    assert.deepEqual(s.traps, {});
+    if (reward === 'chest') assert.equal(owner.points, 800);
+    else if (reward === 'gift') assert.ok(normalTools.includes(Object.keys(owner.tools)[0]));
+    else assert.equal(owner.tools[reward], 1);
+    if (tile.id !== 3) assert.equal(s.cleared[tile.id], true);
+  }
+});
+
+test('all twelve spells, populated conditions, both sale bags and chained auctions survive reload', () => {
+  assert.equal(conditions.length, 10);
+  assert.ok(!conditions.includes('所有人'));
+  const s = visitSite('magic');
+  assert.ok(conditions.includes(restoreGame({ ...s, magic: '所有人' }).magic));
+  s.magic = '存款最多的人';
+  const q = s.players[1];
+  Object.assign(q, { pos: 1, prev: 0, bank: 11000, tools: { 飞弹: 2, 传送机: 1 } });
+  s.plots[1] = lot(1, 1);
+  const cast = (spell) => go(restoreGame(s), 'spell', { spell }).players[1];
+  assert.deepEqual(cast('sellcards').hand, []);
+  assert.equal(cast('sellcards').points, 300 + q.hand.reduce((n,c) => n + resale(c), 0));
+  assert.deepEqual(cast('selltools').tools, {});
+  assert.equal(cast('selltools').points, 300 + 2 * resale('飞弹') + resale('传送机'));
+  assert.ok(cast('reverse').reverse);
+  assert.equal(go(structuredClone(s), 'spell', { spell: 'build' }).plots[1].level, 2);
+  Object.assign(s.players[2], { pos: 35, prev: 34, bank: 11000 });
+  s.plots[35] = lot(2, 2, 'mall');
+  let game = go(s, 'spell', { spell: 'auction' });
+  assert.equal(game.auction.tile, 1);
+  const price = game.auction.price;
+  game = go(restoreGame(game), 'bid', { n: 0 });
+  for (let i = 0; i < 2; i++) game = go(game, 'bid', { n: -1 });
+  assert.equal(game.auction.tile, 35);
+  assert.equal(game.players[1].cash, q.cash + price);
+  for (let i = 0; i < 3; i++) game = go(restoreGame(game), 'bid', { n: -1 });
+  assert.equal(game.phase, 'end');
+  assert.equal(game.plots[1].owner, 0);
+  assert.equal(game.plots[35].owner, 2);
+});
+
+test('magic triple fate pauses on each defense or mid-draw sale, exactly three draws', () => {
+  const s = visitSite('magic');
+  s.magic = '现金最多的人';
+  active(s).cash++;
+  active(s).hand = ['免罪卡','嫁祸卡'];
+  for (const [seed, kind] of [[4641,'hospital'],[46304,'jail']]) {
+    const ask = go({ ...s, seed }, 'spell', { spell: 'fate' });
+    assert.deepEqual(ask.pending.options, active(s).hand);
+    const redirected = go(restoreGame(ask), 'respond', { card: '嫁祸卡', target: 1 });
+    assert.equal(redirected.players[1][kind], 1);
+    assert.equal(active(redirected)[kind], 0);
+    const pardon = go(restoreGame(ask), 'respond', { card: '免罪卡' });
+    assert.equal(active(pardon)[kind], 0);
+    assert.equal(active(pardon).points, 330);
+    assert.equal(active(pardon).cash, 25151);
+  }
+  s.seed = 1444;
+  active(s).hand = [];
+  s.plots[1] = lot(0);
+  let sale = go(s, 'spell', { spell: 'fate' });
+  assert.equal(sale.fateDraws, 2);
+  assert.deepEqual(sale.pendingFates, [0]);
+  for (let i = 0; i < 3; i++) sale = go(restoreGame(sale), 'bid', { n: -1 });
+  assert.equal(sale.phase, 'end');
+  assert.equal(sale.pendingFates, undefined);
+  assert.equal(sale.fateDraws, undefined);
+  const stream = { seed: s.seed };
+  for (let i = 0; i < 4; i++) random(stream, 1);
+  assert.equal(sale.seed, stream.seed);
+});
+
+test('three boards supply every tier, boxes refresh on day 31 and repeatable tiles never empty', () => {
+  for (const map of Object.keys(maps)) {
+    const tiles = maps[map].tiles;
+    assert.deepEqual(tiles.filter((t) => t.points).map((t) => t.points), [10,30,50]);
+    for (const kind of ['chest','gift','points','card']) {
+      const sites = tiles.filter((t) => t.kind === kind);
+      assert.ok(sites.length);
+      for (const t of sites) {
+        const s = base({ map });
+        Object.assign(s, { phase: 'move', left: 1 });
+        Object.assign(active(s), { pos: t.links[0], prev: -1 });
+        const first = go(s, 'step', { id: t.id });
+        const revisit = (game) => {
+          const again = structuredClone(game);
+          Object.assign(again, { phase: 'move', left: 1, turn: 0, spirits: {}, roamers: [] });
+          Object.assign(active(again), { pos: t.links[0], prev: -1 });
+          return go(again, 'step', { id: t.id });
+        };
+        const second = revisit(restoreGame(first));
+        if (kind === 'points') assert.equal(active(second).points, 300 + t.points * 2);
+        if (kind === 'card') assert.equal(active(second).hand.length, 5);
+        if (kind === 'points' || kind === 'card') {
+          assert.ok(!second.cleared[t.id]);
+          continue;
+        }
+        if (kind === 'chest') assert.equal(active(first).points, 800);
+        else assert.ok(normalTools.includes(Object.keys(active(first).tools)[0]));
+        assert.deepEqual(active(second), active(first));
+        assert.equal(second.cleared[t.id], true);
+        const refill = go(overnight(second, 30), 'next');
+        assert.equal(refill.day, 31);
+        assert.ok(!refill.cleared[t.id]);
+        assert.equal(revisit(refill).cleared[t.id], true);
+      }
+    }
+  }
+});
+
+test('end of month discard refills when a robber takes a card during dawn', () => {
+  const s = overnight(base(), 30);
+  Object.assign(s.players[0], { pos: 3, prev: 2, hand: Array(15).fill('免费卡') });
+  s.roamers = [{ ...wanderer('强盗', 2, 1, 1), slow: 1 }];
+  const day = go(s, 'next');
+  assert.equal(day.players[0].hand.length, 15);
+  assert.equal(day.players[1].hand.length, s.players[1].hand.length + 2); // monthly draw and stolen card
+  assert.equal(day.discards, undefined);
+  assert.deepEqual(restoreGame(day), day);
+});
+
+test('a defense replay retains the attachment banner and the transferred property', () => {
+  const s = at(0, 63);
+  s.spirits[1] = '土地公';
+  s.plots[1] = lot(1, 4);
+  active(s).hand = ['免费卡'];
+  const ask = go(s, 'step');
+  assert.deepEqual(ask.pending.options, ['免费卡']);
+  assert.equal(ask.plots[1].owner, 1);
+  const { game, alert } = transition(restoreGame(ask), { type: 'respond', card: '免费卡' });
+  assert.match(alert.text, /土地公.*附身.*免费卡.*占领/);
+  assert.equal(game.plots[1].owner, 0);
+  assert.equal(active(game).cash, 24000);
+  assert.equal(game.players[1].bank, 10000);
+  assert.deepEqual(restoreGame(game), game);
+});
+
+test('angels and demons change commercial floors only at the destination, fortune adds a paid construction bonus', () => {
+  for (const type of ['mall','lab','hotel']) for (const god of ['天使','恶魔']) {
+    const s = at(34, 33, 2);
+    s.plots[35] = lot(0, 2, type);
+    possess(s, active(s), god);
+    assert.equal(go(structuredClone(s), 'step').plots[35].level, 2);
+    assert.equal(go({ ...s, left: 1 }, 'step').plots[35].level, god === '天使' ? 3 : 1);
+  }
+  for (const god of ['小福神','大福神']) {
+    const s = at(34, 33);
+    s.plots[35] = lot(0, 0, 'plot');
+    possess(s, active(s), god);
+    const offer = go(s, 'step');
+    const built = go(offer, 'buy', { building: 'mall' });
+    assert.equal(built.plots[35].level, 2);
+    assert.equal(active(built).cash, active(offer).cash - cost(offer, active(offer), board(s)[35]));
+  }
+});
+
+test('legacy jail and sleep overlap uses the actual facility, older duplicate roamers migrate once', () => {
+  const s = base();
+  delete s.rotation;
+  for (const p of s.players) delete p.hotel;
+  const jail = board(s).find((t) => t.kind === 'jail').id;
+  Object.assign(active(s), { pos: jail, prev: -1, hospital: 1, jail: 4, sleep: 2, magicJail: true });
+  s.phase = 'skip';
+  s.roamers = [wanderer('小偷', 1), wanderer('小偷', 2, 2), { ...wanderer('恶犬', 3, 3), kind: '野狗' }];
+  s.spirits = { 5: '土地公', 6: '小福神', 7: '大福神' };
+  const game = restoreGame(s);
+  assert.equal(active(game).jail, 4);
+  assert.deepEqual(restrictions.filter((k) => active(game)[k]), ['jail']);
+  assert.deepEqual(game.roamers.map((r) => r.kind), ['小偷', '恶犬']);
+  assert.deepEqual(Object.values(game.spirits), ['小福神']);
+  assert.deepEqual(restoreGame(game), game);
 });

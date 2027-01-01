@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const { board, here, choices, isProperty, fixedLevel } = await import(
   new URL(`./data/maps.js${query}`, import.meta.url).href
 );
-const { badGod, cards, vouchers, research, equipment } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
+const { badGod, cards, vouchers, research, equipment, unlucky, spells } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
 const { active, allied, openRoad, items, quantity, cheapest } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
 const { cost, rent, worth, tradeLimit, closedMarket, value, bankMode, loanLimit, index } = await import(
   new URL(`./engine/economy.js${query}`, import.meta.url).href
@@ -12,7 +12,7 @@ const { canBuild, blastZone, threatened } = await import(
   new URL(`./engine/effects.js${query}`, import.meta.url).href
 );
 const { inventory, partners, evaluateExchange } = await import(new URL(`./engine/exchange.js${query}`, import.meta.url).href);
-const { dangerous, roamerLimit } = await import(new URL(`./engine/roamers.js${query}`, import.meta.url).href);
+const { dangerous, driving, available, hires } = await import(new URL(`./engine/roamers.js${query}`, import.meta.url).href);
 const { targets } = await import(new URL(`./engine/magic.js${query}`, import.meta.url).href);
 const { fare, sleepwalkAction, maxDice } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
 
@@ -20,10 +20,14 @@ const { fare, sleepwalkAction, maxDice } = await import(new URL(`./engine/core.j
 function score(s, p, id, prev, left, distance = s.drive || left) {
   const t = board(s)[id],
     lot = s.plots[id];
-  if ((s.traps[id] === '地雷' && left === 1) || s.traps[id] === '定时炸弹' || s.roamers.some((r) => r.kind !== '间谍' && r.pos === id && dangerous(s, r, p))) return -9000;
+  if ((s.traps[id] === '地雷' && left === 1) || s.traps[id] === '定时炸弹' || s.roamers.some((r) => r.kind !== '间谍' && !(r.kind === '恶犬' && driving(p)) && !r.jail && !r.sleep && r.pos === id && dangerous(s, r, p))) return -9000;
   let bonus = s.spirits[id] ? (badGod(s.spirits[id]) ? -2500 : 1500) : 0;
   if (left > 1 && s.traps[id] !== '路障')
     return bonus + Math.max(...t.links.filter((i) => i !== prev).map((i) => score(s, p, i, id, left - 1, distance)));
+  if (!s.cleared[id]) bonus += ({ chest: 5500, gift: 1000, points: t.points * 15, card: 900 })[t.kind] || 0;
+  if (isProperty(t) && p.god === '土地公' && (!lot || (lot.owner !== p.id && !allied(p, s.players[lot.owner]))))
+    bonus += value(s, t);
+  if (isProperty(t) && unlucky(p) && (!lot || lot.owner === p.id)) return bonus;
   if (lot) {
     if (lot.owner === p.id) return bonus + (lot.type === 'plot' || (lot.type === 'lab' && !lot.project) ? 2200 : 800);
     const view = lot.type === 'gas' && !s.drive ? { ...s, driveDice: p.dice, drive: distance } : s;
@@ -62,7 +66,8 @@ function strategy(s, p) {
     const enemy = others.slice().sort((a, b) => b.cash - a.cash || order(a) - order(b))[0];
     const priority = [['购地卡'], ['红卡'], ['抢夺卡', '冬眠卡'], ['飞弹', '定时炸弹', '地雷']][p.role];
     const bag = items(p);
-    for (const card of new Set([...priority, ...bag])) {
+    for (const card of new Set([...(badGod(p.god) ? ['送神卡'] : []), ...priority, ...bag])) {
+      if (unlucky(p) && ['购地卡', '机器工人'].includes(card)) continue;
       if (!bag.includes(card) || cards[card][0] === 'passive') continue;
       // Opening grace period: let everyone establish positions on Days 1-2 before hostile card attacks.
       if (s.day <= 2 && HOSTILE_CARDS.has(card)) continue;
@@ -107,7 +112,7 @@ function strategy(s, p) {
         const l = s.plots[p.pos];
         if (l?.owner !== rival.id || l.loan || l.closed ||
             (card === '购地卡' && cost(s, p, here(s)) + 2000 > p.cash) ||
-            (card === '拍卖卡' && !others.some((a) => !a.hospital && !a.sleep && !a.jail && !a.sleepwalk))) continue;
+            (card === '拍卖卡' && !others.some((a) => !a.hospital && !a.hotel && !a.sleep && !a.jail && !a.sleepwalk))) continue;
         target = p.pos;
       } else if (card === '换地卡' || card === '换屋卡') {
         const foot = s.plots[p.pos];
@@ -228,7 +233,7 @@ export function decide(s) {
         const card = research.slice(0, lot.level).reverse().find((item) => !quantity(p, item));
         if (card) return { type: 'research', card };
       }
-      if (lot?.level >= 5) break;
+      if (unlucky(p) || lot?.level >= 5) break;
       if (p.cash >= cost(s, p, t) + (p.role === 0 ? 0 : 1200)) {
         if (lot?.type === 'plot') return { type: 'buy', building: chooseBusiness(s, p, t) };
         return { type: 'buy' };
@@ -249,9 +254,6 @@ export function decide(s) {
       if (p.cash >= fare(s, t) && (t.kind === 'airport' || s.map !== 'taiwan' || p.pos >= 78))
         return { type: 'travel', id: t.travel[s.day % t.travel.length] };
       break;
-    case 'bail':
-      if (p.cash > 3500 * index(s)) return { type: 'bail' };
-      break;
     case 'shop': {
       const surplus = items(p).find((c) => quantity(p, c) > 2 && !s.shelf.bought.includes(c));
       if (surplus && p.points < 35) return { type: 'sell', card: surplus };
@@ -263,8 +265,27 @@ export function decide(s) {
     }
     case 'magic': {
       const group = targets(s);
-      const friendly = group.some((q) => q.id === p.id || allied(p, q));
-      return { type: 'spell', spell: friendly ? 'draw' : 'hospital' };
+      if (group.some((q) => q.id === p.id || allied(p, q)) && group.some((q) => q.id !== p.id && !allied(p, q)))
+        return { type: 'spell', spell: 'draw' };
+      const scores = Object.keys(spells).map((spell) => {
+        const score = group.reduce((sum, q) => {
+          const ally = q.id === p.id || allied(p, q);
+          const lot = s.plots[q.pos];
+          const building = lot && (lot.owner === p.id || allied(p, s.players[lot.owner]) ? 1 : -1);
+          if (spell === 'build') return sum + (lot && !lot.loan && !lot.chain && !fixedLevel(lot.type) &&
+            lot.type !== 'plot' && lot.level < 5 ? building * 5 : 0);
+          if (spell === 'damage') return sum - (lot?.level && !lot.loan ? building * 4 : 0);
+          if (spell === 'auction') return sum - (lot && !lot.loan ? building * 3 : 0);
+          const impact = { draw: q.hand.length < 15 ? 2 : 0, hospital: -4, jail: -4,
+            stay: -1, deposit: q.cash > 3000 ? -2 : 0, reverse: -1,
+            fate: badGod(q.god) ? -5 : q.god ? 3 : -1, sellcards: -q.hand.length,
+            selltools: -Object.values(q.tools).reduce((a, b) => a + b, 0) }[spell];
+          return sum + (ally ? impact : -impact);
+        }, 0);
+        return { spell, score };
+      });
+      const best = scores.sort((a, b) => b.score - a.score)[0];
+      return { type: 'spell', spell: best.score > 0 ? best.spell : 'draw' };
     }
     case 'jail':
     case 'hospital': {
@@ -272,14 +293,14 @@ export function decide(s) {
       if (partner && p.points >= vouchers.release)
         return { type: 'facility', kind: 'release', target: partner.id };
       const rivals = s.players.filter((q) => !q.out && q.id !== p.id && !allied(p, q));
-      if (s.day <= 2 || s.roamers.length >= roamerLimit || !rivals.length) break;
-      if (p.points < vouchers.hire) break;
-      if (s.phase === 'jail') {
-        const rich = rivals.some((q) => q.points >= vouchers.hire * 2);
-        return { type: 'facility', kind: rich ? 'thief' : 'robber' };
-      }
-      const collects = board(s).some((t) => rivals.some((q) => q.id === s.plots[t.id]?.owner) && rent(s, t));
-      return { type: 'facility', kind: collects ? 'spy' : 'thug' };
+      if (s.day <= 2 || !rivals.length || p.points < vouchers.hire) break;
+      const rich = rivals.some((q) => q.points >= vouchers.hire * 2);
+      const income = Object.values(s.plots).some((lot) => lot.lastFee && rivals.some((q) => q.id === lot.owner));
+      const order = s.phase === 'jail' ? (rich ? ['thief','robber'] : ['robber','thief'])
+        : (income ? ['spy','thug'] : ['thug','spy']);
+      const kind = order.find((key) => available(s, hires[key].kind));
+      if (kind) return { type: 'facility', kind };
+      break;
     }
     case 'stay':
     case 'skip':

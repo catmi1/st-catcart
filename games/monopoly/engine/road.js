@@ -46,7 +46,7 @@ export function hitBuilding(s, id, flatten = false) {
 export function clearTile(s, id) {
   delete s.traps[id];
   delete s.spirits[id];
-  if (board(s)[id].kind === 'chest') s.cleared[id] = true;
+  if (['chest', 'gift'].includes(board(s)[id].kind)) s.cleared[id] = true;
 }
 export function clearRoad(s, p) {
   let cursor = p;
@@ -132,7 +132,7 @@ export function warp(s, p, { source, target, mode, actor }) {
   if (source === undefined) {
     if (actor != null && !Number.isInteger(actor)) return false;
     const q = actor == null ? p : s.players[actor];
-    if (!q || q.out || q.jail || q.hospital) return false;
+    if (!q || q.out || q.jail || q.hospital || q.hotel) return false;
     q.pos = target;
     q.prev = -1;
     q.reverse = false;
@@ -143,7 +143,7 @@ export function warp(s, p, { source, target, mode, actor }) {
   if (!Number.isInteger(source) || !board(s)[source] || source === target) return false;
   if (mode === 'building') return !levelOf(buildingAt(s, target)) && swapBuildings(s, source, target);
   if (!openRoad(s, target)) return false;
-  const r = s.roamers.find((r) => r.pos === source && r.kind !== '野狗' && !r.jail);
+  const r = s.roamers.find((r) => r.pos === source && r.kind !== '恶犬');
   if (mode === 'roamer' || (r && !s.spirits[source] && !s.traps[source])) {
     if (!r) return false;
     r.pos = target;
