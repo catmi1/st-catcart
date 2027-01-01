@@ -22,9 +22,11 @@ import {
 import { ICON_NAMES, GAME_BADGE_IDS, iconSvg, renderGameBadgeSvg } from '../shell/icons.js';
 import { SOUND_PRESETS } from '../shell/sound.js';
 import { loadGameCatalog } from '../shell/registry.js';
+import { createDrawer } from '../shell/drawer.js';
 import {
   formatCartCode,
   sortCatalogByOrder,
+  mergeVisibleGameOrder,
   renderLobbyMarkup,
   badgeStyleAttr,
   createLobbyController,
@@ -1226,4 +1228,91 @@ test('v0.7 scrollbars: plugin scrolling never inherits the host purple', () => {
   for (const [, body] of scrollbarRules) {
     assert.equal(/#[0-9a-f]{3,8}/i.test(body), false, 'scrollbar colours come from theme tokens, never raw hex');
   }
+});
+
+test('v0.13.18 cartridge shelving: hiddenGames migrates cleanly, filters lobby, preserves order on drag, and toggles from drawer', () => {
+  // 1) Storage migration & sanitization
+  const migrated = validateAndMigrateRoot({
+    version: 1,
+    prefs: { hiddenGames: [' 2048 ', '', 123, 'snake', '2048', null] },
+    games: { '2048': { score: 512 } },
+  });
+  assert.deepEqual(migrated.prefs.hiddenGames, ['2048', 'snake']);
+  assert.deepEqual(migrated.games['2048'], { score: 512 }, 'shelving never deletes saved game data');
+  const legacy = validateAndMigrateRoot({ version: 1, prefs: {} });
+  assert.deepEqual(legacy.prefs.hiddenGames, []);
+
+  // 2) Lobby rendering filters hidden cartridges, re-numbers CAT-XX, and exposes restore bar
+  const ready = [
+    { id: 'catnest', name: '猫窝物语', subtitle: '庄园', status: 'ready', module: {} },
+    { id: '2048', name: '2048', subtitle: '合成', status: 'ready', module: {} },
+    { id: 'snake', name: '贪吃蛇', subtitle: '街机', status: 'ready', module: {} },
+  ];
+  const html = renderLobbyMarkup({ readyGames: ready, hiddenGames: ['2048'] });
+  assert.match(html, /data-launch-game="catnest"/);
+  assert.match(html, /data-launch-game="snake"/);
+  assert.doesNotMatch(html, /data-launch-game="2048"/);
+  assert.match(html, /2 款显示 · 已收起 1 款/);
+  assert.match(html, /data-shell-act="open-hidden-games"/);
+
+  // Empty state when all hidden still gives a 1-tap restore button
+  const allHiddenHtml = renderLobbyMarkup({ readyGames: ready, hiddenGames: ['catnest', '2048', 'snake'] });
+  assert.match(allHiddenHtml, /已收起全部 3 款卡带/);
+  assert.match(allHiddenHtml, /data-shell-act="open-hidden-games">去菜单恢复卡带/);
+
+  // 3) Dragging visible cartridges preserves hidden cartridges in stored order
+  assert.deepEqual(
+    mergeVisibleGameOrder(['catnest', '2048', 'snake', 'mahjong'], ['mahjong', 'catnest']),
+    ['mahjong', '2048', 'snake', 'catnest'],
+  );
+
+  // 4) Drawer shelf UI lists ready cartridges, toggles hiddenGames & refreshes live lobby without closing drawer
+  const storage = createStorageManager({ backend: createMemoryStorage(), debounceMs: 0 });
+  const drawerEl = { innerHTML: '', hidden: true, querySelector: () => null };
+  let lobbyRefreshCount = 0;
+  let drawerOpenState = false;
+  const drawer = createDrawer({
+    rootEl: { style: {}, dataset: {}, classList: { add() {}, remove() {} } },
+    drawerEl,
+    fileInputEl: { addEventListener() {} },
+    themeBtn: null,
+    muteBtn: { innerHTML: '' },
+    versionDisplayText: 'v0.13.18',
+    sound: { getMuted: () => false, setMuted() {}, play() {} },
+    storage,
+    catalog: [...ready, { id: 'dice-probe', name: 'probe', status: 'ready', hidden: true, module: {} }],
+    onDom: () => {},
+    iconSvg: () => '',
+    escapeHtml: (v) => String(v),
+    showToast: () => {},
+    fab: { applyFabVisibility() {}, resetPosition() {} },
+    updater: { getState: () => ({ hasUpdate: false, isUpdating: false, isCheckingUpdate: false, statusText: '' }), checkExtensionUpdate() {}, performHotUpdate() {} },
+    openArcade: () => {},
+    setDrawerOpen: (v) => { drawerOpenState = v; drawerEl.hidden = !v; },
+    isLobbyOpen: () => true,
+    renderLobby: () => { throw new Error('must use refreshLobby so drawer stays open'); },
+    refreshLobby: () => { lobbyRefreshCount += 1; },
+    getGamePrefs: () => storage.getPrefs(),
+    getActiveInstance: () => null,
+    getActiveGameId: () => null,
+    unmountActiveGame: () => {},
+    launchGame: () => {},
+    invalidateSyncEpoch: () => {},
+    onLeaderboardChange: () => {},
+    onImported: () => {},
+  });
+  drawer.renderDataDrawer();
+  assert.match(drawerEl.innerHTML, /卡带收纳/);
+  assert.doesNotMatch(drawerEl.innerHTML, /data-shell-act="toggle-hide-game"/, 'shelf starts collapsed');
+  drawer.handleAction('toggle-hidden-games');
+  assert.match(drawerEl.innerHTML, /data-shell-act="toggle-hide-game" data-game-id="catnest"/);
+  assert.doesNotMatch(drawerEl.innerHTML, /dice-probe/, 'internal hidden probes stay invisible');
+  drawer.handleAction('toggle-hide-game', { dataset: { gameId: '2048' } });
+  assert.deepEqual(storage.getPrefs().hiddenGames, ['2048']);
+  assert.equal(lobbyRefreshCount, 1);
+  assert.equal(drawerOpenState, true, 'drawer remains open for multi-toggle');
+  assert.match(drawerEl.innerHTML, /已收起 1 款/);
+  drawer.handleAction('show-all-games');
+  assert.deepEqual(storage.getPrefs().hiddenGames, []);
+  assert.equal(lobbyRefreshCount, 2);
 });

@@ -44,6 +44,7 @@ export function createDefaultRoot() {
       catnestLandscape: false,
       theme: 'tavern',
       gameOrder: [],
+      hiddenGames: [],
     },
     games: {},
   };
@@ -171,6 +172,7 @@ export function validateAndMigrateRoot(raw) {
         ? prefs.theme
         : 'tavern',
     gameOrder: sanitizeGameOrder(prefs.gameOrder),
+    hiddenGames: sanitizeGameOrder(prefs.hiddenGames),
   };
 
   if (raw.games !== undefined) {
