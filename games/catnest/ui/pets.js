@@ -111,7 +111,7 @@ function renderCertificateTable(certs) {
       }).join('');
       return `
         <div class="cn-cert-ref-group">
-          <div class="cn-cert-ref-head"><b>${escapeHtml(br.name)}</b><small>${escapeHtml(meta.scope)}</small></div>
+          <div class="cn-cert-ref-head"><span><b>${escapeHtml(br.name)}</b>${curLv > 0 ? ` <span class="cn-tag cn-tag-ok cn-num">Lv.${curLv}/4</span>` : ''}</span><small>${escapeHtml(meta.scope)}</small></div>
           <div class="cn-cert-ref-steps">${rows}</div>
         </div>
       `;
@@ -122,49 +122,24 @@ function renderCertificateTable(certs) {
 
 function buildPetCertSummary(activePet) {
   const certs = activePet.certs || {};
-  const earnedRows = [];
   const shortBadges = [];
   for (const br of Object.values(ACADEMY_BRANCHES)) {
     const lv = Number(certs[br.id]) || 0;
     if (lv <= 0) continue;
-    const courses = ACADEMY_COURSES[br.id] || [];
-    const curCourse = courses.find((c) => c.tier === lv) || courses[lv - 1];
-    const unlocked = getUnlockedBranchAbilities(br.id, lv);
     const meta = CERT_BRANCH_META[br.id] || { short: br.name, scope: '' };
     shortBadges.push(`${meta.short[0]}${lv}`);
-    earnedRows.push(`
-      <div class="cn-cert-item">
-        <div class="cn-cert-head">
-          <span class="cn-cert-title">${escapeHtml(curCourse?.name || `${meta.short}${lv}级`)} <span class="cn-tag cn-tag-ok cn-num">Lv.${lv}/4</span></span>
-          <span class="cn-cert-scope">${escapeHtml(meta.scope)}</span>
-        </div>
-        <div class="cn-cert-desc">${escapeHtml(unlocked.join(' · '))}</div>
-      </div>
-    `);
   }
-  return { certs, earnedRows, shortBadges };
+  return { certs, shortBadges };
 }
 
-function renderPetCertsDrawer(activePet, uiState, certInfo) {
-  const { certs, earnedRows } = certInfo;
-  const guideKey = `pet_cert_guide:${activePet.uid}`;
-  const guideOpen = Boolean(uiState.expanded?.[guideKey]);
+function renderPetCertsDrawer(certInfo) {
   return `
     <div class="cn-cert-box">
       <div class="cn-card-head">
-        <span class="cn-card-title">已获证书与生效能力</span>
+        <span class="cn-card-title">4系 1~4 级全证书表</span>
         <button type="button" class="cn-mini-btn is-gold" data-act="set-pet-subtab" data-sub="academy">去学院考证</button>
       </div>
-      ${earnedRows.length > 0
-        ? `<div class="cn-cert-list">${earnedRows.join('')}</div>`
-        : '<div class="cn-muted">暂未考证，去【学院】可考 1~4 级自动干活能力。</div>'}
-      <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="${escapeHtml(guideKey)}">
-        <span>4系 1~4 级全证书表</span>
-        <span>${guideOpen ? '收起' : '展开'}</span>
-      </button>
-      ${guideOpen ? `
-        ${renderCertificateTable(certs)}
-      ` : ''}
+      ${renderCertificateTable(certInfo.certs)}
     </div>
   `;
 }
@@ -374,12 +349,12 @@ function renderPetsSubList(state, uiState, nowMs) {
           ? certInfo.shortBadges.map((b) => `<span class="cn-tag cn-num">${escapeHtml(b)}</span>`).join('')
           : '<span class="cn-muted">暂未考证</span>'}
       </div>
-      <div class="cn-seg-tabs cn-pet-detail-tabs">
-        <button type="button" class="cn-subtab${infoOpen ? ' is-active' : ''}" data-act="toggle-expand" data-key="${escapeHtml(infoKey)}" aria-expanded="${infoOpen ? 'true' : 'false'}">学院证书</button>
-        <button type="button" class="cn-subtab${traitsOpen ? ' is-active' : ''}" data-act="toggle-expand" data-key="${escapeHtml(traitsKey)}" aria-expanded="${traitsOpen ? 'true' : 'false'}">天赋性格</button>
-        <button type="button" class="cn-subtab${manageOpen ? ' is-active' : ''}" data-act="toggle-expand" data-key="${escapeHtml(manageKey)}" aria-expanded="${manageOpen ? 'true' : 'false'}">改名休眠</button>
+      <div class="cn-actions-wrap cn-pet-detail-tabs">
+        <button type="button" class="cn-btn cn-btn-sm${infoOpen ? ' cn-btn-warn' : ''}" data-act="toggle-expand" data-key="${escapeHtml(infoKey)}" aria-expanded="${infoOpen ? 'true' : 'false'}">学院证书</button>
+        <button type="button" class="cn-btn cn-btn-sm${traitsOpen ? ' cn-btn-warn' : ''}" data-act="toggle-expand" data-key="${escapeHtml(traitsKey)}" aria-expanded="${traitsOpen ? 'true' : 'false'}">天赋性格</button>
+        <button type="button" class="cn-btn cn-btn-sm${manageOpen ? ' cn-btn-warn' : ''}" data-act="toggle-expand" data-key="${escapeHtml(manageKey)}" aria-expanded="${manageOpen ? 'true' : 'false'}">改名休眠</button>
       </div>
-      ${infoOpen ? renderPetCertsDrawer(activePet, uiState, certInfo) : ''}
+      ${infoOpen ? renderPetCertsDrawer(certInfo) : ''}
       ${traitsOpen ? (() => {
         const canEditTraits = ['idle', 'station', 'resting', 'recovering'].includes(activePet.status);
         const petEditOpen = uiState.petEditUid === activePet.uid ? uiState.petEditMode : '';
@@ -392,10 +367,6 @@ function renderPetsSubList(state, uiState, nowMs) {
         const availablePersonalities = Object.values(PET_PERSONALITIES).filter((p) => p.id !== activePet.personality);
         return `
         <div class="cn-row-expand">
-          <div class="cn-kv-list">
-            <div class="cn-kv"><span class="cn-kv-k">性格</span><span class="cn-kv-v">${escapeHtml(pers.name || activePet.personality)}${pers.desc ? ` · ${escapeHtml(pers.desc)}` : ''}</span></div>
-            <div class="cn-kv"><span class="cn-kv-k">天赋</span><span class="cn-kv-v">${talents.length > 0 ? talents.map((t) => `${escapeHtml(t.name)}（${escapeHtml(t.desc)}）`).join('；') : '无'}</span></div>
-          </div>
           <div class="cn-actions-wrap">
             ${talents.length > 0 ? `<button type="button" class="cn-btn cn-btn-sm${petEditOpen === 'talent' ? ' cn-btn-warn' : ''}" data-act="toggle-pet-edit" data-uid="${escapeHtml(activePet.uid)}" data-mode="talent"${canEditTraits ? '' : ' disabled'}>改天赋</button>` : ''}
             <button type="button" class="cn-btn cn-btn-sm${petEditOpen === 'personality' ? ' cn-btn-warn' : ''}" data-act="toggle-pet-edit" data-uid="${escapeHtml(activePet.uid)}" data-mode="personality"${canEditTraits ? '' : ' disabled'}>改性格</button>

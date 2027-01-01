@@ -4169,16 +4169,16 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   assert.match(petHtml, /天赋性格/);
   assert.match(petHtml, /改名休眠/);
   assert.doesNotMatch(petHtml, /大师5000金/);
-  assert.doesNotMatch(petHtml, /已获证书与生效能力/, 'cert detail panel should be collapsed by default');
+  assert.doesNotMatch(petHtml, /4系 1~4 级全证书表/, 'cert detail panel should be collapsed by default');
+  assert.doesNotMatch(petHtml, /cn-seg-tabs cn-pet-detail-tabs/, '底部三键采用独立按钮而非未选中空壳切换框');
   petUi.expanded['pet_info:mimi'] = true;
   const petInfoHtml = renderMarkup(s, petUi, t0);
-  assert.match(petInfoHtml, /已获证书与生效能力/);
-  assert.match(petInfoHtml, /农艺初级/);
-  assert.match(petInfoHtml, /自动浇水/);
-  petUi.expanded['pet_cert_guide:mimi'] = true;
-  const petGuideHtml = renderMarkup(s, petUi, t0);
-  assert.match(petGuideHtml, /自动施肥与除虫/);
-  assert.match(petGuideHtml, /托管 2 口灶台：自动端菜上橱窗并按计划自动开下一锅/);
+  assert.match(petInfoHtml, /4系 1~4 级全证书表/);
+  assert.match(petInfoHtml, /✓ 1级 自动浇水/);
+  assert.match(petInfoHtml, /Lv\.1\/4/);
+  assert.doesNotMatch(petInfoHtml, /已获证书与生效能力/, '不再在全证书表上方重复展示已获证书卡');
+  assert.match(petInfoHtml, /自动施肥与除虫/);
+  assert.match(petInfoHtml, /托管 2 口灶台：自动端菜上橱窗并按计划自动开下一锅/);
   const academyHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'academy', selectedPetUid: 'mimi' }, t0);
   assert.match(academyHtml, /已掌握：1级 自动浇水/);
 
