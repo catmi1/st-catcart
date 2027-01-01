@@ -6,7 +6,7 @@ import { events } from '../games/monopoly/data/events.js';
 import { newGame, dispatch, transition } from '../games/monopoly/engine/core.js';
 import { active, draw, cardReward } from '../games/monopoly/engine/base.js';
 import {
-  mallPrices,
+  mallPrices, hotelRates, rentRates, loanLimit, index,
   worth,
   pay,
   rent,
@@ -17,10 +17,10 @@ import {
   cost,
   openMarket,
 } from '../games/monopoly/engine/economy.js';
-import { possess, pass } from '../games/monopoly/engine/effects.js';
+import { possess, pass, damage } from '../games/monopoly/engine/effects.js';
 import { moveRoamers } from '../games/monopoly/engine/roamers.js';
 import { targets, conditions } from '../games/monopoly/engine/magic.js';
-import { decide } from '../games/monopoly/ai.js';
+import { decide, incomingOffer } from '../games/monopoly/ai.js';
 import { validate, restoreGame } from '../games/monopoly/engine/validate.js';
 import { art } from '../games/monopoly/ui/art.js';
 import { landmass, frameProgress, buildLayout, renderCardHtml, renderAheadBar } from '../games/monopoly/ui/map.js';
@@ -40,7 +40,11 @@ import { loadGameCatalog } from '../shell/registry.js';
 
 const lot = (owner, level = 0, type = 'land') => ({ owner, level, loan: 0, type, closed: 0 });
 function base(opts = {}) {
+  // Fixed legacy balances keep the original card, market and trade scenarios reproducible.
   const s = newGame(opts, 123);
+  for (const p of s.players)
+    Object.assign(p, { cash: 24000, bank: 10000, points: 300, hand: ['遥控骰子', '路障', '请神卡'] });
+  Object.assign(s, { capital: 34000, peak: 34000, target: 150000 });
   s.spirits = {};
   return s;
 }
@@ -157,7 +161,10 @@ test('purchase, five levels, rent, mortgage, redeem, insolvency', () => {
     t = here(d);
   const before = worth(d, p);
   assert.ok(rent(d, t) > 0);
-  assert.ok(property(d, p, 1, 'loan'));
+  assert.ok(!property(d, p, 1, 'loan'));
+  assert.ok(!property(d, p, 1, 'sell'));
+  d.plots[1].loan = 500;
+  p.cash += 500;
   assert.equal(worth(d, p), before);
   assert.equal(rent(d, t), 0);
   assert.ok(property(d, p, 1, 'redeem'));
@@ -168,7 +175,8 @@ test('purchase, five levels, rent, mortgage, redeem, insolvency', () => {
     old = q.cash;
   const paid = pay(d, p, 50000, q);
   assert.equal(paid, 100);
-  assert.equal(d.auction.tile, 1);
+  assert.equal(d.auction, null);
+  assert.equal(d.vacant[1].level, 5);
   assert.equal(q.cash, old + paid);
   assert.ok(p.out);
 });
@@ -178,7 +186,7 @@ test('four distinct connected starts, identical opening hands', () => {
     gba: [23, 40, 58, 94],
     china: [11, 18, 30, 122],
   })) {
-    const s = base({ map });
+    const s = newGame({ map }, 123);
     assert.ok(validate(s));
     assert.deepEqual(
       s.players.map((p) => p.pos),
@@ -188,7 +196,7 @@ test('four distinct connected starts, identical opening hands', () => {
     for (const p of s.players) {
       assert.ok(board(s)[p.pos].links.includes(p.prev) && choices(s, p).length);
       assert.equal(roles[p.role].length, 1);
-      assert.deepEqual(p.hand, ['遥控骰子', '路障', '请神卡']);
+      assert.deepEqual(p.hand, ['机器娃娃', '路障', '地雷', '定时炸弹', '遥控骰子', '机器工人']);
     }
   }
 });
@@ -270,6 +278,8 @@ test('all cards charge one valid play, stay immutable and allow multi-card combo
     路障: (s) => s.traps[1] === '路障',
     机车卡: (s) => active(s).dice === 2 && active(s).ride === 3,
     汽车卡: (s) => active(s).dice === 3 && active(s).ride === 3,
+    时光机: (s) => !active(s).hand.includes('时光机') && !s.previous,
+    传送机: (s) => active(s).pos === 1,
     传送卡: (s) => active(s).pos === 1,
     地雷: (s) => s.traps[1] === '地雷',
     定时炸弹: (s) => s.players[1].bomb === 3,
@@ -317,6 +327,7 @@ test('all cards charge one valid play, stay immutable and allow multi-card combo
       s.traps[1] = '路障';
       s.spirits[2] = '恶魔';
     }
+    if (card === '时光机') s.previous = structuredClone(s);
     const d = go(s, 'card', { card, target: ['改建卡', '停留卡', '转向卡'].includes(card) ? 0 : 1, building: 'lab' });
     assert.ok(checks[card](d), card);
     assert.equal(active(s).hand.length, 2);
@@ -335,18 +346,18 @@ test('all cards charge one valid play, stay immutable and allow multi-card combo
   assert.equal(afterBlock.traps[2], '路障');
   assert.equal(active(afterBlock).control, 3);
 });
-test('chest and event messages reflect points credited for cards beyond the hand limit', () => {
+test('chest and event messages report full hands without converting cards into points', () => {
   const t = maps.taiwan.tiles.find((tile) => tile.kind === 'chest');
   const from = maps.taiwan.tiles[t.links[0]];
   const s = at(from.id, from.links.find((id) => id !== t.id));
   active(s).hand = Array(8).fill('免费卡');
   const { game, pop } = transition(s, { type: 'step', id: t.id });
-  assert.equal(active(game).points, active(s).points + 70);
-  assert.equal(pop.text, '+70 券');
-  assert.equal(game.log[0], '你开宝箱，获得 70 点券');
+  assert.equal(active(game).points, active(s).points + 60);
+  assert.equal(pop.text, '+60 券 手满');
+  assert.equal(game.log[0], '你开宝箱，获得 60 点券，手牌已满无法领卡');
   const eventGame = base();
   active(eventGame).hand = Array(7).fill('免费卡');
-  assert.deepEqual(cardReward(eventGame, active(eventGame), 2), { text: '10 点券和 1 张卡片', pop: '+10 券 +1 卡' });
+  assert.deepEqual(cardReward(eventGame, active(eventGame), 2), { text: '1 张卡片，手牌已满无法领卡', pop: '+1 卡 手满' });
 });
 
 test('shop limits, teleport targets, timers and failures', () => {
@@ -520,8 +531,8 @@ test('commercial rents, no passive production, magic, bail, AI bankruptcy and el
   const g = at(34, 33);
   g.plots[35] = lot(1, 0, 'hotel');
   const hotel = go(g, 'step');
-  assert.equal(active(hotel).sleep, 1);
-  assert.ok(hotel.players[1].cash > 24000);
+  assert.equal(active(hotel).sleep, 3);
+  assert.ok(hotel.players[1].bank > 10000);
   const prod = base();
   prod.turn = 3;
   prod.phase = 'end';
@@ -582,7 +593,7 @@ test('commercial rents, no passive production, magic, bail, AI bankruptcy and el
     s.plots[1] = lot(0, 2);
     const broke = go(s, 'step');
     assert.ok(broke.players[1].out);
-    assert.equal(broke.players[0].cash, 24020);
+    assert.equal(broke.players[0].bank, 10020);
     if (count === 2) assert.equal(broke.winner, 0);
     else assert.equal(go(broke, 'next').turn, 2);
   }
@@ -615,9 +626,9 @@ test('route predictions agree with forward links on every map and stop at obstac
         const guide = routeGuide(s);
         assert.deepEqual(
           guide.filter((e) => e.step === 1).map((e) => e.to),
-          choices(s)
+          choices(s).slice(0, 1)
         );
-        assert.deepEqual([...new Set(guide.map((e) => e.step))], [1, 2, 3, 4, 5, 6]);
+        assert.deepEqual(guide.map((e) => e.step), [1, 2, 3, 4, 5, 6]);
         for (const { from, to, step } of guide) {
           assert.ok(board(s)[from].links.includes(to));
           if (step > 1) assert.ok(guide.some((e) => e.step === step - 1 && e.to === from && e.from !== to));
@@ -665,14 +676,14 @@ test('one deterministic roll drives the dice display and every saved movement ch
   assert.deepEqual(transition(controlled, { type: 'roll' }).faces, [1]);
 });
 
-test('all 36 cards are categorized once and featured picks rotate without consuming RNG', () => {
+test('all cards are categorized once and featured picks rotate without consuming RNG', () => {
   assert.deepEqual(
     Object.values(categories)
       .flatMap((group) => Object.keys(group))
       .sort(),
     [...deck].sort()
   );
-  assert.equal(new Set(Object.values(categories).flatMap((group) => Object.values(group))).size, 36);
+  assert.equal(new Set(Object.values(categories).flatMap((group) => Object.values(group))).size, deck.length);
   for (let day = 1; day <= 90; day++) {
     assert.equal(new Set(stock(day, 0)).size, 6);
     assert.ok(stock(day, 0).every((c) => Object.hasOwn(cards, c)));
@@ -688,7 +699,7 @@ test('adjacent properties use the district for rent even though each street has 
   s.plots[3] = lot(1);
   assert.equal(rent(s, tile), single);
   s.plots[1] = lot(1);
-  assert.equal(rent(s, tile), Math.floor(single * 1.2));
+  assert.equal(rent(s, tile), single + board(s)[1].base * rentRates[0] / 100);
 });
 
 test('all 23 plazas are adjacent 2×2 plots with four exclusive cells on the island', () => {
@@ -730,14 +741,20 @@ test('entrance requires an affordable explicit choice, upgrades on visits and pr
   const t = here(offer);
   assert.equal(t.kind, 'estate');
   assert.equal(offer.phase, 'offer');
-  for (const building of [undefined, 'land', 'bank', 'estate'])
+  for (const building of [...shops, 'land', 'bank', 'estate'])
     assert.equal(dispatch(offer, { type: 'buy', building }), offer);
   assert.deepEqual(go(offer, 'done').plots, {});
   for (const building of shops) {
     const poor = structuredClone(offer);
     active(poor).cash = cost(poor, active(poor), t) - 1;
     assert.equal(dispatch(poor, { type: 'buy', building }), poor);
-    let s = go(offer, 'buy', { building });
+    assert.equal(dispatch(poor, { type: 'buy' }), poor);
+    const plot = go(offer, 'buy');
+    assert.deepEqual(plot.plots[35], lot(0, 0, 'plot'));
+    assert.equal(plot.phase, 'end');
+    const again = go({ ...plot, phase: 'stay', players: [{ ...active(plot), stay: true }, ...plot.players.slice(1)] }, 'next');
+    assert.equal(dispatch(again, { type: 'buy' }), again);
+    let s = go(again, 'buy', { building });
     assert.deepEqual(s.plots[35], lot(0, 1, building));
     assert.equal(worth(s, active(s)), 34000);
     if (building === 'park' || building === 'lab') assert.equal(rent(s, t), 0);
@@ -746,7 +763,8 @@ test('entrance requires an affordable explicit choice, upgrades on visits and pr
       visit.plots = structuredClone(s.plots);
       const next = go(visit, 'step');
       if (['park', 'gas'].includes(building) || level === 6) {
-        assert.equal(next.phase, 'end');
+        assert.equal(next.phase, building === 'lab' ? 'offer' : 'end');
+        assert.equal(dispatch(next, { type: 'buy' }), next);
         break;
       }
       assert.equal(next.phase, 'offer');
@@ -799,7 +817,7 @@ test('upgraded hotels, laboratories, parks and malls apply their displayed benef
   const visit = at(34, 33);
   visit.plots[35] = lot(1, 5, 'hotel');
   const hotel = go(visit, 'step');
-  assert.equal(active(hotel).sleep, 4);
+  assert.equal(active(hotel).sleep, 3);
   assert.equal(hotel.players[1].points, 300);
   const s = base();
   Object.assign(s, { turn: 3, phase: 'end' });
@@ -821,7 +839,7 @@ test('upgraded hotels, laboratories, parks and malls apply their displayed benef
 });
 
 test('AI selects businesses by role, neighbours and hand and never changes a type on upgrade', () => {
-  for (const [role, pair] of [['hotel', 'mall'], ['mall', 'park'], ['hotel', 'lab'], ['hotel', 'lab']].entries()) {
+  for (const [role, pair] of [['hotel', 'mall'], ['mall', 'mall'], ['hotel', 'lab'], ['hotel', 'lab']].entries()) {
     for (const [linked, building] of pair.entries()) {
       const s = base();
       Object.assign(s, { turn: 1, phase: 'offer' });
@@ -830,11 +848,13 @@ test('AI selects businesses by role, neighbours and hand and never changes a typ
         active(s).hand = [];
         s.plots[1] = lot(1);
       }
+      assert.deepEqual(decide(s), { type: 'buy' });
+      s.plots[0] = lot(1, 0, 'plot');
       assert.deepEqual(decide(s), { type: 'buy', building });
       const built = go(s, 'buy', decide(s));
       const upgrade = { ...built, phase: 'offer' };
-      if (building === 'park') {
-        assert.equal(decide(upgrade).type, 'done');
+      if (building === 'lab') {
+        assert.deepEqual(decide(upgrade), { type: 'research', card: '机器工人' });
       } else {
         assert.deepEqual(decide(upgrade), { type: 'buy' });
         assert.deepEqual(go(upgrade, 'buy').plots[0], lot(1, 2, building));
@@ -878,7 +898,7 @@ test('delayed canvas frames cannot rewind effects or produce negative radii', ()
 });
 
 const overnight = (s, day = s.day) => ({ ...s, phase: 'end', turn: s.players.length - 1, day });
-test('voluntary trades use deposits, forced sales cover cash even on a closed or limit-down market', () => {
+test('voluntary trades use deposits, insolvency clears stock into the lottery even during a closed or limit-down market', () => {
   const s = base(), p = active(s);
   assert.equal(chairman(s, 0), null);
   assert.ok(trade(s, p, 0, true, 10));
@@ -899,8 +919,10 @@ test('voluntary trades use deposits, forced sales cover cash even on a closed or
   openMarket(s);
   assert.deepEqual(s.market, old);
   assert.ok(!trade(s, p, 1, true, 10));
-  assert.equal(pay(s, p, 33000), 33000);
-  assert.deepEqual([p.bank, p.cash, p.shares[0], p.basis[0]], [0, 1000, 0, 0]);
+  assert.equal(pay(s, p, 33000), 32800);
+  assert.ok(p.out);
+  assert.equal(s.lottery.pool, 6200);
+  assert.deepEqual([p.bank, p.cash, p.shares[0], p.basis[0]], [0, 0, 0, 0]);
   s.day++;
   p.cash = 50000;
   assert.ok(!trade(s, p, 1, true, 10));
@@ -1028,16 +1050,16 @@ test('angels and demons affect every eligible house only when passing', () => {
   }
 });
 
-test('gas charges once per crossing at the rolled distance, including the last vehicle turn', () => {
+test('gas charges only at the final stop at the rolled distance, including the last vehicle turn', () => {
   for (const dice of [1, 2, 3]) for (const steps of [1, 5]) {
     const s = base();
     s.plots[35] = lot(1, 1, 'gas');
     Object.assign(active(s), { pos: 34, prev: 33, dice, ride: dice === 1 ? 0 : 1, control: steps });
     const rolled = go(s, 'roll');
     const crossed = go(restoreGame(rolled), 'step', { id: 35 });
-    const charge = (dice - 1) * steps * 300;
+    const charge = steps === 1 ? (dice - 1) * 500 : 0;
     assert.equal(active(crossed).cash, 24000 - charge);
-    assert.equal(crossed.players[1].cash, 24000 + charge);
+    assert.equal(crossed.players[1].bank, 10000 + charge);
     assert.equal(crossed.phase, steps === 1 ? 'end' : 'move');
   }
 });
@@ -1059,7 +1081,7 @@ test('only built houses can convert to fixed chains, with uncapped network rent 
   const t = board(city)[1];
   const other = board(city).filter((a) => a.kind === 'land' && a.id !== t.id);
   for (let count = 1; count <= 6; count++) {
-    const expected = Math.floor(value(city, t, 0) * 38 * (100 + 35 * (count - 1)) / 10000);
+    const expected = 2000 * count;
     assert.equal(rent(city, t), expected);
     city.plots[other[count].id] = { ...lot(0, 3), chain: true };
   }
@@ -1075,89 +1097,87 @@ test('only built houses can convert to fixed chains, with uncapped network rent 
   assert.deepEqual(back.plots[1], built.plots[1]);
   assert.deepEqual(go(back, 'card', { card: '怪兽卡', target: 1 }).plots[1], lot(0));
 });
-test('loan caps, single outstanding debt, early and scheduled repayment and asset accounting', () => {
+test('90 day loan goes to deposits, shares a deadline, stops interest and repays without selling', () => {
   const passing = go(at(65, 64, 2), 'step');
   assert.equal(dispatch(passing, { type: 'borrow', n: 10000 }), passing);
   const bank = go(at(65, 64), 'step');
-  assert.equal(bank.phase, 'bank');
-  for (const n of [20000, 5000, -10000]) assert.equal(dispatch(bank, { type: 'borrow', n }), bank);
+  for (const n of [34001, 0, -1, '20', 0.5, Infinity]) assert.equal(dispatch(bank, { type: 'borrow', n }), bank);
   const debt = go(bank, 'borrow', { n: 10000 });
-  assert.equal(active(debt).cash, 34000);
-  assert.equal(active(debt).loanDue, 31);
-  assert.equal(active(debt).loanDebt, 11000);
-  assert.equal(worth(debt, active(debt)), 33000);
-  assert.equal(dispatch(debt, { type: 'borrow', n: 10000 }), debt);
+  assert.deepEqual([active(debt).cash, active(debt).bank, active(debt).loanDue], [24000, 20000, 92]);
+  assert.equal(worth(debt, active(debt)), 34000);
+  assert.equal(loanLimit(debt, active(debt)), 24000);
+  const added = go({ ...debt, day: 20 }, 'borrow', { n: 24000 });
+  assert.equal(loanLimit(added, active(added)), 0);
+  assert.equal(active(added).loanDue, 92);
   const crossing = { ...debt, left: 1 };
   assert.equal(dispatch(crossing, { type: 'repay' }), crossing);
   assert.doesNotMatch(panel(crossing, { panel: 'bank' }), /data-mp="(borrow|repay)"/);
   assert.match(panel(crossing, { panel: 'bank' }), /停留银行才可贷款/);
   assert.match(panel(debt, { panel: 'bank' }), /data-mp="repay"/);
   const early = go(debt, 'repay');
-  assert.equal(active(early).cash, 23000);
-  assert.equal(active(early).loanDue, 0);
-  const rich = structuredClone(bank);
-  active(rich).cash = 30000;
-  const large = go(rich, 'borrow', { n: 20000 });
-  const settled = go({ ...overnight(large, 30), left: 0 }, 'next');
-  assert.equal(active(settled).cash, 28000);
-  assert.equal(active(settled).loanDebt, 0);
-  assert.equal(settled.auction, null);
+  assert.deepEqual([active(early).cash, active(early).bank, active(early).loanDue], [24000, 10000, 0]);
+  const month = go(overnight(added, 30), 'next');
+  assert.equal(active(month).bank, 44000);
+  assert.equal(month.players[1].bank, 11000);
+  const settled = go(overnight(month, 91), 'next');
+  assert.deepEqual([active(settled).cash, active(settled).bank, active(settled).loanDebt], [24000, 10000, 0]);
+  assert.equal(active(go({ ...bank, day: 30 }, 'borrow', { n: 7 })).loanDue, 121);
 });
 function defaultGame() {
   const s = base();
   Object.assign(s.players[1], { cash: 10500, bank: 0, loanDebt: 11000, loanDue: 31 });
-  s.plots[1] = { ...lot(1, 5), chain: true };
-  s.plots[2] = lot(1);
+  for (const id of [1, 2, 3, 6]) s.plots[id] = lot(1, 3);
   return go(overnight(s, 30), 'next');
 }
-test('saved ascending auction preserves land, charges only the winner, resumes dawn once', () => {
-  const s = defaultGame();
+test('saved ascending auction preserves three distinct lots, charges only winners and resumes dawn once', () => {
+  let s = defaultGame();
   assert.equal(s.phase, 'auction');
-  assert.equal(s.auction.tile, 1);
-  assert.equal(worth(s, s.players[1]), value(s, board(s)[1], 5) + value(s, board(s)[2], 0) - 500);
-  assert.equal(s.auction.price, Math.floor(value(s, board(s)[1], 5) * 6 / 10));
+  assert.equal(worth(s, s.players[1]), 0);
+  assert.equal(Object.keys(s.plots).length, 0);
   assert.deepEqual(s.auction.queue, [0, 2, 3]);
   assert.equal(dispatch(s, { type: 'bid', n: 50 }), s);
-  const opening = go(s, 'bid', { n: 0 });
-  assert.equal(dispatch(opening, { type: 'bid', n: 0 }), opening);
-  const higher = go(restoreGame(JSON.parse(JSON.stringify(opening))), 'bid', { n: 1000 });
-  const final = go(go(higher, 'bid', { n: -1 }), 'bid', { n: -1 });
-  assert.equal(final.phase, 'ready');
-  assert.equal(final.day, 31);
-  assert.equal(final.players[0].bank, 11000);
-  assert.equal(final.players[0].cash, 24000);
-  assert.equal(final.players[2].cash, 23000 - s.auction.price);
-  assert.equal(final.players[1].cash, s.auction.price + 500);
-  assert.equal(final.players[1].loanDebt, 0);
-  assert.deepEqual(final.plots[1], { ...lot(2, 5), chain: true });
-  assert.equal(final.plots[2].owner, 1);
-  assert.equal(final.auction, null);
   assert.equal(validate({ ...s, auction: { ...s.auction, queue: [1] } }), false);
   assert.equal(validate({ ...s, auction: null }), false);
+  const ids = new Set();
+  let spent = 0;
+  while (s.auction) {
+    const { tile, price } = s.auction;
+    ids.add(tile);
+    assert.equal(price, Math.floor(value(s, board(s)[tile], 3) * 6 / 10));
+    const opening = go(s, 'bid', { n: 0 });
+    assert.equal(dispatch(opening, { type: 'bid', n: 0 }), opening);
+    const higher = go(restoreGame(JSON.parse(JSON.stringify(opening))), 'bid', { n: 1000 });
+    s = go(go(higher, 'bid', { n: -1 }), 'bid', { n: -1 });
+    spent += price + 1000;
+    assert.deepEqual(s.plots[tile], lot(2, 3));
+  }
+  assert.equal(ids.size, 3);
+  assert.equal(s.phase, 'ready');
+  assert.equal(s.day, 31);
+  assert.equal(s.players[0].bank, 11000);
+  assert.equal(s.players[0].cash, 24000);
+  assert.equal(s.players[2].cash, 24000 - spent);
+  assert.ok(s.players[1].out && !s.players[1].loanDebt);
+  assert.equal(Object.keys(s.vacant).length, 1);
 });
 test('concurrent loan defaults, unsold property, and bankruptcy during a rent payment', () => {
-  const due = structuredClone(defaultGame());
+  let due = structuredClone(defaultGame());
   Object.assign(due.players[3], { cash: 20, bank: 0, loanDebt: 22000, loanDue: 31 });
-  due.plots[3] = lot(3, 1);
-  let state = due;
-  for (let i = 0; i < 3; i++) state = go(state, 'bid', { n: -1 });
-  assert.equal(state.auction.tile, 3);
-  assert.ok(!state.plots[1]);
-  for (let i = 0; i < 20 && state.auction; i++) state = go(state, 'bid', decide(state));
-  assert.ok(state.players[3].out && !state.auction);
+  due.plots[7] = lot(3, 1);
+  for (let i = 0; i < 9; i++) due = go(due, 'bid', { n: -1 });
+  assert.ok(due.players[3].out && !due.auction);
+  assert.equal(Object.keys(due.vacant).length, 5);
   const s = at(0, 63);
   s.turn = 1;
   Object.assign(active(s), { pos: 0, prev: 63, cash: 1, bank: 0 });
   s.plots[1] = lot(0, 5);
-  s.plots[2] = lot(1, 0);
+  for (const id of [2, 3, 6]) s.plots[id] = lot(1, 2);
   const broke = go(s, 'step');
   assert.ok(broke.players[1].out);
-  assert.equal(broke.auction.tile, 2);
-  assert.equal(broke.auction.creditor, 0);
-  const complete = [-1, 500, -1].reduce((g, n) => go(g, 'bid', { n }), broke);
-  assert.equal(complete.plots[2].owner, 2);
-  assert.equal(complete.phase, 'end');
-  assert.equal(go(complete, 'next').turn, 2);
+  assert.equal(broke.auction, null);
+  assert.equal(broke.vacant[2].level, 2);
+  assert.equal(broke.phase, 'end');
+  assert.equal(go(broke, 'next').turn, 2);
 });
 test('previous mobile saves retain hands, positions and assets without mutating the source', () => {
   const s = base();
@@ -1245,7 +1265,7 @@ test('sleepwalk takes three automatic turns, cannot play cards, spends down to z
   const plaza = at(63, 62);
   active(plaza).sleepwalk = 2;
   const offer = go(plaza, 'step');
-  assert.equal(dispatch(offer, decide(offer)).plots[0].type, 'hotel');
+  assert.equal(dispatch(offer, decide(offer)).plots[0].type, 'plot');
   const poor = { ...offer, players: [{ ...active(offer), cash: 0 }, ...offer.players.slice(1)] };
   assert.deepEqual(decide(poor), { type: 'done' });
 });
@@ -1434,7 +1454,8 @@ test('arcades preserve special tiles, restore a seeded visit, settle once and re
   assert.ok(validate(legacy));
   assert.deepEqual(restoreGame(legacy), base());
   for (const patch of [
-    { sleepwalk: 4 },
+    { sleepwalk: -1 },
+    { sleepwalk: 1.5 },
     { ally: 1, allyDays: 5 },
     { allyDays: 6 },
     { pardon: 1 },
@@ -1551,10 +1572,10 @@ test('a roamer encounter remains visible when the same landing also collects ren
   assert.match(alert.text, /小偷.*150 点券.*交租/);
   assert.equal(game.roamers.length, 0);
   assert.equal(game.players[1].points, 450);
-  assert.ok(game.players[2].cash > 24000);
+  assert.ok(game.players[2].bank > 10000);
 });
 
-test('thief and thug cap losses, robber converts full-hand loot', () => {
+test('thief and thug cap losses, robber leaves loot when the receiving hand is full', () => {
   for (const [points, n] of [[0, 0], [5, 2], [21, 10], [41, 20]]) {
     const s = at(0, 63);
     active(s).points = points;
@@ -1575,7 +1596,7 @@ test('thief and thug cap losses, robber converts full-hand loot', () => {
   s.players[1].hand = Array(8).fill('机车卡');
   s.roamers = [wanderer('强盗', 2, 1, 1)];
   const [p, q] = go(s, 'next').players;
-  assert.deepEqual([p.sleep, p.hand.length, q.hand.length, q.points], [3, 2, 8, 310]);
+  assert.deepEqual([p.sleep, p.hand.length, q.hand.length, q.points], [3, 3, 8, 300]);
 });
 
 test('owners, allies, detained and eliminated seats are skipped, AI avoids dangerous routes', () => {
@@ -1655,31 +1676,33 @@ test('Land God expiry and ten-day empty-road spawning respect both dog and overa
   assert.equal(go(full, 'next').roamers.filter((r) => r.kind === '野狗').length, 0);
 });
 
-test('lease resets at purchase, extends from expiry for paid and free upgrades, expires before benefits', () => {
+test('lease resets at purchase, does not extend for paid or free upgrades, expires before benefits', () => {
   for (const lease of [30, 60]) {
     const walk = at(0, 63);
     walk.lease = lease;
     const bought = go(go(walk, 'step'), 'buy');
     assert.equal(bought.plots[1].expires, lease + 1);
     const upgraded = go({ ...bought, day: 7, phase: 'offer' }, 'buy');
-    assert.equal(upgraded.plots[1].expires, 2 * lease + 1);
+    assert.equal(upgraded.plots[1].expires, lease + 1);
     const worker = structuredClone(upgraded);
     worker.phase = 'ready';
     active(worker).hand = ['机器工人'];
-    assert.equal(go(worker, 'card', { card: '机器工人', target: 1 }).plots[1].expires, 3 * lease + 1);
+    assert.equal(go(worker, 'card', { card: '机器工人', target: 1 }).plots[1].expires, lease + 1);
     const claimed = at(0, 63);
     claimed.lease = lease;
     possess(claimed, active(claimed), '土地公');
     assert.equal(go(claimed, 'step').plots[1].expires, lease + 1);
     const plaza = base({ lease });
     plaza.phase = 'offer';
-    const park = go(plaza, 'buy', { building: 'park' });
+    const park = go({ ...go(plaza, 'buy'), phase: 'offer' }, 'buy', { building: 'park' });
     assert.equal(park.plots[0].expires, 1 + lease);
     const due = overnight({ ...park, day: lease, plots: { ...park.plots, ...upgraded.plots } });
     const { game, alert } = transition(due, { type: 'next' });
     assert.ok(validate(game));
     assert.equal(game.plots[0], undefined);
-    assert.deepEqual(game.plots[1], upgraded.plots[1]);
+    assert.equal(game.plots[1], undefined);
+    assert.deepEqual(game.vacant[1], { type: 'land', level: 1 });
+    assert.deepEqual(game.vacant[0], { type: 'park', level: 1 });
     assert.equal(game.players[0].points, 400);
     assert.match(alert.text, /土地到期/);
   }
@@ -1791,7 +1814,7 @@ test('all board cards, details, travel routes, logs and six-step labels use publ
     }
     const lotId = map.tiles.find((t) => t.plaza).id;
     s.plots[lotId] = lot(1, 5, 'mall');
-    clean(panel(s, { ...ui, panel: 'sell', tile: lotId }));
+    assert.equal(panel(s, { ...ui, panel: 'sell', tile: lotId }), '');
     clean(panel(s, { ...ui, panel: 'steal', player: 1 }));
     clean(panel(s, { ...ui, panel: 'targets', card: '改建卡', tile: lotId }));
     const auction = { tile: lotId, lot: s.plots[lotId], bidder: -1, price: 5000, queue: [0, 1] };
@@ -1944,11 +1967,12 @@ test('three fates are bounded and resume other players after a bankruptcy auctio
   s.seed = 1200;
   Object.assign(active(s), { cash: 0, bank: 0 });
   s.plots[1] = { ...lot(0), loan: value(s, board(s)[1]) };
+  for (const id of [2, 3, 6]) s.plots[id] = lot(0);
   let paused = go(structuredClone(s), 'spell', { spell: 'fate' });
   assert.equal(paused.phase, 'auction');
   assert.deepEqual(paused.pendingFates, [1, 2, 3]);
   paused = restoreGame(structuredClone(paused));
-  for (let i = 0; i < 3; i++) paused = go(paused, 'bid', { n: -1 });
+  for (let i = 0; i < 9; i++) paused = go(paused, 'bid', { n: -1 });
   assert.equal(paused.phase, 'over');
   assert.equal(paused.pendingFates, undefined);
   assert.equal(paused.players[0].cash, 0);
@@ -1957,7 +1981,7 @@ test('three fates are bounded and resume other players after a bankruptcy auctio
 });
 
 test('lab research requires an owner visit, stays off shop shelves, and excludes visitors', () => {
-  assert.deepEqual(research, [['机器工人'], ['传送卡'], ['传送卡', '机器娃娃'], ['工程车'], ['核子飞弹']]);
+  assert.deepEqual(research, ['机器工人', '时光机', '传送机', '工程车', '核子飞弹']);
   const shop = visitSite('shop');
   assert.deepEqual([1, 2, 3, 4].flatMap((i) => stock(1, i)).sort(), [...saleCards].sort());
   for (const card of research.flat()) {
@@ -1969,8 +1993,13 @@ test('lab research requires an owner visit, stays off shop shelves, and excludes
       const s = at(34, 33, steps);
       s.plots[35] = lot(0, level, 'lab');
       const earned = go(structuredClone(s), 'step');
-      assert.equal(active(earned).hand.length, 4);
-      assert.ok(research[level - 1].includes(active(earned).hand.at(-1)));
+      assert.equal(active(earned).hand.length, 3);
+      assert.equal(earned.phase, steps === 1 ? 'offer' : 'move');
+      for (const [i, card] of research.entries()) {
+        const next = dispatch(earned, { type: 'research', card });
+        if (i >= level || steps > 1) assert.equal(next, earned);
+        else assert.deepEqual(next.plots[35].project, { card, remaining: 5 });
+      }
       s.plots[35].owner = 1;
       const visitor = go(s, 'step');
       assert.deepEqual(visitor.players.map((p) => [p.cash, p.hand]), s.players.map((p) => [p.cash, p.hand]));
@@ -1978,45 +2007,39 @@ test('lab research requires an owner visit, stays off shop shelves, and excludes
   }
 });
 
-test('hotel stays scale with level, park is local and mall charges a seeded tier only at checkout', () => {
-  for (let level = 1; level <= 5; level++) {
+test('hotel and mall spins use all tiers, price index and seeded replay. Parks never affect rent', () => {
+  for (let level = 1; level <= 5; level++) for (const type of ['mall', 'hotel']) {
     const s = at(34, 33);
-    s.plots[35] = lot(1, level, 'hotel');
-    const hotel = go(structuredClone(s), 'step');
-    assert.equal(active(hotel).sleep, [1, 2, 2, 3, 4][level - 1]);
-    assert.equal(hotel.players[1].points, 300);
-    s.plots[35].type = 'mall';
-    const prices = mallPrices(s, level);
+    active(s).cash = 200000;
+    s.priceIndex = 2;
+    s.plots[35] = lot(1, level, type);
     const seen = new Set();
-    for (const seed of [0, 400, 1400]) {
+    for (let seed = 0; seed < 2700; seed += 350) {
       s.seed = seed;
       const detail = panel(s, { panel: 'detail', tile: 35 });
-      assert.match(detail, /消费区间/);
-      assert.ok(detail.includes(prices[0].toLocaleString('en-US')));
-      assert.ok(detail.includes(prices[2].toLocaleString('en-US')));
+      if (type === 'mall') {
+        assert.match(detail, /消费区间/);
+        assert.ok(detail.includes(mallPrices(s, level).at(-1).toLocaleString('en-US')));
+      }
       assert.equal(s.seed, seed);
-      const settled = go(s, 'step');
-      assert.deepEqual(go(restoreGame(s), 'step'), settled);
-      const charge = active(s).cash - active(settled).cash;
-      assert.equal(settled.players[1].cash, 24000 + charge);
-      seen.add(charge);
+      const { game, alert } = transition(s, { type: 'step' });
+      const { spin } = alert.wheel;
+      assert.deepEqual(go(restoreGame(s), 'step'), game);
+      const charge = type === 'hotel' ? hotelRates[level - 1] * 2 * spin : mallPrices(s, level)[spin - 1];
+      assert.equal(active(game).sleep, type === 'hotel' ? spin : 0);
+      assert.equal(active(game).cash, active(s).cash - charge);
+      assert.equal(game.players[1].bank, 10000 + charge);
+      seen.add(spin);
     }
-    assert.deepEqual([...seen], prices);
+    assert.equal(seen.size, type === 'hotel' ? 4 : 6);
   }
   const park = base();
   park.plots[1] = lot(0, 3);
   park.plots[2] = lot(0, 3);
-  const [near, far] = [1, 2].map((i) => board(park)[i]);
-  const before = rent(park, far);
+  const before = rent(park, board(park)[1]);
   park.plots[0] = lot(0, 1, 'park');
-  assert.equal(rent(park, near), Math.floor(value(park, near, 0) * 1.3));
-  assert.equal(rent(park, far), before);
-  const gas = at(34, 33);
-  gas.day = 11;
-  Object.assign(active(gas), { dice: 3, ride: 1, control: 3 });
-  gas.plots[35] = lot(1, 1, 'gas');
-  const drove = go({ ...gas, phase: 'ready', left: 0 }, 'roll');
-  assert.equal(active(go(restoreGame(drove), 'step')).cash, 24000 - 1980);
+  assert.equal(rent(park, board(park)[1]), before);
+  assert.equal(rent(park, board(park)[0]), 0);
 });
 
 test('hospital and jail release only other detained seats for 30 even with a full map', () => {
@@ -2082,9 +2105,10 @@ test('AI borrows only at rest and finishes its bank decisions in bounded steps',
   assert.deepEqual(decide({ ...s, left: 2 }), { type: 'done' });
   assert.deepEqual(decide(s), { type: 'borrow', n: 10000 });
   const debt = go(s, 'borrow', decide(s));
-  assert.equal(decide(debt).type, 'done');
+  assert.deepEqual(decide(debt), { type: 'bank', n: -10000 });
+  assert.equal(decide(go(debt, 'bank', decide(debt))).type, 'done');
   const rich = structuredClone(debt);
-  active(rich).bank = 10000;
+  active(rich).bank = 15000;
   assert.equal(decide(rich).type, 'repay');
   assert.notEqual(decide(go(rich, 'repay')).type, 'borrow');
 });
@@ -2118,4 +2142,642 @@ test('fates from magic bypass pardon, and the last survivor cannot create an emp
   assert.equal(ended.phase, 'over');
   assert.equal(ended.winner, 1);
   assert.equal(ended.auction, null);
+});
+
+test('a blocked first fork never borrows later steps from another exit', () => {
+  for (const map of Object.keys(maps)) {
+    const s = base({ map });
+    for (const fork of board(s).filter((t) => t.links.length > 2)) {
+      Object.assign(active(s), { pos: fork.id, prev: fork.links[0] });
+      const [first, other] = choices(s);
+      for (const obstacle of ['路障', '地雷']) {
+        s.traps = { [first]: obstacle };
+        const guide = routeGuide(s);
+        assert.deepEqual(guide.map((g) => g.to), [first]);
+        assert.ok(guide[0].fork);
+        const html = renderAheadBar(s);
+        assert.equal(html.match(/data-mp="tile"/g).length, 1);
+        assert.ok(html.includes(obstacle));
+        assert.equal(active(go({ ...s, phase: 'move', left: 2 }, 'step', { id: other })).pos, other);
+      }
+    }
+  }
+});
+
+test('teleport and both stay paths run encounters without inventing fuel mileage', () => {
+  for (const mode of ['warp', 'self', 'forced']) {
+    const s = base({ vehicle: 'car' });
+    const p = active(s);
+    const card = mode === 'warp' ? '传送卡' : '停留卡';
+    Object.assign(p, { hand: [card], pos: mode === 'warp' ? 0 : 35, prev: -1, bomb: 2 });
+    Object.assign(s.players[1], { pos: 35, prev: -1 });
+    s.plots[35] = lot(1, 1, 'gas');
+    s.spirits[35] = '小福神';
+    s.traps[35] = '路障';
+    if (mode === 'forced') {
+      p.stay = true;
+      s.phase = 'stay';
+    }
+    const next = mode === 'forced' ? go(s, 'next') : go(s, 'card', { card, target: mode === 'warp' ? 35 : 0 });
+    assert.equal(next.phase, 'end');
+    assert.deepEqual(next.players.slice(0, 2).map((a) => [a.cash, a.bomb]), [[24000, 0], [24000, 2]]);
+    assert.equal(next.traps[35], undefined);
+    assert.equal(next.spirits[35], undefined);
+    assert.equal(active(next).god, '小福神');
+    assert.ok(!next.log.some((line) => line.includes('油费')));
+  }
+  const mine = base();
+  active(mine).hand = ['停留卡'];
+  mine.traps[0] = '地雷';
+  const hit = go(mine, 'card', { card: '停留卡' });
+  assert.equal(active(hit).hospital, 2);
+  assert.equal(hit.phase, 'end');
+});
+
+test('inactive properties cannot raise another rent or inflate a network', () => {
+  for (const chain of [false, true]) {
+    const s = base();
+    const t = board(s)[1];
+    s.plots[1] = { ...lot(1, 1), chain };
+    const single = rent(s, t);
+    s.plots[2] = { ...lot(1, 1), chain };
+    assert.ok(rent(s, t) > single);
+    for (const patch of [{ closed: 5 }, { loan: 123 }]) {
+      Object.assign(s.plots[2], lot(1, 1), patch);
+      assert.equal(rent(s, t), single);
+      assert.equal(rent(s, board(s)[2]), 0);
+    }
+  }
+});
+
+test('bidding skips unavailable seats and resolves an empty queue once, even on old saves', () => {
+  for (const status of ['hospital', 'sleep', 'jail', 'sleepwalk']) {
+    const s = base();
+    s.players[0][status] = 2;
+    Object.assign(s.players[1], { cash: 10500, bank: 0, loanDebt: 11000, loanDue: 31 });
+    for (const id of [1, 2, 3, 6]) s.plots[id] = lot(1, 2);
+    const started = go(overnight(structuredClone(s), 30), 'next');
+    assert.deepEqual(started.auction.queue, [2, 3]);
+    const old = structuredClone(started);
+    old.auction.queue.unshift(0);
+    const blocked = structuredClone(old);
+    assert.equal(dispatch(blocked, { type: 'bid', n: 0 }), blocked);
+    assert.deepEqual(restoreGame(old), started);
+    old.auction.queue = [2, 3];
+    old.auction.bidder = 0;
+    old.auction.price += 500;
+    assert.deepEqual(restoreGame(old), started);
+    old.players[2].hospital = old.players[3].jail = 1;
+    const before = structuredClone(old);
+    const resumed = restoreGame(old);
+    assert.deepEqual(old, before);
+    assert.equal(resumed.auction, null);
+    assert.equal(resumed.players[1].loanDebt, 0);
+    assert.equal(resumed.players[0].bank, 11000);
+    assert.ok(validate(resumed));
+    assert.deepEqual(restoreGame(resumed), resumed);
+    s.players[2].hospital = s.players[3].jail = 1;
+    const closed = go(overnight(s, 30), 'next');
+    assert.equal(closed.auction, null);
+    assert.equal(closed.players[1].loanDebt, 0);
+    assert.equal(closed.players[0].bank, 11000);
+  }
+});
+
+test('property details separate owner revenue and visitor discounts, without rolling the mall', () => {
+  const s = at(34, 33);
+  const p = active(s);
+  const detail = (id) => panel(s, { panel: 'detail', tile: id });
+  possess(s, p, '小穷神');
+  assert.ok(detail(1).includes('购地价</span><b>' + cost(s, p, board(s)[1]).toLocaleString('en-US')));
+  possess(s, p, '大财神');
+  assert.doesNotMatch(detail(1), /买下后基础路费<\/span><b>0</);
+  s.plots[1] = lot(1, 3);
+  assert.match(detail(1), /过路费<\/span><b>[1-9].*你现在到访需付<\/span><b>0</);
+  s.plots[35] = lot(1, 1, 'mall');
+  possess(s, s.players[1], '大财神');
+  const seed = s.seed;
+  assert.match(detail(35), /3,000～18,000.*你现在到访需付<\/span><b>0</);
+  possess(s, p, '小财神');
+  assert.match(detail(35), /3,000～18,000.*1,500～9,000/);
+  assert.equal(s.seed, seed);
+  const next = go(s, 'step');
+  assert.ok(mallPrices(s, 1).includes(p.cash - active(next).cash));
+});
+
+test('occupied road checks cover the card, teleport, quick button and stacked marker', () => {
+  const s = base();
+  active(s).hand = ['路障', '地雷', '传送卡'];
+  s.spirits[1] = '天使';
+  s.roamers = [wanderer('野狗', 2)];
+  s.traps[3] = '地雷';
+  s.traps[4] = '路障';
+  s.spirits[5] = '恶魔';
+  for (const target of [0, 1, 2, 3]) {
+    for (const card of ['地雷', '路障', '传送卡']) {
+      const sources = card === '传送卡' ? [4, 5] : [undefined];
+      for (const source of sources) {
+        const blocked = structuredClone(s);
+        assert.equal(dispatch(blocked, { type: 'card', card, target, source }), blocked);
+      }
+    }
+    assert.match(panel(s, { panel: 'detail', tile: target }), /data-mp="block"[^>]*disabled/);
+  }
+  s.traps[1] = '路障';
+  s.roamers[0].pos = 1;
+  const html = renderCardHtml(s, buildLayout(maps[s.map]).nodes[1], new Set());
+  assert.match(html, /路障、天使、野狗/);
+  assert.match(html, /路障 \+2/);
+  assert.match(renderAheadBar(s), /路障 \+2/);
+  assert.match(panel(s, { panel: 'detail', tile: 1 }), /天使.*野狗.*路障/);
+});
+
+test('save validation keeps nonnegative integers, known cards and reciprocal alliances', () => {
+  const s = base();
+  Object.assign(active(s), { loanDebt: 34567, loanDue: 95, hospital: 10, jail: 9, sleep: 15,
+    sleepwalk: 7, bomb: 38, god: '天使', days: 19, ally: 1, allyDays: 23, hand: deck.slice() });
+  Object.assign(s.players[1], { ally: 0, allyDays: 23 });
+  assert.deepEqual(restoreGame(s), s);
+  for (const patch of [{ loanDue: 0 }, { days: -1 }, { hospital: 3.5 }, { bomb: 2 ** 53 },
+    { hand: ['无此卡'] }, { allyDays: 22 }]) {
+    const invalid = structuredClone(s);
+    Object.assign(active(invalid), patch);
+    assert.equal(restoreGame(invalid), null);
+  }
+});
+
+test('custom transfers and partial payments preserve the due date and never draw on stocks', () => {
+  const passing = go(at(65, 64, 2), 'step');
+  const deposit = go(passing, 'bank', { n: 1234 });
+  const withdraw = go(deposit, 'bank', { n: -234 });
+  assert.equal(active(withdraw).bank, 11000);
+  const debt = go({ ...withdraw, left: 0 }, 'borrow', { n: 10000 });
+  for (const n of [0, -1, 1.25, 11001, '3', Infinity, null])
+    assert.equal(dispatch(debt, { type: 'repay', n }), debt);
+  const partial = go(debt, 'repay', { n: 2751 });
+  assert.deepEqual([active(partial).bank, active(partial).cash, active(partial).loanDebt, active(partial).loanDue],
+    [18249, 23000, 7249, 92]);
+  assert.equal(worth(partial, active(partial)), worth(debt, active(debt)));
+  const settled = go(restoreGame(partial), 'repay');
+  assert.equal(active(settled).loanDue, 0);
+  assert.equal(active(settled).bank, 11000);
+  const short = structuredClone(partial);
+  Object.assign(active(short), { bank: 0, cash: 1 });
+  active(short).shares[0] = 200;
+  assert.equal(dispatch(short, { type: 'repay', n: 2 }), short);
+});
+
+function playThrough(initial) {
+  let game = initial;
+  for (let step = 0; step < 3000 && game.phase !== 'over'; step++) {
+    const cmd = decide(game);
+    const next = dispatch(game, cmd);
+    assert.notEqual(next, game, [game.map, game.day, game.turn, game.phase, JSON.stringify(cmd)].join(' '));
+    if (step % 29 === 0 || next.auction) {
+      const restored = restoreGame(JSON.parse(JSON.stringify(next)));
+      assert.deepEqual(restored, next, game.map + ' day ' + game.day + ' ' + next.phase);
+      game = restored;
+    } else game = next;
+  }
+  assert.equal(game.phase, 'over');
+  assert.ok(game.winner >= 0 && validate(game));
+}
+
+// Day four, seeded games from the indicated releases. The old engine applied
+// property('loan') and borrow() and validated each fixture before serialization.
+for (const [version, revision, expectedDebt] of [
+  [15, 'abea2c6', 11000], [19, '744d915', 22000], [20, '33941fa', 11000], [24, 'b56b8f0', 22000],
+]) {
+  test('resume and finish release 0.13.18.' + version + ' (' + revision + ')', async () => {
+    const raw = await readFile(new URL('./fixtures/monopoly/0.13.18.' + version + '.json', import.meta.url), 'utf8');
+    const saved = JSON.parse(raw);
+    assert.ok(validate(saved));
+    const game = restoreGame(saved);
+    assert.ok(validate(game));
+    assert.deepEqual(saved, JSON.parse(raw));
+    assert.deepEqual(restoreGame(game), game);
+    assert.equal(game.seed, saved.seed);
+    assert.equal(game.phase, saved.phase);
+    assert.equal(game.turn, saved.turn);
+    assert.deepEqual(game.players, saved.players.map((p) => ({ magicJail: false, ...p })));
+    assert.deepEqual(game.plots, saved.plots);
+    assert.ok(game.players.some((p) => p.loanDebt === expectedDebt && p.loanDue === 34));
+    assert.ok(Object.values(game.plots).some((l) => l.loan > 0));
+    playThrough(game);
+  });
+}
+for (const map of Object.keys(maps)) {
+  test(map + ' finishes two and three player games across serializations', () => {
+    for (const [count, vehicle, lease] of [[2, 'bike', 30], [3, 'car', 60]])
+      playThrough(newGame({ count, vehicle, lease, mode: 'time', limit: 30, map }, 1717 * count));
+  });
+}
+
+const item = (key, qty = 1) => ({ key, qty });
+const proposal = (give, take, cash, partner = 1) => ({ type: 'exchange', give, take, cash, partner });
+
+test('exchange swaps a leased property for shares and cash without renewing or moving money twice', () => {
+  const s = base({ lease: 30 });
+  s.plots[1] = { ...lot(0, 2), expires: 16 };
+  s.players[1].shares[0] = 20;
+  s.players[1].basis[0] = 2000;
+  const command = proposal(item('plot:1'), item('stock:0', 10), -3210);
+  assert.equal(dispatch(s, { ...command, cash: -3211 }), s);
+  const next = dispatch(s, command);
+  assert.notEqual(next, s);
+  assert.deepEqual(next.plots[1], { ...s.plots[1], owner: 1 });
+  assert.deepEqual(next.players.slice(0, 2).map((p) => [p.cash, p.bank, p.shares[0], p.basis[0]]),
+    [[27210, 10000, 10, 1200], [20790, 10000, 10, 1000]]);
+  assert.equal(dispatch(next, command), next);
+  assert.deepEqual(restoreGame(JSON.parse(JSON.stringify(next))), next);
+  assert.equal(next.seed, s.seed);
+  assert.match(next.log[0], /罐头交易所.*猫爪高铁.*3210/);
+});
+
+test('exchange has no partial settlement for stale, forged, illiquid or restricted offers', () => {
+  const s = base();
+  s.players[1].shares[0] = 10;
+  s.plots[1] = lot(1, 1);
+  const buy = proposal(null, item('stock:0', 5), 600);
+  assert.equal(dispatch(s, buy).players[0].shares[0], 5);
+  const premium = dispatch(s, { ...buy, cash: 731 });
+  assert.equal(premium.players[0].basis[0], 731);
+  assert.equal(premium.players[1].cash, 24731);
+  for (const change of [
+    { cash: 599 }, { cash: 24001 }, { cash: 600.5 }, { cash: '600' }, { cash: NaN },
+    { cash: -1 }, { partner: 0 }, { partner: 9 }, { partner: '1' }, { take: null },
+    { take: item('stock:0', 0) }, { take: item('stock:0', 11) }, { take: item('stock:0', 1.5) },
+    { take: item('stock:6') }, { take: item('plot:3') }, { take: item('card:无') },
+    { give: item('plot:1') }, { take: { key: 'plot:1', price: 0, qty: 1 } },
+  ]) assert.equal(dispatch(s, { ...buy, ...change }), s);
+  for (const status of ['jail', 'sleep', 'hospital', 'sleepwalk', 'out']) {
+    for (const id of [0, 1]) {
+      const blocked = structuredClone(s);
+      blocked.players[id][status] = status === 'out' ? true : 1;
+      assert.equal(dispatch(blocked, buy), blocked);
+    }
+  }
+  for (const state of [{ day: 7 }, { phase: 'bank' }, { phase: 'move' }, { turn: 1 }]) {
+    const blocked = { ...s, ...state };
+    assert.equal(dispatch(blocked, buy), blocked);
+  }
+  for (const change of [-10, 10]) {
+    const blocked = structuredClone(s);
+    blocked.market[0].change = change;
+    assert.equal(dispatch(blocked, buy), blocked);
+  }
+  for (const key of ['loan', 'closed']) {
+    const blocked = structuredClone(s);
+    blocked.plots[1][key] = 1;
+    assert.equal(dispatch(blocked, proposal(null, item('plot:1'), 10000)), blocked);
+  }
+  const poor = base();
+  poor.players[1].cash = 1800;
+  assert.equal(dispatch(poor, proposal(item('card:路障'), null, -600)), poor);
+});
+
+test('full hands exchange one duplicate apiece and reject one-sided delivery', () => {
+  const s = base();
+  s.players[0].hand = Array(8).fill('请神卡');
+  s.players[1].hand = Array(8).fill('机器工人');
+  const a = item('card:请神卡'), b = item('card:机器工人');
+  assert.equal(dispatch(s, proposal(null, b, 1200)), s);
+  assert.equal(dispatch(s, proposal(a, null, -1200)), s);
+  const next = dispatch(s, proposal(a, b, 0));
+  assert.deepEqual(next.players[0].hand, [...Array(7).fill('请神卡'), '机器工人']);
+  assert.deepEqual(next.players[1].hand, [...Array(7).fill('机器工人'), '请神卡']);
+  assert.ok(validate(next));
+  assert.equal(next.players[0].cash, s.players[0].cash);
+});
+
+test('computer bids are reproducible, require consent and stay dismissed across saves', () => {
+  const s = base({ count: 2 });
+  s.plots[1] = lot(0, 2);
+  s.plots[2] = lot(1, 1);
+  assert.equal(incomingOffer(s), null);
+  s.day = 3;
+  const before = structuredClone(s);
+  const { offer } = incomingOffer(s);
+  assert.deepEqual(offer, proposal(item('plot:1'), null, -8820));
+  assert.deepEqual(s, before);
+  assert.deepEqual(incomingOffer(restoreGame(s)).offer, offer);
+  const declined = restoreGame(go(s, 'decline'));
+  assert.equal(incomingOffer(declined), null);
+  assert.equal(declined.plots[1].owner, 0);
+  assert.equal(validate({ ...declined, offerDay: 4 }), false);
+  assert.ok(incomingOffer({ ...declined, day: 4 }));
+  const accepted = dispatch(s, offer);
+  assert.equal(accepted.plots[1].owner, 1);
+  assert.equal(incomingOffer(accepted), null);
+  const open = structuredClone(before);
+  open.plots = {};
+  open.players[1].hand = [];
+  assert.equal(incomingOffer(open).offer.give.key, 'card:遥控骰子');
+  open.players[1].hand = [...open.players[0].hand];
+  open.players[0].shares[0] = open.players[1].shares[0] = 10;
+  open.market[0].change = 5;
+  assert.equal(incomingOffer(open).offer.give.key, 'stock:0');
+  open.players[1].sleep = 1;
+  assert.equal(incomingOffer(open), null);
+});
+
+for (const map of Object.keys(maps)) {
+  test(map + ' plays to completion with bulletin offers and mid-trade reloads', () => {
+    let s = newGame({ map, count: 3, mode: 'time', limit: 30 }, 9821);
+    let accepted = 0, refused = 0;
+    for (let i = 0; i < 3000 && s.phase !== 'over'; i++) {
+      const bid = incomingOffer(s);
+      const action = bid ? (accepted <= refused ? bid.offer : { type: 'decline' }) : decide(s);
+      const next = dispatch(s, action);
+      assert.notEqual(next, s, JSON.stringify(action));
+      if (bid) {
+        if (action.type === 'exchange') accepted++;
+        else refused++;
+        s = restoreGame(JSON.parse(JSON.stringify(next)));
+        assert.deepEqual(s, next);
+      } else s = next;
+    }
+    assert.ok(accepted > 0 && refused > 0);
+    assert.equal(s.phase, 'over');
+    assert.ok(validate(s));
+  });
+}
+
+test('all six starting balances, starter kits, and both asset goals use real new games', () => {
+  assert.equal(newGame().capital, 200000);
+  for (const capital of [10000, 30000, 50000, 100000, 200000, 300000]) for (const multiplier of [2, 3]) {
+    const s = newGame({ capital, multiplier, mode: 'goal' }, 19);
+    assert.equal(s.peak, capital);
+    assert.equal(s.target, capital * multiplier);
+    for (const p of s.players) {
+      assert.deepEqual([p.cash, p.bank, p.points], [capital / 2, capital / 2, 0]);
+      assert.deepEqual(p.hand, ['机器娃娃', '路障', '地雷', '定时炸弹', '遥控骰子', '机器工人']);
+    }
+    assert.deepEqual(restoreGame(s), s);
+    active(s).cash = s.target - active(s).bank;
+    assert.equal(go(s, 'roll').winner, 0);
+  }
+});
+
+test('daily price floors the survivor average, ignores inflation on buildings and cannot decrease', () => {
+  const s = newGame({ capital: 10000 }, 19);
+  s.players[2].out = true;
+  s.players[2].bank = 500000;
+  s.players[1].cash += 29999;
+  const first = go(overnight(s, 5), 'next');
+  assert.equal(index(first), 1);
+  const more = structuredClone(first);
+  more.plots[1] = lot(0, 4);
+  const valueBefore = worth(more, active(more)), rentBefore = rent(more, board(more)[1]);
+  const raised = go(overnight(more), 'next');
+  assert.equal(index(raised), 2);
+  assert.equal(worth(raised, active(raised)), valueBefore);
+  assert.equal(rent(raised, board(raised)[1]), 2 * rentBefore);
+  const low = structuredClone(raised);
+  low.players[1].cash = 0;
+  assert.equal(index(go(overnight(low), 'next')), 2);
+  assert.equal(validate({ ...raised, priceIndex: 0 }), false);
+});
+
+test('same district sums even separated houses and excludes rival, sealed, mortgaged and chain plots', () => {
+  const s = newGame({ map: 'china' }, 29);
+  const homes = board(s).filter((t) => t.kind === 'land');
+  const district = homes.map((a) => homes.filter((b) => a.city === b.city)).sort((a,b) => b.length - a.length)[0];
+  const [a, b, c, d, e, f] = district;
+  assert.ok(f && !a.links.includes(f.id));
+  s.plots[a.id] = lot(1, 2);
+  s.plots[b.id] = lot(2, 5);
+  s.plots[c.id] = { ...lot(1, 5), closed: 1 };
+  s.plots[d.id] = { ...lot(1, 3), loan: 100 };
+  s.plots[e.id] = { ...lot(1, 1), chain: true };
+  s.plots[f.id] = lot(1, 5);
+  const combined = (a.base * rentRates[2] + f.base * rentRates[5]) / 100;
+  assert.equal(rent(s, a), combined);
+  assert.equal(rent(s, f), combined);
+  delete s.plots[b.id];
+  assert.equal(rent(s, f), combined);
+});
+
+test('chains split actual receipts by active allied stores, including partial payment', () => {
+  const s = at(0, 63);
+  for (const [id, owner] of [[1, 1], [6, 1], [8, 2], [10, 2]]) s.plots[id] = { ...lot(owner, 1), chain: true };
+  s.plots[10].closed = 1;
+  Object.assign(s.players[1], { ally: 2, allyDays: 3 });
+  Object.assign(s.players[2], { ally: 1, allyDays: 3 });
+  s.priceIndex = 2;
+  for (const id of [1, 6, 8]) assert.equal(rent(s, board(s)[id]), 12000);
+  for (const amount of [15000, 3000]) {
+    const walk = structuredClone(s);
+    Object.assign(active(walk), { cash: 100, bank: amount - 100 });
+    const paid = go(walk, 'step');
+    const share = Math.min(amount, 12000) / 3;
+    assert.equal(paid.players[1].bank, 10000 + 2 * share);
+    assert.equal(paid.players[2].bank, 10000 + share);
+    assert.equal(paid.players[0].out, amount < 12000);
+  }
+  s.players[2].sleep = 1;
+  assert.equal(rent(s, board(s)[1]), 8000);
+});
+
+test('conversion of rival homes requires standing there, keeps the owner and respects mortgages', () => {
+  const s = base();
+  active(s).hand = ['改建卡'];
+  s.plots[1] = lot(1, 4);
+  const cmd = { type: 'card', card: '改建卡', target: 1, building: 'chain' };
+  assert.deepEqual(dispatch(structuredClone(s), cmd), s);
+  Object.assign(active(s), { pos: 1, prev: 0 });
+  s.plots[1].loan = 500;
+  assert.deepEqual(dispatch(structuredClone(s), cmd), s);
+  s.plots[1].loan = 0;
+  assert.deepEqual(go(s, 'card', cmd).plots[1], { ...lot(1, 1), chain: true });
+});
+
+test('insolvent seat remains a travelling beggar. The next owner buys the standing building', () => {
+  for (const cash of [199, 200]) {
+    const s = at(0, 63, 2);
+    Object.assign(s.players[2], { pos: 1, prev: 0 });
+    s.plots[1] = lot(2, 4);
+    pay(s, s.players[2], 34001);
+    assert.equal(s.auction, null);
+    s.priceIndex = 2;
+    active(s).cash = cash;
+    const next = go(restoreGame(s), 'step');
+    assert.equal(active(next).cash, cash === 199 ? 199 : 0);
+    assert.equal(active(next).bank, 10000);
+    assert.notEqual(next.players[2].pos, 1);
+    const node = buildLayout(maps[next.map]).nodes[next.players[2].pos];
+    assert.match(renderCardHtml(next, node, new Set()), /乞/);
+    const buyer = structuredClone(next);
+    buyer.left = 0;
+    buyer.phase = 'offer';
+    active(buyer).cash = 50000;
+    const bought = go(buyer, 'buy');
+    assert.deepEqual(bought.plots[1], lot(0, 4));
+    assert.equal(bought.vacant[1], undefined);
+    assert.equal(worth(bought, active(bought)), worth(buyer, active(buyer)));
+  }
+});
+
+test('hotel exempts the great fortune god, and gas bills a blocked final stop with vehicle and god modifiers', () => {
+  const s = at(34, 33);
+  s.plots[35] = lot(1, 5, 'hotel');
+  possess(s, active(s), '大财神');
+  const guest = go(s, 'step');
+  assert.deepEqual([active(guest).sleep, active(guest).cash, guest.seed], [0, 24000, s.seed]);
+  for (const [god, fee] of [['大财神', 0], ['小财神', 5000], ['大穷神', 20200]]) {
+    const drive = base({ vehicle: 'car' });
+    drive.priceIndex = 2;
+    drive.plots[35] = lot(1, 1, 'gas');
+    drive.traps[35] = '路障';
+    Object.assign(active(drive), { pos: 34, prev: 33, control: 5, ride: 1 });
+    possess(drive, active(drive), god);
+    const stopped = go(go(drive, 'roll'), 'step');
+    assert.equal(active(stopped).cash, 24000 - fee);
+    assert.equal(stopped.left, 0);
+  }
+});
+
+test('research advances only on the owner turn, can restart and cancels on downgrade or transfer', () => {
+  const s = at(34, 33);
+  s.plots[35] = lot(0, 5, 'lab');
+  const offered = go(s, 'step');
+  let working = go(offered, 'research', { card: '时光机' });
+  const nextSeat = go(working, 'next');
+  assert.equal(nextSeat.plots[35].project.remaining, 5);
+  for (let remaining = 4; remaining >= 0; remaining--) {
+    working = go(overnight(restoreGame(working)), 'next');
+    if (remaining) assert.equal(working.plots[35].project.remaining, remaining);
+    if (remaining === 3) {
+      const restart = go({ ...working, phase: 'offer' }, 'research', { card: '时光机' });
+      assert.equal(restart.plots[35].project.remaining, 5);
+      const lab = structuredClone(working.plots[35]);
+      for (let level = 4; level > 0; level--) {
+        assert.ok(damage(lab));
+        assert.equal(!!lab.project, level >= 2);
+      }
+      const sale = go(working, 'exchange', proposal(item('plot:35'), null, -1));
+      assert.equal(sale.plots[35].owner, 1);
+      assert.equal(sale.plots[35].project, undefined);
+      const takeover = at(34, 33);
+      takeover.plots[35] = { ...working.plots[35], owner: 1 };
+      possess(takeover, active(takeover), '土地公');
+      assert.equal(go(takeover, 'step').plots[35].project, undefined);
+    }
+  }
+  assert.equal(working.plots[35].project, undefined);
+  assert.equal(active(working).hand.at(-1), '时光机');
+  const full = structuredClone(offered);
+  active(full).hand = Array(8).fill('路障');
+  full.plots[35].project = { card: '核子飞弹', remaining: 1 };
+  const done = go(overnight(full), 'next');
+  assert.equal(active(done).points, active(full).points);
+  assert.match(done.log[0], /手牌已满/);
+});
+
+test('time machine restores a complete prior turn after reload without nested history or duplicate use', () => {
+  const start = newGame({ count: 2 }, 51);
+  start.spirits = {};
+  start.players[1].hand = ['时光机'];
+  start.players[0].control = 1;
+  const rolled = go(start, 'roll');
+  const purchased = go(go(restoreGame(rolled), 'step'), 'buy');
+  const next = restoreGame(go(purchased, 'next'));
+  assert.equal(next.previous.turn, 0);
+  assert.equal(next.previous.turnStart, undefined);
+  const rewound = go(next, 'card', { card: '时光机' });
+  assert.equal(rewound.turn, 0);
+  assert.equal(rewound.phase, 'ready');
+  assert.equal(rewound.seed, start.seed);
+  assert.deepEqual(rewound.plots, {});
+  assert.deepEqual(rewound.players[0], start.players[0]);
+  assert.deepEqual(rewound.players[1].hand, []);
+  assert.equal(rewound.previous, undefined);
+  assert.equal(validate({ ...next, previous: next }), false);
+  assert.equal(validate({ ...next, previous: { ...start, seed: -1 } }), false);
+});
+
+for (const map of Object.keys(maps)) {
+  test(map + ' four fresh computer seats finish with real starting tools and save checkpoints', () => {
+    playThrough(newGame({ map, mode: 'time', limit: 90 }, 825));
+  });
+}
+
+test('old interest-bearing loan and an in-flight auction retain their original terms', () => {
+  const s = base({ count: 3 });
+  Object.assign(s, { day: 31, phase: 'auction' });
+  delete s.capital;
+  delete s.vacant;
+  delete s.priceIndex;
+  Object.assign(s.players[1], { cash: 10500, bank: 0, loanDebt: 11000, loanDue: 31 });
+  // Earlier releases priced this ground lot at 3,800, with a day-31 multiplier of 130%.
+  s.auction = { bidder: 2, queue: [0], tile: 1, lot: lot(1), price: 2964 + 500, creditor: -1, unpaid: 0 };
+  const pending = restoreGame(s);
+  assert.ok(validate(pending));
+  const next = go(pending, 'bid', { n: -1 });
+  assert.equal(next.players[1].cash, 2964);
+  assert.equal(next.players[1].loanDebt, 0);
+  assert.equal(next.players[2].cash, 24000 - 3464);
+  assert.equal(next.plots[1].owner, 2);
+  assert.equal(next.phase, 'ready');
+});
+
+test('old mortgage expires with its lease, and due debt cannot use stock or even high-value towers', () => {
+  const s = base({ lease: 30 });
+  s.plots[6] = { ...lot(0, 3), expires: 31, loan: 500 };
+  s.plots[1] = { ...lot(1, 5), expires: 55 };
+  Object.assign(s.players[1], { bank: 2000, cash: 7999, loanDebt: 10000, loanDue: 31 });
+  s.players[1].shares[0] = 10;
+  s.players[1].basis[0] = 1100;
+  const next = go(overnight(s, 30), 'next');
+  assert.equal(next.plots[6], undefined);
+  assert.deepEqual(next.vacant[6], { level: 3, type: 'land' });
+  assert.equal(next.vacant[1].level, 5);
+  assert.ok(next.players[1].out);
+  assert.equal(next.players[1].basis[0], 0);
+  assert.equal(next.lottery.pool, 5000 + next.market[0].price * 10);
+});
+
+test('paying across both accounts, full redemption, and a fresh deadline after clearing the loan', () => {
+  const s = visitSite('bank');
+  Object.assign(active(s), { bank: 501, cash: 5000, loanDebt: 3001, loanDue: 21 });
+  const paid = go(s, 'repay', { n: 1501 });
+  assert.deepEqual([active(paid).bank, active(paid).cash, active(paid).loanDebt, active(paid).loanDue],
+    [0, 4000, 1500, 21]);
+  const cleared = go(restoreGame(paid), 'repay');
+  const newDebt = go({ ...cleared, day: 20 }, 'borrow', { n: 2500 });
+  assert.equal(active(newDebt).loanDue, 110);
+  assert.equal(active(newDebt).bank, 2500);
+});
+
+test('all finished research products are usable inventory, never awarded during someone else’s turn', () => {
+  for (const [i, card] of research.entries()) {
+    const s = base({ count: 2 });
+    s.plots[0] = { ...lot(0, i + 1, 'lab'), project: { card, remaining: 1 } };
+    s.plots[1] = lot(0, 1);
+    const pending = go({ ...s, phase: 'end' }, 'next');
+    assert.equal(pending.plots[0].project.remaining, 1);
+    const ready = go(pending, 'roll');
+    const done = go({ ...ready, phase: 'end', left: 0 }, 'next');
+    assert.equal(active(done).hand.at(-1), card);
+    const used = go(restoreGame(done), 'card', { card, target: card === '核子飞弹' ? 20 : 1 });
+    assert.ok(!used.players[0].hand.includes(card));
+    if (card === '时光机') assert.equal(used.plots[0].project, undefined);
+    if (card === '传送机') assert.equal(used.players[0].pos, 1);
+    if (card === '机器工人') assert.equal(used.plots[1].level, 2);
+  }
+});
+
+test('AI visits a plot by transporter and chooses a missing lower-level lab product', () => {
+  const s = base();
+  s.turn = 1;
+  s.players[1].hand = ['传送机'];
+  s.plots[0] = lot(1, 0, 'plot');
+  assert.deepEqual(decide(s), { type: 'card', card: '传送机', target: 0 });
+  const arrived = go(s, 'card', decide(s));
+  assert.equal(arrived.phase, 'offer');
+  assert.equal(decide(arrived).type, 'buy');
+  const lab = structuredClone(arrived);
+  lab.plots[0] = lot(1, 5, 'lab');
+  active(lab).hand = ['核子飞弹', '工程车'];
+  assert.deepEqual(decide(lab), { type: 'research', card: '传送机' });
 });

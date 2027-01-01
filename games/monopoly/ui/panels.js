@@ -1,23 +1,27 @@
 const query = new URL(import.meta.url).search;
+const { badgeForTile } = await import(new URL(`./map.js${query}`, import.meta.url).href);
 const { key, fmt, icon, location, status } = await import(new URL(`./hud.js${query}`, import.meta.url).href);
 const { maps, board, here, choices, shops, sites, isProperty, buildings, fixedLevel, tileLabel, gridPoint } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { cards, gods, badGod, stocks, spells, vouchers } = await import(
+const { cards, gods, badGod, stocks, spells, vouchers, research } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
-const { name, owned, allied } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
+const { name, owned, allied, openRoad } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
 const { worth, value, cost, rent, index, equity, loanLimit, bankMode } = await import(
   new URL(`../engine/economy.js${query}`, import.meta.url).href
 );
 const { hires, roamerLimit } = await import(new URL(`../engine/roamers.js${query}`, import.meta.url).href);
 const { targets: magicTargets } = await import(new URL(`../engine/magic.js${query}`, import.meta.url).href);
-const { fare, ranking } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
+const { fare, ranking, capitals } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
 const { arcadePanel } = await import(new URL(`./arcade.js${query}`, import.meta.url).href);
 const { shop, cardLabel } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
 const { glyph, portrait } = await import(new URL(`./icons.js${query}`, import.meta.url).href);
 
 const { guide, facilities, effect, mallRange } = await import(new URL(`./guide.js${query}`, import.meta.url).href);
+const { incomingOffer } = await import(new URL(`../ai.js${query}`, import.meta.url).href);
+const { exchangePanel } = await import(new URL(`./exchange.js${query}`, import.meta.url).href);
+const { partners } = await import(new URL(`../engine/exchange.js${query}`, import.meta.url).href);
 const { market } = await import(new URL(`./market.js${query}`, import.meta.url).href);
 const row = (a, b) => `<div class="mp-row"><span>${a}</span><b>${b}</b></div>`;
 const group = (...children) => `<div class="mp-actions">${children.join('')}</div>`;
@@ -41,6 +45,8 @@ function setup(ui) {
         'count',
         [2, 3, 4].map((n) => [n, n + ' 人'])
       ) +
+      row('开局资金', '现金和存款各半') +
+      options('capital', capitals.map((n) => [n, n / 10000 + '万'])) +
       row('赛制', '') +
       options('mode', [
         ['knockout', '破产制'],
@@ -53,12 +59,9 @@ function setup(ui) {
             [30, 90, 180].map((n) => [n, n + ' 天'])
           )
         : c.mode === 'goal'
-          ? options('target', [
-              [150000, '150,000'],
-              [300000, '300,000'],
-            ])
+          ? options('multiplier', [2, 3].map((n) => [n, n + ' 倍 · ' + fmt(c.capital * n)]))
           : '<small>不限天数，对手全部破产即获胜</small>') +
-      row('土地期限', '加盖可续期') +
+      row('土地期限', '加盖不续期，保留建筑') +
       options('lease', [[0, '不限'], [30, '30 天'], [60, '60 天']]) +
       row('初始载具', '车辆可用三回合') +
       options('vehicle', [['foot', '步行'], ['bike', '机车'], ['car', '汽车']]),
@@ -75,17 +78,9 @@ function assets(s, ui) {
         loan = lot.loan;
       return (
         row(location(s, t), fmt(value(s, t))) +
-        (me && canManage(s)
-          ? group(
-              key(
-                'property',
-                loan ? '赎回 ' + loan : '抵押 ' + Math.floor(value(s, t) / 2),
-                t.id + ',' + (loan ? 'redeem' : 'loan'),
-                '',
-                loan > p.cash
-              ),
-              key('sell', '变卖 ' + Math.max(0, Math.floor((value(s, t) * 8) / 10) - loan), t.id)
-            )
+        (lot.project ? progress(lot) : '') +
+        (me && loan && canManage(s)
+          ? group(key('property', '赎回 ' + loan, t.id + ',redeem', '', loan > p.cash))
           : '')
       );
     })
@@ -93,11 +88,11 @@ function assets(s, ui) {
   return section(
     name(p) + (me ? ' · 资产' : ' · 对手资产'),
     group(...s.players.map((q) => key('player', name(q), q.id, p.id === q.id ? 'mp-gold' : ''))) +
-      row(portrait(p.id) + name(p), p.out ? '已出局' : '在场') +
-      row('所在位置', p.out ? '出局' : location(s, board(s)[p.pos])) +
+      row(portrait(p.id) + name(p), p.out ? '已破产 · 乞丐' : '在场') +
+      row('所在位置', location(s, board(s)[p.pos])) +
       row('总资产', fmt(worth(s, p))) +
       row('现金 / 存款', fmt(p.cash) + ' / ' + fmt(p.bank)) +
-      (p.loanDebt ? row('待还本息', fmt(p.loanDebt) + ' · 第 ' + p.loanDue + ' 天到期') : '') +
+      (p.loanDebt ? row('待还贷款', fmt(p.loanDebt) + ' · 第 ' + p.loanDue + ' 天到期') : '') +
       row('持股市值', fmt(equity(s, p))) +
       row('点券 / 手牌', p.points + ' / ' + p.hand.length) +
       row('当前状态', status(p).join(' ') || '自由行动') +
@@ -105,7 +100,7 @@ function assets(s, ui) {
       (p.free ? '下次免租' : '') +
       (p.god ? row(p.god, gods[p.god]) : '') +
       actions,
-    close
+    (partners(s).some((q) => me || q.id === p.id) ? key('partner', '交易公告栏', p.id, 'mp-gold') : '') + close
   );
 }
 function housing(s, t) {
@@ -121,7 +116,7 @@ function housing(s, t) {
           (chain ? '商业连锁店' : '普通住宅') +
           '</b>' +
           '<small>' +
-          (chain ? '固定 1 级，每多一家 +35%' : '商圈每邻一地 +20%') +
+          (chain ? '每店 2,000，盟友合计' : '同商圈住宅合收') +
           '</small><strong>租金 ' +
           fmt(due) +
           '</strong>',
@@ -141,14 +136,15 @@ function businessChoices(s, t) {
     .map((type) => {
       const free = type === 'park' || type === 'lab';
       const nextLv = fixedLevel(type) ? 1 : level;
-      const due = free ? 0 : rent(s, t, null, { ...lot, owner: lot?.owner ?? 0, level: nextLv, type });
+      const built = { ...lot, owner: lot?.owner ?? 0, level: nextLv, type };
+      const due = free ? 0 : rent(s, t, null, built);
       return key(
-        lot ? 'rebuild' : 'buy',
+        lot.type === 'plot' ? 'buy' : 'rebuild',
         glyph(type) +
-          `<b>${sites[type]}</b><small>${effect(type, nextLv, s)}</small><strong>${type === 'gas' ? '路过或停下收油费' : free ? '免过路费' : type === 'mall' ? '随等级和物价上涨' : '租金 ' + fmt(due)}</strong>`,
+          `<b>${sites[type]}</b><small>${effect(type, nextLv, s, built)}</small><strong>${type === 'gas' ? '停下收油费' : free ? '免过路费' : type === 'mall' ? '随等级和物价上涨' : '每天 ' + fmt(due)}</strong>`,
         type,
         '',
-        lot ? lot.type === type : s.players[0].cash < price
+        lot.type === 'plot' ? s.players[0].cash < price : lot.type === type
       );
     })
     .join('')}</div>`;
@@ -188,24 +184,28 @@ function itinerary(s, t, ui) {
     <circle cx="${tx}" cy="${ty}" r=".51" fill="var(--spa-gold)"/></svg>` + picker;
 }
 
+const progress = (lot) => lot.project
+  ? row('研发中 · ' + lot.project.card, '还需 ' + lot.project.remaining + ' 个自身回合')
+  : row('研发进度', '空闲');
 function offer(s, t, ui = null) {
   const detail = !!ui;
   const p = s.players[0],
     lot = s.plots[t.id],
     price = cost(s, p, t);
-  const balance =
-    row(p.cash >= price ? '支付后余现金' : '现金还差', fmt(Math.abs(p.cash - price))) +
-    (price > p.cash ? group(key('player', '处理资产', 0)) : '');
-  if (t.plaza && !lot && !detail)
-    return section(
-      '4 格大型商业空地 · 买下并修建',
-      row(t.landmark, '地价 ' + fmt(price)) +
-        balance +
-        '<b>点选一座建筑，立即买地并建成 Lv.1</b>' +
-        businessChoices(s, t),
-      key('done', '暂不购买'),
-      'mp-low'
-    );
+  const balance = row(p.cash >= price ? '支付后余现金' : '现金还差', fmt(Math.abs(p.cash - price)));
+  if (!detail && t.plaza && !lot)
+    return section(location(s, t), row('商业地价', fmt(price)) + balance +
+      (s.vacant?.[t.id] ? '购买后接手原有建筑' : '先买地，下次停在这里再选择设施。'),
+      key('buy', '购买产权 · ' + fmt(price), '', 'mp-primary', p.cash < price) + key('done', '暂不购买'), 'mp-low');
+  if (!detail && lot?.type === 'plot')
+    return section(location(s, t), row('选择设施 · 1 级', '建设费 ' + fmt(price)) +
+      balance + businessChoices(s, t), key('done', '暂不建设'), 'mp-low');
+  if (!detail && lot?.type === 'lab' && !lot.loan && !lot.closed)
+    return section(location(s, t), progress(lot) + '<small>任选一项，5 个自身回合后入包。重选从头开始。</small>' +
+      group(...research.slice(0, lot.level).map((card) => key('research', card, card))) +
+      (lot.level < 5 ? row('升级解锁', research[lot.level]) + balance : ''),
+      (lot.level < 5 ? key('buy', '升至 Lv.' + (lot.level + 1) + ' · ' + fmt(price), '', 'mp-primary', p.cash < price) : '') +
+      key('done', '离开'), 'mp-low');
   if (!detail && lot?.chain)
     return section(location(s, t), '连锁店不可加盖，可用改建卡改回住宅。', done);
   if (!detail && (lot?.loan || lot?.closed || fixedLevel(lot?.type) || lot?.level >= 5))
@@ -220,15 +220,19 @@ function offer(s, t, ui = null) {
             : '已经满级',
       (lot.loan ? key('player', '处理资产', 0) : '') + key('done', '继续前行')
     );
-  const next = { ...lot, owner: 0, level: lot ? lot.level + 1 : 0, type: lot?.type || t.kind };
+  const next = { ...lot, owner: 0, level: lot ? lot.level + 1 : 0, type: lot?.type || t.kind, ...s.vacant?.[t.id] };
   const title = location(s, t),
     label = t.plaza
       ? '加盖至 Lv.' + next.level
       : lot
         ? '加盖' + buildings[next.level]
         : '买下地块';
-  const kind = lot?.type || t.kind;
-  const preview = glyph(lot?.chain ? 'chain' : kind, lot?.owner);
+  const kind = lot?.type || s.vacant?.[t.id]?.type || t.kind;
+  const quote = (holder, visitor = null) => {
+    const min = rent(s, t, visitor, holder);
+    return holder.type === 'hotel' && min ? fmt(min) + '～' + fmt(min * 4) : fmt(min);
+  };
+  const preview = glyph(next.chain ? 'chain' : kind === 'plot' ? 'estate' : kind, lot?.owner);
   if (detail) {
     const siteInfo = facilities[t.kind];
     return section(
@@ -237,22 +241,26 @@ function offer(s, t, ui = null) {
         (isProperty(t)
           ? row('所属商圈', '第 ' + t.district + ' 商圈') +
             row('当前归属', lot ? name(s.players[lot.owner]) : '无主待售') +
-            row(lot ? '当前估值' : '购地价', fmt(value(s, t))) +
+            row(lot ? '当前估值' : '购地价', fmt(lot ? value(s, t) : price)) +
             (lot && s.lease ? row('土地期限', '还剩 ' + (lot.expires - s.day) + ' 天') : '') +
-            (t.plaza && !lot
-              ? row('建造规则', '买下后可在旅馆/研究所/公园/购物中心/加油站五选一')
+            (t.plaza && (!lot || kind === 'plot')
+              ? row('建造规则', s.vacant?.[t.id] ? '购买后接手原有建筑' : '购地后再次停留，可付费五选一建造')
               : kind === 'gas'
                 ? row('车辆油费', '按本次总步数和物价计费')
-                : kind === 'mall' ? row('消费区间', mallRange(s, lot.level))
+                : kind === 'mall' ? row('消费区间', mallRange(s, lot.level, lot))
                 : row(
                     lot ? '过路费' : '买下后基础路费',
-                    kind === 'park' || kind === 'lab' ? '免过路费' : fmt(rent(s, t, p, lot || next))
+                    kind === 'park' || kind === 'lab' ? '免过路费' : quote(lot || next)
                   )) +
             (!lot && !t.plaza
-              ? row('经营说明', '同商圈连片收租递增，先盖房，再用改建卡改成连锁店')
+              ? row('经营说明', '同商圈自家住宅一起收租，先盖房，再用改建卡改成连锁店')
               : '') +
-            (t.plaza && lot ? row('建筑效果', effect(kind, lot.level, s)) : '') +
-            (lot?.chain ? row('连锁加成', '不可加盖，同主每多一家加租 35%') : '') +
+            (lot && lot.owner !== p.id && !['plot', 'park', 'lab', 'gas'].includes(kind)
+              ? row('你现在到访需付', kind === 'mall' ? mallRange(s, lot.level, lot, p) : quote(lot, p))
+              : '') +
+            (t.plaza && lot && !['plot', 'mall'].includes(kind) ? row('建筑效果', effect(kind, lot.level, s, lot)) : '') +
+            (kind === 'lab' && lot ? progress(lot) : '') +
+            (lot?.chain ? row('连锁计费', '每店 2,000 乘物价，按双方营业店数分账') : '') +
             (lot?.closed ? row('查封状态', '查封中，还剩 ' + lot.closed + ' 天停收租') : '') +
             (lot?.loan ? row('抵押状态', '已抵押给银行，赎回前停收租') : '')
           : siteInfo
@@ -263,7 +271,7 @@ function offer(s, t, ui = null) {
         (s.traps[t.id] ? row('地面陷阱 · ' + s.traps[t.id], TRAP_GUIDE[s.traps[t.id]] || s.traps[t.id]) : '') +
         (t.travel.length ? itinerary(s, t, ui) : ''),
       (p.hand.includes('路障') && !p.sleepwalk && !s.turn && s.phase === 'ready'
-        ? key('block', '放路障', t.id, '', !!s.traps[t.id] || s.players.some((q) => !q.out && q.pos === t.id))
+        ? key('block', '放路障', t.id, '', !openRoad(s, t.id))
         : '') + close
     );
   }
@@ -272,10 +280,10 @@ function offer(s, t, ui = null) {
     preview +
       row('所属商圈', '第 ' + t.district + ' 商圈') +
       row(lot ? '加盖费用' : '购地价格', fmt(price)) +
-      (kind === 'mall' ? row('建成后消费区间', mallRange(s, next.level)) : row('建成后过路费', kind === 'park' || kind === 'lab' ? '免过路费' : fmt(rent(s, t, null, next)))) +
-      (t.plaza ? row('加盖后', effect(kind, next.level, s)) : '') +
-      (kind === 'land' && next.level < 5
-        ? row('下次加盖', fmt(Math.floor((value(s, t, 0) * (p.god === '小穷神' ? 65 : 50)) / 100)))
+      (kind === 'mall' ? row('建成后消费区间', mallRange(s, next.level, next)) : row('建成后过路费', kind === 'park' || kind === 'lab' ? '免过路费' : quote(next))) +
+      (t.plaza && kind !== 'mall' ? row('加盖后', effect(kind, next.level, s, next)) : '') +
+      (kind === 'land' && !next.chain && next.level < 5
+        ? row('下次加盖', fmt(cost({ ...s, plots: { ...s.plots, [t.id]: next } }, p, t)))
         : '') +
       balance,
     key('buy', label + ' · ' + fmt(price), '', 'mp-primary', p.cash < price) +
@@ -293,10 +301,10 @@ function hand(s, ui) {
         .map((c) =>
           key(
             'pick',
-            `${cardLabel(c, { showPrice: false })}<small>${cards[c][2]}</small>`,
+            `${cardLabel(c, { showPrice: false })}<small>${c === '时光机' && !s.previous ? '暂无上一回合可回退' : cards[c][2]}</small>`,
             c,
             ui.card === c ? 'mp-gold' : '',
-            locked
+            locked || (c === '时光机' && !s.previous)
           )
         )
         .join('')}</div>` +
@@ -349,7 +357,7 @@ function route(s) {
           '<path d="M2 10H18M11 3l7 7-7 7"/>',
           (Math.atan2(ty - y, tx - x) * 180) / Math.PI
         );
-        return key('step', arrow + location(s, a) + ' ' + (s.traps[i] || s.roamers.find((r) => r.pos === i)?.kind || s.spirits[i] || ''), i);
+        return key('step', arrow + location(s, a) + ' ' + (badgeForTile(s, i)?.title || ''), i);
       })
       .join(''),
     '',
@@ -428,9 +436,12 @@ export function panel(s, ui) {
         '开新局会替换本局进度，历史纪录保留。',
         key('new', '确认重开', '', 'mp-primary') + close
       );
+    case 'exchange':
+      return exchangePanel(s, ui, section, close);
     case 'more':
       return section(
         '更多',
+        (partners(s).length ? key('partner', incomingOffer(s) ? '交易公告栏 · 有新报价' : '交易公告栏', 0) : '') +
         key('open', '乐透彩票 · 奖池 ' + fmt(s.lottery.pool), 'lottery', 'mp-gold') +
           row(
             maps[s.map].name,
@@ -440,7 +451,7 @@ export function panel(s, ui) {
                 ? fmt(s.target) + ' 资产赛'
                 : '无限期破产制'
           ) +
-          row('物价指数', index(s) + '%') +
+          row('物价指数', index(s) + ' 倍') +
           row('距离月结', 30 - ((s.day - 1) % 30) + ' 天') +
           row('本局最高资产', fmt(s.peak)) +
           group(key('open', '新闻回顾', 'log'), key('open', '重新开局', 'setup'))
@@ -453,12 +464,6 @@ export function panel(s, ui) {
       );
     case 'player':
       return assets(s, ui);
-    case 'sell':
-      return section(
-        '确认变卖',
-        location(s, board(s)[ui.tile]),
-        key('property', '确认卖出', ui.tile + ',sell', 'mp-primary') + key('player', '取消', 0)
-      );
     case 'stocks':
       return market(s, ui, section, canManage(s));
     case 'hand':
@@ -478,13 +483,16 @@ export function panel(s, ui) {
         sites.bank + (s.left ? ' · 路过' : ' · 停留'),
         row('现金', fmt(me.cash)) +
           row('存款', fmt(me.bank)) +
-          row('月息 10%', '还有 ' + (30 - ((s.day - 1) % 30)) + ' 天月结') +
+          row(me.loanDebt ? '借款期间停发存息' : '月息 10%', '还有 ' + (30 - ((s.day - 1) % 30)) + ' 天月结') +
           group(
             ...[1000, 5000, 0].flatMap((n) => [
               key('bank', n ? '存 ' + fmt(n) : '全存', n || me.cash, '', !me.cash || me.cash < n),
               key('bank', n ? '取 ' + fmt(n) : '全取', -(n || me.bank), '', !me.bank || me.bank < n),
             ])
           ) +
+          '<div class="mp-transfer"><input data-field-key="bank-amount" aria-label="自定金额" inputmode="numeric" type="text" placeholder="输入整数" autocomplete="off">' +
+          key('transfer', '存入', 'deposit', '', !me.cash) + key('transfer', '取出', 'withdraw', '', !me.bank) +
+          (!s.left ? key('transfer', '还款', 'repay', '', !me.loanDebt || (!me.cash && !me.bank)) : '') + '</div>' +
           (bankMode(s) === 'passBank' ? '<p>路过只能存取款，停留银行才可贷款/还款。</p>' : loanPanel(s, me)),
         done, '', '', 'bank', 'bank'
       );
@@ -493,7 +501,7 @@ export function panel(s, ui) {
         '服刑中',
         '还有 ' + me.jail + ' 天，保释后可立即行动',
         (me.hand.includes('免罪卡') ? key('pardon', '使用免罪卡') : '') +
-        key('bail', '保释 · 1,200', '', 'mp-primary', me.cash < 1200) + key('done', '继续服刑')
+        key('bail', '保释 · ' + fmt(1200 * index(s)), '', 'mp-primary', me.cash < 1200 * index(s)) + key('done', '继续服刑')
       );
     case 'travel':
       return section(
@@ -588,16 +596,15 @@ function lotteryPanel(s) {
   );
 }
 function loanPanel(s, p) {
-  if (p.loanDebt)
-    return (
-      row('贷款本息 ' + fmt(p.loanDebt), '第 ' + p.loanDue + ' 天到期') +
-      group(key('repay', '提前还清 · ' + fmt(p.loanDebt), '', 'mp-gold', p.bank + p.cash < p.loanDebt))
-    );
   const limit = loanLimit(s, p);
-  return (
-    row('向银行贷款', '30 天 · 月息 10% · 限一笔') +
-    group(...[10000, 20000].map((n) => key('borrow', '借 ' + fmt(n), n, '', n > limit)))
-  );
+  return row('90 天免息 · 存入银行', '还可借 ' + fmt(limit)) +
+    group(key('transfer', '按输入金额借款', 'borrow', '', !limit),
+      key('borrow', '借 10,000', 10000, '', limit < 10000)) +
+    row(p.loanDebt ? '待还 ' + fmt(p.loanDebt) : '暂无欠款',
+      p.loanDebt ? '第 ' + p.loanDue + ' 天到期 · 先扣存款' : '追加借款共用到期日') +
+    group(p.loanDebt
+      ? key('repay', '提前还清 · ' + fmt(p.loanDebt), '', 'mp-gold', p.bank + p.cash < p.loanDebt)
+      : key('borrow', '借满额度 · ' + fmt(limit), limit, '', !limit));
 }
 function auctionPanel(s) {
   const a = s.auction,
@@ -607,11 +614,11 @@ function auctionPanel(s) {
   const title = lot.chain ? '连锁店' : lot.type === 'land' ? buildings[lot.level] : sites[lot.type];
   const raise = (n, label) =>
     key('bid', label, n, '', (n === 0 && a.bidder >= 0) || !!bidder.id || bidder.cash < a.price + n);
-  const reason = s.players[lot.owner].out ? '破产' : '贷款到期';
+  const reason = a.dawn || !s.players[lot.owner].out ? '贷款到期' : '破产';
   return section(
     '地产拍卖会 · ' + reason,
-    glyph(lot.chain ? 'chain' : lot.type, lot.owner) +
-      row(t.landmark, title + ' · Lv.' + lot.level) +
+    glyph(lot.chain ? 'chain' : lot.type === 'plot' ? 'estate' : lot.type, lot.owner) +
+      row(t.landmark, title + (lot.level ? ' · Lv.' + lot.level : '')) +
       row('市值', fmt(value(s, t, lot.level))) +
       row(a.bidder < 0 ? '六折底价' : '领先 · ' + name(s.players[a.bidder]), fmt(a.price)) +
       row('轮到' + name(bidder) + '出价', '现金 ' + fmt(bidder.cash)) +
@@ -619,7 +626,8 @@ function auctionPanel(s) {
         raise(0, '按底价'),
         raise(500, '+500'),
         raise(1000, '+1000'),
-        key('bid', '放弃', -1, '', !!bidder.id)
+        raise(5000, '+5000'),
+        key('bid', '跳过本地块', -1, '', !!bidder.id)
       ),
     '',
     'mp-auction'

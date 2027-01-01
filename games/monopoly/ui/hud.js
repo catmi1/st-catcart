@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const { maps, sites, buildings, tileLabel, isProperty } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
 const { badGod } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name, owned } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
-const { worth } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
+const { worth, buildingAt } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
 export const fmt = (n) => n.toLocaleString('en-US');
 export const key = (act, title, value = '', cls = '', disabled = false) =>
   `<button type="button" class="mp-key ${cls}" data-mp="${act}" data-value="${value}" ${disabled ? 'disabled' : ''}>${title}</button>`;
@@ -10,12 +10,12 @@ export const location = (s, t) =>
   !isProperty(t) ? tileLabel(t) :
   t.landmark +
   ' · ' +
-  (s.plots[t.id]?.chain
+  (buildingAt(s, t.id)?.chain
     ? '连锁店 · 固定'
     : t.kind === 'land'
-      ? buildings[s.plots[t.id]?.level || 0]
-      : sites[s.plots[t.id]?.type || t.kind]) +
-  (t.plaza && s.plots[t.id] ? ' Lv.' + s.plots[t.id].level : '');
+      ? buildings[buildingAt(s, t.id)?.level || 0]
+      : sites[buildingAt(s, t.id)?.type || t.kind]) +
+  (t.plaza && buildingAt(s, t.id)?.level ? ' Lv.' + buildingAt(s, t.id).level : '');
 export const icon = (body, angle = 0) =>
   `<svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><g transform="rotate(${angle} 10 10)">${body}</g></svg>`;
 const dice = icon(
@@ -40,7 +40,7 @@ export function status(p) {
     .filter(([, n]) => n)
     .map(([label, n]) => n === true ? label : label + n);
 }
-export function hud(s, ui) {
+export function hud(s, ui, hasBid = false) {
   const me = s.players[0];
   const players = s.players
     .map(
@@ -48,7 +48,7 @@ export function hud(s, ui) {
         p
       ) => `<button type="button" data-mp="locate" aria-label="定位${name(p)}" data-value="${p.id}" class="mp-pl ${s.turn === p.id ? 'mp-turn' : ''}">
     <span><i style="background:var(--spa-seat-${p.id})"></i>${name(p)}<b class="${badGod(p.god) || p.sleepwalk || p.jail || p.hospital ? 'mp-red' : ''}">${status(p).slice(0, 2).join('')}</b></span>
-    <span>${p.out ? '出局' : fmt(worth(s, p))}<small>${owned(s, p).length + Number(!p.out && s.auction?.lot.owner === p.id)}地</small></span></button>`
+    <span>${p.out ? '乞丐' : fmt(worth(s, p))}<small>${owned(s, p).length + Number(!p.out && s.auction?.lot.owner === p.id)}地</small></span></button>`
     )
     .join('');
   const news = ui.target
@@ -62,7 +62,7 @@ export function hud(s, ui) {
     .map(([title, n]) => `<span><small>${title}</small>${fmt(n)}</span>`)
     .join(
       ''
-    )}${key('open', '股市', 'stocks')}${key('open', '规则', 'rules')}${key('open', '更多', 'more')}</div>
+    )}${key('open', '股市', 'stocks')}${key('open', '规则', 'rules')}${key('open', '更多', 'more', hasBid ? 'mp-gold' : '')}</div>
     <div class="mp-players">${players}</div>
     <button type="button" class="mp-news" data-mp="${ui.target ? 'cancel' : 'open'}" data-value="log"><strong>${ui.target ? '取消' : s.roamers.length ? '新闻 · 游荡 ' + s.roamers.length : '新闻'}</strong><span>${news}</span></button>`;
 }

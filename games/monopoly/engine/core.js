@@ -14,11 +14,10 @@ const {
   worth,
   pay,
   rent,
-  hotelDays,
+  collectRent, claim, release, renewLease, updatePrices, index,
   bankMode,
   levelOf,
   purchase,
-  renewLease,
   property,
   trade,
   openingMarket,
@@ -26,26 +25,30 @@ const {
   borrow,
   repay,
   settleLoans,
+  resumeBidding,
   bid,
   newLottery,
   buyTicket,
   midMonth,
 } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
+const { exchange, partners } = await import(new URL(`./exchange.js${query}`, import.meta.url).href);
 const { useCard, event, pass, spawn, possess, damage, improve } = await import(
   new URL(`./effects.js${query}`, import.meta.url).href
 );
 
 const { pickCondition, cast, resolveFates } = await import(new URL(`./magic.js${query}`, import.meta.url).href);
-const { hire, moveRoamers, spawnDog, meetRoamers } = await import(
+const { hire, moveRoamers, spawnDog } = await import(
   new URL(`./roamers.js${query}`, import.meta.url).href
 );
 
+export const capitals = [10000, 30000, 50000, 100000, 200000, 300000];
+export const starterKit = ['机器娃娃', '路障', '地雷', '定时炸弹', '遥控骰子', '机器工人'];
 export const defaults = {
-  map: 'taiwan', count: 4, role: 0, mode: 'knockout', limit: 90, target: 150000,
+  map: 'taiwan', count: 4, role: 0, mode: 'knockout', limit: 90, capital: 200000, multiplier: 2,
   lease: 0, vehicle: 'foot',
 };
 export function newGame(config = {}, seed = Date.now()) {
-  const { map, count, role, mode, limit, target, lease, vehicle } = { ...defaults, ...config };
+  const { map, count, role, mode, limit, capital, multiplier, lease, vehicle } = { ...defaults, ...config };
   const tiles = board({ map });
   const starts = maps[map].starts || [maps[map].start];
   const players = Array.from({ length: count }, (_, id) => {
@@ -56,8 +59,8 @@ export function newGame(config = {}, seed = Date.now()) {
       pos,
       prev: previous(tiles[pos]),
       reverse: false,
-      cash: 24000,
-      bank: 10000,
+      cash: capital / 2,
+      bank: capital / 2,
       loanDebt: 0,
       loanDue: 0,
       stay: false,
@@ -65,7 +68,7 @@ export function newGame(config = {}, seed = Date.now()) {
       out: false,
       shares: stocks.map(() => 0),
       basis: stocks.map(() => 0),
-      hand: ['遥控骰子', '路障', '请神卡'],
+      hand: [...starterKit],
       dice: { foot: 1, bike: 2, car: 3 }[vehicle],
       ride: vehicle === 'foot' ? 0 : 3,
       control: 0,
@@ -85,7 +88,8 @@ export function newGame(config = {}, seed = Date.now()) {
     map,
     mode,
     limit,
-    target,
+    target: capital * multiplier,
+    capital, priceIndex: 1, vacant: {},
     lease,
     vehicle,
     roamers: [],
@@ -106,13 +110,13 @@ export function newGame(config = {}, seed = Date.now()) {
     spirits: {},
     traps: {},
     log: [opening],
-    peak: 34000,
+    peak: capital,
     winner: -1,
   };
   for (let i = 0; i < 5; i++) spawn(state);
   return state;
 }
-export const fare = (s, t) => (t.kind === 'airport' ? 800 : s.map === 'taiwan' ? 0 : 300);
+export const fare = (s, t) => index(s) * (t.kind === 'airport' ? 800 : s.map === 'taiwan' ? 0 : 300);
 export const ranking = (s) => s.players.slice().sort((a, b) => worth(s, b) - worth(s, a) || a.id - b.id);
 function result(s, timeout = false) {
   s.peak = Math.max(s.peak, worth(s, s.players[0]));
@@ -135,12 +139,13 @@ function dawn(s, cues) {
   if (s.day % 30 === 0) {
     for (const p of s.players)
       if (!p.out) {
-        p.bank += Math.floor(p.bank / 10);
+        if (!p.loanDebt) p.bank += Math.floor(p.bank / 10);
         p.points += vouchers.month;
         draw(s, p);
       }
-    note(s, `月结到账 · 存款利息一成，送 ${vouchers.month} 点券和一张卡，手牌满时卡片折 10 点券`);
+    note(s, `月结到账 · 无贷款者存款利息一成，送 ${vouchers.month} 点券和一张卡，手满无法领卡`);
   }
+  updatePrices(s);
   if (s.mode === 'time' && s.day >= s.limit) {
     result(s, true);
     return;
@@ -151,8 +156,8 @@ function dawn(s, cues) {
   spawn(s);
   for (const [id, lot] of Object.entries(s.plots)) {
     if (s.lease && lot.expires <= s.day) {
-      const text = name(s.players[lot.owner]) + '的' + tileLabel(board(s)[id]) + '土地到期，已恢复为空地';
-      delete s.plots[id];
+      const text = name(s.players[lot.owner]) + '的' + tileLabel(board(s)[id]) + '土地到期，保留建筑待售';
+      release(s, id);
       note(s, text);
       if (!lot.owner && !cues.alert)
         cues.alert = { actor: 0, tag: '土地到期', text, hostile: true, focusTile: Number(id) };
@@ -185,7 +190,18 @@ function dawn(s, cues) {
   if (s.day % 10 === 0) spawnDog(s);
   settleLoans(s);
 }
-function beginTurn(s) {
+function beginTurn(s, newSeat = false) {
+  if (newSeat) {
+    const p = active(s);
+    for (const lot of Object.values(s.plots)) {
+      if (!lot.project || lot.owner !== p.id || --lot.project.remaining) continue;
+      const { card } = lot.project;
+      delete lot.project;
+      const full = p.hand.length >= 8;
+      if (!full) p.hand.push(card);
+      note(s, name(p) + '研发完成「' + card + '」' + (full ? '，手牌已满无法领取' : '，已入包'));
+    }
+  }
   const p = active(s);
   s.phase = p.hospital || p.sleep || p.magicJail ? 'skip' : p.jail ? 'bail' : p.stay ? 'stay' : 'ready';
 }
@@ -199,36 +215,50 @@ function next(s, cues) {
       if (s.auction || s.phase === 'over' || result(s)) return;
     }
   } while (active(s).out);
-  beginTurn(s);
+  beginTurn(s, true);
 }
-function develop(s, p, lot, cues) {
-  const pool = research[levelOf(lot) - 1];
-  const card = pool.length === 1 ? pool[0] : pool[random(s, pool.length)];
-  const full = p.hand.length >= 8;
-  if (full) p.points += 10;
-  else p.hand.push(card);
-  const text = name(p) + '的研究所研发了「' + card + '」' + (full ? '，手满折成 10 点券' : '');
+function visit(s, p, t, lot, cues) {
+  const owner = s.players[lot.owner];
+  if (allied(p, owner) || p.god === '大财神' || !rent(s, t)) {
+    note(s, name(p) + (allied(p, owner) ? '与' + name(owner) + '结盟，' : '') + '免交租金');
+    return;
+  }
+  const hotel = lot.type === 'hotel', mall = lot.type === 'mall', gas = lot.type === 'gas';
+  const count = hotel ? 4 : mall ? 6 : 0;
+  const spin = count ? random(s, count) + 1 : 1;
+  const amount = rent(s, t, p, null, false, spin);
+  const paid = amount ? collectRent(s, t, p, amount) : 0;
+  if (!amount) p.free = false;
+  if (hotel && !p.out) detain(s, p, 'sleep', spin);
+  const tag = hotel ? '旅馆' : mall ? '购物中心' : gas ? '加油站' : !amount ? '免租' : p.id ? '收租' : '交租';
+  const activity = hotel ? (p.out ? '住宿计费 ' : '入住 ') + spin + ' 天，住宿费 ' :
+    mall ? '消费 ' + spin + ' 倍，支付 ' : gas ? '支付油费 ' : '交租 ';
+  const text = name(p) + '向' + name(owner) + (amount ? activity + paid : '出示免费卡，' + activity + '0') +
+    (p.out ? '，余额不足破产' : '');
   note(s, text);
-  if (cues && !p.id) cues.alert = { tag: '研究所', actor: p.id, text, fx: true };
+  if (cues && (!p.id || !owner.id || count)) {
+    if (paid) cues.pop = { tile: t.id, text: p.id ? '收费 ' + paid : '-' + paid, tone: p.id ? 'good' : 'bad' };
+    cues.alert = { actor: p.id, tag, text, hostile: !p.id && !!(amount || hotel), fx: !!count,
+      ...(count ? { wheel: { count, spin }, critical: !p.id || !owner.id } : {}) };
+  }
 }
 function land(s, cues = null) {
   const p = active(s),
     t = here(s),
     lot = s.plots[t.id];
   s.phase = 'end';
-  if (lot?.type === 'gas') return; // Fuel was charged once on crossing the entrance.
   if (isProperty(t)) {
     if (p.god === '土地公') {
       if (!lot && !t.plaza) {
-        s.plots[t.id] = { owner: p.id, level: 0, loan: 0, closed: 0, type: 'land' };
-        renewLease(s, s.plots[t.id]);
+        claim(s, p, t);
         note(s, '土地公显灵，帮' + name(p) + '免费收下了' + t.landmark + '空地');
         if (cues && p.id === 0) cues.pop = { tile: t.id, text: '土地公收地', tone: 'good' };
         return;
       }
       if (lot && lot.owner !== p.id && !lot.loan) {
+        delete lot.project;
         lot.owner = p.id;
-        renewLease(s, s.plots[t.id]);
+        renewLease(s, lot);
         note(s, '土地公显灵，帮' + name(p) + '免费占领了' + t.landmark);
         if (cues && (p.id === 0 || lot.owner === 0)) cues.pop = { tile: t.id, text: '土地公占领', tone: 'good' };
         return;
@@ -249,48 +279,9 @@ function land(s, cues = null) {
         }
       }
       if (!lot || (!lot.loan && !lot.closed)) {
-        if (lot?.type === 'lab') develop(s, p, lot, cues);
-        if (!lot?.chain && !fixedLevel(lot?.type) && levelOf(lot) < 5) s.phase = 'offer';
+        if (!lot || lot.type === 'lab' || (!lot.chain && !fixedLevel(lot.type) && levelOf(lot) < 5)) s.phase = 'offer';
       }
-    } else {
-      const owner = s.players[lot.owner];
-      if (allied(p, owner)) {
-        note(s, name(p) + '与' + name(owner) + '结盟，免交租金');
-        return;
-      }
-      if (!rent(s, t)) {
-        note(s, name(p) + '免交租金');
-        return;
-      }
-      const amount = rent(s, t, p, null, true);
-      const paid = amount ? pay(s, p, amount, owner) : 0;
-      if (!amount && p.free && p.god !== '大财神') {
-        p.free = false;
-        note(s, name(p) + '出示免费卡，免交租金');
-        if (cues && p.id === 0) cues.alert = { actor: 0, tag: '免租', text: s.log[0], hostile: false };
-      }
-      if (!p.out && lot.type === 'hotel') {
-        const stay = hotelDays[levelOf(lot) - 1];
-        detain(s, p, 'sleep', stay);
-        const fee = paid ? '住宿费 ' + paid : '免住宿费';
-        const text = `${name(p)}入住${name(owner)}的大旅馆，${fee}，休息 ${stay} 天`;
-        s.log[0] = text;
-        if (cues && paid) cues.pop = { tile: t.id, text: '-' + paid, tone: 'bad' };
-        if (cues && p.id === 0) cues.alert = { actor: 0, tag: '旅馆', text, hostile: true };
-      } else if (amount) {
-        const text = lot.type === 'mall'
-          ? name(p) + '在' + name(owner) + '的购物中心消费 ' + paid
-          : name(p) + '向' + name(owner) + '交租 ' + paid;
-        note(s, text);
-        if (cues) cues.pop = {
-          tile: t.id,
-          text: owner.id === 0 ? '收租 +' + paid : '交租 -' + paid,
-          tone: owner.id === 0 ? 'good' : 'bad',
-        };
-        if (cues && (p.id === 0 || owner.id === 0))
-          cues.alert = { actor: p.id, tag: p.id === 0 ? '交租' : '收租', text, hostile: p.id === 0 };
-      } else if (p.god === '大财神') note(s, name(p) + '免交租金');
-    }
+    } else visit(s, p, t, lot, cues);
     return;
   }
   switch (t.kind) {
@@ -341,11 +332,13 @@ function arrive(s, cues = null) {
     land(s, cues);
     return;
   }
-  const lot = s.plots[t.id];
-  if (lot?.type === 'lab' && lot.owner === p.id && !lot.loan && !lot.closed) develop(s, p, lot, cues);
   if (t.kind === 'bank') s.phase = 'bank';
   else if (t.travel.length) s.phase = 'travel';
   else s.phase = 'move';
+}
+function arriveWithoutRoll(s, cues) {
+  s.left = s.drive = s.driveDice = 0;
+  arrive(s, cues);
 }
 function roll(s, p) {
   const dice = Array.from({ length: p.dice }, () => random(s, 6) + 1);
@@ -382,7 +375,7 @@ export function sleepwalkAction(s) {
       const lot = s.plots[t.id];
       if (p.cash < cost(s, p, t) || lot?.loan || lot?.closed || lot?.chain || fixedLevel(lot?.type) || levelOf(lot) >= 5)
         return { type: 'done' };
-      return t.plaza && !s.plots[t.id] ? { type: 'buy', building: 'hotel' } : { type: 'buy' };
+      return lot?.type === 'plot' ? { type: 'buy', building: 'hotel' } : { type: 'buy' };
     }
     case 'stay':
     case 'skip':
@@ -392,19 +385,28 @@ export function sleepwalkAction(s) {
       return { type: 'done' };
   }
 }
+function afterBid(s, bankruptcy, cues) {
+  if (s.auction) return;
+  if (bankruptcy) {
+    s.phase = 'end';
+    if (s.pendingFates) resolveFates(s, s.pendingFates, cues);
+  } else beginTurn(s, true);
+}
+export function resumeAuction(s) {
+  const bankruptcy = !s.auction.dawn && s.players[s.auction.lot.owner].out;
+  resumeBidding(s);
+  afterBid(s, bankruptcy, {});
+  if (s.auction) s.phase = 'auction';
+  else result(s);
+}
 function apply(s, c, cues) {
   const p = active(s),
     t = here(s);
   if (s.phase === 'over') return false;
   if (s.phase === 'auction') {
-    const bankruptcy = s.players[s.auction.lot.owner].out;
+    const bankruptcy = !s.auction.dawn && s.players[s.auction.lot.owner].out;
     if (c.type !== 'bid' || !bid(s, c.n)) return false;
-    if (!s.auction) {
-      if (bankruptcy) {
-        s.phase = 'end';
-        if (s.pendingFates) resolveFates(s, s.pendingFates, cues);
-      } else beginTurn(s);
-    }
+    afterBid(s, bankruptcy, cues);
     return true;
   }
   if (s.phase === 'arcade') {
@@ -418,6 +420,11 @@ function apply(s, c, cues) {
     c = automatic;
   }
   if (s.phase === 'bank' && bankMode(s) === 'passBank' && !['bank', 'done'].includes(c.type)) return false;
+  if (c.type === 'exchange') return exchange(s, c);
+  if (c.type === 'decline' && s.offerDay !== s.day && partners(s).length) {
+    s.offerDay = s.day;
+    return true;
+  }
   if (c.type === 'ticket' && s.phase !== 'magic' && !p.out && !['skip', 'stay', 'end', 'bail'].includes(s.phase))
     return buyTicket(s, p, c.n);
   if (c.type === 'trade' && ['ready', 'offer', 'bank'].includes(s.phase)) return trade(s, p, c.i, c.buy, c.n);
@@ -436,11 +443,7 @@ function apply(s, c, cues) {
     case 'ready':
       if (c.type === 'roll') cues.faces = roll(s, p);
       else if (c.type === 'card' && useCard(s, c, cues)) {
-        if (s.phase === 'land') {
-          if (meetRoamers(s, p, cues)) land(s, cues);
-          else s.phase = 'end';
-        }
-        if (s.phase === 'arrive') arrive(s, cues);
+        if (s.phase === 'arrive') arriveWithoutRoll(s, cues);
       } else return false;
       break;
     case 'move': {
@@ -460,14 +463,24 @@ function apply(s, c, cues) {
     }
     case 'bank': {
       if (c.type === 'borrow') return borrow(s, p, c.n);
-      if (c.type === 'repay') return repay(s, p);
-      if (c.type !== 'bank' || !Number.isSafeInteger(c.n) || !c.n || c.n > p.cash || -c.n > p.bank)
+      if (c.type === 'repay') return repay(s, p, c.n);
+      if (c.type !== 'bank' || !Number.isSafeInteger(c.n) || !c.n || c.n > p.cash || -c.n > p.bank ||
+          !Number.isSafeInteger(p.cash - c.n) || !Number.isSafeInteger(p.bank + c.n))
         return false;
       p.cash -= c.n;
       p.bank += c.n;
       break;
     }
     case 'offer': {
+      if (c.type === 'research') {
+        const lab = s.plots[t.id];
+        if (lab?.owner !== p.id || lab.type !== 'lab' || lab.loan || lab.closed ||
+            !research.slice(0, lab.level).includes(c.card)) return false;
+        lab.project = { card: c.card, remaining: 5 };
+        note(s, name(p) + '开始研发「' + c.card + '」，还需 5 个自身回合');
+        s.phase = 'end';
+        return true;
+      }
       const before = p.cash;
       if (c.type !== 'buy' || !purchase(s, p, t, { building: c.building })) return false;
       const spent = before - p.cash;
@@ -525,16 +538,15 @@ function apply(s, c, cues) {
         beginTurn(s);
         break;
       }
-      if (c.type !== 'bail' || p.cash < 1200) return false;
-      p.cash -= 1200;
+      if (c.type !== 'bail' || p.cash < 1200 * index(s)) return false;
+      p.cash -= 1200 * index(s);
       p.jail = 0;
       beginTurn(s);
       break;
     case 'stay':
       if (c.type !== 'next') return false;
       p.stay = false;
-      if (meetRoamers(s, p, cues)) land(s, cues);
-      else s.phase = 'end';
+      arriveWithoutRoll(s, cues);
       break;
     case 'skip': {
       if (c.type !== 'next') return false;
@@ -567,8 +579,36 @@ function apply(s, c, cues) {
 // Presentation cues are derived in the same transition as the save, never replayed into it.
 export function transition(s, c) {
   const cues = {};
+  if (c.type === 'card' && c.card === '时光机') {
+    if (s.phase !== 'ready' || active(s).sleepwalk || !active(s).hand.includes(c.card) || !s.previous)
+      return { game: s };
+    const game = produce(s.previous, (draft) => {
+      const hand = draft.players[s.turn].hand;
+      const slot = hand.indexOf(c.card);
+      if (slot >= 0) hand.splice(slot, 1);
+      else {
+        // A just-delivered prototype was still in the lab at the checkpoint.
+        // Consume that order too so replaying the same turn cannot mint it again.
+        const lab = Object.values(draft.plots).find((lot) => lot.owner === s.turn &&
+          lot.project?.card === c.card && lot.project.remaining === 1);
+        if (lab) delete lab.project;
+      }
+      draft.peak = Math.max(draft.peak, s.peak);
+      note(draft, name(active(s)) + '使用时光机，回到上一回合开始');
+    });
+    return { game };
+  }
   const game = produce(s, (draft) => {
     if (!apply(draft, c, cues)) return s;
+    // Keep two flat checkpoints while a turn is in progress. Neither contains history.
+    if (draft.turn !== s.turn || draft.day !== s.day) {
+      if (s.turnStart) draft.previous = s.turnStart;
+      else delete draft.previous;
+      delete draft.turnStart;
+    } else if (!s.turnStart && ['ready', 'skip', 'bail', 'stay'].includes(s.phase)) {
+      const { previous, ...start } = s;
+      draft.turnStart = Object.isFrozen(s) ? start : structuredClone(start);
+    }
     if (draft.auction) {
       draft.phase = 'auction';
       draft.left = 0;

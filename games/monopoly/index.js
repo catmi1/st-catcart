@@ -1,7 +1,9 @@
 const query = new URL(import.meta.url).search;
 const { createSession } = await import(new URL(`./store.js${query}`, import.meta.url).href);
 const { validate } = await import(new URL(`./engine/validate.js${query}`, import.meta.url).href);
-const { decide } = await import(new URL(`./ai.js${query}`, import.meta.url).href);
+const { readExchange, updateExchangeField } = await import(new URL(`./ui/exchange.js${query}`, import.meta.url).href);
+const { evaluateExchange } = await import(new URL(`./engine/exchange.js${query}`, import.meta.url).href);
+const { decide, incomingOffer } = await import(new URL(`./ai.js${query}`, import.meta.url).href);
 const { board } = await import(new URL(`./data/maps.js${query}`, import.meta.url).href);
 const { cards } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
 const { shell, hud, dock, tools } = await import(new URL(`./ui/hud.js${query}`, import.meta.url).href);
@@ -57,7 +59,7 @@ export const monopolyGame = {
           edit({
             motion: {
               kind: 'alert',
-              tag: motion.alert.tag,
+              tag: motion.alert.tag, wheel: motion.alert.wheel,
               text: motion.alert.text,
               hostile: !!motion.alert.hostile,
               fxTile: motion.to,
@@ -143,7 +145,7 @@ export const monopolyGame = {
       }
       patchCached(feedback, cue(display, ui.motion));
       if (ui.motion?.kind === 'dice' && prev?.ui.motion !== ui.motion) mountDice(feedback, ui.motion);
-      patchCached(head, hud(game, ui));
+      patchCached(head, hud(game, ui, !!incomingOffer(game)));
       patchCached(controls, tools(game, ui));
       patchCached(bottom, dock(game, ui));
       const html = ui.motion ? '' : panel(game, ui);
@@ -172,9 +174,9 @@ export const monopolyGame = {
         else ctx.toast?.('请点路障或神明', 'warning');
       } else if (ui.card === '改建卡') {
         const lot = game.plots[n];
-        if (lot && !lot.loan && (board(game)[n].plaza || (!lot.owner && lot.level)))
+        if (lot?.level && !lot.loan && (board(game)[n].plaza || !lot.owner || (n === game.players[0].pos && !lot.chain)))
           edit({ tile: n, panel: 'targets' });
-        else ctx.toast?.('请点未抵押的商业广场或自家有房地块', 'warning');
+        else ctx.toast?.('请选择已建商业设施、自家楼房或脚下住宅', 'warning');
       } else {
         if (!send({ type: 'card', card: ui.card, target: n, source: ui.source }, clear)) {
           ctx.toast?.(cards[ui.card][2] + '，当前条件不符', 'warning');
@@ -274,11 +276,28 @@ export const monopolyGame = {
             ctx.toast?.(getState().game.log[0], 'info');
           }
           break;
+        case 'partner':
+          edit({ ...clear, panel: 'exchange', partner: n });
+          break;
+        case 'decline':
+          send({ type: 'decline' });
+          break;
+        case 'acceptOffer':
+        case 'exchange': {
+          const form = modal.querySelector('.mp-deal');
+          if (!form) break;
+          const offer = action === 'acceptOffer' ? incomingOffer(game)?.offer : readExchange(form);
+          if (!offer) break;
+          const { error } = evaluateExchange(game, offer);
+          if (error) form.querySelector('output').textContent = error;
+          else send(offer, clear);
+          break;
+        }
         case 'trade':
           send({ type: action, i: Number(a), n: ui.qty, buy: b === '0' }, { quote: Number(a) });
           break;
-        case 'sell':
-          edit({ panel: 'sell', tile: n });
+        case 'research':
+          send({ type: action, card: v });
           break;
         case 'property':
           send({ type: action, id: Number(a), action: b }, { panel: 'player' });
@@ -294,7 +313,23 @@ export const monopolyGame = {
         case 'bail':
           send({ type: action });
           break;
+        case 'transfer': {
+          const input = modal.querySelector('[data-field-key="bank-amount"]');
+          const raw = input.value.trim(), amount = Number(raw);
+          if (!/^\d+$/.test(raw) || !Number.isSafeInteger(amount) || amount <= 0) {
+            ctx.toast?.('请输入大于零的整数金额', 'warning');
+            input.focus();
+            break;
+          }
+          const command = ['borrow', 'repay'].includes(v) ? { type: v, n: amount }
+            : { type: 'bank', n: v === 'withdraw' ? -amount : amount };
+          if (send(command)) input.value = '';
+          else ctx.toast?.(v === 'borrow' ? '超过可借额度' : v === 'repay' ? '请核对欠款和可用余额' : '可用余额不足', 'warning');
+          break;
+        }
         case 'repay':
+          send({ type: action });
+          break;
         case 'borrow':
         case 'ticket':
         case 'bid':
@@ -362,6 +397,7 @@ export const monopolyGame = {
     }
     bus.on('result', (ev) => ctx.onGameEvent?.(ev));
     root.addEventListener('click', click);
+    modal.addEventListener('change', updateExchangeField);
     const unsubscribe = session.subscribe(render);
     render(getState());
     let attachment;
@@ -382,6 +418,7 @@ export const monopolyGame = {
       unsubscribe();
       bus.all.clear();
       root.removeEventListener('click', click);
+      modal.removeEventListener('change', updateExchangeField);
       destroyDice();
       map?.destroy();
       host?.classList.remove('spa-shell-modal-open');

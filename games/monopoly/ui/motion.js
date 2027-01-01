@@ -77,6 +77,15 @@ export function cue(s, motion) {
   if (!motion) return '';
   const player = name(s.players[s.turn]);
   if (motion.kind === 'alert') {
+    if (motion.wheel) {
+      const { count, spin } = motion.wheel;
+      const angle = 360 / count;
+      const labels = Array.from({ length: count }, (_, i) =>
+        `<b style="transform:rotate(${i * angle}deg) translateY(-34px)">${i + 1}</b>`).join('');
+      return `<div class="mp-wheel" role="status"><strong>${motion.tag}转盘</strong>
+        <div class="mp-dial" style="--step:${angle}deg;--stop:${720 - (spin - 1) * angle}deg">${labels}</div>
+        <span>${motion.text}</span></div>`;
+    }
     const isEvent = ['新闻头条', '机会奇遇', '命运事件'].includes(motion.tag);
     return `<div class="mp-arrival ${motion.hostile ? 'mp-alert-danger' : 'mp-alert-card'}${isEvent ? ' mp-event' : ''}"><i>${motion.tag || '提示'}</i><span>${motion.text}</span></div>`;
   }

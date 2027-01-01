@@ -257,6 +257,7 @@ function compile(id, plan) {
       t.plaza = plazaAt(t, plan.plazas[i], occupied);
       t.base *= 2;
     }
+    if (t.kind === 'land') t.base += 400;
     if (plan.airports.includes(i)) {
       t.kind = 'airport';
       t.travel = plan.airports.filter((n) => n !== i);
@@ -286,7 +287,8 @@ function compile(id, plan) {
 }
 export const sites = {
   land: '地皮',
-  estate: '4格大型空地',
+  estate: '商业空地',
+  plot: '已购未建',
   mall: '购物中心',
   lab: '研究所',
   park: '大公园',
@@ -324,20 +326,18 @@ export const tileLabel = (t) => t.station ? t.station + '号' + place(t) : place
 export const opening = '喵星都市之旅开始了，先用卡或掷骰子';
 export const gridPoint = ({ x, y }) => [(x + y) / 2, (y - x) / 2];
 
-// Follow actual forward links at every fork, without consuming RNG or altering a save.
+// The strip and board highlight the same continuous example path. The player
+// can still select any legal exit when they actually reach a junction.
 export function routeGuide(s, limit = 6) {
-  const result = [],
-    seen = new Set();
-  function visit(p, step) {
-    if (step > limit) return;
-    for (const id of choices(s, p)) {
-      const key = [p.pos, id, step].join('/');
-      if (seen.has(key)) continue;
-      seen.add(key);
-      result.push({ from: p.pos, to: id, step });
-      if (!s.traps[id]) visit({ pos: id, prev: p.pos }, step + 1);
-    }
+  const result = [];
+  let cursor = s.players[s.turn];
+  for (let step = 1; step <= limit; step++) {
+    const exits = choices(s, cursor);
+    const to = exits[0];
+    if (to == null) break;
+    result.push({ from: cursor.pos, to, step, fork: exits.length > 1 });
+    if (s.traps[to]) break;
+    cursor = { prev: cursor.pos, pos: to };
   }
-  visit(s.players[s.turn], 1);
   return result;
 }

@@ -3,22 +3,24 @@ const { board, isProperty, shops, sites, fixedLevel } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
 const { name, note, owned, random, allied, disband } = await import(new URL(`./base.js${query}`, import.meta.url).href);
-export const index = (s) => 100 + Math.floor((s.day - 1) / 5) * 5;
-// A new business includes its first floor in the purchase price.
-export const levelOf = (lot) => lot?.level || (lot && lot.type !== 'land' ? 1 : 0);
-export const value = (s, t, level = levelOf(s.plots[t.id])) =>
-  Math.floor((t.base * index(s) * (2 + Math.max(0, level - (t.kind === 'estate' ? 1 : 0)))) / 200);
-export const hotelDays = [1, 2, 2, 3, 4];
+export const index = (s) => s.priceIndex ?? 1;
+export const levelOf = (lot) => lot?.level || (lot && !['land', 'plot'].includes(lot.type) ? 1 : 0);
+export const buildingAt = (s, id) => s.plots[id] ?? s.vacant?.[id];
+// Price the standing floors at their original construction costs, independent of inflation.
+const buildRates = [0, 50, 110, 180, 260, 360];
+export const value = (s, t, level = levelOf(buildingAt(s, t.id))) =>
+  Math.floor(t.base * (100 + buildRates[level]) / 100);
 export const bankMode = (s) => s.left > 0 ? 'passBank' : 'stayBank';
-export const fuelCost = (s, dice, steps) => Math.floor([0, 0, 300, 600][dice] * steps * index(s) / 100);
-const mallBase = [1500, 2500, 4000, 6000, 9000];
+export const fuelCost = (s, dice, steps) => ([0, 0, 500, 1000][dice] || 0) * steps * index(s);
+export const hotelRates = [1000, 1800, 3000, 4500, 6500];
+export const mallRates = [1500, 2500, 4000, 6000, 9000];
 export const mallPrices = (s, level) =>
-  [1, 1.5, 2].map((factor) => Math.floor(mallBase[level - 1] * factor * index(s) / 100));
-export const cost = (s, p, t) =>
-  Math.floor(
-    ((s.plots[t.id]?.owner === p.id ? value(s, t, 0) / 2 : value(s, t)) * (p.god === '小穷神' ? 130 : 100)) /
-      100
-  );
+  Array.from({ length: 6 }, (_, i) => mallRates[level - 1] * (i + 1) * index(s));
+export function cost(s, p, t) {
+  const lot = s.plots[t.id];
+  const base = lot?.owner === p.id ? value(s, t, Math.min(5, levelOf(lot) + 1)) - value(s, t) : value(s, t);
+  return Math.floor(base * (p.god === '小穷神' ? 130 : 100) / 100);
+}
 export const equity = (s, p) => p.shares.reduce((v, n, i) => v + n * s.market[i].price, 0);
 export function worth(s, p) {
   if (p.out) return 0;
@@ -28,90 +30,117 @@ export function worth(s, p) {
   const pending = a?.lot.owner === p.id ? value(s, board(s)[a.tile], a.lot.level) - a.lot.loan : 0;
   return p.cash + p.bank - (p.loanDebt || 0) + equity(s, p) + realty + pending;
 }
-export const rentRates = [20, 38, 65, 100, 150, 220];
+export function updatePrices(s) {
+  const alive = s.players.filter((p) => !p.out);
+  if (alive.length) s.priceIndex = Math.max(index(s), Math.floor(
+    alive.reduce((sum, p) => sum + worth(s, p), 0) / alive.length / s.capital));
+}
+export const rentRates = [15, 40, 80, 140, 230, 360];
 export function collecting(owner, lot) {
-  return !lot.loan && !lot.closed && !owner.hospital && !owner.jail && !owner.sleep && owner.god !== '大衰神';
+  return !!owner && !owner.out && !lot.loan && !lot.closed && !owner.hospital && !owner.jail &&
+    !owner.sleep && owner.god !== '大衰神';
 }
-export function rent(s, t, visitor = null, preview = null, settle = false) {
-  const lot = preview || s.plots[t.id];
-  if (!lot || lot.type === 'park' || lot.type === 'lab' || lot.type === 'gas') return 0;
+function rate(owner, visitor) {
+  if (allied(visitor, owner) || visitor?.god === '大财神' || visitor?.free) return 0;
+  return (owner.god === '大财神' ? 2 : 1) *
+    (visitor?.god === '大穷神' ? 200 : visitor?.god === '小财神' ? 50 : 100);
+}
+export function mallQuote(s, lot, visitor = null) {
   const owner = s.players[lot.owner];
-  if (allied(visitor, owner) || !collecting(owner, lot) || visitor?.god === '大财神' || visitor?.free) return 0;
-  const level = levelOf(lot);
-  let due;
-  if (lot.type === 'mall') {
-    const prices = mallPrices(s, level);
-    // Only an actual purchase advances the random stream. AI estimates use the middle tier.
-    due = prices[settle ? random(s, prices.length) : 1];
-  } else {
-    let bonus = 0;
-    if (lot.chain) {
-      for (const [id, other] of Object.entries(s.plots))
-        if (+id !== t.id && other.owner === owner.id && other.chain) bonus += 35;
-    } else {
-      for (const id of t.links) {
-        const neighbour = s.plots[id];
-        if (!neighbour || board(s)[id].city !== t.city || neighbour.chain) continue;
-        if (neighbour.type === 'park') {
-          if (!neighbour.loan && !neighbour.closed) bonus += 10;
-        } else if (neighbour.owner === owner.id) bonus += 20;
-      }
-    }
-    due = Math.floor((value(s, t, 0) * rentRates[level] * (100 + bonus)) / 10000);
-  }
-  return Math.floor(
-    (due *
-      (owner.god === '大财神' ? 2 : 1) *
-      (visitor?.god === '大穷神' ? 200 : visitor?.god === '小财神' ? 50 : 100)) /
-      100
-  );
+  const factor = collecting(owner, lot) ? rate(owner, visitor) : 0;
+  return mallPrices(s, levelOf(lot)).map((price) => Math.floor(price * factor / 100));
 }
-export function renewLease(s, lot, upgrade = false) {
-  if (s.lease) lot.expires = (upgrade ? lot.expires ?? s.day : s.day) + s.lease;
+// Replace the inspected lot for previews so a conversion never counts both buildings.
+function network(s, t, lot) {
+  const owner = s.players[lot.owner];
+  let base = 0, partner = 0;
+  for (const tile of board(s)) {
+    const other = tile.id === t.id ? lot : s.plots[tile.id];
+    if (other?.type !== 'land' || !!other.chain !== !!lot.chain) continue;
+    const holder = s.players[other.owner];
+    if (!collecting(holder, other)) continue;
+    if (lot.chain) {
+      if (holder.id === owner.id) base += 2000;
+      else if (allied(owner, holder)) partner += 2000;
+    } else if (holder.id === owner.id && tile.city === t.city) {
+      base += Math.floor(tile.base * rentRates[other.level] / 100);
+    }
+  }
+  return { base: base + partner, partner };
+}
+export function rent(s, t, visitor = null, preview = null, settle = false, spin = 1) {
+  const lot = preview || s.plots[t.id];
+  if (!lot || !collecting(s.players[lot.owner], lot)) return 0;
+  const factor = rate(s.players[lot.owner], visitor);
+  if (!factor) return 0;
+  let base;
+  switch (lot.type) {
+    case 'gas': return Math.floor(fuelCost(s, s.driveDice, s.drive) * factor / 100);
+    case 'mall':
+    case 'hotel': {
+      const hotel = lot.type === 'hotel';
+      base = (hotel ? hotelRates : mallRates)[levelOf(lot) - 1] * (settle ? random(s, hotel ? 4 : 6) + 1 : spin);
+      break;
+    }
+    case 'land': base = network(s, t, lot).base; break;
+    default: return 0;
+  }
+  return Math.floor(base * index(s) * factor / 100);
+}
+export function collectRent(s, t, visitor, amount) {
+  const lot = s.plots[t.id], owner = s.players[lot.owner];
+  const split = lot.chain && network(s, t, lot);
+  const paid = pay(s, visitor, amount);
+  const share = split?.partner ? Math.floor(paid * split.partner / split.base) : 0;
+  owner.bank += paid - share;
+  if (share) {
+    s.players[owner.ally].bank += share;
+    note(s, name(owner) + '分得 ' + (paid - share) + '，盟友分得 ' + share);
+  }
+  return paid;
+}
+export function renewLease(s, lot) {
+  if (s.lease) lot.expires = s.day + s.lease;
+}
+export function release(s, id) {
+  const { type, level, chain } = s.plots[id];
+  if (level) (s.vacant ??= {})[id] = { type, level, ...(chain ? { chain } : {}) };
+  delete s.plots[id];
+}
+export function claim(s, p, t) {
+  const lot = s.plots[t.id] = { type: t.plaza ? 'plot' : 'land', level: 0,
+    ...s.vacant?.[t.id], owner: p.id, loan: 0, closed: 0 };
+  if (s.vacant) delete s.vacant[t.id];
+  renewLease(s, lot);
+  return lot;
 }
 export function purchase(s, p, t, { takeover = false, building } = {}) {
-  const old = s.plots[t.id],
-    price = cost(s, p, t);
+  const old = s.plots[t.id], price = cost(s, p, t);
   if (!isProperty(t) || p.cash < price || old?.loan || old?.closed) return false;
-  const build = !old && t.kind === 'estate';
-  const foundation = !takeover && old?.type === 'land' && !old.level;
-  if (
-    build
-      ? !shops.includes(building)
-      : building !== undefined && !(foundation && building === 'land')
-  )
-    return false;
+  const buildingNow = old?.type === 'plot' && !takeover;
+  if (buildingNow ? !shops.includes(building) : building !== undefined) return false;
   if (takeover) {
     if (t.kind !== 'land' || old?.owner === p.id) return false;
     if (old) s.players[old.owner].cash += price;
   } else if (old && (old.owner !== p.id || old.chain || fixedLevel(old.type) || levelOf(old) >= 5)) return false;
   p.cash -= price;
-  if (old) {
-    if (takeover) old.owner = p.id;
-    else old.level = levelOf(old) + 1;
-  } else {
-    s.plots[t.id] = { owner: p.id, level: build ? 1 : 0, loan: 0, closed: 0, type: building || 'land' };
+  const lot = old || claim(s, p, t);
+  if (old && takeover) {
+    lot.owner = p.id;
+    renewLease(s, lot);
+  } else if (old) {
+    if (buildingNow) lot.type = building;
+    lot.level = buildingNow ? 1 : levelOf(old) + 1;
   }
-  const lot = s.plots[t.id];
-  renewLease(s, lot, old && !takeover);
-  const title = t.kind === 'estate' ? sites[lot.type] + ' Lv.' + lot.level : lot.chain ? '连锁店' : '地产';
-  note(s, name(p) + (old && !takeover ? '加盖' : '买下') + t.landmark + title + '，花费 ' + price);
+  const title = t.plaza ? sites[lot.type] + (lot.level ? ' Lv.' + lot.level : '') : lot.chain ? '连锁店' : '地产';
+  note(s, name(p) + (old && !takeover ? '建设' : '买下') + t.landmark + title + '，花费 ' + price);
   return true;
 }
 export function property(s, p, id, action) {
   const lot = s.plots[id];
-  if (lot?.owner !== p.id) return false;
-  const v = value(s, board(s)[id]);
-  if (action === 'sell') {
-    p.cash += Math.max(0, Math.floor((v * 8) / 10) - lot.loan);
-    delete s.plots[id];
-  } else if (action === 'loan' && !lot.loan) {
-    lot.loan = Math.floor(v / 2);
-    p.cash += lot.loan;
-  } else if (action === 'redeem' && lot.loan > 0 && p.cash >= lot.loan) {
-    p.cash -= lot.loan;
-    lot.loan = 0;
-  } else return false;
+  if (lot?.owner !== p.id || action !== 'redeem' || !lot.loan || p.cash < lot.loan) return false;
+  p.cash -= lot.loan;
+  lot.loan = 0;
   return true;
 }
 export const closedMarket = (s) => s.day % 7 === 0;
@@ -169,81 +198,75 @@ export function openMarket(s) {
   }
 }
 
-// Forced sales pay the bill directly, even outside trading hours.
-function liquidate(s, p, amount) {
-  const n = Math.min(Math.max(0, amount - p.cash), p.bank);
-  p.bank -= n;
-  p.cash += n;
-  for (let i = 0; i < p.shares.length && p.cash < amount; i++) {
-    p.cash += p.shares[i] * s.market[i].price;
-    p.shares[i] = p.basis[i] = 0;
-  }
+export const canBid = (p) => !p.out && !p.hospital && !p.jail && !p.sleep && !p.sleepwalk;
+export function auctionFloor(s, tile, level, legacy = false) {
+  const t = board(s)[tile];
+  if (!legacy) return Math.floor(value(s, t, level) * 6 / 10);
+  // Old in-progress bids must stay on their original 500-unit increments.
+  const base = t.base - (t.kind === 'land' ? 400 : 0);
+  const floors = Math.max(0, level - Number(t.kind === 'estate'));
+  const oldValue = Math.floor(base * (100 + Math.floor((s.day - 1) / 5) * 5) * (2 + floors) / 200);
+  return Math.floor(oldValue * 6 / 10);
 }
-const byValue = (s, p) => owned(s, p).sort((a, b) => value(s, b) - value(s, a));
-function consign(s, p, t, creditor = -1, unpaid = 0) {
-  const price = Math.floor((value(s, t) * 6) / 10);
-  const lot = s.plots[t.id];
-  delete s.plots[t.id];
-  s.auction = {
-    tile: t.id,
-    lot,
-    price,
-    bidder: -1,
-    creditor,
-    unpaid,
-    queue: s.players.filter((q) => !q.out && q.id !== p.id).map((q) => q.id),
-  };
-  note(s, name(p) + '的' + t.landmark + '进入拍卖，底价 ' + price);
+function startAuction(s, seller, tiles, dawn) {
+  const queue = s.players.filter(canBid).map((p) => p.id);
+  if (!queue.length || !tiles.length) return;
+  const [tile, ...rest] = tiles;
+  const lot = { type: board(s)[tile].plaza ? 'plot' : 'land', level: 0, ...s.vacant[tile],
+    owner: seller.id, loan: 0, closed: 0 };
+  delete s.vacant[tile];
+  const price = auctionFloor(s, tile, lot.level);
+  s.auction = { tile, lot, price, bidder: -1, creditor: -1, unpaid: 0, queue, rest, dawn };
+  note(s, board(s)[tile].landmark + '进入拍卖，底价 ' + price);
 }
-// Only one lot is withheld from liquidation, and only on actual bankruptcy.
-export function pay(s, p, amount, recipient, auction = true) {
-  const short = p.cash < amount;
-  if (short) liquidate(s, p, amount);
-  let reserved;
-  if (p.cash < amount) {
-    const lots = byValue(s, p);
-    const proceeds = lots.reduce(
-      (sum, t) => sum + Math.max(0, Math.floor((value(s, t) * 8) / 10) - s.plots[t.id].loan),
-      0
-    );
-    if (auction && p.cash + proceeds < amount) reserved = lots.shift();
-    for (const action of ['loan', 'sell']) {
-      for (const t of lots) {
-        if (p.cash >= amount) break;
-        property(s, p, t.id, action);
-      }
-    }
-  }
-  const actual = Math.min(p.cash, amount);
-  p.cash -= actual;
+export function pay(s, p, amount, recipient, dawn = false) {
+  const cash = Math.min(p.cash, amount);
+  const bank = Math.min(p.bank, amount - cash);
+  p.cash -= cash;
+  p.bank -= bank;
+  const actual = cash + bank;
   if (recipient) recipient.cash += actual;
-  if (actual < amount) {
-    disband(s, p);
-    p.out = true;
-    if (s.roamers.length) s.roamers = s.roamers.filter((r) => r.owner !== p.id);
-    p.loanDebt = p.loanDue = 0;
-    if (reserved) consign(s, p, reserved, recipient?.id, amount - actual);
-    note(s, name(p) + '破产离场');
-  } else if (short) note(s, name(p) + '已自动动用资产补足现金');
+  if (actual === amount) return actual;
+  disband(s, p);
+  s.lottery.pool += equity(s, p);
+  p.shares.fill(0);
+  p.basis.fill(0);
+  p.out = true;
+  p.loanDebt = p.loanDue = 0;
+  s.roamers = s.roamers.filter((r) => r.owner !== p.id);
+  const ids = owned(s, p).map((t) => t.id);
+  for (const id of ids) release(s, id);
+  note(s, name(p) + '破产，成为乞丐，股票清算款转入乐透奖池');
+  if (ids.length > 3) {
+    const selected = Array.from({ length: 3 }, () => ids.splice(random(s, ids.length), 1)[0]);
+    startAuction(s, p, selected, dawn);
+  }
   return actual;
 }
 
-export const loanLimit = (s, p) => Math.min(20000, Math.max(0, Math.floor(worth(s, p) / 2)));
+export const loanLimit = (s, p) => Math.max(0, worth(s, p) - p.loanDebt);
+const bankHoliday = (day) => day % 7 === 0 || day % 30 === 0;
 export function borrow(s, p, n) {
-  if (p.loanDebt || ![10000, 20000].includes(n) || n > loanLimit(s, p)) return false;
-  p.cash += n;
-  p.loanDebt = (n * 11) / 10;
-  p.loanDue = s.day + 30;
-  note(s, name(p) + '贷款 ' + n + '，第 ' + p.loanDue + ' 天还本付息 ' + p.loanDebt);
+  if (p.out || !Number.isSafeInteger(n) || n <= 0 || n > loanLimit(s, p) ||
+      !Number.isSafeInteger(p.bank + n) || !Number.isSafeInteger(p.loanDebt + n)) return false;
+  if (!p.loanDebt) {
+    p.loanDue = s.day + 90;
+    while (bankHoliday(p.loanDue)) p.loanDue++;
+  }
+  p.bank += n;
+  p.loanDebt += n;
+  note(s, name(p) + '贷款 ' + n + ' 存入银行，第 ' + p.loanDue + ' 天到期');
   return true;
 }
-export function repay(s, p) {
-  if (!p.loanDebt || p.cash + p.bank < p.loanDebt) return false;
-  const debt = p.loanDebt;
-  liquidate(s, p, debt);
-  p.cash -= debt;
-  p.loanDebt = p.loanDue = 0;
-  note(s, name(p) + '还清贷款本息 ' + debt);
+export function repay(s, p, amount = p.loanDebt) {
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > p.loanDebt || p.cash + p.bank < amount)
+    return false;
+  const fromBank = Math.min(amount, p.bank);
+  p.bank -= fromBank;
+  p.cash -= amount - fromBank;
+  p.loanDebt -= amount;
+  if (!p.loanDebt) p.loanDue = 0;
+  note(s, name(p) + (p.loanDebt ? '偿还 ' + amount + '，还欠 ' + p.loanDebt : '还清贷款 ' + amount));
   return true;
 }
 // Pause dawn for each default. A saved auction resumes here, without repeating monthly awards.
@@ -251,14 +274,8 @@ export function settleLoans(s) {
   for (const p of s.players) {
     if (p.out || !p.loanDebt || p.loanDue > s.day) continue;
     if (s.players[0].out || !s.players.some((q) => !q.out && q.id !== p.id)) return;
-    liquidate(s, p, p.loanDebt);
-    if (repay(s, p)) continue;
-    const top = byValue(s, p)[0];
-    if (top) {
-      consign(s, p, top);
-      return;
-    }
-    pay(s, p, p.loanDebt);
+    if (!repay(s, p)) pay(s, p, p.loanDebt, null, true);
+    if (s.auction) return;
   }
 }
 
@@ -266,15 +283,30 @@ export function bid(s, n) {
   const a = s.auction;
   const id = a.queue[0],
     p = s.players[id];
+  if (!canBid(p)) return false;
   if (n !== -1) {
-    if (!(a.bidder < 0 ? [0, 500, 1000] : [500, 1000]).includes(n) || a.price + n > p.cash) return false;
+    if (!(a.bidder < 0 ? [0, 500, 1000, 5000] : [500, 1000, 5000]).includes(n) || a.price + n > p.cash) return false;
     if (a.bidder >= 0) a.queue.push(a.bidder);
     a.bidder = id;
     a.price += n;
     note(s, name(p) + '出价 ' + a.price);
   }
   a.queue.shift();
-  if (a.queue.length) return true;
+  if (!a.queue.length) finishAuction(s);
+  return true;
+}
+// Older saves may have suspended bidding on a detained player.
+export function resumeBidding(s) {
+  const a = s.auction;
+  a.queue = a.queue.filter((id) => canBid(s.players[id]));
+  if (a.bidder >= 0 && !canBid(s.players[a.bidder])) {
+    a.bidder = -1;
+    a.price = auctionFloor(s, a.tile, a.lot.level, !a.rest);
+  }
+  if (!a.queue.length) finishAuction(s);
+}
+function finishAuction(s) {
+  const a = s.auction;
   const seller = s.players[a.lot.owner],
     winner = s.players[a.bidder];
   const title = board(s)[a.tile].landmark;
@@ -283,19 +315,24 @@ export function bid(s, n) {
     s.plots[a.tile] = { ...a.lot, owner: winner.id, loan: 0 };
     renewLease(s, s.plots[a.tile]);
     note(s, name(winner) + '以 ' + a.price + ' 拍得' + title);
-  } else note(s, title + '流拍，银行按底价收回');
-  const net = Math.max(0, a.price - a.lot.loan);
+  } else {
+    note(s, title + '流拍，保留建筑待售');
+    if (a.lot.level) s.vacant[a.tile] = { type: a.lot.type, level: a.lot.level, ...(a.lot.chain ? { chain: true } : {}) };
+  }
   s.auction = null;
+  if (a.rest) {
+    startAuction(s, seller, a.rest, a.dawn);
+    if (!s.auction && a.dawn) settleLoans(s);
+    return;
+  }
+  // Finish a pre-upgrade sale at its original terms.
+  const net = Math.max(0, a.price - a.lot.loan);
   if (seller.out) {
     if (a.creditor >= 0) s.players[a.creditor].cash += Math.min(net, a.unpaid);
   } else {
     seller.cash += net;
-    pay(s, seller, seller.loanDebt, null, false);
-    seller.loanDebt = seller.loanDue = 0;
-    if (!seller.out) note(s, name(seller) + '拍卖后还清贷款');
     settleLoans(s);
   }
-  return true;
 }
 
 export const newLottery = (pool = 5000) => ({ pool, tickets: {} });

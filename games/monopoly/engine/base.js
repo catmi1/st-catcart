@@ -9,6 +9,10 @@ export function disband(s, p) {
   partner.ally = p.ally = null;
   partner.allyDays = p.allyDays = 0;
 }
+// Existing buildings do not occupy the road. Moving pawns may still meet on it.
+export const openRoad = (s, id) =>
+  !s.traps[id] && !s.spirits[id] && !s.roamers.some((r) => r.pos === id) &&
+  !s.players.some((p) => !p.out && p.pos === id);
 export const active = (s) => s.players[s.turn];
 export const name = (p) => (p.id === 0 ? '你' : '电脑' + p.id);
 export function note(s, text) {
@@ -23,18 +27,19 @@ export function random(s, n) {
 export function draw(s, p, count = 1) {
   for (let i = 0; i < count; i++) {
     if (p.hand.length < 8) p.hand.push(saleCards[random(s, saleCards.length)]);
-    else p.points += 10;
+    else note(s, name(p) + '手牌已满，无法领取');
   }
 }
-// A full hand turns some or all of a gift into points.
+
 export function cardReward(s, p, count, points = 0) {
   const before = p.hand.length, balance = p.points;
   p.points += points;
   draw(s, p, count);
   const gained = p.hand.length - before, paid = p.points - balance;
+  const rewards = [paid && paid + ' 点券', gained && gained + ' 张卡片'].filter(Boolean).join('和 ');
   return {
-    text: [paid && paid + ' 点券', gained && gained + ' 张卡片'].filter(Boolean).join('和 '),
-    pop: [paid && '+' + paid + ' 券', gained && '+' + gained + ' 卡'].filter(Boolean).join(' '),
+    text: rewards + (gained < count ? (rewards ? '，' : '') + '手牌已满无法领卡' : ''),
+    pop: [paid && '+' + paid + ' 券', gained && '+' + gained + ' 卡', gained < count && '手满'].filter(Boolean).join(' '),
   };
 }
 export function detain(s, p, kind, days = 2, cues = null, magic = false) {

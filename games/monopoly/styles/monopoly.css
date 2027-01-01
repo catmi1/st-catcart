@@ -429,6 +429,26 @@ body[data-theme='light'] .spa-mp {
 .spa-mp .mp-cards > :last-child:nth-child(odd) {
   grid-column: 1/-1;
 }
+.spa-mp .mp-transfer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(48px, 18%);
+  gap: 5px;
+}
+.spa-mp .mp-deal :is(select, input),
+.spa-mp .mp-transfer input {
+  min-height: 34px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  background: var(--mp-paper);
+  color: var(--spa-text);
+  border: 1px solid var(--mp-hairline);
+  border-radius: 6px;
+  padding: 5px 7px;
+  font-size: 16px;
+}
 .spa-mp .mp-sheet .mp-key {
   min-height: 34px;
   padding: 6px;
@@ -1670,3 +1690,71 @@ body[data-theme='light'] .spa-mp {
 .spa-mp .mpc-float.is-gain { border-color: #10b981; color: #10b981; }
 .spa-mp .mpc-float.is-bad,
 .spa-mp .mpc-float.is-loss { border-color: var(--spa-danger); color: var(--spa-danger); }
+
+.spa-mp .mp-deal,
+.spa-mp .mp-bid {
+  display: grid;
+  gap: 8px;
+  padding: 9px;
+  border: 1px solid var(--mp-hairline);
+  border-radius: var(--spa-radius);
+  background: var(--spa-surface);
+}
+.spa-mp .mp-bid b,
+.spa-mp .mp-deal output {
+  color: var(--spa-gold);
+}
+.spa-mp .mp-deal label {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.spa-mp .mp-deal-item,
+.spa-mp .mp-deal-price {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) 42%;
+}
+.spa-mp .mp-deal-item {
+  grid-template-columns: minmax(0, 1fr) 64px;
+}
+.spa-mp .mp-deal-item:not(:has(option[value^="stock:"]:checked)) label:first-child {
+  grid-column: 1/-1;
+}
+.spa-mp .mp-deal-item:not(:has(option[value^="stock:"]:checked)) label:last-of-type {
+  display: none;
+}
+.spa-mp .mp-deal select {
+  font-size: 13px;
+}
+.spa-mp .mp-deal-item small {
+  grid-column: 1/-1;
+  color: var(--spa-muted);
+}
+.spa-mp .mp-deal-item small:empty {
+  display: none;
+}
+.spa-mp .mp-actions > :last-child:nth-child(odd):nth-child(n+5) { grid-column: 1/-1; }
+.spa-mp .mp-cue .mp-wheel {
+  flex-direction: column;
+  text-align: center;
+  gap: 12px;
+  box-sizing: border-box;
+}
+.spa-mp .mp-wheel strong::after { content: '▼'; display: block; line-height: 10px; }
+.spa-mp .mp-dial {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  border: 2px solid var(--spa-gold);
+  border-radius: 50%;
+  color: var(--spa-text);
+  background: repeating-conic-gradient(from calc(var(--step) / -2),
+    var(--mp-paper) 0 var(--step), color-mix(in srgb, var(--spa-gold) 32%, var(--spa-surface)) var(--step) calc(2 * var(--step)));
+  transform: rotate(var(--stop));
+  animation: mp-spin 760ms ease-out;
+}
+.spa-mp .mp-dial b { grid-area: 1 / 1; }
+@keyframes mp-spin { from { transform: rotate(0deg); } }
+@media (prefers-reduced-motion: reduce) { .spa-mp .mp-dial { animation: none; } }

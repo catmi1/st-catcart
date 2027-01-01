@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const { board, choices, tileLabel } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
 const { vouchers } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
-const { name, note, random, owned, detain, allied } = await import(
+const { name, note, random, owned, detain, allied, openRoad } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
 
@@ -35,14 +35,10 @@ function report(s, cues, r, text, victim) {
 
 function stealCard(s, r, owner, victim) {
   if (!victim.hand.length) return '，对方没有手牌';
-  const i = random(s, victim.hand.length);
-  const [card] = victim.hand.splice(i, 1);
-  if (owner.hand.length < 8) {
-    owner.hand.push(card);
-    return '，夺走「' + card + '」';
-  }
-  owner.points += 10;
-  return '，夺走「' + card + '」，手满折成 10 点券';
+  if (owner.hand.length >= 8) return '，雇主手牌已满无法领取';
+  const [card] = victim.hand.splice(random(s, victim.hand.length), 1);
+  owner.hand.push(card);
+  return '，夺走「' + card + '」';
 }
 
 function extort(s, victim) {
@@ -155,8 +151,7 @@ export function spawnDog(s, p = null) {
   const dogs = s.roamers.filter((r) => r.kind === '野狗').length;
   if (s.roamers.length >= roamerLimit || dogs >= (p ? 2 : 1)) return;
   const tiles = board(s);
-  const empty = (id) => !s.traps[id] && !s.spirits[id] && !s.roamers.some((r) => r.pos === id) &&
-    !s.players.some((q) => !q.out && q.pos === id);
+  const empty = (id) => openRoad(s, id);
   let options = p ? tiles[p.pos].links.filter(empty) : [];
   if (!options.length)
     options = tiles.filter((t) => t.kind === 'land' && !s.plots[t.id] && empty(t.id)).map((t) => t.id);

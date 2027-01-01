@@ -2,30 +2,34 @@ const query = new URL(import.meta.url).search;
 const { board, here, choices, isProperty, fixedLevel } = await import(
   new URL(`./data/maps.js${query}`, import.meta.url).href
 );
-const { badGod, cards, vouchers } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
-const { active, allied } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
-const { cost, rent, worth, tradeLimit, closedMarket, value, bankMode, loanLimit, fuelCost, collecting } = await import(
+const { badGod, cards, vouchers, research } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
+const { active, allied, openRoad } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
+const { cost, rent, worth, tradeLimit, closedMarket, value, bankMode, loanLimit, index } = await import(
   new URL(`./engine/economy.js${query}`, import.meta.url).href
 );
 const { canBuild, blastZone, threatened } = await import(
   new URL(`./engine/effects.js${query}`, import.meta.url).href
 );
+const { inventory, partners, evaluateExchange } = await import(new URL(`./engine/exchange.js${query}`, import.meta.url).href);
 const { dangerous, roamerLimit } = await import(new URL(`./engine/roamers.js${query}`, import.meta.url).href);
 const { targets } = await import(new URL(`./engine/magic.js${query}`, import.meta.url).href);
 const { fare, sleepwalkAction } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
 
 // Look ahead only as far as the visible roll. Avoid mines even on intermediate tiles.
-function score(s, p, id, prev, left) {
+function score(s, p, id, prev, left, distance = s.drive || left) {
   const t = board(s)[id],
     lot = s.plots[id];
   if (s.traps[id] === '地雷' || s.roamers.some((r) => r.kind !== '间谍' && r.pos === id && dangerous(s, r, p))) return -9000;
   let bonus = s.spirits[id] ? (badGod(s.spirits[id]) ? -2500 : 1500) : 0;
-  if (lot?.type === 'gas' && lot.owner !== p.id && !allied(p, s.players[lot.owner]) && collecting(s.players[lot.owner], lot))
-    bonus -= fuelCost(s, s.driveDice || p.dice, s.drive || left);
-  if (lot?.type === 'lab' && lot.owner === p.id && !lot.loan && !lot.closed && p.hand.length < 8) bonus += 1300;
   if (left > 1 && !s.traps[id])
-    return bonus + Math.max(...t.links.filter((i) => i !== prev).map((i) => score(s, p, i, id, left - 1)));
-  if (lot) return bonus + (lot.owner === p.id ? 800 : -rent(s, t, p));
+    return bonus + Math.max(...t.links.filter((i) => i !== prev).map((i) => score(s, p, i, id, left - 1, distance)));
+  if (lot) {
+    if (lot.owner === p.id) return bonus + (lot.type === 'plot' || (lot.type === 'lab' && !lot.project) ? 2200 : 800);
+    const view = lot.type === 'gas' && !s.drive ? { ...s, driveDice: p.dice, drive: distance } : s;
+    return bonus - rent(view, t, p, null, false, lot.type === 'hotel' ? 3 : 4);
+  }
+  if (t.kind === 'land' && p.cash >= cost(s, p, t))
+    return bonus + 1200 + rent(s, t, null, { type: 'land', owner: p.id, level: 0 });
   if (isProperty(t)) return bonus + (p.cash >= cost(s, p, t) ? 1200 : 0);
   return bonus + (t.kind === 'shop' && p.points > 20 ? 1000 : 300);
 }
@@ -68,14 +72,25 @@ function strategy(s, p) {
           Math.max(...choices(s).map((id) => score(s, p, id, p.pos, i + 1)))
         );
         target = scores.indexOf(Math.max(...scores)) + 1;
+      } else if (card === '时光机') {
+        const before = s.previous?.players[p.id];
+        if (!before?.hand.includes(card) || worth(s.previous, before) <= worth(s, p) + 5000) continue;
+        return { type: 'card', card };
+      } else if (card === '传送机' || card === '传送卡') {
+        target = board(s).find((tile) => {
+          const lot = s.plots[tile.id];
+          return lot?.owner === p.id && !lot.loan && !lot.closed && !s.traps[tile.id] &&
+            ((lot.type === 'plot' && p.cash >= cost(s, p, tile)) || (lot.type === 'lab' && !lot.project));
+        })?.id;
+        if (target === undefined) continue;
       } else if (['路障', '地雷'].includes(card)) {
-        target = choices(s, rival).find((i) => !s.traps[i] && !s.players.some((q) => q.pos === i));
+        target = choices(s, rival).find((i) => openRoad(s, i));
         if (target === undefined) continue;
       } else if (card === '改建卡') {
         const home = board(s).find((t) => {
           const lot = s.plots[t.id];
           return lot?.owner === p.id && lot.type === 'land' && lot.level === 1 && !lot.chain && !lot.loan &&
-            !t.links.some((i) => s.plots[i]?.owner === p.id && !s.plots[i].chain);
+            !board(s).some((b) => b.id !== t.id && b.city === t.city && s.plots[b.id]?.owner === p.id && !s.plots[b.id].chain);
         });
         if (!home) continue;
         return { type: 'card', card, target: home.id, building: 'chain' };
@@ -128,7 +143,7 @@ function strategy(s, p) {
         (card === '梦游卡' && rival.sleepwalk) ||
         (card === '送神卡' && !badGod(p.god)) ||
         (card === '嫁祸卡' && !badGod(p.god) && !p.bomb) ||
-        ['传送卡', '转向卡', '均富卡', '停留卡'].includes(card)
+        ['转向卡', '均富卡', '停留卡'].includes(card)
       )
         continue;
       if (threatened(s, card, target).some((a) => allied(p, a))) continue;
@@ -159,11 +174,10 @@ function strategy(s, p) {
   return { type: 'roll' };
 }
 function chooseBusiness(s, p, t) {
-  const linked = t.links.some((id) => board(s)[id].city === t.city &&
+  const linked = board(s).some(({ id, city }) => city === t.city &&
     s.plots[id]?.owner === p.id && s.plots[id].type === 'land' && !s.plots[id].chain);
   if (p.role === 3 && s.players.some((q) => !q.out && q.id !== p.id && q.ride && !allied(p, q))) return 'gas';
   if (p.role >= 2 && p.hand.length < 3) return 'lab';
-  if (linked && p.role === 1) return 'park';
   return p.role === 1 || (p.role === 0 && linked) ? 'mall' : 'hotel';
 }
 export function decide(s) {
@@ -188,18 +202,26 @@ export function decide(s) {
         type: 'step',
         id: choices(s).sort((a, b) => score(s, p, b, p.pos, s.left) - score(s, p, a, p.pos, s.left))[0],
       };
-    case 'offer':
-      if (s.plots[t.id]?.chain || fixedLevel(s.plots[t.id]?.type)) break;
+    case 'offer': {
+      const lot = s.plots[t.id];
+      if (lot?.closed || lot?.loan || lot?.chain || fixedLevel(lot?.type)) break;
+      if (lot?.type === 'lab' && !lot.project && p.hand.length < 8) {
+        const card = research.slice(0, lot.level).reverse().find((item) => !p.hand.includes(item));
+        if (card) return { type: 'research', card };
+      }
+      if (lot?.level >= 5) break;
       if (p.cash >= cost(s, p, t) + (p.role === 0 ? 0 : 1200)) {
-        if (t.kind === 'estate' && !s.plots[t.id]) return { type: 'buy', building: chooseBusiness(s, p, t) };
+        if (lot?.type === 'plot') return { type: 'buy', building: chooseBusiness(s, p, t) };
         return { type: 'buy' };
       }
       break;
+    }
     case 'bank':
       if (bankMode(s) === 'stayBank') {
         const liquid = p.cash + p.bank;
         if (p.loanDebt && liquid >= p.loanDebt + 5000) return { type: 'repay' };
-        if (!p.loanDebt && liquid < 4000 && loanLimit(s, p) >= 10000) return { type: 'borrow', n: 10000 };
+        if (!p.loanDebt && liquid < 4000 && loanLimit(s, p))
+          return { type: 'borrow', n: Math.min(10000, loanLimit(s, p)) };
       }
       if (p.cash < 4000 && p.bank) return { type: 'bank', n: -p.bank };
       if (p.cash > 12000) return { type: 'bank', n: p.cash - 9000 };
@@ -210,7 +232,7 @@ export function decide(s) {
       break;
     case 'bail':
       if (p.hand.includes('免罪卡')) return { type: 'card', card: '免罪卡' };
-      if (p.cash > 3500) return { type: 'bail' };
+      if (p.cash > 3500 * index(s)) return { type: 'bail' };
       break;
     case 'shop':
       if (p.points >= 25 && p.hand.length < (p.role === 2 ? 7 : 4))
@@ -242,4 +264,28 @@ export function decide(s) {
       return { type: 'next' };
   }
   return { type: 'done' };
+}
+
+// The bulletin is derived from today's holdings, without consuming a dice roll.
+// Only bid for a lot in the same district, more shares in a rising holding or a missing tool.
+export function incomingOffer(s) {
+  if (s.day <= 2 || s.offerDay === s.day) return null;
+  const peers = partners(s);
+  if (!peers.length) return null;
+  const items = inventory(s, s.players[0]);
+  for (let i = 0; i < peers.length; i++) {
+    const peer = peers[(s.day + i) % peers.length];
+    for (const item of items) {
+      const { kind, id, price, max, key } = item;
+      if (kind === 'plot' && !board(s).some((t) => t.city === board(s)[id].city &&
+        s.plots[t.id]?.owner === peer.id && !s.plots[t.id].chain)) continue;
+      if (kind === 'stock' && (!peer.shares[id] || s.market[id].change <= 0)) continue;
+      if (kind === 'card' && (peer.hand.length >= 3 || peer.hand.includes(id))) continue;
+      const qty = Math.min(10, max);
+      const offer = { type: 'exchange', partner: peer.id, give: { key, qty }, take: null, cash: -price * qty };
+      const { a, error } = evaluateExchange(s, offer);
+      if (!error) return { offer, label: a.label };
+    }
+  }
+  return null;
 }

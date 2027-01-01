@@ -8,7 +8,7 @@ const { maps, board, sites, tileLabel, isProperty, routeGuide, gridPoint } = awa
 const { ICONS } = await import(new URL(`./icons.js${query}`, import.meta.url).href);
 const { badGod } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
-const { value, rent } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
+const { value, rent, buildingAt } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
 const { patchHtml } = await import(new URL(`../../../shell/dom-patch.js${query}`, import.meta.url).href);
 
 // Kept for existing unit tests / backward compatibility.
@@ -70,27 +70,25 @@ const tileKindGroup = (t) => {
   return 'spec';
 };
 const iconKey = (s, t) => {
-  const lot = s.plots[t.id];
+  const lot = buildingAt(s, t.id);
   if (lot?.chain) return 'chain';
   if (lot?.type && ICONS[lot.type]) return lot.type;
   if (t.plaza) return 'estate';
   return ICONS[t.kind] ? t.kind : 'land';
 };
 
-function badgeForTile(s, tileId) {
-  const spirit = s.spirits[tileId];
-  const roamer = s.roamers.find((r) => r.pos === tileId);
-  const trap = s.traps[tileId];
-  if (trap) return { cls: 'trap', ico: 'cone', label: trap };
-  if (spirit) {
-    const bad = badGod(spirit);
-    return { cls: bad ? 'evil' : 'god', ico: bad ? 'mask' : 'star', label: shortGod(spirit) };
-  }
-  if (roamer) {
-    const isDog = roamer.kind === '野狗';
-    return { cls: isDog ? 'dog' : 'thief', ico: isDog ? 'paw' : 'mask', label: roamer.kind };
-  }
-  return null;
+export function badgeForTile(s, tileId) {
+  const spirit = s.spirits[tileId], trap = s.traps[tileId];
+  const labels = [trap, spirit, ...s.roamers.filter((r) => r.pos === tileId).map((r) => r.kind)].filter(Boolean);
+  if (!labels.length) return null;
+  const danger = labels.find((label) => label !== spirit || badGod(spirit));
+  const first = danger || spirit;
+  const [cls, ico] = trap ? ['trap', 'cone']
+    : first === spirit ? (danger ? ['evil', 'mask'] : ['god', 'star'])
+    : first === '野狗' ? ['dog', 'paw'] : ['thief', 'mask'];
+  const short = first === spirit ? shortGod(first) : first;
+  const label = labels.length > 1 ? short + ' +' + (labels.length - 1) : short;
+  return { cls, ico, label, title: labels.join('、') };
 }
 
 // Compute permanent fixed world coordinates for every tile & 2x2 plaza extension on a map!
@@ -193,24 +191,24 @@ export function buildLayout(map) {
 
 export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
   const t = node.tile;
-  const lot = s.plots[t.id];
+  const lot = buildingAt(s, t.id);
   const group = tileKindGroup(t);
   const badge = badgeForTile(s, t.id);
-  const herePlayers = s.players.filter((p) => !p.out && p.pos === t.id);
+  const herePlayers = s.players.filter((p) => p.pos === t.id);
   const toks = herePlayers.length
     ? `<div class="mpc-toks">${herePlayers
         .map(
           (p) =>
             `<span class="mpc-tok ${p.id === 0 ? 'is-me' : ''}" style="background:var(--spa-seat-${p.id})">${
-              p.id === 0 ? '你' : p.id
+              p.out ? '乞' : p.id === 0 ? '你' : p.id
             }</span>`
         )
         .join('')}</div>`
     : '';
   const ent = badge
-    ? `<span class="mpc-ent is-${badge.cls}">${ICONS[badge.ico]}<b>${badge.label}</b></span>`
+    ? `<span class="mpc-ent is-${badge.cls}" title="${badge.title}">${ICONS[badge.ico]}<b>${badge.label}</b></span>`
     : '';
-  const stripe = lot ? `style="background:var(--spa-seat-${lot.owner})"` : '';
+  const stripe = lot?.owner != null ? `style="background:var(--spa-seat-${lot.owner})"` : '';
   const lv = lot?.level || 0;
   const status = lot?.loan ? '已抵押' : lot?.closed ? '查封中' : '';
   const foot = status ? `<span class="mpc-price">${status}</span>` : isProperty(t)
@@ -240,15 +238,17 @@ export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
     .join(' ');
   const left = node.x - CARD_W / 2;
   const top = node.y - CARD_H / 2;
-  const mainCard = `<button type="button" class="${cls}" data-mp="tile" data-value="${t.id}" data-tile="${t.id}" style="left:${left}px;top:${top}px;width:${CARD_W}px;height:${CARD_H}px" aria-label="${tileLabel(t)}"><i class="mpc-stripe" ${stripe}></i>${ent}${toks}<span class="mpc-ico">${ico}</span><span class="mpc-name">${tileLabel(t)}</span>${foot}</button>`;
+  const mainCard = `<button type="button" class="${cls}" data-mp="tile" data-value="${t.id}" data-tile="${t.id}" style="left:${left}px;top:${top}px;width:${CARD_W}px;height:${CARD_H}px" aria-label="${tileLabel(t)}${badge ? '，' + badge.title : ''}"><i class="mpc-stripe" ${stripe}></i>${ent}${toks}<span class="mpc-ico">${ico}</span><span class="mpc-name">${tileLabel(t)}</span>${foot}</button>`;
 
   if (!node.plazaRect) return mainCard;
 
   // Render the true fixed 2×2 giant commercial landmark block right on its real 4 grid squares!
   const pr = node.plazaRect;
-  const pOwner = lot ? name(s.players[lot.owner]) : '无主';
-  const pRent = status || (lot?.type === 'gas' ? '按步收油费' : lot?.type === 'mall' ? '随机消费' : lot ? '租 ¥' + fmtNum(rent(s, t)) : '地价 ¥' + fmtNum(value(s, t)));
-  const pTitle = lot?.type ? sites[lot.type] : '4格商业地';
+  const pOwner = lot?.owner != null ? name(s.players[lot.owner]) : '无主';
+  const pRent = status || (lot?.owner == null ? '地价 ¥' + fmtNum(value(s, t))
+    : lot.project ? lot.project.card + ' · 余' + lot.project.remaining + '回合'
+    : ({ plot: '再到可建设', gas: '落点收油费', mall: '消费转盘', hotel: '住宿转盘', park: '免费', lab: '可研发' })[lot.type]);
+  const pTitle = sites[lot?.type || 'estate'];
   const pCls = [
     'mp-tile',
     'mpw-plaza',
@@ -260,25 +260,18 @@ export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
   ]
     .filter(Boolean)
     .join(' ');
-  const plazaCard = `<button type="button" class="${pCls}" data-mp="tile" data-value="${t.id}" style="left:${pr.x}px;top:${pr.y}px;width:${pr.w}px;height:${pr.h}px" aria-label="${tileLabel(t)}"><i class="mpc-stripe" ${stripe}></i><span class="mpw-plaza-ico">${ico}</span><span class="mpw-plaza-name">${tileLabel(t)}</span><span class="mpw-plaza-sub">${pTitle}${lot ? ' Lv.' + lv : ''} · ${pOwner}</span><span class="mpw-plaza-val">${pRent}</span><span class="mpc-big-tag">2×2</span></button>`;
+  const plazaCard = `<button type="button" class="${pCls}" data-mp="tile" data-value="${t.id}" style="left:${pr.x}px;top:${pr.y}px;width:${pr.w}px;height:${pr.h}px" aria-label="${tileLabel(t)}"><i class="mpc-stripe" ${stripe}></i><span class="mpw-plaza-ico">${ico}</span><span class="mpw-plaza-name">${tileLabel(t)}</span><span class="mpw-plaza-sub">${pTitle}${lv ? ' Lv.' + lv : ''} · ${pOwner}</span><span class="mpw-plaza-val">${pRent}</span><span class="mpc-big-tag">2×2</span></button>`;
   return plazaCard + mainCard;
 }
 
-export function renderAheadBar(s) {
-  const guides = routeGuide(s, 6);
-  const byStep = new Map();
-  for (const g of guides) {
-    if (!byStep.has(g.step)) byStep.set(g.step, g.to);
-  }
+export function renderAheadBar(s, guides = routeGuide(s)) {
   const chips = [];
-  for (let step = 1; step <= 6; step++) {
-    const id = byStep.get(step);
-    if (id == null) continue;
+  for (const { step, to: id } of guides) {
     const t = board(s)[id];
     const lot = s.plots[id];
     const badge = badgeForTile(s, id);
     const status = lot?.loan ? '抵押' : lot?.closed ? '查封'
-      : lot ? (lot.owner ? '敌地' : '自家') : t.plaza ? '2×2' : isProperty(t) ? '空地' : '';
+      : s.vacant?.[id] ? '待售' : lot?.type === 'plot' ? '未建' : lot ? (lot.owner ? '敌地' : '自家') : t.plaza ? '2×2' : isProperty(t) ? '空地' : '';
     const cls = badge ? (badge.cls === 'god' ? 'is-perk' : 'is-risk')
       : status === '敌地' ? 'is-risk' : status === '自家' ? 'is-perk' : '';
     const sub = badge?.label || status;
@@ -286,7 +279,7 @@ export function renderAheadBar(s) {
       `<button type="button" class="mpc-chip ${cls}" data-mp="tile" data-value="${id}"><span>+${step} ${sub}</span><b>${tileLabel(t)}</b></button>`
     );
   }
-  return `<div class="mpc-ahead"><div class="mpc-ahead-hd"><span>前方 1–6 步预警</span><span>${guides.length > byStep.size ? '岔路显示首选方向' : '点格子看详情'}</span></div><div class="mpc-ahead-row">${chips.join('')}</div></div>`;
+  return `<div class="mpc-ahead"><div class="mpc-ahead-hd"><span>前方 1–6 步预警</span><span>${guides.some((g) => g.fork) ? '岔路显示首选方向' : '点格子看详情'}</span></div><div class="mpc-ahead-row">${chips.join('')}</div></div>`;
 }
 
 export function createMap(stage, s) {
@@ -405,10 +398,11 @@ export function createMap(stage, s) {
     lastState = st;
     const activePlayer = st.players[st.turn] || st.players[0];
     const focusId = activePlayer.pos;
-    const aheadSet = new Set(routeGuide(st, 6).map((g) => g.to));
+    const guides = routeGuide(st);
+    const aheadSet = new Set(guides.map((g) => g.to));
     const cardsHtml = layout.nodes.map((n) => renderCardHtml(st, n, aheadSet, focusId, fxTile)).join('');
     patchHtml(cardsEl, cardsHtml);
-    patchHtml(aheadSlot, renderAheadBar(st));
+    patchHtml(aheadSlot, renderAheadBar(st, guides));
   }
 
   const resizeObs = new ResizeObserver(() => {

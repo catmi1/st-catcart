@@ -2,14 +2,14 @@ const query = new URL(import.meta.url).search;
 const { board, choices, shops, fixedLevel, previous, tileLabel, sites } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { spirits, gods, badGod, cards, stocks } = await import(
+const { spirits, gods, badGod, cards, stocks, research } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
 const { events } = await import(new URL(`../data/events.js${query}`, import.meta.url).href);
-const { active, name, note, owned, random, cardReward, detain, allied, disband } = await import(
+const { active, name, note, owned, random, cardReward, detain, allied, disband, openRoad } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
-const { pay, purchase, collecting, levelOf, renewLease, fuelCost } = await import(
+const { pay, purchase, levelOf, index } = await import(
   new URL(`./economy.js${query}`, import.meta.url).href
 );
 
@@ -18,7 +18,6 @@ const { meetRoamers } = await import(new URL(`./roamers.js${query}`, import.meta
 export function improve(s, lot) {
   if (!lot || lot.loan || lot.chain || lot.type !== 'land' || lot.level >= 5) return false;
   lot.level++;
-  renewLease(s, lot, true);
   return true;
 }
 export function possess(s, p, god, cues = null) {
@@ -36,14 +35,17 @@ export function possess(s, p, god, cues = null) {
     };
 }
 export function spawn(s) {
-  const free = board(s).filter(
-    (t) => !s.spirits[t.id] && !s.traps[t.id] && !s.players.some((p) => p.pos === t.id)
-  );
+  const free = board(s).filter((t) => openRoad(s, t.id));
   if (free.length && Object.keys(s.spirits).length < 8)
     s.spirits[free[random(s, free.length)].id] = spirits[random(s, spirits.length)];
 }
 export function damage(lot) {
-  if (lot?.type !== 'land' || !lot.level || lot.loan) return false;
+  if (!lot?.level || lot.loan || !['land', 'lab'].includes(lot.type)) return false;
+  if (lot.type === 'lab') {
+    if (!--lot.level) lot.type = 'plot';
+    if (lot.project && research.indexOf(lot.project.card) >= lot.level) delete lot.project;
+    return true;
+  }
   if (!--lot.level) delete lot.chain;
   return true;
 }
@@ -60,16 +62,14 @@ export function pass(s, p, t, cues = null) {
       if (cues) cues.alert = { actor: p.id, tag: '炸弹转手', text, hostile: !q.id };
     }
   }
-  const station = s.plots[id];
-  if (station?.type === 'gas' && station.owner !== p.id && (s.drive || p.dice > 1)) {
-    const owner = s.players[station.owner];
-    if (!allied(p, owner) && collecting(owner, station)) {
-      const fee = pay(s, p, fuelCost(s, s.driveDice || (s.drive && p.dice === 1 ? 2 : p.dice), s.drive || Math.max(1, s.left)), owner);
-      const text = name(p) + '向' + name(owner) + '支付油费 ' + fee;
-      note(s, text);
-      if (cues && (!p.id || !owner.id)) cues.alert = { actor: p.id, tag: '加油站', text, hostile: !p.id };
-      if (p.out) return false;
-    }
+  for (const beggar of s.players.filter((q) => q.out && q.pos === id)) {
+    const gift = 100 * index(s);
+    const donate = p.cash >= gift;
+    if (donate) p.cash -= gift;
+    const dest = random(s, board(s).length - 1);
+    beggar.pos = dest >= id ? dest + 1 : dest;
+    beggar.prev = -1;
+    note(s, name(p) + '遇见乞丐' + name(beggar) + (donate ? '，施舍 ' + gift : '，现金不足免施舍'));
   }
   if (s.traps[id]) {
     const trap = s.traps[id];
@@ -93,7 +93,7 @@ export function pass(s, p, t, cues = null) {
   const lot = s.plots[id];
   switch (p.god) {
     case '大穷神':
-      pay(s, p, 100);
+      pay(s, p, 100 * index(s));
       break;
     case '大衰神':
       if (random(s, 20) === 0) {
@@ -112,7 +112,7 @@ export function pass(s, p, t, cues = null) {
       break;
     case '恶魔':
       if (damage(lot)) {
-        note(s, '恶魔拆掉了' + t.landmark + '一层住宅');
+        note(s, '恶魔拆掉了' + t.landmark + '一层建筑');
         if (cues && (p.id === 0 || lot.owner === 0)) cues.pop = { tile: id, text: '恶魔拆楼', tone: 'bad' };
       }
       break;
@@ -121,7 +121,8 @@ export function pass(s, p, t, cues = null) {
 }
 export function event(s, p, kind, cues = null, magic = false) {
   const pool = events[kind];
-  const [title, effect, n] = pool[random(s, pool.length)];
+  const [title, effect, raw] = pool[random(s, pool.length)];
+  const n = (raw < 0 && effect === 'cash') || effect === 'repair' ? raw * index(s) : raw;
   const tag = { news: '新闻头条', chance: '机会奇遇', fate: '命运事件' }[kind] || '随机事件';
   const showBanner = (text, hostile = false, popText = '', popTone = 'gold', force = false) => {
     note(s, text);
@@ -288,7 +289,7 @@ export function clearRoad(s, p, steps = 6, sweep = false) {
   }
 }
 export function canBuild(p, lot) {
-  return lot?.owner === p.id && !lot.loan && !lot.closed && !lot.chain && !fixedLevel(lot.type) && levelOf(lot) < 5;
+  return lot?.owner === p.id && !lot.loan && !lot.closed && !lot.chain && lot.type !== 'plot' && !fixedLevel(lot.type) && levelOf(lot) < 5;
 }
 export function blastZone(s, target) {
   const tiles = board(s);
@@ -396,7 +397,6 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
     case '机器工人':
       if (!canBuild(p, lot)) return false;
       lot.level = levelOf(lot) + 1;
-      renewLease(s, lot, true);
       detail = name(p) + '派机器工人为' + tileLabel(t) + '免费加盖至 ' + lot.level + ' 级';
       focusTile = target;
       break;
@@ -443,7 +443,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
       hostile = !q.id && !!p.id;
       break;
     case '停留卡':
-      if (q.id === p.id) s.phase = 'land';
+      if (q.id === p.id) s.phase = 'arrive';
       else if (q.stay) return false;
       else q.stay = true;
       detail = name(p) + '使用停留卡，' + (p.id === q.id ? '原地再办一次业务' : name(q) + '下回合原地停留');
@@ -458,7 +458,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
       break;
     case '路障':
     case '地雷':
-      if (s.traps[target] || s.players.some((a) => !a.out && a.pos === target)) return false;
+      if (!openRoad(s, target)) return false;
       s.traps[target] = card;
       detail = name(p) + '在' + tileLabel(t) + '放置了' + card;
       focusTile = target;
@@ -469,6 +469,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
       p.ride = 3;
       detail = name(p) + '使用' + card + '，三回合掷 ' + p.dice + ' 颗骰子';
       break;
+    case '传送机':
     case '传送卡':
       if (source === undefined) {
         p.pos = target;
@@ -478,7 +479,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
         detail = name(p) + '传送至' + tileLabel(t);
         focusTile = target;
       } else {
-        if (!Number.isInteger(source) || !board(s)[source] || s.traps[target] || s.spirits[target])
+        if (!Number.isInteger(source) || !board(s)[source] || !openRoad(s, target))
           return false;
         const group = s.spirits[source] ? s.spirits : s.traps;
         if (!group[source] || group[source] === '地雷') return false;
@@ -543,8 +544,9 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
     }
     case '改建卡':
       if (lot?.type === 'land') {
-        if (lot.owner !== p.id || lot.loan || !lot.level || building !== (lot.chain ? 'land' : 'chain'))
+        if ((lot.owner !== p.id && (target !== p.pos || lot.chain)) || lot.loan || !lot.level || building !== (lot.chain ? 'land' : 'chain'))
           return false;
+        hostile = lot.owner === 0 && p.id !== 0;
         if (lot.chain) delete lot.chain;
         else {
           lot.chain = true;
@@ -557,6 +559,7 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
       if (!lot || lot.loan || !shops.includes(lot.type) || !shops.includes(building) || building === lot.type)
         return false;
       hostile = lot.owner === 0 && p.id !== 0;
+      delete lot.project;
       lot.type = building;
       if (fixedLevel(building)) lot.level = 1;
       detail =
@@ -619,9 +622,12 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
         detail = name(q) + '已无其他手牌';
         break;
       }
+      if (counter && p.hand.length >= 8) {
+        detail = name(p) + '手牌已满，无法领取';
+        break;
+      }
       const [stolen] = q.hand.splice(cardIndex, 1);
-      if (counter && p.hand.length === 8) p.points += 10;
-      else p.hand.push(stolen);
+      p.hand.push(stolen);
       detail = name(p) + '使用抢夺卡，抢走了' + name(q) + '的「' + stolen + '」';
       hostile = q.id === 0;
       break;

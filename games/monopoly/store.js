@@ -16,7 +16,7 @@ export function createSession(ctx) {
     warned = false;
   try {
     const raw = storage?.getGameData?.('monopoly');
-    saved = raw == null ? null : restoreGame(structuredClone(raw));
+    saved = raw == null ? null : restoreGame(raw);
     if (raw != null && !saved) {
       protectedSave = !storage.backupCrashSnapshot?.('monopoly:invalid_save');
       if (!protectedSave) ctx.toast?.('旧存档异常，已保留备份', 'warning');
@@ -52,7 +52,8 @@ export function createSession(ctx) {
       role: game.players[0].role,
       count: game.players.length,
       mode: game.mode,
-      target: game.target,
+      capital: game.capital === 34000 ? defaults.capital : game.capital,
+      multiplier: game.target === game.capital * 3 ? 3 : 2,
       limit: game.limit,
       lease: game.lease,
       vehicle: game.vehicle,
@@ -135,7 +136,7 @@ export function createSession(ctx) {
       else if (alert && (isAI || alert.hostile || alert.fx))
         motion = {
           kind: 'alert',
-          tag: alert.tag,
+          tag: alert.tag, wheel: alert.wheel,
           text: alert.text,
           hostile: !!alert.hostile,
           focusTile: alert.focusTile,
@@ -146,7 +147,7 @@ export function createSession(ctx) {
       // Even in 极速 mode, never hide a hostile card/detain hitting the player.
       motion = {
         kind: 'alert',
-        tag: alert.tag,
+        tag: alert.tag, wheel: alert.wheel,
         text: alert.text,
         hostile: !!alert.hostile,
         focusTile: alert.focusTile,

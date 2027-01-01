@@ -193,7 +193,7 @@ try {
   await shot('rules-bldg-light');
   await page.evaluate(() => (document.body.dataset.theme = 'dark'));
   assert.match(await page.locator('.mp-scroll').innerText(), /1 格小地块.*普通住宅/s);
-  assert.match(await page.locator('.mp-scroll').innerText(), /4 格大地块.*买下五选一/s);
+  assert.match(await page.locator('.mp-scroll').innerText(), /4 格大地块.*购地后再来五选一/s);
   assert.equal(
     await page
       .locator('.mp-houses')
@@ -220,7 +220,14 @@ try {
   await tap('close');
   assert.equal(await page.locator('[data-mp="config"][data-value^="role,"]').count(), 0);
   assert.doesNotMatch(await page.locator('.mp-scroll').innerText(), /属性完全公平/);
-  await shot('setup');
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
+    for (const amount of [10000, 30000, 50000, 100000, 300000, 200000]) {
+      await tap('config', 'capital,' + amount);
+      assert.ok(await loc('config', 'capital,' + amount).evaluate((el) => el.classList.contains('mp-gold')));
+    }
+    await shot('setup-' + theme);
+  }
   await tap('start');
   await shot('dark');
   assert.equal(await page.locator('.mp-pl:visible').count(), 4);
@@ -310,7 +317,7 @@ try {
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
     await shot(theme === 'light' ? 'hand-light' : 'hand');
-    assert.equal(await loc('pick').count(), 3);
+    assert.equal(await loc('pick').count(), 6);
     assert.ok(await loc('pick').evaluateAll((cards) => cards.every((card) => {
       const bounds = card.getBoundingClientRect();
       const [icon, name, tag, text] = [...card.querySelectorAll('svg,b,.mp-cat-tag,small')].map((el) => el.getBoundingClientRect());
@@ -345,6 +352,63 @@ try {
     await tap('pick', card);
     await tap('use');
   };
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
+    const game = newGame({ count: 4 }, 891);
+    game.day = 3;
+    game.players[1].hand = [];
+    game.players[1].shares[0] = 15;
+    game.players[1].basis[0] = 1350;
+    game.plots[1] = { owner: 0, type: 'land', level: 2, closed: 0, loan: 0 };
+    game.plots[2] = { owner: 1, type: 'land', level: 2, closed: 0, loan: 0 };
+    await load(game);
+    await tap('open', 'more');
+    await tap('partner', 0);
+    await shot('exchange-bid-' + theme);
+    assert.match(await page.locator('.mp-bid').innerText(), /电脑1出.*现金/);
+    await tap('decline');
+    assert.equal((await save()).offerDay, 3);
+    assert.equal(await loc('acceptOffer').count(), 0);
+    await tap('partner', 2);
+    assert.equal(await page.locator('.mp-deal').getAttribute('data-peer'), '2');
+    await tap('partner', 1);
+    const field = (name) => page.locator('.mp-deal [name="' + name + '"]');
+    await field('take').selectOption('stock:0');
+    assert.equal(await page.locator('.mp-deal-item small:visible').innerText(), '每股 120 · 持有 15 股');
+    await field('takeQty').fill('4');
+    await field('cash').fill('5');
+    await tap('exchange');
+    assert.match(await page.locator('.mp-deal output').innerText(), /拒绝/);
+    assert.equal((await save()).players[1].shares[0], 15);
+    await field('cash').fill('500');
+    await shot('exchange-stock-' + theme);
+    await tap('exchange');
+    const bought = await save();
+    assert.equal(bought.players[0].shares[0], 4);
+    assert.equal(bought.players[0].cash, 99500);
+    assert.equal(bought.players[0].basis[0], 500);
+    assert.equal(bought.players[1].basis[0], 990);
+    await page.evaluate(() => inst.unmount());
+    await page.reload();
+    await waitBoard();
+    assert.equal((await save()).players[0].basis[0], 500);
+    await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
+    await tap('player', 0);
+    await tap('partner', 0);
+    await field('give').selectOption('card:路障');
+    assert.match(await page.locator('.mp-deal-item small:visible').innerText(), /参考价 600/);
+    await field('payer').selectOption('peer');
+    await field('cash').fill('600');
+    await tap('exchange');
+    assert.deepEqual((await save()).players[1].hand, ['路障']);
+    await load(game);
+    await tap('player', 0);
+    await tap('partner', 0);
+    await tap('acceptOffer');
+    assert.equal((await save()).plots[1].owner, 1);
+    assert.equal((await save()).players[0].cash, 108820);
+    assert.equal(await page.locator('.mp-mask').count(), 0);
+  }
   // Check actual border boxes inside every card, including hidden parts of the scrollable world.
   for (const theme of ['light', 'dark']) {
     await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
@@ -352,9 +416,10 @@ try {
       const fixture = newGame({ map: map.id }, 317);
       fixture.spirits = {};
       const plazas = map.tiles.filter((t) => t.plaza);
-      for (const level of [0, 1, 2, 3, 4, 5, 'loan', 'closed']) {
+      for (const level of [0, 'plot', 1, 2, 3, 4, 5, 'loan', 'closed']) {
         for (const [i, t] of plazas.entries()) {
-          if (level) fixture.plots[t.id] = {
+          if (level) fixture.plots[t.id] = level === 'plot'
+            ? { owner: 3, level: 0, type: 'plot', loan: 0, closed: 0 } : {
             type: ['mall', 'lab', 'hotel'][i % 3], owner: 3,
             level: typeof level === 'number' ? level : 5,
             loan: level === 'loan' ? 1000 : 0, closed: level === 'closed' ? 3 : 0,
@@ -362,10 +427,15 @@ try {
           fixture.spirits[t.id] = '土地公';
         }
         const shared = plazas[0].id;
+        fixture.traps[shared] = '路障';
+        fixture.roamers = [{ id: 1, kind: '野狗', pos: shared, prev: -1, ttl: 5, owner: -1 }];
         for (const p of fixture.players) Object.assign(p, { pos: shared, prev: -1 });
         Object.assign(fixture.players[0], { god: '大财神', days: 7 });
         await load(fixture);
         await waitBoard();
+        const stacked = page.locator(`[data-tile="${shared}"] .mpc-ent`);
+        assert.equal(await stacked.innerText(), '路障 +2');
+        assert.equal(await stacked.getAttribute('title'), '路障、土地公、野狗');
         const failures = await page.evaluate(() => {
           const errors = [];
           const bounds = (e) => e.getBoundingClientRect();
@@ -427,6 +497,35 @@ try {
       await check(theme + ' ' + kind);
       const heading = await page.locator('.mp-sheet h3').innerText();
       assert.ok(heading.includes(place(stop)) && !heading.includes(stop.city));
+      if (kind === 'bank') {
+        const field = page.getByLabel('自定金额');
+        for (const invalid of ['-10', '1.5', '1e3', '0', '100001']) {
+          await field.fill(invalid);
+          await tap('transfer', 'deposit');
+          assert.equal((await save()).players[0].cash, 100000);
+        }
+        await field.fill('1234');
+        await tap('transfer', 'deposit');
+        assert.equal(await field.inputValue(), '');
+        assert.equal((await save()).players[0].bank, 101234);
+        await field.fill('234');
+        await tap('transfer', 'withdraw');
+        assert.equal((await save()).players[0].bank, 101000);
+        await tap('borrow', 10000);
+        await field.fill('751');
+        await tap('transfer', 'borrow');
+        assert.equal((await save()).players[0].loanDebt, 10751);
+        await check(theme + ' partial repayment');
+        await field.fill('2751');
+        await tap('transfer', 'repay');
+        const me = (await save()).players[0];
+        assert.deepEqual([me.bank, me.loanDebt, me.loanDue], [109000, 8000, 92]);
+        await page.evaluate(() => inst.unmount());
+        await page.reload();
+        await loc('repay').waitFor();
+        await tap('repay');
+        assert.equal((await save()).players[0].loanDebt, 0);
+      }
       if (kind === 'magic') {
         await tap('spell', 'draw');
         const player = (await save()).players[0];
@@ -448,7 +547,8 @@ try {
     await load(visit);
     await check(theme + ' result');
     assert.match(await page.locator('.mp-sheet h3').innerText(), /电脑1夺冠/);
-    await tap('open', 'log');
+    await page.locator('.mp-sheet [data-mp="open"][data-value="log"]').tap();
+    assert.match(await page.locator('.mp-sheet h3').innerText(), /新闻/);
     await check(theme + ' result log');
     await tap('close');
     await tap('open', 'setup');
@@ -528,7 +628,7 @@ try {
   assert.equal((await save()).phase, 'arcade');
   await tap('arcadeSkip');
   assert.equal(await page.locator('.mp-arcade').count(), 0);
-  assert.equal((await save()).players[0].points, 300);
+  assert.equal((await save()).players[0].points, 0);
   await page.waitForFunction(() => state().turn === 1);
   Object.assign(visit.players[0], { pos: 24, prev: 23, control: 0 });
   Object.assign(visit, { phase: 'arcade', arcade: { game: 'hi_lo', seed: 0 } });
@@ -589,7 +689,7 @@ try {
       assert.deepEqual(await gameBounds(), layout);
       if (theme === 'dark') {
         await page.waitForFunction(() => state().phase !== 'arcade', null, { timeout: 14000 });
-        const earned = (await save()).players[0].points - 300;
+        const earned = (await save()).players[0].points;
         assert.ok(earned >= 15 && earned <= 85 && Number.isInteger(earned));
         assert.equal(await page.locator('.mp-arcade').count(), 0);
         await load(visit);
@@ -598,14 +698,14 @@ try {
     }
     if (theme === 'light') {
       await tap('arcadeSkip');
-      assert.equal((await save()).players[0].points, 300);
+      assert.equal((await save()).players[0].points, 0);
       assert.equal(await page.locator('.mp-arcade').count(), 0);
     }
   }
   await load(visit);
   await waitBoard();
   for (const side of ['low', 'low', 'high']) await tap('guess', side);
-  assert.equal((await save()).players[0].points, 380);
+  assert.equal((await save()).players[0].points, 80);
   await shot('batch2-reward');
   await load(visit);
   await tap('arcadeGame', 'coins');
@@ -639,7 +739,7 @@ try {
     inst.pause();
     return true;
   });
-  assert.equal((await save()).players[0].cash, 29000);
+  assert.equal((await save()).players[0].cash, 105000);
   await shot('jackpot');
   const rival = structuredClone(fresh);
   rival.players[0].hand = ['抢夺卡', '乌龟卡', '转向卡'];
@@ -676,9 +776,15 @@ try {
   await page.evaluate(() => (document.body.dataset.theme = 'dark'));
   await load(estate);
   await tap('roll');
-  await loc('buy', 'hotel').waitFor();
+  await loc('buy', '').waitFor();
   assert.equal((await save()).players[0].pos, 0);
   assert.equal((await save()).plots[0], undefined);
+  assert.equal(await loc('buy', 'hotel').count(), 0);
+  await tap('buy', '');
+  const plot = await save();
+  assert.equal(plot.plots[0].type, 'plot');
+  plot.phase = 'offer';
+  await load(plot);
   assert.equal(await loc('buy').locator('svg').count(), 5);
   const shopBoxes = await boxes('.mp-business button');
   assert.equal(shopBoxes[4][2], shopBoxes[1][0] + shopBoxes[1][2] - shopBoxes[0][0]);
@@ -686,14 +792,49 @@ try {
   await tap('buy', 'hotel');
   const purchased = await save();
   assert.deepEqual(purchased.plots[0], { type: 'hotel', level: 1, owner: 0, loan: 0, closed: 0 });
-  const short = structuredClone(estate);
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((theme) => (document.body.dataset.theme = theme), theme);
+    await load({ ...plot, phase: 'ready' });
+    assert.match(await page.locator('.mpw-plaza[data-value="0"]').innerText(), /已购未建/);
+    await tapBoardTile(0, true);
+    assert.match(await page.locator('.mp-sheet h3').innerText(), /已购未建/);
+    await check('plot ' + theme);
+    const lab = structuredClone(plot);
+    Object.assign(lab.plots[0], { type: 'lab', level: 5 });
+    await load(lab);
+    assert.equal(await loc('research').count(), 5);
+    await check('lab ' + theme);
+    await tap('research', '核子飞弹');
+    const started = await save();
+    assert.equal(started.plots[0].project.remaining, 5);
+    await load({ ...started, phase: 'ready' });
+    await tapBoardTile(0, true);
+    assert.match(await page.locator('.mp-sheet').innerText(), /核子飞弹.*5 个自身回合/s);
+    await check('progress ' + theme);
+    for (const type of ['hotel', 'mall']) {
+      const spin = structuredClone(estate);
+      spin.plots[0] = { ...purchased.plots[0], type, owner: 1 };
+      await load(spin);
+      await tap('roll');
+      await page.locator('.mp-wheel').waitFor();
+      assert.equal(await page.locator('.mp-dial b').count(), type === 'hotel' ? 4 : 6);
+      assert.ok(await page.locator('.mp-wheel').evaluate((el) => {
+        const r = el.getBoundingClientRect(), view = el.parentElement.getBoundingClientRect();
+        const [title, dial, result] = Array.from(el.children, (n) => n.getBoundingClientRect());
+        return r.left >= view.left && r.right <= view.right && r.top >= view.top && r.bottom <= view.bottom &&
+          title.bottom <= dial.y + dial.height / 2 - 48 && result.top >= dial.y + dial.height / 2 + 48;
+      }));
+      await check(type + ' wheel ' + theme);
+    }
+  }
+  const short = structuredClone(plot);
   short.phase = 'offer';
   Object.assign(short.players[0], { pos: 0, prev: 63, cash: 1 });
   await load(short);
   assert.equal(await page.locator('.mp-business button:disabled').count(), 5);
   await check('unaffordable');
   await tap('done');
-  assert.equal((await save()).plots[0], undefined);
+  assert.equal((await save()).plots[0].type, 'plot');
   purchased.phase = 'offer';
   await load(purchased);
   assert.match(await loc('buy').innerText(), /Lv.2/);
@@ -805,6 +946,7 @@ try {
   assert.equal((await save()).plots[1].level, 1);
   assert.ok(!(await save()).plots[1].chain);
   game.phase = 'ready';
+  game.players[0].hand.push('请神卡');
   game.players[0].pos = 14;
   game.players[0].prev = 13;
   await load(game);
@@ -830,29 +972,31 @@ try {
   await load(game);
   await tap('bank', 1000);
   await shot('bank');
-  assert.equal((await save()).players[0].bank, 11000);
+  assert.equal((await save()).players[0].bank, 101000);
   await tap('bank', -1000);
-  assert.equal((await save()).players[0].bank, 10000);
+  assert.equal((await save()).players[0].bank, 100000);
   assert.equal(await loc('borrow').count(), 0);
   game.left = 0;
   await load(game);
   const bankButtons = await boxes('[data-mp="bank"]');
-  assert.ok(await loc('borrow', 20000).isDisabled());
+  assert.ok(await loc('transfer', 'borrow').isEnabled());
   await tap('borrow', 10000);
-  assert.equal((await save()).players[0].loanDebt, 11000);
+  assert.equal((await save()).players[0].loanDebt, 10000);
   assert.deepEqual(await boxes('[data-mp="bank"]'), bankButtons, 'bank after borrowing');
   await shot('loan');
   await tap('repay');
   assert.deepEqual(await boxes('[data-mp="bank"]'), bankButtons, 'bank after repayment');
-  assert.equal((await save()).players[0].cash, 23000);
+  assert.equal((await save()).players[0].cash, 100000);
+  assert.equal((await save()).players[0].bank, 100000);
   const due = newGame({ count: 3 }, 32);
   Object.assign(due, { day: 30, phase: 'end', turn: 2 });
   Object.assign(due.players[1], { cash: 10500, bank: 0, loanDebt: 11000, loanDue: 31 });
   due.plots[1] = { owner: 1, type: 'land', level: 3, loan: 0, closed: 0, chain: true };
+  for (const id of [2, 3, 6]) due.plots[id] = { ...due.plots[1] };
   const auction = dispatch(due, { type: 'next' });
   await load(auction);
   const bids = await boxes('[data-mp="bid"]');
-  assert.equal(bids.length, 4);
+  assert.equal(bids.length, 5);
   await shot('auction');
   await tap('bid', 0);
   await page.waitForFunction(() => state().auction?.bidder === 2);
@@ -861,8 +1005,8 @@ try {
   assert.deepEqual(await boxes('[data-mp="bid"]'), bids, 'auction after AI raise and reload');
   assert.ok(await loc('bid', 0).isDisabled());
   await tap('bid', -1);
-  assert.equal((await save()).plots[1].owner, 2);
-  assert.equal((await save()).auction, null);
+  assert.equal((await save()).plots[auction.auction.tile].owner, 2);
+  assert.equal((await save()).auction.rest.length, 1);
   for (const map of ['gba', 'china']) {
     const g = newGame({ map }, 45);
     await load(g);
@@ -1084,7 +1228,8 @@ try {
   await tap('open', 'setup');
   await tap('config', 'map,gba');
   await tap('config', 'mode,goal');
-  await tap('config', 'target,300000');
+  await tap('config', 'capital,100000');
+  await tap('config', 'multiplier,3');
   for (const option of ['lease,60', 'vehicle,bike', 'lease,30', 'vehicle,car']) {
     await tap('config', option);
     assert.ok(await loc('config', option).evaluate((el) => el.classList.contains('mp-gold')));
@@ -1225,7 +1370,7 @@ try {
   await tap('facility', 'thief');
   const released = await save();
   assert.equal(released.players[0].points, 40);
-  assert.equal(released.players[1].points, 300);
+  assert.equal(released.players[1].points, 0);
   assert.equal(released.roamers[0].kind, '小偷');
   assert.ok(jailTile.links.includes(released.roamers[0].pos));
   await shot('batch3-thief');
