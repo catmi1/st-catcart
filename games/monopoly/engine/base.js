@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const { board } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
-const { deck, roles } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { deck } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 export const cardDefaults = { sleepwalk: 0, pardon: false, ally: null, allyDays: 0, revenge: false };
 export const allied = (p, q) => !!p?.allyDays && p.ally === q?.id;
 export function disband(s, p) {
@@ -10,7 +10,7 @@ export function disband(s, p) {
   partner.allyDays = p.allyDays = 0;
 }
 export const active = (s) => s.players[s.turn];
-export const name = (p) => (p.id === 0 ? '你' : roles[p.role][0]);
+export const name = (p) => (p.id === 0 ? '你' : '电脑' + p.id);
 export function note(s, text) {
   s.log.unshift(text);
   s.log.length = Math.min(30, s.log.length);

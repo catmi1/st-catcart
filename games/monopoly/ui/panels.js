@@ -25,8 +25,8 @@ const done = key('done', '继续前行');
 const section = (title, body, actions = close, style = '', header = '', scrollKey = title) =>
   `<div class="mp-mask ${style}"><section class="mp-sheet" role="dialog" aria-label="${title}"><h3>${title}</h3>${header}<div class="mp-scroll" data-node-key="${scrollKey}">${body}</div>${group(actions)}</section></div>`;
 const { figurine } = await import(new URL(`./pawns.js${query}`, import.meta.url).href);
-const portrait = (role, id = role) =>
-  `<svg width="30" height="38" viewBox="-20 -43 40 52" style="--mp-color:var(--spa-seat-${id})" aria-hidden="true">${figurine({ role, id })}</svg>`;
+const portrait = (id = 0) =>
+  `<span class="mp-pawn-dot ${id === 0 ? 'is-me' : ''}" style="--mp-color:var(--spa-seat-${id})" aria-hidden="true">${id === 0 ? '你' : id}</span>`;
 function setup(ui) {
   const c = ui.config;
   const options = (field, items) =>
@@ -38,15 +38,10 @@ function setup(ui) {
         'map',
         Object.values(maps).map((m) => [m.id, m.name + '<br>' + m.tiles.length + ' 格'])
       ) +
-      row('人数', '你和电脑对手') +
+      row('人数', '你和电脑对手（全员公平开局）') +
       options(
         'count',
         [2, 3, 4].map((n) => [n, n + ' 人'])
-      ) +
-      row('角色', '四位角色属性完全公平') +
-      options(
-        'role',
-        roles.map(([n], i) => [i, portrait(i) + n])
       ) +
       row('赛制', '') +
       options('mode', [
@@ -98,9 +93,9 @@ function assets(s, ui) {
     })
     .join('');
   return section(
-    roles[p.role][0] + (me ? ' · 你' : ' · 资产'),
+    name(p) + (me ? ' · 资产' : ' · 对手资产'),
     group(...s.players.map((q) => key('player', name(q), q.id, p.id === q.id ? 'mp-gold' : ''))) +
-      row(portrait(p.role, p.id) + roles[p.role][0], '四位角色属性完全公平') +
+      row(portrait(p.id) + name(p), '四位席位属性完全公平') +
       row('所在位置', p.out ? '出局' : location(s, board(s)[p.pos])) +
       row('总资产', fmt(worth(s, p))) +
       row('现金 / 存款', fmt(p.cash) + ' / ' + fmt(p.bank)) +
