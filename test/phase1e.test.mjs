@@ -3395,8 +3395,8 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
   assert.equal(manifest.version, '0.13.18.45');
   assert.equal(pkg.version, '0.13.18.45');
-  assert.match(shellSrc, /APP_VERSION = '0\.13\.18\.44'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.18\.44'/);
+  assert.match(shellSrc, /APP_VERSION = '0\.13\.18\.45'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.18\.45'/);
   assert.ok(Array.isArray(manifest.release_notes) && manifest.release_notes.length > 0, 'manifest includes release_notes');
   assert.ok(Array.isArray(manifest.changelog) && manifest.changelog[0]?.version === manifest.version, 'manifest changelog starts with current version');
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
