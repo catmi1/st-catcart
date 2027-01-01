@@ -6980,4 +6980,15 @@ test('镇上打工 2h/6h/12h 短班高薪并带回特产，12 种性格与 16 �
   const studyCur = dispatchCatnestCommand(s, { type: 'start_academy_course', petUid: 'p_cur', branch: 'cooking', tier: 1 }, t).state;
   const curTask = studyCur.pets.find((p) => p.uid === 'p_cur').task;
   assert.ok((curTask.finishAt - curTask.startedAt) < 5.2 * HOUR_MS);
+
+  // 6) 短间隔（不弹简报时）农艺3级自动收获触发轻量回调提示，避免地块变空令人疑惑
+  const sNotice = makeRichState(t, 12);
+  sNotice.pets = [makePet('p_n3', { name: '豆包', status: 'station', stationRole: { area: 'farm' }, certs: { farming: 3, husbandry: 0, cooking: 0, exploration: 0 } })];
+  sNotice.plots[0] = { ...sNotice.plots[0], status: 'mature', cropId: 'wheat', batchHours: 1, plantedAt: t - HOUR_MS, grownMs: HOUR_MS, lastTickAt: t, readyAt: t, witherAt: t + HOUR_MS, waterLevel: 1, nextWaterDryAt: t + HOUR_MS };
+  let notices = [];
+  const afterShort = advanceCatnestTime(sNotice, t + 10_000, { onAutoNotices: (list) => { notices = list; } });
+  assert.equal(afterShort.pendingBrief, null);
+  assert.equal(afterShort.plots[0].status, 'empty');
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /豆包 自动收获 小麦×/);
 });
