@@ -4164,9 +4164,10 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   // 2) 小宠详情默认极简（证书/天赋详解、改名/休眠均折叠），展开后可查已获证书能力与 4 系 1~4 级全表，隐藏「大师5000金 / 专家3000金」
   const petUi = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'mimi' };
   const petHtml = renderMarkup(s, petUi, t0);
-  assert.match(petHtml, /证书与天赋 · 农1/);
-  assert.match(petHtml, /天赋与性格/);
-  assert.match(petHtml, /改名与休眠/);
+  assert.match(petHtml, /农1/);
+  assert.match(petHtml, /学院证书/);
+  assert.match(petHtml, /天赋性格/);
+  assert.match(petHtml, /改名休眠/);
   assert.doesNotMatch(petHtml, /大师5000金/);
   assert.doesNotMatch(petHtml, /已获证书与生效能力/, 'cert detail panel should be collapsed by default');
   petUi.expanded['pet_info:mimi'] = true;
@@ -6854,8 +6855,9 @@ test('小宠天赋与性格均支持 150 金随机重置（允许重复）与商
 
   const ui = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_rr' };
   const collapsedHtml = renderMarkup(s, ui, t);
-  assert.match(collapsedHtml, /天赋与性格/);
-  assert.match(collapsedHtml, /改名与休眠/);
+  assert.match(collapsedHtml, /学院证书/);
+  assert.match(collapsedHtml, /天赋性格/);
+  assert.match(collapsedHtml, /改名休眠/);
   assert.doesNotMatch(collapsedHtml, /data-act="toggle-pet-edit"/);
   ui.expanded['pet_traits:p_rr'] = true;
   const openHtml = renderMarkup(s, ui, t);
@@ -7199,10 +7201,12 @@ test('v0.13.18.36 小宠详情拆分「天赋与性格」与「改名与休眠�
   s.gold = 3000;
   s.pets = [makePet('p_ui', { name: '团栗', stage: 'flower_tail', personality: 'diligent', talents: ['harvest_hand'] })];
 
-  // 1) 「天赋与性格」与「改名与休眠」拆分为独立折叠区，且「第二天赋」默认收纳不摊在外面
+  // 1) 「学院证书 / 天赋性格 / 改名休眠」单行三段切换栏默认全收起，且「第二天赋」不摊在外面
   const baseHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_ui' }, t);
-  assert.match(baseHtml, /天赋与性格 · 可学第二天赋/);
-  assert.match(baseHtml, /改名与休眠/);
+  assert.match(baseHtml, /学院证书/);
+  assert.match(baseHtml, /天赋性格·新/);
+  assert.match(baseHtml, /改名休眠/);
+  assert.doesNotMatch(baseHtml, /证书与天赋/, '不再出现「证书与天赋」「天赋与性格」重复命名');
   assert.doesNotMatch(baseHtml, /data-act="train-second-talent"/, '第二天赋默认不摊在外面');
 
   // 2) 展开「天赋与性格」→「第二天赋」：按 4 系分类展示并即时显示选中天赋说明
@@ -7257,4 +7261,66 @@ test('v0.13.18.36 小宠详情拆分「天赋与性格」与「改名与休眠�
   assert.equal(useBook.state.gold, 3000, '有存书时优先消耗存书不扣金币');
   assert.equal(getTotalInventory(useBook.state, 'talent_manual'), 0);
   assert.equal(isValidCatnestState(useBook.state), true);
+});
+
+test('v0.13.18.37 小宠详情三段互斥切页与名单长按拖动排序（全区同步并持久化）', async () => {
+  const { reorderPetUids, computePetDropIndex } = await import('../games/catnest/pet-reorder.js');
+  const t = makeBaseTime();
+  const s = makeRichState(t, 15);
+  s.pets = [
+    makePet('p_a', { name: '豆包', stage: 'flower_tail', certs: { farming: 3, husbandry: 1, cooking: 1, exploration: 1 } }),
+    makePet('p_b', { name: '奶泡', stage: 'flower_tail' }),
+    makePet('p_c', { name: '栗子', stage: 'flower_tail' }),
+  ];
+
+  // 1) 名单多宠时渲染排序属性与轻提示
+  const listHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_a' }, t);
+  assert.match(listHtml, /长按小宠卡片可上下拖动调整顺序/);
+  assert.match(listHtml, /data-pet-drag-uid="p_a"/);
+  assert.match(listHtml, /cn-pet-detail-tabs/);
+  assert.match(listHtml, /农3/);
+
+  // 2) 底部三段切换栏互斥展开（开「天赋性格」自动合上「学院证书」，再点自己收起）
+  const session = createCatnestStore({
+    gameState: s,
+    uiState: { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_a' },
+    now: () => t,
+  });
+  session.transact(getAction('toggle-expand'), { key: 'pet_info:p_a' });
+  assert.equal(session.store.getState().uiState.expanded['pet_info:p_a'], true);
+  session.transact(getAction('toggle-expand'), { key: 'pet_traits:p_a' });
+  assert.equal(session.store.getState().uiState.expanded['pet_info:p_a'], false);
+  assert.equal(session.store.getState().uiState.expanded['pet_traits:p_a'], true);
+  session.transact(getAction('toggle-expand'), { key: 'pet_manage:p_a' });
+  assert.equal(session.store.getState().uiState.expanded['pet_traits:p_a'], false);
+  assert.equal(session.store.getState().uiState.expanded['pet_manage:p_a'], true);
+  session.transact(getAction('toggle-expand'), { key: 'pet_manage:p_a' });
+  assert.equal(session.store.getState().uiState.expanded['pet_manage:p_a'], false);
+
+  // 3) 排序辅助函数与引擎 reorder_pets 命令 + reorder-pets action 验证
+  assert.deepEqual(reorderPetUids(['p_a', 'p_b', 'p_c'], 'p_c', 0), ['p_c', 'p_a', 'p_b']);
+  assert.deepEqual(reorderPetUids(['p_a', 'p_b', 'p_c'], 'p_a', 2), ['p_b', 'p_c', 'p_a']);
+  const mockCards = [
+    { dataset: { petDragUid: 'p_a' }, offsetTop: 0, offsetHeight: 80 },
+    { dataset: { petDragUid: 'p_b' }, offsetTop: 90, offsetHeight: 80 },
+    { dataset: { petDragUid: 'p_c' }, offsetTop: 180, offsetHeight: 80 },
+  ];
+  assert.equal(computePetDropIndex(mockCards, 'p_c', 10), 0);
+  assert.equal(computePetDropIndex(mockCards, 'p_c', 140), 2);
+
+  // 移动 p_c 到首位，验证 state.pets 顺序更新且存档合法、学院/名单同步反映新顺序
+  const reordered = session.runCommand({ type: 'reorder_pets', petUid: 'p_c', targetIndex: 0 }, { immediate: true });
+  assert.equal(reordered.ok, true);
+  const afterState = session.store.getState().gameState;
+  assert.deepEqual(afterState.pets.map((p) => p.uid), ['p_c', 'p_a', 'p_b']);
+  assert.equal(isValidCatnestState(afterState), true);
+  const academyHtml = renderMarkup(afterState, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'academy', selectedPetUid: 'p_c' }, t);
+  assert.ok(academyHtml.indexOf('栗子') < academyHtml.indexOf('豆包'), '学院名单顺序应同步更新');
+
+  // 边界：同位不改、不存在的 uid 拒绝
+  const samePos = dispatchCatnestCommand(afterState, { type: 'reorder_pets', petUid: 'p_c', targetIndex: 0 }, t);
+  assert.equal(samePos.ok, false);
+  const badUid = dispatchCatnestCommand(afterState, { type: 'reorder_pets', petUid: 'nope', targetIndex: 1 }, t);
+  assert.equal(badUid.ok, false);
+  session.dispose();
 });

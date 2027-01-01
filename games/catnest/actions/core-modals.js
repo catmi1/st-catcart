@@ -392,6 +392,16 @@ export const coreActions = {
     }
     if (ds.key) {
       ui.retireUid = null;
+      const petPanelMatch = /^pet_(info|traits|manage):(.+)$/.exec(ds.key);
+      if (petPanelMatch) {
+        const [, kind, uid] = petPanelMatch;
+        const willOpen = !ui.expanded[ds.key];
+        for (const other of ['info', 'traits', 'manage']) {
+          if (other !== kind) ui.expanded[`pet_${other}:${uid}`] = false;
+        }
+        ui.expanded[ds.key] = willOpen;
+        return;
+      }
       ui.expanded[ds.key] = !ui.expanded[ds.key];
     }
   },

@@ -11,6 +11,7 @@ const { renderMarkup, createDefaultUiState } = await import(new URL(`./ui.js${qu
 const { createCatnestStore } = await import(new URL(`./store.js${query}`, import.meta.url).href);
 const { getAction } = await import(new URL(`./actions/index.js${query}`, import.meta.url).href);
 const { captureInputDraft, handleInput } = await import(new URL(`./actions/inputs.js${query}`, import.meta.url).href);
+const { createPetReorderController } = await import(new URL(`./pet-reorder.js${query}`, import.meta.url).href);
 const { patchHtml } = await import(new URL(`../../shell/dom-patch.js${query}`, import.meta.url).href);
 
 export const TICK_INTERVAL_MS = 15000;
@@ -217,11 +218,14 @@ export const catnestGame = {
 
     transact(settle, 'mount');
 
+    let petReorder = null;
+
     function render(snapshot) {
       if (!snapshot || disposed) return;
       const { gameState, uiState } = snapshot;
       root.classList?.toggle?.('is-landscape', Boolean(uiState.landscape));
       patchMode = patchHtml(root, renderMarkup(gameState, uiState, now()), { preserveDraft }).mode;
+      petReorder?.reapplyVisual?.();
     }
 
     // 组合输入时暂停 DOM 补丁，结束后一次性绘制包括定时结算在内的最新状态。
@@ -426,6 +430,25 @@ export const catnestGame = {
       bind(document, 'keydown', onKeyDown, { capture: true });
     }
 
+    petReorder = createPetReorderController({
+      root,
+      isDisabled: () => disposed || getState().paused || Boolean(getState().uiState.modal),
+      now,
+      onReorder: (petUid, targetIndex) => {
+        transact((tx) => {
+          const res = tx.runCommand({
+            type: 'reorder_pets',
+            petUid,
+            targetIndex: Number(targetIndex),
+          }, { immediate: true });
+          if (res?.ok) {
+            tx.ui.selectedPetUid = petUid || tx.ui.selectedPetUid;
+            tx.toast(res.message || '小宠顺序已保存', 'info');
+          }
+        });
+      },
+    });
+
     armTickTimer();
 
     function notifyManorSync() {
@@ -437,6 +460,7 @@ export const catnestGame = {
 
     function pauseInternal() {
       if (disposed) return;
+      petReorder?.cancelDrag?.();
       store.setState({ paused: true });
       clearTickTimer();
       persist(true);
@@ -459,6 +483,8 @@ export const catnestGame = {
         notifyManorSync();
       }
       disposed = true;
+      petReorder?.dispose?.();
+      petReorder = null;
       clearTickTimer();
       unsubscribe();
       session.dispose();

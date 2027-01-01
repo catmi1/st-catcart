@@ -173,6 +173,18 @@ export const petsCommands = {
     }
   },
 
+  reorder_pets({ state, command, fail, succeed }) {
+    if (!Array.isArray(state.pets) || state.pets.length < 2) return fail('小宠数量不足，无需排序');
+    const uid = String(command.petUid || '');
+    const curIndex = state.pets.findIndex((p) => p.uid === uid);
+    if (curIndex < 0) return fail('咪芽不存在');
+    const targetIndex = Math.min(state.pets.length - 1, Math.max(0, Math.floor(Number(command.targetIndex) || 0)));
+    if (curIndex === targetIndex) return fail('顺序未变化');
+    const [moved] = state.pets.splice(curIndex, 1);
+    state.pets.splice(targetIndex, 0, moved);
+    return succeed('小宠顺序已保存');
+  },
+
   assign_pet_station(ctx) {
     const res = assignPetStation(ctx);
     if (res?.ok && ctx.command?.area) {
