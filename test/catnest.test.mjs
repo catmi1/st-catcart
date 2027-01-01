@@ -2712,7 +2712,9 @@ test('13.3 Wave3 P2-1 ~ P2-5: second talent discount, real-stock quality preview
   const uis = createDefaultUiState();
   uis.tab = 'pets';
   uis.petSubtab = 'list';
-  uis.expanded['pet_manage:p_2nd'] = true;
+  uis.expanded['pet_traits:p_2nd'] = true;
+  uis.petEditUid = 'p_2nd';
+  uis.petEditMode = 'second_talent';
   const talHtml = renderMarkup(sTal, uis, t0);
   assert.match(talHtml, /1,425金/);
   assert.doesNotMatch(talHtml, /data-act="train-second-talent"[^>]*disabled/);
@@ -3788,12 +3790,12 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
   assert.equal(Object.keys(DATA.PET_CARE_ITEMS).length, 15);
   const petShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'pet' }, t0);
   assert.match(petShopHtml, /data-cat="pet"[^>]*>小宠</);
-  for (const id of ['egg_cream_tabby', 'personality_manual', 'talent_manual', 'dried_fish', 'pet_warm_milk', 'salmon_mousse', 'cream_tuna_bowl', 'paw_wipes', 'oat_shampoo', 'rose_spa_set', 'catnip_mouse', 'music_carousel', 'pet_medicine']) {
+  for (const id of ['egg_cream_tabby', 'dried_fish', 'pet_warm_milk', 'salmon_mousse', 'cream_tuna_bowl', 'paw_wipes', 'oat_shampoo', 'rose_spa_set', 'catnip_mouse', 'music_carousel', 'pet_medicine']) {
     assert.match(petShopHtml, new RegExp(`data-node-key="shop:${id}"`), `pet shop must include ${id}`);
   }
+  assert.doesNotMatch(petShopHtml, /data-node-key="shop:(personality_manual|talent_manual)"/, 'training manuals moved into pet detail panel');
   const petOrder = [...petShopHtml.matchAll(/data-node-key="shop:([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(petOrder.indexOf('egg_ink_tuxedo') < petOrder.indexOf('personality_manual'), 'pet eggs precede training books');
-  assert.ok(petOrder.indexOf('talent_manual') < petOrder.indexOf('dried_fish'), 'training books precede pet foods');
+  assert.ok(petOrder.indexOf('egg_ink_tuxedo') < petOrder.indexOf('dried_fish'), 'pet eggs precede pet foods');
   assert.ok(petOrder.indexOf('cream_tuna_bowl') < petOrder.indexOf('paw_wipes'), 'all pet foods precede bath items');
   assert.ok(petOrder.indexOf('rose_spa_set') < petOrder.indexOf('yarn_wand'), 'all bath items precede toys');
   assert.ok(petOrder.indexOf('music_carousel') < petOrder.indexOf('pet_medicine'), 'all toys precede medicine');
@@ -4093,7 +4095,7 @@ test('逐项核对商店与引擎的定价和可购范围，并跨类一次结�
   const entries = allEntries.filter((it) => it.kind === 'item');
   const eggEntries = allEntries.filter((it) => it.kind === 'pet_egg');
   assert.deepEqual(eggEntries.map((it) => it.coatId).sort(), Object.keys(DATA.BASIC_PET_EGGS).sort());
-  const items = Object.values(DATA.ITEMS).filter((it) => it.buyPrice > 0);
+  const items = Object.values(DATA.ITEMS).filter((it) => it.buyPrice > 0 && !DATA.PET_TRAINING_ITEMS[it.id]);
   assert.deepEqual(entries.map((it) => it.id).sort(), items.map((it) => it.id).sort());
   const fryPools = entries.filter((it) => it.cat === 'fry').map((it) => it.groupLabel);
   assert.deepEqual(fryPools, Object.values(DATA.POND_POOLS).flatMap((pool) => Array(5).fill(pool.name)));
@@ -4163,7 +4165,8 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   const petUi = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'mimi' };
   const petHtml = renderMarkup(s, petUi, t0);
   assert.match(petHtml, /证书与天赋 · 农1/);
-  assert.match(petHtml, /改名 · 休眠/);
+  assert.match(petHtml, /天赋与性格/);
+  assert.match(petHtml, /改名与休眠/);
   assert.doesNotMatch(petHtml, /大师5000金/);
   assert.doesNotMatch(petHtml, /已获证书与生效能力/, 'cert detail panel should be collapsed by default');
   petUi.expanded['pet_info:mimi'] = true;
@@ -6851,9 +6854,10 @@ test('小宠天赋与性格均支持 150 金随机重置（允许重复）与商
 
   const ui = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_rr' };
   const collapsedHtml = renderMarkup(s, ui, t);
-  assert.match(collapsedHtml, /改名 · 休眠 · 天赋性格/);
+  assert.match(collapsedHtml, /天赋与性格/);
+  assert.match(collapsedHtml, /改名与休眠/);
   assert.doesNotMatch(collapsedHtml, /data-act="toggle-pet-edit"/);
-  ui.expanded['pet_manage:p_rr'] = true;
+  ui.expanded['pet_traits:p_rr'] = true;
   const openHtml = renderMarkup(s, ui, t);
   assert.match(openHtml, /data-act="toggle-pet-edit" data-uid="p_rr" data-mode="talent">改天赋/);
   assert.match(openHtml, /data-act="toggle-pet-edit" data-uid="p_rr" data-mode="personality">改性格/);
@@ -7187,4 +7191,70 @@ test('v0.13.18.35 驻场与休眠小宠可一步直派学院、打工、自选�
   assert.equal(dispatchCatnestCommand(rJob.state, { type: 'start_academy_course', petUid: 'p_exp', branch: 'farming', tier: 1 }, t).ok, false);
   assert.equal(dispatchCatnestCommand(rJob.state, { type: 'assign_pet_station', petUid: 'p_job', area: 'farm' }, t).ok, false);
   assert.equal(isValidCatnestState(rJob.state), true);
+});
+
+test('v0.13.18.36 小宠详情拆分「天赋与性格」与「改名与休眠」、分类天赋/性格说明及定向指定原地直购', () => {
+  const t = makeBaseTime();
+  const s = makeRichState(t, 15);
+  s.gold = 3000;
+  s.pets = [makePet('p_ui', { name: '团栗', stage: 'flower_tail', personality: 'diligent', talents: ['harvest_hand'] })];
+
+  // 1) 「天赋与性格」与「改名与休眠」拆分为独立折叠区，且「第二天赋」默认收纳不摊在外面
+  const baseHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_ui' }, t);
+  assert.match(baseHtml, /天赋与性格 · 可学第二天赋/);
+  assert.match(baseHtml, /改名与休眠/);
+  assert.doesNotMatch(baseHtml, /data-act="train-second-talent"/, '第二天赋默认不摊在外面');
+
+  // 2) 展开「天赋与性格」→「第二天赋」：按 4 系分类展示并即时显示选中天赋说明
+  const secondHtml = renderMarkup(s, {
+    ...createDefaultUiState(),
+    tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_ui',
+    expanded: { 'pet_traits:p_ui': true },
+    petEditUid: 'p_ui', petEditMode: 'second_talent',
+    petTalentBranch: 'cooking', petSecondTalentId: 'flame_sense',
+  }, t);
+  assert.match(secondHtml, /data-act="select-pet-talent-branch"[^>]*data-branch="farming">菜园/);
+  assert.match(secondHtml, /data-act="select-pet-talent-branch"[^>]*data-branch="cooking">加工灶台/);
+  assert.match(secondHtml, /火候敏感/);
+  assert.match(secondHtml, /驻灶台时成菜精选率 \+6%/, '选中第二天赋必须明示效果说明');
+  assert.doesNotMatch(secondHtml, /泥土亲和/, '切到加工灶台分类时只展示该系天赋，不 15 个全混排');
+
+  // 3) 展开「改天赋」→ 二级子折叠「定向指定天赋」：无存书时原地花 600 金一步指定；有旧存书时优先扣存书
+  const directClosedHtml = renderMarkup(s, {
+    ...createDefaultUiState(),
+    tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_ui',
+    expanded: { 'pet_traits:p_ui': true },
+    petEditUid: 'p_ui', petEditMode: 'talent', petEditDirectOpen: false,
+  }, t);
+  assert.match(directClosedHtml, /定向指定天赋 · 600 金直购/);
+  assert.doesNotMatch(directClosedHtml, /data-act="set-pet-talent"/, '定向指定默认收起在二级子折叠里');
+
+  const directOpenHtml = renderMarkup(s, {
+    ...createDefaultUiState(),
+    tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_ui',
+    expanded: { 'pet_traits:p_ui': true },
+    petEditUid: 'p_ui', petEditMode: 'talent', petEditDirectOpen: true,
+    petTalentBranch: 'cooking', petPickTalentId: 'pastry_hand',
+  }, t);
+  assert.match(directOpenHtml, /花 600 金指定 → 巧手匠心/);
+  assert.match(directOpenHtml, /驻加工坊时加工提速 \+8%/);
+
+  const buyTalent = dispatchCatnestCommand(s, { type: 'set_pet_talent', petUid: 'p_ui', slotIndex: 0, talentId: 'pastry_hand', directBuy: true }, t);
+  assert.equal(buyTalent.ok, true);
+  assert.equal(buyTalent.state.gold, 3000 - 600);
+  assert.equal(buyTalent.state.pets[0].talents[0], 'pastry_hand');
+
+  const buyPers = dispatchCatnestCommand(buyTalent.state, { type: 'set_pet_personality', petUid: 'p_ui', personalityId: 'curious', directBuy: true }, t);
+  assert.equal(buyPers.ok, true);
+  assert.equal(buyPers.state.gold, 3000 - 600 - 500);
+  assert.equal(buyPers.state.pets[0].personality, 'curious');
+
+  // 旧存档仓库若有存书，优先扣存书不扣金币
+  const sWithBook = structuredClone(s);
+  addInv(sWithBook, 'talent_manual', 1);
+  const useBook = dispatchCatnestCommand(sWithBook, { type: 'set_pet_talent', petUid: 'p_ui', slotIndex: 0, talentId: 'flame_sense', directBuy: true }, t);
+  assert.equal(useBook.ok, true);
+  assert.equal(useBook.state.gold, 3000, '有存书时优先消耗存书不扣金币');
+  assert.equal(getTotalInventory(useBook.state, 'talent_manual'), 0);
+  assert.equal(isValidCatnestState(useBook.state), true);
 });

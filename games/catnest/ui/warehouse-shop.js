@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const {
   formatHoursShort, QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_GROWTH_ITEMS, BAITS, INSECT_BOX_LEVELS,
   FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
-  EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS, PET_TRAINING_ITEMS,
+  EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS,
   ITEMS, getItemSellUnitPrice, getItemUsages, SHOWCASE_SLOT_CAPACITY,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
@@ -417,23 +417,6 @@ export function getShopCatalogEntries(state, cat) {
         unlocked: lv >= eg.unlockLevel,
         lockReason: `需 Lv.${eg.unlockLevel}`,
         kind: 'pet_egg',
-      });
-    }
-    for (const pt of Object.values(PET_TRAINING_ITEMS)) {
-      pushByLevel({
-        id: pt.id,
-        cat: 'pet',
-        groupRank: 1,
-        groupLabel: '天赋与性格',
-        sortByPrice: true,
-        name: pt.name,
-        price: pt.buyPrice,
-        unlockLevel: pt.unlockLevel || 1,
-        meta: `${pt.desc} · Lv.${pt.unlockLevel || 1}`,
-        stock: getTotalInventory(state, pt.id),
-        unlocked: lv >= (pt.unlockLevel || 1),
-        lockReason: `需 Lv.${pt.unlockLevel || 1}`,
-        kind: 'item',
       });
     }
     const petIds = [...Object.keys(PET_CARE_ITEMS), 'pet_medicine'];

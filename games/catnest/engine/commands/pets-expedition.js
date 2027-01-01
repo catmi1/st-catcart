@@ -265,12 +265,20 @@ export const petsCommands = {
       return fail('该咪芽已拥有此天赋，请选择其他天赋');
     }
     const book = PET_TRAINING_ITEMS.talent_manual;
-    if (!consumeInventory(state, book.id, 1, 'normal', false).ok) {
-      return fail(`缺少「${book.name}」（可在商店→小宠购买，或检查仓库保护）`);
+    const usedBook = consumeInventory(state, book.id, 1, 'normal', false).ok;
+    if (!usedBook) {
+      if (!command.directBuy) {
+        return fail(`缺少「${book.name}」（需 ${book.buyPrice} 金）`);
+      }
+      if ((state.gold || 0) < book.buyPrice) {
+        return fail(`金币不足（定向指定需 ${book.buyPrice} 金）`);
+      }
+      state.gold -= book.buyPrice;
     }
     const oldName = PET_TALENTS[pet.talents[slotIndex]]?.name || pet.talents[slotIndex];
     pet.talents[slotIndex] = targetId;
-    return succeed(`消耗「${book.name}」，${pet.name} 天赋由「${oldName}」换为「${newDef.name}」（${newDef.desc}）`);
+    const costNote = usedBook ? `消耗存书「${book.name}」` : `花费 ${book.buyPrice} 金`;
+    return succeed(`${costNote}，${pet.name} 天赋由「${oldName}」换为「${newDef.name}」（${newDef.desc}）`);
   },
 
   reroll_pet_personality({ state, command, t, fail, succeed }) {
@@ -306,12 +314,20 @@ export const petsCommands = {
     if (!newDef) return fail('未知性格');
     if (pet.personality === targetId) return fail('当前已是该性格，无需消耗道具');
     const book = PET_TRAINING_ITEMS.personality_manual;
-    if (!consumeInventory(state, book.id, 1, 'normal', false).ok) {
-      return fail(`缺少「${book.name}」（可在商店→小宠购买，或检查仓库保护）`);
+    const usedBook = consumeInventory(state, book.id, 1, 'normal', false).ok;
+    if (!usedBook) {
+      if (!command.directBuy) {
+        return fail(`缺少「${book.name}」（需 ${book.buyPrice} 金）`);
+      }
+      if ((state.gold || 0) < book.buyPrice) {
+        return fail(`金币不足（定向指定需 ${book.buyPrice} 金）`);
+      }
+      state.gold -= book.buyPrice;
     }
     const oldName = PET_PERSONALITIES[pet.personality]?.name || pet.personality;
     pet.personality = targetId;
-    return succeed(`消耗「${book.name}」，${pet.name} 性格由「${oldName}」换为「${newDef.name}」（${newDef.desc}）`);
+    const costNote = usedBook ? `消耗存书「${book.name}」` : `花费 ${book.buyPrice} 金`;
+    return succeed(`${costNote}，${pet.name} 性格由「${oldName}」换为「${newDef.name}」（${newDef.desc}）`);
   },
 
   start_pet_job: startPetJob,

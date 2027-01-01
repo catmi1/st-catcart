@@ -89,6 +89,7 @@ export const petsActions = {
     ui.selectedPetUid = ds.uid || null;
     ui.petEditUid = null;
     ui.petEditMode = '';
+    ui.petEditDirectOpen = false;
     ui.petRerollSlot = 0;
     ui.petPickTalentId = '';
     ui.petPickPersonalityId = '';
@@ -133,32 +134,73 @@ export const petsActions = {
     ui.petSecondTalentId = String(ds.talentId || '');
   },
   'train-second-talent'(tx, ds) {
-    const { ui, runCommand } = tx;
+    const { ui, runCommand, toast } = tx;
     syncSecondTalentDefault(tx, ds.uid);
-    runCommand({ type: 'train_second_talent', petUid: ds.uid, talentId: ui.petSecondTalentId }, { immediate: true });
+    const res = runCommand({ type: 'train_second_talent', petUid: ds.uid, talentId: ui.petSecondTalentId }, { immediate: true });
+    if (res?.ok) {
+      ui.petEditUid = null;
+      ui.petEditMode = '';
+      if (res.message) toast(res.message, 'info');
+    }
   },
   'toggle-pet-edit'(tx, ds) {
     const { ui } = tx;
     const uid = ds.uid || null;
-    const mode = ds.mode === 'personality' ? 'personality' : 'talent';
+    const mode = ['talent', 'personality', 'second_talent'].includes(ds.mode) ? ds.mode : 'talent';
     if (ui.petEditUid === uid && ui.petEditMode === mode) {
       ui.petEditUid = null;
       ui.petEditMode = '';
+      ui.petEditDirectOpen = false;
     } else {
       ui.petEditUid = uid;
       ui.petEditMode = mode;
+      ui.petEditDirectOpen = false;
       ui.petRerollSlot = 0;
       const pet = (tx.gameState.pets || []).find((p) => p.uid === uid);
       if (pet) {
-        if (mode === 'talent') {
+        if (mode === 'talent' || mode === 'second_talent') {
           const avail = Object.values(PET_TALENTS).filter((t) => !(pet.talents || []).includes(t.id));
-          if (!avail.some((t) => t.id === ui.petPickTalentId)) ui.petPickTalentId = avail[0]?.id || '';
+          const curId = mode === 'second_talent' ? ui.petSecondTalentId : ui.petPickTalentId;
+          const picked = avail.find((t) => t.id === curId) || avail[0] || null;
+          if (picked) {
+            ui.petTalentBranch = picked.branch || 'farming';
+            if (mode === 'second_talent') ui.petSecondTalentId = picked.id;
+            else ui.petPickTalentId = picked.id;
+          }
         } else {
           const avail = Object.values(PET_PERSONALITIES).filter((p) => p.id !== pet.personality);
           if (!avail.some((p) => p.id === ui.petPickPersonalityId)) ui.petPickPersonalityId = avail[0]?.id || '';
         }
       }
     }
+  },
+  'toggle-pet-edit-direct'(tx) {
+    tx.ui.petEditDirectOpen = !tx.ui.petEditDirectOpen;
+  },
+  'select-pet-talent-branch'(tx, ds) {
+    const { ui } = tx;
+    const branch = ['farming', 'husbandry', 'cooking', 'exploration'].includes(ds.branch) ? ds.branch : 'farming';
+    ui.petTalentBranch = branch;
+    const pet = (tx.gameState.pets || []).find((p) => p.uid === (ds.uid || ui.petEditUid || ui.selectedPetUid));
+    const owned = new Set(pet?.talents || []);
+    const inBranch = Object.values(PET_TALENTS).filter((t) => t.branch === branch && !owned.has(t.id));
+    if (inBranch.length > 0) {
+      if (ui.petEditMode === 'second_talent') ui.petSecondTalentId = inBranch[0].id;
+      else ui.petPickTalentId = inBranch[0].id;
+    }
+  },
+  'select-pet-pers-group'(tx, ds) {
+    const { ui } = tx;
+    const group = ['farm_ranch', 'pond_proc', 'rest_work'].includes(ds.group) ? ds.group : 'farm_ranch';
+    ui.petPersGroup = group;
+    const groupIds = {
+      farm_ranch: ['diligent', 'slow_warm', 'steady', 'clingy'],
+      pond_proc: ['tidy', 'brave', 'independent', 'timid'],
+      rest_work: ['greedy', 'careful', 'warmhearted', 'curious'],
+    }[group] || [];
+    const pet = (tx.gameState.pets || []).find((p) => p.uid === (ds.uid || ui.petEditUid || ui.selectedPetUid));
+    const next = groupIds.find((id) => id !== pet?.personality);
+    if (next) ui.petPickPersonalityId = next;
   },
   'select-reroll-slot'(tx, ds) {
     tx.ui.petRerollSlot = Math.max(0, Number(ds.slot) || 0);
@@ -179,10 +221,11 @@ export const petsActions = {
     const { ui, runCommand, toast } = tx;
     const slotIndex = ds.slot !== undefined ? Number(ds.slot) : (Number(ui.petRerollSlot) || 0);
     const talentId = String(ds.talentId || ui.petPickTalentId || '');
-    const res = runCommand({ type: 'set_pet_talent', petUid: ds.uid, slotIndex, talentId }, { immediate: true });
+    const res = runCommand({ type: 'set_pet_talent', petUid: ds.uid, slotIndex, talentId, directBuy: true }, { immediate: true });
     if (res?.ok) {
       ui.petEditUid = null;
       ui.petEditMode = '';
+      ui.petEditDirectOpen = false;
       if (res.message) toast(res.message, 'info');
     }
   },
@@ -194,10 +237,11 @@ export const petsActions = {
   'set-pet-personality'(tx, ds) {
     const { ui, runCommand, toast } = tx;
     const personalityId = String(ds.personalityId || ui.petPickPersonalityId || '');
-    const res = runCommand({ type: 'set_pet_personality', petUid: ds.uid, personalityId }, { immediate: true });
+    const res = runCommand({ type: 'set_pet_personality', petUid: ds.uid, personalityId, directBuy: true }, { immediate: true });
     if (res?.ok) {
       ui.petEditUid = null;
       ui.petEditMode = '';
+      ui.petEditDirectOpen = false;
       if (res.message) toast(res.message, 'info');
     }
   },

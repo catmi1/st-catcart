@@ -26,6 +26,71 @@ const CERT_BRANCH_META = Object.freeze({
   exploration: { short: '探索', scope: '外出探险生效' },
 });
 
+const TALENT_BRANCH_TABS = Object.freeze([
+  { id: 'farming', label: '菜园' },
+  { id: 'husbandry', label: '牧渔' },
+  { id: 'cooking', label: '加工灶台' },
+  { id: 'exploration', label: '探索' },
+]);
+
+const PERSONALITY_GROUPS = Object.freeze([
+  { id: 'farm_ranch', label: '菜园·牧场', ids: ['diligent', 'slow_warm', 'steady', 'clingy'] },
+  { id: 'pond_proc', label: '鱼塘·加工', ids: ['tidy', 'brave', 'independent', 'timid'] },
+  { id: 'rest_work', label: '餐厅·打工', ids: ['greedy', 'careful', 'warmhearted', 'curious'] },
+]);
+
+function renderCategorizedTalentPicker(activePet, availableTalents, selectedId, selectedBranch, pickAct) {
+  const validBranch = TALENT_BRANCH_TABS.some((b) => b.id === selectedBranch)
+    ? selectedBranch
+    : (availableTalents.find((t) => t.id === selectedId)?.branch || availableTalents[0]?.branch || 'farming');
+  const branchItems = availableTalents.filter((t) => t.branch === validBranch);
+  const effectiveItems = branchItems.length > 0 ? branchItems : availableTalents;
+  const picked = effectiveItems.find((t) => t.id === selectedId) || effectiveItems[0] || null;
+  const colsCls = effectiveItems.length === 3 ? 'cn-chip-grid-3' : (effectiveItems.length === 2 ? 'cn-chip-grid-2' : 'cn-chip-grid-4');
+  return {
+    picked,
+    html: `
+      <div class="cn-chips cn-chip-grid-4">
+        ${TALENT_BRANCH_TABS.map((b) => `
+          <button type="button" class="cn-chip${validBranch === b.id ? ' is-active' : ''}" data-act="select-pet-talent-branch" data-uid="${escapeHtml(activePet.uid)}" data-branch="${b.id}">${b.label}</button>
+        `).join('')}
+      </div>
+      <div class="cn-chips ${colsCls}">
+        ${effectiveItems.map((t) => `
+          <button data-node-key="talent:${escapeHtml(t.id)}" type="button" class="cn-chip${picked?.id === t.id ? ' is-active' : ''}" data-act="${pickAct}" data-talent-id="${escapeHtml(t.id)}">${escapeHtml(t.name)}</button>
+        `).join('')}
+      </div>
+      ${picked ? `<div class="cn-cert-ref"><div class="cn-row-head"><span class="cn-row-title">${escapeHtml(picked.name)}</span><span class="cn-tag">${escapeHtml(TALENT_BRANCH_TABS.find((b) => b.id === picked.branch)?.label || '')}</span></div><div class="cn-muted">${escapeHtml(picked.desc)}</div></div>` : ''}
+    `,
+  };
+}
+
+function renderCategorizedPersonalityPicker(activePet, availablePersonalities, selectedId, selectedGroup) {
+  const validGroup = PERSONALITY_GROUPS.find((g) => g.id === selectedGroup) || PERSONALITY_GROUPS[0];
+  const groupItems = validGroup.ids
+    .map((id) => availablePersonalities.find((p) => p.id === id))
+    .filter(Boolean);
+  const effectiveItems = groupItems.length > 0 ? groupItems : availablePersonalities;
+  const picked = effectiveItems.find((p) => p.id === selectedId) || effectiveItems[0] || null;
+  const colsCls = effectiveItems.length === 3 ? 'cn-chip-grid-3' : (effectiveItems.length === 2 ? 'cn-chip-grid-2' : 'cn-chip-grid-4');
+  return {
+    picked,
+    html: `
+      <div class="cn-chips cn-chip-grid-3">
+        ${PERSONALITY_GROUPS.map((g) => `
+          <button type="button" class="cn-chip${validGroup.id === g.id ? ' is-active' : ''}" data-act="select-pet-pers-group" data-uid="${escapeHtml(activePet.uid)}" data-group="${g.id}">${g.label}</button>
+        `).join('')}
+      </div>
+      <div class="cn-chips ${colsCls}">
+        ${effectiveItems.map((p) => `
+          <button type="button" class="cn-chip${picked?.id === p.id ? ' is-active' : ''}" data-act="select-pet-pick-personality" data-personality-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</button>
+        `).join('')}
+      </div>
+      ${picked ? `<div class="cn-cert-ref"><div class="cn-row-head"><span class="cn-row-title">${escapeHtml(picked.name)}</span><span class="cn-tag">${escapeHtml(validGroup.label)}</span></div><div class="cn-muted">${escapeHtml(picked.desc)}</div></div>` : ''}
+    `,
+  };
+}
+
 function getUnlockedBranchAbilities(branchId, tier) {
   const lv = Number(tier) || 0;
   if (lv <= 0) return [];
@@ -208,6 +273,8 @@ function renderPetsSubList(state, uiState, nowMs) {
       && (activePet.status === 'station' || ((activePet.status === 'idle' || activePet.status === 'resting') && countBy('station') < limits.station));
     const canToggleRest = activePet.status === 'idle' || activePet.status === 'resting';
     const showMemorialBtn = (hasMaster || hasExpert) && !activePet.memorialBought;
+    const traitsKey = `pet_traits:${activePet.uid}`;
+    const traitsOpen = Boolean(uiState.expanded?.[traitsKey]);
     const manageKey = `pet_manage:${activePet.uid}`;
     const manageOpen = Boolean(uiState.expanded?.[manageKey]);
 
@@ -312,11 +379,11 @@ function renderPetsSubList(state, uiState, nowMs) {
       </div>
       ${renderPetCertsSection(activePet, uiState, pers, talents)}
       <div class="cn-fold-group">
-        <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="${escapeHtml(manageKey)}">
-          <span>改名 · 休眠 · 天赋性格${(canTrain2nd || showMemorialBtn) ? ' · 进阶' : ''}</span>
-          <span>${manageOpen ? '收起' : '展开'}</span>
+        <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="${escapeHtml(traitsKey)}">
+          <span>天赋与性格${canTrain2nd ? ' · 可学第二天赋' : ''}</span>
+          <span>${traitsOpen ? '收起' : '展开'}</span>
         </button>
-        ${manageOpen ? (() => {
+        ${traitsOpen ? (() => {
           const canEditTraits = ['idle', 'station', 'resting', 'recovering'].includes(activePet.status);
           const petEditOpen = uiState.petEditUid === activePet.uid ? uiState.petEditMode : '';
           const talentBook = PET_TRAINING_ITEMS.talent_manual;
@@ -325,10 +392,85 @@ function renderPetsSubList(state, uiState, nowMs) {
           const persBookAvail = getAvailableInventory(state, persBook.id);
           const slotIdx = Math.min(Math.max(0, talents.length - 1), Math.max(0, Number(uiState.petRerollSlot) || 0));
           const targetTalent = talents[slotIdx] || null;
-          const pickedTalent = availableTalents.find((t) => t.id === uiState.petPickTalentId) || availableTalents[0] || null;
           const availablePersonalities = Object.values(PET_PERSONALITIES).filter((p) => p.id !== activePet.personality);
-          const pickedPers = availablePersonalities.find((p) => p.id === uiState.petPickPersonalityId) || availablePersonalities[0] || null;
           return `
+          <div class="cn-row-expand">
+            <div class="cn-actions-wrap">
+              ${talents.length > 0 ? `<button type="button" class="cn-btn cn-btn-sm${petEditOpen === 'talent' ? ' cn-btn-warn' : ''}" data-act="toggle-pet-edit" data-uid="${escapeHtml(activePet.uid)}" data-mode="talent"${canEditTraits ? '' : ' disabled'}>改天赋</button>` : ''}
+              <button type="button" class="cn-btn cn-btn-sm${petEditOpen === 'personality' ? ' cn-btn-warn' : ''}" data-act="toggle-pet-edit" data-uid="${escapeHtml(activePet.uid)}" data-mode="personality"${canEditTraits ? '' : ' disabled'}>改性格</button>
+              ${canTrain2nd ? `<button type="button" class="cn-btn cn-btn-sm${petEditOpen === 'second_talent' ? ' cn-btn-warn' : ''}" data-act="toggle-pet-edit" data-uid="${escapeHtml(activePet.uid)}" data-mode="second_talent">第二天赋</button>` : ''}
+            </div>
+            ${petEditOpen === 'talent' && targetTalent ? (() => {
+              const directOpen = Boolean(uiState.petEditDirectOpen);
+              const tPick = renderCategorizedTalentPicker(activePet, availableTalents, uiState.petPickTalentId, uiState.petTalentBranch, 'select-pet-pick-talent');
+              const canBuyDirect = canEditTraits && (talentBookAvail > 0 || (state.gold || 0) >= talentBook.buyPrice);
+              return `
+              <div class="cn-row-expand">
+                ${talents.length > 1 ? `
+                  <div class="cn-chips cn-chip-grid-2">
+                    ${talents.map((t, idx) => `<button type="button" class="cn-chip${slotIdx === idx ? ' is-active' : ''}" data-act="select-reroll-slot" data-slot="${idx}">换「${escapeHtml(t.name)}」</button>`).join('')}
+                  </div>
+                ` : ''}
+                <div class="cn-muted">随机重抽「${escapeHtml(targetTalent.name)}」花费 ${fmtNum(PET_TALENT_REROLL_COST)} 金（可能抽到相同项，保留等级和证书）。</div>
+                <div class="cn-actions cn-actions-1">
+                  <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="reroll-pet-talent" data-uid="${escapeHtml(activePet.uid)}" data-slot="${slotIdx}"${(canEditTraits && (state.gold || 0) >= PET_TALENT_REROLL_COST) ? '' : ' disabled'}>随机重抽天赋 (${fmtNum(PET_TALENT_REROLL_COST)}金)</button>
+                </div>
+                <button type="button" class="cn-collapse-row" data-act="toggle-pet-edit-direct">
+                  <span>定向指定天赋 · ${talentBookAvail > 0 ? `存书 ${talentBookAvail} 本` : `${fmtNum(talentBook.buyPrice)} 金直购`}</span>
+                  <span>${directOpen ? '收起' : '展开'}</span>
+                </button>
+                ${directOpen && tPick.picked ? `
+                  <div class="cn-row-expand">
+                    ${tPick.html}
+                    <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="set-pet-talent" data-uid="${escapeHtml(activePet.uid)}" data-slot="${slotIdx}" data-talent-id="${escapeHtml(tPick.picked.id)}"${canBuyDirect ? '' : ' disabled'}>${talentBookAvail > 0 ? `用存书指定 → ${escapeHtml(tPick.picked.name)}` : `花 ${fmtNum(talentBook.buyPrice)} 金指定 → ${escapeHtml(tPick.picked.name)}`}</button>
+                  </div>
+                ` : ''}
+              </div>
+              `;
+            })() : ''}
+            ${petEditOpen === 'personality' ? (() => {
+              const directOpen = Boolean(uiState.petEditDirectOpen);
+              const pPick = renderCategorizedPersonalityPicker(activePet, availablePersonalities, uiState.petPickPersonalityId, uiState.petPersGroup);
+              const canBuyDirect = canEditTraits && (persBookAvail > 0 || (state.gold || 0) >= persBook.buyPrice);
+              return `
+              <div class="cn-row-expand">
+                <div class="cn-muted">当前「${escapeHtml(pers.name || activePet.personality)}」· 随机重抽花费 ${fmtNum(PET_PERSONALITY_REROLL_COST)} 金（可能抽到相同性格）。</div>
+                <div class="cn-actions cn-actions-1">
+                  <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="reroll-pet-personality" data-uid="${escapeHtml(activePet.uid)}"${(canEditTraits && (state.gold || 0) >= PET_PERSONALITY_REROLL_COST) ? '' : ' disabled'}>随机重抽性格 (${fmtNum(PET_PERSONALITY_REROLL_COST)}金)</button>
+                </div>
+                <button type="button" class="cn-collapse-row" data-act="toggle-pet-edit-direct">
+                  <span>定向指定性格 · ${persBookAvail > 0 ? `存书 ${persBookAvail} 本` : `${fmtNum(persBook.buyPrice)} 金直购`}</span>
+                  <span>${directOpen ? '收起' : '展开'}</span>
+                </button>
+                ${directOpen && pPick.picked ? `
+                  <div class="cn-row-expand">
+                    ${pPick.html}
+                    <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="set-pet-personality" data-uid="${escapeHtml(activePet.uid)}" data-personality-id="${escapeHtml(pPick.picked.id)}"${canBuyDirect ? '' : ' disabled'}>${persBookAvail > 0 ? `用存书指定 → ${escapeHtml(pPick.picked.name)}` : `花 ${fmtNum(persBook.buyPrice)} 金指定 → ${escapeHtml(pPick.picked.name)}`}</button>
+                  </div>
+                ` : ''}
+              </div>
+              `;
+            })() : ''}
+            ${petEditOpen === 'second_talent' && canTrain2nd ? (() => {
+              const sPick = renderCategorizedTalentPicker(activePet, availableTalents, selectedSecondTalent, uiState.petTalentBranch, 'select-pet-second-talent');
+              return `
+              <div class="cn-row-expand">
+                <div class="cn-muted">按分类挑选第二天赋，点按即可查看具体生效说明：</div>
+                ${sPick.html}
+                <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="train-second-talent" data-uid="${escapeHtml(activePet.uid)}"${(state.gold < secondTalentCost || !sPick.picked) ? ' disabled' : ''}>进修第二天赋 · ${escapeHtml(sPick.picked?.name || '')} (${fmtNum(secondTalentCost)}金)</button>
+              </div>
+              `;
+            })() : ''}
+          </div>
+          `;
+        })() : ''}
+      </div>
+      <div class="cn-fold-group">
+        <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="${escapeHtml(manageKey)}">
+          <span>改名与休眠${showMemorialBtn ? ' · 纪念' : ''}</span>
+          <span>${manageOpen ? '收起' : '展开'}</span>
+        </button>
+        ${manageOpen ? `
           <div class="cn-row-expand">
             <div class="cn-kv">
               <input type="text" class="cn-input" maxlength="14" value="${escapeHtml(renameVal)}" data-input="pet-rename" data-uid="${escapeHtml(activePet.uid)}" data-field-key="pet-rename:${escapeHtml(activePet.uid)}" placeholder="输入新名字" />
@@ -340,72 +482,9 @@ function renderPetsSubList(state, uiState, nowMs) {
                 ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="buy-pet-memorial" data-uid="${escapeHtml(activePet.uid)}"${state.gold < memorialCost ? ' disabled' : ''}>定制纪念 (${fmtNum(memorialCost)}金)</button>`
                 : ''}
             </div>
-            <div class="${talents.length > 0 ? 'cn-actions' : 'cn-actions cn-actions-1'}">
-              ${talents.length > 0 ? `<button type="button" class="cn-btn cn-btn-sm${petEditOpen === 'talent' ? ' cn-btn-warn' : ''}" data-act="toggle-pet-edit" data-uid="${escapeHtml(activePet.uid)}" data-mode="talent"${canEditTraits ? '' : ' disabled'}>改天赋</button>` : ''}
-              <button type="button" class="cn-btn cn-btn-sm${petEditOpen === 'personality' ? ' cn-btn-warn' : ''}" data-act="toggle-pet-edit" data-uid="${escapeHtml(activePet.uid)}" data-mode="personality"${canEditTraits ? '' : ' disabled'}>改性格</button>
-            </div>
-            ${petEditOpen === 'talent' && targetTalent ? `
-              <div class="cn-row-expand">
-                ${talents.length > 1 ? `
-                  <div class="cn-chips">
-                    ${talents.map((t, idx) => `<button type="button" class="cn-chip${slotIdx === idx ? ' is-active' : ''}" data-act="select-reroll-slot" data-slot="${idx}">换「${escapeHtml(t.name)}」</button>`).join('')}
-                  </div>
-                ` : ''}
-                <div class="cn-muted">随机重置：花费 ${fmtNum(PET_TALENT_REROLL_COST)} 金随机重抽「${escapeHtml(targetTalent.name)}」（可能抽到相同天赋，保留等级和证书）。</div>
-                <div class="cn-actions cn-actions-1">
-                  <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="reroll-pet-talent" data-uid="${escapeHtml(activePet.uid)}" data-slot="${slotIdx}"${(canEditTraits && (state.gold || 0) >= PET_TALENT_REROLL_COST) ? '' : ' disabled'}>随机重抽天赋 (${fmtNum(PET_TALENT_REROLL_COST)}金)</button>
-                </div>
-                <div class="cn-row-expand">
-                  <div class="cn-row-head">
-                    <span class="cn-row-title">指定天赋 · ${escapeHtml(talentBook.name)} <span class="cn-tag cn-num">存 ${talentBookAvail}</span></span>
-                    ${talentBookAvail <= 0 ? `<button type="button" class="cn-mini-btn is-gold" data-act="switch-tab" data-tab="shop" data-shop-cat="pet" data-shop-item="${escapeHtml(talentBook.id)}" data-return-key="pet:${escapeHtml(activePet.uid)}">去买 (${fmtNum(talentBook.buyPrice)}金)</button>` : ''}
-                  </div>
-                  ${pickedTalent ? `
-                    <div class="cn-chips">
-                      ${availableTalents.map((t) => `<button type="button" class="cn-chip${pickedTalent.id === t.id ? ' is-active' : ''}" data-act="select-pet-pick-talent" data-talent-id="${escapeHtml(t.id)}">${escapeHtml(t.name)}</button>`).join('')}
-                    </div>
-                    <div class="cn-muted">「${escapeHtml(pickedTalent.name)}」：${escapeHtml(pickedTalent.desc)}</div>
-                    <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="set-pet-talent" data-uid="${escapeHtml(activePet.uid)}" data-slot="${slotIdx}" data-talent-id="${escapeHtml(pickedTalent.id)}"${(canEditTraits && talentBookAvail > 0) ? '' : ' disabled'}>消耗定向天赋书 → ${escapeHtml(pickedTalent.name)}</button>
-                  ` : ''}
-                </div>
-              </div>
-            ` : ''}
-            ${petEditOpen === 'personality' ? `
-              <div class="cn-row-expand">
-                <div class="cn-muted">当前「${escapeHtml(pers.name || activePet.personality)}」· 随机重置花费 ${fmtNum(PET_PERSONALITY_REROLL_COST)} 金（可能抽到相同性格）。</div>
-                <div class="cn-actions cn-actions-1">
-                  <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="reroll-pet-personality" data-uid="${escapeHtml(activePet.uid)}"${(canEditTraits && (state.gold || 0) >= PET_PERSONALITY_REROLL_COST) ? '' : ' disabled'}>随机重抽性格 (${fmtNum(PET_PERSONALITY_REROLL_COST)}金)</button>
-                </div>
-                <div class="cn-row-expand">
-                  <div class="cn-row-head">
-                    <span class="cn-row-title">指定性格 · ${escapeHtml(persBook.name)} <span class="cn-tag cn-num">存 ${persBookAvail}</span></span>
-                    ${persBookAvail <= 0 ? `<button type="button" class="cn-mini-btn is-gold" data-act="switch-tab" data-tab="shop" data-shop-cat="pet" data-shop-item="${escapeHtml(persBook.id)}" data-return-key="pet:${escapeHtml(activePet.uid)}">去买 (${fmtNum(persBook.buyPrice)}金)</button>` : ''}
-                  </div>
-                  ${pickedPers ? `
-                    <div class="cn-chips">
-                      ${availablePersonalities.map((p) => `<button type="button" class="cn-chip${pickedPers.id === p.id ? ' is-active' : ''}" data-act="select-pet-pick-personality" data-personality-id="${escapeHtml(p.id)}">${escapeHtml(p.name)}</button>`).join('')}
-                    </div>
-                    <div class="cn-muted">「${escapeHtml(pickedPers.name)}」：${escapeHtml(pickedPers.desc)}</div>
-                    <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="set-pet-personality" data-uid="${escapeHtml(activePet.uid)}" data-personality-id="${escapeHtml(pickedPers.id)}"${(canEditTraits && persBookAvail > 0) ? '' : ' disabled'}>消耗定向性格书 → ${escapeHtml(pickedPers.name)}</button>
-                  ` : ''}
-                </div>
-              </div>
-            ` : ''}
             ${activePet.stage === 'sprout' ? '<div class="cn-muted">幼芽期可考证、驻场或结伴探险；满 24h 长大后可打工与单宠探险。</div>' : ''}
-            ${canTrain2nd ? `
-              <div class="cn-kv-list">
-                <div class="cn-muted">进修第二天赋：</div>
-                <div class="cn-chips">
-                  ${availableTalents.map((t) => `
-                    <button data-node-key="talent:${escapeHtml(t.id)}" type="button" class="cn-chip${selectedSecondTalent === t.id ? ' is-active' : ''}" data-act="select-pet-second-talent" data-talent-id="${escapeHtml(t.id)}" title="${escapeHtml(t.desc)}">${escapeHtml(t.name)}</button>
-                  `).join('')}
-                </div>
-                <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="train-second-talent" data-uid="${escapeHtml(activePet.uid)}"${state.gold < secondTalentCost ? ' disabled' : ''}>进修第二天赋 (${fmtNum(secondTalentCost)}金)</button>
-              </div>
-            ` : ''}
           </div>
-          `;
-        })() : ''}
+        ` : ''}
       </div>
     `;
   }

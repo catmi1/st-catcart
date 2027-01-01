@@ -906,7 +906,7 @@ export const PET_PERSONALITIES = Object.freeze({
 export const PET_TALENT_REROLL_COST = 150;
 export const PET_PERSONALITY_REROLL_COST = 150;
 
-/** 小宠定向修改道具（商店→小宠栏购买，价格高于随机重抽） */
+/** 小宠定向修改道具（在小宠「改名 · 休眠 · 天赋性格」中直接花金币购买并使用，兼容旧存档存书） */
 export const PET_TRAINING_ITEMS = Object.freeze({
   personality_manual: Object.freeze({
     id: 'personality_manual',
@@ -914,7 +914,7 @@ export const PET_TRAINING_ITEMS = Object.freeze({
     unlockLevel: 1,
     buyPrice: 500,
     sellPrice: 200,
-    desc: '在小宠「改名 · 休眠」中消耗 1 本，直接指定更换性格',
+    desc: '在小宠「改性格 → 定向指定」中直接购买使用（500金），指定更换性格',
   }),
   talent_manual: Object.freeze({
     id: 'talent_manual',
@@ -922,7 +922,7 @@ export const PET_TRAINING_ITEMS = Object.freeze({
     unlockLevel: 1,
     buyPrice: 600,
     sellPrice: 240,
-    desc: '在小宠「改名 · 休眠」中消耗 1 本，直接指定替换 1 项天赋',
+    desc: '在小宠「改天赋 → 定向指定」中直接购买使用（600金），指定替换 1 项天赋',
   }),
 });
 
@@ -1352,7 +1352,7 @@ function buildItemsCatalog() {
       unlockLevel: pt.unlockLevel,
       rare: false,
       desc: pt.desc,
-      sourceHint: `商店→小宠购买（${pt.buyPrice}金）`,
+      sourceHint: `在小宠详情「改名 · 休眠 · 天赋性格」中直接购买使用（${pt.buyPrice}金）`,
     });
   }
   for (const care of Object.values(CLOTH_CARE_ITEMS)) {
@@ -1597,7 +1597,7 @@ function fmtIngredientsInline(ingredients = []) {
 function resolveShopCatForItem(itemId) {
   if (itemId.startsWith('seed_')) return { cat: 'seed', label: '商店→种子' };
   if (itemId.startsWith('fry_')) return { cat: 'fry', label: '商店→鱼苗' };
-  if (PET_CARE_ITEMS[itemId] || PET_TRAINING_ITEMS[itemId] || itemId === 'pet_medicine') return { cat: 'pet', label: '商店→小宠' };
+  if (PET_CARE_ITEMS[itemId] || itemId === 'pet_medicine') return { cat: 'pet', label: '商店→小宠' };
   if (FERTILIZERS[itemId] || ANIMAL_GROWTH_ITEMS[itemId] || CLOTH_CARE_ITEMS[itemId] || EXPEDITION_EQUIPMENT[itemId]
     || itemId === 'torch' || itemId === 'herb_trowel' || itemId === 'peach_ration'
     || itemId === 'anti_bug_powder' || itemId === 'water_purifier') {
@@ -1783,6 +1783,14 @@ export function getItemSourceDetail(itemId) {
   if (itemId === 'pond_relic') {
     pushMethod('鱼塘收获事件', '在【牧渔 → 鱼塘】收获水产时触发「塘底旧物」捞得×1', { tab: 'ranch', sub: 'pond', label: '去鱼塘' });
     pushMethod('外出探险', '松林古井、旧梯田、远湾礁岸、寒潭古院探险拾得', { tab: 'pets', sub: 'expedition', label: '去探险' });
+  }
+
+  if (PET_TRAINING_ITEMS[itemId]) {
+    pushMethod(
+      '小宠详情直购',
+      `在【小宠 → 名单】展开「天赋与性格」→ 定向指定，直接花 ${item.buyPrice} 金原地使用（包里存书优先消耗）`,
+      { tab: 'pets', sub: 'list', label: '去小宠页' },
+    );
   }
 
   // 11. 商店直接购买（非种子/鱼苗类，避免与上面重复）
