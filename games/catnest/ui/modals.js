@@ -507,7 +507,7 @@ export function renderMoreModal(state, uiState) {
               <span class="cn-card-sub cn-num">${isPaused ? '当前已全局暂停' : `待关注 ${todoCount} 项`}</span>
             </div>
             <div class="cn-actions">
-              <button type="button" class="cn-btn cn-btn-sm${hasBrief ? ' cn-btn-primary' : ''}" data-act="open-modal" data-modal="brief">${hasBrief ? '查看未读简报' : '查看待处理位置'}</button>
+              <button type="button" class="cn-btn cn-btn-sm${hasBrief ? ' cn-btn-primary' : (todoCount > 0 ? ' cn-btn-warn' : '')}" data-act="open-modal" data-modal="brief">${hasBrief ? '查看未读简报' : (todoCount > 0 ? `查看待处理位置 (${todoCount})` : '查看待处理位置')}</button>
               <button type="button" class="cn-btn cn-btn-sm${isPaused ? ' cn-btn-warn' : ''}" data-act="toggle-manor-pause" aria-pressed="${isPaused ? 'true' : 'false'}">${isPaused ? '恢复运行' : '全局暂停'}</button>
             </div>
           </div>
@@ -515,7 +515,7 @@ export function renderMoreModal(state, uiState) {
           <div class="cn-card-muted">
             <div class="cn-card-head">
               <span class="cn-card-title">新手与玩法手册</span>
-              <button type="button" class="cn-mini-btn is-gold" data-act="open-guide" data-guide="farm">分章查看</button>
+              <button type="button" class="cn-mini-btn" data-act="open-guide" data-guide="farm">分章查看</button>
             </div>
             <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="more_rules">
               <span>玩法机制速查</span>

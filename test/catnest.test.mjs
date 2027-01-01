@@ -7125,4 +7125,15 @@ test('v0.13.18.33 食材消耗与餐厅节奏全面升级：大锅连做、双�
   assert.equal(leg.restaurant.showcase.slotCapacity, DATA.SHOWCASE_SLOT_CAPACITY);
   assert.equal(leg.restaurant.prepCabinet.maxItems, DATA.PREP_CABINET_CAPACITY);
   assert.equal(upgradeLegacyRestaurantState(leg), false);
+
+  // 7) 顶栏「更多」亮起原因与弹窗内按钮高亮严格一一对应，「分章查看」保持低调不抢亮
+  const sMore = makeRichState(t, 15);
+  sMore.pendingBrief = null;
+  sMore.plots.forEach((p) => { p.status = 'empty'; });
+  const moreIdleHtml = renderMarkup(sMore, { ...createDefaultUiState(), modal: 'more' }, t);
+  assert.doesNotMatch(moreIdleHtml, /data-modal="brief"[^>]*cn-btn-(?:primary|warn)/);
+  assert.doesNotMatch(moreIdleHtml, /cn-mini-btn is-gold" data-act="open-guide"/, '分章查看按钮不应挂金色高亮抢戏');
+  sMore.plots[0] = { ...sMore.plots[0], status: 'mature', cropId: 'wheat', batchHours: 1, plantedAt: t - HOUR_MS, grownMs: HOUR_MS, lastTickAt: t, readyAt: t, witherAt: t + HOUR_MS, waterLevel: 1, nextWaterDryAt: t + HOUR_MS };
+  const moreTodoHtml = renderMarkup(sMore, { ...createDefaultUiState(), modal: 'more' }, t);
+  assert.match(moreTodoHtml, /cn-btn cn-btn-sm cn-btn-warn" data-act="open-modal" data-modal="brief">查看待处理位置 \(1\)</);
 });
