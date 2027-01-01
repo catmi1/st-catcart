@@ -200,11 +200,18 @@ test('four distinct connected starts, identical opening hands', () => {
     );
     assert.equal(new Set(starts).size, 4);
     for (const p of s.players) {
-      assert.ok(board(s)[p.pos].links.includes(p.prev) && choices(s, p).length);
+      const links = board(s)[p.pos].links;
+      if (links.length > 2) {
+        assert.equal(p.prev, -1);
+        assert.equal(choices(s, p).length, links.length);
+      } else {
+        assert.ok(links.includes(p.prev) && choices(s, p).length === 1);
+      }
       assert.equal(roles[p.role].length, 1);
       assert.deepEqual(p.hand, []);
       assert.deepEqual(p.tools, { 机器娃娃: 1, 路障: 1, 地雷: 1, 定时炸弹: 1, 遥控骰子: 1, 机器工人: 1 });
     }
+    if (map === 'china') assert.deepEqual(choices(s, s.players[0]), [12, 94, 10]);
   }
 });
 test('seeded opening prices do not consume dice rolls and keep at most ten integer closes', () => {

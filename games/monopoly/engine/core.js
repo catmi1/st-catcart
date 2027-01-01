@@ -61,7 +61,7 @@ export function newGame(config = {}, seed = Date.now()) {
       id,
       role: (role + id) % 4,
       pos,
-      prev: previous(tiles[pos]),
+      prev: tiles[pos].links.length > 2 ? -1 : previous(tiles[pos]),
       reverse: false,
       cash: capital / 2,
       bank: capital / 2,

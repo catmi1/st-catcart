@@ -107,7 +107,7 @@ export const monopolyGame = {
       )
         return;
       const delay =
-        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 95 : [540, 310, 75][ui.speed]);
+        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 16 : [540, 310, 75][ui.speed]);
       timer = scheduler ? scheduler.schedule(advance, delay, 'monopoly') : setTimeout(advance, delay);
     }
     function patchCached(el, html, opts) {

@@ -325,8 +325,14 @@ export const board = (s) => maps[s.map].tiles;
 export const here = (s) => board(s)[s.players[s.turn].pos];
 export const previous = (tile) => tile.links.includes(tile.id - 1) ? tile.id - 1 : tile.links.at(-1);
 export const choices = (s, p = s.players[s.turn]) => {
-  const links = board(s)[p.pos].links;
-  return p.reverse && links.includes(p.prev) ? [p.prev] : links.filter((i) => i !== p.prev);
+  const tile = board(s)[p.pos];
+  const links = tile.links;
+  if (p.reverse && links.includes(p.prev)) return [p.prev];
+  if (p.prev === -1 && links.length > 2) {
+    const back = previous(tile);
+    return [...links.filter((i) => i !== back), back];
+  }
+  return links.filter((i) => i !== p.prev);
 };
 
 export const maps = Object.fromEntries(Object.entries(plans).map(([id, p]) => [id, compile(id, p)]));

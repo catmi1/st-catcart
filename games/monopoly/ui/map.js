@@ -311,6 +311,59 @@ export function createMap(stage, s) {
   let lastState = s;
   let userScale = 0.88;
   let lastTurnKey = `${s.turn}:${s.players[s.turn]?.pos ?? 0}`;
+  let curT = { x: 0, y: 0, k: 1 };
+  let goalT = null;
+  let glideTau = 115;
+  let glideRaf = 0;
+  let glideLast = 0;
+  let cachedW = 0;
+  let cachedH = 0;
+
+  function stopGlide() {
+    goalT = null;
+    if (glideRaf) {
+      cancelAnimationFrame(glideRaf);
+      glideRaf = 0;
+    }
+  }
+
+  function applyTransform(t) {
+    curT = { x: t.x, y: t.y, k: t.k };
+    sel.call(zoomBehavior.transform, t);
+  }
+
+  function glideStep(now) {
+    glideRaf = 0;
+    if (destroyed || !goalT) return;
+    const dt = Math.min(48, Math.max(4, now - glideLast));
+    glideLast = now;
+    const a = 1 - Math.exp(-dt / glideTau);
+    const nx = curT.x + (goalT.x - curT.x) * a;
+    const ny = curT.y + (goalT.y - curT.y) * a;
+    const nk = curT.k + (goalT.k - curT.k) * a;
+    if (Math.hypot(goalT.x - nx, goalT.y - ny) < 0.35 && Math.abs(goalT.k - nk) < 0.001) {
+      const fin = goalT;
+      goalT = null;
+      applyTransform(zoomIdentity.translate(fin.x, fin.y).scale(fin.k));
+      return;
+    }
+    applyTransform(zoomIdentity.translate(nx, ny).scale(nk));
+    glideRaf = requestAnimationFrame(glideStep);
+  }
+
+  function glideTo(t, tauMs = 115) {
+    if (destroyed || !wrapEl.isConnected) {
+      stopGlide();
+      applyTransform(t);
+      return;
+    }
+    goalT = { x: t.x, y: t.y, k: t.k };
+    glideTau = tauMs;
+    if (!glideRaf) {
+      glideLast = performance.now();
+      glideRaf = requestAnimationFrame(glideStep);
+    }
+  }
 
   // Keep transient dice and movement messages inside the board, clear of both docks.
   const cue = stage.querySelector('.mp-cue');
@@ -321,6 +374,7 @@ export function createMap(stage, s) {
     .filter((event) => !event.button)
     .on('start', (event) => {
       if (event.sourceEvent) {
+        stopGlide();
         clearTimeout(dragTimer);
         didDrag = false;
         dragStart = event.transform;
@@ -328,6 +382,7 @@ export function createMap(stage, s) {
     })
     .on('zoom', (event) => {
       if (event.sourceEvent) {
+        stopGlide();
         const move =
           Math.abs(event.transform.x - dragStart.x) +
           Math.abs(event.transform.y - dragStart.y) +
@@ -336,8 +391,9 @@ export function createMap(stage, s) {
           didDrag = true;
           follow = false;
         }
+        userScale = event.transform.k;
       }
-      if (event.sourceEvent) userScale = event.transform.k;
+      curT = { x: event.transform.x, y: event.transform.y, k: event.transform.k };
       worldEl.style.transform = `translate3d(${event.transform.x}px, ${event.transform.y}px, 0) scale(${event.transform.k})`;
     })
     .on('end', () => {
@@ -346,17 +402,25 @@ export function createMap(stage, s) {
 
   sel.call(zoomBehavior);
 
-  function viewSize() {
-    const r = wrapEl.getBoundingClientRect();
-    return { w: r.width || 340, h: r.height || 360 };
+  function viewSize(fresh = false) {
+    if (fresh || !cachedW || !cachedH) {
+      const r = wrapEl.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        cachedW = r.width;
+        cachedH = r.height;
+      }
+    }
+    return { w: cachedW || 340, h: cachedH || 360 };
   }
 
-  function focusNode(node, k = 0.88, smooth = true) {
+  function focusNode(node, k = 0.88, smooth = true, { fitPlaza = true, tau = 90 } = {}) {
     if (!node || destroyed) return;
-    const { w, h } = viewSize();
-    // Prefer the centre, but keep the entrance and its whole 2×2 plot together.
-    // Never move the pawn off screen to fit a neighbour on a short display.
-    const nearby = node.plazaRect || node.tile.links.map((id) => layout.nodes[id].plazaRect).find(Boolean);
+    const { w, h } = viewSize(!smooth);
+    // Only apply 2x2 plaza zoom/offset framing on static focus (mount/follow/locate/turn switch).
+    // Never zoom in/out or jerk off-center mid-walk while hopping tile by tile!
+    const nearby = fitPlaza
+      ? node.plazaRect || node.tile.links.map((id) => layout.nodes[id].plazaRect).find(Boolean)
+      : null;
     if (nearby && k <= 0.92) {
       const extent = (coord, start, span) => Math.max(coord - start, start + span - coord);
       const fitX = (w * 0.78 - 6) / extent(node.x, nearby.x, nearby.w);
@@ -375,22 +439,24 @@ export function createMap(stage, s) {
     const y = anchor(h, node.y, nearby?.y, nearby?.h);
     const t = zoomIdentity.translate(x - node.x * k, y - node.y * k).scale(k);
     if (smooth && wrapEl.isConnected) {
-      sel.transition().duration(240).call(zoomBehavior.transform, t);
+      glideTo(t, tau);
     } else {
-      sel.call(zoomBehavior.transform, t);
+      stopGlide();
+      applyTransform(t);
     }
   }
 
   function fitAll(smooth = true) {
-    const { w, h } = viewSize();
+    stopGlide();
+    const { w, h } = viewSize(true);
     const k = Math.max(0.05, Math.min(0.65, Math.min((w - 16) / layout.width, (h - 16) / layout.height)));
     const t = zoomIdentity
       .translate(w / 2 - (layout.width / 2) * k, h / 2 - (layout.height / 2) * k)
       .scale(k);
     if (smooth && wrapEl.isConnected) {
-      sel.transition().duration(260).call(zoomBehavior.transform, t);
+      sel.transition().duration(220).call(zoomBehavior.transform, t);
     } else {
-      sel.call(zoomBehavior.transform, t);
+      applyTransform(t);
     }
   }
 
@@ -407,6 +473,7 @@ export function createMap(stage, s) {
 
   const resizeObs = new ResizeObserver(() => {
     if (destroyed) return;
+    viewSize(true);
     if (overview) fitAll(false);
     else if (follow) focusNode(layout.nodes[lastState.players[lastState.turn]?.pos ?? 0], 0.88, false);
   });
@@ -418,12 +485,25 @@ export function createMap(stage, s) {
   });
 
   return {
-    update(next, motion) {
+    update(next, motion, speed = 0) {
       const turnKey = `${next.turn}:${next.players[next.turn]?.pos ?? 0}`;
+      const turnChanged = next.turn !== lastState.turn;
       if (next !== lastState) renderCards(next);
-      if (follow && !overview && (turnKey !== lastTurnKey || motion?.kind === 'hop')) {
+      const isHop = motion?.kind === 'hop';
+      const isArrival = motion?.kind === 'arrival';
+      if (follow && !overview && (turnKey !== lastTurnKey || isHop || isArrival)) {
         const destId = motion?.focusTile != null ? motion.focusTile : next.players[next.turn]?.pos ?? 0;
-        focusNode(layout.nodes[destId], Math.max(0.75, userScale), true);
+        if (isHop) {
+          // Smooth constant-zoom glide along the road — zero mid-walk zoom bounce or stop-start jerk!
+          const walkK = curT.k >= 0.62 && curT.k <= 1.2 ? curT.k : Math.max(0.75, userScale);
+          const hopTau = next.turn === 0 ? [125, 90, 75][speed] || 115 : [95, 75, 65][speed] || 85;
+          focusNode(layout.nodes[destId], walkK, true, { fitPlaza: false, tau: hopTau });
+        } else {
+          focusNode(layout.nodes[destId], Math.max(0.75, userScale), true, {
+            fitPlaza: turnChanged || isArrival || !next.left,
+            tau: 85,
+          });
+        }
       }
       lastTurnKey = turnKey;
     },
@@ -432,13 +512,13 @@ export function createMap(stage, s) {
       follow = true;
       userScale = 0.92;
       const p = lastState.players[id];
-      if (p) focusNode(layout.nodes[p.pos], 0.92, true);
+      if (p) focusNode(layout.nodes[p.pos], 0.92, true, { fitPlaza: true, tau: 85 });
     },
     follow() {
       overview = false;
       follow = true;
       userScale = 0.88;
-      focusNode(layout.nodes[lastState.players[lastState.turn]?.pos ?? 0], 0.88, true);
+      focusNode(layout.nodes[lastState.players[lastState.turn]?.pos ?? 0], 0.88, true, { fitPlaza: true, tau: 85 });
     },
     toggle() {
       overview = !overview;
@@ -446,7 +526,7 @@ export function createMap(stage, s) {
       else {
         follow = true;
         userScale = 0.88;
-        focusNode(layout.nodes[lastState.players[lastState.turn]?.pos ?? 0], 0.88, true);
+        focusNode(layout.nodes[lastState.players[lastState.turn]?.pos ?? 0], 0.88, true, { fitPlaza: true, tau: 85 });
       }
       return overview;
     },
@@ -474,6 +554,7 @@ export function createMap(stage, s) {
     },
     destroy() {
       destroyed = true;
+      stopGlide();
       resizeObs.disconnect();
       clearTimeout(fxTimer);
       clearTimeout(popTimer);
