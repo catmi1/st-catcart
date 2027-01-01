@@ -1739,21 +1739,6 @@
   color: var(--spa-muted);
 }
 
-.spa-shelf-footer-btn {
-  width: 100%;
-  margin-top: 8px;
-  min-height: 34px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1.5px dashed var(--spa-border);
-  background: transparent;
-  color: var(--spa-muted);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
 .spa-lobby-empty {
   border: 1.5px dashed var(--spa-border);
   border-radius: 8px;
