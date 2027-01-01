@@ -75,11 +75,11 @@ export function cue(s, motion) {
         <span>${motion.text}</span></div>`;
     }
     const isEvent = ['新闻头条', '机会奇遇', '命运事件'].includes(motion.tag);
-    return `<div class="mp-arrival ${motion.hostile ? 'mp-alert-danger' : 'mp-alert-card'}${isEvent ? ' mp-event' : ''}"><i>${motion.tag || '提示'}</i><span>${motion.text}</span></div>`;
+    return `<div class="mp-arrival ${motion.hostile ? 'mp-alert-danger' : 'mp-alert-card'}${isEvent ? ' mp-event' : ''}" data-mp="skipCue"><i>${motion.tag || '提示'}</i><span>${motion.text}</span></div>`;
   }
-  if (motion.kind === 'event') return `<div class="mp-arrival mp-event">${s.log[0]}</div>`;
+  if (motion.kind === 'event') return `<div class="mp-arrival mp-event" data-mp="skipCue">${s.log[0]}</div>`;
   if (motion.kind === 'arrival')
-    return `<div class="mp-arrival">${s.turn ? player : ''}到达 · ${tileLabel(here(s))}</div>`;
+    return `<div class="mp-arrival" data-mp="skipCue">${s.turn ? player : ''}到达 · ${tileLabel(here(s))}</div>`;
   const { faces, kind } = motion;
   if (kind === 'dice') {
     const rollMs = Math.max(260, Math.min((motion.duration || 560) - 80, 420));

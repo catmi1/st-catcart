@@ -67,13 +67,13 @@ export const monopolyGame = {
               fxTile: motion.alert.focusTile ?? motion.to,
               fxTiles: motion.alert.fxTiles || [motion.to],
               fxKind: motion.alert.fxKind || null,
-              duration: motion.alert.hostile ? [2850, 1850, 1350][ui.speed] : [2350, 1450, 1050][ui.speed],
+              duration: motion.alert.hostile ? [4200, 2250, 1450][ui.speed] : [3800, 1950, 1150][ui.speed],
             },
           });
           return;
         }
         if (motion.stop || prompt(game)) {
-          const arriveDur = game.turn ? [760, 420, 280][ui.speed] : [1050, 560, 400][ui.speed];
+          const arriveDur = game.turn ? [1050, 520, 300][ui.speed] : [1300, 640, 400][ui.speed];
           edit({ motion: { kind: 'arrival', to: motion.to, duration: arriveDur } });
           return;
         }
@@ -84,7 +84,7 @@ export const monopolyGame = {
         game.phase === 'end' &&
         ['news', 'chance', 'chest', 'gift', 'points', 'card', 'fate'].includes(board(game)[motion.to].kind)
       ) {
-        edit({ motion: { kind: 'event', duration: [2750, 1650, 1150][ui.speed] } });
+        edit({ motion: { kind: 'event', duration: [3900, 2000, 1250][ui.speed] } });
         return;
       }
       if (
@@ -110,7 +110,7 @@ export const monopolyGame = {
       )
         return;
       const delay =
-        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 16 : [720, 360, 95][ui.speed]);
+        ui.motion?.duration ?? (game.phase === 'move' && !game.turn ? 16 : [1050, 420, 100][ui.speed]);
       timer = scheduler ? scheduler.schedule(advance, delay, 'monopoly') : setTimeout(advance, delay);
     }
     function patchCached(el, html, opts) {
@@ -222,6 +222,13 @@ export const monopolyGame = {
           ctx.toast?.(st.game.log[0], 'info');
         }
       };
+      if (action === 'skipCue') {
+        if (ui.motion && ['alert', 'event', 'arrival'].includes(ui.motion.kind)) {
+          cancel();
+          advance();
+        }
+        return;
+      }
       const dismissibleAlert = ui.motion?.kind === 'alert' && !game.turn && game.phase === 'ready';
       if (ui.motion && !dismissibleAlert && !['speed', 'follow', 'overview'].includes(action)) return;
       if (dismissibleAlert && !['speed', 'follow', 'overview'].includes(action)) edit({ motion: null });

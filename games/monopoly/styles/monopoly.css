@@ -789,6 +789,8 @@ body[data-theme='light'] .spa-mp {
 }
 .spa-mp .mp-arrival {
   animation: mp-arrive 0.18s ease-out;
+  pointer-events: auto;
+  cursor: pointer;
 }
 @keyframes mp-dice-reveal {
   0%, 58% { opacity: 0.15; transform: translateY(4px) scale(0.95); }

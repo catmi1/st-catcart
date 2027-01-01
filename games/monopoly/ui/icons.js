@@ -42,4 +42,4 @@ export const ICONS = {
 export const glyph = (kind, seat) =>
   `<span class="mp-glyph" aria-hidden="true"${seat == null ? '' : ` style="--mp-ink:var(--spa-seat-${seat})"`}>${ICONS[kind]}</span>`;
 export const portrait = (id) =>
-  `<span class="mp-pawn-dot ${id === 0 ? 'is-me' : ''}" style="--mp-color:var(--spa-seat-${id})" aria-hidden="true">${id === 0 ? '你' : id}</span>`;
+  `<span class="mp-pawn-dot ${id === 0 ? 'is-me' : ''}" style="--mp-color:var(--spa-seat-${id})" aria-hidden="true">${['你', '橘', '奶', '煤'][id] || id}</span>`;

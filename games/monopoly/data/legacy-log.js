@@ -170,8 +170,9 @@ export function restoreLog(saved) {
     const text = line.replace(beforeRoamers ? early : legacy, (word) => names.get(word) ?? word)
       .replace(/老周|林薇|小夏|阿杰/g, (word) => {
         const player = saved.players.find((p) => actors[p.role] === word);
-        return player?.id ? '电脑' + player.id : '你';
+        return ['你', '橘宝', '奶糖', '煤球'][player?.id ?? 0];
       })
+      .replace(/电脑([1-3])/g, (_, n) => ['', '橘宝', '奶糖', '煤球'][Number(n)])
       .replace(/抵达([^，]+)，交通费 (\d+)/g, (match, city, fee) => {
         // Shanghai had both an airport and a port. Only flights used the old 800 fare.
         const kind = fee === '800' ? 'airport' : 'port';

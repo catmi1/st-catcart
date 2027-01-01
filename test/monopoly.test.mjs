@@ -1837,7 +1837,7 @@ test('old travel, opening, actor and business names are migrated without mutatin
   const restored = restoreGame(game);
   assert.deepEqual(game, copy);
   assert.deepEqual(restoreGame(restored).log, restored.log);
-  assert.equal(restored.log[1], '电脑1抵达' + tileLabel(maps.china.tiles[122]) + '，交通费 800');
+  assert.equal(restored.log[1], '橘宝抵达' + tileLabel(maps.china.tiles[122]) + '，交通费 800');
   assert.doesNotMatch(restored.log.join(''), /北京|成都|林薇|华夏|大唐不夜城/);
   assert.deepEqual(restoreGame({ ...game, log: ['你到达 · 赛里木湖', '你到达 · 鸣沙山坡', '你到达 · 豆汁小院', '你到达 · 热干面巷'] }).log,
     ['你到达 · 蓝宝石湖', '你到达 · 沙丘弯道', '你到达 · 甜奶小院', '你到达 · 鱼面小巷']);
@@ -1963,7 +1963,7 @@ test('three fates are bounded and resume other players after a bankruptcy auctio
   assert.equal(paused.pendingFates, undefined);
   assert.equal(paused.players[0].cash, 0);
   for (const p of paused.players.slice(1))
-    assert.ok(paused.log.filter((msg) => msg.startsWith('电脑' + p.id + ' · ')).length >= 3);
+    assert.ok(paused.log.filter((msg) => msg.startsWith(['你', '橘宝', '奶糖', '煤球'][p.id] + ' · ')).length >= 3);
 });
 
 test('lab research requires an owner visit, stays off shop shelves, and excludes visitors', () => {

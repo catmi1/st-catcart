@@ -200,7 +200,7 @@ export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
         .map(
           (p) =>
             `<span class="mpc-tok ${p.id === 0 ? 'is-me' : ''}" style="background:var(--spa-seat-${p.id})">${
-              p.out ? '乞' : p.id === 0 ? '你' : p.id
+              p.out ? '乞' : ['你', '橘', '奶', '煤'][p.id] || p.id
             }</span>`
         )
         .join('')}</div>`
@@ -739,11 +739,11 @@ export function createMap(stage, s) {
       ) {
         const destId =
           alertFocus != null ? alertFocus : motion?.focusTile != null ? motion.focusTile : next.players[next.turn]?.pos ?? 0;
-        const panTau = [165, 110, 80][speed] || 140;
+        const panTau = [200, 120, 80][speed] || 165;
         if (isHop) {
           // Gentle velvety constant-zoom glide along the road — zero whip-pan or zoom bounce!
           const walkK = curT.k >= 0.62 && curT.k <= 1.2 ? curT.k : Math.max(0.75, userScale);
-          const hopTau = next.turn === 0 ? [190, 115, 80][speed] || 160 : [175, 105, 75][speed] || 145;
+          const hopTau = next.turn === 0 ? [230, 125, 80][speed] || 185 : [215, 115, 75][speed] || 170;
           focusNode(layout.nodes[destId], walkK, true, { fitPlaza: false, tau: hopTau });
         } else if (enteredRoute) {
           // Frame the fork cleanly in the upper visible half above the non-blocking bottom fork sheet!
@@ -801,7 +801,7 @@ export function createMap(stage, s) {
       popEl.hidden = false;
       popTimer = setTimeout(() => {
         if (popEl) popEl.hidden = true;
-      }, 2200);
+      }, 3200);
     },
     playEffect(tile, tag = '', meta = {}) {
       fxTile = tile;

@@ -108,18 +108,18 @@ export function createSession(ctx) {
     if (next === game) return false;
     const isAI = game.turn !== 0;
     const fastAI = isAI && ui.speed === 2;
-    // Calm, comfortable 1x pace (plenty of time to read messages, zero dizzy whip-pan);
-    // players who want faster rounds can switch to 2x or 极速 anytime.
+    // Truly relaxing, unhurried 1x pace (plenty of time to read every event/alert calmly);
+    // players can tap any alert banner to skip early, or switch to 2x / 极速 anytime.
     const pace = isAI
       ? [
-          { dice: 720, hop: 450, alert: 2350, hostile: 2850 },
-          { dice: 440, hop: 240, alert: 1450, hostile: 1850 },
-          { dice: 320, hop: 170, alert: 1050, hostile: 1450 },
+          { dice: 850, hop: 560, alert: 3600, hostile: 4200 },
+          { dice: 460, hop: 270, alert: 1850, hostile: 2250 },
+          { dice: 320, hop: 170, alert: 1150, hostile: 1450 },
         ][ui.speed]
       : [
-          { dice: 820, hop: 500, alert: 2550, hostile: 2950 },
-          { dice: 500, hop: 270, alert: 1550, hostile: 1950 },
-          { dice: 380, hop: 185, alert: 1150, hostile: 1450 },
+          { dice: 950, hop: 600, alert: 3900, hostile: 4300 },
+          { dice: 520, hop: 290, alert: 2000, hostile: 2350 },
+          { dice: 380, hop: 185, alert: 1250, hostile: 1550 },
         ][ui.speed];
     let motion = null;
     if (!fastAI) {

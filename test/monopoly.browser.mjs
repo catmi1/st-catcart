@@ -390,7 +390,7 @@ try {
         assert.ok(fc.fgLum >= 180, `dark theme ${fc.tag} text should be bright (${fc.fg}, lum=${fc.fgLum})`);
       }
     }
-    assert.match(await page.locator('.mp-bid').innerText(), /电脑1出.*现金/);
+    assert.match(await page.locator('.mp-bid').innerText(), /橘宝出.*现金/);
     await tap('decline');
     assert.equal((await save()).offerDay, 3);
     assert.equal(await loc('acceptOffer').count(), 0);
@@ -623,7 +623,7 @@ try {
     visit.winner = 1;
     await load(visit);
     await check(theme + ' result');
-    assert.match(await page.locator('.mp-sheet h3').innerText(), /电脑1夺冠/);
+    assert.match(await page.locator('.mp-sheet h3').innerText(), /橘宝夺冠/);
     await page.locator('.mp-sheet [data-mp="open"][data-value="log"]').tap();
     assert.match(await page.locator('.mp-sheet h3').innerText(), /新闻/);
     await check(theme + ' result log');
@@ -671,7 +671,7 @@ try {
   assert.ok(protectedPlayer.hand.includes('免罪卡') && protectedPlayer.hand.includes('复仇卡') && protectedPlayer.ally === 1);
   await tap('player', 0);
   await shot('batch2-alliance');
-  assert.match(await page.locator('.mp-sheet').innerText(), /盟友.*电脑1/s);
+  assert.match(await page.locator('.mp-sheet').innerText(), /盟友.*橘宝/s);
   await tap('close');
   await play('梦游卡');
   assert.ok(await loc('fire', 1).isEnabled());
@@ -944,7 +944,7 @@ try {
   await load(sunday);
   await tap('open', 'stocks');
   assert.match(await page.locator('.mp-sheet h3').innerText(), /今日周日休市/);
-  assert.match(await loc('quote', 0).innerText(), /董事长 · 电脑1/);
+  assert.match(await loc('quote', 0).innerText(), /董事长 · 橘宝/);
   assert.equal(await page.locator('[data-mp="trade"]:enabled').count(), 0);
   await shot('sunday');
   sunday.day = 8;
@@ -1286,7 +1286,7 @@ try {
   opponents.used = true;
   await load(opponents);
   const diceHandle = await page.waitForFunction(() => document.querySelector('.mp-dice')?.textContent || null);
-  assert.match(await diceHandle.jsonValue(), /电脑1掷出 2 点/);
+  assert.match(await diceHandle.jsonValue(), /橘宝掷出 2 点/);
   await diceHandle.dispose();
   await page.locator('.mp-arrival').waitFor();
   await framed(1);
@@ -1300,7 +1300,7 @@ try {
     speed.click();
   });
   await page.waitForFunction(() => state().turn === 0);
-  assert.ok((await save()).log.some((entry) => entry.includes('电脑1到达 · ' + place(maps.taiwan.tiles[18]))));
+  assert.ok((await save()).log.some((entry) => entry.includes('橘宝到达 · ' + place(maps.taiwan.tiles[18]))));
   const shopping = newGame({}, 101);
   shopping.players[0].points = 60;
   shopping.players[0].pos = 5;
@@ -1367,7 +1367,7 @@ try {
   await page.evaluate(() => inst.resume());
   await page.locator('.mp-hop .mp-die').waitFor();
   await page.screenshot({ path: fileURLToPath(new URL('monopoly-dice-move.png', output)) });
-  await loc('shelf', 0).waitFor();
+  await loc('shelf', 0).waitFor({ timeout: 16000 });
   const { trace } = await page.evaluate(() => {
     observer.disconnect();
     return { trace: window.trace };
@@ -1483,7 +1483,7 @@ try {
   }
   await tap('player', 0);
   await page.locator('.mp-panel [data-mp="player"][data-value="3"]').tap();
-  assert.match(await page.locator('.mp-sheet h3').innerText(), /电脑3/);
+  assert.match(await page.locator('.mp-sheet h3').innerText(), /煤球/);
   await tap('close');
   await tapBoardTile(105, false);
   await loc('block').waitFor();
