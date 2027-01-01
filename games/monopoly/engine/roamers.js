@@ -1,15 +1,16 @@
 const query = new URL(import.meta.url).search;
 const { board, choices, tileLabel } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
-const { cards } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { vouchers } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name, note, random, owned, detain, allied } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
 
+const { rent } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
 export const hires = {
-  thief: { site: 'jail', kind: '小偷', fee: 60, effect: '偷一半点券，最低 15，或清路障' },
-  robber: { site: 'jail', kind: '强盗', fee: 80, effect: '抢走 15% 现金和一张手牌' },
-  thug: { site: 'hospital', kind: '流氓', fee: 70, effect: '每处地产收 500，最低 500，最高 4,000' },
-  spy: { site: 'hospital', kind: '间谍', fee: 65, effect: '偷最贵的卡，让对手休息一回合' },
+  thief: { site: 'jail', kind: '小偷', fee: vouchers.hire, effect: '偷走对手一半点券，沿途清除路障和地雷' },
+  robber: { site: 'jail', kind: '强盗', fee: vouchers.hire, effect: '遇敌抢一张卡，停在银行则抢各对手一半存款' },
+  thug: { site: 'hospital', kind: '流氓', fee: vouchers.hire, effect: '遇敌或经过对手地产收保护费，钱归流氓' },
+  spy: { site: 'hospital', kind: '间谍', fee: vouchers.hire, effect: '经过对手地产，把该处过路费转给雇主' },
 };
 export const roamerLimit = 4;
 export const dangerous = (s, r, p) =>
@@ -34,8 +35,7 @@ function report(s, cues, r, text, victim) {
 
 function stealCard(s, r, owner, victim) {
   if (!victim.hand.length) return '，对方没有手牌';
-  const prices = victim.hand.map((card) => cards[card][1]);
-  const i = r.kind === '间谍' ? prices.indexOf(Math.max(...prices)) : random(s, prices.length);
+  const i = random(s, victim.hand.length);
   const [card] = victim.hand.splice(i, 1);
   if (owner.hand.length < 8) {
     owner.hand.push(card);
@@ -45,9 +45,15 @@ function stealCard(s, r, owner, victim) {
   return '，夺走「' + card + '」，手满折成 10 点券';
 }
 
+function extort(s, victim) {
+  const fee = Math.min(victim.cash, 4000, Math.max(1, owned(s, victim).length) * 500);
+  victim.cash -= fee;
+  return '，收取保护费 ' + fee;
+}
+
 // True consumes this roamer. Check each crossed tile, including intermediate steps.
 function encounter(s, r, p, cues) {
-  if (p.pos !== r.pos || p.out || p.jail || p.hospital || !dangerous(s, r, p)) return false;
+  if (r.kind === '间谍' || p.pos !== r.pos || p.out || p.jail || p.hospital || !dangerous(s, r, p)) return false;
   const owner = s.players[r.owner];
   if (!owner) {
     detain(s, p, 'hospital', 2);
@@ -56,22 +62,12 @@ function encounter(s, r, p, cues) {
   }
   let text = name(owner) + '雇的' + r.kind + '遇到' + name(p);
   if (r.kind === '小偷') {
-    const n = Math.min(p.points, Math.max(15, Math.floor(p.points / 2)));
+    const n = Math.floor(p.points / 2);
     p.points -= n;
     owner.points += n;
     text += '，偷走 ' + n + ' 点券';
-  } else if (r.kind === '间谍') {
-    text += stealCard(s, r, owner, p) + '，让' + name(p) + '休息一回合';
-    p.sleep = Math.max(p.sleep, 1);
-  } else {
-    const robbery = r.kind === '强盗';
-    const n = robbery
-      ? Math.floor((p.cash * 15) / 100)
-      : Math.min(p.cash, 4000, Math.max(1, owned(s, p).length) * 500);
-    p.cash -= n;
-    owner.cash += n;
-    text += robbery ? '，抢走 ' + n + ' 现金' + stealCard(s, r, owner, p) : '，收取保护费 ' + n;
-  }
+  } else if (r.kind === '强盗') text += stealCard(s, r, owner, p);
+  else text += extort(s, p);
   report(s, cues, r, text + '后离开', p);
   return true;
 }
@@ -82,22 +78,62 @@ export function meetRoamers(s, p, cues) {
   return !p.hospital;
 }
 
+function robBank(s, r, cues) {
+  const rivals = s.players.filter((p) => !p.out && dangerous(s, r, p));
+  let total = 0;
+  for (const p of rivals) {
+    const stolen = Math.floor(p.bank / 2);
+    p.bank -= stolen;
+    total += stolen;
+  }
+  const owner = s.players[r.owner];
+  owner.bank += total;
+  report(s, cues, r, name(owner) + '雇的强盗停在银行，抢走各对手一半存款，共 ' + total, rivals.find((p) => !p.id));
+}
+
+function visitPlot(s, r, tile, cues) {
+  const lot = s.plots[tile.id];
+  if (!lot || !['流氓', '间谍'].includes(r.kind)) return false;
+  const victim = s.players[lot.owner];
+  if (victim.out || !dangerous(s, r, victim)) return false;
+  const owner = s.players[r.owner];
+  let text = name(owner) + '雇的' + r.kind + '经过' + name(victim) + '的' + tileLabel(tile);
+  if (r.kind === '流氓') text += extort(s, victim);
+  else {
+    const due = Math.min(victim.cash, rent(s, tile, null, null, true));
+    if (!due) return false;
+    victim.cash -= due;
+    owner.cash += due;
+    text += '，转交过路费 ' + due;
+  }
+  report(s, cues, r, text + '后离开', victim);
+  return true;
+}
+
 function walk(s, r, steps, cues) {
   for (let i = 0; i < steps; i++) {
     const links = choices(s, r);
     r.prev = r.pos;
     r.pos = links[random(s, links.length)];
     const trap = s.traps[r.pos];
-    if (trap === '地雷' || (trap && r.kind === '小偷')) {
+    if (trap && r.kind === '小偷') {
       delete s.traps[r.pos];
-      report(s, cues, r, trap === '地雷' ? r.kind + '踩中地雷，被炸离场' : '小偷清除了路障后离开');
+      report(s, cues, r, '小偷清除了' + trap);
+    } else if (trap === '地雷') {
+      delete s.traps[r.pos];
+      report(s, cues, r, r.kind + '踩中地雷，被炸离场');
       return false;
     }
-    if (r.kind === '小偷' && board(s)[r.pos].kind === 'jail') {
+    const tile = board(s)[r.pos];
+    if (r.kind === '强盗' && tile.kind === 'bank' && i === steps - 1) {
+      robBank(s, r, cues);
+      return false;
+    }
+    if (r.kind === '小偷' && tile.kind === 'jail') {
       report(s, cues, r, '小偷回到监狱，保释结束');
       return false;
     }
-    if (s.players.some((p) => encounter(s, r, p, cues))) return false;
+    if (s.players.some((p) => encounter(s, r, p, cues)) || visitPlot(s, r, tile, cues)) return false;
   }
   return true;
 }

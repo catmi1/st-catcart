@@ -1,5 +1,5 @@
 const query = new URL(import.meta.url).search;
-const { cards } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { cards, saleCards } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { key } = await import(new URL(`./hud.js${query}`, import.meta.url).href);
 
 export const categories = {
@@ -50,11 +50,12 @@ export const categories = {
   },
 };
 const groups = Object.values(categories);
+const shelves = groups.map((group) => Object.keys(group).filter((card) => saleCards.includes(card)));
 export function stock(day, index) {
-  if (index) return Object.keys(groups[index - 1]);
+  if (index) return shelves[index - 1];
   const offsets = [0, 0, 0, 0, 1, 2];
   return [0, 1, 2, 3, 0, 1].map((group, i) => {
-    const choices = Object.keys(groups[group]);
+    const choices = shelves[group];
     return choices[(day - 1 + offsets[i]) % choices.length];
   });
 }
@@ -63,7 +64,7 @@ export function cardLabel(c, { showPrice = true } = {}) {
   const i = groups.findIndex((group) => Object.hasOwn(group, c));
   const price = cards[c][1];
   const icon = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="${groups[i][c]}"/></svg>`;
-  const badge = showPrice ? `<strong>${price} 券</strong>` : `<strong class="mp-cat-tag">${groupNames[i]}</strong>`;
+  const badge = showPrice ? `<strong>${saleCards.includes(c) ? price + ' 券' : '非卖品'}</strong>` : `<strong class="mp-cat-tag">${groupNames[i]}</strong>`;
   return `<span class="mp-good" style="--mp-ink:var(--spa-seat-${i})">
     ${icon}<b>${c}</b>${badge}</span>`;
 }

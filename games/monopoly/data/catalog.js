@@ -27,7 +27,7 @@ export const cards = {
   飞弹: ['tile', 40, '炸掉一层住宅，格内所有人住院'],
   工程车: ['self', 15, '清除前方六步内的路障和地雷'],
   购地卡: ['tile', 45, '按市价买下指定住宅和楼房'],
-  改建卡: ['tile', 20, '改建任意商业广场，或切换自家住宅与连锁店。抵押时不可用'],
+  改建卡: ['tile', 20, '改建任意商业广场，或将自家已建住宅与不可加盖的连锁店互换。抵押时不可用'],
   拆屋卡: ['tile', 20, '拆掉一层住宅，空处可清除路障或地雷'],
   怪兽卡: ['tile', 40, '夷平一栋住宅'],
   查税卡: ['enemy', 35, '收取对手现金的一成'],
@@ -46,7 +46,7 @@ export const cards = {
   机器工人: ['tile', 30, '自家未抵押、未查封的可升级地产免费加盖一层'],
   机器娃娃: ['self', 30, '扫清前方十步内的路障、地雷、恶神、恶人和野狗'],
   梦游卡: ['enemy', 35, '对手梦游三回合，自动掷骰买地盖楼，不能用卡'],
-  免罪卡: ['self', 25, '抵消下一次入狱，服刑时可立即出狱'],
+  免罪卡: ['self', 25, '可免除普通入狱或提前出狱，魔法屋造成的入狱除外'],
   同盟卡: ['enemy', 35, '结盟五天，互免租金和油费，不能互相攻击'],
   复仇卡: ['self', 30, '下次你或你的地产受到指定攻击时反弹给出牌人'],
   核子飞弹: ['tile', 65, '清除两步内的陷阱、恶人和野狗，夷平未抵押建筑，范围内所有人住院三天'],
@@ -55,3 +55,12 @@ export const arcadeGames = { hi_lo: '猜大小', coins: '接金币', balloons: '
 export const deck = Object.keys(cards);
 export const stocks = ['猫爪高铁', '铃铛航运', '鱼干食品', '毛球科技', '薄荷茶业', '纸箱地产'];
 export const sectors = ['铁路', '航运', '消费', '科技', '茶饮', '地产'];
+
+export const research = [['机器工人'], ['传送卡'], ['传送卡', '机器娃娃'], ['工程车'], ['核子飞弹']];
+const prototypes = new Set(research.flat());
+export const saleCards = deck.filter((card) => !prototypes.has(card));
+export const vouchers = { opening: 300, month: 100, chest: 60, release: 30, hire: 300 };
+export const spells = {
+  draw: '得 1 张卡片', stay: '原地停留 1 回合', hospital: '住院 3 天', jail: '坐牢 3 天',
+  deposit: '存入所有现金', fate: '连抽 3 张命运', damage: '拆所在格房屋 1 层',
+};

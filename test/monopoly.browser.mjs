@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { deck, stocks } from '../games/monopoly/data/catalog.js';
+import { deck, saleCards, stocks } from '../games/monopoly/data/catalog.js';
 import { maps, place } from '../games/monopoly/data/maps.js';
 import { newGame, dispatch } from '../games/monopoly/engine/core.js';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -421,6 +421,8 @@ try {
       const stop = maps.china.tiles.find((t) => t.kind === kind && (kind !== 'port' || t.travel.length > 1));
       Object.assign(visit.players[0], { pos: stop.id, prev: -1, points: 100 });
       visit.phase = stop.travel.length ? 'travel' : kind;
+      if (kind === 'magic') visit.magic = '所有人';
+      else delete visit.magic;
       await load(visit);
       await check(theme + ' ' + kind);
       const heading = await page.locator('.mp-sheet h3').innerText();
@@ -428,8 +430,8 @@ try {
       if (kind === 'magic') {
         await tap('spell', 'draw');
         const player = (await save()).players[0];
-        assert.equal(player.points, 75);
-        assert.equal(player.hand.length, visit.players[0].hand.length + 2);
+        assert.equal(player.points, 100);
+        assert.equal(player.hand.length, visit.players[0].hand.length + 1);
       }
       if (stop.travel.length) {
         const id = stop.travel.at(-1);
@@ -526,7 +528,7 @@ try {
   assert.equal((await save()).phase, 'arcade');
   await tap('arcadeSkip');
   assert.equal(await page.locator('.mp-arcade').count(), 0);
-  assert.equal((await save()).players[0].points, 60);
+  assert.equal((await save()).players[0].points, 300);
   await page.waitForFunction(() => state().turn === 1);
   Object.assign(visit.players[0], { pos: 24, prev: 23, control: 0 });
   Object.assign(visit, { phase: 'arcade', arcade: { game: 'hi_lo', seed: 0 } });
@@ -587,7 +589,7 @@ try {
       assert.deepEqual(await gameBounds(), layout);
       if (theme === 'dark') {
         await page.waitForFunction(() => state().phase !== 'arcade', null, { timeout: 14000 });
-        const earned = (await save()).players[0].points - 60;
+        const earned = (await save()).players[0].points - 300;
         assert.ok(earned >= 15 && earned <= 85 && Number.isInteger(earned));
         assert.equal(await page.locator('.mp-arcade').count(), 0);
         await load(visit);
@@ -596,14 +598,14 @@ try {
     }
     if (theme === 'light') {
       await tap('arcadeSkip');
-      assert.equal((await save()).players[0].points, 60);
+      assert.equal((await save()).players[0].points, 300);
       assert.equal(await page.locator('.mp-arcade').count(), 0);
     }
   }
   await load(visit);
   await waitBoard();
   for (const side of ['low', 'low', 'high']) await tap('guess', side);
-  assert.equal((await save()).players[0].points, 140);
+  assert.equal((await save()).players[0].points, 380);
   await shot('batch2-reward');
   await load(visit);
   await tap('arcadeGame', 'coins');
@@ -798,9 +800,10 @@ try {
   game.phase = 'offer';
   await load(game);
   await shot('housing');
-  await tap('buy', 'chain');
+  assert.equal(await loc('buy', 'chain').count(), 0);
+  await tap('buy', '');
   assert.equal((await save()).plots[1].level, 1);
-  assert.ok((await save()).plots[1].chain);
+  assert.ok(!(await save()).plots[1].chain);
   game.phase = 'ready';
   game.players[0].pos = 14;
   game.players[0].prev = 13;
@@ -830,6 +833,9 @@ try {
   assert.equal((await save()).players[0].bank, 11000);
   await tap('bank', -1000);
   assert.equal((await save()).players[0].bank, 10000);
+  assert.equal(await loc('borrow').count(), 0);
+  game.left = 0;
+  await load(game);
   const bankButtons = await boxes('[data-mp="bank"]');
   assert.ok(await loc('borrow', 20000).isDisabled());
   await tap('borrow', 10000);
@@ -960,10 +966,12 @@ try {
   await page.waitForFunction(() => state().turn === 0);
   assert.ok((await save()).log.some((entry) => entry.includes('电脑1到达 · ' + place(maps.taiwan.tiles[18]))));
   const shopping = newGame({}, 101);
+  shopping.players[0].points = 60;
   shopping.players[0].pos = 5;
   shopping.players[0].prev = 4;
   shopping.phase = 'shop';
   const journey = newGame({}, 101);
+  journey.players[0].points = 60;
   journey.spirits = { 1: '小福神' };
   journey.players[0].control = 5;
   await page.evaluate(async (fixture) => {
@@ -1052,7 +1060,7 @@ try {
     stocked.push(...(await loc('shop').evaluateAll((list) => list.map((el) => el.dataset.value))));
     assert.equal(await page.locator('.mp-good svg').count(), await loc('shop').count());
   }
-  assert.deepEqual(stocked.sort(), [...deck].sort());
+  assert.deepEqual(stocked.sort(), [...saleCards].sort());
   await tap('shop', '红卡');
   assert.equal((await save()).players[0].points, 20);
   assert.match(await page.locator('.mp-shop-banner.mp-shop-ok').innerText(), /已获得「红卡」.*已有 ×1/s);
@@ -1204,41 +1212,40 @@ try {
   jailVisit.spirits = {};
   jailVisit.players[0].pos = jailTile.id;
   jailVisit.players[0].prev = -1;
-  jailVisit.players[0].points = 100;
+  jailVisit.players[0].points = 340;
   jailVisit.phase = 'jail';
   await load(jailVisit);
   await loc('facility', 'thief').waitFor();
   await shot('jail-visit');
   for (const key of ['thief', 'robber']) {
     const text = await loc('facility', key).innerText();
-    assert.match(text, /保释(小偷|强盗)\s*· (60|80)券/);
+    assert.match(text, /保释(小偷|强盗)\s*· 300券/);
     assert.ok(await loc('facility', key).locator('span > span').evaluate((el) => el.getClientRects().length === 1));
   }
   await tap('facility', 'thief');
   const released = await save();
   assert.equal(released.players[0].points, 40);
-  assert.equal(released.players[1].points, 60);
+  assert.equal(released.players[1].points, 300);
   assert.equal(released.roamers[0].kind, '小偷');
   assert.ok(jailTile.links.includes(released.roamers[0].pos));
   await shot('batch3-thief');
 
   const hospitalTile = maps.taiwan.tiles.find((t) => t.kind === 'hospital');
-  for (const [command, kind, fee] of [['spy', '间谍', 65], ['thug', '流氓', 70]]) {
+  for (const [command, kind, fee] of [['spy', '间谍', 300], ['thug', '流氓', 300]]) {
     const visit = newGame({}, 88);
     visit.spirits = {};
-    Object.assign(visit.players[0], { pos: hospitalTile.id, prev: -1, points: 100 });
+    Object.assign(visit.players[0], { pos: hospitalTile.id, prev: -1, points: 300 });
     visit.phase = 'hospital';
     await load(visit);
     await loc('facility', command).waitFor();
     const keys = await boxes('.mp-sheet > .mp-actions > button');
-    assert.equal(keys.length, 4);
-    assert.ok(keys[0][0] === keys[2][0] && keys[1][0] === keys[3][0] && keys[1][0] > keys[0][0]);
-    assert.ok(keys[0][1] === keys[1][1] && keys[2][1] === keys[3][1] && keys[2][1] > keys[0][1]);
-    assert.ok(await loc('facility', 'cure').isDisabled());
+    assert.equal(keys.length, 3);
+    assert.ok(keys[0][1] === keys[1][1] && keys[0][0] < keys[1][0]);
+    assert.equal(await loc('facility', 'cure').count(), 0);
     if (command === 'spy') await shot('batch3-hospital');
     await tap('facility', command);
     const hired = await save();
-    assert.equal(hired.players[0].points, 100 - fee);
+    assert.equal(hired.players[0].points, 300 - fee);
     assert.deepEqual(hired.players.slice(1), visit.players.slice(1));
     assert.equal(hired.roamers.length, 1);
     assert.equal(hired.roamers[0].kind, kind);
@@ -1280,7 +1287,7 @@ try {
   await framed(0);
   await tapBoardTile(magicTile.id);
   await page.locator('.mp-sheet').waitFor();
-  assert.match(await page.locator('.mp-sheet').innerText(), /魔法屋.*25 点券.*抽两张卡/s);
+  assert.match(await page.locator('.mp-sheet').innerText(), /魔法屋.*免费.*符合条件/s);
   assert.doesNotMatch(await page.locator('.mp-sheet h3').innerText(), /#\d+/);
   await shot('detail-magic');
   await tap('close');

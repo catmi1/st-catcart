@@ -11,7 +11,7 @@ export const location = (s, t) =>
   t.landmark +
   ' · ' +
   (s.plots[t.id]?.chain
-    ? '连锁店 Lv.' + s.plots[t.id].level
+    ? '连锁店 · 固定'
     : t.kind === 'land'
       ? buildings[s.plots[t.id]?.level || 0]
       : sites[s.plots[t.id]?.type || t.kind]) +
@@ -27,7 +27,7 @@ export function status(p) {
     ['梦游', p.sleepwalk],
     ['盟', p.allyDays],
     ['医', p.hospital],
-    ['牢', p.jail],
+    [p.magicJail ? '魔法牢' : '牢', p.jail],
     ['眠', p.sleep],
     ['爆', p.bomb],
     ['停', Number(p.stay)],

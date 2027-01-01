@@ -2,23 +2,27 @@ const query = new URL(import.meta.url).search;
 const { board, here, choices, isProperty, fixedLevel } = await import(
   new URL(`./data/maps.js${query}`, import.meta.url).href
 );
-const { badGod, cards } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
+const { badGod, cards, vouchers } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
 const { active, allied } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
-const { cost, rent, worth, tradeLimit, closedMarket, value } = await import(
+const { cost, rent, worth, tradeLimit, closedMarket, value, bankMode, loanLimit, fuelCost, collecting } = await import(
   new URL(`./engine/economy.js${query}`, import.meta.url).href
 );
 const { canBuild, blastZone, threatened } = await import(
   new URL(`./engine/effects.js${query}`, import.meta.url).href
 );
-const { dangerous, hires, roamerLimit } = await import(new URL(`./engine/roamers.js${query}`, import.meta.url).href);
+const { dangerous, roamerLimit } = await import(new URL(`./engine/roamers.js${query}`, import.meta.url).href);
+const { targets } = await import(new URL(`./engine/magic.js${query}`, import.meta.url).href);
 const { fare, sleepwalkAction } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
 
 // Look ahead only as far as the visible roll. Avoid mines even on intermediate tiles.
 function score(s, p, id, prev, left) {
   const t = board(s)[id],
     lot = s.plots[id];
-  if (s.traps[id] === '地雷' || s.roamers.some((r) => r.pos === id && dangerous(s, r, p))) return -9000;
-  const bonus = s.spirits[id] ? (badGod(s.spirits[id]) ? -2500 : 1500) : 0;
+  if (s.traps[id] === '地雷' || s.roamers.some((r) => r.kind !== '间谍' && r.pos === id && dangerous(s, r, p))) return -9000;
+  let bonus = s.spirits[id] ? (badGod(s.spirits[id]) ? -2500 : 1500) : 0;
+  if (lot?.type === 'gas' && lot.owner !== p.id && !allied(p, s.players[lot.owner]) && collecting(s.players[lot.owner], lot))
+    bonus -= fuelCost(s, s.driveDice || p.dice, s.drive || left);
+  if (lot?.type === 'lab' && lot.owner === p.id && !lot.loan && !lot.closed && p.hand.length < 8) bonus += 1300;
   if (left > 1 && !s.traps[id])
     return bonus + Math.max(...t.links.filter((i) => i !== prev).map((i) => score(s, p, i, id, left - 1)));
   if (lot) return bonus + (lot.owner === p.id ? 800 : -rent(s, t, p));
@@ -67,6 +71,14 @@ function strategy(s, p) {
       } else if (['路障', '地雷'].includes(card)) {
         target = choices(s, rival).find((i) => !s.traps[i] && !s.players.some((q) => q.pos === i));
         if (target === undefined) continue;
+      } else if (card === '改建卡') {
+        const home = board(s).find((t) => {
+          const lot = s.plots[t.id];
+          return lot?.owner === p.id && lot.type === 'land' && lot.level === 1 && !lot.chain && !lot.loan &&
+            !t.links.some((i) => s.plots[i]?.owner === p.id && !s.plots[i].chain);
+        });
+        if (!home) continue;
+        return { type: 'card', card, target: home.id, building: 'chain' };
       } else if (card === '机器工人') {
         target = board(s).find((t) => canBuild(p, s.plots[t.id]))?.id;
         if (target === undefined) continue;
@@ -116,7 +128,7 @@ function strategy(s, p) {
         (card === '梦游卡' && rival.sleepwalk) ||
         (card === '送神卡' && !badGod(p.god)) ||
         (card === '嫁祸卡' && !badGod(p.god) && !p.bomb) ||
-        ['传送卡', '改建卡', '转向卡', '均富卡', '停留卡'].includes(card)
+        ['传送卡', '转向卡', '均富卡', '停留卡'].includes(card)
       )
         continue;
       if (threatened(s, card, target).some((a) => allied(p, a))) continue;
@@ -147,15 +159,12 @@ function strategy(s, p) {
   return { type: 'roll' };
 }
 function chooseBusiness(s, p, t) {
-  const linked = t.links.some((id) => board(s)[id].city === t.city && s.plots[id]?.owner === p.id);
-  const wantsCards = p.hand.length < 3;
-  if (p.role === 3 && s.players.some((q) => !q.out && q.id !== p.id && q.ride)) return 'gas';
-  return [
-    linked ? 'mall' : 'hotel',
-    linked ? 'mall' : 'park',
-    wantsCards ? 'lab' : 'park',
-    wantsCards ? 'lab' : 'hotel',
-  ][p.role];
+  const linked = t.links.some((id) => board(s)[id].city === t.city &&
+    s.plots[id]?.owner === p.id && s.plots[id].type === 'land' && !s.plots[id].chain);
+  if (p.role === 3 && s.players.some((q) => !q.out && q.id !== p.id && q.ride && !allied(p, q))) return 'gas';
+  if (p.role >= 2 && p.hand.length < 3) return 'lab';
+  if (linked && p.role === 1) return 'park';
+  return p.role === 1 || (p.role === 0 && linked) ? 'mall' : 'hotel';
 }
 export function decide(s) {
   const automatic = sleepwalkAction(s);
@@ -180,19 +189,18 @@ export function decide(s) {
         id: choices(s).sort((a, b) => score(s, p, b, p.pos, s.left) - score(s, p, a, p.pos, s.left))[0],
       };
     case 'offer':
-      if (fixedLevel(s.plots[t.id]?.type)) break;
+      if (s.plots[t.id]?.chain || fixedLevel(s.plots[t.id]?.type)) break;
       if (p.cash >= cost(s, p, t) + (p.role === 0 ? 0 : 1200)) {
         if (t.kind === 'estate' && !s.plots[t.id]) return { type: 'buy', building: chooseBusiness(s, p, t) };
-        if (
-          t.kind === 'land' &&
-          s.plots[t.id]?.level === 0 &&
-          !t.links.some((id) => s.plots[id]?.owner === p.id)
-        )
-          return { type: 'buy', building: 'chain' };
         return { type: 'buy' };
       }
       break;
     case 'bank':
+      if (bankMode(s) === 'stayBank') {
+        const liquid = p.cash + p.bank;
+        if (p.loanDebt && liquid >= p.loanDebt + 5000) return { type: 'repay' };
+        if (!p.loanDebt && liquid < 4000 && loanLimit(s, p) >= 10000) return { type: 'borrow', n: 10000 };
+      }
       if (p.cash < 4000 && p.bank) return { type: 'bank', n: -p.bank };
       if (p.cash > 12000) return { type: 'bank', n: p.cash - 9000 };
       break;
@@ -208,20 +216,25 @@ export function decide(s) {
       if (p.points >= 25 && p.hand.length < (p.role === 2 ? 7 : 4))
         return { type: 'shop', card: ['遥控骰子', '机车卡', '抢夺卡', '地雷'][p.role] };
       break;
-    case 'magic':
-      if (p.points >= 25) return { type: 'spell', spell: 'bless' };
-      break;
+    case 'magic': {
+      const group = targets(s);
+      const friendly = group.some((q) => q.id === p.id || allied(p, q));
+      return { type: 'spell', spell: friendly ? 'draw' : 'hospital' };
+    }
     case 'jail':
     case 'hospital': {
-      if (s.phase === 'hospital' && p.points >= 30 && (badGod(p.god) || p.bomb))
-        return { type: 'facility', kind: 'cure' };
-      const rivals = s.players.filter((q) => !q.out && q !== p && !allied(p, q));
+      const partner = s.players.find((q) => !q.out && q[s.phase] && allied(p, q));
+      if (partner && p.points >= vouchers.release)
+        return { type: 'facility', kind: 'release', target: partner.id };
+      const rivals = s.players.filter((q) => !q.out && q.id !== p.id && !allied(p, q));
       if (s.day <= 2 || s.roamers.length >= roamerLimit || !rivals.length) break;
-      const order = s.phase === 'jail' ? ['robber', 'thief']
-        : rivals.some((q) => q.hand.some((c) => cards[c][1] >= 40)) ? ['spy', 'thug'] : ['thug', 'spy'];
-      const kind = order.find((key) => p.points >= hires[key].fee);
-      if (kind) return { type: 'facility', kind };
-      break;
+      if (p.points < vouchers.hire) break;
+      if (s.phase === 'jail') {
+        const rich = rivals.some((q) => q.points >= vouchers.hire * 2);
+        return { type: 'facility', kind: rich ? 'thief' : 'robber' };
+      }
+      const collects = board(s).some((t) => rivals.some((q) => q.id === s.plots[t.id]?.owner) && rent(s, t));
+      return { type: 'facility', kind: collects ? 'spy' : 'thug' };
     }
     case 'stay':
     case 'skip':

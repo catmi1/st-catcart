@@ -11,6 +11,7 @@ const { deck, spirits, arcadeGames } = await import(
 const { historyLimit, levelOf, newLottery, value } = await import(
   new URL(`./economy.js${query}`, import.meta.url).href
 );
+const { conditions, targets, pickCondition } = await import(new URL(`./magic.js${query}`, import.meta.url).href);
 const { hires, roamerLimit } = await import(new URL(`./roamers.js${query}`, import.meta.url).href);
 const integer = (low, high = Number.MAX_SAFE_INTEGER) =>
   v.pipe(v.number(), v.integer(), v.minValue(low), v.maxValue(high));
@@ -44,7 +45,8 @@ const player = v.strictObject({
   days: integer(0, 7),
   hospital: seat,
   jail: seat,
-  sleep: seat,
+  sleep: integer(0, 4),
+  magicJail: v.optional(flag),
   sleepwalk: v.optional(seat),
   pardon: v.optional(flag),
   revenge: v.optional(flag),
@@ -103,6 +105,9 @@ const schema = v.strictObject({
   turn: seat,
   left: integer(0, 18),
   drive: v.optional(integer(0, 18)),
+  driveDice: v.optional(v.picklist([0, 2, 3])),
+  magic: v.optional(v.picklist(conditions)),
+  pendingFates: v.optional(v.pipe(v.array(seat), v.minLength(1), v.maxLength(3))),
   lottery: v.optional(v.strictObject({ pool: integer(5000), tickets: byTile(seat) })),
   arcade: v.optional(
     v.nullable(
@@ -156,6 +161,7 @@ export function validate(s) {
         q.id !== i ||
         !tiles[q.pos] ||
         (q.prev !== -1 && !tiles[q.pos].links.includes(q.prev)) ||
+        (q.magicJail && (!q.jail || (q.id === s.turn && s.phase === 'bail'))) ||
         !!q.loanDebt !== !!q.loanDue ||
         (q.ally == null
           ? !!q.allyDays
@@ -204,6 +210,9 @@ export function validate(s) {
   if (!!s.arcade !== (s.phase === 'arcade') || (s.arcade && (s.turn || here(s).kind !== 'arcade')))
     return false;
   if (!!s.auction !== (s.phase === 'auction')) return false;
+  if (s.magic && (s.phase !== 'magic' || !targets(s).length)) return false;
+  if (s.pendingFates && (!s.auction || !s.players[s.auction.lot.owner]?.out ||
+    s.pendingFates.some((id, i, ids) => !s.players[id] || s.players[id].out || (i && ids[i - 1] >= id)))) return false;
   if (s.auction) {
     const { tile, lot, price, bidder, queue, creditor, unpaid } = s.auction;
     if (s.left || s.winner !== -1 || s.plots[tile] || !validPlot(tile, lot) || lot.level === undefined)
@@ -249,7 +258,7 @@ export function restoreGame(saved) {
     ...lot, level: levelOf(lot),
     ...(saved.lease ? { expires: lot.expires ?? saved.day + saved.lease } : {}),
   });
-  return {
+  const game = {
     ...saved,
     log: restoreLog(saved),
     lease: saved.lease ?? 0,
@@ -259,6 +268,7 @@ export function restoreGame(saved) {
     arcade: saved.arcade ?? null,
     auction: saved.auction ? { ...saved.auction, lot: normalizeLot(saved.auction.lot) } : null,
     drive: saved.drive ?? 0,
+    driveDice: saved.driveDice ?? (saved.drive ? (saved.players[saved.turn].dice === 3 || saved.drive > 12 ? 3 : 2) : 0),
     players: saved.players.map((p) => ({ ...cardDefaults, loanDebt: 0, loanDue: 0, stay: false, ...p })),
     plots: Object.fromEntries(
       Object.entries(saved.plots).map(([id, lot]) => [id, normalizeLot(lot)])
@@ -267,4 +277,6 @@ export function restoreGame(saved) {
       m.history ? m : { ...m, history: [m.price], byCard: Math.abs(m.trend) > 1 }
     ),
   };
+  if (game.phase === 'magic' && !game.magic) game.magic = pickCondition(game);
+  return game;
 }

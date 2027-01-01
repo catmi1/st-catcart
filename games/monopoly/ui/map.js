@@ -247,7 +247,7 @@ export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
   // Render the true fixed 2×2 giant commercial landmark block right on its real 4 grid squares!
   const pr = node.plazaRect;
   const pOwner = lot ? name(s.players[lot.owner]) : '无主';
-  const pRent = status || (lot?.type === 'gas' ? '按步收油费' : lot ? '租 ¥' + fmtNum(rent(s, t)) : '地价 ¥' + fmtNum(value(s, t)));
+  const pRent = status || (lot?.type === 'gas' ? '按步收油费' : lot?.type === 'mall' ? '随机消费' : lot ? '租 ¥' + fmtNum(rent(s, t)) : '地价 ¥' + fmtNum(value(s, t)));
   const pTitle = lot?.type ? sites[lot.type] : '4格商业地';
   const pCls = [
     'mp-tile',

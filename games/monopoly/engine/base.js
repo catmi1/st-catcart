@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const { board } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
-const { deck } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
-export const cardDefaults = { sleepwalk: 0, pardon: false, ally: null, allyDays: 0, revenge: false };
+const { saleCards } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+export const cardDefaults = { magicJail: false, sleepwalk: 0, pardon: false, ally: null, allyDays: 0, revenge: false };
 export const allied = (p, q) => !!p?.allyDays && p.ally === q?.id;
 export function disband(s, p) {
   if (!p.allyDays) return;
@@ -22,7 +22,7 @@ export function random(s, n) {
 }
 export function draw(s, p, count = 1) {
   for (let i = 0; i < count; i++) {
-    if (p.hand.length < 8) p.hand.push(deck[random(s, deck.length)]);
+    if (p.hand.length < 8) p.hand.push(saleCards[random(s, saleCards.length)]);
     else p.points += 10;
   }
 }
@@ -37,14 +37,15 @@ export function cardReward(s, p, count, points = 0) {
     pop: [paid && '+' + paid + ' 券', gained && '+' + gained + ' 卡'].filter(Boolean).join(' '),
   };
 }
-export function detain(s, p, kind, days = 2, cues = null) {
-  if (kind === 'jail' && p.pardon) {
+export function detain(s, p, kind, days = 2, cues = null, magic = false) {
+  if (kind === 'jail' && p.pardon && !magic) {
     p.pardon = false;
     const text = name(p) + '的免罪卡生效，免于入狱';
     note(s, text);
     if (cues) cues.alert = { actor: p.id, tag: '免罪卡', text, hostile: false, fx: true };
     return false;
   }
+  if (kind === 'jail' && magic) p.magicJail = true;
   p[kind] = Math.max(p[kind], days);
   if (kind !== 'sleep') {
     p.pos = board(s).find((t) => t.kind === kind).id;

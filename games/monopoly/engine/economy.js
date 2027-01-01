@@ -8,14 +8,12 @@ export const index = (s) => 100 + Math.floor((s.day - 1) / 5) * 5;
 export const levelOf = (lot) => lot?.level || (lot && lot.type !== 'land' ? 1 : 0);
 export const value = (s, t, level = levelOf(s.plots[t.id])) =>
   Math.floor((t.base * index(s) * (2 + Math.max(0, level - (t.kind === 'estate' ? 1 : 0)))) / 200);
-export const benefits = (level) => ({
-  stay: level >= 4 ? 3 : 2,
-  hotelPoints: (level - 1) * 3,
-  labDays: 3 - Math.floor((level - 1) / 2),
-  labPoints: (level - 1) * 2,
-  parkPoints: 2 + level * 2,
-  mallFactor: level + 1,
-});
+export const hotelDays = [1, 2, 2, 3, 4];
+export const bankMode = (s) => s.left > 0 ? 'passBank' : 'stayBank';
+export const fuelCost = (s, dice, steps) => Math.floor([0, 0, 300, 600][dice] * steps * index(s) / 100);
+const mallBase = [1500, 2500, 4000, 6000, 9000];
+export const mallPrices = (s, level) =>
+  [1, 1.5, 2].map((factor) => Math.floor(mallBase[level - 1] * factor * index(s) / 100));
 export const cost = (s, p, t) =>
   Math.floor(
     ((s.plots[t.id]?.owner === p.id ? value(s, t, 0) / 2 : value(s, t)) * (p.god === '小穷神' ? 130 : 100)) /
@@ -34,24 +32,33 @@ export const rentRates = [20, 38, 65, 100, 150, 220];
 export function collecting(owner, lot) {
   return !lot.loan && !lot.closed && !owner.hospital && !owner.jail && !owner.sleep && owner.god !== '大衰神';
 }
-export function rent(s, t, visitor = null, preview = null) {
+export function rent(s, t, visitor = null, preview = null, settle = false) {
   const lot = preview || s.plots[t.id];
   if (!lot || lot.type === 'park' || lot.type === 'lab' || lot.type === 'gas') return 0;
   const owner = s.players[lot.owner];
   if (allied(visitor, owner) || !collecting(owner, lot) || visitor?.god === '大财神' || visitor?.free) return 0;
-  const adjacent = t.links.filter((i) => board(s)[i].city === t.city && s.plots[i]?.owner === owner.id).length;
   const level = levelOf(lot);
-  const factor = lot.type === 'mall' ? benefits(level).mallFactor : 1;
-  const bonus = lot.chain
-    ? 35 *
-      Math.min(
-        4,
-        Object.entries(s.plots).filter(
-          ([id, other]) => +id !== t.id && other.owner === owner.id && other.chain && other.level > 0
-        ).length
-      )
-    : 20 * adjacent * factor;
-  const due = Math.floor((value(s, t, 0) * rentRates[level] * (100 + bonus)) / 10000);
+  let due;
+  if (lot.type === 'mall') {
+    const prices = mallPrices(s, level);
+    // Only an actual purchase advances the random stream. AI estimates use the middle tier.
+    due = prices[settle ? random(s, prices.length) : 1];
+  } else {
+    let bonus = 0;
+    if (lot.chain) {
+      for (const [id, other] of Object.entries(s.plots))
+        if (+id !== t.id && other.owner === owner.id && other.chain) bonus += 35;
+    } else {
+      for (const id of t.links) {
+        const neighbour = s.plots[id];
+        if (!neighbour || board(s)[id].city !== t.city || neighbour.chain) continue;
+        if (neighbour.type === 'park') {
+          if (!neighbour.loan && !neighbour.closed) bonus += 10;
+        } else if (neighbour.owner === owner.id) bonus += 20;
+      }
+    }
+    due = Math.floor((value(s, t, 0) * rentRates[level] * (100 + bonus)) / 10000);
+  }
   return Math.floor(
     (due *
       (owner.god === '大财神' ? 2 : 1) *
@@ -71,20 +78,17 @@ export function purchase(s, p, t, { takeover = false, building } = {}) {
   if (
     build
       ? !shops.includes(building)
-      : building !== undefined && !(foundation && ['land', 'chain'].includes(building))
+      : building !== undefined && !(foundation && building === 'land')
   )
     return false;
   if (takeover) {
     if (t.kind !== 'land' || old?.owner === p.id) return false;
     if (old) s.players[old.owner].cash += price;
-  } else if (old && (old.owner !== p.id || fixedLevel(old.type) || levelOf(old) >= 5)) return false;
+  } else if (old && (old.owner !== p.id || old.chain || fixedLevel(old.type) || levelOf(old) >= 5)) return false;
   p.cash -= price;
   if (old) {
     if (takeover) old.owner = p.id;
-    else {
-      old.level = levelOf(old) + 1;
-      if (foundation && building === 'chain') old.chain = true;
-    }
+    else old.level = levelOf(old) + 1;
   } else {
     s.plots[t.id] = { owner: p.id, level: build ? 1 : 0, loan: 0, closed: 0, type: building || 'land' };
   }

@@ -16,7 +16,7 @@ export function createSession(ctx) {
     warned = false;
   try {
     const raw = storage?.getGameData?.('monopoly');
-    saved = raw == null ? null : restoreGame(raw);
+    saved = raw == null ? null : restoreGame(structuredClone(raw));
     if (raw != null && !saved) {
       protectedSave = !storage.backupCrashSnapshot?.('monopoly:invalid_save');
       if (!protectedSave) ctx.toast?.('旧存档异常，已保留备份', 'warning');

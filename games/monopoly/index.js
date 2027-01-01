@@ -308,6 +308,9 @@ export const monopolyGame = {
         case 'spell':
           send({ type: action, spell: v });
           break;
+        case 'release':
+          if (send({ type: 'facility', kind: 'release', target: n })) ctx.toast?.(getState().game.log[0], 'info');
+          break;
         case 'facility':
           if (send({ type: action, kind: v }) && !getState().ui.motion) {
             ctx.sound?.play?.('mj_chi');

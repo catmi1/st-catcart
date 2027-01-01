@@ -9,14 +9,14 @@ const { events } = await import(new URL(`../data/events.js${query}`, import.meta
 const { active, name, note, owned, random, cardReward, detain, allied, disband } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
-const { pay, purchase, collecting, levelOf, renewLease } = await import(
+const { pay, purchase, collecting, levelOf, renewLease, fuelCost } = await import(
   new URL(`./economy.js${query}`, import.meta.url).href
 );
 
 const { meetRoamers } = await import(new URL(`./roamers.js${query}`, import.meta.url).href);
 
 export function improve(s, lot) {
-  if (!lot || lot.loan || lot.type !== 'land' || lot.level >= 5) return false;
+  if (!lot || lot.loan || lot.chain || lot.type !== 'land' || lot.level >= 5) return false;
   lot.level++;
   renewLease(s, lot, true);
   return true;
@@ -64,7 +64,7 @@ export function pass(s, p, t, cues = null) {
   if (station?.type === 'gas' && station.owner !== p.id && (s.drive || p.dice > 1)) {
     const owner = s.players[station.owner];
     if (!allied(p, owner) && collecting(owner, station)) {
-      const fee = pay(s, p, Math.max(1200, (s.drive || s.left) * 600), owner);
+      const fee = pay(s, p, fuelCost(s, s.driveDice || (s.drive && p.dice === 1 ? 2 : p.dice), s.drive || Math.max(1, s.left)), owner);
       const text = name(p) + '向' + name(owner) + '支付油费 ' + fee;
       note(s, text);
       if (cues && (!p.id || !owner.id)) cues.alert = { actor: p.id, tag: '加油站', text, hostile: !p.id };
@@ -119,7 +119,7 @@ export function pass(s, p, t, cues = null) {
   }
   return !p.out;
 }
-export function event(s, p, kind, cues = null) {
+export function event(s, p, kind, cues = null, magic = false) {
   const pool = events[kind];
   const [title, effect, n] = pool[random(s, pool.length)];
   const tag = { news: '新闻头条', chance: '机会奇遇', fate: '命运事件' }[kind] || '随机事件';
@@ -131,7 +131,7 @@ export function event(s, p, kind, cues = null) {
   if (['hospital', 'jail', 'sleep'].includes(effect)) {
     const extra = { hospital: `，住院 ${n} 天`, jail: `，入狱 ${n} 天`, sleep: `，休息 ${n} 天` }[effect];
     const summary = name(p) + ' · ' + title + extra;
-    if (!detain(s, p, effect, n, cues)) {
+    if (!detain(s, p, effect, n, cues, magic)) {
       s.log[0] = title + '，' + s.log[0];
       return;
     }
@@ -246,7 +246,7 @@ export function event(s, p, kind, cues = null) {
     case 'build': {
       const targets = owned(s, p)
         .map((t) => s.plots[t.id])
-        .filter((l) => l.type === 'land' && !l.loan && (effect === 'build' ? l.level < 5 : l.level > 0));
+        .filter((l) => l.type === 'land' && !l.loan && (effect === 'build' ? !l.chain && l.level < 5 : l.level > 0));
       if (!targets.length) {
         p.points += 5;
         showBanner(`${name(p)} · ${title}，暂无可改建住宅改赠 5 点券`, false, '+5 券', 'gold');
@@ -288,7 +288,7 @@ export function clearRoad(s, p, steps = 6, sweep = false) {
   }
 }
 export function canBuild(p, lot) {
-  return lot?.owner === p.id && !lot.loan && !lot.closed && !fixedLevel(lot.type) && levelOf(lot) < 5;
+  return lot?.owner === p.id && !lot.loan && !lot.closed && !lot.chain && !fixedLevel(lot.type) && levelOf(lot) < 5;
 }
 export function blastZone(s, target) {
   const tiles = board(s);
@@ -546,7 +546,10 @@ export function useCard(s, { card, target, source, building, cardIndex }, cues =
         if (lot.owner !== p.id || lot.loan || !lot.level || building !== (lot.chain ? 'land' : 'chain'))
           return false;
         if (lot.chain) delete lot.chain;
-        else lot.chain = true;
+        else {
+          lot.chain = true;
+          lot.level = 1;
+        }
         detail = name(p) + '把' + tileLabel(t) + '改建为' + (lot.chain ? '连锁店' : '普通住宅');
         focusTile = target;
         break;
