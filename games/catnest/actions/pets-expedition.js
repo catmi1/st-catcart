@@ -1,5 +1,5 @@
 const query = new URL(import.meta.url).search;
-const { PET_PERSONALITIES, PET_TALENTS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { PET_PERSONALITIES, PET_TALENTS, getPetDispatchMinStamina } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { recommendExpeditionTeam } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 const { advanceCatnestTime, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 
@@ -7,7 +7,7 @@ function sanitizeExpeditionSelection(tx) {
   const { ui } = tx;
   const idleSet = new Set(
     (tx.gameState.pets || [])
-      .filter((p) => p.status === 'idle' && !p.sick && (p.stamina ?? 0) >= 25)
+      .filter((p) => p.status === 'idle' && !p.sick && (p.stamina ?? 0) >= getPetDispatchMinStamina(p))
       .map((p) => p.uid),
   );
   ui.expPetIds = [...new Set(ui.expPetIds || [])]
@@ -207,7 +207,7 @@ export const petsActions = {
   },
   'set-job-hours'(tx, ds) {
     const { ui } = tx;
-    ui.jobHours = Number(ds.hours) || 6;
+    ui.jobHours = Number(ds.hours) || 2;
   },
   'start-pet-job'(tx, ds) {
     const { ui, runCommand } = tx;

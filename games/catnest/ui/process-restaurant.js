@@ -770,6 +770,7 @@ export function renderRestaurantPage(state, uiState, nowMs) {
               const previewAvgWeight = totalIngs > 0 ? totalWeight / totalIngs : 0;
               const est = estimateCookQualityOutcome(r.id, mast.xp, previewAvgWeight, {
                 flameSense: kitchenPets.some((p) => (p.talents || []).includes('flame_sense')),
+                careful: kitchenPets.some((p) => p.personality === 'careful'),
                 pastryHand: kitchenPets.some((p) => (p.talents || []).includes('pastry_hand')),
               });
               const unitSalePrice = getDishSalePrice(

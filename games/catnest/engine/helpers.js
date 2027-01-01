@@ -678,7 +678,7 @@ export function isEmergencySeedEligible(state) {
   return true;
 }
 
-/** 计算咪芽打工加成工资（证书+性格+天赋+熟练度+家具加法封顶 40%） */
+/** 计算咪芽打工加成工资与带回特产（证书+热心性格+对口天赋+熟练度+家具加法封顶 80%） */
 export function computeJobWage(state, pet, jobId, hours) {
   const job = TOWN_JOBS[jobId];
   if (!job) return { ok: false, reason: '未知职业' };
@@ -699,14 +699,17 @@ export function computeJobWage(state, pet, jobId, hours) {
   if (!basePay) return { ok: false, reason: '无效班次时长' };
 
   const certBonus = certTier > 0 ? (ACADEMY_TIERS[certTier - 1]?.payBonus || 0) : 0;
-  const persBonus = job.goodPersonalities.includes(pet.personality) ? 0.05 : 0;
-  const talentBonus = job.goodTalents.some((t) => (pet.talents || []).includes(t)) ? 0.05 : 0;
+  const persBonus = pet.personality === 'warmhearted' ? 0.20 : 0;
+  const talentBonus = job.goodTalents.some((t) => (pet.talents || []).includes(t)) ? 0.15 : 0;
   const profHours = getPetJobHours(pet, jobId);
   const profBonus = getJobProficiencyTier(profHours).payBonus;
   const furEffects = getManorFurnitureEffects(state);
   const furBonus = furEffects.jobPayBonus || 0;
 
-  const totalBonus = Math.min(0.40, certBonus + persBonus + talentBonus + profBonus + furBonus);
+  const totalBonus = Math.min(0.80, certBonus + persBonus + talentBonus + profBonus + furBonus);
   const wage = Math.round(basePay * (1 + totalBonus));
-  return { ok: true, basePay, totalBonus, wage };
+  const perkItemId = job.perkItemId || null;
+  const basePerk = Number(job.perkQty?.[hours]) || 0;
+  const perkQty = perkItemId && basePerk > 0 ? basePerk + (pet.personality === 'warmhearted' ? 1 : 0) : 0;
+  return { ok: true, basePay, totalBonus, wage, certBonus, persBonus, talentBonus, profBonus, furBonus, perkItemId, perkQty };
 }

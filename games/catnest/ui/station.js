@@ -47,6 +47,7 @@ function activeEffects(state, area, pets, diag) {
     if (has('leaf_bug_sense')) tags.push('省药率25%');
     if (manages(2, 'leaf_bug_sense')) tags.push('活虫+1');
     if (manages(3, 'soil_affinity')) tags.push('精选+8%');
+    if (assigned.some(p => p.personality === 'careful')) tags.push('细心精选+5%');
     if (manages(3, 'harvest_hand')) tags.push('产量+8%');
     if (manages(3, 'seed_keeper')) tags.push('留种+10%');
   } else if (area === 'processing') {
@@ -58,6 +59,7 @@ function activeEffects(state, area, pets, diag) {
     if (diag.keeperByStoveId.size) tags.push(`自动端菜${diag.keeperByStoveId.size}灶`);
     if ([...diag.stoveStatusById.values()].some(s => s.state === 'active')) tags.push('自动开锅');
     if (has('flame_sense')) tags.push('精选+6%');
+    if (pets.some(p => p.personality === 'careful')) tags.push('细心精选+5%');
     if (has('pastry_hand')) tags.push('烘焙精选+10%', '烘焙特级+5%');
     if (has('flavor_knack')) tags.push('热卖或推荐+5%');
     if (has('thrifty_cook')) tags.push('连做省料率25%');
