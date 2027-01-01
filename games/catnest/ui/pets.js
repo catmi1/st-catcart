@@ -246,7 +246,6 @@ function renderPetsSubList(state, uiState, nowMs) {
         ].map(([careKey, careLabel]) => `
           <button type="button" class="cn-btn cn-btn-sm${uiState.petCareTab === careKey ? ' cn-btn-warn' : ''}" data-act="select-pet-care-tab" data-care="${careKey}">${careLabel}</button>
         `).join('')}
-        ${talents.length > 0 ? `<button type="button" class="cn-btn cn-btn-sm${uiState.petRerollUid === activePet.uid ? ' cn-btn-warn' : ''}" data-act="toggle-reroll-talent" data-uid="${escapeHtml(activePet.uid)}"${['idle', 'station', 'resting', 'recovering'].includes(activePet.status) ? '' : ' disabled'}>重抽天赋</button>` : ''}
         ${activePet.sick ? (() => {
           const medAvail = getAvailableInventory(state, 'pet_medicine');
           return medAvail > 0
@@ -254,25 +253,6 @@ function renderPetsSubList(state, uiState, nowMs) {
             : `<button type="button" class="cn-btn cn-btn-sm" disabled>治病 (缺药剂)</button>`;
         })() : ''}
       </div>
-      ${uiState.petRerollUid === activePet.uid && talents.length > 0 ? (() => {
-        const slotIdx = Math.min(talents.length - 1, Math.max(0, Number(uiState.petRerollSlot) || 0));
-        const targetTalent = talents[slotIdx];
-        const canRerollNow = ['idle', 'station', 'resting', 'recovering'].includes(activePet.status) && (state.gold || 0) >= PET_TALENT_REROLL_COST;
-        return `
-          <div class="cn-row-expand">
-            ${talents.length > 1 ? `
-              <div class="cn-chips">
-                ${talents.map((t, idx) => `<button type="button" class="cn-chip${slotIdx === idx ? ' is-active' : ''}" data-act="select-reroll-slot" data-slot="${idx}">换「${escapeHtml(t.name)}」</button>`).join('')}
-              </div>
-            ` : ''}
-            <div class="cn-muted">花费 ${fmtNum(PET_TALENT_REROLL_COST)} 金，把「${escapeHtml(targetTalent.name)}」随机换成其他未拥有的天赋（保留等级和证书）。</div>
-            <div class="cn-actions">
-              <button type="button" class="cn-btn cn-btn-sm" data-act="toggle-reroll-talent" data-uid="${escapeHtml(activePet.uid)}">取消</button>
-              <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="reroll-pet-talent" data-uid="${escapeHtml(activePet.uid)}" data-slot="${slotIdx}"${canRerollNow ? '' : ' disabled'}>确认重抽 (${fmtNum(PET_TALENT_REROLL_COST)}金)</button>
-            </div>
-          </div>
-        `;
-      })() : ''}
       ${['feed', 'clean', 'play'].includes(uiState.petCareTab) ? (() => {
         const cTab = uiState.petCareTab;
         const cLabel = cTab === 'feed' ? '喂食' : (cTab === 'clean' ? '洗浴' : '逗乐');
@@ -338,7 +318,7 @@ function renderPetsSubList(state, uiState, nowMs) {
       ${renderPetCertsSection(activePet, uiState, pers, talents)}
       <div class="cn-fold-group">
         <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="${escapeHtml(manageKey)}">
-          <span>改名 · 休眠${(canTrain2nd || showMemorialBtn) ? ' · 进阶' : ''}</span>
+          <span>改名 · 休眠${talents.length > 0 ? ' · 重抽天赋' : ''}${(canTrain2nd || showMemorialBtn) ? ' · 进阶' : ''}</span>
           <span>${manageOpen ? '收起' : '展开'}</span>
         </button>
         ${manageOpen ? `
@@ -347,12 +327,32 @@ function renderPetsSubList(state, uiState, nowMs) {
               <input type="text" class="cn-input" maxlength="14" value="${escapeHtml(renameVal)}" data-input="pet-rename" data-uid="${escapeHtml(activePet.uid)}" data-field-key="pet-rename:${escapeHtml(activePet.uid)}" placeholder="输入新名字" />
               <button type="button" class="cn-btn cn-btn-sm" data-act="rename-pet" data-uid="${escapeHtml(activePet.uid)}">改名</button>
             </div>
-            <div class="${showMemorialBtn ? 'cn-actions' : 'cn-actions cn-actions-1'}">
-              <button type="button" class="cn-btn cn-btn-sm" data-act="toggle-pet-rest" data-uid="${escapeHtml(activePet.uid)}" data-resting="${activePet.status === 'resting' ? '0' : '1'}"${canToggleRest ? '' : ' disabled'}>${activePet.status === 'resting' ? '唤回庭院' : '暂存休眠（冻结消耗）'}</button>
+            <div class="${(showMemorialBtn || talents.length > 0) ? 'cn-actions' : 'cn-actions cn-actions-1'}">
+              <button type="button" class="cn-btn cn-btn-sm" data-act="toggle-pet-rest" data-uid="${escapeHtml(activePet.uid)}" data-resting="${activePet.status === 'resting' ? '0' : '1'}"${canToggleRest ? '' : ' disabled'}>${activePet.status === 'resting' ? '唤回庭院' : (showMemorialBtn && talents.length > 0 ? '暂存休眠' : '暂存休眠（冻结消耗）')}</button>
+              ${talents.length > 0 ? `<button type="button" class="cn-btn cn-btn-sm${uiState.petRerollUid === activePet.uid ? ' cn-btn-warn' : ''}" data-act="toggle-reroll-talent" data-uid="${escapeHtml(activePet.uid)}"${['idle', 'station', 'resting', 'recovering'].includes(activePet.status) ? '' : ' disabled'}>重抽天赋</button>` : ''}
               ${showMemorialBtn
                 ? `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="buy-pet-memorial" data-uid="${escapeHtml(activePet.uid)}"${state.gold < memorialCost ? ' disabled' : ''}>定制纪念 (${fmtNum(memorialCost)}金)</button>`
                 : ''}
             </div>
+            ${uiState.petRerollUid === activePet.uid && talents.length > 0 ? (() => {
+              const slotIdx = Math.min(talents.length - 1, Math.max(0, Number(uiState.petRerollSlot) || 0));
+              const targetTalent = talents[slotIdx];
+              const canRerollNow = ['idle', 'station', 'resting', 'recovering'].includes(activePet.status) && (state.gold || 0) >= PET_TALENT_REROLL_COST;
+              return `
+                <div class="cn-row-expand">
+                  ${talents.length > 1 ? `
+                    <div class="cn-chips">
+                      ${talents.map((t, idx) => `<button type="button" class="cn-chip${slotIdx === idx ? ' is-active' : ''}" data-act="select-reroll-slot" data-slot="${idx}">换「${escapeHtml(t.name)}」</button>`).join('')}
+                    </div>
+                  ` : ''}
+                  <div class="cn-muted">花费 ${fmtNum(PET_TALENT_REROLL_COST)} 金，把「${escapeHtml(targetTalent.name)}」随机换成其他未拥有的天赋（保留等级和证书）。</div>
+                  <div class="cn-actions">
+                    <button type="button" class="cn-btn cn-btn-sm" data-act="toggle-reroll-talent" data-uid="${escapeHtml(activePet.uid)}">取消</button>
+                    <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="reroll-pet-talent" data-uid="${escapeHtml(activePet.uid)}" data-slot="${slotIdx}"${canRerollNow ? '' : ' disabled'}>确认重抽 (${fmtNum(PET_TALENT_REROLL_COST)}金)</button>
+                  </div>
+                </div>
+              `;
+            })() : ''}
             ${activePet.stage === 'sprout' ? '<div class="cn-muted">幼芽期可考证、驻场或结伴探险；满 24h 长大后可打工与单宠探险。</div>' : ''}
             ${canTrain2nd ? `
               <div class="cn-kv-list">
