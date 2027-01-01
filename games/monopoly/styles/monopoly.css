@@ -1430,6 +1430,19 @@ body[data-theme='light'] .spa-mp {
   font-weight: 900;
   font-family: inherit;
 }
+.spa-mp .mpw-step-badge.is-alt circle {
+  fill: color-mix(in srgb, var(--spa-gold) 78%, var(--spa-surface));
+  stroke: var(--spa-bg);
+  stroke-width: 2px;
+}
+.spa-mp .mpw-step-badge.is-land circle {
+  fill: var(--spa-accent);
+  stroke: var(--spa-gold);
+  stroke-width: 2px;
+}
+.spa-mp .mpw-step-badge.is-land text {
+  fill: #fff;
+}
 .spa-root[data-theme='light'] .spa-mp .mpw-step-badge text,
 .spa-root.spa-theme-light .spa-mp .mpw-step-badge text,
 body[data-theme='light'] .spa-mp .mpw-step-badge text {

@@ -284,8 +284,13 @@ export function renderAheadBar(s, guides = routeGuide(s)) {
 
 export function renderGuides(layout, st, guides = routeGuide(st)) {
   const activePlayer = st.players[st.turn] || st.players[0];
+  const limit = st.left > 0 ? Math.min(6, st.left) : 6;
+  const primarySteps = guides.filter((g) => g.step <= limit);
   const bg = [];
   const fg = [];
+  const drawnEdges = new Set();
+  const badgedTiles = new Set();
+  const aheadIds = new Set();
   const arrowPoly = (a, b, cls) => {
     const dist = Math.hypot(b.c - a.c, b.r - a.r);
     if (dist > 1.5) return '';
@@ -294,39 +299,65 @@ export function renderGuides(layout, st, guides = routeGuide(st)) {
     const deg = Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
     return `<g class="${cls}" transform="translate(${mx} ${my}) rotate(${deg})"><path d="M-5.5 -6.5 L6.5 0 L-5.5 6.5 L-2.5 0 Z"/></g>`;
   };
-  for (const { from, to, step } of guides) {
+  const badgeAt = (node, step, cls) => {
+    const bx = node.x + CARD_W / 2 - 4;
+    const by = node.y + CARD_H / 2 - 4;
+    return `<g class="mpw-step-badge ${cls}" transform="translate(${bx} ${by})"><circle r="9.5"/><text y="3.5" text-anchor="middle">${step}</text></g>`;
+  };
+  for (const { from, to, step } of primarySteps) {
     const a = layout.nodes[from];
     const b = layout.nodes[to];
     if (!a || !b) continue;
-    const dist = Math.hypot(b.c - a.c, b.r - a.r);
-    if (dist <= 1.5) {
-      bg.push(`<line class="mpw-guide-road" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`);
-      fg.push(arrowPoly(a, b, 'mpw-guide-arrow'));
-    }
-    // Step number pill tucked neatly on the bottom-right corner of each ahead tile (1..6)
-    const bx = b.x + CARD_W / 2 - 4;
-    const by = b.y + CARD_H / 2 - 4;
-    fg.push(
-      `<g class="mpw-step-badge" transform="translate(${bx} ${by})"><circle r="9.5"/><text y="3.5" text-anchor="middle">${step}</text></g>`
-    );
-  }
-  // At any multi-way junction (including starting 3-way/4-way crossroads), also show arrows on all other legal exits!
-  const exits = choices(st, activePlayer);
-  if (exits.length > 1) {
-    const curNode = layout.nodes[activePlayer.pos];
-    const primary = guides[0]?.to;
-    for (const altId of exits) {
-      if (altId === primary) continue;
-      const altNode = layout.nodes[altId];
-      if (!curNode || !altNode) continue;
-      const dist = Math.hypot(altNode.c - curNode.c, altNode.r - curNode.r);
+    aheadIds.add(to);
+    const ek = `${from}->${to}`;
+    if (!drawnEdges.has(ek)) {
+      drawnEdges.add(ek);
+      const dist = Math.hypot(b.c - a.c, b.r - a.r);
       if (dist <= 1.5) {
-        bg.push(`<line class="mpw-guide-alt-road" x1="${curNode.x}" y1="${curNode.y}" x2="${altNode.x}" y2="${altNode.y}"/>`);
-        fg.push(arrowPoly(curNode, altNode, 'mpw-guide-alt-arrow'));
+        bg.push(`<line class="mpw-guide-road" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`);
+        fg.push(arrowPoly(a, b, 'mpw-guide-arrow'));
+      }
+    }
+    if (!badgedTiles.has(to)) {
+      badgedTiles.add(to);
+      fg.push(badgeAt(b, step, st.left > 0 && step === limit ? 'is-land' : ''));
+    }
+  }
+  // Trace EVERY other legal branch (including secondary exits at any fork!) up to `limit` steps!
+  const queue = [{ pos: activePlayer.pos, prev: activePlayer.prev, reverse: activePlayer.reverse, step: 0 }];
+  const visitedState = new Set([`${activePlayer.pos}:${activePlayer.prev}:0`]);
+  while (queue.length) {
+    const cur = queue.shift();
+    if (cur.step >= limit) continue;
+    const exits = choices(st, cur);
+    for (const to of exits) {
+      const nextStep = cur.step + 1;
+      const a = layout.nodes[cur.pos];
+      const b = layout.nodes[to];
+      if (!a || !b) continue;
+      aheadIds.add(to);
+      const ek = `${cur.pos}->${to}`;
+      if (!drawnEdges.has(ek)) {
+        drawnEdges.add(ek);
+        const dist = Math.hypot(b.c - a.c, b.r - a.r);
+        if (dist <= 1.5) {
+          bg.push(`<line class="mpw-guide-alt-road" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`);
+          fg.push(arrowPoly(a, b, 'mpw-guide-alt-arrow'));
+        }
+      }
+      if (!badgedTiles.has(to)) {
+        badgedTiles.add(to);
+        fg.push(badgeAt(b, nextStep, st.left > 0 && nextStep === limit ? 'is-alt is-land' : 'is-alt'));
+      }
+      if (st.traps[to] === '路障') continue;
+      const sk = `${to}:${cur.pos}:${nextStep}`;
+      if (!visitedState.has(sk)) {
+        visitedState.add(sk);
+        queue.push({ pos: to, prev: cur.pos, reverse: false, step: nextStep });
       }
     }
   }
-  return { bg: bg.join(''), fg: fg.join('') };
+  return { bg: bg.join(''), fg: fg.join(''), aheadIds };
 }
 
 export function createMap(stage, s) {
@@ -653,9 +684,8 @@ export function createMap(stage, s) {
     const activePlayer = st.players[st.turn] || st.players[0];
     const focusId = activePlayer.pos;
     const guides = routeGuide(st);
-    const aheadSet = new Set(guides.map((g) => g.to));
-    const cardsHtml = layout.nodes.map((n) => renderCardHtml(st, n, aheadSet, focusId, fxTile)).join('');
-    const { bg, fg } = renderGuides(layout, st, guides);
+    const { bg, fg, aheadIds } = renderGuides(layout, st, guides);
+    const cardsHtml = layout.nodes.map((n) => renderCardHtml(st, n, aheadIds, focusId, fxTile)).join('');
     guidesBgEl.innerHTML = bg;
     patchHtml(cardsEl, cardsHtml);
     guidesFgEl.innerHTML = fg;
