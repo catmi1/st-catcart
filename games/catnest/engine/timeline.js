@@ -632,6 +632,7 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
     jobWages: 0,
     autoBuySpent: 0,
     completedItems: [],
+    autoNotices: [],
     expeditionReports: [],
     hatchedPetsCount: 0,
     hazards: [],
@@ -774,7 +775,8 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
     || briefCtx.hazards.length > 0
     || hasMilestoneBrief;
 
-  if ((makeBrief && hasBriefContent) || hasMilestoneBrief) {
+  const showBrief = (makeBrief && hasBriefContent) || hasMilestoneBrief;
+  if (showBrief) {
     const prev = state.pendingBrief;
     if (prev && typeof prev === 'object') {
       const fromMs = Math.min(prev.fromMs ?? startMs, startMs);
@@ -815,6 +817,8 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         hazards: briefCtx.hazards.slice(-12),
       };
     }
+  } else if (typeof opts.onAutoNotices === 'function' && briefCtx.autoNotices.length > 0) {
+    opts.onAutoNotices(briefCtx.autoNotices);
   }
 
   return state;

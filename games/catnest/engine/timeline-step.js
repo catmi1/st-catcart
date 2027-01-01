@@ -460,7 +460,9 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
       } else if (plot.status === 'mature' && fCert >= 3) {
         const res = harvestPlotInternal(state, plot, nextT, pet);
         if (res) {
-          briefCtx.completedItems.push(`${pet.name} 自动收获 ${res.cropName}×${res.qty}`);
+          const note = `${pet.name} 自动收获 ${res.cropName}×${res.qty}`;
+          briefCtx.completedItems.push(note);
+          briefCtx.autoNotices?.push(note);
           if (fCert >= 4) {
             if (plot.autoPlan) {
               if (plot.autoPlan.enabled) {
@@ -546,8 +548,13 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
       for (const slot of pool.slots) {
         if (maxPondHCert >= 3 && slot.status === 'mature') {
           const res = harvestPondSlotInternal(state, poolId, slot, nextT, 'keep', bestPondHarvester);
-          if (res && res.prevAuto && maxPondHCert >= 4) {
-            pondAutoRestockList.push({ poolId, slot, fishId: res.fishId, baitId: res.prevBaitId });
+          if (res) {
+            const note = `${bestPondHarvester?.name || '驻场小宠'} 自动收获 ${res.fishName}×${res.qty}`;
+            briefCtx.completedItems.push(note);
+            briefCtx.autoNotices?.push(note);
+            if (res.prevAuto && maxPondHCert >= 4) {
+              pondAutoRestockList.push({ poolId, slot, fishId: res.fishId, baitId: res.prevBaitId });
+            }
           }
         }
       }
