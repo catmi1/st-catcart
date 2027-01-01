@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  formatHoursShort, getPetSlotLimits, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
+  formatHoursShort, getPetSlotLimits, getPetDispatchMinStamina, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
   BASIC_PET_EGGS, getPetStageForCareHours, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, isPetCareFull,
   PET_PERSONALITIES, PET_PERSONALITY_REROLL_COST, PET_TALENTS, PET_TALENT_REROLL_COST, PET_TRAINING_ITEMS,
   ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, ITEMS,
@@ -26,8 +26,9 @@ function basicCare(state, pet, action) {
   state.gold -= paid;
   if (clean) pet.cleanliness = 100;
   else {
-    pet.stamina = Math.min(pet.maxStamina, pet.stamina + 25);
-    pet.happiness = Math.min(100, pet.happiness + 10);
+    const greedyMul = pet.personality === 'greedy' ? 1.2 : 1;
+    pet.stamina = Math.min(pet.maxStamina, pet.stamina + Math.round(25 * greedyMul));
+    pet.happiness = Math.min(100, pet.happiness + Math.round(10 * greedyMul));
   }
   finishRecovery(pet, !clean);
   return paid;
@@ -99,9 +100,13 @@ export const petsCommands = {
       if (!prop) return fail('未知小宠照料道具');
       if (command.action && prop.careAction !== command.action) return fail('该道具不适用于此项照料');
       if (!consumeInventory(state, prop.id, 1, 'normal', false).ok) return fail(`${prop.name} 不足或已受保护`);
-      if (prop.stamina > 0) pet.stamina = Math.min(pet.maxStamina, (pet.stamina || 0) + prop.stamina);
+      const greedyMul = prop.careAction === 'feed' && pet.personality === 'greedy' ? 1.2 : 1;
+      const clingyPlayStam = prop.careAction === 'play' && pet.personality === 'clingy' ? 10 : 0;
+      const stamGain = Math.round((prop.stamina || 0) * greedyMul) + clingyPlayStam;
+      const moodGain = Math.round((prop.mood || 0) * greedyMul);
+      if (stamGain > 0) pet.stamina = Math.min(pet.maxStamina, (pet.stamina || 0) + stamGain);
       if (prop.clean > 0) pet.cleanliness = Math.min(100, (pet.cleanliness || 0) + prop.clean);
-      if (prop.mood > 0) pet.happiness = Math.min(100, (pet.happiness || 0) + prop.mood);
+      if (moodGain > 0) pet.happiness = Math.min(100, (pet.happiness || 0) + moodGain);
       if (prop.growthHours > 0) {
         pet.careAgeMs = (pet.careAgeMs || 0) + prop.growthHours * HOUR_MS;
         pet.stage = getPetStageForCareHours(pet.careAgeMs / HOUR_MS);
@@ -121,6 +126,11 @@ export const petsCommands = {
     if (command.action === 'play') {
       const wasFull = (pet.happiness ?? 100) >= 100;
       pet.happiness = 100;
+      if (pet.personality === 'clingy' && (pet.stamina || 0) < pet.maxStamina) {
+        pet.stamina = Math.min(pet.maxStamina, (pet.stamina || 0) + 10);
+        finishRecovery(pet, false);
+        return succeed(`陪黏人的 ${pet.name} 玩了一会儿（心情 100 · 额外回复体力 +10）`);
+      }
       return succeed(wasFull ? `${pet.name} 现在心情已经满分（心情 100）` : `陪 ${pet.name} 玩了一会儿（心情 100）`);
     }
     if (command.action === 'feed' || command.action === 'rest') {
@@ -196,7 +206,7 @@ export const petsCommands = {
     const cost = Math.round(tierCfg.cost * (1 - effects.tuitionDiscount));
     if (state.gold < cost) return fail(`学费不足（需 ${cost} 金）`);
 
-    const speedMult = 1 + effects.studySpeedBonus + (pet.talents.includes('sharp_memory') ? 0.10 : 0);
+    const speedMult = 1 + effects.studySpeedBonus + (pet.talents.includes('sharp_memory') ? 0.10 : 0) + (pet.personality === 'curious' ? 0.12 : 0);
     const durMs = Math.round((tierCfg.hours * HOUR_MS) / speedMult);
     state.gold -= cost;
     pet.status = 'studying';
@@ -397,7 +407,7 @@ export const petsCommands = {
     if (!pet) return fail('咪芽不存在');
     if (pet.memorialBought) return fail('已制作专属纪念物');
     const hasMaster = Object.values(pet.certs || {}).some((c) => c >= 4);
-    const hasExpert = Object.keys(TOWN_JOBS).some((jId) => getPetJobHours(pet, jId) >= 240);
+    const hasExpert = Object.keys(TOWN_JOBS).some((jId) => getPetJobHours(pet, jId) >= 120);
     if (!hasMaster && !hasExpert) return fail('需要取得大师证或职业专家等级');
     const cost = hasMaster ? 5000 : 3000;
     if (state.gold < cost) return fail('金币不足');
@@ -432,7 +442,7 @@ export const petsCommands = {
     if (petIds.length === 0) return fail('请选择 1~3 只咪芽');
     const teamPets = petIds.map((id) => state.pets.find((p) => p.uid === id)).filter(Boolean);
     if (teamPets.length !== petIds.length) return fail('包含无效咪芽');
-    if (teamPets.some((p) => p.status !== 'idle' || p.sick || p.stamina < 25)) return fail('部分咪芽状态不佳或正在忙碌');
+    if (teamPets.some((p) => p.status !== 'idle' || p.sick || p.stamina < getPetDispatchMinStamina(p))) return fail('部分咪芽状态不佳或正在忙碌');
     if (teamPets.every((p) => p.stage === 'sprout')) return fail('幼芽期咪芽不能单独出征');
 
     const rationNeed = teamPets.length * Math.max(1, Math.round(map.hours / 6));

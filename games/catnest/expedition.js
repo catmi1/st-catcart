@@ -13,6 +13,7 @@ const {
   EXPEDITION_MAPS,
   SHARDS,
   ITEMS,
+  getPetDispatchMinStamina,
   PET_COATS,
   FURNITURE,
 } = dataMod;
@@ -912,7 +913,7 @@ export function isPetEligibleForExpedition(pet, mapId, teamHasAdult = false) {
   if (!pet) return false;
   if (pet.status !== 'idle') return false;
   if (pet.sick) return false;
-  if ((pet.stamina ?? 0) < 25) return false;
+  if ((pet.stamina ?? 0) < getPetDispatchMinStamina(pet)) return false;
   if (pet.stage === 'sprout' && !teamHasAdult) return false;
   return true;
 }
@@ -947,7 +948,7 @@ export function recommendExpeditionTeam(state, mapId, goal = 'balanced') {
   const map = EXPEDITION_MAPS[mapId];
   if (!map) return { petIds: [], supplies: [], equipmentUids: [] };
 
-  const idlePets = (state.pets || []).filter((p) => p.status === 'idle' && !p.sick && (p.stamina ?? 0) >= 25);
+  const idlePets = (state.pets || []).filter((p) => p.status === 'idle' && !p.sick && (p.stamina ?? 0) >= getPetDispatchMinStamina(p));
   const adults = idlePets.filter((p) => p.stage !== 'sprout');
   const sprouts = idlePets.filter((p) => p.stage === 'sprout');
 

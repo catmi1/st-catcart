@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  formatHoursShort, LEVEL_XP_THRESHOLDS, getPetSlotLimits, getStationSpeedBonusPct, getActiveStationPets, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE,
+  formatHoursShort, LEVEL_XP_THRESHOLDS, getPetSlotLimits, getPetDispatchMinStamina, getStationSpeedBonusPct, getActiveStationPets, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE,
   FURNITURE_REFINED_COST, SHARDS, EXPEDITION_MAPS, PET_COATS, PET_STAGES, PET_CARE_ITEMS,
   PET_BASIC_CARE_COSTS, isPetCareFull, PET_PERSONALITIES, PET_PERSONALITY_REROLL_COST,
   PET_TALENTS, PET_TALENT_REROLL_COST, PET_TRAINING_ITEMS, ACADEMY_BRANCHES,
@@ -200,7 +200,7 @@ function renderPetsSubList(state, uiState, nowMs) {
       ? uiState.petSecondTalentId
       : (availableTalents[0]?.id || '');
     const hasMaster = Object.values(activePet.certs || {}).some((c) => c >= 4);
-    const hasExpert = Object.keys(TOWN_JOBS).some((jId) => getPetJobHours(activePet, jId) >= 240);
+    const hasExpert = Object.keys(TOWN_JOBS).some((jId) => getPetJobHours(activePet, jId) >= 120);
     const memorialCost = hasMaster ? 5000 : 3000;
     const effects = getManorFurnitureEffects(state, nowMs);
     const secondTalentCost = Math.round(1500 * Math.max(0.5, 1 - (effects.talentSpeedBonus || 0)));
@@ -214,12 +214,6 @@ function renderPetsSubList(state, uiState, nowMs) {
     const petPersKey = `pet_pers:${activePet.uid}`;
     const petPersOpen = Boolean(uiState.expanded?.[petPersKey]);
     const openTalents = talents.filter((t) => Boolean(uiState.expanded?.[`pet_talent:${activePet.uid}:${t.id}`]));
-    const getTalentJobHint = (talentId) => {
-      const jobs = Object.values(TOWN_JOBS)
-        .filter((j) => (j.goodTalents || []).includes(talentId))
-        .map((j) => `「${j.name}」`);
-      return jobs.length > 0 ? `；去【打工】选${jobs.join('')}工资 +5%` : '';
-    };
     detailHtml = `
       <div class="cn-sheet-head">
         <span>${escapeHtml(activePet.name)}</span>
@@ -237,7 +231,7 @@ function renderPetsSubList(state, uiState, nowMs) {
         ${coat.rare && coat.mapId && EXPEDITION_MAPS[coat.mapId] ? `<span class="cn-tag cn-tag-rare">来自「${escapeHtml(EXPEDITION_MAPS[coat.mapId].name)}」探险</span>` : ''}
       </div>
       ${petPersOpen ? `<div class="cn-muted">性格「${escapeHtml(pers.name || activePet.personality)}」：${escapeHtml(pers.desc || '无额外效果')}</div>` : ''}
-      ${openTalents.map((t) => `<div class="cn-muted">天赋「${escapeHtml(t.name)}」：${escapeHtml(t.desc || '无额外效果')}${escapeHtml(getTalentJobHint(t.id))}</div>`).join('')}
+      ${openTalents.map((t) => `<div class="cn-muted">天赋「${escapeHtml(t.name)}」：${escapeHtml(t.desc || '无额外效果')}</div>`).join('')}
       ${activePet.status === 'recovering' ? '<div class="cn-muted">休养最多恢复至 35% 体力，喂食可立刻结束休养。</div>' : ''}
       <div class="cn-actions-wrap">
         ${[
@@ -370,7 +364,7 @@ function renderPetsSubList(state, uiState, nowMs) {
                     <div class="cn-chips">
                       ${availableTalents.map((t) => `<button type="button" class="cn-chip${pickedTalent.id === t.id ? ' is-active' : ''}" data-act="select-pet-pick-talent" data-talent-id="${escapeHtml(t.id)}">${escapeHtml(t.name)}</button>`).join('')}
                     </div>
-                    <div class="cn-muted">「${escapeHtml(pickedTalent.name)}」：${escapeHtml(pickedTalent.desc)}${escapeHtml(getTalentJobHint(pickedTalent.id))}</div>
+                    <div class="cn-muted">「${escapeHtml(pickedTalent.name)}」：${escapeHtml(pickedTalent.desc)}</div>
                     <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="set-pet-talent" data-uid="${escapeHtml(activePet.uid)}" data-slot="${slotIdx}" data-talent-id="${escapeHtml(pickedTalent.id)}"${(canEditTraits && talentBookAvail > 0) ? '' : ' disabled'}>消耗定向天赋书 → ${escapeHtml(pickedTalent.name)}</button>
                   ` : ''}
                 </div>
@@ -521,7 +515,7 @@ function renderPetsSubAcademy(state, uiState, nowMs) {
                 }
                 const tCfg = ACADEMY_TIERS[nextCourse.tier - 1];
                 const cost = Math.round(tCfg.cost * (1 - effects.tuitionDiscount));
-                const actualHours = tCfg.hours / (1 + effects.studySpeedBonus + (activePet.talents.includes('sharp_memory') ? 0.10 : 0));
+                const actualHours = tCfg.hours / (1 + effects.studySpeedBonus + (activePet.talents.includes('sharp_memory') ? 0.10 : 0) + (activePet.personality === 'curious' ? 0.12 : 0));
                 const canEnroll = activePet.status === 'idle' && !activePet.sick && state.gold >= cost;
                 return `
                   <div data-node-key="branch:${escapeHtml(br.id)}" class="cn-row">
@@ -546,12 +540,13 @@ function renderPetsSubAcademy(state, uiState, nowMs) {
 function renderPetsSubJobs(state, uiState, nowMs) {
   const pets = state.pets || [];
   const activePet = pets.find((p) => p.uid === uiState.selectedPetUid) || pets[0] || null;
-  const hours = [6, 12, 24].includes(Number(uiState.jobHours)) ? Number(uiState.jobHours) : 6;
+  const hours = [2, 6, 12].includes(Number(uiState.jobHours)) ? Number(uiState.jobHours) : 2;
   const limits = getPetSlotLimits(state.level);
   const workingCount = pets.filter((p) => p.status === 'working').length;
+  const minStam = getPetDispatchMinStamina(activePet);
   const blocked = !activePet ? '先孵化咪芽再来打工' : activePet.sick ? '先在名单里治病'
     : activePet.status !== 'idle' ? '请选择在家的咪芽' : activePet.stage === 'sprout' ? '成长满 24h 可打工'
-    : activePet.stamina < 25 ? '体力至少 25，请先喂食' : workingCount >= limits.job ? '打工名额已满' : '';
+    : activePet.stamina < minStam ? `体力至少 ${minStam}，请先喂食` : workingCount >= limits.job ? '打工名额已满' : '';
 
   return `
     <div class="cn-split">
@@ -562,7 +557,7 @@ function renderPetsSubJobs(state, uiState, nowMs) {
             <small class="cn-num">岗位 ${workingCount}/${limits.job}</small>
           </div>
           <div class="cn-chips">
-            ${[6, 12, 24].map((h) => `
+            ${[2, 6, 12].map((h) => `
               <button type="button" class="cn-chip${hours === h ? ' is-active' : ''}" data-act="set-job-hours" data-hours="${h}">${formatHoursShort(h)} 班次</button>
             `).join('')}
           </div>
@@ -593,14 +588,22 @@ function renderPetsSubJobs(state, uiState, nowMs) {
               const profHours = activePet ? getPetJobHours(activePet, job.id) : 0;
               const profTier = getJobProficiencyTier(profHours);
               const wageRes = activePet ? computeJobWage(state, activePet, job.id, hours) : { ok: false, reason: '请先选择咪芽' };
-              const canSend = Boolean(activePet && activePet.stage !== 'sprout' && activePet.status === 'idle' && !activePet.sick && activePet.stamina >= 25 && workingCount < limits.job && wageRes.ok);
+              const canSend = Boolean(activePet && activePet.stage !== 'sprout' && activePet.status === 'idle' && !activePet.sick && activePet.stamina >= minStam && workingCount < limits.job && wageRes.ok);
+              const perkName = job.perkItemId ? (ITEMS[job.perkItemId]?.name || job.perkItemId) : '';
+              const perkQty = wageRes.ok ? (wageRes.perkQty || 0) : ((Number(job.perkQty?.[hours]) || 0) + (activePet?.personality === 'warmhearted' ? 1 : 0));
+              const bonusBits = [];
+              if (wageRes.ok) {
+                if (wageRes.persBonus > 0) bonusBits.push(`热心+${Math.round(wageRes.persBonus * 100)}%`);
+                if (wageRes.talentBonus > 0) bonusBits.push(`对口天赋+${Math.round(wageRes.talentBonus * 100)}%`);
+                if (wageRes.profBonus > 0) bonusBits.push(`${profTier.name}+${Math.round(wageRes.profBonus * 100)}%`);
+              }
               return `
                 <div data-node-key="job:${escapeHtml(job.id)}" class="cn-row${canSend ? ' is-ready' : ''}">
                   <div class="cn-row-head">
                     <span class="cn-row-title">${escapeHtml(job.name)} <span class="cn-tag">${escapeHtml(profTier.name)} (${fmtDuration(profHours * HOUR_MS)})</span></span>
-                    <span class="cn-row-right cn-num">${wageRes.ok ? `${wageRes.wage} 金` : `基础 ${job.pay[hours]} 金`}</span>
+                    <span class="cn-row-right cn-num">${wageRes.ok ? `${fmtNum(wageRes.wage)} 金` : `基础 ${fmtNum(job.pay[hours])} 金`}</span>
                   </div>
-                  ${!wageRes.ok ? `<div class="cn-row-meta">${escapeHtml(wageRes.reason || '')}</div>` : ''}
+                  <div class="cn-row-meta">${perkName && perkQty > 0 ? `带回：${escapeHtml(perkName)} ×${perkQty}` : ''}${bonusBits.length ? `${perkName && perkQty > 0 ? ' · ' : ''}${escapeHtml(bonusBits.join(' '))}` : ''}${!wageRes.ok ? `${perkName && perkQty > 0 ? ' · ' : ''}${escapeHtml(wageRes.reason || '')}` : ''}</div>
                   ${blocked ? '' : `<button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="start-pet-job" data-uid="${escapeHtml(activePet?.uid || '')}" data-job-id="${job.id}"${canSend ? '' : ' disabled'}>派遣 <span class="cn-action-note">${formatHoursShort(hours)}</span></button>`}
                 </div>
               `;
@@ -670,7 +673,7 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
   const chosenPets = [...new Set(uiState.expPetIds || [])]
     .filter((id) => {
       const p = (state.pets || []).find((x) => x.uid === id);
-      return p && p.status === 'idle' && !p.sick && (p.stamina ?? 0) >= 25;
+      return p && p.status === 'idle' && !p.sick && (p.stamina ?? 0) >= getPetDispatchMinStamina(p);
     })
     .slice(0, 3);
   const hasAdult = chosenPets.some((id) => state.pets.find((p) => p.uid === id)?.stage !== 'sprout');

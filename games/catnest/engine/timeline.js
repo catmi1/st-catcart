@@ -229,9 +229,12 @@ export function getPetDrainRates(pet, effects) {
   if (!pet || pet.status === 'resting') {
     return { stamina: 0, clean: 0, happy: 0 };
   }
-  const fatigueMult = Math.max(0.4, 1 - (pet.status === 'station' ? effects?.stationFatigueReduce || 0 : 0) - (effects?.hungerDrainReduce || 0));
-  const cleanMult = Math.max(0.5, 1 - (effects?.cleanDrainReduce || 0));
-  const happyMult = Math.max(0.5, 1 - (effects?.happyDecayReduce || 0));
+  const persStamMul = (pet.status === 'station' && pet.personality === 'steady')
+    ? 0.85
+    : ((pet.status === 'working' && pet.personality === 'independent') ? 0.75 : 1);
+  const fatigueMult = Math.max(0.35, (1 - (pet.status === 'station' ? effects?.stationFatigueReduce || 0 : 0) - (effects?.hungerDrainReduce || 0)) * persStamMul);
+  const cleanMult = Math.max(0.4, (1 - (effects?.cleanDrainReduce || 0)) * (pet.personality === 'tidy' ? 0.75 : 1));
+  const happyMult = Math.max(0.4, (1 - (effects?.happyDecayReduce || 0)) * (pet.personality === 'clingy' ? 0.70 : 1));
   switch (pet.status) {
     case 'station': {
       const area = pet.stationRole?.area || 'farm';
@@ -571,7 +574,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
       }
       if (pet.status === 'station' && !pet.sick && pet.stamina > 5) {
         const curAgeMs = pet.careAgeMs || 0;
-        const ageRate = 1 + (effects.talentSpeedBonus || 0);
+        const ageRate = 1 + (effects.talentSpeedBonus || 0) + (pet.personality === 'slow_warm' ? 0.15 : 0);
         for (const h of [24, 120, 360]) {
           const thrMs = h * HOUR_MS;
           if (curAgeMs < thrMs) {
@@ -584,7 +587,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
     } else if (pet.status === 'recovering') {
       const targetStam = pet.maxStamina * 0.35;
       if (pet.stamina < targetStam) {
-        const regenPerHour = 12 * (1 + effects.staminaRegen + effects.sleepRegenBonus + effects.healSpeedBonus);
+        const regenPerHour = 12 * (1 + effects.staminaRegen + effects.sleepRegenBonus + effects.healSpeedBonus) * (pet.personality === 'timid' ? 1.25 : 1);
         if (regenPerHour > 0) {
           const tRec = curT + Math.max(1, Math.ceil(((targetStam - pet.stamina) / regenPerHour) * HOUR_MS));
           if (tRec > curT && tRec < nextT) nextT = tRec;
@@ -716,7 +719,7 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         const grows = !pet.sick && (pet.stamina > 0 || !['station', 'expedition'].includes(pet.status));
         const happyRegen = pet.status === 'idle' ? 0.3 * effects.idleHappyRegen : 0;
         if (pet.status === 'recovering') {
-          const regenPerHour = 12 * (1 + effects.staminaRegen + effects.sleepRegenBonus + effects.healSpeedBonus);
+          const regenPerHour = 12 * (1 + effects.staminaRegen + effects.sleepRegenBonus + effects.healSpeedBonus) * (pet.personality === 'timid' ? 1.25 : 1);
           pet.stamina = Math.min(pet.maxStamina * 0.35, pet.stamina + (dt / HOUR_MS) * regenPerHour);
           if (pet.stamina >= pet.maxStamina * 0.35 - 1e-9) {
             pet.status = 'idle';
@@ -735,7 +738,7 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         pet.cleanliness = Math.max(0, pet.cleanliness - (dt / HOUR_MS) * drain.clean);
         pet.happiness = Math.min(100, Math.max(0, pet.happiness + (dt / HOUR_MS) * (happyRegen - drain.happy)));
         if (grows) {
-          pet.careAgeMs = (pet.careAgeMs || 0) + dt * (1 + effects.talentSpeedBonus);
+          pet.careAgeMs = (pet.careAgeMs || 0) + dt * (1 + effects.talentSpeedBonus + (pet.personality === 'slow_warm' ? 0.15 : 0));
           pet.stage = getPetStageForCareHours(pet.careAgeMs / HOUR_MS);
         }
       }

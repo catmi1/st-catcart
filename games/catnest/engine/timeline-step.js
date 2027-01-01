@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   CROPS, FERTILIZERS, ANIMALS, ANIMAL_STAGES, ANIMAL_AGED_OUT, ANIMAL_PERSONALITIES,
-  POND_POOLS, POND_MATURE_SPOIL_MIN_HOURS, POND_DIRTY_PENALTY_HOURS, POND_DIRTY_SPOIL_HOURS, AQUATICS, POND_EVENTS, RECIPES, EXPEDITION_MAPS, PET_COATS,
+  POND_POOLS, POND_MATURE_SPOIL_MIN_HOURS, POND_DIRTY_PENALTY_HOURS, POND_DIRTY_SPOIL_HOURS, AQUATICS, POND_EVENTS, RECIPES, EXPEDITION_MAPS, PET_COATS, TOWN_JOBS, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { resolveExpedition, summarizeExpeditionRewards } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 const {
@@ -217,8 +217,16 @@ export function completeProduction(state, nextT, effects, briefCtx) {
       const { jobId, hours, wage } = pet.task;
       creditGold(state, wage);
       briefCtx.jobWages += wage;
-      const thriftyMul = (pet.talents || []).includes('thrifty_cook') ? 1.10 : 1.0;
-      const jobHoursGain = hours * (1 + effects.jobXpBonus) * thriftyMul;
+      const jobDef = TOWN_JOBS[jobId];
+      const perkItemId = pet.task.perkItemId || jobDef?.perkItemId || null;
+      const perkQty = pet.task.perkQty !== undefined
+        ? Number(pet.task.perkQty) || 0
+        : (perkItemId ? (Number(jobDef?.perkQty?.[hours]) || 0) + (pet.personality === 'warmhearted' ? 1 : 0) : 0);
+      if (perkItemId && perkQty > 0 && ITEMS[perkItemId]) {
+        addInventory(state, perkItemId, perkQty, 'normal');
+      }
+      const indepXpMul = pet.personality === 'independent' ? 1.25 : 1.0;
+      const jobHoursGain = hours * (1 + effects.jobXpBonus) * indepXpMul;
       if (!pet.jobHours) pet.jobHours = {};
       if (pet.jobHours[jobId] === undefined) {
         const migrated = getPetJobHours(pet, jobId);
@@ -231,12 +239,13 @@ export function completeProduction(state, nextT, effects, briefCtx) {
         if (Object.keys(pet.jobXp).length === 0) delete pet.jobXp;
       }
       pet.jobHours[jobId] = (pet.jobHours[jobId] || 0) + jobHoursGain;
-      const fatigue = Math.round(hours * 0.7 * Math.max(0.5, 1 - effects.jobFatigueReduce - effects.hungerDrainReduce));
+      const fatigue = Math.round(hours * 0.5 * Math.max(0.4, 1 - effects.jobFatigueReduce - effects.hungerDrainReduce) * (pet.personality === 'independent' ? 0.75 : 1));
       pet.stamina = Math.max(0, pet.stamina - fatigue);
       pet.status = pet.stamina < 15 ? 'recovering' : 'idle';
       pet.task = null;
       addXp(state, Math.round(hours * 1.5));
-      briefCtx.completedItems.push(`${pet.name} 打工归来 +${wage} 金`);
+      const perkNote = perkItemId && perkQty > 0 && ITEMS[perkItemId] ? `、${ITEMS[perkItemId].name}×${perkQty}` : '';
+      briefCtx.completedItems.push(`${pet.name} 打工归来 +${wage} 金${perkNote}`);
     }
   }
 

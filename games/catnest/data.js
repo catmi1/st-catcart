@@ -815,7 +815,7 @@ const PET_STAGE_SPEED_PCT = Object.freeze({
   full_bloom: 3,
 });
 
-/** 计算单只咪芽在指定区域的驻守提速百分比（基础 4% + 对应证书每级 2% + 成长阶段 0~3%，范围 4%~15%） */
+/** 计算单只咪芽在指定区域的驻守提速百分比（基础 4% + 对应证书每级 2% + 成长阶段 0~3% + 勤快性格 +3%） */
 export function getPetStationSpeedPct(pet, area) {
   if (!pet || !STATION_AREA_BRANCH[area]) return 0;
   const branch = STATION_AREA_BRANCH[area];
@@ -824,7 +824,12 @@ export function getPetStationSpeedPct(pet, area) {
     ? pet.stage
     : getPetStageForCareHours((pet.careAgeMs || 0) / 3600_000);
   const stagePct = PET_STAGE_SPEED_PCT[stageId] || 0;
-  return 4 + certTier * 2 + stagePct;
+  const persPct = pet.personality === 'diligent' ? 3 : 0;
+  return 4 + certTier * 2 + stagePct + persPct;
+}
+
+export function getPetDispatchMinStamina(pet) {
+  return pet?.personality === 'brave' ? 15 : 25;
 }
 
 /** 驻守名单与实际提速共用，牧渔大师可同时照看两区。 */
@@ -857,20 +862,20 @@ export function getStationSpeedBonus(state, area) {
   return getStationSpeedBonusPct(state, area) / 100;
 }
 
-/** 12 种咪芽性格 */
+/** 12 种咪芽性格（各自具备独立的庄园/照料/打工/探险专长） */
 export const PET_PERSONALITIES = Object.freeze({
-  steady: Object.freeze({ id: 'steady', name: '稳重', desc: '探险减少意外与疲劳；去【打工】选「磨坊理货」「庄园顾问」工资 +5%' }),
-  curious: Object.freeze({ id: 'curious', name: '好奇', desc: '探险更容易触发调查事件与发现岔路线索' }),
-  brave: Object.freeze({ id: 'brave', name: '勇敢', desc: '探险走险路、高枝采集更稳健；去【打工】选「渔港分拣」「货栈搬运」工资 +5%' }),
-  timid: Object.freeze({ id: 'timid', name: '胆小', desc: '探险走稳妥路线时常捡到遗落物与残页线索，减少损耗' }),
-  greedy: Object.freeze({ id: 'greedy', name: '贪吃', desc: '探险更容易带回野果与菜谱食材；去【打工】选「面包坊帮厨」工资 +5%' }),
-  tidy: Object.freeze({ id: 'tidy', name: '爱净', desc: '探险容易翻出泥土水草下的物件；去【打工】选「园艺养护」「酒楼帮工」工资 +5%' }),
-  diligent: Object.freeze({ id: 'diligent', name: '勤快', desc: '探险采集收获更丰；去【打工】选「磨坊理货」「渔港分拣」工资 +5%' }),
-  slow_warm: Object.freeze({ id: 'slow_warm', name: '慢热', desc: '探险时常能稳稳捡到隐藏好货；去【打工】选「织布学徒」工资 +5%' }),
-  warmhearted: Object.freeze({ id: 'warmhearted', name: '热心', desc: '探险顺手照料能省体力并涨探索度；去【打工】选「酒楼帮工」工资 +5%' }),
-  careful: Object.freeze({ id: 'careful', name: '细心', desc: '探险更容易发现高价值物件、残页与隐藏蛋；去【打工】选「面包坊帮厨」「园艺养护」「织布学徒」工资 +5%' }),
-  independent: Object.freeze({ id: 'independent', name: '独立', desc: '独自或长途探险更省体力与补给；去【打工】选「货栈搬运」「庄园顾问」工资 +5%' }),
-  clingy: Object.freeze({ id: 'clingy', name: '黏人', desc: '2 只及以上组队探险时全队疲劳 -15%' }),
+  steady: Object.freeze({ id: 'steady', name: '稳重', desc: '驻场体力消耗 -15%；探险减少意外与疲劳' }),
+  curious: Object.freeze({ id: 'curious', name: '好奇', desc: '学院学习速度 +12%；探险更易触发调查事件与岔路线索' }),
+  brave: Object.freeze({ id: 'brave', name: '勇敢', desc: '体力 ≥15 即可探险或打工；探险走险路、高枝采集更稳健' }),
+  timid: Object.freeze({ id: 'timid', name: '胆小', desc: '累趴休养恢复速度 +25%；探险稳妥路线常捡遗落物与残页线索' }),
+  greedy: Object.freeze({ id: 'greedy', name: '贪吃', desc: '喂食与零食额外多回 +20% 体力与心情；探险更易带回野果食材' }),
+  tidy: Object.freeze({ id: 'tidy', name: '爱净', desc: '洁净度消耗 -25%；探险容易翻出泥土水草下的物件' }),
+  diligent: Object.freeze({ id: 'diligent', name: '勤快', desc: '驻守任意区域额外提速 +3%；探险采集收获更丰' }),
+  slow_warm: Object.freeze({ id: 'slow_warm', name: '慢热', desc: '成长累计速度 +15%（更快长大）；探险稳稳捡到隐藏好货' }),
+  warmhearted: Object.freeze({ id: 'warmhearted', name: '热心', desc: '外出打工工资 +20% 且多带回 1 份岗位特产；探险顺手照料省体力' }),
+  careful: Object.freeze({ id: 'careful', name: '细心', desc: '驻场菜园与灶台精选率 +5%；探险更易发现高价值物件、残页与隐藏蛋' }),
+  independent: Object.freeze({ id: 'independent', name: '独立', desc: '打工体力消耗 -25% 且熟练度涨速 +25%；独自/长途探险更省体力与补给' }),
+  clingy: Object.freeze({ id: 'clingy', name: '黏人', desc: '心情消耗 -30%，逗乐额外回 +10 体力；2 只以上组队探险全队疲劳 -15%' }),
 });
 
 export const PET_TALENT_REROLL_COST = 150;
@@ -912,7 +917,7 @@ export const PET_TALENTS = Object.freeze({
   flame_sense: Object.freeze({ id: 'flame_sense', name: '火候敏感', branch: 'cooking', desc: '自动端菜时精选率 +6%' }),
   pastry_hand: Object.freeze({ id: 'pastry_hand', name: '甜点巧手', branch: 'cooking', desc: '烘焙甜点成菜品质提升' }),
   flavor_knack: Object.freeze({ id: 'flavor_knack', name: '识味高手', branch: 'cooking', desc: '菜谱熟练度经验小幅加成' }),
-  thrifty_cook: Object.freeze({ id: 'thrifty_cook', name: '精打细算', branch: 'cooking', desc: '驻灶台时一次做 2 锅以上，有 25% 机会省下 1 份原料。打工熟练度 +10%' }),
+  thrifty_cook: Object.freeze({ id: 'thrifty_cook', name: '精打细算', branch: 'cooking', desc: '驻灶台时一次做 2 锅以上，有 25% 机会省下 1 份原料' }),
   // 探索与生活 4
   born_explorer: Object.freeze({ id: 'born_explorer', name: '天生探险家', branch: 'exploration', desc: '隐藏岔路发现率 +10%' }),
   frugal_traveler: Object.freeze({ id: 'frugal_traveler', name: '省吃俭用', branch: 'exploration', desc: '探险补给损耗降低 15%' }),
@@ -962,23 +967,24 @@ export const ACADEMY_COURSES = Object.freeze({
   ]),
 });
 
-/** 8 条镇上打工线 */
+/** 8 条镇上打工线（短班高薪 + 下班带回实用特产；保留 24h 档兼容旧档） */
+const JOB_BONUS_QTY = Object.freeze({ 2: 1, 6: 2, 12: 3, 24: 5 });
 export const TOWN_JOBS = Object.freeze({
-  bakery_helper: Object.freeze({ id: 'bakery_helper', name: '面包坊帮厨', pay: { 6: 36, 12: 66, 24: 120 }, reqBranch: 'cooking', reqTier: 0, goodPersonalities: ['greedy', 'careful'], goodTalents: ['pastry_hand', 'thrifty_cook'] }),
-  mill_clerk: Object.freeze({ id: 'mill_clerk', name: '磨坊理货', pay: { 6: 36, 12: 66, 24: 120 }, reqBranch: 'farming', reqTier: 0, goodPersonalities: ['diligent', 'steady'], goodTalents: ['harvest_hand', 'soil_affinity'] }),
-  garden_keeper: Object.freeze({ id: 'garden_keeper', name: '园艺养护', pay: { 6: 39, 12: 72, 24: 132 }, reqBranch: 'farming', reqTier: 1, goodPersonalities: ['tidy', 'careful'], goodTalents: ['leaf_bug_sense', 'seed_keeper'] }),
-  harbor_sorter: Object.freeze({ id: 'harbor_sorter', name: '渔港分拣', pay: { 6: 39, 12: 72, 24: 132 }, reqBranch: 'husbandry', reqTier: 1, goodPersonalities: ['brave', 'diligent'], goodTalents: ['water_listener', 'animal_friend'] }),
-  weaver_apprentice: Object.freeze({ id: 'weaver_apprentice', name: '织布学徒', pay: { 6: 42, 12: 78, 24: 144 }, reqBranch: 'husbandry', reqTier: 2, goodPersonalities: ['slow_warm', 'careful'], goodTalents: ['feed_saver', 'gentle_care'] }),
-  depot_porter: Object.freeze({ id: 'depot_porter', name: '货栈搬运', pay: { 6: 42, 12: 78, 24: 144 }, reqBranch: 'exploration', reqTier: 2, goodPersonalities: ['independent', 'brave'], goodTalents: ['frugal_traveler', 'born_explorer'] }),
-  tavern_aide: Object.freeze({ id: 'tavern_aide', name: '酒楼帮工', pay: { 6: 45, 12: 84, 24: 156 }, reqBranch: 'cooking', reqTier: 3, goodPersonalities: ['warmhearted', 'tidy'], goodTalents: ['flame_sense', 'flavor_knack'] }),
-  manor_advisor: Object.freeze({ id: 'manor_advisor', name: '庄园顾问', pay: { 6: 48, 12: 90, 24: 168 }, reqBranch: 'dual_3', reqTier: 3, goodPersonalities: ['steady', 'independent'], goodTalents: ['sharp_memory', 'treasure_instinct'] }),
+  bakery_helper: Object.freeze({ id: 'bakery_helper', name: '面包坊帮厨', pay: { 2: 90, 6: 240, 12: 450, 24: 840 }, perkItemId: 'butter', perkQty: JOB_BONUS_QTY, reqBranch: 'cooking', reqTier: 0, goodPersonalities: ['warmhearted'], goodTalents: ['pastry_hand', 'thrifty_cook'] }),
+  mill_clerk: Object.freeze({ id: 'mill_clerk', name: '磨坊理货', pay: { 2: 90, 6: 240, 12: 450, 24: 840 }, perkItemId: 'grain_poultry_feed', perkQty: JOB_BONUS_QTY, reqBranch: 'farming', reqTier: 0, goodPersonalities: ['warmhearted'], goodTalents: ['harvest_hand', 'soil_affinity'] }),
+  garden_keeper: Object.freeze({ id: 'garden_keeper', name: '园艺养护', pay: { 2: 120, 6: 320, 12: 600, 24: 1120 }, perkItemId: 'quality_fert', perkQty: JOB_BONUS_QTY, reqBranch: 'farming', reqTier: 1, goodPersonalities: ['warmhearted'], goodTalents: ['leaf_bug_sense', 'seed_keeper'] }),
+  harbor_sorter: Object.freeze({ id: 'harbor_sorter', name: '渔港分拣', pay: { 2: 120, 6: 320, 12: 600, 24: 1120 }, perkItemId: 'water_purifier', perkQty: JOB_BONUS_QTY, reqBranch: 'husbandry', reqTier: 1, goodPersonalities: ['warmhearted'], goodTalents: ['water_listener', 'animal_friend'] }),
+  weaver_apprentice: Object.freeze({ id: 'weaver_apprentice', name: '织布学徒', pay: { 2: 160, 6: 420, 12: 780, 24: 1440 }, perkItemId: 'yarn', perkQty: JOB_BONUS_QTY, reqBranch: 'husbandry', reqTier: 2, goodPersonalities: ['warmhearted'], goodTalents: ['feed_saver', 'gentle_care'] }),
+  depot_porter: Object.freeze({ id: 'depot_porter', name: '货栈搬运', pay: { 2: 160, 6: 420, 12: 780, 24: 1440 }, perkItemId: 'ration', perkQty: JOB_BONUS_QTY, reqBranch: 'exploration', reqTier: 2, goodPersonalities: ['warmhearted'], goodTalents: ['frugal_traveler', 'born_explorer'] }),
+  tavern_aide: Object.freeze({ id: 'tavern_aide', name: '酒楼帮工', pay: { 2: 210, 6: 560, 12: 1050, 24: 1920 }, perkItemId: 'salmon_mousse', perkQty: JOB_BONUS_QTY, reqBranch: 'cooking', reqTier: 3, goodPersonalities: ['warmhearted'], goodTalents: ['flame_sense', 'flavor_knack'] }),
+  manor_advisor: Object.freeze({ id: 'manor_advisor', name: '庄园顾问', pay: { 2: 280, 6: 750, 12: 1400, 24: 2560 }, perkItemId: 'catnip_treat', perkQty: JOB_BONUS_QTY, reqBranch: 'dual_3', reqTier: 3, goodPersonalities: ['warmhearted'], goodTalents: ['sharp_memory', 'treasure_instinct'] }),
 });
 
 export const JOB_PROFICIENCY_TIERS = Object.freeze([
   Object.freeze({ id: 'novice', name: '新手', minHours: 0, payBonus: 0 }),
-  Object.freeze({ id: 'adept', name: '熟手', minHours: 24, payBonus: 0.02 }),
-  Object.freeze({ id: 'skilled', name: '熟练', minHours: 96, payBonus: 0.04 }),
-  Object.freeze({ id: 'expert', name: '专家', minHours: 240, payBonus: 0.06 }),
+  Object.freeze({ id: 'adept', name: '熟手', minHours: 12, payBonus: 0.10 }),
+  Object.freeze({ id: 'skilled', name: '熟练', minHours: 48, payBonus: 0.20 }),
+  Object.freeze({ id: 'expert', name: '专家', minHours: 120, payBonus: 0.30 }),
 ]);
 
 export function getJobProficiencyTier(hours) {
@@ -1403,12 +1409,13 @@ export function estimateCookQualityOutcome(recipeId, masteryXp = 0, ingredientWe
     : (QUALITIES[ingredientWeightOrQuality]?.weight || 0);
   const tier = getMasteryTier(masteryXp);
   const flameSenseBonus = opts.flameSense ? 0.06 : 0;
+  const carefulBonus = opts.careful ? 0.05 : 0;
   const pastryHand = opts.pastryHand && recipe.cuisine === 'bakery';
   const pastryFine = pastryHand ? 0.10 : 0;
   const pastryPrime = pastryHand ? 0.05 : 0;
 
   const primeProb = Math.min(0.40, 0.01 + avgWeight * 0.08 + pastryPrime);
-  const rawFine = Math.min(0.65, 0.08 + tier.fineBonus + avgWeight * 0.14 + flameSenseBonus + pastryFine);
+  const rawFine = Math.min(0.65, 0.08 + tier.fineBonus + avgWeight * 0.14 + flameSenseBonus + carefulBonus + pastryFine);
   const fineProb = Math.max(0, Math.min(1 - primeProb, rawFine));
   const normalProb = Math.max(0, 1 - primeProb - fineProb);
 

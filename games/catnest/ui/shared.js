@@ -128,7 +128,7 @@ export function createDefaultUiState() {
     petPickPersonalityId: '',
     petSecondTalentId: 'soil_affinity',
     animalRenameMap: {},
-    jobHours: 6,
+    jobHours: 2,
     expMapId: 'shallow_creek',
     expGoal: 'balanced',
     expStrategy: 'safe',
