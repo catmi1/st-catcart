@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   CROPS, FERTILIZERS, ANIMALS, ANIMAL_STAGES, ANIMAL_AGED_OUT, ANIMAL_PERSONALITIES,
-  POND_POOLS, POND_MATURE_SPOIL_MIN_HOURS, POND_DIRTY_PENALTY_HOURS, POND_DIRTY_SPOIL_HOURS, AQUATICS, POND_EVENTS, RECIPES, EXPEDITION_MAPS, PET_COATS,
+  POND_POOLS, POND_MATURE_SPOIL_MIN_HOURS, POND_DIRTY_PENALTY_HOURS, POND_DIRTY_SPOIL_HOURS, AQUATICS, POND_EVENTS, RECIPES, EXPEDITION_MAPS, PET_COATS, TOWN_JOBS, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { resolveExpedition, summarizeExpeditionRewards } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 const {
@@ -217,8 +217,15 @@ export function completeProduction(state, nextT, effects, briefCtx) {
       const { jobId, hours, wage } = pet.task;
       creditGold(state, wage);
       briefCtx.jobWages += wage;
-      const thriftyMul = (pet.talents || []).includes('thrifty_cook') ? 1.10 : 1.0;
-      const jobHoursGain = hours * (1 + effects.jobXpBonus) * thriftyMul;
+      const jobDef = TOWN_JOBS[jobId];
+      const perkItemId = pet.task.perkItemId || jobDef?.perkItemId || null;
+      const perkQty = pet.task.perkQty !== undefined
+        ? Number(pet.task.perkQty) || 0
+        : (perkItemId ? (Number(jobDef?.perkQty?.[hours]) || 0) : 0);
+      if (perkItemId && perkQty > 0 && ITEMS[perkItemId]) {
+        addInventory(state, perkItemId, perkQty, 'normal');
+      }
+      const jobHoursGain = hours * (1 + effects.jobXpBonus);
       if (!pet.jobHours) pet.jobHours = {};
       if (pet.jobHours[jobId] === undefined) {
         const migrated = getPetJobHours(pet, jobId);
@@ -231,16 +238,18 @@ export function completeProduction(state, nextT, effects, briefCtx) {
         if (Object.keys(pet.jobXp).length === 0) delete pet.jobXp;
       }
       pet.jobHours[jobId] = (pet.jobHours[jobId] || 0) + jobHoursGain;
-      const fatigue = Math.round(hours * 0.7 * Math.max(0.5, 1 - effects.jobFatigueReduce - effects.hungerDrainReduce));
+      const fatigue = Math.round(hours * 0.5 * Math.max(0.4, 1 - effects.jobFatigueReduce - effects.hungerDrainReduce));
       pet.stamina = Math.max(0, pet.stamina - fatigue);
       pet.status = pet.stamina < 15 ? 'recovering' : 'idle';
       pet.task = null;
       addXp(state, Math.round(hours * 1.5));
-      briefCtx.completedItems.push(`${pet.name} 打工归来 +${wage} 金`);
+      const perkNote = perkItemId && perkQty > 0 && ITEMS[perkItemId] ? `、${ITEMS[perkItemId].name}×${perkQty}` : '';
+      briefCtx.completedItems.push(`${pet.name} 打工归来 +${wage} 金${perkNote}`);
     }
   }
 
   // 地块成熟与生虫
+  const hasFarmSproutKeeper = state.pets.some((p) => p.status === 'station' && !p.sick && p.stamina > 5 && p.stationRole?.area === 'farm' && p.talents?.includes('seed_keeper'));
   for (const plot of state.plots) {
     if (plot.status === 'growing') {
       if (!plot.hasBug && !plot.antiBug && plot.bugAt > 0 && plot.bugAt <= nextT) {
@@ -250,7 +259,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
       if (plot.grownMs >= plot.batchHours * HOUR_MS - 1e-6) {
         plot.grownMs = plot.batchHours * HOUR_MS;
         plot.status = 'mature';
-        plot.witherAt = nextT + plot.batchHours * HOUR_MS;
+        plot.witherAt = nextT + Math.round(plot.batchHours * HOUR_MS * (hasFarmSproutKeeper ? 1.5 : 1));
         briefCtx.completedItems.push(`土地 #${plot.id + 1}（${CROPS[plot.cropId]?.name}）已成熟`);
       }
     }
@@ -276,6 +285,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
   const maxRanchHCertStep1 = ranchPetsStep1.reduce((m, p) => Math.max(m, Number(p.certs?.husbandry) || 0), 0);
   const hasAnimalFriendStep1 = ranchPetsStep1.some((p) => (p.talents || []).includes('animal_friend'));
   const hasGentleCareStep1 = ranchPetsStep1.some((p) => (p.talents || []).includes('gentle_care'));
+  const hasClingyRanchStep1 = ranchPetsStep1.some((p) => p.personality === 'clingy');
 
   for (const a of state.animals) {
     if (a.removed) continue;
@@ -350,7 +360,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
         const room = Math.max(0, maxCacheQty - cachedTotal);
         const added = Math.min(qty, room);
         if (added > 0) {
-          let fineProb = 0.06 + stg.fineBonus + (a.lastFeedFineBonus || 0) + (maxRanchHCertStep1 >= 2 ? 0.10 : 0);
+          let fineProb = 0.06 + stg.fineBonus + (a.lastFeedFineBonus || 0) + (maxRanchHCertStep1 >= 2 ? 0.10 : 0) + (hasClingyRanchStep1 ? 0.05 : 0);
           if (a.cleanliness >= 60 && pers.fineWhenCleanBonus) fineProb += pers.fineWhenCleanBonus;
           if (stage === 'prime' && pers.primeFineBonus) fineProb += pers.primeFineBonus;
 
@@ -366,6 +376,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
   // 鱼塘水质恶化与成熟
   const pondPetsStep1 = getStationedPondPets(state);
   const maxPondHCertStep1 = pondPetsStep1.reduce((m, p) => Math.max(m, Number(p.certs?.husbandry) || 0), 0);
+  const hasBravePondStep1 = pondPetsStep1.some((p) => p.personality === 'brave');
   for (const [poolId, pool] of Object.entries(state.ponds)) {
     if (!pool.unlocked) continue;
     for (const slot of pool.slots) {
@@ -377,7 +388,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
           slot.spoilAt = nextT + Math.max(POND_MATURE_SPOIL_MIN_HOURS, slot.batchHours * 2) * HOUR_MS;
           if (!slot.eventTriggered) {
             const rng = nextSeeded(state);
-            const eventProb = 0.45 + (effects.expWaterFindBonus || 0) + (maxPondHCertStep1 >= 2 ? 0.10 : 0);
+            const eventProb = 0.45 + (effects.expWaterFindBonus || 0) + (maxPondHCertStep1 >= 2 ? 0.10 : 0) + (hasBravePondStep1 ? 0.06 : 0);
             if (rng.chance(Math.min(0.85, eventProb))) {
               slot.eventTriggered = rng.pick(POND_EVENTS).id;
             }
@@ -423,18 +434,20 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
   const pondAutoRestockList = [];
 
   // 2a. 农田固定地块分配
+  const anyFarmMoisturePet = activeStationPets.some((p) => p.stationRole?.area === 'farm' && p.talents?.includes('leaf_bug_sense'));
   for (const { pet, plots: assignedPlots } of getStationedFarmAssignments(state, activeStationPets)) {
     const fCert = pet.certs?.farming || 0;
-    const hasLeafSense = (pet.talents || []).includes('leaf_bug_sense');
     for (const plot of assignedPlots) {
       if (plot.status === 'growing') {
         if (fCert >= 1 && plot.waterLevel <= 0) {
           plot.waterLevel = 1;
           const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
-          plot.nextWaterDryAt = nextT + Math.max(4, Math.min(24, plot.batchHours * 0.5) / (fert?.waterNeedFactor || 1)) * HOUR_MS;
+          const waterHrs = Math.max(4, Math.min(24, plot.batchHours * 0.5) / (fert?.waterNeedFactor || 1)) * (anyFarmMoisturePet ? 1.25 : 1);
+          plot.nextWaterDryAt = nextT + waterHrs * HOUR_MS;
         }
         if (fCert >= 2 && !plot.fertilizerId && canAutoFertilizePlot(plot) && getAvailableInventory(state, 'basic_compost') >= 1) {
-          const savedTool = effects.toolSaveChance > 0 && nextSeeded(state).chance(effects.toolSaveChance);
+          const saveProb = (effects.toolSaveChance || 0) + (anyFarmMoisturePet ? 0.15 : 0);
+          const savedTool = saveProb > 0 && nextSeeded(state).chance(Math.min(0.5, saveProb));
           if (savedTool || consumeInventory(state, 'basic_compost', 1, 'normal', false).ok) {
             plot.fertilizerId = 'basic_compost';
           }
@@ -442,12 +455,14 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
         if (fCert >= 2 && plot.hasBug) {
           plot.hasBug = false;
           plot.bugAt = 0;
-          addInventory(state, 'live_bug', hasLeafSense ? 2 : 1, 'normal');
+          addInventory(state, 'live_bug', 1, 'normal');
         }
       } else if (plot.status === 'mature' && fCert >= 3) {
         const res = harvestPlotInternal(state, plot, nextT, pet);
         if (res) {
-          briefCtx.completedItems.push(`${pet.name} 自动收获 ${res.cropName}×${res.qty}`);
+          const note = `${pet.name} 自动收获 ${res.cropName}×${res.qty}`;
+          briefCtx.completedItems.push(note);
+          briefCtx.autoNotices?.push(note);
           if (fCert >= 4) {
             if (plot.autoPlan) {
               if (plot.autoPlan.enabled) {
@@ -533,8 +548,13 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
       for (const slot of pool.slots) {
         if (maxPondHCert >= 3 && slot.status === 'mature') {
           const res = harvestPondSlotInternal(state, poolId, slot, nextT, 'keep', bestPondHarvester);
-          if (res && res.prevAuto && maxPondHCert >= 4) {
-            pondAutoRestockList.push({ poolId, slot, fishId: res.fishId, baitId: res.prevBaitId });
+          if (res) {
+            const note = `${bestPondHarvester?.name || '驻场小宠'} 自动收获 ${res.fishName}×${res.qty}`;
+            briefCtx.completedItems.push(note);
+            briefCtx.autoNotices?.push(note);
+            if (res.prevAuto && maxPondHCert >= 4) {
+              pondAutoRestockList.push({ poolId, slot, fishId: res.fishId, baitId: res.prevBaitId });
+            }
           }
         }
       }
@@ -619,8 +639,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
     const crop = CROPS[item.cropId];
     const keepMin = crop?.rare ? 1 : 0;
     if (getAvailableInventory(state, `seed_${item.cropId}`) > keepMin) {
-      const useAntiBug = Boolean(item.pet?.talents?.includes('leaf_bug_sense'));
-      plantPlotInternal(state, item.plot, item.cropId, item.batchHours, null, useAntiBug, true, nextT, item.pet);
+      plantPlotInternal(state, item.plot, item.cropId, item.batchHours, null, false, true, nextT, item.pet);
     }
   }
   for (const item of pondAutoRestockList) {

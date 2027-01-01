@@ -197,12 +197,20 @@ export const catnestGame = {
       if (reason === 'resume') tx.ui.landscape = Boolean(ctx.getPrefs?.()?.catnestLandscape);
       if (tx.readOnlyProtected) return;
       const previous = tx.gameState.pendingBrief;
-      tx.gameState = advanceCatnestTime(tx.gameState, now());
+      let autoNotices = [];
+      tx.gameState = advanceCatnestTime(tx.gameState, now(), {
+        onAutoNotices: (list) => { autoNotices = list; },
+      });
       const hasExpReport = Boolean(tx.gameState.pendingBrief?.expeditionReports?.length);
       if (tx.gameState.pendingBrief && (reason === 'test' || (!tx.ui.modal && (reason !== 'tick' || !previous || hasExpReport)))) {
         tx.ui.briefSnapshot = tx.gameState.pendingBrief;
         tx.ui.modal = 'brief';
         tx.runCommand({ type: 'dismiss_brief' }, { silent: true });
+      } else if (autoNotices.length > 0 && reason !== 'test') {
+        const msg = autoNotices.length <= 2
+          ? `${autoNotices.join('、')}（已入仓）`
+          : `${autoNotices[0]} 等 ${autoNotices.length} 项（已入仓）`;
+        tx.toast(msg, 'info');
       }
       tx.persist();
     }

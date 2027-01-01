@@ -509,7 +509,7 @@ export function isValidCatnestState(state) {
     if (['working', 'studying', 'expedition'].includes(p.status)) {
       if (!isPlainObj(task) || !isTimeMs(task.startedAt) || !isTimeMs(task.finishAt) || task.finishAt <= task.startedAt) return false;
       if (p.status === 'working' && (task.type !== 'job' || !known(TOWN_JOBS, task.jobId)
-          || ![6, 12, 24].includes(task.hours) || !isNonNegInt(task.wage, MAX_GOLD_INPUT))) return false;
+          || ![2, 6, 12, 24].includes(task.hours) || !isNonNegInt(task.wage, MAX_GOLD_INPUT))) return false;
       if (p.status === 'studying' && (task.type !== 'study' || !known(ACADEMY_COURSES, task.branch) || !isPosInt(task.tier, 4))) return false;
       if (p.status === 'expedition' && (task.type !== 'expedition' || !known(EXPEDITION_MAPS, task.mapId))) return false;
     }

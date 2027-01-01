@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.13.18.24';
+export const APP_VERSION = '0.13.18.30';
 export const APP_CHANNEL = 'beta';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
@@ -648,8 +648,10 @@ export function mount(host) {
 
   const drawer = createDrawer({
     rootEl, drawerEl, fileInputEl, themeBtn, muteBtn, versionDisplayText, sound, storage,
-    onDom, iconSvg, escapeHtml, showToast, fab, updater, openArcade, setDrawerOpen,
-    isLobbyOpen: () => !activeGameId && isOpen, renderLobby, getGamePrefs,
+    catalog: GAME_CATALOG, onDom, iconSvg, escapeHtml, showToast, fab, updater, openArcade, setDrawerOpen,
+    isLobbyOpen: () => !activeGameId && isOpen, renderLobby,
+    refreshLobby: () => { if (!activeGameId && isOpen) lobbyController.render(); },
+    getGamePrefs,
     getActiveInstance: () => activeInstance, getActiveGameId: () => activeGameId,
     unmountActiveGame, launchGame, invalidateSyncEpoch, onLeaderboardChange: records.onLeaderboardChange,
     onReplyNoticeChange(enabled) {

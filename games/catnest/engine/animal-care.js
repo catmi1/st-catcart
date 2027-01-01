@@ -3,7 +3,11 @@ const { getActiveStationPets, ANIMALS, ANIMAL_PERSONALITIES, FEED_TROUGH_LEVELS,
 const { HOUR_MS, DAY_MS, getAvailableInventory, consumeInventory } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 
 export function pondWaterFactor(state) {
-  return getStationedPondPets(state).some((p) => p.certs?.husbandry >= 1) ? 1.15 : 1;
+  const pondPets = getStationedPondPets(state);
+  let bonus = 0;
+  if (pondPets.some((p) => p.certs?.husbandry >= 1)) bonus += 0.15;
+  if (pondPets.some((p) => p.personality === 'tidy')) bonus += 0.12;
+  return 1 + bonus;
 }
 
 export function pondWaterLeftMs(pool, factor) {
@@ -121,8 +125,9 @@ export function canStationHelperFeedAnimal(state, animal, nowMs) {
 export function getEffectiveFeedHours(state, animal, hours, ranchPets = getStationedRanchPets(state)) {
   const feedFactor = ANIMAL_PERSONALITIES[animal.personality]?.feedFactor || 1;
   const saver = ranchPets.some((p) => p.talents?.includes('feed_saver'));
+  const steady = ranchPets.some((p) => p.personality === 'steady');
   const certified = ranchPets.some((p) => p.certs?.husbandry >= 1);
-  return hours / feedFactor * (saver ? 1 / 0.92 : 1) * (certified ? 1.15 : 1);
+  return hours / feedFactor * (saver ? 1.10 : 1) * (steady ? 1.10 : 1) * (certified ? 1.15 : 1);
 }
 
 export function tryFeedAnimalAtTime(state, animal, nowMs, briefCtx, opts = {}) {

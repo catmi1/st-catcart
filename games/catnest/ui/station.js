@@ -12,25 +12,32 @@ const guides = {
 function activeEffects(state, area, pets, diag) {
   const tier = Math.max(...pets.map(p => p.certs?.[STATION_AREA_BRANCH[area]] || 0));
   const has = id => pets.some(p => p.talents?.includes(id));
+  const hasPers = id => pets.some(p => p.personality === id);
   const tags = [`驻守+${getStationSpeedBonusPct(state, area)}%`];
   if (area === 'ranch') {
-    if (tier >= 1) tags.push('口粮+15%', '自动喂养');
+    if (tier >= 1) tags.push('自动喂养');
+    const feedExt = (tier >= 1 ? 15 : 0) + (has('feed_saver') ? 10 : 0) + (hasPers('steady') ? 10 : 0);
+    if (feedExt) tags.push(`口粮+${feedExt}%`);
     if (tier >= 1 && state.insectBox?.unlocked) tags.push('满箱收虫');
-    if (tier >= 2) tags.push('自动清洁', '精选+10%');
+    if (tier >= 2) tags.push('自动清洁');
+    const ranchFine = (tier >= 2 ? 10 : 0) + (hasPers('clingy') ? 5 : 0);
+    if (ranchFine) tags.push(`精选+${ranchFine}%`);
     if (tier >= 3) tags.push('自动收产', '产量+15%');
     if (tier >= 4) tags.push('兼管鱼塘');
-    if (has('feed_saver')) tags.push('耗粮-8%');
     if (has('animal_friend')) tags.push('变脏、生病-15%');
-    if (has('gentle_care')) tags.push('自然康复');
+    if (has('gentle_care')) tags.push('幼崽成长+10%', '自然康复');
   } else if (area === 'pond') {
-    if (tier >= 1) tags.push('清水期+15%');
+    const waterExt = (tier >= 1 ? 15 : 0) + (hasPers('tidy') ? 12 : 0);
+    if (waterExt) tags.push(`清水期+${waterExt}%`);
     if (tier >= 1 && state.insectBox?.unlocked) tags.push('满箱收虫');
     if (tier >= 2) {
       if (pets.some(p => p.certs?.husbandry >= 2 && p.stamina >= 8) || diag.hasPurifier) tags.push('自动换水');
-      tags.push('精选+10%', '好事件+10%');
+      tags.push('精选+10%');
     }
+    const goodEv = (tier >= 2 ? 10 : 0) + (hasPers('brave') ? 6 : 0);
+    if (goodEv) tags.push(`好事件+${goodEv}%`);
     if (tier >= 3) tags.push('自动收获', '产量+15%');
-    const giant = (tier >= 4 ? 5 : 0) + (has('water_listener') ? 6 : 0);
+    const giant = (tier >= 4 ? 5 : 0) + (has('water_listener') ? 6 : 0) + (hasPers('brave') ? 4 : 0);
     if (giant) tags.push(`巨型+${giant}%`);
     if (tier >= 4) {
       tags.push('鱼王+2%', '兼管牧场');
@@ -44,23 +51,27 @@ function activeEffects(state, area, pets, diag) {
     if (manages(3)) tags.push('自动收获');
     if (state.plots.some(p => diag.plotStatusById.get(p.id)?.state === 'active'
       || (!p.autoPlan && p.autoRepeat && diag.keeperByPlotId.get(p.id)?.certs.farming >= 4))) tags.push('自动续种');
-    if (has('leaf_bug_sense')) tags.push('省药率25%');
-    if (manages(2, 'leaf_bug_sense')) tags.push('活虫+1');
+    if (has('leaf_bug_sense')) tags.push('保水+25%', '省肥15%');
+    if (has('seed_keeper')) tags.push('耐放+50%');
+    if (hasPers('slow_warm')) tags.push('长菜产量+6%');
     if (manages(3, 'soil_affinity')) tags.push('精选+8%');
     if (manages(3, 'harvest_hand')) tags.push('产量+8%');
-    if (manages(3, 'seed_keeper')) tags.push('留种+10%');
   } else if (area === 'processing') {
     if (tier >= 2) tags.push('自动收取');
     if (!diag.blockedGlobal && diag.targets.some(t => t.status !== 'blocked')) tags.push('自动补料');
+    if (hasPers('timid')) tags.push('精选+5%');
+    if (has('pastry_hand')) tags.push('多产8%');
+    if (has('thrifty_cook')) tags.push('省料10%');
   } else if (area === 'kitchen') {
     if (tier >= 1 && !state.restaurant.warmerUnlocked) tags.push('防糊时长+25%');
-    if (tier >= 1 || has('flavor_knack')) tags.push(`熟练度${has('flavor_knack') ? '+25%' : ''}${tier >= 1 ? '+1' : ''}`);
+    if (tier >= 1 || has('flavor_knack')) tags.push(`熟练度${has('flavor_knack') ? '+20%' : ''}${tier >= 1 ? '+1' : ''}`);
     if (diag.keeperByStoveId.size) tags.push(`自动端菜${diag.keeperByStoveId.size}灶`);
     if ([...diag.stoveStatusById.values()].some(s => s.state === 'active')) tags.push('自动开锅');
-    if (has('flame_sense')) tags.push('精选+6%');
-    if (has('pastry_hand')) tags.push('烘焙精选+10%', '烘焙特级+5%');
+    const kitFine = (has('flame_sense') ? 6 : 0) + (hasPers('careful') ? 4 : 0);
+    if (kitFine) tags.push(`精选+${kitFine}%`);
+    if (hasPers('warmhearted')) tags.push('售速+6%');
     if (has('flavor_knack')) tags.push('热卖或推荐+5%');
-    if (has('thrifty_cook')) tags.push('连做省料率25%');
+    if (has('thrifty_cook')) tags.push('连做省料20%');
   }
   return tags;
 }

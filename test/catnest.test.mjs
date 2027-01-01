@@ -20,6 +20,7 @@ import {
   formatClockTime,
   getAvailableInventory,
   getDayKey,
+  getEffectiveFeedHours,
   getManorFurnitureEffects,
   getNextDayBoundaryMs,
   getPendingAlerts,
@@ -27,6 +28,7 @@ import {
   getTotalInventory,
   isEmergencySeedEligible,
   isValidCatnestState,
+  pondWaterFactor,
   upgradeLegacyRestaurantState,
   MAX_GOLD_INPUT,
   MAX_RESERVE_KEEP,
@@ -863,9 +865,9 @@ test('5.1 unlimited pet collection vs strict level slot limits, mutual exclusion
   assert.equal(healRes.ok, true);
   assert.equal(healRes.state.pets[0].sick, false);
 
-  // 打工工资加法封顶 +40%，最高单岗 24h 不超过 ~235 金
+  // 打工工资加法封顶 +80%，满配热心专家在庄园顾问 24h 档达封顶收益并额外多带 1 份特产
   const maxPet = makePet('max_worker', {
-    personality: 'steady',
+    personality: 'warmhearted',
     talents: ['sharp_memory'],
     certs: { farming: 4, husbandry: 4, cooking: 4, exploration: 4 },
     jobXp: { manor_advisor: 300 * HOUR_MS },
@@ -874,8 +876,10 @@ test('5.1 unlimited pet collection vs strict level slot limits, mutual exclusion
   sDecay.furniture.coat_rack.refined = true;
   const wageRes = computeJobWage(sDecay, maxPet, 'manor_advisor', 24);
   assert.equal(wageRes.ok, true);
-  assert.ok(Math.abs(wageRes.totalBonus - 0.40) < 1e-9);
-  assert.equal(wageRes.wage, 235);
+  assert.ok(Math.abs(wageRes.totalBonus - 0.79) < 1e-9);
+  assert.equal(wageRes.wage, Math.round(DATA.TOWN_JOBS.manor_advisor.pay[24] * 1.79));
+  assert.equal(wageRes.perkItemId, 'catnip_treat');
+  assert.equal(wageRes.perkQty, 5);
 });
 
 /* ==========================================================================
@@ -1012,7 +1016,15 @@ test('6.1 expedition team efficiency, durability only on trigger, milestones, 9 
   s = advanceCatnestTime(s, curT + 48 * HOUR_MS);
   assert.equal(s.insectBox.count, 8 + 8, 'shallow_creek 100% bonus adds +8 to insectBox cap');
 
-  // 跑超过 30 次后手账严格保留最近 30 条，且永久首次发现保留
+  // 跑超过 30 次后手账严格保留最近 30 条，且永久首次发现保留（好奇性格提速后可能 29 次就满图，补跑 2 次验证 30 条上限）
+  curT = s.lastSettledAt;
+  for (let extra = 0; extra < 2; extra++) {
+    for (const p of s.pets) { p.status = 'idle'; p.stamina = 100; p.sick = false; }
+    const er = dispatchCatnestCommand(s, { type: 'start_expedition', mapId: 'shallow_creek', petIds: ['exp0'], goal: 'balanced', strategy: 'safe' }, curT);
+    assert.ok(er.ok);
+    curT += DATA.EXPEDITION_MAPS.shallow_creek.hours * HOUR_MS;
+    s = advanceCatnestTime(er.state, curT);
+  }
   assert.ok(s.expeditions.recentLogs.length <= 30);
   assert.equal(s.expeditions.recentLogs.length, 30);
   assert.equal(s.expeditions.permanentDiscoveries.crops.length, 5);
@@ -1279,9 +1291,11 @@ test('9.1 P0-1 shop renders all 15 fry, live_bug feed, all 4 BASIC_PET_EGGS & 11
   assert.equal(getTotalInventory(buyBug.state, 'live_bug'), 3);
   s = buyBug.state;
 
-  // 3) 动物商店展示全部 4 种 BASIC_PET_EGGS（小宠 5 个子页不再重复堆砌购蛋键），且 4 基础 + 7 探险 = 11 种花色全可达
+  // 3) 小宠商店展示全部 4 种 BASIC_PET_EGGS（小宠 5 个子页不再重复堆砌购蛋键，动物商店不含咪芽蛋），且 4 基础 + 7 探险 = 11 种花色全可达
   uiState.shopCat = 'animal';
   const animalShopHtml = renderMarkup(s, uiState, t0);
+  uiState.shopCat = 'pet';
+  const petShopHtml = renderMarkup(s, uiState, t0);
   uiState.tab = 'pets';
   for (const sub of ['list', 'academy', 'jobs', 'expedition', 'furniture']) {
     uiState.petSubtab = sub;
@@ -1289,7 +1303,8 @@ test('9.1 P0-1 shop renders all 15 fry, live_bug feed, all 4 BASIC_PET_EGGS & 11
   }
   uiState.tab = 'shop';
   for (const eg of Object.values(DATA.BASIC_PET_EGGS)) {
-    assert.match(animalShopHtml, new RegExp(`data-id="egg_${eg.coatId}"`));
+    assert.doesNotMatch(animalShopHtml, new RegExp(`data-id="egg_${eg.coatId}"`));
+    assert.match(petShopHtml, new RegExp(`data-id="egg_${eg.coatId}"`));
     const buyEggRes = dispatchCatnestCommand(s, { type: 'buy_pet_egg', coatId: eg.coatId }, t0);
     assert.equal(buyEggRes.ok, true);
     s = buyEggRes.state;
@@ -3241,7 +3256,7 @@ test('15.6 deterministic offline replay includes real job drain and end-of-shift
     assert.equal(first[1].message, '已按上次安排恢复 2 只咪芽岗位');
     assert.equal(first[3].ok, false);
     const baker = first[6].state.pets[1];
-    assert.deepEqual([baker.stamina, baker.cleanliness, baker.happiness], [58.5, 83.5, 67]);
+    assert.deepEqual([baker.stamina, baker.cleanliness, baker.happiness], [59.5, 83.5, 67]);
     assert.equal(createHash('sha256').update(JSON.stringify(first)).digest('hex'),
       createHash('sha256').update(JSON.stringify(second)).digest('hex'));
   } finally {
@@ -3772,17 +3787,19 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
   assert.equal(Object.keys(DATA.PET_CARE_ITEMS).length, 15);
   const petShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'pet' }, t0);
   assert.match(petShopHtml, /data-cat="pet"[^>]*>小宠</);
-  for (const id of ['dried_fish', 'pet_warm_milk', 'salmon_mousse', 'cream_tuna_bowl', 'paw_wipes', 'oat_shampoo', 'rose_spa_set', 'catnip_mouse', 'music_carousel', 'pet_medicine']) {
+  for (const id of ['egg_cream_tabby', 'personality_manual', 'talent_manual', 'dried_fish', 'pet_warm_milk', 'salmon_mousse', 'cream_tuna_bowl', 'paw_wipes', 'oat_shampoo', 'rose_spa_set', 'catnip_mouse', 'music_carousel', 'pet_medicine']) {
     assert.match(petShopHtml, new RegExp(`data-node-key="shop:${id}"`), `pet shop must include ${id}`);
   }
   const petOrder = [...petShopHtml.matchAll(/data-node-key="shop:([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(petOrder.indexOf('egg_ink_tuxedo') < petOrder.indexOf('personality_manual'), 'pet eggs precede training books');
+  assert.ok(petOrder.indexOf('talent_manual') < petOrder.indexOf('dried_fish'), 'training books precede pet foods');
   assert.ok(petOrder.indexOf('cream_tuna_bowl') < petOrder.indexOf('paw_wipes'), 'all pet foods precede bath items');
   assert.ok(petOrder.indexOf('rose_spa_set') < petOrder.indexOf('yarn_wand'), 'all bath items precede toys');
   assert.ok(petOrder.indexOf('music_carousel') < petOrder.indexOf('pet_medicine'), 'all toys precede medicine');
   assert.ok(petOrder.indexOf('dried_fish') < petOrder.indexOf('pet_warm_milk') && petOrder.indexOf('pet_warm_milk') < petOrder.indexOf('catnip_treat'), 'pet foods strictly sorted low->high');
 
   const toolShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'tool' }, t0);
-  assert.doesNotMatch(toolShopHtml, /data-node-key="shop:(dried_fish|pet_medicine)"/, 'tool tab must not mix pet care items');
+  assert.doesNotMatch(toolShopHtml, /data-node-key="shop:(dried_fish|pet_medicine|talent_manual|personality_manual)"/, 'tool tab must not mix pet items');
   const toolOrder = [...toolShopHtml.matchAll(/data-node-key="shop:([^"]+)"/g)].map((m) => m[1]);
   assert.ok(toolOrder.indexOf('breeding_fert') < toolOrder.indexOf('anti_bug_powder'), 'all fertilizers precede manor care');
   assert.ok(toolOrder.indexOf('water_purifier') < toolOrder.indexOf('torch'), 'manor care precedes expedition supplies');
@@ -3790,7 +3807,7 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
   const animalShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'animal' }, t0);
   const animalOrder = [...animalShopHtml.matchAll(/data-node-key="shop:([^"]+)"/g)].map((m) => m[1]);
   assert.ok(animalOrder.indexOf('goose') < animalOrder.indexOf('cow'), 'poultry grouped before livestock');
-  assert.ok(animalOrder.indexOf('alpaca') < animalOrder.indexOf('egg_cream_tabby'), 'livestock grouped before pet eggs');
+  assert.equal(animalOrder.includes('egg_cream_tabby'), false, 'pet eggs moved out of animal shop into pet shop');
 
   const furnShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'furniture' }, t0);
   const furnOrder = [...furnShopHtml.matchAll(/data-node-key="shop:([^"]+)"/g)].map((m) => m[1]);
@@ -3835,7 +3852,7 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
   sDrain.petEggs = [];
   sDrain.pets.push(
     makePet('p_idle', { status: 'idle', stamina: 100, cleanliness: 100, happiness: 100 }),
-    makePet('p_station', { status: 'station', stationRole: { area: 'farm' }, stamina: 100, cleanliness: 100, happiness: 100 }),
+    makePet('p_station', { status: 'station', personality: 'brave', stationRole: { area: 'farm' }, stamina: 100, cleanliness: 100, happiness: 100 }),
     makePet('p_acad'), makePet('p_job'), makePet('p_exp'),
   );
   addInv(sDrain, 'ration', 5);
@@ -4071,7 +4088,10 @@ test('逐项核对商店与引擎的定价和可购范围，并跨类一次结�
   const state = makeRichState(t);
   state.expeditions.permanentDiscoveries.crops = Object.keys(DATA.CROPS);
   state.expeditions.permanentDiscoveries.fish = Object.keys(DATA.AQUATICS);
-  const entries = ['seed', 'fry', 'feed', 'tool', 'pet'].flatMap((cat) => getShopCatalogEntries(state, cat).unlockedEntries);
+  const allEntries = ['seed', 'fry', 'feed', 'tool', 'pet'].flatMap((cat) => getShopCatalogEntries(state, cat).unlockedEntries);
+  const entries = allEntries.filter((it) => it.kind === 'item');
+  const eggEntries = allEntries.filter((it) => it.kind === 'pet_egg');
+  assert.deepEqual(eggEntries.map((it) => it.coatId).sort(), Object.keys(DATA.BASIC_PET_EGGS).sort());
   const items = Object.values(DATA.ITEMS).filter((it) => it.buyPrice > 0);
   assert.deepEqual(entries.map((it) => it.id).sort(), items.map((it) => it.id).sort());
   const fryPools = entries.filter((it) => it.cat === 'fry').map((it) => it.groupLabel);
@@ -5265,9 +5285,9 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   exp4.restaurant.showcase.maxSlots = 6;
   assert.equal(upgradeLegacyRestaurantState(exp4), false, 'already expanded 4-stove 6-slot save stays untouched');
 
-  // 5) 小宠性格文案直白指明「打工」岗位与 +5% 工资，且天赋胶囊（如丰收巧手/过目不忘）支持点按展开具体效果
-  assert.match(DATA.PET_PERSONALITIES.tidy.desc, /去【打工】选「园艺养护」「酒楼帮工」工资 \+5%/);
-  assert.doesNotMatch(DATA.PET_PERSONALITIES.tidy.desc, /适合园艺与酒楼/);
+  // 5) 12 种小宠性格各有独立克制的庄园专长（不再千篇一律堆砌打工 +5%），且天赋胶囊点按展开简洁具体效果
+  assert.match(DATA.PET_PERSONALITIES.tidy.desc, /驻鱼塘时清水期延长 \+12%/);
+  assert.doesNotMatch(DATA.PET_PERSONALITIES.tidy.desc, /工资 \+5%/);
   const sPet = makeRichState(t0, 5);
   sPet.pets = [makePet('db1', { name: '豆包', personality: 'tidy', talents: ['harvest_hand', 'sharp_memory'] })];
   const petCollapsed = renderMarkup(sPet, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'db1' }, t0);
@@ -5280,7 +5300,7 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
     t0,
   );
   assert.match(petTalentOpen, /class="cn-tag cn-tag-btn cn-tag-rare" data-act="toggle-expand" data-key="pet_talent:db1:sharp_memory"/);
-  assert.match(petTalentOpen, /天赋「过目不忘」：学院学习速度 \+10%；去【打工】选「庄园顾问」工资 \+5%/);
+  assert.match(petTalentOpen, /天赋「过目不忘」：学院学习速度 \+10%；满任一大师证后驻守额外提速 \+3%<\/div>/);
 
   // 6) 咪芽名单去掉多余的「全部 / 需照料」与「新孵:」按钮，仅建好对应家具才展示快捷照料条
   sPet.pets.push(makePet('tl2', { name: '团栗', personality: 'clingy', talents: ['harvest_hand'] }));
@@ -5433,7 +5453,7 @@ test('精打细算按实际扣掉的品质返料，缺料不开锅也不改仓�
     outcomes.add(left.prime);
   }
   assert.deepEqual(outcomes, new Set([0, 1]));
-  assert.match(DATA.PET_TALENTS.thrifty_cook.desc, /25%.*1 份原料.*熟练度 \+10%/);
+  assert.match(DATA.PET_TALENTS.thrifty_cook.desc, /20%.*1 份原料.*加工坊 10%/);
 });
 
 test('猫窝全量菜谱/加工/饵料经济无倒挂，且餐厅点单直显整锅总价、份数、单价、料价与净赚', () => {
@@ -6671,7 +6691,7 @@ test('五区问号后仅列在岗小宠的生效项，证书按个体列出，�
   const ranch = display('ranch');
   assert.match(ranch, /data-guide="ranch"[^>]*>\?<\/button><\/span><\/span>\s*<span class="cn-duty-pets">.*<\/span>\s*<span class="cn-duty-tags"><span class="cn-tag">驻守\+\d+%/);
   assert.match(visibleClockText(ranch), /驻守小宠：小白（牧渔1级）、小花（牧渔4级）.*驻守\+\d+%/s);
-  assert.equal(ranch.match(/口粮\+15%/g)?.length, 1);
+  assert.equal(ranch.match(/口粮\+25%/g)?.length, 1);
   assert.doesNotMatch(ranch, /满箱收虫|驻场托管/);
   assert.match(ranch, /自动清洁.*自动收产/);
   s.expeditions.permanentDiscoveries.fishKingTotalCount = 72;
@@ -6729,7 +6749,7 @@ test('庄园图鉴花色页完整标出全部基础与 7 款探险限定花色�
   const s = makeRichState(t, 20);
   const ui = { ...createDefaultUiState(), modal: 'codex', codexTab: 'pets' };
   const html = renderMarkup(s, ui, t);
-  assert.match(html, /奶霜虎斑 \(商店→动物领养\)/);
+  assert.match(html, /奶霜虎斑 \(商店→小宠领养\)/);
   assert.match(html, /溪露白 \[限定\] \(浅溪小径探险 · Lv\.3 · 探索100%必得\)/);
   assert.match(html, /蜜桃斑 \[限定\] \(红果旧园探险 · Lv\.5 · 探索100%必得\)/);
   assert.match(html, /银纹灰 \[限定\] \(石桥河湾探险 · Lv\.7 · 探索100%必得\)/);
@@ -6820,39 +6840,158 @@ test('菜园拔除重种不退种子，餐厅取消烹制不退原料', () => {
   assert.ok(isValidCatnestState(afterCancel));
 });
 
-test('小宠可花 150 金重抽天赋，必出未拥有的新天赋且双天赋可选槽位', () => {
+test('小宠天赋与性格均支持 150 金随机重置（允许重复）与商店定向书指定（更贵）', () => {
   const t = makeBaseTime();
   let s = makeRichState(t, 12);
-  s.pets.push(makePet('p_rr', { talents: ['soil_affinity', 'harvest_hand'], status: 'idle' }));
+  s.gold = 50000;
+  s.pets.push(makePet('p_rr', { personality: 'steady', talents: ['soil_affinity', 'harvest_hand'], status: 'idle' }));
+  assert.ok(DATA.PET_TRAINING_ITEMS.talent_manual.buyPrice > DATA.PET_TALENT_REROLL_COST);
+  assert.ok(DATA.PET_TRAINING_ITEMS.personality_manual.buyPrice > DATA.PET_PERSONALITY_REROLL_COST);
+
   const ui = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_rr' };
   const collapsedHtml = renderMarkup(s, ui, t);
-  assert.match(collapsedHtml, /改名 · 休眠 · 重抽天赋/);
-  assert.doesNotMatch(collapsedHtml, /data-act="toggle-reroll-talent"/);
+  assert.match(collapsedHtml, /改名 · 休眠 · 天赋性格/);
+  assert.doesNotMatch(collapsedHtml, /data-act="toggle-pet-edit"/);
   ui.expanded['pet_manage:p_rr'] = true;
-  assert.match(renderMarkup(s, ui, t), /data-act="toggle-reroll-talent" data-uid="p_rr">重抽天赋/);
+  const openHtml = renderMarkup(s, ui, t);
+  assert.match(openHtml, /data-act="toggle-pet-edit" data-uid="p_rr" data-mode="talent">改天赋/);
+  assert.match(openHtml, /data-act="toggle-pet-edit" data-uid="p_rr" data-mode="personality">改性格/);
 
-  const startGold = s.gold;
-  const r1 = dispatchCatnestCommand(s, { type: 'reroll_pet_talent', petUid: 'p_rr', slotIndex: 1 }, t);
-  assert.ok(r1.ok);
-  assert.equal(r1.state.gold, startGold - DATA.PET_TALENT_REROLL_COST);
-  assert.equal(r1.state.pets[0].talents[0], 'soil_affinity');
-  assert.notEqual(r1.state.pets[0].talents[1], 'harvest_hand');
-  assert.notEqual(r1.state.pets[0].talents[1], 'soil_affinity');
-  assert.ok(DATA.PET_TALENTS[r1.state.pets[0].talents[1]]);
+  // 多次随机重抽天赋：允许抽到与当前槽位相同的天赋，且永不与另一槽位撞槽
+  let sawTalentRepeat = false;
+  let cur = s;
+  for (let i = 0; i < 80; i++) {
+    const before = cur.pets[0].talents[1];
+    const r = dispatchCatnestCommand(cur, { type: 'reroll_pet_talent', petUid: 'p_rr', slotIndex: 1 }, t);
+    assert.ok(r.ok);
+    cur = r.state;
+    assert.equal(cur.pets[0].talents[0], 'soil_affinity');
+    assert.notEqual(cur.pets[0].talents[1], 'soil_affinity');
+    assert.ok(DATA.PET_TALENTS[cur.pets[0].talents[1]]);
+    if (cur.pets[0].talents[1] === before) sawTalentRepeat = true;
+  }
+  assert.equal(sawTalentRepeat, true, 'reroll_pet_talent should allow rolling the same talent');
 
-  // 钱不够拒绝
-  const broke = structuredClone(r1.state);
+  // 多次随机重抽性格：允许抽到重复性格
+  let sawPersRepeat = false;
+  for (let i = 0; i < 80; i++) {
+    const before = cur.pets[0].personality;
+    const r = dispatchCatnestCommand(cur, { type: 'reroll_pet_personality', petUid: 'p_rr' }, t);
+    assert.ok(r.ok);
+    cur = r.state;
+    assert.ok(DATA.PET_PERSONALITIES[cur.pets[0].personality]);
+    if (cur.pets[0].personality === before) sawPersRepeat = true;
+  }
+  assert.equal(sawPersRepeat, true, 'reroll_pet_personality should allow rolling the same personality');
+
+  // 定向天赋书与定向性格书：商店购买、精准指定、无书或同项拒绝
+  assert.equal(dispatchCatnestCommand(s, { type: 'set_pet_talent', petUid: 'p_rr', slotIndex: 1, talentId: 'thrifty_cook' }, t).ok, false);
+  assert.equal(dispatchCatnestCommand(s, { type: 'set_pet_personality', petUid: 'p_rr', personalityId: 'curious' }, t).ok, false);
+
+  let sBuy = dispatchCatnestCommand(s, { type: 'buy_item', itemId: 'talent_manual', qty: 1 }, t).state;
+  sBuy = dispatchCatnestCommand(sBuy, { type: 'buy_item', itemId: 'personality_manual', qty: 1 }, t).state;
+  assert.equal(getTotalInventory(sBuy, 'talent_manual'), 1);
+  assert.equal(getTotalInventory(sBuy, 'personality_manual'), 1);
+
+  // 同天赋 / 另一槽位已有天赋 / 同性格均拒绝且不扣书
+  assert.equal(dispatchCatnestCommand(sBuy, { type: 'set_pet_talent', petUid: 'p_rr', slotIndex: 1, talentId: 'harvest_hand' }, t).ok, false);
+  assert.equal(dispatchCatnestCommand(sBuy, { type: 'set_pet_talent', petUid: 'p_rr', slotIndex: 1, talentId: 'soil_affinity' }, t).ok, false);
+  assert.equal(dispatchCatnestCommand(sBuy, { type: 'set_pet_personality', petUid: 'p_rr', personalityId: 'steady' }, t).ok, false);
+  assert.equal(getTotalInventory(sBuy, 'talent_manual'), 1);
+  assert.equal(getTotalInventory(sBuy, 'personality_manual'), 1);
+
+  const setT = dispatchCatnestCommand(sBuy, { type: 'set_pet_talent', petUid: 'p_rr', slotIndex: 1, talentId: 'thrifty_cook' }, t);
+  assert.ok(setT.ok);
+  assert.equal(setT.state.pets[0].talents[1], 'thrifty_cook');
+  assert.equal(getTotalInventory(setT.state, 'talent_manual'), 0);
+
+  const setP = dispatchCatnestCommand(setT.state, { type: 'set_pet_personality', petUid: 'p_rr', personalityId: 'curious' }, t);
+  assert.ok(setP.ok);
+  assert.equal(setP.state.pets[0].personality, 'curious');
+  assert.equal(getTotalInventory(setP.state, 'personality_manual'), 0);
+
+  // 钱不够、外出学习中拒绝，驻场允许
+  const broke = structuredClone(s);
   broke.gold = DATA.PET_TALENT_REROLL_COST - 1;
   assert.equal(dispatchCatnestCommand(broke, { type: 'reroll_pet_talent', petUid: 'p_rr', slotIndex: 0 }, t).ok, false);
+  assert.equal(dispatchCatnestCommand(broke, { type: 'reroll_pet_personality', petUid: 'p_rr' }, t).ok, false);
 
-  // 外出学习/打工中拒绝
-  const busy = structuredClone(r1.state);
+  const busy = structuredClone(s);
   busy.pets[0].status = 'studying';
   assert.equal(dispatchCatnestCommand(busy, { type: 'reroll_pet_talent', petUid: 'p_rr', slotIndex: 0 }, t).ok, false);
+  assert.equal(dispatchCatnestCommand(busy, { type: 'reroll_pet_personality', petUid: 'p_rr' }, t).ok, false);
 
-  // 驻场中允许重抽
-  const stationed = structuredClone(r1.state);
+  const stationed = structuredClone(s);
   stationed.pets[0].status = 'station';
   stationed.pets[0].stationRole = { area: 'farm' };
   assert.equal(dispatchCatnestCommand(stationed, { type: 'reroll_pet_talent', petUid: 'p_rr', slotIndex: 0 }, t).ok, true);
+  assert.equal(dispatchCatnestCommand(stationed, { type: 'reroll_pet_personality', petUid: 'p_rr' }, t).ok, true);
+});
+
+test('镇上打工 2h/6h/12h 短班高薪并带回特产，12 种性格与 16 种天赋紧贴六大核心玩法', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t, 12);
+  const warmPet = makePet('p_warm', { personality: 'warmhearted', talents: ['pastry_hand'], stamina: 100 });
+  const diligentPet = makePet('p_dil', { personality: 'diligent', status: 'station', stationRole: { area: 'farm' }, talents: ['seed_keeper', 'leaf_bug_sense'], stage: 'sprout', careAgeMs: 0 });
+  const slowPet = makePet('p_slow', { personality: 'slow_warm', status: 'station', stationRole: { area: 'farm' }, talents: [] });
+  const indepPet = makePet('p_indep', { personality: 'independent', status: 'station', stationRole: { area: 'processing' }, talents: ['pastry_hand', 'thrifty_cook'] });
+  const steadyPet = makePet('p_steady', { personality: 'steady', status: 'station', stationRole: { area: 'ranch' }, talents: ['feed_saver', 'gentle_care'] });
+  const tidyPet = makePet('p_tidy', { personality: 'tidy', status: 'station', stationRole: { area: 'pond' }, talents: [] });
+  const curiousPet = makePet('p_cur', { personality: 'curious', talents: ['sharp_memory'], certs: { farming: 4, husbandry: 0, cooking: 0, exploration: 0 } });
+  s.pets.push(warmPet, diligentPet, slowPet, indepPet, steadyPet, tidyPet, curiousPet);
+
+  // 1) 打工 UI 默认 2h 班次并展示带回特产与热心 +10%
+  const ui = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'jobs', selectedPetUid: 'p_warm' };
+  const jobsHtml = renderMarkup(s, ui, t);
+  assert.match(jobsHtml, /2h 班次/);
+  assert.match(jobsHtml, /带回：黄油 ×1/);
+  assert.match(jobsHtml, /热心\+10%/);
+
+  // 2) 热心宠派去面包坊 2h：90 * (1 + 0.10 + 0.15) = 113 金，归来带回 黄油×1
+  const butterBefore = getTotalInventory(s, 'butter');
+  const goldBefore = s.gold;
+  const startWarm = dispatchCatnestCommand(s, { type: 'start_pet_job', petUid: 'p_warm', jobId: 'bakery_helper', hours: 2 }, t);
+  assert.ok(startWarm.ok);
+  assert.ok(isValidCatnestState(startWarm.state));
+  const afterWarm = advanceCatnestTime(startWarm.state, t + 2 * HOUR_MS);
+  assert.equal(afterWarm.gold, goldBefore + 113);
+  assert.equal(getTotalInventory(afterWarm, 'butter'), butterBefore + 1);
+
+  // 3) 菜园：勤快 (+4%) + 催芽巧手 (+8%) 提速、润土护苗保水 +25%、慢热 6h+ 作物产量 +6%、催芽巧手耐放 +50%
+  assert.ok(DATA.getStationSpeedBonusPct(s, 'farm') >= 16);
+  addInv(s, 'seed_wheat', 2);
+  const pRes = dispatchCatnestCommand(s, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 6 }, t);
+  assert.ok(pRes.ok);
+  const watered = dispatchCatnestCommand(pRes.state, { type: 'water_plot', plotId: 0 }, t).state;
+  assert.equal(watered.plots[0].nextWaterDryAt - t, 5 * HOUR_MS); // base 4h * 1.25 = 5h
+  const matured = advanceCatnestTime(watered, t + 6 * HOUR_MS);
+  assert.equal(matured.plots[0].status, 'mature');
+  assert.equal(matured.plots[0].witherAt - matured.plots[0].lastTickAt > 6 * HOUR_MS, true);
+  const wheatBefore = getTotalInventory(matured, 'wheat');
+  const expectedLongYield = Math.ceil(DATA.getBatchOutputForHours(matured.plots[0].batchHours) * 1.06);
+  const harvested = dispatchCatnestCommand(matured, { type: 'harvest_plot', plotId: 0 }, t + 6 * HOUR_MS).state;
+  assert.equal(getTotalInventory(harvested, 'wheat') - wheatBefore, expectedLongYield);
+
+  // 4) 加工坊：独立 (+6%) + 巧手匠心 (+8%) 提速；鱼塘：爱净清水期 +12%；牧场：稳重 (+10%) + 饲养巧手 (+10%) 口粮续航
+  assert.ok(DATA.getStationSpeedBonusPct(s, 'processing') >= 20);
+  assert.ok(Math.abs(pondWaterFactor(s) - 1.12) < 1e-9);
+  const effFeed = getEffectiveFeedHours(s, { speciesId: 'chicken', personality: 'gentle' }, 10);
+  assert.ok(Math.abs(effFeed - 12.1) < 1e-6);
+
+  // 5) 过目不忘满任一大师证后驻守额外提速 +3%，好奇学院学习提速 +8%
+  assert.equal(DATA.getPetStationSpeedPct(curiousPet, 'farm'), 4 + 8 + 3 + 3);
+  const studyCur = dispatchCatnestCommand(s, { type: 'start_academy_course', petUid: 'p_cur', branch: 'cooking', tier: 1 }, t).state;
+  const curTask = studyCur.pets.find((p) => p.uid === 'p_cur').task;
+  assert.ok((curTask.finishAt - curTask.startedAt) < 5.2 * HOUR_MS);
+
+  // 6) 短间隔（不弹简报时）农艺3级自动收获触发轻量回调提示，避免地块变空令人疑惑
+  const sNotice = makeRichState(t, 12);
+  sNotice.pets = [makePet('p_n3', { name: '豆包', status: 'station', stationRole: { area: 'farm' }, certs: { farming: 3, husbandry: 0, cooking: 0, exploration: 0 } })];
+  sNotice.plots[0] = { ...sNotice.plots[0], status: 'mature', cropId: 'wheat', batchHours: 1, plantedAt: t - HOUR_MS, grownMs: HOUR_MS, lastTickAt: t, readyAt: t, witherAt: t + HOUR_MS, waterLevel: 1, nextWaterDryAt: t + HOUR_MS };
+  let notices = [];
+  const afterShort = advanceCatnestTime(sNotice, t + 10_000, { onAutoNotices: (list) => { notices = list; } });
+  assert.equal(afterShort.pendingBrief, null);
+  assert.equal(afterShort.plots[0].status, 'empty');
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /豆包 自动收获 小麦×/);
 });

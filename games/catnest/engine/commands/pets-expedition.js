@@ -1,7 +1,8 @@
 const query = new URL(import.meta.url).search;
 const {
-  formatHoursShort, getPetSlotLimits, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
-  BASIC_PET_EGGS, getPetStageForCareHours, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, isPetCareFull, PET_TALENTS, PET_TALENT_REROLL_COST,
+  formatHoursShort, getPetSlotLimits, getPetDispatchMinStamina, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
+  BASIC_PET_EGGS, getPetStageForCareHours, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, isPetCareFull,
+  PET_PERSONALITIES, PET_PERSONALITY_REROLL_COST, PET_TALENTS, PET_TALENT_REROLL_COST, PET_TRAINING_ITEMS,
   ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
@@ -195,7 +196,7 @@ export const petsCommands = {
     const cost = Math.round(tierCfg.cost * (1 - effects.tuitionDiscount));
     if (state.gold < cost) return fail(`学费不足（需 ${cost} 金）`);
 
-    const speedMult = 1 + effects.studySpeedBonus + (pet.talents.includes('sharp_memory') ? 0.10 : 0);
+    const speedMult = 1 + effects.studySpeedBonus + (pet.talents.includes('sharp_memory') ? 0.10 : 0) + (pet.personality === 'curious' ? 0.08 : 0);
     const durMs = Math.round((tierCfg.hours * HOUR_MS) / speedMult);
     state.gold -= cost;
     pet.status = 'studying';
@@ -228,16 +229,85 @@ export const petsCommands = {
     if (slotIndex < 0 || slotIndex >= pet.talents.length) return fail('天赋槽位无效');
     const cost = PET_TALENT_REROLL_COST;
     if (state.gold < cost) return fail(`金币不足（重抽需 ${cost} 金）`);
-    const currentSet = new Set(pet.talents);
-    const pool = Object.keys(PET_TALENTS).filter((id) => !currentSet.has(id));
-    if (pool.length === 0) return fail('暂无其他可抽取的天赋');
+    const otherSlotIds = new Set(pet.talents.filter((_, idx) => idx !== slotIndex));
+    const pool = Object.keys(PET_TALENTS).filter((id) => !otherSlotIds.has(id));
+    if (pool.length === 0) return fail('暂无可抽取的天赋');
     const oldId = pet.talents[slotIndex];
     const newId = nextSeeded(state).pick(pool);
     state.gold -= cost;
     pet.talents[slotIndex] = newId;
     const oldName = PET_TALENTS[oldId]?.name || oldId;
     const newDef = PET_TALENTS[newId];
+    if (newId === oldId) {
+      return succeed(`${pet.name} 重抽天赋：仍抽到「${newDef.name}」（未变化）`);
+    }
     return succeed(`${pet.name} 重抽天赋：「${oldName}」→「${newDef.name}」（${newDef.desc}）`);
+  },
+
+  set_pet_talent({ state, command, t, fail, succeed }) {
+    const pet = state.pets.find((p) => p.uid === command.petUid);
+    if (!pet) return fail('咪芽不存在');
+    if (!['idle', 'station', 'resting', 'recovering'].includes(pet.status)) {
+      return fail('外出或学习中的咪芽暂不可更换天赋');
+    }
+    if (!Array.isArray(pet.talents) || pet.talents.length === 0) return fail('该咪芽暂无可替换的天赋');
+    const slotIndex = Number.isInteger(Number(command.slotIndex)) ? Number(command.slotIndex) : 0;
+    if (slotIndex < 0 || slotIndex >= pet.talents.length) return fail('天赋槽位无效');
+    const targetId = String(command.talentId || '');
+    const newDef = PET_TALENTS[targetId];
+    if (!newDef) return fail('未知天赋');
+    if (pet.talents[slotIndex] === targetId) return fail('当前已是该天赋，无需消耗道具');
+    if (pet.talents.some((id, idx) => idx !== slotIndex && id === targetId)) {
+      return fail('该咪芽已拥有此天赋，请选择其他天赋');
+    }
+    const book = PET_TRAINING_ITEMS.talent_manual;
+    if (!consumeInventory(state, book.id, 1, 'normal', false).ok) {
+      return fail(`缺少「${book.name}」（可在商店→小宠购买，或检查仓库保护）`);
+    }
+    const oldName = PET_TALENTS[pet.talents[slotIndex]]?.name || pet.talents[slotIndex];
+    pet.talents[slotIndex] = targetId;
+    return succeed(`消耗「${book.name}」，${pet.name} 天赋由「${oldName}」换为「${newDef.name}」（${newDef.desc}）`);
+  },
+
+  reroll_pet_personality({ state, command, t, fail, succeed }) {
+    const pet = state.pets.find((p) => p.uid === command.petUid);
+    if (!pet) return fail('咪芽不存在');
+    if (!['idle', 'station', 'resting', 'recovering'].includes(pet.status)) {
+      return fail('外出或学习中的咪芽暂不可重抽性格');
+    }
+    const cost = PET_PERSONALITY_REROLL_COST;
+    if (state.gold < cost) return fail(`金币不足（重抽需 ${cost} 金）`);
+    const pool = Object.keys(PET_PERSONALITIES);
+    if (pool.length === 0) return fail('暂无可抽取的性格');
+    const oldId = pet.personality;
+    const newId = nextSeeded(state).pick(pool);
+    state.gold -= cost;
+    pet.personality = newId;
+    const oldName = PET_PERSONALITIES[oldId]?.name || oldId;
+    const newDef = PET_PERSONALITIES[newId];
+    if (newId === oldId) {
+      return succeed(`${pet.name} 重抽性格：仍抽到「${newDef.name}」（未变化）`);
+    }
+    return succeed(`${pet.name} 重抽性格：「${oldName}」→「${newDef.name}」（${newDef.desc}）`);
+  },
+
+  set_pet_personality({ state, command, t, fail, succeed }) {
+    const pet = state.pets.find((p) => p.uid === command.petUid);
+    if (!pet) return fail('咪芽不存在');
+    if (!['idle', 'station', 'resting', 'recovering'].includes(pet.status)) {
+      return fail('外出或学习中的咪芽暂不可更换性格');
+    }
+    const targetId = String(command.personalityId || '');
+    const newDef = PET_PERSONALITIES[targetId];
+    if (!newDef) return fail('未知性格');
+    if (pet.personality === targetId) return fail('当前已是该性格，无需消耗道具');
+    const book = PET_TRAINING_ITEMS.personality_manual;
+    if (!consumeInventory(state, book.id, 1, 'normal', false).ok) {
+      return fail(`缺少「${book.name}」（可在商店→小宠购买，或检查仓库保护）`);
+    }
+    const oldName = PET_PERSONALITIES[pet.personality]?.name || pet.personality;
+    pet.personality = targetId;
+    return succeed(`消耗「${book.name}」，${pet.name} 性格由「${oldName}」换为「${newDef.name}」（${newDef.desc}）`);
   },
 
   start_pet_job: startPetJob,
@@ -327,7 +397,7 @@ export const petsCommands = {
     if (!pet) return fail('咪芽不存在');
     if (pet.memorialBought) return fail('已制作专属纪念物');
     const hasMaster = Object.values(pet.certs || {}).some((c) => c >= 4);
-    const hasExpert = Object.keys(TOWN_JOBS).some((jId) => getPetJobHours(pet, jId) >= 240);
+    const hasExpert = Object.keys(TOWN_JOBS).some((jId) => getPetJobHours(pet, jId) >= 120);
     if (!hasMaster && !hasExpert) return fail('需要取得大师证或职业专家等级');
     const cost = hasMaster ? 5000 : 3000;
     if (state.gold < cost) return fail('金币不足');
@@ -362,7 +432,7 @@ export const petsCommands = {
     if (petIds.length === 0) return fail('请选择 1~3 只咪芽');
     const teamPets = petIds.map((id) => state.pets.find((p) => p.uid === id)).filter(Boolean);
     if (teamPets.length !== petIds.length) return fail('包含无效咪芽');
-    if (teamPets.some((p) => p.status !== 'idle' || p.sick || p.stamina < 25)) return fail('部分咪芽状态不佳或正在忙碌');
+    if (teamPets.some((p) => p.status !== 'idle' || p.sick || p.stamina < getPetDispatchMinStamina(p))) return fail('部分咪芽状态不佳或正在忙碌');
     if (teamPets.every((p) => p.stage === 'sprout')) return fail('幼芽期咪芽不能单独出征');
 
     const rationNeed = teamPets.length * Math.max(1, Math.round(map.hours / 6));
