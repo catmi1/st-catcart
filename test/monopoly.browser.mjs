@@ -80,7 +80,8 @@ try {
         contentType: 'text/html',
         body: `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
       <link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/games/monopoly/styles/monopoly.css">
-      <body class="spa-root" data-theme="dark" style="margin:0;height:100dvh;transform:translateZ(0);background:var(--spa-bg)">
+      <style id="st-host-dark-trap">input,select,textarea,body select,body input{background:#2b2b2b !important;background-color:#2b2b2b !important;color:#eaeaea !important;border-color:#111 !important;}</style>
+      <body id="spa-root" class="spa-root" data-theme="dark" style="margin:0;height:100dvh;transform:translateZ(0);background:var(--spa-bg)">
       <div class="spa-shell" data-game="monopoly"><div class="spa-header">大富翁</div><div class="spa-body"></div></div>
       <script type="module">
       import {monopolyGame} from '/games/monopoly/index.js?beta';
@@ -368,6 +369,27 @@ try {
     await tap('open', 'more');
     await tap('partner', 0);
     await shot('exchange-bid-' + theme);
+    // Verify SillyTavern/TauriTavern dark-host CSS trap NEVER turns inputs/selects pitch-black in light theme!
+    const fieldColors = await page.locator('.mp-deal select:visible, .mp-deal input:visible').evaluateAll((els) =>
+      els.map((el) => {
+        const cs = getComputedStyle(el);
+        const lum = (rgb) => {
+          const m = rgb.match(/\d+/g)?.map(Number) || [0, 0, 0];
+          return 0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2];
+        };
+        return { tag: el.tagName, bg: cs.backgroundColor, fg: cs.color, bgLum: Math.round(lum(cs.backgroundColor)), fgLum: Math.round(lum(cs.color)) };
+      })
+    );
+    assert.ok(fieldColors.length >= 4, 'exchange form fields visible');
+    for (const fc of fieldColors) {
+      if (theme === 'light') {
+        assert.ok(fc.bgLum >= 180, `light theme ${fc.tag} must never be dark (${fc.bg}, lum=${fc.bgLum})`);
+        assert.ok(fc.fgLum <= 90, `light theme ${fc.tag} text must be dark ink (${fc.fg}, lum=${fc.fgLum})`);
+      } else {
+        assert.ok(fc.bgLum <= 80, `dark theme ${fc.tag} bg should stay dark (${fc.bg}, lum=${fc.bgLum})`);
+        assert.ok(fc.fgLum >= 180, `dark theme ${fc.tag} text should be bright (${fc.fg}, lum=${fc.fgLum})`);
+      }
+    }
     assert.match(await page.locator('.mp-bid').innerText(), /电脑1出.*现金/);
     await tap('decline');
     assert.equal((await save()).offerDay, 3);

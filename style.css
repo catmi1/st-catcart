@@ -106,13 +106,71 @@
   box-sizing: border-box;
 }
 
-/* Form controls are isolated from the host chat's button/input font stack.
- * Scoped to the plugin root so SillyTavern itself is never touched. */
+/* Form controls are isolated from the host chat's button/input/select styles.
+ * SillyTavern / TauriTavern dark themes paint global dark backgrounds on native
+ * inputs, selects and textareas (often with !important). Shield EVERY form
+ * control inside .spa-root once at the shell level so no existing or future
+ * cartridge ever inherits pitch-black inputs in light or dark themes.
+ * Individual cartridges can customize via --spa-input-bg / -fg / -border / -focus. */
 .spa-root button,
 .spa-root input,
 .spa-root select,
 .spa-root textarea {
   font-family: inherit;
+}
+
+#spa-root.spa-root .spa-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+.spa-root .spa-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+.spa-root input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+#spa-root.spa-root .spa-shell select,
+.spa-root .spa-shell select,
+.spa-root select,
+#spa-root.spa-root .spa-shell textarea,
+.spa-root .spa-shell textarea,
+.spa-root textarea {
+  background: var(--spa-input-bg, var(--spa-surface)) !important;
+  background-color: var(--spa-input-bg, var(--spa-surface)) !important;
+  color: var(--spa-input-fg, var(--spa-text)) !important;
+  -webkit-text-fill-color: var(--spa-input-fg, var(--spa-text)) !important;
+  caret-color: var(--spa-input-fg, var(--spa-text)) !important;
+  border-color: var(--spa-input-border, var(--spa-border-muted)) !important;
+  box-shadow: none !important;
+  color-scheme: inherit !important;
+}
+
+#spa-root.spa-root .spa-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"])::placeholder,
+.spa-root .spa-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"])::placeholder,
+.spa-root input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"])::placeholder,
+#spa-root.spa-root .spa-shell textarea::placeholder,
+.spa-root .spa-shell textarea::placeholder,
+.spa-root textarea::placeholder {
+  color: var(--spa-muted) !important;
+  -webkit-text-fill-color: var(--spa-muted) !important;
+  opacity: 0.82 !important;
+}
+
+#spa-root.spa-root .spa-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]):focus,
+.spa-root .spa-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]):focus,
+.spa-root input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]):focus,
+#spa-root.spa-root .spa-shell select:focus,
+.spa-root .spa-shell select:focus,
+.spa-root select:focus,
+#spa-root.spa-root .spa-shell textarea:focus,
+.spa-root .spa-shell textarea:focus,
+.spa-root textarea:focus {
+  border-color: var(--spa-input-focus, var(--spa-gold)) !important;
+  outline: none;
+}
+
+#spa-root.spa-root .spa-shell select option,
+.spa-root .spa-shell select option,
+.spa-root select option,
+#spa-root.spa-root .spa-shell select optgroup,
+.spa-root .spa-shell select optgroup,
+.spa-root select optgroup {
+  background: var(--spa-surface) !important;
+  background-color: var(--spa-surface) !important;
+  color: var(--spa-text) !important;
 }
 
 /* Scrollbar isolation: SillyTavern paints the host scrollbar purple, so every
@@ -3467,6 +3525,9 @@
 .spa-root input.spa-rec-input,
 .spa-root select.spa-rec-input,
 .spa-rec-input {
+  --spa-input-bg: var(--spa-surface);
+  --spa-input-border: var(--spa-border);
+  --spa-input-focus: var(--spa-gold);
   width: 100%;
   height: 34px !important;
   min-height: 34px !important;

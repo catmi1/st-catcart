@@ -3393,10 +3393,10 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.13.18.45');
-  assert.equal(pkg.version, '0.13.18.45');
-  assert.match(shellSrc, /APP_VERSION = '0\.13\.18\.45'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.18\.45'/);
+  assert.equal(manifest.version, '0.13.18.46');
+  assert.equal(pkg.version, '0.13.18.46');
+  assert.match(shellSrc, /APP_VERSION = '0\.13\.18\.46'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.18\.46'/);
   assert.ok(Array.isArray(manifest.release_notes) && manifest.release_notes.length > 0, 'manifest includes release_notes');
   assert.ok(Array.isArray(manifest.changelog) && manifest.changelog[0]?.version === manifest.version, 'manifest changelog starts with current version');
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
@@ -4172,4 +4172,16 @@ test('Android SillyTavern guard: no cartridge stylesheet uses position:fixed (pr
       );
     }
   }
+});
+
+test('SillyTavern / TauriTavern dark-host guard: style.css shields all .spa-root inputs, selects and textareas with !important tokens', () => {
+  const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  assert.match(css, /#spa-root\.spa-root\s+\.spa-shell\s+select/, 'shell must shield selects at #spa-root.spa-root .spa-shell specificity');
+  assert.match(css, /#spa-root\.spa-root\s+\.spa-shell\s+textarea/, 'shell must shield textareas at #spa-root.spa-root .spa-shell specificity');
+  assert.match(css, /background:\s*var\(--spa-input-bg,\s*var\(--spa-surface\)\)\s*!important/, 'shell must lock input background with !important');
+  assert.match(css, /background-color:\s*var\(--spa-input-bg,\s*var\(--spa-surface\)\)\s*!important/, 'shell must lock input background-color with !important');
+  assert.match(css, /color:\s*var\(--spa-input-fg,\s*var\(--spa-text\)\)\s*!important/, 'shell must lock input text color with !important');
+  assert.match(css, /-webkit-text-fill-color:\s*var\(--spa-input-fg,\s*var\(--spa-text\)\)\s*!important/, 'shell must lock webkit text fill color with !important');
+  assert.match(css, /color-scheme:\s*inherit\s*!important/, 'shell must force native controls to follow cartridge light/dark color-scheme');
+  assert.match(css, /select\s+option[\s\S]*?background-color:\s*var\(--spa-surface\)\s*!important/, 'shell must theme select options cleanly');
 });
