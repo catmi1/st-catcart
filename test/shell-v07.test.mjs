@@ -1251,7 +1251,7 @@ test('v0.13.18 cartridge shelving: hiddenGames migrates cleanly, filters lobby, 
   assert.match(html, /data-launch-game="snake"/);
   assert.doesNotMatch(html, /data-launch-game="2048"/);
   assert.match(html, /2 款显示 · 已收起 1 款/);
-  assert.match(html, /data-shell-act="open-hidden-games"/);
+  assert.doesNotMatch(html, /spa-shelf-footer-btn/);
 
   // Empty state when all hidden still gives a 1-tap restore button
   const allHiddenHtml = renderLobbyMarkup({ readyGames: ready, hiddenGames: ['catnest', '2048', 'snake'] });

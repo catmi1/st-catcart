@@ -173,9 +173,6 @@ export function renderLobbyMarkup({
                 <div class="spa-muted">已收起全部 ${hiddenCount} 款卡带（存档均已保留）。</div>
                 <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="open-hidden-games">去菜单恢复卡带</button>
               </div>`}
-          ${hiddenCount > 0 && visibleReady.length > 0
-            ? `<button type="button" class="spa-shelf-footer-btn" data-shell-act="open-hidden-games">已收起 ${hiddenCount} 款卡带 · 点此在菜单恢复</button>`
-            : ''}
         </div>
         ${plannedGames.length ? `
           <div class="spa-planned-section">
