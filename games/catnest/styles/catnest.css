@@ -958,9 +958,14 @@
 
 .spa-cn-host .cn-detail-title {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 3px 6px;
   min-width: 0;
+}
+
+.spa-cn-host .cn-sheet-head > .cn-mini-btn {
+  flex-shrink: 0;
 }
 
 .spa-cn-host .cn-plot-sub {
@@ -1850,6 +1855,11 @@
   flex-direction: column;
   gap: 6px;
   font-size: 12px;
+}
+
+.spa-cn-host .cn-sheet-head + .cn-row-expand {
+  padding-top: 2px;
+  border-top: none;
 }
 
 .spa-cn-host .cn-search-bar {
