@@ -1,8 +1,11 @@
 const query = new URL(import.meta.url).search;
-const { maps, board, sites, buildings, place, choices, isProperty, routeGuide } = await import(
+const { zoom, zoomIdentity, select } = await import(
+  new URL(`../../../vendor/d3-zoom.mjs${query}`, import.meta.url).href
+);
+const { maps, board, sites, place, isProperty, routeGuide } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
-const { badGod, gods } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
+const { badGod } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
 const { value, rent } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
 const { patchHtml } = await import(new URL(`../../../shell/dom-patch.js${query}`, import.meta.url).href);
@@ -88,35 +91,15 @@ const ICONS = {
   cone: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 4 20h16L12 3Zm-3.1 11h6.2l.9 2H8l.9-2Z"/></svg>',
 };
 
-// 22 perimeter slots on a crisp 6x7 grid (clockwise: top 6, right 5, bottom 6, left 5).
-const RING_SLOTS = [
-  { r: 1, c: 1, side: 'top' },
-  { r: 1, c: 2, side: 'top' },
-  { r: 1, c: 3, side: 'top' },
-  { r: 1, c: 4, side: 'top' },
-  { r: 1, c: 5, side: 'top' },
-  { r: 1, c: 6, side: 'tr' },
-  { r: 2, c: 6, side: 'right' },
-  { r: 3, c: 6, side: 'right' },
-  { r: 4, c: 6, side: 'right' },
-  { r: 5, c: 6, side: 'right' },
-  { r: 6, c: 6, side: 'right' },
-  { r: 7, c: 6, side: 'br' },
-  { r: 7, c: 5, side: 'bottom' },
-  { r: 7, c: 4, side: 'bottom' },
-  { r: 7, c: 3, side: 'bottom' },
-  { r: 7, c: 2, side: 'bottom' },
-  { r: 7, c: 1, side: 'bl' },
-  { r: 6, c: 1, side: 'left' },
-  { r: 5, c: 1, side: 'left' },
-  { r: 4, c: 1, side: 'left' },
-  { r: 3, c: 1, side: 'left' },
-  { r: 2, c: 1, side: 'left' },
-];
+// Fixed 45° rotation maps every (±1, ±1) isometric road step onto a pure horizontal/vertical square grid!
+const STEP = 80; // grid cell pitch (px)
+const CARD_W = 70;
+const CARD_H = 68;
+const PAD = 110;
 
 const fmtNum = (n) => Math.round(n).toLocaleString('en-US');
 const fullName = (t) => (t.landmark || t.city || sites[t.kind] || '').replace(/·.*$/, '').trim();
-const shortName = (t, max = 12) => {
+const shortName = (t, max = 3) => {
   const full = fullName(t);
   return full.length > max ? full.slice(0, max) : full;
 };
@@ -140,88 +123,117 @@ function badgeForTile(s, tileId) {
   const trap = s.traps[tileId];
   if (spirit) {
     const bad = badGod(spirit);
-    return {
-      cls: bad ? 'evil' : 'god',
-      ico: bad ? 'mask' : 'star',
-      label: shortGod(spirit),
-      full: spirit,
-      desc: gods[spirit] || '神明驻留',
-    };
+    return { cls: bad ? 'evil' : 'god', ico: bad ? 'mask' : 'star', label: shortGod(spirit) };
   }
   if (roamer) {
     const isDog = roamer.kind === '野狗';
-    return {
-      cls: isDog ? 'dog' : 'thief',
-      ico: isDog ? 'paw' : 'mask',
-      label: roamer.kind,
-      full: roamer.kind,
-      desc: isDog ? '野狗游荡中：相遇可能被咬住院 2 天' : `${roamer.kind}游荡中：相遇会触发偷抢/破坏`,
-    };
+    return { cls: isDog ? 'dog' : 'thief', ico: isDog ? 'paw' : 'mask', label: roamer.kind };
   }
-  if (trap) {
-    return {
-      cls: 'trap',
-      ico: 'cone',
-      label: trap,
-      full: trap,
-      desc: trap === '路障' ? '路障：下一位路过的人强制停步' : '地雷：踩中住院 2 天',
-    };
-  }
+  if (trap) return { cls: 'trap', ico: 'cone', label: trap };
   return null;
 }
 
-// Walk the actual road starting ~3 tiles behind centerTile to form a clean clockwise window.
-function walkWindow(s, centerId, count) {
-  const tiles = board(s);
-  const startLen = tiles.length;
-  const start = (centerId - 3 + startLen) % startLen;
-  const out = [];
+// Compute permanent fixed world coordinates for every tile & 2x2 plaza extension on a map!
+function buildLayout(map) {
+  const toGR = (x, y) => [(x + y) / 2, (y - x) / 2];
+  let minC = Infinity,
+    maxC = -Infinity,
+    minR = Infinity,
+    maxR = -Infinity;
+  const expand = (c, r) => {
+    if (c < minC) minC = c;
+    if (c > maxC) maxC = c;
+    if (r < minR) minR = r;
+    if (r > maxR) maxR = r;
+  };
+  for (const t of map.tiles) {
+    const [c, r] = toGR(t.x, t.y);
+    expand(c, r);
+    if (t.plaza) {
+      for (const cell of t.plaza.cells) {
+        const [pc, pr] = toGR(cell.x, cell.y);
+        expand(pc, pr);
+      }
+    }
+  }
+  const width = (maxC - minC + 1) * STEP + PAD * 2;
+  const height = (maxR - minR + 1) * STEP + PAD * 2;
+  const pos = (c, r) => [PAD + (c - minC) * STEP + STEP / 2, PAD + (r - minR) * STEP + STEP / 2];
+
+  const nodes = map.tiles.map((t) => {
+    const [c, r] = toGR(t.x, t.y);
+    const [x, y] = pos(c, r);
+    let plazaRect = null;
+    if (t.plaza) {
+      const pcs = t.plaza.cells.map((cell) => toGR(cell.x, cell.y));
+      const c0 = Math.min(...pcs.map((p) => p[0]));
+      const r0 = Math.min(...pcs.map((p) => p[1]));
+      const [px0, py0] = pos(c0, r0);
+      plazaRect = {
+        x: px0 - STEP / 2 + 4,
+        y: py0 - STEP / 2 + 4,
+        w: STEP * 2 - 8,
+        h: STEP * 2 - 8,
+        cx: px0 + STEP / 2,
+        cy: py0 + STEP / 2,
+      };
+    }
+    return { tile: t, c, r, x, y, plazaRect };
+  });
+
+  // Road links SVG (solid for road, dashed for sea/air crossings where grid distance > 1.5).
+  const linkPaths = [];
   const seen = new Set();
-  for (let i = 0; i < count && i < startLen; i++) {
-    const id = (start + i) % startLen;
-    if (!seen.has(id)) {
-      seen.add(id);
-      out.push(tiles[id]);
+  for (const node of nodes) {
+    const t = node.tile;
+    for (const lid of t.links) {
+      const a = Math.min(t.id, lid),
+        b = Math.max(t.id, lid);
+      const key = `${a}-${b}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const other = nodes[lid];
+      const dist = Math.hypot(other.c - node.c, other.r - node.r);
+      if (dist <= 1.5) {
+        if (node.x === other.x || node.y === other.y) {
+          linkPaths.push(
+            `<line class="mpw-road" x1="${node.x}" y1="${node.y}" x2="${other.x}" y2="${other.y}"/>`
+          );
+        } else {
+          linkPaths.push(
+            `<polyline class="mpw-road" fill="none" points="${node.x},${node.y} ${other.x},${node.y} ${other.x},${other.y}"/>`
+          );
+        }
+      } else {
+        // Sea/air crossings use strict 90° horizontal/vertical dashed lines (zero diagonals!).
+        linkPaths.push(
+          `<polyline class="mpw-ferry" fill="none" points="${node.x},${node.y} ${other.x},${node.y} ${other.x},${other.y}"/>`
+        );
+      }
+    }
+    if (node.plazaRect) {
+      const pr = node.plazaRect;
+      const dx = pr.cx - node.x;
+      const dy = pr.cy - node.y;
+      // Connect entrance to the facing edge of the 2x2 block in a single straight horizontal or vertical line!
+      if (Math.abs(dx) > Math.abs(dy)) {
+        const edgeX = dx < 0 ? pr.x + pr.w : pr.x;
+        linkPaths.push(
+          `<line class="mpw-plaza-link" x1="${node.x}" y1="${node.y}" x2="${edgeX}" y2="${node.y}"/>`
+        );
+      } else {
+        const edgeY = dy < 0 ? pr.y + pr.h : pr.y;
+        linkPaths.push(
+          `<line class="mpw-plaza-link" x1="${node.x}" y1="${node.y}" x2="${node.x}" y2="${edgeY}"/>`
+        );
+      }
     }
   }
-  // Also make sure any forward reachable tiles (choices) appear cleanly near the player
-  const p = { pos: centerId, prev: s.players[s.turn]?.pos === centerId ? s.players[s.turn].prev : -1 };
-  void choices;
-  void p;
-  return out;
+  return { width, height, nodes, linksSvg: `<svg class="mpw-links" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true">${linkPaths.join('')}</svg>` };
 }
 
-// Assign perimeter slots, letting 2x2 plaza landmarks visually span 2 slots along the same side!
-function layoutRing(windowTiles) {
-  const placed = [];
-  let slotIdx = 0;
-  let tileIdx = 0;
-  while (slotIdx < RING_SLOTS.length && tileIdx < windowTiles.length) {
-    const cur = RING_SLOTS[slotIdx];
-    const t = windowTiles[tileIdx++];
-    const next = RING_SLOTS[slotIdx + 1];
-    const canWide =
-      t.plaza && next && ((cur.side === 'top' && next.side === 'top') || (cur.side === 'bottom' && next.side === 'bottom'));
-    const canTall =
-      t.plaza && next && ((cur.side === 'right' && next.side === 'right') || (cur.side === 'left' && next.side === 'left'));
-    if (canWide) {
-      const cMin = Math.min(cur.c, next.c);
-      placed.push({ tile: t, r: `${cur.r}`, c: `${cMin} / ${cMin + 2}`, size: 'wide', big: true });
-      slotIdx += 2;
-    } else if (canTall) {
-      const rMin = Math.min(cur.r, next.r);
-      placed.push({ tile: t, r: `${rMin} / ${rMin + 2}`, c: `${cur.c}`, size: 'tall', big: true });
-      slotIdx += 2;
-    } else {
-      placed.push({ tile: t, r: `${cur.r}`, c: `${cur.c}`, size: '', big: !!t.plaza });
-      slotIdx += 1;
-    }
-  }
-  return placed;
-}
-
-function renderTileCard(s, item, aheadSet, focusId, fxTile) {
-  const { tile: t, r, c, size, big } = item;
+function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
+  const t = node.tile;
   const lot = s.plots[t.id];
   const group = tileKindGroup(t);
   const badge = badgeForTile(s, t.id);
@@ -239,7 +251,7 @@ function renderTileCard(s, item, aheadSet, focusId, fxTile) {
   const ent = badge
     ? `<span class="mpc-ent is-${badge.cls}">${ICONS[badge.ico]}<b>${badge.label}</b></span>`
     : '';
-  const ownerStripe = lot ? `background:var(--spa-seat-${lot.owner})` : '';
+  const stripe = lot ? `style="background:var(--spa-seat-${lot.owner})"` : '';
   const lv = lot?.level || 0;
   const foot = isProperty(t)
     ? lot
@@ -248,95 +260,46 @@ function renderTileCard(s, item, aheadSet, focusId, fxTile) {
           (_, k) => `<i class="${k < lv ? 'on' : ''}"></i>`
         ).join('')}</div>`
       : `<span class="mpc-price">¥${fmtNum(value(s, t))}</span>`
-    : `<span class="mpc-kind">${group === 'evt' ? '事件' : '设施'}</span>`;
+    : `<span class="mpc-kind">${sites[t.kind] || '设施'}</span>`;
   const ico = ICONS[iconKey(s, t)];
   const cls = [
     'mp-tile',
+    'mpw-card',
     'mpc-tile',
     'is-' + group,
-    big ? 'is-big' : '',
-    size ? 'is-' + size : '',
     badge ? 'has-' + badge.cls : '',
     t.id === focusId ? 'is-sel' : '',
     aheadSet.has(t.id) ? 'is-ahead' : '',
     t.id === fxTile ? 'is-fx' : '',
     lot?.loan ? 'is-loan' : '',
     lot?.sealed ? 'is-sealed' : '',
+    t.plaza ? 'is-plaza-entry' : '',
   ]
     .filter(Boolean)
     .join(' ');
-  const bigTag = big && (size === 'wide' || size === 'tall')
-    ? '<span class="mpc-big-tag">2×2</span>'
-    : big && !badge
-      ? '<span class="mpc-big-tag is-top">2×2</span>'
-      : '';
-  const tileName = fullName(t);
-  const body =
-    big && size === 'wide'
-      ? `<span class="mpc-ico">${ico}</span><div class="mpc-big-info"><span class="mpc-name">${tileName}</span>${foot}</div>${bigTag}`
-      : `<span class="mpc-ico">${ico}</span><span class="mpc-name">${tileName}</span>${foot}${bigTag}`;
-  return `<button type="button" class="${cls}" data-mp="tile" data-value="${t.id}" data-tile="${t.id}" style="grid-row:${r};grid-column:${c}" aria-label="${place(t)}">${
-    ownerStripe ? `<i class="mpc-stripe" style="${ownerStripe}"></i>` : '<i class="mpc-stripe"></i>'
-  }${ent}${toks}${body}</button>`;
-}
+  const left = node.x - CARD_W / 2;
+  const top = node.y - CARD_H / 2;
+  const mainCard = `<button type="button" class="${cls}" data-mp="tile" data-value="${t.id}" data-tile="${t.id}" style="left:${left}px;top:${top}px;width:${CARD_W}px;height:${CARD_H}px" aria-label="${place(t)}"><i class="mpc-stripe" ${stripe}></i>${ent}${toks}<span class="mpc-ico">${ico}</span><span class="mpc-name">${fullName(t)}</span>${foot}</button>`;
 
-function renderCenterCard(s, focusId) {
-  const t = board(s)[focusId] || board(s)[0];
-  const lot = s.plots[t.id];
-  const owner = lot ? s.players[lot.owner] : null;
-  const ownLabel = owner
-    ? `${name(owner)}${lot.chain ? '·连锁' : ''}·Lv.${lot.level}${lot.loan ? '(抵)' : lot.sealed ? '(封)' : ''}`
-    : isProperty(t)
-      ? '无主空地'
-      : tileKindGroup(t) === 'evt'
-        ? '事件格'
-        : '公共设施';
-  const ownCls = owner ? `is-own-${owner.id}` : '';
-  const badge = badgeForTile(s, t.id);
-  const herePlayers = s.players.filter((p) => !p.out && p.pos === t.id);
-  const rows = [];
-  if (badge) {
-    rows.push(
-      `<div class="mpc-on-row is-${badge.cls}"><b class="mpc-on-tag">【${badge.label}】</b><span>${badge.desc}</span></div>`
-    );
-  }
-  herePlayers.forEach((p) => {
-    rows.push(
-      `<div class="mpc-on-row"><span class="mpc-tok ${p.id === 0 ? 'is-me' : ''}" style="background:var(--spa-seat-${p.id})">${
-        p.id === 0 ? '你' : p.id
-      }</span><b class="mpc-on-tag">${name(p)}</b><span>${p.god ? p.god + '·' + p.days + '天' : '现金 ¥' + fmtNum(p.cash)}</span></div>`
-    );
-  });
-  const stats = isProperty(t)
-    ? `<div class="mpc-stats">
-        <div class="mpc-stat"><span>估值</span><b>¥${fmtNum(value(s, t))}</b></div>
-        <div class="mpc-stat"><span>租金</span><b>${owner ? '¥' + fmtNum(rent(s, t)) : '免租'}</b></div>
-      </div>`
-    : `<div class="mpc-stats">
-        <div class="mpc-stat"><span>类型</span><b>${sites[t.kind] || '地标'}</b></div>
-        <div class="mpc-stat"><span>过路费</span><b>免租</b></div>
-      </div>`;
-  const desc = owner
-    ? lot.type === 'park'
-      ? '大公园（固定1级），免收过路费。'
-      : lot.type === 'gas'
-        ? '加油站：路过或停留按骰数收油费。'
-        : `${owner.id === 0 ? '自家地产' : name(owner) + '名下地产'}，点此查看详情或操作。`
-    : isProperty(t)
-      ? t.plaza
-        ? '2×2 四格大型商业空地，可建旅馆/商场/研究所/公园/加油站。'
-        : '普通 1 格空地，可建住宅或商业连锁店。'
-      : `${place(t)}，停留触发对应功能或事件。`;
-  return `<div class="mpc-center">
-    <div class="mpc-det-hd">
-      <div class="mpc-det-ti">${ICONS[iconKey(s, t)]}<span>${place(t)}</span>${t.plaza ? '<em class="mpc-big-pill">2×2</em>' : ''}</div>
-      <span class="mpc-own ${ownCls}">${ownLabel}</span>
-    </div>
-    <div class="mpc-det-desc">${desc}</div>
-    ${stats}
-    ${rows.length ? `<div class="mpc-on"><div class="mpc-on-lbl">此格当前在场</div>${rows.join('')}</div>` : ''}
-    <button type="button" class="mpc-det-btn" data-mp="tile" data-value="${t.id}">查看详情</button>
-  </div>`;
+  if (!node.plazaRect) return mainCard;
+
+  // Render the true fixed 2×2 giant commercial landmark block right on its real 4 grid squares!
+  const pr = node.plazaRect;
+  const pOwner = lot ? name(s.players[lot.owner]) : '无主';
+  const pRent = lot ? '租 ¥' + fmtNum(rent(s, t)) : '估 ¥' + fmtNum(value(s, t));
+  const pTitle = lot?.type ? sites[lot.type] : '4格商业地';
+  const pCls = [
+    'mp-tile',
+    'mpw-plaza',
+    'mpc-tile',
+    'is-big',
+    t.id === focusId ? 'is-sel' : '',
+    aheadSet.has(t.id) ? 'is-ahead' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const plazaCard = `<button type="button" class="${pCls}" data-mp="tile" data-value="${t.id}" style="left:${pr.x}px;top:${pr.y}px;width:${pr.w}px;height:${pr.h}px" aria-label="${place(t)}"><i class="mpc-stripe" ${stripe}></i><span class="mpw-plaza-ico">${ico}</span><span class="mpw-plaza-name">${fullName(t)}</span><span class="mpw-plaza-sub">${pTitle} · ${pOwner}${lot ? ' Lv.' + lv : ''}</span><span class="mpw-plaza-val">${pRent}</span><span class="mpc-big-tag">2×2 地标</span></button>`;
+  return plazaCard + mainCard;
 }
 
 function renderAheadBar(s) {
@@ -371,36 +334,7 @@ function renderAheadBar(s) {
       `<button type="button" class="mpc-chip ${cls}" data-mp="tile" data-value="${id}"><b>+${step}${shortName(t, 2)}</b><span>${sub}</span></button>`
     );
   }
-  return `<div class="mpc-ahead"><div class="mpc-ahead-hd"><span>前方 1–6 步预警</span><span>点格直看详情</span></div><div class="mpc-ahead-row">${chips.join('')}</div></div>`;
-}
-
-function renderOverview(s, focusId) {
-  const tiles = board(s);
-  const items = tiles
-    .map((t) => {
-      const lot = s.plots[t.id];
-      const badge = badgeForTile(s, t.id);
-      const herePlayers = s.players.filter((p) => !p.out && p.pos === t.id);
-      const stripe = lot ? `background:var(--spa-seat-${lot.owner})` : '';
-      const flags =
-        (badge ? `<span class="mpc-ov-b is-${badge.cls}">${badge.label}</span>` : '') +
-        herePlayers
-          .map(
-            (p) =>
-              `<span class="mpc-tok mpc-ov-t ${p.id === 0 ? 'is-me' : ''}" style="background:var(--spa-seat-${p.id})">${
-                p.id === 0 ? '你' : p.id
-              }</span>`
-          )
-          .join('');
-      return `<button type="button" class="mpc-ov-item ${t.plaza ? 'is-big' : ''} ${t.id === focusId ? 'is-sel' : ''}" data-mp="tile" data-value="${t.id}">
-        <i class="mpc-stripe" style="${stripe}"></i>
-        <span class="mpc-ov-name">${shortName(t, 6)}${t.plaza ? '·2×2' : ''}</span>
-        <span class="mpc-ov-sub">${lot ? name(s.players[lot.owner]) + ' Lv.' + lot.level : sites[t.kind] || '地标'}</span>
-        ${flags ? `<span class="mpc-ov-flags">${flags}</span>` : ''}
-      </button>`;
-    })
-    .join('');
-  return `<div class="mpc-ov-wrap"><div class="mpc-ov-hd"><span>${maps[s.map].name} 全图总览（${tiles.length} 格）</span><span>点任意格选目标/看详情</span></div><div class="mpc-ov-grid">${items}</div></div>`;
+  return `<div class="mpc-ahead"><div class="mpc-ahead-hd"><span>前方 1–6 步预警</span><span>拖动地图可自由查看</span></div><div class="mpc-ahead-row">${chips.join('')}</div></div>`;
 }
 
 export function createMap(stage, s) {
@@ -410,144 +344,138 @@ export function createMap(stage, s) {
   if (mini) mini.hidden = true;
   if (edges) edges.hidden = true;
 
+  const map = maps[s.map];
+  const layout = buildLayout(map);
+
+  view.classList.add('mpw-view');
+  view.innerHTML =
+    `<div class="mpw-canvas-wrap"><div class="mpw-world" style="width:${layout.width}px;height:${layout.height}px">${layout.linksSvg}<div class="mpw-cards"></div></div><div class="mpc-float" hidden></div></div>` +
+    `<div class="mpw-legend-bar"><span class="mpc-lg"><i style="background:var(--spa-gold)"></i>2×2</span><span class="mpc-lg"><i style="background:#10b981"></i>神</span><span class="mpc-lg"><i style="background:#a855f7"></i>恶神</span><span class="mpc-lg"><i style="background:#e11d48"></i>恶人</span><span class="mpc-lg"><i style="background:#f59e0b"></i>狗</span><span class="mpc-lg"><i style="background:#facc15"></i>路障</span></div>` +
+    `<div class="mpw-ahead-slot"></div>`;
+
+  const wrapEl = view.querySelector('.mpw-canvas-wrap');
+  const worldEl = view.querySelector('.mpw-world');
+  const cardsEl = view.querySelector('.mpw-cards');
+  const aheadSlot = view.querySelector('.mpw-ahead-slot');
+  const popEl = view.querySelector('.mpc-float');
+
   let overview = false;
-  let followId = null; // null => follow s.turn
-  let windowOffset = 0; // manual drag/pan offset along the road
-  let lastTurnKey = `${s.turn}:${s.players[s.turn]?.pos ?? 0}`;
-  let lastState = s;
+  let follow = true;
+  let destroyed = false;
+  let didDrag = false;
   let fxTile = null;
   let fxTimer = 0;
-  let popEl = null;
   let popTimer = 0;
-  let didDrag = false;
-  let dragStart = null;
-  let dragLastOffset = 0;
-  const abort = new AbortController();
+  let lastState = s;
+  let lastTransform = zoomIdentity;
+  let lastTurnKey = `${s.turn}:${s.players[s.turn]?.pos ?? 0}`;
 
-  view.classList.add('mpc-view');
-  view.innerHTML = `<div class="mpc-root"></div><div class="mpc-float" hidden></div>`;
-  const root = view.querySelector('.mpc-root');
-  popEl = view.querySelector('.mpc-float');
-
-  function getFocusPlayer(st) {
-    if (followId != null && st.players[followId] && !st.players[followId].out) return st.players[followId];
-    return st.players[st.turn] || st.players[0];
-  }
-
-  function panBy(delta) {
-    const len = board(lastState).length;
-    if (!len) return;
-    windowOffset = ((windowOffset + delta) % len + len) % len;
-    render(lastState);
-  }
-
-  function render(st) {
-    lastState = st;
-    if (overview) {
-      patchHtml(root, renderOverview(st, getFocusPlayer(st).pos));
-      return;
-    }
-    const tiles = board(st);
-    const len = tiles.length;
-    const focusPlayer = getFocusPlayer(st);
-    const centerId = ((focusPlayer.pos + windowOffset) % len + len) % len;
-    const focusId = focusPlayer.pos;
-    const winTiles = walkWindow(st, centerId, RING_SLOTS.length);
-    const placed = layoutRing(winTiles);
-    const guides = routeGuide(st, 6);
-    const aheadSet = new Set(guides.map((g) => g.to));
-    const panLabel = windowOffset ? `· 已浏览${windowOffset}格` : '';
-    const html =
-      `<div class="mpc-board">${placed.map((item) => renderTileCard(st, item, aheadSet, focusId, fxTile)).join('')}${renderCenterCard(st, focusId)}</div>` +
-      `<div class="mpc-legend">` +
-      `<button type="button" class="mpc-pan" data-mpc-pan="-6" aria-label="向前翻看">◀ 上段</button>` +
-      `<span class="mpc-lg"><i style="background:var(--spa-gold)"></i>双格</span>` +
-      `<span class="mpc-lg"><i style="background:#10b981"></i>神</span>` +
-      `<span class="mpc-lg"><i style="background:#a855f7"></i>恶神</span>` +
-      `<span class="mpc-lg"><i style="background:#e11d48"></i>恶人</span>` +
-      `<span class="mpc-lg"><i style="background:#f59e0b"></i>狗</span>` +
-      `<button type="button" class="mpc-pan" data-mpc-pan="6" aria-label="向后翻看">下段 ▶</button>` +
-      `</div>` +
-      (panLabel ? `<div class="mpc-pan-tip">拖动棋盘可继续浏览 ${panLabel}（点「跟人」回当前位置）</div>` : '') +
-      renderAheadBar(st);
-    patchHtml(root, html);
-  }
-
-  // Tap browse buttons + drag/swipe anywhere on the card board to scroll along the full map road.
-  view.addEventListener(
-    'click',
-    (e) => {
-      const btn = e.target.closest?.('[data-mpc-pan]');
-      if (!btn) return;
-      e.stopPropagation();
-      panBy(Number(btn.dataset.mpcPan) || 0);
-    },
-    { signal: abort.signal, capture: true }
-  );
-  view.addEventListener(
-    'pointerdown',
-    (e) => {
-      if (overview) return;
-      if (e.target.closest?.('.mpc-center, .mpc-pan, .mpc-ahead')) return;
-      didDrag = false;
-      dragStart = { x: e.clientX, y: e.clientY };
-      dragLastOffset = windowOffset;
-    },
-    { signal: abort.signal }
-  );
-  view.addEventListener(
-    'pointermove',
-    (e) => {
-      if (!dragStart || overview) return;
-      const dx = e.clientX - dragStart.x;
-      const dy = e.clientY - dragStart.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist < 16) return;
-      didDrag = true;
-      const primary = Math.abs(dx) >= Math.abs(dy) ? -dx : -dy;
-      const step = Math.round(primary / 28);
-      const len = board(lastState).length;
-      const nextOffset = ((dragLastOffset + step) % len + len) % len;
-      if (nextOffset !== windowOffset) {
-        windowOffset = nextOffset;
-        render(lastState);
+  const sel = select(wrapEl);
+  const zoomBehavior = zoom()
+    .scaleExtent([0.16, 1.35])
+    .filter((event) => !event.button)
+    .on('start', (event) => {
+      if (event.sourceEvent) {
+        didDrag = false;
+        follow = false;
       }
-    },
-    { signal: abort.signal }
-  );
-  const endDrag = () => {
-    if (!dragStart) return;
-    dragStart = null;
-    if (didDrag) setTimeout(() => { didDrag = false; }, 60);
-  };
-  view.addEventListener('pointerup', endDrag, { signal: abort.signal });
-  view.addEventListener('pointercancel', endDrag, { signal: abort.signal });
-  view.addEventListener('pointerleave', endDrag, { signal: abort.signal });
+    })
+    .on('zoom', (event) => {
+      if (event.sourceEvent) {
+        const move =
+          Math.abs(event.transform.x - lastTransform.x) +
+          Math.abs(event.transform.y - lastTransform.y) +
+          Math.abs(event.transform.k - lastTransform.k) * 40;
+        if (move > 6) didDrag = true;
+      }
+      lastTransform = event.transform;
+      worldEl.style.transform = `translate3d(${event.transform.x}px, ${event.transform.y}px, 0) scale(${event.transform.k})`;
+    })
+    .on('end', () => {
+      if (didDrag) setTimeout(() => { didDrag = false; }, 80);
+    });
+
+  sel.call(zoomBehavior);
+
+  function viewSize() {
+    const r = wrapEl.getBoundingClientRect();
+    return { w: r.width || 340, h: r.height || 360 };
+  }
+
+  function focusNode(node, k = 0.88, smooth = true) {
+    if (!node || destroyed) return;
+    const { w, h } = viewSize();
+    const t = zoomIdentity.translate(w / 2 - node.x * k, h / 2 - node.y * k).scale(k);
+    if (smooth && wrapEl.isConnected) {
+      sel.transition().duration(240).call(zoomBehavior.transform, t);
+    } else {
+      sel.call(zoomBehavior.transform, t);
+    }
+  }
+
+  function fitAll(smooth = true) {
+    const { w, h } = viewSize();
+    const k = Math.max(0.16, Math.min(0.65, Math.min((w - 16) / layout.width, (h - 16) / layout.height)));
+    const t = zoomIdentity
+      .translate(w / 2 - (layout.width / 2) * k, h / 2 - (layout.height / 2) * k)
+      .scale(k);
+    if (smooth && wrapEl.isConnected) {
+      sel.transition().duration(260).call(zoomBehavior.transform, t);
+    } else {
+      sel.call(zoomBehavior.transform, t);
+    }
+  }
+
+  function renderCards(st) {
+    lastState = st;
+    const activePlayer = st.players[st.turn] || st.players[0];
+    const focusId = activePlayer.pos;
+    const aheadSet = new Set(routeGuide(st, 6).map((g) => g.to));
+    const cardsHtml = layout.nodes.map((n) => renderCardHtml(st, n, aheadSet, focusId, fxTile)).join('');
+    patchHtml(cardsEl, cardsHtml);
+    patchHtml(aheadSlot, renderAheadBar(st));
+  }
+
+  const resizeObs = new ResizeObserver(() => {
+    if (destroyed) return;
+    if (overview) fitAll(false);
+    else if (follow) focusNode(layout.nodes[lastState.players[lastState.turn]?.pos ?? 0], 0.88, false);
+  });
+  resizeObs.observe(view);
+
+  renderCards(s);
+  requestAnimationFrame(() => {
+    if (!destroyed) focusNode(layout.nodes[s.players[s.turn]?.pos ?? 0], 0.88, false);
+  });
 
   return {
-    update(next) {
-      const key = `${next.turn}:${next.players[next.turn]?.pos ?? 0}`;
-      if (key !== lastTurnKey) {
-        lastTurnKey = key;
-        if (followId == null) windowOffset = 0;
+    update(next, motion) {
+      const turnKey = `${next.turn}:${next.players[next.turn]?.pos ?? 0}`;
+      renderCards(next);
+      if (follow && !overview && (turnKey !== lastTurnKey || motion?.kind === 'hop')) {
+        const destId = motion?.focusTile != null ? motion.focusTile : next.players[next.turn]?.pos ?? 0;
+        focusNode(layout.nodes[destId], Math.max(0.75, lastTransform.k), true);
       }
-      render(next);
+      lastTurnKey = turnKey;
     },
     locate(id) {
       overview = false;
-      followId = id;
-      windowOffset = 0;
-      render(lastState);
+      follow = true;
+      const p = lastState.players[id];
+      if (p) focusNode(layout.nodes[p.pos], 0.92, true);
     },
     follow() {
       overview = false;
-      followId = null;
-      windowOffset = 0;
-      render(lastState);
+      follow = true;
+      focusNode(layout.nodes[lastState.players[lastState.turn]?.pos ?? 0], 0.88, true);
     },
     toggle() {
       overview = !overview;
-      render(lastState);
+      if (overview) fitAll(true);
+      else {
+        follow = true;
+        focusNode(layout.nodes[lastState.players[lastState.turn]?.pos ?? 0], 0.88, true);
+      }
       return overview;
     },
     dragged() {
@@ -566,17 +494,19 @@ export function createMap(stage, s) {
     playEffect(tile) {
       clearTimeout(fxTimer);
       fxTile = tile;
-      render(lastState);
+      renderCards(lastState);
       fxTimer = setTimeout(() => {
         fxTile = null;
-        render(lastState);
+        renderCards(lastState);
       }, 550);
     },
     destroy() {
-      abort.abort();
+      destroyed = true;
+      resizeObs.disconnect();
       clearTimeout(fxTimer);
       clearTimeout(popTimer);
-      view.classList.remove('mpc-view');
+      sel.on('.zoom', null);
+      view.classList.remove('mpw-view');
       view.innerHTML = '';
       if (mini) mini.hidden = false;
       if (edges) edges.hidden = false;
