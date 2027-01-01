@@ -109,6 +109,7 @@ export function createDefaultUiState() {
     restDuration: 'all',
     restQuality: 'normal',
     restBatches: 1,
+    restDoubleIng: false,
     restStoveId: null,
     cancelCookStoveId: null,
     restCookOrder: null,
@@ -245,6 +246,7 @@ export function isCommissionDeliverable(state, c) {
 export function countDeliverableCommissions(state) {
   const all = [
     ...(state.commissions?.basic || []),
+    ...(state.commissions?.bulk || []),
     ...(state.commissions?.pro || []),
     ...(state.commissions?.weave || []),
   ];
@@ -330,7 +332,7 @@ function getOnboardingStep(state, uiState) {
   const hasProcessing = Object.values(state.processing || {}).some((l) => (l?.tasks || []).length > 0) || hasAnyProcessedInInv;
   const hasCompletedCommission =
     Boolean(uiState.guideStep5Done)
-    || [...(state.commissions?.basic || []), ...(state.commissions?.pro || []), ...(state.commissions?.weave || [])].some((c) => c && c.completed);
+    || [...(state.commissions?.basic || []), ...(state.commissions?.bulk || []), ...(state.commissions?.pro || []), ...(state.commissions?.weave || [])].some((c) => c && c.completed);
 
   const hasPlanted =
     plots.some((p) => p && p.status !== 'empty')

@@ -102,7 +102,7 @@ export const economyCommands = {
         const cost = EXPANSION_COSTS.stoves[idx];
         if (state.gold < cost) return fail(`金币不足（需 ${cost} 金）`);
         state.gold -= cost;
-        state.restaurant.stoves.push({ id: idx, status: 'idle', recipeId: null, batches: 1, startedAt: 0, readyAt: 0, burnAt: 0, reserveShowcase: false, qualityScore: 0, readyQuality: null, readyServings: 0, readyUnitPrice: 0, readyUnitCost: 0, readyMasteryXp: 0, autoPlan: null });
+        state.restaurant.stoves.push({ id: idx, status: 'idle', recipeId: null, batches: 1, doubleIngredients: false, startedAt: 0, readyAt: 0, burnAt: 0, reserveShowcase: false, qualityScore: 0, readyQuality: null, readyServings: 0, readyUnitPrice: 0, readyUnitCost: 0, readyMasteryXp: 0, autoPlan: null });
         return succeed(`已增设第 ${idx + 1} 口灶台`);
       }
       case 'showcase': {
@@ -146,6 +146,7 @@ export const economyCommands = {
   deliver_commission({ state, command, t, fail, succeed }) {
     const all = [
       ...(state.commissions?.basic || []),
+      ...(state.commissions?.bulk || []),
       ...(state.commissions?.pro || []),
       ...(state.commissions?.weave || []),
     ];
@@ -395,7 +396,7 @@ export const economyCommands = {
       shiftTs(state.clothCare, 'cushionUntilMs');
       shiftTs(state.chores, 'nextRefreshAt');
       if (state.commissions) {
-        for (const group of [state.commissions.basic, state.commissions.pro, state.commissions.weave]) {
+        for (const group of [state.commissions.basic, state.commissions.bulk, state.commissions.pro, state.commissions.weave]) {
           for (const c of group || []) shiftTs(c, 'deadlineMs');
         }
       }

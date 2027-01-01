@@ -4,7 +4,7 @@ const {
   SAVE_VERSION, QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_STAGES, ANIMAL_PERSONALITIES,
   INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, BAITS, POND_EVENTS, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT,
   FURNITURE, CUISINES, PROCESSED_GOODS, RECIPES, EXPEDITION_MAPS, PET_COATS, PET_STAGES, PET_PERSONALITIES,
-  PET_TALENTS, ACADEMY_COURSES, TOWN_JOBS, EXPANSION_COSTS, CHORES, ITEMS,
+  PET_TALENTS, ACADEMY_COURSES, TOWN_JOBS, EXPANSION_COSTS, CHORES, ITEMS, SHOWCASE_SLOT_CAPACITY, PREP_CABINET_CAPACITY,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { EXPEDITION_GOALS, EXPEDITION_STRATEGIES } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 const { HOUR_MS, STARTING_GOLD, createEmptyPondSlot, freshPondWater, getDayKey, generateDailyTrend, generateDailyCommissions } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
@@ -92,18 +92,18 @@ export function createInitialCatnestState(opts = {}) {
       warmerUnlocked: false,
       autoCookEnabled: true,
       stoves: [0, 1, 2].map((id) => ({
-        id, status: 'idle', recipeId: null, batches: 1, startedAt: 0, readyAt: 0, burnAt: 0,
+        id, status: 'idle', recipeId: null, batches: 1, doubleIngredients: false, startedAt: 0, readyAt: 0, burnAt: 0,
         reserveShowcase: false, qualityScore: 0, readyQuality: null, readyServings: 0,
         readyUnitPrice: 0, readyUnitCost: 0, readyMasteryXp: 0, autoPlan: null,
       })),
       showcase: {
         salesTier: 1,
         maxSlots: 3,
-        slotCapacity: 64,
+        slotCapacity: SHOWCASE_SLOT_CAPACITY,
         slots: [],
       },
       prepCabinet: {
-        maxItems: 24,
+        maxItems: PREP_CABINET_CAPACITY,
         items: [],
       },
       salesHistory: {
@@ -429,7 +429,8 @@ export function isValidCatnestState(state) {
     if (!isPlainObj(stove) || !isNonNegInt(stove.id, EXPANSION_COSTS.stoves.length)) return false;
     if (!v.is(stoveChoices, stove.status)) return false;
     if (stove.recipeId !== null && !known(RECIPES, stove.recipeId)) return false;
-    if (!isPosInt(stove.batches, 4) || !isTimeMs(stove.startedAt) || !isTimeMs(stove.readyAt) || !isTimeMs(stove.burnAt)) return false;
+    if (!isPosInt(stove.batches, 8) || !isTimeMs(stove.startedAt) || !isTimeMs(stove.readyAt) || !isTimeMs(stove.burnAt)) return false;
+    if (stove.doubleIngredients !== undefined && typeof stove.doubleIngredients !== 'boolean') return false;
     if (typeof stove.reserveShowcase !== 'boolean' || !isFiniteNum(stove.qualityScore, 0, 10)) return false;
     if (stove.status !== 'idle' && !stove.recipeId) return false;
     if (stove.readyServings !== undefined && !isNonNegInt(stove.readyServings)) return false;
@@ -440,19 +441,21 @@ export function isValidCatnestState(state) {
     if (stove.autoPlan !== undefined && stove.autoPlan !== null) {
       const sp = stove.autoPlan;
       if (!isPlainObj(sp) || typeof sp.enabled !== 'boolean' || !known(RECIPES, sp.recipeId)) return false;
-      if (!isPosInt(sp.batches, 4)) return false;
+      if (!isPosInt(sp.batches, 8)) return false;
+      if (sp.doubleIngredients !== undefined && typeof sp.doubleIngredients !== 'boolean') return false;
       if (sp.quality !== undefined && !known(QUALITIES, sp.quality)) return false;
       if (sp.reserveShowcase !== undefined && typeof sp.reserveShowcase !== 'boolean') return false;
     }
   }
   if (!isPlainObj(rest.showcase) || !isPosInt(rest.showcase.salesTier, 6) || !isPosInt(rest.showcase.maxSlots, 8)) return false;
-  if (!isPosInt(rest.showcase.slotCapacity, 64) || !Array.isArray(rest.showcase.slots) || rest.showcase.slots.length > 8) return false;
+  if (!isPosInt(rest.showcase.slotCapacity, SHOWCASE_SLOT_CAPACITY) || !Array.isArray(rest.showcase.slots) || rest.showcase.slots.length > 8) return false;
   for (const slot of rest.showcase.slots) {
     if (!isPlainObj(slot) || !known(RECIPES, slot.recipeId) || !known(QUALITIES, slot.quality)) return false;
-    if (!isPosInt(slot.count, 64) || !isFiniteNum(slot.unitPrice, 0, 1e9) || !isFiniteNum(slot.unitCost, 0, 1e9)) return false;
+    if (!isPosInt(slot.count, SHOWCASE_SLOT_CAPACITY) || !isFiniteNum(slot.unitPrice, 0, 1e9) || !isFiniteNum(slot.unitCost, 0, 1e9)) return false;
     if (slot.salesUnits !== undefined && !isNonNegInt(slot.salesUnits)) return false;
     if (slot.burned !== undefined && typeof slot.burned !== 'boolean') return false;
-    if (!isTimeMs(slot.addedAt) || !isFiniteNum(slot.salesProgress, 0, 64)) return false;
+    if (slot.doubleIngredients !== undefined && typeof slot.doubleIngredients !== 'boolean') return false;
+    if (!isTimeMs(slot.addedAt) || !isFiniteNum(slot.salesProgress, 0, SHOWCASE_SLOT_CAPACITY)) return false;
   }
   if (!isPlainObj(rest.prepCabinet) || !isPosInt(rest.prepCabinet.maxItems, 100) || !Array.isArray(rest.prepCabinet.items)) return false;
   let prepTotal = 0;
@@ -460,6 +463,7 @@ export function isValidCatnestState(state) {
     if (!isPlainObj(item) || !known(RECIPES, item.recipeId) || !known(QUALITIES, item.quality)) return false;
     if (!isPosInt(item.count, rest.prepCabinet.maxItems) || !isFiniteNum(item.unitPrice, 0, 1e9)) return false;
     if (item.burned !== undefined && typeof item.burned !== 'boolean') return false;
+    if (item.doubleIngredients !== undefined && typeof item.doubleIngredients !== 'boolean') return false;
     prepTotal += item.count;
   }
   if (prepTotal > rest.prepCabinet.maxItems) return false;
@@ -602,6 +606,7 @@ export function isValidCatnestState(state) {
     if (!isPlainObj(c) || typeof c.dayKey !== 'string' || !isNonNegInt(c.rerollsLeft)) return false;
     if (c.rerollCount !== undefined && !isNonNegInt(c.rerollCount)) return false;
     if (!Array.isArray(c.basic) || !Array.isArray(c.pro) || !Array.isArray(c.weave)) return false;
+    if (c.bulk !== undefined && !Array.isArray(c.bulk)) return false;
     const isValidCommission = (item, groupKey) => {
       if (!isPlainObj(item) || !isSafeId(item.id)) return false;
       if (typeof item.kind !== 'string' || item.kind.length === 0 || item.kind.length > 40) return false;
@@ -622,6 +627,7 @@ export function isValidCatnestState(state) {
       return isPosInt(item.qty, MAX_RESERVE_KEEP);
     };
     if (!c.basic.every((it) => isValidCommission(it, 'basic'))) return false;
+    if (c.bulk && !c.bulk.every((it) => isValidCommission(it, 'bulk'))) return false;
     if (!c.pro.every((it) => isValidCommission(it, 'pro'))) return false;
     if (!c.weave.every((it) => isValidCommission(it, 'weave'))) return false;
   }

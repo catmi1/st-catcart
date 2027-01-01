@@ -377,6 +377,7 @@
 .spa-cn-host .cn-seg-tabs,
 .spa-cn-host .cn-chips,
 .spa-cn-host .cn-chip-grid-2,
+.spa-cn-host .cn-rest-quick-grid,
 .spa-cn-host .cn-chip-grid-3,
 .spa-cn-host .cn-chip-grid-4,
 .spa-cn-host .cn-chip-grid-6,
@@ -750,6 +751,7 @@
 }
 
 .spa-cn-host .cn-chip-grid-2,
+.spa-cn-host .cn-rest-quick-grid,
 .spa-cn-host .cn-chip-grid-3,
 .spa-cn-host .cn-chip-grid-4,
 .spa-cn-host .cn-chip-grid-6 {
@@ -757,7 +759,8 @@
   gap: 6px;
 }
 
-.spa-cn-host .cn-chip-grid-2 {
+.spa-cn-host .cn-chip-grid-2,
+.spa-cn-host .cn-rest-quick-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
@@ -774,7 +777,7 @@
   gap: 4px;
 }
 
-.spa-cn-host :is(.cn-chip-grid-2, .cn-chip-grid-3, .cn-chip-grid-4, .cn-chip-grid-6) > :is(.cn-chip, .cn-mini-btn) {
+.spa-cn-host :is(.cn-chip-grid-2, .cn-rest-quick-grid, .cn-chip-grid-3, .cn-chip-grid-4, .cn-chip-grid-6) > :is(.cn-chip, .cn-mini-btn) {
   width: 100%;
   min-width: 0;
   padding: 3px 2px;

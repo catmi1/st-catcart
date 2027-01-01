@@ -268,7 +268,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
   if (dayBound < nextT) nextT = dayBound;
   if (state.commissions) {
     let maxCommissionDeadline = 0;
-    for (const group of [state.commissions.basic, state.commissions.pro, state.commissions.weave]) {
+    for (const group of [state.commissions.basic, state.commissions.bulk, state.commissions.pro, state.commissions.weave]) {
       for (const c of group || []) {
         if (Number.isFinite(c?.deadlineMs) && c.deadlineMs > maxCommissionDeadline) {
           maxCommissionDeadline = c.deadlineMs;
@@ -338,21 +338,22 @@ function findNextDiscreteEventMs(state, curT, maxT) {
         const existingMastery = state.restaurant.recipeMastery[rec.id];
         const masteryXp = existingMastery?.xp || 0;
         const quality = QUALITIES[stove.readyQuality] ? stove.readyQuality : 'normal';
-        const pricing = computeRecipePricing(rec.id, masteryXp, quality);
+        const isDouble = Boolean(stove.doubleIngredients);
+        const pricing = computeRecipePricing(rec.id, masteryXp, quality, isDouble);
         const servings = stove.readyServings > 0 ? stove.readyServings : pricing.batchOutput * (stove.batches || 1);
         const unitPrice = stove.readyUnitPrice > 0 ? stove.readyUnitPrice : pricing.unitPrice;
-        const sim = simulatePlaceServings(state, rec.id, quality, servings, stove, unitPrice);
+        const sim = simulatePlaceServings(state, rec.id, quality, servings, stove, unitPrice, false, isDouble);
         if (sim.ok) {
           if (curT + 1 < nextT) nextT = curT + 1;
         } else {
-          waitingServeSlots.push({ recipeId: rec.id, quality, unitPrice });
+          waitingServeSlots.push({ recipeId: rec.id, quality, unitPrice, doubleIngredients: isDouble });
         }
       } else if (stove.status === 'idle' && stove.autoPlan?.enabled) {
         const ck = canAutoCookStoveNow(state, stove);
         if (ck.ok) {
           if (curT + 1 < nextT) nextT = curT + 1;
         } else if (ck.blockedByShowcase) {
-          waitingServeSlots.push({ recipeId: ck.recipeId, quality: ck.quality, unitPrice: ck.unitPrice });
+          waitingServeSlots.push({ recipeId: ck.recipeId, quality: ck.quality, unitPrice: ck.unitPrice, doubleIngredients: Boolean(ck.doubleIngredients) });
         }
       }
     }
@@ -375,7 +376,7 @@ function findNextDiscreteEventMs(state, curT, maxT) {
       let sellOutT = maxT;
       let nextUnitSaleT = maxT;
       const needUnitCheck = needGoldForAutoBuy || waitingServeSlots.some(
-        (w) => w.recipeId === s.recipeId && w.quality === s.quality && w.unitPrice === s.unitPrice,
+        (w) => w.recipeId === s.recipeId && w.quality === s.quality && w.unitPrice === s.unitPrice && Boolean(w.doubleIngredients) === Boolean(s.doubleIngredients),
       );
       if (useExactUnits) {
         const hot4 = isHot ? 5 : 4;

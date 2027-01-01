@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   formatDurationMinutes, formatLocalClock, POND_POOLS, POND_PURIFIER_HOURS, POND_DIRTY_PENALTY_HOURS, INSECT_BOX_LEVELS, getInsectBoxAlertThreshold, QUALITIES, CROPS, PROCESSED_GOODS, FURNITURE, CUISINES, RECIPES, ACADEMY_TIERS, TOWN_JOBS,
-  EXPANSION_COSTS, getJobProficiencyTier, ITEMS, computeRecipePricing, STOVE_BURN_MIN_HOURS, STOVE_BURN_COOK_MULT,
+  EXPANSION_COSTS, getJobProficiencyTier, ITEMS, computeRecipePricing, STOVE_BURN_MIN_HOURS, STOVE_BURN_COOK_MULT, SHOWCASE_SLOT_CAPACITY, PREP_CABINET_CAPACITY,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { createSeededRng } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 
@@ -339,41 +339,105 @@ export function generateRerollBasicCommission(state, dayMs, opts = {}) {
   return buildBasicCommission(state, dayKey, deadlineMs, rng, diff, id, excludeIds);
 }
 
-/** 自动迁移旧版未分难度的未完成基础委托至新版 1简单+1中等+1困难，保留已完成项 */
+/** 生成每日大宗收购单（Lv.2 起每天 3 单，优先收购仓库积压最多的常见食材与副产，溢价 +25%） */
+export function buildBulkCommissions(state, dayKey, deadlineMs, rng) {
+  const lv = state.level || 1;
+  if (lv < 2) return [];
+
+  const isBulkEligible = (it) => Boolean(
+    it && !it.rare && (it.sellPrice || 0) > 0
+    && !it.id.startsWith('seed_') && !it.id.startsWith('fry_')
+    && (['crop', 'ranch', 'pond', 'processed', 'material'].includes(it.category) || it.id === 'live_bug')
+  );
+
+  // 1. 优先从仓库中挑出当前可用量 >= 10 且未锁定的大宗囤货（按可用量降序）
+  const stocked = Object.values(ITEMS)
+    .filter((it) => isBulkEligible(it) && state.inventoryRules?.[it.id]?.mode !== 'lock')
+    .map((it) => ({ item: it, avail: getAvailableInventory(state, it.id) }))
+    .filter((x) => x.avail >= 10)
+    .sort((a, b) => b.avail - a.avail || a.item.id.localeCompare(b.item.id));
+
+  const picked = [];
+  const usedIds = new Set();
+  for (const entry of stocked) {
+    if (picked.length >= 3) break;
+    const qty = entry.avail >= 15
+      ? Math.min(40, Math.max(15, Math.floor((entry.avail * 0.6) / 5) * 5))
+      : 10;
+    picked.push({ item: entry.item, qty });
+    usedIds.add(entry.item.id);
+  }
+
+  // 2. 不足 3 单时，从当前等级已解锁的常见农牧水产补齐
+  if (picked.length < 3) {
+    const fallbackPool = Object.values(ITEMS).filter(
+      (it) => !it.rare && ['crop', 'ranch', 'pond'].includes(it.category) && (it.unlockLevel || 1) <= lv && !usedIds.has(it.id),
+    );
+    while (picked.length < 3 && fallbackPool.length > 0) {
+      const idx = Math.floor(rng.next() * fallbackPool.length);
+      const item = fallbackPool.splice(idx, 1)[0];
+      if (!item) break;
+      usedIds.add(item.id);
+      picked.push({ item, qty: rng.pick([15, 20, 25]) });
+    }
+  }
+
+  return picked.map(({ item, qty }, i) => ({
+    id: `com_bulk_${dayKey}_${i}`,
+    kind: 'bulk',
+    itemId: item.id,
+    qty,
+    rewardGold: Math.max(20, Math.round((item.sellPrice || 6) * qty * 1.25)),
+    rewardXp: Math.max(8, Math.min(25, Math.round(qty * 0.6))),
+    deadlineMs,
+    completed: false,
+  }));
+}
+
+/** 自动迁移旧版未分难度的未完成基础委托至新版 1简单+1中等+1困难，保留已完成项，并补齐大宗收购单 */
 export function migrateLegacyCommissions(state, nowMs) {
-  const basic = state?.commissions?.basic;
-  if (!Array.isArray(basic) || basic.length === 0) return false;
-  const hasLegacyUncompleted = basic.some((c) => c && !c.completed && !c.difficulty);
-  if (!hasLegacyUncompleted) return false;
+  if (!state?.commissions || typeof state.commissions !== 'object') return false;
+  const basic = state.commissions.basic;
+  let changed = false;
 
   const t = Number.isFinite(Number(nowMs)) ? Math.floor(Number(nowMs)) : (state.lastSettledAt || Date.now());
   const dayKey = state.commissions.dayKey || getDayKey(t);
   const dayNum = Math.floor((new Date(dayKey + 'T00:00:00').getTime()) / DAY_MS);
-  const seedMix = ((dayNum * 2654435761) ^ (state.seed || 1) ^ 0x51a7b3c9) >>> 0;
-  const rng = createSeededRng(seedMix);
-  const deadlineMs = basic[0]?.deadlineMs || getNextDayBoundaryMs(t);
+  const deadlineMs = (Array.isArray(basic) && basic[0]?.deadlineMs) || getNextDayBoundaryMs(t);
 
-  const takenDiffs = new Set(
-    basic.filter((c) => c && (c.completed || c.difficulty)).map((c) => c.difficulty).filter(Boolean),
-  );
-  const missingDiffs = COMMISSION_DIFFICULTIES.filter((d) => !takenDiffs.has(d));
-  const excludeIds = new Set(
-    basic.filter((c) => c && (c.completed || c.difficulty)).map((c) => c.itemId).filter(Boolean),
-  );
+  if (Array.isArray(basic) && basic.length > 0 && basic.some((c) => c && !c.completed && !c.difficulty)) {
+    const seedMix = ((dayNum * 2654435761) ^ (state.seed || 1) ^ 0x51a7b3c9) >>> 0;
+    const rng = createSeededRng(seedMix);
 
-  let diffCursor = 0;
-  for (let i = 0; i < basic.length; i++) {
-    const c = basic[i];
-    if (!c || c.completed || c.difficulty) continue;
-    const diff = missingDiffs[diffCursor] || COMMISSION_DIFFICULTIES[i % COMMISSION_DIFFICULTIES.length];
-    diffCursor += 1;
-    basic[i] = buildBasicCommission(state, dayKey, deadlineMs, rng, diff, `com_b_${dayKey}_m${i}`, excludeIds);
+    const takenDiffs = new Set(
+      basic.filter((c) => c && (c.completed || c.difficulty)).map((c) => c.difficulty).filter(Boolean),
+    );
+    const missingDiffs = COMMISSION_DIFFICULTIES.filter((d) => !takenDiffs.has(d));
+    const excludeIds = new Set(
+      basic.filter((c) => c && (c.completed || c.difficulty)).map((c) => c.itemId).filter(Boolean),
+    );
+
+    let diffCursor = 0;
+    for (let i = 0; i < basic.length; i++) {
+      const c = basic[i];
+      if (!c || c.completed || c.difficulty) continue;
+      const diff = missingDiffs[diffCursor] || COMMISSION_DIFFICULTIES[i % COMMISSION_DIFFICULTIES.length];
+      diffCursor += 1;
+      basic[i] = buildBasicCommission(state, dayKey, deadlineMs, rng, diff, `com_b_${dayKey}_m${i}`, excludeIds);
+    }
+    state.commissions.rerollsLeft = Math.max(Number(state.commissions.rerollsLeft) || 0, 1);
+    changed = true;
   }
-  state.commissions.rerollsLeft = Math.max(Number(state.commissions.rerollsLeft) || 0, 1);
-  return true;
+
+  if (state.commissions.bulk === undefined) {
+    const bulkSeed = ((dayNum * 2654435761) ^ (state.seed || 1) ^ 0x2f6e2b1d) >>> 0;
+    state.commissions.bulk = buildBulkCommissions(state, dayKey, deadlineMs, createSeededRng(bulkSeed));
+    changed = true;
+  }
+  return changed;
 }
 
-/** 生成某自然日三类委托（3 基础：1 简单 + 1 中等 + 1 困难；1 专业；2 每日织造） */
+/** 生成某自然日四类委托（3 基础：1 简单 + 1 中等 + 1 困难；3 大宗收购；1 专业；2 每日织造） */
 export function generateDailyCommissions(state, dayMs, opts = {}) {
   const dayKey = getDayKey(dayMs);
   const dayNum = Math.floor((new Date(dayKey + 'T00:00:00').getTime()) / DAY_MS);
@@ -387,6 +451,7 @@ export function generateDailyCommissions(state, dayMs, opts = {}) {
   const basic = COMMISSION_DIFFICULTIES.map((diff, i) =>
     buildBasicCommission(state, dayKey, deadlineMs, rng, diff, `com_b_${dayKey}_${i}`, excludeIds),
   );
+  const bulk = buildBulkCommissions(state, dayKey, deadlineMs, createSeededRng((seedMix ^ 0x2f6e2b1d) >>> 0));
 
   const pro = [];
   if (lv >= 3) {
@@ -442,6 +507,7 @@ export function generateDailyCommissions(state, dayMs, opts = {}) {
     rerollsLeft: 1,
     rerollCount: 0,
     basic,
+    bulk,
     pro,
     weave,
   };
@@ -611,6 +677,15 @@ export function upgradeLegacyRestaurantState(state) {
       showcase.maxSlots = tierCfg.slots;
       changed = true;
     }
+    if ((Number(showcase.slotCapacity) || 0) < SHOWCASE_SLOT_CAPACITY) {
+      showcase.slotCapacity = SHOWCASE_SLOT_CAPACITY;
+      changed = true;
+    }
+  }
+  const prepCab = rest.prepCabinet;
+  if (prepCab && typeof prepCab === 'object' && (Number(prepCab.maxItems) || 0) < PREP_CABINET_CAPACITY) {
+    prepCab.maxItems = PREP_CABINET_CAPACITY;
+    changed = true;
   }
   // 加工线：食品线/复合线保底 2 并行槽位
   if (state?.processing && typeof state.processing === 'object') {

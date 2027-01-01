@@ -34,7 +34,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
   }
   let maxCommissionDeadline = 0;
   if (state.commissions) {
-    for (const group of [state.commissions.basic, state.commissions.pro, state.commissions.weave]) {
+    for (const group of [state.commissions.basic, state.commissions.bulk, state.commissions.pro, state.commissions.weave]) {
       for (const c of group || []) {
         if (Number.isFinite(c?.deadlineMs) && c.deadlineMs > maxCommissionDeadline) {
           maxCommissionDeadline = c.deadlineMs;

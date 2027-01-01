@@ -4,7 +4,7 @@ const {
   AQUATICS, BAITS, PROCESSED_GOODS, getMasteryXpForHours, RECIPES, EXPEDITION_MAPS, PET_COATS,
   PET_PERSONALITIES, PET_TALENTS, TOWN_JOBS, STATION_AREA_NAMES, getActiveStationPets, getStationSpeedBonusPct, getPetDispatchMinStamina, ITEMS,
   getStationSpeedBonus, getRecipeCookHours, computeRecipePricing, estimateCookQualityOutcome,
-  STOVE_BURN_MIN_HOURS, STOVE_BURN_COOK_MULT, STOVE_BURNED_DISCOUNT,
+  STOVE_BURN_MIN_HOURS, STOVE_BURN_COOK_MULT, STOVE_BURNED_DISCOUNT, SHOWCASE_SLOT_CAPACITY, PREP_CABINET_CAPACITY,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
   HOUR_MS, MAX_FISH_KINGS, nextSeeded, makeUid, addInventory, creditGold, getAvailableInventory,
@@ -43,7 +43,7 @@ export function syncUnlocksForLevel(state) {
 /** 统计其他高优先级灶台预留的橱窗格数 */
 function countReservedShowcaseSlots(state, forStove = null) {
   let reserved = 0;
-  const slotCap = state.restaurant?.showcase?.slotCapacity || 64;
+  const slotCap = state.restaurant?.showcase?.slotCapacity || SHOWCASE_SLOT_CAPACITY;
   for (const s of state.restaurant?.stoves || []) {
     if (s.status !== 'cooking' && s.status !== 'ready') continue;
     if (!s.reserveShowcase) continue;
@@ -63,14 +63,15 @@ function countReservedShowcaseSlots(state, forStove = null) {
   return reserved;
 }
 
-/** 模拟将一定份数菜品放入橱窗/备餐柜（严格遵守单格<=64、槽位数<=上限及预留、备餐柜<=24，且仅合并同价同状态槽位） */
-export function simulatePlaceServings(state, recipeId, quality, servings, forStove = null, unitPrice = null, burned = false) {
+/** 模拟将一定份数菜品放入橱窗/备餐柜（严格遵守单格/槽位/备餐柜上限及预留，且仅合并同价同状态槽位） */
+export function simulatePlaceServings(state, recipeId, quality, servings, forStove = null, unitPrice = null, burned = false, doubleIngredients = false) {
   const showcase = state.restaurant.showcase;
-  const slotCap = showcase.slotCapacity || 64;
+  const slotCap = showcase.slotCapacity || SHOWCASE_SLOT_CAPACITY;
   const isBurned = Boolean(burned);
+  const isDouble = Boolean(doubleIngredients);
   let existingSpace = 0;
   for (const s of showcase.slots) {
-    if (s.recipeId === recipeId && s.quality === quality && Boolean(s.burned) === isBurned && (unitPrice === null || s.unitPrice === unitPrice) && s.count < slotCap) {
+    if (s.recipeId === recipeId && s.quality === quality && Boolean(s.burned) === isBurned && Boolean(s.doubleIngredients) === isDouble && (unitPrice === null || s.unitPrice === unitPrice) && s.count < slotCap) {
       existingSpace += slotCap - s.count;
     }
   }
@@ -78,30 +79,31 @@ export function simulatePlaceServings(state, recipeId, quality, servings, forSto
   const freeNewSlots = Math.max(0, effectiveMaxSlots - showcase.slots.length);
   const showcaseSpace = existingSpace + freeNewSlots * slotCap;
   if (showcaseSpace <= 0) {
-    return { ok: false, reason: '橱窗已满', showcaseSpace: 0, toShowcase: 0, toPrep: 0 };
+    return { ok: false, reason: '橱窗已满', showcaseSpace: 0, existingSpace: 0, toShowcase: 0, toPrep: 0 };
   }
   const toShowcase = Math.min(servings, showcaseSpace);
   const toPrep = servings - toShowcase;
   if (toPrep > 0) {
     const prep = state.restaurant.prepCabinet;
     const prepUsed = (prep.items || []).reduce((sum, it) => sum + (it.count || 0), 0);
-    const prepFree = Math.max(0, (prep.maxItems || 24) - prepUsed);
+    const prepFree = Math.max(0, (prep.maxItems || PREP_CABINET_CAPACITY) - prepUsed);
     if (toPrep > prepFree) {
-      return { ok: false, reason: '橱窗与备餐柜容量不足', showcaseSpace, toShowcase: 0, toPrep: 0 };
+      return { ok: false, reason: '橱窗与备餐柜容量不足', showcaseSpace, existingSpace, toShowcase: 0, toPrep: 0 };
     }
   }
-  return { ok: true, showcaseSpace, toShowcase, toPrep };
+  return { ok: true, showcaseSpace, existingSpace, toShowcase, toPrep };
 }
 
-export function commitPlaceServings(state, recipeId, quality, servings, unitPrice, unitCost, nowMs, forStove = null, burned = false) {
+export function commitPlaceServings(state, recipeId, quality, servings, unitPrice, unitCost, nowMs, forStove = null, burned = false, doubleIngredients = false) {
   const showcase = state.restaurant.showcase;
-  const slotCap = showcase.slotCapacity || 64;
+  const slotCap = showcase.slotCapacity || SHOWCASE_SLOT_CAPACITY;
   const isBurned = Boolean(burned);
+  const isDouble = Boolean(doubleIngredients);
   let remaining = servings;
 
   for (const s of showcase.slots) {
     if (remaining <= 0) break;
-    if (s.recipeId === recipeId && s.quality === quality && Boolean(s.burned) === isBurned && s.unitPrice === unitPrice && s.count < slotCap) {
+    if (s.recipeId === recipeId && s.quality === quality && Boolean(s.burned) === isBurned && Boolean(s.doubleIngredients) === isDouble && s.unitPrice === unitPrice && s.count < slotCap) {
       const add = Math.min(remaining, slotCap - s.count);
       s.count += add;
       remaining -= add;
@@ -122,27 +124,29 @@ export function commitPlaceServings(state, recipeId, quality, servings, unitPric
       salesUnits: 0,
     };
     if (isBurned) entry.burned = true;
+    if (isDouble) entry.doubleIngredients = true;
     showcase.slots.push(entry);
     remaining -= put;
   }
 
   if (remaining > 0) {
     const prep = state.restaurant.prepCabinet;
-    const match = prep.items.find((it) => it.recipeId === recipeId && it.quality === quality && Boolean(it.burned) === isBurned && it.unitPrice === unitPrice);
+    const match = prep.items.find((it) => it.recipeId === recipeId && it.quality === quality && Boolean(it.burned) === isBurned && Boolean(it.doubleIngredients) === isDouble && it.unitPrice === unitPrice);
     if (match) {
       match.count += remaining;
     } else {
       const pEntry = { recipeId, quality, count: remaining, unitPrice };
       if (isBurned) pEntry.burned = true;
+      if (isDouble) pEntry.doubleIngredients = true;
       prep.items.push(pEntry);
     }
   }
 }
 
 /** 内部：计算灶台糊锅 7 折后的普通单价（严格整数） */
-export function computeBurnedUnitPrice(state, recipeId) {
+export function computeBurnedUnitPrice(state, recipeId, doubleIngredients = false) {
   const masteryXp = state.restaurant?.recipeMastery?.[recipeId]?.xp || 0;
-  const baseNormal = computeRecipePricing(recipeId, masteryXp, 'normal').unitPrice;
+  const baseNormal = computeRecipePricing(recipeId, masteryXp, 'normal', Boolean(doubleIngredients)).unitPrice;
   return Math.max(1, Math.round(baseNormal * STOVE_BURNED_DISCOUNT));
 }
 
@@ -151,13 +155,14 @@ export function applyStoveBurnOutcome(state, stove) {
   if (!stove || !stove.recipeId) return;
   const recipe = RECIPES[stove.recipeId];
   const masteryXp = state.restaurant?.recipeMastery?.[stove.recipeId]?.xp || 0;
-  const pricing = computeRecipePricing(stove.recipeId, masteryXp, 'normal');
+  const isDouble = Boolean(stove.doubleIngredients);
+  const pricing = computeRecipePricing(stove.recipeId, masteryXp, 'normal', isDouble);
   stove.status = 'burned';
   stove.readyQuality = 'normal';
   stove.readyServings = stove.readyServings > 0
     ? stove.readyServings
     : pricing.batchOutput * (stove.batches || 1);
-  stove.readyUnitPrice = computeBurnedUnitPrice(state, stove.recipeId);
+  stove.readyUnitPrice = computeBurnedUnitPrice(state, stove.recipeId, isDouble);
   stove.readyUnitCost = stove.readyUnitCost > 0 ? stove.readyUnitCost : pricing.unitCost;
   stove.readyMasteryXp = stove.readyMasteryXp > 0
     ? stove.readyMasteryXp
@@ -175,17 +180,19 @@ export function finalizeStoveReadyOutcome(state, stove, nowMs) {
   const hasCareful = kitchenPets.some((p) => p.personality === 'careful');
   const hasFlavorKnack = kitchenPets.some((p) => (p.talents || []).includes('flavor_knack'));
   const hasCooking1 = kitchenPets.some((p) => (p.certs?.cooking || 0) >= 1);
+  const isDouble = Boolean(stove.doubleIngredients);
 
   const dist = estimateCookQualityOutcome(recipe.id, mastery.xp, stove.qualityScore || 0, {
     flameSense: hasFlameSense,
     careful: hasCareful,
+    doubleIngredients: isDouble,
   });
   const rng = nextSeeded(state);
   const roll = rng.next();
   const quality = roll < dist.primeProb
     ? 'prime'
     : (roll < dist.primeProb + dist.fineProb ? 'fine' : 'normal');
-  const pricing = computeRecipePricing(recipe.id, mastery.xp, quality);
+  const pricing = computeRecipePricing(recipe.id, mastery.xp, quality, isDouble);
   const servings = pricing.batchOutput * (stove.batches || 1);
   const baseMastery = getMasteryXpForHours(recipe.hours) * (stove.batches || 1);
   const masteryGain = Math.ceil(baseMastery * (hasFlavorKnack ? 1.20 : 1)) + (hasCooking1 ? 1 : 0);
@@ -212,25 +219,26 @@ export function tryServeStoveToShowcase(state, stove, nowMs) {
   if (!recipe) return { ok: false, reason: '未知菜谱' };
 
   const isBurned = stove.status === 'burned';
+  const isDouble = Boolean(stove.doubleIngredients);
   const existingMastery = state.restaurant.recipeMastery[recipe.id];
   const masteryXp = existingMastery?.xp || 0;
   const quality = isBurned ? 'normal' : (QUALITIES[stove.readyQuality] ? stove.readyQuality : 'normal');
-  const pricing = computeRecipePricing(recipe.id, masteryXp, quality);
+  const pricing = computeRecipePricing(recipe.id, masteryXp, quality, isDouble);
   const servings = stove.readyServings > 0 ? stove.readyServings : pricing.batchOutput * (stove.batches || 1);
   const unitPrice = isBurned
-    ? (stove.readyUnitPrice > 0 ? Math.min(stove.readyUnitPrice, computeBurnedUnitPrice(state, recipe.id)) : computeBurnedUnitPrice(state, recipe.id))
+    ? (stove.readyUnitPrice > 0 ? Math.min(stove.readyUnitPrice, computeBurnedUnitPrice(state, recipe.id, isDouble)) : computeBurnedUnitPrice(state, recipe.id, isDouble))
     : (stove.readyUnitPrice > 0 ? stove.readyUnitPrice : pricing.unitPrice);
   const unitCost = stove.readyUnitCost > 0 ? stove.readyUnitCost : pricing.unitCost;
   const gainedMastery = stove.readyMasteryXp > 0
     ? stove.readyMasteryXp
     : getMasteryXpForHours(recipe.hours) * (stove.batches || 1);
 
-  const sim = simulatePlaceServings(state, recipe.id, quality, servings, stove, unitPrice, isBurned);
+  const sim = simulatePlaceServings(state, recipe.id, quality, servings, stove, unitPrice, isBurned, isDouble);
   if (!sim.ok) {
     return { ok: false, reason: sim.reason };
   }
 
-  commitPlaceServings(state, recipe.id, quality, servings, unitPrice, unitCost, nowMs, stove, isBurned);
+  commitPlaceServings(state, recipe.id, quality, servings, unitPrice, unitCost, nowMs, stove, isBurned, isDouble);
 
   const mastery = state.restaurant.recipeMastery[recipe.id] || { xp: 0, cookedCount: 0, soldCount: 0, nameplateBought: false };
   state.restaurant.recipeMastery[recipe.id] = mastery;
@@ -241,6 +249,7 @@ export function tryServeStoveToShowcase(state, stove, nowMs) {
   stove.status = 'idle';
   stove.recipeId = null;
   stove.batches = 1;
+  stove.doubleIngredients = false;
   stove.startedAt = 0;
   stove.readyAt = 0;
   stove.burnAt = 0;
@@ -251,7 +260,7 @@ export function tryServeStoveToShowcase(state, stove, nowMs) {
   stove.readyUnitCost = 0;
   stove.readyMasteryXp = 0;
 
-  return { ok: true, served: servings, recipeName: recipe.name, quality, isBurned, unitPrice };
+  return { ok: true, served: servings, recipeName: recipe.name, quality, isBurned, isDouble, unitPrice };
 }
 
 export function resetPlotToEmpty(plot, preserveAutoRepeat = false) {

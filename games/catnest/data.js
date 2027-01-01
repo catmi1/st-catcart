@@ -110,21 +110,28 @@ export function formatHoursShort(hours) {
   return hours > 0 ? formatDurationMinutes(Math.max(1, Math.round(hours * 60))) : '即时';
 }
 
-/** 餐厅实际烹饪速度倍率（基础耗时减半以匹配菜园产出节奏） */
-export const COOK_TIME_FACTOR = 0.5;
-/** 餐厅大锅连做每多 1 锅的增量耗时系数（第 2~4 锅每锅仅增 70% 时间） */
-export const MULTI_BATCH_EXTRA_FACTOR = 0.7;
+/** 餐厅实际烹饪速度倍率（基础耗时压缩至 1/3，20m/40m/1h40m/2h/4h/8h/12h/16h 匹配菜园节奏） */
+export const COOK_TIME_FACTOR = 1 / 3;
+/** 餐厅大锅连做每多 1 锅的增量耗时系数（第 2~8 锅每锅仅增 45% 时间） */
+export const MULTI_BATCH_EXTRA_FACTOR = 0.45;
+/** 餐厅「双倍加料」参数：耗时不变，额外原料按 1.15 倍直卖价折入菜价并提升精品/特级概率（清库存不膨胀） */
+export const DOUBLE_INGREDIENT_VALUE_MULT = 1.15;
+export const DOUBLE_INGREDIENT_FINE_BONUS = 0.12;
+export const DOUBLE_INGREDIENT_PRIME_BONUS = 0.04;
+/** 餐厅橱窗单格与备餐柜容量上限 */
+export const SHOWCASE_SLOT_CAPACITY = 160;
+export const PREP_CABINET_CAPACITY = 64;
 
 export function getRecipeCookHours(recipe, batches = 1) {
-  if (!recipe) return 0.5;
+  if (!recipe) return 1 / 3;
   const b = Math.max(1, Math.floor(Number(batches) || 1));
-  const base = Math.max(0.25, (Number(recipe.hours) || 1) * COOK_TIME_FACTOR);
+  const base = Math.max(1 / 3, (Number(recipe.hours) || 1) * COOK_TIME_FACTOR);
   const mult = b <= 1 ? 1 : (1 + (b - 1) * MULTI_BATCH_EXTRA_FACTOR);
   return Math.round(base * mult * 60) / 60;
 }
 
 export function getMaxCookBatches(masteryTier) {
-  return masteryTier?.batchUnlock ? 4 : 2;
+  return masteryTier?.batchUnlock ? 8 : 4;
 }
 
 /** 餐厅防糊与恒温保温参数（保底 6 小时，超时变 7 折糊菜仍可端出，Lv.3 可买恒温保温永久防糊） */
@@ -642,11 +649,16 @@ export const RECIPES = Object.freeze({
   caramel_egg_tart: Object.freeze({ id: 'caramel_egg_tart', name: '焦糖鲜蛋挞', cuisine: 'bakery', hours: 2, unlockLevel: 3, markup: 8, ingredients: [{ id: 'puff_pastry', qty: 1 }, { id: 'sugar', qty: 1 }, { id: 'egg', qty: 1 }, { id: 'milk', qty: 1 }], feast: false, shardsRequired: [] }),
   salted_egg_pumpkin: Object.freeze({ id: 'salted_egg_pumpkin', name: '咸蛋南瓜', cuisine: 'homestyle', hours: 2, unlockLevel: 3, markup: 8, ingredients: [{ id: 'pumpkin', qty: 1 }, { id: 'salted_duck_egg', qty: 1 }], feast: false, shardsRequired: [] }),
   strawberry_milk_cup: Object.freeze({ id: 'strawberry_milk_cup', name: '草莓鲜奶盏', cuisine: 'bakery', hours: 2, unlockLevel: 3, markup: 8, ingredients: [{ id: 'strawberry', qty: 1 }, { id: 'milk', qty: 1 }], feast: false, shardsRequired: [] }),
+  golden_egg_fried_rice: Object.freeze({ id: 'golden_egg_fried_rice', name: '黄金大锅蛋炒饭', cuisine: 'staple', hours: 2, unlockLevel: 2, markup: 8, ingredients: [{ id: 'rice', qty: 4 }, { id: 'egg', qty: 4 }, { id: 'scallion', qty: 2 }], feast: false, shardsRequired: [] }),
+  tomato_egg_stew_pot: Object.freeze({ id: 'tomato_egg_stew_pot', name: '番茄厚蛋大炖锅', cuisine: 'homestyle', hours: 2, unlockLevel: 2, markup: 8, ingredients: [{ id: 'tomato', qty: 4 }, { id: 'egg', qty: 4 }, { id: 'carrot', qty: 2 }], feast: false, shardsRequired: [] }),
 
-  // 5-6h · 10 道
+  // 5-6h · 13 道
   sweet_sour_carp: Object.freeze({ id: 'sweet_sour_carp', name: '糖醋鲤鱼', cuisine: 'seafood', hours: 5, unlockLevel: 3, markup: 9, ingredients: [{ id: 'carp', qty: 1 }, { id: 'sugar', qty: 1 }], feast: false, shardsRequired: [] }),
+  fresh_fish_shrimp_pot: Object.freeze({ id: 'fresh_fish_shrimp_pot', name: '鲜鱼河虾杂烩煲', cuisine: 'soup', hours: 5, unlockLevel: 3, markup: 9, ingredients: [{ id: 'crucian', qty: 3 }, { id: 'river_shrimp', qty: 3 }, { id: 'carp', qty: 2 }, { id: 'scallion', qty: 2 }], feast: false, shardsRequired: [] }),
+  thick_egg_pudding_tray: Object.freeze({ id: 'thick_egg_pudding_tray', name: '满盘厚蛋布丁', cuisine: 'bakery', hours: 5, unlockLevel: 3, markup: 9, ingredients: [{ id: 'egg', qty: 6 }, { id: 'wheat', qty: 3 }, { id: 'milk', qty: 2 }], feast: false, shardsRequired: [] }),
   mushroom_tofu_pot: Object.freeze({ id: 'mushroom_tofu_pot', name: '菌香豆腐煲', cuisine: 'soup', hours: 5, unlockLevel: 4, markup: 9, ingredients: [{ id: 'mushroom_shrimp_broth', qty: 1 }, { id: 'tofu', qty: 1 }], feast: false, shardsRequired: [] }),
   root_braised_rice: Object.freeze({ id: 'root_braised_rice', name: '双根焖饭', cuisine: 'staple', hours: 5, unlockLevel: 4, markup: 9, ingredients: [{ id: 'potato', qty: 1 }, { id: 'carrot', qty: 1 }, { id: 'rice', qty: 1 }], feast: false, shardsRequired: [] }),
+  grand_farm_harvest_pot: Object.freeze({ id: 'grand_farm_harvest_pot', name: '庄园丰收大杂烩', cuisine: 'homestyle', hours: 6, unlockLevel: 4, markup: 9, ingredients: [{ id: 'cabbage', qty: 3 }, { id: 'potato', qty: 3 }, { id: 'carrot', qty: 3 }, { id: 'tomato', qty: 3 }], feast: false, shardsRequired: [] }),
   ginger_loach: Object.freeze({ id: 'ginger_loach', name: '姜香泥鳅', cuisine: 'seafood', hours: 6, unlockLevel: 4, markup: 9, ingredients: [{ id: 'loach', qty: 1 }, { id: 'ginger', qty: 1 }, { id: 'soy_sauce', qty: 1 }], feast: false, shardsRequired: [] }),
   scallion_snails: Object.freeze({ id: 'scallion_snails', name: '葱爆田螺', cuisine: 'homestyle', hours: 6, unlockLevel: 4, markup: 9, ingredients: [{ id: 'scallion', qty: 1 }, { id: 'river_snail', qty: 2 }], feast: false, shardsRequired: [] }),
   braised_quail_eggs: Object.freeze({ id: 'braised_quail_eggs', name: '卤鹌鹑蛋', cuisine: 'homestyle', hours: 6, unlockLevel: 4, markup: 9, ingredients: [{ id: 'quail_egg', qty: 2 }, { id: 'soy_sauce', qty: 1 }], feast: false, shardsRequired: [] }),
@@ -1038,14 +1050,14 @@ export const EXPANSION_COSTS = Object.freeze({
   plots: Object.freeze([0, 0, 180, 450, 1200, 2500, 4000, 6000, 8500, 12000, 16000, 22000]),
   // 灶台：开局自带 3 口，4..6 口扩建 (累计 18,200)
   stoves: Object.freeze([0, 0, 0, 2200, 6000, 10000]),
-  // 橱窗（餐桌）与营业能力 1..6 档：开局 3 格 12 份/h，满级 8 格 32 份/h（每格 4 份/h，匹配提速后灶台）
+  // 橱窗（餐桌）与营业能力 1..6 档：开局 3 格 18 份/h，满级 8 格 48 份/h（每格 6 份/h，匹配提速后灶台）
   showcaseTiers: Object.freeze([
-    Object.freeze({ tier: 1, name: '初创小铺', slots: 3, ratePerHour: 12, cost: 0 }),
-    Object.freeze({ tier: 2, name: '街角小店', slots: 4, ratePerHour: 16, cost: 600 }),
-    Object.freeze({ tier: 3, name: '中型餐馆', slots: 5, ratePerHour: 20, cost: 1600 }),
-    Object.freeze({ tier: 4, name: '扩建餐厅', slots: 6, ratePerHour: 24, cost: 3200 }),
-    Object.freeze({ tier: 5, name: '高级食肆', slots: 7, ratePerHour: 28, cost: 4200 }),
-    Object.freeze({ tier: 6, name: '满级庄园餐厅', slots: 8, ratePerHour: 32, cost: 4900 }),
+    Object.freeze({ tier: 1, name: '初创小铺', slots: 3, ratePerHour: 18, cost: 0 }),
+    Object.freeze({ tier: 2, name: '街角小店', slots: 4, ratePerHour: 24, cost: 600 }),
+    Object.freeze({ tier: 3, name: '中型餐馆', slots: 5, ratePerHour: 30, cost: 1600 }),
+    Object.freeze({ tier: 4, name: '扩建餐厅', slots: 6, ratePerHour: 36, cost: 3200 }),
+    Object.freeze({ tier: 5, name: '高级食肆', slots: 7, ratePerHour: 42, cost: 4200 }),
+    Object.freeze({ tier: 6, name: '满级庄园餐厅', slots: 8, ratePerHour: 48, cost: 4900 }),
   ]),
   // 牧场栏位上限 (初始 4 只，最高 16 只)
   ranchCapacitySteps: Object.freeze([
@@ -1365,7 +1377,7 @@ export function getItemBaseValue(itemId) {
 }
 
 /** 计算菜谱单份成本与基础售价 */
-export function computeRecipeUnitCost(recipeId) {
+export function computeRecipeUnitCost(recipeId, doubleIngredients = false) {
   const recipe = RECIPES[recipeId];
   if (!recipe) return 0;
   const batchOut = getBatchOutputForHours(recipe.hours);
@@ -1373,7 +1385,8 @@ export function computeRecipeUnitCost(recipeId) {
   for (const ing of recipe.ingredients) {
     potCost += getItemBaseValue(ing.id) * ing.qty;
   }
-  return Math.round((potCost / batchOut) * 100) / 100;
+  const mult = doubleIngredients ? 2 : 1;
+  return Math.round(((potCost * mult) / batchOut) * 100) / 100;
 }
 
 export function getItemSellUnitPrice(itemId, quality = 'normal') {
@@ -1383,12 +1396,17 @@ export function getItemSellUnitPrice(itemId, quality = 'normal') {
   return Math.max(1, Math.round((item.sellPrice || 1) * (QUALITIES[q]?.multiplier || 1.0)));
 }
 
-export function computeRecipePricing(recipeId, masteryXp = 0, quality = 'normal') {
+export function computeRecipePricing(recipeId, masteryXp = 0, quality = 'normal', doubleIngredients = false) {
   const recipe = RECIPES[recipeId];
   if (!recipe) return { unitCost: 0, baseUnitPrice: 0, unitPrice: 0, batchOutput: 1 };
   const batchOut = getBatchOutputForHours(recipe.hours);
-  const unitCost = computeRecipeUnitCost(recipeId);
-  const baseUnitPrice = Math.max(2, Math.round(unitCost + recipe.markup));
+  const singleUnitCost = computeRecipeUnitCost(recipeId, false);
+  const normalBaseUnitPrice = Math.max(2, Math.round(singleUnitCost + recipe.markup));
+  const isDouble = Boolean(doubleIngredients);
+  const unitCost = isDouble ? computeRecipeUnitCost(recipeId, true) : singleUnitCost;
+  const baseUnitPrice = isDouble
+    ? Math.max(normalBaseUnitPrice + 1, Math.round(singleUnitCost + recipe.markup + singleUnitCost * DOUBLE_INGREDIENT_VALUE_MULT))
+    : normalBaseUnitPrice;
   const tier = getMasteryTier(masteryXp);
   const qMul = (QUALITIES[quality] || QUALITIES.normal).multiplier;
   const unitPrice = Math.max(2, Math.round(baseUnitPrice * (1 + tier.priceBonus) * qMul));
@@ -1418,15 +1436,16 @@ export function estimateCookQualityOutcome(recipeId, masteryXp = 0, ingredientWe
   const tier = getMasteryTier(masteryXp);
   const flameSenseBonus = opts.flameSense ? 0.06 : 0;
   const carefulBonus = opts.careful ? 0.04 : 0;
+  const isDouble = Boolean(opts.doubleIngredients);
 
-  const primeProb = Math.min(0.40, 0.01 + avgWeight * 0.08);
-  const rawFine = Math.min(0.65, 0.08 + tier.fineBonus + avgWeight * 0.14 + flameSenseBonus + carefulBonus);
+  const primeProb = Math.min(0.45, 0.01 + avgWeight * 0.08 + (isDouble ? DOUBLE_INGREDIENT_PRIME_BONUS : 0));
+  const rawFine = Math.min(0.75, 0.08 + tier.fineBonus + avgWeight * 0.14 + flameSenseBonus + carefulBonus + (isDouble ? DOUBLE_INGREDIENT_FINE_BONUS : 0));
   const fineProb = Math.max(0, Math.min(1 - primeProb, rawFine));
   const normalProb = Math.max(0, 1 - primeProb - fineProb);
 
-  const pNorm = computeRecipePricing(recipeId, masteryXp, 'normal');
-  const pFine = computeRecipePricing(recipeId, masteryXp, 'fine');
-  const pPrime = computeRecipePricing(recipeId, masteryXp, 'prime');
+  const pNorm = computeRecipePricing(recipeId, masteryXp, 'normal', isDouble);
+  const pFine = computeRecipePricing(recipeId, masteryXp, 'fine', isDouble);
+  const pPrime = computeRecipePricing(recipeId, masteryXp, 'prime', isDouble);
   const expectedUnitPrice = Math.round(
     (pNorm.unitPrice * normalProb + pFine.unitPrice * fineProb + pPrime.unitPrice * primeProb) * 100
   ) / 100;

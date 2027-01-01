@@ -3,7 +3,7 @@ const {
   formatHoursShort, QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_GROWTH_ITEMS, BAITS, INSECT_BOX_LEVELS,
   FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
   EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, FURNITURE, RECIPES, EXPANSION_COSTS, BASIC_PET_EGGS, PET_CARE_ITEMS, PET_TRAINING_ITEMS,
-  ITEMS, getItemSellUnitPrice, getItemUsages,
+  ITEMS, getItemSellUnitPrice, getItemUsages, SHOWCASE_SLOT_CAPACITY,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const { escapeHtml, fmtNum, formatSalesRate, getFeedHoursForItem } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
@@ -25,7 +25,7 @@ export function renderWarehousePage(state, uiState) {
   const search = (uiState.whSearch || '').trim().toLowerCase();
 
   const commissionNeedIds = new Set();
-  for (const grp of [state.commissions?.basic || [], state.commissions?.pro || [], state.commissions?.weave || []]) {
+  for (const grp of [state.commissions?.basic || [], state.commissions?.bulk || [], state.commissions?.pro || [], state.commissions?.weave || []]) {
     for (const c of grp) {
       if (!c || typeof c !== 'object' || c.completed) continue;
       if (c.kind === 'weave') {
@@ -520,7 +520,7 @@ export function getShopCatalogEntries(state, cat) {
       });
     }
     if (nextStove !== null) unlockedEntries.push({ id: 'exp_stove', cat: 'expand', sortByPrice: true, orderRank: 4, expandId: 'stove', name: `餐厅灶台 (${state.restaurant.stoves.length}→${state.restaurant.stoves.length + 1}口)`, price: nextStove, meta: '并行开锅 +1', unlocked: true, kind: 'expand' });
-    if (nextShowcase) unlockedEntries.push({ id: 'exp_showcase', cat: 'expand', sortByPrice: true, orderRank: 5, expandId: 'showcase', name: `橱窗升级 (${nextShowcase.slots}格·${formatSalesRate(nextShowcase.ratePerHour)})`, price: nextShowcase.cost, meta: `${nextShowcase.name} · 单格上限 64 份`, unlocked: true, kind: 'expand' });
+    if (nextShowcase) unlockedEntries.push({ id: 'exp_showcase', cat: 'expand', sortByPrice: true, orderRank: 5, expandId: 'showcase', name: `橱窗升级 (${nextShowcase.slots}格·${formatSalesRate(nextShowcase.ratePerHour)})`, price: nextShowcase.cost, meta: `${nextShowcase.name} · 单格上限 ${SHOWCASE_SLOT_CAPACITY} 份`, unlocked: true, kind: 'expand' });
     let procOrd = 6;
     for (const lineKey of ['food', 'compound', 'craft']) {
       const curSlots = state.processing[lineKey].maxSlots;
