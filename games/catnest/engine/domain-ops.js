@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const {
   formatHoursShort, getLevelForXp, getPetSlotLimits, QUALITIES, getBatchOutputForHours, getPondOutputForHours, CROPS, PLOT_BUG_CHANCE, FERTILIZERS,
   AQUATICS, BAITS, PROCESSED_GOODS, getMasteryXpForHours, RECIPES, EXPEDITION_MAPS, PET_COATS,
-  PET_PERSONALITIES, PET_TALENTS, TOWN_JOBS, STATION_AREA_NAMES, getStationSpeedBonusPct, getPetDispatchMinStamina, ITEMS,
+  PET_PERSONALITIES, PET_TALENTS, TOWN_JOBS, STATION_AREA_NAMES, getActiveStationPets, getStationSpeedBonusPct, getPetDispatchMinStamina, ITEMS,
   getStationSpeedBonus, getRecipeCookHours, computeRecipePricing, estimateCookQualityOutcome,
   STOVE_BURN_MIN_HOURS, STOVE_BURN_COOK_MULT, STOVE_BURNED_DISCOUNT,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
@@ -173,14 +173,12 @@ export function finalizeStoveReadyOutcome(state, stove, nowMs) {
   const kitchenPets = getStationedKitchenPets(state);
   const hasFlameSense = kitchenPets.some((p) => (p.talents || []).includes('flame_sense'));
   const hasCareful = kitchenPets.some((p) => p.personality === 'careful');
-  const hasPastryHand = kitchenPets.some((p) => (p.talents || []).includes('pastry_hand'));
   const hasFlavorKnack = kitchenPets.some((p) => (p.talents || []).includes('flavor_knack'));
   const hasCooking1 = kitchenPets.some((p) => (p.certs?.cooking || 0) >= 1);
 
   const dist = estimateCookQualityOutcome(recipe.id, mastery.xp, stove.qualityScore || 0, {
     flameSense: hasFlameSense,
     careful: hasCareful,
-    pastryHand: hasPastryHand,
   });
   const rng = nextSeeded(state);
   const roll = rng.next();
@@ -190,7 +188,7 @@ export function finalizeStoveReadyOutcome(state, stove, nowMs) {
   const pricing = computeRecipePricing(recipe.id, mastery.xp, quality);
   const servings = pricing.batchOutput * (stove.batches || 1);
   const baseMastery = getMasteryXpForHours(recipe.hours) * (stove.batches || 1);
-  const masteryGain = Math.ceil(baseMastery * (hasFlavorKnack ? 1.25 : 1)) + (hasCooking1 ? 1 : 0);
+  const masteryGain = Math.ceil(baseMastery * (hasFlavorKnack ? 1.20 : 1)) + (hasCooking1 ? 1 : 0);
 
   const cookMs = recipe.hours * (stove.batches || 1) * HOUR_MS;
   stove.status = 'ready';
@@ -286,10 +284,12 @@ export function harvestPlotInternal(state, plot, nowMs, stationedPet = null) {
   if (fert?.yieldBonus) qty = Math.round(qty * (1 + fert.yieldBonus));
   if (plot.hasBug) qty = Math.max(1, Math.round(qty * 0.8));
   if (stationedPet?.talents?.includes('harvest_hand')) qty = Math.round(qty * 1.08);
+  const hasSlowWarm = stationedPet?.personality === 'slow_warm'
+    || getActiveStationPets(state, 'farm').some((p) => p.personality === 'slow_warm');
+  if (hasSlowWarm && (plot.batchHours || 0) >= 6) qty = Math.ceil(qty * 1.06);
 
   let fineProb = 0.08 + (fert?.fineBonus || 0)
-    + (stationedPet?.talents?.includes('soil_affinity') ? 0.08 : 0)
-    + (stationedPet?.personality === 'careful' ? 0.05 : 0);
+    + (stationedPet?.talents?.includes('soil_affinity') ? 0.08 : 0);
   let primeProb = 0.02 + (fert?.primeBonus || 0);
   const roll = rng.next();
   const quality = roll < primeProb ? 'prime' : (roll < primeProb + fineProb ? 'fine' : 'normal');
@@ -302,7 +302,7 @@ export function harvestPlotInternal(state, plot, nowMs, stationedPet = null) {
       state.expeditions.permanentDiscoveries.crops.push(crop.id);
     }
     let seedsBack = 1;
-    const extraSeedProb = (fert?.rareSeedBonus || 0) + perm.rareSeedBonus + (stationedPet?.talents?.includes('seed_keeper') ? 0.10 : 0);
+    const extraSeedProb = (fert?.rareSeedBonus || 0) + perm.rareSeedBonus;
     if (rng.chance(extraSeedProb)) seedsBack += 1;
     addInventory(state, `seed_${crop.id}`, seedsBack, 'normal');
   }
@@ -331,18 +331,19 @@ export function plantPlotInternal(state, plot, cropId, batchHours, fertilizerId,
     if (!seedRes.ok) return { ok: false, reason: `${crop.name}种子不足或受保护` };
   }
 
+  const hasMoistureKeeper = stationedFarmer?.talents?.includes('leaf_bug_sense')
+    || getActiveStationPets(state, 'farm').some((p) => p.talents?.includes('leaf_bug_sense'));
   let fert = null;
   if (fertilizerId && FERTILIZERS[fertilizerId]) {
-    if (consumeInventory(state, fertilizerId, 1, 'normal', false).ok) {
+    const hasFertStock = getAvailableInventory(state, fertilizerId) >= 1;
+    const savedFert = hasFertStock && hasMoistureKeeper && nextSeeded(state).chance(0.15);
+    if (savedFert || consumeInventory(state, fertilizerId, 1, 'normal', false).ok) {
       fert = FERTILIZERS[fertilizerId];
     }
   }
   let useAntiBug = false;
   if (antiBug) {
-    const hasLeafSense = stationedFarmer?.talents?.includes('leaf_bug_sense')
-      || (state.pets || []).some((p) => p.status === 'station' && !p.sick && p.stamina > 5 && p.stationRole?.area === 'farm' && p.talents?.includes('leaf_bug_sense'));
-    const savedByTalent = hasLeafSense && nextSeeded(state).chance(0.25);
-    if (savedByTalent || consumeInventory(state, 'anti_bug_powder', 1, 'normal', false).ok) {
+    if (consumeInventory(state, 'anti_bug_powder', 1, 'normal', false).ok) {
       useAntiBug = true;
     }
   }
@@ -350,7 +351,7 @@ export function plantPlotInternal(state, plot, cropId, batchHours, fertilizerId,
   const hasAutoWaterFarmer = Boolean(stationedFarmer?.certs?.farming)
     || getStationedFarmAssignments(state, state.pets.filter((p) => p.status === 'station' && !p.sick && p.stamina > 5))
       .some(({ plots }) => plots.includes(plot));
-  const waterIntervalHours = Math.max(4, Math.min(24, hours * 0.5) / (fert?.waterNeedFactor || 1));
+  const waterIntervalHours = Math.max(4, Math.min(24, hours * 0.5) / (fert?.waterNeedFactor || 1)) * (hasMoistureKeeper ? 1.25 : 1);
   plot.status = 'growing';
   plot.cropId = cropId;
   plot.batchHours = hours;
@@ -382,7 +383,7 @@ export function finalizePondSlotOutcome(state, poolId, slot, nowMs, stationedPet
   const maxHCert = pondPets.reduce((m, p) => Math.max(m, Number(p.certs?.husbandry) || 0), 0);
   const effectivePet = stationedPet || pondPets.find((p) => (p.talents || []).includes('water_listener')) || pondPets[0] || null;
 
-  let giantProb = 0.08 + (bait?.giantBonus || 0) + (effectivePet?.talents?.includes('water_listener') ? 0.06 : 0) + (effects.expWaterFindBonus || 0) + (maxHCert >= 4 ? 0.05 : 0);
+  let giantProb = 0.08 + (bait?.giantBonus || 0) + (effectivePet?.talents?.includes('water_listener') ? 0.06 : 0) + (pondPets.some((p) => p.personality === 'brave') ? 0.04 : 0) + (effects.expWaterFindBonus || 0) + (maxHCert >= 4 ? 0.05 : 0);
   let kingProb = 0.015 + (bait?.kingBonus || 0) + (maxHCert >= 4 ? 0.02 : 0);
   if (slot.eventTriggered === 'giant_shadow' && !slot.dirtySinceMs) {
     giantProb += 0.25;
@@ -608,10 +609,13 @@ export function hatchPetEggInternal(state, egg, customName, nowMs) {
 /** 构造已扣料加工任务的输出列表 */
 export function buildProcessedOutputs(state, g, qty, avgWeight) {
   const rng = nextSeeded(state);
-  const outQuality = rng.chance(Math.min(0.5, avgWeight * 0.25)) ? 'fine' : 'normal';
+  const procPets = getActiveStationPets(state, 'processing');
+  const timidFineBonus = procPets.some((p) => p.personality === 'timid') ? 0.05 : 0;
+  const outQuality = rng.chance(Math.min(0.55, avgWeight * 0.25 + timidFineBonus)) ? 'fine' : 'normal';
   const perm = getMapPermBonuses(state);
   const extraOut = g.id === 'dried_fruit' ? perm.driedFruitExtra * qty : 0;
-  const outputs = [{ id: g.id, qty: g.outputQty * qty + extraOut, quality: outQuality }];
+  const bonusCraft = procPets.some((p) => p.talents?.includes('pastry_hand')) && rng.chance(0.08) ? 1 : 0;
+  const outputs = [{ id: g.id, qty: g.outputQty * qty + extraOut + bonusCraft, quality: outQuality }];
   for (const bp of g.byproducts || []) {
     outputs.push({ id: bp.id, qty: bp.qty * qty, quality: 'normal' });
   }

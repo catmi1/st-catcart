@@ -1278,7 +1278,8 @@ export function resolveExpedition(params) {
   else if (goal === 'balanced') deltaExplore += 2;
   if (newNodes.length > 0 || eventExploreBonus >= 3) deltaExplore += 5;
   if (cloudSurveyBonus > 0 && goal === 'survey') deltaExplore += Math.round(deltaExplore * cloudSurveyBonus);
-  deltaExplore = Math.min(25, deltaExplore);
+  if (pets.some((p) => p.personality === 'curious')) deltaExplore += Math.max(1, Math.round(deltaExplore * 0.08));
+  deltaExplore = Math.min(27, deltaExplore);
   const exploreAfter = Math.min(100, exploreBefore + deltaExplore);
 
   // 里程碑判定：25 / 50 / 75 / 100%

@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  formatHoursShort, CROPS, FERTILIZERS, ANIMALS, ANIMAL_PERSONALITIES, ANIMAL_GROWTH_ITEMS, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
+  formatHoursShort, getActiveStationPets, CROPS, FERTILIZERS, ANIMALS, ANIMAL_PERSONALITIES, ANIMAL_GROWTH_ITEMS, INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS,
   ANIMAL_DIET_ITEMS, POND_POOLS, POND_CLEAN_COST, POND_PURIFIER_HOURS, AQUATICS, BAITS, ITEMS,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
@@ -18,9 +18,10 @@ const {
   getFarmAutoConfig, runImmediatePetAutomation,
 } = await import(new URL(`../automation.js${query}`, import.meta.url).href);
 
-function getPlotWaterIntervalHours(plot) {
+function getPlotWaterIntervalHours(plot, state) {
   const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
-  return Math.max(4, Math.min(24, (plot.batchHours || 1) * 0.5) / (fert?.waterNeedFactor || 1));
+  const hasMoistureKeeper = state && getActiveStationPets(state, 'farm').some((p) => p.talents?.includes('leaf_bug_sense'));
+  return Math.max(4, Math.min(24, (plot.batchHours || 1) * 0.5) / (fert?.waterNeedFactor || 1)) * (hasMoistureKeeper ? 1.25 : 1);
 }
 
 function feedFromInventory(state, a, requestedItemId, t) {
@@ -83,7 +84,7 @@ export const farmCommands = {
     const plot = state.plots.find((p) => p.id === command.plotId);
     if (!plot || plot.status !== 'growing') return fail('无需浇水');
     plot.waterLevel = 1;
-    plot.nextWaterDryAt = t + getPlotWaterIntervalHours(plot) * HOUR_MS;
+    plot.nextWaterDryAt = t + getPlotWaterIntervalHours(plot, state) * HOUR_MS;
     return succeed('已浇水');
   },
 
@@ -93,7 +94,7 @@ export const farmCommands = {
     for (const plot of state.plots) {
       if (plot.status === 'growing' && plot.waterLevel <= 0) {
         plot.waterLevel = 1;
-        plot.nextWaterDryAt = t + getPlotWaterIntervalHours(plot) * HOUR_MS;
+        plot.nextWaterDryAt = t + getPlotWaterIntervalHours(plot, state) * HOUR_MS;
         count += 1;
       }
     }
@@ -108,12 +109,15 @@ export const farmCommands = {
     const fert = FERTILIZERS[fertId];
     if (!fert) return fail('未知肥料');
     if ((fert.unlockLevel || 1) > state.level) return fail(`需要庄园 Lv.${fert.unlockLevel}`);
-    if (!consumeInventory(state, fert.id, 1, 'normal', false).ok) return fail(`${fert.name}不足或受保护`);
+    const hasMoistureKeeper = getActiveStationPets(state, 'farm').some((p) => p.talents?.includes('leaf_bug_sense'));
+    const hasFertStock = getAvailableInventory(state, fert.id) >= 1;
+    const savedFert = hasFertStock && hasMoistureKeeper && nextSeeded(state).chance(0.15);
+    if (!savedFert && !consumeInventory(state, fert.id, 1, 'normal', false).ok) return fail(`${fert.name}不足或受保护`);
     plot.fertilizerId = fert.id;
     if ((fert.waterNeedFactor || 1) < 1 && plot.waterLevel > 0) {
-      plot.nextWaterDryAt = Math.max(plot.nextWaterDryAt || 0, t + getPlotWaterIntervalHours(plot) * HOUR_MS);
+      plot.nextWaterDryAt = Math.max(plot.nextWaterDryAt || 0, t + getPlotWaterIntervalHours(plot, state) * HOUR_MS);
     }
-    return succeed(`已追施 ${fert.name}`);
+    return succeed(savedFert ? `已追施 ${fert.name}（润土护苗省下 1 份肥料）` : `已追施 ${fert.name}`);
   },
 
   debug_plot({ state, command, t, fail, succeed }) {
@@ -144,11 +148,7 @@ export const farmCommands = {
     const plot = state.plots.find((p) => p.id === command.plotId);
     if (!plot || plot.status !== 'growing') return fail('仅生长中的作物可喷杀虫剂');
     if (plot.antiBug) return fail('本批作物已喷过杀虫剂');
-    const hasLeafSense = (state.pets || []).some(
-      (p) => p && p.status === 'station' && !p.sick && p.stamina > 5 && p.stationRole?.area === 'farm' && (p.talents || []).includes('leaf_bug_sense'),
-    );
-    const savedByTalent = hasLeafSense && nextSeeded(state).chance(0.25);
-    if (!savedByTalent && !consumeInventory(state, 'anti_bug_powder', 1, 'normal', false).ok) {
+    if (!consumeInventory(state, 'anti_bug_powder', 1, 'normal', false).ok) {
       return fail('杀虫剂不足或受保护');
     }
     const hadBug = Boolean(plot.hasBug);

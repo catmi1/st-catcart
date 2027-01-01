@@ -573,12 +573,13 @@ export function renderRestaurantPage(state, uiState, nowMs) {
 
   const kitchenPets = getActiveStationPets(state, 'kitchen');
   const flavorKnack = kitchenPets.some((p) => p.talents?.includes('flavor_knack'));
+  const warmSalesMul = kitchenPets.some((p) => p.personality === 'warmhearted') ? 1.06 : 1;
   const showcaseRows = (showcase.slots || []).map((sl, idx) => {
     const rec = RECIPES[sl.recipeId];
     const isHot = rec?.cuisine === trend.hotCuisine;
     const isRec = (trend.recommendedIds || []).includes(sl.recipeId);
     const activeSlots = Math.max(1, showcase.slots.length);
-    const ratePerHour = (tierCfg.ratePerHour / activeSlots) * (isHot ? 1.25 : 1);
+    const ratePerHour = (tierCfg.ratePerHour / activeSlots) * (isHot ? 1.25 : 1) * warmSalesMul;
     const etaMs = ratePerHour > 0 ? Math.round((Math.max(0, sl.count - (sl.salesProgress || 0)) / ratePerHour) * HOUR_MS) : 0;
     const hotKey = `showcase_hot_${idx}`;
     const recKey = `showcase_rec_${idx}`;
@@ -771,7 +772,6 @@ export function renderRestaurantPage(state, uiState, nowMs) {
               const est = estimateCookQualityOutcome(r.id, mast.xp, previewAvgWeight, {
                 flameSense: kitchenPets.some((p) => (p.talents || []).includes('flame_sense')),
                 careful: kitchenPets.some((p) => p.personality === 'careful'),
-                pastryHand: kitchenPets.some((p) => (p.talents || []).includes('pastry_hand')),
               });
               const unitSalePrice = getDishSalePrice(
                 previewAvgWeight > 0 ? est.expectedUnitPrice : est.normalPrice,
