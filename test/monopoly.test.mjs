@@ -1811,12 +1811,13 @@ test('all board cards, details, travel routes, logs and six-step labels use publ
   assert.deepEqual([stops, ferry], [108, 5]);
   const start = base({ map: 'china' });
   const ahead = renderAheadBar(start);
-  for (const label of ['小洋楼街', '煎饼河畔', '宝箱', '1号渡口']) assert.ok(ahead.includes('<b>' + label + '</b>'));
+  const t12 = maps.china.tiles[12].landmark, t13 = maps.china.tiles[13].landmark;
+  for (const label of [t12, t13, '宝箱', '1号渡口']) assert.ok(ahead.includes('<b>' + label + '</b>'));
   start.plots[12] = lot(1, 2);
   start.spirits[13] = '恶魔';
   start.traps[14] = '路障';
   const risks = renderAheadBar(start);
-  assert.match(risks, /敌地.*小洋楼街.*恶魔.*煎饼河畔.*路障.*宝箱/);
+  assert.match(risks, new RegExp(`敌地.*${t12}.*恶魔.*${t13}.*路障.*宝箱`));
   assert.equal(risks.match(/mpc-chip is-risk/g).length, 3);
 });
 
@@ -1834,8 +1835,8 @@ test('old travel, opening, actor and business names are migrated without mutatin
   assert.deepEqual(restoreGame(restored).log, restored.log);
   assert.equal(restored.log[1], '电脑1抵达' + tileLabel(maps.china.tiles[122]) + '，交通费 800');
   assert.doesNotMatch(restored.log.join(''), /北京|成都|林薇|华夏|大唐不夜城/);
-  assert.deepEqual(restoreGame({ ...game, log: ['你到达 · 赛里木湖', '你到达 · 鸣沙山坡'] }).log,
-    ['你到达 · 蓝宝石湖', '你到达 · 沙丘弯道']);
+  assert.deepEqual(restoreGame({ ...game, log: ['你到达 · 赛里木湖', '你到达 · 鸣沙山坡', '你到达 · 豆汁小院', '你到达 · 热干面巷'] }).log,
+    ['你到达 · 蓝宝石湖', '你到达 · 沙丘弯道', '你到达 · 甜奶小院', '你到达 · 鱼面小巷']);
   for (const map of Object.values(maps)) {
     const s = base({ map: map.id });
     for (const tile of map.tiles) {

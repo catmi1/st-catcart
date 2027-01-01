@@ -2,7 +2,7 @@ const query = new URL(import.meta.url).search;
 const { zoom, zoomIdentity, select } = await import(
   new URL(`../../../vendor/d3-zoom.mjs${query}`, import.meta.url).href
 );
-const { maps, board, sites, tileLabel, isProperty, routeGuide, gridPoint } = await import(
+const { maps, board, sites, tileLabel, isProperty, routeGuide, choices, gridPoint } = await import(
   new URL(`../data/maps.js${query}`, import.meta.url).href
 );
 const { ICONS } = await import(new URL(`./icons.js${query}`, import.meta.url).href);
@@ -57,7 +57,7 @@ export function landmass(map) {
 }
 
 // Fixed 45° rotation maps every (±1, ±1) isometric road step onto a pure horizontal/vertical square grid!
-const STEP = 80; // grid cell pitch (px)
+const STEP = 90; // grid cell pitch (px) — leaves a crisp 20px/22px road channel for directional arrows
 const CARD_W = 70;
 const CARD_H = 68;
 const PAD = 110;
@@ -282,6 +282,53 @@ export function renderAheadBar(s, guides = routeGuide(s)) {
   return `<div class="mpc-ahead"><div class="mpc-ahead-hd"><span>前方 1–6 步预警</span><span>${guides.some((g) => g.fork) ? '岔路显示首选方向' : '点格子看详情'}</span></div><div class="mpc-ahead-row">${chips.join('')}</div></div>`;
 }
 
+export function renderGuides(layout, st, guides = routeGuide(st)) {
+  const activePlayer = st.players[st.turn] || st.players[0];
+  const bg = [];
+  const fg = [];
+  const arrowPoly = (a, b, cls) => {
+    const dist = Math.hypot(b.c - a.c, b.r - a.r);
+    if (dist > 1.5) return '';
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const deg = Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
+    return `<g class="${cls}" transform="translate(${mx} ${my}) rotate(${deg})"><path d="M-5.5 -6.5 L6.5 0 L-5.5 6.5 L-2.5 0 Z"/></g>`;
+  };
+  for (const { from, to, step } of guides) {
+    const a = layout.nodes[from];
+    const b = layout.nodes[to];
+    if (!a || !b) continue;
+    const dist = Math.hypot(b.c - a.c, b.r - a.r);
+    if (dist <= 1.5) {
+      bg.push(`<line class="mpw-guide-road" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"/>`);
+      fg.push(arrowPoly(a, b, 'mpw-guide-arrow'));
+    }
+    // Step number pill tucked neatly on the bottom-right corner of each ahead tile (1..6)
+    const bx = b.x + CARD_W / 2 - 4;
+    const by = b.y + CARD_H / 2 - 4;
+    fg.push(
+      `<g class="mpw-step-badge" transform="translate(${bx} ${by})"><circle r="9.5"/><text y="3.5" text-anchor="middle">${step}</text></g>`
+    );
+  }
+  // At any multi-way junction (including starting 3-way/4-way crossroads), also show arrows on all other legal exits!
+  const exits = choices(st, activePlayer);
+  if (exits.length > 1) {
+    const curNode = layout.nodes[activePlayer.pos];
+    const primary = guides[0]?.to;
+    for (const altId of exits) {
+      if (altId === primary) continue;
+      const altNode = layout.nodes[altId];
+      if (!curNode || !altNode) continue;
+      const dist = Math.hypot(altNode.c - curNode.c, altNode.r - curNode.r);
+      if (dist <= 1.5) {
+        bg.push(`<line class="mpw-guide-alt-road" x1="${curNode.x}" y1="${curNode.y}" x2="${altNode.x}" y2="${altNode.y}"/>`);
+        fg.push(arrowPoly(curNode, altNode, 'mpw-guide-alt-arrow'));
+      }
+    }
+  }
+  return { bg: bg.join(''), fg: fg.join('') };
+}
+
 export function createMap(stage, s) {
   const view = stage.querySelector('.mp-view');
   const map = maps[s.map];
@@ -289,13 +336,15 @@ export function createMap(stage, s) {
 
   view.classList.add('mpw-view');
   view.innerHTML =
-    `<div class="mpw-canvas-wrap"><div class="mpw-world" style="width:${layout.width}px;height:${layout.height}px">${layout.linksSvg}<div class="mpw-cards"></div></div><div class="mpc-float" hidden></div></div>` +
+    `<div class="mpw-canvas-wrap"><div class="mpw-world" style="width:${layout.width}px;height:${layout.height}px">${layout.linksSvg}<svg class="mpw-guides-bg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-cards"></div><svg class="mpw-guides-fg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg></div><div class="mpc-float" hidden></div></div>` +
     `<div class="mpw-legend-bar"><span class="mpc-lg"><i style="background:var(--spa-gold)"></i>2×2</span><span class="mpc-lg"><i style="background:#10b981"></i>神</span><span class="mpc-lg"><i style="background:#a855f7"></i>恶神</span><span class="mpc-lg"><i style="background:#e11d48"></i>恶人</span><span class="mpc-lg"><i style="background:#f59e0b"></i>狗</span><span class="mpc-lg"><i style="background:#facc15"></i>路障</span></div>` +
     `<div class="mpw-ahead-slot"></div>`;
 
   const wrapEl = view.querySelector('.mpw-canvas-wrap');
   const worldEl = view.querySelector('.mpw-world');
+  const guidesBgEl = view.querySelector('.mpw-guides-bg');
   const cardsEl = view.querySelector('.mpw-cards');
+  const guidesFgEl = view.querySelector('.mpw-guides-fg');
   const aheadSlot = view.querySelector('.mpw-ahead-slot');
   const popEl = view.querySelector('.mpc-float');
 
@@ -467,7 +516,10 @@ export function createMap(stage, s) {
     const guides = routeGuide(st);
     const aheadSet = new Set(guides.map((g) => g.to));
     const cardsHtml = layout.nodes.map((n) => renderCardHtml(st, n, aheadSet, focusId, fxTile)).join('');
+    const { bg, fg } = renderGuides(layout, st, guides);
+    guidesBgEl.innerHTML = bg;
     patchHtml(cardsEl, cardsHtml);
+    guidesFgEl.innerHTML = fg;
     patchHtml(aheadSlot, renderAheadBar(st, guides));
   }
 

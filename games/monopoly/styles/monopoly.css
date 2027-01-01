@@ -1260,16 +1260,60 @@ body[data-theme='light'] .spa-mp {
   transform-origin: 0 0;
   will-change: transform;
 }
-.spa-mp .mpw-links {
+.spa-mp .mpw-links,
+.spa-mp .mpw-guides-bg,
+.spa-mp .mpw-guides-fg {
   position: absolute;
   top: 0;
   left: 0;
   pointer-events: none;
 }
+.spa-mp .mpw-guides-fg {
+  z-index: 6;
+}
 .spa-mp .mpw-road {
-  stroke: color-mix(in srgb, var(--spa-border) 58%, transparent);
-  stroke-width: 8px;
+  stroke: color-mix(in srgb, var(--spa-border) 64%, transparent);
+  stroke-width: 9px;
   stroke-linecap: round;
+}
+.spa-mp .mpw-guide-road {
+  stroke: color-mix(in srgb, var(--spa-gold) 78%, transparent);
+  stroke-width: 11px;
+  stroke-linecap: round;
+}
+.spa-mp .mpw-guide-alt-road {
+  stroke: color-mix(in srgb, var(--spa-gold) 44%, transparent);
+  stroke-width: 9px;
+  stroke-linecap: round;
+}
+.spa-mp .mpw-guide-arrow path {
+  fill: var(--spa-gold);
+  stroke: var(--spa-bg);
+  stroke-width: 1.8px;
+  stroke-linejoin: round;
+}
+.spa-mp .mpw-guide-alt-arrow path {
+  fill: color-mix(in srgb, var(--spa-gold) 78%, var(--spa-surface));
+  stroke: var(--spa-bg);
+  stroke-width: 1.6px;
+  stroke-linejoin: round;
+  opacity: 0.88;
+}
+.spa-mp .mpw-step-badge circle {
+  fill: var(--spa-gold);
+  stroke: var(--spa-bg);
+  stroke-width: 2px;
+}
+.spa-mp .mpw-step-badge text {
+  fill: #1b1409;
+  font-size: 11px;
+  font-weight: 900;
+  font-family: inherit;
+}
+.spa-root[data-theme='light'] .spa-mp .mpw-step-badge text,
+.spa-root.spa-theme-light .spa-mp .mpw-step-badge text,
+body[data-theme='light'] .spa-mp .mpw-step-badge text {
+  fill: #fffaf0;
 }
 .spa-mp .mpw-ferry {
   stroke: var(--spa-bar-clean, #56b4e9);

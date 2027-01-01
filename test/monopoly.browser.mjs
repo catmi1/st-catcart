@@ -483,7 +483,7 @@ try {
     assert.equal(await page.locator('.mp-sheet h3').innerText(), '宝箱');
     await tap('close');
     await tapBoardTile(10, true);
-    assert.match(await page.locator('.mp-sheet h3').innerText(), /豆汁小院/);
+    assert.match(await page.locator('.mp-sheet h3').innerText(), new RegExp(maps.china.tiles[10].landmark));
     await tap('close');
   }
   for (const theme of ['dark', 'light']) {
