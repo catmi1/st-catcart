@@ -396,25 +396,6 @@ export const processCommands = {
     return succeed(`已取消烹制「${recName}」（原料不退${pausedPlan ? '，已暂停该灶台自动烹饪' : ''}）`);
   },
 
-  cancel_cook({ state, command, t, fail, succeed }) {
-    const stove = state.restaurant.stoves.find((s) => s.id === command.stoveId);
-    if (!stove || stove.status !== 'cooking') return fail('仅烹制中的灶台可取消');
-    const recName = RECIPES[stove.recipeId]?.name || stove.recipeId;
-    stove.status = 'idle';
-    stove.recipeId = null;
-    stove.batches = 1;
-    stove.startedAt = 0;
-    stove.readyAt = 0;
-    stove.burnAt = 0;
-    stove.qualityScore = 0;
-    stove.readyQuality = null;
-    stove.readyServings = 0;
-    stove.readyUnitPrice = 0;
-    stove.readyUnitCost = 0;
-    stove.readyMasteryXp = 0;
-    return succeed(`已取消烹制「${recName}」（原料不退）`);
-  },
-
   serve_dish({ state, command, t, fail, succeed }) {
     const stove = state.restaurant.stoves.find((s) => s.id === command.stoveId);
     if (!stove) return fail('灶台不存在');
