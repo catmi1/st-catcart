@@ -1,8 +1,8 @@
 .spa-mp {
-  --spa-seat-0: #4f84b0;
-  --spa-seat-1: #e07b39;
-  --spa-seat-2: #4b916f;
-  --spa-seat-3: #8a68a8;
+  --spa-seat-0: #68b8ea;
+  --spa-seat-1: #f59f6b;
+  --spa-seat-2: #80c482;
+  --spa-seat-3: #b99ce8;
   --mp-hairline: color-mix(in srgb, var(--spa-border) 52%, transparent);
   --mp-paper: var(--spa-surface-2);
   min-width: 0;
@@ -19,10 +19,10 @@
 .spa-root[data-theme='light'] .spa-mp,
 .spa-root.spa-theme-light .spa-mp,
 body[data-theme='light'] .spa-mp {
-  --spa-seat-0: #3d6d96;
-  --spa-seat-1: #c96523;
-  --spa-seat-2: #3b7d5e;
-  --spa-seat-3: #725491;
+  --spa-seat-0: #4fa3d9;
+  --spa-seat-1: #ed8b52;
+  --spa-seat-2: #6cb06e;
+  --spa-seat-3: #a484db;
 }
 .spa-mp button {
   appearance: none;
@@ -1345,17 +1345,23 @@ body[data-theme='light'] .spa-mp {
  * Uses d3-zoom + shell --spa-* tokens (Dark G3 & Light DMG).
  * ============================================================ */
 .spa-mp .mp-pawn-dot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
   width: 22px;
   height: 22px;
+  padding: 0;
   margin-right: 6px;
   border-radius: 50%;
   background: var(--mp-color, var(--spa-seat-0));
   color: #fff;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 900;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: 0;
+  text-align: center;
+  text-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.28);
   border: 2px solid #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   vertical-align: middle;
@@ -2142,15 +2148,20 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
   z-index: 8;
 }
 .spa-mp .mpc-tok {
-  width: 21px;
-  height: 21px;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   border-radius: 50%;
   color: #fff;
   font-size: 10px;
   font-weight: 900;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  font-style: normal;
+  letter-spacing: 0;
+  text-align: center;
+  text-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.28);
+  display: inline-grid;
+  place-items: center;
   border: 2px solid #fff;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.55);
   line-height: 1;
@@ -2159,7 +2170,7 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
 .spa-mp .mpc-tok.is-me {
   width: 24px;
   height: 24px;
-  font-size: 10.5px;
+  font-size: 12px;
   border: 2px solid #ffe48a;
   box-shadow: 0 0 0 2px var(--spa-seat-0), 0 3px 6px rgba(0, 0, 0, 0.65);
   transform: translateY(-1px);
@@ -2209,8 +2220,9 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
   border-width: 1px;
 }
 .spa-mp .is-crowded .mpc-tok.is-me {
-  width: 19px;
-  height: 19px;
+  width: 18px;
+  height: 18px;
+  font-size: 10px;
 }
 .spa-mp .mpc-ent svg {
   width: 9px;
