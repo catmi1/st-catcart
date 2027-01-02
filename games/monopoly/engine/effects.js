@@ -14,6 +14,7 @@ const { pay, purchase, levelOf, index, auctionCard, buildingAt, improve: upgrade
 );
 
 const { elect, marketCard, cardAllowed } = await import(new URL(`./market.js${query}`, import.meta.url).href);
+const { sellPrice, consumeDiscount } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
 const { meetRoamers } = await import(new URL(`./roamers.js${query}`, import.meta.url).href);
 
 const { damage, hitBuilding, blastZone, canBuild, clearTile, clearRoad, warp, swapBuildings,
@@ -212,8 +213,10 @@ function runEvent(s, p, kind, cues = null, magic = false, info = null) {
         const list = Object.keys(p.tools);
         if (!list.length) break;
         const item = list[random(s, list.length)];
+        const val = sellPrice(s, p, item);
+        consumeDiscount(p, item, 1);
         remove(p, item);
-        total += resale(item);
+        total += val;
       }
       p.points += total;
       return showBanner(name(p) + ' · ' + title + '，换得 ' + total + ' 点券', true);
@@ -458,10 +461,10 @@ function attack(s, p, q, card, cues) {
   if (p.jail || p.sleepwalk || p.stay) s.phase = 'end';
   const eff = control[card];
   const victimName = victim.kind || name(victim);
-  if (reply.card === '免罪卡') return name(p) + '对' + targetName + '使用了' + card + '，' + targetName + '发动免罪卡免于处罚';
-  if (reply.card === '嫁祸卡') return name(p) + '对' + targetName + '使用了' + card + '，' + targetName + '嫁祸给' + victimName + '，' + victimName + eff;
-  if (reply.card === '复仇卡') return name(p) + '对' + targetName + '使用了' + card + '，' + victimName + eff + '；' + targetName + '发动复仇卡反击，' + name(p) + eff;
-  return name(p) + '对' + targetName + '使用了' + card + '，' + victimName + eff;
+  if (reply.card === '免罪卡') return { text: name(p) + '对' + targetName + '使用了' + card + '，' + targetName + '发动免罪卡免于处罚', victim };
+  if (reply.card === '嫁祸卡') return { text: name(p) + '对' + targetName + '使用了' + card + '，' + targetName + '嫁祸给' + victimName + '，' + victimName + eff, victim };
+  if (reply.card === '复仇卡') return { text: name(p) + '对' + targetName + '使用了' + card + '，' + victimName + eff + '；' + targetName + '发动复仇卡反击，' + name(p) + eff, victim };
+  return { text: name(p) + '对' + targetName + '使用了' + card + '，' + victimName + eff, victim };
 }
 function district(s, t) {
   return board(s).filter((a) => a.city === t.city && a.kind === 'land');
@@ -478,7 +481,7 @@ export function threatened(s, card, target) {
     if (missile) for (const q of s.players) if (!q.out && q.pos === id && (q.hospital < 3 || q.dice > 1 || q.engineer)) victims.add(q);
     const l = s.plots[id];
     if (!l || (missile && !nuclear && (!levelOf(l) || l.loan || l.type === 'park'))) continue;
-    if (card === '恶魔卡' && (l.chain || !l.level)) continue;
+    if (card === '恶魔卡' && (l.chain || !l.level || l.loan)) continue;
     if (card === '查封卡' && l.closed) continue;
     victims.add(s.players[l.owner]);
   }
@@ -608,9 +611,10 @@ export function useCard(s, command, cues = null) {
     case '转向卡':
     case '停留卡':
     case '乌龟卡': {
-      const summary = attack(s, p, q, card, cues);
-      if (!summary) return false;
-      detail = summary;
+      const result = attack(s, p, q, card, cues);
+      if (!result) return false;
+      detail = result.text;
+      if (p.id && !result.victim?.kind && result.victim?.id === 0) hostile = true;
       logged = true;
       break;
     }
@@ -720,10 +724,15 @@ export function useCard(s, command, cues = null) {
       if (allied(p, q)) disband(s, p);
       const reply = respond(s, q, '查税 ' + tax, ['免费卡', '嫁祸卡']);
       const payer = reply.other || q;
+      if (p.id && payer.id === 0) hostile = true;
       if (reply.card !== '免费卡') {
-        const paid = pay(s, payer, tax);
-        p.bank += paid;
-        detail += '，收取 ' + paid + ' 存入银行';
+        if (payer === p) {
+          detail += '，' + name(q) + '转回给' + name(p) + '，税款自抵未扣款';
+        } else {
+          const paid = pay(s, payer, tax);
+          if (!p.out) p.bank += paid;
+          detail += '，收取 ' + paid + ' 存入银行';
+        }
       }
       break;
     }
@@ -739,10 +748,17 @@ export function useCard(s, command, cues = null) {
       detail += '，' + (card === '查封卡' && t.plaza ? tileLabel(t) : '第 ' + t.district + ' 商圈');
       break;
     }
-    case '抢夺卡':
+    case '抢夺卡': {
       if (!take(s, p, q, cardIndex ?? 0)) return false;
       if (allied(p, q)) disband(s, p);
+      const actorName = name(p);
+      const takeLine = s.log[0] || '';
+      const rest = takeLine.startsWith(actorName) ? takeLine.slice(actorName.length) : takeLine;
+      detail = actorName + '使用抢夺卡，' + rest;
+      s.log[0] = detail;
+      logged = true;
       break;
+    }
     case '冬眠卡':
       fxTiles = [];
       for (const a of s.players) {
@@ -777,6 +793,13 @@ export function useCard(s, command, cues = null) {
       delete s.spirits[id];
       alertTag = (badGod(god) ? '恶神' : '善神') + ' · ' + god;
       hostile = badGod(god) && (!p.id || s.players[0].god === god);
+      const actorName = name(p);
+      const godLine = s.log[0] || '';
+      const rest = godLine.startsWith(actorName) ? godLine.slice(actorName.length) : godLine;
+      detail = actorName + '使用请神卡，' + rest;
+      if (s.log[0] !== original) s.log[0] = detail;
+      else note(s, detail);
+      logged = true;
       break;
     }
     case '送神卡':
@@ -787,6 +810,7 @@ export function useCard(s, command, cues = null) {
     case '红卡':
     case '黑卡': {
       const direction = card === '红卡' ? 1 : -1;
+      if (card === '黑卡' && p.id && s.players[0].shares[target] > 0) hostile = true;
       detail += marketCard(s.market[target], direction)
         ? '，' + stocks[target] + '从今天起' + (direction > 0 ? '涨停' : '跌停') + ' 3 个交易日'
         : '，' + stocks[target] + '红卡与黑卡互相抵消，恢复原行情';

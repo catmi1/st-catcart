@@ -3869,7 +3869,7 @@ test('P0-1: 嫁祸租金致盟友破产解盟或房东自交租破产，不崩�
   assert.equal(afterA.players[1].bank, 5100);
   assert.ok(restoreGame(afterA));
 
-  // 场景 B：无同盟，玩家嫁祸给房东橘宝(1)自己致其破产，橘宝破产后银行不得凭空回血
+  // 场景 B：无同盟，玩家嫁祸给房东橘宝(1)自己时，免予扣款不破产也不产生错账
   const s2 = base();
   s2.plots[target.id] = lot(1, 5);
   Object.assign(s2.players[1], { cash: 200, bank: 0 });
@@ -3878,9 +3878,9 @@ test('P0-1: 嫁祸租金致盟友破产解盟或房东自交租破产，不崩�
   s2.left = 1;
   const ask2 = go(s2, 'step', { id: target.id });
   const afterB = go(restoreGame(ask2), 'respond', { card: '嫁祸卡', target: 1 });
-  assert.equal(afterB.players[1].out, true);
+  assert.equal(afterB.players[1].out, false, '嫁祸给房东自己时应免予扣款而不逼破产');
+  assert.equal(afterB.players[1].cash, 200);
   assert.equal(afterB.players[1].bank, 0);
-  assert.equal(afterB.players[1].cash, 0);
   assert.ok(restoreGame(afterB));
 });
 
@@ -4066,9 +4066,11 @@ test('P1 综合校验：收租实收飘条、极速告警、车企防套利、�
 
   // P1-9: 关押/冬眠中的恶人说明明确写清恢复后最多行动天数，且展示乌龟/停留状态
   const s9 = base();
-  s9.roamers = [{ id: 1, kind: '强盗', pos: 3, prev: -1, owner: 1, ttl: 6, jail: 2, slow: 2, stay: true }];
+  s9.roamers = [{ id: 1, kind: '强盗', pos: 3, prev: -1, owner: 1, ttl: 6, jail: 2, sleep: 3, slow: 2, stay: true }];
   const roamerHtml = panel(s9, { panel: 'roamers' });
-  assert.match(roamerHtml, /关押 2 天 · 恢复后最多行动 6 天/);
+  assert.match(roamerHtml, /恢复后最多行动 6 天/);
+  assert.match(roamerHtml, /关押 2 天/);
+  assert.match(roamerHtml, /冬眠 3 天/);
   assert.match(roamerHtml, /下回合原地停留/);
   assert.match(roamerHtml, /乌龟慢行余 2 天/);
 
@@ -4150,7 +4152,7 @@ test('P2 综合校验：去重日志、自然中文、已停留禁用、恶人�
   ];
   const hospHtml = panel(sHosp, {});
   assert.doesNotMatch(hospHtml, /游荡者/);
-  assert.match(hospHtml, /恶犬与恶人已满 4 个/);
+  assert.match(hospHtml, /所有可雇佣的恶人都已在场/);
 
   // P2-8: 15 日经营亏损破产触发的 dawn 拍卖标题应显示“破产清算”而非“贷款到期”
   const s8 = base();
@@ -4163,4 +4165,133 @@ test('P2 综合校验：去重日志、自然中文、已停留禁用、恶人�
   const auctionHtml = panel(copy8, {});
   assert.match(auctionHtml, /地产拍卖会 · 破产清算/);
   assert.doesNotMatch(auctionHtml, /贷款到期/);
+});
+
+test('二次复查专项端到端：魔法屋连抽续抽弹窗渲染、大穷神嫁祸设施、复合拍卖排队与自抵查税', async () => {
+  const { panel } = await import('../games/monopoly/ui/panels.js');
+  const { sellPrice } = await import('../games/monopoly/engine/shop.js');
+  const { firm } = await import('../games/monopoly/engine/market.js');
+
+  // 1. 魔法屋连抽 3 张命运中途拍卖 -> 读档 -> 拍卖结束 -> 续抽完成 -> 渲染 magicResult 弹窗不报 Immer proxy 错
+  const s1 = base();
+  const magicTile = maps[s1.map].tiles.find((t) => t.kind === 'magic');
+  const lands = maps[s1.map].tiles.filter((t) => t.kind === 'land');
+  s1.players[0].pos = magicTile.id;
+  s1.players[0].prev = -1;
+  s1.players[0].cash = 99999;
+  s1.plots[lands[0].id] = lot(0, 1);
+  s1.phase = 'magic';
+  s1.magic = '现金最多的人';
+  s1.seed = 50;
+  let step1 = transition(s1, { type: 'spell', spell: 'fate' });
+  assert.equal(step1.game.phase, 'auction', '种子 50 应在中途触发拍卖');
+  let cur = restoreGame(JSON.parse(JSON.stringify(step1.game)));
+  assert.ok(cur, '拍卖中断时存档必须通过校验');
+  let finalReport = null;
+  for (let guard = 0; guard < 12 && cur.phase === 'auction'; guard++) {
+    const bidRes = transition(cur, { type: 'bid', n: -1 });
+    cur = restoreGame(JSON.parse(JSON.stringify(bidRes.game)));
+    assert.ok(cur);
+    if (bidRes.extraReports?.length) finalReport = bidRes.extraReports.at(-1);
+    else if (bidRes.report?.kind === 'magicFate') finalReport = bidRes.report;
+  }
+  assert.ok(finalReport?.draws?.length >= 2, '续抽完成必须吐出完整命运报告');
+  const fateHtml = panel(cur, { panel: 'magicResult', magicReport: finalReport, fateRevealed: 3 });
+  assert.match(fateHtml, /魔法屋 · 连抽 3 张命运/, '渲染命运报告弹窗不得因 Immer proxy 崩溃');
+
+  // 2. 最后一张命运（种子 54）触发拍卖结束后仍必须吐出完整 3 张命运报告
+  const sLast = structuredClone(s1);
+  sLast.seed = 54;
+  let curLast = transition(sLast, { type: 'spell', spell: 'fate' }).game;
+  if (curLast.phase === 'auction') {
+    let lastFateRep = null;
+    for (let guard = 0; guard < 12 && curLast.phase === 'auction'; guard++) {
+      const r = transition(curLast, { type: 'bid', n: -1 });
+      curLast = restoreGame(JSON.parse(JSON.stringify(r.game)));
+      assert.ok(curLast);
+      if (r.extraReports?.length) lastFateRep = r.extraReports.at(-1);
+      else if (r.report?.kind === 'magicFate') lastFateRep = r.report;
+    }
+    assert.ok(lastFateRep?.draws?.length === 3, '第 3 张触发拍卖结束后仍应保留全部 3 张命运报告');
+  }
+
+  // 3. 大穷神嫁祸对手破产同时进入游乐厅/道具屋/魔法屋：拍卖中不坏档，拍卖结束后正常进设施
+  for (const facKind of ['arcade', 'shop', 'magic']) {
+    const sf = base();
+    const facTile = maps[sf.map].tiles.find((t) => t.kind === facKind);
+    const prevTile = maps[sf.map].tiles.find((t) => t.links.includes(facTile.id));
+    sf.spirits[facTile.id] = '大穷神';
+    for (let i = 0; i < 4; i++) sf.plots[lands[i].id] = lot(1, 1);
+    Object.assign(sf.players[1], { cash: 1, bank: 0 });
+    Object.assign(sf.players[0], { pos: prevTile.id, prev: -1, hand: ['嫁祸卡'] });
+    sf.phase = 'move';
+    sf.left = 1;
+    const ask = go(sf, 'step', { id: facTile.id });
+    let st = go(restoreGame(ask), 'respond', { card: '嫁祸卡', target: 1 });
+    assert.equal(st.phase, 'auction');
+    assert.equal(st.pendingLand, true);
+    assert.ok(restoreGame(JSON.parse(JSON.stringify(st))), `${facKind} 被大穷神拍卖打断时必须合法可读档`);
+    for (let guard = 0; guard < 16 && st.phase === 'auction'; guard++) {
+      st = go(st, 'bid', { n: -1 });
+    }
+    assert.equal(st.phase, facKind, `拍卖结束后应恢复进入 ${facKind}`);
+  }
+
+  // 4. 查税卡被嫁祸回出卡者自己时，税款自抵不破产不回血
+  const sTax = base();
+  Object.assign(sTax.players[0], { cash: 500, bank: 0, hand: ['查税卡'] });
+  Object.assign(sTax.players[1], { cash: 50000, bank: 0, hand: ['嫁祸卡'] });
+  sTax.players[2].out = true;
+  sTax.players[3].out = true;
+  const taxAfter = go(sTax, 'card', { card: '查税卡', target: 1 });
+  assert.equal(taxAfter.players[0].out, false);
+  assert.equal(taxAfter.players[0].cash, 500);
+  assert.equal(taxAfter.players[0].bank, 0);
+
+  // 5. 汽车董事长半价买车后即使卖股卸任，商店与魔法变卖都不得高于成本套利
+  const sAuto = base();
+  const shopTile = maps[sAuto.map].tiles.find((t) => t.kind === 'shop');
+  sAuto.players[0].pos = shopTile.id;
+  sAuto.players[0].prev = -1;
+  sAuto.players[0].shares[firm.auto] = 2000;
+  sAuto.market[firm.auto].chair = 0;
+  sAuto.players[0].points = 500;
+  sAuto.phase = 'shop';
+  sAuto.shelf = { list: ['汽车'], bought: [] };
+  const boughtCar = go(sAuto, 'shop', { card: '汽车' });
+  assert.equal(boughtCar.players[0].discounts?.汽车, 1);
+  // 模拟卸任董事长
+  const steppedDown = structuredClone(boughtCar);
+  steppedDown.players[0].shares[firm.auto] = 0;
+  steppedDown.market[firm.auto].chair = null;
+  assert.equal(sellPrice(steppedDown, steppedDown.players[0], '汽车'), 67, '卸任后半价购入的汽车仍不得高价套利');
+
+  // 6. 恶魔卡对商业地使用，同商圈盟友仅有抵押住宅（完好无损）时不得误解除同盟
+  const sDemon = base();
+  const plaza = maps[sDemon.map].tiles.find((t) => t.plaza && t.district);
+  const cityLands = maps[sDemon.map].tiles.filter((t) => t.city === plaza.city && t.kind === 'land');
+  assert.ok(cityLands.length >= 2);
+  sDemon.plots[cityLands[0].id] = { ...lot(1, 3), loan: 1000 };
+  sDemon.plots[cityLands[1].id] = lot(2, 2);
+  Object.assign(sDemon.players[0], { ally: 1, allyDays: 5, hand: ['恶魔卡'] });
+  Object.assign(sDemon.players[1], { ally: 0, allyDays: 5 });
+  const afterDemon = go(sDemon, 'card', { card: '恶魔卡', target: plaza.id });
+  assert.equal(afterDemon.plots[cityLands[0].id].level, 3, '盟友抵押房未受损');
+  assert.equal(afterDemon.plots[cityLands[1].id].level, 0, '对手普通房已拆');
+  assert.equal(afterDemon.players[0].ally, 1, '盟友未受损不得误解盟');
+
+  // 7. 请神卡、抢夺卡不再重复记两条日志，黑卡针对玩家持股标记 hostile
+  const sCard = base();
+  sCard.spirits[1] = '天使';
+  sCard.players[0].hand = ['请神卡', '抢夺卡'];
+  const afterGod = go(sCard, 'card', { card: '请神卡' });
+  assert.equal(afterGod.log.filter((l) => l.includes('天使')).length, 1, '请神卡不得写入两条重复附身日志');
+  const afterSteal = go({ ...sCard, players: sCard.players.map((p) => ({ ...p })) }, 'card', { card: '抢夺卡', target: 1, cardIndex: 0 });
+  assert.equal(afterSteal.log.filter((l) => l.includes('抢走')).length, 1, '抢夺卡不得写入两条重复抢夺日志');
+  const sBlack = base();
+  sBlack.turn = 1;
+  sBlack.players[1].hand = ['黑卡'];
+  sBlack.players[0].shares[0] = 100;
+  const blackRes = transition(sBlack, { type: 'card', card: '黑卡', target: 0 });
+  assert.equal(blackRes.alert?.hostile, true, '电脑对玩家持股使用黑卡必须标记 hostile');
 });

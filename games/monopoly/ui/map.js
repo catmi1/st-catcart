@@ -566,7 +566,7 @@ export function renderGuides(layout, st, guides = routeGuide(st)) {
   return { bg: bg.join(''), fg: fg.join(''), aheadIds };
 }
 
-export function createMap(stage, s) {
+export function createMap(stage, s, { onOverviewChange } = {}) {
   const view = stage.querySelector('.mp-view');
   const map = maps[s.map];
   const layout = buildLayout(map);
@@ -598,7 +598,8 @@ export function createMap(stage, s) {
   let userScale = 0.88;
   let lastTurnKey = `${s.turn}:${s.players[s.turn]?.pos ?? 0}`;
   let lastMotionRef = null;
-  let lastWasRoute = s.turn === 0 && s.phase === 'move' && choices(s).length > 1;
+  let lastRouteKey = '';
+  let lastVisualOverview = false;
   let curT = { x: 0, y: 0, k: 1 };
   let goalT = null;
   let glideTau = 115;
@@ -829,7 +830,15 @@ export function createMap(stage, s) {
       curT = { x: event.transform.x, y: event.transform.y, k: event.transform.k };
       // Use 2D translate+scale (no 3D GPU layer lock) so Android WebViews never clip oversized map tiles when zoomed out.
       worldEl.style.transform = `translate(${event.transform.x}px, ${event.transform.y}px) scale(${event.transform.k})`;
-      worldEl.classList.toggle('is-overview', overview || event.transform.k < 0.34);
+      const nextVisual = event.sourceEvent ? event.transform.k < 0.34 : overview || event.transform.k < 0.34;
+      worldEl.classList.toggle('is-overview', nextVisual);
+      if (event.sourceEvent && nextVisual !== lastVisualOverview) {
+        overview = nextVisual;
+        lastVisualOverview = nextVisual;
+        onOverviewChange?.(nextVisual);
+      } else {
+        lastVisualOverview = nextVisual;
+      }
     })
     .on('end', () => {
       dragging = false;
@@ -932,7 +941,8 @@ export function createMap(stage, s) {
       const isNewDice = motion?.kind === 'dice' && motion !== lastMotionRef;
       const isNewAlert = motion?.kind === 'alert' && motion !== lastMotionRef;
       const isRoute = next.turn === 0 && next.phase === 'move' && choices(next).length > 1;
-      const enteredRoute = isRoute && !lastWasRoute;
+      const routeKey = isRoute ? `${next.day}:${next.turn}:${next.players[0]?.pos ?? 0}:${next.left}` : '';
+      const needRouteFrame = isRoute && !motion && routeKey !== lastRouteKey;
       const syncedExitOverview = wantOverview === false && overview;
       if (syncedExitOverview) {
         overview = false;
@@ -947,8 +957,8 @@ export function createMap(stage, s) {
           motion.tag
         );
       // Auto re-engage camera follow when player rolls dice, starts their turn, or reaches a fork!
-      if (!dragging && ((next.turn === 0 && (isNewDice || enteredRoute || turnChanged)) || forceBoardFxFocus)) {
-        if (next.turn === 0 && (isNewDice || enteredRoute)) overview = false;
+      if (!dragging && ((next.turn === 0 && (isNewDice || needRouteFrame || turnChanged)) || forceBoardFxFocus)) {
+        if (next.turn === 0 && (isNewDice || needRouteFrame)) overview = false;
         if (!overview) follow = true;
       }
       const wasAlert = lastMotionRef?.kind === 'alert';
@@ -958,7 +968,7 @@ export function createMap(stage, s) {
         follow &&
         !overview &&
         !dragging &&
-        (syncedExitOverview || turnKey !== lastTurnKey || isHop || isArrival || isNewDice || enteredRoute || alertFocus != null || alertEnded)
+        (syncedExitOverview || turnKey !== lastTurnKey || isHop || isArrival || isNewDice || needRouteFrame || alertFocus != null || alertEnded)
       ) {
         const destId =
           alertFocus != null ? alertFocus : motion?.focusTile != null ? motion.focusTile : next.players[next.turn]?.pos ?? 0;
@@ -968,13 +978,14 @@ export function createMap(stage, s) {
           const walkK = curT.k >= 0.62 && curT.k <= 1.2 ? curT.k : Math.max(0.75, userScale);
           const hopTau = next.turn === 0 ? [230, 125, 80][speed] || 185 : [215, 115, 75][speed] || 170;
           focusNode(layout.nodes[destId], walkK, true, { fitPlaza: false, tau: hopTau });
-        } else if (enteredRoute) {
+        } else if (needRouteFrame) {
           // Frame the fork cleanly in the upper visible half above the non-blocking bottom fork sheet!
           focusNode(layout.nodes[destId], Math.max(0.82, Math.min(0.95, userScale)), true, {
             fitPlaza: false,
             tau: panTau,
             yRatio: 0.36,
           });
+          lastRouteKey = routeKey;
         } else if (alertFocus != null) {
           // Pan gently straight to where an item, landmine, missile or robot actually acted!
           const alertK = curT.k >= 0.62 && curT.k <= 1.2 ? curT.k : Math.max(0.78, userScale);
@@ -986,9 +997,9 @@ export function createMap(stage, s) {
           });
         }
       }
+      if (!isRoute) lastRouteKey = '';
       lastTurnKey = turnKey;
       lastMotionRef = motion || null;
-      lastWasRoute = isRoute;
     },
     locate(id) {
       overview = false;

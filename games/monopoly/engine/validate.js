@@ -43,6 +43,7 @@ const player = v.strictObject({
   hand: v.optional(v.pipe(v.array(v.picklist([...deck, ...Object.keys(aliases)])), v.maxLength(15))),
   cards: v.optional(v.pipe(v.array(v.picklist([...deck, ...Object.keys(aliases)])), v.maxLength(15))),
   tools: v.optional(v.record(v.picklist(equipment), integer(1, 9))),
+  discounts: v.optional(v.record(v.picklist(['机车', '汽车']), integer(1, 9))),
   engineer: v.optional(integer(0, 7)),
   bombs: v.optional(v.array(integer(1, 38))),
   dice: integer(1, 3),
@@ -153,8 +154,9 @@ const schema = v.strictObject({
   ),
   pendingTiles: v.optional(v.pipe(v.array(nat), v.minLength(1), v.maxLength(3))),
   pendingFates: v.optional(v.pipe(v.array(seat), v.minLength(1), v.maxLength(4))),
+  pendingLand: v.optional(v.literal(true)),
   expanded: v.optional(flag), closedDay: v.optional(integer(1)), closeNext: v.optional(flag),
-  sales: v.optional(v.pipe(v.array(v.strictObject({ seller: seat, tiles: v.pipe(v.array(nat), v.length(3)) })), v.maxLength(3))),
+  sales: v.optional(v.pipe(v.array(v.strictObject({ seller: seat, tiles: v.pipe(v.array(nat), v.length(3)), dawn: v.optional(flag) })), v.maxLength(3))),
   lottery: v.optional(v.strictObject({ pool: integer(5000), tickets: byTile(seat) })),
   arcade: v.optional(
     v.nullable(
@@ -227,8 +229,9 @@ export function validate(s) {
   if (s.market.length === 12 && s.market.some((m, i) => [m.limit, m.profit, m.issued, m.float, m.quota, m.bought, m.chair].includes(undefined) ||
       m.issued < m.float || held(s, i) > m.float || m.bought > m.quota ||
       (m.chair != null && !s.players[m.chair]) || (m.natural && (!m.byCard || !m.trend)))) return false;
-  if (s.sales && (!s.auction?.dawn || s.sales.some(({ seller, tiles }) => !s.players[seller]?.out ||
+  if (s.sales && (!s.auction || s.sales.some(({ seller, tiles }) => !s.players[seller]?.out ||
       tiles.some((id) => !board(s)[id] || !isProperty(board(s)[id]) || s.plots[id])))) return false;
+  if (s.pendingLand && !s.auction) return false;
   if (s.discards && (s.pending || s.players[0].hand?.length !== 15)) return false;
   if (s.stock && saleCards.some((c) => s.stock[c] === undefined)) return false;
   if (s.shelf && (s.phase !== 'shop' || !s.stock || new Set(s.shelf.list).size !== s.shelf.list.length ||
@@ -326,7 +329,7 @@ export function validate(s) {
   if (s.pendingTiles && (!s.auction?.event || s.pendingFates || new Set(s.pendingTiles).size !== s.pendingTiles.length ||
       s.pendingTiles.some((id) => !tiles[id]))) return false;
   if (s.fateDraws && (!s.pendingFates || !s.auction || (!s.auction.event && !s.players[s.auction.lot.owner]?.out))) return false;
-  if (s.fateLog && !s.pendingFates) return false;
+  if (s.fateLog && !s.pendingFates && !s.auction) return false;
   if (s.pendingFates && (!s.auction || (!s.auction.event && !s.players[s.auction.lot.owner]?.out) ||
     s.pendingFates.some((id, i, ids) => !s.players[id] || s.players[id].out || (i && ids[i - 1] >= id)))) return false;
   if (s.auction) {

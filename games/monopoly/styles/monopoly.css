@@ -3,6 +3,8 @@
   --spa-seat-1: #f59f6b;
   --spa-seat-2: #80c482;
   --spa-seat-3: #b99ce8;
+  --mp-pawn-fg: #0f172a;
+  --mp-pawn-shadow: none;
   --mp-god-good: #34d399;
   --mp-god-good-fg: #052216;
   --mp-god-evil: #c084fc;
@@ -24,13 +26,15 @@
 .spa-root[data-theme='light'] .spa-mp,
 .spa-root.spa-theme-light .spa-mp,
 body[data-theme='light'] .spa-mp {
-  --spa-seat-0: #2b7cb8;
-  --spa-seat-1: #d4622a;
-  --spa-seat-2: #3a8a44;
-  --spa-seat-3: #7c52c4;
-  --mp-god-good: #046c4e;
+  --spa-seat-0: #1d68a8;
+  --spa-seat-1: #b84a14;
+  --spa-seat-2: #2d7a36;
+  --spa-seat-3: #6b40b8;
+  --mp-pawn-fg: #fff;
+  --mp-pawn-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.28);
+  --mp-god-good: #03543f;
   --mp-god-good-fg: #fff;
-  --mp-god-evil: #7e22ce;
+  --mp-god-evil: #6b21a8;
   --mp-god-evil-fg: #fff;
   --mp-dog-ink: #b45309;
 }
@@ -404,6 +408,20 @@ body[data-theme='light'] .spa-mp {
   color: var(--mp-rc);
   background: color-mix(in srgb, var(--mp-rc) 14%, var(--spa-surface));
   white-space: nowrap;
+}
+.spa-mp .mp-roamer-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.spa-mp .mp-roamer-status span {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: var(--spa-text);
+  background: color-mix(in srgb, var(--mp-rc) 12%, var(--spa-surface));
+  border: 1px solid color-mix(in srgb, var(--mp-rc) 25%, var(--mp-hairline));
 }
 .spa-mp .mp-roamer-desc {
   margin: 0;
@@ -1547,14 +1565,14 @@ body[data-theme='light'] .spa-mp {
   margin-right: 6px;
   border-radius: 50%;
   background: var(--mp-color, var(--spa-seat-0));
-  color: #fff;
+  color: var(--mp-pawn-fg);
   font-size: 12px;
   font-weight: 900;
   font-style: normal;
   line-height: 1;
   letter-spacing: 0;
   text-align: center;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.48);
+  text-shadow: var(--mp-pawn-shadow);
   border: 2px solid #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   vertical-align: middle;
@@ -2347,13 +2365,13 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
   height: 26px;
   padding: 0;
   border-radius: 50%;
-  color: #fff;
+  color: var(--mp-pawn-fg);
   font-size: 12px;
   font-weight: 900;
   font-style: normal;
   letter-spacing: 0;
   text-align: center;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.48);
+  text-shadow: var(--mp-pawn-shadow);
   display: inline-grid;
   place-items: center;
   border: 2px solid #fff;

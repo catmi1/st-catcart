@@ -40,7 +40,7 @@ const { useCard, event, pass, spawn, possess, damage, exitFacility } = await imp
 );
 
 const { play } = await import(new URL(`./arcade.js${query}`, import.meta.url).href);
-const { pickCondition, cast, resolveFates, auctionTiles } = await import(new URL(`./magic.js${query}`, import.meta.url).href);
+const { pickCondition, cast, resolveFates, flushFateReport, auctionTiles } = await import(new URL(`./magic.js${query}`, import.meta.url).href);
 const { deathToll } = await import(new URL(`./spirits.js${query}`, import.meta.url).href);
 const { hire, moveRoamers } = await import(
   new URL(`./roamers.js${query}`, import.meta.url).href
@@ -137,6 +137,13 @@ function result(s, timeout = false) {
   s.winner = (ranking(s).find((p) => !p.out) || ranking(s)[0]).id;
   s.arcade = null;
   delete s.magic;
+  delete s.shelf;
+  delete s.pendingLand;
+  delete s.pendingFates;
+  delete s.fateDraws;
+  delete s.fateLog;
+  delete s.pendingTiles;
+  delete s.sales;
   s.phase = 'over';
   s.left = 0;
   return true;
@@ -289,9 +296,10 @@ function visit(s, p, t, lot, cues) {
   const reply = amount && (amount >= 2000 * index(s) || amount > p.cash + p.bank)
     ? respond(s, p, '向' + name(owner) + '支付过路费 ' + amount, ['免费卡', '嫁祸卡']) : {};
   const payer = reply.other || p;
+  const selfPay = payer === owner;
   if (hotel && payer !== p && !p.out) detain(s, p, 'hotel', spin);
   const receipt = {};
-  const paid = amount && reply.card !== '免费卡' ? collectRent(s, t, payer, amount, receipt) : 0;
+  const paid = amount && reply.card !== '免费卡' && !selfPay ? collectRent(s, t, payer, amount, receipt) : 0;
   if (!amount) p.free = false;
   if (hotel && payer === p && !p.out) {
     detain(s, p, 'hotel', spin);
@@ -300,10 +308,19 @@ function visit(s, p, t, lot, cues) {
   const tag = hotel ? '旅馆' : mall ? '购物中心' : gas ? '加油站' : !amount ? '免租' : p.id ? '收租' : '交租';
   const activity = hotel ? (p.out ? '住宿计费 ' : '入住 ') + spin + ' 天，住宿费 ' :
     mall ? '消费 ' + spin + ' 倍，支付 ' : gas ? '支付油费 ' : '交租 ';
-  const text = name(payer) + '向' + name(owner) + (amount && reply.card !== '免费卡' ? activity + paid : '出示免费卡，' + activity + '0') +
-    (payer.out ? '，余额不足破产' : '');
+  let text;
+  if (selfPay) {
+    text = hotel
+      ? `${name(p)}入住${name(owner)}的旅馆 ${spin} 天，将住宿费转给房东本人，免予扣款`
+      : `${name(p)}将过路费转给房东${name(owner)}本人，免予扣款`;
+  } else if (hotel && payer !== p) {
+    text = `${name(p)}入住${name(owner)}的旅馆 ${spin} 天，${name(payer)}代付住宿费 ${paid}${payer.out ? '，余额不足破产' : ''}`;
+  } else {
+    text = name(payer) + '向' + name(owner) + (amount && reply.card !== '免费卡' ? activity + paid : '出示免费卡，' + activity + '0') +
+      (payer.out ? '，余额不足破产' : '');
+  }
   note(s, text);
-  if (cues && (!p.id || !owner.id || receipt.partnerId === 0 || count)) {
+  if (cues && (!p.id || !owner.id || !payer.id || receipt.partnerId === 0 || count)) {
     if (paid) {
       const popText = !owner.id
         ? (receipt.ownerGain ? `你实收 +${receipt.ownerGain}` : '')
@@ -320,8 +337,8 @@ function visit(s, p, t, lot, cues) {
         };
       }
     }
-    cues.alert = { actor: p.id, tag, text, hostile: !p.id && !!(amount || hotel), fx: !!count,
-      ...(count ? { wheel: { count, spin }, critical: !p.id || !owner.id } : {}) };
+    cues.alert = { actor: p.id, tag, text, hostile: (!p.id || !payer.id) && !!(amount || hotel), fx: !!count,
+      ...(count ? { wheel: { count, spin }, critical: !p.id || !owner.id || !payer.id } : {}) };
   }
 }
 function land(s, cues = null) {
@@ -343,12 +360,15 @@ function land(s, cues = null) {
     }
     if (p.sleepwalk && (!lot || lot.owner === p.id)) return;
     if (lot && lot.owner !== p.id) visit(s, p, t, lot, cues);
-    if (!p.out && !p.sleepwalk && p.god === '土地公' && (!lot ||
-        (lot.owner !== p.id && !lot.loan && !allied(p, s.players[lot.owner])))) {
-      if (lot) {
-        delete lot.project;
-        lot.owner = p.id;
-        renewLease(s, lot);
+    const curLot = s.plots[t.id];
+    const inAuction = s.auction?.tile === t.id || s.auction?.rest?.includes(t.id) ||
+      s.sales?.some((sale) => sale.tiles.includes(t.id));
+    if (!p.out && !p.sleepwalk && !inAuction && p.god === '土地公' && (!curLot ||
+        (curLot.owner !== p.id && !curLot.loan && !allied(p, s.players[curLot.owner])))) {
+      if (curLot) {
+        delete curLot.project;
+        curLot.owner = p.id;
+        renewLease(s, curLot);
       } else claim(s, p, t);
       const text = '土地公帮' + name(p) + '占领了' + t.landmark;
       note(s, text);
@@ -359,8 +379,8 @@ function land(s, cues = null) {
       }
       return;
     }
-    if (!lot || lot.owner === p.id) {
-      if (unlucky(p) && lot?.type !== 'lab') {
+    if (!curLot || curLot.owner === p.id) {
+      if (unlucky(p) && curLot?.type !== 'lab') {
         const text = p.god + '作祟，' + name(p) + '不能买地或建设';
         note(s, text);
         if (cues && !p.id && !cues.alert) {
@@ -368,11 +388,11 @@ function land(s, cues = null) {
         }
         return;
       }
-      if (!lot || (!lot.loan && !lot.closed)) {
-        if (!lot || lot.type === 'lab' || (!lot.chain && !fixedLevel(lot.type) && levelOf(lot) < 5)) s.phase = 'offer';
+      if (!curLot || (!curLot.loan && !curLot.closed)) {
+        if (!curLot || curLot.type === 'lab' || (!curLot.chain && !fixedLevel(curLot.type) && levelOf(curLot) < 5)) s.phase = 'offer';
       }
     }
-    if (s.phase === 'end' && !p.out && !p.sleepwalk && !p.hotel && ['gas','mall','lab'].includes(lot?.type))
+    if (s.phase === 'end' && !p.out && !p.sleepwalk && !p.hotel && ['gas','mall','lab'].includes(curLot?.type))
       s.phase = 'company';
     return;
   }
@@ -437,6 +457,11 @@ function arrive(s, cues = null, walking = true) {
     return;
   }
   if (!s.left) {
+    if (s.auction) {
+      s.pendingLand = true;
+      s.phase = 'auction';
+      return;
+    }
     land(s, cues);
     return;
   }
@@ -487,18 +512,49 @@ export function sleepwalkAction(s) {
       return { type: 'done' };
   }
 }
+function finishPendingAfterAuction(s, cues) {
+  if (s.auction) return;
+  const auctionReport = cues?.report || null;
+  if (s.pendingTiles) {
+    auctionTiles(s, s.pendingTiles);
+    if (s.auction) return;
+  }
+  if (s.pendingFates) {
+    const fateCues = cues ? { ...cues, report: null } : null;
+    resolveFates(s, s.pendingFates, fateCues);
+    if (fateCues?.report && cues) {
+      if (auctionReport) (cues.extraReports ??= []).push(fateCues.report);
+      else cues.report = fateCues.report;
+    }
+    if (s.auction) return;
+  } else if (s.fateLog?.length) {
+    const fateCues = cues ? { ...cues, report: null } : null;
+    flushFateReport(s, fateCues);
+    if (fateCues?.report && cues) {
+      if (auctionReport) (cues.extraReports ??= []).push(fateCues.report);
+      else cues.report = fateCues.report;
+    }
+  }
+  if (s.pendingLand && !active(s).out) {
+    delete s.pendingLand;
+    if (!result(s)) land(s, cues);
+  }
+}
 function afterBid(s, bankruptcy, cues, cardAuction, eventAuction) {
   if (s.auction) return;
   if (eventAuction) {
     s.phase = 'end';
-    if (s.pendingTiles) auctionTiles(s, s.pendingTiles);
-    if (s.pendingFates) resolveFates(s, s.pendingFates, cues);
+    finishPendingAfterAuction(s, cues);
     return;
   }
-  if (cardAuction) { s.phase = 'ready'; return; }
+  if (cardAuction) {
+    s.phase = 'ready';
+    if (s.pendingLand) finishPendingAfterAuction(s, cues);
+    return;
+  }
   if (bankruptcy) {
     s.phase = 'end';
-    if (s.pendingFates) resolveFates(s, s.pendingFates, cues);
+    finishPendingAfterAuction(s, cues);
   } else beginTurn(s, true, cues);
 }
 export function resumeAuction(s) {
@@ -763,10 +819,21 @@ function resolve(s, c, answers) {
       const { previous, ...start } = s;
       draft.turnStart = Object.isFrozen(s) ? start : structuredClone(start);
     }
+    if (draft.auction) resumeBidding(draft, cues);
     if (draft.auction) {
       draft.phase = 'auction';
       draft.left = 0;
-    } else if (draft.phase !== 'over') result(draft);
+    } else if (draft.phase !== 'over') {
+      if (draft.pendingLand && !active(draft).out) {
+        delete draft.pendingLand;
+        if (!result(draft)) land(draft, cues);
+        if (draft.auction) resumeBidding(draft, cues);
+      }
+      if (draft.auction) {
+        draft.phase = 'auction';
+        draft.left = 0;
+      } else result(draft);
+    }
     if (draft.phase === 'over') delete draft.discards;
     else refillHand(draft);
     });

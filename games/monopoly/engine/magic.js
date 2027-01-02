@@ -2,6 +2,7 @@ const query = new URL(import.meta.url).search;
 const { spells, resale } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name, note, random, owned, detain, cardReward } = await import(new URL(`./base.js${query}`, import.meta.url).href);
 const { worth, auctionCard, improve } = await import(new URL(`./economy.js${query}`, import.meta.url).href);
+const { sellBatchValue } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
 const { event, damage, turnAround } = await import(new URL(`./effects.js${query}`, import.meta.url).href);
 
 const leaders = (score) => (s, players) => {
@@ -51,11 +52,28 @@ function compactReport(lines) {
   });
 }
 
+const cloneDraws = (list) => (list || []).map((d) => ({ step: d.step, who: d.who, lines: [...d.lines] }));
+
+export function flushFateReport(s, cues, seats = []) {
+  const draws = cloneDraws(s.fateLog);
+  delete s.fateLog;
+  if (!cues || !draws.length) return;
+  const whoList = [...new Set([...draws.map((d) => d.who), ...seats.map((id) => name(s.players[id]))])];
+  cues.report = {
+    kind: 'magicFate',
+    title: '魔法屋 · 连抽 3 张命运',
+    who: whoList.join('、'),
+    draws,
+    items: draws.flatMap((d) => d.lines),
+    affectedMe: seats.includes(0) || draws.some((d) => d.who === name(s.players[0])),
+  };
+}
+
 export function resolveFates(s, seats, cues) {
   let remaining = s.fateDraws ?? 3;
   delete s.pendingFates;
   delete s.fateDraws;
-  const draws = s.fateLog ? s.fateLog.slice() : [];
+  const draws = cloneDraws(s.fateLog);
   delete s.fateLog;
   for (const [i, id] of seats.entries()) {
     if (!s.players.some((p) => !p.out && p.id !== id)) break;
@@ -72,10 +90,8 @@ export function resolveFates(s, seats, cues) {
       if (s.auction) {
         const resume = remaining && !p.out;
         const rest = seats.slice(resume ? i : i + 1).filter((seatId) => !s.players[seatId].out);
-        if (rest.length) {
-          s.pendingFates = rest;
-          if (draws.length) s.fateLog = draws;
-        }
+        if (rest.length) s.pendingFates = rest;
+        if (draws.length) s.fateLog = cloneDraws(draws);
         if (resume && rest.length) s.fateDraws = remaining;
         return;
       }
@@ -83,14 +99,15 @@ export function resolveFates(s, seats, cues) {
     remaining = 3;
   }
   if (cues && draws.length) {
-    const whoList = [...new Set([...draws.map((d) => d.who), ...seats.map((id) => name(s.players[id]))])];
+    const clean = cloneDraws(draws);
+    const whoList = [...new Set([...clean.map((d) => d.who), ...seats.map((id) => name(s.players[id]))])];
     cues.report = {
       kind: 'magicFate',
       title: '魔法屋 · 连抽 3 张命运',
       who: whoList.join('、'),
-      draws,
-      items: draws.flatMap((d) => d.lines),
-      affectedMe: seats.includes(0) || draws.some((d) => d.who === name(s.players[0])),
+      draws: clean,
+      items: clean.flatMap((d) => d.lines),
+      affectedMe: seats.includes(0) || clean.some((d) => d.who === name(s.players[0])),
     };
   }
 }
@@ -130,9 +147,12 @@ export function cast(s, spell, cues) {
       case 'selltools': {
         const cards = spell === 'sellcards';
         const amount = cards ? p.hand.reduce((sum, c) => sum + resale(c), 0)
-          : Object.entries(p.tools).reduce((sum, [c, n]) => sum + resale(c) * n, 0);
+          : Object.entries(p.tools).reduce((sum, [c, n]) => sum + sellBatchValue(s, p, c, n), 0);
         if (cards) p.hand = [];
-        else p.tools = {};
+        else {
+          p.tools = {};
+          delete p.discounts;
+        }
         p.points += amount;
         note(s, name(p) + '九折变卖' + (cards ? '卡片' : '道具') + '，获得 ' + amount + ' 点券');
         break;

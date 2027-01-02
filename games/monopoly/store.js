@@ -29,6 +29,18 @@ export function createSession(ctx) {
   protectedSave ||= !!storage?.isReadOnly?.();
   const prefs = ctx.getPrefs?.() || {};
   const game = saved || newGame();
+  const reportSessionKey = (g) => `${g.map}:${g.capital}:${g.players.length}:${g.mode}`;
+  let restoredReports = [];
+  if (saved) {
+    try {
+      const savedRep = storage?.getGameData?.('monopoly_reports');
+      if (savedRep && savedRep.key === reportSessionKey(saved) && Array.isArray(savedRep.queue)) {
+        restoredReports = savedRep.queue.filter((r) => r && typeof r === 'object' && Array.isArray(r.items));
+      }
+    } catch {
+      restoredReports = [];
+    }
+  }
   const ui = {
     panel: !prefs.monopolyGuideSeen ? 'rules' : saved ? '' : 'setup',
     fresh: !saved,
@@ -36,7 +48,7 @@ export function createSession(ctx) {
     bag: 0, shelf: 0,
     shopNotice: null,
     magicReport: null,
-    reportQueue: [],
+    reportQueue: restoredReports,
     fateRevealed: 1,
     pop: null,
     motion: null,
@@ -70,11 +82,26 @@ export function createSession(ctx) {
     storage?.flush?.();
   }
   const store = createStore(() => ({ game, ui }));
+  function persistReports(g, u) {
+    if (protectedSave || u.fresh) return;
+    try {
+      const queue = [
+        ...(u.panel === 'magicResult' && u.magicReport ? [u.magicReport] : []),
+        ...(u.reportQueue || []),
+      ];
+      storage?.setGameData?.(
+        'monopoly_reports',
+        queue.length ? { key: reportSessionKey(g), queue } : null,
+        { immediate: false }
+      );
+    } catch {}
+  }
   function persist(immediate = false) {
     const { game, ui } = store.getState();
     if (protectedSave || ui.fresh) return;
     try {
       if (storage?.setGameData?.('monopoly', game, { immediate }) === false) throw Error();
+      persistReports(game, ui);
       warned = false;
     } catch {
       if (!warned) ctx.toast?.('进度保存失败，请先别退出', 'warning');
@@ -83,11 +110,16 @@ export function createSession(ctx) {
   }
   function edit(patch) {
     store.setState(({ ui }) => ({ ui: { ...ui, ...patch } }));
+    if ('reportQueue' in patch || 'magicReport' in patch || 'panel' in patch) {
+      const st = store.getState();
+      persistReports(st.game, st.ui);
+    }
   }
   function start() {
     const { ui } = store.getState();
+    const freshGame = newGame(ui.config);
     store.setState({
-      game: newGame(ui.config),
+      game: freshGame,
       ui: {
         ...ui,
         panel: '',
@@ -112,22 +144,24 @@ export function createSession(ctx) {
   }
   function send(command, patch = {}) {
     const { game, ui } = store.getState();
-    const { game: next, faces, to, alert, pop, report } = transition(game, command);
+    const { game: next, faces, to, alert, pop, report, extraReports } = transition(game, command);
     if (next === game) return false;
     const isAI = game.turn !== 0;
-    const formalReport =
-      ['lottery', 'monthEnd', 'bankrupt', 'auctionResult', 'eventCard', 'magicFate'].includes(report?.kind) ||
-      !!report?.draws?.length;
-    const incomingReport =
-      report && (formalReport || !isAI || (report.affectedMe && report.items.length > 1))
-        ? report
-        : null;
+    const keepReport = (rep) => {
+      if (!rep) return false;
+      const formal =
+        ['lottery', 'monthEnd', 'bankrupt', 'auctionResult', 'eventCard', 'magicFate'].includes(rep.kind) ||
+        !!rep.draws?.length;
+      return formal || !isAI || (rep.affectedMe && rep.items?.length > 1);
+    };
+    const incomingReports = [report, ...(extraReports || [])].filter(keepReport);
+    const incomingReport = incomingReports[0] || null;
     const initialFateRevealed = (rep) => (rep?.draws?.length && !rep.affectedMe ? rep.draws.length : 1);
-    const deferToHop = !!(incomingReport && to !== undefined);
+    const deferToHop = !!(incomingReports.length && to !== undefined);
     const blockedByPrompt = !!(next.pending || next.discards || next.auction || next.phase === 'over');
     const queue = [...(ui.reportQueue || [])];
     if (ui.magicReport && ui.panel !== 'magicResult') queue.unshift(ui.magicReport);
-    if (!deferToHop && incomingReport) queue.push(incomingReport);
+    if (!deferToHop && incomingReports.length) queue.push(...incomingReports);
     const canShowReport = !!(
       queue.length &&
       !blockedByPrompt &&
@@ -162,6 +196,7 @@ export function createSession(ctx) {
           alert: deferToHop ? null : (alert || null),
           pop: pop || null,
           report: deferToHop ? incomingReport : null,
+          reports: deferToHop ? incomingReports : null,
         };
       else if (alert && (isAI || alert.hostile || alert.fx))
         motion = {

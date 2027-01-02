@@ -222,17 +222,15 @@ function roamerCard(s, r, showPlace = false) {
   const isDog = r.owner === -1;
   const placeName = tileLabel(board(s)[r.pos]);
   const who = isDog ? '随机游走' : name(s.players[r.owner]) + '雇佣';
-  const tags = [
+  const sub = showPlace ? (isDog ? '当前在 ' + placeName : who + ' · ' + placeName) : who;
+  const paused = !!(r.jail || r.sleep || r.stay);
+  const statusChips = [
+    r.jail ? `关押 ${r.jail} 天` : '',
+    r.sleep ? `冬眠 ${r.sleep} 天` : '',
     r.stay ? '下回合原地停留' : '',
     r.slow ? `乌龟慢行余 ${r.slow} 天` : '',
   ].filter(Boolean);
-  const subParts = [showPlace ? (isDog ? '当前在 ' + placeName : who + ' · ' + placeName) : who, ...tags];
-  const sub = subParts.join(' · ');
-  const ttlText = r.jail
-    ? `关押 ${r.jail} 天 · 恢复后最多行动 ${r.ttl} 天`
-    : r.sleep
-      ? `冬眠 ${r.sleep} 天 · 恢复后最多行动 ${r.ttl} 天`
-      : `${r.ttl} 天后离开`;
+  const ttlText = paused ? `恢复后最多行动 ${r.ttl} 天` : `${r.ttl} 天后离开`;
   const desc = ROAMER_DESC[r.kind] || '每天在地图上随机移动。';
   return (
     `<div class="mp-roamer-card ${isDog ? 'is-dog' : 'is-villain'}">` +
@@ -241,6 +239,9 @@ function roamerCard(s, r, showPlace = false) {
     `<div class="mp-roamer-meta"><strong>${r.kind}</strong><small>${sub}</small></div>` +
     `<em class="mp-roamer-ttl">${ttlText}</em>` +
     `</div>` +
+    (statusChips.length
+      ? `<div class="mp-roamer-status">${statusChips.map((c) => `<span>${c}</span>`).join('')}</div>`
+      : '') +
     `<p class="mp-roamer-desc">${desc}</p>` +
     (showPlace
       ? `<button type="button" class="mp-roamer-go" data-mp="focusTile" data-value="${r.pos}"><span>定位到 ${placeName}</span><b>›</b></button>`
@@ -656,15 +657,23 @@ function branchLandings(s, firstId) {
   const limit = Math.max(1, s.left || 1);
   const me = s.players[s.turn];
   const startPos = me.pos;
-  const minBomb = me.bombs?.length ? Math.min(...me.bombs) : Infinity;
   const walking = me.dice === 1 && !me.engineer;
-  const queue = [{ pos: firstId, prev: startPos, step: 1 }];
-  const seen = new Set([`${firstId}:${startPos}:1`]);
+  const initBombs = (me.bombs || []).slice();
+  const hasPeerAt = (pos) => s.players.some((q) => !q.out && q.id !== me.id && q.pos === pos);
+  const queue = [{ pos: firstId, prev: startPos, step: 1, bombs: initBombs }];
+  const seen = new Set([`${firstId}:${startPos}:1:${initBombs.join(',')}`]);
   const landings = [];
   const seenLand = new Set();
   while (queue.length) {
     const cur = queue.shift();
-    const bomb = cur.step === minBomb;
+    const peerHere = hasPeerAt(cur.pos);
+    let bomb = false;
+    const nextBombs = [];
+    for (const timer of cur.bombs) {
+      if (timer <= 1) bomb = true;
+      else if (!peerHere) nextBombs.push(timer - 1);
+    }
+    if (!bomb && s.traps[cur.pos] === '定时炸弹') nextBombs.push(38);
     const dog = !bomb && walking && s.roamers.some((r) => r.kind === '恶犬' && r.pos === cur.pos);
     const blocked = !bomb && !dog && s.traps[cur.pos] === '路障';
     const stopKind = bomb ? 'bomb' : dog ? 'dog' : blocked ? 'block' : '';
@@ -686,10 +695,10 @@ function branchLandings(s, firstId) {
       continue;
     }
     for (const nextId of exits) {
-      const sk = `${nextId}:${cur.pos}:${cur.step + 1}`;
+      const sk = `${nextId}:${cur.pos}:${cur.step + 1}:${nextBombs.join(',')}`;
       if (!seen.has(sk)) {
         seen.add(sk);
-        queue.push({ pos: nextId, prev: cur.pos, step: cur.step + 1 });
+        queue.push({ pos: nextId, prev: cur.pos, step: cur.step + 1, bombs: nextBombs });
       }
     }
   }
@@ -1332,7 +1341,7 @@ export function panel(s, ui) {
         sites[s.phase] + ' · ' + me.points + ' 点券',
         '<div class="mp-note">' +
           (full
-            ? '场上恶犬与恶人已满 4 个，暂时无法再雇人。'
+            ? '所有可雇佣的恶人都已在场，暂时无法再雇人。'
             : '出门先走一步，每天走 1–3 步，最多 8 天；同种仅雇一人，小偷可多次出手。') +
           '</div>' +
           (releases.length ? secHd(hospital ? '代办出院' : '保释玩家') + group(...releases) : '') +

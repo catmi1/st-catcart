@@ -30,6 +30,14 @@ export const quantity = (p, c) => equipment.includes(c) ? p.tools?.[c] || 0 : p.
 export function remove(p, c) {
   if (equipment.includes(c) && p.tools?.[c]) {
     if (!--p.tools[c]) delete p.tools[c];
+    if (p.discounts?.[c]) {
+      const rem = p.tools?.[c] || 0;
+      if (p.discounts[c] > rem) {
+        if (rem) p.discounts[c] = rem;
+        else delete p.discounts[c];
+        if (!Object.keys(p.discounts).length) delete p.discounts;
+      }
+    }
   } else {
     const i = p.hand.indexOf(c);
     if (i < 0) return false;

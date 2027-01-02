@@ -233,7 +233,7 @@ export function pay(s, p, amount, recipient, dawn = false) {
   note(s, name(p) + '破产，成为乞丐，股票清算款转入乐透奖池');
   if (ids.length > 3) {
     const selected = Array.from({ length: 3 }, () => ids.splice(random(s, ids.length), 1)[0]);
-    if (s.settling) (s.sales ??= []).push({ seller: p.id, tiles: selected });
+    if (s.settling || s.auction) (s.sales ??= []).push({ seller: p.id, tiles: selected, ...(dawn ? { dawn: true } : {}) });
     else startAuction(s, p, selected, dawn);
   }
   return actual;
@@ -265,15 +265,18 @@ export function repay(s, p, amount = p.loanDebt) {
   note(s, name(p) + (p.loanDebt ? '偿还 ' + amount + '，还欠 ' + p.loanDebt : '还清贷款 ' + amount));
   return true;
 }
+function nextQueuedSale(s) {
+  while (s.sales?.length && !s.auction) {
+    const nextSale = s.sales.shift();
+    if (!s.sales.length) delete s.sales;
+    startAuction(s, s.players[nextSale.seller], nextSale.tiles, !!nextSale.dawn);
+  }
+}
 // Pause dawn for each default. A saved auction resumes here, without repeating monthly awards.
 export function settleLoans(s, cues = null) {
   if (s.auction) return;
-  while (s.sales?.length) {
-    const { seller, tiles } = s.sales.shift();
-    if (!s.sales.length) delete s.sales;
-    startAuction(s, s.players[seller], tiles, true);
-    if (s.auction) return;
-  }
+  nextQueuedSale(s);
+  if (s.auction) return;
   for (const p of s.players) {
     if (p.out || !p.loanDebt || p.loanDue > s.day) continue;
     if (s.players[0].out || !s.players.some((q) => !q.out && q.id !== p.id)) return;
@@ -371,11 +374,13 @@ function finishAuction(s, cues = null) {
   }
   s.auction = null;
   if (a.caster != null) {
+    nextQueuedSale(s);
     reportSummary(summaryMsg);
     return;
   }
   if (a.rest) {
     startAuction(s, seller, a.rest, a.dawn);
+    if (!s.auction) nextQueuedSale(s);
     if (!s.auction && a.dawn) settleLoans(s, cues);
     reportSummary(summaryMsg);
     return;

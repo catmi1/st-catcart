@@ -56,14 +56,22 @@ export const monopolyGame = {
       const motion = ui.motion;
       if (motion?.kind === 'hop') {
         if (motion.pop) map?.popFloat(motion.pop.tile, motion.pop.text, motion.pop.tone);
-        if (motion.report) {
+        const hopReports = motion.reports?.length ? motion.reports : motion.report ? [motion.report] : [];
+        if (hopReports.length) {
           if (!game.pending && !game.discards && !game.auction && game.phase !== 'over') {
+            const [firstRep, ...restRep] = hopReports;
             const initialRevealed =
-              motion.report?.draws?.length && !motion.report.affectedMe ? motion.report.draws.length : 1;
-            edit({ motion: null, panel: 'magicResult', magicReport: motion.report, fateRevealed: initialRevealed });
+              firstRep?.draws?.length && !firstRep.affectedMe ? firstRep.draws.length : 1;
+            edit({
+              motion: null,
+              panel: 'magicResult',
+              magicReport: firstRep,
+              reportQueue: [...restRep, ...(ui.reportQueue || [])],
+              fateRevealed: initialRevealed,
+            });
             return;
           }
-          edit({ motion: null, reportQueue: [...(ui.reportQueue || []), motion.report] });
+          edit({ motion: null, reportQueue: [...(ui.reportQueue || []), ...hopReports] });
           return;
         }
         if (motion.alert) {
@@ -138,7 +146,12 @@ export const monopolyGame = {
           (prev?.ui.panel === 'confirm' && game !== prev.game))
       ) {
         map?.destroy();
-        map = createMap(stage, game, { onTile: handleTile });
+        map = createMap(stage, game, {
+          onTile: handleTile,
+          onOverviewChange: (isOv) => {
+            if (getState().ui.overview !== isOv) edit({ overview: isOv });
+          },
+        });
       }
       // A trap or event can relocate the traveller in the very same engine step.
       // Show the actual square crossed before following the relocation.

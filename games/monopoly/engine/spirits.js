@@ -83,7 +83,9 @@ export function possess(s, p, god, cues = null, magic = false) {
     case '小衰神': loseCards(s, p, 1); break;
     case '大衰神': loseCards(s, p, Math.ceil(p.hand.length / 2)); break;
   }
-  const text = name(p) + '遇见' + god + '，附身 ' + p.days + ' 天，' + gods[god];
+  const text = p.out
+    ? name(p) + '遇见' + god + '，余额不足破产'
+    : name(p) + '遇见' + god + '，附身 ' + p.days + ' 天，' + gods[god];
   note(s, text);
   if (cues && !p.id) {
     cues.alert = { actor: p.id, tag: (badGod(god) ? '恶神 · ' : '善神 · ') + god,
