@@ -2296,6 +2296,10 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
   background: color-mix(in srgb, var(--spa-surface-2) 85%, var(--spa-border));
   border-color: var(--spa-border-muted);
 }
+.spa-mp .mpw-world.is-overview .mpw-card.is-land.is-plaza-entry:not([data-owner]) {
+  background: color-mix(in srgb, var(--spa-gold) 18%, var(--spa-surface));
+  border-color: color-mix(in srgb, var(--spa-gold) 78%, transparent);
+}
 .spa-mp .mpw-world.is-overview .mpw-card.is-land .mpc-ico {
   display: none;
 }
@@ -2309,9 +2313,9 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
   border-color: #f59e0b;
 }
 .spa-mp .mpw-world.is-overview .mpw-card.is-spec.is-fac-gate {
-  background: color-mix(in srgb, var(--spa-surface-2) 85%, var(--spa-border));
+  background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 34%, var(--spa-surface));
   border-style: solid;
-  border-color: var(--fac-c, var(--spa-border-muted));
+  border-color: var(--fac-c, var(--spa-gold));
 }
 .spa-mp .mpw-world.is-overview .mpw-card.is-spec.is-fac-gate .mpc-ico {
   display: none;
