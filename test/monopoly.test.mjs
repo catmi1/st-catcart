@@ -1725,10 +1725,10 @@ test('legacy saves normalize without mutation, malformed roamer and setup fields
   ]) assert.equal(restoreGame({ ...raw, ...bad }), null, JSON.stringify(bad));
 });
 
-test('card map keeps all road and plaza connectors orthogonal', () => {
-  let roads = 0, gates = 0;
+test('card map keeps all road, plaza and facility landmark connectors orthogonal', () => {
+  let roads = 0, gates = 0, lmLinks = 0;
   for (const map of Object.values(maps)) {
-    const { linksSvg } = buildLayout(map);
+    const { linksSvg, landmarkLinksSvg, nodes } = buildLayout(map);
     const paths = linksSvg.match(/<(?:line|polyline) [^>]+>/g);
     assert.equal(paths.length, map.tiles.reduce((sum, t) => sum + t.links.length / 2 + Number(!!t.plaza), 0));
     for (const path of paths) {
@@ -1742,8 +1742,21 @@ test('card map keeps all road and plaza connectors orthogonal', () => {
         assert.notEqual(x === tx, y === ty, path);
       }
     }
+    // Every Hospital and Jail must receive a grand 2x2 off-road landmark block, and all landmark connectors must stay orthogonal.
+    for (const kind of ['hospital', 'jail']) {
+      const node = nodes.find((n) => n.tile.kind === kind);
+      assert.equal(node?.landmarkRect?.size, 'big', map.id + ' ' + kind);
+    }
+    const lms = landmarkLinksSvg.match(/<line [^>]+>/g) || [];
+    lmLinks += lms.length;
+    assert.equal(lms.length, nodes.filter((n) => n.landmarkRect).length);
+    for (const line of lms) {
+      const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((k) => Number(line.match(new RegExp(k + '="([^"]+)"'))[1]));
+      assert.notEqual(x1 === x2, y1 === y2, line);
+    }
   }
   assert.deepEqual([roads, gates], [370, 23]);
+  assert.ok(lmLinks >= 60);
 });
 
 test('all board cards, details, travel routes, logs and six-step labels use public names only', () => {

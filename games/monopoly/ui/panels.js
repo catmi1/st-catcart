@@ -515,7 +515,7 @@ function targets(s, ui) {
     return section(
       ui.card,
       `<div class="mp-note">${cards[ui.card][2]}</div>` + businessChoices(s, board(s)[ui.tile]),
-      key('open', '返回背包', 'hand')
+      key('open', '返回背包', 'hand') + close
     );
   const kind = cards[ui.card][0];
   const buttons =
@@ -554,7 +554,7 @@ function targets(s, ui) {
     ui.card,
     `<div class="mp-note">${cards[ui.card][2]}</div>` +
       (kind === 'steps' ? `<div class="mp-steps-pick">${buttons.join('')}</div>` : group(...buttons)),
-    key('open', '返回背包', 'hand')
+    key('open', '返回背包', 'hand') + close
   );
 }
 
@@ -716,7 +716,7 @@ export function panel(s, ui) {
             key('dice', diceFaceSvg(i + 1) + `<b>${i + 1} 颗</b><small>走 ${i + 1}–${(i + 1) * 6} 步</small>`, i + 1, i + 1 === max ? 'mp-gold' : '')
           ).join('') +
           '</div>',
-        ''
+        close
       );
     }
     case 'remove':
@@ -800,12 +800,7 @@ export function panel(s, ui) {
       );
     }
     case 'log':
-      return section(
-        '新闻回顾',
-        (s.roamers.length ? secHd('地图游荡中') + kv(...s.roamers.map((r) => roamerRow(s, r, true))) : '') +
-          secHd('近期记录') +
-          kv(...s.log.map((m) => `<div class="mp-row mp-log-line">${m}</div>`))
-      );
+      return logPanel(s, ui);
     case 'player':
       return assets(s, ui);
     case 'stocks':
@@ -938,6 +933,68 @@ export function panel(s, ui) {
     default:
       return '';
   }
+}
+
+function classifyLog(msg) {
+  const isRoutine = /(?:掷出\s*\d+|到达\s*·)/.test(msg);
+  if (isRoutine) return { tone: 'mute', tag: '行踪', routine: true };
+  if (/机器娃娃|清扫/.test(msg)) return { tone: 'info', tag: '道具', routine: false };
+  if (/地雷|炸弹|飞弹|核|被炸|住院|坐牢|入狱|破产|恶犬|死神|衰神|穷神|恶魔|拆|查封|陷害|强盗|流氓|间谍|小偷|扣|罚|缴税|梦游|冬眠|赔|毁车|损失/.test(msg))
+    return { tone: 'bad', tag: /住院|坐牢|入狱|梦游|冬眠/.test(msg) ? '伤病' : '突发', routine: false };
+  if (/财神|福神|天使|土地公|中奖|奖池|分红|发息|收息|出院|出狱|宝箱|礼物|点券|获赠|获得|盈利|同盟|研发|免租|免罪|免费/.test(msg))
+    return { tone: 'good', tag: /财神|福神|天使|土地公/.test(msg) ? '神明' : '喜讯', routine: false };
+  if (/买下|加盖|收租|过路费|成交|拍卖|改建|赎回|抵押|连锁|买入|卖出|认购|贷款|还款|存入|取出|涨|跌|停牌|开盘/.test(msg))
+    return { tone: 'gold', tag: /股|涨|跌|认购|分红|停牌/.test(msg) ? '股市' : '地产', routine: false };
+  if (/使用|施放|魔法|路障|清扫|传送|换地|换屋|抢夺|购入|出售|道具/.test(msg))
+    return { tone: 'info', tag: /魔法/.test(msg) ? '魔法' : '道具', routine: false };
+  return { tone: 'gold', tag: '快讯', routine: false };
+}
+
+function logActor(s, msg) {
+  for (const p of s.players) {
+    const label = name(p);
+    if (msg.startsWith(label)) return { id: p.id, label };
+  }
+  if (/^恶犬/.test(msg)) return { id: -2, label: '恶犬' };
+  if (/^(小偷|强盗|流氓|间谍)/.test(msg)) return { id: -2, label: msg.slice(0, 2) };
+  return null;
+}
+
+function highlightLogText(msg) {
+  return msg.replace(/(?<!\d)(\d{3,})(?!\d)/g, (_, n) => `<b>${fmt(Number(n))}</b>`);
+}
+
+function logPanel(s, ui) {
+  const showAll = ui.logTab === 1;
+  const parsed = s.log.map((msg) => ({ msg, ...classifyLog(msg), actor: logActor(s, msg) }));
+  const major = parsed.filter((item) => !item.routine);
+  const list = showAll || !major.length ? parsed : major;
+  const tabs = seg([
+    key('logTab', `重点大事 (${major.length})`, 0, !showAll ? 'mp-gold' : ''),
+    key('logTab', `全部动态 (${parsed.length})`, 1, showAll ? 'mp-gold' : ''),
+  ]);
+  const masthead = `<div class="mp-paper-hd"><span>第 ${s.day} 天 · ${maps[s.map].name}</span><em>物价 ${index(s)} 倍 · 奖池 ${fmt(s.lottery.pool)}</em></div>`;
+  const roamers = s.roamers.length
+    ? secHd('地图游荡中', s.roamers.length + ' 处') + kv(...s.roamers.map((r) => roamerRow(s, r, true)))
+    : '';
+  const feed = list.length
+    ? '<div class="mp-news-feed">' +
+      list
+        .map((item) => {
+          const who = item.actor
+            ? item.actor.id >= 0
+              ? `<span class="mp-news-who"><i style="background:var(--spa-seat-${item.actor.id})"></i>${item.actor.label}</span>`
+              : `<span class="mp-news-who is-wild">${item.actor.label}</span>`
+            : '<span class="mp-news-who is-city">都市</span>';
+          return `<article class="mp-news-item is-${item.tone}${item.routine ? ' is-routine' : ''}">
+            <div class="mp-news-meta"><span class="mp-news-tag">${item.tag}</span>${who}</div>
+            <p class="mp-news-txt">${highlightLogText(item.msg)}</p>
+          </article>`;
+        })
+        .join('') +
+      '</div>'
+    : '<div class="mp-empty">暂无动态记录</div>';
+  return section('都市快报 · 新闻回顾', masthead + roamers + feed, close, 'mp-log-sheet', tabs, 'log-' + Number(showAll), 'news');
 }
 
 function lotteryPanel(s) {

@@ -287,6 +287,7 @@ export const monopolyGame = {
         case 'destination':
         case 'guideTab':
         case 'guideShelf':
+        case 'logTab':
         case 'qty':
           edit({ [action]: n });
           break;

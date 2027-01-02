@@ -207,6 +207,8 @@ body[data-theme='light'] .spa-mp {
 .spa-mp .mp-pl-tags {
   display: flex;
   width: 100%;
+  min-height: 20px;
+  box-sizing: border-box;
   border: none;
   border-top: 1px dashed var(--mp-hairline);
   background: transparent;
@@ -390,10 +392,23 @@ body[data-theme='light'] .spa-mp {
   padding: 6px;
 }
 .spa-mp .mp-dock .mp-key {
+  position: relative;
   height: 38px;
   border-radius: 8px;
   font-size: 12.5px;
   white-space: nowrap;
+}
+.spa-mp .mp-dock .mp-key.mp-has-bid::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--spa-bad);
+  box-shadow: 0 0 0 1.5px var(--spa-surface);
+  pointer-events: none;
 }
 .spa-mp .mp-panel {
   position: absolute;
@@ -1476,9 +1491,63 @@ body[data-theme='light'] .spa-mp .mpw-step-badge text {
   stroke-width: 6px;
   stroke-linecap: round;
 }
+.spa-mp .mpw-lm-links {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+.spa-mp .mpw-lm-link {
+  stroke: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 68%, transparent);
+  stroke-width: 5px;
+  stroke-linecap: round;
+}
+.spa-mp .mpw-lm-link.is-lm-big {
+  stroke-width: 7px;
+}
+
+/* Per-facility semantic accent palette (dark & light harmonized) */
+.spa-mp .is-fac-hospital { --fac-c: #f43f5e; }
+.spa-mp .is-fac-jail { --fac-c: #94a3b8; }
+.spa-mp .is-fac-bank { --fac-c: #eab308; }
+.spa-mp .is-fac-shop { --fac-c: #2dd4bf; }
+.spa-mp .is-fac-magic { --fac-c: #c084fc; }
+.spa-mp .is-fac-airport,
+.spa-mp .is-fac-port { --fac-c: #38bdf8; }
+.spa-mp .is-fac-arcade,
+.spa-mp .is-fac-lottery { --fac-c: #fb923c; }
+.spa-root[data-theme='light'] .spa-mp .is-fac-hospital,
+.spa-root.spa-theme-light .spa-mp .is-fac-hospital,
+body[data-theme='light'] .spa-mp .is-fac-hospital { --fac-c: #dc2626; }
+.spa-root[data-theme='light'] .spa-mp .is-fac-jail,
+.spa-root.spa-theme-light .spa-mp .is-fac-jail,
+body[data-theme='light'] .spa-mp .is-fac-jail { --fac-c: #475569; }
+.spa-root[data-theme='light'] .spa-mp .is-fac-bank,
+.spa-root.spa-theme-light .spa-mp .is-fac-bank,
+body[data-theme='light'] .spa-mp .is-fac-bank { --fac-c: #b45309; }
+.spa-root[data-theme='light'] .spa-mp .is-fac-shop,
+.spa-root.spa-theme-light .spa-mp .is-fac-shop,
+body[data-theme='light'] .spa-mp .is-fac-shop { --fac-c: #0f766e; }
+.spa-root[data-theme='light'] .spa-mp .is-fac-magic,
+.spa-root.spa-theme-light .spa-mp .is-fac-magic,
+body[data-theme='light'] .spa-mp .is-fac-magic { --fac-c: #7c3aed; }
+.spa-root[data-theme='light'] .spa-mp .is-fac-airport,
+.spa-root.spa-theme-light .spa-mp .is-fac-airport,
+body[data-theme='light'] .spa-mp .is-fac-airport,
+.spa-root[data-theme='light'] .spa-mp .is-fac-port,
+.spa-root.spa-theme-light .spa-mp .is-fac-port,
+body[data-theme='light'] .spa-mp .is-fac-port { --fac-c: #0369a1; }
+.spa-root[data-theme='light'] .spa-mp .is-fac-arcade,
+.spa-root.spa-theme-light .spa-mp .is-fac-arcade,
+body[data-theme='light'] .spa-mp .is-fac-arcade,
+.spa-root[data-theme='light'] .spa-mp .is-fac-lottery,
+.spa-root.spa-theme-light .spa-mp .is-fac-lottery,
+body[data-theme='light'] .spa-mp .is-fac-lottery { --fac-c: #c2410c; }
+
 /* Tile cards on the fixed map */
 .spa-mp .mpw-card,
-.spa-mp .mpw-plaza {
+.spa-mp .mpw-plaza,
+.spa-mp .mpw-landmark {
   position: absolute;
 }
 .spa-mp .mpc-tile {
@@ -1741,9 +1810,123 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
   background: #f59e0b;
   opacity: 0.95;
 }
+.spa-mp .mpc-tile.is-spec {
+  background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 11%, var(--spa-surface));
+  border-color: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 62%, var(--spa-border));
+}
 .spa-mp .mpc-tile.is-spec .mpc-stripe {
-  background: var(--spa-muted);
-  opacity: 0.55;
+  height: 4.5px;
+  background: var(--fac-c, var(--spa-gold));
+  opacity: 0.96;
+}
+.spa-mp .mpc-tile.is-spec .mpc-ico {
+  color: var(--fac-c, var(--spa-gold));
+}
+.spa-mp .mpc-tile.is-spec .mpc-name {
+  color: var(--spa-text);
+}
+
+/* Off-road public landmark blocks (2x2 Hospital/Jail + compact landscape Banks/Shops/Magic/Transit/Arcade/Lottery) */
+.spa-mp .mpw-landmark {
+  background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 13%, var(--spa-surface));
+  border: 2px solid color-mix(in srgb, var(--fac-c, var(--spa-gold)) 76%, transparent);
+  box-shadow: 0 3.5px 0 var(--spa-shadow-card, rgba(0, 0, 0, 0.35));
+}
+.spa-mp .mpw-landmark .mpc-stripe {
+  background: var(--fac-c, var(--spa-gold));
+  opacity: 1;
+}
+.spa-mp .mpw-landmark.is-lm-big {
+  border-width: 2.5px;
+  border-radius: 14px;
+  padding: 12px 8px 9px;
+  gap: 5px;
+}
+.spa-mp .mpw-landmark.is-lm-big .mpc-stripe {
+  height: 6px;
+  border-radius: 11px 11px 0 0;
+}
+.spa-mp .mpw-landmark.is-lm-big .mpw-lm-ico {
+  width: 36px;
+  height: 36px;
+  color: var(--fac-c, var(--spa-gold));
+  flex: none;
+}
+.spa-mp .mpw-landmark.is-lm-big .mpw-lm-name {
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--fac-c, var(--spa-gold));
+  line-height: 1.15;
+}
+.spa-mp .mpw-landmark.is-lm-big .mpw-lm-sub {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--spa-muted);
+  line-height: 1.25;
+  text-align: center;
+}
+.spa-mp .mpw-landmark.is-lm-big .mpw-lm-val {
+  max-width: 100%;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--spa-muted);
+  background: color-mix(in srgb, var(--spa-surface) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fac-c, var(--spa-gold)) 35%, transparent);
+}
+.spa-mp .mpw-landmark.is-lm-big .mpw-lm-val.is-busy {
+  color: var(--fac-c, var(--spa-gold));
+  background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 18%, var(--spa-surface));
+  border-color: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 65%, transparent);
+}
+.spa-mp .mpw-landmark.is-lm-mid {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  border-radius: 11px;
+  padding: 10px 8px 6px;
+  gap: 7px;
+  text-align: left;
+}
+.spa-mp .mpw-landmark.is-lm-mid .mpc-stripe {
+  height: 4.5px;
+  border-radius: 8.5px 8.5px 0 0;
+}
+.spa-mp .mpw-landmark.is-lm-mid .mpw-lm-ico {
+  width: 26px;
+  height: 26px;
+  color: var(--fac-c, var(--spa-gold));
+  flex: none;
+}
+.spa-mp .mpw-lm-ico svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.spa-mp .mpw-lm-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.spa-mp .mpw-landmark.is-lm-mid .mpw-lm-name {
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--fac-c, var(--spa-gold));
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.spa-mp .mpw-landmark.is-lm-mid .mpw-lm-sub {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--spa-muted);
+  line-height: 1.25;
+  white-space: nowrap;
 }
 .spa-mp .mpc-tile.is-loan {
   opacity: 0.8;
@@ -1846,7 +2029,7 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
 .spa-mp .mpw-card:not(.is-land) .mpc-ico {
   width: 21px;
   height: 21px;
-  color: var(--spa-gold);
+  color: var(--fac-c, var(--spa-gold));
 }
 .spa-mp .mpw-card:has(.mpc-toks, .mpc-ent) {
   justify-content: flex-end;
@@ -1855,8 +2038,21 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
 .spa-mp .mpw-card:has(.mpc-toks, .mpc-ent) .mpc-ico {
   display: none;
 }
+.spa-mp .mpw-card.is-spec:has(.mpc-toks):not(:has(.mpc-ent)) {
+  padding-top: 20px;
+  padding-bottom: 5px;
+  gap: 2px;
+}
+.spa-mp .mpw-card.is-spec:has(.mpc-toks):not(:has(.mpc-ent)) .mpc-ico {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+}
 .spa-mp .mpw-card:not(.is-land):has(.mpc-toks, .mpc-ent) {
   padding-bottom: 11px;
+}
+.spa-mp .mpw-card.is-spec:has(.mpc-toks):not(:has(.mpc-ent)) {
+  padding-bottom: 5px;
 }
 .spa-mp .mpc-pips {
   display: flex;
@@ -1990,6 +2186,12 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
 .spa-mp .mpw-world.is-overview .mpw-plaza-link {
   stroke-width: 16px;
 }
+.spa-mp .mpw-world.is-overview .mpw-lm-link {
+  stroke-width: 14px;
+}
+.spa-mp .mpw-world.is-overview .mpw-lm-link.is-lm-big {
+  stroke-width: 18px;
+}
 .spa-mp .mpw-world.is-overview .mpw-guides-bg,
 .spa-mp .mpw-world.is-overview .mpw-guides-fg {
   opacity: 0;
@@ -1998,7 +2200,11 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
 .spa-mp .mpw-world.is-overview .mpc-price,
 .spa-mp .mpw-world.is-overview .mpc-pips,
 .spa-mp .mpw-world.is-overview .mpw-plaza-sub,
-.spa-mp .mpw-world.is-overview .mpw-plaza-val {
+.spa-mp .mpw-world.is-overview .mpw-plaza-val,
+.spa-mp .mpw-world.is-overview .mpw-lm-body,
+.spa-mp .mpw-world.is-overview .mpw-lm-name,
+.spa-mp .mpw-world.is-overview .mpw-lm-sub,
+.spa-mp .mpw-world.is-overview .mpw-lm-val {
   display: none;
 }
 .spa-mp .mpw-world.is-overview .mpw-card {
@@ -2048,8 +2254,31 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
   border-color: #f59e0b;
 }
 .spa-mp .mpw-world.is-overview .mpw-card.is-spec {
-  background: color-mix(in srgb, var(--spa-gold) 24%, var(--spa-surface));
-  border-color: var(--spa-gold);
+  background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 28%, var(--spa-surface));
+  border-color: var(--fac-c, var(--spa-gold));
+}
+.spa-mp .mpw-world.is-overview .mpw-landmark {
+  justify-content: center;
+  align-items: center;
+  padding: 6px;
+  border-width: 6px;
+  background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 34%, var(--spa-surface));
+  border-color: var(--fac-c, var(--spa-gold));
+  box-shadow: none;
+}
+.spa-mp .mpw-world.is-overview .mpw-landmark.is-lm-big {
+  border-radius: 24px;
+}
+.spa-mp .mpw-world.is-overview .mpw-landmark.is-lm-big .mpw-lm-ico {
+  width: 78px;
+  height: 78px;
+}
+.spa-mp .mpw-world.is-overview .mpw-landmark.is-lm-mid {
+  border-radius: 18px;
+}
+.spa-mp .mpw-world.is-overview .mpw-landmark.is-lm-mid .mpw-lm-ico {
+  width: 46px;
+  height: 46px;
 }
 .spa-mp .mpw-world.is-overview .mpw-plaza.is-big {
   padding: 8px;
@@ -2509,6 +2738,123 @@ body[data-theme='light'] .spa-mp .mpc-step-dot {
   font-size: 11.5px;
   line-height: 1.45;
   color: var(--spa-text);
+}
+
+/* Vivid Newspaper Feed inside 新闻回顾 */
+.spa-mp .mp-paper-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--spa-gold) 10%, var(--mp-paper));
+  border: 1px solid color-mix(in srgb, var(--spa-gold) 35%, var(--mp-hairline));
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--spa-gold);
+}
+.spa-mp .mp-paper-hd em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--spa-muted);
+}
+.spa-mp .mp-news-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.spa-mp .mp-news-item {
+  --ni-c: var(--spa-gold);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px 7px 11px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ni-c) 8%, var(--mp-paper));
+  border: 1px solid color-mix(in srgb, var(--ni-c) 28%, var(--mp-hairline));
+  border-left: 3.5px solid var(--ni-c);
+}
+.spa-mp .mp-news-item.is-bad { --ni-c: var(--spa-bad); }
+.spa-mp .mp-news-item.is-good { --ni-c: var(--spa-good); }
+.spa-mp .mp-news-item.is-gold { --ni-c: var(--spa-gold); }
+.spa-mp .mp-news-item.is-info { --ni-c: #38bdf8; }
+.spa-root[data-theme='light'] .spa-mp .mp-news-item.is-info,
+.spa-root.spa-theme-light .spa-mp .mp-news-item.is-info,
+body[data-theme='light'] .spa-mp .mp-news-item.is-info { --ni-c: #0284c7; }
+.spa-mp .mp-news-item.is-routine {
+  --ni-c: var(--spa-border-muted);
+  flex-direction: row;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 9px;
+  background: var(--mp-paper);
+  border-left-width: 2px;
+  opacity: 0.78;
+}
+.spa-mp .mp-news-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.spa-mp .mp-news-item.is-routine .mp-news-meta {
+  flex-shrink: 0;
+}
+.spa-mp .mp-news-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--ni-c);
+  background: color-mix(in srgb, var(--ni-c) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ni-c) 42%, transparent);
+}
+.spa-mp .mp-news-item.is-routine .mp-news-tag {
+  color: var(--spa-muted);
+  background: var(--spa-surface);
+  border-color: var(--mp-hairline);
+}
+.spa-mp .mp-news-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--spa-muted);
+}
+.spa-mp .mp-news-item.is-routine .mp-news-who {
+  display: none;
+}
+.spa-mp .mp-news-who i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.spa-mp .mp-news-who.is-wild {
+  color: var(--spa-bad);
+}
+.spa-mp .mp-news-txt {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--spa-text);
+  font-weight: 600;
+}
+.spa-mp .mp-news-item.is-routine .mp-news-txt {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--spa-muted);
+}
+.spa-mp .mp-news-txt b {
+  color: var(--ni-c);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 .spa-mp .mp-kv-act {
   padding: 6px 10px;

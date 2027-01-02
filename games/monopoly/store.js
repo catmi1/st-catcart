@@ -40,6 +40,7 @@ export function createSession(ctx) {
     quote: 0,
     guideTab: 0,
     guideShelf: 1,
+    logTab: 0,
     card: '',
     target: '',
     source: undefined,
