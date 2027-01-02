@@ -1761,6 +1761,16 @@ test('card map keeps all road and plaza connectors orthogonal and facility block
         );
       }
     }
+    // Adjacent mid-tier facilities on the same horizontal or vertical street must align flush along the street edge!
+    for (const n of nodes) {
+      if (n.facTier !== 'mid') continue;
+      for (const lid of n.tile.links) {
+        const other = nodes[lid];
+        if (!other || other.facTier !== 'mid' || lid < n.tile.id) continue;
+        if (n.r === other.r) assert.deepEqual([n.top, n.h], [other.top, other.h], `${map.id} H-align ${n.tile.id}/${lid}`);
+        if (n.c === other.c) assert.deepEqual([n.left, n.w], [other.left, other.w], `${map.id} V-align ${n.tile.id}/${lid}`);
+      }
+    }
   }
   assert.deepEqual([roads, gates], [370, 23]);
 });

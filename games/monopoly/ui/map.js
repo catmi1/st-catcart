@@ -186,7 +186,7 @@ export function buildLayout(map) {
       if (freeL && freeR) cands.push({ tier: 'mid', shape: 'wide', x: cx - 64, y: cy - 36, w: 128, h: 72 });
       if (freeL) cands.push({ tier: 'mid', shape: 'wide', x: cx + CARD_W / 2 - 116, y: cy - 36, w: 116, h: 72 });
       if (freeR) cands.push({ tier: 'mid', shape: 'wide', x: cx - CARD_W / 2, y: cy - 36, w: 116, h: 72 });
-      if (freeU && freeD) cands.push({ tier: 'mid', shape: 'tall', x: cx - 37, y: cy - 54, w: 74, h: 108 });
+      // Keep horizontal-street facilities flush with the road baseline so adjacent buildings (e.g. Airport + Port) align cleanly!
       if (freeU) cands.push({ tier: 'mid', shape: 'tall', x: cx - 37, y: cy + CARD_H / 2 - 102, w: 74, h: 102 });
       if (freeD) cands.push({ tier: 'mid', shape: 'tall', x: cx - 37, y: cy - CARD_H / 2, w: 74, h: 102 });
       cands.push({ tier: 'mid', shape: 'std', x: cx - 38, y: cy - 37, w: 76, h: 74 });
