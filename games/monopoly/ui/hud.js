@@ -54,15 +54,15 @@ export function hud(s, ui, hasBid = false) {
       const tags = status(p);
       const ride = !p.out && p.ride ? (p.dice === 3 ? '汽车' : '机车') : '';
       const isBad = badGod(p.god) || p.sleepwalk || p.jail || p.hospital || p.bombs?.length || p.slow || p.sleep;
-      const rideHtml = ride ? `<span class="mp-pl-ride" title="${ride}" aria-label="${ride}">${RIDE_ICON[ride]}</span>` : '';
-      const tempHtml = tags.length ? `<b class="${isBad ? 'mp-red' : ''}">${tags.map((label) => '<em>' + label + '</em>').join('')}</b>` : '';
-      const tagBtn =
-        ride || tags.length
-          ? `<button type="button" class="mp-pl-tags" data-mp="status" data-value="${p.id}" aria-label="查看${name(p)}状态说明">${rideHtml}${tempHtml}</button>`
-          : `<div class="mp-pl-tags is-empty" aria-hidden="true"></div>`;
+      const rideSlot = ride
+        ? `<span class="mp-pl-ride" title="${ride}" aria-label="${ride}">${RIDE_ICON[ride]}</span>`
+        : `<span class="mp-pl-ride is-empty" aria-hidden="true"></span>`;
+      const tagBtn = tags.length
+        ? `<button type="button" class="mp-pl-tags" data-mp="status" data-value="${p.id}" aria-label="查看${name(p)}状态说明"><b class="${isBad ? 'mp-red' : ''}">${tags.map((label) => '<em>' + label + '</em>').join('')}</b></button>`
+        : `<div class="mp-pl-tags is-empty" aria-hidden="true"></div>`;
       return `<div class="mp-pl ${s.turn === p.id ? 'mp-turn' : ''}" data-value="${p.id}">
         <button type="button" class="mp-pl-main" data-mp="locate" aria-label="定位${name(p)}" data-value="${p.id}">
-          <span class="mp-pl-top"><i style="background:var(--spa-seat-${p.id})"></i><strong>${name(p)}</strong><small>${owned(s, p).length + Number(!p.out && s.auction?.lot.owner === p.id)}地</small></span>
+          <span class="mp-pl-top"><span class="mp-pl-who"><i style="background:var(--spa-seat-${p.id})"></i><strong>${name(p)}</strong></span><small>${owned(s, p).length + Number(!p.out && s.auction?.lot.owner === p.id)}地</small>${rideSlot}</span>
           <span class="mp-pl-val">${p.out ? '乞丐' : fmt(worth(s, p))}</span>
         </button>${tagBtn}</div>`;
     })
