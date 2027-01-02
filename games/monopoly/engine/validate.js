@@ -313,7 +313,7 @@ export function validate(s) {
   if (s.magic && (s.phase !== 'magic' || (s.magic !== '所有人' && !targets(s).length))) return false;
   if (s.pendingTiles && (!s.auction?.event || s.pendingFates || new Set(s.pendingTiles).size !== s.pendingTiles.length ||
       s.pendingTiles.some((id) => !tiles[id]))) return false;
-  if (s.fateDraws && (!s.pendingFates || !s.auction?.event)) return false;
+  if (s.fateDraws && (!s.pendingFates || !s.auction || (!s.auction.event && !s.players[s.auction.lot.owner]?.out))) return false;
   if (s.pendingFates && (!s.auction || (!s.auction.event && !s.players[s.auction.lot.owner]?.out) ||
     s.pendingFates.some((id, i, ids) => !s.players[id] || s.players[id].out || (i && ids[i - 1] >= id)))) return false;
   if (s.auction) {

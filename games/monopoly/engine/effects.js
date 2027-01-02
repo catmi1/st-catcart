@@ -451,7 +451,7 @@ export function threatened(s, card, target) {
   if (!t) return [];
   const nuclear = card === '核子飞弹', missile = nuclear || card === '飞弹';
   const zone = missile ? blastZone(s, target, nuclear ? 3 : 1)
-    : ['恶魔卡', '查封卡'].includes(card) && !t.plaza ? district(s, t).map((a) => a.id) : [target];
+    : (card === '恶魔卡' && t.district) || (card === '查封卡' && !t.plaza) ? district(s, t).map((a) => a.id) : [target];
   const victims = new Set();
   for (const id of zone) {
     if (missile) for (const q of s.players) if (!q.out && q.pos === id && (q.hospital < 3 || q.dice > 1 || q.engineer)) victims.add(q);

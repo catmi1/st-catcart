@@ -161,7 +161,7 @@ export const monopolyGame = {
       patchCached(controls, tools(game, ui));
       patchCached(bottom, dock(game, ui, hasBid));
       const html = ui.motion ? '' : panel(game, ui);
-      const playing = game.phase === 'arcade' && !ui.motion && !ui.panel;
+      const playing = game.phase === 'arcade' && !ui.motion && !ui.panel && !game.pending && !game.discards;
       if (!playing && arcade) {
         arcade.destroy();
         arcade = null;

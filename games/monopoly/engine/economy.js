@@ -101,15 +101,18 @@ export function rent(s, t, visitor = null, preview = null, settle = false, spin 
 export function collectRent(s, t, visitor, amount) {
   const lot = s.plots[t.id], owner = s.players[lot.owner];
   const split = lot.type === 'land' && network(s, t, lot);
+  const partner = split?.partner && owner.ally != null ? s.players[owner.ally] : null;
   const paid = pay(s, visitor, amount);
   // Only the franchise fee belongs to the listed company, never the owner's entire receipt.
   const franchise = ['gas','mall'].includes(lot.type) ? Math.floor(paid / 10) : 0;
   if (franchise) service(s, lot.type === 'gas' ? firm.gas : firm.shop, franchise);
-  if (paid) lot.lastFee = paid;
-  const share = split?.partner ? Math.floor(paid * split.partner / split.base) : 0;
-  owner.bank += paid - share - franchise;
+  if (paid && s.plots[t.id] === lot) lot.lastFee = paid;
+  const share = partner && !partner.out && !owner.out && allied(owner, partner)
+    ? Math.floor(paid * split.partner / split.base)
+    : 0;
+  if (!owner.out) owner.bank += paid - share - franchise;
   if (share) {
-    s.players[owner.ally].bank += share;
+    partner.bank += share;
     note(s, name(owner) + '分得 ' + (paid - share) + '，盟友分得 ' + share);
   }
   return paid;
@@ -308,14 +311,14 @@ export function bid(s, n, cues = null) {
   return true;
 }
 // Older saves may have suspended bidding on a detained player.
-export function resumeBidding(s) {
+export function resumeBidding(s, cues = null) {
   const a = s.auction;
   a.queue = a.queue.filter((id) => canBid(s.players[id]));
   if (a.bidder >= 0 && !canBid(s.players[a.bidder])) {
     a.bidder = -1;
     a.price = auctionFloor(s, a.tile, a.lot.level, !a.rest && a.caster == null);
   }
-  if (!a.queue.length) finishAuction(s);
+  if (!a.queue.length) finishAuction(s, cues);
 }
 function finishAuction(s, cues = null) {
   const a = s.auction;

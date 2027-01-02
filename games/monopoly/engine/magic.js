@@ -70,9 +70,9 @@ export function resolveFates(s, seats, cues) {
       drawNum++;
       if (s.auction) {
         const resume = remaining && !p.out;
-        const rest = seats.slice(resume ? i : i + 1);
+        const rest = seats.slice(resume ? i : i + 1).filter((seatId) => !s.players[seatId].out);
         if (rest.length) s.pendingFates = rest;
-        if (resume) s.fateDraws = remaining;
+        if (resume && rest.length) s.fateDraws = remaining;
         return;
       }
     }

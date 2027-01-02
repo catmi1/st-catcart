@@ -15,7 +15,7 @@ const { worth, calendar, chairman, value, cost, rent, index, equity, loanLimit, 
 const { hires, available } = await import(new URL(`../engine/roamers.js${query}`, import.meta.url).href);
 const { targets: magicTargets } = await import(new URL(`../engine/magic.js${query}`, import.meta.url).href);
 const { nearby } = await import(new URL(`../engine/road.js${query}`, import.meta.url).href);
-const { fare, ranking, capitals, maxDice } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
+const { fare, ranking, capitals, maxDice, canRewind } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
 const { arcadePanel } = await import(new URL(`./arcade.js${query}`, import.meta.url).href);
 const { shop, cardLabel } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
 const { ICONS, glyph, portrait } = await import(new URL(`./icons.js${query}`, import.meta.url).href);
@@ -515,7 +515,9 @@ function hand(s, ui) {
       list
         .map((c) => {
           const passive = cards[c][0] === 'passive',
-            missing = c === '时光机' && !s.previous;
+            noPrev = c === '时光机' && !s.previous,
+            justGot = c === '时光机' && !!s.previous && !canRewind(s, p),
+            missing = noPrev || justGot;
           const badge = tools ? ' ×' + quantity(p, c) : passive ? '被动 · ' : '';
           return key(
             'pick',
@@ -523,7 +525,7 @@ function hand(s, ui) {
               '<small>' +
               badge +
               (tools ? ' · ' : '') +
-              (missing ? '暂无上一回合可回退' : cards[c][2]) +
+              (noPrev ? '暂无上一回合可回退' : justGot ? '本回合刚获得，下回合方可使用' : cards[c][2]) +
               '</small>',
             c,
             ui.card === c ? 'mp-gold' : '',

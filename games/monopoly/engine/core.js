@@ -288,9 +288,13 @@ function visit(s, p, t, lot, cues) {
   const reply = amount && (amount >= 2000 * index(s) || amount > p.cash + p.bank)
     ? respond(s, p, '向' + name(owner) + '支付过路费 ' + amount, ['免费卡', '嫁祸卡']) : {};
   const payer = reply.other || p;
+  if (hotel && payer !== p && !p.out) detain(s, p, 'hotel', spin);
   const paid = amount && reply.card !== '免费卡' ? collectRent(s, t, payer, amount) : 0;
   if (!amount) p.free = false;
-  if (hotel && !p.out) detain(s, p, 'hotel', spin);
+  if (hotel && payer === p && !p.out) {
+    detain(s, p, 'hotel', spin);
+    if (s.auction) resumeBidding(s, cues);
+  }
   const tag = hotel ? '旅馆' : mall ? '购物中心' : gas ? '加油站' : !amount ? '免租' : p.id ? '收租' : '交租';
   const activity = hotel ? (p.out ? '住宿计费 ' : '入住 ') + spin + ' 天，住宿费 ' :
     mall ? '消费 ' + spin + ' 倍，支付 ' : gas ? '支付油费 ' : '交租 ';
@@ -699,10 +703,19 @@ export function transition(s, c) {
   const answer = c.card === '嫁祸卡' ? { card: c.card, target: c.target } : { card: c.card || '' };
   return resolve(base, pending.command, [...pending.answers, answer]);
 }
+export function canRewind(s, p = active(s)) {
+  if (!s.previous || !quantity(p, '时光机')) return false;
+  const prev = s.previous.players[p.id];
+  if (!prev) return false;
+  if (quantity(prev, '时光机')) return true;
+  return Object.values(s.previous.plots).some(
+    (lot) => lot.owner === p.id && lot.project?.card === '时光机' && lot.project.remaining === 1
+  );
+}
 function resolve(s, c, answers) {
   const cues = {};
   if (c.type === 'card' && c.card === '时光机') {
-    if (s.phase !== 'ready' || active(s).sleepwalk || !quantity(active(s), c.card) || !s.previous)
+    if (s.phase !== 'ready' || active(s).sleepwalk || !canRewind(s, active(s)))
       return { game: s };
     const game = produce(s.previous, (draft) => {
       if (!remove(draft.players[s.turn], c.card)) {

@@ -246,7 +246,8 @@ function drawDig(ctx, items, used, reveal, light) {
   });
 }
 export function mountArcade(modal, read, send) {
-  const root = modal.querySelector('.mp-arcade'), canvas = root.querySelector('canvas');
+  const root = modal.querySelector('.mp-arcade'), canvas = root?.querySelector('canvas');
+  if (!root || !canvas) return null;
   const ctx = canvas.getContext('2d'), controls = root.querySelector('.mp-play-buttons');
   const clock = root.querySelector('.mp-row span'), score = root.querySelector('.mp-row b');
   const { game } = read(), items = course(read()), light = isLightCanvas(canvas);

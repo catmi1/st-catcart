@@ -3844,3 +3844,159 @@ test('恶犬与恶人信息重做：新闻条不再显示游荡数字、重点�
   if (ptsLog) assert.doesNotMatch(ptsLog, /点券，.*点券/, '点券格日志不应重复写两遍点券');
   assert.ok(beforeLog >= 0);
 });
+
+test('P0-1: 嫁祸租金致盟友破产解盟或房东自交租破产，不崩溃且账目无误', () => {
+  const s = base();
+  const lands = maps[s.map].tiles.filter((t) => t.kind === 'land');
+  const d = lands[0].district;
+  const same = lands.filter((t) => t.district === d);
+  assert.ok(same.length >= 2);
+  const target = same[0];
+  const prevTile = maps[s.map].tiles.find((t) => t.links.includes(target.id));
+  // 场景 A：橘宝(1)与抹茶(2)同盟并连地，玩家(0)踩橘宝高价地并嫁祸给穷抹茶(2)
+  s.plots[target.id] = lot(1, 5);
+  s.plots[same[1].id] = lot(2, 3);
+  Object.assign(s.players[1], { ally: 2, allyDays: 5, cash: 5000, bank: 5000 });
+  Object.assign(s.players[2], { ally: 1, allyDays: 5, cash: 100, bank: 0 });
+  Object.assign(s.players[0], { pos: prevTile.id, prev: -1, hand: ['嫁祸卡'], cash: 50000, bank: 50000 });
+  s.phase = 'move';
+  s.left = 1;
+  const ask = go(s, 'step', { id: target.id });
+  assert.ok(ask.pending, '高额租金应触发反制询问');
+  const afterA = go(restoreGame(ask), 'respond', { card: '嫁祸卡', target: 2 });
+  assert.equal(afterA.players[2].out, true);
+  assert.equal(afterA.players[1].ally, null);
+  assert.equal(afterA.players[1].bank, 5100);
+  assert.ok(restoreGame(afterA));
+
+  // 场景 B：无同盟，玩家嫁祸给房东橘宝(1)自己致其破产，橘宝破产后银行不得凭空回血
+  const s2 = base();
+  s2.plots[target.id] = lot(1, 5);
+  Object.assign(s2.players[1], { cash: 200, bank: 0 });
+  Object.assign(s2.players[0], { pos: prevTile.id, prev: -1, hand: ['嫁祸卡'], cash: 50000, bank: 50000 });
+  s2.phase = 'move';
+  s2.left = 1;
+  const ask2 = go(s2, 'step', { id: target.id });
+  const afterB = go(restoreGame(ask2), 'respond', { card: '嫁祸卡', target: 1 });
+  assert.equal(afterB.players[1].out, true);
+  assert.equal(afterB.players[1].bank, 0);
+  assert.equal(afterB.players[1].cash, 0);
+  assert.ok(restoreGame(afterB));
+});
+
+test('P0-2: 住旅馆把住宿费嫁祸给穷对手触发破产拍卖时，住宿玩家不入竞拍队列且不卡死', () => {
+  const s = base();
+  const hotelTile = maps[s.map].tiles.find((t) => t.plaza);
+  const prevTile = maps[s.map].tiles.find((t) => t.links.includes(hotelTile.id));
+  const lands = maps[s.map].tiles.filter((t) => t.kind === 'land');
+  s.plots[hotelTile.id] = lot(1, 5, 'hotel');
+  // 给对手 2 准备 4 块地产且现金极少，确保破产时触发拍卖
+  for (let i = 0; i < 4; i++) s.plots[lands[i].id] = lot(2, 1);
+  Object.assign(s.players[2], { cash: 50, bank: 0 });
+  Object.assign(s.players[0], { pos: prevTile.id, prev: -1, hand: ['嫁祸卡'], cash: 50000, bank: 50000 });
+  s.phase = 'move';
+  s.left = 1;
+  const ask = go(s, 'step', { id: hotelTile.id });
+  assert.ok(ask.pending);
+  const after = go(restoreGame(ask), 'respond', { card: '嫁祸卡', target: 2 });
+  assert.equal(after.players[2].out, true);
+  assert.ok(after.players[0].hotel > 0, '玩家应正常入住旅馆');
+  assert.equal(after.phase, 'auction');
+  assert.ok(!after.auction.queue.includes(0), '住宿中的玩家不得进入竞拍队列');
+  assert.ok(restoreGame(after), '状态必须通过存档校验');
+  // 队首可正常出价或跳过而不卡死
+  const stepped = go(after, 'bid', { n: -1 });
+  assert.notEqual(stepped, after);
+});
+
+test('P0-3: 满手牌遇福神进游乐厅时优先弃卡弹窗，不崩溃', async () => {
+  const { prompt } = await import('../games/monopoly/ui/panels.js');
+  const { mountArcade } = await import('../games/monopoly/ui/arcade.js');
+  const s = base();
+  const arcTile = maps[s.map].tiles.find((t) => t.kind === 'arcade');
+  const prevTile = maps[s.map].tiles.find((t) => t.links.includes(arcTile.id));
+  s.spirits[arcTile.id] = '大福神';
+  Object.assign(s.players[0], {
+    pos: prevTile.id,
+    prev: -1,
+    hand: Array.from({ length: 15 }, () => '转向卡'),
+  });
+  s.phase = 'move';
+  s.left = 1;
+  const landed = go(s, 'step', { id: arcTile.id });
+  assert.equal(landed.phase, 'arcade');
+  assert.ok(landed.discards?.length >= 1, '满手牌遇福神应生成待弃卡队列');
+  assert.equal(prompt(landed), 'discard');
+  // 模拟此时弹窗只渲染弃卡界面的 DOM，mountArcade 应安全返回 null 而不报错
+  const fakeModal = { querySelector: () => null };
+  assert.equal(mountArcade(fakeModal, () => landed.arcade, () => {}), null);
+});
+
+test('P0-4: 魔法屋连抽 3 张命运中途触发破产拍卖时，存档可正常校验与恢复', () => {
+  // 构造连抽 3 张命运期间第 1 张就把玩家罚破产并触发破产拍卖的存档状态
+  const s = base();
+  const lands = maps[s.map].tiles.filter((t) => t.kind === 'land');
+  for (let i = 0; i < 4; i++) s.plots[lands[i].id] = lot(1, 1);
+  Object.assign(s.players[1], { cash: 0, bank: 0 });
+  // 玩家 2 和玩家 1 在连抽名单中，模拟玩家 1 破产进入非 event 拍卖且仍有后续连抽
+  const afterPay = structuredClone(s);
+  pay(afterPay, afterPay.players[1], 5000);
+  assert.ok(afterPay.auction && !afterPay.auction.event);
+  afterPay.phase = 'auction';
+  afterPay.left = 0;
+  afterPay.pendingFates = [2];
+  afterPay.fateDraws = 2;
+  const restored = restoreGame(afterPay);
+  assert.ok(restored, '连抽命运中途因破产进入普通拍卖时，不应被判为坏档');
+  assert.equal(restored.fateDraws, 2);
+  assert.deepEqual(restored.pendingFates, [2]);
+});
+
+test('P0-5: 本回合交易买来的时光机当回合不可回退白嫖，下回合方可正常使用', async () => {
+  const { panel } = await import('../games/monopoly/ui/panels.js');
+  const { canRewind } = await import('../games/monopoly/engine/core.js');
+  const s0 = base();
+  s0.players[0].cash = 50000;
+  s0.players[1].tools.时光机 = 1;
+  s0.turn = 1;
+  s0.phase = 'ready';
+  // 让回合切到玩家 0，建立 s.previous（此时玩家 0 没有时光机，橘宝 1 有）
+  const { choices } = await import('../games/monopoly/data/maps.js');
+  let cur = go({ ...s0, turn: 3, phase: 'ready' }, 'roll');
+  while (cur.turn !== 0) {
+    if (cur.phase === 'move') cur = go(cur, 'step', { id: choices(cur)[0] });
+    else if (cur.phase === 'ready') cur = go(cur, 'roll');
+    else if (['offer', 'bank', 'shop', 'lottery', 'company', 'magic', 'travel', 'jail', 'hospital', 'bail'].includes(cur.phase)) cur = go(cur, 'done');
+    else cur = go(cur, 'next');
+  }
+  const s = cur;
+  assert.equal(s.turn, 0);
+  assert.equal(s.phase, 'ready');
+  assert.ok(s.previous);
+  assert.equal(quantity(s.players[0], '时光机'), 0);
+  assert.equal(quantity(s.players[1], '时光机'), 1);
+
+  // 通过交易从橘宝买下时光机
+  const bought = go(s, 'exchange', proposal(null, item('card:时光机'), 20000, 1));
+  assert.equal(quantity(bought.players[0], '时光机'), 1);
+  assert.equal(canRewind(bought), false, '本回合刚买来的时光机不可立即回退白嫖');
+  assert.equal(dispatch(bought, { type: 'card', card: '时光机' }), bought, '强行使用必须被引擎拒绝');
+  const bagHtml = panel(bought, { panel: 'hand', bag: 1 });
+  assert.match(bagHtml, /本回合刚获得，下回合方可使用/);
+});
+
+test('P0-6: 对商业地使用恶魔卡波及盟友同商圈住宅时必须解除同盟', () => {
+  const s = base();
+  const plaza = maps[s.map].tiles.find((t) => t.plaza && t.district);
+  assert.ok(plaza);
+  const residential = maps[s.map].tiles.find((t) => t.city === plaza.city && t.kind === 'land');
+  assert.ok(residential);
+  s.plots[plaza.id] = lot(2, 2, 'mall');
+  s.plots[residential.id] = lot(1, 3);
+  Object.assign(s.players[0], { ally: 1, allyDays: 5, hand: ['恶魔卡'] });
+  Object.assign(s.players[1], { ally: 0, allyDays: 5 });
+  const after = go(s, 'card', { card: '恶魔卡', target: plaza.id });
+  assert.equal(after.plots[residential.id].level, 0, '同商圈住宅被恶魔卡夷平');
+  assert.equal(after.players[0].ally, null, '波及盟友住宅必须立刻解除同盟');
+  assert.equal(after.players[1].ally, null);
+});
