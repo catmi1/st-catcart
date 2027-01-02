@@ -209,13 +209,16 @@ export function createDrawer({
       return `
         <div class="spa-set-row spa-toggle-row">
           <div class="spa-set-info">
-            <span class="spa-set-label">${escapeHtml(item.label)}${extraBtn}</span>
+            <span class="spa-set-label">${escapeHtml(item.label)}</span>
             ${item.desc ? `<small class="spa-set-desc">${escapeHtml(item.desc)}</small>` : ''}
           </div>
-          <label class="spa-switch" aria-label="${escapeHtml(item.label)}">
-            <input type="checkbox" data-pref="${escapeHtml(item.pref)}" ${checked ? 'checked' : ''} />
-            <span class="spa-switch-track" aria-hidden="true"></span>
-          </label>
+          <div class="spa-set-ctrl">
+            ${extraBtn}
+            <label class="spa-switch" aria-label="${escapeHtml(item.label)}">
+              <input type="checkbox" data-pref="${escapeHtml(item.pref)}" ${checked ? 'checked' : ''} />
+              <span class="spa-switch-seg" aria-hidden="true"><span class="spa-sw-off">关</span><span class="spa-sw-on">开</span></span>
+            </label>
+          </div>
         </div>`;
     }
     if (item.type === 'action') {

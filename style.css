@@ -1789,51 +1789,59 @@
   border-radius: 4px;
 }
 
-/* Inline utility key (e.g. "重置位置") — matches cartridge micro-keys */
+.spa-set-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Inline secondary action next to a switch (e.g. "重置位置") — matches switch height cleanly */
 .spa-set-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 20px;
-  padding: 0 7px;
-  border-radius: 5px;
+  height: 27px;
+  padding: 0 8px;
+  border-radius: 6px;
   border: 1px solid var(--spa-key-border);
-  border-top-color: var(--spa-key-border-top);
-  background: var(--spa-key-bg);
-  color: var(--spa-key-fg);
-  box-shadow: var(--spa-key-shadow);
-  font-size: 10px;
-  font-weight: 700;
+  background: var(--spa-surface);
+  color: var(--spa-muted);
+  box-shadow: 0 1px 0 var(--spa-key-border);
+  font-size: 10.5px;
+  font-weight: 600;
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
   text-decoration: none;
   touch-action: manipulation;
-  transition: transform 0.08s ease, box-shadow 0.08s ease, border-color 0.12s ease;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
 .spa-set-link:hover {
+  color: var(--spa-text);
   border-color: var(--spa-gold);
 }
 
 .spa-set-link:active {
-  transform: translateY(1.5px);
+  transform: translateY(1px);
   box-shadow: none;
 }
 
-/* Retro handheld toggle switch — shares cartridge key palette and crisp shadow */
+/* Segmented [关 | 开] switch — matches Minesweeper/FreeCell segmented control */
 .spa-switch {
   position: relative;
   display: inline-flex;
   align-items: center;
   flex: 0 0 auto;
-  width: 40px;
-  height: 22px;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .spa-switch input {
   position: absolute;
   opacity: 0;
+  inset: 0;
   width: 100%;
   height: 100%;
   margin: 0;
@@ -1841,43 +1849,49 @@
   z-index: 2;
 }
 
-.spa-switch-track {
-  position: relative;
-  display: block;
-  width: 40px;
-  height: 22px;
+.spa-switch-seg {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
   border-radius: 6px;
-  background: var(--spa-dock-bg, var(--spa-bg));
-  border: 1.5px solid var(--spa-key-border);
-  transition: background 0.14s ease, border-color 0.14s ease;
-}
-
-.spa-switch-track::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 15px;
-  height: 15px;
-  border-radius: 4px;
-  background: var(--spa-key-bg);
   border: 1px solid var(--spa-key-border);
-  border-top-color: var(--spa-key-border-top);
-  box-shadow: var(--spa-key-shadow);
-  transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+  background: var(--spa-surface);
+  box-shadow: 0 1px 0 var(--spa-key-border);
 }
 
-.spa-switch input:checked + .spa-switch-track {
-  background: var(--spa-key-on-bg);
-  border-color: var(--spa-key-on-border);
+.spa-switch-seg > span {
+  min-width: 24px;
+  height: 21px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--spa-muted);
+  transition: background-color 0.08s ease, border-color 0.08s ease, color 0.08s ease;
 }
 
-.spa-switch input:checked + .spa-switch-track::after {
-  transform: translateX(18px);
-  background: var(--spa-key-on-fg);
-  border-color: var(--spa-key-on-border);
-  border-top-color: var(--spa-key-on-fg);
-  box-shadow: var(--spa-key-on-shadow);
+.spa-switch input:not(:checked) + .spa-switch-seg .spa-sw-off {
+  background: var(--spa-surface-2);
+  border-color: var(--spa-key-border);
+  color: var(--spa-text);
+}
+
+.spa-switch input:checked + .spa-switch-seg .spa-sw-on {
+  background: var(--spa-key-soft-bg);
+  border-color: var(--spa-key-soft-border);
+  color: var(--spa-key-soft-fg);
+  font-weight: 700;
+}
+
+.spa-switch input:focus-visible + .spa-switch-seg {
+  outline: 2px solid var(--spa-accent);
+  outline-offset: 1px;
 }
 
 .spa-theme-row {
@@ -1887,39 +1901,34 @@
 .spa-theme-pills {
   display: inline-grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 3px;
-  border-radius: 7px;
-  background: var(--spa-dock-bg, var(--spa-bg));
-  border: 1px solid var(--spa-border);
-  gap: 4px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-key-border);
+  box-shadow: 0 1px 0 var(--spa-key-border);
+  gap: 2px;
   flex-shrink: 0;
 }
 
 .spa-theme-pill {
   min-height: 36px;
   padding: 2px 8px;
-  border-radius: 5px;
-  border: 1px solid var(--spa-key-border);
-  border-top-color: var(--spa-key-border-top);
-  background: var(--spa-key-bg);
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--spa-muted);
-  box-shadow: var(--spa-key-shadow);
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 500;
   line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
-  transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.12s ease, color 0.12s ease;
+  transition: background-color 0.08s ease, border-color 0.08s ease, color 0.08s ease;
 }
 
 .spa-drawer .spa-theme-pill {
-  min-height: 27px;
+  min-height: 26px;
   padding: 0 8px;
-}
-
-.spa-theme-pill:active {
-  transform: translateY(1.5px);
-  box-shadow: none;
 }
 
 .spa-theme-pill.is-active {
@@ -1928,12 +1937,19 @@
   color: var(--spa-accent-fg);
 }
 
-.spa-drawer .spa-theme-pill.is-active {
-  background: var(--spa-key-on-bg);
-  border: 1px solid var(--spa-key-on-border);
-  border-top-color: var(--spa-key-on-border-top);
-  color: var(--spa-key-on-fg);
-  box-shadow: var(--spa-key-on-shadow);
+.spa-drawer .spa-theme-pill:hover:not(.is-active) {
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+}
+
+/* Matches Minesweeper [挖雷|插旗] & FreeCell [智能|点选] segmented frame */
+.spa-drawer .spa-theme-pill.is-active,
+.spa-drawer .spa-theme-pill.is-active:hover {
+  background: var(--spa-key-soft-bg);
+  border: 1px solid var(--spa-key-soft-border);
+  color: var(--spa-key-soft-fg);
+  font-weight: 600;
+  box-shadow: none;
 }
 
 /* Native CatCart cartridge tactile keys inside the Settings drawer */
@@ -1975,23 +1991,10 @@
 
 .spa-root[data-theme="light"] .spa-drawer .spa-btn:not(.spa-btn-primary):not(.spa-btn-soft),
 .spa-root.spa-theme-light .spa-drawer .spa-btn:not(.spa-btn-primary):not(.spa-btn-soft),
-.spa-root[data-theme="light"] .spa-drawer .spa-set-link,
-.spa-root.spa-theme-light .spa-drawer .spa-set-link,
 .spa-root[data-theme="light"] .spa-drawer .spa-shelf-chip:not(.is-hidden),
 .spa-root.spa-theme-light .spa-drawer .spa-shelf-chip:not(.is-hidden) {
   background: var(--spa-surface);
   box-shadow: var(--spa-shadow-card);
-}
-
-.spa-root[data-theme="light"] .spa-drawer .spa-theme-pills,
-.spa-root.spa-theme-light .spa-drawer .spa-theme-pills {
-  background: var(--spa-bg);
-}
-
-.spa-root[data-theme="light"] .spa-drawer .spa-theme-pill:not(.is-active),
-.spa-root.spa-theme-light .spa-drawer .spa-theme-pill:not(.is-active) {
-  background: var(--spa-surface);
-  box-shadow: 0 1.5px 0 var(--spa-border-muted);
 }
 
 .spa-drawer .spa-btn svg {
