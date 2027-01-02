@@ -3393,10 +3393,16 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.13.18.68');
-  assert.equal(pkg.version, '0.13.18.68');
-  assert.match(shellSrc, /APP_VERSION = '0\.13\.18\.68'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.18\.68'/);
+  assert.equal(manifest.version, '0.13.18.69');
+  assert.equal(pkg.version, '0.13.18.69');
+  assert.match(shellSrc, /APP_VERSION = '0\.13\.18\.69'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.18\.69'/);
+  const cnCss = fs.readFileSync(new URL('games/catnest/styles/catnest.css', root), 'utf8');
+  assert.match(
+    cnCss,
+    /\.spa-cn-host \.cn-modal-backdrop\s*\{[^}]*justify-content:\s*center;/s,
+    'catnest modals must remain vertically centered rather than pinned to the top',
+  );
   assert.ok(Array.isArray(manifest.release_notes) && manifest.release_notes.length > 0, 'manifest includes release_notes');
   assert.ok(Array.isArray(manifest.changelog) && manifest.changelog[0]?.version === manifest.version, 'manifest changelog starts with current version');
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
