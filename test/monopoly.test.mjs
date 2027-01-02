@@ -3620,4 +3620,61 @@ test('magic house 3-card fate ceremony and previously silent events emit structu
   assert.equal(drawn.report?.title, '每月 15 日 · 乐透开奖');
   assert.ok(drawn.report?.number >= 1 && drawn.report?.number <= 36);
   assert.deepEqual(drawn.report?.myTickets, [1]);
+
+  // 7. 月底结息正式月度简报
+  const endMonth = newGame({}, 19);
+  endMonth.spirits = {};
+  endMonth.day = 31;
+  endMonth.turn = 3;
+  endMonth.phase = 'end';
+  const monthRes = transition(endMonth, { type: 'next' });
+  assert.equal(monthRes.report?.kind, 'monthEnd');
+  assert.equal(monthRes.report?.month, 1);
+  assert.equal(monthRes.report?.myInterest, 10000);
+  assert.equal(monthRes.report?.rows?.length, 4);
+
+  // 8. 玩家踩中新闻/机会/命运弹出正式事件卡
+  const newsTile = board(endMonth).find((t) => t.kind === 'news');
+  const onNews = newGame({}, 19);
+  onNews.spirits = {};
+  onNews.players[0].pos = newsTile.id - 1;
+  onNews.players[0].prev = newsTile.id - 2;
+  onNews.players[0].control = 1;
+  const newsStep = transition(go(onNews, 'roll'), { type: 'step', id: newsTile.id });
+  assert.equal(newsStep.report?.kind, 'eventCard');
+  assert.equal(newsStep.report?.tag, '新闻头条');
+
+  // 9. 破产清算公告 & 拍卖成交公告
+  const broke = newGame({}, 19);
+  broke.spirits = {};
+  broke.plots[1] = { owner: 0, type: 'land', level: 5, loan: 0, closed: 0 };
+  broke.players[1].pos = 0;
+  broke.players[1].prev = -1;
+  broke.players[1].cash = 100;
+  broke.players[1].bank = 0;
+  broke.players[1].control = 1;
+  broke.turn = 1;
+  const brokeStep = transition(go(broke, 'roll'), { type: 'step', id: 1 });
+  assert.equal(brokeStep.report?.kind, 'bankrupt');
+  assert.equal(brokeStep.report?.seatId, 1);
+
+  const auc = newGame({}, 19);
+  auc.spirits = {};
+  auc.plots[1] = { owner: 1, type: 'land', level: 2, loan: 0, closed: 0 };
+  auc.players[0].hand = ['拍卖卡'];
+  auc.players[0].pos = 1;
+  auc.players[0].prev = -1;
+  const startedAuc = go(auc, 'card', { card: '拍卖卡', target: 1 });
+  assert.equal(startedAuc.phase, 'auction');
+  const firstBidder = startedAuc.auction.queue[0];
+  let curAuc = startedAuc;
+  let finalBid = transition(curAuc, { type: 'bid', n: 0 });
+  curAuc = finalBid.game;
+  while (curAuc.phase === 'auction') {
+    finalBid = transition(curAuc, { type: 'bid', n: -1 });
+    curAuc = finalBid.game;
+  }
+  assert.equal(finalBid.report?.kind, 'auctionResult');
+  assert.equal(finalBid.report?.sold, true);
+  assert.equal(finalBid.report?.winnerId, firstBidder);
 });

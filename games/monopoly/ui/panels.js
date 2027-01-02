@@ -884,6 +884,16 @@ export function panel(s, ui) {
               )
             )
           : '';
+        const giftHtml = r.chairmanGift
+          ? kv(
+              row(
+                '猫掌百货董事长礼',
+                r.chairmanGift.card
+                  ? `${r.chairmanGift.who}获赠「${r.chairmanGift.card}」`
+                  : `${r.chairmanGift.who}获赠 1 张卡片`
+              )
+            )
+          : '';
         return section(
           r.title,
           `<div class="mp-lotto-stage">
@@ -895,12 +905,137 @@ export function panel(s, ui) {
               row('你的选号', `<span class="mp-lotto-picks">${ticketHtml}</span>`),
               row('本期售出', r.soldCount ? '共 ' + r.soldCount + ' 注' : '本期无人购票')
             ) +
-            divHtml,
+            divHtml +
+            giftHtml,
           key('close', meWon ? '开心领奖 · 继续' : '知道了 · 继续', '', 'mp-primary'),
           'mp-magic-result mp-lottery-draw',
           '',
           'lottery-draw',
           'lottery'
+        );
+      }
+      if (r.kind === 'monthEnd') {
+        const interestText =
+          r.myInterest < 0
+            ? '当前有未还贷款，本月停发存息'
+            : r.myInterest > 0
+              ? '存款利息 +' + fmt(r.myInterest)
+              : '本月无存款利息';
+        const rankHtml = kv(
+          ...(r.rows || []).map((it) => {
+            const noteStr = it.out
+              ? '已破产'
+              : it.interest < 0
+                ? '借款停息'
+                : it.interest > 0
+                  ? '存息 +' + fmt(it.interest)
+                  : '无存息';
+            return row(
+              `<span class="mp-rank-num ${it.rank === 1 && !it.out ? 'is-top' : ''}">#${it.rank}</span>${portrait(it.id)}${it.who}`,
+              `<span class="mp-month-val"><b>${it.out ? '已破产' : fmt(it.worth)}</b><small>${noteStr}</small></span>`
+            );
+          })
+        );
+        return section(
+          r.title,
+          `<div class="mp-ceremony-hero is-${r.myInterest > 0 ? 'good' : 'gold'}">
+            <span class="mp-lotto-kicker">第 ${r.month} 月银行结算（月息 10%）</span>
+            <strong>${interestText}</strong>
+            <small>道具屋已全量补货 · 地图宝箱与礼物格已刷新</small>
+          </div>` +
+            secHd('本月资产排行') +
+            rankHtml,
+          key('close', '收下简报 · 进入下月', '', 'mp-primary'),
+          'mp-magic-result mp-month-end',
+          '',
+          'month-end',
+          'bank'
+        );
+      }
+      if (r.kind === 'eventCard') {
+        const lines = r.lines || r.items;
+        const joined = lines.join(' ');
+        const isBad =
+          r.harmful ||
+          /-\d|住院|入狱|坐牢|住宿|冬眠|沉睡|梦游|滞留|停留|爆胎|慢\s*\d|死神|衰神|穷神|恶魔|罚款|变卖|拍卖|失火|毁车|吹坏|修缮|迷失|掉头|遗失|扣|跌停|休市|停牌|挤兑/.test(
+            joined
+          );
+        const isGood =
+          !isBad &&
+          (/\+\d|获赠|获得|理赔|中奖|汇款|福星|财神|福神|天使|土地公|涨停|补贴|红利|分红|免租|新车|顺风车|翻新|加盖|特赦|提前出院/.test(
+            joined
+          ) ||
+            r.eventKind === 'chance');
+        const tone = isBad ? 'bad' : isGood ? 'good' : 'gold';
+        const mood = r.eventKind === 'news' ? (isBad ? '利空' : isGood ? '利好' : '快讯') : isBad ? '凶' : isGood ? '吉' : '运';
+        const firstIco = classifyLog(lines[0] || '').ico;
+        const bodyHtml = lines
+          .map((line, li) => `<p class="${li ? 'mp-fate-extra' : 'mp-fate-main'}">${highlightLogText(line)}</p>`)
+          .join('');
+        const icoKind = r.eventKind === 'news' ? 'news' : r.eventKind === 'chance' ? 'chance' : 'fate';
+        return section(
+          r.tag,
+          `<div class="mp-event-stage is-${tone}">
+            <div class="mp-event-top">
+              <span class="mp-event-ico" aria-hidden="true">${LOG_ICONS[firstIco]}</span>
+              <strong>${r.headline || r.tag}</strong>
+              <em>${mood}</em>
+            </div>
+            <div class="mp-event-copy">${bodyHtml}</div>
+          </div>`,
+          key('close', '知道了 · 继续', '', 'mp-primary'),
+          'mp-magic-result mp-event-card',
+          '',
+          'event-card',
+          icoKind
+        );
+      }
+      if (r.kind === 'bankrupt') {
+        return section(
+          r.title,
+          `<div class="mp-ceremony-hero is-bad">
+            <span class="mp-lotto-kicker">资金耗尽 · 资产清算</span>
+            <strong>${portrait(r.seatId)}${r.who} 破产出局</strong>
+            <small>名下地产全部收回，本人化为乞丐游荡街头</small>
+          </div>` +
+            kv(
+              row('股票清算入奖池', r.stockPool ? '+' + fmt(r.stockPool) : '无持股'),
+              row('收回名下地产', r.landCount ? r.landCount + ' 处' : '无地产'),
+              row('场上剩余竞争者', r.aliveCount + ' 位')
+            ),
+          key('close', '知道了 · 继续', '', 'mp-primary'),
+          'mp-magic-result mp-bankrupt-card',
+          '',
+          'bankrupt',
+          'news'
+        );
+      }
+      if (r.kind === 'auctionResult') {
+        const meWon = r.sold && r.winnerId === 0;
+        const heroTitle = r.sold
+          ? (meWon ? '恭喜你拍得 ' : r.winner + ' 拍得 ') + r.landmark
+          : r.landmark + ' 本次流拍';
+        const heroSub = r.sold
+          ? '成交价 ' + fmt(r.price) + (r.caster ? ' · 拍卖款归' + r.caster : '')
+          : r.caster
+            ? '流拍地产已归还原地主'
+            : '保留原有建筑，重新开放购买';
+        return section(
+          r.title,
+          `<div class="mp-ceremony-hero is-${r.sold ? (meWon ? 'good' : 'gold') : 'gold'}">
+            <span class="mp-lotto-kicker">${r.sold ? '落槌成交' : '无人应价'}</span>
+            <strong>${heroTitle}</strong>
+            <small>${heroSub}</small>
+          </div>` +
+            kv(
+              row('拍卖地块', r.landmark + (r.level ? ' · Lv.' + r.level : '')),
+              row(r.sold ? '成交价格' : '结果', r.sold ? fmt(r.price) : '流拍待售')
+            ),
+          key('close', meWon ? '收下产权 · 继续' : '知道了 · 继续', '', 'mp-primary'),
+          'mp-magic-result mp-auction-result',
+          '',
+          'auction-result',
+          'land'
         );
       }
       if (r.draws?.length) {
@@ -1063,8 +1198,8 @@ function classifyLog(msg) {
   if (/购入|出售|回收|变卖/.test(msg)) return { ico: 'shop', tone: 'gold', routine: false };
   if (/研发完成/.test(msg)) return { ico: 'star', tone: 'good', routine: false };
   if (/获得\s*「|获赠/.test(msg)) return { ico: 'star', tone: 'good', routine: false };
-  if (/住院|出院/.test(msg)) return { ico: 'hospital', tone: 'bad', routine: false };
-  if (/坐牢|入狱|出狱|保释/.test(msg)) return { ico: 'jail', tone: 'bad', routine: false };
+  if (/住院|出院|医院|病房/.test(msg)) return { ico: 'hospital', tone: 'bad', routine: false };
+  if (/坐牢|入狱|出狱|保释|监狱|刑期/.test(msg)) return { ico: 'jail', tone: 'bad', routine: false };
   if (/踩中|被炸|引爆|飞弹|核子|爆炸|毁车|拆屋|夷平|破产/.test(msg)) return { ico: 'blast', tone: 'bad', routine: false };
   if (/定时炸弹|炸弹/.test(msg)) return { ico: 'bomb', tone: 'bad', routine: false };
   if (/地雷/.test(msg)) return { ico: 'mine', tone: 'bad', routine: false };
@@ -1075,7 +1210,7 @@ function classifyLog(msg) {
   if (/衰神|穷神|恶魔/.test(msg)) return { ico: 'cloud', tone: 'bad', routine: false };
   if (/财神|福神|天使|土地公|宝箱|礼物|获赠/.test(msg)) return { ico: 'star', tone: 'good', routine: false };
   if (/买下|加盖|收租|过路费|成交|拍卖|改建|赎回|抵押|连锁|接手/.test(msg)) return { ico: 'house', tone: 'gold', routine: false };
-  if (/存入|取出|贷款|还款|买入|卖出|认购|分红|发息|收息|奖池|中奖|彩票|点券|现金|涨|跌|股/.test(msg)) return { ico: 'bank', tone: 'gold', routine: false };
+  if (/存入|取出|存款|贷款|还款|买入|卖出|认购|分红|发息|收息|奖池|中奖|彩票|点券|现金|涨|跌|股|返还|补贴|红利|汇款/.test(msg)) return { ico: 'bank', tone: 'gold', routine: false };
   if (/使用|施放|魔法|清扫|同盟|送神|免租|免罪|复仇|嫁祸|研发|抽到/.test(msg)) return { ico: 'card', tone: 'gold', routine: false };
   if (/获得/.test(msg)) return { ico: 'star', tone: 'good', routine: false };
   return { ico: 'news', tone: 'gold', routine: false };

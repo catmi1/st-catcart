@@ -1331,8 +1331,9 @@ try {
   const halfway = await save();
   assert.ok(halfway.left > 0 && halfway.left < 4);
   await load(halfway);
-  await page.locator('.mp-event').waitFor();
+  await page.locator('.mp-event-card').waitFor();
   assert.equal((await save()).players[0].pos, 4);
+  await tap('close');
   const through = newGame({}, 28);
   through.spirits = {};
   Object.assign(through.players[0], { pos: 65, prev: 64, control: 2 });
@@ -1691,13 +1692,22 @@ try {
   newsGame.players[0].control = 1;
   await load(newsGame);
   await tap('roll');
-  await page.waitForFunction(() => {
-    const b = document.querySelector('.mp-alert-card, .mp-alert-danger');
-    if (!b || !b.innerText.includes('新闻头条')) return false;
-    inst.pause();
-    return true;
-  });
+  await page.locator('.mp-event-card').waitFor();
+  assert.match(await page.locator('.mp-event-card h3').innerText(), /新闻头条/);
   await shot('news-headline');
+  await tap('close');
+
+  // Verify ceremonial Month-End Financial Report modal
+  const monthGame = newGame({ map: 'taiwan' }, 19);
+  monthGame.spirits = {};
+  monthGame.day = 31;
+  monthGame.turn = 3;
+  monthGame.phase = 'end';
+  await load(monthGame);
+  await page.locator('.mp-month-end').waitFor();
+  assert.match(await page.locator('.mp-month-end').innerText(), /1 月结息 · 月度简报.*存款利息 \+10,000/s);
+  await shot('month-end-dark');
+  await tap('close');
   const hospitalSkip = newGame({ map: 'taiwan', count: 2 }, 78);
   hospitalSkip.spirits = {};
   hospitalSkip.players[0].hospital = 2;

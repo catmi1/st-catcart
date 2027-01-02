@@ -621,6 +621,7 @@ export function createMap(stage, s) {
     cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15h10.5a3.5 3.5 0 0 0 .4-7A5 5 0 0 0 8.2 6.8 3.8 3.8 0 0 0 7 15Z" fill="currentColor" fill-opacity=".24"/><path d="M12.5 15l-2 3.8h3l-1.5 3.2"/></svg>',
     hospital: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" fill-opacity=".2"/><path d="M12 8v8M8 12h8"/></svg>',
     jail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor" fill-opacity=".18"/><path d="M9 4v16M15 4v16M4 12h16"/></svg>',
+    paw: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="7.5" cy="8.5" r="2"/><circle cx="12" cy="6.2" r="2"/><circle cx="16.5" cy="8.5" r="2"/><path d="M12 11.2c-3.3 0-5.6 2.8-5.6 5.1 0 1.7 1.4 2.8 3 2.8 1.1 0 1.9-.5 2.6-.5s1.5.5 2.6.5c1.6 0 3-1.1 3-2.8 0-2.3-2.3-5.1-5.6-5.1Z"/></svg>',
     spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3Z" fill="currentColor" fill-opacity=".28"/></svg>',
   };
 
@@ -636,6 +637,7 @@ export function createMap(stage, s) {
     if (tag === '定时炸弹') return { kind: 'trap', icon: 'bomb', tone: 'amber', label: meta.fxKind === 'trap' ? '背上炸弹' : '放置炸弹' };
     if (tag.includes('死神')) return { kind: 'action', icon: 'skull', tone: 'danger', label: tag };
     if (/衰神|穷神|恶魔/.test(tag)) return { kind: 'action', icon: 'cloud', tone: 'danger', label: tag };
+    if (tag.includes('恶犬')) return { kind: 'action', icon: 'paw', tone: 'danger', label: tag };
     if (tag === '住院') return { kind: 'action', icon: 'hospital', tone: 'danger', label: tag };
     if (tag === '入狱' || tag === '坐牢') return { kind: 'action', icon: 'jail', tone: 'danger', label: tag };
     if (tag === '工程车') return { kind: 'wreck', icon: 'wreck', tone: meta.hostile ? 'danger' : 'good', label: '工程车拆楼', shake: true };

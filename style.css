@@ -1173,6 +1173,15 @@
   border-color: var(--spa-badge-border, #24180e);
 }
 
+.spa-game-card[data-game-badge="monopoly"] .spa-game-icon {
+  --spa-badge-bg: #233b4e;
+  --spa-badge-border: #111f2b;
+  background: #233b4e;
+  background: var(--spa-badge-bg, #233b4e);
+  border-color: #111f2b;
+  border-color: var(--spa-badge-border, #111f2b);
+}
+
 .spa-game-meta {
   position: relative;
   z-index: 1;

@@ -261,7 +261,7 @@ export function repay(s, p, amount = p.loanDebt) {
   return true;
 }
 // Pause dawn for each default. A saved auction resumes here, without repeating monthly awards.
-export function settleLoans(s) {
+export function settleLoans(s, cues = null) {
   if (s.auction) return;
   while (s.sales?.length) {
     const { seller, tiles } = s.sales.shift();
@@ -272,7 +272,12 @@ export function settleLoans(s) {
   for (const p of s.players) {
     if (p.out || !p.loanDebt || p.loanDue > s.day) continue;
     if (s.players[0].out || !s.players.some((q) => !q.out && q.id !== p.id)) return;
-    if (!repay(s, p)) pay(s, p, p.loanDebt, null, true);
+    const debt = p.loanDebt;
+    if (repay(s, p)) {
+      if (cues && !p.id && !cues.alert) {
+        cues.alert = { actor: 0, tag: '贷款到期', text: '你按期还清到期贷款 ' + debt, fx: true, critical: true };
+      }
+    } else pay(s, p, p.loanDebt, null, true);
     if (s.auction) return;
   }
 }
@@ -286,7 +291,7 @@ export function auctionCard(s, p, tile = p.pos, event = false) {
   delete s.plots[tile];
   return true;
 }
-export function bid(s, n) {
+export function bid(s, n, cues = null) {
   const a = s.auction;
   const id = a.queue[0],
     p = s.players[id];
@@ -299,7 +304,7 @@ export function bid(s, n) {
     note(s, name(p) + '出价 ' + a.price);
   }
   a.queue.shift();
-  if (!a.queue.length) finishAuction(s);
+  if (!a.queue.length) finishAuction(s, cues);
   return true;
 }
 // Older saves may have suspended bidding on a detained player.
@@ -312,36 +317,62 @@ export function resumeBidding(s) {
   }
   if (!a.queue.length) finishAuction(s);
 }
-function finishAuction(s) {
+function finishAuction(s, cues = null) {
   const a = s.auction;
   const seller = s.players[a.lot.owner],
     winner = s.players[a.bidder];
   const title = board(s)[a.tile].landmark;
+  const reportSummary = (summaryText) => {
+    if (cues && !s.auction && !cues.report) {
+      cues.report = {
+        kind: 'auctionResult',
+        title: winner ? '拍卖成交公告' : '拍卖流拍公告',
+        landmark: title,
+        level: a.lot.level || 0,
+        sold: !!winner,
+        winner: winner ? name(winner) : '',
+        winnerId: winner ? winner.id : -1,
+        price: a.price,
+        caster: a.caster != null ? name(s.players[a.caster]) : '',
+        items: [summaryText],
+        affectedMe: true,
+      };
+    }
+  };
   if (a.caster != null) {
     if (!winner) {
       s.plots[a.tile] = a.lot;
-      note(s, title + '流拍，归还原地主');
+      const msg = title + '流拍，归还原地主';
+      note(s, msg);
       s.auction = null;
+      reportSummary(msg);
       return;
     }
     s.players[a.caster].cash += a.price;
     delete a.lot.project;
     note(s, name(s.players[a.caster]) + '收到拍卖款 ' + a.price);
   }
+  let summaryMsg;
   if (winner) {
     winner.cash -= a.price;
     s.plots[a.tile] = { ...a.lot, owner: winner.id, loan: 0 };
     renewLease(s, s.plots[a.tile]);
-    note(s, name(winner) + '以 ' + a.price + ' 拍得' + title);
+    summaryMsg = name(winner) + '以 ' + a.price + ' 拍得' + title;
+    note(s, summaryMsg);
   } else {
-    note(s, title + '流拍，保留建筑待售');
+    summaryMsg = title + '流拍，保留建筑待售';
+    note(s, summaryMsg);
     if (a.lot.level) s.vacant[a.tile] = { type: a.lot.type, level: a.lot.level, ...(a.lot.chain ? { chain: true } : {}) };
   }
   s.auction = null;
-  if (a.caster != null) return;
+  if (a.caster != null) {
+    reportSummary(summaryMsg);
+    return;
+  }
   if (a.rest) {
     startAuction(s, seller, a.rest, a.dawn);
-    if (!s.auction && a.dawn) settleLoans(s);
+    if (!s.auction && a.dawn) settleLoans(s, cues);
+    reportSummary(summaryMsg);
     return;
   }
   // Finish a pre-upgrade sale at its original terms.
@@ -350,8 +381,9 @@ function finishAuction(s) {
     if (a.creditor >= 0) s.players[a.creditor].cash += Math.min(net, a.unpaid);
   } else {
     seller.cash += net;
-    settleLoans(s);
+    settleLoans(s, cues);
   }
+  reportSummary(summaryMsg);
 }
 
 export const newLottery = (pool = 5000) => ({ pool, tickets: {} });

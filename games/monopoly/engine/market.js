@@ -105,12 +105,14 @@ export function marketCard(m, direction) {
   priceAt(m, m.history.at(-2) ?? m.natural.price, direction * 10);
   return true;
 }
-export function openMarket(s) {
+export function openMarket(s, cues = null) {
   if (s.day % 7 === 0) return;
   if (s.closeNext) {
     delete s.closeNext;
     s.closedDay = s.day;
-    note(s, '证券市场今日临时休市');
+    const text = '证券市场今日临时休市';
+    note(s, text);
+    if (cues && !cues.alert) cues.alert = { actor: 0, tag: '股市休市', text, fx: true, critical: true };
     return;
   }
   if (closedMarket(s)) return;

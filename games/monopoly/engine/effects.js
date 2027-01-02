@@ -40,7 +40,12 @@ export function pass(s, p, t, cues = null, walking = true) {
     const dest = random(s, board(s).length - 1);
     beggar.pos = dest >= id ? dest + 1 : dest;
     beggar.prev = -1;
-    note(s, name(p) + '遇见乞丐' + name(beggar) + (donate ? '，施舍 ' + gift : '，现金不足免施舍'));
+    const text = name(p) + '遇见乞丐' + name(beggar) + (donate ? '，施舍 ' + gift : '，现金不足免施舍');
+    note(s, text);
+    if (cues && !p.id) {
+      cues.pop = { tile: id, text: donate ? '施舍 -' + gift : '遇见乞丐', tone: donate ? 'bad' : 'gold' };
+      if (!cues.alert) cues.alert = { actor: 0, tag: '遇见乞丐', text, hostile: false, focusTile: id };
+    }
   }
   if (s.spirits[id]) {
     possess(s, p, s.spirits[id], cues);
@@ -51,25 +56,71 @@ export function pass(s, p, t, cues = null, walking = true) {
   switch (p.god) {
     case '天使':
       if (improve(s, lot)) {
-        note(s, '天使为' + t.landmark + '加盖一层');
-        if (cues && (!p.id || !lot.owner)) cues.pop = { tile: id, text: '天使加盖', tone: 'good' };
+        const text = '天使为' + t.landmark + '加盖一层';
+        note(s, text);
+        if (cues && (!p.id || !lot.owner)) {
+          cues.pop = { tile: id, text: '天使加盖', tone: 'good' };
+          if (!cues.alert) cues.alert = { actor: p.id, tag: '天使', text, hostile: false, focusTile: id, fx: true };
+        }
       }
       break;
     case '恶魔':
       if (hitBuilding(s, id)) {
-        note(s, '恶魔拆掉了' + t.landmark + '一层建筑');
-        if (cues && (p.id === 0 || lot.owner === 0)) cues.pop = { tile: id, text: '恶魔拆楼', tone: 'bad' };
+        const text = '恶魔拆掉了' + t.landmark + '一层建筑';
+        note(s, text);
+        if (cues && (p.id === 0 || lot.owner === 0)) {
+          cues.pop = { tile: id, text: '恶魔拆楼', tone: 'bad' };
+          if (!cues.alert) cues.alert = { actor: p.id, tag: '恶魔', text, hostile: true, focusTile: id, fx: true };
+        }
       }
       break;
   }
   return !p.out;
 }
+function addedLogSince(log, prev) {
+  for (let k = 0; k <= log.length; k++) {
+    const n = log.length - k;
+    if (n <= prev.length && log.slice(k).every((line, i) => line === prev[i])) {
+      return log.slice(0, k).reverse();
+    }
+  }
+  return log.slice().reverse();
+}
+function compactEventLines(lines) {
+  return lines.filter((line, i) => {
+    const next = lines[i + 1];
+    return !next || line === next || !next.endsWith('，' + line);
+  });
+}
 export function event(s, p, kind, cues = null, magic = false) {
+  const prevLog = !magic && !p.id && cues ? s.log.slice() : null;
+  const info = {};
+  runEvent(s, p, kind, cues, magic, info);
+  if (prevLog && info.tag && !s.auction && !s.pending && !cues.report) {
+    const lines = compactEventLines(addedLogSince(s.log, prevLog));
+    if (lines.length) {
+      cues.report = {
+        kind: 'eventCard',
+        eventKind: kind,
+        tag: info.tag,
+        title: info.tag,
+        headline: info.title,
+        harmful: info.harmful,
+        lines,
+        items: lines,
+        affectedMe: true,
+      };
+    }
+  }
+}
+function runEvent(s, p, kind, cues = null, magic = false, info = null) {
   const pool = events[kind];
   const [title, effect, raw] = pool[random(s, pool.length)];
   const harmful = ['hospitalDays','jailDays'].includes(effect) ? raw > 0 : raw < 0 ||
     ['hospital','jail','sleep','hotel','sleepwalk','fine','repair','curse','death','slow','damage','wreck',
       'stocks','tools','auction','run','stay','reverse'].includes(effect);
+  const tag = { news: '新闻头条', chance: '机会奇遇', fate: '命运事件' }[kind] || '随机事件';
+  if (info) Object.assign(info, { tag, title, harmful });
   const gain = (q, amount) => Math.ceil(amount * ({ 大财神: 200, 小财神: 150, 大穷神: 50, 恶魔: 50 }[q.god] || 100) / 100);
   const loss = (q, amount) => Math.ceil(amount * ({ 小财神: 50, 大穷神: 200, 小穷神: 150,
     大衰神: 200, 小衰神: 150, 恶魔: 200, 死神: 200 }[q.god] || 100) / 100);
@@ -81,7 +132,6 @@ export function event(s, p, kind, cues = null, magic = false) {
     n = harmful ? Math.sign(raw) * loss(p, Math.abs(raw)) : gain(p, raw);
     if (['fine','repair'].includes(effect) || (effect === 'cash' && n < 0)) n *= index(s);
   }
-  const tag = { news: '新闻头条', chance: '机会奇遇', fate: '命运事件' }[kind] || '随机事件';
   const showBanner = (text, hostile = false, popText = '', popTone = 'gold', force = false) => {
     note(s, text);
     if (cues && popText && (force || !p.id)) cues.pop = { tile: p.pos, text: popText, tone: popTone };

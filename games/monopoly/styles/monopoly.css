@@ -85,13 +85,16 @@ body[data-theme='light'] .spa-mp {
   padding: 5px 6px;
 }
 .spa-mp .mp-hud {
-  grid-template-columns: 44px minmax(0, 1fr) minmax(0, 1fr) 36px repeat(3, 35px);
+  grid-template-columns: 42px minmax(0, 1fr) minmax(0, 1fr) 32px repeat(3, 34px);
   align-items: center;
   min-height: 36px;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   text-align: center;
-  overflow-wrap: anywhere;
+}
+.spa-mp .mp-hud > span {
+  white-space: nowrap;
+  letter-spacing: -0.02em;
 }
 .spa-mp .mp-hud strong {
   background: var(--mp-paper);
@@ -198,6 +201,26 @@ body[data-theme='light'] .spa-mp {
   font-weight: 800;
   white-space: nowrap;
 }
+.spa-mp .mp-pl-ride {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+  padding: 0 3.5px;
+  border-radius: 4px;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--spa-text);
+  background: color-mix(in srgb, var(--spa-text) 9%, var(--mp-paper));
+  border: 1px solid color-mix(in srgb, var(--spa-text) 22%, transparent);
+}
+.spa-mp .mp-pl-ride svg {
+  width: 11px;
+  height: 8px;
+  display: block;
+}
 .spa-mp .mp-pl i {
   width: 6px;
   height: 6px;
@@ -206,13 +229,17 @@ body[data-theme='light'] .spa-mp {
 }
 .spa-mp .mp-pl-tags {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  align-content: flex-start;
+  gap: 2px 3px;
   width: 100%;
   min-height: 20px;
   box-sizing: border-box;
   border: none;
   border-top: 1px dashed var(--mp-hairline);
   background: transparent;
-  padding: 2px 4px 4px;
+  padding: 3px 4px 4px;
   text-align: left;
   font: inherit;
 }
@@ -3022,6 +3049,134 @@ body[data-theme='light'] .spa-mp .mpc-step-dot {
 @keyframes mp-lotto-pop {
   0% { opacity: 0; transform: scale(0.76) rotate(-14deg); }
   100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+/* Ceremonial Month-End / Event Card / Bankruptcy / Auction Result Modals */
+.spa-mp .mp-ceremony-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 14px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--spa-gold) 42%, var(--mp-hairline));
+  background: color-mix(in srgb, var(--spa-gold) 10%, var(--mp-paper));
+  text-align: center;
+}
+.spa-mp .mp-ceremony-hero.is-good {
+  border-color: color-mix(in srgb, var(--spa-good) 48%, var(--mp-hairline));
+  background: color-mix(in srgb, var(--spa-good) 10%, var(--mp-paper));
+}
+.spa-mp .mp-ceremony-hero.is-bad {
+  border-color: color-mix(in srgb, var(--spa-bad) 48%, var(--mp-hairline));
+  background: color-mix(in srgb, var(--spa-bad) 10%, var(--mp-paper));
+}
+.spa-mp .mp-ceremony-hero strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--spa-gold);
+}
+.spa-mp .mp-ceremony-hero.is-good strong { color: var(--spa-good); }
+.spa-mp .mp-ceremony-hero.is-bad strong { color: var(--spa-bad); }
+.spa-mp .mp-ceremony-hero small {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--spa-muted);
+}
+.spa-mp .mp-month-val {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.2;
+}
+.spa-mp .mp-month-val b {
+  font-size: 12.5px;
+  color: var(--spa-text);
+}
+.spa-mp .mp-month-val small {
+  font-size: 10px;
+  color: var(--spa-muted);
+}
+.spa-mp .mp-event-stage {
+  border-radius: 12px;
+  border: 1.5px solid color-mix(in srgb, var(--spa-gold) 48%, var(--mp-hairline));
+  border-left-width: 4px;
+  border-left-color: var(--spa-gold);
+  background: var(--mp-paper);
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.spa-mp .mp-event-stage.is-good {
+  border-color: color-mix(in srgb, var(--spa-good) 48%, var(--mp-hairline));
+  border-left-color: var(--spa-good);
+}
+.spa-mp .mp-event-stage.is-bad {
+  border-color: color-mix(in srgb, var(--spa-bad) 48%, var(--mp-hairline));
+  border-left-color: var(--spa-bad);
+}
+.spa-mp .mp-event-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.spa-mp .mp-event-ico {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--spa-gold);
+  background: color-mix(in srgb, var(--spa-gold) 15%, transparent);
+}
+.spa-mp .mp-event-stage.is-good .mp-event-ico {
+  color: var(--spa-good);
+  background: color-mix(in srgb, var(--spa-good) 15%, transparent);
+}
+.spa-mp .mp-event-stage.is-bad .mp-event-ico {
+  color: var(--spa-bad);
+  background: color-mix(in srgb, var(--spa-bad) 15%, transparent);
+}
+.spa-mp .mp-event-ico svg {
+  width: 15px;
+  height: 15px;
+}
+.spa-mp .mp-event-top strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--spa-text);
+  line-height: 1.3;
+}
+.spa-mp .mp-event-top em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  color: var(--spa-gold);
+  background: color-mix(in srgb, var(--spa-gold) 15%, transparent);
+}
+.spa-mp .mp-event-stage.is-good .mp-event-top em {
+  color: var(--spa-good);
+  background: color-mix(in srgb, var(--spa-good) 15%, transparent);
+}
+.spa-mp .mp-event-stage.is-bad .mp-event-top em {
+  color: var(--spa-bad);
+  background: color-mix(in srgb, var(--spa-bad) 15%, transparent);
+}
+.spa-mp .mp-event-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--mp-hairline);
 }
 .spa-mp .mp-kv-act {
   padding: 6px 10px;

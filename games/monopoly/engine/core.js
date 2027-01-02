@@ -6,11 +6,12 @@ const { maps, board, choices, here, isProperty, tileLabel, opening, fixedLevel, 
 const { research, vouchers, stocks, unlucky } = await import(
   new URL(`../data/catalog.js${query}`, import.meta.url).href
 );
-const { active, name, note, random, draw, supply, detain, restrictions, restrictionName, allied, disband, cardDefaults, give, remove, quantity, respond, answering, Ask, refillHand } = await import(
+const { active, name, note, owned, random, draw, supply, detain, restrictions, restrictionName, allied, disband, cardDefaults, give, remove, quantity, respond, answering, Ask, refillHand } = await import(
   new URL(`./base.js${query}`, import.meta.url).href
 );
 const {
   calendar, chairman, expand, cost,
+  equity,
   worth,
   pay,
   rent,
@@ -142,16 +143,41 @@ function result(s, timeout = false) {
 function dawn(s, cues) {
   const today = calendar(s.day);
   if (today.left === 1) {
-    for (const p of s.players) if (!p.out && !p.loanDebt) {
+    const interests = s.players.map(() => 0);
+    for (const p of s.players) {
+      if (p.out) continue;
+      if (p.loanDebt) {
+        interests[p.id] = -1;
+        continue;
+      }
       const interest = Math.floor(p.bank / 10);
       p.bank += interest;
+      interests[p.id] = interest;
       service(s, firm.bank, -interest);
     }
-    const leaders = ranking(s).filter((p) => !p.out);
+    const ranked = ranking(s);
+    const leaders = ranked.filter((p) => !p.out);
     const text = today.month + ' 月结息 · 无贷款者存款利息 10%，资产冠军' + name(leaders[0]) +
       '，资产最低' + name(leaders.at(-1));
     note(s, text);
     cues.alert = { actor: 0, tag: '月度简报', text, fx: true, critical: true };
+    cues.report = {
+      kind: 'monthEnd',
+      title: today.month + ' 月结息 · 月度简报',
+      month: today.month,
+      myInterest: interests[0],
+      myLoanDebt: s.players[0].loanDebt,
+      rows: ranked.map((p, i) => ({
+        rank: i + 1,
+        id: p.id,
+        who: name(p),
+        worth: worth(s, p),
+        out: p.out,
+        interest: p.out ? 0 : interests[p.id],
+      })),
+      items: [text],
+      affectedMe: true,
+    };
   }
   updatePrices(s);
   if (s.mode === 'time' && s.day >= s.limit) {
@@ -159,7 +185,7 @@ function dawn(s, cues) {
     return;
   }
   s.day++;
-  openMarket(s);
+  openMarket(s, cues);
   if (today.left === 1) {
     s.stock = restock();
     s.cleared = {};
@@ -168,8 +194,12 @@ function dawn(s, cues) {
     midMonth(s, cues);
     const leader = chairman(s, firm.shop);
     if (leader) {
-      draw(s, leader);
-      note(s, '猫掌百货赠董事长' + name(leader) + '一张卡');
+      const got = draw(s, leader);
+      const giftLabel = !leader.id && got[0] ? '「' + got[0] + '」' : '一张卡';
+      note(s, '猫掌百货赠董事长' + name(leader) + giftLabel);
+      if (cues?.report?.kind === 'lottery') {
+        cues.report.chairmanGift = { who: name(leader), card: !leader.id ? got[0] || '' : '' };
+      }
     }
   }
   for (const [id, lot] of Object.entries(s.plots)) {
@@ -197,7 +227,7 @@ function dawn(s, cues) {
     }
   moveRoamers(s, cues);
   spawn(s);
-  settleLoans(s);
+  settleLoans(s, cues);
 }
 function beginTurn(s, newSeat = false, cues = null) {
   if (newSeat) {
@@ -234,11 +264,21 @@ function next(s, cues) {
 function visit(s, p, t, lot, cues) {
   const owner = s.players[lot.owner];
   if (lot.type === 'gas' && leads(s, p, firm.gas)) {
-    note(s, name(p) + '是石油董事长，免付油费');
+    const text = name(p) + '是石油董事长，免付油费';
+    note(s, text);
+    if (cues && !p.id) {
+      cues.pop = { tile: t.id, text: '董事长免油费', tone: 'good' };
+      if (!cues.alert) cues.alert = { actor: 0, tag: '董事长特权', text, hostile: false, focusTile: t.id };
+    }
     return;
   }
   if (allied(p, owner) || p.god === '大财神' || !rent(s, t)) {
-    note(s, name(p) + (allied(p, owner) ? '与' + name(owner) + '结盟，' : '') + '免交租金');
+    const text = name(p) + (allied(p, owner) ? '与' + name(owner) + '结盟，' : '') + '免交租金';
+    note(s, text);
+    if (cues && (!p.id || !owner.id)) {
+      cues.pop = { tile: t.id, text: allied(p, owner) ? '同盟免租' : '免交租金', tone: 'good' };
+      if (!cues.alert) cues.alert = { actor: p.id, tag: '免租', text, hostile: false, focusTile: t.id };
+    }
     return;
   }
   const hotel = lot.type === 'hotel', mall = lot.type === 'mall', gas = lot.type === 'gas';
@@ -429,7 +469,7 @@ function afterBid(s, bankruptcy, cues, cardAuction, eventAuction) {
   if (bankruptcy) {
     s.phase = 'end';
     if (s.pendingFates) resolveFates(s, s.pendingFates, cues);
-  } else beginTurn(s, true);
+  } else beginTurn(s, true, cues);
 }
 export function resumeAuction(s) {
   const bankruptcy = !s.auction.dawn && s.players[s.auction.lot.owner].out;
@@ -446,7 +486,7 @@ function apply(s, c, cues) {
   if (s.phase === 'auction') {
     const bankruptcy = !s.auction.dawn && s.players[s.auction.lot.owner].out;
     const cardAuction = s.auction.caster != null, eventAuction = s.auction.event;
-    if (c.type !== 'bid' || !bid(s, c.n)) return false;
+    if (c.type !== 'bid' || !bid(s, c.n, cues)) return false;
     afterBid(s, bankruptcy, cues, cardAuction, eventAuction);
     return true;
   }
@@ -659,7 +699,16 @@ function resolve(s, c, answers) {
       draft.peak = Math.max(draft.peak, s.peak);
       note(draft, name(active(s)) + '使用时光机，回到上一回合开始');
     });
-    return { game };
+    return {
+      game,
+      alert: {
+        actor: active(s).id,
+        tag: '时光机',
+        text: name(active(s)) + '使用时光机，回到上一回合开始',
+        hostile: false,
+        fx: true,
+      },
+    };
   }
   let game;
   try {
@@ -687,6 +736,25 @@ function resolve(s, c, answers) {
     if (!(error instanceof Ask)) throw error;
     const command = Object.fromEntries(Object.entries(c).filter(([, value]) => value !== undefined));
     return { game: { ...s, pending: { ...error.question, command, answers } } };
+  }
+  // Surface any newly bankrupted player as a formal Bankruptcy Announcement (unless the match already ended).
+  const bankruptPlayer = game.players.find((p, i) => p.out && !s.players[i].out);
+  if (bankruptPlayer && game.phase !== 'over' && !game.auction && !cues.report) {
+    const prevPlayer = s.players[bankruptPlayer.id];
+    const stockPool = equity(s, prevPlayer);
+    const landCount = owned(s, prevPlayer).length;
+    const aliveCount = game.players.filter((q) => !q.out).length;
+    cues.report = {
+      kind: 'bankrupt',
+      title: '破产清算公告',
+      who: name(bankruptPlayer),
+      seatId: bankruptPlayer.id,
+      stockPool,
+      landCount,
+      aliveCount,
+      items: [name(bankruptPlayer) + '破产，成为乞丐，股票清算款转入乐透奖池'],
+      affectedMe: true,
+    };
   }
   // One step can both trigger an encounter and collect rent or attach a spirit.
   const { encounter, possessions = [], ...feedback } = cues;

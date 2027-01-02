@@ -112,15 +112,18 @@ export function createSession(ctx) {
     const { game: next, faces, to, alert, pop, report } = transition(game, command);
     if (next === game) return false;
     const isAI = game.turn !== 0;
+    const formalReport = ['lottery', 'monthEnd', 'bankrupt', 'auctionResult', 'eventCard'].includes(report?.kind);
     const incomingReport =
-      report && (report.kind === 'lottery' || !isAI || (report.affectedMe && report.items.length > 1))
+      report && (formalReport || !isAI || (report.affectedMe && report.items.length > 1))
         ? report
         : null;
-    const pendingReport = incomingReport || ui.magicReport;
-    const blockedByPrompt = !!(next.pending || next.discards || next.auction);
+    const deferToHop = !!(incomingReport && to !== undefined);
+    const pendingReport = (deferToHop ? null : incomingReport) || ui.magicReport;
+    const blockedByPrompt = !!(next.pending || next.discards || next.auction || next.phase === 'over');
     const showReport = !!(
       pendingReport &&
       !blockedByPrompt &&
+      (!deferToHop) &&
       (incomingReport || ui.panel !== 'magicResult')
     );
     const fastAI = isAI && ui.speed === 2;
@@ -147,8 +150,9 @@ export function createSession(ctx) {
           duration: pace.hop,
           stop: next.phase !== 'move' || command.type === 'travel',
           faces: ui.motion?.faces || null,
-          alert: alert || null,
+          alert: deferToHop ? null : (alert || null),
           pop: pop || null,
+          report: deferToHop ? incomingReport : null,
         };
       else if (alert && (isAI || alert.hostile || alert.fx))
         motion = {
@@ -200,7 +204,7 @@ export function createSession(ctx) {
         motion: showReport ? null : motion,
         ...(showReport
           ? { panel: 'magicResult', magicReport: pendingReport, fateRevealed: 1 }
-          : incomingReport
+          : !deferToHop && incomingReport
             ? { magicReport: incomingReport, fateRevealed: 1 }
             : {}),
         pop: pop && !to ? { ...pop, at: Date.now() } : ui.pop,

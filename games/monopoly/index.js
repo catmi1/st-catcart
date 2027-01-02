@@ -56,6 +56,10 @@ export const monopolyGame = {
       const motion = ui.motion;
       if (motion?.kind === 'hop') {
         if (motion.pop) map?.popFloat(motion.pop.tile, motion.pop.text, motion.pop.tone);
+        if (motion.report && !game.pending && !game.discards && !game.auction && game.phase !== 'over') {
+          edit({ motion: null, panel: 'magicResult', magicReport: motion.report, fateRevealed: 1 });
+          return;
+        }
         if (motion.alert) {
           edit({
             motion: {

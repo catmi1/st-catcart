@@ -36,7 +36,6 @@ export function status(p) {
     [p.god, p.days],
     ['乌龟', p.slow],
     ['工程', p.engineer],
-    [p.dice === 3 ? '汽车' : '机车', !!p.ride],
     ['免租', p.free],
     ['免罪', p.pardon],
     ['复仇', p.revenge],
@@ -44,15 +43,23 @@ export function status(p) {
     .filter(([, n]) => n)
     .map(([label, n]) => (n === true ? label : label + n));
 }
+const RIDE_ICON = {
+  汽车: '<svg viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10V7.5L4.8 3.5h8.4L16.8 7H20v3H2Z" fill="currentColor" fill-opacity=".22"/><circle cx="6.2" cy="10.8" r="1.9" fill="var(--mp-paper)"/><circle cx="15.8" cy="10.8" r="1.9" fill="var(--mp-paper)"/></svg>',
+  机车: '<svg viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.2" cy="10.2" r="2.5"/><circle cx="16.8" cy="10.2" r="2.5"/><path d="M5.2 10.2L9 6h4.5l3.3 4.2M12.5 3.2h2.4l-1.4 2.8M7.5 6h2"/></svg>',
+};
 export function hud(s, ui, hasBid = false) {
   const me = s.players[0];
   const players = s.players
     .map((p) => {
       const tags = status(p);
+      const ride = !p.out && p.ride ? (p.dice === 3 ? '汽车' : '机车') : '';
       const isBad = badGod(p.god) || p.sleepwalk || p.jail || p.hospital || p.bombs?.length || p.slow || p.sleep;
-      const tagBtn = tags.length
-        ? `<button type="button" class="mp-pl-tags" data-mp="status" data-value="${p.id}" aria-label="查看${name(p)}状态说明"><b class="${isBad ? 'mp-red' : ''}">${tags.map((label) => '<em>' + label + '</em>').join('')}</b></button>`
-        : `<div class="mp-pl-tags is-empty" aria-hidden="true"></div>`;
+      const rideHtml = ride ? `<span class="mp-pl-ride">${RIDE_ICON[ride]}${ride}</span>` : '';
+      const tempHtml = tags.length ? `<b class="${isBad ? 'mp-red' : ''}">${tags.map((label) => '<em>' + label + '</em>').join('')}</b>` : '';
+      const tagBtn =
+        ride || tags.length
+          ? `<button type="button" class="mp-pl-tags" data-mp="status" data-value="${p.id}" aria-label="查看${name(p)}状态说明">${rideHtml}${tempHtml}</button>`
+          : `<div class="mp-pl-tags is-empty" aria-hidden="true"></div>`;
       return `<div class="mp-pl ${s.turn === p.id ? 'mp-turn' : ''}" data-value="${p.id}">
         <button type="button" class="mp-pl-main" data-mp="locate" aria-label="定位${name(p)}" data-value="${p.id}">
           <span class="mp-pl-top"><i style="background:var(--spa-seat-${p.id})"></i><strong>${name(p)}</strong><small>${owned(s, p).length + Number(!p.out && s.auction?.lot.owner === p.id)}地</small></span>
