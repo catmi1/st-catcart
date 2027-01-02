@@ -43,7 +43,7 @@ export function pass(s, p, t, cues = null, walking = true) {
     const text = name(p) + '遇见乞丐' + name(beggar) + (donate ? '，施舍 ' + gift : '，现金不足免施舍');
     note(s, text);
     if (cues && !p.id) {
-      cues.pop = { tile: id, text: donate ? '施舍 -' + gift : '遇见乞丐', tone: donate ? 'bad' : 'gold' };
+      cues.pop = { tile: id, text: donate ? '你施舍 -' + gift : '遇见乞丐', tone: donate ? 'bad' : 'gold' };
       if (!cues.alert) cues.alert = { actor: 0, tag: '遇见乞丐', text, hostile: false, focusTile: id };
     }
   }
@@ -59,7 +59,7 @@ export function pass(s, p, t, cues = null, walking = true) {
         const text = '天使为' + t.landmark + '加盖一层';
         note(s, text);
         if (cues && (!p.id || !lot.owner)) {
-          cues.pop = { tile: id, text: '天使加盖', tone: 'good' };
+          cues.pop = { tile: id, text: `${name(p)}的天使加盖`, tone: 'good' };
           if (!cues.alert) cues.alert = { actor: p.id, tag: '天使', text, hostile: false, focusTile: id, fx: true };
         }
       }
@@ -69,7 +69,7 @@ export function pass(s, p, t, cues = null, walking = true) {
         const text = '恶魔拆掉了' + t.landmark + '一层建筑';
         note(s, text);
         if (cues && (p.id === 0 || lot.owner === 0)) {
-          cues.pop = { tile: id, text: '恶魔拆楼', tone: 'bad' };
+          cues.pop = { tile: id, text: `${name(p)}的恶魔拆楼`, tone: 'bad' };
           if (!cues.alert) cues.alert = { actor: p.id, tag: '恶魔', text, hostile: true, focusTile: id, fx: true };
         }
       }
@@ -137,7 +137,12 @@ function runEvent(s, p, kind, cues = null, magic = false, info = null) {
   }
   const showBanner = (text, hostile = false, popText = '', popTone = 'gold', force = false) => {
     note(s, text);
-    if (cues && popText && (force || !p.id)) cues.pop = { tile: p.pos, text: popText, tone: popTone };
+    if (cues && popText && (force || !p.id)) {
+      const labeled = force || /^(你|橘宝|抹茶|芋泥)/.test(popText)
+        ? popText
+        : `${name(p)} ${popText}`;
+      cues.pop = { tile: p.pos, text: labeled, tone: popTone };
+    }
     if (cues && (force || !p.id)) cues.alert = { actor: p.id, tag, text, hostile };
   };
   const alive = s.players.filter((q) => !q.out);
@@ -221,10 +226,10 @@ function runEvent(s, p, kind, cues = null, magic = false, info = null) {
     }
     case 'gift': {
       const list = tools.filter((c) => quantity(p, c) < 9);
-      if (!list.length) return showBanner(title + '，道具已满');
+      if (!list.length) return showBanner(`${name(p)} · ${title}，道具已满`);
       const item = list[random(s, list.length)];
       give(s, p, item);
-      return showBanner(title + '，获得' + item);
+      return showBanner(`${name(p)} · ${title}，获得${item}`, false, `${name(p)}获得${item}`, 'good');
     }
     case 'stay': p.stay = true; return showBanner(name(p) + ' · ' + title + '，下回合停留', true);
     case 'reverse': turnAround(s, p); return showBanner(name(p) + ' · ' + title + '，调头', true);
@@ -233,27 +238,27 @@ function runEvent(s, p, kind, cues = null, magic = false, info = null) {
       return possess(s, p, '死神', cues, magic);
     case 'allPoints':
       for (const q of alive) q.points += gain(q, n);
-      showBanner(`${title}：在场玩家领券，基础 ${n} 点券`, false, `+${gain(s.players[0], n)} 券`, 'good', true);
+      showBanner(`${title}：在场玩家领券，基础 ${n} 点券`, false, !s.players[0].out ? `你获得 ${gain(s.players[0], n)} 点券` : '', 'good', true);
       return;
     case 'mostLand': {
       const winner = alive.reduce((best, q) => (owned(s, q).length > owned(s, best).length ? q : best), alive[0]);
       n = gain(winner, n);
       winner.cash += n;
-      showBanner(`${title}：地产最多的${name(winner)}获补贴 ${n}`, false, winner.id === 0 ? `+${n}` : '', 'good', true);
+      showBanner(`${title}：地产最多的${name(winner)}获补贴 ${n}`, false, winner.id === 0 ? `你获补贴 +${n}` : '', 'good', true);
       return;
     }
     case 'mostBank': {
       const winner = alive.reduce((best, q) => (q.bank > best.bank ? q : best), alive[0]);
       n = gain(winner, n);
       winner.bank += n;
-      showBanner(`${title}：存款最多的${name(winner)}获红利 ${n}`, false, winner.id === 0 ? `存款 +${n}` : '', 'good', true);
+      showBanner(`${title}：存款最多的${name(winner)}获红利 ${n}`, false, winner.id === 0 ? `你存款 +${n}` : '', 'good', true);
       return;
     }
     case 'leastCash': {
       const winner = alive.reduce((best, q) => (q.cash < best.cash ? q : best), alive[0]);
       n = gain(winner, n);
       winner.cash += n;
-      showBanner(`${title}：现金最少的${name(winner)}领到补助 ${n}`, false, winner.id === 0 ? `+${n}` : '', 'good', true);
+      showBanner(`${title}：现金最少的${name(winner)}领到补助 ${n}`, false, winner.id === 0 ? `你领补助 +${n}` : '', 'good', true);
       return;
     }
     case 'card': {

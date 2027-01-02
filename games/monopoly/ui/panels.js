@@ -558,21 +558,98 @@ function targets(s, ui) {
   );
 }
 
+function branchLandings(s, firstId) {
+  const limit = Math.max(1, s.left || 1);
+  const startPos = s.players[s.turn].pos;
+  const queue = [{ pos: firstId, prev: startPos, step: 1 }];
+  const seen = new Set([`${firstId}:${startPos}:1`]);
+  const landings = [];
+  const seenLand = new Set();
+  while (queue.length) {
+    const cur = queue.shift();
+    const blocked = s.traps[cur.pos] === '路障';
+    if (blocked || cur.step >= limit) {
+      const k = `${cur.pos}:${blocked ? 1 : 0}`;
+      if (!seenLand.has(k)) {
+        seenLand.add(k);
+        landings.push({ id: cur.pos, blocked, step: cur.step });
+      }
+      continue;
+    }
+    const exits = choices(s, { pos: cur.pos, prev: cur.prev, reverse: false });
+    if (!exits.length) {
+      const k = `${cur.pos}:0`;
+      if (!seenLand.has(k)) {
+        seenLand.add(k);
+        landings.push({ id: cur.pos, blocked: false, step: cur.step });
+      }
+      continue;
+    }
+    for (const nextId of exits) {
+      const sk = `${nextId}:${cur.pos}:${cur.step + 1}`;
+      if (!seen.has(sk)) {
+        seen.add(sk);
+        queue.push({ pos: nextId, prev: cur.pos, step: cur.step + 1 });
+      }
+    }
+  }
+  return landings;
+}
+
+function landingBrief(s, tileId) {
+  const tiles = board(s);
+  const tile = tiles[tileId];
+  const lot = s.plots[tileId];
+  const me = s.players[s.turn];
+  const b = badgeForTile(s, tileId);
+  const tag = b ? ` · ${b.label}` : '';
+  if (isProperty(tile)) {
+    if (!lot) return `${tileLabel(tile)}（${tile.plaza ? '商业无主' : '无主'} ¥${fmt(value(s, tile))}）${tag}`;
+    if (lot.owner === me.id) {
+      const st = lot.loan ? '已抵押' : lot.closed ? '查封中' : '自家';
+      return `${tileLabel(tile)}（${st}）${tag}`;
+    }
+    const owner = s.players[lot.owner];
+    if (allied(me, owner)) return `${tileLabel(tile)}（${name(owner)} · 同盟免租）${tag}`;
+    if (lot.loan || lot.closed) return `${tileLabel(tile)}（${name(owner)} · 免租）${tag}`;
+    if (lot.type === 'hotel' || lot.type === 'mall') return `${tileLabel(tile)}（${name(owner)}的${sites[lot.type]}）${tag}`;
+    const toll = rent(s, tile, me);
+    return `${tileLabel(tile)}（${name(owner)}${toll ? ` · 租 ¥${fmt(toll)}` : ' · 免租'}）${tag}`;
+  }
+  if (s.cleared?.[tileId]) return `${tileLabel(tile)}（已清空）${tag}`;
+  return `${tileLabel(tile)}${tag}`;
+}
+
 function route(s) {
   const t = here(s);
+  const tiles = board(s);
   return section(
     '岔路选向 · 余 ' + s.left + ' 步',
     '<div class="mp-route-list">' +
       choices(s)
         .map((i) => {
-          const a = board(s)[i];
+          const a = tiles[i];
           const [x, y] = gridPoint(t),
             [tx, ty] = gridPoint(a);
           const arrow = icon('<path d="M2 10H18M11 3l7 7-7 7"/>', (Math.atan2(ty - y, tx - x) * 180) / Math.PI);
           const b = badgeForTile(s, i);
+          const landings = branchLandings(s, i);
+          let destLine = '';
+          if (s.left <= 1) {
+            destLine = `本次将停此格 · ${landingBrief(s, i)}`;
+          } else if (landings.length === 1) {
+            const land = landings[0];
+            destLine = `${land.blocked ? '遇路障停在' : '本次停在'}：${landingBrief(s, land.id)}`;
+          } else if (landings.length > 1) {
+            const list = landings
+              .slice(0, 3)
+              .map((l) => tileLabel(tiles[l.id]) + (l.blocked ? '(路障)' : ''))
+              .join(' / ');
+            destLine = `途中另有岔路，可停：${list}${landings.length > 3 ? ' 等' : ''}`;
+          }
           return key(
             'step',
-            `<span class="mp-dir-ico">${arrow}</span><span class="mp-dir-info"><b>${location(s, a)}</b>${b ? `<em>${b.title}</em>` : ''}</span>`,
+            `<span class="mp-dir-ico">${arrow}</span><span class="mp-dir-info"><b>${location(s, a)}</b><span class="mp-dir-dest">${destLine}</span>${b && s.left > 1 ? `<em>第一步有${b.title}</em>` : ''}</span>`,
             i,
             'mp-dir-btn'
           );

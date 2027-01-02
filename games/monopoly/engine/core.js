@@ -267,7 +267,7 @@ function visit(s, p, t, lot, cues) {
     const text = name(p) + '是石油董事长，免付油费';
     note(s, text);
     if (cues && !p.id) {
-      cues.pop = { tile: t.id, text: '董事长免油费', tone: 'good' };
+      cues.pop = { tile: t.id, text: '你免付油费', tone: 'good' };
       if (!cues.alert) cues.alert = { actor: 0, tag: '董事长特权', text, hostile: false, focusTile: t.id };
     }
     return;
@@ -276,7 +276,7 @@ function visit(s, p, t, lot, cues) {
     const text = name(p) + (allied(p, owner) ? '与' + name(owner) + '结盟，' : '') + '免交租金';
     note(s, text);
     if (cues && (!p.id || !owner.id)) {
-      cues.pop = { tile: t.id, text: allied(p, owner) ? '同盟免租' : '免交租金', tone: 'good' };
+      cues.pop = { tile: t.id, text: `${name(p)}${allied(p, owner) ? '同盟免租' : '免交租金'}`, tone: p.id ? 'gold' : 'good' };
       if (!cues.alert) cues.alert = { actor: p.id, tag: '免租', text, hostile: false, focusTile: t.id };
     }
     return;
@@ -298,7 +298,14 @@ function visit(s, p, t, lot, cues) {
     (payer.out ? '，余额不足破产' : '');
   note(s, text);
   if (cues && (!p.id || !owner.id || count)) {
-    if (paid) cues.pop = { tile: t.id, text: p.id ? '收费 ' + paid : '-' + paid, tone: p.id ? 'good' : 'bad' };
+    if (paid) {
+      const popText = !owner.id
+        ? `你收租 +${paid}`
+        : !payer.id
+          ? `你支付 -${paid}`
+          : `${name(payer)}付${name(owner)} ${paid}`;
+      cues.pop = { tile: t.id, text: popText, tone: !owner.id ? 'good' : !payer.id ? 'bad' : 'gold' };
+    }
     cues.alert = { actor: p.id, tag, text, hostile: !p.id && !!(amount || hotel), fx: !!count,
       ...(count ? { wheel: { count, spin }, critical: !p.id || !owner.id } : {}) };
   }
@@ -314,7 +321,7 @@ function land(s, cues = null) {
       const text = name(p) + '的工程车拆掉了' + tileLabel(t) + '一层建筑';
       note(s, text);
       if (cues) {
-        cues.pop = { tile: t.id, text: '工程车拆 1 层', tone: p.id ? 'bad' : 'good' };
+        cues.pop = { tile: t.id, text: `${name(p)}工程车拆 1 层`, tone: p.id ? 'bad' : 'good' };
         if (!cues.alert && (!p.id || lot.owner === 0)) {
           cues.alert = { actor: p.id, tag: '工程车', text, hostile: lot.owner === 0, focusTile: t.id, fx: true };
         }
@@ -332,7 +339,7 @@ function land(s, cues = null) {
       const text = '土地公帮' + name(p) + '占领了' + t.landmark;
       note(s, text);
       if (cues) {
-        cues.pop = { tile: t.id, text: '土地公占领', tone: p.id ? 'bad' : 'good' };
+        cues.pop = { tile: t.id, text: `${name(p)}的土地公占领`, tone: p.id ? 'bad' : 'good' };
         if (cues.alert) cues.alert.text += '。' + text;
         else cues.alert = { actor: p.id, tag: '土地公', text, hostile: !!p.id, focusTile: t.id, fx: true };
       }
@@ -387,7 +394,11 @@ function land(s, cues = null) {
     case 'chest': {
       const text = supply(s, p, t);
       note(s, name(p) + ' · ' + tileLabel(t) + '，' + text);
-      if (cues) cues.pop = { tile: t.id, text, tone: 'good' };
+      if (cues) {
+        const empty = text === '已清空' || text === '道具已满';
+        const popText = empty ? `${name(p)} · ${text}` : `${name(p)}获得${/^\d/.test(text) ? ' ' : ''}${text}`;
+        cues.pop = { tile: t.id, text: popText, tone: empty || p.id ? 'gold' : 'good' };
+      }
       break;
     }
     case 'jail':
@@ -434,7 +445,7 @@ function roll(s, p, count = maxDice(p)) {
 function awardArcade(s, p, points, cues) {
   p.points += points;
   note(s, name(p) + (points ? '在游乐厅赢得 ' + points + ' 点券' : '离开了游乐厅'));
-  if (points && cues) cues.pop = { tile: p.pos, text: '+' + points + ' 点券', tone: 'good' };
+  if (points && cues) cues.pop = { tile: p.pos, text: `${name(p)}获得 ${points} 点券`, tone: p.id ? 'gold' : 'good' };
   s.arcade = null;
   s.phase = 'end';
 }
@@ -580,7 +591,7 @@ function apply(s, c, cues) {
       const spent = before - p.cash;
       const lot = s.plots[t.id];
       const tag = lot.level ? '升至 Lv.' + lot.level : '购地';
-      cues.pop = { tile: t.id, text: `${tag} -${spent}`, tone: 'gold' };
+      cues.pop = { tile: t.id, text: `${name(p)}${tag} -${spent}`, tone: 'gold' };
       s.phase = 'end';
       break;
     }

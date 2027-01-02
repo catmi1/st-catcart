@@ -3678,3 +3678,50 @@ test('magic house 3-card fate ceremony and previously silent events emit structu
   assert.equal(finalBid.report?.sold, true);
   assert.equal(finalBid.report?.winnerId, firstBidder);
 });
+
+test('AI and player reward popups always identify who gained points, cards, or items', () => {
+  for (const kind of ['points', 'chest', 'card', 'arcade']) {
+    const s = newGame({ map: 'taiwan', seed: 42 });
+    const target = maps[s.map].tiles.find((t) => t.kind === kind);
+    s.turn = 1;
+    s.phase = 'move';
+    s.left = 1;
+    s.players[1].pos = target.links[0];
+    s.players[1].prev = -1;
+    const res = transition(s, { type: 'step', id: target.id });
+    assert.ok(res.pop?.text.startsWith('橘宝获得'), `${kind} AI pop should name 橘宝, got ${res.pop?.text}`);
+    assert.equal(res.pop?.tone, 'gold');
+  }
+  const s = newGame({ map: 'taiwan', seed: 42 });
+  const pt = maps[s.map].tiles.find((t) => t.kind === 'points');
+  s.turn = 0;
+  s.phase = 'move';
+  s.left = 1;
+  s.players[0].pos = pt.links[0];
+  s.players[0].prev = -1;
+  const res = transition(s, { type: 'step', id: pt.id });
+  assert.match(res.pop?.text || '', /^你获得 \d+ 点券$/);
+  assert.equal(res.pop?.tone, 'good');
+});
+
+test('fork route prompt previews exact landing tile, roadblock stop, and single-step landing', async () => {
+  const { panel } = await import('../games/monopoly/ui/panels.js');
+  const s = newGame({ map: 'taiwan', seed: 42 });
+  const fork = maps[s.map].tiles.find((t) => t.links.length >= 3);
+  s.turn = 0;
+  s.phase = 'move';
+  s.left = 3;
+  s.players[0].pos = fork.id;
+  s.players[0].prev = fork.links[0];
+  const html = panel(s, {});
+  assert.match(html, /岔路选向 · 余 3 步/);
+  assert.match(html, /本次停在|途中另有岔路/);
+
+  const firstChoice = choices(s)[0];
+  s.traps[firstChoice] = '路障';
+  assert.match(panel(s, {}), /遇路障停在/);
+
+  s.traps = {};
+  s.left = 1;
+  assert.match(panel(s, {}), /本次将停此格/);
+});

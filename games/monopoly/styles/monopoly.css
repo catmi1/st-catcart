@@ -1467,56 +1467,61 @@ body[data-theme='light'] .spa-mp {
   stroke-width: 9px;
   stroke-linecap: round;
 }
-.spa-mp .mpw-guide-road {
-  stroke: color-mix(in srgb, var(--spa-gold) 78%, transparent);
-  stroke-width: 11px;
-  stroke-linecap: round;
+.spa-mp {
+  --mp-guide: #e25563;
 }
-.spa-mp .mpw-guide-alt-road {
-  stroke: color-mix(in srgb, var(--spa-gold) 44%, transparent);
+.spa-root[data-theme='light'] .spa-mp,
+.spa-root.spa-theme-light .spa-mp,
+body[data-theme='light'] .spa-mp {
+  --mp-guide: #b8293d;
+}
+.spa-mp .mpw-guide-road {
+  stroke: color-mix(in srgb, var(--mp-guide) 72%, transparent);
   stroke-width: 9px;
   stroke-linecap: round;
 }
+.spa-mp .mpw-guide-alt-road {
+  stroke: color-mix(in srgb, var(--mp-guide) 42%, transparent);
+  stroke-width: 7px;
+  stroke-linecap: round;
+}
 .spa-mp .mpw-guide-arrow path {
-  fill: var(--spa-gold);
+  fill: var(--mp-guide);
   stroke: var(--spa-bg);
-  stroke-width: 1.8px;
+  stroke-width: 2.2px;
   stroke-linejoin: round;
 }
 .spa-mp .mpw-guide-alt-arrow path {
-  fill: color-mix(in srgb, var(--spa-gold) 78%, var(--spa-surface));
-  stroke: var(--spa-bg);
-  stroke-width: 1.6px;
-  stroke-linejoin: round;
-  opacity: 0.88;
-}
-.spa-mp .mpw-step-badge circle {
-  fill: var(--spa-gold);
+  fill: color-mix(in srgb, var(--mp-guide) 76%, var(--spa-surface));
   stroke: var(--spa-bg);
   stroke-width: 2px;
+  stroke-linejoin: round;
+}
+.spa-mp .mpw-step-badge rect {
+  fill: var(--spa-surface);
+  stroke: var(--mp-guide);
+  stroke-width: 1.5px;
 }
 .spa-mp .mpw-step-badge text {
-  fill: #1b1409;
-  font-size: 11px;
+  fill: var(--mp-guide);
+  font-size: 9.5px;
   font-weight: 900;
   font-family: inherit;
 }
-.spa-mp .mpw-step-badge.is-alt circle {
-  fill: color-mix(in srgb, var(--spa-gold) 78%, var(--spa-surface));
-  stroke: var(--spa-bg);
-  stroke-width: 2px;
+.spa-mp .mpw-step-badge.is-alt rect {
+  fill: var(--spa-surface);
+  stroke: color-mix(in srgb, var(--mp-guide) 62%, var(--spa-border));
+  stroke-width: 1.4px;
 }
-.spa-mp .mpw-step-badge.is-land circle {
-  fill: var(--spa-accent);
-  stroke: var(--spa-gold);
-  stroke-width: 2px;
+.spa-mp .mpw-step-badge.is-alt text {
+  fill: color-mix(in srgb, var(--mp-guide) 80%, var(--spa-text));
+}
+.spa-mp .mpw-step-badge.is-land rect {
+  fill: var(--mp-guide);
+  stroke: var(--spa-bg);
+  stroke-width: 1.8px;
 }
 .spa-mp .mpw-step-badge.is-land text {
-  fill: #fff;
-}
-.spa-root[data-theme='light'] .spa-mp .mpw-step-badge text,
-.spa-root.spa-theme-light .spa-mp .mpw-step-badge text,
-body[data-theme='light'] .spa-mp .mpw-step-badge text {
   fill: #fffaf0;
 }
 .spa-mp .mpw-ferry {
@@ -1605,8 +1610,7 @@ body[data-theme='light'] .spa-mp .is-fac-lottery { --fac-c: #c2410c; }
   font: inherit;
 }
 .spa-mp .mpc-tile.is-ahead {
-  border-style: dashed;
-  border-color: color-mix(in srgb, var(--spa-gold) 78%, transparent);
+  box-shadow: 0 2.5px 0 var(--spa-shadow-card, rgba(0, 0, 0, 0.35));
 }
 .spa-mp .mpc-tile.is-sel {
   border: 2px solid var(--spa-gold);
@@ -1843,21 +1847,39 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
   border-radius: 6.5px 6.5px 0 0;
   background: var(--spa-border-muted);
   opacity: 0.72;
+  box-sizing: border-box;
 }
-.spa-mp .mpc-tile.is-evt .mpc-stripe {
-  background: #f59e0b;
-  opacity: 0.95;
+.spa-mp .mpc-tile[data-owner] .mpc-stripe {
+  opacity: 1;
+}
+.spa-mp .mpc-tile.is-land[data-owner] .mpc-stripe {
+  height: 7px;
+}
+.spa-mp .mpc-tile.is-land:not([data-owner]) .mpc-stripe {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 7px;
+  border-radius: 6.5px 6.5px 0 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1.5px dashed color-mix(in srgb, var(--spa-muted) 65%, transparent);
+  opacity: 1;
+}
+.spa-mp .mpc-tile.is-land.is-plaza-entry:not([data-owner]) .mpc-stripe {
+  border-bottom-color: color-mix(in srgb, var(--spa-gold) 74%, transparent);
+}
+.spa-mp .mpc-tile:not(.is-land):not(.mpw-plaza) .mpc-stripe {
+  display: none;
+}
+.spa-mp .mpw-card:not(.is-land) {
+  padding: 5px 2px;
 }
 /* Subtle neutral sidewalk doorway on the road for 2x2 public facilities (never looks like a duplicate building!) */
 .spa-mp .mpc-tile.is-spec.is-fac-gate {
   background: var(--spa-surface);
   border: 1.5px dashed color-mix(in srgb, var(--fac-c, var(--spa-border)) 58%, var(--spa-border-muted));
   box-shadow: 0 2px 0 var(--spa-shadow-card, rgba(0, 0, 0, 0.25));
-}
-.spa-mp .mpc-tile.is-spec.is-fac-gate .mpc-stripe {
-  height: 3px;
-  background: color-mix(in srgb, var(--fac-c, var(--spa-muted)) 55%, transparent);
-  opacity: 0.7;
 }
 .spa-mp .mpc-tile.is-spec.is-fac-gate .mpc-ico {
   width: 17px;
@@ -1876,17 +1898,14 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
   background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 13%, var(--spa-surface));
   border: 2.5px solid color-mix(in srgb, var(--fac-c, var(--spa-gold)) 78%, transparent);
   border-radius: 14px;
-  padding: 16px 10px 10px;
+  padding: 12px 10px;
   justify-content: center;
   gap: 5px;
   box-shadow: 0 4px 0 var(--spa-shadow-card, rgba(0, 0, 0, 0.35));
   z-index: 2;
 }
 .spa-mp .mpw-facility .mpc-stripe {
-  height: 6px;
-  border-radius: 11px 11px 0 0;
-  background: var(--fac-c, var(--spa-gold));
-  opacity: 1;
+  display: none;
 }
 .spa-mp .mpw-facility .mpc-toks {
   top: -10px;
@@ -1953,9 +1972,19 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
   box-shadow: 0 4px 0 var(--spa-shadow-card, rgba(0, 0, 0, 0.35));
 }
 .spa-mp .mpw-plaza .mpc-stripe {
-  height: 6px;
+  height: 9px;
   border-radius: 11px 11px 0 0;
   opacity: 1;
+}
+.spa-mp .mpw-plaza:not([data-owner]) .mpc-stripe {
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 9px;
+  border-radius: 11px 11px 0 0;
+  background: transparent;
+  border: none;
+  border-bottom: 1.5px dashed color-mix(in srgb, var(--spa-gold) 72%, transparent);
 }
 .spa-mp .mpw-plaza > span {
   flex-shrink: 0;
@@ -3491,20 +3520,27 @@ body[data-theme='light'] .spa-mp .mpc-step-dot {
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
-  background: var(--spa-warn-bg);
-  color: var(--spa-gold);
+  background: color-mix(in srgb, var(--mp-guide) 14%, var(--spa-surface));
+  color: var(--mp-guide);
 }
 .spa-mp .mp-dir-info {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
+}
+.spa-mp .mp-dir-dest {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--mp-guide);
+  line-height: 1.3;
+  white-space: normal;
 }
 .spa-mp .mp-dir-info em {
   font-style: normal;
   font-size: 10.5px;
   font-weight: 600;
-  color: var(--spa-gold);
+  color: var(--spa-muted);
 }
 .spa-mp .mp-rank-num {
   display: inline-block;

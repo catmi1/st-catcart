@@ -494,15 +494,16 @@ export function renderGuides(layout, st, guides = routeGuide(st)) {
     if (a.y === b.y) {
       mx = a.x < b.x ? (a.left + a.w + b.left) / 2 : (b.left + b.w + a.left) / 2;
     } else if (a.x === b.x) {
-      my = a.y < b.y ? (a.top + a.h + b.top) / 2 : (b.top + b.h + a.top) / 2;
+      // Leave room for the bottom-center step pill on the upper tile in vertical corridors.
+      my = a.y < b.y ? b.top - 7 : a.top - 7;
     }
     const deg = Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
-    return `<g class="${cls}" transform="translate(${mx} ${my}) rotate(${deg})"><path d="M-5.5 -6.5 L6.5 0 L-5.5 6.5 L-2.5 0 Z"/></g>`;
+    return `<g class="${cls}" transform="translate(${mx} ${my}) rotate(${deg})"><path d="M-5.5 -6.8 L7 0 L-5.5 6.8 L-2.4 0 Z"/></g>`;
   };
   const badgeAt = (node, step, cls) => {
-    const bx = node.left + node.w - 4;
-    const by = node.top + node.h - 4;
-    return `<g class="mpw-step-badge ${cls}" transform="translate(${bx} ${by})"><circle r="9.5"/><text y="3.5" text-anchor="middle">${step}</text></g>`;
+    const bx = node.left + node.w / 2;
+    const by = node.top + node.h + 2;
+    return `<g class="mpw-step-badge ${cls}" transform="translate(${bx} ${by})"><rect x="-14" y="-7" width="28" height="14" rx="7"/><text y="3.3" text-anchor="middle">${step}步</text></g>`;
   };
   for (const { from, to, step } of primarySteps) {
     const a = layout.nodes[from];
@@ -612,7 +613,7 @@ export function createMap(stage, s) {
     mine: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="5" fill="currentColor" fill-opacity=".28"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2"/></svg>',
     cone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 4L5 20h14L12 4Z" fill="currentColor" fill-opacity=".24"/><path d="M8.5 12h7M7 16h10"/></svg>',
     bomb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="14" r="6" fill="currentColor" fill-opacity=".25"/><path d="M15 9l2.5-2.5M18 4v2M20 7h-2"/></svg>',
-    robot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M6 8h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z" fill="currentColor" fill-opacity=".22"/><circle cx="9.5" cy="12.5" r="1.2" fill="currentColor"/><circle cx="14.5" cy="12.5" r="1.2" fill="currentColor"/><path d="M9 16h6"/></svg>',
+    robot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M6 8h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z" fill="currentColor" fill-opacity=".22"/><circle cx="9.5" cy="12.5" r="1.3" fill="currentColor" stroke="none"/><circle cx="14.5" cy="12.5" r="1.3" fill="currentColor" stroke="none"/><path d="M9 16h6"/></svg>',
     blast: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M12 2l2.4 5.2L20 5l-2.2 5.6L23 13l-5.2 2.2L20 21l-5.6-2.2L12 23l-2.4-4.2L4 21l2.2-5.8L1 13l5.2-2.4L4 5l5.6 2.2Z" fill="currentColor" fill-opacity=".3"/></svg>',
     build: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
     wreck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 10-12h-7l0-8Z" fill="currentColor" fill-opacity=".28"/></svg>',
