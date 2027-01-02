@@ -1875,22 +1875,43 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
 .spa-mp .mpw-card:not(.is-land) {
   padding: 5px 2px;
 }
+/* Warm amber event/reward tiles (chance, fate, news, points, card, gift, chest) — crisp contrast without a top owner bar */
+.spa-mp .mpc-tile.is-evt {
+  --fac-c: #fbbf24;
+  background: color-mix(in srgb, #f59e0b 18%, var(--spa-surface));
+  border-color: color-mix(in srgb, #f59e0b 78%, transparent);
+}
+.spa-mp .mpc-tile.is-evt .mpc-name {
+  color: var(--spa-text);
+}
+.spa-root[data-theme='light'] .spa-mp .mpc-tile.is-evt,
+.spa-root.spa-theme-light .spa-mp .mpc-tile.is-evt,
+body[data-theme='light'] .spa-mp .mpc-tile.is-evt {
+  --fac-c: #b45309;
+  background: color-mix(in srgb, #f59e0b 24%, var(--spa-surface));
+  border-color: #d97706;
+}
+.spa-root[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name,
+.spa-root.spa-theme-light .spa-mp .mpc-tile.is-evt .mpc-name,
+body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
+  color: #92400e;
+}
 /* Subtle neutral sidewalk doorway on the road for 2x2 public facilities (never looks like a duplicate building!) */
 .spa-mp .mpc-tile.is-spec.is-fac-gate {
-  background: var(--spa-surface);
-  border: 1.5px dashed color-mix(in srgb, var(--fac-c, var(--spa-border)) 58%, var(--spa-border-muted));
+  background: color-mix(in srgb, var(--fac-c, var(--spa-border)) 10%, var(--spa-surface));
+  border: 1.5px dashed color-mix(in srgb, var(--fac-c, var(--spa-border)) 72%, var(--spa-border-muted));
   box-shadow: 0 2px 0 var(--spa-shadow-card, rgba(0, 0, 0, 0.25));
 }
 .spa-mp .mpc-tile.is-spec.is-fac-gate .mpc-ico {
   width: 17px;
   height: 17px;
   color: var(--fac-c, var(--spa-muted));
-  opacity: 0.88;
+  opacity: 0.96;
 }
 .spa-mp .mpc-tile.is-spec.is-fac-gate .mpc-name {
   font-size: 10px;
-  font-weight: 700;
-  color: var(--spa-muted);
+  font-weight: 800;
+  color: color-mix(in srgb, var(--fac-c, var(--spa-muted)) 78%, var(--spa-text));
 }
 
 /* Uniform 2x2 public facility squares (164x164 — razor-aligned with each other & with 2x2 commercial plazas!) */
@@ -2074,15 +2095,17 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
 .spa-mp .mpw-card:has(.mpc-toks, .mpc-ent) .mpc-ico {
   display: none;
 }
-.spa-mp .mpw-card.is-spec:has(.mpc-toks):not(:has(.mpc-ent)) {
+.spa-mp .mpw-card.is-spec:has(.mpc-toks):not(:has(.mpc-ent)),
+.spa-mp .mpw-card.is-spec.is-fac-gate:has(.mpc-ent):not(:has(.mpc-toks)) {
   padding-top: 20px;
   padding-bottom: 5px;
   gap: 2px;
 }
-.spa-mp .mpw-card.is-spec:has(.mpc-toks):not(:has(.mpc-ent)) .mpc-ico {
+.spa-mp .mpw-card.is-spec:has(.mpc-toks):not(:has(.mpc-ent)) .mpc-ico,
+.spa-mp .mpw-card.is-spec.is-fac-gate:has(.mpc-ent):not(:has(.mpc-toks)) .mpc-ico {
   display: inline-flex;
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
 }
 .spa-mp .mpw-card:not(.is-land):has(.mpc-toks, .mpc-ent) {
   padding-bottom: 11px;
