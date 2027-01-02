@@ -2275,22 +2275,22 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
 .spa-mp .mpw-world.is-overview .mpw-card[data-owner="0"],
 .spa-mp .mpw-world.is-overview .mpw-plaza[data-owner="0"] {
   background: var(--spa-seat-0);
-  border-color: color-mix(in srgb, var(--spa-seat-0) 50%, #fff);
+  border-color: color-mix(in srgb, var(--spa-seat-0) 70%, #141418);
 }
 .spa-mp .mpw-world.is-overview .mpw-card[data-owner="1"],
 .spa-mp .mpw-world.is-overview .mpw-plaza[data-owner="1"] {
   background: var(--spa-seat-1);
-  border-color: color-mix(in srgb, var(--spa-seat-1) 50%, #fff);
+  border-color: color-mix(in srgb, var(--spa-seat-1) 70%, #141418);
 }
 .spa-mp .mpw-world.is-overview .mpw-card[data-owner="2"],
 .spa-mp .mpw-world.is-overview .mpw-plaza[data-owner="2"] {
   background: var(--spa-seat-2);
-  border-color: color-mix(in srgb, var(--spa-seat-2) 50%, #fff);
+  border-color: color-mix(in srgb, var(--spa-seat-2) 70%, #141418);
 }
 .spa-mp .mpw-world.is-overview .mpw-card[data-owner="3"],
 .spa-mp .mpw-world.is-overview .mpw-plaza[data-owner="3"] {
   background: var(--spa-seat-3);
-  border-color: color-mix(in srgb, var(--spa-seat-3) 50%, #fff);
+  border-color: color-mix(in srgb, var(--spa-seat-3) 70%, #141418);
 }
 .spa-mp .mpw-world.is-overview .mpw-card.is-land:not([data-owner]) {
   background: color-mix(in srgb, var(--spa-surface-2) 85%, var(--spa-border));
