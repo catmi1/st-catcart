@@ -180,7 +180,7 @@ function pantheon() {
           ) +
           grid(
             Object.keys(gods).filter((god) => badGod(god) === bad),
-            (god) => `<b>${badge(emblems[god])}${god}<i>${bad ? '恶' : '善'}</i></b><p>${gods[god]}</p>`,
+            (god) => `<b>${badge(emblems[god])}${god}<i>${god === '死神' ? '13天 · 恶' : bad ? '恶' : '善'}</i></b><p>${gods[god]}</p>`,
             bad ? 'mp-gods mp-evil' : 'mp-gods'
           )
       )
