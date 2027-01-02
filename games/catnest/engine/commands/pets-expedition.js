@@ -541,7 +541,7 @@ export const petsCommands = {
     }
 
     const hasBornExplorer = teamPets.some((p) => (p.talents || []).includes('born_explorer'));
-    const durationHours = hasBornExplorer ? map.hours * 0.9 : map.hours;
+    const durationHours = hasBornExplorer ? map.hours * 0.92 : map.hours;
     const durationMs = Math.round(durationHours * HOUR_MS);
 
     const switchedFromStation = [];

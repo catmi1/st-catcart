@@ -1026,8 +1026,8 @@ export function previewExpeditionSetup(state, config) {
   const hasBornExplorer = selectedPets.some((p) => (p.talents || []).includes('born_explorer'));
   const permLootBonus = state.expeditions?.maps?.highland_manor?.exploration >= 100 ? 1 : 0;
   const hasLargePack = (config.equipmentIds || []).includes('large_pack');
-  const lootSlots = 6 + permLootBonus + (hasLargePack ? 2 : 0) + (hasBornExplorer ? 1 : 0);
-  const durationHours = hasBornExplorer ? map.hours * 0.9 : map.hours;
+  const lootSlots = 6 + permLootBonus + (hasLargePack ? 2 : 0);
+  const durationHours = hasBornExplorer ? map.hours * 0.92 : map.hours;
 
   return {
     ok: rationAvailable >= rationNeeded,
@@ -1277,7 +1277,7 @@ export function resolveExpedition(params) {
 
   const hasBornExplorer = pets.some((p) => (p.talents || []).includes('born_explorer'));
 
-  // 计算探索度增量（首通 25%，重复基础 15%，survey +5，新地点/有效分支 +5，单次封顶 27%，带天生探险家 +15% 且封顶 30%）
+  // 计算探索度增量（首通 25%，重复基础 15%，survey +5，新地点/有效分支 +5，单次封顶 27%，带天生探险家 +10% 且封顶 28%）
   const exploreBefore = Math.min(100, mapState.exploration || 0);
   let deltaExplore = prevRuns === 0 ? 25 : 15;
   if (goal === 'survey') deltaExplore += 5;
@@ -1285,8 +1285,8 @@ export function resolveExpedition(params) {
   if (newNodes.length > 0 || eventExploreBonus >= 3) deltaExplore += 5;
   if (cloudSurveyBonus > 0 && goal === 'survey') deltaExplore += Math.round(deltaExplore * cloudSurveyBonus);
   if (pets.some((p) => p.personality === 'curious')) deltaExplore += Math.max(1, Math.round(deltaExplore * 0.08));
-  if (hasBornExplorer) deltaExplore += Math.max(1, Math.round(deltaExplore * 0.15));
-  deltaExplore = Math.min(hasBornExplorer ? 30 : 27, deltaExplore);
+  if (hasBornExplorer) deltaExplore += Math.max(1, Math.round(deltaExplore * 0.10));
+  deltaExplore = Math.min(hasBornExplorer ? 28 : 27, deltaExplore);
   const exploreAfter = Math.min(100, exploreBefore + deltaExplore);
 
   // 里程碑判定：25 / 50 / 75 / 100%
@@ -1365,7 +1365,7 @@ export function resolveExpedition(params) {
   }
 
   // 容量上限裁剪（保留全部高价值珍稀物品：种苗、珍珠、旧物）
-  const maxLootSlots = baseLootSlots + (largePack ? 2 : 0) + (hasBornExplorer ? 1 : 0);
+  const maxLootSlots = baseLootSlots + (largePack ? 2 : 0);
   const lootEntries = Object.entries(lootMap).map(([id, qty]) => ({ id, qty }));
   if (largePack && !equipmentUsedCounts[largePack.uid] && lootEntries.length > baseLootSlots) {
     largePack.durability -= 1;
@@ -1387,8 +1387,7 @@ export function resolveExpedition(params) {
   const petFatigueById = {};
   const sickPetIds = [];
   const clingyBonus = (pets.length >= 2 && pets.some((p) => p.personality === 'clingy')) ? 0.85 : 1.0;
-  const warmheartedFatigueMul = pets.some((p) => p.personality === 'warmhearted') ? 0.90 : 1.0;
-  const warmheartedSickMul = pets.some((p) => p.personality === 'warmhearted') ? 0.50 : 1.0;
+  const warmheartedFatigueMul = pets.some((p) => p.personality === 'warmhearted') ? 0.94 : 1.0;
   const creekRegen = furniture.creek_bed?.built ? (furniture.creek_bed.refined ? 0.12 : 0.08) : 0;
   const warmQuiltReduce = furniture.warm_quilt?.built ? (furniture.warm_quilt.refined ? 0.08 : 0.05) : 0;
 
@@ -1396,7 +1395,7 @@ export function resolveExpedition(params) {
     const rawLoss = Math.max(2, Math.round(totalFatigue * 0.5 * clingyBonus * warmheartedFatigueMul * (1 - creekRegen)));
     petFatigueById[pet.uid] = rawLoss;
     const baseSick = strategy === 'safe' ? 0.02 : 0.04;
-    const sickProb = Math.max(0.005, baseSick * (1 - warmQuiltReduce) * warmheartedSickMul);
+    const sickProb = Math.max(0.005, baseSick * (1 - warmQuiltReduce));
     if (rng.chance(sickProb)) {
       sickPetIds.push(pet.uid);
     }
