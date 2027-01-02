@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.14.1';
+export const APP_VERSION = '0.14.1.1';
 export const APP_CHANNEL = 'beta';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.

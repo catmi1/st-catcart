@@ -75,6 +75,7 @@ export const processCommands = {
       outputs,
     };
     line.tasks.push(task);
+    line.lastAutoCollect = null;
     pumpProcessingLine(state, g.line, t);
     return succeed(`已排入加工「${g.name} ×${qty}」`);
   },
@@ -133,6 +134,7 @@ export const processCommands = {
       outputs: [{ id: eq.id, qty: 1, quality: 'normal' }],
     };
     state.processing.craft.tasks.push(task);
+    state.processing.craft.lastAutoCollect = null;
     pumpProcessingLine(state, 'craft', t);
     return succeed(`已排入织造「${eq.name}」`);
   },
@@ -179,6 +181,7 @@ export const processCommands = {
       for (const task of doneTasks) {
         collected += collectProcessingJob(state, lineKey, task, t);
       }
+      if (doneTasks.length > 0) line.lastAutoCollect = null;
     }
     return succeed(`收取加工产物 ×${collected}`);
   },
@@ -370,6 +373,7 @@ export const processCommands = {
     stove.readyUnitPrice = 0;
     stove.readyUnitCost = 0;
     stove.readyMasteryXp = 0;
+    stove.lastAutoServe = null;
     return succeed(`灶台 ${stove.id + 1} 开始烹制「${rec.name}${doubleIngredients ? '（双倍加料）' : ''}」`);
   },
 
@@ -391,6 +395,7 @@ export const processCommands = {
     stove.readyUnitPrice = 0;
     stove.readyUnitCost = 0;
     stove.readyMasteryXp = 0;
+    stove.lastAutoServe = null;
     const pausedPlan = Boolean(stove.autoPlan?.enabled);
     if (pausedPlan) stove.autoPlan.enabled = false;
     return succeed(`已取消烹制「${recName}」（原料不退${pausedPlan ? '，已暂停该灶台自动烹饪' : ''}）`);

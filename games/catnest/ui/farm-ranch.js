@@ -289,6 +289,7 @@ export function renderFarmPage(state, uiState, nowMs) {
           if (p.status === 'empty') {
             cls = ' is-empty';
             const pDiag = farmDiag.plotStatusById.get(p.id);
+            const ah = p.lastAutoHarvest;
             if (p.autoPlan?.enabled) {
               const pCrop = CROPS[p.autoPlan.cropId];
               tag = pDiag?.state === 'blocked'
@@ -296,7 +297,13 @@ export function renderFarmPage(state, uiState, nowMs) {
                 : '<span class="cn-tag cn-tag-ok">自动计划</span>';
               name = pCrop?.name || p.autoPlan.cropId;
               cycle = formatHoursShort(p.autoPlan.batchHours);
-              sub = !isSel && pDiag?.state === 'blocked' ? escapeHtml(pDiag.reason) : '';
+              sub = !isSel && pDiag?.state === 'blocked'
+                ? escapeHtml(pDiag.reason)
+                : (ah ? `已被${escapeHtml(ah.petName)}自动收获` : '');
+            } else if (ah) {
+              tag = '<span class="cn-tag cn-tag-ok">已自动收</span>';
+              name = `已被${ah.petName}自动收获`;
+              sub = `${escapeHtml(ah.cropName)} ×${ah.qty} 已入仓`;
             }
           } else if (p.status === 'growing') {
             const crop = CROPS[p.cropId];
@@ -360,6 +367,7 @@ export function renderFarmPage(state, uiState, nowMs) {
         <span>播种到 #${selectedPlot.id + 1} 地块 ${renderPlotManagerBadge(selectedPlot, managedByPlotId)}</span>
         <small class="cn-num">${renderClock(nowMs + Math.ceil(batchHours * HOUR_MS / (1 + farmSpeedPct / 100)), nowMs, '熟')} · 产${getBatchOutputForHours(batchHours)}</small>
       </div>
+      ${selectedPlot.lastAutoHarvest ? `<div class="cn-muted">上一批「${escapeHtml(selectedPlot.lastAutoHarvest.cropName)} ×${selectedPlot.lastAutoHarvest.qty}」已被 ${escapeHtml(selectedPlot.lastAutoHarvest.petName)} 自动收获并存入仓库。</div>` : ''}
       ${renderPlotAutoPlanBlock(state, uiState, selectedPlot, canAutoRepeat, farmDiag.plotStatusById.get(selectedPlot.id), unlockedCrops)}
       ${plantingChoices.length === 0 ? `
         <div class="cn-empty">暂无可用种子（检查仓库保护或前往商店补种）。</div>
@@ -528,6 +536,7 @@ function renderRanchFacilitiesSubpage(state, uiState, nowMs) {
           <span class="cn-kv-k">下次产虫 +${Math.min(boxDef.per6h, boxCap - box.count)}</span>
           <span class="cn-kv-v cn-num">${renderClock(box.lastProducedAt + 6 * HOUR_MS, nowMs)}</span>
         </div>` : ''}
+        ${box.lastAutoCollect && !boxFull ? `<div class="cn-muted">上次满箱活虫 ×${box.lastAutoCollect.qty} 已被 ${escapeHtml(box.lastAutoCollect.petName)} 自动收取</div>` : ''}
         <div class="cn-actions">
           ${nextBox
             ? `<button type="button" class="cn-btn cn-btn-sm" data-act="upgrade-insect-box"${state.gold < nextBox.upgradeCost ? ' disabled' : ''}>升级 Lv.${box.level + 1} (${fmtNum(nextBox.upgradeCost)}金)</button>`
@@ -572,7 +581,7 @@ function renderRanchFacilitiesSubpage(state, uiState, nowMs) {
               </div>
             `).join('')}</div>`}
         <div class="cn-card-title">手动选饲料填入（余位 ${troughRoom} 份）</div>
-        <div class="cn-chips-scroll">
+        <div class="cn-chips">
           ${selectableFeedIds.map((id) => {
             const avail = getAvailableInventory(state, id);
             return `<button data-node-key="trough-pick:${escapeHtml(id)}" type="button" class="cn-chip${selectedFeedId === id ? ' is-active' : ''}" data-act="select-trough-feed" data-item-id="${escapeHtml(id)}">${escapeHtml(ITEMS[id]?.name || id)} (${avail})</button>`;
@@ -715,6 +724,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
         ${persOpen ? `<div class="cn-muted">性格「${escapeHtml(pers.name || a.personality)}」：${escapeHtml(pers.desc || '无额外效果')}</div>` : ''}
         ${renderAnimalBars([a], nowMs, troughHours)}
         ${renderTimes(a.fedUntilMs, a.sick || aniHungry ? null : a.nextProduceAt, a.stage === 'juvenile', a)}
+        ${pend === 0 && a.lastAutoCollect ? `<div class="cn-muted">上次产出：${escapeHtml(a.lastAutoCollect.productName)} ×${a.lastAutoCollect.qty} 已被 ${escapeHtml(a.lastAutoCollect.petName)} 自动收取</div>` : ''}
         ${aniHungry ? `<div class="cn-care-desc is-danger cn-num">离场期限 ${renderClock(a.hungrySinceMs + 24 * HOUR_MS, nowMs)}</div>` : ''}
         <div class="cn-actions-wrap">
           ${feed || aniFull ? `<button type="button" class="cn-btn cn-btn-sm" data-act="feed-animal" data-uid="${escapeHtml(a.uid)}"${aniFull ? ' disabled' : ''}>${aniFull ? '已吃饱' : `${escapeHtml(feedLabel)} <span class="cn-action-note">+${formatHoursShort(feedGain)}</span>`}</button>`
@@ -765,6 +775,9 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
     }
 
     const nextReady = list.find(a => pendingCount(a) > 0) || list[0];
+    const latestAutoCollect = spPending === 0
+      ? list.map((a) => a.lastAutoCollect).filter(Boolean).sort((x, y) => (y.atMs || 0) - (x.atMs || 0))[0] || null
+      : null;
     const detailHtml = isExpanded ? `
       <div class="cn-row-expand">
         <div class="cn-list">
@@ -790,6 +803,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
           spJuvenile === list.length,
           list.filter((a) => !a.sick && !a.hungrySinceMs && a.nextProduceAt).sort((x, y) => x.nextProduceAt - y.nextProduceAt)[0] || null,
         )}
+        ${!isExpanded && latestAutoCollect ? `<div class="cn-muted">最近产出：${escapeHtml(latestAutoCollect.productName)} 已被 ${escapeHtml(latestAutoCollect.petName)} 自动收取</div>` : ''}
         <div class="cn-actions-wrap">
           ${hasRoundMat && feed && remainFeedHours < troughHours ? `<button type="button" class="cn-btn cn-btn-sm" data-act="feed-species-animals" data-species-id="${spId}">各喂1份</button>` : ''}
           <button type="button" class="cn-btn cn-btn-sm${!isExpanded && (spDirty > 0 || spSick > 0 || spHungry > 0) ? ' cn-btn-warn' : ''}" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">${isExpanded ? '收起个体' : '逐只照料'}</button>
@@ -952,9 +966,17 @@ function renderPondSubpage(state, uiState, nowMs) {
               rowCls = ' is-danger';
               badgeHtml = '<span class="cn-tag cn-tag-danger">已报废</span>';
             } else {
+              const ah = slot.lastAutoHarvest;
               if (activeSlot && activeSlot.id === slotId) {
                 rowCls = ' is-selected';
-                badgeHtml = '<span class="cn-tag cn-tag-rare">待投苗</span>';
+                badgeHtml = ah
+                  ? '<span class="cn-tag cn-tag-ok">已自动收</span>'
+                  : '<span class="cn-tag cn-tag-rare">待投苗</span>';
+              } else if (ah) {
+                badgeHtml = '<span class="cn-tag cn-tag-ok">已自动收</span>';
+              }
+              if (ah) {
+                metaParts.push(`已被${escapeHtml(ah.petName)}自动收获 · ${escapeHtml(ah.fishName)} ×${ah.qty} 已入仓`);
               }
             }
 
@@ -1054,6 +1076,7 @@ function renderPondSubpage(state, uiState, nowMs) {
                 <span>投苗到 ${escapeHtml(def.name)} #${activeSlot.id + 1}</span>
                 <small class="cn-num">${renderClock(nowMs + Math.ceil(selectedFish.hours * HOUR_MS / pondSpeed), nowMs, '可收')}</small>
               </div>
+              ${activeSlot.lastAutoHarvest ? `<div class="cn-muted">上一批「${escapeHtml(activeSlot.lastAutoHarvest.fishName)} ×${activeSlot.lastAutoHarvest.qty}」已被 ${escapeHtml(activeSlot.lastAutoHarvest.petName)} 自动收获并存入仓库。</div>` : ''}
               <div class="cn-seed-row">
                 ${poolFish.map((f) => `
                   <button data-node-key="fish:${escapeHtml(f.id)}" type="button" class="cn-seed-chip${f.id === selectedFish.id ? ' is-active' : ''}" data-act="select-pond-fish" data-fish-id="${escapeHtml(f.id)}">

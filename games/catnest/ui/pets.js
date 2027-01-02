@@ -889,7 +889,12 @@ function renderPetsSubExpedition(state, uiState, nowMs) {
               <div class="cn-kv"><span class="cn-kv-k">可用干粮${teamsFull ? '' : ' / 返回'}</span><span class="cn-kv-v cn-num">${rationAvail}${preview.rationNeeded ? ` / 需 ${preview.rationNeeded}` : ''}${teamsFull ? '' : ` · ${renderClock(nowMs + Math.round((preview.durationHours || mapDef.hours) * HOUR_MS), nowMs)}`}</span></div>
             </div>
 
-            ${preview.rationNeeded > rationAvail ? '<button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="shop" data-shop-cat="feed" data-shop-item="ration" data-return-key="exp-team">补充探险干粮</button>' : ''}
+            ${preview.rationNeeded > rationAvail ? `
+              <div class="cn-actions">
+                <button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="process" data-process-sub="feedbait" data-return-key="craft:ration_craft">去制干粮</button>
+                <button type="button" class="cn-btn cn-btn-sm" data-act="switch-tab" data-tab="shop" data-shop-cat="feed" data-shop-item="ration" data-return-key="exp-team">去买干粮</button>
+              </div>
+            ` : ''}
             ${state.furniture?.bento_box?.built ? `
               <button type="button" class="cn-collapse-row" data-act="toggle-exp-advanced">
                 <span>自定义队伍、补给与装备</span>

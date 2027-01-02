@@ -426,6 +426,7 @@ export const farmCommands = {
       }
     }
     if (got === 0) return fail('暂无可收产物');
+    a.lastAutoCollect = null;
     return succeed(`收取 ${ITEMS[sp.productId].name} ×${got}`);
   },
 
@@ -437,14 +438,17 @@ export const farmCommands = {
     for (const a of state.animals) {
       if (command.speciesId && a.speciesId !== command.speciesId) continue;
       const sp = ANIMALS[a.speciesId];
+      let gotOne = 0;
       for (const q of ['normal', 'fine', 'prime']) {
         const n = a.pendingProducts[q] || 0;
         if (n > 0) {
           addInventory(state, sp.productId, n, q);
           a.pendingProducts[q] = 0;
           total += n;
+          gotOne += n;
         }
       }
+      if (gotOne > 0) a.lastAutoCollect = null;
     }
     if (command.speciesId) {
       if (total === 0) return fail('暂无可收产物');
@@ -490,6 +494,7 @@ export const farmCommands = {
     if (n <= 0) return fail('诱虫箱暂无活虫');
     addInventory(state, 'live_bug', n, 'normal');
     state.insectBox.count = 0;
+    state.insectBox.lastAutoCollect = null;
     return succeed(`收取活虫 ×${n}`);
   },
 
@@ -630,6 +635,7 @@ export const farmCommands = {
     slot.eventTriggered = null;
     slot.readySizeType = null;
     slot.readyWeightKg = null;
+    slot.lastAutoHarvest = null;
     slot.autoRepeat = Boolean(command.autoRepeat) && state.pets.some((p) => p.certs?.husbandry >= 4);
     return succeed(`已投放 ${aq.name}苗`);
   },

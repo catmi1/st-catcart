@@ -2,8 +2,8 @@ const query = new URL(import.meta.url).search;
 const { renderStationHeading } = await import(new URL(`./station.js${query}`, import.meta.url).href);
 const {
   QUALITIES, formatHoursShort, getMaxCookBatches, getBatchOutputForHours, getActiveStationPets, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES,
-  EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS, CUISINES, RECIPE_MASTERY_TIERS, getMasteryTier, getMasteryXpForHours, RECIPES, EXPANSION_COSTS,
-  ITEMS, getItemSellUnitPrice, estimateCookQualityOutcome, getDishSalePrice, isRecipeUnlocked,
+  EXPEDITION_EQUIPMENT, EXPEDITION_SUPPLIES, FERTILIZERS, CLOTH_CARE_ITEMS, CUISINES, RECIPE_MASTERY_TIERS, getMasteryTier, getMasteryXpForHours, RECIPES, EXPANSION_COSTS,
+  ITEMS, getItemSellUnitPrice, getItemUsages, estimateCookQualityOutcome, getDishSalePrice, isRecipeUnlocked,
   STOVE_WARMER_UNLOCK, SHOWCASE_SLOT_CAPACITY, PREP_CABINET_CAPACITY,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 
@@ -19,6 +19,32 @@ const {
   getRecipeStaticDependencyChain, getAutomationDiagnostics,
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const { HOUR_MS, renderClock, escapeHtml, clampPct, fmtNum, formatSalesRate, renderIngredientLinks, renderItemSourceLink } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
+
+function describeFeedBaitOutput(r) {
+  const outId = r.outputId;
+  const usages = getItemUsages(outId);
+  if (usages?.feedsAnimals?.length) {
+    const names = usages.feedsAnimals.map((a) => a.name).join('、');
+    const hours = usages.feedsAnimals[0].hours;
+    const finePct = Math.round((usages.feedsAnimals[0].fineBonus || 0) * 100);
+    const bonus = finePct > 0 ? ` · 精选+${finePct}%` : '';
+    return `可喂：${names}（+${formatHoursShort(hours)}/份${bonus}）`;
+  }
+  if (usages?.feedsPools?.length) {
+    const names = usages.feedsPools.map((a) => a.name).join('、');
+    return `可作鱼饵：${names}`;
+  }
+  if (EXPEDITION_SUPPLIES[outId]?.desc) {
+    return `用途：${EXPEDITION_SUPPLIES[outId].desc}`;
+  }
+  if (FERTILIZERS[outId]?.desc) {
+    return `用途：菜园施肥（${FERTILIZERS[outId].desc}）`;
+  }
+  if (outId === 'rice_bran' || outId === 'wheat_bran') {
+    return '用途：制作鱼饵与堆肥辅料';
+  }
+  return '';
+}
 
 /* ==========================================================================
  * Page 3: 加工 (V3 紧凑工位队列 · 后两级预告 · 清晰取消与即时区分)
@@ -196,6 +222,7 @@ export function renderProcessPage(state, uiState, nowMs) {
         ${items.map((r) => {
           const ingHtml = renderIngredientLinks(state, r.ingredients);
           const extraOut = (r.extraOutputs || []).map((ex) => ` + ${ITEMS[ex.id]?.name || ex.id} ×${ex.qty}`).join('');
+          const usageText = describeFeedBaitOutput(r);
           const can1 = r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty);
           const can5 = r.ingredients.every((i) => getAvailableInventory(state, i.id) >= i.qty * 5);
           return `
@@ -204,6 +231,7 @@ export function renderProcessPage(state, uiState, nowMs) {
                 <span class="cn-row-title">${escapeHtml(r.name || ITEMS[r.outputId]?.name)} ×${r.outputQty}${escapeHtml(extraOut)}</span>
                 <span class="cn-row-right cn-num">存 ${getTotalInventory(state, r.outputId)}</span>
               </div>
+              ${usageText ? `<div class="cn-muted">${escapeHtml(usageText)}</div>` : ''}
               <div class="cn-row-meta">${ingHtml}</div>
               <div class="cn-actions">
                 <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="craft-feed-bait" data-id="${r.id}" data-qty="1"${can1 ? '' : ' disabled'}>制 1 批</button>
@@ -215,12 +243,14 @@ export function renderProcessPage(state, uiState, nowMs) {
       </div>
       ${renderPreviewCollapsible(previewItems, lv, uiState.procPreviewOpen, 'toggle-proc-preview', (r) => {
         const extraOut = (r.extraOutputs || []).map((ex) => ` + ${ITEMS[ex.id]?.name || ex.id} ×${ex.qty}`).join('');
+        const usageText = describeFeedBaitOutput(r);
         return `
         <div data-node-key="craft-prev:${escapeHtml(r.id)}" class="cn-row is-locked">
           <div class="cn-row-head">
             <span class="cn-row-title">${escapeHtml(ITEMS[r.outputId]?.name || r.name)} ×${r.outputQty}${escapeHtml(extraOut)}</span>
             <span class="cn-tag">Lv.${r.unlockLevel} 解锁</span>
           </div>
+          ${usageText ? `<div class="cn-muted">${escapeHtml(usageText)}</div>` : ''}
           <div class="cn-row-meta">${renderIngredientLinks(state, r.ingredients, { style: 'plain' })}</div>
         </div>
       `;
@@ -301,6 +331,16 @@ export function renderProcessPage(state, uiState, nowMs) {
   const hasToolCabinet = Boolean(state.furniture?.tool_cabinet?.built);
   const showTargets = Boolean(uiState.expanded.proc_targets);
   const blockedTargets = procDiag.targets.filter(t => t.status === 'blocked').length;
+  const autoCollectedNotes = lines
+    .map((l) => {
+      const lineState = proc[l.key];
+      const ac = lineState?.lastAutoCollect;
+      if (!ac) return '';
+      const hasDone = (lineState.tasks || []).some((t) => t.status === 'done');
+      if (hasDone) return '';
+      return `${l.name}：${ac.itemName} ×${ac.qty} 已被 ${ac.petName} 自动收取`;
+    })
+    .filter(Boolean);
 
   return `
     <div class="cn-split">
@@ -317,6 +357,7 @@ export function renderProcessPage(state, uiState, nowMs) {
         ` : ''}
         ${queueHtml}
         ${idleNames.length > 0 ? `<div class="cn-muted">空闲工位：${escapeHtml(idleNames.join(' · '))}</div>` : ''}
+        ${autoCollectedNotes.map((lineNote) => `<div class="cn-muted">${escapeHtml(lineNote)}</div>`).join('')}
         ${procDiag.hasAnyCooking2 || procDiag.targets.length ? `<div data-node-key="proc-auto-card" class="cn-sheet">
           <div class="cn-sheet-head">
             <span>自动备料</span>
@@ -452,7 +493,13 @@ export function renderRestaurantPage(state, uiState, nowMs) {
             ? '<span class="cn-tag cn-tag-warn">自动待处理</span>'
             : (sDiag?.state === 'paused' ? '<span class="cn-tag">自动已停</span>' : '<span class="cn-tag cn-tag-ok">自动待锅</span>');
           name = `${planRec?.name || s.autoPlan.recipeId}${s.autoPlan.doubleIngredients ? '[浓香]' : ''} ×${s.autoPlan.batches || 1}`;
-          sub = !isSel && sDiag?.state === 'blocked' ? escapeHtml(sDiag.reason) : '';
+          sub = !isSel && sDiag?.state === 'blocked'
+            ? escapeHtml(sDiag.reason)
+            : (s.lastAutoServe ? `已被${escapeHtml(s.lastAutoServe.petName)}端出` : '');
+        } else if (s.status === 'idle' && s.lastAutoServe) {
+          tag = '<span class="cn-tag cn-tag-ok">已自动端</span>';
+          name = `已被${s.lastAutoServe.petName}端出`;
+          sub = `${escapeHtml(s.lastAutoServe.recipeName)} ×${s.lastAutoServe.servings}份`;
         } else if (s.status === 'cooking') {
           const rec = RECIPES[s.recipeId];
           const dur = Math.max(1, (s.readyAt || 0) - (s.startedAt || 0));

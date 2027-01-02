@@ -479,6 +479,7 @@ export const FEED_AND_BAIT_RECIPES = Object.freeze({
   basic_compost_craft: Object.freeze({ id: 'basic_compost_craft', name: '基础堆肥', category: 'fertilizer', unlockLevel: 1, hours: 0.25, outputId: 'basic_compost', outputQty: 2, ingredients: [{ id: 'waterweed', qty: 1 }, { id: 'wheat_bran', qty: 1 }] }),
   harvest_fert_craft: Object.freeze({ id: 'harvest_fert_craft', name: '丰收肥', category: 'fertilizer', unlockLevel: 2, hours: 0.5, outputId: 'harvest_fert', outputQty: 2, ingredients: [{ id: 'seashell', qty: 1 }, { id: 'forage', qty: 2 }, { id: 'wheat_bran', qty: 1 }] }),
   anti_bug_powder_craft: Object.freeze({ id: 'anti_bug_powder_craft', name: '杀虫剂', category: 'tool', unlockLevel: 1, hours: 0.25, outputId: 'anti_bug_powder', outputQty: 2, ingredients: [{ id: 'waterweed', qty: 1 }, { id: 'forage', qty: 1 }] }),
+  ration_craft: Object.freeze({ id: 'ration_craft', name: '基础干粮', category: 'supply', unlockLevel: 3, hours: 0.25, outputId: 'ration', outputQty: 3, ingredients: [{ id: 'wheat', qty: 2 }, { id: 'corn', qty: 1 }] }),
   relic_dismantle: Object.freeze({ id: 'relic_dismantle', name: '火把', category: 'byproduct', unlockLevel: 2, hours: 0.5, outputId: 'torch', outputQty: 1, extraOutputs: [{ id: 'yarn', qty: 1 }], ingredients: [{ id: 'pond_relic', qty: 1 }] }),
 });
 
@@ -1300,7 +1301,11 @@ function buildItemsCatalog() {
     const shopLabel = sup.id === 'ration' ? '商店→饲料' : (sup.id === 'pet_medicine' ? '商店→小宠' : '商店→工具');
     const extraCraft = sup.id === 'torch'
       ? '，或在加工→饲料与饵拆解「塘底旧物」获得'
-      : (sup.id === 'anti_bug_powder' ? '，或在加工→饲料与饵即时制作（水草×1 + 嫩牧草×1 → ×2）' : '');
+      : (sup.id === 'anti_bug_powder'
+        ? '，或在加工→饲料与饵即时制作（水草×1 + 嫩牧草×1 → ×2）'
+        : (sup.id === 'ration'
+          ? '，或在加工→饲料与饵即时制作（小麦×2 + 玉米×1 → ×3）'
+          : ''));
     map[sup.id] = Object.freeze({
       id: sup.id,
       name: sup.name,

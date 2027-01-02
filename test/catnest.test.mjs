@@ -7659,3 +7659,150 @@ test('猫窝体检修复回归：贪吃鸡离线不断档、热心驻灶不刷�
   assert.match(codexHtml, /副产:.*data-act="open-item-source"/);
   assert.ok(typeof estimatePlotHarvestQty === 'function');
 });
+
+test('v0.14.1.1 排版修复、饲料可喂动物说明、基础干粮自制与仓库直出分类', () => {
+  const t0 = makeBaseTime();
+  let s = makeRichState(t0, 6);
+  s.feedTroughLevel = 1;
+  addInv(s, 'forage', 12);
+  addInv(s, 'live_bug', 10);
+  addInv(s, 'grain_poultry_feed', 33);
+  addInv(s, 'cabbage', 12);
+  addInv(s, 'wheat', 6);
+  addInv(s, 'corn', 3);
+  addInv(s, 'seed_wheat', 5);
+  addInv(s, 'fry_clam', 3);
+  addInv(s, 'crucian', 2);
+  addInv(s, 'egg', 4);
+  addInv(s, 'flour', 4);
+  addInv(s, 'herb_bait', 5);
+  addInv(s, 'basic_compost', 4);
+  addInv(s, 'rice_bran', 3);
+  addInv(s, 'pearl', 1);
+
+  // 1) 自动饲料槽手选饲料改为可换行芯片组，不再横向截断
+  const facHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'facilities' }, t0);
+  assert.doesNotMatch(facHtml, /cn-chips-scroll/);
+  assert.match(facHtml, /手动选饲料填入[\s\S]*?<div class="cn-chips">[\s\S]*?嫩牧草 \(12\)[\s\S]*?小白菜 \(12\)/);
+
+  // 2) 饲料与饵加工界面展示可喂动物、鱼饵适用水产与基础干粮自制
+  const fbHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'process', processSubtab: 'feedbait' }, t0);
+  assert.match(fbHtml, /谷物禽料\(麦\) ×3[\s\S]*?可喂：芦花鸡、青头鸭、花背鹌鹑、白羽鹅（\+6h\/份）/);
+  assert.match(fbHtml, /营养禽料 ×4[\s\S]*?可喂：芦花鸡、青头鸭、花背鹌鹑、白羽鹅（\+6h\/份 · 精选\+12%）/);
+  assert.match(fbHtml, /干草束 ×1[\s\S]*?可喂：黑斑奶牛、长耳奶羊、灰角水牛、卷毛绵羊、短尾绒山羊、栗色羊驼（\+24h\/份）/);
+  assert.match(fbHtml, /基础干粮 ×3[\s\S]*?用途：探险每只消耗 1 份\/6h/);
+
+  // 3) 基础干粮即时制作消耗小麦×2+玉米×1产3份，来源反查与探险缺粮入口均指向加工
+  const beforeRation = getTotalInventory(s, 'ration');
+  const craftRes = dispatchCatnestCommand(s, { type: 'craft_feed_or_bait', recipeId: 'ration_craft', qty: 1 }, t0);
+  assert.equal(craftRes.ok, true);
+  assert.equal(getTotalInventory(craftRes.state, 'ration'), beforeRation + 3);
+  const srcDetail = DATA.getItemSourceDetail('ration');
+  assert.ok(srcDetail.methods.some((m) => m.label === '加工→饲料与饵'), '基础干粮来源须包含加工→饲料与饵');
+  const sNoRation = structuredClone(s);
+  delete sNoRation.inventory.ration;
+  sNoRation.pets = [makePet('exp_cat', { name: '团栗', stage: 'curl', careAgeMs: 40 * HOUR_MS, stamina: 100 })];
+  const expHtml = renderMarkup(sNoRation, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'expedition', expPetIds: ['exp_cat'] }, t0);
+  assert.match(expHtml, /data-act="switch-tab" data-tab="process" data-process-sub="feedbait" data-return-key="craft:ration_craft">去制干粮</);
+  assert.match(expHtml, /去买干粮/);
+
+  // 4) 仓库直出 8 大分类、自动分组，且详情使用 is-detail 双列不挤压
+  const whAllHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'warehouse', whSelectedItemId: 'grain_poultry_feed' }, t0);
+  for (const catKey of ['all', 'crop', 'seed_fry', 'ranch_pond', 'processed', 'feed_bait', 'tool', 'rare']) {
+    assert.match(whAllHtml, new RegExp(`data-act="set-wh-cat" data-cat="${catKey}"`), `仓库顶部应直出分类 ${catKey}`);
+  }
+  assert.match(whAllHtml, /cn-shop-group-head[\s\S]*?农作物/);
+  assert.match(whAllHtml, /cn-shop-group-head[\s\S]*?作物种子/);
+  assert.match(whAllHtml, /cn-shop-group-head[\s\S]*?牧场饲料/);
+  assert.match(whAllHtml, /<div class="cn-kv is-detail"><span class="cn-kv-k">获取方式<\/span>/);
+  assert.match(whAllHtml, /<div class="cn-kv is-detail"><span class="cn-kv-k">可喂动物<\/span>/);
+
+  const whSeedFry = renderMarkup(s, { ...createDefaultUiState(), tab: 'warehouse', whCat: 'seed_fry' }, t0);
+  assert.ok(whSeedFry.includes('data-node-key="wh:seed_wheat"'));
+  assert.ok(whSeedFry.includes('data-node-key="wh:fry_clam"'));
+  assert.ok(!whSeedFry.includes('data-node-key="wh:wheat"'));
+  assert.ok(!whSeedFry.includes('data-node-key="wh:crucian"'));
+
+  const whFeedBait = renderMarkup(s, { ...createDefaultUiState(), tab: 'warehouse', whCat: 'feed_bait' }, t0);
+  assert.ok(whFeedBait.includes('data-node-key="wh:grain_poultry_feed"'));
+  assert.ok(whFeedBait.includes('data-node-key="wh:herb_bait"'));
+  assert.ok(!whFeedBait.includes('data-node-key="wh:basic_compost"'));
+
+  // 5) 农艺3级小宠自动收获后，空农田直接标出「已被XX自动收获」与入仓数量，重新种下后清除
+  let sAuto = makeRichState(t0, 6);
+  sAuto.pets = [makePet('auto_farmer', { name: '团栗', status: 'station', stationRole: { area: 'farm' }, certs: { farming: 3, husbandry: 0, cooking: 0, exploration: 0 }, stamina: 100 })];
+  addInv(sAuto, 'seed_wheat', 5);
+  const pl = dispatchCatnestCommand(sAuto, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1 }, t0);
+  assert.equal(pl.ok, true);
+  sAuto = advanceCatnestTime(pl.state, t0 + 2 * HOUR_MS);
+  assert.equal(sAuto.plots[0].status, 'empty');
+  assert.equal(sAuto.plots[0].lastAutoHarvest?.petName, '团栗');
+  assert.equal(sAuto.plots[0].lastAutoHarvest?.cropName, '小麦');
+  assert.equal(isValidCatnestState(sAuto), true, '带 lastAutoHarvest 的存档须通过校验');
+  const farmAutoHtml = renderMarkup(sAuto, { ...createDefaultUiState(), tab: 'farm', farmPlotId: 0 }, t0 + 2 * HOUR_MS);
+  assert.match(farmAutoHtml, /已自动收/);
+  assert.match(farmAutoHtml, /已被团栗自动收获/);
+  assert.match(farmAutoHtml, /小麦 ×\d+ 已入仓/);
+  assert.match(farmAutoHtml, /上一批「小麦 ×\d+」已被 团栗 自动收获并存入仓库/);
+  const replanted = dispatchCatnestCommand(sAuto, { type: 'plant_crop', plotId: 0, cropId: 'wheat', batchHours: 1 }, t0 + 2 * HOUR_MS);
+  assert.equal(replanted.ok, true);
+  assert.equal(replanted.state.plots[0].lastAutoHarvest, null, '重新播种后应清空自动收获提示');
+
+  // 6) 鱼塘、牧场动物、诱虫箱、加工工位、餐厅灶台自动收取/端出均就地提示且存档合法、重操作后清空
+  let sAllAuto = makeRichState(t0, 8);
+  sAllAuto.pets = [
+    makePet('h_ranch', { name: '豆包', status: 'station', stationRole: { area: 'ranch' }, certs: { farming: 0, husbandry: 3, cooking: 0, exploration: 0 }, stamina: 100 }),
+    makePet('h_pond', { name: '糯米', status: 'station', stationRole: { area: 'pond' }, certs: { farming: 0, husbandry: 3, cooking: 0, exploration: 0 }, stamina: 100 }),
+    makePet('c_proc', { name: '奶泡', status: 'station', stationRole: { area: 'processing' }, certs: { farming: 0, husbandry: 0, cooking: 2, exploration: 0 }, stamina: 100 }),
+    makePet('c_kit', { name: '芝麻', status: 'station', stationRole: { area: 'kitchen' }, certs: { farming: 0, husbandry: 0, cooking: 3, exploration: 0 }, stamina: 100 }),
+  ];
+  // 牧场鸡 + 满箱诱虫箱
+  sAllAuto = dispatchCatnestCommand(sAllAuto, { type: 'buy_animal', speciesId: 'chicken' }, t0).state;
+  sAllAuto.animals[0].stage = 'young';
+  sAllAuto.animals[0].pendingProducts = { normal: 2, fine: 0, prime: 0 };
+  sAllAuto.insectBox = { unlocked: true, level: 1, count: 8, lastProducedAt: t0 };
+  // 鱼塘浅水池投入鲫鱼
+  addInv(sAllAuto, 'fry_crucian', 3);
+  addInv(sAllAuto, 'herb_bait', 5);
+  sAllAuto = dispatchCatnestCommand(sAllAuto, { type: 'stock_pond', poolId: 'shallow', slotId: 0, fishId: 'crucian', baitId: 'herb_bait' }, t0).state;
+  // 加工排单面粉
+  addInv(sAllAuto, 'wheat', 6);
+  sAllAuto = dispatchCatnestCommand(sAllAuto, { type: 'start_processing', recipeId: 'flour', qty: 1 }, t0).state;
+  // 餐厅开锅清炒白菜
+  addInv(sAllAuto, 'cabbage', 6);
+  sAllAuto = dispatchCatnestCommand(sAllAuto, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage', batches: 1 }, t0).state;
+
+  // 推进 2 小时，全部自动收完/端完
+  const tAfter = t0 + 2 * HOUR_MS;
+  sAllAuto = advanceCatnestTime(sAllAuto, tAfter);
+  assert.equal(isValidCatnestState(sAllAuto), true, '6 处自动收取提示状态均须通过存档校验');
+
+  // 牧场动物卡提示
+  const ranchHtml = renderMarkup(sAllAuto, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'ranch' }, tAfter);
+  assert.match(ranchHtml, /上次产出：鸡蛋 ×\d+ 已被 豆包 自动收取/);
+  // 诱虫箱提示
+  const facAutoHtml = renderMarkup(sAllAuto, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'facilities' }, tAfter);
+  assert.match(facAutoHtml, /上次满箱活虫 ×8 已被 豆包 自动收取/);
+  // 鱼塘空位提示，重新投苗后清除
+  const pondHtml = renderMarkup(sAllAuto, { ...createDefaultUiState(), tab: 'ranch', ranchSubtab: 'pond', pondPoolId: 'shallow', pondSlotId: 0 }, tAfter);
+  assert.match(pondHtml, /已自动收/);
+  assert.match(pondHtml, /已被糯米自动收获 · 鲫鱼 ×\d+ 已入仓/);
+  assert.match(pondHtml, /上一批「鲫鱼 ×\d+」已被 糯米 自动收获并存入仓库/);
+  const restocked = dispatchCatnestCommand(sAllAuto, { type: 'stock_pond', poolId: 'shallow', slotId: 0, fishId: 'crucian', baitId: 'herb_bait' }, tAfter);
+  assert.equal(restocked.ok, true);
+  assert.equal(restocked.state.ponds.shallow.slots[0].lastAutoHarvest, null);
+  // 加工工位提示，手动排新单后清除
+  const procHtml = renderMarkup(sAllAuto, { ...createDefaultUiState(), tab: 'process' }, tAfter);
+  assert.match(procHtml, /食品线：面粉 ×\d+ 已被 奶泡 自动收取/);
+  const reProc = dispatchCatnestCommand(sAllAuto, { type: 'start_processing', recipeId: 'flour', qty: 1 }, tAfter);
+  assert.equal(reProc.ok, true);
+  assert.equal(reProc.state.processing.food.lastAutoCollect, null);
+  // 餐厅空灶提示，重新开锅后清除
+  const restAutoHtml = renderMarkup(sAllAuto, { ...createDefaultUiState(), tab: 'restaurant' }, tAfter);
+  assert.match(restAutoHtml, /已自动端/);
+  assert.match(restAutoHtml, /已被芝麻端出/);
+  assert.match(restAutoHtml, /清炒小白菜 ×\d+份/);
+  const reCook = dispatchCatnestCommand(sAllAuto, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage', batches: 1 }, tAfter);
+  assert.equal(reCook.ok, true);
+  assert.equal(reCook.state.restaurant.stoves[0].lastAutoServe, null);
+});

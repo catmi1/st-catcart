@@ -9,18 +9,63 @@ const { getInsectBoxStatus, getTotalInventory, getAvailableInventory } = await i
 const { escapeHtml, fmtNum, formatSalesRate, getFeedHoursForItem } = await import(new URL(`./shared.js${query}`, import.meta.url).href);
 
 /* ==========================================================================
- * Page 6: 仓库 (V3 折叠筛选 · 零结果清空详情 · 锁定禁覆写 · 品质可售明算)
+ * Page 6: 仓库 (直出8类分类 · 自动分组排布 · 零结果清空详情 · 品质可售明算)
  * ========================================================================== */
+const WAREHOUSE_CATS = Object.freeze([
+  ['all', '全部'],
+  ['crop', '作物'],
+  ['seed_fry', '种苗'],
+  ['ranch_pond', '牧渔'],
+  ['processed', '加工'],
+  ['feed_bait', '粮饵'],
+  ['tool', '道具'],
+  ['rare', '珍稀'],
+]);
+
+function getWarehouseGroupInfo(id, item) {
+  if (CROPS[id]) return { cat: 'crop', rank: 0, label: '农作物' };
+  if (item.category === 'ranch') return { cat: 'ranch_pond', rank: 1, label: '牧场产物' };
+  if (AQUATICS[id] || item.category === 'pond') return { cat: 'ranch_pond', rank: 2, label: '鱼塘水产' };
+  if (item.category === 'processed') return { cat: 'processed', rank: 3, label: '加工品' };
+  if (id.startsWith('seed_')) return { cat: 'seed_fry', rank: 4, label: '作物种子' };
+  if (id.startsWith('fry_')) return { cat: 'seed_fry', rank: 5, label: '鱼塘鱼苗' };
+  if (item.subCategory === 'animal_feed') return { cat: 'feed_bait', rank: 6, label: '牧场饲料' };
+  if (item.subCategory === 'bait') return { cat: 'feed_bait', rank: 7, label: '鱼塘鱼饵' };
+  if (item.subCategory === 'fertilizer' || item.subCategory === 'ranch_care' || id === 'anti_bug_powder' || id === 'water_purifier') {
+    return { cat: 'tool', rank: 8, label: '肥料与护理' };
+  }
+  if (item.category === 'supply' || item.category === 'craft' || item.subCategory === 'pet_care' || item.subCategory === 'pet_training') {
+    return { cat: 'tool', rank: 9, label: '探险与小宠' };
+  }
+  return { cat: 'tool', rank: 10, label: '副产与材料' };
+}
+
+function matchesWarehouseCat(entry, cat) {
+  if (cat === 'all') return true;
+  if (cat === 'rare') return Boolean(entry.item.rare);
+  return entry.group.cat === cat;
+}
+
 export function renderWarehousePage(state, uiState) {
   const allEntries = Object.entries(state.inventory || {})
     .map(([id, stack]) => {
       const item = ITEMS[id];
       const total = (stack.normal || 0) + (stack.fine || 0) + (stack.prime || 0);
-      return { id, item, stack, total };
+      return item && total > 0
+        ? { id, item, stack, total, group: getWarehouseGroupInfo(id, item) }
+        : null;
     })
-    .filter((e) => e.item && e.total > 0);
+    .filter(Boolean);
 
-  const cat = uiState.whCat || 'all';
+  allEntries.sort((a, b) => (
+    a.group.rank - b.group.rank
+    || (Number(a.item.unlockLevel) || 0) - (Number(b.item.unlockLevel) || 0)
+    || (Number(a.item.sellPrice) || 0) - (Number(b.item.sellPrice) || 0)
+    || String(a.item.name || '').localeCompare(String(b.item.name || ''), 'zh-Hans-CN')
+  ));
+
+  const validCats = new Set(WAREHOUSE_CATS.map(([k]) => k));
+  const cat = validCats.has(uiState.whCat) ? uiState.whCat : 'all';
   const quick = uiState.whQuick || 'all';
   const search = (uiState.whSearch || '').trim().toLowerCase();
 
@@ -44,12 +89,16 @@ export function renderWarehousePage(state, uiState) {
   for (const eq of Object.values(EXPEDITION_EQUIPMENT)) for (const i of eq.ingredients) ingredientIds.add(i.id);
   for (const fur of Object.values(FURNITURE)) for (const i of fur.ingredients) ingredientIds.add(i.id);
 
-  const filtered = allEntries.filter(({ id, item, total }) => {
-    if (cat === 'crop' && item.category !== 'crop' && item.category !== 'seed' && !(item.category === 'rare' && (CROPS[id] || id.startsWith('seed_')))) return false;
-    if (cat === 'ranch_pond' && item.category !== 'ranch' && item.category !== 'pond' && item.category !== 'fry' && !(item.category === 'rare' && (AQUATICS[id] || id.startsWith('fry_')))) return false;
-    if (cat === 'processed' && item.category !== 'processed') return false;
-    if (cat === 'tool' && !['feed', 'bait', 'tool', 'supply', 'equipment', 'cloth', 'craft', 'material'].includes(item.category)) return false;
-    if (cat === 'rare' && !item.rare) return false;
+  const catCounts = Object.fromEntries(WAREHOUSE_CATS.map(([k]) => [k, 0]));
+  for (const entry of allEntries) {
+    catCounts.all += 1;
+    catCounts[entry.group.cat] = (catCounts[entry.group.cat] || 0) + 1;
+    if (entry.item.rare) catCounts.rare += 1;
+  }
+
+  const filtered = allEntries.filter((entry) => {
+    const { id, item, total } = entry;
+    if (!matchesWarehouseCat(entry, cat)) return false;
 
     const rule = state.inventoryRules?.[id] || { mode: 'normal', keepAmount: 0 };
     if (quick === 'commission' && !commissionNeedIds.has(id)) return false;
@@ -61,6 +110,7 @@ export function renderWarehousePage(state, uiState) {
   });
 
   const hasActiveFilter = cat !== 'all' || quick !== 'all' || search.length > 0;
+  const hasQuickFilter = quick !== 'all';
   const selectedId = filtered.some((x) => x.id === uiState.whSelectedItemId)
     ? uiState.whSelectedItemId
     : (filtered[0]?.id || null);
@@ -105,14 +155,14 @@ export function renderWarehousePage(state, uiState) {
         <span>${escapeHtml(item.name)}</span>
         <small class="cn-num">${availTotal === total ? `持有 ${total}` : `持有 ${total} · 可用 ${availTotal}`}</small>
       </div>
-      ${sourceLine ? `<div class="cn-kv"><span class="cn-kv-k">获取方式</span><span class="cn-kv-v">${escapeHtml(sourceLine)}</span></div>` : ''}
+      ${sourceLine ? `<div class="cn-kv is-detail"><span class="cn-kv-k">获取方式</span><span class="cn-kv-v">${escapeHtml(sourceLine)}</span></div>` : ''}
 
       ${usageRows.length > 2 ? `
         <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="usage:${escapeHtml(selectedId)}">物品用途 (${usageRows.length})<span>${uiState.expanded['usage:' + selectedId] ? '收起' : '展开'}</span></button>` : ''}
       ${usageRows.length > 0 && (usageRows.length <= 2 || uiState.expanded['usage:' + selectedId]) ? `
         <div class="cn-kv-list">
           ${usageRows.map((u) => `
-            <div class="cn-kv"><span class="cn-kv-k">${escapeHtml(u.kind)}</span><span class="cn-kv-v">${escapeHtml(u.detail)}</span></div>
+            <div class="cn-kv is-detail"><span class="cn-kv-k">${escapeHtml(u.kind)}</span><span class="cn-kv-v">${escapeHtml(u.detail)}</span></div>
           `).join('')}
         </div>
       ` : ''}
@@ -144,12 +194,51 @@ export function renderWarehousePage(state, uiState) {
         <span class="cn-kv-v cn-num">${QUALITIES[sellQ].name}单价 ${unitPrice} 金</span>
       </div>
       <div class="cn-actions-wrap">
-        <button type="button" class="cn-btn cn-btn-sm${(item.rare || sellQ !== 'normal') ? ' cn-btn-warn' : ' cn-btn-primary'}" data-act="sell-item" data-id="${escapeHtml(selectedId)}" data-qty="1"${availForQ < 1 ? ' disabled' : ''}>卖 1 (${fmtNum(unitPrice)}金)</button>
-        <button type="button" class="cn-btn cn-btn-sm" data-act="sell-item" data-id="${escapeHtml(selectedId)}" data-qty="5"${availForQ < 5 ? ' disabled' : ''}>卖 5 (${fmtNum(unitPrice * 5)}金)</button>
-        <button type="button" class="cn-btn cn-btn-sm${(item.rare || sellQ !== 'normal') ? ' cn-btn-warn' : ''}" data-act="sell-item" data-id="${escapeHtml(selectedId)}" data-qty="${Math.max(1, availForQ)}"${availForQ < 1 ? ' disabled' : ''}>卖全可售 (${availForQ} · ${fmtNum(unitPrice * availForQ)}金)</button>
+        <button type="button" class="cn-btn cn-btn-sm${(item.rare || sellQ !== 'normal') ? ' cn-btn-warn' : ' cn-btn-primary'}" data-act="sell-item" data-id="${escapeHtml(selectedId)}" data-qty="1"${availForQ < 1 ? ' disabled' : ''}>卖 1 <span class="cn-action-note">${fmtNum(unitPrice)}金</span></button>
+        <button type="button" class="cn-btn cn-btn-sm" data-act="sell-item" data-id="${escapeHtml(selectedId)}" data-qty="5"${availForQ < 5 ? ' disabled' : ''}>卖 5 <span class="cn-action-note">${fmtNum(unitPrice * 5)}金</span></button>
+        <button type="button" class="cn-btn cn-btn-sm${(item.rare || sellQ !== 'normal') ? ' cn-btn-warn' : ''}" data-act="sell-item" data-id="${escapeHtml(selectedId)}" data-qty="${Math.max(1, availForQ)}"${availForQ < 1 ? ' disabled' : ''}>卖全可售 <span class="cn-action-note">${availForQ}件·${fmtNum(unitPrice * availForQ)}金</span></button>
       </div>
     `;
   }
+
+  const groupedListHtml = (() => {
+    if (filtered.length === 0) return '<div class="cn-empty">未找到匹配物品。</div>';
+    const groups = [];
+    for (const entry of filtered) {
+      const gLabel = entry.group.label;
+      const last = groups[groups.length - 1];
+      if (last && last.label === gLabel) last.items.push(entry);
+      else groups.push({ label: gLabel, items: [entry] });
+    }
+    const showGroupHeaders = groups.length > 1 || cat === 'all';
+    return `
+      <div class="cn-list">
+        ${groups.map((grp) => `
+          ${showGroupHeaders ? `
+            <div class="cn-shop-group-head">
+              <span>${escapeHtml(grp.label)}</span>
+              <small class="cn-num">${grp.items.length} 种</small>
+            </div>
+          ` : ''}
+          ${grp.items.map(({ id, item, total }) => {
+            const rule = state.inventoryRules?.[id] || { mode: 'normal', keepAmount: 0 };
+            const avail = getAvailableInventory(state, id);
+            const qtyLabel = rule.mode === 'lock'
+              ? `×${total} (已锁)`
+              : (avail < total ? `×${total} (可用 ${avail})` : `×${total}`);
+            return `
+              <div data-node-key="wh:${escapeHtml(id)}" class="cn-row is-clickable${selectedId === id ? ' is-selected' : ''}" data-act="select-wh-item" data-id="${escapeHtml(id)}">
+                <div class="cn-row-head">
+                  <span class="cn-row-title">${escapeHtml(item.name)} ${rule.mode === 'lock' ? '<span class="cn-tag cn-tag-danger">锁</span>' : (rule.mode === 'keep' ? `<span class="cn-tag cn-tag-warn">留${rule.keepAmount}</span>` : '')}</span>
+                  <span class="cn-row-right cn-num">${qtyLabel}</span>
+                </div>
+              </div>
+            `;
+          }).join('')}
+        `).join('')}
+      </div>
+    `;
+  })();
 
   return `
     <div class="cn-split">
@@ -159,25 +248,19 @@ export function renderWarehousePage(state, uiState) {
             <span class="cn-head-with-help">仓库清单 (${filtered.length} 种) <button type="button" class="cn-help-btn" data-act="open-guide" data-guide="warehouse" aria-label="仓库玩法说明">?</button></span>
             ${state.furniture?.tool_cabinet?.built ? '<button type="button" class="cn-mini-btn" data-act="apply-recommended-reserves">推荐保留</button>' : ''}
           </div>
+          <div class="cn-chip-grid-4">
+            ${WAREHOUSE_CATS.map(([k, lbl]) => {
+              const cnt = catCounts[k] || 0;
+              return `<button type="button" class="cn-chip cn-wh-cat-chip${cat === k ? ' is-active' : ''}${cnt === 0 && k !== 'all' ? ' is-empty' : ''}" data-act="set-wh-cat" data-cat="${k}"><span>${lbl}</span><span class="cn-wh-cat-num cn-num">${cnt}</span></button>`;
+            }).join('')}
+          </div>
           <div class="cn-search-bar">
             <input type="text" class="cn-input" value="${escapeHtml(uiState.whSearch)}" data-input="wh-search" data-field-key="wh-search" placeholder="搜索物品名称..." />
-            <button type="button" class="cn-mini-btn${(uiState.whFiltersOpen || hasActiveFilter) ? ' is-gold' : ''}" data-act="toggle-wh-filters">${uiState.whFiltersOpen ? '收起' : '筛选'}</button>
+            <button type="button" class="cn-mini-btn${(uiState.whFiltersOpen || hasQuickFilter) ? ' is-gold' : ''}" data-act="toggle-wh-filters">${uiState.whFiltersOpen ? '收起' : '筛选'}</button>
             ${hasActiveFilter ? '<button type="button" class="cn-mini-btn" data-act="clear-wh-filters">清空</button>' : ''}
           </div>
           ${uiState.whFiltersOpen ? `
             <div class="cn-row-expand">
-              <div class="cn-chips">
-                ${[
-                  ['all', '全部'],
-                  ['crop', '作物/种子'],
-                  ['ranch_pond', '牧渔/鱼苗'],
-                  ['processed', '加工品'],
-                  ['tool', '粮/饵/具'],
-                  ['rare', '珍稀'],
-                ].map(([k, lbl]) => `
-                  <button type="button" class="cn-chip${cat === k ? ' is-active' : ''}" data-act="set-wh-cat" data-cat="${k}">${lbl}</button>
-                `).join('')}
-              </div>
               <div class="cn-chips">
                 ${[
                   ['all', '不限'],
@@ -191,25 +274,7 @@ export function renderWarehousePage(state, uiState) {
               </div>
             </div>
           ` : ''}
-          ${filtered.length === 0 ? '<div class="cn-empty">未找到匹配物品。</div>' : `
-            <div class="cn-list">
-              ${filtered.map(({ id, item, total }) => {
-                const rule = state.inventoryRules?.[id] || { mode: 'normal', keepAmount: 0 };
-                const avail = getAvailableInventory(state, id);
-                const qtyLabel = rule.mode === 'lock'
-                  ? `×${total} (已锁)`
-                  : (avail < total ? `×${total} (可用 ${avail})` : `×${total}`);
-                return `
-                  <div data-node-key="wh:${escapeHtml(id)}" class="cn-row is-clickable${selectedId === id ? ' is-selected' : ''}" data-act="select-wh-item" data-id="${escapeHtml(id)}">
-                    <div class="cn-row-head">
-                      <span class="cn-row-title">${escapeHtml(item.name)} ${rule.mode === 'lock' ? '<span class="cn-tag cn-tag-danger">锁</span>' : (rule.mode === 'keep' ? `<span class="cn-tag cn-tag-warn">留${rule.keepAmount}</span>` : '')}</span>
-                      <span class="cn-row-right cn-num">${qtyLabel}</span>
-                    </div>
-                  </div>
-                `;
-              }).join('')}
-            </div>
-          `}
+          ${groupedListHtml}
         </div>
       </div>
 

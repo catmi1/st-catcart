@@ -851,6 +851,78 @@ try {
     const detail = page.locator('[data-node-key="plot-care:0"]');
     assert.ok(await detail.evaluate(el => el.getBoundingClientRect().height < 180), '紧凑地块详情卡高度不应臃肿');
   }
+
+  // 实测 v0.14.1.1：360px 竖屏下自动饲料槽、仓库详情、仓库分类与饲料加工可喂动物+基础干粮
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.evaluate(async () => {
+    const engine = await import(game.engineModuleUrl);
+    inst.unmount();
+    const nowMs = Date.now();
+    const s = engine.createInitialCatnestState({ nowMs, seed: 20270102 });
+    s.level = 16;
+    s.xp = engine.DATA.LEVEL_XP_THRESHOLDS[15];
+    s.feedTroughLevel = 1;
+    s.feedTroughStock = { grain_poultry_feed: 15, nutri_poultry_feed: 20, hay_bundle: 5 };
+    for (const [id, qty] of [
+      ['forage', 12], ['live_bug', 10], ['grain_poultry_feed', 45], ['cabbage', 12],
+      ['wheat', 10], ['corn', 6], ['seed_wheat', 5], ['fry_clam', 3], ['crucian', 2],
+      ['flour', 4], ['herb_bait', 5], ['basic_compost', 4], ['pearl', 1],
+    ]) {
+      s.inventory[id] = { normal: qty, fine: 0, prime: 0 };
+    }
+    ctx.storage.setGameData('catnest', s);
+    window.inst = game.mount(ctx);
+    window.host = document.querySelector('.spa-cn-host');
+    inst.__test.click('close-modal');
+  });
+
+  // 1) 自动饲料槽按钮全部在容器内换行铺开，无横向溢出截断
+  await tab('ranch');
+  await page.click('[data-act="set-ranch-subtab"][data-sub="facilities"]');
+  await checkMobile('自动饲料槽按钮不裁切');
+  const troughOverflow = await page.locator('[data-node-key="trough-sheet"]').evaluate((sheet) => {
+    const sr = sheet.getBoundingClientRect();
+    return [...sheet.querySelectorAll('[data-act="select-trough-feed"]')].map((btn) => {
+      const br = btn.getBoundingClientRect();
+      return { text: btn.innerText, rightOver: br.right - sr.right };
+    }).filter((x) => x.rightOver > 1);
+  });
+  assert.deepEqual(troughOverflow, [], '自动饲料槽按钮不得溢出右侧边框');
+
+  // 2) 仓库顶部直出 8 分类、分组正常，谷物禽料详情标签不竖排、文字零重叠零右溢出
+  await tab('warehouse');
+  await checkMobile('仓库分类与详情排版');
+  assert.equal(await page.locator('[data-act="set-wh-cat"]').count(), 8);
+  await page.click('[data-act="set-wh-cat"][data-cat="feed_bait"]');
+  await page.click('[data-node-key="wh:grain_poultry_feed"]');
+  await checkMobile('仓库粮饵详情不重叠');
+  const kvCheck = await page.locator('.cn-col-right .cn-sheet').evaluate((sheet) => {
+    const sr = sheet.getBoundingClientRect();
+    const issues = [];
+    for (const row of sheet.querySelectorAll('.cn-kv.is-detail')) {
+      const k = row.querySelector('.cn-kv-k');
+      const v = row.querySelector('.cn-kv-v');
+      const kr = k.getBoundingClientRect();
+      const vr = v.getBoundingClientRect();
+      if (kr.height > 28) issues.push(`label wrapped vertically: ${k.innerText} (${kr.height}px)`);
+      if (kr.right > vr.left + 1) issues.push(`label overlaps value: ${k.innerText}`);
+      if (vr.right > sr.right + 1) issues.push(`value overflows sheet: ${v.innerText}`);
+    }
+    return issues;
+  });
+  assert.deepEqual(kvCheck, [], '仓库详情键值对不得竖排挤压、重叠或右溢出');
+
+  // 3) 加工→饲料与饵展示可喂动物，并可直接制作基础干粮
+  await tab('process');
+  await page.click('[data-act="set-process-subtab"][data-sub="feedbait"]');
+  await checkMobile('饲料加工可喂动物与基础干粮');
+  const grainCardText = await page.locator('[data-node-key="craft:grain_poultry_feed"]').innerText();
+  assert.match(grainCardText, /可喂：芦花鸡、青头鸭、花背鹌鹑、白羽鹅/);
+  const rationCard = page.locator('[data-node-key="craft:ration_craft"]');
+  assert.match(await rationCard.innerText(), /基础干粮 ×3/);
+  await rationCard.locator('[data-act="craft-feed-bait"][data-qty="1"]').click();
+  assert.equal(await page.evaluate(() => inst.__test.getState().inventory.ration?.normal || 0), 3);
+
   await page.evaluate(() => inst.unmount());
   assert.deepEqual(errors, []);
   console.log('Chromium passed: native ESM, query propagation, morphdom, 15s ticks, IME, focus, drafts, scroll, remount');

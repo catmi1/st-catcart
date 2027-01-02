@@ -271,6 +271,7 @@ export function tryServeStoveToShowcase(state, stove, nowMs) {
   stove.readyUnitCost = 0;
   stove.actualInputCost = 0;
   stove.readyMasteryXp = 0;
+  stove.lastAutoServe = null;
 
   return { ok: true, served: servings, recipeName: recipe.name, quality, isBurned, isDouble, unitPrice };
 }
@@ -290,6 +291,7 @@ export function resetPlotToEmpty(plot, preserveAutoRepeat = false) {
   plot.hasBug = false;
   plot.antiBug = false;
   plot.fertilizerId = null;
+  plot.lastAutoHarvest = null;
   if (!preserveAutoRepeat) plot.autoRepeat = false;
 }
 
@@ -405,6 +407,7 @@ export function plantPlotInternal(state, plot, cropId, batchHours, fertilizerId,
   plot.bugAt = willGetBug ? (nowMs + Math.round(hours * 0.45 * HOUR_MS)) : 0;
   plot.fertilizerId = fert ? fert.id : null;
   plot.autoRepeat = Boolean(autoRepeat);
+  plot.lastAutoHarvest = null;
   return { ok: true };
 }
 

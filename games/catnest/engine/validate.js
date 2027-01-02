@@ -320,6 +320,12 @@ export function isValidCatnestState(state) {
       if (!isFiniteNum(ap.batchHours, 1, 1000) || typeof ap.antiBug !== 'boolean') return false;
       if (ap.fertilizerId !== null && ap.fertilizerId !== undefined && !known(FERTILIZERS, ap.fertilizerId)) return false;
     }
+    if (plot.lastAutoHarvest !== undefined && plot.lastAutoHarvest !== null) {
+      const ah = plot.lastAutoHarvest;
+      if (!isPlainObj(ah) || typeof ah.petName !== 'string' || ah.petName.length > 60) return false;
+      if (!known(CROPS, ah.cropId) || typeof ah.cropName !== 'string' || ah.cropName.length > 40) return false;
+      if (!isPosInt(ah.qty, 10000) || !isTimeMs(ah.atMs)) return false;
+    }
   }
   if (state.farmAutoConfig !== undefined) {
     if (!isPlainObj(state.farmAutoConfig)) return false;
@@ -332,6 +338,11 @@ export function isValidCatnestState(state) {
   if (typeof state.insectBox.unlocked !== 'boolean') return false;
   if (!isPosInt(state.insectBox.level, INSECT_BOX_LEVELS.length)) return false;
   if (!isNonNegInt(state.insectBox.count, 1000) || !isTimeMs(state.insectBox.lastProducedAt)) return false;
+  if (state.insectBox.lastAutoCollect !== undefined && state.insectBox.lastAutoCollect !== null) {
+    const ac = state.insectBox.lastAutoCollect;
+    if (!isPlainObj(ac) || typeof ac.petName !== 'string' || ac.petName.length > 60) return false;
+    if (!isPosInt(ac.qty, 1000) || !isTimeMs(ac.atMs)) return false;
+  }
 
   // animals & animalFeedRules
   if (!Array.isArray(state.animals) || state.animals.length > 32) return false;
@@ -348,6 +359,12 @@ export function isValidCatnestState(state) {
     if (a.yieldCarry !== undefined && !isFiniteNum(a.yieldCarry, 0, 100)) return false;
     if (a.agedOut !== undefined && typeof a.agedOut !== 'boolean') return false;
     if (a.growthBoostMs !== undefined && !isFiniteNum(a.growthBoostMs, 0, 1e12)) return false;
+    if (a.lastAutoCollect !== undefined && a.lastAutoCollect !== null) {
+      const ac = a.lastAutoCollect;
+      if (!isPlainObj(ac) || typeof ac.petName !== 'string' || ac.petName.length > 60) return false;
+      if (typeof ac.productName !== 'string' || ac.productName.length > 40) return false;
+      if (!isPosInt(ac.qty, 10000) || !isTimeMs(ac.atMs)) return false;
+    }
   }
   if (!isPlainObj(state.animalFeedRules)) return false;
   for (const [spId, rule] of Object.entries(state.animalFeedRules)) {
@@ -383,6 +400,12 @@ export function isValidCatnestState(state) {
       if (slot.eventTriggered !== null && !POND_EVENTS.some((e) => e.id === slot.eventTriggered)) return false;
       if (slot.readySizeType !== undefined && slot.readySizeType !== null && !v.is(pondSizeChoices, slot.readySizeType)) return false;
       if (slot.readyWeightKg !== undefined && slot.readyWeightKg !== null && !isFiniteNum(slot.readyWeightKg, 0, 1e6)) return false;
+      if (slot.lastAutoHarvest !== undefined && slot.lastAutoHarvest !== null) {
+        const ah = slot.lastAutoHarvest;
+        if (!isPlainObj(ah) || typeof ah.petName !== 'string' || ah.petName.length > 60) return false;
+        if (!known(AQUATICS, ah.fishId) || typeof ah.fishName !== 'string' || ah.fishName.length > 40) return false;
+        if (!isPosInt(ah.qty, 10000) || !isTimeMs(ah.atMs)) return false;
+      }
     }
   }
 
@@ -391,6 +414,12 @@ export function isValidCatnestState(state) {
   for (const lineKey of ['food', 'compound', 'craft']) {
     const line = state.processing[lineKey];
     if (!isPlainObj(line) || !isPosInt(line.maxSlots, EXPANSION_COSTS.processingSlots[lineKey].length) || !Array.isArray(line.tasks) || line.tasks.length > 100) return false;
+    if (line.lastAutoCollect !== undefined && line.lastAutoCollect !== null) {
+      const ac = line.lastAutoCollect;
+      if (!isPlainObj(ac) || typeof ac.petName !== 'string' || ac.petName.length > 60) return false;
+      if (typeof ac.itemName !== 'string' || ac.itemName.length > 60) return false;
+      if (!isPosInt(ac.qty, 10000) || !isTimeMs(ac.atMs)) return false;
+    }
     for (const task of line.tasks) {
       if (!isPlainObj(task) || !isSafeId(task.uid) || !isSafeId(task.recipeId) || typeof task.name !== 'string') return false;
       if (!isPosInt(task.qty, 1000) || !isFiniteNum(task.durationMs, 0, 1e13) || !isTimeMs(task.startedAt) || !isTimeMs(task.finishAt)) return false;
@@ -446,6 +475,12 @@ export function isValidCatnestState(state) {
       if (sp.doubleIngredients !== undefined && typeof sp.doubleIngredients !== 'boolean') return false;
       if (sp.quality !== undefined && !known(QUALITIES, sp.quality)) return false;
       if (sp.reserveShowcase !== undefined && typeof sp.reserveShowcase !== 'boolean') return false;
+    }
+    if (stove.lastAutoServe !== undefined && stove.lastAutoServe !== null) {
+      const as = stove.lastAutoServe;
+      if (!isPlainObj(as) || typeof as.petName !== 'string' || as.petName.length > 60) return false;
+      if (typeof as.recipeName !== 'string' || as.recipeName.length > 60) return false;
+      if (!isPosInt(as.servings, 10000) || !isTimeMs(as.atMs)) return false;
     }
   }
   if (!isPlainObj(rest.showcase) || !isPosInt(rest.showcase.salesTier, 6) || !isPosInt(rest.showcase.maxSlots, 8)) return false;

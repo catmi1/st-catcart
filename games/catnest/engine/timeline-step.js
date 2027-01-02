@@ -465,6 +465,13 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
       } else if (plot.status === 'mature' && fCert >= 3) {
         const res = harvestPlotInternal(state, plot, nextT, pet);
         if (res) {
+          plot.lastAutoHarvest = {
+            petName: String(pet.name || '小宠').slice(0, 40),
+            cropId: res.cropId,
+            cropName: res.cropName,
+            qty: res.qty,
+            atMs: nextT,
+          };
           const note = `${pet.name} 自动收获 ${res.cropName}×${res.qty}`;
           briefCtx.completedItems.push(note);
           briefCtx.autoNotices?.push(note);
@@ -506,12 +513,23 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
       }
       if (maxRanchHCert >= 3) {
         const sp = ANIMALS[a.speciesId];
+        let collected = 0;
         for (const q of ['normal', 'fine', 'prime']) {
           const cnt = a.pendingProducts[q] || 0;
           if (cnt > 0) {
             addInventory(state, sp.productId, cnt, q);
             a.pendingProducts[q] = 0;
+            collected += cnt;
           }
+        }
+        if (collected > 0) {
+          const collector = ranchHelpers.find((p) => (p.certs?.husbandry || 0) >= 3) || ranchHelpers[0];
+          a.lastAutoCollect = {
+            petName: String(collector?.name || '驻场小宠').slice(0, 40),
+            productName: String(ITEMS[sp.productId]?.name || '产物').slice(0, 40),
+            qty: collected,
+            atMs: nextT,
+          };
         }
       }
     }
@@ -530,6 +548,11 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
       const taken = state.insectBox.count;
       addInventory(state, 'live_bug', taken, 'normal');
       state.insectBox.count = 0;
+      state.insectBox.lastAutoCollect = {
+        petName: String(keeper.name || '小宠').slice(0, 40),
+        qty: taken,
+        atMs: nextT,
+      };
       briefCtx.completedItems.push(`${keeper.name} 自动收取满箱活虫 ×${taken}`);
     }
   }
@@ -554,6 +577,13 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
         if (maxPondHCert >= 3 && slot.status === 'mature') {
           const res = harvestPondSlotInternal(state, poolId, slot, nextT, 'keep', bestPondHarvester);
           if (res) {
+            slot.lastAutoHarvest = {
+              petName: String(bestPondHarvester?.name || '驻场小宠').slice(0, 40),
+              fishId: res.fishId,
+              fishName: res.fishName,
+              qty: res.qty,
+              atMs: nextT,
+            };
             const note = `${bestPondHarvester?.name || '驻场小宠'} 自动收获 ${res.fishName}×${res.qty}`;
             briefCtx.completedItems.push(note);
             briefCtx.autoNotices?.push(note);
@@ -576,7 +606,15 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
       for (const [lineKey, line] of Object.entries(state.processing)) {
         const doneTasks = line.tasks.filter((t) => t.status === 'done');
         for (const t of doneTasks) {
-          collectProcessingJob(state, lineKey, t, nextT);
+          const collectedQty = collectProcessingJob(state, lineKey, t, nextT);
+          if (collectedQty > 0) {
+            line.lastAutoCollect = {
+              petName: String(pet.name || '小宠').slice(0, 40),
+              itemName: String(t.name || '成品').slice(0, 40),
+              qty: collectedQty,
+              atMs: nextT,
+            };
+          }
         }
       }
     }
@@ -597,6 +635,12 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
         if (stove.status === 'ready') {
           const sr = tryServeStoveToShowcase(state, stove, nextT);
           if (sr.ok) {
+            stove.lastAutoServe = {
+              petName: String(pet.name || '小宠').slice(0, 40),
+              recipeName: String(sr.recipeName || '料理').slice(0, 40),
+              servings: Math.max(1, Number(sr.served) || 1),
+              atMs: nextT,
+            };
             briefCtx.completedItems.push(`${pet.name} 自动端出「${sr.recipeName}」`);
             servedAny = true;
           }
@@ -671,6 +715,7 @@ export function applyAutomationAndExpiry(state, nextT, effects, briefCtx, ranchP
         item.slot.autoRepeat = true;
         item.slot.readySizeType = null;
         item.slot.readyWeightKg = null;
+        item.slot.lastAutoHarvest = null;
       } else {
         if (fryRes.ok) refundConsumedLog(state, [{ id: fryId, consumed: fryRes.consumed }]);
         if (baitRes.ok) refundConsumedLog(state, [{ id: item.baitId, consumed: baitRes.consumed }]);

@@ -485,6 +485,7 @@ export function tryAutoCookStove(state, stove, pet, nextT, briefCtx = null) {
   stove.readyUnitPrice = 0;
   stove.readyUnitCost = 0;
   stove.readyMasteryXp = 0;
+  stove.lastAutoServe = null;
 
   if (briefCtx) {
     briefCtx.completedItems.push(`${pet.name} 在 ${stove.id + 1}号灶自动开锅「${rec.name}${doubleIngredients ? '(双倍加料)' : ''} ×${batches}」`);

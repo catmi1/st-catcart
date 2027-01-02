@@ -605,7 +605,7 @@ export function createEmptyPondSlot(id) {
     id, status: 'empty', fishId: null, baitId: null, batchHours: 0, startedAt: 0,
     grownMs: 0, readyAt: 0, spoilAt: 0, waterQuality: 100, dirtySinceMs: null,
     nextDirtyAt: 0, dirtyYieldPenalty: false, eventTriggered: null, autoRepeat: false,
-    readySizeType: null, readyWeightKg: null,
+    readySizeType: null, readyWeightKg: null, lastAutoHarvest: null,
   };
 }
 
