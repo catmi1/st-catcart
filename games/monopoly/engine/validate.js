@@ -139,6 +139,18 @@ const schema = v.strictObject({
   loanResume: v.optional(integer(1)),
   rotation: v.optional(byTile(v.picklist(pairs.flat()))),
   fateDraws: v.optional(integer(1, 2)),
+  fateLog: v.optional(
+    v.pipe(
+      v.array(
+        v.strictObject({
+          step: integer(1, 3),
+          who: v.pipe(v.string(), v.maxLength(16)),
+          lines: v.pipe(v.array(v.pipe(v.string(), v.maxLength(140))), v.maxLength(12)),
+        })
+      ),
+      v.maxLength(12)
+    )
+  ),
   pendingTiles: v.optional(v.pipe(v.array(nat), v.minLength(1), v.maxLength(3))),
   pendingFates: v.optional(v.pipe(v.array(seat), v.minLength(1), v.maxLength(4))),
   expanded: v.optional(flag), closedDay: v.optional(integer(1)), closeNext: v.optional(flag),
@@ -314,6 +326,7 @@ export function validate(s) {
   if (s.pendingTiles && (!s.auction?.event || s.pendingFates || new Set(s.pendingTiles).size !== s.pendingTiles.length ||
       s.pendingTiles.some((id) => !tiles[id]))) return false;
   if (s.fateDraws && (!s.pendingFates || !s.auction || (!s.auction.event && !s.players[s.auction.lot.owner]?.out))) return false;
+  if (s.fateLog && !s.pendingFates) return false;
   if (s.pendingFates && (!s.auction || (!s.auction.event && !s.players[s.auction.lot.owner]?.out) ||
     s.pendingFates.some((id, i, ids) => !s.players[id] || s.players[id].out || (i && ids[i - 1] >= id)))) return false;
   if (s.auction) {

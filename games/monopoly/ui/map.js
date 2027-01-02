@@ -83,7 +83,12 @@ export function badgeForTile(s, tileId) {
   if (!labels.length) return null;
   const danger = labels.find((label) => label !== spirit || badGod(spirit));
   const first = danger || spirit;
-  const [cls, ico] = trap ? ['trap', 'cone']
+  const [cls, ico] = trap
+    ? trap === '地雷'
+      ? ['mine', 'mine']
+      : trap === '定时炸弹'
+        ? ['bomb', 'bomb']
+        : ['trap', 'cone']
     : first === spirit ? (danger ? ['evil', 'mask'] : ['god', 'star'])
     : first === '恶犬' ? ['dog', 'paw'] : ['thief', 'mask'];
   const short = first === spirit ? shortGod(first) : first === '定时炸弹' ? '炸弹' : first;
@@ -593,7 +598,7 @@ export function createMap(stage, s) {
   let userScale = 0.88;
   let lastTurnKey = `${s.turn}:${s.players[s.turn]?.pos ?? 0}`;
   let lastMotionRef = null;
-  let lastPhase = s.phase;
+  let lastWasRoute = s.turn === 0 && s.phase === 'move' && choices(s).length > 1;
   let curT = { x: 0, y: 0, k: 1 };
   let goalT = null;
   let glideTau = 115;
@@ -636,8 +641,9 @@ export function createMap(stage, s) {
     if (tag === '地雷') return { kind: 'trap', icon: 'mine', tone: 'amber', label: '埋下地雷' };
     if (tag === '路障') return { kind: 'trap', icon: 'cone', tone: 'amber', label: meta.fxKind === 'trap' ? '路障拦停' : '设下路障' };
     if (tag === '定时炸弹') return { kind: 'trap', icon: 'bomb', tone: 'amber', label: meta.fxKind === 'trap' ? '背上炸弹' : '放置炸弹' };
-    if (tag.includes('死神')) return { kind: 'action', icon: 'skull', tone: 'danger', label: tag };
-    if (/衰神|穷神|恶魔/.test(tag)) return { kind: 'action', icon: 'cloud', tone: 'danger', label: tag };
+    if (tag.includes('死神')) return { kind: 'action', icon: 'skull', tone: 'evil', label: tag };
+    if (/恶神|衰神|穷神|恶魔/.test(tag) && tag !== '恶魔卡') return { kind: 'action', icon: 'cloud', tone: 'evil', label: tag };
+    if (/善神|财神|福神|天使|土地公/.test(tag) && tag !== '天使卡') return { kind: 'action', icon: 'spark', tone: 'god', label: tag };
     if (tag.includes('恶犬')) return { kind: 'action', icon: 'paw', tone: 'danger', label: tag };
     if (tag === '住院') return { kind: 'action', icon: 'hospital', tone: 'danger', label: tag };
     if (tag === '入狱' || tag === '坐牢') return { kind: 'action', icon: 'jail', tone: 'danger', label: tag };
@@ -917,7 +923,7 @@ export function createMap(stage, s) {
   });
 
   return {
-    update(next, motion, speed = 0) {
+    update(next, motion, speed = 0, wantOverview) {
       const turnKey = `${next.turn}:${next.players[next.turn]?.pos ?? 0}`;
       const turnChanged = next.turn !== lastState.turn;
       if (next !== lastState) renderCards(next);
@@ -925,7 +931,13 @@ export function createMap(stage, s) {
       const isArrival = motion?.kind === 'arrival';
       const isNewDice = motion?.kind === 'dice' && motion !== lastMotionRef;
       const isNewAlert = motion?.kind === 'alert' && motion !== lastMotionRef;
-      const enteredRoute = next.turn === 0 && next.phase === 'route' && lastPhase !== 'route';
+      const isRoute = next.turn === 0 && next.phase === 'move' && choices(next).length > 1;
+      const enteredRoute = isRoute && !lastWasRoute;
+      const syncedExitOverview = wantOverview === false && overview;
+      if (syncedExitOverview) {
+        overview = false;
+        follow = true;
+      }
       const alertFocus = isNewAlert ? (motion.focusTile ?? motion.fxTile) : null;
       const forceBoardFxFocus =
         alertFocus != null &&
@@ -946,7 +958,7 @@ export function createMap(stage, s) {
         follow &&
         !overview &&
         !dragging &&
-        (turnKey !== lastTurnKey || isHop || isArrival || isNewDice || enteredRoute || alertFocus != null || alertEnded)
+        (syncedExitOverview || turnKey !== lastTurnKey || isHop || isArrival || isNewDice || enteredRoute || alertFocus != null || alertEnded)
       ) {
         const destId =
           alertFocus != null ? alertFocus : motion?.focusTile != null ? motion.focusTile : next.players[next.turn]?.pos ?? 0;
@@ -976,7 +988,7 @@ export function createMap(stage, s) {
       }
       lastTurnKey = turnKey;
       lastMotionRef = motion || null;
-      lastPhase = next.phase;
+      lastWasRoute = isRoute;
     },
     locate(id) {
       overview = false;

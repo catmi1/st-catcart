@@ -6,6 +6,7 @@ const { default: mitt } = await import(new URL(`../../vendor/mitt.mjs${query}`, 
 const { newGame, transition, defaults } = await import(
   new URL(`./engine/core.js${query}`, import.meta.url).href
 );
+const { choices } = await import(new URL(`./data/maps.js${query}`, import.meta.url).href);
 const { restoreGame } = await import(new URL(`./engine/validate.js${query}`, import.meta.url).href);
 
 export function createSession(ctx) {
@@ -35,6 +36,7 @@ export function createSession(ctx) {
     bag: 0, shelf: 0,
     shopNotice: null,
     magicReport: null,
+    reportQueue: [],
     fateRevealed: 1,
     pop: null,
     motion: null,
@@ -95,6 +97,7 @@ export function createSession(ctx) {
         bag: 0, shelf: 0,
         shopNotice: null,
         magicReport: null,
+        reportQueue: [],
         fateRevealed: 1,
         pop: null,
         motion: null,
@@ -121,14 +124,17 @@ export function createSession(ctx) {
         : null;
     const initialFateRevealed = (rep) => (rep?.draws?.length && !rep.affectedMe ? rep.draws.length : 1);
     const deferToHop = !!(incomingReport && to !== undefined);
-    const pendingReport = (deferToHop ? null : incomingReport) || ui.magicReport;
     const blockedByPrompt = !!(next.pending || next.discards || next.auction || next.phase === 'over');
-    const showReport = !!(
-      pendingReport &&
+    const queue = [...(ui.reportQueue || [])];
+    if (ui.magicReport && ui.panel !== 'magicResult') queue.unshift(ui.magicReport);
+    if (!deferToHop && incomingReport) queue.push(incomingReport);
+    const canShowReport = !!(
+      queue.length &&
       !blockedByPrompt &&
-      (!deferToHop) &&
-      (incomingReport || ui.panel !== 'magicResult')
+      !deferToHop &&
+      ui.panel !== 'magicResult'
     );
+    const nextReport = canShowReport ? queue.shift() : null;
     const fastAI = isAI && ui.speed === 2;
     // Truly relaxing, unhurried 1x pace (plenty of time to read every event/alert calmly);
     // players can tap any alert banner to skip early, or switch to 2x / 极速 anytime.
@@ -178,7 +184,7 @@ export function createSession(ctx) {
       alert?.hostile ||
       alert?.critical ||
       alert?.tag === '乐透喜报' ||
-      ['地雷', '路障', '定时炸弹', '飞弹', '核子飞弹', '机器娃娃', '住院', '入狱', '住宿', '冬眠', '梦游'].includes(
+      ['地雷', '路障', '定时炸弹', '飞弹', '核子飞弹', '机器娃娃', '冬眠卡', '住院', '入狱', '住宿', '冬眠', '梦游'].includes(
         alert?.tag
       )
     ) {
@@ -198,20 +204,22 @@ export function createSession(ctx) {
         duration: alert.fxPath?.length ? 1200 : alert.hostile ? pace.hostile : 1150,
       };
     }
+    const enteredRoute = next.turn === 0 && next.phase === 'move' && choices(next).length > 1;
     store.setState({
       game: next,
       ui: {
         ...ui,
         ...patch,
         destination: null,
-        motion: showReport ? null : motion,
-        ...(showReport
-          ? { panel: 'magicResult', magicReport: pendingReport, fateRevealed: initialFateRevealed(pendingReport) }
-          : !deferToHop && incomingReport
-            ? { magicReport: incomingReport, fateRevealed: initialFateRevealed(incomingReport) }
+        motion: canShowReport ? null : motion,
+        reportQueue: queue,
+        ...(canShowReport
+          ? { panel: 'magicResult', magicReport: nextReport, fateRevealed: initialFateRevealed(nextReport) }
+          : ui.panel !== 'magicResult'
+            ? { magicReport: null }
             : {}),
         pop: pop && !to ? { ...pop, at: Date.now() } : ui.pop,
-        ...(motion && !game.turn ? { overview: false } : {}),
+        ...((motion && !game.turn) || enteredRoute ? { overview: false } : {}),
         ...(next.phase !== 'shop' ? { shelf: 0, shopNotice: null } : {}),
       },
     });

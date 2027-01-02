@@ -36,6 +36,8 @@ export const ICONS = {
   mask: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 8c3-2 6-2 9 0 3-2 6-2 9 0v5c0 4-3.5 7-9 7s-9-3-9-7V8Zm5 4a1.6 1.6 0 1 0 0 3.2A1.6 1.6 0 0 0 8 12Zm8 0a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2Z"/></svg>',
   paw: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="7.5" cy="8.5" r="2.2"/><circle cx="12" cy="6" r="2.2"/><circle cx="16.5" cy="8.5" r="2.2"/><path d="M12 11c-3.5 0-6 3-6 5.5 0 1.8 1.5 3 3.2 3 1.2 0 2-.5 2.8-.5s1.6.5 2.8.5c1.7 0 3.2-1.2 3.2-3C18 14 15.5 11 12 11Z"/></svg>',
   cone: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 4 20h16L12 3Zm-3.1 11h6.2l.9 2H8l.9-2Z"/></svg>',
+  mine: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="12" cy="12" r="5" fill="currentColor"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.2 2.2M16.5 16.5l2.2 2.2M18.7 5.3l-2.2 2.2M7.5 16.5l-2.2 2.2"/></svg>',
+  bomb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="10.5" cy="14" r="6" fill="currentColor"/><path d="M15 9.5l3-3M18.5 3.5v2.4M20.9 5.9h-2.4"/></svg>',
 };
 
 

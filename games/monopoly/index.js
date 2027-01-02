@@ -56,10 +56,14 @@ export const monopolyGame = {
       const motion = ui.motion;
       if (motion?.kind === 'hop') {
         if (motion.pop) map?.popFloat(motion.pop.tile, motion.pop.text, motion.pop.tone);
-        if (motion.report && !game.pending && !game.discards && !game.auction && game.phase !== 'over') {
-          const initialRevealed =
-            motion.report?.draws?.length && !motion.report.affectedMe ? motion.report.draws.length : 1;
-          edit({ motion: null, panel: 'magicResult', magicReport: motion.report, fateRevealed: initialRevealed });
+        if (motion.report) {
+          if (!game.pending && !game.discards && !game.auction && game.phase !== 'over') {
+            const initialRevealed =
+              motion.report?.draws?.length && !motion.report.affectedMe ? motion.report.draws.length : 1;
+            edit({ motion: null, panel: 'magicResult', magicReport: motion.report, fateRevealed: initialRevealed });
+            return;
+          }
+          edit({ motion: null, reportQueue: [...(ui.reportQueue || []), motion.report] });
           return;
         }
         if (motion.alert) {
@@ -143,7 +147,7 @@ export const monopolyGame = {
         to != null && game.players[game.turn].pos !== to
           ? { ...game, players: game.players.map((p) => (p.id === game.turn ? { ...p, pos: to } : p)) }
           : game;
-      map?.update(display, ui.motion, ui.speed);
+      map?.update(display, ui.motion, ui.speed, ui.overview);
       if (ui.pop && prev?.ui.pop !== ui.pop) map?.popFloat(ui.pop.tile, ui.pop.text, ui.pop.tone);
       if (ui.motion?.kind === 'dice' && prev?.ui.motion !== ui.motion) ctx.sound?.play?.('mp_dice');
       if (ui.motion?.kind === 'alert' && prev?.ui.motion !== ui.motion) {
@@ -252,7 +256,13 @@ export const monopolyGame = {
           break;
         case 'cancel':
         case 'close':
-          edit({ ...clear, panel: ui.fresh ? 'setup' : '' });
+          if (ui.panel === 'magicResult' && ui.reportQueue?.length && !game.pending && !game.discards && !game.auction && game.phase !== 'over') {
+            const [nextRep, ...restQueue] = ui.reportQueue;
+            const rev = nextRep?.draws?.length && !nextRep.affectedMe ? nextRep.draws.length : 1;
+            edit({ ...clear, panel: 'magicResult', magicReport: nextRep, reportQueue: restQueue, fateRevealed: rev });
+          } else {
+            edit({ ...clear, panel: ui.fresh ? 'setup' : '' });
+          }
           break;
         case 'config':
           edit({ config: { ...ui.config, [a]: ['map', 'mode', 'vehicle'].includes(a) ? b : Number(b) } });

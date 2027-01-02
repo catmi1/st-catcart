@@ -1878,7 +1878,7 @@ test('all board cards, details, travel routes, logs and six-step labels use publ
   const hazardRows = items.filter((row) => />(恶犬踩中地雷|橘宝埋下地雷|抹茶背上定时炸弹)/.test(row));
   assert.equal(hazardRows.length, 3);
   assert.equal(new Set(hazardRows.map((row) => row.split('<span class="mp-news-txt">')[0])).size, 3, 'blast, mine and bomb use distinct icons');
-  assert.ok(items.some((row) => row.startsWith('is-good"') && row.includes('你获得大财神附身')));
+  assert.ok(items.some((row) => row.startsWith('is-god"') && row.includes('你获得大财神附身')));
   assert.deepEqual([stops, ferry], [108, 5]);
   const start = base({ map: 'china' });
   const ahead = renderAheadBar(start);
@@ -3999,4 +3999,99 @@ test('P0-6: 对商业地使用恶魔卡波及盟友同商圈住宅时必须解�
   assert.equal(after.plots[residential.id].level, 0, '同商圈住宅被恶魔卡夷平');
   assert.equal(after.players[0].ally, null, '波及盟友住宅必须立刻解除同盟');
   assert.equal(after.players[1].ally, null);
+});
+
+test('P1 综合校验：收租实收飘条、极速告警、车企防套利、破产排行、连抽保留、岔路预警、概览区分与文案对齐', async () => {
+  const { ranking } = await import('../games/monopoly/engine/core.js');
+  const { shopPrice, sellPrice } = await import('../games/monopoly/engine/shop.js');
+  const { firm } = await import('../games/monopoly/engine/market.js');
+  const { badgeForTile } = await import('../games/monopoly/ui/map.js');
+  const { panel } = await import('../games/monopoly/ui/panels.js');
+
+  // P1-1: 购物中心收租时，玩家实收应扣除 10% 企业抽成，而非显示虚高总额
+  const s1 = base();
+  const mallTile = maps[s1.map].tiles.find((t) => t.plaza);
+  const mallPrev = maps[s1.map].tiles.find((t) => t.links.includes(mallTile.id));
+  s1.plots[mallTile.id] = lot(0, 3, 'mall');
+  s1.turn = 1;
+  s1.phase = 'move';
+  s1.left = 1;
+  Object.assign(s1.players[1], { pos: mallPrev.id, prev: -1, cash: 50000 });
+  const bankBefore = s1.players[0].bank;
+  const res1 = transition(s1, { type: 'step', id: mallTile.id });
+  const gained = res1.game.players[0].bank - bankBefore;
+  assert.ok(gained > 0);
+  assert.equal(res1.pop?.text, `你实收 +${gained}`, '收租飘条应等于银行实际入账');
+
+  // P1-2: 电脑对玩家用冬眠卡与购地卡时 hostile 必须为 true，极速模式不漏报
+  const s2 = base();
+  s2.turn = 1;
+  s2.phase = 'ready';
+  s2.players[1].hand = ['冬眠卡', '购地卡'];
+  const sleepRes = transition(s2, { type: 'card', card: '冬眠卡' });
+  assert.equal(sleepRes.alert?.hostile, true, '电脑冬眠卡命中玩家必须标记 hostile');
+  const s2b = base();
+  s2b.turn = 1;
+  s2b.phase = 'ready';
+  s2b.players[1].hand = ['购地卡'];
+  const buyPos = maps[s2b.map].tiles.find((t) => t.kind === 'land').id;
+  s2b.players[1].pos = buyPos;
+  s2b.plots[buyPos] = lot(0, 1);
+  const buyRes = transition(s2b, { type: 'card', card: '购地卡', target: buyPos });
+  assert.equal(buyRes.alert?.hostile, true, '电脑购地卡强买玩家地产必须标记 hostile');
+
+  // P1-3: 汽车董事长半价买车后回收价不得高于买入价，杜绝刷点券
+  const s3 = base();
+  s3.players[0].shares[firm.auto] = 2000;
+  s3.market[firm.auto].chair = 0;
+  assert.ok(sellPrice(s3, s3.players[0], '汽车') < shopPrice(s3, s3.players[0], '汽车'));
+  assert.ok(sellPrice(s3, s3.players[0], '机车') < shopPrice(s3, s3.players[0], '机车'));
+
+  // P1-4: 结算排行中，存活但背贷款负资产的玩家必须排在已破产玩家前面
+  const s4 = base();
+  Object.assign(s4.players[0], { cash: 1000, bank: 0, loanDebt: 5000, loanDue: 90, out: false });
+  Object.assign(s4.players[1], { cash: 0, bank: 0, out: true });
+  const r4 = ranking(s4);
+  assert.ok(r4.findIndex((p) => p.id === 0) < r4.findIndex((p) => p.id === 1), '存活玩家不得排在破产玩家之后');
+
+  // P1-7: 岔路预告在身上炸弹剩余步数或步行遇恶犬时应如实提示，不乱承诺终点
+  const s7 = base();
+  const fork = maps[s7.map].tiles.find((t) => t.links.length >= 3);
+  assert.ok(fork);
+  Object.assign(s7.players[0], { pos: fork.id, prev: -1, bombs: [1] });
+  s7.phase = 'move';
+  s7.left = 4;
+  const routeHtml = panel(s7, {});
+  assert.match(routeHtml, /炸弹将在此格引爆/);
+
+  // P1-9: 关押/冬眠中的恶人说明明确写清恢复后最多行动天数，且展示乌龟/停留状态
+  const s9 = base();
+  s9.roamers = [{ id: 1, kind: '强盗', pos: 3, prev: -1, owner: 1, ttl: 6, jail: 2, slow: 2, stay: true }];
+  const roamerHtml = panel(s9, { panel: 'roamers' });
+  assert.match(roamerHtml, /关押 2 天 · 恢复后最多行动 6 天/);
+  assert.match(roamerHtml, /下回合原地停留/);
+  assert.match(roamerHtml, /乌龟慢行余 2 天/);
+
+  // P1-10: 地雷、定时炸弹、路障在棋盘与概览中必须拥有不同样式类与图标
+  const s10 = base();
+  s10.traps = { 1: '路障', 2: '地雷', 3: '定时炸弹' };
+  assert.deepEqual([badgeForTile(s10, 1).ico, badgeForTile(s10, 2).ico, badgeForTile(s10, 3).ico], ['cone', 'mine', 'bomb']);
+  assert.deepEqual([badgeForTile(s10, 1).cls, badgeForTile(s10, 2).cls, badgeForTile(s10, 3).cls], ['trap', 'mine', 'bomb']);
+
+  // P1-11: 请神卡请到恶神/善神时保留神明标签而非被普通请神卡覆盖；新闻恶神标紫、善神标绿
+  const s11 = base();
+  s11.spirits[1] = '大穷神';
+  s11.players[0].hand = ['请神卡'];
+  const summonBad = transition(s11, { type: 'card', card: '请神卡' });
+  assert.match(summonBad.alert?.tag || '', /^恶神 · 大穷神/);
+  s11.log = ['你被大穷神附身', '你遇上天使附身'];
+  const logHtml = panel(s11, { panel: 'log', logTab: 0 });
+  assert.match(logHtml, /mp-news-item is-evil[\s\S]*大穷神/);
+  assert.match(logHtml, /mp-news-item is-god[\s\S]*天使/);
+
+  // P1-13 & P1-14: 工程车说明修正为“停在对手房子上”，股市说明修正为“已持股 / 流通上限”
+  const s13 = base();
+  s13.players[0].engineer = 3;
+  assert.match(panel(s13, { panel: 'status', player: 0 }), /停在对手房子上时自动拆掉 1 层/);
+  assert.match(panel(s13, { panel: 'stocks', quote: 0 }), /已持股 \/ 流通上限/);
 });

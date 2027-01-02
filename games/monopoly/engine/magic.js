@@ -55,7 +55,8 @@ export function resolveFates(s, seats, cues) {
   let remaining = s.fateDraws ?? 3;
   delete s.pendingFates;
   delete s.fateDraws;
-  const draws = [];
+  const draws = s.fateLog ? s.fateLog.slice() : [];
+  delete s.fateLog;
   for (const [i, id] of seats.entries()) {
     if (!s.players.some((p) => !p.out && p.id !== id)) break;
     const p = s.players[id];
@@ -71,7 +72,10 @@ export function resolveFates(s, seats, cues) {
       if (s.auction) {
         const resume = remaining && !p.out;
         const rest = seats.slice(resume ? i : i + 1).filter((seatId) => !s.players[seatId].out);
-        if (rest.length) s.pendingFates = rest;
+        if (rest.length) {
+          s.pendingFates = rest;
+          if (draws.length) s.fateLog = draws;
+        }
         if (resume && rest.length) s.fateDraws = remaining;
         return;
       }
@@ -79,13 +83,14 @@ export function resolveFates(s, seats, cues) {
     remaining = 3;
   }
   if (cues && draws.length) {
+    const whoList = [...new Set([...draws.map((d) => d.who), ...seats.map((id) => name(s.players[id]))])];
     cues.report = {
       kind: 'magicFate',
       title: '魔法屋 · 连抽 3 张命运',
-      who: seats.map((id) => name(s.players[id])).join('、'),
+      who: whoList.join('、'),
       draws,
       items: draws.flatMap((d) => d.lines),
-      affectedMe: seats.includes(0),
+      affectedMe: seats.includes(0) || draws.some((d) => d.who === name(s.players[0])),
     };
   }
 }

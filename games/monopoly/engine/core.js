@@ -122,7 +122,8 @@ export function newGame(config = {}, seed = Date.now()) {
   return state;
 }
 export const fare = (s, t) => active(s).god === '大财神' || leads(s, active(s), firm[t.kind]) ? 0 : index(s) * (t.kind === 'airport' ? 800 : s.map === 'taiwan' ? 0 : 300);
-export const ranking = (s) => s.players.slice().sort((a, b) => worth(s, b) - worth(s, a) || a.id - b.id);
+export const ranking = (s) =>
+  s.players.slice().sort((a, b) => Number(a.out) - Number(b.out) || worth(s, b) - worth(s, a) || a.id - b.id);
 function result(s, timeout = false) {
   s.peak = Math.max(s.peak, worth(s, s.players[0]));
   const alive = s.players.filter((p) => !p.out);
@@ -289,7 +290,8 @@ function visit(s, p, t, lot, cues) {
     ? respond(s, p, '向' + name(owner) + '支付过路费 ' + amount, ['免费卡', '嫁祸卡']) : {};
   const payer = reply.other || p;
   if (hotel && payer !== p && !p.out) detain(s, p, 'hotel', spin);
-  const paid = amount && reply.card !== '免费卡' ? collectRent(s, t, payer, amount) : 0;
+  const receipt = {};
+  const paid = amount && reply.card !== '免费卡' ? collectRent(s, t, payer, amount, receipt) : 0;
   if (!amount) p.free = false;
   if (hotel && payer === p && !p.out) {
     detain(s, p, 'hotel', spin);
@@ -301,14 +303,22 @@ function visit(s, p, t, lot, cues) {
   const text = name(payer) + '向' + name(owner) + (amount && reply.card !== '免费卡' ? activity + paid : '出示免费卡，' + activity + '0') +
     (payer.out ? '，余额不足破产' : '');
   note(s, text);
-  if (cues && (!p.id || !owner.id || count)) {
+  if (cues && (!p.id || !owner.id || receipt.partnerId === 0 || count)) {
     if (paid) {
       const popText = !owner.id
-        ? `你收租 +${paid}`
-        : !payer.id
-          ? `你支付 -${paid}`
-          : `${name(payer)}付${name(owner)} ${paid}`;
-      cues.pop = { tile: t.id, text: popText, tone: !owner.id ? 'good' : !payer.id ? 'bad' : 'gold' };
+        ? (receipt.ownerGain ? `你实收 +${receipt.ownerGain}` : '')
+        : receipt.partnerId === 0 && receipt.share
+          ? `同盟分成 +${receipt.share}`
+          : !payer.id
+            ? `你支付 -${paid}`
+            : `${name(payer)}付${name(owner)} ${paid}`;
+      if (popText) {
+        cues.pop = {
+          tile: t.id,
+          text: popText,
+          tone: !owner.id || receipt.partnerId === 0 ? 'good' : !payer.id ? 'bad' : 'gold',
+        };
+      }
     }
     cues.alert = { actor: p.id, tag, text, hostile: !p.id && !!(amount || hotel), fx: !!count,
       ...(count ? { wheel: { count, spin }, critical: !p.id || !owner.id } : {}) };

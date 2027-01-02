@@ -222,9 +222,17 @@ function roamerCard(s, r, showPlace = false) {
   const isDog = r.owner === -1;
   const placeName = tileLabel(board(s)[r.pos]);
   const who = isDog ? '随机游走' : name(s.players[r.owner]) + '雇佣';
-  const sub = showPlace ? (isDog ? '当前在 ' + placeName : who + ' · ' + placeName) : who;
-  const hold = r.sleep ? `冬眠 ${r.sleep} 天 · ` : r.jail ? `关押 ${r.jail} 天 · ` : '';
-  const ttlText = `${hold}${r.ttl} 天后离开`;
+  const tags = [
+    r.stay ? '下回合原地停留' : '',
+    r.slow ? `乌龟慢行余 ${r.slow} 天` : '',
+  ].filter(Boolean);
+  const subParts = [showPlace ? (isDog ? '当前在 ' + placeName : who + ' · ' + placeName) : who, ...tags];
+  const sub = subParts.join(' · ');
+  const ttlText = r.jail
+    ? `关押 ${r.jail} 天 · 恢复后最多行动 ${r.ttl} 天`
+    : r.sleep
+      ? `冬眠 ${r.sleep} 天 · 恢复后最多行动 ${r.ttl} 天`
+      : `${r.ttl} 天后离开`;
   const desc = ROAMER_DESC[r.kind] || '每天在地图上随机移动。';
   return (
     `<div class="mp-roamer-card ${isDog ? 'is-dog' : 'is-villain'}">` +
@@ -633,28 +641,34 @@ function targets(s, ui) {
 
 function branchLandings(s, firstId) {
   const limit = Math.max(1, s.left || 1);
-  const startPos = s.players[s.turn].pos;
+  const me = s.players[s.turn];
+  const startPos = me.pos;
+  const minBomb = me.bombs?.length ? Math.min(...me.bombs) : Infinity;
+  const walking = me.dice === 1 && !me.engineer;
   const queue = [{ pos: firstId, prev: startPos, step: 1 }];
   const seen = new Set([`${firstId}:${startPos}:1`]);
   const landings = [];
   const seenLand = new Set();
   while (queue.length) {
     const cur = queue.shift();
-    const blocked = s.traps[cur.pos] === '路障';
-    if (blocked || cur.step >= limit) {
-      const k = `${cur.pos}:${blocked ? 1 : 0}`;
+    const bomb = cur.step === minBomb;
+    const dog = !bomb && walking && s.roamers.some((r) => r.kind === '恶犬' && r.pos === cur.pos);
+    const blocked = !bomb && !dog && s.traps[cur.pos] === '路障';
+    const stopKind = bomb ? 'bomb' : dog ? 'dog' : blocked ? 'block' : '';
+    if (stopKind || cur.step >= limit) {
+      const k = `${cur.pos}:${stopKind}`;
       if (!seenLand.has(k)) {
         seenLand.add(k);
-        landings.push({ id: cur.pos, blocked, step: cur.step });
+        landings.push({ id: cur.pos, blocked, stopKind, step: cur.step });
       }
       continue;
     }
     const exits = choices(s, { pos: cur.pos, prev: cur.prev, reverse: false });
     if (!exits.length) {
-      const k = `${cur.pos}:0`;
+      const k = `${cur.pos}:`;
       if (!seenLand.has(k)) {
         seenLand.add(k);
-        landings.push({ id: cur.pos, blocked: false, step: cur.step });
+        landings.push({ id: cur.pos, blocked: false, stopKind: '', step: cur.step });
       }
       continue;
     }
@@ -708,15 +722,19 @@ function route(s) {
           const b = badgeForTile(s, i);
           const landings = branchLandings(s, i);
           let destLine = '';
+          const stopPrefix = (k) =>
+            k === 'bomb' ? '炸弹将在此格引爆' : k === 'dog' ? '遇恶犬停在' : k === 'block' ? '遇路障停在' : '本次停在';
+          const stopSuffix = (k) => (k === 'bomb' ? '(引爆)' : k === 'dog' ? '(恶犬)' : k === 'block' ? '(路障)' : '');
           if (s.left <= 1) {
-            destLine = `本次将停此格 · ${landingBrief(s, i)}`;
+            const firstKind = landings[0]?.stopKind || '';
+            destLine = `${firstKind ? stopPrefix(firstKind) : '本次将停此格'} · ${landingBrief(s, i)}`;
           } else if (landings.length === 1) {
             const land = landings[0];
-            destLine = `${land.blocked ? '遇路障停在' : '本次停在'}：${landingBrief(s, land.id)}`;
+            destLine = `${stopPrefix(land.stopKind)}：${landingBrief(s, land.id)}`;
           } else if (landings.length > 1) {
             const list = landings
               .slice(0, 3)
-              .map((l) => tileLabel(tiles[l.id]) + (l.blocked ? '(路障)' : ''))
+              .map((l) => tileLabel(tiles[l.id]) + stopSuffix(l.stopKind))
               .join(' / ');
             destLine = `途中另有岔路，可停：${list}${landings.length > 3 ? ' 等' : ''}`;
           }
@@ -773,7 +791,7 @@ function statusPanel(s, ui) {
   if (p.sleepwalk) entries.push({ title: '梦游', badge: '剩 ' + p.sleepwalk + ' 天', desc: '自动行走且不触发买地、收租与交易。', tone: 'bad' });
   if (p.slow) entries.push({ title: '乌龟卡', badge: '剩 ' + p.slow + ' 回合', desc: '掷骰固定只走 1 步。', tone: 'bad' });
   if (p.stay) entries.push({ title: '停留', badge: '下回合', desc: '原地停留一回合，并再次触发当前格效果。', tone: 'bad' });
-  if (p.engineer) entries.push({ title: '工程车', badge: '剩 ' + p.engineer + ' 回合', desc: '固定掷单骰，沿途经过对手房子自动拆掉 1 层。', tone: 'good' });
+  if (p.engineer) entries.push({ title: '工程车', badge: '剩 ' + p.engineer + ' 回合', desc: '固定掷单骰，停在对手房子上时自动拆掉 1 层。', tone: 'good' });
   if (p.ride) {
     const car = p.dice === 3;
     entries.push({
@@ -1370,9 +1388,10 @@ function classifyLog(msg) {
   if (/路障/.test(msg)) return { ico: 'cone', tone: 'gold', routine: false };
   if (/机器娃娃/.test(msg)) return { ico: 'robot', tone: 'gold', routine: false };
   if (/恶犬|小偷|强盗|流氓|间谍/.test(msg)) return { ico: 'paw', tone: 'bad', routine: false };
-  if (/死神/.test(msg)) return { ico: 'skull', tone: 'bad', routine: false };
-  if (/衰神|穷神|恶魔/.test(msg)) return { ico: 'cloud', tone: 'bad', routine: false };
-  if (/财神|福神|天使|土地公|宝箱|礼物|获赠/.test(msg)) return { ico: 'star', tone: 'good', routine: false };
+  if (/死神/.test(msg)) return { ico: 'skull', tone: 'evil', routine: false };
+  if (/衰神|穷神|恶魔/.test(msg)) return { ico: 'cloud', tone: 'evil', routine: false };
+  if (/财神|福神|天使|土地公/.test(msg)) return { ico: 'star', tone: 'god', routine: false };
+  if (/宝箱|礼物|获赠/.test(msg)) return { ico: 'star', tone: 'good', routine: false };
   if (/买下|加盖|收租|过路费|成交|拍卖|改建|赎回|抵押|连锁|接手/.test(msg)) return { ico: 'house', tone: 'gold', routine: false };
   if (/存入|取出|存款|贷款|还款|买入|卖出|认购|分红|发息|收息|奖池|中奖|彩票|点券|现金|涨|跌|股|返还|补贴|红利|汇款/.test(msg)) return { ico: 'bank', tone: 'gold', routine: false };
   if (/使用|施放|魔法|清扫|同盟|送神|免租|免罪|复仇|嫁祸|研发|抽到/.test(msg)) return { ico: 'card', tone: 'gold', routine: false };

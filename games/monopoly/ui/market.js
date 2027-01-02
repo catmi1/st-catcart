@@ -125,7 +125,7 @@ function companyInfo(s, i, cash = false) {
     <div class="mp-co-hd"><b>${stocks[i]} · ${sectors[i]}</b><span>董事长 · ${leader ? name(leader) : '空缺'}</span></div>
     <div class="mp-co-grid">
       <div><small>本期盈亏</small><b class="${tone(m.profit)}">${signed(m.profit)}</b></div>
-      <div><small>流通 / 总股</small><b>${fmt(held(s, i))} / ${fmt(m.float)}</b></div>
+      <div><small>已持股 / 流通上限</small><b>${fmt(held(s, i))} / ${fmt(m.float)}</b></div>
       <div><small>本回合限额</small><b>${m.bought} / ${m.quota}</b></div>
       <div><small>当前状态</small><b>${limit || '可买 ' + fmt(availableShares(s, me, i, cash))}</b></div>
     </div>

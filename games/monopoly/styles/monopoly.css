@@ -24,13 +24,13 @@
 .spa-root[data-theme='light'] .spa-mp,
 .spa-root.spa-theme-light .spa-mp,
 body[data-theme='light'] .spa-mp {
-  --spa-seat-0: #4fa3d9;
-  --spa-seat-1: #ed8b52;
-  --spa-seat-2: #6cb06e;
-  --spa-seat-3: #a484db;
-  --mp-god-good: #059669;
+  --spa-seat-0: #2b7cb8;
+  --spa-seat-1: #d4622a;
+  --spa-seat-2: #3a8a44;
+  --spa-seat-3: #7c52c4;
+  --mp-god-good: #046c4e;
   --mp-god-good-fg: #fff;
-  --mp-god-evil: #9333ea;
+  --mp-god-evil: #7e22ce;
   --mp-god-evil-fg: #fff;
   --mp-dog-ink: #b45309;
 }
@@ -271,6 +271,7 @@ body[data-theme='light'] .spa-mp {
 .spa-mp .mp-pl em {
   font-style: normal;
   font-size: 9px;
+  font-weight: 700;
   line-height: 12px;
   padding: 1px 4px;
   border-radius: 4px;
@@ -280,11 +281,11 @@ body[data-theme='light'] .spa-mp {
 }
 .spa-mp .mp-pl em.mp-tag-god {
   color: var(--mp-god-good);
-  background: color-mix(in srgb, var(--mp-god-good) 14%, transparent);
+  background: color-mix(in srgb, var(--mp-god-good) 15%, transparent);
 }
 .spa-mp .mp-pl em.mp-tag-evil {
   color: var(--mp-god-evil);
-  background: color-mix(in srgb, var(--mp-god-evil) 14%, transparent);
+  background: color-mix(in srgb, var(--mp-god-evil) 15%, transparent);
 }
 .spa-mp .mp-pl em.mp-tag-bad {
   color: var(--spa-bad);
@@ -1550,7 +1551,7 @@ body[data-theme='light'] .spa-mp {
   line-height: 1;
   letter-spacing: 0;
   text-align: center;
-  text-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.28);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.48);
   border: 2px solid #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   vertical-align: middle;
@@ -1867,6 +1868,12 @@ body[data-theme='light'] .spa-mp .is-fac-lottery { --fac-c: #c2410c; }
 .spa-mp .mpw-fx-tile.is-good,
 .spa-mp .mpw-fx-burst.is-good,
 .spa-mp .mpw-fx-origin.is-good { --fx-c: #10b981; }
+.spa-mp .mpw-fx-tile.is-god,
+.spa-mp .mpw-fx-burst.is-god,
+.spa-mp .mpw-fx-origin.is-god { --fx-c: var(--mp-god-good); }
+.spa-mp .mpw-fx-tile.is-evil,
+.spa-mp .mpw-fx-burst.is-evil,
+.spa-mp .mpw-fx-origin.is-evil { --fx-c: var(--mp-god-evil); }
 .spa-mp .mpw-fx-tile.is-gold,
 .spa-mp .mpw-fx-burst.is-gold,
 .spa-mp .mpw-fx-origin.is-gold { --fx-c: var(--spa-gold); }
@@ -2343,7 +2350,7 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
   font-style: normal;
   letter-spacing: 0;
   text-align: center;
-  text-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.28);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.48);
   display: inline-grid;
   place-items: center;
   border: 2px solid #fff;
@@ -2416,11 +2423,15 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
 .spa-mp .mpc-ent.is-thief { background: #e11d48; color: #fff; }
 .spa-mp .mpc-ent.is-dog { background: #f59e0b; color: #241400; }
 .spa-mp .mpc-ent.is-trap { background: #facc15; color: #1c1917; border-color: #1c1917; }
+.spa-mp .mpc-ent.is-mine { background: #dc2626; color: #fff; border-color: #fff; }
+.spa-mp .mpc-ent.is-bomb { background: #ea580c; color: #fff; border-color: #fff; }
 
 .spa-mp .mpc-tile.has-god { border-color: #10b981; background: color-mix(in srgb, #10b981 12%, var(--spa-surface)); }
 .spa-mp .mpc-tile.has-evil { border-color: #a855f7; background: color-mix(in srgb, #a855f7 12%, var(--spa-surface)); }
 .spa-mp .mpc-tile.has-thief { border-color: #e11d48; background: color-mix(in srgb, #e11d48 12%, var(--spa-surface)); }
 .spa-mp .mpc-tile.has-dog { border-color: #f59e0b; background: color-mix(in srgb, #f59e0b 14%, var(--spa-surface)); }
+.spa-mp .mpc-tile.has-mine { border-color: #dc2626; background: color-mix(in srgb, #dc2626 14%, var(--spa-surface)); }
+.spa-mp .mpc-tile.has-bomb { border-color: #ea580c; background: color-mix(in srgb, #ea580c 14%, var(--spa-surface)); }
 .spa-mp .mpc-tile.has-trap {
   border-color: #eab308;
   background: repeating-linear-gradient(-45deg, var(--spa-surface), var(--spa-surface) 6px, rgba(234, 179, 8, 0.14) 6px, rgba(234, 179, 8, 0.14) 11px);
@@ -3061,6 +3072,20 @@ body[data-theme='light'] .spa-mp .mpc-step-dot {
 .spa-mp .mp-news-item.is-good .mp-news-ico {
   color: var(--spa-good);
   background: color-mix(in srgb, var(--spa-good) 12%, transparent);
+}
+.spa-mp .mp-news-item.is-god .mp-news-ico {
+  color: var(--mp-god-good);
+  background: color-mix(in srgb, var(--mp-god-good) 14%, transparent);
+}
+.spa-mp .mp-news-item.is-evil .mp-news-ico {
+  color: var(--mp-god-evil);
+  background: color-mix(in srgb, var(--mp-god-evil) 14%, transparent);
+}
+.spa-mp .mp-news-item.is-evil .mp-news-txt b {
+  color: var(--mp-god-evil);
+}
+.spa-mp .mp-news-item.is-god .mp-news-txt b {
+  color: var(--mp-god-good);
 }
 .spa-mp .mp-news-item.is-mute .mp-news-ico {
   color: var(--spa-muted);

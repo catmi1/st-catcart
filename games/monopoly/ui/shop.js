@@ -57,12 +57,12 @@ export const categories = {
     均富卡: 'M3 18v-7l5 3 4-9 4 9 5-3v7zM4 21h16',
   },
 };
-const { shopPrice } = await import(new URL(`../engine/shop.js${query}`, import.meta.url).href);
+const { shopPrice, sellPrice } = await import(new URL(`../engine/shop.js${query}`, import.meta.url).href);
 const groups = Object.values(categories);
 const groupNames = Object.keys(categories);
-export function cardLabel(c, { showPrice = true, selling = false, ask = cards[c][1] } = {}) {
+export function cardLabel(c, { showPrice = true, selling = false, ask } = {}) {
   const i = groups.findIndex((group) => Object.hasOwn(group, c));
-  const price = selling ? resale(c) : ask;
+  const price = ask ?? (selling ? resale(c) : cards[c][1]);
   const icon = `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="2"><path d="${groups[i][c]}"/></svg>`;
   const badge = showPrice ? `<strong>${selling || saleCards.includes(c) ? price + ' 券' : '非卖品'}</strong>` : `<strong class="mp-cat-tag">${groupNames[i]}</strong>`;
   return `<span class="mp-good" style="--mp-ink:var(--spa-seat-${i})">
@@ -79,7 +79,7 @@ export function shop(s, ui, section, link = '') {
     const reason = selling ? '' : sold ? '本次已购' : equipment.includes(c) && count >= 9 ? '已满 9 件'
       : p.points < shopPrice(s, p, c) ? '点券不足' : '';
     const info = selling ? '持有 ×' + count : '库存 ' + s.stock[c] + (count ? ' · 有' + count : '');
-    return key(selling ? 'sell' : 'shop', cardLabel(c, { selling, ask: shopPrice(s, p, c) }) + '<small>' + cards[c][2] +
+    return key(selling ? 'sell' : 'shop', cardLabel(c, { selling, ask: selling ? sellPrice(s, p, c) : shopPrice(s, p, c) }) + '<small>' + cards[c][2] +
       '</small><span class="mp-stock-foot">' + info + (reason ? '<em>' + reason + '</em>' : '') + '</span>',
       c, ui.shopNotice === c ? 'mp-bought' : '', !!reason);
   };

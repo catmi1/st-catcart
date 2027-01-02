@@ -98,7 +98,7 @@ export function rent(s, t, visitor = null, preview = null, settle = false, spin 
   }
   return Math.floor(base * index(s) * factor / 100);
 }
-export function collectRent(s, t, visitor, amount) {
+export function collectRent(s, t, visitor, amount, receipt = null) {
   const lot = s.plots[t.id], owner = s.players[lot.owner];
   const split = lot.type === 'land' && network(s, t, lot);
   const partner = split?.partner && owner.ally != null ? s.players[owner.ally] : null;
@@ -110,11 +110,13 @@ export function collectRent(s, t, visitor, amount) {
   const share = partner && !partner.out && !owner.out && allied(owner, partner)
     ? Math.floor(paid * split.partner / split.base)
     : 0;
-  if (!owner.out) owner.bank += paid - share - franchise;
+  const ownerGain = owner.out ? 0 : paid - share - franchise;
+  if (!owner.out) owner.bank += ownerGain;
   if (share) {
     partner.bank += share;
-    note(s, name(owner) + '分得 ' + (paid - share) + '，盟友分得 ' + share);
+    note(s, name(owner) + '分得 ' + ownerGain + '，盟友分得 ' + share);
   }
+  if (receipt) Object.assign(receipt, { paid, ownerGain, share, partnerId: share ? partner.id : -1, franchise });
   return paid;
 }
 export function renewLease(s, lot) {
