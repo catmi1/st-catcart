@@ -935,66 +935,74 @@ export function panel(s, ui) {
   }
 }
 
-function classifyLog(msg) {
-  const isRoutine = /(?:掷出\s*\d+|到达\s*·)/.test(msg);
-  if (isRoutine) return { tone: 'mute', tag: '行踪', routine: true };
-  if (/机器娃娃|清扫/.test(msg)) return { tone: 'info', tag: '道具', routine: false };
-  if (/地雷|炸弹|飞弹|核|被炸|住院|坐牢|入狱|破产|恶犬|死神|衰神|穷神|恶魔|拆|查封|陷害|强盗|流氓|间谍|小偷|扣|罚|缴税|梦游|冬眠|赔|毁车|损失/.test(msg))
-    return { tone: 'bad', tag: /住院|坐牢|入狱|梦游|冬眠/.test(msg) ? '伤病' : '突发', routine: false };
-  if (/财神|福神|天使|土地公|中奖|奖池|分红|发息|收息|出院|出狱|宝箱|礼物|点券|获赠|获得|盈利|同盟|研发|免租|免罪|免费/.test(msg))
-    return { tone: 'good', tag: /财神|福神|天使|土地公/.test(msg) ? '神明' : '喜讯', routine: false };
-  if (/买下|加盖|收租|过路费|成交|拍卖|改建|赎回|抵押|连锁|买入|卖出|认购|贷款|还款|存入|取出|涨|跌|停牌|开盘/.test(msg))
-    return { tone: 'gold', tag: /股|涨|跌|认购|分红|停牌/.test(msg) ? '股市' : '地产', routine: false };
-  if (/使用|施放|魔法|路障|清扫|传送|换地|换屋|抢夺|购入|出售|道具/.test(msg))
-    return { tone: 'info', tag: /魔法/.test(msg) ? '魔法' : '道具', routine: false };
-  return { tone: 'gold', tag: '快讯', routine: false };
-}
+const LOG_ICONS = {
+  dice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.4" fill="currentColor" stroke="none"/></svg>',
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21s6-5.4 6-10.5a6 6 0 1 0-12 0C6 15.6 12 21 12 21Z"/><circle cx="12" cy="10.5" r="2.2"/></svg>',
+  blast: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l2.2 5.2L20 5l-2 5.5L22.5 13l-5 2 2 5.5-5.3-2.2L12 22.5l-2.2-4.2L4.5 20.5l2-5.5-5-2 4.5-2.5L4 5l5.8 2.2Z"/></svg>',
+  bomb: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="14" r="6"/><path d="M15 9.5l2.8-2.8M18 4v2.2M20.2 6.2H18"/></svg>',
+  mine: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.8"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.8 5.8l2 2M16.2 16.2l2 2M18.2 5.8l-2 2M7.8 16.2l-2 2"/></svg>',
+  cone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 4L5 20h14L12 4Z"/><path d="M8.5 12h7M7 16h10"/></svg>',
+  robot: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M6 8h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z"/><circle cx="9.5" cy="12.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="12.5" r="1.1" fill="currentColor" stroke="none"/><path d="M9 16h6"/></svg>',
+  hospital: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg>',
+  jail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 4v16M15 4v16M4 12h16"/></svg>',
+  house: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-5.5h4V21"/></svg>',
+  shop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 7h14l1 13H4L5 7Z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>',
+  card: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="m12 8 3 4-3 4-3-4Z"/></svg>',
+  bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 7.5 3.5 4.5 3.5-4.5M8.5 12h7m-7 3h7m-3.5-3v5.5"/></svg>',
+  star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.6 5.6L21 9.5l-4.5 4.3 1.1 6.2L12 17l-5.6 3 1.1-6.2L3 9.5l6.4-.9Z"/></svg>',
+  paw: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="7.5" cy="8.5" r="2"/><circle cx="12" cy="6.2" r="2"/><circle cx="16.5" cy="8.5" r="2"/><path d="M12 11.2c-3.3 0-5.6 2.8-5.6 5.1 0 1.7 1.4 2.8 3 2.8 1.1 0 1.9-.5 2.6-.5s1.5.5 2.6.5c1.6 0 3-1.1 3-2.8 0-2.3-2.3-5.1-5.6-5.1Z"/></svg>',
+  news: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 8h8M8 12h5M8 16h8"/></svg>',
+};
 
-function logActor(s, msg) {
-  for (const p of s.players) {
-    const label = name(p);
-    if (msg.startsWith(label)) return { id: p.id, label };
-  }
-  if (/^恶犬/.test(msg)) return { id: -2, label: '恶犬' };
-  if (/^(小偷|强盗|流氓|间谍)/.test(msg)) return { id: -2, label: msg.slice(0, 2) };
-  return null;
+function classifyLog(msg) {
+  if (/掷出\s*\d+/.test(msg)) return { ico: 'dice', tone: 'mute', routine: true };
+  if (/到达\s*·/.test(msg)) return { ico: 'pin', tone: 'mute', routine: true };
+  // Match shop buying/selling FIRST so card names inside 「...」 never give inconsistent colors!
+  if (/购入|出售|回收|变卖/.test(msg)) return { ico: 'shop', tone: 'gold', routine: false };
+  if (/住院|出院/.test(msg)) return { ico: 'hospital', tone: 'bad', routine: false };
+  if (/坐牢|入狱|出狱|保释/.test(msg)) return { ico: 'jail', tone: 'bad', routine: false };
+  if (/踩中|被炸|引爆|飞弹|核子|爆炸|毁车|拆屋|夷平|破产/.test(msg)) return { ico: 'blast', tone: 'bad', routine: false };
+  if (/定时炸弹|炸弹/.test(msg)) return { ico: 'bomb', tone: 'bad', routine: false };
+  if (/地雷/.test(msg)) return { ico: 'mine', tone: 'bad', routine: false };
+  if (/路障/.test(msg)) return { ico: 'cone', tone: 'gold', routine: false };
+  if (/机器娃娃/.test(msg)) return { ico: 'robot', tone: 'gold', routine: false };
+  if (/恶犬|小偷|强盗|流氓|间谍/.test(msg)) return { ico: 'paw', tone: 'bad', routine: false };
+  if (/死神|衰神|穷神|恶魔/.test(msg)) return { ico: 'star', tone: 'bad', routine: false };
+  if (/财神|福神|天使|土地公|宝箱|礼物|获赠/.test(msg)) return { ico: 'star', tone: 'good', routine: false };
+  if (/买下|加盖|收租|过路费|成交|拍卖|改建|赎回|抵押|连锁|接手/.test(msg)) return { ico: 'house', tone: 'gold', routine: false };
+  if (/存入|取出|贷款|还款|买入|卖出|认购|分红|发息|收息|奖池|中奖|彩票|点券|现金|涨|跌|股/.test(msg)) return { ico: 'bank', tone: 'gold', routine: false };
+  if (/使用|施放|魔法|清扫|同盟|送神|免租|免罪|复仇|嫁祸|研发|抽到/.test(msg)) return { ico: 'card', tone: 'gold', routine: false };
+  if (/获得/.test(msg)) return { ico: 'star', tone: 'good', routine: false };
+  return { ico: 'news', tone: 'gold', routine: false };
 }
 
 function highlightLogText(msg) {
-  return msg.replace(/(?<!\d)(\d{3,})(?!\d)/g, (_, n) => `<b>${fmt(Number(n))}</b>`);
+  return msg.replace(/(?<!\d)(\d{3,})(?!\d)/g, (_, n) => '<b>' + fmt(Number(n)) + '</b>');
 }
 
 function logPanel(s, ui) {
   const showAll = ui.logTab === 1;
-  const parsed = s.log.map((msg) => ({ msg, ...classifyLog(msg), actor: logActor(s, msg) }));
+  const parsed = s.log.map((msg) => ({ msg, ...classifyLog(msg) }));
   const major = parsed.filter((item) => !item.routine);
   const list = showAll || !major.length ? parsed : major;
   const tabs = seg([
-    key('logTab', `重点大事 (${major.length})`, 0, !showAll ? 'mp-gold' : ''),
-    key('logTab', `全部动态 (${parsed.length})`, 1, showAll ? 'mp-gold' : ''),
+    key('logTab', '重点大事 (' + major.length + ')', 0, !showAll ? 'mp-gold' : ''),
+    key('logTab', '全部动态 (' + parsed.length + ')', 1, showAll ? 'mp-gold' : ''),
   ]);
-  const masthead = `<div class="mp-paper-hd"><span>第 ${s.day} 天 · ${maps[s.map].name}</span><em>物价 ${index(s)} 倍 · 奖池 ${fmt(s.lottery.pool)}</em></div>`;
   const roamers = s.roamers.length
     ? secHd('地图游荡中', s.roamers.length + ' 处') + kv(...s.roamers.map((r) => roamerRow(s, r, true)))
     : '';
   const feed = list.length
-    ? '<div class="mp-news-feed">' +
+    ? '<div class="mp-kv mp-news-list">' +
       list
-        .map((item) => {
-          const who = item.actor
-            ? item.actor.id >= 0
-              ? `<span class="mp-news-who"><i style="background:var(--spa-seat-${item.actor.id})"></i>${item.actor.label}</span>`
-              : `<span class="mp-news-who is-wild">${item.actor.label}</span>`
-            : '<span class="mp-news-who is-city">都市</span>';
-          return `<article class="mp-news-item is-${item.tone}${item.routine ? ' is-routine' : ''}">
-            <div class="mp-news-meta"><span class="mp-news-tag">${item.tag}</span>${who}</div>
-            <p class="mp-news-txt">${highlightLogText(item.msg)}</p>
-          </article>`;
-        })
+        .map(
+          (item) =>
+            '<div class="mp-news-item is-' + item.tone + (item.routine ? ' is-routine' : '') + '"><span class="mp-news-ico" aria-hidden="true">' + LOG_ICONS[item.ico] + '</span><span class="mp-news-txt">' + highlightLogText(item.msg) + '</span></div>'
+        )
         .join('') +
       '</div>'
     : '<div class="mp-empty">暂无动态记录</div>';
-  return section('都市快报 · 新闻回顾', masthead + roamers + feed, close, 'mp-log-sheet', tabs, 'log-' + Number(showAll), 'news');
+  return section('新闻回顾', roamers + feed, close, 'mp-log-sheet', tabs, 'log-' + Number(showAll), 'news');
 }
 
 function lotteryPanel(s) {

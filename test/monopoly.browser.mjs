@@ -524,7 +524,7 @@ try {
     assert.match(await page.locator('.mp-sheet h3').innerText(), new RegExp(maps.china.tiles[10].landmark));
     await tap('close');
     if (height === 740) {
-      // Showcase prominent 2x2 Hospital landmark with hospitalized players (exact user scenario!)
+      // Showcase ONE unified oversized Hospital block with hospitalized players' tokens right on it!
       const hospDemo = newGame({ map: 'china' }, 228);
       hospDemo.spirits = {};
       Object.assign(hospDemo.players[0], { pos: 64, prev: -1 });
@@ -532,8 +532,10 @@ try {
       Object.assign(hospDemo.players[2], { pos: 64, prev: -1, hospital: 2 });
       await load(hospDemo);
       await waitBoard();
-      assert.equal(await page.locator('.mpw-landmark.is-fac-hospital.is-lm-big').count(), 1);
-      assert.match(await page.locator('.mpw-landmark.is-fac-hospital').innerText(), /住院：橘宝、奶糖/);
+      assert.equal(await page.locator('[data-tile="64"].is-fac-hospital.is-fac-big').count(), 1);
+      assert.equal(await page.locator('.mpw-landmark').count(), 0);
+      assert.match(await page.locator('[data-tile="64"]').innerText(), /住院：橘宝、奶糖/);
+      assert.equal(await page.locator('[data-tile="64"] .mpc-tok').count(), 3);
       await shot('hospital-landmark-dark');
       await page.evaluate(() => (document.body.dataset.theme = 'light'));
       await shot('hospital-landmark-light');
@@ -659,13 +661,16 @@ try {
     visit.winner = 1;
     visit.log = [
       '恶犬踩中地雷，被炸离场',
+      '橘宝埋下地雷',
+      '奶糖背上定时炸弹，余 38 步',
       '煤球买下水车沿岸地产，花费 3400',
       '煤球到达 · 水车沿岸',
       '煤球掷出 5，出发',
       '奶糖住院中，余 3 天，本回合跳过',
+      '你购入「复仇卡」，花费 20 点券',
+      '你购入「陷害卡」，花费 20 点券',
+      '你购入「机器娃娃」，花费 15 点券',
       '你获得大财神附身，7 天内免收过路费',
-      '橘宝使用机器娃娃清扫沿途，清除了 地雷',
-      '你买下晨雾山脚地产，花费 2600',
     ];
     await load(visit);
     await check(theme + ' result');
@@ -676,6 +681,7 @@ try {
     if (theme === 'dark') await shot('news-feed-dark');
     else await shot('news-feed-light');
     await tap('logTab', 1);
+    if (theme === 'light') await shot('news-feed-all-light');
     await check(theme + ' result log all');
     await tap('close');
     await tap('open', 'setup');

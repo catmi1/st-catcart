@@ -1491,20 +1491,6 @@ body[data-theme='light'] .spa-mp .mpw-step-badge text {
   stroke-width: 6px;
   stroke-linecap: round;
 }
-.spa-mp .mpw-lm-links {
-  position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-}
-.spa-mp .mpw-lm-link {
-  stroke: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 68%, transparent);
-  stroke-width: 5px;
-  stroke-linecap: round;
-}
-.spa-mp .mpw-lm-link.is-lm-big {
-  stroke-width: 7px;
-}
 
 /* Per-facility semantic accent palette (dark & light harmonized) */
 .spa-mp .is-fac-hospital { --fac-c: #f43f5e; }
@@ -1546,8 +1532,7 @@ body[data-theme='light'] .spa-mp .is-fac-lottery { --fac-c: #c2410c; }
 
 /* Tile cards on the fixed map */
 .spa-mp .mpw-card,
-.spa-mp .mpw-plaza,
-.spa-mp .mpw-landmark {
+.spa-mp .mpw-plaza {
   position: absolute;
 }
 .spa-mp .mpc-tile {
@@ -1811,122 +1796,156 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
   opacity: 0.95;
 }
 .spa-mp .mpc-tile.is-spec {
-  background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 11%, var(--spa-surface));
-  border-color: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 62%, var(--spa-border));
+  background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 13%, var(--spa-surface));
+  border-color: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 72%, var(--spa-border));
 }
 .spa-mp .mpc-tile.is-spec .mpc-stripe {
-  height: 4.5px;
+  height: 5px;
   background: var(--fac-c, var(--spa-gold));
-  opacity: 0.96;
+  opacity: 0.98;
 }
 .spa-mp .mpc-tile.is-spec .mpc-ico {
   color: var(--fac-c, var(--spa-gold));
 }
 .spa-mp .mpc-tile.is-spec .mpc-name {
-  color: var(--spa-text);
+  color: var(--fac-c, var(--spa-text));
+  font-weight: 900;
 }
 
-/* Off-road public landmark blocks (2x2 Hospital/Jail + compact landscape Banks/Shops/Magic/Transit/Arcade/Lottery) */
-.spa-mp .mpw-landmark {
-  background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 13%, var(--spa-surface));
-  border: 2px solid color-mix(in srgb, var(--fac-c, var(--spa-gold)) 76%, transparent);
-  box-shadow: 0 3.5px 0 var(--spa-shadow-card, rgba(0, 0, 0, 0.35));
-}
-.spa-mp .mpw-landmark .mpc-stripe {
-  background: var(--fac-c, var(--spa-gold));
-  opacity: 1;
-}
-.spa-mp .mpw-landmark.is-lm-big {
+/* Unified single-block oversized public facility cards (Hospital/Jail big + Bank/Shop/Magic/Transit/Arcade/Lottery mid) */
+.spa-mp .mpw-card.is-fac-big {
   border-width: 2.5px;
-  border-radius: 14px;
-  padding: 12px 8px 9px;
-  gap: 5px;
+  border-radius: 12px;
+  box-shadow: 0 3.5px 0 var(--spa-shadow-card, rgba(0, 0, 0, 0.35));
+  z-index: 2;
 }
-.spa-mp .mpw-landmark.is-lm-big .mpc-stripe {
+.spa-mp .mpw-card.is-fac-big .mpc-stripe {
   height: 6px;
-  border-radius: 11px 11px 0 0;
+  border-radius: 9.5px 9.5px 0 0;
 }
-.spa-mp .mpw-landmark.is-lm-big .mpw-lm-ico {
-  width: 36px;
-  height: 36px;
-  color: var(--fac-c, var(--spa-gold));
-  flex: none;
+.spa-mp .mpw-card.is-fac-big.is-fac-wide {
+  padding: 15px 8px 6px;
+  justify-content: center;
+  gap: 2px;
 }
-.spa-mp .mpw-landmark.is-lm-big .mpw-lm-name {
-  font-size: 16px;
-  font-weight: 900;
-  color: var(--fac-c, var(--spa-gold));
+.spa-mp .mpw-card.is-fac-big.is-fac-tall {
+  padding: 18px 6px 8px;
+  justify-content: center;
+  gap: 4px;
+}
+.spa-mp .mpw-card.is-fac-mid {
+  border-width: 2px;
+  border-radius: 10px;
+  z-index: 2;
+}
+.spa-mp .mpw-card.is-fac-mid.is-fac-wide {
+  padding: 15px 6px 5px;
+  justify-content: center;
+  gap: 2px;
+}
+.spa-mp .mpw-card.is-fac-mid.is-fac-tall {
+  padding: 18px 4px 6px;
+  justify-content: center;
+  gap: 3px;
+}
+.spa-mp .mpc-fac-head {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+}
+.spa-mp .mpw-card.is-fac-big .mpc-ico {
+  width: 20px;
+  height: 20px;
+}
+.spa-mp .mpw-card.is-fac-big.is-fac-tall .mpc-ico {
+  width: 26px;
+  height: 26px;
+}
+.spa-mp .mpw-card.is-fac-big .mpc-name {
+  font-size: 14.5px;
   line-height: 1.15;
 }
-.spa-mp .mpw-landmark.is-lm-big .mpw-lm-sub {
-  font-size: 10.5px;
+.spa-mp .mpw-card.is-fac-mid.is-fac-wide .mpc-ico {
+  width: 16px;
+  height: 16px;
+}
+.spa-mp .mpw-card.is-fac-mid.is-fac-wide .mpc-name {
+  font-size: 12px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+.spa-mp .mpw-card.is-fac-mid.is-fac-tall .mpc-ico {
+  width: 20px;
+  height: 20px;
+}
+.spa-mp .mpw-card.is-fac-mid.is-fac-tall .mpc-name {
+  font-size: 11.5px;
+  line-height: 1.15;
+}
+.spa-mp .mpc-fac-sub {
+  max-width: 100%;
+  font-size: 9.5px;
   font-weight: 700;
   color: var(--spa-muted);
-  line-height: 1.25;
+  line-height: 1.2;
   text-align: center;
+  white-space: nowrap;
 }
-.spa-mp .mpw-landmark.is-lm-big .mpw-lm-val {
+.spa-mp .mpw-card.is-fac-tall .mpc-fac-sub {
+  white-space: normal;
+}
+.spa-mp .mpc-fac-val {
   max-width: 100%;
-  padding: 2px 7px;
+  padding: 1px 7px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 800;
   line-height: 1.25;
   text-align: center;
   color: var(--spa-muted);
-  background: color-mix(in srgb, var(--spa-surface) 75%, transparent);
-  border: 1px solid color-mix(in srgb, var(--fac-c, var(--spa-gold)) 35%, transparent);
+  background: color-mix(in srgb, var(--spa-surface) 78%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fac-c, var(--spa-gold)) 38%, transparent);
 }
-.spa-mp .mpw-landmark.is-lm-big .mpw-lm-val.is-busy {
+.spa-mp .mpc-fac-val.is-busy {
   color: var(--fac-c, var(--spa-gold));
   background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 18%, var(--spa-surface));
-  border-color: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 65%, transparent);
+  border-color: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 68%, transparent);
 }
-.spa-mp .mpw-landmark.is-lm-mid {
-  flex-direction: row;
-  justify-content: flex-start;
-  align-items: center;
-  border-radius: 11px;
-  padding: 10px 8px 6px;
-  gap: 7px;
-  text-align: left;
+.spa-mp .mpw-card:is(.is-fac-big, .is-fac-mid).is-fac-wide .mpc-toks {
+  top: -9px;
+  right: 5px;
 }
-.spa-mp .mpw-landmark.is-lm-mid .mpc-stripe {
-  height: 4.5px;
-  border-radius: 8.5px 8.5px 0 0;
+.spa-mp .mpw-card:is(.is-fac-big, .is-fac-mid).is-fac-wide .mpc-ent {
+  top: -8px;
+  left: 5px;
+  transform: none;
 }
-.spa-mp .mpw-landmark.is-lm-mid .mpw-lm-ico {
-  width: 26px;
-  height: 26px;
-  color: var(--fac-c, var(--spa-gold));
-  flex: none;
+.spa-mp .mpw-card:is(.is-fac-big, .is-fac-mid).is-fac-wide:has(.mpc-toks, .mpc-ent) {
+  justify-content: center;
+  padding-top: 16px;
+  padding-bottom: 5px;
 }
-.spa-mp .mpw-lm-ico svg {
-  width: 100%;
-  height: 100%;
-  display: block;
+.spa-mp .mpw-card:is(.is-fac-big, .is-fac-mid):not(.is-fac-std):has(.mpc-toks, .mpc-ent) .mpc-ico {
+  display: inline-flex;
 }
-.spa-mp .mpw-lm-body {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
+.spa-mp .mpw-card:is(.is-fac-big, .is-fac-mid).is-fac-tall:has(.mpc-toks):has(.mpc-ent) .mpc-ico {
+  display: none;
 }
-.spa-mp .mpw-landmark.is-lm-mid .mpw-lm-name {
+.spa-mp .mpw-card:is(.is-fac-big, .is-fac-mid):not(.is-fac-std):has(.mpc-toks, .mpc-ent) .mpc-name {
   font-size: 13px;
-  font-weight: 900;
-  color: var(--fac-c, var(--spa-gold));
-  line-height: 1.15;
-  white-space: nowrap;
 }
-.spa-mp .mpw-landmark.is-lm-mid .mpw-lm-sub {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--spa-muted);
-  line-height: 1.25;
-  white-space: nowrap;
+.spa-mp .mpw-card.is-fac-mid.is-fac-wide:has(.mpc-toks, .mpc-ent) .mpc-name {
+  font-size: 11.5px;
+}
+.spa-mp .mpw-card.is-fac-mid.is-fac-tall:has(.mpc-toks, .mpc-ent) {
+  padding-top: 22px;
+  gap: 2px;
+}
+.spa-mp .mpw-card.is-fac-big.is-fac-tall:has(.mpc-toks, .mpc-ent) {
+  padding-top: 22px;
+  gap: 3px;
 }
 .spa-mp .mpc-tile.is-loan {
   opacity: 0.8;
@@ -2186,12 +2205,6 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
 .spa-mp .mpw-world.is-overview .mpw-plaza-link {
   stroke-width: 16px;
 }
-.spa-mp .mpw-world.is-overview .mpw-lm-link {
-  stroke-width: 14px;
-}
-.spa-mp .mpw-world.is-overview .mpw-lm-link.is-lm-big {
-  stroke-width: 18px;
-}
 .spa-mp .mpw-world.is-overview .mpw-guides-bg,
 .spa-mp .mpw-world.is-overview .mpw-guides-fg {
   opacity: 0;
@@ -2201,10 +2214,8 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
 .spa-mp .mpw-world.is-overview .mpc-pips,
 .spa-mp .mpw-world.is-overview .mpw-plaza-sub,
 .spa-mp .mpw-world.is-overview .mpw-plaza-val,
-.spa-mp .mpw-world.is-overview .mpw-lm-body,
-.spa-mp .mpw-world.is-overview .mpw-lm-name,
-.spa-mp .mpw-world.is-overview .mpw-lm-sub,
-.spa-mp .mpw-world.is-overview .mpw-lm-val {
+.spa-mp .mpw-world.is-overview .mpc-fac-sub,
+.spa-mp .mpw-world.is-overview .mpc-fac-val {
   display: none;
 }
 .spa-mp .mpw-world.is-overview .mpw-card {
@@ -2254,31 +2265,24 @@ body[data-theme='light'] .spa-mp .mpw-fx-burst.is-gold .mpw-fx-callout {
   border-color: #f59e0b;
 }
 .spa-mp .mpw-world.is-overview .mpw-card.is-spec {
-  background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 28%, var(--spa-surface));
-  border-color: var(--fac-c, var(--spa-gold));
-}
-.spa-mp .mpw-world.is-overview .mpw-landmark {
-  justify-content: center;
-  align-items: center;
-  padding: 6px;
-  border-width: 6px;
   background: color-mix(in srgb, var(--fac-c, var(--spa-gold)) 34%, var(--spa-surface));
   border-color: var(--fac-c, var(--spa-gold));
-  box-shadow: none;
+  border-width: 5px;
+  padding: 0;
+  justify-content: center;
+  align-items: center;
 }
-.spa-mp .mpw-world.is-overview .mpw-landmark.is-lm-big {
-  border-radius: 24px;
+.spa-mp .mpw-world.is-overview .mpw-card.is-fac-big {
+  border-width: 6px;
+  border-radius: 20px;
 }
-.spa-mp .mpw-world.is-overview .mpw-landmark.is-lm-big .mpw-lm-ico {
-  width: 78px;
-  height: 78px;
+.spa-mp .mpw-world.is-overview .mpw-card.is-fac-big .mpc-ico {
+  width: 58px;
+  height: 58px;
 }
-.spa-mp .mpw-world.is-overview .mpw-landmark.is-lm-mid {
-  border-radius: 18px;
-}
-.spa-mp .mpw-world.is-overview .mpw-landmark.is-lm-mid .mpw-lm-ico {
-  width: 46px;
-  height: 46px;
+.spa-mp .mpw-world.is-overview .mpw-card.is-fac-mid .mpc-ico {
+  width: 44px;
+  height: 44px;
 }
 .spa-mp .mpw-world.is-overview .mpw-plaza.is-big {
   padding: 8px;
@@ -2740,121 +2744,62 @@ body[data-theme='light'] .spa-mp .mpc-step-dot {
   color: var(--spa-text);
 }
 
-/* Vivid Newspaper Feed inside 新闻回顾 */
-.spa-mp .mp-paper-hd {
+/* Clean icon-led news list inside 新闻回顾 (unified calm surface, zero rainbow clutter) */
+.spa-mp .mp-news-list .mp-news-item {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--spa-gold) 10%, var(--mp-paper));
-  border: 1px solid color-mix(in srgb, var(--spa-gold) 35%, var(--mp-hairline));
-  font-size: 11px;
-  font-weight: 800;
+  padding: 7px 10px;
+  background: transparent;
+}
+.spa-mp .mp-news-list .mp-news-item + .mp-news-item {
+  border-top: 1px solid var(--mp-hairline);
+}
+.spa-mp .mp-news-ico {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
   color: var(--spa-gold);
+  background: color-mix(in srgb, var(--spa-gold) 12%, transparent);
 }
-.spa-mp .mp-paper-hd em {
-  font-style: normal;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--spa-muted);
+.spa-mp .mp-news-ico svg {
+  width: 13px;
+  height: 13px;
+  display: block;
 }
-.spa-mp .mp-news-feed {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.spa-mp .mp-news-item {
-  --ni-c: var(--spa-gold);
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 7px 9px 7px 11px;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--ni-c) 8%, var(--mp-paper));
-  border: 1px solid color-mix(in srgb, var(--ni-c) 28%, var(--mp-hairline));
-  border-left: 3.5px solid var(--ni-c);
-}
-.spa-mp .mp-news-item.is-bad { --ni-c: var(--spa-bad); }
-.spa-mp .mp-news-item.is-good { --ni-c: var(--spa-good); }
-.spa-mp .mp-news-item.is-gold { --ni-c: var(--spa-gold); }
-.spa-mp .mp-news-item.is-info { --ni-c: #38bdf8; }
-.spa-root[data-theme='light'] .spa-mp .mp-news-item.is-info,
-.spa-root.spa-theme-light .spa-mp .mp-news-item.is-info,
-body[data-theme='light'] .spa-mp .mp-news-item.is-info { --ni-c: #0284c7; }
-.spa-mp .mp-news-item.is-routine {
-  --ni-c: var(--spa-border-muted);
-  flex-direction: row;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 9px;
-  background: var(--mp-paper);
-  border-left-width: 2px;
-  opacity: 0.78;
-}
-.spa-mp .mp-news-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-.spa-mp .mp-news-item.is-routine .mp-news-meta {
-  flex-shrink: 0;
-}
-.spa-mp .mp-news-tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 800;
-  line-height: 1.25;
-  color: var(--ni-c);
-  background: color-mix(in srgb, var(--ni-c) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ni-c) 42%, transparent);
-}
-.spa-mp .mp-news-item.is-routine .mp-news-tag {
-  color: var(--spa-muted);
-  background: var(--spa-surface);
-  border-color: var(--mp-hairline);
-}
-.spa-mp .mp-news-who {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--spa-muted);
-}
-.spa-mp .mp-news-item.is-routine .mp-news-who {
-  display: none;
-}
-.spa-mp .mp-news-who i {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.spa-mp .mp-news-who.is-wild {
+.spa-mp .mp-news-item.is-bad .mp-news-ico {
   color: var(--spa-bad);
+  background: color-mix(in srgb, var(--spa-bad) 12%, transparent);
+}
+.spa-mp .mp-news-item.is-good .mp-news-ico {
+  color: var(--spa-good);
+  background: color-mix(in srgb, var(--spa-good) 12%, transparent);
+}
+.spa-mp .mp-news-item.is-mute .mp-news-ico {
+  color: var(--spa-muted);
+  background: transparent;
 }
 .spa-mp .mp-news-txt {
-  margin: 0;
+  flex: 1;
+  min-width: 0;
   font-size: 12px;
-  line-height: 1.45;
+  line-height: 1.4;
   color: var(--spa-text);
-  font-weight: 600;
 }
 .spa-mp .mp-news-item.is-routine .mp-news-txt {
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 11.5px;
   color: var(--spa-muted);
 }
 .spa-mp .mp-news-txt b {
-  color: var(--ni-c);
+  color: var(--spa-gold);
   font-weight: 800;
   font-variant-numeric: tabular-nums;
+}
+.spa-mp .mp-news-item.is-bad .mp-news-txt b {
+  color: var(--spa-bad);
 }
 .spa-mp .mp-kv-act {
   padding: 6px 10px;

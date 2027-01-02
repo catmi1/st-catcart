@@ -94,7 +94,7 @@ export function badgeForTile(s, tileId) {
 const BIG_FACILITIES = new Set(['hospital', 'jail']);
 const MID_FACILITIES = new Set(['bank', 'shop', 'magic', 'airport', 'port', 'arcade', 'lottery']);
 
-// Compute permanent fixed world coordinates for every tile, 2x2 plaza & off-road facility landmark on a map!
+// Compute permanent fixed world coordinates for every tile (with unified oversized facility blocks) & 2x2 plazas!
 export function buildLayout(map) {
   let minC = Infinity,
     maxC = -Infinity,
@@ -121,100 +121,22 @@ export function buildLayout(map) {
       }
     }
   }
-  const midC = (minC + maxC) / 2;
-  const midR = (minR + maxR) / 2;
-  const landmarkPlans = new Map();
-
-  // 1. Place grand 2×2 public compounds (Hospital & Jail) on free adjacent 2×2 cells.
-  for (const t of map.tiles) {
-    if (!BIG_FACILITIES.has(t.kind)) continue;
-    const [c, r] = tileCoords.get(t.id);
-    const cands = [];
-    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      if (dc !== 0) {
-        for (const sr of [0, -1]) {
-          const cells = [[c + dc, r + sr], [c + dc * 2, r + sr], [c + dc, r + sr + 1], [c + dc * 2, r + sr + 1]];
-          if (cells.every(([x, y]) => !occ.has(`${x},${y}`))) {
-            cands.push({ dc, dr, cells, score: Math.hypot(c + dc * 1.5 - midC, r + sr + 0.5 - midR) });
-          }
-        }
-      } else {
-        for (const sc of [0, -1]) {
-          const cells = [[c + sc, r + dr], [c + sc, r + dr * 2], [c + sc + 1, r + dr], [c + sc + 1, r + dr * 2]];
-          if (cells.every(([x, y]) => !occ.has(`${x},${y}`))) {
-            cands.push({ dc, dr, cells, score: Math.hypot(c + sc + 0.5 - midC, r + dr * 1.5 - midR) });
-          }
-        }
-      }
-    }
-    cands.sort((a, b) => b.score - a.score);
-    if (cands.length) {
-      const pick = cands[0];
-      for (const [x, y] of pick.cells) {
-        occ.add(`${x},${y}`);
-        expand(x, y);
-      }
-      landmarkPlans.set(t.id, { size: 'big', shape: '2x2', w: 140, h: 146, ...pick });
-    }
-  }
-
-  // 2. Place compact off-road landmark pavilions for Banks, Shops, Magic Houses, Airports, Ports, Arcades & Lottery.
-  for (const t of map.tiles) {
-    if (!MID_FACILITIES.has(t.kind)) continue;
-    const [c, r] = tileCoords.get(t.id);
-    const cands = [];
-    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      if (dc !== 0) {
-        const cells = [[c + dc, r], [c + dc * 2, r]];
-        if (cells.every(([x, y]) => !occ.has(`${x},${y}`))) {
-          cands.push({ dc, dr, cells, shape: 'horiz', w: 134, h: 74, score: 100 + Math.hypot(c + dc * 1.5 - midC, r - midR) });
-        } else if (!occ.has(`${c + dc},${r}`)) {
-          cands.push({ dc, dr, cells: [[c + dc, r]], shape: 'sq', w: 82, h: 74, score: 50 });
-        }
-      } else {
-        let addedWide = false;
-        for (const sc of [0, -1]) {
-          const cells = [[c + sc, r + dr], [c + sc + 1, r + dr]];
-          if (cells.every(([x, y]) => !occ.has(`${x},${y}`))) {
-            cands.push({ dc, dr, cells, shape: 'wide-ud', w: 144, h: 74, score: 90 + Math.hypot(c + sc + 0.5 - midC, r + dr - midR) });
-            addedWide = true;
-          }
-        }
-        if (!addedWide) {
-          const cells = [[c, r + dr], [c, r + dr * 2]];
-          if (cells.every(([x, y]) => !occ.has(`${x},${y}`))) {
-            cands.push({ dc, dr, cells, shape: 'vert', w: 80, h: 106, score: 70 + Math.hypot(c - midC, r + dr * 1.5 - midR) });
-          } else if (!occ.has(`${c},${r + dr}`)) {
-            cands.push({ dc, dr, cells: [[c, r + dr]], shape: 'sq', w: 80, h: 74, score: 40 });
-          }
-        }
-      }
-    }
-    cands.sort((a, b) => b.score - a.score);
-    if (cands.length) {
-      const pick = cands[0];
-      for (const [x, y] of pick.cells) {
-        occ.add(`${x},${y}`);
-        expand(x, y);
-      }
-      landmarkPlans.set(t.id, { size: 'mid', ...pick });
-    }
-  }
-
   const width = (maxC - minC + 1) * STEP + PAD * 2;
   const height = (maxR - minR + 1) * STEP + PAD * 2;
   const pos = (c, r) => [PAD + (c - minC) * STEP + STEP / 2, PAD + (r - minR) * STEP + STEP / 2];
 
-  const nodes = map.tiles.map((t) => {
+  // Collect placed rectangles (plazas + ordinary tiles) to guarantee >=6px clearance for oversized facility cards.
+  const placedRects = [];
+  const plazaRects = new Map();
+  for (const t of map.tiles) {
     const [c, r] = tileCoords.get(t.id);
     const [x, y] = pos(c, r);
-    let plazaRect = null;
     if (t.plaza) {
       const pcs = t.plaza.cells.map((cell) => gridPoint(cell));
       const c0 = Math.min(...pcs.map((p) => p[0]));
       const r0 = Math.min(...pcs.map((p) => p[1]));
       const [px0, py0] = pos(c0, r0);
-      plazaRect = {
+      const pr = {
         x: px0 - STEP / 2 + 4,
         y: py0 - STEP / 2 + 4,
         w: STEP * 2 - 8,
@@ -222,40 +144,89 @@ export function buildLayout(map) {
         cx: px0 + STEP / 2,
         cy: py0 + STEP / 2,
       };
+      plazaRects.set(t.id, pr);
+      placedRects.push(pr);
     }
-    let landmarkRect = null;
-    const plan = landmarkPlans.get(t.id);
-    if (plan) {
-      const c0 = Math.min(...plan.cells.map((p) => p[0]));
-      const r0 = Math.min(...plan.cells.map((p) => p[1]));
-      const [px0, py0] = pos(c0, r0);
-      let lx, ly;
-      if (plan.shape === '2x2') {
-        const boxX = px0 - STEP / 2 + 4;
-        const boxY = py0 - STEP / 2 + 4;
-        lx = plan.dc < 0 ? boxX + (STEP * 2 - 8 - plan.w) : plan.dc > 0 ? boxX : boxX + (STEP * 2 - 8 - plan.w) / 2;
-        ly = plan.dr < 0 ? boxY + (STEP * 2 - 8 - plan.h) : plan.dr > 0 ? boxY : boxY + (STEP * 2 - 8 - plan.h) / 2;
-      } else if (plan.shape === 'horiz') {
-        lx = plan.dc > 0 ? px0 - STEP / 2 + 4 : px0 + STEP * 1.5 - 4 - plan.w;
-        ly = y - plan.h / 2;
-      } else if (plan.shape === 'wide-ud') {
-        lx = px0 - STEP / 2 + (STEP * 2 - plan.w) / 2;
-        ly = py0 - plan.h / 2;
-      } else if (plan.shape === 'vert') {
-        lx = x - plan.w / 2;
-        ly = plan.dr > 0 ? py0 - STEP / 2 + 4 : py0 + STEP * 1.5 - 4 - plan.h;
-      } else {
-        lx = px0 - plan.w / 2;
-        ly = py0 - plan.h / 2;
-      }
-      landmarkRect = { size: plan.size, dc: plan.dc, dr: plan.dr, x: lx, y: ly, w: plan.w, h: plan.h };
+    if (!BIG_FACILITIES.has(t.kind) && !MID_FACILITIES.has(t.kind)) {
+      placedRects.push({ x: x - CARD_W / 2, y: y - CARD_H / 2, w: CARD_W, h: CARD_H });
     }
-    return { tile: t, c, r, x, y, plazaRect, landmarkRect };
+  }
+
+  const clearOf = (cand) =>
+    placedRects.every(
+      (b) =>
+        cand.x + cand.w <= b.x - 6 ||
+        cand.x >= b.x + b.w + 6 ||
+        cand.y + cand.h <= b.y - 6 ||
+        cand.y >= b.y + b.h + 6
+    );
+
+  // Assign each special facility ONE unified prominent card directly on its road node (zero duplicate blocks!).
+  const cardBoxes = new Map();
+  const facOrder = [
+    ...map.tiles.filter((t) => BIG_FACILITIES.has(t.kind)),
+    ...map.tiles.filter((t) => MID_FACILITIES.has(t.kind)),
+  ];
+  for (const t of facOrder) {
+    const [c, r] = tileCoords.get(t.id);
+    const [cx, cy] = pos(c, r);
+    const freeL = !occ.has(`${c - 1},${r}`),
+      freeR = !occ.has(`${c + 1},${r}`),
+      freeU = !occ.has(`${c},${r - 1}`),
+      freeD = !occ.has(`${c},${r + 1}`);
+    const cands = [];
+    if (BIG_FACILITIES.has(t.kind)) {
+      if (freeL && freeR) cands.push({ tier: 'big', shape: 'wide', x: cx - 94, y: cy - 44, w: 188, h: 88 });
+      if (freeL) cands.push({ tier: 'big', shape: 'wide', x: cx + CARD_W / 2 - 152, y: cy - 44, w: 152, h: 88 });
+      if (freeR) cands.push({ tier: 'big', shape: 'wide', x: cx - CARD_W / 2, y: cy - 44, w: 152, h: 88 });
+      if (freeU && freeD) cands.push({ tier: 'big', shape: 'tall', x: cx - 44, y: cy - 72, w: 88, h: 144 });
+      if (freeU) cands.push({ tier: 'big', shape: 'tall', x: cx - 44, y: cy + CARD_H / 2 - 130, w: 88, h: 130 });
+      if (freeD) cands.push({ tier: 'big', shape: 'tall', x: cx - 44, y: cy - CARD_H / 2, w: 88, h: 130 });
+    } else {
+      if (freeL && freeR) cands.push({ tier: 'mid', shape: 'wide', x: cx - 64, y: cy - 36, w: 128, h: 72 });
+      if (freeL) cands.push({ tier: 'mid', shape: 'wide', x: cx + CARD_W / 2 - 116, y: cy - 36, w: 116, h: 72 });
+      if (freeR) cands.push({ tier: 'mid', shape: 'wide', x: cx - CARD_W / 2, y: cy - 36, w: 116, h: 72 });
+      if (freeU && freeD) cands.push({ tier: 'mid', shape: 'tall', x: cx - 37, y: cy - 54, w: 74, h: 108 });
+      if (freeU) cands.push({ tier: 'mid', shape: 'tall', x: cx - 37, y: cy + CARD_H / 2 - 102, w: 74, h: 102 });
+      if (freeD) cands.push({ tier: 'mid', shape: 'tall', x: cx - 37, y: cy - CARD_H / 2, w: 74, h: 102 });
+      cands.push({ tier: 'mid', shape: 'std', x: cx - 38, y: cy - 37, w: 76, h: 74 });
+    }
+    const pick = cands.find(clearOf) || {
+      tier: BIG_FACILITIES.has(t.kind) ? 'big' : 'mid',
+      shape: 'std',
+      x: cx - CARD_W / 2,
+      y: cy - CARD_H / 2,
+      w: CARD_W,
+      h: CARD_H,
+    };
+    cardBoxes.set(t.id, pick);
+    placedRects.push(pick);
+  }
+
+  const nodes = map.tiles.map((t) => {
+    const [c, r] = tileCoords.get(t.id);
+    const [x, y] = pos(c, r);
+    const box = cardBoxes.get(t.id) || { tier: '', shape: 'std', x: x - CARD_W / 2, y: y - CARD_H / 2, w: CARD_W, h: CARD_H };
+    return {
+      tile: t,
+      c,
+      r,
+      x,
+      y,
+      left: box.x,
+      top: box.y,
+      w: box.w,
+      h: box.h,
+      fx: box.x + box.w / 2,
+      fy: box.y + box.h / 2,
+      facTier: box.tier,
+      facShape: box.shape,
+      plazaRect: plazaRects.get(t.id) || null,
+    };
   });
 
   // Road links SVG (solid for road, dashed for sea/air crossings where grid distance > 1.5).
   const linkPaths = [];
-  const lmLinkPaths = [];
   const seen = new Set();
   for (const node of nodes) {
     const t = node.tile;
@@ -301,27 +272,12 @@ export function buildLayout(map) {
         );
       }
     }
-    if (node.landmarkRect) {
-      const lr = node.landmarkRect;
-      if (lr.dc !== 0) {
-        const edgeX = lr.dc > 0 ? lr.x : lr.x + lr.w;
-        lmLinkPaths.push(
-          `<line class="mpw-lm-link is-fac-${t.kind} is-lm-${lr.size}" x1="${node.x}" y1="${node.y}" x2="${edgeX}" y2="${node.y}"/>`
-        );
-      } else {
-        const edgeY = lr.dr > 0 ? lr.y : lr.y + lr.h;
-        lmLinkPaths.push(
-          `<line class="mpw-lm-link is-fac-${t.kind} is-lm-${lr.size}" x1="${node.x}" y1="${node.y}" x2="${node.x}" y2="${edgeY}"/>`
-        );
-      }
-    }
   }
   return {
     width,
     height,
     nodes,
     linksSvg: `<svg class="mpw-links" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true">${linkPaths.join('')}</svg>`,
-    landmarkLinksSvg: `<svg class="mpw-lm-links" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true">${lmLinkPaths.join('')}</svg>`,
   };
 }
 
@@ -362,6 +318,8 @@ export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
     'mpc-tile',
     'is-' + group,
     group === 'spec' ? 'is-fac-' + t.kind : '',
+    node.facTier ? 'is-fac-' + node.facTier : '',
+    node.facTier ? 'is-fac-' + node.facShape : '',
     badge ? 'has-' + badge.cls : '',
     t.id === focusId ? 'is-sel' : '',
     aheadSet.has(t.id) ? 'is-ahead' : '',
@@ -373,75 +331,71 @@ export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
   ]
     .filter(Boolean)
     .join(' ');
-  const left = node.x - CARD_W / 2;
-  const top = node.y - CARD_H / 2;
   const ownerAttr = lot?.owner != null ? ` data-owner="${lot.owner}"` : '';
-  const mainCard = `<button type="button" class="${cls}"${ownerAttr} data-mp="tile" data-value="${t.id}" data-tile="${t.id}" style="left:${left}px;top:${top}px;width:${CARD_W}px;height:${CARD_H}px" aria-label="${tileLabel(t)}${badge ? '，' + badge.title : ''}"><i class="mpc-stripe" ${stripe}></i>${ent}${toks}<span class="mpc-ico">${ico}</span><span class="mpc-name">${tileLabel(t)}</span>${foot}</button>`;
-
-  let extraCard = '';
-  if (node.plazaRect) {
-    // Render the true fixed 2×2 giant commercial landmark block right on its real 4 grid squares!
-    const pr = node.plazaRect;
-    const pOwner = lot?.owner != null ? name(s.players[lot.owner]) : '无主';
-    const pRent = status || (lot?.owner == null ? '地价 ¥' + fmtNum(value(s, t))
-      : lot.project ? lot.project.card + ' · 余' + lot.project.remaining + '回合'
-      : ({ plot: '再到可建设', gas: '落点收油费', mall: '消费转盘', hotel: '住宿转盘', park: '免费', lab: '可研发' })[lot.type]);
-    const pTitle = sites[lot?.type || 'estate'];
-    const pCls = [
-      'mp-tile',
-      'mpw-plaza',
-      'mpc-tile',
-      'is-big',
-      lot?.loan ? 'is-loan' : '',
-      t.id === focusId ? 'is-sel' : '',
-      aheadSet.has(t.id) ? 'is-ahead' : '',
-    ]
-      .filter(Boolean)
-      .join(' ');
-    extraCard = `<button type="button" class="${pCls}"${ownerAttr} data-mp="tile" data-value="${t.id}" style="left:${pr.x}px;top:${pr.y}px;width:${pr.w}px;height:${pr.h}px" aria-label="${tileLabel(t)}"><i class="mpc-stripe" ${stripe}></i><span class="mpw-plaza-ico">${ico}</span><span class="mpw-plaza-name">${tileLabel(t)}</span><span class="mpw-plaza-sub">${pTitle}${lv ? ' Lv.' + lv : ''} · ${pOwner}</span><span class="mpw-plaza-val">${pRent}</span></button>`;
-  } else if (node.landmarkRect) {
-    const lr = node.landmarkRect;
-    const lmCls = [
-      'mp-tile',
-      'mpw-landmark',
-      'mpc-tile',
-      'is-fac',
-      'is-fac-' + t.kind,
-      'is-lm-' + lr.size,
-      t.id === focusId ? 'is-sel' : '',
-      aheadSet.has(t.id) ? 'is-ahead' : '',
-    ]
-      .filter(Boolean)
-      .join(' ');
-    const title = tileLabel(t);
-    if (lr.size === 'big') {
-      const sub = t.kind === 'hospital' ? '养伤休养 · 雇佣人手' : '服刑禁足 · 保释恶人';
-      const inside = s.players.filter((p) => !p.out && p[t.kind] > 0).map((p) => name(p));
-      const val = inside.length
-        ? (t.kind === 'hospital' ? '住院：' : '服刑：') + inside.join('、')
+  let innerHtml = `<span class="mpc-ico">${ico}</span><span class="mpc-name">${tileLabel(t)}</span>${foot}`;
+  if (node.facTier === 'big') {
+    const sub =
+      node.facShape === 'tall'
+        ? t.kind === 'hospital'
+          ? '养伤 · 雇人'
+          : '服刑 · 保释'
         : t.kind === 'hospital'
-          ? '当前无人住院'
-          : '当前无人服刑';
-      extraCard = `<button type="button" class="${lmCls}" data-mp="tile" data-value="${t.id}" style="left:${lr.x}px;top:${lr.y}px;width:${lr.w}px;height:${lr.h}px" aria-label="${title}"><i class="mpc-stripe"></i><span class="mpw-lm-ico">${ico}</span><span class="mpw-lm-name">${title}</span><span class="mpw-lm-sub">${sub}</span><span class="mpw-lm-val ${inside.length ? 'is-busy' : ''}">${val}</span></button>`;
-    } else {
-      const sub =
-        t.kind === 'bank'
-          ? '存取 · 免息贷款'
-          : t.kind === 'shop'
-            ? '买卡 · 九折回收'
-            : t.kind === 'magic'
-              ? '免费 · 12 种魔法'
-              : t.kind === 'airport'
-                ? '跨区直飞航线'
-                : t.kind === 'port'
-                  ? '跨海轮渡航线'
-                  : t.kind === 'lottery'
-                    ? '奖池 ¥' + fmtNum(s.lottery?.pool || 0)
-                    : arcadeGames[t.game] || '小游戏赢点券';
-      extraCard = `<button type="button" class="${lmCls}" data-mp="tile" data-value="${t.id}" style="left:${lr.x}px;top:${lr.y}px;width:${lr.w}px;height:${lr.h}px" aria-label="${title}"><i class="mpc-stripe"></i><span class="mpw-lm-ico">${ico}</span><span class="mpw-lm-body"><span class="mpw-lm-name">${title}</span><span class="mpw-lm-sub">${sub}</span></span></button>`;
-    }
+          ? '养伤休养 · 雇佣人手'
+          : '服刑禁足 · 保释恶人';
+    const inside = s.players.filter((p) => !p.out && p[t.kind] > 0).map((p) => name(p));
+    const val = inside.length
+      ? (t.kind === 'hospital' ? '住院：' : '服刑：') + inside.join('、')
+      : t.kind === 'hospital'
+        ? '当前无人住院'
+        : '当前无人服刑';
+    innerHtml =
+      node.facShape === 'wide'
+        ? `<span class="mpc-fac-head"><span class="mpc-ico">${ico}</span><span class="mpc-name">${tileLabel(t)}</span></span><span class="mpc-fac-sub">${sub}</span><span class="mpc-fac-val ${inside.length ? 'is-busy' : ''}">${val}</span>`
+        : `<span class="mpc-ico">${ico}</span><span class="mpc-name">${tileLabel(t)}</span><span class="mpc-fac-sub">${sub}</span><span class="mpc-fac-val ${inside.length ? 'is-busy' : ''}">${val}</span>`;
+  } else if (node.facTier === 'mid' && node.facShape !== 'std') {
+    const sub =
+      t.kind === 'bank'
+        ? '存取 · 贷款'
+        : t.kind === 'shop'
+          ? '买卡 · 回收'
+          : t.kind === 'magic'
+            ? '免费施法'
+            : t.kind === 'airport'
+              ? '跨区直飞'
+              : t.kind === 'port'
+                ? '跨海轮渡'
+                : t.kind === 'lottery'
+                  ? '奖池 ' + fmtNum(s.lottery?.pool || 0)
+                  : arcadeGames[t.game] || '小游戏';
+    innerHtml =
+      node.facShape === 'wide'
+        ? `<span class="mpc-fac-head"><span class="mpc-ico">${ico}</span><span class="mpc-name">${tileLabel(t)}</span></span><span class="mpc-fac-sub">${sub}</span>`
+        : `<span class="mpc-ico">${ico}</span><span class="mpc-name">${tileLabel(t)}</span><span class="mpc-fac-sub">${sub}</span>`;
   }
-  return extraCard + mainCard;
+  const mainCard = `<button type="button" class="${cls}"${ownerAttr} data-mp="tile" data-value="${t.id}" data-tile="${t.id}" style="left:${node.left}px;top:${node.top}px;width:${node.w}px;height:${node.h}px" aria-label="${tileLabel(t)}${badge ? '，' + badge.title : ''}"><i class="mpc-stripe" ${stripe}></i>${ent}${toks}${innerHtml}</button>`;
+
+  if (!node.plazaRect) return mainCard;
+
+  // Render the true fixed 2×2 giant commercial landmark block right on its real 4 grid squares!
+  const pr = node.plazaRect;
+  const pOwner = lot?.owner != null ? name(s.players[lot.owner]) : '无主';
+  const pRent = status || (lot?.owner == null ? '地价 ¥' + fmtNum(value(s, t))
+    : lot.project ? lot.project.card + ' · 余' + lot.project.remaining + '回合'
+    : ({ plot: '再到可建设', gas: '落点收油费', mall: '消费转盘', hotel: '住宿转盘', park: '免费', lab: '可研发' })[lot.type]);
+  const pTitle = sites[lot?.type || 'estate'];
+  const pCls = [
+    'mp-tile',
+    'mpw-plaza',
+    'mpc-tile',
+    'is-big',
+    lot?.loan ? 'is-loan' : '',
+    t.id === focusId ? 'is-sel' : '',
+    aheadSet.has(t.id) ? 'is-ahead' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const plazaCard = `<button type="button" class="${pCls}"${ownerAttr} data-mp="tile" data-value="${t.id}" style="left:${pr.x}px;top:${pr.y}px;width:${pr.w}px;height:${pr.h}px" aria-label="${tileLabel(t)}"><i class="mpc-stripe" ${stripe}></i><span class="mpw-plaza-ico">${ico}</span><span class="mpw-plaza-name">${tileLabel(t)}</span><span class="mpw-plaza-sub">${pTitle}${lv ? ' Lv.' + lv : ''} · ${pOwner}</span><span class="mpw-plaza-val">${pRent}</span></button>`;
+  return plazaCard + mainCard;
 }
 
 export function renderAheadBar(s, guides = routeGuide(s)) {
@@ -474,14 +428,19 @@ export function renderGuides(layout, st, guides = routeGuide(st)) {
   const arrowPoly = (a, b, cls) => {
     const dist = Math.hypot(b.c - a.c, b.r - a.r);
     if (dist > 1.5) return '';
-    const mx = (a.x + b.x) / 2;
-    const my = (a.y + b.y) / 2;
+    let mx = (a.x + b.x) / 2;
+    let my = (a.y + b.y) / 2;
+    if (a.y === b.y) {
+      mx = a.x < b.x ? (a.left + a.w + b.left) / 2 : (b.left + b.w + a.left) / 2;
+    } else if (a.x === b.x) {
+      my = a.y < b.y ? (a.top + a.h + b.top) / 2 : (b.top + b.h + a.top) / 2;
+    }
     const deg = Math.round((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI);
     return `<g class="${cls}" transform="translate(${mx} ${my}) rotate(${deg})"><path d="M-5.5 -6.5 L6.5 0 L-5.5 6.5 L-2.5 0 Z"/></g>`;
   };
   const badgeAt = (node, step, cls) => {
-    const bx = node.x + CARD_W / 2 - 4;
-    const by = node.y + CARD_H / 2 - 4;
+    const bx = node.left + node.w - 4;
+    const by = node.top + node.h - 4;
     return `<g class="mpw-step-badge ${cls}" transform="translate(${bx} ${by})"><circle r="9.5"/><text y="3.5" text-anchor="middle">${step}</text></g>`;
   };
   for (const { from, to, step } of primarySteps) {
@@ -547,7 +506,7 @@ export function createMap(stage, s) {
 
   view.classList.add('mpw-view');
   view.innerHTML =
-    `<div class="mpw-canvas-wrap"><div class="mpw-world" style="width:${layout.width}px;height:${layout.height}px">${layout.linksSvg}${layout.landmarkLinksSvg}<svg class="mpw-guides-bg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-cards"></div><svg class="mpw-guides-fg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-fx-layer" aria-hidden="true"></div></div><div class="mpc-float" hidden></div></div>`;
+    `<div class="mpw-canvas-wrap"><div class="mpw-world" style="width:${layout.width}px;height:${layout.height}px">${layout.linksSvg}<svg class="mpw-guides-bg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-cards"></div><svg class="mpw-guides-fg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-fx-layer" aria-hidden="true"></div></div><div class="mpc-float" hidden></div></div>`;
 
   const wrapEl = view.querySelector('.mpw-canvas-wrap');
   const worldEl = view.querySelector('.mpw-world');
@@ -833,9 +792,9 @@ export function createMap(stage, s) {
       if (min > max || Math.abs(target - center) > size * 0.28 + 0.01) return center;
       return target;
     }
-    const x = anchor(w, node.x, nearby?.x, nearby?.w, 0.5);
-    const y = anchor(h, node.y, nearby?.y, nearby?.h, yRatio);
-    const t = zoomIdentity.translate(x - node.x * k, y - node.y * k).scale(k);
+    const x = anchor(w, node.fx, nearby?.x, nearby?.w, 0.5);
+    const y = anchor(h, node.fy, nearby?.y, nearby?.h, yRatio);
+    const t = zoomIdentity.translate(x - node.fx * k, y - node.fy * k).scale(k);
     if (smooth && wrapEl.isConnected) {
       glideTo(t, tau);
     } else {

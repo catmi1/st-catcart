@@ -1725,10 +1725,10 @@ test('legacy saves normalize without mutation, malformed roamer and setup fields
   ]) assert.equal(restoreGame({ ...raw, ...bad }), null, JSON.stringify(bad));
 });
 
-test('card map keeps all road, plaza and facility landmark connectors orthogonal', () => {
-  let roads = 0, gates = 0, lmLinks = 0;
+test('card map keeps all road and plaza connectors orthogonal and facility blocks unified without overlap', () => {
+  let roads = 0, gates = 0;
   for (const map of Object.values(maps)) {
-    const { linksSvg, landmarkLinksSvg, nodes } = buildLayout(map);
+    const { linksSvg, nodes } = buildLayout(map);
     const paths = linksSvg.match(/<(?:line|polyline) [^>]+>/g);
     assert.equal(paths.length, map.tiles.reduce((sum, t) => sum + t.links.length / 2 + Number(!!t.plaza), 0));
     for (const path of paths) {
@@ -1742,21 +1742,27 @@ test('card map keeps all road, plaza and facility landmark connectors orthogonal
         assert.notEqual(x === tx, y === ty, path);
       }
     }
-    // Every Hospital and Jail must receive a grand 2x2 off-road landmark block, and all landmark connectors must stay orthogonal.
-    for (const kind of ['hospital', 'jail']) {
-      const node = nodes.find((n) => n.tile.kind === kind);
-      assert.equal(node?.landmarkRect?.size, 'big', map.id + ' ' + kind);
+    // Every Hospital and Jail is ONE unified oversized block (never duplicated), and no two cards/plazas overlap.
+    const boxes = [];
+    for (const n of nodes) {
+      boxes.push({ id: 'T' + n.tile.id, x: n.left, y: n.top, w: n.w, h: n.h });
+      if (n.plazaRect) boxes.push({ id: 'P' + n.tile.id, x: n.plazaRect.x, y: n.plazaRect.y, w: n.plazaRect.w, h: n.plazaRect.h });
+      if (['hospital', 'jail'].includes(n.tile.kind)) {
+        assert.equal(n.facTier, 'big', map.id + ' ' + n.tile.kind);
+        assert.ok(n.w * n.h >= 11000, map.id + ' ' + n.tile.kind + ' oversized');
+      }
     }
-    const lms = landmarkLinksSvg.match(/<line [^>]+>/g) || [];
-    lmLinks += lms.length;
-    assert.equal(lms.length, nodes.filter((n) => n.landmarkRect).length);
-    for (const line of lms) {
-      const [x1, y1, x2, y2] = ['x1', 'y1', 'x2', 'y2'].map((k) => Number(line.match(new RegExp(k + '="([^"]+)"'))[1]));
-      assert.notEqual(x1 === x2, y1 === y2, line);
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        assert.ok(
+          a.x + a.w <= b.x + 0.5 || a.x >= b.x + b.w - 0.5 || a.y + a.h <= b.y + 0.5 || a.y >= b.y + b.h - 0.5,
+          `${map.id} overlap ${a.id} vs ${b.id}`
+        );
+      }
     }
   }
   assert.deepEqual([roads, gates], [370, 23]);
-  assert.ok(lmLinks >= 60);
 });
 
 test('all board cards, details, travel routes, logs and six-step labels use public names only', () => {
@@ -1825,6 +1831,32 @@ test('all board cards, details, travel routes, logs and six-step labels use publ
     for (let guideTab = 0; guideTab < 4; guideTab++)
       clean(panel(s, { ...ui, panel: 'rules', guideTab }));
   }
+  const logState = base({ map: 'china' });
+  logState.log = [
+    '恶犬踩中地雷，被炸离场',
+    '橘宝埋下地雷',
+    '奶糖背上定时炸弹，余 38 步',
+    '煤球买下水车沿岸地产，花费 3400',
+    '煤球到达 · 水车沿岸',
+    '煤球掷出 5，出发',
+    '你购入「复仇卡」，花费 20 点券',
+    '你购入「陷害卡」，花费 20 点券',
+    '你购入「机器娃娃」，花费 15 点券',
+    '你获得大财神附身，7 天内免收过路费',
+  ];
+  const logMajor = panel(logState, { panel: 'log', logTab: 0 });
+  const logAll = panel(logState, { panel: 'log', logTab: 1 });
+  assert.ok(logMajor.includes('重点大事 (8)') && logMajor.includes('全部动态 (10)'));
+  assert.ok(!logMajor.includes('煤球掷出 5') && logAll.includes('is-mute is-routine') && logAll.includes('煤球掷出 5'));
+  assert.ok(logMajor.includes('<b>3,400</b>'));
+  const items = logMajor.split('<div class="mp-news-item ').slice(1);
+  const shopRows = items.filter((row) => row.includes('>你购入'));
+  assert.equal(shopRows.length, 3);
+  assert.equal(new Set(shopRows.map((row) => row.split('<span class="mp-news-txt">')[0])).size, 1, 'all shop purchases share one uniform icon and color');
+  const hazardRows = items.filter((row) => />(恶犬踩中地雷|橘宝埋下地雷|奶糖背上定时炸弹)/.test(row));
+  assert.equal(hazardRows.length, 3);
+  assert.equal(new Set(hazardRows.map((row) => row.split('<span class="mp-news-txt">')[0])).size, 3, 'blast, mine and bomb use distinct icons');
+  assert.ok(items.some((row) => row.startsWith('is-good"') && row.includes('你获得大财神附身')));
   assert.deepEqual([stops, ferry], [108, 5]);
   const start = base({ map: 'china' });
   const ahead = renderAheadBar(start);
