@@ -222,8 +222,8 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
       degraded: !spiderGame,
       phase: 'Phase 6',
       stylesheet: './games/spider/styles/spider.css',
-      badgeBg: '#3f1b2e',
-      badgeBorder: '#220b17',
+      badgeBg: '#3b1c36',
+      badgeBorder: '#1d0a1a',
       module: spiderGame || null,
     },
     {
@@ -290,8 +290,8 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
       degraded: !blackjackGame,
       phase: 'Phase 11',
       stylesheet: './games/blackjack/styles/blackjack.css',
-      badgeBg: '#4c2128',
-      badgeBorder: '#280e13',
+      badgeBg: '#4e1d27',
+      badgeBorder: '#260b11',
       module: blackjackGame || null,
     },
     {
@@ -304,8 +304,8 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
       degraded: !catnestGame,
       phase: 'Phase 12',
       stylesheet: './games/catnest/styles/catnest.css',
-      badgeBg: '#2e4a38',
-      badgeBorder: '#16271c',
+      badgeBg: '#2c4d3a',
+      badgeBorder: '#14261c',
       module: catnestGame || null,
     },
     {

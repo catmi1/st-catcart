@@ -980,13 +980,13 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
 
   const badgePalettes = {
     sudoku: ['#243c54', '#122130'],
-    spider: ['#3f1b2e', '#220b17'],
+    spider: ['#3b1c36', '#1d0a1a'],
     tetris: ['#342f54', '#1a172e'],
     watersort: ['#24474f', '#12272c'],
     snake: ['#344733', '#1a261a'],
     texasholdem: ['#1d4034', '#0e221b'],
-    blackjack: ['#4c2128', '#280e13'],
-    catnest: ['#2e4a38', '#16271c'],
+    blackjack: ['#4e1d27', '#260b11'],
+    catnest: ['#2c4d3a', '#14261c'],
     go: ['#4c3720', '#281b0d'],
     gomoku: ['#463222', '#24180e'],
   };
@@ -1044,13 +1044,13 @@ test('v0.8 badges: eleven unified enamel cartridges keep bespoke zero-emoji 40x4
     minesweeper: ['#d94154', '#25549c', '#b8293d', '<circle '],
     freecell: ['rotate(-11 16 22)', 'rotate(7 24 21)', '>A</text>', '#b8293d'],
     sudoku: ['#ebd08c', '>9</text>', 'M14.7 4.8v30.4', '>5</text>'],
-    spider: ['#7d2135', '>K</text>', '>Q</text>', '#ebd08c'],
+    spider: ['#d9384e', '>K</text>', '#f2d68a', '#ebd08c'],
     tetris: ['#f5eedc', '#c93247', '#324e6e', '#d99f32'],
     watersort: ['#f5eedc', '#a8743e', '#ebd08c', '#c93247'],
     snake: ['#d2d7bc', '#1e2618', '#c93247', '#f7b7c0'],
     texasholdem: ['#f8f4ea', '#b8293d', '#ebd08c', '>A</text>'],
-    blackjack: ['#f8f4ea', '#ebd08c', '>21</text>', '>K</text>'],
-    catnest: ['#f6efe0', '#3a6b4e', '#ebd08c', '#b8293d'],
+    blackjack: ['#f2d68a', '#17171d', '>21</text>', '#f7e09e'],
+    catnest: ['#faf4e6', '#d9a552', '#ebd08c', '#c93247'],
   };
   for (const [id, fragments] of Object.entries(expected)) {
     const svg = renderGameBadgeSvg(id);
@@ -1077,13 +1077,13 @@ test('v0.7 lobby chrome: nine enamel badge plates and a champagne-gold resume pi
     minesweeper: ['#324554', '#1a2630'],
     freecell: ['#661b2a', '#380c15'],
     sudoku: ['#243c54', '#122130'],
-    spider: ['#3f1b2e', '#220b17'],
+    spider: ['#3b1c36', '#1d0a1a'],
     tetris: ['#342f54', '#1a172e'],
     watersort: ['#24474f', '#12272c'],
     snake: ['#344733', '#1a261a'],
     texasholdem: ['#1d4034', '#0e221b'],
-    blackjack: ['#4c2128', '#280e13'],
-    catnest: ['#2e4a38', '#16271c'],
+    blackjack: ['#4e1d27', '#260b11'],
+    catnest: ['#2c4d3a', '#14261c'],
     go: ['#4c3720', '#281b0d'],
     gomoku: ['#463222', '#24180e'],
   };

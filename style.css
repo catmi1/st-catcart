@@ -1095,12 +1095,12 @@
 }
 
 .spa-game-card[data-game-badge="spider"] .spa-game-icon {
-  --spa-badge-bg: #3f1b2e;
-  --spa-badge-border: #220b17;
-  background: #3f1b2e;
-  background: var(--spa-badge-bg, #3f1b2e);
-  border-color: #220b17;
-  border-color: var(--spa-badge-border, #220b17);
+  --spa-badge-bg: #3b1c36;
+  --spa-badge-border: #1d0a1a;
+  background: #3b1c36;
+  background: var(--spa-badge-bg, #3b1c36);
+  border-color: #1d0a1a;
+  border-color: var(--spa-badge-border, #1d0a1a);
 }
 
 .spa-game-card[data-game-badge="tetris"] .spa-game-icon {
@@ -1140,21 +1140,21 @@
 }
 
 .spa-game-card[data-game-badge="blackjack"] .spa-game-icon {
-  --spa-badge-bg: #4c2128;
-  --spa-badge-border: #280e13;
-  background: #4c2128;
-  background: var(--spa-badge-bg, #4c2128);
-  border-color: #280e13;
-  border-color: var(--spa-badge-border, #280e13);
+  --spa-badge-bg: #4e1d27;
+  --spa-badge-border: #260b11;
+  background: #4e1d27;
+  background: var(--spa-badge-bg, #4e1d27);
+  border-color: #260b11;
+  border-color: var(--spa-badge-border, #260b11);
 }
 
 .spa-game-card[data-game-badge="catnest"] .spa-game-icon {
-  --spa-badge-bg: #2e4a38;
-  --spa-badge-border: #16271c;
-  background: #2e4a38;
-  background: var(--spa-badge-bg, #2e4a38);
-  border-color: #16271c;
-  border-color: var(--spa-badge-border, #16271c);
+  --spa-badge-bg: #2c4d3a;
+  --spa-badge-border: #14261c;
+  background: #2c4d3a;
+  background: var(--spa-badge-bg, #2c4d3a);
+  border-color: #14261c;
+  border-color: var(--spa-badge-border, #14261c);
 }
 
 .spa-game-card[data-game-badge="go"] .spa-game-icon {
