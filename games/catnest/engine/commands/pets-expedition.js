@@ -540,6 +540,10 @@ export const petsCommands = {
       }
     }
 
+    const hasBornExplorer = teamPets.some((p) => (p.talents || []).includes('born_explorer'));
+    const durationHours = hasBornExplorer ? map.hours * 0.9 : map.hours;
+    const durationMs = Math.round(durationHours * HOUR_MS);
+
     const switchedFromStation = [];
     for (const p of teamPets) {
       if (p.status === 'station' || p.status === 'resting') {
@@ -547,7 +551,7 @@ export const petsCommands = {
       }
       p.stationRole = null;
       p.status = 'expedition';
-      p.task = { type: 'expedition', mapId: map.id, startedAt: t, finishAt: t + map.hours * HOUR_MS };
+      p.task = { type: 'expedition', mapId: map.id, startedAt: t, finishAt: t + durationMs };
     }
 
     state.expeditions.tripSeq = (Number(state.expeditions.tripSeq) || 0) + 1;
@@ -564,13 +568,13 @@ export const petsCommands = {
       supplyQualities,
       equipmentUids: eqUids,
       startedAt: t,
-      endAt: t + map.hours * HOUR_MS,
+      endAt: t + durationMs,
       runNumber: mapState.nextTripNo,
       tripNo,
     };
     state.expeditions.active.push(exp);
     const switchNote = switchedFromStation.length > 0 ? `（${switchedFromStation.join('、')}已自动撤离原状态）` : '';
-    return succeed(`队伍已出发前往「${map.name}」（${formatHoursShort(map.hours)}）${switchNote}`, { tripNo, runNumber: mapState.nextTripNo });
+    return succeed(`队伍已出发前往「${map.name}」（${formatHoursShort(durationHours)}）${switchNote}`, { tripNo, runNumber: mapState.nextTripNo });
   },
 
   buy_map_memorial({ state, command, t, fail, succeed }) {

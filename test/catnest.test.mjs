@@ -6867,14 +6867,125 @@ test('小宠天赋与性格均支持 150 金随机重置（允许重复）与商
     openHtml.indexOf('data-mode="personality">改性格') < openHtml.indexOf('data-mode="talent">改天赋'),
     '改性格必须在改天赋左边，与上方性格在左、天赋在右的标签顺序一致',
   );
-  // 性格与探索天赋说明必须据实直白，禁止晦涩/虚标文案
-  assert.match(DATA.PET_PERSONALITIES.warmhearted.desc, /红果旧园\/石桥河湾/);
+  // 性格与探索天赋说明必须据实直白，且热心/天生探险家全图真实生效
+  assert.match(DATA.PET_PERSONALITIES.warmhearted.desc, /体力消耗 -10%.*生病率减半/);
+  assert.match(DATA.PET_TALENTS.born_explorer.desc, /全图探险耗时 -10%.*探索度 \+15%.*行囊格位 \+1/);
   assert.match(DATA.PET_PERSONALITIES.careful.desc, /隐藏花色蛋出率 \+2%/);
   assert.match(DATA.PET_TALENTS.treasure_instinct.desc, /隐藏花色蛋出率 \+4%/);
   assert.match(DATA.PET_TALENTS.frugal_traveler.desc, /15% 概率不扣除/);
   assert.doesNotMatch(DATA.PET_PERSONALITIES.warmhearted.desc, /顺手照料省体力/);
   assert.doesNotMatch(DATA.PET_TALENTS.born_explorer.desc, /隐藏岔路发现率/);
   assert.doesNotMatch(DATA.PET_TALENTS.treasure_instinct.desc, /发现权重/);
+
+  // 验证天生探险家全图耗时 -10%、行囊格位 +1、探索度 +15%（不仅限特定地图）
+  const sExp = makeRichState(t, 15);
+  addInv(sExp, 'ration', 50);
+  sExp.pets = [
+    makePet('p_plain', { personality: 'diligent', talents: ['soil_affinity'], stamina: 100 }),
+    makePet('p_born', { personality: 'diligent', talents: ['born_explorer'], stamina: 100 }),
+    makePet('p_warm_exp', { personality: 'warmhearted', talents: ['soil_affinity'], stamina: 100 }),
+  ];
+  const prevPlain = EXPEDITION.previewExpeditionSetup(sExp, { mapId: 'shallow_creek', petIds: ['p_plain'], equipmentIds: [] });
+  const prevBorn = EXPEDITION.previewExpeditionSetup(sExp, { mapId: 'shallow_creek', petIds: ['p_born'], equipmentIds: [] });
+  assert.equal(prevPlain.durationHours, 6);
+  assert.equal(prevBorn.durationHours, 5.4);
+  assert.equal(prevBorn.lootSlots, prevPlain.lootSlots + 1);
+
+  const goBorn = dispatchCatnestCommand(sExp, {
+    type: 'start_expedition',
+    mapId: 'shallow_creek',
+    petIds: ['p_born'],
+    goal: 'balanced',
+    strategy: 'safe',
+    supplies: [],
+    equipmentUids: [],
+  }, t);
+  assert.equal(goBorn.ok, true);
+  assert.equal(goBorn.state.expeditions.active[0].endAt - t, Math.round(6 * 0.9 * HOUR_MS));
+
+  const resPlain = EXPEDITION.resolveExpedition({
+    mapId: 'shallow_creek',
+    pets: [sExp.pets[0]],
+    goal: 'balanced',
+    strategy: 'safe',
+    mapState: { exploration: 20, runs: 1, discoveredNodes: [], hiddenEggClaimed: false },
+    startMs: t,
+    endMs: t + 6 * HOUR_MS,
+    seed: 12345,
+    runNumber: 2,
+  });
+  const resBorn = EXPEDITION.resolveExpedition({
+    mapId: 'shallow_creek',
+    pets: [sExp.pets[1]],
+    goal: 'balanced',
+    strategy: 'safe',
+    mapState: { exploration: 20, runs: 1, discoveredNodes: [], hiddenEggClaimed: false },
+    startMs: t,
+    endMs: t + Math.round(6 * 0.9 * HOUR_MS),
+    seed: 12345,
+    runNumber: 2,
+  });
+  assert.ok(
+    (resBorn.explorationAfter - resBorn.explorationBefore) > (resPlain.explorationAfter - resPlain.explorationBefore),
+    '天生探险家在浅溪小径也必须提高探索度',
+  );
+
+  // 验证热心性格在任意地图全队返程体力消耗 -10% 且生病概率减半
+  const resWarm = EXPEDITION.resolveExpedition({
+    mapId: 'pine_forest',
+    pets: [sExp.pets[2]],
+    goal: 'balanced',
+    strategy: 'profit',
+    mapState: { exploration: 20, runs: 1, discoveredNodes: [], hiddenEggClaimed: false },
+    startMs: t,
+    endMs: t + 18 * HOUR_MS,
+    seed: 777,
+    runNumber: 2,
+  });
+  const resNonWarm = EXPEDITION.resolveExpedition({
+    mapId: 'pine_forest',
+    pets: [sExp.pets[0]],
+    goal: 'balanced',
+    strategy: 'profit',
+    mapState: { exploration: 20, runs: 1, discoveredNodes: [], hiddenEggClaimed: false },
+    startMs: t,
+    endMs: t + 18 * HOUR_MS,
+    seed: 777,
+    runNumber: 2,
+  });
+  assert.ok(
+    resWarm.petFatigueById.p_warm_exp < resNonWarm.petFatigueById.p_plain,
+    '热心性格在松针深林等任意地图都必须减少返程体力消耗',
+  );
+  let sickPlainCount = 0;
+  let sickWarmCount = 0;
+  for (let run = 1; run <= 400; run++) {
+    const a = EXPEDITION.resolveExpedition({
+      mapId: 'pine_forest',
+      pets: [sExp.pets[0]],
+      goal: 'balanced',
+      strategy: 'profit',
+      mapState: { exploration: 20, runs: run, discoveredNodes: [], hiddenEggClaimed: false },
+      startMs: t,
+      endMs: t + 18 * HOUR_MS,
+      seed: 1000 + run,
+      runNumber: run,
+    });
+    const b = EXPEDITION.resolveExpedition({
+      mapId: 'pine_forest',
+      pets: [sExp.pets[2]],
+      goal: 'balanced',
+      strategy: 'profit',
+      mapState: { exploration: 20, runs: run, discoveredNodes: [], hiddenEggClaimed: false },
+      startMs: t,
+      endMs: t + 18 * HOUR_MS,
+      seed: 1000 + run,
+      runNumber: run,
+    });
+    if (a.sickPetIds.length > 0) sickPlainCount++;
+    if (b.sickPetIds.length > 0) sickWarmCount++;
+  }
+  assert.ok(sickWarmCount < sickPlainCount, `热心应显著降低探险生病次数 (${sickWarmCount} vs ${sickPlainCount})`);
 
   // 多次随机重抽天赋：允许抽到与当前槽位相同的天赋，且永不与另一槽位撞槽
   let sawTalentRepeat = false;

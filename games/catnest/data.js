@@ -899,7 +899,7 @@ export const PET_PERSONALITIES = Object.freeze({
   timid: Object.freeze({ id: 'timid', name: '胆小', desc: '驻加工坊时成品精选率 +5%；探险遇特定事件加探索度、省体力或捡小物件' }),
   greedy: Object.freeze({ id: 'greedy', name: '贪吃', desc: '驻灶台时做菜提速 +5%；探险遇特定事件多带回野果、河虾等食材' }),
   careful: Object.freeze({ id: 'careful', name: '细心', desc: '驻灶台时成菜精选率 +4%；探险隐藏花色蛋出率 +2%，遇特定事件易得珍珠或残页' }),
-  warmhearted: Object.freeze({ id: 'warmhearted', name: '热心', desc: '外出打工工资 +10%，驻餐厅时橱窗售速 +6%；探险仅在红果旧园/石桥河湾遇特定事件少量省体力或捡贝壳' }),
+  warmhearted: Object.freeze({ id: 'warmhearted', name: '热心', desc: '外出打工工资 +10%，驻餐厅时橱窗售速 +6%；探险全队返程体力消耗 -10%、生病率减半' }),
   curious: Object.freeze({ id: 'curious', name: '好奇', desc: '学院学习速度 +8%，探险探索度 +8%；遇特定事件额外加探索度或得旧物与残页' }),
 });
 
@@ -944,7 +944,7 @@ export const PET_TALENTS = Object.freeze({
   flavor_knack: Object.freeze({ id: 'flavor_knack', name: '识味高手', branch: 'cooking', desc: '驻灶台时菜谱熟练度 +20%，热卖/推荐菜售价 +5%' }),
   thrifty_cook: Object.freeze({ id: 'thrifty_cook', name: '精打细算', branch: 'cooking', desc: '驻灶台连做 2 锅以上 20% 概率省 1 份原料；驻加工坊 10% 概率省 1 份原料' }),
   // 探索与生活 4
-  born_explorer: Object.freeze({ id: 'born_explorer', name: '天生探险家', branch: 'exploration', desc: '探险测绘优先人选；在红果旧园/高岭古宅遇特定事件可额外加探索度或发现新点' }),
+  born_explorer: Object.freeze({ id: 'born_explorer', name: '天生探险家', branch: 'exploration', desc: '全图探险耗时 -10%、探索度 +15%、行囊格位 +1' }),
   frugal_traveler: Object.freeze({ id: 'frugal_traveler', name: '省吃俭用', branch: 'exploration', desc: '探险消耗补给时 15% 概率不扣除' }),
   sharp_memory: Object.freeze({ id: 'sharp_memory', name: '过目不忘', branch: 'exploration', desc: '学院学习速度 +10%；满任一大师证后驻守额外提速 +3%' }),
   treasure_instinct: Object.freeze({ id: 'treasure_instinct', name: '寻宝直觉', branch: 'exploration', desc: '探险隐藏花色蛋出率 +4%，遇特定事件额外捡旧物或珍珠' }),
