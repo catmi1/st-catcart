@@ -6,7 +6,7 @@
  */
 
 export const APP_VERSION = '0.14.0';
-export const APP_CHANNEL = 'main';
+export const APP_CHANNEL = 'beta';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
 const shellQuery = new URL(import.meta.url).search;
