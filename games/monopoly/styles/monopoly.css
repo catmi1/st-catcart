@@ -584,19 +584,19 @@ body[data-theme='light'] .spa-mp {
 }
 .spa-mp .mp-deal :is(select, input),
 .spa-mp .mp-transfer input {
-  --spa-input-bg: var(--spa-surface);
-  --spa-input-border: var(--spa-border-muted);
+  --spa-input-bg: var(--mp-paper);
+  --spa-input-border: var(--spa-border);
   --spa-input-focus: var(--spa-gold);
-  min-height: 34px;
+  min-height: 36px;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  background: var(--spa-surface);
+  background: var(--mp-paper);
   color: var(--spa-text);
-  border: 1.5px solid var(--spa-border-muted);
-  border-radius: 6px;
-  padding: 5px 8px;
-  font-size: 16px;
+  border: 1.5px solid var(--spa-border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 14px;
 }
 .spa-mp .mp-sheet .mp-key {
   min-height: 34px;
@@ -2471,8 +2471,37 @@ body[data-theme='light'] .spa-mp .mpc-step-dot {
 .spa-mp .mp-deal-item:not(:has(option[value^="stock:"]:checked)) label:last-of-type {
   display: none;
 }
+.spa-mp .mp-select-box {
+  position: relative;
+  display: block;
+  width: 100%;
+}
 .spa-mp .mp-deal select {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 32px 6px 11px;
+  border-radius: 8px;
   font-size: 13px;
+  font-weight: 700;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+.spa-mp .mp-deal input {
+  min-height: 38px;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 14px;
+}
+.spa-mp .mp-select-arrow {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
+  color: var(--spa-muted);
+  pointer-events: none;
 }
 .spa-mp .mp-deal-item small {
   grid-column: 1/-1;

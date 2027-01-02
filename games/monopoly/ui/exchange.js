@@ -10,7 +10,7 @@ function picker(s, player, field) {
     return `<option value="${key}" data-detail="${detail}">${label}</option>`;
   });
   return `<div class="mp-deal-item"><label><span><b>${name(player)}给出</b><em>现金 ${fmt(player.cash)}</em></span>
-    <select name="${field}"><option value="">不选资产</option>${options.join('')}</select></label>
+    <span class="mp-select-box"><select name="${field}"><option value="">不选资产（点击挑选）</option>${options.join('')}</select><svg class="mp-select-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></span></label>
     <label><span>股数</span><input inputmode="numeric" name="${field}Qty" value="1"></label><small></small></div>`;
 }
 
@@ -34,9 +34,9 @@ export function exchangePanel(s, ui, section, close) {
       `<form class="mp-deal" data-node-key="deal-${peer.id}" data-peer="${peer.id}" autocomplete="off">
         ${picker(s, s.players[0], 'give')}
         ${picker(s, peer, 'take')}
-        <div class="mp-deal-price"><select name="payer" aria-label="付款方">
+        <div class="mp-deal-price"><span class="mp-select-box"><select name="payer" aria-label="付款方">
           <option value="me">你付现金</option><option value="peer">${name(peer)}付现金</option>
-        </select><input name="cash" inputmode="numeric" aria-label="现金金额" placeholder="互换可填 0"></div>
+        </select><svg class="mp-select-arrow" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></span><input name="cash" inputmode="numeric" aria-label="现金金额" placeholder="互换可填 0"></div>
         <output aria-live="polite">买卖时只选一方资产；互换时双方各选一项，可补差价。</output>
       </form>`,
     key('exchange', '提交报价', '', 'mp-primary') + close,

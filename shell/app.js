@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.13.18.66';
+export const APP_VERSION = '0.13.18.67';
 export const APP_CHANNEL = 'beta';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
@@ -1620,7 +1620,12 @@ export function mount(host) {
     syncBackdropViewport,
     clearBackdropViewportPatch,
     scrollLatestReplyToTop,
+    registerSettingSection: (section) => drawer.registerSettingSection(section),
+    unregisterSettingSection: (id) => drawer.unregisterSettingSection(id),
   };
+
+  cleanup.registerSettingSection = (section) => drawer.registerSettingSection(section);
+  cleanup.unregisterSettingSection = (id) => drawer.unregisterSettingSection(id);
 
   return cleanup;
 }
