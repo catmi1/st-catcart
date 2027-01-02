@@ -89,7 +89,10 @@ function addedLogSince(log, prev) {
 function compactEventLines(lines) {
   return lines.filter((line, i) => {
     const next = lines[i + 1];
-    return !next || line === next || !next.endsWith('，' + line);
+    if (!next || line === next) return true;
+    if (next.endsWith('，' + line)) return false;
+    const stripped = line.replace(/^(?:你|橘宝|抹茶|芋泥)/, '');
+    return !(stripped && stripped !== line && next.endsWith('，' + stripped));
   });
 }
 export function event(s, p, kind, cues = null, magic = false) {
@@ -166,7 +169,8 @@ function runEvent(s, p, kind, cues = null, magic = false, info = null) {
   if (harmful && blocked(p)) return showBanner(name(p) + ' · ' + title + '，' + p.god + '挡下厄运');
   if (restrictions.includes(effect)) {
     detain(s, p, effect, n, cues, magic);
-    showBanner(name(p) + ' · ' + title + '，' + s.log[0], true);
+    const tail = s.log[0].startsWith(name(p)) ? s.log[0].slice(name(p).length) : s.log[0];
+    showBanner(name(p) + ' · ' + title + '，' + tail, true);
     return;
   }
   if (magic && harmful && !['cash','fine','repair','curse','death'].includes(effect)) {
@@ -254,7 +258,7 @@ function runEvent(s, p, kind, cues = null, magic = false, info = null) {
     }
     case 'card': {
       const reward = cardReward(s, p, n);
-      showBanner(`${name(p)} · ${title}，获得 ${reward.text}`, false, reward.pop, 'good');
+      showBanner(`${name(p)} · ${title}，获得${reward.text.startsWith('「') ? '' : ' '}${reward.text}`, false, reward.pop, 'good');
       return;
     }
     case 'points':
@@ -328,7 +332,7 @@ function runEvent(s, p, kind, cues = null, magic = false, info = null) {
     case 'bike':
       p.dice = Math.max(effect === 'car' ? 3 : 2, p.dice);
       p.ride = 1;
-      showBanner(`${name(p)} · ${title}，已装备载具`, false, '载具', 'good');
+      showBanner(`${name(p)} · ${title}，已装备${effect === 'car' ? '汽车' : '机车'}`, false, effect === 'car' ? '汽车' : '机车', 'good');
       return;
     case 'slow':
       p.slow = n;

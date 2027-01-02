@@ -41,10 +41,13 @@ function addedSince(log, prev) {
   return log.slice().reverse();
 }
 function compactReport(lines) {
-  // Drop redundant standalone detain lines (e.g. "你住宿 3 天") immediately preceding a fuller fate line that already ends with it.
+  // Drop redundant standalone detain lines (e.g. "你住宿 3 天") immediately preceding a fuller fate line that ends with "，住宿 3 天" or "，你住宿 3 天".
   return lines.filter((line, i) => {
     const next = lines[i + 1];
-    return !next || line === next || !next.endsWith('，' + line);
+    if (!next || line === next) return true;
+    if (next.endsWith('，' + line)) return false;
+    const stripped = line.replace(/^(?:你|橘宝|抹茶|芋泥)/, '');
+    return !(stripped && stripped !== line && next.endsWith('，' + stripped));
   });
 }
 
@@ -132,9 +135,11 @@ export function cast(s, spell, cues) {
       case 'build':
         note(s, name(p) + (improve(s.plots[p.pos]) ? '所在格加盖一层' : '所在格无法加盖'));
         break;
-      case 'draw':
-        note(s, name(p) + '获得 ' + cardReward(s, p, 1).text);
+      case 'draw': {
+        const reward = cardReward(s, p, 1).text;
+        note(s, name(p) + '获得' + (reward.startsWith('「') ? '' : ' ') + reward);
         break;
+      }
       case 'stay':
         p.stay = true;
         break;

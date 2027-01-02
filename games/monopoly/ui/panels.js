@@ -969,7 +969,19 @@ export function panel(s, ui) {
         const tone = isBad ? 'bad' : isGood ? 'good' : 'gold';
         const mood = r.eventKind === 'news' ? (isBad ? '利空' : isGood ? '利好' : '快讯') : isBad ? '凶' : isGood ? '吉' : '运';
         const firstIco = classifyLog(lines[0] || '').ico;
-        const bodyHtml = lines
+        const head = r.headline || '';
+        const cleaned = lines
+          .map((line) => {
+            if (!head) return line;
+            for (const pre of ['你 · ' + head + '，', '你 · ' + head + '：', head + '，', head + '：']) {
+              if (line.startsWith(pre)) return line.slice(pre.length);
+            }
+            if (line === '你 · ' + head || line === head) return '';
+            return line;
+          })
+          .filter(Boolean);
+        const bodyLines = cleaned.length ? cleaned : lines;
+        const bodyHtml = bodyLines
           .map((line, li) => `<p class="${li ? 'mp-fate-extra' : 'mp-fate-main'}">${highlightLogText(line)}</p>`)
           .join('');
         const icoKind = r.eventKind === 'news' ? 'news' : r.eventKind === 'chance' ? 'chance' : 'fate';
