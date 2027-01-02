@@ -3,6 +3,7 @@ const { maps, sites, buildings, tileLabel, isProperty } = await import(new URL(`
 const { badGod } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name, owned } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
 const { calendar, worth, buildingAt } = await import(new URL(`../engine/economy.js${query}`, import.meta.url).href);
+const { partners } = await import(new URL(`../engine/exchange.js${query}`, import.meta.url).href);
 export const fmt = (n) => n.toLocaleString('en-US');
 export const key = (act, title, value = '', cls = '', disabled = false) =>
   `<button type="button" class="mp-key ${cls}" data-mp="${act}" data-value="${value}" ${disabled ? 'disabled' : ''}>${title}</button>`;
@@ -75,15 +76,16 @@ export function hud(s, ui, hasBid = false) {
     <div class="mp-players">${players}</div>
     <button type="button" class="mp-news" data-mp="${ui.target ? 'cancel' : 'open'}" data-value="log"><strong>${ui.target ? '取消' : s.roamers.length ? '新闻 · 游荡 ' + s.roamers.length : '新闻'}</strong><span>${news}</span></button>`;
 }
-export function dock(s, ui) {
+export function dock(s, ui, hasBid = false) {
   const ready = s.turn === 0 && s.phase === 'ready' && !s.players[0].sleepwalk,
-    me = s.players[0];
+    me = s.players[0],
+    canTrade = partners(s).length > 0;
   const roll = ready
     ? dice + (me.control ? '走 ' + me.control + ' 步' : me.engineer || me.slow ? '掷单骰' : me.ride ? '选骰子' : '掷骰子')
     : s.left
       ? '还剩 ' + s.left + ' 步'
       : name(s.players[s.turn]) + '回合';
-  return `<div class="mp-dock">${ui.target ? key('cancel', '取消选格') : key('roll', roll, '', 'mp-primary', !ready)}${key('open', '背包', 'hand', 'mp-gold')}${key('player', '资产', 0)}${key('speed', ['1x', '2x', '极速'][ui.speed])}</div>`;
+  return `<div class="mp-dock">${ui.target ? key('cancel', '取消选格') : key('roll', roll, '', 'mp-primary', !ready)}${key('open', '背包', 'hand', 'mp-gold')}${key('open', hasBid ? '交易·' : '交易', 'exchange', hasBid ? 'mp-gold' : '', !canTrade)}${key('player', '资产', 0)}${key('speed', ['1x', '2x', '极速'][ui.speed])}</div>`;
 }
 export function tools(s, ui) {
   const me = s.players[0];

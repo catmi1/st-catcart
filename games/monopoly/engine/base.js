@@ -150,7 +150,19 @@ export function detain(s, p, kind, days = 2, cues = null, magic = false, resolve
     p.prev = -1;
     p.reverse = false;
   }
-  note(s, name(p) + restrictionName[kind] + ' ' + days + ' 天');
+  const text = name(p) + restrictionName[kind] + ' ' + days + ' 天';
+  note(s, text);
+  if (cues && !cues.alert) {
+    cues.alert = {
+      actor: p.id,
+      tag: restrictionName[kind],
+      text,
+      hostile: !p.id,
+      fx: true,
+      critical: !p.id,
+      focusTile: p.pos,
+    };
+  }
   return true;
 }
 export const owned = (s, p) => board(s).filter((t) => s.plots[t.id]?.owner === p.id);

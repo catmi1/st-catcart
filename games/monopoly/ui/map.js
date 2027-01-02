@@ -238,7 +238,8 @@ export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
     .join(' ');
   const left = node.x - CARD_W / 2;
   const top = node.y - CARD_H / 2;
-  const mainCard = `<button type="button" class="${cls}" data-mp="tile" data-value="${t.id}" data-tile="${t.id}" style="left:${left}px;top:${top}px;width:${CARD_W}px;height:${CARD_H}px" aria-label="${tileLabel(t)}${badge ? '，' + badge.title : ''}"><i class="mpc-stripe" ${stripe}></i>${ent}${toks}<span class="mpc-ico">${ico}</span><span class="mpc-name">${tileLabel(t)}</span>${foot}</button>`;
+  const ownerAttr = lot?.owner != null ? ` data-owner="${lot.owner}"` : '';
+  const mainCard = `<button type="button" class="${cls}"${ownerAttr} data-mp="tile" data-value="${t.id}" data-tile="${t.id}" style="left:${left}px;top:${top}px;width:${CARD_W}px;height:${CARD_H}px" aria-label="${tileLabel(t)}${badge ? '，' + badge.title : ''}"><i class="mpc-stripe" ${stripe}></i>${ent}${toks}<span class="mpc-ico">${ico}</span><span class="mpc-name">${tileLabel(t)}</span>${foot}</button>`;
 
   if (!node.plazaRect) return mainCard;
 
@@ -260,7 +261,7 @@ export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
   ]
     .filter(Boolean)
     .join(' ');
-  const plazaCard = `<button type="button" class="${pCls}" data-mp="tile" data-value="${t.id}" style="left:${pr.x}px;top:${pr.y}px;width:${pr.w}px;height:${pr.h}px" aria-label="${tileLabel(t)}"><i class="mpc-stripe" ${stripe}></i><span class="mpw-plaza-ico">${ico}</span><span class="mpw-plaza-name">${tileLabel(t)}</span><span class="mpw-plaza-sub">${pTitle}${lv ? ' Lv.' + lv : ''} · ${pOwner}</span><span class="mpw-plaza-val">${pRent}</span></button>`;
+  const plazaCard = `<button type="button" class="${pCls}"${ownerAttr} data-mp="tile" data-value="${t.id}" style="left:${pr.x}px;top:${pr.y}px;width:${pr.w}px;height:${pr.h}px" aria-label="${tileLabel(t)}"><i class="mpc-stripe" ${stripe}></i><span class="mpw-plaza-ico">${ico}</span><span class="mpw-plaza-name">${tileLabel(t)}</span><span class="mpw-plaza-sub">${pTitle}${lv ? ' Lv.' + lv : ''} · ${pOwner}</span><span class="mpw-plaza-val">${pRent}</span></button>`;
   return plazaCard + mainCard;
 }
 
@@ -367,8 +368,7 @@ export function createMap(stage, s) {
 
   view.classList.add('mpw-view');
   view.innerHTML =
-    `<div class="mpw-canvas-wrap"><div class="mpw-world" style="width:${layout.width}px;height:${layout.height}px">${layout.linksSvg}<svg class="mpw-guides-bg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-cards"></div><svg class="mpw-guides-fg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-fx-layer" aria-hidden="true"></div></div><div class="mpc-float" hidden></div></div>` +
-    `<div class="mpw-ahead-slot"></div>`;
+    `<div class="mpw-canvas-wrap"><div class="mpw-world" style="width:${layout.width}px;height:${layout.height}px">${layout.linksSvg}<svg class="mpw-guides-bg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-cards"></div><svg class="mpw-guides-fg" width="${layout.width}" height="${layout.height}" viewBox="0 0 ${layout.width} ${layout.height}" aria-hidden="true"></svg><div class="mpw-fx-layer" aria-hidden="true"></div></div><div class="mpc-float" hidden></div></div>`;
 
   const wrapEl = view.querySelector('.mpw-canvas-wrap');
   const worldEl = view.querySelector('.mpw-world');
@@ -376,7 +376,6 @@ export function createMap(stage, s) {
   const cardsEl = view.querySelector('.mpw-cards');
   const guidesFgEl = view.querySelector('.mpw-guides-fg');
   const fxLayerEl = view.querySelector('.mpw-fx-layer');
-  const aheadSlot = view.querySelector('.mpw-ahead-slot');
   const popEl = view.querySelector('.mpc-float');
 
   let overview = false;
@@ -612,6 +611,7 @@ export function createMap(stage, s) {
       }
       curT = { x: event.transform.x, y: event.transform.y, k: event.transform.k };
       worldEl.style.transform = `translate3d(${event.transform.x}px, ${event.transform.y}px, 0) scale(${event.transform.k})`;
+      worldEl.classList.toggle('is-overview', overview || event.transform.k < 0.34);
     })
     .on('end', () => {
       dragging = false;
@@ -689,7 +689,6 @@ export function createMap(stage, s) {
     guidesBgEl.innerHTML = bg;
     patchHtml(cardsEl, cardsHtml);
     guidesFgEl.innerHTML = fg;
-    patchHtml(aheadSlot, renderAheadBar(st, guides));
   }
 
   const resizeObs = new ResizeObserver(() => {

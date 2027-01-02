@@ -87,6 +87,6 @@ export function shop(s, ui, section, link = '') {
   return section('道具屋 · ' + p.points + ' 点券',
     link + '<div class="mp-shop-banner">' + banner + '</div><div class="mp-cards mp-stock">' +
       (list.map(item).join('') || '<div class="mp-empty">暂无可选物品</div>') + '</div>',
-    key('done', '离开道具屋', '', 'mp-primary'), 'mp-low mp-shop', '<div class="mp-seg">' + tabs + '</div>',
+    key('done', '离开道具屋', '', 'mp-primary'), 'mp-shop', '<div class="mp-seg">' + tabs + '</div>',
     'shop-' + ui.shelf, 'shop');
 }

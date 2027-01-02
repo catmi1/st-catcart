@@ -569,10 +569,25 @@ function apply(s, c, cues) {
       const key = restrictions.find((k) => p[k]);
       if (key) {
         const tag = restrictionName[key];
-        const text = name(p) + tag + '中，余 ' + p[key] + ' 天，本回合跳过';
+        const releasing = p[key] === 1 && ['hospital', 'jail'].includes(key);
+        const text =
+          name(p) +
+          tag +
+          '中，余 ' +
+          p[key] +
+          ' 天，本回合跳过' +
+          (releasing ? (key === 'hospital' ? '（即将出院）' : '（即将出狱）') : '');
         note(s, text);
-        if (!p.id) cues.alert = { actor: 0, tag, text, hostile: true };
-        if (!--p[key] && ['hospital','jail'].includes(key)) exitFacility(s, p, key, cues);
+        cues.alert = {
+          actor: p.id,
+          tag,
+          text,
+          hostile: !p.id,
+          fx: true,
+          critical: !p.id,
+          focusTile: p.pos,
+        };
+        if (!--p[key] && ['hospital', 'jail'].includes(key)) exitFacility(s, p, key, cues);
       }
       s.phase = 'end';
       break;

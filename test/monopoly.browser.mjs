@@ -366,9 +366,25 @@ try {
     game.plots[1] = { owner: 0, type: 'land', level: 2, closed: 0, loan: 0 };
     game.plots[2] = { owner: 1, type: 'land', level: 2, closed: 0, loan: 0 };
     await load(game);
-    await tap('open', 'more');
-    await tap('partner', 0);
+    await tap('open', 'exchange');
     await shot('exchange-bid-' + theme);
+    // Verify switching exchange peers NEVER shifts the modal top edge or segment tabs!
+    const sheetTop0 = await page.locator('.mp-sheet').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    const segTop0 = await page.locator('.mp-sheet .mp-seg').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [Math.round(r.top), Math.round(r.width)];
+    });
+    await tap('partner', 2);
+    assert.equal(await page.locator('.mp-sheet').evaluate((el) => Math.round(el.getBoundingClientRect().top)), sheetTop0, 'exchange sheet top must not jump');
+    assert.deepEqual(
+      await page.locator('.mp-sheet .mp-seg').evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return [Math.round(r.top), Math.round(r.width)];
+      }),
+      segTop0,
+      'exchange tabs must not shift horizontally or vertically'
+    );
+    await tap('partner', 1);
     // Verify SillyTavern/TauriTavern dark-host CSS trap NEVER turns inputs/selects pitch-black in light theme!
     const fieldColors = await page.locator('.mp-deal select:visible, .mp-deal input:visible').evaluateAll((els) =>
       els.map((el) => {
@@ -483,10 +499,10 @@ try {
               }
             }
           }
-          const view = rect('.mpw-canvas-wrap'), ahead = rect('.mpw-ahead-slot');
-          if (rect('.mp-tools').bottom > view.top || ahead.top < view.bottom)
+          const view = rect('.mpw-canvas-wrap');
+          if (rect('.mp-tools').bottom > view.top)
             errors.push('map controls overlap');
-          for (const el of document.querySelectorAll('.mp-tools,.mp-tools > span,.mpc-chip,.mpc-chip b,.mpc-chip-top'))
+          for (const el of document.querySelectorAll('.mp-tools,.mp-tools > span'))
             if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
               errors.push('bar ' + el.className);
           return errors;
@@ -501,8 +517,8 @@ try {
     opening.spirits = {};
     await load(opening);
     await framed(0);
-    await page.locator('.mpc-chip[data-value="14"]').tap();
-    assert.equal(await page.locator('.mp-sheet h3').innerText(), '宝箱');
+    await tapBoardTile(12);
+    assert.match(await page.locator('.mp-sheet h3').innerText(), new RegExp(maps.china.tiles[12].landmark));
     await tap('close');
     await tapBoardTile(10, true);
     assert.match(await page.locator('.mp-sheet h3').innerText(), new RegExp(maps.china.tiles[10].landmark));

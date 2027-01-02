@@ -155,7 +155,9 @@ export function createSession(ctx) {
       alert?.hostile ||
       alert?.critical ||
       alert?.tag === '乐透喜报' ||
-      ['地雷', '路障', '定时炸弹', '飞弹', '核子飞弹', '机器娃娃'].includes(alert?.tag)
+      ['地雷', '路障', '定时炸弹', '飞弹', '核子飞弹', '机器娃娃', '住院', '入狱', '住宿', '冬眠', '梦游'].includes(
+        alert?.tag
+      )
     ) {
       // Even in 极速 mode, never hide a hostile card/detain or on-board trap/missile/robot.
       motion = {

@@ -150,9 +150,10 @@ export const monopolyGame = {
       }
       patchCached(feedback, cue(display, ui.motion));
       if (ui.motion?.kind === 'dice' && prev?.ui.motion !== ui.motion) mountDice(feedback, ui.motion);
-      patchCached(head, hud(game, ui, !!incomingOffer(game)));
+      const hasBid = !!incomingOffer(game);
+      patchCached(head, hud(game, ui, hasBid));
       patchCached(controls, tools(game, ui));
-      patchCached(bottom, dock(game, ui));
+      patchCached(bottom, dock(game, ui, hasBid));
       const html = ui.motion ? '' : panel(game, ui);
       const playing = game.phase === 'arcade' && !ui.motion && !ui.panel;
       if (!playing && arcade) {
@@ -236,7 +237,12 @@ export const monopolyGame = {
       ctx.sound?.play?.('click');
       switch (action) {
         case 'open':
-          edit({ ...clear, panel: v, ...(v === 'hand' ? { bag: game.players[0].hand.length ? 0 : 1 } : {}) });
+          edit({
+            ...clear,
+            panel: v,
+            ...(v === 'hand' ? { bag: game.players[0].hand.length ? 0 : 1 } : {}),
+            ...(v === 'exchange' ? { partner: 0 } : {}),
+          });
           break;
         case 'cancel':
         case 'close':

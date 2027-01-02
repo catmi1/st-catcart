@@ -467,7 +467,7 @@ function hand(s, ui) {
       '</div>' +
       (!list.length ? '<div class="mp-empty">这里还没有' + (tools ? '道具' : '卡片') + '</div>' : ''),
     (ui.card ? key('use', '使用 · ' + ui.card, '', 'mp-primary') : '') + key('close', '收起背包'),
-    'mp-low mp-bag',
+    'mp-bag',
     tabs,
     'bag-' + Number(tools)
   );
@@ -580,7 +580,7 @@ function route(s) {
         .join('') +
       '</div>',
     '',
-    'mp-low'
+    'mp-low mp-route'
   );
 }
 
