@@ -14,7 +14,7 @@ export const openRoad = (s, id) =>
   (!['chest', 'gift'].includes(board(s)[id]?.kind) || s.cleared?.[id]) && !s.traps[id] && !s.spirits[id] && !s.roamers.some((r) => r.pos === id) &&
   !s.players.some((p) => !p.out && p.pos === id);
 export const active = (s) => s.players[s.turn];
-const seatNames = ['你', '橘宝', '奶糖', '煤球'];
+const seatNames = ['你', '橘宝', '抹茶', '芋泥'];
 export const name = (p) => seatNames[p.id] || '橘宝';
 export function note(s, text) {
   s.log.unshift(text);

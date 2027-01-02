@@ -524,7 +524,7 @@ try {
     assert.match(await page.locator('.mp-sheet h3').innerText(), new RegExp(maps.china.tiles[10].landmark));
     await tap('close');
     if (height === 740) {
-      // Showcase ONE unified oversized Hospital block with hospitalized players' tokens right on it!
+      // Showcase uniform 2x2 Hospital with hospitalized players' tokens ON the 2x2 Hospital + neutral road doorway!
       const hospDemo = newGame({ map: 'china' }, 228);
       hospDemo.spirits = {};
       Object.assign(hospDemo.players[0], { pos: 64, prev: -1 });
@@ -532,10 +532,10 @@ try {
       Object.assign(hospDemo.players[2], { pos: 64, prev: -1, hospital: 2 });
       await load(hospDemo);
       await waitBoard();
-      assert.equal(await page.locator('[data-tile="64"].is-fac-hospital.is-fac-big').count(), 1);
-      assert.equal(await page.locator('.mpw-landmark').count(), 0);
-      assert.match(await page.locator('[data-tile="64"]').innerText(), /住院：橘宝、奶糖/);
-      assert.equal(await page.locator('[data-tile="64"] .mpc-tok').count(), 3);
+      assert.equal(await page.locator('.mpw-facility.is-fac-hospital').count(), 1);
+      assert.match(await page.locator('.mpw-facility.is-fac-hospital').innerText(), /住院：橘宝、抹茶/);
+      assert.equal(await page.locator('.mpw-facility.is-fac-hospital .mpc-tok').count(), 2);
+      assert.equal(await page.locator('[data-tile="64"] .mpc-tok').count(), 1);
       await shot('hospital-landmark-dark');
       await page.evaluate(() => (document.body.dataset.theme = 'light'));
       await shot('hospital-landmark-light');
@@ -662,11 +662,11 @@ try {
     visit.log = [
       '恶犬踩中地雷，被炸离场',
       '橘宝埋下地雷',
-      '奶糖背上定时炸弹，余 38 步',
-      '煤球买下水车沿岸地产，花费 3400',
-      '煤球到达 · 水车沿岸',
-      '煤球掷出 5，出发',
-      '奶糖住院中，余 3 天，本回合跳过',
+      '抹茶背上定时炸弹，余 38 步',
+      '芋泥买下水车沿岸地产，花费 3400',
+      '芋泥到达 · 水车沿岸',
+      '芋泥掷出 5，出发',
+      '抹茶住院中，余 3 天，本回合跳过',
       '你购入「复仇卡」，花费 20 点券',
       '你购入「陷害卡」，花费 20 点券',
       '你购入「机器娃娃」，花费 15 点券',
@@ -1546,7 +1546,7 @@ try {
   }
   await tap('player', 0);
   await page.locator('.mp-panel [data-mp="player"][data-value="3"]').tap();
-  assert.match(await page.locator('.mp-sheet h3').innerText(), /煤球/);
+  assert.match(await page.locator('.mp-sheet h3').innerText(), /芋泥/);
   await tap('close');
   await tapBoardTile(105, false);
   await loc('block').waitFor();

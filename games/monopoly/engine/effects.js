@@ -352,7 +352,8 @@ function affect(s, q, card, cues) {
       break;
     case '梦游卡': detain(s, q, 'sleepwalk', 5, cues, false, true); break;
   }
-  note(s, (q.kind || name(q)) + control[card]);
+  // detain() already records the exact jail/sleepwalk log line; avoid emitting duplicates.
+  if (npc || !['陷害卡', '梦游卡'].includes(card)) note(s, (q.kind || name(q)) + control[card]);
 }
 function counter(s, p, q, card, extra = []) {
   if (!q || q.kind || q === p) return {};
@@ -365,13 +366,22 @@ function counter(s, p, q, card, extra = []) {
   return respond(s, q, name(p) + '使用' + card, [...extra, '复仇卡']);
 }
 function attack(s, p, q, card, cues) {
-  if (card === '停留卡' && q.stay) return false;
+  if (card === '停留卡' && q.stay) return null;
+  const targetName = q.kind || name(q);
+  // Record card usage FIRST so chronological log order is always: use -> counter -> effect!
+  note(s, name(p) + '对' + targetName + '使用了' + card);
   const choices = card === '陷害卡' ? ['免罪卡', '嫁祸卡'] : card === '梦游卡' ? ['嫁祸卡'] : [];
   const reply = counter(s, p, q, card, choices);
-  if (reply.card !== '免罪卡') affect(s, reply.other || q, card, cues);
+  const victim = reply.other || q;
+  if (reply.card !== '免罪卡') affect(s, victim, card, cues);
   if (reply.card === '复仇卡') affect(s, p, card, cues);
   if (p.jail || p.sleepwalk || p.stay) s.phase = 'end';
-  return true;
+  const eff = control[card];
+  const victimName = victim.kind || name(victim);
+  if (reply.card === '免罪卡') return name(p) + '对' + targetName + '使用了' + card + '，' + targetName + '发动免罪卡免于处罚';
+  if (reply.card === '嫁祸卡') return name(p) + '对' + targetName + '使用了' + card + '，' + targetName + '嫁祸给' + victimName + '，' + victimName + eff;
+  if (reply.card === '复仇卡') return name(p) + '对' + targetName + '使用了' + card + '，' + victimName + eff + '；' + targetName + '发动复仇卡反击，' + name(p) + eff;
+  return name(p) + '对' + targetName + '使用了' + card + '，' + victimName + eff;
 }
 function district(s, t) {
   return board(s).filter((a) => a.city === t.city && a.kind === 'land');
@@ -486,6 +496,7 @@ export function useCard(s, command, cues = null) {
   if (kind === 'stock' && !cardAllowed(s, s.market[target])) return false;
   const original = s.log[0];
   let detail = name(p) + '使用了' + card;
+  let logged = false;
   let hostile = !!p.id && !npc && q?.id === 0 && kind !== 'self' && card !== '同盟卡';
   let focusTile = ['tile', 'warp'].includes(kind) ? target : ['actor', 'enemy'].includes(kind) ? q?.pos : p.pos;
   let fxTiles = focusTile != null ? [focusTile] : [];
@@ -515,9 +526,13 @@ export function useCard(s, command, cues = null) {
     case '陷害卡':
     case '转向卡':
     case '停留卡':
-    case '乌龟卡':
-      if (!attack(s, p, q, card, cues)) return false;
+    case '乌龟卡': {
+      const summary = attack(s, p, q, card, cues);
+      if (!summary) return false;
+      detail = summary;
+      logged = true;
       break;
+    }
     case '同盟卡':
       disband(s, p);
       disband(s, q);
@@ -672,10 +687,10 @@ export function useCard(s, command, cues = null) {
     }
     default: return false;
   }
-  if (s.log[0] !== original && !card.includes('飞弹')) detail += '，' + s.log[0];
+  if (!logged && s.log[0] !== original && !card.includes('飞弹')) detail += '，' + s.log[0];
   if (p.out) s.phase = 'end';
   s.used = true;
-  note(s, detail);
+  if (!logged) note(s, detail);
   if (cues && card !== '遥控骰子') cues.alert = {
     actor: p.id, tag: card, text: detail, hostile, focusTile,
     fxTiles, fxPath, fxCleared, fxFrom,

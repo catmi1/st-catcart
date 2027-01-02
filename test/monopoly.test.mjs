@@ -1295,6 +1295,13 @@ test('passive choices survive reload and cannot be bypassed. Revenge affects bot
     assert.ok(!validate({...ask,pending:{...ask.pending,reason:'伪造'}}));
     const hit=go(restoreGame(ask),'respond',{card,target:2});
     assert.deepEqual(hit.players.map(p=>p.jail),[!card || card==='复仇卡'?5:0,card==='复仇卡'?5:0,card==='嫁祸卡'?5:0,0]);
+    if (card === '复仇卡') {
+      const useIdx = hit.log.findIndex((m) => m.includes('使用了陷害卡'));
+      const revIdx = hit.log.findIndex((m) => m.includes('发动复仇卡'));
+      const jailLines = hit.log.filter((m) => m.includes('入狱 5 天'));
+      assert.equal(jailLines.length, 2, 'jail must never be logged twice per player: ' + JSON.stringify(hit.log.slice(0, 6)));
+      assert.ok(useIdx > revIdx && revIdx > 0, 'usage must appear chronologically before counter & jail: ' + JSON.stringify(hit.log.slice(0, 6)));
+    }
     assert.equal(hit.players[0].hand.length,card?2:3);
     assert.equal(hit.players[1].hand.length,0);
   }
@@ -1725,10 +1732,11 @@ test('legacy saves normalize without mutation, malformed roamer and setup fields
   ]) assert.equal(restoreGame({ ...raw, ...bad }), null, JSON.stringify(bad));
 });
 
-test('card map keeps all road and plaza connectors orthogonal and facility blocks unified without overlap', () => {
-  let roads = 0, gates = 0;
+test('card map keeps all road, plaza and 2x2 facility connectors orthogonal without overlap', () => {
+  let roads = 0, gates = 0, facTotal = 0;
+  const FAC = new Set(['hospital', 'jail', 'bank', 'shop', 'magic', 'airport', 'port', 'arcade', 'lottery']);
   for (const map of Object.values(maps)) {
-    const { linksSvg, nodes } = buildLayout(map);
+    const { linksSvg, facilityLinksSvg, nodes } = buildLayout(map);
     const paths = linksSvg.match(/<(?:line|polyline) [^>]+>/g);
     assert.equal(paths.length, map.tiles.reduce((sum, t) => sum + t.links.length / 2 + Number(!!t.plaza), 0));
     for (const path of paths) {
@@ -1742,14 +1750,28 @@ test('card map keeps all road and plaza connectors orthogonal and facility block
         assert.notEqual(x === tx, y === ty, path);
       }
     }
-    // Every Hospital and Jail is ONE unified oversized block (never duplicated), and no two cards/plazas overlap.
+    // Every street tile is uniform 70x68 and EVERY public facility gets a uniform 2x2 square with orthogonal connectors and zero overlap!
     const boxes = [];
     for (const n of nodes) {
+      assert.deepEqual([n.w, n.h], [70, 68], `${map.id} uniform road tile ${n.tile.id}`);
       boxes.push({ id: 'T' + n.tile.id, x: n.left, y: n.top, w: n.w, h: n.h });
       if (n.plazaRect) boxes.push({ id: 'P' + n.tile.id, x: n.plazaRect.x, y: n.plazaRect.y, w: n.plazaRect.w, h: n.plazaRect.h });
-      if (['hospital', 'jail'].includes(n.tile.kind)) {
-        assert.equal(n.facTier, 'big', map.id + ' ' + n.tile.kind);
-        assert.ok(n.w * n.h >= 11000, map.id + ' ' + n.tile.kind + ' oversized');
+      if (FAC.has(n.tile.kind)) {
+        assert.ok(n.facilityRect, `${map.id} missing 2x2 facility for ${n.tile.id}:${n.tile.kind}`);
+        assert.deepEqual([n.facilityRect.w, n.facilityRect.h], [156, 156], `${map.id} uniform 2x2 facility size`);
+        boxes.push({ id: 'F' + n.tile.id, x: n.facilityRect.x, y: n.facilityRect.y, w: n.facilityRect.w, h: n.facilityRect.h });
+        facTotal++;
+      }
+    }
+    const facPaths = facilityLinksSvg.match(/<(?:line|polyline) [^>]+>/g) || [];
+    assert.equal(facPaths.length, nodes.filter((n) => n.facilityRect).length);
+    for (const path of facPaths) {
+      const coords = path.includes('points=')
+        ? path.match(/points="([^"]+)"/)[1].split(' ').map((p) => p.split(',').map(Number))
+        : ['1', '2'].map((i) => ['x', 'y'].map((k) => Number(path.match(new RegExp(k + i + '="([^"]+)"'))[1])));
+      for (let i = 1; i < coords.length; i++) {
+        const [x, y] = coords[i - 1], [tx, ty] = coords[i];
+        assert.notEqual(x === tx, y === ty, path);
       }
     }
     for (let i = 0; i < boxes.length; i++) {
@@ -1761,18 +1783,8 @@ test('card map keeps all road and plaza connectors orthogonal and facility block
         );
       }
     }
-    // Adjacent mid-tier facilities on the same horizontal or vertical street must align flush along the street edge!
-    for (const n of nodes) {
-      if (n.facTier !== 'mid') continue;
-      for (const lid of n.tile.links) {
-        const other = nodes[lid];
-        if (!other || other.facTier !== 'mid' || lid < n.tile.id) continue;
-        if (n.r === other.r) assert.deepEqual([n.top, n.h], [other.top, other.h], `${map.id} H-align ${n.tile.id}/${lid}`);
-        if (n.c === other.c) assert.deepEqual([n.left, n.w], [other.left, other.w], `${map.id} V-align ${n.tile.id}/${lid}`);
-      }
-    }
   }
-  assert.deepEqual([roads, gates], [370, 23]);
+  assert.deepEqual([roads, gates, facTotal], [370, 23, 62]);
 });
 
 test('all board cards, details, travel routes, logs and six-step labels use public names only', () => {
@@ -1845,10 +1857,10 @@ test('all board cards, details, travel routes, logs and six-step labels use publ
   logState.log = [
     '恶犬踩中地雷，被炸离场',
     '橘宝埋下地雷',
-    '奶糖背上定时炸弹，余 38 步',
-    '煤球买下水车沿岸地产，花费 3400',
-    '煤球到达 · 水车沿岸',
-    '煤球掷出 5，出发',
+    '抹茶背上定时炸弹，余 38 步',
+    '芋泥买下水车沿岸地产，花费 3400',
+    '芋泥到达 · 水车沿岸',
+    '芋泥掷出 5，出发',
     '你购入「复仇卡」，花费 20 点券',
     '你购入「陷害卡」，花费 20 点券',
     '你购入「机器娃娃」，花费 15 点券',
@@ -1857,13 +1869,13 @@ test('all board cards, details, travel routes, logs and six-step labels use publ
   const logMajor = panel(logState, { panel: 'log', logTab: 0 });
   const logAll = panel(logState, { panel: 'log', logTab: 1 });
   assert.ok(logMajor.includes('重点大事 (8)') && logMajor.includes('全部动态 (10)'));
-  assert.ok(!logMajor.includes('煤球掷出 5') && logAll.includes('is-mute is-routine') && logAll.includes('煤球掷出 5'));
+  assert.ok(!logMajor.includes('芋泥掷出 5') && logAll.includes('is-mute is-routine') && logAll.includes('芋泥掷出 5'));
   assert.ok(logMajor.includes('<b>3,400</b>'));
   const items = logMajor.split('<div class="mp-news-item ').slice(1);
   const shopRows = items.filter((row) => row.includes('>你购入'));
   assert.equal(shopRows.length, 3);
   assert.equal(new Set(shopRows.map((row) => row.split('<span class="mp-news-txt">')[0])).size, 1, 'all shop purchases share one uniform icon and color');
-  const hazardRows = items.filter((row) => />(恶犬踩中地雷|橘宝埋下地雷|奶糖背上定时炸弹)/.test(row));
+  const hazardRows = items.filter((row) => />(恶犬踩中地雷|橘宝埋下地雷|抹茶背上定时炸弹)/.test(row));
   assert.equal(hazardRows.length, 3);
   assert.equal(new Set(hazardRows.map((row) => row.split('<span class="mp-news-txt">')[0])).size, 3, 'blast, mine and bomb use distinct icons');
   assert.ok(items.some((row) => row.startsWith('is-good"') && row.includes('你获得大财神附身')));
@@ -2018,7 +2030,7 @@ test('three fates are bounded and resume other players after a bankruptcy auctio
   assert.equal(paused.pendingFates, undefined);
   assert.equal(paused.players[0].cash, 0);
   for (const p of paused.players.slice(1))
-    assert.ok(paused.log.filter((msg) => msg.startsWith(['你', '橘宝', '奶糖', '煤球'][p.id] + ' · ')).length >= 3);
+    assert.ok(paused.log.filter((msg) => msg.startsWith(['你', '橘宝', '抹茶', '芋泥'][p.id] + ' · ')).length >= 3);
 });
 
 test('lab research requires an owner visit, stays off shop shelves, and excludes visitors', () => {
