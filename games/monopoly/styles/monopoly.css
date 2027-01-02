@@ -1348,14 +1348,14 @@ body[data-theme='light'] .spa-mp {
   box-sizing: border-box;
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   margin-right: 6px;
   border-radius: 50%;
   background: var(--mp-color, var(--spa-seat-0));
   color: #fff;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 900;
   font-style: normal;
   line-height: 1;
@@ -1455,7 +1455,6 @@ body[data-theme='light'] .spa-mp {
   top: 0;
   left: 0;
   transform-origin: 0 0;
-  will-change: transform;
 }
 .spa-mp .mpw-links,
 .spa-mp .mpw-guides-bg,
@@ -2149,12 +2148,12 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
 }
 .spa-mp .mpc-tok {
   box-sizing: border-box;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   padding: 0;
   border-radius: 50%;
   color: #fff;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 900;
   font-style: normal;
   letter-spacing: 0;
@@ -2163,14 +2162,14 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
   display: inline-grid;
   place-items: center;
   border: 2px solid #fff;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 0 0 1.5px rgba(20, 20, 24, 0.28), 0 2px 5px rgba(0, 0, 0, 0.45);
   line-height: 1;
   flex-shrink: 0;
 }
 .spa-mp .mpc-tok.is-me {
-  width: 24px;
-  height: 24px;
-  font-size: 12px;
+  width: 28px;
+  height: 28px;
+  font-size: 14px;
   border: 2px solid #ffe48a;
   box-shadow: 0 0 0 2px var(--spa-seat-0), 0 3px 6px rgba(0, 0, 0, 0.65);
   transform: translateY(-1px);
@@ -2214,15 +2213,15 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
   gap: 1px;
 }
 .spa-mp .is-crowded .mpc-tok {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   font-size: 10px;
   border-width: 1px;
 }
 .spa-mp .is-crowded .mpc-tok.is-me {
-  width: 18px;
-  height: 18px;
-  font-size: 10px;
+  width: 20px;
+  height: 20px;
+  font-size: 12px;
 }
 .spa-mp .mpc-ent svg {
   width: 9px;
@@ -2262,7 +2261,7 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
 }
 .spa-mp .mpw-world.is-overview .mpw-guides-bg,
 .spa-mp .mpw-world.is-overview .mpw-guides-fg {
-  opacity: 0;
+  display: none;
 }
 .spa-mp .mpw-world.is-overview .mpc-name,
 .spa-mp .mpw-world.is-overview .mpc-price,

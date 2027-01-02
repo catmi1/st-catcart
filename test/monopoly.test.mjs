@@ -3725,3 +3725,36 @@ test('fork route prompt previews exact landing tile, roadblock stop, and single-
   s.left = 1;
   assert.match(panel(s, {}), /本次将停此格/);
 });
+
+test('AI 魔法屋连抽 3 张命运即使未波及玩家也会弹出三张命运卡并默认全翻开展示', async () => {
+  const { createSession } = await import('../games/monopoly/store.js');
+  const { panel } = await import('../games/monopoly/ui/panels.js');
+  const s = newGame({ map: 'taiwan', seed: 77 });
+  const magicTile = maps[s.map].tiles.find((t) => t.kind === 'magic');
+  s.turn = 2; // 抹茶
+  s.phase = 'magic';
+  s.magic = '现金最多的人';
+  s.players[2].pos = magicTile.id;
+  s.players[2].cash = 999999; // 仅抹茶符合条件，不波及玩家 0
+  s.players[0].cash = 1000;
+  s.players[1].cash = 1000;
+  s.players[3].cash = 1000;
+
+  let saved = null;
+  const session = createSession({
+    getPrefs: () => ({ monopolyGuideSeen: true }),
+    storage: { getGameData: () => saved, setGameData: (_, v) => { saved = v; } },
+  });
+  session.setState({ game: s, ui: { ...session.getState().ui, panel: '' } });
+  session.send({ type: 'spell', spell: 'fate' });
+  const { game, ui } = session.getState();
+  assert.equal(ui.panel, 'magicResult', 'AI 连抽 3 张命运必须弹出命运结果弹窗');
+  assert.equal(ui.magicReport?.kind, 'magicFate');
+  assert.equal(ui.magicReport?.affectedMe, false);
+  assert.equal(ui.magicReport?.draws?.length, 3);
+  assert.equal(ui.fateRevealed, 3, '仅波及 AI 时三张命运卡应直接全翻开展示');
+  const html = panel(game, ui);
+  assert.match(html, /魔法屋 · 连抽 3 张命运/);
+  assert.match(html, /知道了 · 继续/);
+  assert.doesNotMatch(html, /点击翻开/, 'AI 命运三张牌不应强迫玩家手动逐张翻开');
+});

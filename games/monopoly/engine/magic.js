@@ -80,6 +80,7 @@ export function resolveFates(s, seats, cues) {
   }
   if (cues && draws.length) {
     cues.report = {
+      kind: 'magicFate',
       title: '魔法屋 · 连抽 3 张命运',
       who: seats.map((id) => name(s.players[id])).join('、'),
       draws,

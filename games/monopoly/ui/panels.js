@@ -1151,7 +1151,7 @@ export function panel(s, ui) {
           })
           .join('');
         const actions = allOpen
-          ? key('close', '收下命运 · 继续', '', 'mp-primary')
+          ? key('close', r.affectedMe ? '收下命运 · 继续' : '知道了 · 继续', '', 'mp-primary')
           : key('revealFate', '翻开一张', revealed + 1, 'mp-primary') +
             key('revealFate', '全部翻开', total);
         return section(

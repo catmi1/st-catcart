@@ -57,7 +57,9 @@ export const monopolyGame = {
       if (motion?.kind === 'hop') {
         if (motion.pop) map?.popFloat(motion.pop.tile, motion.pop.text, motion.pop.tone);
         if (motion.report && !game.pending && !game.discards && !game.auction && game.phase !== 'over') {
-          edit({ motion: null, panel: 'magicResult', magicReport: motion.report, fateRevealed: 1 });
+          const initialRevealed =
+            motion.report?.draws?.length && !motion.report.affectedMe ? motion.report.draws.length : 1;
+          edit({ motion: null, panel: 'magicResult', magicReport: motion.report, fateRevealed: initialRevealed });
           return;
         }
         if (motion.alert) {

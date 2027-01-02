@@ -112,11 +112,14 @@ export function createSession(ctx) {
     const { game: next, faces, to, alert, pop, report } = transition(game, command);
     if (next === game) return false;
     const isAI = game.turn !== 0;
-    const formalReport = ['lottery', 'monthEnd', 'bankrupt', 'auctionResult', 'eventCard'].includes(report?.kind);
+    const formalReport =
+      ['lottery', 'monthEnd', 'bankrupt', 'auctionResult', 'eventCard', 'magicFate'].includes(report?.kind) ||
+      !!report?.draws?.length;
     const incomingReport =
       report && (formalReport || !isAI || (report.affectedMe && report.items.length > 1))
         ? report
         : null;
+    const initialFateRevealed = (rep) => (rep?.draws?.length && !rep.affectedMe ? rep.draws.length : 1);
     const deferToHop = !!(incomingReport && to !== undefined);
     const pendingReport = (deferToHop ? null : incomingReport) || ui.magicReport;
     const blockedByPrompt = !!(next.pending || next.discards || next.auction || next.phase === 'over');
@@ -203,9 +206,9 @@ export function createSession(ctx) {
         destination: null,
         motion: showReport ? null : motion,
         ...(showReport
-          ? { panel: 'magicResult', magicReport: pendingReport, fateRevealed: 1 }
+          ? { panel: 'magicResult', magicReport: pendingReport, fateRevealed: initialFateRevealed(pendingReport) }
           : !deferToHop && incomingReport
-            ? { magicReport: incomingReport, fateRevealed: 1 }
+            ? { magicReport: incomingReport, fateRevealed: initialFateRevealed(incomingReport) }
             : {}),
         pop: pop && !to ? { ...pop, at: Date.now() } : ui.pop,
         ...(motion && !game.turn ? { overview: false } : {}),

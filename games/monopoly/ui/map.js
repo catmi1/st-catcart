@@ -821,7 +821,8 @@ export function createMap(stage, s) {
         userScale = event.transform.k;
       }
       curT = { x: event.transform.x, y: event.transform.y, k: event.transform.k };
-      worldEl.style.transform = `translate3d(${event.transform.x}px, ${event.transform.y}px, 0) scale(${event.transform.k})`;
+      // Use 2D translate+scale (no 3D GPU layer lock) so Android WebViews never clip oversized map tiles when zoomed out.
+      worldEl.style.transform = `translate(${event.transform.x}px, ${event.transform.y}px) scale(${event.transform.k})`;
       worldEl.classList.toggle('is-overview', overview || event.transform.k < 0.34);
     })
     .on('end', () => {
