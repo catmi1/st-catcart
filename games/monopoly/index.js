@@ -288,7 +288,7 @@ export const monopolyGame = {
           if (game.players[n].out) edit({ ...clear, panel: 'player', player: n });
           else {
             map.locate(n);
-            edit({ overview: false });
+            edit({ ...clear, panel: '', overview: false });
           }
           break;
         case 'focusTile':

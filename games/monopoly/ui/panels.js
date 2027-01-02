@@ -124,7 +124,7 @@ function assets(s, ui) {
   </div>`;
   const summary = kv(
     row('所在位置', location(s, board(s)[p.pos])),
-    row('点券 / 卡片 / 道具', p.points + ' 券 · ' + p.hand.length + ' 卡 · ' + toolCount + ' 具'),
+    row('点券 / 卡片 / 道具', p.points + ' 点券 · ' + p.hand.length + ' 张卡 · ' + toolCount + ' 件道具'),
     row('当前状态', status(p).join(' · ') || '自由行动'),
     p.loanDebt ? row('待还贷款', fmt(p.loanDebt) + ' · 第 ' + p.loanDue + ' 天到期') : '',
     p.allyDays ? row('盟友', name(s.players[p.ally]) + ' · 余 ' + p.allyDays + ' 天') : '',
@@ -608,17 +608,19 @@ function targets(s, ui) {
           ? s.players
               .slice(kind === 'actor' ? 0 : 1)
               .filter((p) => !p.out)
-              .map((p) =>
-                key(
+              .map((p) => {
+                const alreadyStay = ui.card === '停留卡' && !!p.stay;
+                return key(
                   'fire',
                   (p.id ? name(p) : '自己') +
                     ' · ' +
-                    (ui.card === '抢夺卡' ? items(p).length + ' 件' : fmt(p.cash)),
+                    (ui.card === '抢夺卡' ? items(p).length + ' 件' : fmt(p.cash)) +
+                    (alreadyStay ? '（已停留）' : ''),
                   p.id,
                   '',
-                  (ui.card === '抢夺卡' && !items(p).length) || (ui.card === '停留卡' && !!p.stay)
-                )
-              )
+                  (ui.card === '抢夺卡' && !items(p).length) || alreadyStay
+                );
+              })
           : [
               ...s.players
                 .filter((p) => !p.out && !p.hospital && !p.jail && !p.hotel)
@@ -628,8 +630,19 @@ function targets(s, ui) {
               key('aim', '迁移建筑', 'building'),
             ];
   if (kind === 'actor' || ui.card === '陷害卡') {
-    for (const r of s.roamers)
-      if (r.kind !== '恶犬') buttons.push(key('roamer', r.kind + ' · ' + tileLabel(board(s)[r.pos]), r.id));
+    for (const r of s.roamers) {
+      if (r.kind === '恶犬') continue;
+      const alreadyStay = ui.card === '停留卡' && !!r.stay;
+      buttons.push(
+        key(
+          'roamer',
+          r.kind + ' · ' + tileLabel(board(s)[r.pos]) + (alreadyStay ? '（已停留）' : ''),
+          r.id,
+          '',
+          alreadyStay
+        )
+      );
+    }
   }
   return section(
     ui.card,
@@ -1319,7 +1332,7 @@ export function panel(s, ui) {
         sites[s.phase] + ' · ' + me.points + ' 点券',
         '<div class="mp-note">' +
           (full
-            ? '地图已有 4 名游荡者，暂时无法雇人。'
+            ? '场上恶犬与恶人已满 4 个，暂时无法再雇人。'
             : '出门先走一步，每天走 1–3 步，最多 8 天；同种仅雇一人，小偷可多次出手。') +
           '</div>' +
           (releases.length ? secHd(hospital ? '代办出院' : '保释玩家') + group(...releases) : '') +
@@ -1370,6 +1383,7 @@ const LOG_ICONS = {
   skull: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a7.5 7.5 0 0 0-7.5 7.5c0 2.7 1.4 5 3.5 6.2V19a1.5 1.5 0 0 0 1.5 1.5h5A1.5 1.5 0 0 0 16 19v-2.3c2.1-1.2 3.5-3.5 3.5-6.2A7.5 7.5 0 0 0 12 3Z"/><circle cx="9.2" cy="11" r="1.4" fill="currentColor" stroke="none"/><circle cx="14.8" cy="11" r="1.4" fill="currentColor" stroke="none"/><path d="M10 17.5v3M14 17.5v3"/></svg>',
   cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15h10.5a3.5 3.5 0 0 0 .4-7A5 5 0 0 0 8.2 6.8 3.8 3.8 0 0 0 7 15Z"/><path d="M12.5 15l-2 3.8h3l-1.5 3.2"/></svg>',
   paw: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="7.5" cy="8.5" r="2"/><circle cx="12" cy="6.2" r="2"/><circle cx="16.5" cy="8.5" r="2"/><path d="M12 11.2c-3.3 0-5.6 2.8-5.6 5.1 0 1.7 1.4 2.8 3 2.8 1.1 0 1.9-.5 2.6-.5s1.5.5 2.6.5c1.6 0 3-1.1 3-2.8 0-2.3-2.3-5.1-5.6-5.1Z"/></svg>',
+  mask: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 8c3-2 6-2 9 0 3-2 6-2 9 0v5c0 4-3.5 7-9 7s-9-3-9-7V8Zm5 4a1.6 1.6 0 1 0 0 3.2A1.6 1.6 0 0 0 8 12Zm8 0a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2Z"/></svg>',
   news: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 8h8M8 12h5M8 16h8"/></svg>',
 };
 
@@ -1387,7 +1401,8 @@ function classifyLog(msg) {
   if (/地雷/.test(msg)) return { ico: 'mine', tone: 'bad', routine: false };
   if (/路障/.test(msg)) return { ico: 'cone', tone: 'gold', routine: false };
   if (/机器娃娃/.test(msg)) return { ico: 'robot', tone: 'gold', routine: false };
-  if (/恶犬|小偷|强盗|流氓|间谍/.test(msg)) return { ico: 'paw', tone: 'bad', routine: false };
+  if (/恶犬/.test(msg)) return { ico: 'paw', tone: 'bad', routine: false };
+  if (/小偷|强盗|流氓|间谍/.test(msg)) return { ico: 'mask', tone: 'bad', routine: false };
   if (/死神/.test(msg)) return { ico: 'skull', tone: 'evil', routine: false };
   if (/衰神|穷神|恶魔/.test(msg)) return { ico: 'cloud', tone: 'evil', routine: false };
   if (/财神|福神|天使|土地公/.test(msg)) return { ico: 'star', tone: 'god', routine: false };
@@ -1498,7 +1513,7 @@ function auctionPanel(s) {
   const raise = (n, label) =>
     key('bid', label, n, '', (n === 0 && a.bidder >= 0) || !!bidder.id || bidder.cash < a.price + n);
   const reason =
-    a.caster != null ? '款归' + name(s.players[a.caster]) : a.dawn || !s.players[lot.owner].out ? '贷款到期' : '破产';
+    a.caster != null ? '款归' + name(s.players[a.caster]) : s.players[lot.owner].out ? '破产清算' : '贷款到期';
   return section(
     '地产拍卖会 · ' + reason,
     `<div class="mp-hero">${glyph(lot.chain ? 'chain' : lot.type === 'plot' ? 'estate' : lot.type, lot.owner)}

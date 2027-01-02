@@ -26,23 +26,23 @@ const dice = icon(
 export const shell = `<div class="mp-head"></div><div class="mp-stage"><div class="mp-view"></div><div class="mp-cue" role="status"></div><div class="mp-tools"></div></div><div class="mp-bottom"></div><div class="mp-panel"></div>`;
 export function statusTags(p) {
   return [
-    ['梦游', p.sleepwalk, 'bad'],
-    ['同盟', p.allyDays, 'good'],
-    ['住院', p.hospital, 'bad'],
-    ['坐牢', p.jail, 'bad'],
-    ['住宿', p.hotel, 'bad'],
-    ['冬眠', p.sleep, 'bad'],
-    ['炸弹', p.bombs?.length && Math.min(...p.bombs), 'bad'],
-    ['停留', Number(p.stay), 'bad'],
-    [p.god, p.days, p.god ? (badGod(p.god) ? 'evil' : 'god') : 'good'],
-    ['乌龟', p.slow, 'bad'],
-    ['工程', p.engineer, 'good'],
-    ['免租', p.free, 'good'],
-    ['免罪', p.pardon, 'good'],
-    ['复仇', p.revenge, 'good'],
+    ['梦游', p.sleepwalk, 'bad', '天'],
+    ['同盟', p.allyDays, 'good', '天'],
+    ['住院', p.hospital, 'bad', '天'],
+    ['坐牢', p.jail, 'bad', '天'],
+    ['住宿', p.hotel, 'bad', '天'],
+    ['冬眠', p.sleep, 'bad', '天'],
+    ['炸弹', p.bombs?.length && Math.min(...p.bombs), 'bad', '步'],
+    ['停留', !!p.stay, 'bad', ''],
+    [p.god, p.days, p.god ? (badGod(p.god) ? 'evil' : 'god') : 'good', '天'],
+    ['乌龟', p.slow, 'bad', '回'],
+    ['工程', p.engineer, 'good', '回'],
+    ['免租', p.free, 'good', ''],
+    ['免罪', p.pardon, 'good', ''],
+    ['复仇', p.revenge, 'good', ''],
   ]
     .filter(([, n]) => n)
-    .map(([label, n, tone]) => ({ label: n === true ? label : label + n, tone }));
+    .map(([label, n, tone, unit]) => ({ label: n === true ? label : label + n + unit, tone }));
 }
 export function status(p) {
   return statusTags(p).map((item) => item.label);
@@ -75,12 +75,14 @@ export function hud(s, ui, hasBid = false) {
     : s.log[0];
   const { month, date } = calendar(s.day);
   const roamerCount = s.roamers.length;
-  const hasVillain = s.roamers.some((r) => r.owner !== -1);
+  const firstVillain = s.roamers.find((r) => r.owner !== -1);
+  const lead = firstVillain || s.roamers[0];
+  const hasVillain = !!firstVillain;
   const roamerLabel =
     roamerCount === 1
-      ? `${s.roamers[0].kind}出没`
+      ? `${lead.kind}出没`
       : roamerCount > 1
-        ? `${s.roamers[0].kind}等${roamerCount}个`
+        ? `${lead.kind}等${roamerCount}个`
         : '';
   const roamerChip =
     !ui.target && roamerCount
@@ -95,7 +97,7 @@ export function hud(s, ui, hasBid = false) {
     .join(
       ''
     )}${key('open', '股市', 'stocks')}${key('open', '规则', 'rules')}${key('open', '更多', 'more')}</div>
-    <div class="mp-players">${players}</div>
+    <div class="mp-players" style="--mp-cols:${s.players.length}">${players}</div>
     <div class="mp-news-bar"><button type="button" class="mp-news" data-mp="${ui.target ? 'cancel' : 'open'}" data-value="log"><strong>${ui.target ? '取消' : '新闻'}</strong><span>${news}</span></button>${roamerChip}</div>`;
 }
 export function dock(s, ui, hasBid = false) {

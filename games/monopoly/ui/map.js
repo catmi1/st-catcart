@@ -419,7 +419,7 @@ export function renderCardHtml(s, node, aheadSet, focusId, fxTile) {
     const title = tileLabel(t);
     const sub =
       t.kind === 'hospital'
-        ? '养伤休养 · 雇佣人手'
+        ? '住院疗伤 · 雇佣人手'
         : t.kind === 'jail'
           ? '服刑禁足 · 保释恶人'
           : t.kind === 'bank'

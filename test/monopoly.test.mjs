@@ -3776,13 +3776,13 @@ test('顶部状态标签独立着色：炸弹与善神天使互不串色，善�
   s.players[0].free = true;
 
   assert.deepEqual(statusTags(s.players[1]), [
-    { label: '炸弹35', tone: 'bad' },
-    { label: '天使2', tone: 'god' },
+    { label: '炸弹35步', tone: 'bad' },
+    { label: '天使2天', tone: 'god' },
   ]);
   const hudHtml = hud(s, {});
-  assert.match(hudHtml, /<em class="mp-tag-bad">炸弹35<\/em><em class="mp-tag-god">天使2<\/em>/);
-  assert.match(hudHtml, /<em class="mp-tag-evil">大衰神5<\/em>/);
-  assert.match(hudHtml, /<em class="mp-tag-god">小财神2<\/em>/);
+  assert.match(hudHtml, /<em class="mp-tag-bad">炸弹35步<\/em><em class="mp-tag-god">天使2天<\/em>/);
+  assert.match(hudHtml, /<em class="mp-tag-evil">大衰神5天<\/em>/);
+  assert.match(hudHtml, /<em class="mp-tag-god">小财神2天<\/em>/);
   assert.match(hudHtml, /<em class="mp-tag-good">免租<\/em>/);
   assert.doesNotMatch(hudHtml, /<b class="mp-red">/, '顶部状态栏不得把多个状态整块染红');
 
@@ -3820,9 +3820,9 @@ test('恶犬与恶人信息重做：新闻条不再显示游荡数字、重点�
   const detailHtml = panel(s, { panel: 'detail', tile: 3 });
   assert.match(detailHtml, /mp-roamer-card[\s\S]*10 天后离开/);
 
-  // 多个游荡目标时显示直白人数而非游荡数字
+  // 多个游荡目标时有恶人则用恶人图标配恶人名称，不出现红面具配恶犬打架
   s.roamers.push({ id: 2, kind: '间谍', pos: 4, prev: -1, owner: 1, ttl: 8 });
-  assert.match(hud(s, {}), /恶犬等2个/);
+  assert.match(hud(s, {}), /is-villain[\s\S]*间谍等2个/);
 
   // 点券格日志不重复打印两次点券
   const ptsTile = maps[s.map].tiles.find((t) => t.kind === 'points');
@@ -4094,4 +4094,73 @@ test('P1 综合校验：收租实收飘条、极速告警、车企防套利、�
   s13.players[0].engineer = 3;
   assert.match(panel(s13, { panel: 'status', player: 0 }), /停在对手房子上时自动拆掉 1 层/);
   assert.match(panel(s13, { panel: 'stocks', quote: 0 }), /已持股 \/ 流通上限/);
+});
+
+test('P2 综合校验：去重日志、自然中文、已停留禁用、恶人独立图标、两人局列数与破产清算拍卖标题', async () => {
+  const { hud } = await import('../games/monopoly/ui/hud.js');
+  const { panel } = await import('../games/monopoly/ui/panels.js');
+
+  // P2-1: 对自己用停留卡不写“你对你”，购地卡不重复写两遍买地
+  const s1 = base();
+  s1.players[0].hand = ['停留卡', '购地卡'];
+  const staySelf = transition(s1, { type: 'card', card: '停留卡', target: 0 });
+  assert.match(staySelf.game.log.join('\n'), /你对自己使用了停留卡/);
+  assert.match(staySelf.alert?.text || '', /你对自己使用了停留卡/);
+  assert.doesNotMatch(staySelf.game.log.join('\n'), /你对你/);
+
+  const s1b = base();
+  const landId = maps[s1b.map].tiles.find((t) => t.kind === 'land').id;
+  s1b.players[0].pos = landId;
+  s1b.players[0].hand = ['购地卡'];
+  s1b.plots[landId] = lot(1, 1);
+  const bought = transition(s1b, { type: 'card', card: '购地卡', target: landId });
+  assert.match(bought.game.log[0], /^你使用购地卡，买下/);
+  assert.equal((bought.game.log[0].match(/买下/g) || []).length, 1, '购地卡日志不得重复出现两次买下');
+
+  // P2-4: 已停留的恶人再点停留卡应禁用并提示“已停留”
+  const s4 = base();
+  s4.roamers = [{ id: 1, kind: '强盗', pos: 3, prev: -1, owner: 1, ttl: 5, stay: true }];
+  const stayTargetsHtml = panel(s4, { panel: 'targets', card: '停留卡' });
+  assert.match(stayTargetsHtml, /强盗[\s\S]*（已停留）/);
+  assert.match(stayTargetsHtml, /data-mp="roamer"[^>]*disabled/);
+
+  // P2-5: 新闻回顾中恶人用面具图标而非狗爪印
+  const s5 = base();
+  s5.log = ['强盗抢走了橘宝一张卡', '恶犬咬伤了抹茶'];
+  const newsHtml = panel(s5, { panel: 'log', logTab: 0 });
+  const rows = newsHtml.split('<div class="mp-news-item ').slice(1);
+  assert.notEqual(
+    rows[0].split('<span class="mp-news-txt">')[0],
+    rows[1].split('<span class="mp-news-txt">')[0],
+    '恶人与恶犬在新闻回顾中应使用不同图标'
+  );
+
+  // P2-6 & P2-7: 去除“游荡者”旧黑话、资产用完整量词、两人局顶部列数自适应
+  const s6 = newGame({ map: 'taiwan', count: 2 }, 19);
+  assert.match(hud(s6, {}), /--mp-cols:2/);
+  const assetHtml = panel(s6, { panel: 'player', player: 0 });
+  assert.match(assetHtml, /点券 · \d+ 张卡 · \d+ 件道具/);
+  const sHosp = base();
+  sHosp.phase = 'hospital';
+  sHosp.roamers = [
+    { id: 1, kind: '小偷', pos: 1, prev: -1, owner: 1, ttl: 5 },
+    { id: 2, kind: '强盗', pos: 2, prev: -1, owner: 1, ttl: 5 },
+    { id: 3, kind: '流氓', pos: 3, prev: -1, owner: 1, ttl: 5 },
+    { id: 4, kind: '间谍', pos: 4, prev: -1, owner: 1, ttl: 5 },
+  ];
+  const hospHtml = panel(sHosp, {});
+  assert.doesNotMatch(hospHtml, /游荡者/);
+  assert.match(hospHtml, /恶犬与恶人已满 4 个/);
+
+  // P2-8: 15 日经营亏损破产触发的 dawn 拍卖标题应显示“破产清算”而非“贷款到期”
+  const s8 = base();
+  const lands = maps[s8.map].tiles.filter((t) => t.kind === 'land');
+  for (let i = 0; i < 4; i++) s8.plots[lands[i].id] = lot(1, 1);
+  Object.assign(s8.players[1], { cash: 0, bank: 0 });
+  const copy8 = structuredClone(s8);
+  pay(copy8, copy8.players[1], 5000, null, true);
+  copy8.phase = 'auction';
+  const auctionHtml = panel(copy8, {});
+  assert.match(auctionHtml, /地产拍卖会 · 破产清算/);
+  assert.doesNotMatch(auctionHtml, /贷款到期/);
 });

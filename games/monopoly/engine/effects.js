@@ -266,10 +266,20 @@ function runEvent(s, p, kind, cues = null, magic = false, info = null) {
       showBanner(`${name(p)} · ${title}，获得${reward.text.startsWith('「') ? '' : ' '}${reward.text}`, false, reward.pop, 'good');
       return;
     }
-    case 'points':
+    case 'points': {
+      const before = p.points;
       p.points = Math.max(0, p.points + n);
-      showBanner(`${name(p)} · ${title}，点券 ${n > 0 ? '+' : ''}${n}`, n < 0, `${n > 0 ? '+' : ''}${n} 券`, n > 0 ? 'good' : 'bad');
+      const delta = p.points - before;
+      showBanner(
+        delta
+          ? `${name(p)} · ${title}，点券 ${delta > 0 ? '+' : ''}${delta}`
+          : `${name(p)} · ${title}，点券本为 0 未扣减`,
+        delta < 0,
+        delta ? `${delta > 0 ? '+' : ''}${delta} 券` : '',
+        delta > 0 ? 'good' : 'bad'
+      );
       return;
+    }
     case 'bank':
       p.bank += n;
       showBanner(`${name(p)} · ${title}，存款 +${n}`, false, `存款 +${n}`, 'good');
@@ -334,11 +344,22 @@ function runEvent(s, p, kind, cues = null, magic = false, info = null) {
       summon(s, p, true, cues, magic);
       return;
     case 'car':
-    case 'bike':
-      p.dice = Math.max(effect === 'car' ? 3 : 2, p.dice);
+    case 'bike': {
+      const want = effect === 'car' ? 3 : 2;
+      const alreadyHas = p.ride && p.dice >= want;
+      p.dice = Math.max(want, p.dice);
       p.ride = 1;
-      showBanner(`${name(p)} · ${title}，已装备${effect === 'car' ? '汽车' : '机车'}`, false, effect === 'car' ? '汽车' : '机车', 'good');
+      const rideName = effect === 'car' ? '汽车' : '机车';
+      showBanner(
+        alreadyHas
+          ? `${name(p)} · ${title}，已有${p.dice === 3 ? '汽车' : '机车'}保持原装备`
+          : `${name(p)} · ${title}，已装备${rideName}`,
+        false,
+        alreadyHas ? '' : rideName,
+        'good'
+      );
       return;
+    }
     case 'slow':
       p.slow = n;
       showBanner(`${name(p)} · ${title}，接下来 ${n} 回合只能走 1 步`, true, `慢行${n}回合`, 'bad');
@@ -426,7 +447,7 @@ function counter(s, p, q, card, extra = []) {
 }
 function attack(s, p, q, card, cues) {
   if (card === '停留卡' && q.stay) return null;
-  const targetName = q.kind || name(q);
+  const targetName = q.kind || (q === p ? '自己' : name(q));
   // Record card usage FIRST so chronological log order is always: use -> counter -> effect!
   note(s, name(p) + '对' + targetName + '使用了' + card);
   const choices = card === '陷害卡' ? ['免罪卡', '嫁祸卡'] : card === '梦游卡' ? ['嫁祸卡'] : [];
@@ -661,7 +682,12 @@ export function useCard(s, command, cues = null) {
       if (!purchase(s, p, t, { takeover: true })) return false;
       if (p.id && owner?.id === 0) hostile = true;
       if (allied(p, owner)) disband(s, p);
-      detail += '，买下' + tileLabel(t);
+      const actorName = name(p);
+      const boughtLine = s.log[0] || '';
+      const rest = boughtLine.startsWith(actorName) ? boughtLine.slice(actorName.length) : boughtLine;
+      detail = actorName + '使用购地卡，' + (rest || '买下' + tileLabel(t));
+      s.log[0] = detail;
+      logged = true;
       break;
     }
     case '改建卡':
