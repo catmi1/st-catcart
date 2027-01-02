@@ -4166,7 +4166,7 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   const petHtml = renderMarkup(s, petUi, t0);
   assert.match(petHtml, /农1/);
   assert.match(petHtml, /学院证书/);
-  assert.match(petHtml, /天赋性格/);
+  assert.match(petHtml, /性格天赋/);
   assert.match(petHtml, /改名休眠/);
   assert.doesNotMatch(petHtml, /大师5000金/);
   assert.doesNotMatch(petHtml, /4系 1~4 级全证书表/, 'cert detail panel should be collapsed by default');
@@ -6856,13 +6856,17 @@ test('小宠天赋与性格均支持 150 金随机重置（允许重复）与商
   const ui = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_rr' };
   const collapsedHtml = renderMarkup(s, ui, t);
   assert.match(collapsedHtml, /学院证书/);
-  assert.match(collapsedHtml, /天赋性格/);
+  assert.match(collapsedHtml, /性格天赋/);
   assert.match(collapsedHtml, /改名休眠/);
   assert.doesNotMatch(collapsedHtml, /data-act="toggle-pet-edit"/);
   ui.expanded['pet_traits:p_rr'] = true;
   const openHtml = renderMarkup(s, ui, t);
-  assert.match(openHtml, /data-act="toggle-pet-edit" data-uid="p_rr" data-mode="talent">改天赋/);
   assert.match(openHtml, /data-act="toggle-pet-edit" data-uid="p_rr" data-mode="personality">改性格/);
+  assert.match(openHtml, /data-act="toggle-pet-edit" data-uid="p_rr" data-mode="talent">改天赋/);
+  assert.ok(
+    openHtml.indexOf('data-mode="personality">改性格') < openHtml.indexOf('data-mode="talent">改天赋'),
+    '改性格必须在改天赋左边，与上方性格在左、天赋在右的标签顺序一致',
+  );
 
   // 多次随机重抽天赋：允许抽到与当前槽位相同的天赋，且永不与另一槽位撞槽
   let sawTalentRepeat = false;
@@ -7201,12 +7205,12 @@ test('v0.13.18.36 小宠详情拆分「天赋与性格」与「改名与休眠�
   s.gold = 3000;
   s.pets = [makePet('p_ui', { name: '团栗', stage: 'flower_tail', personality: 'diligent', talents: ['harvest_hand'] })];
 
-  // 1) 「学院证书 / 天赋性格 / 改名休眠」单行三段切换栏默认全收起且素色常静（不挂·新不常亮），且「第二天赋」不摊在外面
+  // 1) 「学院证书 / 性格天赋 / 改名休眠」单行三段切换栏默认全收起且素色常静（不挂·新不常亮），且「第二天赋」不摊在外面
   const baseHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_ui' }, t);
   assert.match(baseHtml, />学院证书</);
-  assert.match(baseHtml, />天赋性格</);
+  assert.match(baseHtml, />性格天赋</);
   assert.match(baseHtml, />改名休眠</);
-  assert.doesNotMatch(baseHtml, /天赋性格·新/, '不挂烦人的·新字');
+  assert.doesNotMatch(baseHtml, /性格天赋·新/, '不挂烦人的·新字');
   assert.doesNotMatch(baseHtml, /cn-pet-detail-tabs[\s\S]*has-alert/, '底部三键默认不常亮');
   assert.doesNotMatch(baseHtml, /证书与天赋/, '不再出现「证书与天赋」「天赋与性格」重复命名');
   assert.doesNotMatch(baseHtml, /data-act="train-second-talent"/, '第二天赋默认不摊在外面');

@@ -351,7 +351,7 @@ function renderPetsSubList(state, uiState, nowMs) {
       </div>
       <div class="cn-actions-wrap cn-pet-detail-tabs">
         <button type="button" class="cn-btn cn-btn-sm${infoOpen ? ' cn-btn-warn' : ''}" data-act="toggle-expand" data-key="${escapeHtml(infoKey)}" aria-expanded="${infoOpen ? 'true' : 'false'}">学院证书</button>
-        <button type="button" class="cn-btn cn-btn-sm${traitsOpen ? ' cn-btn-warn' : ''}" data-act="toggle-expand" data-key="${escapeHtml(traitsKey)}" aria-expanded="${traitsOpen ? 'true' : 'false'}">天赋性格</button>
+        <button type="button" class="cn-btn cn-btn-sm${traitsOpen ? ' cn-btn-warn' : ''}" data-act="toggle-expand" data-key="${escapeHtml(traitsKey)}" aria-expanded="${traitsOpen ? 'true' : 'false'}">性格天赋</button>
         <button type="button" class="cn-btn cn-btn-sm${manageOpen ? ' cn-btn-warn' : ''}" data-act="toggle-expand" data-key="${escapeHtml(manageKey)}" aria-expanded="${manageOpen ? 'true' : 'false'}">改名休眠</button>
       </div>
       ${infoOpen ? renderPetCertsDrawer(certInfo) : ''}
@@ -368,8 +368,8 @@ function renderPetsSubList(state, uiState, nowMs) {
         return `
         <div class="cn-row-expand">
           <div class="cn-actions-wrap">
-            ${talents.length > 0 ? `<button type="button" class="cn-btn cn-btn-sm${petEditOpen === 'talent' ? ' cn-btn-warn' : ''}" data-act="toggle-pet-edit" data-uid="${escapeHtml(activePet.uid)}" data-mode="talent"${canEditTraits ? '' : ' disabled'}>改天赋</button>` : ''}
             <button type="button" class="cn-btn cn-btn-sm${petEditOpen === 'personality' ? ' cn-btn-warn' : ''}" data-act="toggle-pet-edit" data-uid="${escapeHtml(activePet.uid)}" data-mode="personality"${canEditTraits ? '' : ' disabled'}>改性格</button>
+            ${talents.length > 0 ? `<button type="button" class="cn-btn cn-btn-sm${petEditOpen === 'talent' ? ' cn-btn-warn' : ''}" data-act="toggle-pet-edit" data-uid="${escapeHtml(activePet.uid)}" data-mode="talent"${canEditTraits ? '' : ' disabled'}>改天赋</button>` : ''}
             ${canTrain2nd ? `<button type="button" class="cn-btn cn-btn-sm${petEditOpen === 'second_talent' ? ' cn-btn-warn' : ''}" data-act="toggle-pet-edit" data-uid="${escapeHtml(activePet.uid)}" data-mode="second_talent">第二天赋</button>` : ''}
           </div>
           ${petEditOpen === 'talent' && targetTalent ? (() => {

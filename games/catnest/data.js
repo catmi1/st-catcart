@@ -906,7 +906,7 @@ export const PET_PERSONALITIES = Object.freeze({
 export const PET_TALENT_REROLL_COST = 150;
 export const PET_PERSONALITY_REROLL_COST = 150;
 
-/** 小宠定向修改道具（在小宠「改名 · 休眠 · 天赋性格」中直接花金币购买并使用，兼容旧存档存书） */
+/** 小宠定向修改道具（在小宠「性格天赋」中直接花金币购买并使用，兼容旧存档存书） */
 export const PET_TRAINING_ITEMS = Object.freeze({
   personality_manual: Object.freeze({
     id: 'personality_manual',
@@ -1352,7 +1352,7 @@ function buildItemsCatalog() {
       unlockLevel: pt.unlockLevel,
       rare: false,
       desc: pt.desc,
-      sourceHint: `在小宠详情「改名 · 休眠 · 天赋性格」中直接购买使用（${pt.buyPrice}金）`,
+      sourceHint: `在小宠详情「性格天赋」中直接购买使用（${pt.buyPrice}金）`,
     });
   }
   for (const care of Object.values(CLOTH_CARE_ITEMS)) {
