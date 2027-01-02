@@ -205,20 +205,17 @@ body[data-theme='light'] .spa-mp {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  justify-content: center;
+  width: 20px;
   height: 14px;
-  padding: 0 3.5px;
   border-radius: 4px;
-  font-size: 8.5px;
-  font-weight: 800;
-  line-height: 1;
   color: var(--spa-text);
   background: color-mix(in srgb, var(--spa-text) 9%, var(--mp-paper));
   border: 1px solid color-mix(in srgb, var(--spa-text) 22%, transparent);
 }
 .spa-mp .mp-pl-ride svg {
-  width: 11px;
-  height: 8px;
+  width: 14px;
+  height: 10px;
   display: block;
 }
 .spa-mp .mp-pl i {

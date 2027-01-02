@@ -54,7 +54,7 @@ export function hud(s, ui, hasBid = false) {
       const tags = status(p);
       const ride = !p.out && p.ride ? (p.dice === 3 ? '汽车' : '机车') : '';
       const isBad = badGod(p.god) || p.sleepwalk || p.jail || p.hospital || p.bombs?.length || p.slow || p.sleep;
-      const rideHtml = ride ? `<span class="mp-pl-ride">${RIDE_ICON[ride]}${ride}</span>` : '';
+      const rideHtml = ride ? `<span class="mp-pl-ride" title="${ride}" aria-label="${ride}">${RIDE_ICON[ride]}</span>` : '';
       const tempHtml = tags.length ? `<b class="${isBad ? 'mp-red' : ''}">${tags.map((label) => '<em>' + label + '</em>').join('')}</b>` : '';
       const tagBtn =
         ride || tags.length
