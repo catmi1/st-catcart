@@ -6,7 +6,7 @@
  */
 
 export const PET_LONG_PRESS_MS = 320;
-export const PET_DRAG_THRESHOLD_PX = 8;
+export const PET_DRAG_THRESHOLD_PX = 12;
 const EDGE_SCROLL_ZONE_PX = 56;
 const EDGE_SCROLL_MIN_STEP_PX = 4;
 const EDGE_SCROLL_MAX_STEP_PX = 16;
@@ -243,7 +243,7 @@ export function createPetReorderController({
     root?.classList?.add?.(HOST_DRAGGING_CLASS);
     try { state.card?.setPointerCapture?.(state.pointerId); } catch (_) {}
     try { win?.navigator?.vibrate?.(12); } catch (_) {}
-    suppressClickUntil = now() + 700;
+    suppressClickUntil = now() + 450;
     updateDropTarget(state.lastY);
     syncAutoScroll(state.lastY);
   }
@@ -256,6 +256,8 @@ export function createPetReorderController({
   }
 
   function onPointerDown(ev) {
+    // 任何新的一次按压开始，立即清除上一次拖动遗留的点击拦截，绝不跨手势吞掉新点击
+    suppressClickUntil = 0;
     if (isDisabled()) return;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
     const card = findPetCard(ev.target);
@@ -294,8 +296,9 @@ export function createPetReorderController({
           clearTimer(pending);
           startDrag(pending);
         } else {
+          // 触屏滑动属于页面滚动或指肚微移，只需安静取消长按计时，绝不封锁后续点击
           pending.moved = true;
-          cancelPending({ suppress: true });
+          cancelPending({ suppress: false });
         }
       }
       return;
@@ -320,7 +323,7 @@ export function createPetReorderController({
     clearDragVisual(state);
     try { state.card?.releasePointerCapture?.(state.pointerId); } catch (_) {}
     const nextOrder = reorderPetUids(state.uids, state.petUid, state.dropIndex);
-    suppressClickUntil = now() + 700;
+    suppressClickUntil = now() + 450;
     if (nextOrder.join('|') !== state.uids.join('|') && typeof onReorder === 'function') {
       onReorder(state.petUid, state.dropIndex);
     }
@@ -328,7 +331,7 @@ export function createPetReorderController({
 
   function onPointerCancel(ev) {
     if (!pending || ev.pointerId !== pending.pointerId) return;
-    cancelPending({ suppress: true });
+    cancelPending({ suppress: Boolean(pending.dragging) });
   }
 
   function onTouchMove(ev) {
@@ -340,7 +343,7 @@ export function createPetReorderController({
       const dy = Number(touch.clientY) - pending.startY;
       if (Math.hypot(dx, dy) >= PET_DRAG_THRESHOLD_PX) {
         pending.moved = true;
-        cancelPending({ suppress: true });
+        cancelPending({ suppress: false });
       }
       return;
     }
@@ -357,6 +360,7 @@ export function createPetReorderController({
 
   function onClickCapture(ev) {
     if (now() >= suppressClickUntil) return;
+    suppressClickUntil = 0;
     ev.preventDefault?.();
     ev.stopPropagation?.();
     ev.stopImmediatePropagation?.();

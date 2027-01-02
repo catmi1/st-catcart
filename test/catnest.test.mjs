@@ -7420,3 +7420,110 @@ test('v0.13.18.37 小宠详情三段互斥切页与名单长按拖动排序（�
   assert.equal(badUid.ok, false);
   session.dispose();
 });
+
+test('v0.13.18.71 小宠名单滑屏与换选防吞点击：喂食后滚回名单立刻点下一只小宠、微抖轻点与拖后新点均必命中', async () => {
+  const { createPetReorderController, PET_LONG_PRESS_MS } = await import('../games/catnest/pet-reorder.js');
+  let clockMs = 1000;
+  let timerSeq = 1;
+  const timers = new Map();
+  const listeners = new Map();
+  const makeBus = () => ({
+    addEventListener(type, fn, opts) {
+      const key = `${type}:${Boolean(opts === true || opts?.capture)}`;
+      if (!listeners.has(key)) listeners.set(key, []);
+      listeners.get(key).push(fn);
+    },
+    removeEventListener(type, fn, opts) {
+      const key = `${type}:${Boolean(opts === true || opts?.capture)}`;
+      const list = listeners.get(key);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    classList: { add() {}, remove() {} },
+    querySelectorAll() { return [cardA, cardB]; },
+    querySelector() { return null; },
+  });
+  const makeCard = (uid, top) => ({
+    dataset: { petDragUid: uid, uid, act: 'select-pet' },
+    classList: { add() {}, remove() {} },
+    closest(sel) { return sel.includes('cn-pet-sortable') ? this : null; },
+    getBoundingClientRect() { return { top, height: 80 }; },
+  });
+  const cardA = makeCard('doubao', 0);
+  const cardB = makeCard('tuanli', 90);
+  const root = makeBus();
+  const reorders = [];
+  const ctrl = createPetReorderController({
+    root,
+    now: () => clockMs,
+    setTimeoutFn: (fn, ms) => {
+      const id = timerSeq++;
+      timers.set(id, { fn, at: clockMs + ms });
+      return id;
+    },
+    clearTimeoutFn: (id) => timers.delete(id),
+    win: makeBus(),
+    doc: makeBus(),
+    onReorder: (uid, idx) => reorders.push([uid, idx]),
+  });
+  const fire = (type, ev, capture = false) => {
+    for (const fn of [...(listeners.get(`${type}:${capture}`) || [])]) fn(ev);
+  };
+  const advance = (ms) => {
+    clockMs += ms;
+    for (const [id, entry] of [...timers.entries()]) {
+      if (entry.at <= clockMs) {
+        timers.delete(id);
+        entry.fn();
+      }
+    }
+  };
+  const dispatchClick = (target) => {
+    let blocked = false;
+    fire('click', {
+      target,
+      preventDefault() { blocked = true; },
+      stopPropagation() { blocked = true; },
+      stopImmediatePropagation() { blocked = true; },
+    }, true);
+    return blocked;
+  };
+
+  try {
+    // 1) 模拟给豆包喂食后手指按在卡片上滑屏滚回名单（touchmove + pointercancel），150ms 后立刻点团栗
+    fire('pointerdown', { pointerId: 1, pointerType: 'touch', button: 0, target: cardB, clientX: 120, clientY: 100 });
+    advance(40);
+    fire('touchmove', { touches: [{ clientX: 120, clientY: 140 }] });
+    fire('pointercancel', { pointerId: 1 });
+    advance(150);
+    fire('pointerdown', { pointerId: 2, pointerType: 'touch', button: 0, target: cardB, clientX: 120, clientY: 130 });
+    advance(30);
+    fire('pointerup', { pointerId: 2, pointerType: 'touch', target: cardB, clientX: 120, clientY: 130 });
+    assert.equal(dispatchClick(cardB), false, '滑屏返回名单后立即点下一只小宠绝不能被吞点击');
+
+    // 2) 触屏轻点卡片时手指微移 14px 但浏览器仍触发 click，也不能吞掉这次选宠
+    fire('pointerdown', { pointerId: 3, pointerType: 'touch', button: 0, target: cardB, clientX: 120, clientY: 130 });
+    advance(50);
+    fire('touchmove', { touches: [{ clientX: 120, clientY: 144 }] });
+    fire('pointerup', { pointerId: 3, pointerType: 'touch', target: cardB, clientX: 120, clientY: 144 });
+    assert.equal(dispatchClick(cardB), false, '未进入长按拖动时的微移点击不应被拦截');
+
+    // 3) 真正长按拖动排序：松手瞬间的合成 click 必须拦住，但随后发起的新按压点另一只小宠必须放行
+    fire('pointerdown', { pointerId: 4, pointerType: 'touch', button: 0, target: cardA, clientX: 120, clientY: 40 });
+    advance(PET_LONG_PRESS_MS + 10);
+    assert.equal(ctrl.isDragging(), true);
+    fire('pointermove', { pointerId: 4, pointerType: 'touch', clientX: 120, clientY: 160, preventDefault() {} });
+    fire('pointerup', { pointerId: 4, pointerType: 'touch', clientX: 120, clientY: 160 });
+    assert.equal(reorders.length, 1);
+    assert.equal(dispatchClick(cardA), true, '拖动松手瞬间的合成 click 仍应拦截一次');
+    // 紧接着 100ms 后发起全新点击选团栗
+    advance(100);
+    fire('pointerdown', { pointerId: 5, pointerType: 'touch', button: 0, target: cardB, clientX: 120, clientY: 130 });
+    advance(30);
+    fire('pointerup', { pointerId: 5, pointerType: 'touch', target: cardB, clientX: 120, clientY: 130 });
+    assert.equal(dispatchClick(cardB), false, '拖动结束后再发起全新点击选宠必须立即生效');
+  } finally {
+    ctrl.dispose();
+  }
+});

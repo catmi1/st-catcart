@@ -534,6 +534,8 @@ export function createLobbyController({
   }
 
   function onPointerDown(ev) {
+    // A new press starts a fresh gesture, so never let a prior swipe/drag block it.
+    suppressLaunchUntil = 0;
     if (ev.pointerType === 'mouse' && ev.button !== 0) return;
     const card = findLaunchCard(ev.target);
     if (!card) return;
@@ -645,6 +647,7 @@ export function createLobbyController({
 
   function onClickCapture(ev) {
     if (now() >= suppressLaunchUntil) return;
+    suppressLaunchUntil = 0;
     ev.preventDefault?.();
     ev.stopPropagation?.();
     ev.stopImmediatePropagation?.();
