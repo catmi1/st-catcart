@@ -1366,10 +1366,6 @@ body[data-theme='light'] .spa-mp {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   vertical-align: middle;
 }
-.spa-mp .mp-pawn-dot.is-me {
-  border-color: var(--spa-gold);
-  box-shadow: 0 0 0 1.5px var(--spa-seat-0), 0 1px 4px rgba(0, 0, 0, 0.5);
-}
 
 .spa-mp .mp-stage:has(.mpw-view) {
   display: flex;
@@ -2170,8 +2166,6 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
   width: 28px;
   height: 28px;
   font-size: 14px;
-  border: 2px solid #ffe48a;
-  box-shadow: 0 0 0 2px var(--spa-seat-0), 0 3px 6px rgba(0, 0, 0, 0.65);
   transform: translateY(-1px);
 }
 .spa-mp .mpc-ent {
@@ -2382,9 +2376,6 @@ body[data-theme='light'] .spa-mp .mpc-tile.is-evt .mpc-name {
   right: auto;
   transform: translate(-50%, -50%) scale(2.8);
   z-index: 12;
-}
-.spa-mp .mpw-world.is-overview .mpc-tok.is-me {
-  box-shadow: 0 0 0 3px var(--spa-gold), 0 0 0 6px var(--spa-seat-0), 0 4px 10px rgba(0, 0, 0, 0.7);
 }
 .spa-mp .mpw-world.is-overview .mpc-ent {
   top: -16px;
