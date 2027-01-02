@@ -2530,7 +2530,9 @@ test('computer bids are reproducible, require consent and stay dismissed across 
   assert.equal(incomingOffer(declined), null);
   assert.equal(declined.plots[1].owner, 0);
   assert.equal(validate({ ...declined, offerDay: 4 }), false);
-  assert.ok(incomingOffer({ ...declined, day: 4 }));
+  assert.equal(incomingOffer({ ...declined, day: 4 }), null, 'cooldown & sparse interval suppress daily nagging');
+  assert.equal(incomingOffer({ ...declined, day: 8 }), null, 'still quiet before 6-day interval');
+  assert.ok(incomingOffer({ ...declined, day: 9 }), 'next bulletin window opens after 6 days');
   const accepted = dispatch(s, offer);
   assert.equal(accepted.plots[1].owner, 1);
   assert.equal(incomingOffer(accepted), null);

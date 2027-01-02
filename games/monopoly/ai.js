@@ -335,9 +335,13 @@ export function decide(s) {
 }
 
 // The bulletin is derived from today's holdings, without consuming a dice roll.
-// Only bid for a lot in the same district, more shares in a rising holding or a missing tool.
+// Only bid occasionally (every 6 days, plus a 6-day cooldown after any deal/decline)
+// so AI buyers do not nag the player every single turn.
+export const OFFER_INTERVAL_DAYS = 6;
 export function incomingOffer(s) {
-  if (s.day <= 2 || s.offerDay === s.day) return null;
+  if (s.day < 3) return null;
+  if ((s.day - 3) % OFFER_INTERVAL_DAYS !== 0) return null;
+  if (s.offerDay != null && s.day - s.offerDay < OFFER_INTERVAL_DAYS) return null;
   const peers = partners(s);
   if (!peers.length) return null;
   const items = inventory(s, s.players[0]);
