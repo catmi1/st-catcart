@@ -981,6 +981,23 @@
   align-items: center;
 }
 
+@media (max-width: 480px) {
+  .spa-sp-tip-keys {
+    display: none;
+  }
+}
+
+.spa-sp-stock:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.spa-shell-landscape .spa-sp-shelf-title-extra,
+.spa-shell-landscape .spa-sp-shelf-unit {
+  display: none;
+}
+
 .spa-shell-landscape .spa-sp-shelf-title {
   font-size: 8.5px;
 }

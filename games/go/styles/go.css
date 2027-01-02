@@ -272,6 +272,17 @@
   white-space: nowrap;
 }
 
+.spa-root[data-theme="light"] .spa-go-ptag,
+.spa-root.spa-theme-light .spa-go-ptag,
+.spa-root[data-theme="light"] .spa-go-psub strong,
+.spa-root.spa-theme-light .spa-go-psub strong,
+.spa-root[data-theme="light"] .spa-go-eval-lead,
+.spa-root.spa-theme-light .spa-go-eval-lead,
+.spa-root[data-theme="light"] .spa-go-advisor-pill,
+.spa-root.spa-theme-light .spa-go-advisor-pill {
+  color: #7c5206;
+}
+
 /* ---- Board frame ---- */
 .spa-go-board-card {
   background: var(--spa-surface);

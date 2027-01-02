@@ -101,7 +101,8 @@
 .spa-fc-stat-deal .spa-fc-stat-value {
   font-size: 10.5px;
   letter-spacing: 0.01em;
-  color: var(--spa-accent);
+  color: var(--spa-text);
+  font-weight: 800;
 }
 
 /* The deal number is a real button: same compact meta cell, no UA chrome. */
@@ -404,6 +405,11 @@
   font-size: 20px;
   line-height: 1;
   color: var(--fc-watermark);
+}
+
+.spa-root[data-theme="light"] .spa-fc-slot-watermark,
+.spa-root.spa-theme-light .spa-fc-slot-watermark {
+  color: #5d645c;
 }
 
 .spa-fc-slot-rank {

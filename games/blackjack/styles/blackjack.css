@@ -580,9 +580,14 @@
   border: 1px solid var(--spa-warn-border);
   background: var(--spa-warn-bg);
   color: var(--spa-gold);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+
+.spa-root[data-theme="light"] .spa-bj-champagne-bar,
+.spa-root.spa-theme-light .spa-bj-champagne-bar {
+  color: #6b4604;
 }
 
 .spa-bj-bar-sep {

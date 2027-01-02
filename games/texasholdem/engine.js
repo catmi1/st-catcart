@@ -388,11 +388,20 @@ function setupHand(state, { rotateDealer = true } = {}) {
   }
 
   let dealer = state.dealer;
+  const prevBbSeat = state.bbSeat;
   if (rotateDealer || !contenders.includes(dealer)) {
     dealer = nextActiveSeat(players, dealer, (p) => !p.eliminated);
   }
 
   const isHeadsUp = contenders.length === 2;
+  // When transitioning into heads-up (or rotating in heads-up), ensure the
+  // previous big blind does not get forced to post BB two hands in a row.
+  if (isHeadsUp && rotateDealer && Number.isInteger(prevBbSeat) && contenders.includes(prevBbSeat)) {
+    const tentativeBb = nextActiveSeat(players, dealer, (p) => !p.eliminated);
+    if (tentativeBb === prevBbSeat) {
+      dealer = prevBbSeat;
+    }
+  }
   const sbSeat = isHeadsUp
     ? dealer
     : nextActiveSeat(players, dealer, (p) => !p.eliminated);
@@ -415,7 +424,9 @@ function setupHand(state, { rotateDealer = true } = {}) {
   players[sbSeat].lastAction = players[sbSeat].allIn ? 'allin' : `sb:${sbPosted}`;
   players[bbSeat].lastAction = players[bbSeat].allIn ? 'allin' : `bb:${bbPosted}`;
 
-  const currentBet = Math.max(sbPosted, bbPosted);
+  // Nominal big blind always sets the preflop call/min-raise floor even when
+  // a short-stacked big blind posts less than state.bigBlind.
+  const currentBet = Math.max(state.bigBlind, sbPosted, bbPosted);
   const pot = sbPosted + bbPosted;
   const remainingDeck = deck.slice(cursor);
 
@@ -481,6 +492,7 @@ export function createInitialTexasholdemState({
     allIn: false,
     eliminated: false,
     actedThisStreet: false,
+    facedBetAtLastAction: -1,
     lastAction: '',
   }));
 
@@ -732,7 +744,9 @@ function finalizeHandOver(state, players, showdown) {
     ...p,
     eliminated: p.chips <= 0,
   }));
-  const playerWon = showdown.winners.includes(0);
+  const playerDelta = Array.isArray(showdown.deltas) ? (showdown.deltas[0] || 0) : 0;
+  const playerWon = playerDelta > 0;
+  const playerTied = playerDelta === 0 && showdown.winners.includes(0);
   const playerBusted = updatedPlayers[0].chips <= 0;
   const tableChampion =
     !playerBusted && updatedPlayers.slice(1).every((p) => p.chips <= 0);
@@ -752,7 +766,11 @@ function finalizeHandOver(state, players, showdown) {
     pot: 0,
     currentBet: 0,
     currentTurn: -1,
-    showdown,
+    showdown: {
+      ...showdown,
+      playerDelta,
+      playerOutcome: playerWon ? 'win' : (playerTied ? 'tie' : 'lose'),
+    },
     playerBusted,
     tableChampion,
     stats,
@@ -780,6 +798,7 @@ function advanceStreet(state) {
     ...p,
     streetBet: 0,
     actedThisStreet: false,
+    facedBetAtLastAction: -1,
     lastAction: p.folded ? 'fold' : p.allIn ? 'allin' : p.eliminated ? 'out' : '',
   }));
 
@@ -867,10 +886,12 @@ function applyPlayerAction(state, command) {
   if (actionType === 'fold') {
     actor.folded = true;
     actor.actedThisStreet = true;
+    actor.facedBetAtLastAction = currentBet;
     actor.lastAction = 'fold';
     events.push({ type: 'PLAYER_ACTED', seat, action: 'fold' });
   } else if (actionType === 'check') {
     actor.actedThisStreet = true;
+    actor.facedBetAtLastAction = currentBet;
     actor.lastAction = 'check';
     events.push({ type: 'PLAYER_ACTED', seat, action: 'check' });
   } else if (actionType === 'call') {
@@ -880,6 +901,7 @@ function applyPlayerAction(state, command) {
     actor.handBet += pay;
     pot += pay;
     actor.actedThisStreet = true;
+    actor.facedBetAtLastAction = currentBet;
     if (actor.chips === 0) {
       actor.allIn = true;
       actor.lastAction = 'allin';
@@ -927,12 +949,25 @@ function applyPlayerAction(state, command) {
         for (const p of players) {
           if (p.seat !== seat && !p.folded && !p.allIn && !p.eliminated) {
             p.actedThisStreet = false;
+            p.facedBetAtLastAction = -1;
+          }
+        }
+      } else {
+        // TDA Rule 49: cumulative short all-ins reaching >= lastFullRaise
+        // reopen full raising rights for players who acted at an earlier bet.
+        for (const p of players) {
+          if (p.seat !== seat && !p.folded && !p.allIn && !p.eliminated) {
+            const prevFaced = Number.isInteger(p.facedBetAtLastAction) ? p.facedBetAtLastAction : -1;
+            if (p.actedThisStreet && prevFaced >= 0 && (targetStreetBet - prevFaced) >= lastFullRaise) {
+              p.actedThisStreet = false;
+            }
           }
         }
       }
       currentBet = targetStreetBet;
       lastAggressorSeat = seat;
     }
+    actor.facedBetAtLastAction = currentBet;
 
     actor.lastAction = actor.allIn
       ? 'allin'
@@ -1154,6 +1189,8 @@ export function isValidTexasholdemState(state) {
   if (!Number.isInteger(state.pot) || state.pot < 0) return false;
   if (!Number.isInteger(state.currentBet) || state.currentBet < 0) return false;
 
+  let handBetSum = 0;
+  let maxStreetBet = 0;
   for (let i = 0; i < state.players.length; i += 1) {
     const p = state.players[i];
     if (!p || typeof p !== 'object' || p.seat !== i) return false;
@@ -1167,16 +1204,27 @@ export function isValidTexasholdemState(state) {
       seenCards.add(c);
     }
     totalChips += p.chips;
+    handBetSum += p.handBet;
+    if (p.streetBet > maxStreetBet) maxStreetBet = p.streetBet;
   }
 
   if (totalChips <= 0 && !state.playerBusted) return false;
   if (state.phase !== 'hand_over') {
+    if (seenCards.size !== CARD_COUNT) return false;
+    const expectedCommunity = state.phase === 'preflop' ? 0 : state.phase === 'flop' ? 3 : state.phase === 'turn' ? 4 : 5;
+    if (state.communityCards.length !== expectedCommunity) return false;
+    if (handBetSum !== state.pot) return false;
+    if (maxStreetBet > state.currentBet) return false;
     if (
       !Number.isInteger(state.currentTurn) ||
       state.currentTurn < 0 ||
       state.currentTurn >= state.players.length
     ) {
       return false;
+    }
+    if (state.phase !== 'showdown') {
+      const actor = state.players[state.currentTurn];
+      if (!actor || actor.folded || actor.allIn || actor.eliminated) return false;
     }
   }
   if (!state.settings || !AI_SPEEDS.includes(state.settings.aiSpeed)) return false;

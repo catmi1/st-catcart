@@ -550,6 +550,8 @@ export function describeGoMove(state, move, situation = null, { source = 'tactic
   let badgeTone;
   let evalClause = '';
 
+  let kataBlackWinPct = null;
+  let kataBlackLead = null;
   if (hasKataEval) {
     const chosenMoveInfo = analysis.moves?.[0];
     const blackWr = Number.isFinite(chosenMoveInfo?.winRate) ? chosenMoveInfo.winRate : analysis.rootWinRate;
@@ -557,6 +559,8 @@ export function describeGoMove(state, move, situation = null, { source = 'tactic
     const playerWr = isBlack ? blackWr : 1 - blackWr;
     const playerLead = isBlack ? blackLead : -blackLead;
     const winPct = Math.max(1, Math.min(99, Math.round(playerWr * 100)));
+    kataBlackWinPct = Math.max(1, Math.min(99, Math.round(blackWr * 100)));
+    kataBlackLead = blackLead;
     leadBadge = `KataGo 胜率${winPct}%`;
     badgeTone = winPct >= 46 ? 'good' : 'warn';
     evalClause = formatIntegerLead(playerLead);
@@ -583,6 +587,8 @@ export function describeGoMove(state, move, situation = null, { source = 'tactic
         : '棋盘边界基本定型，再下已难增加地盘，点击底栏「停一手」或「结算」即可点目。',
       source,
       ownership: analysis?.ownership || null,
+      blackWinPct: kataBlackWinPct,
+      blackLead: kataBlackLead,
     };
   }
 
@@ -680,6 +686,8 @@ export function describeGoMove(state, move, situation = null, { source = 'tactic
     reason,
     source,
     ownership: analysis?.ownership || null,
+    blackWinPct: kataBlackWinPct,
+    blackLead: kataBlackLead,
   };
 }
 

@@ -86,15 +86,15 @@ export const FREECELL_TUTORIAL_LESSONS = Object.freeze([
   {
     id: 'tips',
     tab: '4.通关窍门',
-    title: '保住空位 + 善用真求解「提示」',
-    desc: '① 开局先找被压在底下的 <strong>A 和 2</strong> 把它们挖出来；② <strong>尽量保持空当和空列空闲</strong>，千万别一上来就填满 4 个空当；③ 遇到难关随时点<strong>「提示」</strong>，内置求解器会直接帮你算通关路线，如果已经走死也会提醒你点撤回！',
+    title: '保住空位 + 善用求解器「提示」',
+    desc: '① 开局先找被压在底下的 <strong>A 和 2</strong> 把它们挖出来；② <strong>尽量保持空当和空列空闲</strong>，千万别一上来就填满 4 个空当；③ 遇到难关随时点<strong>「提示」</strong>，内置求解器会优先算出通关路线（复杂残局则给当前推荐走法），走死也会提醒你撤回！',
     tip: '等牌列全部排成顺畅降序时，顶部会出现「一键自动收牌」，点一下直接通关！',
     visual: `
       <div class="spa-fc-tut-diagram">
         <div class="spa-fc-tut-steps">
           <span>① 挖 A / 2 上收牌区</span>
           <span>② 留空当与空列做中转</span>
-          <span>③ 卡关点「提示」看必胜步</span>
+          <span>③ 卡关点「提示」看路线/推荐</span>
         </div>
       </div>
     `,

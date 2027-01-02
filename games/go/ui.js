@@ -304,7 +304,7 @@ function renderModeModal(state, ui) {
         <div class="spa-go-action-dock cols-2">
           <button type="button" class="spa-go-act-btn" data-act="close-mode">取消</button>
           <button type="button" class="spa-go-act-btn is-primary" data-act="apply-mode">
-            ${inProgress && changed && ui.modeArmed ? '确认放弃本局并切换' : (inProgress && changed ? '应用并开新局' : '确认开局')}
+            ${inProgress && changed && ui.modeArmed ? '确认放弃本局并切换' : (inProgress && changed ? '应用并开新局' : (changed ? '确认开局' : '完成'))}
           </button>
         </div>
       </div>
@@ -418,7 +418,7 @@ export function renderGoMarkup(state, ui, situation, advice) {
         <button type="button" class="spa-go-act-btn" data-act="undo"${state.history.length === 0 ? ' disabled' : ''}>悔棋</button>
         <button type="button" class="spa-go-act-btn" data-act="pass"${myTurn ? '' : ' disabled'}>停一手</button>
         <button type="button" class="spa-go-act-btn${ui.showTerritory ? ' is-on' : ''}" data-act="toggle-territory">形势:${ui.showTerritory ? '开' : '关'}</button>
-        <button type="button" class="spa-go-act-btn${ui.scoreArmed ? ' is-primary' : ''}" data-act="score-now">${ui.scoreArmed ? '确认点目' : '点目'}</button>
+        <button type="button" class="spa-go-act-btn${ui.scoreArmed ? ' is-primary' : ''}" data-act="score-now"${myTurn ? '' : ' disabled'}>${ui.scoreArmed ? '确认点目' : '点目'}</button>
       </div>
     `;
   }

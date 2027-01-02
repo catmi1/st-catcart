@@ -133,8 +133,10 @@ export function computeRaisePresets(state) {
   const min = raiseAct.minRaiseTo;
   const max = raiseAct.maxRaiseTo;
   const clamp = (val) => Math.max(min, Math.min(max, Math.round(val)));
-  const half = clamp(state.currentBet + Math.max(state.bigBlind, Math.floor(state.pot * 0.5)));
-  const pot = clamp(state.currentBet + Math.max(state.bigBlind, state.pot));
+  const toCall = Math.max(0, state.currentBet - player.streetBet);
+  const potAfterCall = state.pot + toCall;
+  const half = clamp(state.currentBet + Math.max(state.bigBlind, Math.floor(potAfterCall * 0.5)));
+  const pot = clamp(state.currentBet + Math.max(state.bigBlind, potAfterCall));
 
   return {
     canRaise: true,
@@ -391,9 +393,10 @@ function renderActionDock(state, ui, advice) {
     `;
   }
 
+  const isCallAllinOnly = Boolean(callAct && !raiseAct && allinAct && callAct.amount >= state.players[0].chips);
   const middleBtn = checkAct
     ? `<button type="button" class="spa-th-act-btn spa-th-act-check ${rec === 'check' ? 'spa-th-act-rec' : ''}" data-act="action-check">过牌${recBadge('check')}</button>`
-    : callAct
+    : callAct && !isCallAllinOnly
       ? `<button type="button" class="spa-th-act-btn spa-th-act-call ${rec === 'call' ? 'spa-th-act-rec' : ''}" data-act="action-call">跟注 ${callAct.amount}${recBadge('call')}</button>`
       : '';
 
@@ -403,6 +406,8 @@ function renderActionDock(state, ui, advice) {
     const isAllinTarget = targetAmt >= state.players[0].streetBet + state.players[0].chips;
     const label = isAllinTarget ? `全下 ${state.players[0].chips}` : `加注到 ${targetAmt}`;
     rightBtn = `<button type="button" class="spa-th-act-btn spa-th-act-raise ${rec === 'raise' ? 'spa-th-act-rec' : ''}" data-act="action-raise">${label}${recBadge('raise')}</button>`;
+  } else if (isCallAllinOnly) {
+    rightBtn = `<button type="button" class="spa-th-act-btn spa-th-act-raise ${rec === 'call' || rec === 'raise' ? 'spa-th-act-rec' : ''}" data-act="action-call">全下跟注 ${callAct.amount}${recBadge(rec === 'call' ? 'call' : 'raise')}</button>`;
   } else if (allinAct) {
     rightBtn = `<button type="button" class="spa-th-act-btn spa-th-act-raise ${rec === 'raise' ? 'spa-th-act-rec' : ''}" data-act="action-allin">全下 ${allinAct.amount}${recBadge('raise')}</button>`;
   }
@@ -410,7 +415,7 @@ function renderActionDock(state, ui, advice) {
   return `
     <div class="spa-th-action-dock" data-role="action-dock">
       ${raiseBarHtml}
-      <div class="spa-th-act-row">
+      <div class="spa-th-act-row${isCallAllinOnly ? ' spa-th-act-row-2' : ''}">
         <button type="button" class="spa-th-act-btn spa-th-act-fold ${rec === 'fold' ? 'spa-th-act-rec' : ''}" data-act="action-fold">弃牌${recBadge('fold')}</button>
         ${middleBtn}
         ${rightBtn}

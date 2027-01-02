@@ -186,8 +186,10 @@ export const texasholdemGame = {
           playSound('th_chip');
         } else if (ev.type === 'HAND_OVER' && !playedHandEnd) {
           playedHandEnd = true;
-          const playerWon = Array.isArray(ev.winners) && ev.winners.includes(0);
-          playSound(playerWon ? 'th_win' : 'th_lose');
+          const playerDelta = Number(state.showdown?.deltas?.[0] ?? 0);
+          const playerWon = playerDelta > 0;
+          const playerTied = playerDelta === 0 && Array.isArray(ev.winners) && ev.winners.includes(0);
+          playSound(playerWon ? 'th_win' : (playerTied ? 'th_check' : 'th_lose'));
           const meChips = Number(state.players?.[0]?.chips) || 0;
           const myHandName = state.showdown?.evaluations?.[0]?.name || '';
           ctx.onGameEvent?.({
@@ -195,6 +197,7 @@ export const texasholdemGame = {
             gameId: 'texasholdem',
             subId: state.mode === 'headsup' ? 'headsup' : 'standard',
             won: playerWon,
+            tied: playerTied,
             championship: Boolean(state.tableChampion),
             score: meChips,
             bestHand: playerWon && myHandName ? myHandName : '',

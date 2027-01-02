@@ -18,6 +18,7 @@ const {
   isValidGoState,
   serializeBoard,
   analyzeGoSituation,
+  canScoreGoNow,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const {
   isGnugoWorkerAvailable,
@@ -282,20 +283,37 @@ export const goGame = {
     }
 
     function applyKataOwnership(situation) {
+      if (state.status === 'ended') return situation;
       const boardKey = `${state.size}:${serializeBoard(state.board)}`;
       const own = (currentAdvice?.ownership && currentAdvice.ownership.length === state.size * state.size)
         ? currentAdvice.ownership
         : (cachedOwnershipKey === boardKey ? cachedOwnership : null);
-      if (!own) return situation;
-      const size = state.size;
-      const territoryMap = Array.from({ length: size }, (_, r) =>
-        Array.from({ length: size }, (_, c) => {
-          if (state.board[r][c] !== 0) return state.board[r][c];
-          const v = own[r * size + c] || 0;
-          return v > 0.35 ? 1 : (v < -0.35 ? -1 : 0);
-        }),
-      );
-      return { ...situation, territoryMap };
+      const next = { ...situation };
+      if (own) {
+        const size = state.size;
+        next.territoryMap = Array.from({ length: size }, (_, r) =>
+          Array.from({ length: size }, (_, c) => {
+            if (state.board[r][c] !== 0) return state.board[r][c];
+            const v = own[r * size + c] || 0;
+            return v > 0.35 ? 1 : (v < -0.35 ? -1 : 0);
+          }),
+        );
+      }
+      if (Number.isFinite(currentAdvice?.blackWinPct)) {
+        next.blackWinPct = currentAdvice.blackWinPct;
+      }
+      if (Number.isFinite(currentAdvice?.blackLead)) {
+        const abs = Math.abs(currentAdvice.blackLead);
+        if (abs < 0.8) {
+          next.leadLabel = '局面细微';
+        } else {
+          const rounded = Math.round(abs * 2) / 2;
+          const ptsText = Number.isInteger(rounded) ? `${rounded} 目` : `${Math.floor(rounded)} 目半`;
+          next.leadLabel = `${currentAdvice.blackLead >= 0 ? '黑' : '白'}领先 ${ptsText}`;
+        }
+        next.isOpening = false;
+      }
+      return next;
     }
 
     function render({ skipAdviceRefresh = false } = {}) {
@@ -337,6 +355,7 @@ export const goGame = {
           playSound(won ? 'win' : 'lose');
           reportRecord(won);
           ui.showTerritory = true;
+          ui.resultOpen = true;
           ctx.toast?.(`双方停一手，终局点目：${state.scoreResult?.summary || ''}`, 'info');
         } else if (res.event === 'pass') {
           playSound('click');
@@ -515,6 +534,18 @@ export const goGame = {
         }
         case 'score-now': {
           if (state.status !== 'playing') return;
+          if (!canScoreGoNow(state)) {
+            ui.showTerritory = true;
+            playSound('click');
+            ctx.toast?.(
+              state.turn !== state.playerColor
+                ? '等待电脑落子完成后再点目，当前已开启形势预估'
+                : '棋局尚早，已开启「形势」预估；收官或双方停一手后即可正式点目',
+              'info',
+            );
+            render({ skipAdviceRefresh: true });
+            return;
+          }
           if (!ui.scoreArmed) {
             ui.scoreArmed = true;
             ui.restartArmed = false;
@@ -678,8 +709,15 @@ export const goGame = {
             draft.size !== state.size ||
             draft.difficulty !== state.difficulty ||
             draft.playerColor !== state.playerColor;
+          if (!changed) {
+            ui.modeModalOpen = false;
+            ui.modeArmed = false;
+            playSound('click');
+            render({ skipAdviceRefresh: true });
+            break;
+          }
           const inProgress = state.status === 'playing' && state.moves.length > 0;
-          if (inProgress && changed && !ui.modeArmed) {
+          if (inProgress && !ui.modeArmed) {
             ui.modeArmed = true;
             armResetTimer();
             playSound('click');
