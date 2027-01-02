@@ -162,7 +162,7 @@ function buildMapEventTemplates() {
       baseLoot: [{ id: 'creek_mint', qty: 2 }], exploreGain: 3, fatigueCost: 6,
       branches: [
         { condition: { supply: 'herb_trowel' }, consumeSupply: 'herb_trowel', tag: '采药铲', log: '用采药铲连根带土起出完整植株，保留了可繁育种苗。', bonusLoot: [{ id: 'creek_mint', qty: 2 }, { id: 'seed_creek_mint', qty: 1 }], exploreBonus: 2 },
-        { condition: { talent: 'seed_keeper' }, tag: '留种能手', log: '摘下成熟饱满的薄荷果穗作为备用种苗。', bonusLoot: [{ id: 'seed_creek_mint', qty: 1 }] },
+        { condition: { talent: 'seed_keeper' }, tag: '催芽巧手', log: '摘下成熟饱满的薄荷果穗作为备用种苗。', bonusLoot: [{ id: 'seed_creek_mint', qty: 1 }] },
       ],
     },
     {
@@ -854,7 +854,7 @@ function buildMapEventTemplates() {
       baseLoot: [{ id: 'golden_pomelo', qty: 2 }], exploreGain: 4, fatigueCost: 9, discoverNode: '山顶果林',
       branches: [
         { condition: { supply: 'herb_trowel' }, consumeSupply: 'herb_trowel', tag: '采药铲', log: '用采药铲挖取果林边缘一株健壮的金心柚幼苗！', bonusLoot: [{ id: 'golden_pomelo', qty: 1 }, { id: 'seed_golden_pomelo', qty: 1 }], exploreBonus: 2 },
-        { condition: { talent: 'seed_keeper' }, tag: '留种能手', log: '挑取成熟金心柚中饱满的果籽留作种苗。', bonusLoot: [{ id: 'seed_golden_pomelo', qty: 1 }] },
+        { condition: { talent: 'seed_keeper' }, tag: '催芽巧手', log: '挑取成熟金心柚中饱满的果籽留作种苗。', bonusLoot: [{ id: 'seed_golden_pomelo', qty: 1 }] },
       ],
     },
     {

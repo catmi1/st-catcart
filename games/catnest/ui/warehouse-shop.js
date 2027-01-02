@@ -400,8 +400,11 @@ export function getShopCatalogEntries(state, cat) {
     const collectedCoats = state.expeditions?.permanentDiscoveries?.coats || [];
     let eggIdx = 0;
     for (const eg of Object.values(BASIC_PET_EGGS)) {
-      const hatching = (state.petEggs || []).some((e) => e.coatId === eg.coatId);
-      const owned = collectedCoats.includes(eg.coatId);
+      const ownedPetsCount = (state.pets || []).filter((p) => p.coatId === eg.coatId).length;
+      const hatchingCount = (state.petEggs || []).filter((e) => e.coatId === eg.coatId).length;
+      const hatching = hatchingCount > 0;
+      const collected = collectedCoats.includes(eg.coatId);
+      const ownedCount = ownedPetsCount + hatchingCount;
       pushByLevel({
         id: `egg_${eg.coatId}`,
         cat: 'pet',
@@ -412,8 +415,8 @@ export function getShopCatalogEntries(state, cat) {
         name: eg.name,
         price: eg.buyPrice,
         unlockLevel: eg.unlockLevel,
-        meta: `Lv.${eg.unlockLevel} · 孵化 1h${owned ? ' · 已收录' : ''}${hatching ? ' · 孵化中' : ''}`,
-        stock: owned ? 1 : 0,
+        meta: `Lv.${eg.unlockLevel} · 孵化 1h${collected ? ' · 已收录' : ''}${hatching ? ' · 孵化中' : ''}`,
+        stock: ownedCount,
         unlocked: lv >= eg.unlockLevel,
         lockReason: `需 Lv.${eg.unlockLevel}`,
         kind: 'pet_egg',

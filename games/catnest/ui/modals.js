@@ -423,8 +423,10 @@ export function renderCodexModal(state, uiState) {
     }).join('') + `<div class="cn-card-title">鱼王记录 (${kings.length})</div>` + kings.map((k) => `<div class="cn-muted">${escapeHtml(k.title)} · ${Math.max(1, Math.round(Number(k.weightKg) || 0))}kg${k.action === 'sell' ? ' · 已售出' : ' · 收藏'}</div>`).join('');
   } else if (cTab === 'processed') {
     body = Object.values(PROCESSED_GOODS).map((g) => {
-      const bpText = (g.byproducts || []).map((b) => `${ITEMS[b.id]?.name || b.id}×${b.qty}`).join('、');
-      return `<div data-node-key="codex-good:${escapeHtml(g.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(g.id, g.name)} (Lv.${g.unlockLevel} · ${escapeHtml(formatHoursShort(g.hours))}${bpText ? ` · 副产:${escapeHtml(bpText)}` : ''})</span><span class="cn-kv-v cn-num">${(state.level || 1) >= g.unlockLevel ? `${g.sellPrice}金/个 (产${g.outputQty})` : `Lv.${g.unlockLevel}解锁`}</span></div>`;
+      const bpHtml = (g.byproducts || [])
+        .map((b) => `${renderItemSourceLink(b.id, ITEMS[b.id]?.name || b.id)}×${b.qty}`)
+        .join('、');
+      return `<div data-node-key="codex-good:${escapeHtml(g.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(g.id, g.name)} (Lv.${g.unlockLevel} · ${escapeHtml(formatHoursShort(g.hours))}${bpHtml ? ` · 副产:${bpHtml}` : ''})</span><span class="cn-kv-v cn-num">${(state.level || 1) >= g.unlockLevel ? `${g.sellPrice}金/个 (产${g.outputQty})` : `Lv.${g.unlockLevel}解锁`}</span></div>`;
     }).join('');
   } else if (cTab === 'materials') {
     body = Object.values(BYPRODUCTS).map((b) => {
@@ -524,7 +526,7 @@ export function renderMoreModal(state, uiState) {
             ${uiState.expanded?.more_rules ? `
               <div class="cn-muted">
                 · <b>菜园</b>：缺水停长不枯；熟后超同批时长枯萎；农艺大师解锁自动续种。<br>
-                · <b>牧渔</b>：断粮超 24h 离场；鱼塘脏水停长、超 48h 报废。<br>
+                · <b>牧渔</b>：断粮超 24h 离场；鱼塘脏水停长、超 ${POND_DIRTY_PENALTY_HOURS}h 减产 30%、超 ${POND_DIRTY_SPOIL_HOURS}h 报废。<br>
                 · <b>餐厅</b>：开局自带 3 口灶台与 3 格橱窗自动售卖；菜谱反复做升星（2★+3%价，默认可连做 1~4 锅，3★解锁 6~8 锅，4★+8%精品，5★+8%价+铭牌）；食材多时可开「双倍加料」翻倍清料且耗时不变。<br>
                 · <b>小宠</b>：学院不限阶段考证，详情可查能力；外出干活大幅消耗三值，及时喂洗逗乐；闲置可休眠。
               </div>

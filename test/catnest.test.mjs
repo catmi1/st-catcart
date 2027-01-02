@@ -4943,7 +4943,7 @@ test('v0.13.4.2 全物品精准来源反查、原料点按查来源直达与仓�
   assert.match(codexMatHtml, /麦麸/);
   assert.match(codexMatHtml, /面粉/);
   const codexProcHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'codex', codexTab: 'processed' }, t0);
-  assert.match(codexProcHtml, /副产:麦麸×2/);
+  assert.match(codexProcHtml, /副产:.*麦麸.*×2/);
   const guideProcHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'guide', guideTab: 'process' }, t0);
   assert.match(guideProcHtml, /面粉.*副产麦麸/);
 
@@ -7526,4 +7526,136 @@ test('v0.13.18.71 小宠名单滑屏与换选防吞点击：喂食后滚回名�
   } finally {
     ctrl.dispose();
   }
+});
+
+test('猫窝体检修复回归：贪吃鸡离线不断档、热心驻灶不刷卖菜、取消暂停自动、高级菜账本、摇椅减疲劳与装备修复', async () => {
+  const {
+    createInitialCatnestState, dispatchCatnestCommand, advanceCatnestTime, isValidCatnestState,
+    repairCatnestSave, estimatePlotHarvestQty,
+  } = await import('../games/catnest/engine.js');
+  const { renderMarkup, createDefaultUiState } = await import('../games/catnest/ui.js');
+  const t0 = 1770000000000;
+
+  // P0-01: 贪吃性格芦花鸡余粮取整 + 离线卖菜不产生浮点 salesUnits，老浮点档也能被 repairCatnestSave 救回
+  let s1 = createInitialCatnestState({ seed: 6, nowMs: t0 });
+  s1.gold = 50000;
+  s1.level = 5;
+  s1.animals.push({
+    uid: 'ani_greedy',
+    speciesId: 'chicken',
+    name: '贪吃鸡',
+    personality: 'greedy',
+    stage: 'prime',
+    bornAt: t0 - 48 * 3600000,
+    fedUntilMs: t0 + 100000,
+    hungrySinceMs: null,
+    nextProduceAt: t0 + 3600000,
+    produceRemainingMs: null,
+    cleanliness: 95,
+    dirtyCheckAt: 0,
+    sick: false,
+    sickSinceMs: null,
+    sickRecoverAt: 0,
+    lastFeedFineBonus: 0,
+    growthBoostMs: 0,
+    pendingProducts: { normal: 0, fine: 0, prime: 0 },
+  });
+  s1.inventory.live_bug = { normal: 2, fine: 0, prime: 0 };
+  const feedRes = dispatchCatnestCommand(s1, { type: 'feed_animal', animalUid: 'ani_greedy', feedItemId: 'live_bug' }, t0);
+  assert.equal(feedRes.ok, true);
+  assert.equal(Number.isInteger(feedRes.state.animals[0].fedUntilMs), true, '喂食后的 fedUntilMs 必须为整数毫秒');
+  // 模拟受影响旧档浮点 salesUnits 和卡死装备 inUse
+  const broken = structuredClone(feedRes.state);
+  broken.restaurant.showcase.slots.push({
+    recipeId: 'stir_cabbage',
+    quality: 'normal',
+    count: 2,
+    unitPrice: 20,
+    unitCost: 6,
+    addedAt: t0,
+    salesProgress: 0.25,
+    salesUnits: 30239807530.078125,
+  });
+  broken.usedEquipment.push({ uid: 'eq_stuck', itemId: 'soft_blanket', durability: 3, maxDurability: 5, inUse: true, count: 1 });
+  assert.equal(isValidCatnestState(broken), false);
+  assert.equal(repairCatnestSave(broken), true);
+  assert.equal(isValidCatnestState(broken), true, '修复后旧档必须通过校验');
+  assert.equal(broken.usedEquipment[0].inUse, false, '无在途探险时应自动解除异常装备占用');
+
+  // P0-02: 反复派撤热心咪芽不得刷卖菜速度
+  let s2 = createInitialCatnestState({ seed: 12, nowMs: t0 });
+  s2.pets.push({
+    uid: 'pet_warm',
+    name: '热心橘',
+    coatId: 'cream_tabby',
+    personality: 'warmhearted',
+    stage: 'adult',
+    talents: [],
+    bornAt: t0 - 100 * 3600000,
+    careAgeMs: 100 * 3600000,
+    stamina: 100,
+    maxStamina: 100,
+    cleanliness: 100,
+    happiness: 100,
+    sick: false,
+    certs: { cooking: 2 },
+    status: 'idle',
+    stationRole: null,
+    task: null,
+  });
+  s2.restaurant.showcase.slots.push({
+    recipeId: 'stir_cabbage',
+    quality: 'normal',
+    count: 10,
+    unitPrice: 20,
+    unitCost: 6,
+    addedAt: t0,
+    salesProgress: 0,
+    salesUnits: 0,
+  });
+  // 先推进 190 秒（约 95% 进度）
+  s2 = advanceCatnestTime(s2, t0 + 190_000);
+  let curT = t0 + 190_000;
+  for (let i = 0; i < 4; i++) {
+    s2.pets[0].status = 'station';
+    s2.pets[0].stationRole = { area: 'kitchen' };
+    curT += 10_000;
+    s2 = advanceCatnestTime(s2, curT);
+    s2.pets[0].status = 'idle';
+    s2.pets[0].stationRole = null;
+    curT += 1_000;
+    s2 = advanceCatnestTime(s2, curT);
+  }
+  assert.ok(s2.restaurant.salesHistory.todaySold <= 2, `44 秒内反复切热心驻灶不得刷出多份销量，实际卖出 ${s2.restaurant.salesHistory.todaySold}`);
+  assert.equal(isValidCatnestState(s2), true);
+
+  // P1-01 & P1-02 & P1-07: 取消烹饪同步暂停自动计划、高级原料真实记账、布品连点累加时长
+  let s3 = createInitialCatnestState({ seed: 18, nowMs: t0 });
+  s3.inventory.cabbage = { normal: 0, fine: 0, prime: 6 };
+  s3.inventory.soft_bedding = { normal: 2, fine: 0, prime: 0 };
+  s3.restaurant.stoves[0].autoPlan = { enabled: true, recipeId: 'stir_cabbage', batches: 1, doubleIngredients: false, quality: 'prime', reserveShowcase: false };
+  const cookRes = dispatchCatnestCommand(s3, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage', batches: 1, quality: 'prime' }, t0);
+  assert.equal(cookRes.ok, true);
+  assert.ok(cookRes.state.restaurant.stoves[0].actualInputCost >= 20, '应记录特级原料实际直卖成本');
+  const cancelRes = dispatchCatnestCommand(cookRes.state, { type: 'cancel_cook', stoveId: 0 }, t0 + 1000);
+  assert.equal(cancelRes.state.restaurant.stoves[0].autoPlan.enabled, false, '手动取消烹饪应同步暂停自动计划');
+  const c1 = dispatchCatnestCommand(cancelRes.state, { type: 'use_cloth_care', itemId: 'soft_bedding' }, t0 + 2000);
+  const c2 = dispatchCatnestCommand(c1.state, { type: 'use_cloth_care', itemId: 'soft_bedding' }, t0 + 3000);
+  assert.ok(c2.state.clothCare.beddingUntilMs > c1.state.clothCare.beddingUntilMs + 70 * 3600000, '连点布品养护应累加剩余时长不白扣道具');
+
+  // P1-08 & P2-01 & P2-04 & P2-05: 鱼塘速查 96h、学院灰按钮原因、开局赠蛋来源、加工副产链接
+  const sUi = createInitialCatnestState({ seed: 22, nowMs: t0 });
+  const hatchedState = advanceCatnestTime(sUi, t0 + 3600000 + 1000);
+  assert.ok((hatchedState.pendingBrief?.hatchedPetsCount || 0) >= 1, '破壳简报应独立记录 hatchedPetsCount');
+  assert.match(hatchedState.pendingBrief.completedItems.join(' '), /开局赠送/);
+  const ui = createDefaultUiState();
+  ui.modal = 'more';
+  ui.expanded.more_rules = true;
+  const moreHtml = renderMarkup(hatchedState, ui, t0 + 3600000 + 2000);
+  assert.match(moreHtml, /96h 报废/);
+  ui.modal = 'codex';
+  ui.codexTab = 'processed';
+  const codexHtml = renderMarkup(hatchedState, ui, t0 + 3600000 + 2000);
+  assert.match(codexHtml, /副产:.*data-act="open-item-source"/);
+  assert.ok(typeof estimatePlotHarvestQty === 'function');
 });

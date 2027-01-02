@@ -6,7 +6,7 @@
 
 const query = new URL(import.meta.url).search;
 const { SAVE_VERSION } = await import(new URL(`./data.js${query}`, import.meta.url).href);
-const { advanceCatnestTime, createInitialCatnestState, isValidCatnestState, upgradeLegacyRestaurantState } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
+const { advanceCatnestTime, createInitialCatnestState, isValidCatnestState, repairCatnestSave, upgradeLegacyRestaurantState } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const { renderMarkup, createDefaultUiState } = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 const { createCatnestStore } = await import(new URL(`./store.js${query}`, import.meta.url).href);
 const { getAction } = await import(new URL(`./actions/index.js${query}`, import.meta.url).href);
@@ -110,8 +110,9 @@ export const catnestGame = {
         };
       }
 
+      const repaired = repairCatnestSave(saved);
       if (isValidCatnestState(saved)) {
-        const migrated = upgradeLegacyRestaurantState(saved);
+        const migrated = upgradeLegacyRestaurantState(saved) || repaired;
         return {
           status: 'valid',
           readOnly: false,
@@ -202,8 +203,8 @@ export const catnestGame = {
       tx.gameState = advanceCatnestTime(tx.gameState, now(), {
         onAutoNotices: (list) => { autoNotices = list; },
       });
-      const hasExpReport = Boolean(tx.gameState.pendingBrief?.expeditionReports?.length);
-      if (tx.gameState.pendingBrief && (reason === 'test' || (!tx.ui.modal && (reason !== 'tick' || !previous || hasExpReport)))) {
+      const hasMilestone = Boolean(tx.gameState.pendingBrief?.expeditionReports?.length || (tx.gameState.pendingBrief?.hatchedPetsCount || 0) > 0);
+      if (tx.gameState.pendingBrief && (reason === 'test' || (!tx.ui.modal && (reason !== 'tick' || !previous || hasMilestone)))) {
         tx.ui.briefSnapshot = tx.gameState.pendingBrief;
         tx.ui.modal = 'brief';
         tx.runCommand({ type: 'dismiss_brief' }, { silent: true });

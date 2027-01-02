@@ -1,7 +1,7 @@
 const query = new URL(import.meta.url).search;
 const {
   formatHoursShort, getActiveStationPets, PROCESSED_GOODS, FEED_AND_BAIT_RECIPES, EXPEDITION_EQUIPMENT, CLOTH_CARE_ITEMS,
-  getMasteryTier, getMaxCookBatches, RECIPES, ITEMS, computeRecipePricing, isRecipeUnlocked,
+  getMasteryTier, getMaxCookBatches, RECIPES, ITEMS, getItemSellUnitPrice, computeRecipePricing, isRecipeUnlocked,
   STOVE_WARMER_UNLOCK, PREP_CABINET_CAPACITY,
 } = await import(new URL(`../../data.js${query}`, import.meta.url).href);
 const {
@@ -159,9 +159,12 @@ export const processCommands = {
     if (!cc) return fail('未知布品');
     if (!consumeInventory(state, cc.id, 1, 'normal', false).ok) return fail(`${cc.name}不足`);
     const dur = cc.durationHours * HOUR_MS;
-    if (cc.id === 'soft_bedding') state.clothCare.beddingUntilMs = t + dur;
-    else state.clothCare.cushionUntilMs = t + dur;
-    return succeed(`已启用${cc.name} · ${formatHoursShort(cc.durationHours)}`);
+    if (cc.id === 'soft_bedding') {
+      state.clothCare.beddingUntilMs = Math.max(t, state.clothCare.beddingUntilMs || 0) + dur;
+    } else {
+      state.clothCare.cushionUntilMs = Math.max(t, state.clothCare.cushionUntilMs || 0) + dur;
+    }
+    return succeed(`已启用${cc.name} · +${formatHoursShort(cc.durationHours)}`);
   },
 
   collect_processing({ state, command, t, fail, succeed }) {
@@ -325,6 +328,7 @@ export const processCommands = {
     const consumedLog = [];
     let totalWeight = 0;
     let totalIngs = 0;
+    let actualInputCost = 0;
     for (const ing of rec.ingredients) {
       const need = ing.qty * batches * ingMult;
       const res = consumeInventory(state, ing.id, need, prefQ, false);
@@ -333,6 +337,9 @@ export const processCommands = {
         return fail(`${ITEMS[ing.id]?.name || ing.id} 不足`);
       }
       consumedLog.push({ id: ing.id, consumed: res.consumed, lastQuality: res.lastQuality });
+      for (const [q, cnt] of Object.entries(res.consumed || {})) {
+        if (cnt > 0) actualInputCost += cnt * getItemSellUnitPrice(ing.id, q);
+      }
       totalWeight += res.qualityWeightSum;
       totalIngs += need;
     }
@@ -343,6 +350,7 @@ export const processCommands = {
       const saved = consumedLog.at(-1);
       if (saved && nextSeeded(state).chance(0.20)) {
         addInventory(state, saved.id, 1, saved.lastQuality);
+        actualInputCost = Math.max(0, actualInputCost - getItemSellUnitPrice(saved.id, saved.lastQuality));
       }
     }
 
@@ -356,6 +364,7 @@ export const processCommands = {
     stove.burnAt = 0;
     stove.reserveShowcase = Boolean(command.reserveShowcase);
     stove.qualityScore = totalIngs > 0 ? totalWeight / totalIngs : 0;
+    stove.actualInputCost = Math.round(actualInputCost * 100) / 100;
     stove.readyQuality = null;
     stove.readyServings = 0;
     stove.readyUnitPrice = 0;
@@ -376,12 +385,15 @@ export const processCommands = {
     stove.readyAt = 0;
     stove.burnAt = 0;
     stove.qualityScore = 0;
+    stove.actualInputCost = 0;
     stove.readyQuality = null;
     stove.readyServings = 0;
     stove.readyUnitPrice = 0;
     stove.readyUnitCost = 0;
     stove.readyMasteryXp = 0;
-    return succeed(`已取消烹制「${recName}」（原料不退）`);
+    const pausedPlan = Boolean(stove.autoPlan?.enabled);
+    if (pausedPlan) stove.autoPlan.enabled = false;
+    return succeed(`已取消烹制「${recName}」（原料不退${pausedPlan ? '，已暂停该灶台自动烹饪' : ''}）`);
   },
 
   serve_dish({ state, command, t, fail, succeed }) {
@@ -605,11 +617,15 @@ export const processCommands = {
     slot.count -= qty;
     const isBurned = Boolean(slot.burned);
     const isDouble = Boolean(slot.doubleIngredients);
+    const slotCost = Number.isFinite(slot.unitCost) ? slot.unitCost : computeRecipePricing(slot.recipeId, 0, 'normal', isDouble).unitCost;
     const match = prep.items.find((it) => it.recipeId === slot.recipeId && it.quality === slot.quality && Boolean(it.burned) === isBurned && Boolean(it.doubleIngredients) === isDouble && it.unitPrice === slot.unitPrice);
     if (match) {
-      match.count += qty;
+      const oldCount = match.count || 0;
+      const oldCost = Number.isFinite(match.unitCost) ? match.unitCost : slotCost;
+      match.count = oldCount + qty;
+      match.unitCost = Math.round(((oldCount * oldCost + qty * slotCost) / match.count) * 100) / 100;
     } else {
-      const entry = { recipeId: slot.recipeId, quality: slot.quality, count: qty, unitPrice: slot.unitPrice };
+      const entry = { recipeId: slot.recipeId, quality: slot.quality, count: qty, unitPrice: slot.unitPrice, unitCost: slotCost };
       if (isBurned) entry.burned = true;
       if (isDouble) entry.doubleIngredients = true;
       prep.items.push(entry);
@@ -642,7 +658,9 @@ export const processCommands = {
     const sim = simulatePlaceServings(state, item.recipeId, item.quality || 'normal', item.count, null, item.unitPrice, isBurned, isDouble);
     if (sim.showcaseSpace <= 0) return fail('橱窗格位已满或已为预留灶台保留');
     const moveCount = Math.min(item.count, sim.showcaseSpace);
-    const unitCost = computeRecipePricing(item.recipeId, 0, 'normal', isDouble).unitCost;
+    const unitCost = Number.isFinite(item.unitCost) && item.unitCost > 0
+      ? item.unitCost
+      : computeRecipePricing(item.recipeId, 0, 'normal', isDouble).unitCost;
     commitPlaceServings(state, item.recipeId, item.quality || 'normal', moveCount, item.unitPrice, unitCost, t, null, isBurned, isDouble);
     item.count -= moveCount;
     if (item.count <= 0) items.splice(idx, 1);

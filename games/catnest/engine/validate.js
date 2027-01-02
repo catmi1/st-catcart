@@ -437,6 +437,7 @@ export function isValidCatnestState(state) {
     for (const key of ['readyUnitPrice', 'readyUnitCost', 'readyMasteryXp']) {
       if (stove[key] !== undefined && !isFiniteNum(stove[key], 0, 1e9)) return false;
     }
+    if (stove.actualInputCost !== undefined && !isFiniteNum(stove.actualInputCost, 0, 1e9)) return false;
     if (stove.readyQuality != null && !known(QUALITIES, stove.readyQuality)) return false;
     if (stove.autoPlan !== undefined && stove.autoPlan !== null) {
       const sp = stove.autoPlan;
@@ -462,6 +463,7 @@ export function isValidCatnestState(state) {
   for (const item of rest.prepCabinet.items) {
     if (!isPlainObj(item) || !known(RECIPES, item.recipeId) || !known(QUALITIES, item.quality)) return false;
     if (!isPosInt(item.count, rest.prepCabinet.maxItems) || !isFiniteNum(item.unitPrice, 0, 1e9)) return false;
+    if (item.unitCost !== undefined && !isFiniteNum(item.unitCost, 0, 1e9)) return false;
     if (item.burned !== undefined && typeof item.burned !== 'boolean') return false;
     if (item.doubleIngredients !== undefined && typeof item.doubleIngredients !== 'boolean') return false;
     prepTotal += item.count;
@@ -550,6 +552,12 @@ export function isValidCatnestState(state) {
     if (act.supplyQualities !== undefined && (!Array.isArray(act.supplyQualities)
         || act.supplyQualities.length !== act.supplies.length || !act.supplyQualities.every((q) => known(QUALITIES, q)))) return false;
     if (!Array.isArray(act.equipmentUids) || !act.equipmentUids.every((u) => typeof u === 'string')) return false;
+    const eqSeen = new Set();
+    for (const eqUid of act.equipmentUids) {
+      if (eqSeen.has(eqUid)) return false;
+      eqSeen.add(eqUid);
+      if (!state.usedEquipment.some((e) => e.uid === eqUid)) return false;
+    }
     if (!isTimeMs(act.startedAt) || !isTimeMs(act.endAt) || !isPosInt(act.runNumber)) return false;
     if (act.tripNo !== undefined && !isPosInt(act.tripNo)) return false;
   }
@@ -643,6 +651,7 @@ export function isValidCatnestState(state) {
     if (!isFiniteNum(pb.jobWages, 0, 1e12) || !isFiniteNum(pb.autoBuySpent, 0, 1e12)) return false;
     if (!Array.isArray(pb.completedItems) || !pb.completedItems.every((s) => typeof s === 'string')) return false;
     if (!Array.isArray(pb.hazards) || !pb.hazards.every((s) => typeof s === 'string')) return false;
+    if (pb.hatchedPetsCount !== undefined && !isNonNegInt(pb.hatchedPetsCount)) return false;
     if (pb.expeditionReports !== undefined) {
       if (!Array.isArray(pb.expeditionReports)) return false;
       for (const rep of pb.expeditionReports) {
@@ -657,4 +666,43 @@ export function isValidCatnestState(state) {
   }
 
   return true;
+}
+
+/** 修复历史旧档因浮点毫秒导致的 salesUnits/fedUntilMs 误差，并按活跃探险重建装备占用状态 */
+export function repairCatnestSave(state) {
+  if (!isPlainObj(state)) return false;
+  let repaired = false;
+  if (Array.isArray(state.animals)) {
+    for (const a of state.animals) {
+      if (isPlainObj(a) && typeof a.fedUntilMs === 'number' && Number.isFinite(a.fedUntilMs) && !Number.isInteger(a.fedUntilMs)) {
+        a.fedUntilMs = Math.round(a.fedUntilMs);
+        repaired = true;
+      }
+    }
+  }
+  if (Array.isArray(state.restaurant?.showcase?.slots)) {
+    for (const sl of state.restaurant.showcase.slots) {
+      if (isPlainObj(sl) && typeof sl.salesUnits === 'number' && Number.isFinite(sl.salesUnits) && sl.salesUnits >= 0 && !Number.isInteger(sl.salesUnits)) {
+        sl.salesUnits = Math.round(sl.salesUnits);
+        repaired = true;
+      }
+    }
+  }
+  if (Array.isArray(state.usedEquipment) && Array.isArray(state.expeditions?.active)) {
+    const activeEqUids = new Set();
+    for (const act of state.expeditions.active) {
+      if (Array.isArray(act?.equipmentUids)) {
+        for (const uid of act.equipmentUids) activeEqUids.add(uid);
+      }
+    }
+    for (const eq of state.usedEquipment) {
+      if (!isPlainObj(eq) || typeof eq.uid !== 'string') continue;
+      const shouldUse = activeEqUids.has(eq.uid);
+      if (eq.inUse !== shouldUse) {
+        eq.inUse = shouldUse;
+        repaired = true;
+      }
+    }
+  }
+  return repaired;
 }

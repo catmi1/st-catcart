@@ -563,6 +563,13 @@ function renderPetsSubAcademy(state, uiState, nowMs) {
                 const cost = Math.round(tCfg.cost * (1 - effects.tuitionDiscount));
                 const actualHours = tCfg.hours / (1 + effects.studySpeedBonus + (activePet.talents.includes('sharp_memory') ? 0.10 : 0) + (activePet.personality === 'curious' ? 0.08 : 0));
                 const canEnroll = canPetSwitchToTask(activePet) && !activePet.sick && state.gold >= cost;
+                const enrollReason = activePet.sick
+                  ? '请先治疗'
+                  : !canPetSwitchToTask(activePet)
+                    ? `当前「${getPetStatusLabel(activePet)}」暂不可报名`
+                    : state.gold < cost
+                      ? `还差 ${fmtNum(cost - state.gold)} 金`
+                      : '';
                 return `
                   <div data-node-key="branch:${escapeHtml(br.id)}" class="cn-row">
                     <div class="cn-row-head">
@@ -571,7 +578,7 @@ function renderPetsSubAcademy(state, uiState, nowMs) {
                     </div>
                     ${unlockedLine}
                     <div class="cn-row-meta">下阶解锁：${escapeHtml(nextCourse.ability)} · ${escapeHtml(fmtDuration(actualHours * HOUR_MS))}</div>
-                    <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="start-academy" data-uid="${escapeHtml(activePet.uid)}" data-branch="${br.id}" data-tier="${nextCourse.tier}"${canEnroll ? '' : ' disabled'}>报名 ${nextCourse.tier} 级</button>
+                    <button type="button" class="cn-btn cn-btn-sm cn-btn-primary" data-act="start-academy" data-uid="${escapeHtml(activePet.uid)}" data-branch="${br.id}" data-tier="${nextCourse.tier}"${canEnroll ? '' : ' disabled'}>${canEnroll ? `报名 ${nextCourse.tier} 级` : escapeHtml(enrollReason)}</button>
                   </div>
                 `;
               }).join('')}

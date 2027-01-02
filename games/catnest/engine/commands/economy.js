@@ -152,6 +152,9 @@ export const economyCommands = {
     ];
     const com = all.find((c) => c.id === command.commissionId);
     if (!com || com.completed) return fail('委托不可交付');
+    if (Number.isFinite(com.deadlineMs) && com.deadlineMs > 0 && t >= com.deadlineMs) {
+      return fail('该委托已过期，请等待刷新');
+    }
     if (com.kind === 'weave') {
       const consumedLog = [];
       for (const r of com.reqs) {
@@ -218,6 +221,7 @@ export const economyCommands = {
           rerollSalt: state.commissions.rerollCount + (state.rngStep || 0) + 1,
           excludeItemIds: excludeIds,
           difficulty: diff,
+          deadlineMs: basic[idx]?.deadlineMs,
           id: `${basic[idx].id}_ra${state.commissions.rerollCount}`,
         });
         excludeIds.push(rep.itemId);
@@ -233,6 +237,7 @@ export const economyCommands = {
     const replacement = generateRerollBasicCommission(state, t, {
       rerollSalt: state.commissions.rerollCount + (state.rngStep || 0) + 1,
       excludeItemIds,
+      deadlineMs: basic[idx]?.deadlineMs,
       id: `${command.commissionId}_r${state.commissions.rerollCount}`,
     });
     basic[idx] = replacement;

@@ -1,5 +1,5 @@
 const query = new URL(import.meta.url).search;
-const { getActiveStationPets, ANIMALS, ANIMAL_PERSONALITIES, FEED_TROUGH_LEVELS, ANIMAL_DIET_ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
+const { getActiveStationPets, getStationSpeedBonus, ANIMALS, ANIMAL_PERSONALITIES, FEED_TROUGH_LEVELS, ANIMAL_DIET_ITEMS } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { HOUR_MS, DAY_MS, getAvailableInventory, consumeInventory } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 
 export function pondWaterFactor(state) {
@@ -122,6 +122,30 @@ export function canStationHelperFeedAnimal(state, animal, nowMs) {
   return false;
 }
 
+export function getAnimalJuvenileSpeed(state, ranchPets = getStationedRanchPets(state)) {
+  const base = 1 + getStationSpeedBonus(state, 'ranch');
+  const gentle = (ranchPets || []).some((p) => (p.talents || []).includes('gentle_care')) ? 0.10 : 0;
+  return base + gentle;
+}
+
+export function estimateAnimalProduceAt(state, animal, nowMs, ranchPets = getStationedRanchPets(state)) {
+  const nextAt = animal?.nextProduceAt || 0;
+  if (!nextAt || nextAt <= nowMs) return nextAt || nowMs;
+  const ranchSpeed = 1 + getStationSpeedBonus(state, 'ranch');
+  const juvSpeed = getAnimalJuvenileSpeed(state, ranchPets);
+  const remProd = Math.max(0, nextAt - nowMs);
+  const juvRem = getAnimalJuvenileRemainMs(animal, nowMs);
+  if (juvRem <= 0 || juvSpeed === ranchSpeed) {
+    return nowMs + Math.ceil(remProd / ranchSpeed);
+  }
+  if (remProd <= juvRem) {
+    return nowMs + Math.ceil(remProd / juvSpeed);
+  }
+  const juvWall = Math.ceil(juvRem / juvSpeed);
+  const adultWall = Math.ceil((remProd - juvRem) / ranchSpeed);
+  return nowMs + juvWall + adultWall;
+}
+
 export function getEffectiveFeedHours(state, animal, hours, ranchPets = getStationedRanchPets(state)) {
   const feedFactor = ANIMAL_PERSONALITIES[animal.personality]?.feedFactor || 1;
   const saver = ranchPets.some((p) => p.talents?.includes('feed_saver'));
@@ -201,7 +225,7 @@ export function tryFeedAnimalAtTime(state, animal, nowMs, briefCtx, opts = {}) {
     }
 
     const effectiveHours = getEffectiveFeedHours(state, animal, chosen.hours, ranchPets);
-    animal.fedUntilMs = Math.min(targetUntil, Math.max(nowMs, animal.fedUntilMs) + effectiveHours * HOUR_MS);
+    animal.fedUntilMs = Math.min(targetUntil, Math.round(Math.max(nowMs, animal.fedUntilMs) + effectiveHours * HOUR_MS));
     animal.lastFeedFineBonus = chosen.fineBonus || 0;
     animal.hungrySinceMs = null;
     if (wasHungry && animal.nextProduceAt <= nowMs) {

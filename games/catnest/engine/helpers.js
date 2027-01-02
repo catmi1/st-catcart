@@ -330,7 +330,9 @@ export function generateRerollBasicCommission(state, dayMs, opts = {}) {
   const salt = Number(opts.rerollSalt) || 1;
   const seedMix = ((dayNum * 2654435761) ^ (state.seed || 1) ^ Math.imul(salt, 1597334677)) >>> 0;
   const rng = createSeededRng(seedMix);
-  const deadlineMs = getNextDayBoundaryMs(dayMs);
+  const deadlineMs = Number.isFinite(opts.deadlineMs) && opts.deadlineMs > 0
+    ? opts.deadlineMs
+    : getNextDayBoundaryMs(dayMs);
   const excludeIds = new Set(opts.excludeItemIds || []);
   const diff = COMMISSION_DIFFICULTIES.includes(opts.difficulty)
     ? opts.difficulty
@@ -445,7 +447,9 @@ export function generateDailyCommissions(state, dayMs, opts = {}) {
   const seedMix = ((dayNum * 2654435761) ^ (state.seed || 1) ^ Math.imul(salt, 1597334677)) >>> 0;
   const rng = createSeededRng(seedMix);
   const lv = state.level || 1;
-  const deadlineMs = getNextDayBoundaryMs(dayMs);
+  const deadlineMs = Number.isFinite(opts.deadlineMs) && opts.deadlineMs > 0
+    ? opts.deadlineMs
+    : getNextDayBoundaryMs(dayMs);
   const excludeIds = new Set(opts.excludeItemIds || []);
 
   const basic = COMMISSION_DIFFICULTIES.map((diff, i) =>

@@ -105,7 +105,10 @@ export function commitPlaceServings(state, recipeId, quality, servings, unitPric
     if (remaining <= 0) break;
     if (s.recipeId === recipeId && s.quality === quality && Boolean(s.burned) === isBurned && Boolean(s.doubleIngredients) === isDouble && s.unitPrice === unitPrice && s.count < slotCap) {
       const add = Math.min(remaining, slotCap - s.count);
-      s.count += add;
+      const oldCount = s.count || 0;
+      const oldCost = Number(s.unitCost) || 0;
+      s.count = oldCount + add;
+      s.unitCost = Math.round(((oldCount * oldCost + add * unitCost) / s.count) * 100) / 100;
       remaining -= add;
     }
   }
@@ -133,9 +136,12 @@ export function commitPlaceServings(state, recipeId, quality, servings, unitPric
     const prep = state.restaurant.prepCabinet;
     const match = prep.items.find((it) => it.recipeId === recipeId && it.quality === quality && Boolean(it.burned) === isBurned && Boolean(it.doubleIngredients) === isDouble && it.unitPrice === unitPrice);
     if (match) {
-      match.count += remaining;
+      const oldCount = match.count || 0;
+      const oldCost = Number.isFinite(match.unitCost) ? match.unitCost : unitCost;
+      match.count = oldCount + remaining;
+      match.unitCost = Math.round(((oldCount * oldCost + remaining * unitCost) / match.count) * 100) / 100;
     } else {
-      const pEntry = { recipeId, quality, count: remaining, unitPrice };
+      const pEntry = { recipeId, quality, count: remaining, unitPrice, unitCost };
       if (isBurned) pEntry.burned = true;
       if (isDouble) pEntry.doubleIngredients = true;
       prep.items.push(pEntry);
@@ -163,7 +169,10 @@ export function applyStoveBurnOutcome(state, stove) {
     ? stove.readyServings
     : pricing.batchOutput * (stove.batches || 1);
   stove.readyUnitPrice = computeBurnedUnitPrice(state, stove.recipeId, isDouble);
-  stove.readyUnitCost = stove.readyUnitCost > 0 ? stove.readyUnitCost : pricing.unitCost;
+  const actualUnitCost = stove.actualInputCost > 0 && stove.readyServings > 0
+    ? Math.round((stove.actualInputCost / stove.readyServings) * 100) / 100
+    : pricing.unitCost;
+  stove.readyUnitCost = stove.readyUnitCost > 0 ? stove.readyUnitCost : actualUnitCost;
   stove.readyMasteryXp = stove.readyMasteryXp > 0
     ? stove.readyMasteryXp
     : (recipe ? getMasteryXpForHours(recipe.hours) * (stove.batches || 1) : 1);
@@ -202,7 +211,9 @@ export function finalizeStoveReadyOutcome(state, stove, nowMs) {
   stove.readyQuality = quality;
   stove.readyServings = servings;
   stove.readyUnitPrice = pricing.unitPrice;
-  stove.readyUnitCost = pricing.unitCost;
+  stove.readyUnitCost = stove.actualInputCost > 0 && servings > 0
+    ? Math.round((stove.actualInputCost / servings) * 100) / 100
+    : pricing.unitCost;
   stove.readyMasteryXp = masteryGain;
   if (state.restaurant?.warmerUnlocked) {
     stove.burnAt = 0;
@@ -258,6 +269,7 @@ export function tryServeStoveToShowcase(state, stove, nowMs) {
   stove.readyServings = 0;
   stove.readyUnitPrice = 0;
   stove.readyUnitCost = 0;
+  stove.actualInputCost = 0;
   stove.readyMasteryXp = 0;
 
   return { ok: true, served: servings, recipeName: recipe.name, quality, isBurned, isDouble, unitPrice };
@@ -281,6 +293,28 @@ export function resetPlotToEmpty(plot, preserveAutoRepeat = false) {
   if (!preserveAutoRepeat) plot.autoRepeat = false;
 }
 
+export function getPlotResponsiblePet(state, plotId) {
+  const assignments = getStationedFarmAssignments(state);
+  for (const { pet, plots } of assignments) {
+    if (plots.some((pl) => pl.id === plotId)) return pet;
+  }
+  return null;
+}
+
+export function estimatePlotHarvestQty(state, plot, stationedPet = null) {
+  if (!plot || !plot.cropId) return 0;
+  const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
+  const pet = stationedPet || getPlotResponsiblePet(state, plot.id);
+  let qty = getBatchOutputForHours(plot.batchHours);
+  if (fert?.yieldBonus) qty = Math.round(qty * (1 + fert.yieldBonus));
+  if (plot.hasBug) qty = Math.max(1, Math.round(qty * 0.8));
+  if (pet?.talents?.includes('harvest_hand')) qty = Math.round(qty * 1.08);
+  const hasSlowWarm = pet?.personality === 'slow_warm'
+    || getActiveStationPets(state, 'farm').some((p) => p.personality === 'slow_warm');
+  if (hasSlowWarm && (plot.batchHours || 0) >= 6) qty = Math.ceil(qty * 1.06);
+  return qty;
+}
+
 /** 内部：收获成熟地块 */
 export function harvestPlotInternal(state, plot, nowMs, stationedPet = null) {
   if (plot.status !== 'mature' || !plot.cropId) return null;
@@ -288,17 +322,11 @@ export function harvestPlotInternal(state, plot, nowMs, stationedPet = null) {
   const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
   const perm = getMapPermBonuses(state);
   const rng = nextSeeded(state);
-
-  let qty = getBatchOutputForHours(plot.batchHours);
-  if (fert?.yieldBonus) qty = Math.round(qty * (1 + fert.yieldBonus));
-  if (plot.hasBug) qty = Math.max(1, Math.round(qty * 0.8));
-  if (stationedPet?.talents?.includes('harvest_hand')) qty = Math.round(qty * 1.08);
-  const hasSlowWarm = stationedPet?.personality === 'slow_warm'
-    || getActiveStationPets(state, 'farm').some((p) => p.personality === 'slow_warm');
-  if (hasSlowWarm && (plot.batchHours || 0) >= 6) qty = Math.ceil(qty * 1.06);
+  const activePet = stationedPet || getPlotResponsiblePet(state, plot.id);
+  const qty = estimatePlotHarvestQty(state, plot, activePet);
 
   let fineProb = 0.08 + (fert?.fineBonus || 0)
-    + (stationedPet?.talents?.includes('soil_affinity') ? 0.08 : 0);
+    + (activePet?.talents?.includes('soil_affinity') ? 0.08 : 0);
   let primeProb = 0.02 + (fert?.primeBonus || 0);
   const roll = rng.next();
   const quality = roll < primeProb ? 'prime' : (roll < primeProb + fineProb ? 'fine' : 'normal');
@@ -737,7 +765,7 @@ export function collectProcessingJob(state, lineKey, task, nowMs) {
 export { pumpProcessingLine };
 
 /** 为驻场农夫分配确定性固定地块索引 */
-export function getStationedFarmAssignments(state, activeStationPets) {
+export function getStationedFarmAssignments(state, activeStationPets = getActiveStationPets(state, 'farm')) {
   const assignments = [];
   const usedPlots = new Set();
   for (const pet of activeStationPets) {

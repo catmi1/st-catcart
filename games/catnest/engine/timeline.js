@@ -10,7 +10,7 @@ const {
   migrateLegacyCommissions, migratePondWater, isPondDirty,
 } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
 const {
-  getAnimalJuvenileRemainMs, getStationedRanchPets, getStationedKitchenPets,
+  getAnimalJuvenileRemainMs, getAnimalJuvenileSpeed, estimateAnimalProduceAt, getStationedRanchPets, getStationedKitchenPets,
   pondWaterFactor, pondWaterLeftMs, syncPondWaterSlots, canFeedFromTrough, canStationHelperFeedAnimal,
 } = await import(new URL(`./animal-care.js${query}`, import.meta.url).href);
 const { simulatePlaceServings, getStationedFarmAssignments, getStationedKitchenAssignments } = await import(new URL(`./domain-ops.js${query}`, import.meta.url).href);
@@ -177,24 +177,17 @@ function applyShowcaseSalesForInterval(state, curT, dtMs, briefCtx) {
     const isRec = recIds.includes(stack.recipeId);
 
     let sold = 0;
-    if (useExactUnits) {
-      const hot4 = isHot ? 5 : 4;
-      const baseUnits = stack.salesUnits !== undefined
-        ? stack.salesUnits
-        : Math.round((stack.salesProgress || 0) * SALES_PROGRESS_DENOM);
-      const deltaUnits = dtMs * (840 / nSlots) * rate10 * hot4;
-      const nextUnits = baseUnits + deltaUnits;
-      sold = Math.min(stack.count, Math.floor(nextUnits / SALES_PROGRESS_DENOM));
-      const remUnits = Math.max(0, nextUnits - sold * SALES_PROGRESS_DENOM);
-      stack.salesUnits = stack.count - sold > 0 ? remUnits : 0;
-      stack.salesProgress = Math.round((stack.salesUnits / SALES_PROGRESS_DENOM) * 1e9) / 1e9;
-    } else {
-      const perStackBasePerMs = (tierCfg.ratePerHour / nSlots) / HOUR_MS;
-      const ratePerMs = perStackBasePerMs * (isHot ? 1.25 : 1.0) * warmSalesMul;
-      stack.salesProgress = (stack.salesProgress || 0) + dtMs * ratePerMs;
-      sold = Math.min(stack.count, Math.floor(stack.salesProgress));
-      stack.salesProgress -= sold;
-    }
+    const baseUnits = stack.salesUnits !== undefined
+      ? Math.max(0, Math.round(stack.salesUnits))
+      : Math.max(0, Math.round((stack.salesProgress || 0) * SALES_PROGRESS_DENOM));
+    const deltaUnits = useExactUnits
+      ? Math.round(dtMs * (840 / nSlots) * rate10 * (isHot ? 5 : 4))
+      : Math.round(dtMs * (SALES_PROGRESS_DENOM * tierCfg.ratePerHour * (isHot ? 1.25 : 1.0) * warmSalesMul) / (nSlots * HOUR_MS));
+    const nextUnits = baseUnits + Math.max(0, deltaUnits);
+    sold = Math.min(stack.count, Math.floor(nextUnits / SALES_PROGRESS_DENOM));
+    const remUnits = Math.max(0, Math.round(nextUnits - sold * SALES_PROGRESS_DENOM));
+    stack.salesUnits = stack.count - sold > 0 ? remUnits : 0;
+    stack.salesProgress = Math.round((stack.salesUnits / SALES_PROGRESS_DENOM) * 1e9) / 1e9;
 
     if (sold > 0) {
       stack.count -= sold;
@@ -231,7 +224,12 @@ export function getPetDrainRates(pet, effects) {
   if (!pet || pet.status === 'resting') {
     return { stamina: 0, clean: 0, happy: 0 };
   }
-  const fatigueMult = Math.max(0.4, 1 - (pet.status === 'station' ? effects?.stationFatigueReduce || 0 : 0) - (effects?.hungerDrainReduce || 0));
+  const fatigueMult = Math.max(
+    0.4,
+    1
+      - (pet.status === 'station' ? effects?.stationFatigueReduce || 0 : pet.status === 'working' ? effects?.jobFatigueReduce || 0 : 0)
+      - (effects?.hungerDrainReduce || 0),
+  );
   const cleanMult = Math.max(0.5, 1 - (effects?.cleanDrainReduce || 0));
   const happyMult = Math.max(0.5, 1 - (effects?.happyDecayReduce || 0));
   switch (pet.status) {
@@ -378,11 +376,11 @@ function findNextDiscreteEventMs(state, curT, maxT) {
       const needUnitCheck = needGoldForAutoBuy || waitingServeSlots.some(
         (w) => w.recipeId === s.recipeId && w.quality === s.quality && w.unitPrice === s.unitPrice && Boolean(w.doubleIngredients) === Boolean(s.doubleIngredients),
       );
+      const baseUnits = s.salesUnits !== undefined
+        ? Math.max(0, Math.round(s.salesUnits))
+        : Math.max(0, Math.round((s.salesProgress || 0) * SALES_PROGRESS_DENOM));
       if (useExactUnits) {
         const hot4 = isHot ? 5 : 4;
-        const baseUnits = s.salesUnits !== undefined
-          ? s.salesUnits
-          : Math.round((s.salesProgress || 0) * SALES_PROGRESS_DENOM);
         const remainUnits = Math.max(1, s.count * SALES_PROGRESS_DENOM - baseUnits);
         const unitRatePerMs = (840 / nSlots) * rate10 * hot4;
         if (unitRatePerMs > 0) {
@@ -394,11 +392,12 @@ function findNextDiscreteEventMs(state, curT, maxT) {
         }
       } else {
         const rate = ((tierCfg.ratePerHour / nSlots) / HOUR_MS) * (isHot ? 1.25 : 1.0) * warmSalesMul;
+        const curProgress = baseUnits / SALES_PROGRESS_DENOM;
         if (rate > 0) {
-          const remain = Math.max(0.0001, s.count - (s.salesProgress || 0));
+          const remain = Math.max(0.0001, s.count - curProgress);
           sellOutT = Math.ceil(curT + remain / rate);
           if (needUnitCheck) {
-            const oneRemain = Math.max(0.0001, 1 - (s.salesProgress || 0));
+            const oneRemain = Math.max(0.0001, 1 - curProgress);
             nextUnitSaleT = Math.ceil(curT + oneRemain / rate);
           }
         }
@@ -450,42 +449,44 @@ function findNextDiscreteEventMs(state, curT, maxT) {
   const hasCleanKeeper = ranchHelpers.some((p) => (p.certs?.husbandry || 0) >= 2);
   const hasGentleCare = ranchPets.some((p) => (p.talents || []).includes('gentle_care'));
   const ranchSpeed = 1 + getStationSpeedBonus(state, 'ranch');
+  const ranchJuvSpeed = getAnimalJuvenileSpeed(state, ranchPets);
 
   for (const a of state.animals) {
     if (a.removed) continue;
     const sp = ANIMALS[a.speciesId];
+    const fedUntilInt = Math.ceil(a.fedUntilMs || 0);
     if ((a.fedUntilMs <= curT && canFeedFromTrough(state, a))
       || (hasCleanKeeper && a.cleanliness <= 70)
       || (a.sick && hasGentleCare && !a.sickRecoverAt)
       || (hasCollector && Object.values(a.pendingProducts).some((n) => n > 0))) return soon;
     if (hasRanchFeedHelper) {
-      const tFeed6h = a.fedUntilMs - 6 * HOUR_MS;
+      const tFeed6h = fedUntilInt - 6 * HOUR_MS;
       if (tFeed6h > curT && tFeed6h < nextT) {
         nextT = tFeed6h;
       } else if (tFeed6h <= curT && a.fedUntilMs < curT + troughHours * HOUR_MS && canStationHelperFeedAnimal(state, a, curT)) {
         if (curT + 1 < nextT) nextT = curT + 1;
       }
     }
-    if (a.fedUntilMs > curT && a.fedUntilMs < nextT) nextT = a.fedUntilMs;
-    const starveBase = a.hungrySinceMs || (a.fedUntilMs <= curT ? a.fedUntilMs : null);
+    if (fedUntilInt > curT && fedUntilInt < nextT) nextT = fedUntilInt;
+    const starveBase = a.hungrySinceMs || (a.fedUntilMs <= curT ? fedUntilInt : null);
     if (starveBase !== null) {
-      const starveAt = starveBase + 24 * HOUR_MS;
+      const starveAt = Math.ceil(starveBase) + 24 * HOUR_MS;
       if (starveAt > curT && starveAt < nextT) nextT = starveAt;
     }
     if (!a.sick && a.fedUntilMs > curT && a.nextProduceAt > curT) {
-      const prodT = curT + Math.ceil((a.nextProduceAt - curT) / ranchSpeed);
+      const prodT = estimateAnimalProduceAt(state, a, curT, ranchPets);
       if (prodT > curT && prodT < nextT) nextT = prodT;
     }
-    // 寿命阶段切换边界（幼年期受驻守提速影响）
+    // 寿命阶段切换边界（幼年期受驻守与温柔照护共同提速影响）
     if (sp) {
       const juvRem = getAnimalJuvenileRemainMs(a, curT);
       if (juvRem > 0 && !a.sick && a.fedUntilMs > curT) {
-        const juvDoneT = curT + Math.ceil(juvRem / ranchSpeed);
+        const juvDoneT = curT + Math.ceil(juvRem / ranchJuvSpeed);
         if (juvDoneT > curT && juvDoneT < nextT) nextT = juvDoneT;
       }
       const boostMs = Math.min(sp.lifeDays[0] * DAY_MS, Math.max(0, Number(a.growthBoostMs) || 0));
       for (const d of sp.lifeDays) {
-        const lifeT = a.bornAt + d * DAY_MS - boostMs;
+        const lifeT = Math.ceil(a.bornAt + d * DAY_MS - boostMs);
         if (lifeT > curT && lifeT < nextT) nextT = lifeT;
       }
     }
@@ -707,11 +708,16 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
           a.produceRemainingMs = Math.max(1, a.nextProduceAt - nextT);
         } else if (ranchBonus > 0 || gentleJuvBonus > 0) {
           const sp = ANIMALS[a.speciesId];
-          if (sp && getAnimalJuvenileRemainMs(a, curT) > 0) {
+          const juvRem = sp ? getAnimalJuvenileRemainMs(a, curT) : 0;
+          if (sp && juvRem > 0) {
             const juvMs = sp.lifeDays[0] * DAY_MS;
-            const juvAdd = ranchBonus + gentleJuvBonus;
-            a.growthBoostMs = Math.min(juvMs, (Number(a.growthBoostMs) || 0) + dt * juvAdd);
-            a.nextProduceAt -= dt * juvAdd;
+            const juvSpeed = 1 + ranchBonus + gentleJuvBonus;
+            const juvDt = Math.min(dt, juvRem / juvSpeed);
+            const adultDt = Math.max(0, dt - juvDt);
+            const juvAdd = juvDt * (ranchBonus + gentleJuvBonus);
+            const adultAdd = adultDt * ranchBonus;
+            a.growthBoostMs = Math.min(juvMs, (Number(a.growthBoostMs) || 0) + juvAdd);
+            a.nextProduceAt -= (juvAdd + adultAdd);
           } else if (ranchBonus > 0) {
             a.nextProduceAt -= dt * ranchBonus;
           }
@@ -799,6 +805,7 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         autoBuySpent: (prev.autoBuySpent || 0) + briefCtx.autoBuySpent,
         completedItems: [...(prev.completedItems || []), ...briefCtx.completedItems].slice(-20),
         expeditionReports: mergedReports,
+        hatchedPetsCount: (prev.hatchedPetsCount || 0) + (briefCtx.hatchedPetsCount || 0),
         hazards: [...(prev.hazards || []), ...briefCtx.hazards].slice(-12),
       };
     } else {
@@ -815,6 +822,7 @@ export function advanceCatnestTime(inputState, nowMs = Date.now(), opts = {}) {
         autoBuySpent: briefCtx.autoBuySpent,
         completedItems: briefCtx.completedItems.slice(-20),
         expeditionReports: briefCtx.expeditionReports.slice(-10),
+        hatchedPetsCount: briefCtx.hatchedPetsCount || 0,
         hazards: briefCtx.hazards.slice(-12),
       };
     }

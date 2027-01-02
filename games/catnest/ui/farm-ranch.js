@@ -7,8 +7,8 @@ const {
   ANIMAL_PERSONALITIES, ANIMAL_STAGES, ANIMAL_AGED_OUT, ITEMS,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
-  getTotalInventory, getAvailableInventory, getAnimalJuvenileRemainMs, getAnimalLifePercent,
-  getInsectBoxStatus, getEffectiveFeedHours,
+  getTotalInventory, getAvailableInventory, getAnimalJuvenileRemainMs, getAnimalJuvenileSpeed, estimateAnimalProduceAt,
+  getAnimalLifePercent, getInsectBoxStatus, getEffectiveFeedHours, estimatePlotHarvestQty,
   getFarmAutoConfig, getAutomationDiagnostics, isPondDirty, pondWaterPercent, canUsePondPurifier, pondWaterFactor, pondWaterLeftMs,
 } = await import(new URL(`../engine.js${query}`, import.meta.url).href);
 const {
@@ -172,9 +172,7 @@ function renderPlotActionCard(state, uiState, plot, nowMs, canAutoRepeat, manage
   if (plot.status === 'mature') {
     const crop = CROPS[plot.cropId];
     const fert = plot.fertilizerId ? FERTILIZERS[plot.fertilizerId] : null;
-    let estQty = getBatchOutputForHours(plot.batchHours);
-    if (fert?.yieldBonus) estQty = Math.round(estQty * (1 + fert.yieldBonus));
-    if (plot.hasBug) estQty = Math.max(1, Math.round(estQty * 0.8));
+    const estQty = estimatePlotHarvestQty(state, plot);
     const seedAvail = getAvailableInventory(state, `seed_${plot.cropId}`);
 
     return `
@@ -650,7 +648,9 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
   const hasPawBasin = Boolean(state.furniture?.paw_basin?.built);
   const ranchSpeedPct = getStationSpeedBonusPct(state, 'ranch');
   const ranchSpeed = 1 + ranchSpeedPct / 100;
-  const etaForRanch = (ts) => nowMs + Math.ceil(Math.max(0, (ts || nowMs) - nowMs) / ranchSpeed);
+  const ranchJuvSpeed = getAnimalJuvenileSpeed(state);
+  const etaForRanch = (ts, animal = null) =>
+    animal ? estimateAnimalProduceAt(state, animal, nowMs) : nowMs + Math.ceil(Math.max(0, (ts || nowMs) - nowMs) / ranchSpeed);
   const speciesHtml = [...groups.entries()].map(([spId, list]) => {
     const sp = ANIMALS[spId];
     const prodName = ITEMS[sp?.productId]?.name || '产物';
@@ -676,9 +676,9 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
     }));
     const ownedGrowthItems = growthItems.filter((g) => g.avail > 0);
 
-    const renderTimes = (fedUntil, nextAt, juvenile) => {
+    const renderTimes = (fedUntil, nextAt, juvenile, animal = null) => {
       const food = fedUntil > nowMs ? renderTimePill('余粮耗尽', fedUntil, nowMs) : '';
-      const product = nextAt ? renderTimePill(juvenile ? '首产' : '预计产出', etaForRanch(nextAt), nowMs) : '';
+      const product = nextAt ? renderTimePill(juvenile ? '首产' : '预计产出', etaForRanch(nextAt, animal), nowMs) : '';
       return food || product ? `<div class="cn-ranch-times${food && product ? ' is-dual' : ''}">${food}${product}</div>` : '';
     };
 
@@ -691,7 +691,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
       const manageKey = `manage:${a.uid}`;
       const manage = uiState.expanded[manageKey];
       const renameDraft = uiState.animalRenameMap?.[a.uid] ?? a.name;
-      const juvRemainMs = a.stage === 'juvenile' ? Math.ceil(getAnimalJuvenileRemainMs(a, nowMs) / ranchSpeed) : 0;
+      const juvRemainMs = a.stage === 'juvenile' ? Math.ceil(getAnimalJuvenileRemainMs(a, nowMs) / ranchJuvSpeed) : 0;
       const speciesName = sp?.name || spId;
       const animalTitle = isNested || a.name?.startsWith(`${speciesName}#`) || a.name === speciesName
         ? a.name : [speciesName, a.name].filter(Boolean).join(' · ');
@@ -714,7 +714,7 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
         </div>
         ${persOpen ? `<div class="cn-muted">性格「${escapeHtml(pers.name || a.personality)}」：${escapeHtml(pers.desc || '无额外效果')}</div>` : ''}
         ${renderAnimalBars([a], nowMs, troughHours)}
-        ${renderTimes(a.fedUntilMs, a.sick || aniHungry ? null : a.nextProduceAt, a.stage === 'juvenile')}
+        ${renderTimes(a.fedUntilMs, a.sick || aniHungry ? null : a.nextProduceAt, a.stage === 'juvenile', a)}
         ${aniHungry ? `<div class="cn-care-desc is-danger cn-num">离场期限 ${renderClock(a.hungrySinceMs + 24 * HOUR_MS, nowMs)}</div>` : ''}
         <div class="cn-actions-wrap">
           ${feed || aniFull ? `<button type="button" class="cn-btn cn-btn-sm" data-act="feed-animal" data-uid="${escapeHtml(a.uid)}"${aniFull ? ' disabled' : ''}>${aniFull ? '已吃饱' : `${escapeHtml(feedLabel)} <span class="cn-action-note">+${formatHoursShort(feedGain)}</span>`}</button>`
@@ -784,7 +784,12 @@ function renderRanchAnimalsSubpage(state, uiState, nowMs) {
           </div>
         </div>
         ${renderAnimalBars(list, nowMs, troughHours)}
-        ${isExpanded ? '' : renderTimes(spMinFed, spMinNextProd < Infinity ? spMinNextProd : null, spJuvenile === list.length)}
+        ${isExpanded ? '' : renderTimes(
+          spMinFed,
+          spMinNextProd < Infinity ? spMinNextProd : null,
+          spJuvenile === list.length,
+          list.filter((a) => !a.sick && !a.hungrySinceMs && a.nextProduceAt).sort((x, y) => x.nextProduceAt - y.nextProduceAt)[0] || null,
+        )}
         <div class="cn-actions-wrap">
           ${hasRoundMat && feed && remainFeedHours < troughHours ? `<button type="button" class="cn-btn cn-btn-sm" data-act="feed-species-animals" data-species-id="${spId}">各喂1份</button>` : ''}
           <button type="button" class="cn-btn cn-btn-sm${!isExpanded && (spDirty > 0 || spSick > 0 || spHungry > 0) ? ' cn-btn-warn' : ''}" data-act="toggle-expand" data-key="${escapeHtml(expKey)}">${isExpanded ? '收起个体' : '逐只照料'}</button>
