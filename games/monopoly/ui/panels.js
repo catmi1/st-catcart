@@ -336,12 +336,46 @@ function offer(s, t, ui = null) {
 
   if (detail) {
     const siteInfo = facilities[t.kind];
-    const heroTags = isProperty(t)
-      ? `<span class="mp-tag">第 ${t.district} 商圈</span><span class="mp-tag ${lot ? 'is-owned' : ''}"${lot ? ` style="--mp-ink:var(--spa-seat-${lot.owner})"` : ''}>${lot ? name(s.players[lot.owner]) : '无主待售'}</span>`
-      : t.game
-        ? `<span class="mp-tag">${arcadeGames[t.game]}</span>`
+    const SITE_META = {
+      gift: { sub: '街头补给 · 每月初 1 号补满', chip: s.cleared[t.id] ? '已清空' : '可领取', dot: true, tone: 'supply' },
+      chest: { sub: '街头补给 · 每月初 1 号补满', chip: s.cleared[t.id] ? '已清空' : '500 点券', dot: true, tone: 'supply' },
+      points: { sub: '街头补给 · 停下即可领取', chip: '+' + (t.points || 0) + ' 点券', tone: 'supply' },
+      card: { sub: '街头补给 · 停下随机抽卡', chip: '随机卡片', tone: 'supply' },
+      news: { sub: '街头事件 · 触发随机都市快报', chip: '全城事件', tone: 'evt' },
+      chance: { sub: '街头事件 · 好运奖励居多', chip: '机遇', tone: 'evt' },
+      fate: { sub: '街头事件 · 吉凶难料', chip: '命运', tone: 'evt' },
+      arcade: { sub: '公共设施 · 游玩小游戏赢点券', chip: arcadeGames[t.game] || '小游戏', tone: 'fac-arcade' },
+      bank: { sub: '公共设施 · 存取款与贷款', chip: '金融机构', tone: 'fac-bank' },
+      shop: { sub: '公共设施 · 用点券购买卡具', chip: '补给商店', tone: 'fac-shop' },
+      magic: { sub: '公共设施 · 抽取对象施展魔法', chip: '奇术', tone: 'fac-magic' },
+      hospital: { sub: '公共设施 · 疗伤或雇佣特殊人手', chip: '医疗中心', tone: 'fac-hospital' },
+      jail: { sub: '公共设施 · 拘留或保释特殊人手', chip: '拘留所', tone: 'fac-jail' },
+      lottery: { sub: '公共设施 · 每月 15 日开奖', chip: '乐透奖池', tone: 'fac-lottery' },
+      airport: { sub: '交通枢纽 · 乘机跨岛直达', chip: '航空站', tone: 'fac-airport' },
+      port: { sub: '交通枢纽 · 乘船往返岛屿', chip: '水运码头', tone: 'fac-port' },
+    };
+    const propStage = isProperty(t) ? title.split(' · ').slice(1).join(' · ') : '';
+    const siteMeta = SITE_META[t.kind] || { sub: '棋盘地点', chip: '', tone: 'evt' };
+    const headTitle = isProperty(t) ? t.landmark : title;
+    const headSub = isProperty(t) ? `第 ${t.district} 商圈${propStage ? ' · ' + propStage : ''}` : siteMeta.sub;
+    const headChip = isProperty(t)
+      ? `<span class="mp-spot-chip${lot ? ' is-owned' : ''}">${lot ? '<i></i>' + name(s.players[lot.owner]) + '持有' : '无主待售'}</span>`
+      : siteMeta.chip
+        ? `<span class="mp-spot-chip${s.cleared[t.id] ? ' is-muted' : ''}">${siteMeta.dot ? '<i></i>' : ''}${siteMeta.chip}</span>`
         : '';
-    const hero = `<div class="mp-hero">${glyph(sym, lot?.owner)}<div><strong>${title}</strong><div class="mp-tags">${heroTags}</div></div></div>`;
+    const headCls = isProperty(t)
+      ? lot
+        ? 'is-owned'
+        : 'is-land'
+      : 'is-' + siteMeta.tone;
+    const headStyle = isProperty(t) && lot ? ` style="--mp-spot-c:var(--spa-seat-${lot.owner})"` : '';
+    const spotHead = `<div class="mp-spot-head ${headCls}"${headStyle}>
+      <div class="mp-spot-ico">${glyph(sym, lot?.owner)}</div>
+      <div class="mp-spot-meta">
+        <div class="mp-spot-title-row"><strong class="mp-spot-title">${headTitle}</strong>${headChip}</div>
+        <div class="mp-spot-sub">${headSub}</div>
+      </div>
+    </div>`;
     let kpi = '';
     if (isProperty(t)) {
       const rightLabel =
@@ -366,7 +400,7 @@ function offer(s, t, ui = null) {
               : kind === 'park' || kind === 'lab'
                 ? '免过路费'
                 : quote(lot || next);
-      kpi = `<div class="mp-kpi"><div><span>${lot ? '当前估值' : '购地价'}</span><b>${fmt(lot ? value(s, t) : price)}</b></div><div><span>${rightLabel}</span><b>${rightVal}</b></div></div>`;
+      kpi = `<div class="mp-spot-stats"><div><span>${lot ? '当前估值' : '购地价'}</span><b>${fmt(lot ? value(s, t) : price)}</b></div><div><span>${rightLabel}</span><b>${rightVal}</b></div></div>`;
     }
     const extra = kv(
       lot && s.lease ? row('土地期限', '还剩 ' + (lot.expires - s.day) + ' 天') : '',
@@ -389,8 +423,8 @@ function offer(s, t, ui = null) {
     );
     return section(
       title,
-      (isProperty(t) ? hero + kpi : `<div class="mp-site-head">${glyph(sym)}${t.game ? `<span class="mp-tag">本格 · ${arcadeGames[t.game]}</span>` : ''}</div>`) +
-        (!isProperty(t) && siteInfo ? `<p class="mp-note">${siteInfo}</p>` : '') +
+      spotHead +
+        (isProperty(t) ? kpi : siteInfo ? `<p class="mp-spot-desc">${siteInfo}</p>` : '') +
         extra +
         (t.travel.length ? itinerary(s, t, ui) : ''),
       (quantity(p, '路障') && !p.sleepwalk && !s.turn && s.phase === 'ready'

@@ -3393,10 +3393,10 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.13.18.79');
-  assert.equal(pkg.version, '0.13.18.79');
-  assert.match(shellSrc, /APP_VERSION = '0\.13\.18\.79'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.18\.79'/);
+  assert.equal(manifest.version, '0.13.18.80');
+  assert.equal(pkg.version, '0.13.18.80');
+  assert.match(shellSrc, /APP_VERSION = '0\.13\.18\.80'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.18\.80'/);
   const cnCss = fs.readFileSync(new URL('games/catnest/styles/catnest.css', root), 'utf8');
   assert.match(
     cnCss,
