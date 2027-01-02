@@ -1102,21 +1102,23 @@ test('Batch4 controller: red-five toggle switches into riichi, and auto mochi fi
     assert.equal(saved.activeKey, 'hometown:endless', 'red pick is draft-only');
     assert.ok(root.innerHTML.includes('data-role="mode-modal"'));
     env.click(root, 'apply-mode-modal');
-    assert.equal(saved.activeKey, 'riichi:endless');
-    assert.equal(saved.slots['riichi:endless'].presetId, 'riichi');
-    assert.equal(saved.slots['riichi:endless'].presetOptions.redFives, false);
-    assert.deepEqual(saved.slots['riichi:endless'].scores, [25000, 25000, 25000, 25000]);
+    assert.equal(saved.activeKey, 'riichi:nored:endless');
+    assert.equal(saved.slots['riichi:nored:endless'].presetId, 'riichi');
+    assert.equal(saved.slots['riichi:nored:endless'].presetOptions.redFives, false);
+    assert.deepEqual(saved.slots['riichi:nored:endless'].scores, [25000, 25000, 25000, 25000]);
     assert.equal(headerTitles.at(-1), '日本麻将', 'title follows the riichi switch');
     assert.ok(root.innerHTML.includes('data-role="riichi-strip"'));
 
-    // Toggling red back on while already in the same riichi slot must start a
-    // fresh red-enabled match instead of restoring the old red-off slot.
+    // Toggling red back on uses the separate red-enabled slot so the red-off
+    // slot is preserved intact without silently overwriting progress.
     env.click(root, 'open-mode-modal');
     env.click(root, 'pick-riichi-red', { red: 'true' });
-    assert.equal(saved.slots['riichi:endless'].presetOptions.redFives, false, 'draft red does not commit');
+    assert.equal(saved.activeKey, 'riichi:nored:endless', 'draft red does not commit');
     env.click(root, 'apply-mode-modal');
+    assert.equal(saved.activeKey, 'riichi:endless');
     assert.equal(saved.slots['riichi:endless'].presetOptions.redFives, true);
     assert.equal(saved.slots['riichi:endless'].redFives.enabled, true);
+    assert.equal(saved.slots['riichi:nored:endless'].presetOptions.redFives, false, 'red-off slot preserved');
     inst.unmount();
     assert.equal(scheduler.pendingCount(), 0);
 
@@ -2410,4 +2412,232 @@ test('v0.13.2.2 audit fixes: guobiao south-wind save validity, riichi an-gang wa
   assert.doesNotMatch(makeGuideHtml(riichiPreset), /8 番公式/);
   assert.doesNotMatch(makeGuideHtml(sichuanPreset), /8 番公式/);
   assert.match(makeGuideHtml(guobiaoPreset), /8 番公式/);
+});
+
+test('v0.13.18.90 麻将全面体检回归：跨圈存读档、坏档防御、立直荣和、开杠王牌守恒、重开回滚、国标番型、役满展示与教程校验', async () => {
+  const { createModalsRenderer } = await import('../games/mahjong/ui/modals.js');
+  const { buildPlayerVisibleCounts, formatSettlementTitle } = await import('../games/mahjong/ui/table.js');
+  const { resolveFanCatalogEntry } = await import('../games/mahjong/ui/fan-catalog.js');
+  const { preset: hometownPreset } = await import('../games/mahjong/presets/hometown.js');
+
+  // P0-01: 国标半庄东四北家(seat 3)坐庄转南一后保存再读取必须校验通过
+  const gbEast4 = createInitialMahjongState({
+    seed: 8,
+    presetId: 'guobiao',
+    matchFormat: 'south',
+    dealer: 3,
+    matchProgress: createMatchProgress({ matchFormat: 'south', dealer: 3, windRound: 0 }),
+  });
+  // 构造 seat 0 东圈自摸（含东刻圈风刻2+门风刻0 -> 仅东圈有圈风刻，转南一后若错用新圈风就会校验失败）
+  gbEast4.hands[0] = tilesFromCodes('东 东 东 2W 3W 4W 5W 6W 7W 2T 3T 4T 8B 8B');
+  gbEast4.currentTurn = 0;
+  gbEast4.drawnTile = tilesFromCodes('8B')[0];
+  // 补齐牌守恒：直接用 scoreWin/结算模拟或构造合法牌墙
+  const gbSettle = (() => {
+    const used = new Array(42).fill(0);
+    const hands = [
+      tilesFromCodes('东 东 东 2W 3W 4W 5W 6W 7W 2T 3T 4T 8B 8B'),
+      tilesFromCodes('1W 1W 1W 9W 9W 9W 1T 1T 1T 9T 9T 9T 1B'),
+      tilesFromCodes('3W 4W 5W 6W 7W 8W 5T 6T 7T 3B 4B 5B 6B'),
+      tilesFromCodes('1W 2W 3W 4T 5T 6T 7T 8T 9T 1B 2B 3B 9B'),
+    ].map((h) => h.slice().sort((a, b) => a - b));
+    for (const h of hands) for (const t of h) used[t] += 1;
+    const wall = [];
+    for (let id = 0; id < 34; id += 1) {
+      for (let c = used[id]; c < 4; c += 1) wall.push(id);
+    }
+    for (let f = 34; f < 42; f += 1) wall.push(f);
+    gbEast4.hands = hands;
+    gbEast4.wall = wall;
+    gbEast4.flowers = [[], [], [], []];
+    gbEast4.melds = [[], [], [], []];
+    gbEast4.discards = [];
+    gbEast4.drawnTile = tilesFromCodes('8B')[0];
+    return dispatchMahjongCommand(gbEast4, { type: 'SELF_HU', seat: 0 }).state;
+  })();
+  assert.equal(gbSettle.phase, 'round_over');
+  assert.equal(gbSettle.matchProgress.windRound, 1, '东四非庄家胡牌应推进至南一');
+  assert.equal(gbSettle.lastSettlement.roundWind, 0, '结算应记录东圈');
+  assert.equal(isValidMahjongState(gbSettle), true, '东四转南一读档必须校验通过');
+
+  // P0-02: 四种异常存档均不得抛异常且必须被拦截
+  const badWall = createInitialMahjongState({ seed: 11, presetId: 'riichi' });
+  badWall.wall = null;
+  assert.equal(isValidMahjongState(badWall), false);
+
+  const badNoten = makeRiichiState({
+    hands: [tilesFromCodes('1W 2W 3W 4W 5W 6W 7T 8T 9T 1B 2B 3B 5B 东'), null, null, null],
+    currentTurn: 0,
+    drawnTile: 27,
+    emptyWall: true,
+  });
+  const drawnEnd = resolveReactionsWithPasses(dispatchMahjongCommand(badNoten, { type: 'DISCARD', seat: 0, tile: 27 }).state);
+  const badDrawSave = JSON.parse(JSON.stringify(drawnEnd));
+  badDrawSave.lastSettlement.riichiDraw.tenpai.push(null);
+  assert.equal(isValidMahjongState(badDrawSave), false);
+
+  const badSichuan = createInitialMahjongState({ seed: 12, presetId: 'sichuan' });
+  badSichuan.sichuanWindRainLogs = [null];
+  assert.equal(isValidMahjongState(badSichuan), false);
+
+  const badRiichiNoDraw = makeRiichiState({
+    hands: [tilesFromCodes('1W 2W 3W 4W 5W 6W 7T 8T 9T 1B 2B 3B 5B 5B'), null, null, null],
+    currentTurn: 0,
+    drawnTile: null,
+    riichiSeats: [true, false, false, false],
+    skipValidate: true,
+  });
+  assert.equal(isValidMahjongState(badRiichiNoDraw), false, '立直玩家无 drawnTile 必须判非法');
+
+  // P0-03: 日麻已立直玩家，canWin 传入 riichiSeats 数组也能识别立直荣和
+  const riichiRonHand = tilesFromCodes('1W 2W 3W 4W 5W 6W 7T 8T 9T 1B 2B 3B 9B 9B');
+  assert.equal(
+    riichiPreset.canWin(riichiRonHand, [], { seat: 1, dealer: 0, isSelfDraw: false, winTile: tilesFromCodes('9B')[0], riichiSeats: [false, true, false, false] }),
+    true,
+    '已立直家荣和仅凭立直 1 番也必须判可胡',
+  );
+
+  // P0-04: 日麻开杠必须从正常牌墙尾补一张进入王牌区（总王牌 14 张守恒），岭上耗尽后底层硬拒绝
+  const kanState = makeRiichiState({
+    hands: [tilesFromCodes('1B 1B 1B 1B 2W 3W 4W 5T 6T 7T 2B 3B 4B 9W'), null, null, null],
+    currentTurn: 0,
+    drawnTile: tilesFromCodes('1B')[0],
+  });
+  const wallBeforeKan = kanState.wall.length;
+  const afterAnKan = dispatchMahjongCommand(kanState, { type: 'AN_GANG', seat: 0, tile: tilesFromCodes('1B')[0] }).state;
+  assert.equal(afterAnKan.deadWall.rinshan.length, 3);
+  assert.equal(afterAnKan.deadWall.pad.length, 1);
+  assert.equal(afterAnKan.wall.length, wallBeforeKan - 1, '开杠后正常牌墙长度必须同步减少 1');
+  assertTileConservation(afterAnKan);
+  assert.equal(isValidMahjongState(afterAnKan), true);
+  const noRinshan = JSON.parse(JSON.stringify(kanState));
+  noRinshan.deadWall.rinshan = [];
+  assert.throws(() => dispatchMahjongCommand(noRinshan, { type: 'AN_GANG', seat: 0, tile: tilesFromCodes('1B')[0] }), /岭上牌/);
+
+  // P0-05: 日麻/四川中途重开必须回滚本局分数、统计和立直棒
+  const rStart = createInitialMahjongState({ seed: 3, presetId: 'riichi', matchFormat: 'east' });
+  const rMid = JSON.parse(JSON.stringify(rStart));
+  rMid.scores[1] -= 1000;
+  rMid.riichiSticks += 1;
+  rMid.stats.selfDraws += 1;
+  const rRestarted = dispatchMahjongCommand(rMid, { type: 'RESTART_ROUND' }).state;
+  assert.deepEqual(rRestarted.scores, [25000, 25000, 25000, 25000]);
+  assert.equal(rRestarted.riichiSticks, 0);
+  assert.equal(rRestarted.stats.selfDraws, 0);
+
+  // P0-06, P0-07, P0-08, P1-09: 国标明吃不计坎张、箭刻不重计幺九刻、推不倒含条子、三色三步高仅步长1、一色四同顺不消清一色、七对计四归一、混一色不计缺一门
+  const openChiKan = guobiaoPreset.scoring.scoreWin({
+    handTiles: tilesFromCodes('1W 2W 3W 1T 2T 3T 5W 5W'),
+    melds: [
+      { type: 'chi', tiles: tilesFromCodes('4W 5W 6W'), from: 3 },
+      { type: 'pong', tiles: tilesFromCodes('9T 9T 9T'), from: 1 },
+    ],
+    winTile: tilesFromCodes('5W')[0],
+    isSelfDraw: true,
+  });
+  assert.equal(openChiKan.patterns.some((p) => p.id === 'kanzhang'), false, '已明吃 456W 不得算坎张');
+
+  const dragonNoDup = guobiaoPreset.scoring.scoreWin({
+    handTiles: tilesFromCodes('1W 2W 3W 1T 2T 3T 2W 2W'),
+    melds: [
+      { type: 'chi', tiles: tilesFromCodes('1W 2W 3W'), from: 3 },
+      { type: 'pong', tiles: tilesFromCodes('中 中 中'), from: 1 },
+    ],
+    winTile: tilesFromCodes('1W')[0],
+    isSelfDraw: false,
+  });
+  assert.equal(dragonNoDup.patterns.some((p) => p.id === 'yaojiuke'), false, '箭刻不得重复计幺九刻');
+  assert.equal(dragonNoDup.mainFan, 7);
+
+  const tbd = guobiaoPreset.scoring.scoreWin({
+    handTiles: tilesFromCodes('8B 8B 8B 白 白'),
+    melds: [
+      { type: 'chi', tiles: tilesFromCodes('1B 2B 3B'), from: 3 },
+      { type: 'chi', tiles: tilesFromCodes('3B 4B 5B'), from: 3 },
+      { type: 'chi', tiles: tilesFromCodes('4T 5T 6T'), from: 3 },
+    ],
+    winTile: tilesFromCodes('白')[0],
+    isSelfDraw: false,
+  });
+  assert.ok(tbd.patterns.some((p) => p.id === 'tuibudao'), '含 456 条的对称牌必须判推不倒');
+
+  const fakeStep2 = guobiaoPreset.scoring.scoreWin({
+    handTiles: tilesFromCodes('8W 8W 8W 西 西'),
+    melds: [
+      { type: 'chi', tiles: tilesFromCodes('1W 2W 3W'), from: 3 },
+      { type: 'chi', tiles: tilesFromCodes('3T 4T 5T'), from: 3 },
+      { type: 'chi', tiles: tilesFromCodes('5B 6B 7B'), from: 3 },
+    ],
+    winTile: tilesFromCodes('西')[0],
+    isSelfDraw: true,
+  });
+  assert.equal(fakeStep2.patterns.some((p) => p.id === 'sansesanbugao'), false, '跨两位不得判三色三步高');
+
+  const pureFourSame = guobiaoPreset.scoring.scoreWin({
+    handTiles: tilesFromCodes('2W 2W 2W 2W 3W 3W 3W 3W 4W 4W 4W 4W 7W 7W'),
+    melds: [],
+    winTile: tilesFromCodes('7W')[0],
+    isSelfDraw: false,
+  });
+  assert.ok(pureFourSame.patterns.some((p) => p.id === 'qingyise'), '一色四同顺不得消除清一色');
+  assert.ok(pureFourSame.patterns.some((p) => p.id === 'yisesitongshun'));
+
+  const qiduiSigui = guobiaoPreset.scoring.scoreWin({
+    handTiles: tilesFromCodes('1W 1W 1W 1W 3T 3T 5T 5T 7B 7B 9B 9B 东 东'),
+    melds: [],
+    winTile: tilesFromCodes('东')[0],
+    isSelfDraw: false,
+  });
+  assert.ok(qiduiSigui.patterns.some((p) => p.id === 'siguiyi'), '七对含四张同牌必须计四归一');
+
+  const hunyiseNoQue = guobiaoPreset.scoring.scoreWin({
+    handTiles: tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 东 东 东 南 南'),
+    melds: [],
+    winTile: tilesFromCodes('南')[0],
+    isSelfDraw: false,
+  });
+  assert.equal(hunyiseNoQue.patterns.some((p) => p.id === 'queyimen'), false, '混一色不得叠缺一门');
+
+  // P1-11: 篡改日麻结算转账金额必须被校验拦截
+  const tamperedDraw = JSON.parse(JSON.stringify(drawnEnd));
+  if (tamperedDraw.lastSettlement.transfers.length === 0) {
+    tamperedDraw.lastSettlement.transfers.push({ from: 1, to: 0, amount: 94949 });
+  } else {
+    tamperedDraw.lastSettlement.transfers[0].amount = 94949;
+  }
+  assert.equal(isValidMahjongState(tamperedDraw), false, '篡改日麻流水金额必须判非法');
+
+  // P1-13: 听牌可见牌统计扣除已翻开的宝牌指示牌
+  const visState = createInitialMahjongState({ seed: 1, presetId: 'riichi' });
+  const ind0 = visState.deadWall.dora[0];
+  const visCounts = buildPlayerVisibleCounts(visState);
+  const handOwn = visState.hands[0].filter((t) => t === ind0).length;
+  assert.equal(visCounts[ind0], handOwn + 1, '已翻开的宝牌指示牌必须计入可见牌扣除');
+
+  // P1-19: 役满不展示普通宝牌加番
+  const tsuuiisou = scoreWin({
+    handTiles: tilesFromCodes('东 东 南 南 西 西 北 北 中 中 发 发 白 白'),
+    melds: [],
+    winTile: tilesFromCodes('白')[0],
+    isSelfDraw: true,
+    deadWall: { dora: [tilesFromCodes('白')[0]], ura: [] },
+    doraRevealed: 1,
+  });
+  assert.equal(tsuuiisou.isYakuman, true);
+  assert.equal(tsuuiisou.doraTotal, 0);
+  assert.equal(tsuuiisou.extras.length, 0);
+
+  // P1-20: 四川教程所有示例牌均满足缺一门（<=2 门花色），大众暗杠例含四张发财
+  for (const f of sichuanPreset.guide.tutorial.formulas) {
+    const suits = new Set(f.tiles.map((t) => Math.floor(t / 9)));
+    assert.ok(suits.size <= 2, `四川教程「${f.tag}」不得包含三门花色`);
+  }
+  const htFormula3 = hometownPreset.guide.tutorial.formulas[2];
+  assert.equal(htFormula3.tiles.filter((t) => t === tilesFromCodes('发')[0]).length, 4, '大众教程暗杠例须含4张发');
+
+  // P2-24 & P2-25: 血流成河标题与门清自摸倍率文案
+  assert.equal(formatSettlementTitle('sichuan_win', { variant: 'xuezhou' }), '血流成河收官');
+  assert.equal(formatSettlementTitle('sichuan_win', { variant: 'xuezhan' }), '四川血战收官');
+  const multEntry = resolveFanCatalogEntry(hometownPreset, { id: 'mult_menqing_zimo', name: '门清自摸', pts: '×4' });
+  assert.match(multEntry.countNote, /乘以 4 倍/);
 });

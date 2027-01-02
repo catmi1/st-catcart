@@ -187,13 +187,17 @@ function ensureRiichiState(state) {
     if (!Array.isArray(state.discardHistoryBySeat[s])) state.discardHistoryBySeat[s] = [];
   }
   if (!state.deadWall || typeof state.deadWall !== 'object') {
-    state.deadWall = { dora: [], ura: [], rinshan: [] };
+    state.deadWall = { dora: [], ura: [], rinshan: [], pad: [] };
   }
   for (const key of ['dora', 'ura', 'rinshan']) {
     if (!Array.isArray(state.deadWall[key])) state.deadWall[key] = [];
   }
+  if (!Array.isArray(state.deadWall.pad)) state.deadWall.pad = [];
   state.doraRevealed = Math.max(1, Math.min(riichiCore.RIICHI_DORA_SLOTS, Number(state.doraRevealed) || 1));
   state.riichiSticks = Math.max(0, Number(state.riichiSticks) || 0);
+  if (!Array.isArray(state.riichiDeposits) || state.riichiDeposits.length !== 4) {
+    state.riichiDeposits = [0, 0, 0, 0];
+  }
   if (!state.redFives || typeof state.redFives !== 'object') {
     state.redFives = riichiCore.createRedFives(state.presetOptions.redFives !== false);
   } else {
@@ -312,6 +316,9 @@ function scoringContextFor(state, seat, {
     riichiSeats: Array.isArray(state.riichiSeats) ? state.riichiSeats.slice() : null,
     doubleRiichiSeats: Array.isArray(state.doubleRiichiSeats) ? state.doubleRiichiSeats.slice() : null,
     ippatsuEligible: Array.isArray(state.ippatsuEligible) ? state.ippatsuEligible.slice() : null,
+    riichi: Boolean(state.riichiSeats?.[seat]),
+    doubleRiichi: Boolean(state.doubleRiichiSeats?.[seat]),
+    ippatsu: Boolean(state.ippatsuEligible?.[seat]),
     riichiSticks: state.riichiSticks || 0,
     honba: state.matchProgress?.honba || 0,
     redFives: state.redFives || null,
@@ -388,6 +395,7 @@ function dealRound({
       dora: deadTiles.slice(0, riichiCore.RIICHI_DORA_SLOTS),
       ura: deadTiles.slice(riichiCore.RIICHI_DORA_SLOTS, riichiCore.RIICHI_DORA_SLOTS + riichiCore.RIICHI_URA_SLOTS),
       rinshan: deadTiles.slice(riichiCore.RIICHI_DORA_SLOTS + riichiCore.RIICHI_URA_SLOTS),
+      pad: [],
     };
     if (redWallFlags) {
       redFives.wallFlags = redWallFlags;
@@ -478,11 +486,20 @@ function dealRound({
     },
     pendingReaction: null,
     lastSettlement: null,
+    roundStartSnapshot: {
+      scores: scores.slice(),
+      stats: {
+        ...stats,
+        playerSelfDraws: Number.isInteger(stats.playerSelfDraws) ? stats.playerSelfDraws : 0,
+      },
+      riichiSticks: isRiichiPreset ? Math.max(0, Number(riichiSticks) || 0) : 0,
+    },
     ...(isRiichiPreset ? {
       deadWall,
       doraRevealed: 1,
       liveWallStart,
       riichiSticks: Math.max(0, Number(riichiSticks) || 0),
+      riichiDeposits: [0, 0, 0, 0],
       riichiSeats: [false, false, false, false],
       doubleRiichiSeats: [false, false, false, false],
       ippatsuEligible: [false, false, false, false],
@@ -784,6 +801,10 @@ function finalizePendingRiichi(state, events) {
   if (state.riichiSeats[seat]) return false;
   state.scores[seat] -= riichiCore.RIICHI_STICK_VALUE;
   state.riichiSticks += 1;
+  if (!Array.isArray(state.riichiDeposits) || state.riichiDeposits.length !== 4) {
+    state.riichiDeposits = [0, 0, 0, 0];
+  }
+  state.riichiDeposits[seat] += riichiCore.RIICHI_STICK_VALUE;
   state.riichiSeats[seat] = true;
   if (pending.double) state.doubleRiichiSeats[seat] = true;
   state.ippatsuEligible[seat] = true;
@@ -828,6 +849,19 @@ function enterRiichiDraw(state, seat, events, { afterGang = false } = {}) {
       drawnRed = Boolean(state.redFives?.deadWall?.[tile]);
     }
     if (drawnRed) riichiCore.moveRed(state.redFives.deadWall, state.redFives.hands[seat], tile);
+    // Keep the dead wall at 14 tiles by shifting the tail tile of the live wall into deadWall.pad.
+    if (state.wall.length > 0) {
+      const padTile = state.wall.shift();
+      let padRed = false;
+      if (Array.isArray(state.redFives?.wallFlags) && state.redFives.wallFlags.length > state.wall.length) {
+        padRed = Boolean(state.redFives.wallFlags.shift()) && Boolean(state.redFives?.wall?.[padTile]);
+      } else if (state.redFives?.wall?.[padTile] && !state.wall.includes(padTile)) {
+        padRed = true;
+      }
+      if (!Array.isArray(state.deadWall.pad)) state.deadWall.pad = [];
+      state.deadWall.pad.push(padTile);
+      if (padRed) riichiCore.moveRed(state.redFives.wall, state.redFives.deadWall, padTile);
+    }
   } else if (state.wall.length > 0) {
     tile = state.wall.pop();
     if (Array.isArray(state.redFives?.wallFlags) && state.redFives.wallFlags.length > state.wall.length) {
@@ -961,7 +995,14 @@ function computePlayerWaits(state, winnerSeats = []) {
   let waits = [];
   if (typeof preset?.scoring?.getTenpaiWaits === 'function') {
     const ctx = scoringContextFor(state, 0, { isSelfDraw: false });
-    waits = preset.scoring.getTenpaiWaits(hand, melds, ctx);
+    waits = preset.scoring.getTenpaiWaits(hand, melds, {
+      ...ctx,
+      isLastDiscard: false,
+      isLastDraw: false,
+      isSeaBottom: false,
+      isGangFlower: false,
+      isRobGang: false,
+    });
   } else {
     waits = getHometownTenpaiWaits(hand, melds);
   }
@@ -1443,7 +1484,11 @@ function settleRiichiSelfDrawWin(state, winnerSeat, events) {
   if (!breakdown) throw new Error(`Invalid riichi self-draw win for seat ${winnerSeat}`);
   if (breakdown.meetsMinFan === false) throw new Error('无役不能自摸胡');
 
-  const scoresBefore = state.scores.slice();
+  const scoresBeforeSettlement = state.scores.slice();
+  const deposits = Array.isArray(state.riichiDeposits) && state.riichiDeposits.length === 4
+    ? state.riichiDeposits.slice()
+    : [0, 0, 0, 0];
+  const scoresBefore = scoresBeforeSettlement.map((v, s) => v + (deposits[s] || 0));
   const payout = preset.settlement.selfDraw({
     winnerSeat,
     dealer: state.dealer,
@@ -1497,6 +1542,8 @@ function settleRiichiSelfDrawWin(state, winnerSeat, events) {
     scoresBefore,
     scoresAfter: state.scores.slice(),
     potPaid: pot,
+    potSeat: pot > 0 ? winnerSeat : null,
+    riichiDeposits: deposits,
     riichiSticksBefore: sticksBefore,
     honba: state.matchProgress?.honba || 0,
     finalHands: buildFinalHandsSnapshot(state),
@@ -1512,7 +1559,11 @@ function settleRiichiDiscardOrRobWin(state, loserSeat, tile, winnerSeats, { isRo
   const orderedWinners = [...winnerSeats].sort(
     (a, b) => ((a - loserSeat + 4) % 4) - ((b - loserSeat + 4) % 4),
   );
-  const scoresBefore = state.scores.slice();
+  const scoresBeforeSettlement = state.scores.slice();
+  const deposits = Array.isArray(state.riichiDeposits) && state.riichiDeposits.length === 4
+    ? state.riichiDeposits.slice()
+    : [0, 0, 0, 0];
+  const scoresBefore = scoresBeforeSettlement.map((v, s) => v + (deposits[s] || 0));
   const winnersReport = [];
   for (const wSeat of orderedWinners) {
     const fullHand = sortTiles([...state.hands[wSeat], tile]);
@@ -1600,6 +1651,7 @@ function settleRiichiDiscardOrRobWin(state, loserSeat, tile, winnerSeats, { isRo
     scoresAfter: state.scores.slice(),
     potPaid: pot,
     potSeat: pot > 0 ? potSeat : null,
+    riichiDeposits: deposits,
     riichiSticksBefore: sticksBefore,
     honba: state.matchProgress?.honba || 0,
     finalHands: buildFinalHandsSnapshot(state),
@@ -1619,7 +1671,11 @@ function settleRiichiDiscardOrRobWin(state, loserSeat, tile, winnerSeats, { isRo
 function settleRiichiDraw(state, events) {
   ensureRiichiState(state);
   const preset = resolvePreset(state);
-  const scoresBefore = state.scores.slice();
+  const scoresBeforeSettlement = state.scores.slice();
+  const deposits = Array.isArray(state.riichiDeposits) && state.riichiDeposits.length === 4
+    ? state.riichiDeposits.slice()
+    : [0, 0, 0, 0];
+  const scoresBefore = scoresBeforeSettlement.map((v, s) => v + (deposits[s] || 0));
   const ready = [];
   for (let s = 0; s < 4; s += 1) {
     const waits = preset.scoring.getTenpaiWaits(state.hands[s], state.melds[s]);
@@ -1651,6 +1707,18 @@ function settleRiichiDraw(state, events) {
   state.turnFlags = { afterGang: false, afterFlower: false, lastDrawWasWallEmpty: false };
   state.stats.played += 1;
   state.stats.draws += 1;
+  recordMatchProgress(state, dealerTenpai, { drawHonba: true });
+  let finalPotPaid = 0;
+  let finalPotSeat = null;
+  if (match.isMatchFinished(state.matchProgress) && state.riichiSticks > 0) {
+    // Standard Japanese Mahjong rule: remaining riichi sticks at match end go to 1st place.
+    const topSeat = state.matchProgress.rankings?.[0]?.seat ?? 0;
+    finalPotPaid = state.riichiSticks * riichiCore.RIICHI_STICK_VALUE;
+    finalPotSeat = topSeat;
+    state.scores[topSeat] += finalPotPaid;
+    state.riichiSticks = 0;
+    state.matchProgress.rankings = match.computeRankings(state.scores);
+  }
   const finalDeltas = state.scores.map((v, s) => v - scoresBefore[s]);
   state.lastSettlement = {
     kind: 'draw',
@@ -1667,7 +1735,11 @@ function settleRiichiDraw(state, events) {
     scoreDeltas: finalDeltas,
     scoresBefore,
     scoresAfter: state.scores.slice(),
-    potPaid: 0,
+    potPaid: finalPotPaid,
+    potSeat: finalPotSeat,
+    finalPotPaid,
+    finalPotSeat,
+    riichiDeposits: deposits,
     riichiDraw: {
       tenpai: tenpai.map((r) => ({ seat: r.seat, waits: r.waits.slice() })),
       noten: noten.map((r) => r.seat),
@@ -1678,7 +1750,6 @@ function settleRiichiDraw(state, events) {
     finalHands: buildFinalHandsSnapshot(state),
     playerWaits: computePlayerWaits(state, []),
   };
-  recordMatchProgress(state, dealerTenpai, { drawHonba: true });
   events.push({
     type: 'ROUND_DRAW',
     roundNo: state.roundNo,
@@ -2161,14 +2232,20 @@ function performDiscard(state, seat, tile, options, events) {
       }
     }
     // 摸切 / 刚摸入牌：red-fives share the same tile id, so the caller cannot
-    // tell red from normal by id. Default to the exact drawn token's redness so
-    // a normal drawn 5 never silently throws the real red 5 into the river.
-    if (options.red === undefined && state.drawnTile !== null && state.drawnTile === tile) {
-      options.red = Boolean(state.drawnTileIsRed);
+    // tell red from normal by id. When riichi forces tsumogiri, follow the drawn
+    // token; otherwise prefer keeping a red five whenever a normal copy exists.
+    const redInHand = state.redFives.hands[seat][tile] || 0;
+    const copies = countInHand(state.hands[seat], tile);
+    if (options.red === undefined) {
+      if (state.riichiSeats[seat] && state.drawnTile !== null && state.drawnTile === tile) {
+        options.red = Boolean(state.drawnTileIsRed);
+      } else if (redInHand > 0 && copies > redInHand) {
+        options.red = false;
+      } else if (state.drawnTile !== null && state.drawnTile === tile) {
+        options.red = Boolean(state.drawnTileIsRed);
+      }
     }
     if (options.red === false) {
-      const redInHand = state.redFives.hands[seat][tile] || 0;
-      const copies = countInHand(state.hands[seat], tile);
       if (redInHand > 0 && redInHand >= copies) {
         throw new Error('手中只剩赤五，不能当作普通五打出');
       }
@@ -2359,6 +2436,9 @@ export function dispatchMahjongCommand(state, command) {
       }
       if (isRiichi(next)) {
         ensureRiichiState(next);
+        if ((next.deadWall?.rinshan?.length || 0) <= 0) {
+          throw new Error('岭上牌已耗尽，本局不能再开杠');
+        }
         if (next.riichiSeats[command.seat] && !riichiCore.isRiichiAnGangAllowed(next, command.seat, tile)) {
           throw new Error('立直后暗杠不能改变听口');
         }
@@ -2396,8 +2476,14 @@ export function dispatchMahjongCommand(state, command) {
       if (isSichuan(next) && dingqueSuitFor(next, command.seat) === tileSuit(tile)) {
         throw new Error('不能杠缺门花色的牌');
       }
-      if (isRiichi(next) && next.riichiSeats[command.seat]) {
-        throw new Error('立直后不能补杠');
+      if (isRiichi(next)) {
+        ensureRiichiState(next);
+        if ((next.deadWall?.rinshan?.length || 0) <= 0) {
+          throw new Error('岭上牌已耗尽，本局不能再开杠');
+        }
+        if (next.riichiSeats[command.seat]) {
+          throw new Error('立直后不能补杠');
+        }
       }
       const pongMeld = next.melds[command.seat].find((m) => m.type === 'pong' && m.tiles[0] === tile);
       if (!pongMeld || countInHand(next.hands[command.seat], tile) < 1) {
@@ -2596,18 +2682,28 @@ export function dispatchMahjongCommand(state, command) {
       const freshSeed = Number.isFinite(Number(command.seed))
         ? Number(command.seed) >>> 0
         : (next.seed + 7919) >>> 0;
+      const snap = isPlainObj(next.roundStartSnapshot) ? next.roundStartSnapshot : null;
+      const restoreScores = Array.isArray(snap?.scores) && snap.scores.length === 4
+        ? snap.scores
+        : (isSichuan(next) && Array.isArray(next.sichuanRoundStartScores) && next.sichuanRoundStartScores.length === 4
+          ? next.sichuanRoundStartScores
+          : next.scores);
+      const restoreStats = isPlainObj(snap?.stats) ? snap.stats : next.stats;
+      const restoreSticks = Number.isInteger(snap?.riichiSticks)
+        ? snap.riichiSticks
+        : (next.riichiSticks || 0);
       const fresh = dealRound({
         seed: freshSeed,
         roundNo: next.roundNo,
         dealer: next.dealer,
-        scores: next.scores,
-        stats: next.stats,
+        scores: restoreScores,
+        stats: restoreStats,
         settings: next.settings,
         presetId: next.presetId,
         presetOptions: next.presetOptions,
         matchFormat: next.matchFormat,
         matchProgress: next.matchProgress,
-        riichiSticks: next.riichiSticks || 0,
+        riichiSticks: restoreSticks,
       });
       events.push({ type: 'ROUND_RESTARTED', roundNo: fresh.roundNo, dealer: fresh.dealer });
       return { state: fresh, events };
@@ -2682,6 +2778,7 @@ export function assertTileConservation(state) {
     for (const t of deadWall.dora || []) add(t);
     for (const t of deadWall.ura || []) add(t);
     for (const t of deadWall.rinshan || []) add(t);
+    for (const t of deadWall.pad || []) add(t);
   }
 
   // During a rob-gang window the 4th tile is held outside the normal zones.
@@ -2891,9 +2988,20 @@ function validateSichuanStateFields(raw) {
   if (!Array.isArray(raw.sichuanArchivedTiles)) return false;
   if (!raw.sichuanArchivedTiles.every((t) => isValidTileIdInt(t) && t < 27)) return false;
   if (!Array.isArray(raw.sichuanWindRainLogs)) return false;
+  for (const log of raw.sichuanWindRainLogs) {
+    if (!isPlainObj(log)) return false;
+    if (!Number.isInteger(log.seat) || log.seat < 0 || log.seat > 3) return false;
+    if (!Array.isArray(log.transfers)) return false;
+    for (const tr of log.transfers) {
+      if (!isPlainObj(tr) || !Number.isInteger(tr.from) || !Number.isInteger(tr.to)
+        || tr.from < 0 || tr.from > 3 || tr.to < 0 || tr.to > 3 || tr.from === tr.to
+        || !Number.isInteger(tr.amount) || tr.amount < 0) return false;
+    }
+  }
   if (!Array.isArray(raw.sichuanWinRecords)) return false;
   if (!raw.sichuanWinRecords.every(isValidSichuanWinRecord)) return false;
   if (!Array.isArray(raw.sichuanAuditLogs)) return false;
+  if (!raw.sichuanAuditLogs.every((l) => isPlainObj(l))) return false;
   if (!Array.isArray(raw.sichuanRoundStartScores) || raw.sichuanRoundStartScores.length !== 4) return false;
   if (!raw.sichuanRoundStartScores.every((n) => Number.isInteger(n))) return false;
   for (const s of [0, 1, 2, 3]) {
@@ -2965,6 +3073,7 @@ function validateSichuanRoundOver(raw) {
   for (const r of st.wins) for (const tr of r.transfers || []) transfers.push(tr);
   for (const r of st.windRainLogs) for (const tr of r.transfers || []) transfers.push(tr);
   for (const tr of st.audit.transfers || []) transfers.push(tr);
+  if (!sameTransfers(st.transfers, transfers)) return false;
   const summed = [0, 0, 0, 0];
   for (const tr of transfers) {
     if (!isPlainObj(tr) || !Number.isInteger(tr.from) || !Number.isInteger(tr.to)
@@ -2992,11 +3101,16 @@ function validateRiichiStateFields(raw) {
   if (!Array.isArray(raw.deadWall.dora) || raw.deadWall.dora.length !== 5) return false;
   if (!Array.isArray(raw.deadWall.ura) || raw.deadWall.ura.length !== 5) return false;
   if (!Array.isArray(raw.deadWall.rinshan) || raw.deadWall.rinshan.length > 4) return false;
-  for (const list of [raw.deadWall.dora, raw.deadWall.ura, raw.deadWall.rinshan]) {
+  if (raw.deadWall.pad !== undefined && (!Array.isArray(raw.deadWall.pad) || raw.deadWall.pad.length > 4)) return false;
+  for (const list of [raw.deadWall.dora, raw.deadWall.ura, raw.deadWall.rinshan, ...(raw.deadWall.pad ? [raw.deadWall.pad] : [])]) {
     if (!list.every(isValidTileIdInt)) return false;
   }
   if (!Number.isInteger(raw.doraRevealed) || raw.doraRevealed < 1 || raw.doraRevealed > 5) return false;
   if (!Number.isInteger(raw.riichiSticks) || raw.riichiSticks < 0) return false;
+  if (raw.riichiDeposits !== undefined) {
+    if (!Array.isArray(raw.riichiDeposits) || raw.riichiDeposits.length !== 4) return false;
+    if (!raw.riichiDeposits.every((n) => Number.isInteger(n) && n >= 0 && n % riichiCore.RIICHI_STICK_VALUE === 0)) return false;
+  }
   // Legacy saves predate the flag: absent is valid, present must be boolean.
   if (raw.drawnTileIsRed !== undefined && typeof raw.drawnTileIsRed !== 'boolean') return false;
   if (raw.pendingRiichi !== null && raw.pendingRiichi !== undefined) {
@@ -3062,25 +3176,50 @@ function validateRiichiRoundOver(raw) {
   const derived = st.scoresBefore.map((v, s) => raw.scores[s] - v);
   if (!sameIntArray(st.scoreDeltas, derived)) return false;
   if (!Number.isInteger(st.potPaid) || st.potPaid < 0) return false;
+  const deposits = Array.isArray(st.riichiDeposits) && st.riichiDeposits.length === 4
+    ? st.riichiDeposits
+    : [0, 0, 0, 0];
+  if (!deposits.every((n) => Number.isInteger(n) && n >= 0)) return false;
   for (const tr of st.transfers) {
     if (!isPlainObj(tr) || !Number.isInteger(tr.from) || tr.from < 0 || tr.from > 3
       || !Number.isInteger(tr.to) || tr.to < 0 || tr.to > 3 || tr.from === tr.to
       || !Number.isInteger(tr.amount) || tr.amount < 0) return false;
   }
+  const preset = resolvePreset(raw);
+  const transferNet = [0, 0, 0, 0];
+  for (const tr of st.transfers) {
+    transferNet[tr.from] -= tr.amount;
+    transferNet[tr.to] += tr.amount;
+  }
   if (st.kind === 'draw') {
     if (!Array.isArray(st.winners) || st.winners.length !== 0) return false;
     if (!isPlainObj(st.riichiDraw)) return false;
     if (!Array.isArray(st.riichiDraw.tenpai) || !Array.isArray(st.riichiDraw.noten)) return false;
-    const dealerTenpai = st.riichiDraw.tenpai.some((r) => r.seat === raw.dealer);
+    if (!st.riichiDraw.tenpai.every((r) => isPlainObj(r) && Number.isInteger(r.seat) && r.seat >= 0 && r.seat <= 3)) return false;
+    if (!st.riichiDraw.noten.every((s) => Number.isInteger(s) && s >= 0 && s <= 3)) return false;
+    const tenpaiSeats = new Set(st.riichiDraw.tenpai.map((r) => r.seat));
+    const notenSeats = new Set(st.riichiDraw.noten);
+    if (tenpaiSeats.size !== st.riichiDraw.tenpai.length || notenSeats.size !== st.riichiDraw.noten.length) return false;
+    if (tenpaiSeats.size + notenSeats.size !== 4) return false;
+    for (const s of notenSeats) if (tenpaiSeats.has(s)) return false;
+    const dealerTenpai = tenpaiSeats.has(raw.dealer);
     const expected = dealerTenpai ? raw.dealer : nextSeat(raw.dealer);
     if (st.nextDealer !== expected) return false;
-    const tenpaiSeats = new Set(st.riichiDraw.tenpai.map((r) => r.seat));
     for (let s = 0; s < 4; s += 1) {
       if (raw.hands[s].length + raw.melds[s].length * 3 !== 13) return false;
     }
-    if (tenpaiSeats.size === 4) {
-      if (st.transfers.length !== 0) return false;
+    const expectedDrawTransfers = [];
+    if (tenpaiSeats.size > 0 && tenpaiSeats.size < 4) {
+      const perPair = 3000 / (notenSeats.size * tenpaiSeats.size);
+      for (const payer of st.riichiDraw.noten) {
+        for (const winner of st.riichiDraw.tenpai) {
+          expectedDrawTransfers.push({ from: payer, to: winner.seat, amount: perPair });
+        }
+      }
     }
+    if (!sameTransfers(st.transfers, expectedDrawTransfers)) return false;
+    const expectedScores = st.scoresBefore.map((v, s) => v + transferNet[s] - deposits[s] + (st.potPaid > 0 && st.potSeat === s ? st.potPaid : 0));
+    if (!sameIntArray(expectedScores, raw.scores)) return false;
   } else {
     if (!Array.isArray(st.winners) || st.winners.length === 0) return false;
     for (const w of st.winners) {
@@ -3090,15 +3229,33 @@ function validateRiichiRoundOver(raw) {
     if (winnerSeats.size !== st.winners.length) return false;
     const expected = winnerSeats.has(raw.dealer) ? raw.dealer : nextSeat(raw.dealer);
     if (st.nextDealer !== expected) return false;
+    let expectedPayout;
     if (st.kind === 'self_draw') {
       if (st.winners.length !== 1 || st.loserSeat !== null) return false;
+      expectedPayout = preset.settlement.selfDraw({
+        winnerSeat: st.winners[0].seat,
+        dealer: raw.dealer,
+        breakdown: st.winners[0].breakdown,
+        state: raw,
+      });
     } else {
       if (!Number.isInteger(st.loserSeat) || st.loserSeat < 0 || st.loserSeat > 3) return false;
       if (winnerSeats.has(st.loserSeat)) return false;
       if (st.kind === 'discard_win' && st.winners.length !== 1) return false;
       if (st.kind === 'multi_win' && st.winners.length < 2) return false;
       if (st.kind === 'rob_gang' && st.robbedTile !== st.winTile) return false;
+      expectedPayout = preset.settlement.discardWin({
+        loserSeat: st.loserSeat,
+        dealer: raw.dealer,
+        winners: st.winners,
+        isRobGang: st.kind === 'rob_gang',
+        state: raw,
+      });
     }
+    if (!sameTransfers(st.transfers, expectedPayout.transfers)) return false;
+    const potReceiver = st.potPaid > 0 ? (Number.isInteger(st.potSeat) ? st.potSeat : st.winners[0].seat) : null;
+    const expectedScores = st.scoresBefore.map((v, s) => v + transferNet[s] - deposits[s] + (potReceiver === s ? st.potPaid : 0));
+    if (!sameIntArray(expectedScores, raw.scores)) return false;
   }
   try {
     assertTileConservation(raw);
@@ -3129,6 +3286,9 @@ function validateRoundState(raw) {
   if (isRiichiPreset && raw.presetOptions === undefined) {
     raw.presetOptions = { redFives: true };
   }
+  if (!Array.isArray(raw.wall) || !Array.isArray(raw.hands) || raw.hands.length !== 4) return false;
+  if (!Array.isArray(raw.melds) || raw.melds.length !== 4) return false;
+  if (!Array.isArray(raw.discards)) return false;
   if (isSichuanPreset && !validateSichuanStateFields(raw)) return false;
   if (isRiichiPreset && !validateRiichiStateFields(raw)) return false;
   if (!isSichuanPreset && !isRiichiPreset && raw.presetOptions !== undefined && raw.presetOptions !== null) return false;
@@ -3261,7 +3421,9 @@ function validateRoundState(raw) {
       if (raw.turnFlags.lastDrawWasWallEmpty !== (raw.wall.length === 0)) return false;
       if (raw.turnFlags.afterGang && !hasAnyGangMeld(raw.melds[raw.currentTurn])) return false;
     } else {
-      // After pong/chi (no draw): every turn flag must be false.
+      // After pong/chi (no draw): every turn flag must be false, and a riichi
+      // seat can never claim pong/chi so it must always hold a drawnTile.
+      if (isRiichiPreset && raw.riichiSeats?.[raw.currentTurn]) return false;
       if (raw.turnFlags.afterGang || raw.turnFlags.afterFlower || raw.turnFlags.lastDrawWasWallEmpty) return false;
     }
   } else if (raw.phase === 'awaiting_reaction') {
@@ -3458,7 +3620,7 @@ function validateRoundState(raw) {
         seat: wSeat,
         dealer: raw.dealer,
         matchProgress: raw.matchProgress,
-        windRound: Number.isInteger(st.windRound) ? st.windRound : (raw.matchProgress?.windRound || 0),
+        windRound: Number.isInteger(st.roundWind) ? st.roundWind : Number.isInteger(st.windRound) ? st.windRound : (raw.matchProgress?.windRound || 0),
         flowers: raw.flowers?.[wSeat] || [],
         visibleCounts: buildVisibleCounts(raw),
         isWinnerDealer: wSeat === raw.dealer,
@@ -3535,7 +3697,7 @@ function validateRoundState(raw) {
           seat: w.seat,
           dealer: raw.dealer,
           matchProgress: raw.matchProgress,
-          windRound: Number.isInteger(st.windRound) ? st.windRound : (raw.matchProgress?.windRound || 0),
+          windRound: Number.isInteger(st.roundWind) ? st.roundWind : Number.isInteger(st.windRound) ? st.windRound : (raw.matchProgress?.windRound || 0),
           flowers: raw.flowers?.[w.seat] || [],
           visibleCounts,
           isWinnerDealer: w.seat === raw.dealer,
@@ -3618,6 +3780,8 @@ const SAVE_MIRROR_KEYS = [
   'discardHistoryBySeat',
   'redFives',
   'pendingRiichi',
+  'riichiDeposits',
+  'roundStartSnapshot',
 ];
 
 function cloneJson(value) {
@@ -3670,6 +3834,10 @@ export function getSaveSlotKey(
     }
     const variant = normalizePresetOptions('sichuan', options)?.variant || 'xuezhan';
     return `sichuan:${variant}:${format}`;
+  }
+  if (id === 'riichi') {
+    const redFives = normalizePresetOptions('riichi', options)?.redFives !== false;
+    return redFives ? `riichi:${format}` : `riichi:nored:${format}`;
   }
   return `${id}:${format}`;
 }
@@ -3821,7 +3989,7 @@ export function normalizeMahjongSave(raw) {
     // multi-mode save. The active slot is still checked below: if it is the
     // broken/mis-keyed one it stays absent and normalize returns null, which
     // matches the unready-preset fallback above.
-    if (!validateRoundState(slot)) continue;
+    if (!validateRoundStateSafe(slot)) continue;
     const matchFormat = match.isValidMatchFormat(slot.matchFormat)
       ? slot.matchFormat
       : DEFAULT_MATCH_FORMAT;
@@ -3851,25 +4019,33 @@ export function normalizeMahjongSave(raw) {
  * checks; v2 validates every slot, key↔state pairing, active key, and mirror.
  */
 export function isValidMahjongSave(raw) {
-  if (raw?.v === MAHJONG_STATE_VERSION) return validateRoundState(raw);
-  if (raw?.v !== MAHJONG_SAVE_VERSION) return false;
-  // Strict validator: normalizeMahjongSave now isolates one bad inactive slot
-  // for a friendly mount fallback, so imports get their own whole-save gate
-  // here. Every slot must be ready, valid, and stored under its canonical key.
-  if (!isPlainObj(raw.slots)) return false;
-  if (typeof raw.activeKey !== 'string' || !raw.activeKey) return false;
-  for (const [key, slot] of Object.entries(raw.slots)) {
-    const presetId = slot?.presetId || DEFAULT_PRESET_ID;
-    if (!isPresetReady(presetId)) return false;
-    if (!validateRoundState(slot)) return false;
-    const matchFormat = match.isValidMatchFormat(slot.matchFormat)
-      ? slot.matchFormat
-      : DEFAULT_MATCH_FORMAT;
-    if (key !== getSaveSlotKey(presetId, matchFormat, slot.presetOptions)) return false;
-  }
-  if (!raw.slots[raw.activeKey]) return false;
   try {
+    if (raw?.v === MAHJONG_STATE_VERSION) return validateRoundStateSafe(raw);
+    if (raw?.v !== MAHJONG_SAVE_VERSION) return false;
+    // Strict validator: normalizeMahjongSave now isolates one bad inactive slot
+    // for a friendly mount fallback, so imports get their own whole-save gate
+    // here. Every slot must be ready, valid, and stored under its canonical key.
+    if (!isPlainObj(raw.slots)) return false;
+    if (typeof raw.activeKey !== 'string' || !raw.activeKey) return false;
+    for (const [key, slot] of Object.entries(raw.slots)) {
+      const presetId = slot?.presetId || DEFAULT_PRESET_ID;
+      if (!isPresetReady(presetId)) return false;
+      if (!validateRoundStateSafe(slot)) return false;
+      const matchFormat = match.isValidMatchFormat(slot.matchFormat)
+        ? slot.matchFormat
+        : DEFAULT_MATCH_FORMAT;
+      if (key !== getSaveSlotKey(presetId, matchFormat, slot.presetOptions)) return false;
+    }
+    if (!raw.slots[raw.activeKey]) return false;
     return normalizeMahjongSave(raw) !== null;
+  } catch (_) {
+    return false;
+  }
+}
+
+function validateRoundStateSafe(raw) {
+  try {
+    return validateRoundState(raw);
   } catch (_) {
     return false;
   }
@@ -3881,6 +4057,10 @@ export function isValidMahjongSave(raw) {
  * their underlying round states are valid.
  */
 export function isValidMahjongState(raw) {
-  if (raw?.v === MAHJONG_SAVE_VERSION) return isValidMahjongSave(raw);
-  return validateRoundState(raw);
+  try {
+    if (raw?.v === MAHJONG_SAVE_VERSION) return isValidMahjongSave(raw);
+    return validateRoundStateSafe(raw);
+  } catch (_) {
+    return false;
+  }
 }

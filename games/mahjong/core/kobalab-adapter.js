@@ -171,8 +171,9 @@ class PresetMajiangAI extends MajiangAI {
       } else if (this._catPresetId === 'sichuan') {
         score = bd ? Math.max(1, bd.singlePayment || 1) * 1000 : 0;
       } else {
-        // hometown
-        score = bd ? Math.max(1, bd.totalPoints || bd.basePoints || 1) * 1000 : 0;
+        // hometown: scoreWin returns singlePayment / subtotal * multiplier
+        const pay = bd ? (bd.singlePayment || ((bd.subtotal || 1) * (bd.multiplier || 1))) : 0;
+        score = bd ? Math.max(1, pay) * 1000 : 0;
       }
     } catch {
       score = 0;

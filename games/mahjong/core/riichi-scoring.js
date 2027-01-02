@@ -668,10 +668,10 @@ export function scoreRiichiWin({
   const yakuList = isYakuman ? yakumanList.map((y) => ({ ...y, han: 13 })) : best.yaku;
   const patterns = yakuList.map((y) => ({ id: y.id, name: y.name, base: y.han, count: 1 }));
   const extras = [];
-  if (best.doraHan > 0) extras.push({ id: 'dora', name: `表宝牌×${best.doraHan}`, points: best.doraHan });
-  if (best.uraHan > 0) extras.push({ id: 'ura_dora', name: `里宝牌×${best.uraHan}`, points: best.uraHan });
-  if (best.redHan > 0) extras.push({ id: 'red_dora', name: `赤宝牌×${best.redHan}`, points: best.redHan });
   if (!isYakuman) {
+    if (best.doraHan > 0) extras.push({ id: 'dora', name: `表宝牌×${best.doraHan}`, points: best.doraHan });
+    if (best.uraHan > 0) extras.push({ id: 'ura_dora', name: `里宝牌×${best.uraHan}`, points: best.uraHan });
+    if (best.redHan > 0) extras.push({ id: 'red_dora', name: `赤宝牌×${best.redHan}`, points: best.redHan });
     for (const e of extras) yakuList.push({ id: e.id, name: e.name, han: e.points, dora: true });
   }
 
@@ -685,10 +685,10 @@ export function scoreRiichiWin({
     yakumanCount: yakumanList.length,
     isYakuman,
     yakuHan: best.yakuHan,
-    doraHan: best.doraHan,
-    uraHan: best.uraHan,
-    redHan: best.redHan,
-    doraTotal: best.doraHan + best.uraHan + best.redHan,
+    doraHan: isYakuman ? 0 : best.doraHan,
+    uraHan: isYakuman ? 0 : best.uraHan,
+    redHan: isYakuman ? 0 : best.redHan,
+    doraTotal: isYakuman ? 0 : best.doraHan + best.uraHan + best.redHan,
     han: best.han,
     totalFan: best.han,
     fan: best.han,
@@ -798,13 +798,20 @@ export function getRiichiStatus(state, seat) {
     redFiveEnabled: state?.redFives?.enabled !== false,
   };
   const yakuWaits = getRiichiYakuWaits(thirteen, melds, ctx);
+  const selfDrawYakuWaits = waits.filter((tile) => canWin([...thirteen, tile], melds, { ...ctx, isSelfDraw: true, winTile: tile }));
+  const canSelfHuNow = effective === 14 && state?.currentTurn === seat && state?.drawnTile !== null && state?.drawnTile !== undefined
+    && canWin(hand, melds, { ...ctx, isSelfDraw: true, winTile: state.drawnTile });
+  const tsumoOnly = waits.length > 0 && yakuWaits.length === 0 && selfDrawYakuWaits.length > 0;
   const furitenTypes = getFuritenTypes(state, seat);
   return {
     seat,
     tenpai: waits.length > 0,
     waits,
     yakuWaits,
+    selfDrawYakuWaits,
     hasYaku: yakuWaits.length > 0,
+    tsumoOnly,
+    canSelfHuNow,
     noYaku: waits.length > 0 && yakuWaits.length === 0,
     riichi: Boolean(state?.riichiSeats?.[seat]),
     doubleRiichi: Boolean(state?.doubleRiichiSeats?.[seat]),

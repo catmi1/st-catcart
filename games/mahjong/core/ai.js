@@ -102,6 +102,8 @@ export function createRedactedView(state, seat) {
       ? state.deadWall.dora.slice(0, Math.max(0, Math.min(5, state.doraRevealed || 0)))
       : [],
     redFiveEnabled: state.redFives?.enabled !== false,
+    myRedFives: state.redFives?.hands?.[seat] ? { ...state.redFives.hands[seat] } : null,
+    drawnTileIsRed: state.currentTurn === seat ? Boolean(state.drawnTileIsRed) : false,
   };
 }
 
@@ -115,6 +117,9 @@ function buildVisibleCounts(view) {
       if (m.concealed) continue;
       for (const t of m.tiles) visible[t] += 1;
     }
+  }
+  for (const ind of view.doraIndicators || []) {
+    if (Number.isInteger(ind) && ind >= 0 && ind < TILE_KINDS) visible[ind] += 1;
   }
   return visible;
 }
@@ -397,12 +402,27 @@ export function chooseTurnAction(
   const riichiDeclare = preset.id === 'riichi'
     ? legalActions.find((a) => a.type === 'RIICHI_DECLARE')
     : null;
-  const maybeDeclare = (act) => {
-    if (!riichiDeclare || !act || act.type !== 'DISCARD') return act;
-    if (Array.isArray(riichiDeclare.discards) && riichiDeclare.discards.includes(act.tile)) {
-      return { type: 'RIICHI_DECLARE', seat: view.seat, tile: act.tile };
+  const attachDiscardRed = (act) => {
+    if (!act || act.type !== 'DISCARD' || preset.id !== 'riichi') return act;
+    if (!view.redFiveEnabled || !view.myRedFives) return act;
+    const redCnt = view.myRedFives[act.tile] || 0;
+    if (redCnt > 0 && handCounts[act.tile] > redCnt) {
+      return { ...act, red: false };
     }
     return act;
+  };
+  const maybeDeclare = (act) => {
+    const clean = attachDiscardRed(act);
+    if (!riichiDeclare || !clean || clean.type !== 'DISCARD') return clean;
+    if (Array.isArray(riichiDeclare.discards) && riichiDeclare.discards.includes(clean.tile)) {
+      return {
+        type: 'RIICHI_DECLARE',
+        seat: view.seat,
+        tile: clean.tile,
+        ...(clean.red === false ? { red: false } : {}),
+      };
+    }
+    return clean;
   };
   const menQing = isMenQingMelds(myMelds);
   const fanAware = Boolean(preset.aiPolicy?.fanAware);
@@ -445,12 +465,15 @@ export function chooseTurnAction(
   for (const act of discards) {
     if (candidates.length > 0 && now() >= deadline) break;
     const safety = discardSafetyScore(act.tile, handCounts, visibleCounts, view);
+    const losingOnlyRedFive = preset.id === 'riichi' && view.redFiveEnabled
+      && (view.myRedFives?.[act.tile] || 0) > 0
+      && handCounts[act.tile] <= (view.myRedFives?.[act.tile] || 0);
     handCounts[act.tile] -= 1;
     const sh = shantenFor(preset, handCounts, openCount);
     const suitBonus = preset.aiPolicy?.missingSuitBonus ? suitDistributionBonus(handCounts, myMelds) : 0;
-    const fanBonus = fanAware
+    const fanBonus = (fanAware
       ? computeFanBonus(preset.id, handCounts, myMelds, basePotential)
-      : 0;
+      : 0) - (losingOnlyRedFive ? 1.8 : 0);
     handCounts[act.tile] += 1;
     candidates.push({
       act,
@@ -558,13 +581,82 @@ export function chooseReactionAction(
     return best;
   }
 
+  const isRiichiOpenYakuSafe = (meldObj, removedTiles) => {
+    if (preset.id !== 'riichi') return true;
+    const nextHand = view.hand.slice();
+    for (const t of removedTiles) {
+      const i = nextHand.indexOf(t);
+      if (i >= 0) nextHand.splice(i, 1);
+    }
+    const nextMelds = [...myMelds, meldObj];
+    const roundWindTile = 27 + ((view.matchProgress?.windRound || 0) % 4);
+    const seatWindTile = 27 + ((view.seat - view.dealer + 4) % 4);
+    // Immediate yakuhai meld guarantees an open yaku.
+    if (meldObj.type !== 'chi') {
+      const t = meldObj.tiles[0];
+      if (isDragonTile(t) || t === roundWindTile || t === seatWindTile) return true;
+    }
+    // Check if an existing meld is already yakuhai.
+    for (const m of myMelds) {
+      if (m.type !== 'chi') {
+        const t = m.tiles[0];
+        if (isDragonTile(t) || t === roundWindTile || t === seatWindTile) return true;
+      }
+    }
+    // Check best post-call discard: if it reaches tenpai, require real open yaku;
+    // otherwise require tanyao-only tiles (2-8) or flush concentration so we don't lock into no-yaku.
+    const counts = countsFromTiles(nextHand);
+    const getYakuWaits = preset.scoring?.getRiichiYakuWaits;
+    let bestSh = 8;
+    let hasYakuTenpai = false;
+    let hasTanyaoPath = false;
+    for (let id = 0; id < TILE_KINDS; id += 1) {
+      if (now() >= deadline) break;
+      if (counts[id] <= 0) continue;
+      counts[id] -= 1;
+      const sh = shantenFor(preset, counts, openCount + 1);
+      if (sh < bestSh) bestSh = sh;
+      if (sh === 0 && typeof getYakuWaits === 'function') {
+        const rest13 = nextHand.slice();
+        rest13.splice(rest13.indexOf(id), 1);
+        const yw = getYakuWaits(rest13, nextMelds, {
+          seat: view.seat,
+          dealer: view.dealer,
+          matchProgress: view.matchProgress,
+          redFiveEnabled: view.redFiveEnabled,
+        });
+        if (yw.length > 0) hasYakuTenpai = true;
+      }
+      if (!hasTanyaoPath) {
+        const meldsAllSimple = nextMelds.every((m) => m.tiles.every((x) => isNumberTile(x) && tileRank(x) >= 2 && tileRank(x) <= 8));
+        if (meldsAllSimple) {
+          let bad = 0;
+          for (let k = 0; k < TILE_KINDS; k += 1) {
+            if (counts[k] > 0 && (!isNumberTile(k) || tileRank(k) === 1 || tileRank(k) === 9)) bad += counts[k];
+          }
+          if (bad === 0) hasTanyaoPath = true;
+        }
+      }
+      counts[id] += 1;
+    }
+    if (bestSh <= 0) return hasYakuTenpai;
+    return hasTanyaoPath;
+  };
+
   // 3. Pong
   if (opts.canPong && now() < deadline) {
     const nextSh = bestShantenAfterCall([tile, tile]);
     const isDragonPong = isDragonTile(tile);
-    // Preserve menqing (x2) unless pong reaches tenpai, is dragon triplet, or already open
-    const worthBreakingMenQing = nextSh <= 0 || isDragonPong;
-    if (nextSh < baseShanten && (!preserveMenQing || !menQing || worthBreakingMenQing)) {
+    const roundWindTile = 27 + ((view.matchProgress?.windRound || 0) % 4);
+    const seatWindTile = 27 + ((view.seat - view.dealer + 4) % 4);
+    const isYakuhaiPong = isDragonPong || (preset.id === 'riichi' && (tile === roundWindTile || tile === seatWindTile));
+    // Preserve menqing (x2) unless pong reaches tenpai, is yakuhai triplet, or already open
+    const worthBreakingMenQing = nextSh <= 0 || isYakuhaiPong;
+    if (
+      nextSh < baseShanten
+      && (!preserveMenQing || !menQing || worthBreakingMenQing)
+      && isRiichiOpenYakuSafe({ type: 'pong', tiles: [tile, tile, tile], from: rx.sourceSeat }, [tile, tile])
+    ) {
       return { type: 'REACT', seat: view.seat, action: 'pong' };
     }
   }
@@ -582,7 +674,12 @@ export function chooseReactionAction(
       }
     }
     // Preserve menqing (x2) unless chi gets us directly into tenpai
-    if (bestCombo && bestSh < baseShanten && (!preserveMenQing || !menQing || bestSh <= 0)) {
+    if (
+      bestCombo
+      && bestSh < baseShanten
+      && (!preserveMenQing || !menQing || bestSh <= 0)
+      && isRiichiOpenYakuSafe({ type: 'chi', tiles: [...bestCombo, tile].sort((a, b) => a - b), from: rx.sourceSeat }, bestCombo)
+    ) {
       return { type: 'REACT', seat: view.seat, action: 'chi', combo: bestCombo.slice() };
     }
   }
