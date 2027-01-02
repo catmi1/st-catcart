@@ -3393,15 +3393,26 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.14.0');
-  assert.equal(pkg.version, '0.14.0');
-  assert.match(shellSrc, /APP_VERSION = '0\.14\.0'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.14\.0'/);
+  assert.equal(manifest.version, '0.14.1');
+  assert.equal(pkg.version, '0.14.1');
+  assert.match(shellSrc, /APP_VERSION = '0\.14\.1'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.14\.1'/);
   const cnCss = fs.readFileSync(new URL('games/catnest/styles/catnest.css', root), 'utf8');
   assert.match(
     cnCss,
     /\.spa-cn-host \.cn-modal-backdrop\s*\{[^}]*justify-content:\s*center;/s,
     'catnest modals must remain vertically centered rather than pinned to the top',
+  );
+  const mpCss = fs.readFileSync(new URL('games/monopoly/styles/monopoly.css', root), 'utf8');
+  assert.match(
+    mpCss,
+    /\.spa-mp\s*\{[^}]*position:\s*relative;/s,
+    'monopoly root must establish a positioning context so modals never cover the shell header',
+  );
+  assert.doesNotMatch(
+    mpCss,
+    /\.mp-mask[^{]*\{[^}]*align-items:\s*flex-start/s,
+    'monopoly modal masks must remain vertically centered rather than pinned to the top',
   );
   assert.ok(Array.isArray(manifest.release_notes) && manifest.release_notes.length > 0, 'manifest includes release_notes');
   assert.ok(Array.isArray(manifest.changelog) && manifest.changelog[0]?.version === manifest.version, 'manifest changelog starts with current version');

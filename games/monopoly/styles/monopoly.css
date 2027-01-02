@@ -12,6 +12,7 @@
   --mp-dog-ink: #fbbf24;
   --mp-hairline: color-mix(in srgb, var(--spa-border) 52%, transparent);
   --mp-paper: var(--spa-surface-2);
+  position: relative;
   min-width: 0;
   height: 100%;
   min-height: 0;
@@ -658,11 +659,6 @@ body[data-theme='light'] .spa-mp {
   justify-content: center;
   padding: 12px;
   background: color-mix(in srgb, var(--spa-bg) 55%, transparent);
-}
-/* Multi-tab & dynamic-height sheets anchor from top so switching tabs/peers never jumps vertically */
-.spa-mp .mp-mask:is(.mp-assets, .mp-bag, .mp-shop, .mp-market, .mp-bank-sheet, .mp-log-sheet, .mp-setup, .mp-guidebook, :has(.mp-seg)):not(.mp-detail) {
-  align-items: flex-start;
-  padding-top: 20px;
 }
 .spa-mp .mp-low {
   align-items: flex-end;
@@ -3133,10 +3129,6 @@ body[data-theme='light'] .spa-mp .mpc-step-dot {
 }
 
 /* Interactive 3-Card Fate Reveal inside 魔法屋 · 连抽 3 张命运 */
-.spa-mp .mp-mask.mp-fate-result {
-  align-items: flex-start;
-  padding-top: 96px;
-}
 .spa-mp .mp-fate-deck {
   display: flex;
   flex-direction: column;
