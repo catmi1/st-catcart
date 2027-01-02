@@ -146,9 +146,10 @@ function countFoursInDir(board, r, c, dr, dc) {
     if (line[i].v !== EMPTY) continue;
     const { r: er, c: ec } = line[i];
     board[er][ec] = BLACK;
-    const exact5 = isExactFiveAt(board, er, ec, dr, dc);
+    const run = lineRun(board, er, ec, dr, dc, BLACK);
+    const exact5WithStone = run.length === 5 && run.some(([rr, cc]) => rr === r && cc === c);
     board[er][ec] = EMPTY;
-    if (exact5) winEmptyIndices.push(i);
+    if (exact5WithStone) winEmptyIndices.push(i);
   }
   if (winEmptyIndices.length === 0) return 0;
   if (winEmptyIndices.length === 1) return 1;
@@ -210,7 +211,9 @@ function hasOpenThreeInDir(board, r, c, dr, dc, depth = 0) {
     if (line[i].v !== EMPTY) continue;
     const { r: er, c: ec } = line[i];
     board[er][ec] = BLACK;
-    const makesOpenFour = isStraightOpenFourAt(board, er, ec, dr, dc);
+    const run4 = lineRun(board, er, ec, dr, dc, BLACK);
+    const includesStone = run4.length === 4 && run4.some(([rr, cc]) => rr === r && cc === c);
+    const makesOpenFour = includesStone && isStraightOpenFourAt(board, er, ec, dr, dc);
     let legal = makesOpenFour;
     if (legal) {
       // The promoting point itself must not be a forbidden move for Black.
@@ -391,8 +394,31 @@ export function isValidGomokuState(state) {
     (point) => Array.isArray(point) && inBounds(point[0], point[1]),
   )) return false;
   if (!Array.isArray(state.moves)) return false;
+  const replay = createEmptyBoard();
+  let expectedColor = BLACK;
   for (const m of state.moves) {
-    if (!m || !inBounds(m.row, m.col) || (m.color !== BLACK && m.color !== WHITE)) return false;
+    if (!m || !inBounds(m.row, m.col) || m.color !== expectedColor) return false;
+    if (replay[m.row][m.col] !== EMPTY) return false;
+    replay[m.row][m.col] = m.color;
+    expectedColor = opponentOf(expectedColor);
+  }
+  for (let r = 0; r < BOARD_SIZE; r += 1) {
+    for (let c = 0; c < BOARD_SIZE; c += 1) {
+      if (state.board[r][c] !== replay[r][c]) return false;
+    }
+  }
+  if (state.moves.length === 0) {
+    if (state.lastMove !== null) return false;
+  } else {
+    const last = state.moves[state.moves.length - 1];
+    if (!state.lastMove || state.lastMove.row !== last.row || state.lastMove.col !== last.col || state.lastMove.color !== last.color) {
+      return false;
+    }
+  }
+  if (state.status === 'playing') {
+    if (state.turn !== expectedColor || state.winner !== null) return false;
+  } else if (state.status === 'won') {
+    if (state.winner !== BLACK && state.winner !== WHITE) return false;
   }
   return true;
 }
@@ -434,7 +460,9 @@ export function dispatchGomokuCommand(state, cmd) {
 
     if (winLine) {
       const outcome = color === state.playerColor ? 'win' : 'loss';
-      const stats = recordGomokuOutcome(state.stats, state.rule, state.difficulty, outcome, moves.length);
+      const stats = state.settled
+        ? state.stats
+        : recordGomokuOutcome(state.stats, state.rule, state.difficulty, outcome, moves.length);
       return {
         state: {
           ...state,
@@ -445,6 +473,7 @@ export function dispatchGomokuCommand(state, cmd) {
           winner: color,
           winReason: 'five',
           winLine,
+          settled: true,
           stats,
         },
         ok: true,
@@ -453,7 +482,9 @@ export function dispatchGomokuCommand(state, cmd) {
     }
 
     if (moves.length >= BOARD_SIZE * BOARD_SIZE) {
-      const stats = recordGomokuOutcome(state.stats, state.rule, state.difficulty, 'draw', moves.length);
+      const stats = state.settled
+        ? state.stats
+        : recordGomokuOutcome(state.stats, state.rule, state.difficulty, 'draw', moves.length);
       return {
         state: {
           ...state,
@@ -464,6 +495,7 @@ export function dispatchGomokuCommand(state, cmd) {
           winner: null,
           winReason: 'draw',
           winLine: [],
+          settled: true,
           stats,
         },
         ok: true,
@@ -538,7 +570,9 @@ export function dispatchGomokuCommand(state, cmd) {
   if (cmd.type === 'resign') {
     if (state.status !== 'playing') return { state, ok: false, error: 'game_over' };
     const winner = opponentOf(state.playerColor);
-    const stats = recordGomokuOutcome(state.stats, state.rule, state.difficulty, 'loss', state.moves.length);
+    const stats = state.settled
+      ? state.stats
+      : recordGomokuOutcome(state.stats, state.rule, state.difficulty, 'loss', state.moves.length);
     return {
       state: {
         ...state,
@@ -546,6 +580,7 @@ export function dispatchGomokuCommand(state, cmd) {
         winner,
         winReason: 'resign',
         winLine: [],
+        settled: true,
         stats,
       },
       ok: true,

@@ -275,9 +275,10 @@ export function renderBriefModal(state, uiState, alerts) {
 }
 
 export function renderCommissionsModal(state, nowMs) {
-  const com = state.commissions || { rerollsLeft: 0, basic: [], pro: [], weave: [] };
+  const com = state.commissions || { rerollsLeft: 0, basic: [], bulk: [], pro: [], weave: [] };
   const groups = [
     { title: '基础委托', unlockLv: 1, items: com.basic || [], rerollable: true },
+    { title: '大宗收购（清库存 · 溢价 +25%）', unlockLv: 2, items: com.bulk || [], rerollable: false },
     { title: '专业委托', unlockLv: 3, items: com.pro || [], rerollable: false },
     { title: '每日织造委托', unlockLv: 5, items: com.weave || [], rerollable: false },
   ];
@@ -422,8 +423,10 @@ export function renderCodexModal(state, uiState) {
     }).join('') + `<div class="cn-card-title">鱼王记录 (${kings.length})</div>` + kings.map((k) => `<div class="cn-muted">${escapeHtml(k.title)} · ${Math.max(1, Math.round(Number(k.weightKg) || 0))}kg${k.action === 'sell' ? ' · 已售出' : ' · 收藏'}</div>`).join('');
   } else if (cTab === 'processed') {
     body = Object.values(PROCESSED_GOODS).map((g) => {
-      const bpText = (g.byproducts || []).map((b) => `${ITEMS[b.id]?.name || b.id}×${b.qty}`).join('、');
-      return `<div data-node-key="codex-good:${escapeHtml(g.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(g.id, g.name)} (Lv.${g.unlockLevel} · ${escapeHtml(formatHoursShort(g.hours))}${bpText ? ` · 副产:${escapeHtml(bpText)}` : ''})</span><span class="cn-kv-v cn-num">${(state.level || 1) >= g.unlockLevel ? `${g.sellPrice}金/个 (产${g.outputQty})` : `Lv.${g.unlockLevel}解锁`}</span></div>`;
+      const bpHtml = (g.byproducts || [])
+        .map((b) => `${renderItemSourceLink(b.id, ITEMS[b.id]?.name || b.id)}×${b.qty}`)
+        .join('、');
+      return `<div data-node-key="codex-good:${escapeHtml(g.id)}" class="cn-kv"><span class="cn-kv-k">${renderItemSourceLink(g.id, g.name)} (Lv.${g.unlockLevel} · ${escapeHtml(formatHoursShort(g.hours))}${bpHtml ? ` · 副产:${bpHtml}` : ''})</span><span class="cn-kv-v cn-num">${(state.level || 1) >= g.unlockLevel ? `${g.sellPrice}金/个 (产${g.outputQty})` : `Lv.${g.unlockLevel}解锁`}</span></div>`;
     }).join('');
   } else if (cTab === 'materials') {
     body = Object.values(BYPRODUCTS).map((b) => {
@@ -506,7 +509,7 @@ export function renderMoreModal(state, uiState) {
               <span class="cn-card-sub cn-num">${isPaused ? '当前已全局暂停' : `待关注 ${todoCount} 项`}</span>
             </div>
             <div class="cn-actions">
-              <button type="button" class="cn-btn cn-btn-sm${hasBrief ? ' cn-btn-primary' : ''}" data-act="open-modal" data-modal="brief">${hasBrief ? '查看未读简报' : '查看待处理位置'}</button>
+              <button type="button" class="cn-btn cn-btn-sm${hasBrief ? ' cn-btn-primary' : (todoCount > 0 ? ' cn-btn-warn' : '')}" data-act="open-modal" data-modal="brief">${hasBrief ? '查看未读简报' : (todoCount > 0 ? `查看待处理位置 (${todoCount})` : '查看待处理位置')}</button>
               <button type="button" class="cn-btn cn-btn-sm${isPaused ? ' cn-btn-warn' : ''}" data-act="toggle-manor-pause" aria-pressed="${isPaused ? 'true' : 'false'}">${isPaused ? '恢复运行' : '全局暂停'}</button>
             </div>
           </div>
@@ -514,7 +517,7 @@ export function renderMoreModal(state, uiState) {
           <div class="cn-card-muted">
             <div class="cn-card-head">
               <span class="cn-card-title">新手与玩法手册</span>
-              <button type="button" class="cn-mini-btn is-gold" data-act="open-guide" data-guide="farm">分章查看</button>
+              <button type="button" class="cn-mini-btn" data-act="open-guide" data-guide="farm">分章查看</button>
             </div>
             <button type="button" class="cn-collapse-row" data-act="toggle-expand" data-key="more_rules">
               <span>玩法机制速查</span>
@@ -523,8 +526,8 @@ export function renderMoreModal(state, uiState) {
             ${uiState.expanded?.more_rules ? `
               <div class="cn-muted">
                 · <b>菜园</b>：缺水停长不枯；熟后超同批时长枯萎；农艺大师解锁自动续种。<br>
-                · <b>牧渔</b>：断粮超 24h 离场；鱼塘脏水停长、超 48h 报废。<br>
-                · <b>餐厅</b>：开局自带 3 口灶台与 3 格橱窗自动售卖；菜谱反复做升星（2★+3%价，默认可连做2锅，3★可连做4锅，4★+8%精品，5★+8%价+铭牌）。<br>
+                · <b>牧渔</b>：断粮超 24h 离场；鱼塘脏水停长、超 ${POND_DIRTY_PENALTY_HOURS}h 减产 30%、超 ${POND_DIRTY_SPOIL_HOURS}h 报废。<br>
+                · <b>餐厅</b>：开局自带 3 口灶台与 3 格橱窗自动售卖；菜谱反复做升星（2★+3%价，默认可连做 1~4 锅，3★解锁 6~8 锅，4★+8%精品，5★+8%价+铭牌）；食材多时可开「双倍加料」翻倍清料且耗时不变。<br>
                 · <b>小宠</b>：学院不限阶段考证，详情可查能力；外出干活大幅消耗三值，及时喂洗逗乐；闲置可休眠。
               </div>
             ` : ''}
@@ -671,9 +674,10 @@ const GUIDE_SECTIONS = Object.freeze([
     name: '餐厅',
     what: '最核心的赚钱引擎！做好菜端上橱窗就会自动静默卖钱。',
     how: [
-      '开局自带 3 口灶台与 3 格橱窗，可同时开 3 口锅加快清食材！每锅按时长产出多份（如 30m 产 2 份、1h 产 4 份），点单页会直接算好整锅共卖、单份售价、原料直卖价与净赚；煮好点「端出」进橱窗就会自动售卖。',
-      '菜谱星级（1★~5★）：反复做同一道菜会自动涨熟练度升星！2★售价+3%，默认可连做 1~2 锅，3★可连做 1~4 锅，4★精品率+8%，5★售价+8% 还能买金铭牌。点菜谱的星级胶囊可随时看进度。',
-      '防糊与恒温：出锅后至少保底 6h（或 2 倍做菜时长）才过火；就算超时成糊菜也不会白费，可按 7 折降价照常端出售卖（标有「糊菜降价」），也可倒掉回收堆肥。庄园 Lv.3 可花 1,200 金解锁「恒温保温灶具」，所有灶台永久保温不再糊锅！',
+      '开局自带 3 口灶台与 3 格橱窗，可同时开 3 口锅加快清食材！每锅按时长产出多份（如 20m 产 2 份、40m 产 4 份），点单页会直接算好整锅共卖、单份售价、原料直卖价与净赚；煮好点「端出」进橱窗就会自动售卖。',
+      '大锅连做与双倍加料：1★ 即可连做 1~4 锅，3★ 解锁连做 6~8 锅且多锅一起炖更省时；食材积压时可开「双倍加料」（耗时不变、消耗 2 倍料并提高单价与精品率），还可在顶部【委托 → 大宗收购】整批清货。',
+      '菜谱星级（1★~5★）：反复做同一道菜会自动涨熟练度升星！2★售价+3%，3★解锁 6~8 锅连做，4★精品率+8%，5★售价+8% 还能买金铭牌。点菜谱的星级胶囊可随时看进度。',
+      '防糊与恒温：出锅后至少保底 6h（或 2 倍原菜谱时长）才过火；就算超时成糊菜也不会白费，可按 7 折降价照常端出售卖（标有「糊菜降价」），也可倒掉回收堆肥。庄园 Lv.3 可花 1,200 金解锁「恒温保温灶具」，所有灶台永久保温不再糊锅！',
     ],
     tips: '派烹饪 3 级以上小宠驻餐厅可托管灶台（高级管 1 口、大师管 2 口）：自动端菜并按「自动做菜计划」循环开锅；选好菜后点「一键同步加工备料」即可自动把所需多层加工链加入加工区常备线。',
   },
@@ -684,7 +688,7 @@ const GUIDE_SECTIONS = Object.freeze([
     how: [
       '点「喂食 / 洗净 / 逗乐」照料三值；在家闲着掉得慢，只要出去驻场/学习/打工/探险三值都会大幅消耗，记得及时喂洗。',
       '派去菜园/牧场/鱼塘/加工/灶台驻守会直接带来 +4%~15% 提速（对应证书越高、长得越大越快，多宠同区基础最高 +20%，牧渔证额外提速 10%，大师额外提速 25%）；考证后还能自动干活。',
-      '去【学院】考 1~4 级证（幼芽期就能学！），考完在详情点开「证书与天赋」就能随时查看具体生效能力。',
+      '去【学院】考 1~4 级证（幼芽期就能学！），考完在详情点开「学院证书」就能随时查看具体生效能力。',
       '满 24h 后可以打工或独自探险，出发需要至少 25 体力。休眠会冻结消耗。',
     ],
     tips: '累趴会回家，最多恢复到 35% 体力，喂食可立即结束休养。基础花色蛋在【商店→小宠】领养，7 款限定花色蛋分别产自 7 张探险地图（单图探索 100% 必保底，详见图鉴→花色）。家具全庄园共享，一档可在商店直接买。',

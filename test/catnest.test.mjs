@@ -170,9 +170,9 @@ test('1.1 static data tables match exact counts and structural invariants', () =
   }
 
   const recipes = Object.values(DATA.RECIPES);
-  assert.equal(recipes.length, 44);
-  assert.equal(recipes.filter((r) => r.hours <= 2).length, 10);
-  assert.equal(recipes.filter((r) => r.hours >= 5 && r.hours <= 6).length, 10);
+  assert.equal(recipes.length, 49);
+  assert.equal(recipes.filter((r) => r.hours <= 2).length, 12);
+  assert.equal(recipes.filter((r) => r.hours >= 5 && r.hours <= 6).length, 13);
   assert.equal(recipes.filter((r) => r.hours === 12).length, 10);
   assert.equal(recipes.filter((r) => r.hours === 24).length, 8);
   assert.equal(recipes.filter((r) => r.hours >= 36).length, 6);
@@ -457,8 +457,8 @@ test('3.1 chef auto-serve prevents false burn across 6h/12h offline; unserved st
   sFull = dispatchCatnestCommand(sFull, { type: 'assign_pet_station', petUid: 'chef2', area: 'kitchen' }, t0).state;
   sFull.restaurant.showcase.maxSlots = 2;
   sFull.restaurant.showcase.slots = [
-    { recipeId: 'stir_cabbage', quality: 'normal', count: 64, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
-    { recipeId: 'cat_ear_bun', quality: 'normal', count: 64, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
+    { recipeId: 'stir_cabbage', quality: 'normal', count: 120, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
+    { recipeId: 'cat_ear_bun', quality: 'normal', count: 120, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
   ];
   addInv(sFull, 'tomato', 2);
   addInv(sFull, 'egg', 2);
@@ -713,20 +713,20 @@ test('4.1 showcase 64-stacking, reservation anti-steal & anti-deadlock, prepCabi
   s.restaurant.stoves = s.restaurant.stoves.slice(0, 2);
   s.restaurant.showcase.maxSlots = 2;
 
-  // 1) 同菜可叠放至 64 份/格，满 64 份自动占第二格
+  // 1) 同菜可叠放至单格上限(160 份/格)，满格自动占第二格
   s.restaurant.showcase.slots = [
-    { recipeId: 'stir_cabbage', quality: 'normal', count: 63, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
+    { recipeId: 'stir_cabbage', quality: 'normal', count: 159, unitPrice: 14, unitCost: 6, addedAt: t0, salesProgress: 0 },
   ];
   s.restaurant.stoves[0] = { id: 0, status: 'ready', recipeId: 'stir_cabbage', batches: 1, startedAt: t0 - HOUR_MS, readyAt: t0, burnAt: t0 + HOUR_MS, reserveShowcase: true, qualityScore: 0 };
-  // 固定 seed 让 quality 为 normal（这里直接验证总量+2且槽位拆分为64+1）
+  // 固定 seed 让 quality 为 normal（这里直接验证总量+2且槽位拆分为160+1）
   const serve1 = dispatchCatnestCommand(s, { type: 'serve_dish', stoveId: 0 }, t0);
   assert.equal(serve1.ok, true);
   s = serve1.state;
   const totalInShowcase = s.restaurant.showcase.slots.reduce((sum, sl) => sum + sl.count, 0);
-  assert.equal(totalInShowcase, 65);
+  assert.equal(totalInShowcase, 161);
   assert.equal(s.restaurant.showcase.slots.length, 2);
   if (s.restaurant.showcase.slots[1].quality === 'normal') {
-    assert.equal(s.restaurant.showcase.slots[0].count, 64);
+    assert.equal(s.restaurant.showcase.slots[0].count, 160);
     assert.equal(s.restaurant.showcase.slots[1].count, 1);
   }
 
@@ -819,13 +819,12 @@ test('5.1 unlimited pet collection vs strict level slot limits, mutual exclusion
   const stationFail = dispatchCatnestCommand(s, { type: 'assign_pet_station', petUid: 'p1', area: 'kitchen' }, t0);
   assert.equal(stationFail.ok, false);
 
-  // 同一只咪芽不能同时驻场和打工/上学/探险
-  const workWhileStation = dispatchCatnestCommand(s, { type: 'start_pet_job', petUid: 'p0', jobId: 'bakery_helper', hours: 6 }, t0);
-  assert.equal(workWhileStation.ok, false);
-  const studyWhileStation = dispatchCatnestCommand(s, { type: 'start_academy_course', petUid: 'p0', branch: 'farming', tier: 1 }, t0);
-  assert.equal(studyWhileStation.ok, false);
-
+  // 驻场中可直接一步切换至打工/学院，自动撤离原驻场；但已在打工/学习/探险中的咪芽严格互斥不可重复派遣
   s = dispatchCatnestCommand(s, { type: 'start_pet_job', petUid: 'p1', jobId: 'manor_advisor', hours: 24 }, t0).state;
+  const stationWhileWork = dispatchCatnestCommand(s, { type: 'assign_pet_station', petUid: 'p1', area: 'kitchen' }, t0);
+  assert.equal(stationWhileWork.ok, false);
+  const studyWhileWork = dispatchCatnestCommand(s, { type: 'start_academy_course', petUid: 'p1', branch: 'farming', tier: 1 }, t0);
+  assert.equal(studyWhileWork.ok, false);
   const jobLimitFail = dispatchCatnestCommand(s, { type: 'start_pet_job', petUid: 'p2', jobId: 'bakery_helper', hours: 6 }, t0);
   assert.equal(jobLimitFail.ok, false);
 
@@ -1690,21 +1689,23 @@ test('11.1 P1-7/P1-8/P1-9 4-batch feast respects 64/24 caps, idempotent safe bri
   s.expeditions.permanentDiscoveries.fish.push('star_bream');
   s.expeditions.permanentDiscoveries.shards = Object.keys(DATA.SHARDS);
   s.restaurant.recipeMastery.mountain_sea_rice = { xp: 120, cookedCount: 10, soldCount: 10, nameplateBought: false };
-  // 4 锅连做宴席 = 4 * 64 = 256 份，3 格橱窗最多 192，备餐柜上限 24，合计 216 < 256，不应突破
+  // 8 锅连做宴席 = 8 * 64 = 512 份，2 格橱窗最多 320，备餐柜上限 64，合计 384 < 512，不应突破
+  s.restaurant.showcase.maxSlots = 2;
   addInv(s, 'purple_rice', 10);
   addInv(s, 'mist_mushroom', 10);
   addInv(s, 'seafood_broth', 10);
   addInv(s, 'goose_egg', 10);
-  s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 0, recipeId: 'mountain_sea_rice', batches: 4, reserveShowcase: true }, t0).state;
-  // 山海焖饭 48h * 4 锅 = 192h 出锅
-  s = advanceCatnestTime(s, t0 + 4 * 48 * HOUR_MS);
-  assert.equal(s.restaurant.stoves[0].status, 'ready', '4-batch mountain_sea_rice must be ready at 192h');
-  const serveOver = dispatchCatnestCommand(s, { type: 'serve_dish', stoveId: 0 }, t0 + 4 * 48 * HOUR_MS);
+  s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 0, recipeId: 'mountain_sea_rice', batches: 8, reserveShowcase: true }, t0).state;
+  // 山海焖饭 8 锅出锅后推进到完工时刻
+  const readyAt8 = s.restaurant.stoves[0].readyAt;
+  s = advanceCatnestTime(s, readyAt8);
+  assert.equal(s.restaurant.stoves[0].status, 'ready', '8-batch mountain_sea_rice must be ready at readyAt');
+  const serveOver = dispatchCatnestCommand(s, { type: 'serve_dish', stoveId: 0 }, readyAt8);
   assert.equal(serveOver.ok, false);
   assert.match(serveOver.reason || '', /容量不足/);
   const prepCount = serveOver.state.restaurant.prepCabinet.items.reduce((acc, it) => acc + it.count, 0);
-  assert.ok(prepCount <= 24);
-  assert.ok(serveOver.state.restaurant.showcase.slots.every((sl) => sl.count <= 64));
+  assert.ok(prepCount <= DATA.PREP_CABINET_CAPACITY);
+  assert.ok(serveOver.state.restaurant.showcase.slots.every((sl) => sl.count <= DATA.SHOWCASE_SLOT_CAPACITY));
 
   // P1-8: 橱窗满时连续两次同时间尝试端菜，rngStep 与 recipeMastery 不变
   let sBrief = makeRichState(t0, 10);
@@ -2711,7 +2712,9 @@ test('13.3 Wave3 P2-1 ~ P2-5: second talent discount, real-stock quality preview
   const uis = createDefaultUiState();
   uis.tab = 'pets';
   uis.petSubtab = 'list';
-  uis.expanded['pet_manage:p_2nd'] = true;
+  uis.expanded['pet_traits:p_2nd'] = true;
+  uis.petEditUid = 'p_2nd';
+  uis.petEditMode = 'second_talent';
   const talHtml = renderMarkup(sTal, uis, t0);
   assert.match(talHtml, /1,425金/);
   assert.doesNotMatch(talHtml, /data-act="train-second-talent"[^>]*disabled/);
@@ -3051,10 +3054,11 @@ test('14.1 UI redesign: 5-step onboarding guide, empty ranch cart purchase, coll
   assert.equal(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(css), false, 'catnest.css must have 0 hardcoded colors');
 });
 
-test('15.1 vendor files match the MIT inventory and load as standalone ES modules', async () => {
+test('15.1 vendor files match the license inventory and load as standalone ES modules', async () => {
   const dir = path.join(rootDir, 'vendor');
   const licenses = fs.readFileSync(path.join(dir, 'THIRD_PARTY_LICENSES.md'), 'utf8');
   const expected = {
+    'd3-zoom.mjs': 'zoom',
     'dealbreaker-engine.mjs': 'Solver',
     'gomoku-ai.mjs': 'GomokuSolution',
     'immer.mjs': 'produce',
@@ -3062,8 +3066,10 @@ test('15.1 vendor files match the MIT inventory and load as standalone ES module
     'majiang-ai.mjs': 'MajiangAI',
     'mitt.mjs': 'default',
     'morphdom.mjs': 'default',
+    'panzoom.mjs': 'default',
     'sabaki-go-board.mjs': 'GoBoard',
     'sabaki-influence.mjs': 'map',
+    'three-dice.mjs': 'createDiceTray',
     'valibot.mjs': 'is',
     'zustand-middleware.mjs': 'subscribeWithSelector',
     'zustand-vanilla.mjs': 'createStore',
@@ -3784,12 +3790,12 @@ test('16.5 v0.12.0.18 auto-read brief, chore reward banner, shop cart + dedicate
   assert.equal(Object.keys(DATA.PET_CARE_ITEMS).length, 15);
   const petShopHtml = renderMarkup(sShop, { ...createDefaultUiState(), tab: 'shop', shopCat: 'pet' }, t0);
   assert.match(petShopHtml, /data-cat="pet"[^>]*>小宠</);
-  for (const id of ['egg_cream_tabby', 'personality_manual', 'talent_manual', 'dried_fish', 'pet_warm_milk', 'salmon_mousse', 'cream_tuna_bowl', 'paw_wipes', 'oat_shampoo', 'rose_spa_set', 'catnip_mouse', 'music_carousel', 'pet_medicine']) {
+  for (const id of ['egg_cream_tabby', 'dried_fish', 'pet_warm_milk', 'salmon_mousse', 'cream_tuna_bowl', 'paw_wipes', 'oat_shampoo', 'rose_spa_set', 'catnip_mouse', 'music_carousel', 'pet_medicine']) {
     assert.match(petShopHtml, new RegExp(`data-node-key="shop:${id}"`), `pet shop must include ${id}`);
   }
+  assert.doesNotMatch(petShopHtml, /data-node-key="shop:(personality_manual|talent_manual)"/, 'training manuals moved into pet detail panel');
   const petOrder = [...petShopHtml.matchAll(/data-node-key="shop:([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(petOrder.indexOf('egg_ink_tuxedo') < petOrder.indexOf('personality_manual'), 'pet eggs precede training books');
-  assert.ok(petOrder.indexOf('talent_manual') < petOrder.indexOf('dried_fish'), 'training books precede pet foods');
+  assert.ok(petOrder.indexOf('egg_ink_tuxedo') < petOrder.indexOf('dried_fish'), 'pet eggs precede pet foods');
   assert.ok(petOrder.indexOf('cream_tuna_bowl') < petOrder.indexOf('paw_wipes'), 'all pet foods precede bath items');
   assert.ok(petOrder.indexOf('rose_spa_set') < petOrder.indexOf('yarn_wand'), 'all bath items precede toys');
   assert.ok(petOrder.indexOf('music_carousel') < petOrder.indexOf('pet_medicine'), 'all toys precede medicine');
@@ -4089,7 +4095,7 @@ test('逐项核对商店与引擎的定价和可购范围，并跨类一次结�
   const entries = allEntries.filter((it) => it.kind === 'item');
   const eggEntries = allEntries.filter((it) => it.kind === 'pet_egg');
   assert.deepEqual(eggEntries.map((it) => it.coatId).sort(), Object.keys(DATA.BASIC_PET_EGGS).sort());
-  const items = Object.values(DATA.ITEMS).filter((it) => it.buyPrice > 0);
+  const items = Object.values(DATA.ITEMS).filter((it) => it.buyPrice > 0 && !DATA.PET_TRAINING_ITEMS[it.id]);
   assert.deepEqual(entries.map((it) => it.id).sort(), items.map((it) => it.id).sort());
   const fryPools = entries.filter((it) => it.cat === 'fry').map((it) => it.groupLabel);
   assert.deepEqual(fryPools, Object.values(DATA.POND_POOLS).flatMap((pool) => Array(5).fill(pool.name)));
@@ -4158,19 +4164,21 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   // 2) 小宠详情默认极简（证书/天赋详解、改名/休眠均折叠），展开后可查已获证书能力与 4 系 1~4 级全表，隐藏「大师5000金 / 专家3000金」
   const petUi = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'mimi' };
   const petHtml = renderMarkup(s, petUi, t0);
-  assert.match(petHtml, /证书与天赋 · 农1/);
-  assert.match(petHtml, /改名 · 休眠/);
+  assert.match(petHtml, /农1/);
+  assert.match(petHtml, /学院证书/);
+  assert.match(petHtml, /性格天赋/);
+  assert.match(petHtml, /改名休眠/);
   assert.doesNotMatch(petHtml, /大师5000金/);
-  assert.doesNotMatch(petHtml, /已获证书与生效能力/, 'cert detail panel should be collapsed by default');
+  assert.doesNotMatch(petHtml, /4系 1~4 级全证书表/, 'cert detail panel should be collapsed by default');
+  assert.doesNotMatch(petHtml, /cn-seg-tabs cn-pet-detail-tabs/, '底部三键采用独立按钮而非未选中空壳切换框');
   petUi.expanded['pet_info:mimi'] = true;
   const petInfoHtml = renderMarkup(s, petUi, t0);
-  assert.match(petInfoHtml, /已获证书与生效能力/);
-  assert.match(petInfoHtml, /农艺初级/);
-  assert.match(petInfoHtml, /自动浇水/);
-  petUi.expanded['pet_cert_guide:mimi'] = true;
-  const petGuideHtml = renderMarkup(s, petUi, t0);
-  assert.match(petGuideHtml, /自动施肥与除虫/);
-  assert.match(petGuideHtml, /托管 2 口灶台：自动端菜上橱窗并按计划自动开下一锅/);
+  assert.match(petInfoHtml, /4系 1~4 级全证书表/);
+  assert.match(petInfoHtml, /✓ 1级 自动浇水/);
+  assert.match(petInfoHtml, /Lv\.1\/4/);
+  assert.doesNotMatch(petInfoHtml, /已获证书与生效能力/, '不再在全证书表上方重复展示已获证书卡');
+  assert.match(petInfoHtml, /自动施肥与除虫/);
+  assert.match(petInfoHtml, /托管 2 口灶台：自动端菜上橱窗并按计划自动开下一锅/);
   const academyHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'academy', selectedPetUid: 'mimi' }, t0);
   assert.match(academyHtml, /已掌握：1级 自动浇水/);
 
@@ -4200,12 +4208,12 @@ test('16.6 v0.13.0.2 UX overhaul: heavy active pet drain, pause in more modal, c
   assert.match(restHtml, /1★ 0\/8/);
   assert.doesNotMatch(restHtml, /约\d+/, 'no approximate prefix on recipe prices or rates');
   assert.doesNotMatch(restHtml, /\d+\.\d+金|\d+\.\d+份\/小时|\d+\.\d+kg/, 'zero decimal numbers anywhere in game');
-  assert.doesNotMatch(restHtml, /解锁连做 3~4 锅/, 'star tier guide should be collapsed by default');
+  assert.doesNotMatch(restHtml, /解锁连做 6~8 锅/, 'star tier guide should be collapsed by default');
   restUi.expanded['recipe_star:stir_cabbage'] = true;
   const recipeStarHtml = renderMarkup(s, restUi, t0);
   assert.match(recipeStarHtml, /熟练 0\/8/);
   assert.match(recipeStarHtml, /升2★ 售价 \+3%/);
-  assert.match(recipeStarHtml, /解锁连做 3~4 锅/);
+  assert.match(recipeStarHtml, /解锁连做 6~8 锅/);
   restUi.expanded.rest_star_guide = true;
   const restGuideHtml = renderMarkup(s, restUi, t0);
   assert.match(restGuideHtml, /精品成菜率 \+8%/);
@@ -4935,7 +4943,7 @@ test('v0.13.4.2 全物品精准来源反查、原料点按查来源直达与仓�
   assert.match(codexMatHtml, /麦麸/);
   assert.match(codexMatHtml, /面粉/);
   const codexProcHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'codex', codexTab: 'processed' }, t0);
-  assert.match(codexProcHtml, /副产:麦麸×2/);
+  assert.match(codexProcHtml, /副产:.*麦麸.*×2/);
   const guideProcHtml = renderMarkup(s, { ...createDefaultUiState(), modal: 'guide', guideTab: 'process' }, t0);
   assert.match(guideProcHtml, /面粉.*副产麦麸/);
 
@@ -5181,16 +5189,16 @@ test('v0.13.5.3 农1/农2管地上限清晰展示：3块地驻守1只农1显示�
 test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动补齐与等宽网格按钮排布', () => {
   const t0 = makeBaseTime();
 
-  // 1) 新建庄园开局直接自带 3 口灶台与 3 格橱窗（12 份/h，每格 4 份/h 匹配提速后灶台）
+  // 1) 新建庄园开局直接自带 3 口灶台与 3 格橱窗（18 份/h，每格 6 份/h 匹配提速后灶台）
   const fresh = createInitialCatnestState({ seed: 20261222, nowMs: t0 });
   assert.equal(fresh.restaurant.stoves.length, 3);
   assert.deepEqual(fresh.restaurant.stoves.map((st) => st.id), [0, 1, 2]);
   assert.equal(fresh.restaurant.showcase.salesTier, 1);
   assert.equal(fresh.restaurant.showcase.maxSlots, 3);
   assert.equal(DATA.EXPANSION_COSTS.showcaseTiers[0].slots, 3);
-  assert.equal(DATA.EXPANSION_COSTS.showcaseTiers[0].ratePerHour, 12);
+  assert.equal(DATA.EXPANSION_COSTS.showcaseTiers[0].ratePerHour, 18);
 
-  // 2) 实测 3 口灶台同时开锅，烹饪时长减半（1h 档 30分熟、2h 档 1h 熟），防糊窗口保持宽裕
+  // 2) 实测 3 口灶台同时开锅，烹饪时长压缩至 1/3（1h 档 20m 熟、2h 档 40m 熟），防糊窗口保持宽裕
   let s = makeRichState(t0, 5);
   addInv(s, 'cabbage', 20);
   addInv(s, 'wheat', 20);
@@ -5200,15 +5208,15 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage' }, t0).state;
   s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 1, recipeId: 'cat_ear_bun' }, t0).state;
   s = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 2, recipeId: 'tomato_egg_rice' }, t0).state;
-  assert.equal(s.restaurant.stoves[0].readyAt, t0 + 30 * 60_000);
-  assert.equal(s.restaurant.stoves[1].readyAt, t0 + 30 * 60_000);
-  assert.equal(s.restaurant.stoves[2].readyAt, t0 + 1 * HOUR_MS);
+  assert.equal(s.restaurant.stoves[0].readyAt, t0 + 20 * 60_000);
+  assert.equal(s.restaurant.stoves[1].readyAt, t0 + 20 * 60_000);
+  assert.equal(s.restaurant.stoves[2].readyAt, t0 + 40 * 60_000);
 
-  const s30m = advanceCatnestTime(s, t0 + 30 * 60_000);
-  assert.equal(s30m.restaurant.stoves[0].status, 'ready');
-  assert.equal(s30m.restaurant.stoves[1].status, 'ready');
-  assert.equal(s30m.restaurant.stoves[2].status, 'cooking');
-  assert.equal(s30m.restaurant.stoves[0].burnAt, t0 + 30 * 60_000 + 6 * HOUR_MS);
+  const s20m = advanceCatnestTime(s, t0 + 20 * 60_000);
+  assert.equal(s20m.restaurant.stoves[0].status, 'ready');
+  assert.equal(s20m.restaurant.stoves[1].status, 'ready');
+  assert.equal(s20m.restaurant.stoves[2].status, 'cooking');
+  assert.equal(s20m.restaurant.stoves[0].burnAt, t0 + 20 * 60_000 + 6 * HOUR_MS);
 
   // 3) 餐厅筛选按钮使用 2 列等宽行 + 3x2 菜系网格，选中烹制中灶台不弹多余废话窗口，且 3 口全开默认不锁死备餐柜重新上架
   let sUi = makeRichState(t0, 5);
@@ -5229,7 +5237,7 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   assert.match(restHtml, /class="cn-chips cn-chip-grid-3"/);
   assert.match(restHtml, /class="cn-chips cn-chip-grid-4"/);
   assert.doesNotMatch(restHtml, /正在静默烹制/, 'cooking stove must not render redundant status panel');
-  assert.match(restHtml, /1h12m/);
+  assert.match(restHtml, /38m/);
 
   // 4) 老存档加载自动升级：1 灶 2 格升为 3 灶 3 格，并解除旧版默认预留锁死（备餐柜可立即重新上架）
   const nowReal = Date.now();
@@ -5317,7 +5325,7 @@ test('v0.13.5.13 餐厅开局3灶3桌、保留原烹饪时长、老存档自动�
   assert.equal(formatClockTime(t0 + 14 * HOUR_MS, t0), '明天 02:00（14h后）');
   assert.equal(formatClockTime(t0 + 36 * HOUR_MS, t0), '后天 00:00（36h后）');
   assert.equal(formatClockTime(t0 + 72 * HOUR_MS, t0), '6月18日 12:00（72h后）');
-  assert.match(visibleClockText(restHtml), /12:30出锅30m后/);
+  assert.match(visibleClockText(restHtml), /12:20出锅20m后/);
 });
 
 test('探险拒绝无效目标、错误队伍和失效补给，失败不扣干粮、不派宠、不生成坏档', () => {
@@ -5660,7 +5668,7 @@ test('老档扩容即刻续排且幂等，扩到四位后退回原品质，鱼�
     (bad) => { bad.ponds.shallow.slots.pop(); },
     (bad) => { bad.ponds.shallow.maxSlots = 7; },
     (bad) => { bad.processing.craft.maxSlots = 4; },
-    (bad) => { bad.restaurant.stoves[0].batches = 5; },
+    (bad) => { bad.restaurant.stoves[0].batches = 9; },
   ]) {
     const bad = structuredClone(s);
     corrupt(bad);
@@ -5670,15 +5678,15 @@ test('老档扩容即刻续排且幂等，扩到四位后退回原品质，鱼�
 
 test('连做上限、提速后的出锅时刻与独立防糊窗口逐锅核验', () => {
   const t = makeBaseTime();
-  for (const xp of [0, 24]) for (const certified of [false, true]) for (const requested of [1, 2, 3, 4, 5]) {
+  for (const xp of [0, 24]) for (const certified of [false, true]) for (const requested of [1, 2, 4, 6, 8, 9]) {
     const s = makeRichState(t);
     if (certified) s.pets = [makePet('chef', { status: 'station', stationRole: { area: 'kitchen' }, certs: { cooking: 1 } })];
     s.restaurant.recipeMastery.stir_cabbage = { xp, cookedCount: 0, soldCount: 0, nameplateBought: false };
-    addInv(s, 'cabbage', 10);
+    addInv(s, 'cabbage', 20);
     const r = dispatchCatnestCommand(s, { type: 'cook_dish', recipeId: 'stir_cabbage', stoveId: 0, batches: requested }, t);
     assert.equal(r.ok, true);
-    const batches = Math.min(xp ? 4 : 2, requested);
-    const at = t + Math.round([0, 30, 51, 72, 93][batches] * 60000 / (certified ? 1.09 : 1));
+    const batches = Math.min(xp ? 8 : 4, requested);
+    const at = t + Math.round([0, 20, 29, 38, 47, 56, 65, 74, 83][batches] * 60000 / (certified ? 1.09 : 1));
     assert.equal(r.state.restaurant.stoves[0].batches, batches);
     assert.equal(r.state.restaurant.stoves[0].readyAt, at);
     assert.equal(getTotalInventory(s, 'cabbage') - getTotalInventory(r.state, 'cabbage'), batches * 2);
@@ -6847,12 +6855,108 @@ test('小宠天赋与性格均支持 150 金随机重置（允许重复）与商
 
   const ui = { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_rr' };
   const collapsedHtml = renderMarkup(s, ui, t);
-  assert.match(collapsedHtml, /改名 · 休眠 · 天赋性格/);
+  assert.match(collapsedHtml, /学院证书/);
+  assert.match(collapsedHtml, /性格天赋/);
+  assert.match(collapsedHtml, /改名休眠/);
   assert.doesNotMatch(collapsedHtml, /data-act="toggle-pet-edit"/);
-  ui.expanded['pet_manage:p_rr'] = true;
+  ui.expanded['pet_traits:p_rr'] = true;
   const openHtml = renderMarkup(s, ui, t);
-  assert.match(openHtml, /data-act="toggle-pet-edit" data-uid="p_rr" data-mode="talent">改天赋/);
   assert.match(openHtml, /data-act="toggle-pet-edit" data-uid="p_rr" data-mode="personality">改性格/);
+  assert.match(openHtml, /data-act="toggle-pet-edit" data-uid="p_rr" data-mode="talent">改天赋/);
+  assert.ok(
+    openHtml.indexOf('data-mode="personality">改性格') < openHtml.indexOf('data-mode="talent">改天赋'),
+    '改性格必须在改天赋左边，与上方性格在左、天赋在右的标签顺序一致',
+  );
+  // 性格与探索天赋说明必须据实直白，且热心/天生探险家全图真实生效（数值克制不超模）
+  assert.match(DATA.PET_PERSONALITIES.warmhearted.desc, /体力消耗 -6%/);
+  assert.match(DATA.PET_TALENTS.born_explorer.desc, /全图探险耗时 -8%.*探索度 \+10%/);
+  assert.match(DATA.PET_PERSONALITIES.careful.desc, /隐藏花色蛋出率 \+2%/);
+  assert.match(DATA.PET_TALENTS.treasure_instinct.desc, /隐藏花色蛋出率 \+4%/);
+  assert.match(DATA.PET_TALENTS.frugal_traveler.desc, /15% 概率不扣除/);
+  assert.doesNotMatch(DATA.PET_PERSONALITIES.warmhearted.desc, /顺手照料省体力/);
+  assert.doesNotMatch(DATA.PET_TALENTS.born_explorer.desc, /隐藏岔路发现率/);
+  assert.doesNotMatch(DATA.PET_TALENTS.treasure_instinct.desc, /发现权重/);
+
+  // 验证天生探险家全图耗时 -8%、探索度 +10%（不抢终局格位）
+  const sExp = makeRichState(t, 15);
+  addInv(sExp, 'ration', 50);
+  sExp.pets = [
+    makePet('p_plain', { personality: 'diligent', talents: ['soil_affinity'], stamina: 100 }),
+    makePet('p_born', { personality: 'diligent', talents: ['born_explorer'], stamina: 100 }),
+    makePet('p_warm_exp', { personality: 'warmhearted', talents: ['soil_affinity'], stamina: 100 }),
+  ];
+  const prevPlain = EXPEDITION.previewExpeditionSetup(sExp, { mapId: 'shallow_creek', petIds: ['p_plain'], equipmentIds: [] });
+  const prevBorn = EXPEDITION.previewExpeditionSetup(sExp, { mapId: 'shallow_creek', petIds: ['p_born'], equipmentIds: [] });
+  assert.equal(prevPlain.durationHours, 6);
+  assert.ok(Math.abs(prevBorn.durationHours - 6 * 0.92) < 1e-9);
+  assert.equal(prevBorn.lootSlots, prevPlain.lootSlots);
+
+  const goBorn = dispatchCatnestCommand(sExp, {
+    type: 'start_expedition',
+    mapId: 'shallow_creek',
+    petIds: ['p_born'],
+    goal: 'balanced',
+    strategy: 'safe',
+    supplies: [],
+    equipmentUids: [],
+  }, t);
+  assert.equal(goBorn.ok, true);
+  assert.equal(goBorn.state.expeditions.active[0].endAt - t, Math.round(6 * 0.92 * HOUR_MS));
+
+  const resPlain = EXPEDITION.resolveExpedition({
+    mapId: 'shallow_creek',
+    pets: [sExp.pets[0]],
+    goal: 'balanced',
+    strategy: 'safe',
+    mapState: { exploration: 20, runs: 1, discoveredNodes: [], hiddenEggClaimed: false },
+    startMs: t,
+    endMs: t + 6 * HOUR_MS,
+    seed: 12345,
+    runNumber: 2,
+  });
+  const resBorn = EXPEDITION.resolveExpedition({
+    mapId: 'shallow_creek',
+    pets: [sExp.pets[1]],
+    goal: 'balanced',
+    strategy: 'safe',
+    mapState: { exploration: 20, runs: 1, discoveredNodes: [], hiddenEggClaimed: false },
+    startMs: t,
+    endMs: t + Math.round(6 * 0.92 * HOUR_MS),
+    seed: 12345,
+    runNumber: 2,
+  });
+  assert.ok(
+    (resBorn.explorationAfter - resBorn.explorationBefore) > (resPlain.explorationAfter - resPlain.explorationBefore),
+    '天生探险家在浅溪小径也必须提高探索度',
+  );
+
+  // 验证热心性格在任意地图全队返程体力消耗 -6%
+  const resWarm = EXPEDITION.resolveExpedition({
+    mapId: 'pine_forest',
+    pets: [sExp.pets[2]],
+    goal: 'balanced',
+    strategy: 'profit',
+    mapState: { exploration: 20, runs: 1, discoveredNodes: [], hiddenEggClaimed: false },
+    startMs: t,
+    endMs: t + 18 * HOUR_MS,
+    seed: 777,
+    runNumber: 2,
+  });
+  const resNonWarm = EXPEDITION.resolveExpedition({
+    mapId: 'pine_forest',
+    pets: [sExp.pets[0]],
+    goal: 'balanced',
+    strategy: 'profit',
+    mapState: { exploration: 20, runs: 1, discoveredNodes: [], hiddenEggClaimed: false },
+    startMs: t,
+    endMs: t + 18 * HOUR_MS,
+    seed: 777,
+    runNumber: 2,
+  });
+  assert.ok(
+    resWarm.petFatigueById.p_warm_exp < resNonWarm.petFatigueById.p_plain,
+    '热心性格在松针深林等任意地图都必须减少返程体力消耗',
+  );
 
   // 多次随机重抽天赋：允许抽到与当前槽位相同的天赋，且永不与另一槽位撞槽
   let sawTalentRepeat = false;
@@ -6991,4 +7095,567 @@ test('镇上打工 2h/6h/12h 短班高薪并带回特产，12 种性格与 16 �
   assert.equal(afterShort.plots[0].status, 'empty');
   assert.equal(notices.length, 1);
   assert.match(notices[0], /豆包 自动收获 小麦×/);
+});
+
+test('v0.13.18.33 食材消耗与餐厅节奏全面升级：大锅连做、双倍加料防膨胀、5道高耗料家常大菜、同菜合并自动开锅与大宗收购单', () => {
+  const t = makeBaseTime();
+
+  // 1) 双倍加料：扣料严格 x2、耗时不变、份数不变不挤橱窗、定价按 1.15x 折入零倒挂且不暴利膨胀
+  let s = makeRichState(t, 15);
+  addInv(s, 'tomato', 20);
+  addInv(s, 'egg', 20);
+  addInv(s, 'rice', 20);
+  const pSingle = DATA.computeRecipePricing('tomato_egg_rice', 0, 'normal', false);
+  const pDouble = DATA.computeRecipePricing('tomato_egg_rice', 0, 'normal', true);
+  assert.equal(pDouble.batchOutput, pSingle.batchOutput, '双倍加料不增加份数，避免挤爆橱窗');
+  assert.equal(pDouble.unitCost, pSingle.unitCost * 2);
+  const potRaw = 8 + 8 + 6; // 番茄8 + 鸡蛋8 + 香稻6 = 22
+  const singleProfit = pSingle.unitPrice * pSingle.batchOutput - potRaw;
+  const doubleProfit = pDouble.unitPrice * pDouble.batchOutput - potRaw * 2;
+  assert.ok(doubleProfit > singleProfit, '双倍加料净赚应略高于单倍，绝不倒挂');
+  assert.ok(doubleProfit < singleProfit * 1.4, '双倍加料严控手艺溢价，避免印钞膨胀');
+
+  const cookNorm = dispatchCatnestCommand(s, { type: 'cook_dish', stoveId: 0, recipeId: 'tomato_egg_rice', batches: 2, doubleIngredients: false }, t);
+  const cookDbl = dispatchCatnestCommand(cookNorm.state, { type: 'cook_dish', stoveId: 1, recipeId: 'tomato_egg_rice', batches: 2, doubleIngredients: true }, t);
+  assert.equal(cookNorm.ok, true);
+  assert.equal(cookDbl.ok, true);
+  assert.equal(cookDbl.state.restaurant.stoves[1].readyAt, cookNorm.state.restaurant.stoves[0].readyAt, '双倍加料耗时与单倍严格一致');
+  assert.equal(getTotalInventory(cookDbl.state, 'egg'), 20 - 2 - 4, '单倍扣2、双倍扣4');
+
+  const readyBoth = advanceCatnestTime(cookDbl.state, cookDbl.state.restaurant.stoves[1].readyAt);
+  const served0 = dispatchCatnestCommand(readyBoth, { type: 'serve_dish', stoveId: 0 }, readyBoth.lastSettledAt);
+  const served1 = dispatchCatnestCommand(served0.state, { type: 'serve_dish', stoveId: 1 }, readyBoth.lastSettledAt);
+  assert.equal(served1.ok, true);
+  assert.equal(served1.state.restaurant.showcase.slots.length, 2, '单倍与双倍加料单价和状态不同，不混格');
+  assert.equal(served1.state.restaurant.showcase.slots[1].doubleIngredients, true);
+
+  // 撤回备餐柜并重新上架保留 doubleIngredients 标记
+  const wd = dispatchCatnestCommand(served1.state, {
+    type: 'withdraw_showcase', slotIndex: 1, recipeId: 'tomato_egg_rice',
+    quality: served1.state.restaurant.showcase.slots[1].quality,
+    unitPrice: served1.state.restaurant.showcase.slots[1].unitPrice,
+    burned: false, doubleIngredients: true,
+  }, readyBoth.lastSettledAt);
+  assert.equal(wd.ok, true);
+  assert.equal(wd.state.restaurant.prepCabinet.items[0].doubleIngredients, true);
+  const relist = dispatchCatnestCommand(wd.state, {
+    type: 'relist_prep', index: 0, recipeId: 'tomato_egg_rice',
+    quality: wd.state.restaurant.prepCabinet.items[0].quality,
+    unitPrice: wd.state.restaurant.prepCabinet.items[0].unitPrice,
+    burned: false, doubleIngredients: true,
+  }, readyBoth.lastSettledAt);
+  assert.equal(relist.ok, true);
+  assert.equal(isValidCatnestState(relist.state), true);
+
+  // 2) 5 道高耗料家常大菜均可正常开锅、清料猛且利润齐平
+  const highDrainIds = ['golden_egg_fried_rice', 'tomato_egg_stew_pot', 'fresh_fish_shrimp_pot', 'thick_egg_pudding_tray', 'grand_farm_harvest_pot'];
+  for (const rId of highDrainIds) {
+    const rec = DATA.RECIPES[rId];
+    assert.ok(rec, `${rId} must exist`);
+    const totalIng = rec.ingredients.reduce((sum, i) => sum + i.qty, 0);
+    assert.ok(totalIng >= 10, `${rec.name} 单锅应消耗至少 10 个基础食材`);
+    const pr = DATA.computeRecipePricing(rId, 0, 'normal', false);
+    const rawCost = rec.ingredients.reduce((sum, i) => sum + DATA.getItemBaseValue(i.id) * i.qty, 0);
+    assert.ok(pr.unitPrice * pr.batchOutput > rawCost, `${rec.name} 必须正利润`);
+  }
+
+  // 3) 自动厨师同菜合并橱窗不再误卡死，并支持自动双倍加料
+  let sAuto = makeRichState(t, 15);
+  sAuto.pets = [makePet('chef_m', { status: 'station', stationRole: { area: 'kitchen' }, certs: { farming: 0, husbandry: 0, cooking: 4, exploration: 0 }, stamina: 100 })];
+  addInv(sAuto, 'rice', 80);
+  addInv(sAuto, 'egg', 80);
+  addInv(sAuto, 'scallion', 40);
+  const eggRicePrice = DATA.computeRecipePricing('golden_egg_fried_rice', 0, 'normal', true).unitPrice;
+  // 3 格橱窗已占满 3 格，但第 1 格正是同款浓香黄金大锅蛋炒饭且远未满 160 份，2 口灶自动计划均应能开锅不死锁
+  sAuto.restaurant.showcase.slots = [
+    { recipeId: 'golden_egg_fried_rice', quality: 'normal', doubleIngredients: true, count: 8, unitPrice: eggRicePrice, unitCost: 35, addedAt: t, salesProgress: 0, salesUnits: 0 },
+    { recipeId: 'stir_cabbage', quality: 'normal', count: 10, unitPrice: 14, unitCost: 6, addedAt: t, salesProgress: 0, salesUnits: 0 },
+    { recipeId: 'cat_ear_bun', quality: 'normal', count: 10, unitPrice: 14, unitCost: 6, addedAt: t, salesProgress: 0, salesUnits: 0 },
+  ];
+  sAuto = dispatchCatnestCommand(sAuto, { type: 'set_stove_auto_plan', stoveId: 0, recipeId: 'golden_egg_fried_rice', batches: 2, doubleIngredients: true, enabled: true }, t).state;
+  sAuto = dispatchCatnestCommand(sAuto, { type: 'set_stove_auto_plan', stoveId: 1, recipeId: 'golden_egg_fried_rice', batches: 2, doubleIngredients: true, enabled: true }, t).state;
+  assert.equal(sAuto.restaurant.stoves[0].status, 'cooking', '有同菜可合并槽且备餐柜有余量时，0号灶应正常自动开锅');
+  assert.equal(sAuto.restaurant.stoves[1].status, 'cooking', '1号灶也应同步自动开锅，不再互相锁死');
+  assert.equal(sAuto.restaurant.stoves[0].doubleIngredients, true);
+  assert.equal(getTotalInventory(sAuto, 'egg'), 80 - 16 - 16, '2口灶各2锅双倍蛋炒饭一次性吃掉32个鸡蛋');
+
+  // 4) 每日大宗收购单（commissions.bulk）：精准命中仓库积压最多且未锁定的常见品，跳过锁定/珍稀/种苗，溢价 +25%
+  let sBulk = makeRichState(t, 15);
+  sBulk.inventory = {
+    egg: { normal: 202, fine: 0, prime: 0 },
+    rice: { normal: 92, fine: 0, prime: 0 },
+    seashell: { normal: 39, fine: 0, prime: 0 },
+    rice_bran: { normal: 37, fine: 0, prime: 0 },
+    seed_wheat: { normal: 500, fine: 0, prime: 0 }, // 种子必须被排除
+    pearl: { normal: 99, fine: 0, prime: 0 }, // 珍稀必须被排除
+  };
+  sBulk.inventoryRules.rice = { mode: 'lock', keepAmount: 0 }; // 锁定品必须被跳过
+  delete sBulk.commissions.bulk; // 模拟老存档无 bulk 字段
+  const migratedBulk = advanceCatnestTime(sBulk, t + 1000);
+  const bulkList = migratedBulk.commissions.bulk;
+  assert.equal(bulkList.length, 3, 'Lv.2+ 老存档自动补齐 3 条大宗收购单');
+  assert.deepEqual(bulkList.map((c) => c.itemId), ['egg', 'seashell', 'rice_bran'], '精准按可用囤货降序命中，且跳过种子/珍稀/锁定项');
+  assert.equal(bulkList[0].qty, 40, '202个鸡蛋按单单上限收40个');
+  assert.equal(bulkList[0].rewardGold, Math.round(DATA.ITEMS.egg.sellPrice * 40 * 1.25), '大宗收购严格溢价 +25%');
+  const goldPre = migratedBulk.gold;
+  const delBulk = dispatchCatnestCommand(migratedBulk, { type: 'deliver_commission', commissionId: bulkList[0].id }, t + 1000);
+  assert.equal(delBulk.ok, true);
+  assert.equal(delBulk.state.gold, goldPre + bulkList[0].rewardGold);
+  assert.equal(getTotalInventory(delBulk.state, 'egg'), 202 - 40);
+  assert.equal(isValidCatnestState(delBulk.state), true);
+
+  // 5) 餐厅点单与委托弹窗 UI 渲染检查（无小数点、无“约”字、新入口完整）
+  const uiRest = { ...createDefaultUiState(), tab: 'restaurant', restBatches: 4, restDoubleIng: true, restOptionsOpen: true };
+  const htmlRest = renderMarkup(sAuto, uiRest, t);
+  assert.match(htmlRest, /双倍加料：开 · 料×2/);
+  assert.match(htmlRest, /浓香开锅 \(4锅\)/);
+  assert.match(htmlRest, /黄金大锅蛋炒饭/);
+  assert.doesNotMatch(htmlRest, /\d+\.\d+|约\s*\d+/);
+
+  const htmlCom = renderMarkup(migratedBulk, { ...createDefaultUiState(), modal: 'commissions' }, t + 1000);
+  assert.match(htmlCom, /大宗收购（清库存 · 溢价 \+25%）/);
+  assert.doesNotMatch(htmlCom, /\d+\.\d+|约\s*\d+/);
+
+  // 6) 老存档无损升级 slotCapacity(64->160) 与 prepCabinet(24->64)
+  const leg = createInitialCatnestState({ seed: 99, nowMs: t });
+  leg.restaurant.showcase.slotCapacity = 64;
+  leg.restaurant.prepCabinet.maxItems = 24;
+  assert.equal(upgradeLegacyRestaurantState(leg), true);
+  assert.equal(leg.restaurant.showcase.slotCapacity, DATA.SHOWCASE_SLOT_CAPACITY);
+  assert.equal(leg.restaurant.prepCabinet.maxItems, DATA.PREP_CABINET_CAPACITY);
+  assert.equal(upgradeLegacyRestaurantState(leg), false);
+
+  // 7) 顶栏「更多」亮起原因与弹窗内按钮高亮严格一一对应，「分章查看」保持低调不抢亮
+  const sMore = makeRichState(t, 15);
+  sMore.pendingBrief = null;
+  sMore.plots.forEach((p) => { p.status = 'empty'; });
+  const moreIdleHtml = renderMarkup(sMore, { ...createDefaultUiState(), modal: 'more' }, t);
+  assert.doesNotMatch(moreIdleHtml, /data-modal="brief"[^>]*cn-btn-(?:primary|warn)/);
+  assert.doesNotMatch(moreIdleHtml, /cn-mini-btn is-gold" data-act="open-guide"/, '分章查看按钮不应挂金色高亮抢戏');
+  sMore.plots[0] = { ...sMore.plots[0], status: 'mature', cropId: 'wheat', batchHours: 1, plantedAt: t - HOUR_MS, grownMs: HOUR_MS, lastTickAt: t, readyAt: t, witherAt: t + HOUR_MS, waterLevel: 1, nextWaterDryAt: t + HOUR_MS };
+  const moreTodoHtml = renderMarkup(sMore, { ...createDefaultUiState(), modal: 'more' }, t);
+  assert.match(moreTodoHtml, /cn-btn cn-btn-sm cn-btn-warn" data-act="open-modal" data-modal="brief">查看待处理位置 \(1\)</);
+});
+
+test('v0.13.18.35 驻场与休眠小宠可一步直派学院、打工、自选探险与换驻场，自动撤离原状态且保持真互斥', () => {
+  const t = makeBaseTime();
+  let s = makeRichState(t, 15);
+  s.gold = 5000;
+  addInv(s, 'ration', 20);
+  s.expeditions.maps.shallow_creek.unlocked = true;
+  s.pets = [
+    makePet('p_acad', { name: '豆包', status: 'station', stationRole: { area: 'farm' }, certs: { farming: 1, husbandry: 0, cooking: 0, exploration: 0 } }),
+    makePet('p_exp', { name: '团栗', status: 'station', stationRole: { area: 'kitchen' }, certs: { farming: 0, husbandry: 0, cooking: 1, exploration: 1 } }),
+    makePet('p_job', { name: '糯米', status: 'resting', certs: { farming: 0, husbandry: 0, cooking: 0, exploration: 0 } }),
+    makePet('p_idle', { name: '奶泡', status: 'idle', certs: { farming: 0, husbandry: 0, cooking: 0, exploration: 1 } }),
+  ];
+
+  // 1) 一键推荐探险只挑在家宠，不私自抽调驻场主力
+  const rec = EXPEDITION.recommendExpeditionTeam(s, 'shallow_creek', 'balanced');
+  assert.deepEqual(rec.petIds, ['p_idle']);
+
+  // 2) 学院：驻场小宠直接报名 2 级，自动撤离菜园驻场且界面直接开放报名按钮
+  const acadHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'academy', selectedPetUid: 'p_acad' }, t);
+  assert.match(acadHtml, /自动撤离原状态并开始学习/);
+  assert.match(acadHtml, /data-act="start-academy" data-uid="p_acad" data-branch="farming" data-tier="2">报名 2 级/);
+  const rAcad = dispatchCatnestCommand(s, { type: 'start_academy_course', petUid: 'p_acad', branch: 'farming', tier: 2 }, t);
+  assert.equal(rAcad.ok, true);
+  assert.match(rAcad.message, /自动撤离菜园驻场/);
+  const acadPet = rAcad.state.pets.find((p) => p.uid === 'p_acad');
+  assert.equal(acadPet.status, 'studying');
+  assert.equal(acadPet.stationRole, null);
+
+  // 3) 自选探险：驻场小宠直接可选并出发，自动撤离灶台驻场
+  const expHtml = renderMarkup(rAcad.state, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'expedition', expMapId: 'shallow_creek' }, t);
+  assert.match(expHtml, /data-act="toggle-exp-pet" data-uid="p_exp">团栗·驻/);
+  const rExp = dispatchCatnestCommand(rAcad.state, { type: 'start_expedition', mapId: 'shallow_creek', petIds: ['p_exp'], goal: 'balanced', strategy: 'safe' }, t);
+  assert.equal(rExp.ok, true);
+  const expPet = rExp.state.pets.find((p) => p.uid === 'p_exp');
+  assert.equal(expPet.status, 'expedition');
+  assert.equal(expPet.stationRole, null);
+
+  // 4) 打工：休眠小宠直接一步派遣，自动结束休眠
+  const jobHtml = renderMarkup(rExp.state, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'jobs', selectedPetUid: 'p_job' }, t);
+  assert.match(jobHtml, /自动撤离原状态并出发打工/);
+  const rJob = dispatchCatnestCommand(rExp.state, { type: 'start_pet_job', petUid: 'p_job', jobId: 'bakery_helper', hours: 2 }, t);
+  assert.equal(rJob.ok, true);
+  assert.match(rJob.message, /自动结束休眠/);
+  assert.equal(rJob.state.pets.find((p) => p.uid === 'p_job').status, 'working');
+
+  // 5) 正在学习 / 探险 / 打工的小宠依然严格互斥，不可被抢派
+  assert.equal(dispatchCatnestCommand(rJob.state, { type: 'start_pet_job', petUid: 'p_acad', jobId: 'bakery_helper', hours: 2 }, t).ok, false);
+  assert.equal(dispatchCatnestCommand(rJob.state, { type: 'start_academy_course', petUid: 'p_exp', branch: 'farming', tier: 1 }, t).ok, false);
+  assert.equal(dispatchCatnestCommand(rJob.state, { type: 'assign_pet_station', petUid: 'p_job', area: 'farm' }, t).ok, false);
+  assert.equal(isValidCatnestState(rJob.state), true);
+});
+
+test('v0.13.18.36 小宠详情拆分「天赋与性格」与「改名与休眠」、分类天赋/性格说明及定向指定原地直购', () => {
+  const t = makeBaseTime();
+  const s = makeRichState(t, 15);
+  s.gold = 3000;
+  s.pets = [makePet('p_ui', { name: '团栗', stage: 'flower_tail', personality: 'diligent', talents: ['harvest_hand'] })];
+
+  // 1) 「学院证书 / 性格天赋 / 改名休眠」单行三段切换栏默认全收起且素色常静（不挂·新不常亮），且「第二天赋」不摊在外面
+  const baseHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_ui' }, t);
+  assert.match(baseHtml, />学院证书</);
+  assert.match(baseHtml, />性格天赋</);
+  assert.match(baseHtml, />改名休眠</);
+  assert.doesNotMatch(baseHtml, /性格天赋·新/, '不挂烦人的·新字');
+  assert.doesNotMatch(baseHtml, /cn-pet-detail-tabs[\s\S]*has-alert/, '底部三键默认不常亮');
+  assert.doesNotMatch(baseHtml, /证书与天赋/, '不再出现「证书与天赋」「天赋与性格」重复命名');
+  assert.doesNotMatch(baseHtml, /data-act="train-second-talent"/, '第二天赋默认不摊在外面');
+
+  // 2) 展开「天赋与性格」→「第二天赋」：按 4 系分类展示并即时显示选中天赋说明
+  const secondHtml = renderMarkup(s, {
+    ...createDefaultUiState(),
+    tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_ui',
+    expanded: { 'pet_traits:p_ui': true },
+    petEditUid: 'p_ui', petEditMode: 'second_talent',
+    petTalentBranch: 'cooking', petSecondTalentId: 'flame_sense',
+  }, t);
+  assert.match(secondHtml, /data-act="select-pet-talent-branch"[^>]*data-branch="farming">菜园/);
+  assert.match(secondHtml, /data-act="select-pet-talent-branch"[^>]*data-branch="cooking">加工灶台/);
+  assert.match(secondHtml, /火候敏感/);
+  assert.match(secondHtml, /驻灶台时成菜精选率 \+6%/, '选中第二天赋必须明示效果说明');
+  assert.doesNotMatch(secondHtml, /泥土亲和/, '切到加工灶台分类时只展示该系天赋，不 15 个全混排');
+
+  // 3) 展开「改天赋」→ 二级子折叠「定向指定天赋」：无存书时原地花 600 金一步指定；有旧存书时优先扣存书
+  const directClosedHtml = renderMarkup(s, {
+    ...createDefaultUiState(),
+    tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_ui',
+    expanded: { 'pet_traits:p_ui': true },
+    petEditUid: 'p_ui', petEditMode: 'talent', petEditDirectOpen: false,
+  }, t);
+  assert.match(directClosedHtml, /定向指定天赋 · 600 金直购/);
+  assert.doesNotMatch(directClosedHtml, /data-act="set-pet-talent"/, '定向指定默认收起在二级子折叠里');
+
+  const directOpenHtml = renderMarkup(s, {
+    ...createDefaultUiState(),
+    tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_ui',
+    expanded: { 'pet_traits:p_ui': true },
+    petEditUid: 'p_ui', petEditMode: 'talent', petEditDirectOpen: true,
+    petTalentBranch: 'cooking', petPickTalentId: 'pastry_hand',
+  }, t);
+  assert.match(directOpenHtml, /花 600 金指定 → 巧手匠心/);
+  assert.match(directOpenHtml, /驻加工坊时加工提速 \+8%/);
+
+  const buyTalent = dispatchCatnestCommand(s, { type: 'set_pet_talent', petUid: 'p_ui', slotIndex: 0, talentId: 'pastry_hand', directBuy: true }, t);
+  assert.equal(buyTalent.ok, true);
+  assert.equal(buyTalent.state.gold, 3000 - 600);
+  assert.equal(buyTalent.state.pets[0].talents[0], 'pastry_hand');
+
+  const buyPers = dispatchCatnestCommand(buyTalent.state, { type: 'set_pet_personality', petUid: 'p_ui', personalityId: 'curious', directBuy: true }, t);
+  assert.equal(buyPers.ok, true);
+  assert.equal(buyPers.state.gold, 3000 - 600 - 500);
+  assert.equal(buyPers.state.pets[0].personality, 'curious');
+
+  // 旧存档仓库若有存书，优先扣存书不扣金币
+  const sWithBook = structuredClone(s);
+  addInv(sWithBook, 'talent_manual', 1);
+  const useBook = dispatchCatnestCommand(sWithBook, { type: 'set_pet_talent', petUid: 'p_ui', slotIndex: 0, talentId: 'flame_sense', directBuy: true }, t);
+  assert.equal(useBook.ok, true);
+  assert.equal(useBook.state.gold, 3000, '有存书时优先消耗存书不扣金币');
+  assert.equal(getTotalInventory(useBook.state, 'talent_manual'), 0);
+  assert.equal(isValidCatnestState(useBook.state), true);
+});
+
+test('v0.13.18.37 小宠详情三段互斥切页与名单长按拖动排序（全区同步并持久化）', async () => {
+  const { reorderPetUids, computePetDropIndex } = await import('../games/catnest/pet-reorder.js');
+  const t = makeBaseTime();
+  const s = makeRichState(t, 15);
+  s.pets = [
+    makePet('p_a', { name: '豆包', stage: 'flower_tail', certs: { farming: 3, husbandry: 1, cooking: 1, exploration: 1 } }),
+    makePet('p_b', { name: '奶泡', stage: 'flower_tail' }),
+    makePet('p_c', { name: '栗子', stage: 'flower_tail' }),
+  ];
+
+  // 1) 名单多宠时渲染排序属性与轻提示
+  const listHtml = renderMarkup(s, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_a' }, t);
+  assert.match(listHtml, /长按小宠卡片可上下拖动调整顺序/);
+  assert.match(listHtml, /data-pet-drag-uid="p_a"/);
+  assert.match(listHtml, /cn-pet-detail-tabs/);
+  assert.match(listHtml, /农3/);
+
+  // 2) 底部三段切换栏互斥展开（开「天赋性格」自动合上「学院证书」，再点自己收起）
+  const session = createCatnestStore({
+    gameState: s,
+    uiState: { ...createDefaultUiState(), tab: 'pets', petSubtab: 'list', selectedPetUid: 'p_a' },
+    now: () => t,
+  });
+  session.transact(getAction('toggle-expand'), { key: 'pet_info:p_a' });
+  assert.equal(session.store.getState().uiState.expanded['pet_info:p_a'], true);
+  session.transact(getAction('toggle-expand'), { key: 'pet_traits:p_a' });
+  assert.equal(session.store.getState().uiState.expanded['pet_info:p_a'], false);
+  assert.equal(session.store.getState().uiState.expanded['pet_traits:p_a'], true);
+  session.transact(getAction('toggle-expand'), { key: 'pet_manage:p_a' });
+  assert.equal(session.store.getState().uiState.expanded['pet_traits:p_a'], false);
+  assert.equal(session.store.getState().uiState.expanded['pet_manage:p_a'], true);
+  session.transact(getAction('toggle-expand'), { key: 'pet_manage:p_a' });
+  assert.equal(session.store.getState().uiState.expanded['pet_manage:p_a'], false);
+
+  // 3) 排序辅助函数与引擎 reorder_pets 命令 + reorder-pets action 验证
+  assert.deepEqual(reorderPetUids(['p_a', 'p_b', 'p_c'], 'p_c', 0), ['p_c', 'p_a', 'p_b']);
+  assert.deepEqual(reorderPetUids(['p_a', 'p_b', 'p_c'], 'p_a', 2), ['p_b', 'p_c', 'p_a']);
+  const mockCards = [
+    { dataset: { petDragUid: 'p_a' }, offsetTop: 0, offsetHeight: 80 },
+    { dataset: { petDragUid: 'p_b' }, offsetTop: 90, offsetHeight: 80 },
+    { dataset: { petDragUid: 'p_c' }, offsetTop: 180, offsetHeight: 80 },
+  ];
+  assert.equal(computePetDropIndex(mockCards, 'p_c', 10), 0);
+  assert.equal(computePetDropIndex(mockCards, 'p_c', 140), 2);
+
+  // 移动 p_c 到首位，验证 state.pets 顺序更新且存档合法、学院/名单同步反映新顺序
+  const reordered = session.runCommand({ type: 'reorder_pets', petUid: 'p_c', targetIndex: 0 }, { immediate: true });
+  assert.equal(reordered.ok, true);
+  const afterState = session.store.getState().gameState;
+  assert.deepEqual(afterState.pets.map((p) => p.uid), ['p_c', 'p_a', 'p_b']);
+  assert.equal(isValidCatnestState(afterState), true);
+  const academyHtml = renderMarkup(afterState, { ...createDefaultUiState(), tab: 'pets', petSubtab: 'academy', selectedPetUid: 'p_c' }, t);
+  assert.ok(academyHtml.indexOf('栗子') < academyHtml.indexOf('豆包'), '学院名单顺序应同步更新');
+
+  // 边界：同位不改、不存在的 uid 拒绝
+  const samePos = dispatchCatnestCommand(afterState, { type: 'reorder_pets', petUid: 'p_c', targetIndex: 0 }, t);
+  assert.equal(samePos.ok, false);
+  const badUid = dispatchCatnestCommand(afterState, { type: 'reorder_pets', petUid: 'nope', targetIndex: 1 }, t);
+  assert.equal(badUid.ok, false);
+  session.dispose();
+});
+
+test('v0.13.18.71 小宠名单滑屏与换选防吞点击：喂食后滚回名单立刻点下一只小宠、微抖轻点与拖后新点均必命中', async () => {
+  const { createPetReorderController, PET_LONG_PRESS_MS } = await import('../games/catnest/pet-reorder.js');
+  let clockMs = 1000;
+  let timerSeq = 1;
+  const timers = new Map();
+  const listeners = new Map();
+  const makeBus = () => ({
+    addEventListener(type, fn, opts) {
+      const key = `${type}:${Boolean(opts === true || opts?.capture)}`;
+      if (!listeners.has(key)) listeners.set(key, []);
+      listeners.get(key).push(fn);
+    },
+    removeEventListener(type, fn, opts) {
+      const key = `${type}:${Boolean(opts === true || opts?.capture)}`;
+      const list = listeners.get(key);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    classList: { add() {}, remove() {} },
+    querySelectorAll() { return [cardA, cardB]; },
+    querySelector() { return null; },
+  });
+  const makeCard = (uid, top) => ({
+    dataset: { petDragUid: uid, uid, act: 'select-pet' },
+    classList: { add() {}, remove() {} },
+    closest(sel) { return sel.includes('cn-pet-sortable') ? this : null; },
+    getBoundingClientRect() { return { top, height: 80 }; },
+  });
+  const cardA = makeCard('doubao', 0);
+  const cardB = makeCard('tuanli', 90);
+  const root = makeBus();
+  const reorders = [];
+  const ctrl = createPetReorderController({
+    root,
+    now: () => clockMs,
+    setTimeoutFn: (fn, ms) => {
+      const id = timerSeq++;
+      timers.set(id, { fn, at: clockMs + ms });
+      return id;
+    },
+    clearTimeoutFn: (id) => timers.delete(id),
+    win: makeBus(),
+    doc: makeBus(),
+    onReorder: (uid, idx) => reorders.push([uid, idx]),
+  });
+  const fire = (type, ev, capture = false) => {
+    for (const fn of [...(listeners.get(`${type}:${capture}`) || [])]) fn(ev);
+  };
+  const advance = (ms) => {
+    clockMs += ms;
+    for (const [id, entry] of [...timers.entries()]) {
+      if (entry.at <= clockMs) {
+        timers.delete(id);
+        entry.fn();
+      }
+    }
+  };
+  const dispatchClick = (target) => {
+    let blocked = false;
+    fire('click', {
+      target,
+      preventDefault() { blocked = true; },
+      stopPropagation() { blocked = true; },
+      stopImmediatePropagation() { blocked = true; },
+    }, true);
+    return blocked;
+  };
+
+  try {
+    // 1) 模拟给豆包喂食后手指按在卡片上滑屏滚回名单（touchmove + pointercancel），150ms 后立刻点团栗
+    fire('pointerdown', { pointerId: 1, pointerType: 'touch', button: 0, target: cardB, clientX: 120, clientY: 100 });
+    advance(40);
+    fire('touchmove', { touches: [{ clientX: 120, clientY: 140 }] });
+    fire('pointercancel', { pointerId: 1 });
+    advance(150);
+    fire('pointerdown', { pointerId: 2, pointerType: 'touch', button: 0, target: cardB, clientX: 120, clientY: 130 });
+    advance(30);
+    fire('pointerup', { pointerId: 2, pointerType: 'touch', target: cardB, clientX: 120, clientY: 130 });
+    assert.equal(dispatchClick(cardB), false, '滑屏返回名单后立即点下一只小宠绝不能被吞点击');
+
+    // 2) 触屏轻点卡片时手指微移 14px 但浏览器仍触发 click，也不能吞掉这次选宠
+    fire('pointerdown', { pointerId: 3, pointerType: 'touch', button: 0, target: cardB, clientX: 120, clientY: 130 });
+    advance(50);
+    fire('touchmove', { touches: [{ clientX: 120, clientY: 144 }] });
+    fire('pointerup', { pointerId: 3, pointerType: 'touch', target: cardB, clientX: 120, clientY: 144 });
+    assert.equal(dispatchClick(cardB), false, '未进入长按拖动时的微移点击不应被拦截');
+
+    // 3) 真正长按拖动排序：松手瞬间的合成 click 必须拦住，但随后发起的新按压点另一只小宠必须放行
+    fire('pointerdown', { pointerId: 4, pointerType: 'touch', button: 0, target: cardA, clientX: 120, clientY: 40 });
+    advance(PET_LONG_PRESS_MS + 10);
+    assert.equal(ctrl.isDragging(), true);
+    fire('pointermove', { pointerId: 4, pointerType: 'touch', clientX: 120, clientY: 160, preventDefault() {} });
+    fire('pointerup', { pointerId: 4, pointerType: 'touch', clientX: 120, clientY: 160 });
+    assert.equal(reorders.length, 1);
+    assert.equal(dispatchClick(cardA), true, '拖动松手瞬间的合成 click 仍应拦截一次');
+    // 紧接着 100ms 后发起全新点击选团栗
+    advance(100);
+    fire('pointerdown', { pointerId: 5, pointerType: 'touch', button: 0, target: cardB, clientX: 120, clientY: 130 });
+    advance(30);
+    fire('pointerup', { pointerId: 5, pointerType: 'touch', target: cardB, clientX: 120, clientY: 130 });
+    assert.equal(dispatchClick(cardB), false, '拖动结束后再发起全新点击选宠必须立即生效');
+  } finally {
+    ctrl.dispose();
+  }
+});
+
+test('猫窝体检修复回归：贪吃鸡离线不断档、热心驻灶不刷卖菜、取消暂停自动、高级菜账本、摇椅减疲劳与装备修复', async () => {
+  const {
+    createInitialCatnestState, dispatchCatnestCommand, advanceCatnestTime, isValidCatnestState,
+    repairCatnestSave, estimatePlotHarvestQty,
+  } = await import('../games/catnest/engine.js');
+  const { renderMarkup, createDefaultUiState } = await import('../games/catnest/ui.js');
+  const t0 = 1770000000000;
+
+  // P0-01: 贪吃性格芦花鸡余粮取整 + 离线卖菜不产生浮点 salesUnits，老浮点档也能被 repairCatnestSave 救回
+  let s1 = createInitialCatnestState({ seed: 6, nowMs: t0 });
+  s1.gold = 50000;
+  s1.level = 5;
+  s1.animals.push({
+    uid: 'ani_greedy',
+    speciesId: 'chicken',
+    name: '贪吃鸡',
+    personality: 'greedy',
+    stage: 'prime',
+    bornAt: t0 - 48 * 3600000,
+    fedUntilMs: t0 + 100000,
+    hungrySinceMs: null,
+    nextProduceAt: t0 + 3600000,
+    produceRemainingMs: null,
+    cleanliness: 95,
+    dirtyCheckAt: 0,
+    sick: false,
+    sickSinceMs: null,
+    sickRecoverAt: 0,
+    lastFeedFineBonus: 0,
+    growthBoostMs: 0,
+    pendingProducts: { normal: 0, fine: 0, prime: 0 },
+  });
+  s1.inventory.live_bug = { normal: 2, fine: 0, prime: 0 };
+  const feedRes = dispatchCatnestCommand(s1, { type: 'feed_animal', animalUid: 'ani_greedy', feedItemId: 'live_bug' }, t0);
+  assert.equal(feedRes.ok, true);
+  assert.equal(Number.isInteger(feedRes.state.animals[0].fedUntilMs), true, '喂食后的 fedUntilMs 必须为整数毫秒');
+  // 模拟受影响旧档浮点 salesUnits 和卡死装备 inUse
+  const broken = structuredClone(feedRes.state);
+  broken.restaurant.showcase.slots.push({
+    recipeId: 'stir_cabbage',
+    quality: 'normal',
+    count: 2,
+    unitPrice: 20,
+    unitCost: 6,
+    addedAt: t0,
+    salesProgress: 0.25,
+    salesUnits: 30239807530.078125,
+  });
+  broken.usedEquipment.push({ uid: 'eq_stuck', itemId: 'soft_blanket', durability: 3, maxDurability: 5, inUse: true, count: 1 });
+  assert.equal(isValidCatnestState(broken), false);
+  assert.equal(repairCatnestSave(broken), true);
+  assert.equal(isValidCatnestState(broken), true, '修复后旧档必须通过校验');
+  assert.equal(broken.usedEquipment[0].inUse, false, '无在途探险时应自动解除异常装备占用');
+
+  // P0-02: 反复派撤热心咪芽不得刷卖菜速度
+  let s2 = createInitialCatnestState({ seed: 12, nowMs: t0 });
+  s2.pets.push({
+    uid: 'pet_warm',
+    name: '热心橘',
+    coatId: 'cream_tabby',
+    personality: 'warmhearted',
+    stage: 'adult',
+    talents: [],
+    bornAt: t0 - 100 * 3600000,
+    careAgeMs: 100 * 3600000,
+    stamina: 100,
+    maxStamina: 100,
+    cleanliness: 100,
+    happiness: 100,
+    sick: false,
+    certs: { cooking: 2 },
+    status: 'idle',
+    stationRole: null,
+    task: null,
+  });
+  s2.restaurant.showcase.slots.push({
+    recipeId: 'stir_cabbage',
+    quality: 'normal',
+    count: 10,
+    unitPrice: 20,
+    unitCost: 6,
+    addedAt: t0,
+    salesProgress: 0,
+    salesUnits: 0,
+  });
+  // 先推进 190 秒（约 95% 进度）
+  s2 = advanceCatnestTime(s2, t0 + 190_000);
+  let curT = t0 + 190_000;
+  for (let i = 0; i < 4; i++) {
+    s2.pets[0].status = 'station';
+    s2.pets[0].stationRole = { area: 'kitchen' };
+    curT += 10_000;
+    s2 = advanceCatnestTime(s2, curT);
+    s2.pets[0].status = 'idle';
+    s2.pets[0].stationRole = null;
+    curT += 1_000;
+    s2 = advanceCatnestTime(s2, curT);
+  }
+  assert.ok(s2.restaurant.salesHistory.todaySold <= 2, `44 秒内反复切热心驻灶不得刷出多份销量，实际卖出 ${s2.restaurant.salesHistory.todaySold}`);
+  assert.equal(isValidCatnestState(s2), true);
+
+  // P1-01 & P1-02 & P1-07: 取消烹饪同步暂停自动计划、高级原料真实记账、布品连点累加时长
+  let s3 = createInitialCatnestState({ seed: 18, nowMs: t0 });
+  s3.inventory.cabbage = { normal: 0, fine: 0, prime: 6 };
+  s3.inventory.soft_bedding = { normal: 2, fine: 0, prime: 0 };
+  s3.restaurant.stoves[0].autoPlan = { enabled: true, recipeId: 'stir_cabbage', batches: 1, doubleIngredients: false, quality: 'prime', reserveShowcase: false };
+  const cookRes = dispatchCatnestCommand(s3, { type: 'cook_dish', stoveId: 0, recipeId: 'stir_cabbage', batches: 1, quality: 'prime' }, t0);
+  assert.equal(cookRes.ok, true);
+  assert.ok(cookRes.state.restaurant.stoves[0].actualInputCost >= 20, '应记录特级原料实际直卖成本');
+  const cancelRes = dispatchCatnestCommand(cookRes.state, { type: 'cancel_cook', stoveId: 0 }, t0 + 1000);
+  assert.equal(cancelRes.state.restaurant.stoves[0].autoPlan.enabled, false, '手动取消烹饪应同步暂停自动计划');
+  const c1 = dispatchCatnestCommand(cancelRes.state, { type: 'use_cloth_care', itemId: 'soft_bedding' }, t0 + 2000);
+  const c2 = dispatchCatnestCommand(c1.state, { type: 'use_cloth_care', itemId: 'soft_bedding' }, t0 + 3000);
+  assert.ok(c2.state.clothCare.beddingUntilMs > c1.state.clothCare.beddingUntilMs + 70 * 3600000, '连点布品养护应累加剩余时长不白扣道具');
+
+  // P1-08 & P2-01 & P2-04 & P2-05: 鱼塘速查 96h、学院灰按钮原因、开局赠蛋来源、加工副产链接
+  const sUi = createInitialCatnestState({ seed: 22, nowMs: t0 });
+  const hatchedState = advanceCatnestTime(sUi, t0 + 3600000 + 1000);
+  assert.ok((hatchedState.pendingBrief?.hatchedPetsCount || 0) >= 1, '破壳简报应独立记录 hatchedPetsCount');
+  assert.match(hatchedState.pendingBrief.completedItems.join(' '), /开局赠送/);
+  const ui = createDefaultUiState();
+  ui.modal = 'more';
+  ui.expanded.more_rules = true;
+  const moreHtml = renderMarkup(hatchedState, ui, t0 + 3600000 + 2000);
+  assert.match(moreHtml, /96h 报废/);
+  ui.modal = 'codex';
+  ui.codexTab = 'processed';
+  const codexHtml = renderMarkup(hatchedState, ui, t0 + 3600000 + 2000);
+  assert.match(codexHtml, /副产:.*data-act="open-item-source"/);
+  assert.ok(typeof estimatePlotHarvestQty === 'function');
 });

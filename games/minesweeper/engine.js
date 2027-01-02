@@ -291,13 +291,22 @@ function revealSafeWithFlood(next, startIndex) {
 }
 
 function finishCommand(next, events) {
-  if (next.status === 'playing' && next.revealedCount === next.rows * next.cols - next.mines) {
-    finishWon(next);
-    events.push({
-      type: 'WON',
-      elapsedMs: next.elapsedMs,
-      bestTime: next.bestTimes[next.difficulty],
-    });
+  if (next.status === 'playing') {
+    const n = next.rows * next.cols;
+    let safeRevealed = 0;
+    for (let i = 0; i < n; i += 1) {
+      if (next.cellState[i] === CELL_REVEALED && next.mineMask[i] === 0) {
+        safeRevealed += 1;
+      }
+    }
+    if (safeRevealed === n - next.mines) {
+      finishWon(next);
+      events.push({
+        type: 'WON',
+        elapsedMs: next.elapsedMs,
+        bestTime: next.bestTimes[next.difficulty],
+      });
+    }
   }
   return { state: next, events };
 }
@@ -576,6 +585,12 @@ export function isValidMinesweeperState(raw) {
 
   if (raw.status === 'ready' || raw.status === 'playing') {
     if (raw.explodedIndex !== null) return false;
+  }
+
+  if (raw.status === 'playing') {
+    for (let i = 0; i < n; i += 1) {
+      if (raw.mineMask[i] === 1 && raw.cellState[i] === CELL_REVEALED) return false;
+    }
   }
 
   if (raw.status === 'won') {

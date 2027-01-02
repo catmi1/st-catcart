@@ -90,14 +90,39 @@ export const mahjongGame = {
     if (!fallbackHandled) {
       if (saved !== null && !normalized) {
         const backedUp = Boolean(ctx.storage.backupCrashSnapshot?.('mahjong:invalid_save'));
+        // Isolate the corrupted active slot: salvage every other healthy mode slot
+        // instead of wiping the entire multi-mode save container.
+        const healthySlots = {};
+        if (saved?.v === 2 && saved.slots && typeof saved.slots === 'object') {
+          for (const [key, slot] of Object.entries(saved.slots)) {
+            if (key === saved.activeKey) continue;
+            try {
+              const pid = slot?.presetId || registry.DEFAULT_PRESET_ID;
+              if (!registry.isPresetReady(pid)) continue;
+              if (isValidMahjongState(slot)) healthySlots[key] = JSON.parse(JSON.stringify(slot));
+            } catch {
+              /* ignore corrupt sibling slot */
+            }
+          }
+        }
+        const salvagedKeys = Object.keys(healthySlots);
+        const fallbackKey = getSaveSlotKey(registry.DEFAULT_PRESET_ID, 'endless');
+        state = healthySlots[fallbackKey]
+          ? JSON.parse(JSON.stringify(healthySlots[fallbackKey]))
+          : createInitialMahjongState();
+        let rebuilt = createMahjongSaveContainer(state);
+        for (const slot of Object.values(healthySlots)) {
+          rebuilt = writeMahjongSaveSlot(rebuilt, slot);
+        }
+        rebuilt = writeMahjongSaveSlot(rebuilt, state);
+        saveContainer = rebuilt;
+        const preserveHint = salvagedKeys.length > 0 ? '，其余玩法存档已保留' : '';
         ctx.toast?.(
           backedUp
-            ? '检测到损坏的麻将存档，已自动备份并开启新局'
-            : '检测到损坏的麻将存档，已开启新局（备份失败）',
+            ? `检测到当前麻将存档损坏，已自动备份并开启新局${preserveHint}`
+            : `检测到当前麻将存档损坏，已开启新局${preserveHint}（备份失败）`,
           'warning',
         );
-        state = createInitialMahjongState();
-        saveContainer = writeMahjongSaveSlot(null, state);
         ctx.storage.setGameData('mahjong', saveContainer, { immediate: true });
       } else if (normalized) {
         state = normalized.state;

@@ -253,6 +253,14 @@ export function createInitialBlackjackState({
   };
 }
 
+function isHalfChip(val) {
+  return typeof val === 'number' && Number.isFinite(val) && Number.isInteger(val * 2);
+}
+
+function isNonNegHalfChip(val) {
+  return isHalfChip(val) && val >= 0;
+}
+
 export function isValidBlackjackState(state) {
   if (!state || typeof state !== 'object' || Array.isArray(state)) return false;
   if (state.version !== SAVE_VERSION) return false;
@@ -268,11 +276,11 @@ export function isValidBlackjackState(state) {
     if (!Number.isInteger(card) || card < 0 || card > 51) return false;
   }
 
-  const intFields = ['bankroll', 'bet', 'lastBet', 'insuranceBet', 'insurancePayout'];
-  for (const key of intFields) {
-    if (!Number.isInteger(state[key]) || state[key] < 0) return false;
+  const chipFields = ['bankroll', 'bet', 'lastBet', 'insuranceBet', 'insurancePayout'];
+  for (const key of chipFields) {
+    if (!isNonNegHalfChip(state[key])) return false;
   }
-  if (!Number.isInteger(state.insuranceNet)) return false;
+  if (!isHalfChip(state.insuranceNet)) return false;
   if (typeof state.dealerHoleRevealed !== 'boolean') return false;
   if (typeof state.advisorEnabled !== 'boolean') return false;
   if (typeof state.guideSeen !== 'boolean') return false;
@@ -282,16 +290,16 @@ export function isValidBlackjackState(state) {
     if (!Number.isInteger(card) || card < 0 || card > 51) return false;
   }
 
-  if (!Array.isArray(state.hands)) return false;
+  if (!Array.isArray(state.hands) || state.hands.length > 2) return false;
   for (const hand of state.hands) {
     if (!hand || typeof hand !== 'object' || Array.isArray(hand)) return false;
     if (!Array.isArray(hand.cards) || hand.cards.length === 0) return false;
     for (const card of hand.cards) {
       if (!Number.isInteger(card) || card < 0 || card > 51) return false;
     }
-    if (!Number.isInteger(hand.bet) || hand.bet <= 0) return false;
-    if (!Number.isInteger(hand.payout) || hand.payout < 0) return false;
-    if (!Number.isInteger(hand.net)) return false;
+    if (!isHalfChip(hand.bet) || hand.bet <= 0) return false;
+    if (!isNonNegHalfChip(hand.payout)) return false;
+    if (!isHalfChip(hand.net)) return false;
     if (
       typeof hand.isSplit !== 'boolean' ||
       typeof hand.isDoubled !== 'boolean' ||
@@ -307,8 +315,20 @@ export function isValidBlackjackState(state) {
     if (state.hands.length !== 0 || state.dealerHand.length !== 0) return false;
   } else {
     if (state.hands.length < 1 || state.dealerHand.length < 2) return false;
-    if (state.phase === 'player_turn' && state.activeHandIndex >= state.hands.length) {
-      return false;
+    if (state.phase === 'insurance') {
+      if (state.hands.length !== 1 || state.dealerHand.length !== 2 || state.dealerHoleRevealed) return false;
+    }
+    if (state.phase === 'player_turn') {
+      if (state.dealerHoleRevealed) return false;
+      if (state.activeHandIndex >= state.hands.length) return false;
+      const activeHand = state.hands[state.activeHandIndex];
+      const activeEval = evaluateHand(activeHand.cards);
+      if (activeHand.stood || activeHand.isSurrendered || activeEval.isBust || activeEval.total >= 21) {
+        return false;
+      }
+    }
+    if (state.phase === 'dealer_turn' || state.phase === 'round_over') {
+      if (!state.dealerHoleRevealed) return false;
     }
   }
 
@@ -410,13 +430,13 @@ function settleRound(state, events) {
     let outcome = 'lose';
 
     if (hand.isSurrendered) {
-      payout = Math.floor(hand.bet / 2);
+      payout = hand.bet / 2;
       outcome = 'surrender';
     } else if (pEval.isBust) {
       payout = 0;
       outcome = 'bust';
     } else if (!hand.isSplit && pEval.isBlackjack && !dEval.isBlackjack) {
-      payout = hand.bet + Math.floor((hand.bet * 3) / 2);
+      payout = hand.bet + (hand.bet * 3) / 2;
       outcome = 'blackjack';
       hasBlackjackWin = true;
       anyWin = true;
@@ -530,7 +550,7 @@ function startNewDeal(state, events) {
   const pEval = evaluateHand(state.hands[0].cards);
   const dEval = evaluateHand(state.dealerHand);
   const dealerShowsAce = cardRank(d1) === 1;
-  const maxInsurance = Math.floor(wager / 2);
+  const maxInsurance = wager / 2;
 
   if (dealerShowsAce && !pEval.isBlackjack && maxInsurance > 0 && state.bankroll >= maxInsurance) {
     state.phase = 'insurance';
@@ -548,7 +568,7 @@ function startNewDeal(state, events) {
 
 function resolveInsuranceDecision(state, buy, events) {
   const wager = state.hands[0].bet;
-  const cost = Math.floor(wager / 2);
+  const cost = wager / 2;
   if (buy) {
     if (cost <= 0 || state.bankroll < cost) {
       events.push({ type: 'INVALID_ACTION', reason: '筹码不足以购买保险' });
@@ -987,7 +1007,7 @@ export function getBeginnerAdvice(state) {
         actionLabel: '领救济金',
         badge: '免费补充',
         tone: 'good',
-        reason: '筹码不足最小下注，点「免费领救济金 1,000」马上回桌继续！',
+        reason: '筹码不足最小下注，点「免费补足至 1,000」马上回桌继续！',
       };
     }
     if (state.bet < MIN_BET) {
@@ -1035,7 +1055,7 @@ export function getBeginnerAdvice(state) {
         actionLabel: '领救济金',
         badge: '免费补充',
         tone: 'good',
-        reason: '筹码不足最小下注，点下方「免费领救济金 1,000」立刻满血复活！',
+        reason: '筹码不足最小下注，点下方「免费补足至 1,000」立刻满血复活！',
       };
     }
     return {
@@ -1140,7 +1160,7 @@ export function getBeginnerAdvice(state) {
           reason: `软 18 遇到庄家弱牌 ${dLabel}，加倍多赢一份；而且有 A 兜底不会爆！`,
         };
       }
-      if (dealerVal === 2 || dealerVal === 7 || dealerVal === 8) {
+      if (dealerVal >= 2 && dealerVal <= 8) {
         return {
           action: 'stand',
           actionLabel: '停牌',

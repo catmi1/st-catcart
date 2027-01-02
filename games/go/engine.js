@@ -211,6 +211,30 @@ export function analyzeGoSituation(state) {
   const diff = blackArea - whiteArea; // positive = Black leads
   const leadColor = diff >= 0 ? BLACK : WHITE;
 
+  if (state.status === 'ended') {
+    const blackWon = state.winner === BLACK;
+    const endLabel = state.endReason === 'resign'
+      ? (blackWon ? '白认输·黑胜' : '黑认输·白胜')
+      : (state.scoreResult?.summary || (blackWon ? '黑胜' : '白胜'));
+    return {
+      territoryMap,
+      blackStones,
+      whiteStones,
+      blackEmpty,
+      whiteEmpty,
+      blackArea: state.scoreResult?.blackPoints ?? blackArea,
+      whiteArea: state.scoreResult?.whiteTotal ?? whiteArea,
+      komi,
+      komiLabel: meta.komiLabel,
+      diff: state.scoreResult?.diff ?? (blackWon ? 1 : -1),
+      leadColor: state.winner || BLACK,
+      leadLabel: endLabel,
+      isOpening: false,
+      blackWinPct: blackWon ? 100 : 0,
+      atariStones: [],
+    };
+  }
+
   // Smooth win-rate estimate mapped cleanly to integer 5..95%
   const openingThreshold = size === 9 ? 6 : size === 13 ? 10 : 14;
   const stoneTotal = blackStones + whiteStones;
@@ -283,8 +307,9 @@ export function scoreGoGame(state) {
     }
   }
 
+  // Formal Chinese area scoring: count live stones plus strictly enclosed territory only.
+  // Neutral / open dame points touching both colors (or empty board) stay neutral (0).
   const area = influence.areaMap(cleaned);
-  const fallbackInf = influence.map(cleaned, { discrete: true });
   let blackPoints = 0;
   let whitePoints = 0;
 
@@ -296,7 +321,7 @@ export function scoreGoGame(state) {
       } else if (v === WHITE) {
         whitePoints += 1;
       } else {
-        const owner = area[r][c] !== 0 ? area[r][c] : fallbackInf[r][c];
+        const owner = area[r][c];
         if (owner > 0) blackPoints += 1;
         else if (owner < 0) whitePoints += 1;
       }
@@ -426,8 +451,38 @@ export function isValidGoState(state) {
   if (state.status !== 'playing' && state.status !== 'ended') return false;
   if (!isGoPosition(state, state.size)) return false;
   if (!Array.isArray(state.moves) || !state.moves.every((move) => isGoMove(move, state.size))) return false;
-  return Array.isArray(state.history) && state.history.length <= state.moves.length
-    && state.history.every((snap) => isGoPosition(snap, state.size));
+  if (!Array.isArray(state.history) || state.history.length > state.moves.length
+    || !state.history.every((snap) => isGoPosition(snap, state.size))) return false;
+  if (state.status === 'ended') {
+    if (state.winner !== BLACK && state.winner !== WHITE) return false;
+    if (state.endReason !== 'score' && state.endReason !== 'resign') return false;
+    if (state.endReason === 'score' && (!state.scoreResult || typeof state.scoreResult !== 'object' || state.scoreResult.winner !== state.winner)) {
+      return false;
+    }
+  } else {
+    if (state.winner !== null || state.endReason !== null) return false;
+    if (state.consecutivePasses > 1) return false;
+  }
+  if (state.moves.length > 0 && state.history.length > 0) {
+    const lastMove = state.moves[state.moves.length - 1];
+    const lastSnap = state.history[state.history.length - 1];
+    const expectedPrevKey = lastMove.pass ? '' : serializeBoard(lastSnap.board);
+    if (state.prevBoardKey !== expectedPrevKey) return false;
+    if (state.status === 'playing' && state.turn !== opponentOf(lastMove.color)) return false;
+  }
+  return true;
+}
+
+export function minMovesForEarlyScore(size) {
+  if (size === 9) return 24;
+  if (size === 13) return 50;
+  return 100;
+}
+
+export function canScoreGoNow(state) {
+  if (!state || state.status !== 'playing') return false;
+  if (state.turn !== state.playerColor) return false;
+  return state.consecutivePasses >= 1 || state.moves.length >= minMovesForEarlyScore(state.size);
 }
 
 function makeSnapshot(state) {
@@ -542,6 +597,9 @@ export function dispatchGoCommand(state, cmd) {
 
   if (cmd.type === 'score_now') {
     if (state.status !== 'playing') return { state, ok: false, error: 'game_over' };
+    if (!cmd.force && !canScoreGoNow(state)) {
+      return { state, ok: false, error: 'too_early' };
+    }
     const scoreResult = scoreGoGame(state);
     const stats = recordOutcomeStats(
       state.stats,
@@ -583,6 +641,9 @@ export function dispatchGoCommand(state, cmd) {
   }
 
   if (cmd.type === 'undo') {
+    if (state.status !== 'playing') {
+      return { state, ok: false, error: 'game_over' };
+    }
     if (!state.history || state.history.length === 0) {
       return { state, ok: false, error: 'no_history' };
     }

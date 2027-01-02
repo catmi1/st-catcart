@@ -934,6 +934,7 @@ test('Storage migrates legacy st_pocket_arcade_v1 saves into st_catcart_v1, rese
     replyScrollTopEnabled: true,
     texasholdemGuideDismissed: false,
     catnestPetGuideSeen: false,
+    monopolyGuideSeen: false,
     goTutorialDismissed: false,
     goAdvisor: true,
     goShowTerritory: false,
@@ -3392,10 +3393,16 @@ test('v0.12.0 version sync: manifest, package, shell and loader agree', () => {
   const shellSrc = fs.readFileSync(new URL('shell/app.js', root), 'utf8');
   const loaderSrc = fs.readFileSync(new URL('index.js', root), 'utf8');
   const progress = fs.readFileSync(new URL('PROGRESS.md', root), 'utf8');
-  assert.equal(manifest.version, '0.13.18');
-  assert.equal(pkg.version, '0.13.18');
-  assert.match(shellSrc, /APP_VERSION = '0\.13\.18'/);
-  assert.match(loaderSrc, /APP_VERSION \|\| '0\.13\.18'/);
+  assert.equal(manifest.version, '0.14.0');
+  assert.equal(pkg.version, '0.14.0');
+  assert.match(shellSrc, /APP_VERSION = '0\.14\.0'/);
+  assert.match(loaderSrc, /APP_VERSION \|\| '0\.14\.0'/);
+  const cnCss = fs.readFileSync(new URL('games/catnest/styles/catnest.css', root), 'utf8');
+  assert.match(
+    cnCss,
+    /\.spa-cn-host \.cn-modal-backdrop\s*\{[^}]*justify-content:\s*center;/s,
+    'catnest modals must remain vertically centered rather than pinned to the top',
+  );
   assert.ok(Array.isArray(manifest.release_notes) && manifest.release_notes.length > 0, 'manifest includes release_notes');
   assert.ok(Array.isArray(manifest.changelog) && manifest.changelog[0]?.version === manifest.version, 'manifest changelog starts with current version');
   assert.ok(progress.trim().split('\n').length <= 35, 'PROGRESS.md stays within the 35-line cap');
@@ -4170,5 +4177,70 @@ test('Android SillyTavern guard: no cartridge stylesheet uses position:fixed (pr
         `games/${d.name}/styles/${f} must anchor overlays to .spa-shell with position:absolute, never position:fixed`,
       );
     }
+  }
+});
+
+test('SillyTavern / TauriTavern dark-host guard: style.css shields all .spa-root inputs, selects and textareas with !important tokens', () => {
+  const css = fs.readFileSync(new URL('../style.css', import.meta.url), 'utf8');
+  assert.match(css, /#spa-root\.spa-root\s+\.spa-shell\s+select/, 'shell must shield selects at #spa-root.spa-root .spa-shell specificity');
+  assert.match(css, /#spa-root\.spa-root\s+\.spa-shell\s+textarea/, 'shell must shield textareas at #spa-root.spa-root .spa-shell specificity');
+  assert.match(css, /background:\s*var\(--spa-input-bg,\s*var\(--spa-surface\)\)\s*!important/, 'shell must lock input background with !important');
+  assert.match(css, /background-color:\s*var\(--spa-input-bg,\s*var\(--spa-surface\)\)\s*!important/, 'shell must lock input background-color with !important');
+  assert.match(css, /color:\s*var\(--spa-input-fg,\s*var\(--spa-text\)\)\s*!important/, 'shell must lock input text color with !important');
+  assert.match(css, /-webkit-text-fill-color:\s*var\(--spa-input-fg,\s*var\(--spa-text\)\)\s*!important/, 'shell must lock webkit text fill color with !important');
+  assert.match(css, /border-style:\s*var\(--spa-input-border-style,\s*solid\)\s*!important/, 'shell must lock input border-style against host border:none !important');
+  assert.match(css, /border-width:\s*var\(--spa-input-border-width,\s*1\.5px\)\s*!important/, 'shell must lock input border-width against host border:none !important');
+  assert.match(css, /color-scheme:\s*inherit\s*!important/, 'shell must force native controls to follow cartridge light/dark color-scheme');
+  assert.match(css, /select\s+option[\s\S]*?background-color:\s*var\(--spa-surface\)\s*!important/, 'shell must theme select options cleanly');
+});
+
+test('Settings drawer extensible API: registerSettingSection and unregisterSettingSection mount and remove custom groups', () => {
+  const env = createFakeShellDom();
+  const storageBackend = createMemoryStorage();
+  let cleanup;
+  try {
+    const dummyCatalog = [{
+      id: 'blackjack', name: '二十一点', status: 'ready', subtitle: 'test',
+      module: { defaultState: () => ({}), validateState: () => true, mount() { return { unmount() {} }; } },
+    }];
+    cleanup = mountShell({
+      createScheduler, createStorageManager, createSoundEngine,
+      GAME_CATALOG: dummyCatalog, getGameEntry: (id) => dummyCatalog.find((g) => g.id === id) || null,
+      folderName: 'st-catcart', localVersion: '0.13.18.67', updateChannel: 'beta',
+      autoCheckUpdate: false, storageBackend,
+    });
+    const rootEl = document.getElementById('spa-root');
+    const backdropEl = rootEl.querySelector('.spa-backdrop');
+    const drawerEl = rootEl.querySelector('.spa-drawer');
+    cleanup.__test.openArcade();
+    const drawerBtn = { dataset: { shellAct: 'data' }, closest: (sel) => (sel === '[data-shell-act]' ? drawerBtn : null) };
+    backdropEl.dispatch('click', { target: drawerBtn });
+    const changed = [];
+    cleanup.registerSettingSection({
+      id: 'future-demo',
+      title: '扩展实验室',
+      order: 25,
+      items: [
+        {
+          type: 'toggle',
+          pref: 'demoFlag',
+          label: '测试新开关',
+          desc: '验证后续新增设置能直接挂入分组',
+          checked: false,
+          onChange: (checked) => changed.push(checked),
+        },
+      ],
+    });
+    assert.match(drawerEl.innerHTML, /扩展实验室/);
+    assert.match(drawerEl.innerHTML, /data-pref="demoFlag"/);
+    assert.match(drawerEl.innerHTML, /spa-switch/);
+
+    cleanup.unregisterSettingSection('future-demo');
+    assert.doesNotMatch(drawerEl.innerHTML, /扩展实验室/);
+    assert.doesNotMatch(drawerEl.innerHTML, /data-pref="demoFlag"/);
+    assert.equal(changed.length, 0);
+  } finally {
+    cleanup?.();
+    env.restore();
   }
 });

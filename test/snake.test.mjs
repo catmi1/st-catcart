@@ -2889,3 +2889,32 @@ test('v0.13.8.2 score gain badge does not re-mount HUD on normal movement ticks 
     env.restore();
   }
 });
+
+test('v0.13.18.92 audit fixes: null food rejected unless won, two-finger tap ignores secondary pointer, and mid-run restart requires two taps', () => {
+  // 1. Playing state with null food must be rejected
+  const noFood = playingState({ mode: 'wrap', food: null });
+  assert.equal(isValidSnakeState(noFood), false, 'non-won save with null food must be rejected');
+
+  // 2. Two stationary fingers at different coordinates must NOT synthesize a swipe turn
+  const env = createFakeDomEnv();
+  try {
+    const start = playingState({ moves: 5, score: 10, bestScore: 10, dir: 'right', status: 'paused' });
+    const view = mountSnake(env, start);
+    view.instance.__test.resumeGame();
+    view.root.dispatch('pointerdown', { pointerId: 1, clientX: 100, clientY: 200, target: view.root, preventDefault() {} });
+    view.root.dispatch('pointerdown', { pointerId: 2, clientX: 100, clientY: 80, target: view.root, preventDefault() {} });
+    view.root.dispatch('pointerup', { pointerId: 2, clientX: 100, clientY: 80, target: view.root, preventDefault() {} });
+    view.root.dispatch('pointerup', { pointerId: 1, clientX: 100, clientY: 200, target: view.root, preventDefault() {} });
+    assert.deepEqual(view.instance.__test.getState().queue, [], 'second finger must not create a phantom swipe turn');
+
+    // 3. Toolbar restart while playing with moves > 0 requires two taps
+    view.click({ act: 'restart' });
+    assert.equal(view.instance.__test.getState().status, 'playing', 'first tap on restart only arms confirmation');
+    assert.match(view.root.innerHTML, /确认\?/);
+    view.click({ act: 'restart' });
+    assert.equal(view.instance.__test.getState().status, 'ready', 'second tap confirms restart');
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});

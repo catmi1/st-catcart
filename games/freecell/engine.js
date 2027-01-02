@@ -254,9 +254,13 @@ export function isValidFreecellState(raw) {
   if (raw.status === 'won' && foundationTotal !== CARD_COUNT) return false;
   if (raw.status === 'playing' && foundationTotal === CARD_COUNT) return false;
 
+  let prevMoves = -1;
   for (const snapshot of raw.undoStack) {
     if (!isValidSnapshot(snapshot)) return false;
-    if (snapshot.moves > raw.moves) return false;
+    const snapFoundTotal = snapshot.foundations.reduce((sum, value) => sum + value, 0);
+    if (snapFoundTotal === CARD_COUNT) return false;
+    if (snapshot.moves > raw.moves || snapshot.moves < prevMoves) return false;
+    prevMoves = snapshot.moves;
   }
   return true;
 }

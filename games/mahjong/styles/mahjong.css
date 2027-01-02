@@ -273,10 +273,20 @@
   min-height: 58px;
   max-height: 220px;
   display: grid;
-  grid-template-columns: repeat(4, var(--spa-river-tile-w));
-  justify-content: space-between;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  justify-items: center;
   align-content: start;
-  gap: 3px 2px;
+  gap: 2px 1px;
+}
+
+.spa-mj-col-river .spa-mj-river-tile {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.spa-mj-col-river .spa-mj-river-tile svg {
+  max-width: 100%;
+  height: auto;
 }
 
 .spa-mj-col-river-empty {
@@ -4723,15 +4733,15 @@ button.spa-mj-riichi-badge-btn:active {
 
 .spa-mj-badge-rec {
   position: absolute;
-  top: -6px;
-  right: -2px;
-  padding: 0 3px;
-  border-radius: 3px;
+  top: -7px;
+  left: -1px;
+  padding: 2px 3px;
+  border-radius: 4px;
   background: var(--spa-gold, #e5b74e);
   color: #1a1610;
-  font-size: 8.5px;
+  font-size: 9px;
   font-weight: 900;
-  line-height: 1.3;
+  line-height: 1;
   z-index: 4;
   pointer-events: none;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
@@ -4750,6 +4760,12 @@ button.spa-mj-riichi-badge-btn:active {
   font-weight: 900;
   line-height: 1.3;
   vertical-align: middle;
+}
+
+[data-spa-theme="light"] .spa-mj-badge-rec,
+[data-spa-theme="light"] .spa-mj-btn-rec {
+  background: #8a5a00;
+  color: #fffdf5;
 }
 
 .spa-mj-landscape .spa-mj-advisor {
@@ -4840,18 +4856,24 @@ button.spa-mj-riichi-badge-btn:active {
 }
 
 @media (max-width: 380px) {
+  .spa-mj-status-bar .spa-mj-status-pills {
+    flex-wrap: wrap;
+    row-gap: 3px;
+    column-gap: 3px;
+  }
+
   .spa-mj-status-bar .spa-mj-mode-pill {
     font-size: 10.5px;
-    padding: 2px 7px;
+    padding: 2px 6px;
   }
 
   .spa-mj-status-bar .spa-mj-chip {
-    font-size: 10.5px;
+    font-size: 10px;
   }
 
   .spa-mj-status-bar .spa-mj-mini-btn {
-    min-height: 26px;
-    padding: 2px 6px;
-    font-size: 10.5px;
+    min-height: 25px;
+    padding: 2px 5px;
+    font-size: 10px;
   }
 }

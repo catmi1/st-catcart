@@ -101,7 +101,8 @@
 .spa-fc-stat-deal .spa-fc-stat-value {
   font-size: 10.5px;
   letter-spacing: 0.01em;
-  color: var(--spa-accent);
+  color: var(--spa-text);
+  font-weight: 800;
 }
 
 /* The deal number is a real button: same compact meta cell, no UA chrome. */
@@ -404,6 +405,11 @@
   font-size: 20px;
   line-height: 1;
   color: var(--fc-watermark);
+}
+
+.spa-root[data-theme="light"] .spa-fc-slot-watermark,
+.spa-root.spa-theme-light .spa-fc-slot-watermark {
+  color: #5d645c;
 }
 
 .spa-fc-slot-rank {
@@ -908,6 +914,9 @@
 }
 
 .spa-fc-deal-input {
+  --spa-input-bg: var(--spa-surface-2);
+  --spa-input-border: var(--spa-border);
+  --spa-input-focus: var(--spa-accent);
   width: 100%;
   min-width: 0;
   min-height: 42px;
@@ -936,6 +945,8 @@
 }
 
 .spa-fc-deal-input[aria-invalid="true"] {
+  --spa-input-border: var(--spa-danger, #e5484d);
+  --spa-input-focus: var(--spa-danger, #e5484d);
   border-color: var(--spa-danger, #e5484d);
   outline-color: var(--spa-danger, #e5484d);
 }

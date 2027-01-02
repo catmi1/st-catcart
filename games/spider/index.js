@@ -12,6 +12,7 @@ const {
   createInitialSpiderState,
   dispatchSpiderCommand,
   getMovableRun,
+  isSpiderStuck,
   isValidSpiderState,
   validateMove,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
@@ -320,7 +321,7 @@ export const spiderGame = {
     }
 
     function armTimer() {
-      if (disposed || paused || state.status !== 'playing') {
+      if (disposed || paused || state.status !== 'playing' || isSpiderStuck(state)) {
         clearTimer();
         return;
       }
@@ -358,6 +359,7 @@ export const spiderGame = {
         modeArmed,
         tutorialOpen,
         tutorialIndex,
+        stuck: isSpiderStuck(state),
       });
       if (previousBoard) {
         const nextBoard = root.querySelector?.('.spa-sp-board');
@@ -400,7 +402,7 @@ export const spiderGame = {
         case 'WON': {
           playSound('sp_win');
           const key = currentWinKey();
-          if (!reportedWinKeys.has(key)) {
+          if (ev.firstWin !== false && !reportedWinKeys.has(key)) {
             reportedWinKeys.add(key);
             ctx.onGameEvent?.({
               type: 'game_result',
@@ -648,6 +650,13 @@ export const spiderGame = {
       if (state.status === 'won') return;
       if (state.interaction === 'smart') {
         if (cardPos === undefined) return;
+        if (hint && hint.from && hint.to && hint.from.column === column && hint.from.cardPos === cardPos) {
+          const check = validateMove(state, hint.from, hint.to);
+          if (check.ok) {
+            runCommand({ type: 'MOVE', from: hint.from, to: hint.to });
+            return;
+          }
+        }
         runCommand({ type: 'SMART_TAP', column, cardPos });
         return;
       }

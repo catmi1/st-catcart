@@ -33,14 +33,14 @@ const {
   YAKU_DEFS,
   RIICHI_PATTERN_TABLE,
   scoreRiichiWin,
-  canWin,
+  canWin: canWinCore,
   canWinShape,
   getRiichiWaits,
   getRiichiStatus,
   getRiichiYakuWaits,
 } = await import(new URL(`../core/riichi-scoring.js${query}`, import.meta.url).href);
 
-export { canWin, canWinShape, getRiichiWaits, getRiichiStatus, getRiichiYakuWaits };
+export { canWinShape, getRiichiWaits, getRiichiStatus, getRiichiYakuWaits };
 
 export const RIICHI_TOTAL_TILES = TOTAL_TILES;
 export const RIICHI_DEFAULT_SCORE = RIICHI_INITIAL_SCORE;
@@ -49,6 +49,42 @@ export { RIICHI_PATTERN_TABLE, YAKU_DEFS };
 
 export function normalizeRiichiOptions(value) {
   return normalizeRiichiPresetOptions(value);
+}
+
+function normalizeRiichiScoringCtx(ctx = {}) {
+  const seat = Number.isInteger(ctx.seat) ? ctx.seat : 0;
+  const riichi = ctx.riichi !== undefined ? Boolean(ctx.riichi) : Boolean(ctx.riichiSeats?.[seat]);
+  const doubleRiichi = ctx.doubleRiichi !== undefined ? Boolean(ctx.doubleRiichi) : Boolean(ctx.doubleRiichiSeats?.[seat]);
+  const ippatsu = ctx.ippatsu !== undefined ? Boolean(ctx.ippatsu) : Boolean(ctx.ippatsuEligible?.[seat]);
+  const doraRevealed = ctx.doraRevealed ?? 1;
+  const revealedDora = Array.isArray(ctx.doraIndicators)
+    ? ctx.doraIndicators
+    : (ctx.deadWall?.dora || []).slice(0, Math.max(0, Math.min(RIICHI_DORA_SLOTS, doraRevealed || 0)));
+  const revealedUra = Array.isArray(ctx.uraIndicators)
+    ? ctx.uraIndicators
+    : (riichi || doubleRiichi)
+      ? (ctx.deadWall?.ura || []).slice(0, Math.max(0, Math.min(RIICHI_DORA_SLOTS, doraRevealed || 0)))
+      : [];
+  const enabled = ctx.presetOptions?.redFives !== undefined
+    ? Boolean(ctx.presetOptions.redFives)
+    : ctx.redFiveEnabled !== false && ctx.redFives?.enabled !== false;
+  return { seat, riichi, doubleRiichi, ippatsu, doraRevealed, revealedDora, revealedUra, enabled };
+}
+
+/** Shared shape + real-yaku gate so engine/UI/AI always see riichi/doubleRiichi/ippatsu identically to scoreWin. */
+export function canWin(handTiles, melds = [], ctx = {}) {
+  const norm = normalizeRiichiScoringCtx(ctx);
+  return canWinCore(handTiles, melds, {
+    ...ctx,
+    seat: norm.seat,
+    riichi: norm.riichi,
+    doubleRiichi: norm.doubleRiichi,
+    ippatsu: norm.ippatsu,
+    doraIndicators: norm.revealedDora,
+    uraIndicators: norm.revealedUra,
+    redFiveEnabled: norm.enabled,
+    doraRevealed: norm.doraRevealed,
+  });
 }
 
 /** Riichi scoring wrapper: translates engine/AI context into the pure scorer. */
@@ -67,6 +103,9 @@ export function scoreWin({
   roundWind = null,
   honba = 0,
   riichiSticks = 0,
+  riichi = undefined,
+  doubleRiichi = undefined,
+  ippatsu = undefined,
   riichiSeats = null,
   doubleRiichiSeats = null,
   ippatsuEligible = null,
@@ -80,20 +119,11 @@ export function scoreWin({
   presetOptions = null,
   ...rest
 } = {}) {
-  const riichi = Boolean(riichiSeats?.[seat]);
-  const doubleRiichi = Boolean(doubleRiichiSeats?.[seat]);
-  const ippatsu = Boolean(ippatsuEligible?.[seat]);
-  const revealedDora = Array.isArray(doraIndicators)
-    ? doraIndicators
-    : (deadWall?.dora || []).slice(0, Math.max(0, Math.min(RIICHI_DORA_SLOTS, doraRevealed || 0)));
-  const revealedUra = Array.isArray(uraIndicators)
-    ? uraIndicators
-    : (riichi || doubleRiichi)
-      ? (deadWall?.ura || []).slice(0, Math.max(0, Math.min(RIICHI_DORA_SLOTS, doraRevealed || 0)))
-      : [];
-  const enabled = presetOptions?.redFives !== undefined
-    ? Boolean(presetOptions.redFives)
-    : redFiveEnabled !== false && redFives?.enabled !== false;
+  const norm = normalizeRiichiScoringCtx({
+    seat, riichi, doubleRiichi, ippatsu, riichiSeats, doubleRiichiSeats, ippatsuEligible,
+    deadWall, doraRevealed, doraIndicators, uraIndicators, redFives, redFiveEnabled, presetOptions,
+  });
+  const enabled = norm.enabled;
 
   let computedRed = redCount;
   if (computedRed === null || computedRed === undefined) {
@@ -131,11 +161,11 @@ export function scoreWin({
     roundWind,
     honba,
     riichiSticks,
-    riichi,
-    doubleRiichi,
-    ippatsu,
-    doraIndicators: revealedDora,
-    uraIndicators: revealedUra,
+    riichi: norm.riichi,
+    doubleRiichi: norm.doubleRiichi,
+    ippatsu: norm.ippatsu,
+    doraIndicators: norm.revealedDora,
+    uraIndicators: norm.revealedUra,
     redCount: computedRed,
     redFiveEnabled: enabled,
     redFives,
@@ -240,7 +270,7 @@ const TUTORIAL = {
       tag: '③ 役牌',
       title: '碰中/发/白、门风或场风',
       formula: '役牌 1 番（每组），碰出即锁定',
-      body: '中、发、白任意一组刻子，或自己的门风/当前场风一组刻子，立刻有役；剩下随便拼，哪怕全是散牌也能胡。',
+      body: '中、发、白任意一组刻子，或自己的门风/当前场风一组刻子，立刻有役；其余牌按标准胡牌形（3 组顺子/刻子 + 1 对将）凑齐就能胡。',
       tiles: guideFormulaTiles('中 中 中 2W 3W 4W 5W 6W 7W 3T 4T 5T 8B 8B'),
       note: '门风/场风会随座位和局数变化，中发白永远有效。',
     },

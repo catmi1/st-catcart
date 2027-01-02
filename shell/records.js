@@ -976,6 +976,15 @@ export function migrateLegacyGameStats(records, gamesMap) {
     syncCatnestRecordFromSave(target, gamesMap.catnest);
   }
 
+  // A mid-turn save can precede the result event. Merge peaks without counting a game twice.
+  const trip = gamesMap.monopoly;
+  if (['taiwan', 'gba', 'china'].includes(trip?.map) && Number.isSafeInteger(trip.peak) && trip.peak > 0) {
+    const entry = ensureGameSlot(target, 'monopoly');
+    const label = '最高资产 ' + trip.peak;
+    raiseBestScore(entry, trip.peak, label);
+    raiseBestScore(ensureSubSlot(entry, trip.map, 'monopoly'), trip.peak, label);
+  }
+
   // Go & Gomoku: migrate legacy unscoped easy/medium/hard sub keys and sync live save stats monotonically
   syncBoardGameRecordFromSave(target, 'go', gamesMap.go, '9x9');
   syncBoardGameRecordFromSave(target, 'gomoku', gamesMap.gomoku, 'standard');

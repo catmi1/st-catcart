@@ -578,34 +578,34 @@ test('Batch1 UI: mode capsule opens a two-block modal; Escape closes, coming-soo
       'draft red-five card must be highlighted without committing',
     );
 
-    // Only 「完成」 commits the draft.
+    // Only 「完成」 commits the draft (red-off uses its own independent slot).
     root.clickButton({ act: 'apply-mode-modal' });
     assert.equal(root.innerHTML.includes('data-role="mode-modal"'), false);
-    assert.equal(saved.activeKey, 'riichi:endless');
-    assert.equal(saved.slots['riichi:endless'].presetOptions.redFives, false);
+    assert.equal(saved.activeKey, 'riichi:nored:endless');
+    assert.equal(saved.slots['riichi:nored:endless'].presetOptions.redFives, false);
     assert.ok(root.innerHTML.includes('日麻·无尽'));
 
     // Escape discards an unsaved draft (hometown) and keeps riichi live.
     root.clickButton({ act: 'open-mode-modal' });
     root.clickButton({ act: 'pick-preset', presetId: 'hometown' });
-    assert.equal(saved.activeKey, 'riichi:endless');
+    assert.equal(saved.activeKey, 'riichi:nored:endless');
     globalThis.document.keydown('Escape');
     assert.equal(root.innerHTML.includes('data-role="mode-modal"'), false);
-    assert.equal(saved.activeKey, 'riichi:endless', 'Escape must discard the draft');
+    assert.equal(saved.activeKey, 'riichi:nored:endless', 'Escape must discard the draft');
 
     // Backdrop tap also closes (and discards) the draft.
     root.clickButton({ act: 'open-mode-modal' });
     assert.ok(root.innerHTML.includes('data-role="mode-modal"'));
     root.clickOverlay('mode-modal');
     assert.equal(root.innerHTML.includes('data-role="mode-modal"'), false);
-    assert.equal(saved.activeKey, 'riichi:endless');
+    assert.equal(saved.activeKey, 'riichi:nored:endless');
 
     // Draft format + preset commit together to the independent 大众:east slot.
     root.clickButton({ act: 'open-mode-modal' });
     root.clickButton({ act: 'pick-preset', presetId: 'hometown' });
     root.clickButton({ act: 'pick-format', format: 'east' });
     assert.equal(root.innerHTML.includes('data-role="mode-modal"'), true, 'format pick is draft-only');
-    assert.equal(saved.activeKey, 'riichi:endless', 'format pick must not switch immediately');
+    assert.equal(saved.activeKey, 'riichi:nored:endless', 'format pick must not switch immediately');
     assert.match(
       root.innerHTML,
       /class="[^"]*spa-mj-format-card-active"[^>]*data-format="east"/,

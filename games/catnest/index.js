@@ -6,11 +6,12 @@
 
 const query = new URL(import.meta.url).search;
 const { SAVE_VERSION } = await import(new URL(`./data.js${query}`, import.meta.url).href);
-const { advanceCatnestTime, createInitialCatnestState, isValidCatnestState, upgradeLegacyRestaurantState } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
+const { advanceCatnestTime, createInitialCatnestState, isValidCatnestState, repairCatnestSave, upgradeLegacyRestaurantState } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const { renderMarkup, createDefaultUiState } = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 const { createCatnestStore } = await import(new URL(`./store.js${query}`, import.meta.url).href);
 const { getAction } = await import(new URL(`./actions/index.js${query}`, import.meta.url).href);
 const { captureInputDraft, handleInput } = await import(new URL(`./actions/inputs.js${query}`, import.meta.url).href);
+const { createPetReorderController } = await import(new URL(`./pet-reorder.js${query}`, import.meta.url).href);
 const { patchHtml } = await import(new URL(`../../shell/dom-patch.js${query}`, import.meta.url).href);
 
 export const TICK_INTERVAL_MS = 15000;
@@ -109,8 +110,9 @@ export const catnestGame = {
         };
       }
 
+      const repaired = repairCatnestSave(saved);
       if (isValidCatnestState(saved)) {
-        const migrated = upgradeLegacyRestaurantState(saved);
+        const migrated = upgradeLegacyRestaurantState(saved) || repaired;
         return {
           status: 'valid',
           readOnly: false,
@@ -201,8 +203,8 @@ export const catnestGame = {
       tx.gameState = advanceCatnestTime(tx.gameState, now(), {
         onAutoNotices: (list) => { autoNotices = list; },
       });
-      const hasExpReport = Boolean(tx.gameState.pendingBrief?.expeditionReports?.length);
-      if (tx.gameState.pendingBrief && (reason === 'test' || (!tx.ui.modal && (reason !== 'tick' || !previous || hasExpReport)))) {
+      const hasMilestone = Boolean(tx.gameState.pendingBrief?.expeditionReports?.length || (tx.gameState.pendingBrief?.hatchedPetsCount || 0) > 0);
+      if (tx.gameState.pendingBrief && (reason === 'test' || (!tx.ui.modal && (reason !== 'tick' || !previous || hasMilestone)))) {
         tx.ui.briefSnapshot = tx.gameState.pendingBrief;
         tx.ui.modal = 'brief';
         tx.runCommand({ type: 'dismiss_brief' }, { silent: true });
@@ -217,11 +219,14 @@ export const catnestGame = {
 
     transact(settle, 'mount');
 
+    let petReorder = null;
+
     function render(snapshot) {
       if (!snapshot || disposed) return;
       const { gameState, uiState } = snapshot;
       root.classList?.toggle?.('is-landscape', Boolean(uiState.landscape));
       patchMode = patchHtml(root, renderMarkup(gameState, uiState, now()), { preserveDraft }).mode;
+      petReorder?.reapplyVisual?.();
     }
 
     // 组合输入时暂停 DOM 补丁，结束后一次性绘制包括定时结算在内的最新状态。
@@ -426,6 +431,25 @@ export const catnestGame = {
       bind(document, 'keydown', onKeyDown, { capture: true });
     }
 
+    petReorder = createPetReorderController({
+      root,
+      isDisabled: () => disposed || getState().paused || Boolean(getState().uiState.modal),
+      now,
+      onReorder: (petUid, targetIndex) => {
+        transact((tx) => {
+          const res = tx.runCommand({
+            type: 'reorder_pets',
+            petUid,
+            targetIndex: Number(targetIndex),
+          }, { immediate: true });
+          if (res?.ok) {
+            tx.ui.selectedPetUid = petUid || tx.ui.selectedPetUid;
+            tx.toast(res.message || '小宠顺序已保存', 'info');
+          }
+        });
+      },
+    });
+
     armTickTimer();
 
     function notifyManorSync() {
@@ -437,6 +461,7 @@ export const catnestGame = {
 
     function pauseInternal() {
       if (disposed) return;
+      petReorder?.cancelDrag?.();
       store.setState({ paused: true });
       clearTickTimer();
       persist(true);
@@ -459,6 +484,8 @@ export const catnestGame = {
         notifyManorSync();
       }
       disposed = true;
+      petReorder?.dispose?.();
+      petReorder = null;
       clearTickTimer();
       unsubscribe();
       session.dispose();

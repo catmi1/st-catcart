@@ -820,16 +820,17 @@ test('Batch2 F1: 1998 supersedes alignment and exact mainFan for 7 classic shape
   }
   scored.push(pureTerminals);
 
-  // 绿一色（无发）必须加计清一色：88 + 清一色24 + 一色三同顺24 + 断幺2 + 单钓将1 = 139.
-  // 三副 234T + 暗刻 666T + 8T 将；全绿且没有发，清一色不再被绿一色消掉。
+  // 绿一色（无发）必须加计清一色：88 + 清一色24 + 一色三同顺24 + 断幺2 = 138.
+  // 三副 234T + 暗刻 666T + 8T 将；全绿且没有发，清一色不再被绿一色消掉；
+  // 听牌 666T+8T 同时听 7T 与 8T（非唯一听口），按 98 国标不计单钓将。
   const green = scoreWin({
     handTiles: tilesFromCodes('6T 6T 6T 8T 8T'),
     melds: [0, 0, 0].map(() => ({ type: 'chi', tiles: tilesFromCodes('2T 3T 4T'), from: 1 })),
     isSelfDraw: false,
     winTile: tilesFromCodes('8T')[0],
   });
-  assert.equal(green.mainFan, 139);
-  assert.deepEqual(pids(green), ['danqidiao', 'duanyao', 'lvyise', 'qingyise', 'yisesantongshun']);
+  assert.equal(green.mainFan, 138);
+  assert.deepEqual(pids(green), ['duanyao', 'lvyise', 'qingyise', 'yisesantongshun']);
   assert.equal(green.patterns.find((p) => p.id === 'qingyise')?.base, 24);
   scored.push(green);
 
@@ -915,7 +916,7 @@ test('Batch2 F2: 1998 last-mile supersedes, 四归一 group counting and tutoria
   assert.ok(pinghu.patterns.some((p) => p.id === 'pinghu'));
   assert.equal(pinghu.patterns.some((p) => p.id === 'wuzi'), false, '平和 must not stack 无字');
 
-  // 三风刻 still stacks 圈风刻 + 门风刻 + 幺九刻.
+  // 三风刻 still stacks 圈风刻 + 门风刻 + 客风幺九刻 (南、西各 1 番，东已计圈/门风不重复计幺九刻).
   const sanfeng = scoreWin({
     handTiles: tilesFromCodes('东 东 东 南 南 南 西 西 西 5W 5W 5W 9B 9B'),
     melds: [],
@@ -928,7 +929,7 @@ test('Batch2 F2: 1998 last-mile supersedes, 四归一 group counting and tutoria
   assert.ok(sanfeng.patterns.some((p) => p.id === 'sanfengke'));
   assert.ok(sanfeng.patterns.some((p) => p.id === 'quanfengke'));
   assert.ok(sanfeng.patterns.some((p) => p.id === 'menfengke'));
-  assert.ok((sanfeng.patterns.find((p) => p.id === 'yaojiuke')?.count || 0) >= 3);
+  assert.equal(sanfeng.patterns.find((p) => p.id === 'yaojiuke')?.count, 2);
 
   // 四归一 counts per 4-of-a-kind group: two kinds => ×2 (4 fan).
   const sigui = scoreWin({
@@ -1525,7 +1526,8 @@ test('Batch2 A: open melds and discard-completed triplets never upgrade the conc
   assert.equal(e2ePids.includes('sianke'), false);
   assert.ok(e2ePids.includes('gangshangkaihua'));
   assert.equal(e2ePids.includes('zimo'), false, '杠上开花 supersedes 自摸');
-  assert.equal(e2eBd.mainFan, 34); // 16 sananke + 8 gangshangkaihua + 6 pengpenghu + 1 minggang + 1 wuzi + 1 yaojiuke + 1 danqidiao
+  // 7B×3 + 5B 同时听 5B 与 6B，非唯一听口不计单钓将
+  assert.equal(e2eBd.mainFan, 33); // 16 sananke + 8 gangshangkaihua + 6 pengpenghu + 1 minggang + 1 wuzi + 1 yaojiuke
   assert.equal(e2eBd.meetsMinFan, true);
 });
 

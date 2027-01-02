@@ -141,6 +141,7 @@ export const snakeGame = {
     let tickTimer = null;
     let gesture = null;
     let modeArmed = null;
+    let restartArmed = false;
     let scoreFlash = null;
     let scoreFlashSeq = 0;
     let lastDpadPointerAt = 0;
@@ -255,6 +256,7 @@ export const snakeGame = {
 
     /* ------------------------------------------------------ mode confirm */
     let modeTimer = null;
+    let restartTimer = null;
     function clearModeArm() {
       modeArmed = null;
       if (modeTimer !== null) {
@@ -263,12 +265,32 @@ export const snakeGame = {
       }
     }
 
+    function clearRestartArm() {
+      restartArmed = false;
+      if (restartTimer !== null) {
+        clearLater(restartTimer);
+        restartTimer = null;
+      }
+    }
+
     function armMode(mode) {
       clearModeArm();
+      clearRestartArm();
       modeArmed = mode;
       modeTimer = later(() => {
         modeTimer = null;
         modeArmed = null;
+        render();
+      }, MODE_CONFIRM_MS);
+    }
+
+    function armRestart() {
+      clearModeArm();
+      clearRestartArm();
+      restartArmed = true;
+      restartTimer = later(() => {
+        restartTimer = null;
+        restartArmed = false;
         render();
       }, MODE_CONFIRM_MS);
     }
@@ -367,7 +389,7 @@ export const snakeGame = {
         hud.outerHTML = ui.renderHud(state, { scoreFlash });
         lastHudKey = nextHudKey;
       }
-      const nextDockHtml = ui.renderDock(state, { modeArmed });
+      const nextDockHtml = ui.renderDock(state, { modeArmed, restartArmed });
       if (nextDockHtml !== lastDockHtml) {
         dock.outerHTML = nextDockHtml;
         lastDockHtml = nextDockHtml;
@@ -403,11 +425,11 @@ export const snakeGame = {
     function render() {
       root.classList?.toggle?.('is-dpad-collapsed', Boolean(state.dpadCollapsed));
       if (patchRoot()) return;
-      root.innerHTML = ui.renderMarkup(state, { scoreFlash, modeArmed });
+      root.innerHTML = ui.renderMarkup(state, { scoreFlash, modeArmed, restartArmed });
       // Keep the cache in sync with the freshly-built markup so the next tick
       // does not replace interactive nodes that were just created.
       lastHudKey = computeHudKey();
-      lastDockHtml = ui.renderDock(state, { modeArmed });
+      lastDockHtml = ui.renderDock(state, { modeArmed, restartArmed });
       lastDpadHtml = ui.renderDpad(state);
     }
 
@@ -425,6 +447,9 @@ export const snakeGame = {
     function clearModeForInput() {
       if (modeArmed !== null) {
         clearModeArm();
+      }
+      if (restartArmed) {
+        clearRestartArm();
       }
     }
 
@@ -480,12 +505,26 @@ export const snakeGame = {
       if (disposed) return;
       clearTick();
       clearModeArm();
+      clearRestartArm();
       clearScoreFlashTimer();
       scoreFlash = null;
       runCommand(
         { type: 'NEW_GAME', mode },
         { persistMode: 'immediate' },
       );
+    }
+
+    function requestRestart({ force = false } = {}) {
+      if (disposed) return;
+      const inProgress =
+        (state.status === 'playing' || state.status === 'paused') &&
+        (Number(state.moves) || 0) > 0;
+      if (!force && inProgress && !restartArmed) {
+        armRestart();
+        render();
+        return;
+      }
+      restartGame();
     }
 
     function turn(direction) {
@@ -568,6 +607,7 @@ export const snakeGame = {
       if (disposed) return;
       clearTick();
       clearModeArm();
+      clearRestartArm();
       if (gesture) {
         releaseCapture(gesture.pointerId);
         gesture = null;
@@ -616,10 +656,10 @@ export const snakeGame = {
       ) {
         return;
       }
-      performAction(act);
+      performAction(act, actBtn);
     }
 
-    function performAction(act) {
+    function performAction(act, sourceEl = null) {
       switch (act) {
         case 'start':
           startGame();
@@ -630,9 +670,11 @@ export const snakeGame = {
         case 'pause':
           pauseGame();
           break;
-        case 'restart':
-          restartGame();
+        case 'restart': {
+          const fromOverlay = Boolean(sourceEl && closestFrom(sourceEl, '.spa-sn-overlay'));
+          requestRestart({ force: fromOverlay });
           break;
+        }
         case 'toggle-dpad':
           toggleDpad();
           break;
@@ -691,8 +733,21 @@ export const snakeGame = {
       return false;
     }
 
-    function pointFromEvent(ev, touchList) {
-      const touch = touchList?.[0] || ev?.changedTouches?.[0] || ev?.touches?.[0] || {};
+    function findTrackedTouch(touchList, touchId) {
+      if (!touchList || touchList.length === 0) return null;
+      if (touchId === null || touchId === undefined) return touchList[0];
+      for (let i = 0; i < touchList.length; i += 1) {
+        if (touchList[i]?.identifier === touchId) return touchList[i];
+      }
+      return null;
+    }
+
+    function pointFromEvent(ev, touchList, touchId = null) {
+      const touch =
+        findTrackedTouch(touchList, touchId) ||
+        findTrackedTouch(ev?.changedTouches, touchId) ||
+        findTrackedTouch(ev?.touches, touchId) ||
+        {};
       const pick = (axis) => {
         if (Number.isFinite(touch[`client${axis}`])) return touch[`client${axis}`];
         if (Number.isFinite(ev?.[`client${axis}`])) return ev[`client${axis}`];
@@ -701,9 +756,10 @@ export const snakeGame = {
       return { x: pick('X'), y: pick('Y') };
     }
 
-    function beginGesture(x, y, pointerId = null) {
+    function beginGesture(x, y, pointerId = null, touchId = null) {
       gesture = {
         pointerId,
+        touchId,
         touch: pointerId === null,
         startX: x,
         startY: y,
@@ -745,12 +801,18 @@ export const snakeGame = {
       if (isDpadActionTarget(dpadAct)) {
         ev?.preventDefault?.();
         lastDpadPointerAt = Date.now();
-        performAction(dpadAct.dataset.act);
+        performAction(dpadAct.dataset.act, dpadAct);
         return;
       }
       if (!targetStartsBoardGesture(ev?.target)) return;
+      // Only track one active finger on the board at a time; a second finger
+      // landing elsewhere must never overwrite the origin or hijack the swipe.
+      if (gesture) {
+        ev?.preventDefault?.();
+        return;
+      }
       const point = pointFromEvent(ev);
-      beginGesture(point.x, point.y, ev?.pointerId ?? null);
+      beginGesture(point.x, point.y, ev?.pointerId ?? null, null);
       try {
         if (ev?.pointerId !== undefined) root.setPointerCapture?.(ev.pointerId);
       } catch (_) {}
@@ -773,6 +835,13 @@ export const snakeGame = {
 
     function finishPointerGesture(ev) {
       if (!gesture) return;
+      if (
+        gesture.pointerId !== null &&
+        ev?.pointerId !== undefined &&
+        ev.pointerId !== gesture.pointerId
+      ) {
+        return;
+      }
       const pointerId = gesture.pointerId;
       const wasMoved = gesture.moved;
       const point = pointFromEvent(ev);
@@ -789,6 +858,13 @@ export const snakeGame = {
 
     function onPointerCancel(ev) {
       if (!gesture) return;
+      if (
+        gesture.pointerId !== null &&
+        ev?.pointerId !== undefined &&
+        ev.pointerId !== gesture.pointerId
+      ) {
+        return;
+      }
       releaseCapture(gesture.pointerId);
       // A cancelled touch pointer is exactly the moment mobile browsers hand
       // control to their scroll/swipe recogniser. Keep the gesture alive as a
@@ -805,6 +881,9 @@ export const snakeGame = {
     function onTouchStart(ev) {
       if (disposed) return;
       const target = ev?.target;
+      const primaryTouch = ev?.changedTouches?.[0] || ev?.touches?.[0] || null;
+      const incomingTouchId =
+        primaryTouch && primaryTouch.identifier !== undefined ? primaryTouch.identifier : null;
       // On PointerEvent-capable browsers the same finger emits pointerdown
       // immediately before touchstart. The pointer path already acted; only
       // hand the live gesture over to touch so a later pointercancel cannot
@@ -812,11 +891,14 @@ export const snakeGame = {
       const pointerRecent = Date.now() - lastPointerDownAt < 700;
       if (pointerRecent) {
         if (gesture) {
-          // The finger really is on a board gesture: claim this touch before
-          // Android WebView can hijack the first move for native scrolling.
           ev?.preventDefault?.();
-          gesture.pointerId = null;
-          gesture.touch = true;
+          // Only bind touchId on the first finger's handoff; never let a 2nd
+          // finger overwrite the primary finger's touchId.
+          if (gesture.touchId === null && (!ev?.touches || ev.touches.length <= 1)) {
+            gesture.pointerId = null;
+            gesture.touchId = incomingTouchId;
+            gesture.touch = true;
+          }
           return;
         }
         // The pointer handler already fired a control tap; never double it.
@@ -839,42 +921,54 @@ export const snakeGame = {
       if (isDpadActionTarget(dpadAct)) {
         ev?.preventDefault?.();
         lastDpadPointerAt = Date.now();
-        performAction(dpadAct.dataset.act);
+        performAction(dpadAct.dataset.act, dpadAct);
         return;
       }
       if (!targetStartsBoardGesture(target)) return;
       ev?.preventDefault?.();
-      const point = pointFromEvent(ev, ev?.touches);
       if (gesture) {
-        gesture.pointerId = null;
-        gesture.touch = true;
+        if (gesture.touchId === null && (!ev?.touches || ev.touches.length <= 1)) {
+          gesture.pointerId = null;
+          gesture.touchId = incomingTouchId;
+          gesture.touch = true;
+        }
         return;
       }
-      beginGesture(point.x, point.y, null);
+      const point = pointFromEvent(ev, ev?.touches, incomingTouchId);
+      beginGesture(point.x, point.y, null, incomingTouchId);
     }
 
     function onTouchMove(ev) {
       if (!gesture) return;
+      if (gesture.touchId !== null && !findTrackedTouch(ev?.touches, gesture.touchId)) {
+        return;
+      }
       // Never let the page or SillyTavern's chat swipe steal a live thumb:
       // both preventDefault and stopPropagation are required.
       ev?.preventDefault?.();
       ev?.stopPropagation?.();
-      const point = pointFromEvent(ev, ev?.touches);
+      const point = pointFromEvent(ev, ev?.touches, gesture.touchId);
       processGesturePoint(point.x, point.y);
     }
 
     function onTouchEnd(ev) {
       if (!gesture) return;
+      if (gesture.touchId !== null && !findTrackedTouch(ev?.changedTouches, gesture.touchId)) {
+        return;
+      }
       const wasMoved = gesture.moved;
-      const point = pointFromEvent(ev, ev?.changedTouches);
+      const point = pointFromEvent(ev, ev?.changedTouches, gesture.touchId);
       const movedAtEnd = processGesturePoint(point.x, point.y);
       releaseCapture(gesture.pointerId);
       gesture = null;
       if (!wasMoved && !movedAtEnd) tapStart();
     }
 
-    function onTouchCancel() {
+    function onTouchCancel(ev) {
       if (!gesture) return;
+      if (gesture.touchId !== null && ev?.changedTouches && !findTrackedTouch(ev.changedTouches, gesture.touchId)) {
+        return;
+      }
       releaseCapture(gesture.pointerId);
       gesture = null;
     }
@@ -943,7 +1037,7 @@ export const snakeGame = {
         case 'r':
           if (repeat) return;
           ev.preventDefault?.();
-          restartGame();
+          requestRestart();
           break;
         case 'escape':
           if (repeat) return;
@@ -1023,6 +1117,7 @@ export const snakeGame = {
       disposed = true;
       clearTick();
       clearModeArm();
+      clearRestartArm();
       clearScoreFlashTimer();
       scoreFlash = null;
       if (gesture) {

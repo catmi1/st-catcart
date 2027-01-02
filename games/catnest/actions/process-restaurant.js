@@ -65,6 +65,19 @@ export const processActions = {
     ui.restCookOrder = null;
     ui.restBatches = Number(ds.batches) || 1;
   },
+  'cycle-rest-batches'(tx, ds) {
+    const { ui } = tx;
+    ui.restCookOrder = null;
+    const has3Star = ds.max === '8';
+    const steps = has3Star ? [1, 2, 4, 8] : [1, 2, 3, 4];
+    const idx = steps.indexOf(Number(ui.restBatches) || 1);
+    ui.restBatches = steps[(idx + 1) % steps.length];
+  },
+  'toggle-rest-double-ing'(tx) {
+    const { ui } = tx;
+    ui.restCookOrder = null;
+    ui.restDoubleIng = !ui.restDoubleIng;
+  },
   'toggle-rest-options'(tx) {
     const { ui } = tx;
     ui.restOptionsOpen = !ui.restOptionsOpen;
@@ -94,6 +107,7 @@ export const processActions = {
       stoveId: idleStove.id,
       recipeId: ds.recipeId,
       batches: ui.restBatches,
+      doubleIngredients: Boolean(ui.restDoubleIng),
       quality: ui.restQuality,
       reserveShowcase: ui.restReserveShowcase,
     });
@@ -138,6 +152,7 @@ export const processActions = {
       quality: ds.quality || undefined,
       unitPrice: ds.unitPrice ? Number(ds.unitPrice) : undefined,
       burned: ds.burned === '1' ? true : (ds.burned === '0' ? false : undefined),
+      doubleIngredients: ds.double === '1' ? true : (ds.double === '0' ? false : undefined),
     });
   },
   'relist-prep'(tx, ds) {
@@ -149,6 +164,7 @@ export const processActions = {
       quality: ds.quality || undefined,
       unitPrice: ds.unitPrice ? Number(ds.unitPrice) : undefined,
       burned: ds.burned === '1' ? true : (ds.burned === '0' ? false : undefined),
+      doubleIngredients: ds.double === '1' ? true : (ds.double === '0' ? false : undefined),
     });
   },
   'discard-prep'(tx, ds) {
@@ -160,6 +176,7 @@ export const processActions = {
       quality: ds.quality || undefined,
       unitPrice: ds.unitPrice ? Number(ds.unitPrice) : undefined,
       burned: ds.burned === '1' ? true : (ds.burned === '0' ? false : undefined),
+      doubleIngredients: ds.double === '1' ? true : (ds.double === '0' ? false : undefined),
     });
   },
   'buy-nameplate'(tx, ds) {
@@ -202,6 +219,7 @@ export const processActions = {
       cmd.enabled = ds.val !== '0';
       cmd.recipeId = ds.recipeId;
       cmd.batches = Number(ds.batches) || ui.restBatches || 1;
+      cmd.doubleIngredients = Boolean(ui.restDoubleIng);
       cmd.quality = ui.restQuality || 'normal';
       cmd.reserveShowcase = Boolean(ui.restReserveShowcase);
     }

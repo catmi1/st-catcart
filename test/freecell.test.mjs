@@ -953,7 +953,7 @@ test('registry moves ready FreeCell right after Minesweeper and keeps planned ga
   assert.equal(entry.module.validateState(createInitialFreecellState({ seed: 1 })), true);
   assert.equal(entry.module.validateState({ v: 2 }), false);
 
-  for (const id of ['monopoly', 'bubble', 'breakout']) {
+  for (const id of ['bubble', 'breakout']) {
     const planned = getGameEntry(id);
     assert.equal(planned.status, 'planned');
     assert.equal(planned.phase, '规划中');

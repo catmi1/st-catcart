@@ -18,6 +18,8 @@ export function createDrawer({
 }) {
   let disposed = false;
   let shelfOpen = false;
+  const extraSections = [];
+  const customPrefHandlers = new Map();
   const { applyFabVisibility } = fab;
   const { checkExtensionUpdate, performHotUpdate } = updater;
   const downloads = new Map();
@@ -149,6 +151,89 @@ export function createDrawer({
       : '已关闭自动检测，可随时手动检查或一键热更新');
   }
 
+  /**
+   * Extensible settings section API: future shell modules or cartridges can
+   * register declarative setting groups ({ id, title, order, items }) without
+   * hand-editing drawer HTML. Supported item types: 'pills' | 'toggle' | 'action' | 'custom'.
+   */
+  function registerSettingSection(section) {
+    if (!section || !section.id) return false;
+    const idx = extraSections.findIndex((s) => s.id === section.id);
+    if (idx >= 0) extraSections[idx] = section;
+    else extraSections.push(section);
+    if (Array.isArray(section.items)) {
+      for (const item of section.items) {
+        if (item?.pref && typeof item.onChange === 'function') {
+          customPrefHandlers.set(item.pref, item.onChange);
+        }
+      }
+    }
+    if (!drawerEl.hidden) renderDataDrawer();
+    return true;
+  }
+
+  function unregisterSettingSection(id) {
+    const idx = extraSections.findIndex((s) => s.id === id);
+    if (idx < 0) return false;
+    const [removed] = extraSections.splice(idx, 1);
+    if (Array.isArray(removed?.items)) {
+      for (const item of removed.items) {
+        if (item?.pref) customPrefHandlers.delete(item.pref);
+      }
+    }
+    if (!drawerEl.hidden) renderDataDrawer();
+    return true;
+  }
+
+  function renderSettingItem(item, prefs) {
+    if (!item || item.hidden) return '';
+    if (item.type === 'custom') return String(item.html || '');
+    if (item.type === 'pills') {
+      const val = item.value ?? '';
+      return `
+        <div class="spa-set-row spa-theme-row">
+          <div class="spa-set-info">
+            <span class="spa-set-label">${escapeHtml(item.label)}</span>
+            ${item.desc ? `<small class="spa-set-desc">${escapeHtml(item.desc)}</small>` : ''}
+          </div>
+          <div class="spa-theme-pills" role="group" aria-label="${escapeHtml(item.label)}">
+            ${(item.options || []).map((opt) => `<button type="button" class="spa-theme-pill ${val === opt.value ? 'is-active' : ''}" data-shell-act="${escapeHtml(item.action)}" data-theme-val="${escapeHtml(opt.value)}">${escapeHtml(opt.label)}</button>`).join('')}
+          </div>
+        </div>`;
+    }
+    if (item.type === 'toggle') {
+      const checked = item.defaultOn ? prefs[item.pref] !== false : Boolean(prefs[item.pref]);
+      const extraBtn = item.extraAct
+        ? `<button type="button" class="spa-set-link" data-shell-act="${escapeHtml(item.extraAct)}">${escapeHtml(item.extraLabel || '')}</button>`
+        : '';
+      return `
+        <div class="spa-set-row spa-toggle-row">
+          <div class="spa-set-info">
+            <span class="spa-set-label">${escapeHtml(item.label)}</span>
+            ${item.desc ? `<small class="spa-set-desc">${escapeHtml(item.desc)}</small>` : ''}
+          </div>
+          <div class="spa-set-ctrl">
+            ${extraBtn}
+            <label class="spa-switch" aria-label="${escapeHtml(item.label)}">
+              <input type="checkbox" data-pref="${escapeHtml(item.pref)}" ${checked ? 'checked' : ''} />
+              <span class="spa-switch-seg" aria-hidden="true"><span class="spa-sw-off">关</span><span class="spa-sw-on">开</span></span>
+            </label>
+          </div>
+        </div>`;
+    }
+    if (item.type === 'action') {
+      return `
+        <div class="spa-set-row">
+          <div class="spa-set-info">
+            <span class="spa-set-label">${escapeHtml(item.label)}</span>
+            ${item.desc ? `<small class="spa-set-desc">${escapeHtml(item.desc)}</small>` : ''}
+          </div>
+          <button type="button" class="spa-btn spa-btn-sm ${item.primary ? 'spa-btn-primary' : ''}" data-shell-act="${escapeHtml(item.action)}" ${item.disabled ? 'disabled' : ''}>${escapeHtml(item.buttonLabel || '')}</button>
+        </div>`;
+    }
+    return '';
+  }
+
   function renderDataDrawer() {
     const updateState = updater.getState();
     const { isUpdating, isCheckingUpdate } = updateState;
@@ -160,82 +245,134 @@ export function createDrawer({
     );
     const hiddenSet = new Set(Array.isArray(prefs.hiddenGames) ? prefs.hiddenGames : []);
     const hiddenCount = readyGames.filter((g) => hiddenSet.has(g.id)).length;
+    const prevScrollTop = drawerEl.scrollTop || 0;
     setDrawerOpen(true);
+
+    const shelfHtml = readyGames.length > 0 ? `
+      <div class="spa-set-block spa-shelf-box" data-role="shelf-box">
+        <div class="spa-shelf-head">
+          <div class="spa-set-info">
+            <span class="spa-set-label">卡带收纳${hiddenCount > 0 ? ` <small class="spa-set-badge">已收起 ${hiddenCount} 款</small>` : ''}</span>
+            <small class="spa-set-desc">在大厅隐藏暂不想玩的卡带，不删存档</small>
+          </div>
+          <div class="spa-update-btns">
+            ${hiddenCount > 0 && shelfOpen ? '<button type="button" class="spa-btn spa-btn-sm spa-btn-ghost" data-shell-act="show-all-games">全部显示</button>' : ''}
+            <button type="button" class="spa-btn spa-btn-sm${shelfOpen ? ' spa-btn-soft is-open' : ''}" data-shell-act="toggle-hidden-games">${shelfOpen ? '收起' : '管理'}<svg class="spa-btn-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+          </div>
+        </div>
+        ${shelfOpen ? `
+          <div class="spa-shelf-grid">
+            ${readyGames.map((g) => {
+              const isHidden = hiddenSet.has(g.id);
+              return `<button type="button" class="spa-shelf-chip${isHidden ? ' is-hidden' : ''}" data-shell-act="toggle-hide-game" data-game-id="${escapeHtml(g.id)}" aria-pressed="${isHidden ? 'true' : 'false'}"><span>${escapeHtml(g.name)}</span><small><i class="spa-shelf-dot" aria-hidden="true"></i>${isHidden ? '已收起' : '显示'}</small></button>`;
+            }).join('')}
+          </div>
+        ` : ''}
+      </div>` : '';
+
+    const updateHtml = `
+      <div class="spa-set-block spa-update-box" data-role="update-box">
+        <div class="spa-update-head">
+          <div class="spa-set-info">
+            <span class="spa-set-label">检查扩展更新</span>
+            <div class="spa-set-desc spa-update-status" data-role="drawer-update-status">${escapeHtml(updateStatus(updateState.statusText, prefs.autoCheckUpdate !== false))}</div>
+          </div>
+          <button type="button" class="spa-btn spa-btn-sm" data-shell-act="check-update" ${isUpdating || isCheckingUpdate ? 'disabled' : ''}><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><path d="M13.5 2.8v2.7h-2.7"/></svg>${isCheckingUpdate ? '检查中...' : '检查更新'}</button>
+        </div>
+        <div class="spa-update-actions" ${updateState.hasUpdate ? '' : 'hidden'}>
+          <button type="button" class="spa-btn spa-btn-sm" data-shell-act="open-update-modal" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>更新说明</button>
+          <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="do-update" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>${escapeHtml(updateButtonLabel(updateState))}</button>
+        </div>
+      </div>`;
+
+    const saveHtml = `
+      <div class="spa-set-block spa-drawer-actions">
+        <div class="spa-save-grid">
+          <button type="button" class="spa-btn spa-btn-soft" data-shell-act="export-save"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v7.5"/><path d="m5 7.5 3 3 3-3"/><path d="M2.5 11.5v1.3A1.2 1.2 0 0 0 3.7 14h8.6a1.2 1.2 0 0 0 1.2-1.2v-1.3"/></svg><span>导出存档</span></button>
+          <button type="button" class="spa-btn" data-shell-act="import-save"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 10.5V3"/><path d="m5 5.5 3-3 3 3"/><path d="M2.5 11.5v1.3A1.2 1.2 0 0 0 3.7 14h8.6a1.2 1.2 0 0 0 1.2-1.2v-1.3"/></svg><span>导入存档</span></button>
+        </div>
+        ${storage.isCorruptReadOnly?.() ? '<button type="button" class="spa-btn" data-shell-act="export-corrupt-save">导出原始坏档</button>' : ''}
+        <p class="spa-muted spa-drawer-note">${storage.isCorruptReadOnly?.() ? '当前处于坏档只读保护模式（原本地存档未被覆盖），请先导出原始坏档。' : '存档以 JSON 保存在当前浏览器本地，换角色卡不丢失；导入失败不会覆盖现有存档。'}</p>
+      </div>`;
+
+    const builtinSections = [
+      {
+        id: 'appearance',
+        title: '外观与桌面',
+        order: 10,
+        items: [
+          {
+            type: 'pills',
+            label: '外观模式',
+            action: 'set-theme',
+            value: themePref,
+            options: [
+              { value: 'tavern', label: '酒馆' },
+              { value: 'auto', label: '系统' },
+              { value: 'dark', label: '黑夜' },
+              { value: 'light', label: '白天' },
+            ],
+          },
+          {
+            type: 'toggle',
+            pref: 'fabVisible',
+            label: '显示悬浮入口球',
+            desc: '常驻边缘随时展开卡带大厅',
+            extraAct: 'reset-fab',
+            extraLabel: '重置位置',
+            defaultOn: false,
+          },
+          ...(shelfHtml ? [{ type: 'custom', html: shelfHtml }] : []),
+        ],
+      },
+      {
+        id: 'integration',
+        title: '酒馆联动与在线',
+        order: 20,
+        items: [
+          { type: 'toggle', pref: 'replyNoticeEnabled', label: '酒馆回复提醒', desc: '收到新消息时在顶栏轻提示', defaultOn: true },
+          { type: 'toggle', pref: 'replyScrollTopEnabled', label: '回复后自动回到消息顶部', desc: '切回酒馆时定位到新回复开头', defaultOn: true },
+          { type: 'toggle', pref: 'leaderboardEnabled', label: '启用全服排行榜', desc: '自动同步各卡带历史最好成绩', defaultOn: true },
+        ],
+      },
+      {
+        id: 'system',
+        title: '更新与本地存档',
+        order: 90,
+        items: [
+          { type: 'toggle', pref: 'autoCheckUpdate', label: '自动检查更新', defaultOn: true },
+          { type: 'custom', html: updateHtml },
+          { type: 'custom', html: saveHtml },
+        ],
+      },
+    ];
+
+    const resolvedExtras = extraSections.map((sec) => (typeof sec === 'function' ? sec({ prefs, storage }) : sec)).filter(Boolean);
+    const sections = [...builtinSections, ...resolvedExtras].sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+    const sectionsHtml = sections
+      .map((sec) => {
+        const inner = (sec.items || []).map((item) => renderSettingItem(item, prefs)).filter(Boolean).join('');
+        if (!inner) return '';
+        return `<section class="spa-set-sec" data-setting-section="${escapeHtml(sec.id)}">
+          ${sec.title ? `<h4 class="spa-set-title">${escapeHtml(sec.title)}</h4>` : ''}
+          <div class="spa-set-group">${inner}</div>
+        </section>`;
+      })
+      .join('');
+
     drawerEl.innerHTML = `
       <div class="spa-drawer-card">
         <div class="spa-drawer-head">
-          <strong>设置与本地存档</strong>
+          <div class="spa-drawer-title">
+            <strong>设置与本地存档</strong>
+            <span class="spa-drawer-ver">${escapeHtml(versionDisplayText)}</span>
+          </div>
           <button type="button" class="spa-icon-btn" data-shell-act="close-drawer" aria-label="关闭设置">${iconSvg('close', { size: 17 })}</button>
         </div>
-        <div class="spa-toggle-row spa-theme-row">
-          <span>外观模式</span>
-          <div class="spa-theme-pills" role="group" aria-label="外观模式">
-            <button type="button" class="spa-theme-pill ${themePref === 'tavern' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="tavern">酒馆</button>
-            <button type="button" class="spa-theme-pill ${themePref === 'auto' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="auto">系统</button>
-            <button type="button" class="spa-theme-pill ${themePref === 'dark' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="dark">黑夜</button>
-            <button type="button" class="spa-theme-pill ${themePref === 'light' ? 'is-active' : ''}" data-shell-act="set-theme" data-theme-val="light">白天</button>
-          </div>
-        </div>
-        <label class="spa-toggle-row">
-          <span>显示悬浮入口球</span>
-          <input type="checkbox" data-pref="fabVisible" ${prefs.fabVisible ? 'checked' : ''} />
-        </label>
-        <label class="spa-toggle-row">
-          <span>酒馆回复提醒</span>
-          <input type="checkbox" data-pref="replyNoticeEnabled" ${prefs.replyNoticeEnabled !== false ? 'checked' : ''} />
-        </label>
-        <label class="spa-toggle-row">
-          <span>回复后自动回到消息顶部</span>
-          <input type="checkbox" data-pref="replyScrollTopEnabled" ${prefs.replyScrollTopEnabled !== false ? 'checked' : ''} />
-        </label>
-        <label class="spa-toggle-row">
-          <span>自动检查更新</span>
-          <input type="checkbox" data-pref="autoCheckUpdate" ${prefs.autoCheckUpdate !== false ? 'checked' : ''} />
-        </label>
-        <label class="spa-toggle-row">
-          <span>启用全服排行榜</span>
-          <input type="checkbox" data-pref="leaderboardEnabled" ${prefs.leaderboardEnabled !== false ? 'checked' : ''} />
-        </label>
-        ${readyGames.length > 0 ? `
-          <div class="spa-shelf-box" data-role="shelf-box">
-            <div class="spa-shelf-head">
-              <span>卡带收纳${hiddenCount > 0 ? ` <small class="spa-muted">已收起 ${hiddenCount} 款</small>` : ''}</span>
-              <div class="spa-update-btns">
-                ${hiddenCount > 0 && shelfOpen ? '<button type="button" class="spa-btn spa-btn-sm" data-shell-act="show-all-games">全部显示</button>' : ''}
-                <button type="button" class="spa-btn spa-btn-sm" data-shell-act="toggle-hidden-games">${shelfOpen ? '收起' : '管理'}</button>
-              </div>
-            </div>
-            ${shelfOpen ? `
-              <div class="spa-muted spa-shelf-hint">点选把暂不想玩的卡带收起来（仅在大厅隐藏，不删存档，随时可放回）</div>
-              <div class="spa-shelf-grid">
-                ${readyGames.map((g) => {
-                  const isHidden = hiddenSet.has(g.id);
-                  return `<button type="button" class="spa-shelf-chip${isHidden ? ' is-hidden' : ''}" data-shell-act="toggle-hide-game" data-game-id="${escapeHtml(g.id)}" aria-pressed="${isHidden ? 'true' : 'false'}"><span>${escapeHtml(g.name)}</span><small>${isHidden ? '已收起' : '显示'}</small></button>`;
-                }).join('')}
-              </div>
-            ` : ''}
-          </div>
-        ` : ''}
-        <div class="spa-update-box" data-role="update-box">
-          <div class="spa-update-head">
-            <span>扩展版本 <strong>${escapeHtml(versionDisplayText)}</strong></span>
-            <div class="spa-update-btns">
-              <button type="button" class="spa-btn spa-btn-sm" data-shell-act="open-update-modal" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>更新说明</button>
-              <button type="button" class="spa-btn spa-btn-sm spa-btn-primary" data-shell-act="do-update" ${updateState.hasUpdate ? '' : 'hidden'} ${isUpdating ? 'disabled' : ''}>${escapeHtml(updateButtonLabel(updateState))}</button>
-              <button type="button" class="spa-btn spa-btn-sm" data-shell-act="check-update" ${isUpdating || isCheckingUpdate ? 'disabled' : ''}>${isCheckingUpdate ? '检查中...' : '检查更新'}</button>
-            </div>
-          </div>
-          <div class="spa-muted spa-update-status" data-role="drawer-update-status">${escapeHtml(updateStatus(updateState.statusText, prefs.autoCheckUpdate !== false))}</div>
-        </div>
-        <div class="spa-drawer-actions">
-          <button type="button" class="spa-btn spa-btn-primary" data-shell-act="export-save">导出存档 JSON</button>
-          <button type="button" class="spa-btn" data-shell-act="import-save">导入存档 JSON</button>
-          <button type="button" class="spa-btn" data-shell-act="reset-fab">重置悬浮球位置</button>
-          ${storage.isCorruptReadOnly?.() ? '<button type="button" class="spa-btn" data-shell-act="export-corrupt-save">导出原始坏档</button>' : ''}
-        </div>
-        <p class="spa-muted spa-drawer-note">${storage.isCorruptReadOnly?.() ? '当前处于坏档只读保护模式（原本地存档未被覆盖），请先导出原始坏档。' : '存档保存在当前浏览器的本地存储中，换角色卡不会丢失；导入失败不会破坏现有存档。'}</p>
+        <div class="spa-drawer-body">${sectionsHtml}</div>
       </div>
     `;
+    drawerEl.scrollTop = prevScrollTop;
   }
 
   function exportSaveText() {
@@ -416,6 +553,9 @@ export function createDrawer({
         'info',
       );
     }
+    if (customPrefHandlers.has(key)) {
+      customPrefHandlers.get(key)(Boolean(input.checked), { storage, renderDataDrawer });
+    }
     const activeInstance = getActiveInstance();
     if (activeInstance && typeof activeInstance.onPrefsChange === 'function') {
       try {
@@ -483,9 +623,9 @@ export function createDrawer({
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
               <button id="spa-st-open-btn" type="button" class="menu_button" style="width:auto;margin:0;">打开猫窝卡带</button>
               <button id="spa-st-do-update" type="button" class="menu_button" style="display:none;width:auto;margin:0;">立即更新</button>
-              <button id="spa-st-check-update" type="button" class="menu_button" style="width:auto;margin:0;">检查更新</button>
+              <button id="spa-st-check-update" type="button" class="menu_button" style="width:auto;min-width:84px;text-align:center;margin:0;">检查更新</button>
             </div>
-            <div id="spa-st-update-status" style="font-size:12px;opacity:0.8;"></div>
+            <div id="spa-st-update-status" style="font-size:12px;line-height:1.5;min-height:18px;opacity:0.8;"></div>
           </div>
         </div>
       `;
@@ -571,6 +711,7 @@ export function createDrawer({
 
   return {
     start, updateMuteIcon, applyThemeMode, setThemePreference, cycleThemePreference, renderDataDrawer,
+    registerSettingSection, unregisterSettingSection,
     exportSaveText, applyImportSaveText, handleAction, syncStSettingsPanel, mountSettingsPanel, destroy,
   };
 }

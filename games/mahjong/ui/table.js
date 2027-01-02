@@ -123,6 +123,12 @@ export function buildPlayerVisibleCounts(state) {
       for (const t of m.tiles) visible[t] += 1;
     }
   }
+  if (state?.presetId === 'riichi' && Array.isArray(state?.deadWall?.dora)) {
+    const revealed = Math.max(0, Math.min(5, state.doraRevealed || 0));
+    for (const ind of state.deadWall.dora.slice(0, revealed)) {
+      if (Number.isInteger(ind) && ind >= 0 && ind < visible.length) visible[ind] += 1;
+    }
+  }
   return visible;
 }
 
@@ -161,7 +167,7 @@ export function renderMeldGroupHtml(
   return `<span class="spa-mj-meld-group${hasDora ? ' spa-mj-meld-dora' : ''}" title="${MELD_LABELS[meld.type] || ''}">${tilesHtml}</span>`;
 }
 
-export function formatSettlementTitle(kind) {
+export function formatSettlementTitle(kind, settlement = null) {
   switch (kind) {
     case 'self_draw':
       return '自摸胡牌';
@@ -174,7 +180,7 @@ export function formatSettlementTitle(kind) {
     case 'draw':
       return '牌墙摸尽 · 荒庄流局';
     case 'sichuan_win':
-      return '四川血战收官';
+      return settlement?.variant === 'xuezhou' ? '血流成河收官' : '四川血战收官';
     case 'sichuan_draw':
       return '牌墙摸尽 · 查花猪/查叫';
     default:
@@ -284,11 +290,29 @@ export function createTableRenderer(bridge) {
         </div>
       `;
     }
+    if (status.canSelfHuNow) {
+      return `
+        <div class="spa-mj-pop spa-mj-riichi-status-pop spa-mj-noyaku-pop" data-role="riichi-no-yaku">
+          <span class="spa-mj-no-yaku-badge">当前可自摸胡</span>
+          <span class="spa-mj-riichi-status-text">门清自摸已成役（门前清自摸和 1 番），可直接点「自摸」胡牌；点炮仍需其他真役。</span>
+          ${closeBtn}
+        </div>
+      `;
+    }
+    if (status.tsumoOnly && status.tenpai) {
+      return `
+        <div class="spa-mj-pop spa-mj-riichi-status-pop spa-mj-noyaku-pop" data-role="riichi-no-yaku">
+          <span class="spa-mj-no-yaku-badge">无役(仅自摸)</span>
+          <span class="spa-mj-riichi-status-text">当前听牌不能点炮荣和，但门清自摸有「门前清自摸和」1 番可胡；也可宣言立直或改做断幺九/役牌。</span>
+          ${closeBtn}
+        </div>
+      `;
+    }
     if (status.noYaku && status.tenpai) {
       return `
         <div class="spa-mj-pop spa-mj-riichi-status-pop spa-mj-noyaku-pop" data-role="riichi-no-yaku">
           <span class="spa-mj-no-yaku-badge">无役</span>
-          <span class="spa-mj-riichi-status-text">这副听牌没有真役，胡牌按钮不会亮！宝牌只加分不算役；改做立直/断幺九/役牌。</span>
+          <span class="spa-mj-riichi-status-text">这副听牌没有真役，胡牌按钮不会亮！宝牌只加分不算役；改做断幺九/役牌等有役牌型。</span>
           ${closeBtn}
         </div>
       `;
@@ -439,7 +463,7 @@ export function createTableRenderer(bridge) {
       .map((d) => {
         const isLatest = d.seq === latestSeq;
         const isMatch = selectedTileId !== null && d.tile === selectedTileId;
-        const isRed = redMarker ? redMarker(d.tile) : false;
+        const isRed = typeof d.red === 'boolean' ? d.red : (redMarker ? redMarker(d.tile) : false);
         return `
             <span class="spa-mj-river-tile ${isLatest ? 'spa-mj-river-latest' : ''} ${isMatch ? 'spa-mj-river-match' : ''}" data-tile-id="${d.tile}" title="${SEAT_NAMES[seat]}：${tileName(d.tile)}${isRed ? '（赤五）' : ''}">
               ${renderTileSvg(d.tile, { size: 'mini', red: isRed })}
@@ -851,11 +875,15 @@ export function createTableRenderer(bridge) {
             `;
         }
 
+        const lastDisc = state.discards?.[state.discards.length - 1];
+        const rxIsRed = isRiichiMode() && (rx.kind === 'rob_gang'
+          ? (state.redFives?.archived?.[rx.tile] || 0) > 0
+          : Boolean(lastDisc && lastDisc.seat === rx.sourceSeat && lastDisc.tile === rx.tile && lastDisc.red));
         return `
             <div class="spa-mj-action-wrap spa-mj-action-rx ${ui.pendingShake.rx ? 'spa-mj-shake' : ''}" data-role="reaction-bar">
               <div class="spa-mj-action-row">
                 <span class="spa-mj-rx-preview">
-                  ${renderTileSvg(rx.tile, { size: 'mini' })}
+                  ${renderTileSvg(rx.tile, { size: 'mini', red: rxIsRed })}
                   <span class="spa-mj-rx-src">${SEAT_NAMES[rx.sourceSeat]}${rx.kind === 'rob_gang' ? '补杠' : ''}</span>
                 </span>
                 <button type="button" class="spa-btn spa-mj-btn-pass${recAct === 'rx-pass' ? ' spa-mj-btn-is-rec' : ''}" data-act="rx-pass">过${recBadge('rx-pass')}</button>
@@ -1203,7 +1231,7 @@ export function createTableRenderer(bridge) {
                 ${renderDingqueBadgeHtml(state, 0)}
                 ${renderRiichiBadge(state, 0)}
                 ${status?.furiten ? `<button type="button" class="spa-mj-furiten-badge spa-mj-riichi-badge-btn" data-act="toggle-riichi-pop" data-role="player-furiten" aria-expanded="${ui.riichiPopOpen ? 'true' : 'false'}" title="振听：只能自摸，点开查看详情">振听(仅自摸)</button>` : ''}
-                ${!status?.furiten && status?.noYaku && status?.tenpai ? `<button type="button" class="spa-mj-no-yaku-badge spa-mj-riichi-badge-btn" data-act="toggle-riichi-pop" data-role="player-no-yaku" aria-expanded="${ui.riichiPopOpen ? 'true' : 'false'}" title="无役：宝牌只加分不算役，点开查看详情">无役</button>` : ''}
+                ${!status?.furiten && status?.canSelfHuNow ? `<button type="button" class="spa-mj-no-yaku-badge spa-mj-riichi-badge-btn" data-act="toggle-riichi-pop" data-role="player-no-yaku" aria-expanded="${ui.riichiPopOpen ? 'true' : 'false'}" title="当前可自摸胡（门清自摸和），点开查看详情">可自摸胡</button>` : !status?.furiten && status?.tsumoOnly && status?.tenpai ? `<button type="button" class="spa-mj-no-yaku-badge spa-mj-riichi-badge-btn" data-act="toggle-riichi-pop" data-role="player-no-yaku" aria-expanded="${ui.riichiPopOpen ? 'true' : 'false'}" title="无荣和役：仅限门清自摸，点开查看详情">无役(仅自摸)</button>` : !status?.furiten && status?.noYaku && status?.tenpai ? `<button type="button" class="spa-mj-no-yaku-badge spa-mj-riichi-badge-btn" data-act="toggle-riichi-pop" data-role="player-no-yaku" aria-expanded="${ui.riichiPopOpen ? 'true' : 'false'}" title="无役：宝牌只加分不算役，点开查看详情">无役</button>` : ''}
                 ${renderWonBadgeHtml(state, 0)}
                 ${renderFlowerBadgesHtml(state, 0, currentPreset(), { compact: true })}
                 ${tenpaiBtnHtml}

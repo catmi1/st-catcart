@@ -943,6 +943,7 @@ const READY_IDS_V08 = [
   'catnest',
   'go',
   'gomoku',
+  'monopoly',
 ];
 
 test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and declarative badge colours', async () => {
@@ -953,7 +954,7 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
   assert.deepEqual(ready.map((entry) => entry.id), READY_IDS_V08, 'all eleven ready cartridges load in lobby order');
   assert.deepEqual(
     GAME_CATALOG.filter((entry) => entry.status === 'planned').map((entry) => entry.id),
-    ['monopoly', 'bubble', 'breakout'],
+    ['bubble', 'breakout'],
     'planned slots stay after the real cartridges',
   );
   assert.equal(getGameEntry('dice-probe')?.hidden, true, 'dice-probe stays hidden');
@@ -973,18 +974,19 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
     './games/catnest/styles/catnest.css',
     './games/go/styles/go.css',
     './games/gomoku/styles/gomoku.css',
+    './games/monopoly/styles/monopoly.css',
   ];
   assert.deepEqual(ready.map((entry) => entry.stylesheet), stylesheets);
 
   const badgePalettes = {
     sudoku: ['#243c54', '#122130'],
-    spider: ['#3f1b2e', '#220b17'],
+    spider: ['#3b1c36', '#1d0a1a'],
     tetris: ['#342f54', '#1a172e'],
     watersort: ['#24474f', '#12272c'],
     snake: ['#344733', '#1a261a'],
     texasholdem: ['#1d4034', '#0e221b'],
-    blackjack: ['#4c2128', '#280e13'],
-    catnest: ['#2e4a38', '#16271c'],
+    blackjack: ['#4e1d27', '#260b11'],
+    catnest: ['#2c4d3a', '#14261c'],
     go: ['#4c3720', '#281b0d'],
     gomoku: ['#463222', '#24180e'],
   };
@@ -1008,7 +1010,7 @@ test('v0.8 catalog: eleven ready cartridges load in order with stylesheets and d
     renderBadge,
     icon,
   });
-  assert.equal((html.match(/class="spa-cart-code">CAT-\d{2}<\/span>/g) || []).length, 14, 'CAT-01..CAT-14 cover all ready cartridges');
+  assert.equal((html.match(/class="spa-cart-code">CAT-\d{2}<\/span>/g) || []).length, 15, 'CAT-01..CAT-15 cover all ready cartridges');
   assert.match(html, /class="spa-cart-code">CAT-10<\/span>/, 'the tenth cartridge uses CAT-10');
   assert.match(html, /class="spa-cart-code">CAT-11<\/span>/, 'the eleventh cartridge uses CAT-11');
   assert.match(html, /class="spa-cart-code">CAT-12<\/span>/, 'the twelfth cartridge uses CAT-12');
@@ -1042,13 +1044,13 @@ test('v0.8 badges: eleven unified enamel cartridges keep bespoke zero-emoji 40x4
     minesweeper: ['#d94154', '#25549c', '#b8293d', '<circle '],
     freecell: ['rotate(-11 16 22)', 'rotate(7 24 21)', '>A</text>', '#b8293d'],
     sudoku: ['#ebd08c', '>9</text>', 'M14.7 4.8v30.4', '>5</text>'],
-    spider: ['#7d2135', '>K</text>', '>Q</text>', '#ebd08c'],
+    spider: ['#d9384e', '>K</text>', '#f2d68a', '#ebd08c'],
     tetris: ['#f5eedc', '#c93247', '#324e6e', '#d99f32'],
     watersort: ['#f5eedc', '#a8743e', '#ebd08c', '#c93247'],
     snake: ['#d2d7bc', '#1e2618', '#c93247', '#f7b7c0'],
     texasholdem: ['#f8f4ea', '#b8293d', '#ebd08c', '>A</text>'],
-    blackjack: ['#f8f4ea', '#ebd08c', '>21</text>', '>K</text>'],
-    catnest: ['#f6efe0', '#3a6b4e', '#ebd08c', '#b8293d'],
+    blackjack: ['#f2d68a', '#17171d', '>21</text>', '#f7e09e'],
+    catnest: ['#faf4e6', '#d9a552', '#ebd08c', '#c93247'],
   };
   for (const [id, fragments] of Object.entries(expected)) {
     const svg = renderGameBadgeSvg(id);
@@ -1075,13 +1077,13 @@ test('v0.7 lobby chrome: nine enamel badge plates and a champagne-gold resume pi
     minesweeper: ['#324554', '#1a2630'],
     freecell: ['#661b2a', '#380c15'],
     sudoku: ['#243c54', '#122130'],
-    spider: ['#3f1b2e', '#220b17'],
+    spider: ['#3b1c36', '#1d0a1a'],
     tetris: ['#342f54', '#1a172e'],
     watersort: ['#24474f', '#12272c'],
     snake: ['#344733', '#1a261a'],
     texasholdem: ['#1d4034', '#0e221b'],
-    blackjack: ['#4c2128', '#280e13'],
-    catnest: ['#2e4a38', '#16271c'],
+    blackjack: ['#4e1d27', '#260b11'],
+    catnest: ['#2c4d3a', '#14261c'],
     go: ['#4c3720', '#281b0d'],
     gomoku: ['#463222', '#24180e'],
   };
@@ -1147,7 +1149,7 @@ test('v0.7 sound: every Sudoku/Spider/Tetris/Water Sort/Snake cue has a preset',
   const requiredCues = [
     'sd_place', 'sd_error', 'sd_note', 'sd_erase', 'sd_hint', 'sd_win',
     'sp_move', 'sp_deal', 'sp_complete', 'sp_undo', 'sp_win', 'sp_invalid',
-    'tt_move', 'tt_rotate', 'tt_drop', 'tt_lock', 'tt_clear', 'tt_tetris',
+    'tt_move', 'tt_rotate', 'tt_blocked', 'tt_drop', 'tt_lock', 'tt_clear', 'tt_tetris',
     'tt_tspin', 'tt_gameover', 'tt_hold',
     'ws_pour', 'ws_complete', 'ws_win', 'ws_invalid', 'ws_undo', 'ws_select',
     'sn_turn', 'sn_eat', 'sn_bonus', 'sn_gameover', 'sn_win',

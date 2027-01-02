@@ -32,8 +32,17 @@ export function fmtNum(n) {
   return v.toLocaleString('en-US');
 }
 
-// 换成最短的整数小时周期，避免把每小时不足一份的售速显示成一份。
-export function formatSalesRate(baseRate, slots = 1, hot = false) {
+// 换成最短的整数小时周期，避免把每小时不足一份的售速显示成一份；热心加成时显示精确速率。
+export function formatSalesRate(baseRate, slots = 1, hot = false, warmMul = 1) {
+  if (warmMul !== 1) {
+    const perHour = (baseRate / Math.max(1, slots)) * (hot ? 1.25 : 1) * warmMul;
+    if (perHour >= 1) {
+      const rounded = Math.round(perHour * 100) / 100;
+      return `${rounded}份/1小时`;
+    }
+    const mins = Math.max(1, Math.round(60 / perHour));
+    return `1份/${formatDurationMinutes(mins)}`;
+  }
   const units = Math.round(baseRate * 10) * (hot ? 5 : 4);
   const divisor = 40 * slots;
   let a = units;
@@ -109,6 +118,7 @@ export function createDefaultUiState() {
     restDuration: 'all',
     restQuality: 'normal',
     restBatches: 1,
+    restDoubleIng: false,
     restStoveId: null,
     cancelCookStoveId: null,
     restCookOrder: null,
@@ -123,7 +133,10 @@ export function createDefaultUiState() {
     petRenameMap: {},
     petEditUid: null,
     petEditMode: '',
+    petEditDirectOpen: false,
     petRerollSlot: 0,
+    petTalentBranch: 'farming',
+    petPersGroup: 'farm_ranch',
     petPickTalentId: '',
     petPickPersonalityId: '',
     petSecondTalentId: 'soil_affinity',
@@ -245,6 +258,7 @@ export function isCommissionDeliverable(state, c) {
 export function countDeliverableCommissions(state) {
   const all = [
     ...(state.commissions?.basic || []),
+    ...(state.commissions?.bulk || []),
     ...(state.commissions?.pro || []),
     ...(state.commissions?.weave || []),
   ];
@@ -330,7 +344,7 @@ function getOnboardingStep(state, uiState) {
   const hasProcessing = Object.values(state.processing || {}).some((l) => (l?.tasks || []).length > 0) || hasAnyProcessedInInv;
   const hasCompletedCommission =
     Boolean(uiState.guideStep5Done)
-    || [...(state.commissions?.basic || []), ...(state.commissions?.pro || []), ...(state.commissions?.weave || [])].some((c) => c && c.completed);
+    || [...(state.commissions?.basic || []), ...(state.commissions?.bulk || []), ...(state.commissions?.pro || []), ...(state.commissions?.weave || [])].some((c) => c && c.completed);
 
   const hasPlanted =
     plots.some((p) => p && p.status !== 'empty')

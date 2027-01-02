@@ -319,6 +319,17 @@
   font-weight: 700;
 }
 
+.spa-root[data-theme="light"] .spa-th-pot-val,
+.spa-root.spa-theme-light .spa-th-pot-val,
+.spa-root[data-theme="light"] .spa-th-preset-btn span,
+.spa-root.spa-theme-light .spa-th-preset-btn span {
+  color: #7c5206;
+}
+
+.spa-th-act-row.spa-th-act-row-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .spa-th-pot-val strong {
   font-size: 13px;
   font-weight: 900;

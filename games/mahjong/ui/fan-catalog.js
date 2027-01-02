@@ -284,9 +284,9 @@ export const FAN_CATALOG = Object.freeze({
     '例：万子 123 + 条子 456 + 筒子 789 拼成花龙',
   ),
   tuibudao: entry(
-    '整副牌只用“上下左右翻过来长得一样”的牌：1/2/3/4/5/8/9 筒、2/4/5/6/8/9 条（本规则为 1/2/3/4/5/8/9 筒与白板）。',
-    '1B 2B 3B | 3B 4B 5B | 8B 8B 8B | 9B 9B 9B | 白 白',
-    '例：只用 1/2/3/4/5/8/9 筒和白板组成',
+    '整副牌只用“上下翻过来长得一样”的对称牌：1/2/3/4/5/8/9 筒、2/4/5/6/8/9 条及白板。',
+    '1B 2B 3B | 3B 4B 5B | 4T 5T 6T | 8B 8B 8B | 白 白',
+    '例：只用对称的筒子、条子和白板组成',
   ),
   sansesantongshun: entry(
     '万、条、筒三种花色各有一副相同数字的顺子（例如 345万、345条、345筒）。',
@@ -339,9 +339,9 @@ export const FAN_CATALOG = Object.freeze({
     '例：只有条子 + 字牌（东、中），没有万子和筒子',
   ),
   sansesanbugao: entry(
-    '万、条、筒三种花色各凑一副顺子，而且起点依次加 1（如 234万、345条、456筒）或依次加 2。',
+    '万、条、筒三种花色各凑一副顺子，而且起点依次加 1（如 234万、345条、456筒，不支持跨两位）。',
     '2W 3W 4W | 3T 4T 5T | 4B 5B 6B | 8W 8W 8W | 白 白',
-    '例：万 234、条 345、筒 456 三门顺子步步高',
+    '例：万 234、条 345、筒 456 三门顺子依次递增 1 位',
   ),
   wumenqi: entry(
     '整副牌里同时凑齐了 万、条、筒、风牌（东南西北）、箭牌（中发白）全部五种类型。',
@@ -923,11 +923,17 @@ function inferFallbackId(id, rawName) {
   return '';
 }
 
-function parseCountNote(rawName, pts) {
+function parseCountNote(resolvedId, rawName, pts) {
   const m = /×(\d+)/.exec(String(pts || '')) || /×(\d+)/.exec(String(rawName || ''));
   if (!m) return '';
   const n = Number(m[1]);
   if (!Number.isInteger(n) || n <= 1) return '';
+  if (
+    String(resolvedId || '').startsWith('mult_')
+    || ['门清', '自摸', '门清自摸'].includes(String(rawName || '').trim())
+  ) {
+    return `本局结算基础分直接乘以 ${n} 倍。`;
+  }
   return `本局共触发了 ${n} 组/次，所以按 ×${n} 叠加计分。`;
 }
 
@@ -968,7 +974,7 @@ export function resolveFanCatalogEntry(preset, fanInfo, fallbackPatterns = []) {
   }
 
   const ruleDef = hit?.description || '';
-  const countNote = parseCountNote(rawName, pts);
+  const countNote = parseCountNote(resolvedId, rawName, pts);
   const plain = cat?.plain || ruleDef || '符合该番型/加分条件即可计入本局结算。';
   const groups = cat?.groups || [];
   const caption = cat?.caption || '';

@@ -92,6 +92,14 @@ export const LEADERBOARD_GAME_FILTERS = Object.freeze([
     ]),
   }),
   Object.freeze({
+    id: 'monopoly', label: '大富翁', metric: 'assets',
+    subs: Object.freeze([
+      Object.freeze({ id: 'taiwan', label: '猫爪群岛' }),
+      Object.freeze({ id: 'gba', label: '铃铛海湾' }),
+      Object.freeze({ id: 'china', label: '喵星都市' }),
+    ]),
+  }),
+  Object.freeze({
     id: 'go',
     label: '围棋',
     metric: 'streak',
@@ -141,6 +149,7 @@ const DEFAULT_GAME_NAMES = Object.freeze({
   texasholdem: '德州扑克',
   blackjack: '21点',
   catnest: '猫窝物语',
+  monopoly: '大富翁',
   go: '围棋',
   gomoku: '五子棋',
 });
@@ -151,13 +160,14 @@ const GAME_BADGE_PLATES = Object.freeze({
   minesweeper: ['#324554', '#1a2630'],
   freecell: ['#661b2a', '#380c15'],
   sudoku: ['#243c54', '#122130'],
-  spider: ['#3f1b2e', '#220b17'],
+  spider: ['#3b1c36', '#1d0a1a'],
   tetris: ['#342f54', '#1a172e'],
   watersort: ['#24474f', '#12272c'],
   snake: ['#344733', '#1a261a'],
   texasholdem: ['#1d4034', '#0e221b'],
-  blackjack: ['#4c2128', '#280e13'],
-  catnest: ['#2e4a38', '#16271c'],
+  blackjack: ['#4e1d27', '#260b11'],
+  catnest: ['#2c4d3a', '#14261c'],
+  monopoly: ['#3c3449', '#241e31'],
   go: ['#4c3720', '#281b0d'],
   gomoku: ['#463222', '#24180e'],
 });
@@ -247,8 +257,36 @@ function resolveWatersortCleared(entry) {
   return 0;
 }
 
+function pickHighestClearedSub(gameId, entry) {
+  if (!entry || !entry.subs || typeof entry.subs !== 'object') return null;
+  const meta = LEADERBOARD_GAME_FILTERS.find((g) => g.id === gameId);
+  if (!meta?.subs || meta.subs.length === 0) return null;
+  for (let i = meta.subs.length - 1; i >= 0; i -= 1) {
+    const sm = meta.subs[i];
+    const sub = entry.subs[sm.id];
+    if (!sub) continue;
+    const hasTime = hasNum(sub.bestTimeSec);
+    const wins = Number(sub.wins) || 0;
+    if (!hasTime && wins <= 0) continue;
+    return {
+      id: sm.id,
+      label: sm.label,
+      sec: hasTime ? Number(sub.bestTimeSec) : null,
+      wins,
+    };
+  }
+  return null;
+}
+
+function formatHighestClearedSubText(bestSub) {
+  if (!bestSub) return '';
+  if (bestSub.sec !== null) return `${bestSub.label} ${formatSeconds(bestSub.sec)}`;
+  return `${bestSub.label} ${bestSub.wins}胜`;
+}
+
 function formatGameBestSummary(gameId, entry) {
   if (!entry) return '暂无纪录';
+  if (gameId === 'monopoly' && entry.bestScore) return '最高资产 ' + formatNum(entry.bestScore);
   if (gameId === 'catnest') {
     const m = entry.manor;
     const lv = Number(m?.level ?? entry.bestLevel) || 0;
@@ -310,25 +348,21 @@ function formatGameBestSummary(gameId, entry) {
   if (gameId === 'texasholdem') {
     if (hasNum(entry.bestScore) && Number(entry.bestScore) > 0) return `最高 ${Number(entry.bestScore)} 筹码`;
   }
-  if (gameId === 'freecell' || gameId === 'spider') {
+  if (gameId === 'freecell') {
     if (hasNum(entry.wins) && Number(entry.wins) > 0) {
       const t = hasNum(entry.bestTimeSec) ? ` · 最快 ${formatSeconds(entry.bestTimeSec)}` : '';
       return `${Number(entry.wins)} 胜${t}`;
     }
     if (hasNum(entry.bestTimeSec)) return `最快 ${formatSeconds(entry.bestTimeSec)}`;
   }
-  if (gameId === 'minesweeper' || gameId === 'sudoku') {
-    const meta = LEADERBOARD_GAME_FILTERS.find((g) => g.id === gameId);
-    if (meta?.subs && entry.subs && typeof entry.subs === 'object') {
-      let bestSub = null;
-      for (const sm of meta.subs) {
-        const sub = entry.subs[sm.id];
-        if (sub && hasNum(sub.bestTimeSec)) {
-          const sec = Number(sub.bestTimeSec);
-          if (!bestSub || sec < bestSub.sec) bestSub = { label: sm.label, sec };
-        }
+  if (gameId === 'minesweeper' || gameId === 'sudoku' || gameId === 'spider') {
+    const bestSub = pickHighestClearedSub(gameId, entry);
+    if (bestSub) return formatHighestClearedSubText(bestSub);
+    if (gameId === 'spider') {
+      if (hasNum(entry.wins) && Number(entry.wins) > 0) {
+        const t = hasNum(entry.bestTimeSec) ? ` · 最快 ${formatSeconds(entry.bestTimeSec)}` : '';
+        return `${Number(entry.wins)} 胜${t}`;
       }
-      if (bestSub) return `${bestSub.label} ${formatSeconds(bestSub.sec)}`;
     }
     if (hasNum(entry.bestTimeSec)) {
       return `最快 ${formatSeconds(entry.bestTimeSec)}`;
@@ -470,6 +504,13 @@ function buildSubTableData(gameId, stat, highlights = [], { showDefaultSubs = fa
   const subsObj = stat && typeof stat.subs === 'object' ? stat.subs : {};
   const hlList = Array.isArray(highlights) ? highlights : [];
   const rows = [];
+  if (gameId === 'monopoly') {
+    for (const { id, label } of filterMeta.subs) {
+      const sub = subsObj[id];
+      if (sub) rows.push([label, String(sub.played), String(sub.wins), formatNum(sub.bestScore)]);
+    }
+    return rows.length ? { headers: ['地图', '局数', '胜场', '最高资产'], rows, goldCol: 3 } : null;
+  }
 
   if (gameId === 'mahjong') {
     for (const sm of filterMeta.subs) {
@@ -637,6 +678,10 @@ function buildGameKpiItems(gameId, stat, highlights = []) {
   const s = stat || {};
   const wins = Number(s.wins) || 0;
   const played = Number(s.played) || 0;
+  if (gameId === 'monopoly') return [
+    { k: '胜场', v: String(wins) }, { k: '局数', v: String(played) },
+    { k: '最高资产', v: s.bestScore ? formatNum(s.bestScore) : '--', gold: !!s.bestScore },
+  ];
   if (gameId === 'catnest') {
     const m = s.manor || {};
     const lv = Number(m.level ?? s.bestLevel) || 0;
@@ -674,27 +719,36 @@ function buildGameKpiItems(gameId, stat, highlights = []) {
     ];
   }
   if (gameId === 'minesweeper') {
+    const bestSub = pickHighestClearedSub('minesweeper', s);
     return [
       { k: '总局数', v: `${played}` },
       { k: '通关数', v: `${wins}` },
       { k: '胜率', v: formatPct(wins, played) },
-      { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
+      bestSub
+        ? { k: '最高通关', v: formatHighestClearedSubText(bestSub), gold: true }
+        : { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
     ];
   }
   if (gameId === 'sudoku') {
+    const bestSub = pickHighestClearedSub('sudoku', s);
     return [
       { k: '总局数', v: `${played}` },
       { k: '通关数', v: `${wins}` },
       { k: '0失误局', v: `${Number(s.perfectWins) || 0}` },
-      { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
+      bestSub
+        ? { k: '最高通关', v: formatHighestClearedSubText(bestSub), gold: true }
+        : { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
     ];
   }
   if (gameId === 'spider') {
+    const bestSub = pickHighestClearedSub('spider', s);
     return [
       { k: '总局数', v: `${played}` },
       { k: '胜场', v: `${wins}` },
       { k: '胜率', v: formatPct(wins, played) },
-      { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
+      bestSub
+        ? { k: '最高通关', v: formatHighestClearedSubText(bestSub), gold: true }
+        : { k: '最快通关', v: hasNum(s.bestTimeSec) ? formatSeconds(s.bestTimeSec) : '--', gold: hasNum(s.bestTimeSec) },
     ];
   }
   if (gameId === 'freecell') {
@@ -877,7 +931,7 @@ function renderMineTab({ rec, uiState = {}, showGlobal, catalogMap, catalogList,
       const winsText = id !== 'catnest' && stat && stat.wins > 0 ? `${stat.wins}胜` : '';
       const playedText = id !== 'catnest' && stat && stat.played > 0 ? `${stat.played}局` : '';
       const manorDaysText = id === 'catnest' && stat?.manor?.daysPlayed > 0 ? `开荒 ${stat.manor.daysPlayed}天` : '';
-      const rateText = stat && stat.played > 0 && ['mahjong', 'minesweeper', 'spider', 'freecell', 'texasholdem', 'blackjack', 'go', 'gomoku'].includes(id)
+      const rateText = stat && stat.played > 0 && ['mahjong', 'minesweeper', 'spider', 'freecell', 'texasholdem', 'blackjack', 'go', 'gomoku', 'monopoly'].includes(id)
         ? `${id === 'mahjong' ? '胡率' : '胜率'} ${formatPct(stat.wins, stat.played)}`
         : '';
       const countParts = [playText, manorDaysText, winsText, playedText, rateText].filter(Boolean).join(' · ');
@@ -1067,6 +1121,7 @@ function formatBoardMetricValue(filterMeta, entry) {
   if (!entry) return '--';
   if (entry.displayValue) return String(entry.displayValue);
   const val = entry.value ?? entry.score ?? entry.fanTotal ?? entry.timeSec ?? entry.level ?? entry.streak;
+  if (filterMeta.metric === 'assets') return '资产 ' + formatNum(val);
   if (filterMeta.metric === 'fan') {
     const fan = Number(entry.fanTotal ?? val) || 0;
     const delta = Number(entry.scoreDelta);
@@ -1303,7 +1358,7 @@ function renderFunTab({ rec, uiState, boardsData, catalogMap, renderBadge, rende
 
 const PLAYER_DETAIL_ORDER = Object.freeze([
   'mahjong', '2048', 'minesweeper', 'freecell', 'sudoku',
-  'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack', 'catnest', 'go', 'gomoku',
+  'spider', 'tetris', 'watersort', 'snake', 'texasholdem', 'blackjack', 'catnest', 'go', 'gomoku', 'monopoly',
 ]);
 
 function mergeLocalGamesForSelfCard(player, rec) {
@@ -1319,13 +1374,14 @@ function mergeLocalGamesForSelfCard(player, rec) {
     if (!hasLocal) continue;
     if (!merged[gid]) {
       merged[gid] = localStat;
-    } else if (gid === 'go' || gid === 'gomoku') {
+    } else if (gid === 'go' || gid === 'gomoku' || gid === 'monopoly') {
       // Ensure freshly played local Go/Gomoku AI-tier stats appear immediately on self card
       const prev = merged[gid];
       const prevSubs = prev.subs && typeof prev.subs === 'object' ? prev.subs : {};
       const localSubs = localStat.subs && typeof localStat.subs === 'object' ? localStat.subs : {};
       merged[gid] = {
         ...prev,
+        ...(gid === 'monopoly' ? { bestScore: Math.max(prev.bestScore || 0, localStat.bestScore || 0) } : {}),
         playMs: Math.max(Number(prev.playMs) || 0, Number(localStat.playMs) || 0),
         wins: Math.max(Number(prev.wins) || 0, Number(localStat.wins) || 0),
         played: Math.max(Number(prev.played) || 0, Number(localStat.played) || 0),

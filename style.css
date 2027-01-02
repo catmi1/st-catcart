@@ -106,13 +106,73 @@
   box-sizing: border-box;
 }
 
-/* Form controls are isolated from the host chat's button/input font stack.
- * Scoped to the plugin root so SillyTavern itself is never touched. */
+/* Form controls are isolated from the host chat's button/input/select styles.
+ * SillyTavern / TauriTavern dark themes paint global dark backgrounds on native
+ * inputs, selects and textareas (often with !important). Shield EVERY form
+ * control inside .spa-root once at the shell level so no existing or future
+ * cartridge ever inherits pitch-black inputs in light or dark themes.
+ * Individual cartridges can customize via --spa-input-bg / -fg / -border / -focus. */
 .spa-root button,
 .spa-root input,
 .spa-root select,
 .spa-root textarea {
   font-family: inherit;
+}
+
+#spa-root.spa-root .spa-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+.spa-root .spa-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+.spa-root input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]),
+#spa-root.spa-root .spa-shell select,
+.spa-root .spa-shell select,
+.spa-root select,
+#spa-root.spa-root .spa-shell textarea,
+.spa-root .spa-shell textarea,
+.spa-root textarea {
+  background: var(--spa-input-bg, var(--spa-surface)) !important;
+  background-color: var(--spa-input-bg, var(--spa-surface)) !important;
+  color: var(--spa-input-fg, var(--spa-text)) !important;
+  -webkit-text-fill-color: var(--spa-input-fg, var(--spa-text)) !important;
+  caret-color: var(--spa-input-fg, var(--spa-text)) !important;
+  border-style: var(--spa-input-border-style, solid) !important;
+  border-width: var(--spa-input-border-width, 1.5px) !important;
+  border-color: var(--spa-input-border, var(--spa-border-muted)) !important;
+  box-shadow: none !important;
+  color-scheme: inherit !important;
+}
+
+#spa-root.spa-root .spa-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"])::placeholder,
+.spa-root .spa-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"])::placeholder,
+.spa-root input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"])::placeholder,
+#spa-root.spa-root .spa-shell textarea::placeholder,
+.spa-root .spa-shell textarea::placeholder,
+.spa-root textarea::placeholder {
+  color: var(--spa-muted) !important;
+  -webkit-text-fill-color: var(--spa-muted) !important;
+  opacity: 0.82 !important;
+}
+
+#spa-root.spa-root .spa-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]):focus,
+.spa-root .spa-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]):focus,
+.spa-root input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]):focus,
+#spa-root.spa-root .spa-shell select:focus,
+.spa-root .spa-shell select:focus,
+.spa-root select:focus,
+#spa-root.spa-root .spa-shell textarea:focus,
+.spa-root .spa-shell textarea:focus,
+.spa-root textarea:focus {
+  border-color: var(--spa-input-focus, var(--spa-gold)) !important;
+  outline: none;
+}
+
+#spa-root.spa-root .spa-shell select option,
+.spa-root .spa-shell select option,
+.spa-root select option,
+#spa-root.spa-root .spa-shell select optgroup,
+.spa-root .spa-shell select optgroup,
+.spa-root select optgroup {
+  background: var(--spa-surface) !important;
+  background-color: var(--spa-surface) !important;
+  color: var(--spa-text) !important;
 }
 
 /* Scrollbar isolation: SillyTavern paints the host scrollbar purple, so every
@@ -1035,12 +1095,12 @@
 }
 
 .spa-game-card[data-game-badge="spider"] .spa-game-icon {
-  --spa-badge-bg: #3f1b2e;
-  --spa-badge-border: #220b17;
-  background: #3f1b2e;
-  background: var(--spa-badge-bg, #3f1b2e);
-  border-color: #220b17;
-  border-color: var(--spa-badge-border, #220b17);
+  --spa-badge-bg: #3b1c36;
+  --spa-badge-border: #1d0a1a;
+  background: #3b1c36;
+  background: var(--spa-badge-bg, #3b1c36);
+  border-color: #1d0a1a;
+  border-color: var(--spa-badge-border, #1d0a1a);
 }
 
 .spa-game-card[data-game-badge="tetris"] .spa-game-icon {
@@ -1080,21 +1140,21 @@
 }
 
 .spa-game-card[data-game-badge="blackjack"] .spa-game-icon {
-  --spa-badge-bg: #4c2128;
-  --spa-badge-border: #280e13;
-  background: #4c2128;
-  background: var(--spa-badge-bg, #4c2128);
-  border-color: #280e13;
-  border-color: var(--spa-badge-border, #280e13);
+  --spa-badge-bg: #4e1d27;
+  --spa-badge-border: #260b11;
+  background: #4e1d27;
+  background: var(--spa-badge-bg, #4e1d27);
+  border-color: #260b11;
+  border-color: var(--spa-badge-border, #260b11);
 }
 
 .spa-game-card[data-game-badge="catnest"] .spa-game-icon {
-  --spa-badge-bg: #2e4a38;
-  --spa-badge-border: #16271c;
-  background: #2e4a38;
-  background: var(--spa-badge-bg, #2e4a38);
-  border-color: #16271c;
-  border-color: var(--spa-badge-border, #16271c);
+  --spa-badge-bg: #2c4d3a;
+  --spa-badge-border: #14261c;
+  background: #2c4d3a;
+  background: var(--spa-badge-bg, #2c4d3a);
+  border-color: #14261c;
+  border-color: var(--spa-badge-border, #14261c);
 }
 
 .spa-game-card[data-game-badge="go"] .spa-game-icon {
@@ -1113,6 +1173,15 @@
   background: var(--spa-badge-bg, #463222);
   border-color: #24180e;
   border-color: var(--spa-badge-border, #24180e);
+}
+
+.spa-game-card[data-game-badge="monopoly"] .spa-game-icon {
+  --spa-badge-bg: #233b4e;
+  --spa-badge-border: #111f2b;
+  background: #233b4e;
+  background: var(--spa-badge-bg, #233b4e);
+  border-color: #111f2b;
+  border-color: var(--spa-badge-border, #111f2b);
 }
 
 .spa-game-meta {
@@ -1253,7 +1322,7 @@
   min-height: 44px;
   padding: 8px 14px;
   border-radius: 7px;
-  border: 1.5px solid var(--spa-border);
+  border: 2px solid var(--spa-border);
   background: var(--spa-surface);
   color: var(--spa-text);
   font-size: 14px;
@@ -1457,6 +1526,7 @@
   flex-direction: column;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   padding: 10px;
 }
 
@@ -1539,6 +1609,7 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   max-height: 48vh;
   background: var(--spa-surface-2);
   border: 1px solid var(--spa-border-muted);
@@ -1578,6 +1649,8 @@
 
 .spa-upd-status {
   font-size: 11px;
+  line-height: 1.4;
+  min-height: 1.4em;
   text-align: center;
   flex-shrink: 0;
 }
@@ -1589,16 +1662,36 @@
   flex-shrink: 0;
 }
 
+.spa-upd-foot .spa-btn:not(.spa-btn-primary) {
+  background: var(--spa-surface-2);
+}
+
+.spa-root[data-theme="light"] .spa-upd-foot .spa-btn:not(.spa-btn-primary),
+.spa-root.spa-theme-light .spa-upd-foot .spa-btn:not(.spa-btn-primary) {
+  background: #f6f4ed;
+  border-color: #68665c;
+  color: #3d3f37;
+  box-shadow: 0 2px 0 #68665c;
+}
+
+.spa-root[data-theme="light"] .spa-upd-foot .spa-btn:not(.spa-btn-primary):hover:not(:disabled),
+.spa-root.spa-theme-light .spa-upd-foot .spa-btn:not(.spa-btn-primary):hover:not(:disabled) {
+  background: #efece3;
+}
+
+.spa-upd-foot .spa-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: none;
+}
+
 .spa-drawer-card {
   width: 100%;
-  /* Sit on the bottom edge when the viewport is tall enough, but stay in the
-   * normal flow once the drawer scrolls so the close button is never clipped. */
   margin-top: auto;
   flex-shrink: 0;
   background: var(--spa-surface);
   border: 2px solid var(--spa-border);
-  border-radius: 8px;
-  padding: 14px;
+  border-radius: var(--spa-radius, 8px);
+  padding: 12px 12px 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1609,53 +1702,384 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1.5px solid var(--spa-divider);
 }
 
-.spa-toggle-row {
+.spa-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.spa-drawer-title strong {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: var(--spa-text);
+}
+
+.spa-drawer-ver {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--spa-gold);
+  background: var(--spa-resume-bg);
+  border: 1px solid var(--spa-resume-border);
+  padding: 1px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.spa-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.spa-set-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.spa-set-title {
+  margin: 0;
+  padding-left: 3px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--spa-gold);
+}
+
+.spa-set-group {
+  background: var(--spa-surface-2);
+  border: 1.5px solid var(--spa-border);
+  border-radius: var(--spa-radius, 8px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.spa-set-row,
+.spa-set-block {
+  padding: 9px 10px;
+}
+
+.spa-set-group > * + * {
+  border-top: 1px solid color-mix(in srgb, var(--spa-border) 42%, transparent);
+}
+
+.spa-set-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 0;
-  cursor: pointer;
+  gap: 10px;
 }
 
-.spa-theme-row {
-  cursor: default;
-  gap: 8px;
+.spa-set-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
-.spa-theme-pills {
+.spa-set-label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   flex-wrap: wrap;
-  justify-content: flex-end;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--spa-text);
+  line-height: 1.3;
 }
 
-.spa-theme-pill {
-  min-height: 36px;
-  padding: 3px 10px;
-  border-radius: 8px;
-  border: 2px solid var(--spa-border);
+.spa-set-desc {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--spa-muted);
+}
+
+.spa-set-badge {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--spa-gold);
+  background: var(--spa-resume-bg);
+  border: 1px solid var(--spa-resume-border);
+  padding: 0 5px;
+  border-radius: 4px;
+}
+
+.spa-set-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Inline secondary action next to a switch (e.g. "重置位置") — matches switch height cleanly */
+.spa-set-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 27px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border);
   background: var(--spa-surface);
   color: var(--spa-muted);
-  font-size: 12px;
-  font-weight: 700;
+  box-shadow: 0 1px 0 var(--spa-key-border);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
-  box-shadow: var(--spa-shadow-card);
-  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  text-decoration: none;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, color 0.12s ease, border-color 0.12s ease;
 }
 
-.spa-theme-pill:active {
+.spa-set-link:hover {
+  color: var(--spa-text);
+  border-color: var(--spa-gold);
+}
+
+.spa-set-link:active {
   transform: translateY(1px);
   box-shadow: none;
 }
 
+/* Segmented [关 | 开] switch — matches Minesweeper/FreeCell segmented control */
+.spa-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.spa-switch input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.spa-switch-seg {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border);
+  background: var(--spa-surface);
+  box-shadow: 0 1px 0 var(--spa-key-border);
+}
+
+.spa-switch-seg > span {
+  min-width: 24px;
+  height: 21px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--spa-muted);
+  transition: background-color 0.08s ease, border-color 0.08s ease, color 0.08s ease;
+}
+
+.spa-switch input:not(:checked) + .spa-switch-seg .spa-sw-off {
+  background: var(--spa-surface-2);
+  border-color: var(--spa-key-border);
+  color: var(--spa-text);
+}
+
+.spa-switch input:checked + .spa-switch-seg .spa-sw-on {
+  background: var(--spa-key-soft-bg);
+  border-color: var(--spa-key-soft-border);
+  color: var(--spa-key-soft-fg);
+  font-weight: 700;
+}
+
+.spa-switch input:focus-visible + .spa-switch-seg {
+  outline: 2px solid var(--spa-accent);
+  outline-offset: 1px;
+}
+
+.spa-theme-row {
+  gap: 8px;
+}
+
+.spa-theme-pills {
+  display: inline-grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--spa-surface);
+  border: 1px solid var(--spa-key-border);
+  box-shadow: 0 1px 0 var(--spa-key-border);
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.spa-theme-pill {
+  min-height: 36px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--spa-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color 0.08s ease, border-color 0.08s ease, color 0.08s ease;
+}
+
+.spa-drawer .spa-theme-pill {
+  min-height: 26px;
+  padding: 0 8px;
+}
+
 .spa-theme-pill.is-active {
   background: var(--spa-accent);
-  color: var(--spa-accent-fg);
   border: 2px solid var(--spa-accent-border);
-  box-shadow: var(--spa-shadow-accent);
+  color: var(--spa-accent-fg);
+}
+
+.spa-drawer .spa-theme-pill:hover:not(.is-active) {
+  background: var(--spa-surface-2);
+  color: var(--spa-text);
+}
+
+/* Matches Minesweeper [挖雷|插旗] & FreeCell [智能|点选] segmented frame */
+.spa-drawer .spa-theme-pill.is-active,
+.spa-drawer .spa-theme-pill.is-active:hover {
+  background: var(--spa-key-soft-bg);
+  border: 1px solid var(--spa-key-soft-border);
+  color: var(--spa-key-soft-fg);
+  font-weight: 600;
+  box-shadow: none;
+}
+
+/* Native CatCart cartridge tactile keys inside the Settings drawer */
+.spa-drawer-head .spa-icon-btn {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border);
+  border-top-color: var(--spa-key-border-top);
+  background: var(--spa-key-bg);
+  color: var(--spa-key-fg);
+  box-shadow: var(--spa-key-shadow);
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.spa-drawer-head .spa-icon-btn:active {
+  transform: translateY(1.5px);
+  box-shadow: none;
+}
+
+.spa-drawer .spa-btn {
+  border: 1px solid var(--spa-key-border);
+  border-top-color: var(--spa-key-border-top);
+  background: var(--spa-key-bg);
+  color: var(--spa-key-fg);
+  border-radius: 6px;
+  box-shadow: var(--spa-key-shadow);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-weight: 700;
+  white-space: nowrap;
+  touch-action: manipulation;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, border-color 0.12s ease;
+}
+
+.spa-root[data-theme="light"] .spa-drawer .spa-btn:not(.spa-btn-primary):not(.spa-btn-soft),
+.spa-root.spa-theme-light .spa-drawer .spa-btn:not(.spa-btn-primary):not(.spa-btn-soft),
+.spa-root[data-theme="light"] .spa-drawer .spa-shelf-chip:not(.is-hidden),
+.spa-root.spa-theme-light .spa-drawer .spa-shelf-chip:not(.is-hidden) {
+  background: var(--spa-surface);
+  box-shadow: var(--spa-shadow-card);
+}
+
+.spa-drawer .spa-btn svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.spa-drawer .spa-btn .spa-btn-chevron {
+  width: 12px;
+  height: 12px;
+  margin-left: -1px;
+  transition: transform 0.14s ease;
+}
+
+.spa-drawer .spa-btn.is-open .spa-btn-chevron {
+  transform: rotate(180deg);
+}
+
+.spa-drawer .spa-btn:hover:not(:disabled) {
+  border-color: var(--spa-gold);
+}
+
+.spa-drawer .spa-btn:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow: none;
+}
+
+.spa-drawer .spa-btn:disabled {
+  opacity: 0.5;
+  box-shadow: none;
+}
+
+.spa-drawer .spa-btn.spa-btn-soft {
+  background: var(--spa-key-warn-bg);
+  border-color: var(--spa-key-warn-border);
+  border-top-color: var(--spa-key-warn-border-top);
+  color: var(--spa-key-warn-fg);
+  box-shadow: var(--spa-key-warn-shadow);
+}
+
+.spa-drawer .spa-btn.spa-btn-ghost {
+  background: var(--spa-key-bg);
+  border-color: var(--spa-key-border);
+  border-top-color: var(--spa-key-border-top);
+  color: var(--spa-muted);
+  box-shadow: var(--spa-key-shadow);
+}
+
+.spa-drawer .spa-btn.spa-btn-primary {
+  background: var(--spa-key-on-bg);
+  border-color: var(--spa-key-on-border);
+  border-top-color: var(--spa-key-on-border-top);
+  color: var(--spa-key-on-fg);
+  box-shadow: var(--spa-key-on-shadow);
+}
+
+.spa-drawer .spa-btn.spa-btn-sm {
+  min-height: 29px;
+  padding: 0 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  white-space: nowrap;
 }
 
 .spa-drawer-actions {
@@ -1664,15 +2088,29 @@
   gap: 8px;
 }
 
+.spa-save-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.spa-save-grid .spa-btn {
+  font-size: 12px;
+  padding: 0 10px;
+  min-height: 35px;
+}
+
+.spa-drawer-note {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
 .spa-update-box,
 .spa-shelf-box {
-  background: var(--spa-surface-2);
-  border: 2px solid var(--spa-border);
-  border-radius: 8px;
-  padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .spa-update-head,
@@ -1681,8 +2119,125 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
-  font-size: 13px;
+  flex-wrap: nowrap;
+}
+
+.spa-update-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.spa-update-head [data-shell-act="check-update"] {
+  min-width: 78px;
+  flex: 0 0 auto;
+  text-align: center;
+}
+
+.spa-shelf-head .spa-btn {
+  min-width: 54px;
+  text-align: center;
+}
+
+.spa-update-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.spa-update-actions .spa-btn {
+  min-height: 32px;
+}
+
+.spa-update-actions[hidden] {
+  display: none !important;
+}
+
+.spa-shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.spa-shelf-chip {
+  min-height: 32px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--spa-key-border);
+  border-top-color: var(--spa-key-border-top);
+  background: var(--spa-key-bg);
+  color: var(--spa-key-fg);
+  box-shadow: var(--spa-key-shadow);
+  font-size: 11.5px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  touch-action: manipulation;
+  text-align: left;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, opacity 0.12s ease;
+}
+
+.spa-shelf-chip:active {
+  transform: translateY(1.5px);
+  box-shadow: none;
+}
+
+.spa-shelf-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.spa-shelf-chip > small {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--spa-gold);
+}
+
+.spa-shelf-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--spa-good);
+  flex-shrink: 0;
+}
+
+.spa-shelf-chip.is-hidden {
+  border-style: dashed;
+  border-color: var(--spa-border-muted);
+  background: transparent;
+  color: var(--spa-muted);
+  box-shadow: none;
+  opacity: 0.78;
+}
+
+.spa-shelf-chip.is-hidden > small {
+  color: var(--spa-muted);
+}
+
+.spa-shelf-chip.is-hidden .spa-shelf-dot {
+  background: var(--spa-muted);
+  opacity: 0.6;
+}
+
+.spa-lobby-empty {
+  border: 1.5px dashed var(--spa-border);
+  border-radius: 8px;
+  padding: 16px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
 }
 
 .spa-shelf-hint {
@@ -1760,6 +2315,7 @@
 .spa-update-status {
   font-size: 11px;
   line-height: 1.4;
+  min-height: 2.8em;
 }
 
 .spa-btn[hidden] {
@@ -3432,6 +3988,9 @@
 .spa-root input.spa-rec-input,
 .spa-root select.spa-rec-input,
 .spa-rec-input {
+  --spa-input-bg: var(--spa-surface);
+  --spa-input-border: var(--spa-border);
+  --spa-input-focus: var(--spa-gold);
   width: 100%;
   height: 34px !important;
   min-height: 34px !important;
@@ -3717,4 +4276,10 @@
   text-align: center;
   padding: 18px 10px;
   font-size: 11.5px;
+}
+
+.spa-shell[data-game="monopoly"] .spa-body {
+  min-height: 0;
+  padding: 6px 7px 8px;
+  overflow: hidden;
 }

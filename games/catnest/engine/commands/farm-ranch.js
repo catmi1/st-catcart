@@ -37,7 +37,7 @@ function feedFromInventory(state, a, requestedItemId, t) {
   if (!consumeInventory(state, feedId, 1, 'normal', false).ok) return '口粮不足或受保护';
   const effHours = getEffectiveFeedHours(state, a, info.hours);
   const wasHungry = a.fedUntilMs <= t || a.hungrySinceMs !== null;
-  a.fedUntilMs = Math.min(t + troughHours * HOUR_MS, Math.max(t, a.fedUntilMs) + effHours * HOUR_MS);
+  a.fedUntilMs = Math.min(t + troughHours * HOUR_MS, Math.round(Math.max(t, a.fedUntilMs) + effHours * HOUR_MS));
   a.hungrySinceMs = null;
   a.lastFeedFineBonus = info.fineBonus;
   if (wasHungry && a.nextProduceAt <= t) {
@@ -199,7 +199,9 @@ export const farmCommands = {
     if (!plot || plot.status !== 'growing') return fail('仅生长中的地块可拔除');
     const cropName = CROPS[plot.cropId]?.name || plot.cropId;
     resetPlotToEmpty(plot, false);
-    return succeed(`已拔除「${cropName}」（种子与肥药不退）`);
+    const pausedPlan = Boolean(plot.autoPlan?.enabled);
+    if (pausedPlan) plot.autoPlan.enabled = false;
+    return succeed(`已拔除「${cropName}」（种子与肥药不退${pausedPlan ? '，已暂停该地块自动播种' : ''}）`);
   },
 
   set_plot_auto_repeat({ state, command, t, fail, succeed }) {

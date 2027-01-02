@@ -225,6 +225,10 @@ export const SOUND_PRESETS = Object.freeze({
     { freq: 520, endFreq: 680, duration: 0.032, type: 'triangle', gain: 0.06, delay: 0 },
     { freq: 1040, endFreq: 1220, duration: 0.02, type: 'sine', gain: 0.03, delay: 0.018 },
   ],
+  // Tetris: soft muted wood-knock when a rotation cannot fit any SRS kick
+  tt_blocked: [
+    { freq: 148, endFreq: 112, duration: 0.036, type: 'triangle', gain: 0.06, delay: 0 },
+  ],
   // Tetris: hard-drop thump
   tt_drop: [
     { freq: 230, endFreq: 118, duration: 0.075, type: 'triangle', gain: 0.11, delay: 0 },
@@ -396,6 +400,15 @@ export const SOUND_PRESETS = Object.freeze({
   dice: [
     { freq: 640, endFreq: 420, duration: 0.04, type: 'square', gain: 0.06, delay: 0 },
     { freq: 760, endFreq: 500, duration: 0.04, type: 'square', gain: 0.06, delay: 0.05 },
+  ],
+  // Monopoly: crisp ivory-on-wood toss + double-bounce rattle
+  mp_dice: [
+    { freq: 420, endFreq: 210, duration: 0.036, type: 'triangle', gain: 0.11, delay: 0 },
+    { freq: 980, endFreq: 560, duration: 0.022, type: 'sine', gain: 0.06, delay: 0.01 },
+    { freq: 340, endFreq: 160, duration: 0.045, type: 'triangle', gain: 0.13, delay: 0.18 },
+    { freq: 1120, endFreq: 640, duration: 0.02, type: 'sine', gain: 0.065, delay: 0.185 },
+    { freq: 390, endFreq: 200, duration: 0.038, type: 'triangle', gain: 0.1, delay: 0.34 },
+    { freq: 860, endFreq: 520, duration: 0.024, type: 'sine', gain: 0.055, delay: 0.44 },
   ],
 });
 

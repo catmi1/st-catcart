@@ -627,32 +627,35 @@
 .spa-tt-deck {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  column-gap: 14px;
+  column-gap: 10px;
   min-width: 0;
+  touch-action: none;
 }
 
 .spa-tt-pad {
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 8px;
   min-width: 0;
-  padding: 9px 9px 11px;
+  padding: 6px 6px 8px;
   border: 2px solid var(--spa-border, #8f7358);
   border-radius: 10px;
   background: var(--spa-surface-2, #242329);
   box-shadow: var(--spa-shadow-card, 0 2px 0 #09090b);
+  touch-action: none;
 }
 
 .spa-tt-key-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 7px;
   min-width: 0;
+  touch-action: none;
 }
 
 .spa-tt-key-row.is-right-bot {
   grid-template-columns: 0.7fr 1.3fr;
-  gap: 12px;
+  gap: 7px;
 }
 
 .spa-tt-key {
@@ -921,16 +924,16 @@
   }
 
   .spa-tt-deck {
-    column-gap: 12px;
+    column-gap: 8px;
   }
 
   .spa-tt-key-row,
   .spa-tt-key-row.is-right-bot {
-    gap: 10px;
+    gap: 6px;
   }
 
   .spa-tt-pad {
-    padding: 8px 8px 10px;
+    padding: 6px 6px 8px;
   }
 
   .spa-tt-tip {
@@ -1044,17 +1047,17 @@
   }
 
   .spa-tt-deck {
-    column-gap: 12px;
+    column-gap: 8px;
   }
 
   .spa-tt-pad {
-    gap: 10px;
-    padding: 7px 7px 9px;
+    gap: 7px;
+    padding: 5px 5px 7px;
   }
 
   .spa-tt-key-row,
   .spa-tt-key-row.is-right-bot {
-    gap: 10px;
+    gap: 6px;
   }
 
   .spa-tt-key.is-main {
@@ -1153,6 +1156,49 @@
 @media (orientation: landscape) and (max-height: 560px) {
   .spa-tt {
     max-width: 310px;
+  }
+}
+
+/* Compact landscape phones: place board+rail on the left and HUD+controls on the
+ * right so the full playfield and all 8 action keys fit inside one screen. */
+@media (orientation: landscape) and (max-height: 450px) {
+  .spa-tt {
+    max-width: 100%;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    gap: 6px 10px;
+    align-items: start;
+  }
+
+  .spa-tt-stage-row {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    grid-template-columns: auto 84px;
+    gap: 6px;
+    align-items: stretch;
+  }
+
+  .spa-tt-board {
+    height: min(calc(100vh - 64px), 296px);
+    height: min(calc(100dvh - 64px), 296px);
+    width: auto;
+  }
+
+  .spa-tt-hud {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .spa-tt-deck {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: end;
+    column-gap: 8px;
+  }
+
+  .spa-tt-tip {
+    display: none;
   }
 }
 

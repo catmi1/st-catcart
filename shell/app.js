@@ -5,7 +5,7 @@
  * and exception-safe cleanup & error boundaries.
  */
 
-export const APP_VERSION = '0.13.18';
+export const APP_VERSION = '0.14.0';
 export const APP_CHANNEL = 'main';
 
 // Keep split runtime modules on the same hot-reload cache-busting cycle as app.js.
@@ -43,6 +43,7 @@ const KNOWN_VALIDATED_GAME_IDS = new Set([
   'catnest',
   'go',
   'gomoku',
+  'monopoly',
   'dice-probe',
 ]);
 
@@ -1619,7 +1620,12 @@ export function mount(host) {
     syncBackdropViewport,
     clearBackdropViewportPatch,
     scrollLatestReplyToTop,
+    registerSettingSection: (section) => drawer.registerSettingSection(section),
+    unregisterSettingSection: (id) => drawer.unregisterSettingSection(id),
   };
+
+  cleanup.registerSettingSection = (section) => drawer.registerSettingSection(section);
+  cleanup.unregisterSettingSection = (id) => drawer.unregisterSettingSection(id);
 
   return cleanup;
 }

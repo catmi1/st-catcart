@@ -25,12 +25,12 @@ export const TICK_MS = 50;
 export const FLASH_MS = 900;
 export const TWO_TAP_CONFIRM_MS = 3000;
 
-// Finish a tick exactly at each fall or lock deadline. A 50 ms slice must
-// never advance two rows at the 45 ms speed limit.
+// Finish a tick exactly at each spawn grace, fall, or lock deadline.
 function nextTickMs(state) {
+  const grace = !state.grounded && (state.spawnGraceMs || 0) > 0 ? state.spawnGraceMs : 0;
   const remaining = Math.max(1, state.grounded
     ? LOCK_DELAY_MS - state.lockElapsedMs
-    : getGravityMs(state.level) - state.gravityAccumMs);
+    : (grace > 0 ? grace : getGravityMs(state.level) - state.gravityAccumMs));
   return Math.ceil(remaining / Math.ceil(remaining / TICK_MS));
 }
 
@@ -54,6 +54,37 @@ function pickAction(target) {
   }
   if (target.dataset?.ttAct !== undefined) return target;
   return null;
+}
+
+const PAD_HIT_TOLERANCE_PX = 18;
+
+/**
+ * Resolves a button from an event, falling back to the nearest key inside the
+ * same thumb pod when a fast mobile tap lands in the gap or inner padding.
+ */
+function pickActionFromEvent(ev) {
+  const direct = pickAction(ev?.target);
+  if (direct) return direct;
+  const pad = typeof ev?.target?.closest === 'function' ? ev.target.closest('.spa-tt-pad') : null;
+  if (!pad || typeof pad.querySelectorAll !== 'function') return null;
+  const x = Number(ev.clientX);
+  const y = Number(ev.clientY);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  let best = null;
+  let bestDist = PAD_HIT_TOLERANCE_PX;
+  for (const btn of pad.querySelectorAll('[data-tt-act]')) {
+    if (typeof btn.getBoundingClientRect !== 'function') continue;
+    const rect = btn.getBoundingClientRect();
+    if (!rect || (rect.width === 0 && rect.height === 0)) continue;
+    const dx = Math.max(rect.left - x, 0, x - rect.right);
+    const dy = Math.max(rect.top - y, 0, y - rect.bottom);
+    const dist = Math.hypot(dx, dy);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      best = btn;
+    }
+  }
+  return best;
 }
 
 function cloneState(state) {
@@ -134,6 +165,8 @@ export const tetrisGame = {
     let tickOverrunMs = 0;
     let view = null;
     let lastMoveSoundAt = 0;
+    let lastBlockedSoundAt = 0;
+    let lastPointerWasTouch = false;
     let saveTimer = null;
     let flash = null;
     let flashTimer = null;
@@ -166,10 +199,42 @@ export const tetrisGame = {
         const now = Date.now();
         if (now - lastMoveSoundAt < 45) return;
         lastMoveSoundAt = now;
+      } else if (kind === 'tt_blocked') {
+        const now = Date.now();
+        if (now - lastBlockedSoundAt < 90) return;
+        lastBlockedSoundAt = now;
       }
       try {
         ctx.sound?.play?.(kind);
       } catch (_) {}
+    }
+
+    function nudgeBlockedRotation() {
+      // Compositor-only Web Animations nudge on active cells: never mutates
+      // DOM classes or triggers layout reflow, so fast taps stay crisp.
+      try {
+        const activeCells = root.querySelectorAll?.('.spa-tt-cell.is-active');
+        if (activeCells?.length) {
+          for (const cell of activeCells) {
+            if (typeof cell.animate === 'function') {
+              cell.animate(
+                [
+                  { transform: 'translateX(0)' },
+                  { transform: 'translateX(-2px)' },
+                  { transform: 'translateX(2px)' },
+                  { transform: 'translateX(0)' },
+                ],
+                { duration: 120, easing: 'ease-out' },
+              );
+            }
+          }
+        }
+      } catch (_) {}
+      if (lastPointerWasTouch) {
+        try {
+          globalThis.navigator?.vibrate?.(10);
+        } catch (_) {}
+      }
     }
 
     function cancelPendingSave() {
@@ -181,7 +246,7 @@ export const tetrisGame = {
     // transitions always supersede it with the latest state.
     function queueMoveSave() {
       if (saveTimer !== null) return;
-      saveTimer = setTimeout(() => persist(), 400);
+      saveTimer = setTimeout(() => persist(), 1200);
     }
 
     function persist(immediate = false) {
@@ -309,8 +374,9 @@ export const tetrisGame = {
         if (event.changed) renderMotion();
         return;
       }
-      persist(paused || result.events.some((ev) => ev.type === 'CLEAR'));
+      // Paint before persisting so mid-game locks/clears never stutter on mobile storage writes.
       render();
+      persist(paused);
     }
 
     function scheduleTick() {
@@ -318,10 +384,10 @@ export const tetrisGame = {
       clearTick();
       if (disposed || state.status !== 'playing') return;
       const delay = nextTickMs(state);
-      // Compensate mobile WebView setTimeout wake-up jitter so late-game
-      // gravity keeps a steady visual cadence without altering fake-clock tests.
-      const wait = prevOverrun > 0
-        ? Math.max(1, delay - Math.min(prevOverrun, Math.floor(delay * 0.5)))
+      // Gently compensate mobile WebView setTimeout wake-up jitter without
+      // compressing consecutive drops into bursty double-steps.
+      const wait = prevOverrun > 0 && delay >= 20
+        ? Math.max(1, delay - Math.min(prevOverrun, Math.floor(delay * 0.25)))
         : delay;
       tickScheduledAt = Date.now();
       tickLastDelay = wait;
@@ -372,6 +438,10 @@ export const tetrisGame = {
             break;
           case 'ROTATE':
             playSound('tt_rotate');
+            break;
+          case 'ROTATE_BLOCKED':
+            playSound('tt_blocked');
+            nudgeBlockedRotation();
             break;
           case 'SOFT_DROP':
           case 'HARD_DROP':
@@ -447,6 +517,7 @@ export const tetrisGame = {
       const wasArmed = newArmed;
       const previous = state;
       if (command.type === 'NEW_GAME') {
+        stopRepeat();
         actedSinceNewGame = false;
         clearNewArm();
       } else if (command.type === 'PAUSE' || command.type === 'RESUME') {
@@ -469,15 +540,21 @@ export const tetrisGame = {
       const event = result.events[0]?.type;
       const moved = event === 'MOVE' || event === 'ROTATE' || event === 'SOFT_DROP';
       const blocked = event?.endsWith('_BLOCKED') || event?.endsWith('_IGNORED');
-      if (previous.grounded !== state.grounded || previous.lockResets !== state.lockResets
-          || event === 'HOLD' || event === 'HARD_DROP' || command.type === 'NEW_GAME') {
+      if (
+        previous.grounded !== state.grounded ||
+        previous.lockResets !== state.lockResets ||
+        (previous.spawnGraceMs || 0) !== (state.spawnGraceMs || 0) ||
+        event === 'HOLD' ||
+        event === 'HARD_DROP' ||
+        command.type === 'NEW_GAME'
+      ) {
         clearTick();
       }
       syncTick();
-      if (moved) queueMoveSave();
-      else if (!blocked) persist(paused || result.events.some((ev) => ev.type === 'CLEAR'));
       if (wasArmed !== newArmed || (!moved && !blocked)) render();
       else if (moved) renderMotion();
+      if (moved) queueMoveSave();
+      else if (!blocked) persist(paused || command.type === 'NEW_GAME');
       return result;
     }
 
@@ -538,10 +615,11 @@ export const tetrisGame = {
     function startRepeat(action) {
       if (disposed || state.status !== 'playing') return;
       if (action !== 'left' && action !== 'right' && action !== 'soft') return;
-      // At high speed the first repeat should still arrive within a few rows.
+      // At high speed the first repeat should still arrive within a few rows,
+      // and lateral gliding stays nimble enough to reach the walls cleanly.
       const gravity = getGravityMs(state.level);
       const repeatDelay = action === 'soft' ? 115 : Math.min(DAS_MS, Math.max(110, gravity * 2));
-      const interval = action === 'soft' ? SOFT_REPEAT_MS : Math.min(ARR_MS, Math.round(gravity * 0.75));
+      const interval = action === 'soft' ? SOFT_REPEAT_MS : Math.min(ARR_MS, Math.max(28, Math.round(gravity * 0.35)));
       dasTimer = setTimeout(() => {
         dasTimer = null;
         if (disposed || state.status !== 'playing') return;
@@ -559,16 +637,19 @@ export const tetrisGame = {
     function onPointerDown(ev) {
       if (disposed) return;
       if (ev?.pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
-      const actionEl = pickAction(ev?.target);
+      const actionEl = pickActionFromEvent(ev);
       if (!actionEl) return;
       const act = actionEl.dataset?.ttAct;
       if (!act) return;
+      lastPointerWasTouch = ev?.pointerType === 'touch';
       ev.preventDefault?.();
-      try {
-        if (typeof actionEl.setPointerCapture === 'function' && ev.pointerId !== undefined) {
-          actionEl.setPointerCapture(ev.pointerId);
-        }
-      } catch (_) {}
+      if (isRepeatAction(act)) {
+        try {
+          if (typeof actionEl.setPointerCapture === 'function' && ev.pointerId !== undefined) {
+            actionEl.setPointerCapture(ev.pointerId);
+          }
+        } catch (_) {}
+      }
       suppressClickUntil = Date.now() + 700;
       doAction(act);
       if (!isRepeatAction(act)) return;

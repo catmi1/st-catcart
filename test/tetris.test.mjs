@@ -11,9 +11,11 @@ import {
   HIDDEN_ROWS,
   LOCK_DELAY_MS,
   MAX_LOCK_RESETS,
+  MIN_GRAVITY_MS,
   NEXT_COUNT,
   PIECES,
   SHAPES,
+  SPAWN_GRACE_MS,
   SRS_KICKS_180,
   SRS_KICKS_180_I,
   SRS_KICKS_I,
@@ -1159,9 +1161,11 @@ test('tetris.css carries the v3-B Famicom bricks, themes and short-screen fit', 
   assert.ok(deckStart > 0 && padStart > deckStart);
   const deck = css.slice(deckStart, padStart);
   assert.match(deck, /grid-template-columns: minmax\(0, 1fr\) minmax\(0, 1fr\)/);
-  assert.match(deck, /column-gap: 14px/);
+  assert.match(deck, /column-gap: 10px/);
+  assert.match(deck, /touch-action: none/);
   const pad = css.slice(padStart, css.indexOf('.spa-tt-key-row {'));
-  assert.match(pad, /gap: 11px/);
+  assert.match(pad, /gap: 8px/);
+  assert.match(pad, /touch-action: none/);
   assert.match(pad, /border: 2px solid var\(--spa-border/);
   assert.match(pad, /background: var\(--spa-surface-2/);
   assert.match(pad, /box-shadow: var\(--spa-shadow-card/);
@@ -2126,7 +2130,7 @@ test('restart confirmation expires after the two-tap window', () => {
   }
 });
 
-test('#11: tetris gravity-tick CLEAR (tetris) persists board synchronously (immediate: true)', () => {
+test('#11: tetris gravity-tick CLEAR persists board without blocking main thread mid-game', () => {
   const env = createFakeDomEnv();
   try {
     const preClear = createInitialTetrisState({ seed: 7 });
@@ -2146,10 +2150,109 @@ test('#11: tetris gravity-tick CLEAR (tetris) persists board synchronously (imme
     view.scheduler.runNext();
 
     const latestWrite = view.writes[view.writes.length - 1];
-    assert.ok(view.writes.length > writesBefore, 'gravity tick CLEAR must persist immediately');
-    assert.equal(latestWrite.immediate, true);
+    assert.ok(view.writes.length > writesBefore, 'gravity tick CLEAR must persist updated board');
+    assert.equal(latestWrite.immediate, false, 'mid-game CLEAR avoids synchronous full-save stutter');
     assert.equal(latestWrite.data.lines, 4);
     assert.equal(latestWrite.data.status, 'playing');
+
+    // Lifecycle pause/unmount still flushes synchronously.
+    view.instance.pause();
+    assert.equal(view.writes.at(-1).immediate, true);
+    view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('lowest-row descent resets lockResets under Guideline Extended Placement, without allowing same-row stalling', () => {
+  const state = createInitialTetrisState({ seed: 88 });
+  state.board = emptyBoard();
+  // Create a ledge at row 17 on the left half so the piece rests at y=15, then
+  // can slide right and drop to the empty floor.
+  for (let x = 0; x <= 5; x += 1) state.board[17][x] = 'J';
+  withPiece(state, 'T', 2, 15, 0);
+  state.lowestY = 15;
+  state.grounded = true;
+
+  let cur = state;
+  for (let i = 0; i < 6; i += 1) {
+    cur = dispatchTetrisCommand(cur, { type: 'MOVE', direction: i % 2 === 0 ? 'left' : 'right' }).state;
+  }
+  assert.equal(cur.lockResets, 6);
+  assert.equal(cur.lowestY, 15);
+
+  // Slide right off the ledge until airborne.
+  while (cur.grounded) {
+    cur = dispatchTetrisCommand(cur, { type: 'MOVE', direction: 'right' }).state;
+  }
+  assert.ok(cur.lockResets >= 6);
+
+  // Dropping 1 row below lowestY=15 resets lockResets to 0.
+  const dropped = dispatchTetrisCommand(cur, { type: 'TICK', deltaMs: getGravityMs(cur.level) }).state;
+  assert.equal(dropped.current.y, 16);
+  assert.equal(dropped.lowestY, 16);
+  assert.equal(dropped.lockResets, 0);
+
+  // Staying on the same floor still enforces the 15-reset cap.
+  const softFloor = dispatchTetrisCommand(dropped, { type: 'SOFT_DROP' }).state;
+  assert.equal(softFloor.lowestY, 17);
+  assert.equal(softFloor.lockResets, 0);
+});
+
+test('newly spawned piece after lock gets SPAWN_GRACE_MS reaction cushion while accepting immediate input', () => {
+  assert.equal(SPAWN_GRACE_MS, 120);
+  assert.equal(MIN_GRAVITY_MS, 90);
+  assert.equal(getGravityMs(99), MIN_GRAVITY_MS);
+
+  const state = createInitialTetrisState({ seed: 91 });
+  state.board = emptyBoard();
+  state.level = 18;
+  state.lines = 170;
+  const locked = dispatchTetrisCommand(state, { type: 'HARD_DROP' }).state;
+  assert.equal(locked.spawnGraceMs, SPAWN_GRACE_MS);
+
+  const spawnY = locked.current.y;
+  // Immediate rotation works during the grace window.
+  const rotated = dispatchTetrisCommand(locked, { type: 'ROTATE_CW' }).state;
+  assert.notEqual(rotated.current.rotation, locked.current.rotation);
+  assert.equal(rotated.spawnGraceMs, SPAWN_GRACE_MS);
+
+  // Advancing less than SPAWN_GRACE_MS does not drop the piece yet.
+  const midGrace = dispatchTetrisCommand(rotated, { type: 'TICK', deltaMs: SPAWN_GRACE_MS - 10 }).state;
+  assert.equal(midGrace.current.y, spawnY);
+  assert.equal(midGrace.spawnGraceMs, 10);
+
+  // Crossing grace + 1 gravity step drops exactly 1 row.
+  const afterGrace = dispatchTetrisCommand(midGrace, {
+    type: 'TICK',
+    deltaMs: 10 + getGravityMs(midGrace.level),
+  }).state;
+  assert.equal(afterGrace.spawnGraceMs, 0);
+  assert.equal(afterGrace.current.y, spawnY + 1);
+});
+
+test('blocked rotation emits tt_blocked feedback without resetting lock delay', () => {
+  const env = createFakeDomEnv();
+  try {
+    const trapped = createInitialTetrisState({ seed: 92 });
+    trapped.board = emptyBoard();
+    withPiece(trapped, 'I', 3, 10, 0);
+    for (let y = 9; y <= 14; y += 1) {
+      for (let x = 1; x <= 8; x += 1) {
+        if (y === 11) continue;
+        trapped.board[y][x] = 'J';
+      }
+    }
+    trapped.grounded = true;
+    trapped.lockElapsedMs = 200;
+    trapped.status = 'paused';
+
+    const view = mountTetris(env, trapped);
+    view.instance.__test.tap('pause');
+    view.pointerDown('cw');
+    assert.ok(view.sounds.includes('tt_blocked'));
+    assert.equal(view.instance.__test.getState().lockElapsedMs, 200);
+    assert.equal(view.instance.__test.getState().current.rotation, 0);
     view.instance.unmount();
   } finally {
     env.restore();
@@ -2187,4 +2290,34 @@ test('scheduled gravity lands on every row deadline, including levels faster tha
   } finally {
     env.restore();
   }
+});
+
+test('v0.13.18.92 audit fixes: ledge stepping consumes lockResets and out-of-bounds piece saves are rejected', () => {
+  // 1. Repeatedly stepping off and back onto a ledge at the same Y must exhaust lockResets and lock
+  let s = createInitialTetrisState({ seed: 42 });
+  // Single block on row 21 col 4: O-piece at x=3, y=19 occupies cols 4..5 (grounded on col 4),
+  // stepping right to x=4 occupies cols 5..6 (airborne), stepping back left to x=3 re-grounds it.
+  s.board[21][4] = 'I';
+  s.current = { type: 'O', rot: 0, x: 3, y: 19 };
+  s.grounded = true;
+  s.lockElapsedMs = 0;
+  s.lockResets = 0;
+  s.lowestY = 19;
+  let locked = false;
+  for (let i = 0; i < 30 && s.status === 'playing'; i += 1) {
+    const t = dispatchTetrisCommand(s, { type: 'TICK', deltaMs: 450 });
+    s = t.state;
+    if (t.events.some((ev) => ev.type === 'LOCK')) {
+      locked = true;
+      break;
+    }
+    s = dispatchTetrisCommand(s, { type: 'MOVE_RIGHT' }).state;
+    s = dispatchTetrisCommand(s, { type: 'MOVE_LEFT' }).state;
+  }
+  assert.equal(locked, true, 'ledge dance must exhaust lockResets and lock the piece');
+
+  // 2. Active piece below the board bottom must fail save validation
+  const oob = createInitialTetrisState({ seed: 7 });
+  oob.current = { ...oob.current, y: 25 };
+  assert.equal(isValidTetrisState(oob), false, 'piece below bottom row must be rejected');
 });

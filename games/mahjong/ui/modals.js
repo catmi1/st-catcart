@@ -17,7 +17,7 @@ const { SCORE_CAP, PATTERN_TABLE } = await import(
 const { renderTileSvg } = await import(
   new URL(`../svg-tiles.js${query}`, import.meta.url).href
 );
-const { SEAT_NAMES, escapeHtml, renderMeldGroupHtml, formatSettlementTitle } = await import(
+const { SEAT_NAMES, escapeHtml, renderMeldGroupHtml, formatSettlementTitle, makeRedFiveMarker } = await import(
   new URL(`./table.js${query}`, import.meta.url).href
 );
 const { resolveFanCatalogEntry, MAHJONG_BASICS_EXAMPLES } = await import(
@@ -46,6 +46,15 @@ function formatWinnerFormula(st, w, preset) {
   if (preset?.id === 'riichi' || bd?.presetId === 'riichi') {
     const limit = bd.limitName ? ` · ${bd.limitName}` : '';
     const honba = bd.honba > 0 ? `（含本场${bd.honba}）` : '';
+    if (bd.isYakuman) {
+      const multi = bd.yakumanCount > 1 ? `${bd.yakumanCount}倍役满` : '役满';
+      const names = (bd.yakuman || []).map((y) => y.name).join(' + ');
+      const label = names ? `${multi}（${names}）` : multi;
+      if (st.kind === 'self_draw') {
+        return `${label}；自摸共 ${bd.payments.total} 点${honba}`;
+      }
+      return `${label}；放炮者付 ${bd.payments.total} 点${honba}`;
+    }
     if (st.kind === 'self_draw') {
       return `真役 ${bd.yakuHan} 番 + 宝牌 ${bd.doraTotal} 番 = ${bd.han} 番 ${bd.fu} 符${limit}；自摸共 ${bd.payments.total} 点${honba}`;
     }
@@ -620,13 +629,25 @@ export function createModalsRenderer(bridge) {
       ? st.transfers.reduce((sum, tr) => sum + (Number(tr?.amount) || 0), 0)
       : 0;
     const penaltyLabel = notenPenalty > 0 ? `罚符合计 ${notenPenalty} 点` : '无罚符';
+    const depositSummary = Array.isArray(st.riichiDeposits)
+      ? st.riichiDeposits
+          .map((amt, s) => (amt > 0 ? `${SEAT_NAMES[s]} -${amt}` : ''))
+          .filter(Boolean)
+          .join('、')
+      : '';
     return `
       <div class="spa-mj-riichi-audit" data-role="riichi-audit">
         <div class="spa-mj-sichuan-block-title">日麻番符 / 供托</div>
         <div class="spa-mj-riichi-audit-row">
           <span class="spa-mj-sichuan-audit-tag">供托</span>
-          <span>${pot > 0 ? `${SEAT_NAMES[st.potSeat ?? st.winners?.[0]?.seat ?? 0]} 收走 ${pot} 点立直棒` : '本局无立直供托'}</span>
+          <span>${st.finalPotPaid > 0 ? `终局首位 ${SEAT_NAMES[st.finalPotSeat ?? 0]} 收走剩余 ${st.finalPotPaid} 点立直棒` : pot > 0 ? `${SEAT_NAMES[st.potSeat ?? st.winners?.[0]?.seat ?? 0]} 收走 ${pot} 点立直棒` : '本局无立直供托'}</span>
         </div>
+        ${depositSummary ? `
+          <div class="spa-mj-riichi-audit-row" data-role="riichi-deposit-audit">
+            <span class="spa-mj-sichuan-audit-tag">立直支出</span>
+            <span>${depositSummary} 点（已计入本局净变化）</span>
+          </div>
+        ` : ''}
         ${doraWinners.map((w) => `
           <div class="spa-mj-riichi-audit-row" data-role="riichi-dora-audit">
             <span class="spa-mj-sichuan-audit-tag">宝牌</span>
@@ -674,13 +695,16 @@ export function createModalsRenderer(bridge) {
         };
         const hand = Array.isArray(entry.hand) ? entry.hand : [];
         const melds = Array.isArray(entry.melds) ? entry.melds : [];
+        const handRedMarker = makeRedFiveMarker(state.redFives?.hands?.[seat]);
+        const meldRedMarker = makeRedFiveMarker(state.redFives?.melds?.[seat]);
         const meldsHtml = melds
-          .map((m) => renderMeldGroupHtml(m, { hideConcealed: false }))
+          .map((m) => renderMeldGroupHtml(m, { hideConcealed: false, redMarker: meldRedMarker }))
           .join('');
         const handHtml = hand
           .map((t) => {
             const isBlocked = waitSet.has(t);
-            return `<span class="spa-mj-reveal-tile${isBlocked ? ' spa-mj-tile-blocked' : ''}" data-tile-id="${t}">${renderTileSvg(t, { size: 'mini' })}${isBlocked ? '<span class="spa-mj-tile-blocked-badge">听</span>' : ''}</span>`;
+            const isRed = handRedMarker(t);
+            return `<span class="spa-mj-reveal-tile${isBlocked ? ' spa-mj-tile-blocked' : ''}" data-tile-id="${t}">${renderTileSvg(t, { size: 'mini', red: isRed })}${isBlocked ? '<span class="spa-mj-tile-blocked-badge">听</span>' : ''}</span>`;
           })
           .join('');
         return `
@@ -727,9 +751,19 @@ export function createModalsRenderer(bridge) {
         ? st.winners
             .map((w) => {
               const bd = w.breakdown;
-              const handHtml = w.hand.map((t) => renderTileSvg(t, { size: 'mini' })).join('');
+              const winHandZone = { ...(state.redFives?.hands?.[w.seat] || {}) };
+              if (isRiichi && st.kind !== 'self_draw' && Number.isInteger(st.winTile)) {
+                const lastDisc = state.discards?.[state.discards.length - 1];
+                const winTileRed = st.kind === 'rob_gang'
+                  ? (state.redFives?.archived?.[st.winTile] || 0) > 0
+                  : Boolean(lastDisc && lastDisc.seat === st.loserSeat && lastDisc.tile === st.winTile && lastDisc.red);
+                if (winTileRed) winHandZone[st.winTile] = (winHandZone[st.winTile] || 0) + 1;
+              }
+              const wHandRed = isRiichi ? makeRedFiveMarker(winHandZone) : null;
+              const wMeldRed = isRiichi ? makeRedFiveMarker(state.redFives?.melds?.[w.seat]) : null;
+              const handHtml = w.hand.map((t) => renderTileSvg(t, { size: 'mini', red: wHandRed ? wHandRed(t) : false })).join('');
               const meldsHtml = w.melds
-                .map((m) => renderMeldGroupHtml(m, { hideConcealed: false }))
+                .map((m) => renderMeldGroupHtml(m, { hideConcealed: false, redMarker: wMeldRed }))
                 .join('');
               const isGb = bridge.getPreset()?.id === 'guobiao' || bd.presetId === 'guobiao';
               const unit = isGb || isRiichi ? '番' : '分';
@@ -789,12 +823,16 @@ export function createModalsRenderer(bridge) {
                 const toDealer = tr.to === st.dealer ? '(庄)' : '';
                 const tags = isGb
                   ? [
-                      tr.from === st.loserSeat
-                        ? '<span class="spa-mj-transfer-tag">点炮：番+底</span>'
-                        : '<span class="spa-mj-transfer-tag">底分8</span>',
+                      st.kind === 'self_draw'
+                        ? '<span class="spa-mj-transfer-tag">自摸：番+底</span>'
+                        : tr.from === st.loserSeat
+                          ? '<span class="spa-mj-transfer-tag">点炮：番+底</span>'
+                          : '<span class="spa-mj-transfer-tag">底分8</span>',
                     ].join('')
                   : isRiichi
-                    ? '<span class="spa-mj-transfer-tag">番符支付</span>'
+                    ? (tr.kind === 'noten' || st.kind === 'draw'
+                        ? '<span class="spa-mj-transfer-tag">未听罚符</span>'
+                        : '<span class="spa-mj-transfer-tag">番符支付</span>')
                     : [
                         involvesDealer ? '<span class="spa-mj-transfer-tag">含庄+1</span>' : '',
                         isCapped ? `<span class="spa-mj-transfer-tag spa-mj-transfer-tag-cap">封顶${SCORE_CAP}</span>` : '',
@@ -858,7 +896,7 @@ export function createModalsRenderer(bridge) {
     const isBust = finished && state.matchProgress?.finishReason === 'bust';
     const settleTitle = finished
       ? `${iconSvg('trophy', { size: 16, strokeWidth: 2 })} ${isBust ? '击飞终局' : `${formatLabel}终局`}`
-      : formatSettlementTitle(st.kind);
+      : formatSettlementTitle(st.kind, st);
     const subline = finished
       ? `${isBust ? `${formatLabel}触发负分击飞` : `${formatLabel}已结束`} · 按累计筹码结算终局总榜`
       : isSichuan

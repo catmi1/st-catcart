@@ -167,3 +167,51 @@ test('Gomoku rejects fractional or coerced points and malformed result metadata'
   assert.equal(isValidGomokuState({ ...state, winLine: [null] }), false);
   assert.equal(isValidGomokuState({ ...state, stats: null }), false);
 });
+
+test('v0.13.18.92 audit fixes: Renju false-positive forbidden, overline openFour, corrupt board, and repeat-win stats guard', () => {
+  // 1. Unrelated existing four/three on the same line must NOT trigger false double-four / double-three at I8 (row 7, col 8)
+  const s44 = createInitialGomokuState({ rule: 'renju', playerColor: BLACK });
+  // Black at C8(7,2), D8(7,3), E8(7,4), F8(7,5), I11(4,8), I10(5,8), I9(6,8); White at B8(7,1)
+  for (const [r, c] of [[7, 2], [7, 3], [7, 4], [7, 5], [4, 8], [5, 8], [6, 8]]) s44.board[r][c] = BLACK;
+  s44.board[7][1] = WHITE;
+  assert.equal(getRenjuForbiddenReason(s44.board, 7, 8), null, 'I8 only forms one vertical four; unrelated horizontal four must not cause false 4-4');
+
+  const s33 = createInitialGomokuState({ rule: 'renju', playerColor: BLACK });
+  // Black at C8(7,2), D8(7,3), E8(7,4), I10(5,8), I9(6,8); White at H8(7,7)
+  for (const [r, c] of [[7, 2], [7, 3], [7, 4], [5, 8], [6, 8]]) s33.board[r][c] = BLACK;
+  s33.board[7][7] = WHITE;
+  assert.equal(getRenjuForbiddenReason(s33.board, 7, 8), null, 'I8 only forms one vertical three; blocked horizontal three must not cause false 3-3');
+
+  // 2. Advisor must NOT claim E8(7,4) is an unstoppable open-four win when H8(7,7) would be a Renju overline
+  let advState = createInitialGomokuState({ rule: 'renju', difficulty: 'hard', playerColor: BLACK });
+  advState = placeSeq(advState, [
+    [7, 3], [14, 0],
+    [7, 5], [12, 2],
+    [7, 6], [11, 9],
+    [7, 8], [3, 1],
+  ]);
+  const adv = getGomokuAdvice(advState);
+  if (adv && adv.row === 7 && adv.col === 4) {
+    assert.ok(!adv.badge.includes('必胜') && !adv.reason.includes('活四必胜'), 'E8 is not an unstoppable win under Renju because H8 is overline');
+  }
+
+  // 3. Board/moves mismatch corrupt save must be rejected
+  const corrupt = createInitialGomokuState({ rule: 'standard', playerColor: BLACK });
+  corrupt.board[7][7] = BLACK;
+  assert.equal(isValidGomokuState(corrupt), false, 'occupied board with empty moves must fail validation');
+
+  // 4. Undoing a finished game and re-winning must NOT double-increment wins/streak
+  let fin = createInitialGomokuState({ rule: 'standard', difficulty: 'medium', playerColor: BLACK });
+  fin = placeSeq(fin, [
+    [7, 5], [6, 5],
+    [7, 6], [6, 6],
+    [7, 7], [6, 7],
+    [7, 8], [6, 8],
+    [7, 9],
+  ]);
+  assert.equal(fin.stats.wins, 1);
+  const undone = dispatchGomokuCommand(fin, { type: 'undo' }).state;
+  const rewon = dispatchGomokuCommand(undone, { type: 'place', row: 7, col: 9 }).state;
+  assert.equal(rewon.status, 'won');
+  assert.equal(rewon.stats.wins, 1, 're-winning after review undo must not double-count wins');
+});

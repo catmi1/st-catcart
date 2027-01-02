@@ -637,7 +637,7 @@ test('#23: controller emits championship=true when tableChampion is true', () =>
   const p0Cards = [makeCard(H, 14), makeCard(D, 14)];
   const p1Cards = [makeCard(C, 3), makeCard(D, 7)];
   const used = new Set([...community, ...p0Cards, ...p1Cards]);
-  initial.deck = initial.deck.filter((c) => !used.has(c));
+  initial.deck = Array.from({ length: 52 }, (_, i) => i).filter((c) => !used.has(c));
   initial.players[0].chips = 2000;
   initial.players[1].chips = 0;
   initial.players[1].allIn = true;
@@ -853,4 +853,36 @@ test('v0.13.2.2 audit fix: postflop advisor suppresses straight draw when straig
   const broadwayAdvice = getBeginnerAdvice(s);
   assert.match(broadwayAdvice.drawText, /听两头顺/, '10-J-Q-K must be detected as open-ended straight draw');
   assert.doesNotMatch(broadwayAdvice.drawText, /卡顺/);
+});
+
+
+test('v0.13.18.91 德州扑克体检回归：短筹码大盲保持名义门槛、TDA49连续小额全下重开加注权、坏档拦截', () => {
+  // 1) 短筹码大盲不降低全桌跟注门槛
+  const s = createInitialTexasholdemState({ mode: 'standard', seed: 77 });
+  const shortState = {
+    ...s,
+    phase: 'hand_over',
+    players: s.players.map((p, idx) => ({ ...p, chips: idx === 3 ? 10 : 1000, eliminated: false, folded: false, allIn: false })),
+    dealer: 1,
+  };
+  const nextHand = dispatchTexasholdemCommand(shortState, { type: 'NEXT_HAND' }).state;
+  assert.equal(nextHand.currentBet, nextHand.bigBlind, '大盲筹码不足时全桌仍须按名义大盲 20 跟注');
+
+  // 2) TDA Rule 49: 两人先跟 20，另外两人分别小额全下到 30、40（累计 +20 >= lastFullRaise），重开加注权
+  const tda = createInitialTexasholdemState({ mode: 'standard', seed: 88 });
+  const p = tda.players.map((pl) => ({ ...pl, chips: 1000, streetBet: 0, handBet: 0, folded: false, allIn: false, actedThisStreet: false, facedBetAtLastAction: -1 }));
+  p[0].chips = 980; p[0].streetBet = 20; p[0].handBet = 20; p[0].actedThisStreet = true; p[0].facedBetAtLastAction = 20;
+  p[1].chips = 980; p[1].streetBet = 20; p[1].handBet = 20; p[1].actedThisStreet = true; p[1].facedBetAtLastAction = 20;
+  p[2].chips = 10;  p[2].streetBet = 20; p[2].handBet = 20; // all-in to 30
+  p[3].chips = 20;  p[3].streetBet = 20; p[3].handBet = 20; // all-in to 40
+  const st0 = { ...tda, players: p, pot: 80, currentBet: 20, lastFullRaise: 20, currentTurn: 2 };
+  const st1 = dispatchTexasholdemCommand(st0, { type: 'ACTION', seat: 2, action: 'allin' }).state;
+  assert.equal(st1.currentBet, 30);
+  const st2 = dispatchTexasholdemCommand(st1, { type: 'ACTION', seat: 3, action: 'allin' }).state;
+  assert.equal(st2.currentBet, 40);
+  const actions0 = getLegalActions(st2, 0).map((a) => a.action);
+  assert.ok(actions0.includes('raise'), '累计加注达到完整加注额后必须恢复加注权');
+
+  // 3) 损坏存档：清空剩余牌堆不得通过校验
+  assert.equal(isValidTexasholdemState({ ...tda, deck: [] }), false);
 });

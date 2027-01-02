@@ -1,6 +1,6 @@
 const query = new URL(import.meta.url).search;
 const {
-  formatHoursShort, getPetSlotLimits, getPetDispatchMinStamina, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
+  formatHoursShort, getPetSlotLimits, getPetDispatchMinStamina, canPetSwitchToTask, STATION_AREA_NAMES, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT, FURNITURE, FURNITURE_REFINED_COST, EXPEDITION_MAPS,
   BASIC_PET_EGGS, getPetStageForCareHours, PET_CARE_ITEMS, PET_BASIC_CARE_COSTS, isPetCareFull,
   PET_PERSONALITIES, PET_PERSONALITY_REROLL_COST, PET_TALENTS, PET_TALENT_REROLL_COST, PET_TRAINING_ITEMS,
   ACADEMY_TIERS, ACADEMY_COURSES, TOWN_JOBS, ITEMS,
@@ -173,6 +173,18 @@ export const petsCommands = {
     }
   },
 
+  reorder_pets({ state, command, fail, succeed }) {
+    if (!Array.isArray(state.pets) || state.pets.length < 2) return fail('小宠数量不足，无需排序');
+    const uid = String(command.petUid || '');
+    const curIndex = state.pets.findIndex((p) => p.uid === uid);
+    if (curIndex < 0) return fail('咪芽不存在');
+    const targetIndex = Math.min(state.pets.length - 1, Math.max(0, Math.floor(Number(command.targetIndex) || 0)));
+    if (curIndex === targetIndex) return fail('顺序未变化');
+    const [moved] = state.pets.splice(curIndex, 1);
+    state.pets.splice(targetIndex, 0, moved);
+    return succeed('小宠顺序已保存');
+  },
+
   assign_pet_station(ctx) {
     const res = assignPetStation(ctx);
     if (res?.ok && ctx.command?.area) {
@@ -183,7 +195,7 @@ export const petsCommands = {
 
   start_academy_course({ state, command, t, fail, succeed }) {
     const pet = state.pets.find((p) => p.uid === command.petUid);
-    if (!pet || pet.status !== 'idle') return fail('咪芽当前不可上学');
+    if (!pet || !canPetSwitchToTask(pet)) return fail('咪芽当前不可上学');
     if (pet.sick) return fail('请先治疗生病');
     const courses = ACADEMY_COURSES[command.branch];
     if (!courses) return fail('未知学院系别');
@@ -196,17 +208,21 @@ export const petsCommands = {
     const cost = Math.round(tierCfg.cost * (1 - effects.tuitionDiscount));
     if (state.gold < cost) return fail(`学费不足（需 ${cost} 金）`);
 
+    const prevArea = pet.status === 'station' ? STATION_AREA_NAMES[pet.stationRole?.area] : '';
+    const wasResting = pet.status === 'resting';
     const speedMult = 1 + effects.studySpeedBonus + (pet.talents.includes('sharp_memory') ? 0.10 : 0) + (pet.personality === 'curious' ? 0.08 : 0);
     const durMs = Math.round((tierCfg.hours * HOUR_MS) / speedMult);
     state.gold -= cost;
+    pet.stationRole = null;
     pet.status = 'studying';
     pet.task = { type: 'study', branch: command.branch, tier: targetTier, startedAt: t, finishAt: t + durMs };
-    return succeed(`${pet.name} 开始修读 ${courses[targetTier - 1].name}`);
+    const switchNote = prevArea ? `（已自动撤离${prevArea}驻场）` : (wasResting ? '（已自动结束休眠）' : '');
+    return succeed(`${pet.name} 开始修读 ${courses[targetTier - 1].name}${switchNote}`);
   },
 
   train_second_talent({ state, command, t, fail, succeed }) {
     const pet = state.pets.find((p) => p.uid === command.petUid);
-    if (!pet || pet.status !== 'idle') return fail('咪芽当前不可训练');
+    if (!pet || !canPetSwitchToTask(pet)) return fail('咪芽当前不可训练');
     if (pet.stage === 'sprout' || pet.stage === 'curl') return fail('需要花尾期以上才能进修第二天赋');
     if (pet.talents.length >= 2) return fail('已掌握双天赋');
     if (!PET_TALENTS[command.talentId] || pet.talents.includes(command.talentId)) return fail('天赋无效或重复');
@@ -261,12 +277,20 @@ export const petsCommands = {
       return fail('该咪芽已拥有此天赋，请选择其他天赋');
     }
     const book = PET_TRAINING_ITEMS.talent_manual;
-    if (!consumeInventory(state, book.id, 1, 'normal', false).ok) {
-      return fail(`缺少「${book.name}」（可在商店→小宠购买，或检查仓库保护）`);
+    const usedBook = consumeInventory(state, book.id, 1, 'normal', false).ok;
+    if (!usedBook) {
+      if (!command.directBuy) {
+        return fail(`缺少「${book.name}」（需 ${book.buyPrice} 金）`);
+      }
+      if ((state.gold || 0) < book.buyPrice) {
+        return fail(`金币不足（定向指定需 ${book.buyPrice} 金）`);
+      }
+      state.gold -= book.buyPrice;
     }
     const oldName = PET_TALENTS[pet.talents[slotIndex]]?.name || pet.talents[slotIndex];
     pet.talents[slotIndex] = targetId;
-    return succeed(`消耗「${book.name}」，${pet.name} 天赋由「${oldName}」换为「${newDef.name}」（${newDef.desc}）`);
+    const costNote = usedBook ? `消耗存书「${book.name}」` : `花费 ${book.buyPrice} 金`;
+    return succeed(`${costNote}，${pet.name} 天赋由「${oldName}」换为「${newDef.name}」（${newDef.desc}）`);
   },
 
   reroll_pet_personality({ state, command, t, fail, succeed }) {
@@ -302,12 +326,20 @@ export const petsCommands = {
     if (!newDef) return fail('未知性格');
     if (pet.personality === targetId) return fail('当前已是该性格，无需消耗道具');
     const book = PET_TRAINING_ITEMS.personality_manual;
-    if (!consumeInventory(state, book.id, 1, 'normal', false).ok) {
-      return fail(`缺少「${book.name}」（可在商店→小宠购买，或检查仓库保护）`);
+    const usedBook = consumeInventory(state, book.id, 1, 'normal', false).ok;
+    if (!usedBook) {
+      if (!command.directBuy) {
+        return fail(`缺少「${book.name}」（需 ${book.buyPrice} 金）`);
+      }
+      if ((state.gold || 0) < book.buyPrice) {
+        return fail(`金币不足（定向指定需 ${book.buyPrice} 金）`);
+      }
+      state.gold -= book.buyPrice;
     }
     const oldName = PET_PERSONALITIES[pet.personality]?.name || pet.personality;
     pet.personality = targetId;
-    return succeed(`消耗「${book.name}」，${pet.name} 性格由「${oldName}」换为「${newDef.name}」（${newDef.desc}）`);
+    const costNote = usedBook ? `消耗存书「${book.name}」` : `花费 ${book.buyPrice} 金`;
+    return succeed(`${costNote}，${pet.name} 性格由「${oldName}」换为「${newDef.name}」（${newDef.desc}）`);
   },
 
   start_pet_job: startPetJob,
@@ -432,7 +464,7 @@ export const petsCommands = {
     if (petIds.length === 0) return fail('请选择 1~3 只咪芽');
     const teamPets = petIds.map((id) => state.pets.find((p) => p.uid === id)).filter(Boolean);
     if (teamPets.length !== petIds.length) return fail('包含无效咪芽');
-    if (teamPets.some((p) => p.status !== 'idle' || p.sick || p.stamina < getPetDispatchMinStamina(p))) return fail('部分咪芽状态不佳或正在忙碌');
+    if (teamPets.some((p) => !canPetSwitchToTask(p) || p.sick || p.stamina < getPetDispatchMinStamina(p))) return fail('部分咪芽状态不佳或正在忙碌');
     if (teamPets.every((p) => p.stage === 'sprout')) return fail('幼芽期咪芽不能单独出征');
 
     const rationNeed = teamPets.length * Math.max(1, Math.round(map.hours / 6));
@@ -508,9 +540,18 @@ export const petsCommands = {
       }
     }
 
+    const hasBornExplorer = teamPets.some((p) => (p.talents || []).includes('born_explorer'));
+    const durationHours = hasBornExplorer ? map.hours * 0.92 : map.hours;
+    const durationMs = Math.round(durationHours * HOUR_MS);
+
+    const switchedFromStation = [];
     for (const p of teamPets) {
+      if (p.status === 'station' || p.status === 'resting') {
+        switchedFromStation.push(p.name);
+      }
+      p.stationRole = null;
       p.status = 'expedition';
-      p.task = { type: 'expedition', mapId: map.id, startedAt: t, finishAt: t + map.hours * HOUR_MS };
+      p.task = { type: 'expedition', mapId: map.id, startedAt: t, finishAt: t + durationMs };
     }
 
     state.expeditions.tripSeq = (Number(state.expeditions.tripSeq) || 0) + 1;
@@ -527,12 +568,13 @@ export const petsCommands = {
       supplyQualities,
       equipmentUids: eqUids,
       startedAt: t,
-      endAt: t + map.hours * HOUR_MS,
+      endAt: t + durationMs,
       runNumber: mapState.nextTripNo,
       tripNo,
     };
     state.expeditions.active.push(exp);
-    return succeed(`队伍已出发前往「${map.name}」（${formatHoursShort(map.hours)}）`, { tripNo, runNumber: mapState.nextTripNo });
+    const switchNote = switchedFromStation.length > 0 ? `（${switchedFromStation.join('、')}已自动撤离原状态）` : '';
+    return succeed(`队伍已出发前往「${map.name}」（${formatHoursShort(durationHours)}）${switchNote}`, { tripNo, runNumber: mapState.nextTripNo });
   },
 
   buy_map_memorial({ state, command, t, fail, succeed }) {

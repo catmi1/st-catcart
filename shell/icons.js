@@ -183,14 +183,27 @@ const BADGE_ART = {
     <text x="30.4" y="33.4" text-anchor="middle" font-size="8.6" font-weight="900" fill="#213547">2</text>
   `,
   spider: `
-    <rect x="7" y="3.5" width="22" height="13" rx="2.6" fill="#7d2135" stroke="#1e0a12" stroke-width="1.5"/>
-    <path d="M10.5 6.8h15" stroke="#ebd08c" stroke-width="1.4" stroke-linecap="round" opacity=".8"/>
-    <rect x="8.8" y="9.8" width="22" height="14" rx="2.6" fill="#ece5d3" stroke="#1e0a12" stroke-width="1.5"/>
-    <text x="13" y="15.4" text-anchor="middle" font-size="5.6" font-weight="900" fill="#18191e">K</text>
-    <path d="M26.5 11.4c-.9 1.2-2.2 1.9-2.2 3.1 0 .8.6 1.3 1.3 1.3.4 0 .7-.2.9-.4-.1.7-.3 1.2-.6 1.7h1.2c-.3-.5-.5-1-.6-1.7.2.2.5.4.9.4.7 0 1.3-.5 1.3-1.3 0-1.2-1.3-1.9-2.2-3.1Z" fill="#18191e"/>
-    <rect x="10.6" y="16.4" width="22.4" height="20.2" rx="2.8" fill="#faf4e6" stroke="#1e0a12" stroke-width="1.6"/>
-    <text x="14.7" y="22.2" text-anchor="middle" font-size="6" font-weight="900" fill="#18191e">Q</text>
-    <path d="M22 20c-2 2.8-5.4 4.3-5.4 7.3 0 1.8 1.3 3.1 3.1 3.1.9 0 1.7-.4 2.2-1-.2 1.7-.7 3-1.4 4.1h3c-.7-1.1-1.2-2.4-1.4-4.1.5.6 1.3 1 2.2 1 1.8 0 3.1-1.3 3.1-3.1 0-3-3.4-4.5-5.4-7.3Z" fill="#18191e"/>
+    <g stroke="#ebd08c" stroke-linecap="round" fill="none" opacity=".62">
+      <path d="M36.8 3.2 21.8 3.2M36.8 3.2 24.4 10.2M36.8 3.2 30.2 15.8M36.8 3.2 36.8 18.2" stroke-width=".95"/>
+      <path d="M29.6 3.2Q31.4 6 30.8 6.6Q33 8 33.6 9.3Q34.5 10.6 36.8 10.5" stroke-width=".85"/>
+      <path d="M24 3.2Q26.8 7 26.2 9.2Q29 11.4 31.2 13.8Q33.4 15.2 36.8 15.6" stroke-width=".85"/>
+    </g>
+    <rect x="4.4" y="5.2" width="18.2" height="23.2" rx="2.8" fill="#e8dec9" stroke="#1b0a18" stroke-width="1.55"/>
+    <text x="8.8" y="11.8" text-anchor="middle" font-family="Georgia,serif" font-size="6.2" font-weight="900" fill="#181820">K</text>
+    <path d="M18.8 7.4c-.9 1.2-2.2 1.9-2.2 3 0 .8.6 1.3 1.3 1.3.4 0 .7-.2.9-.4-.1.7-.3 1.1-.6 1.6h1.2c-.3-.5-.5-.9-.6-1.6.2.2.5.4.9.4.7 0 1.3-.5 1.3-1.3 0-1.1-1.3-1.8-2.2-3Z" fill="#181820"/>
+    <rect x="7.4" y="13.4" width="19.2" height="22.4" rx="2.9" fill="#faf4e6" stroke="#1b0a18" stroke-width="1.65"/>
+    <rect x="9.6" y="15.6" width="14.8" height="18" rx="1.4" fill="none" stroke="#d4b87a" stroke-width=".85"/>
+    <path d="M17 18.6c-2.2 2.9-5.3 4.5-5.3 7.3 0 1.8 1.3 3.1 3.1 3.1.9 0 1.7-.4 2.2-1-.2 1.6-.7 2.8-1.4 3.8h2.8c-.7-1-1.2-2.2-1.4-3.8.5.6 1.3 1 2.2 1 1.8 0 3.1-1.3 3.1-3.1 0-2.8-3.1-4.4-5.3-7.3Z" fill="#181820"/>
+    <path d="M29.2 3.6v16.4" stroke="#f5dc93" stroke-width="1.15" stroke-linecap="round"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M27.1 25.4 23.9 21.8l-1.3 2M26.7 26.6 23.1 25.8l-1.2 2.3M26.9 28 23.5 29.5l-.5 2.4M27.7 29.2 25.4 32.4l.6 2M31.3 25.4 34.5 21.8l1.3 2M31.7 26.6 35.3 25.8l1.2 2.3M31.5 28 34.9 29.5l.5 2.4M30.7 29.2 33 32.4l-.6 2" stroke="#180b15" stroke-width="2.4"/>
+      <path d="M27.1 25.4 23.9 21.8l-1.3 2M26.7 26.6 23.1 25.8l-1.2 2.3M26.9 28 23.5 29.5l-.5 2.4M27.7 29.2 25.4 32.4l.6 2M31.3 25.4 34.5 21.8l1.3 2M31.7 26.6 35.3 25.8l1.2 2.3M31.5 28 34.9 29.5l.5 2.4M30.7 29.2 33 32.4l-.6 2" stroke="#f2d68a" stroke-width="1.15"/>
+    </g>
+    <ellipse cx="29.2" cy="23.4" rx="4.1" ry="4.7" fill="#17161e" stroke="#f2d68a" stroke-width="1.2"/>
+    <path d="M29.2 20.9 31 23.4 29.2 25.9 27.4 23.4Z" fill="#d9384e"/>
+    <circle cx="29.2" cy="29.3" r="2.45" fill="#17161e" stroke="#f2d68a" stroke-width="1.15"/>
+    <circle cx="28.3" cy="30.1" r=".58" fill="#f7e09e"/>
+    <circle cx="30.1" cy="30.1" r=".58" fill="#f7e09e"/>
   `,
   tetris: `
     <rect x="4" y="4" width="32" height="32" rx="4.5" fill="#f5eedc" stroke="#1b182b" stroke-width="1.8"/>
@@ -282,35 +295,34 @@ const BADGE_ART = {
     <circle cx="27.5" cy="29" r="2.2" fill="#ebd08c"/>
   `,
   blackjack: `
-    <g transform="rotate(-11 15 21)">
-      <rect x="6.2" y="7.8" width="16.4" height="22.4" rx="2.6" fill="#f8f4ea" stroke="#221316" stroke-width="1.6"/>
-      <text x="9.6" y="15.5" font-family="Georgia,serif" font-size="7.4" font-weight="800" fill="#151d2b">A</text>
-      <path d="M14.4 16.5c-2 2.4-3.5 3.6-3.5 5.1a2 2 0 0 0 3.1 1.7l-.5 2h1.8l-.5-2a2 2 0 0 0 3.1-1.7c0-1.5-1.5-2.7-3.5-5.1Z" fill="#151d2b"/>
-    </g>
-    <g transform="rotate(9 24 20)">
-      <rect x="17.2" y="7" width="16.4" height="22.4" rx="2.6" fill="#f8f4ea" stroke="#221316" stroke-width="1.6"/>
-      <text x="20.4" y="14.8" font-family="Georgia,serif" font-size="7.4" font-weight="800" fill="#b8293d">K</text>
-      <path d="M25.4 16.6 29 20.6l-3.6 4-3.6-4Z" fill="#b8293d"/>
-    </g>
-    <rect x="10.5" y="24.2" width="19" height="10.2" rx="3" fill="#ebd08c" stroke="#221316" stroke-width="1.5"/>
-    <text x="20" y="32.1" text-anchor="middle" font-family="system-ui,sans-serif" font-size="8.6" font-weight="900" fill="#221316">21</text>
+    <circle cx="20" cy="21.6" r="15.2" fill="#361219" stroke="#997740" stroke-width="1" opacity=".82"/>
+    <path d="M14.4 10.6 13.4 5.4l3.7 2.8L20 4.2l2.9 4 3.7-2.8-1 5.2Z" fill="#f2d68a" stroke="#1c0a0e" stroke-width="1.4" stroke-linejoin="round"/>
+    <path d="M20 11.4c-5.4 6.2-12.2 9.4-12.2 15.2 0 3.7 2.9 6.3 6.5 6.3 2 0 3.6-.8 4.7-2.1-.4 2.4-1.4 4.2-2.8 5.6h7.6c-1.4-1.4-2.4-3.2-2.8-5.6 1.1 1.3 2.7 2.1 4.7 2.1 3.6 0 6.5-2.6 6.5-6.3 0-5.8-6.8-9-12.2-15.2Z" fill="#17171d" stroke="#f2d68a" stroke-width="1.75" stroke-linejoin="round"/>
+    <text x="20" y="28.6" text-anchor="middle" font-family="Georgia,serif" font-size="11.2" font-weight="900" fill="#f7e09e" letter-spacing="-0.3">21</text>
+    <circle cx="7.4" cy="14" r="1.1" fill="#ebd08c"/>
+    <circle cx="32.6" cy="14" r="1.1" fill="#ebd08c"/>
   `,
   catnest: `
-    <circle cx="19.5" cy="18.5" r="13.5" fill="#172c21" opacity=".55"/>
-    <path d="M5.5 31.8c4.8-2.4 10.6-3.2 14.5-3.2 4.2 0 9.8.8 14.5 3.2v2.4H5.5Z" fill="#3a6b4e" stroke="#122119" stroke-width="1.3" stroke-linejoin="round"/>
-    <path d="M9.5 19.6V30h16.4V19.6Z" fill="#f6efe0" stroke="#15241b" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M7.2 20.3 11.4 15V9.5l4.1 3.3h4.4l4.1-3.3V15l4.2 5.3Z" fill="#b8293d" stroke="#15241b" stroke-width="1.5" stroke-linejoin="round"/>
-    <path d="M12.7 13.7v-2l1.6 1.3Zm10 0v-2l-1.6 1.3Z" fill="#ebd08c"/>
-    <rect x="14.3" y="22.4" width="6.8" height="7.6" rx="3.4" fill="#2c241e" stroke="#15241b" stroke-width="1.3"/>
-    <circle cx="17.7" cy="25.2" r="2" fill="#f3cf7a"/>
-    <path d="M17.7 23.2v4M15.7 25.2h4" stroke="#2c241e" stroke-width=".9"/>
-    <path d="M29.8 31.6c-.4-5.4.6-11.2 2.4-16.4" fill="none" stroke="#d8a23e" stroke-width="1.6" stroke-linecap="round"/>
-    <ellipse cx="28.3" cy="24.2" rx="1.7" ry="2.7" transform="rotate(-32 28.3 24.2)" fill="#ebd08c" stroke="#15241b" stroke-width="1.1"/>
-    <ellipse cx="32.8" cy="22.8" rx="1.7" ry="2.7" transform="rotate(26 32.8 22.8)" fill="#d8a23e" stroke="#15241b" stroke-width="1.1"/>
-    <ellipse cx="29.3" cy="19.2" rx="1.6" ry="2.5" transform="rotate(-30 29.3 19.2)" fill="#f3dc9e" stroke="#15241b" stroke-width="1.1"/>
-    <ellipse cx="33.5" cy="18" rx="1.6" ry="2.5" transform="rotate(26 33.5 18)" fill="#ebd08c" stroke="#15241b" stroke-width="1.1"/>
-    <ellipse cx="32.2" cy="13.8" rx="1.5" ry="2.5" transform="rotate(14 32.2 13.8)" fill="#f7e4b2" stroke="#15241b" stroke-width="1.1"/>
-    <path d="M26.5 30.8c1.2-2.6 3-3.8 5.2-4.2" fill="none" stroke="#4ade80" stroke-width="1.4" stroke-linecap="round"/>
+    <circle cx="20" cy="19.5" r="14.6" fill="#1c3426" opacity=".58"/>
+    <path d="M20 13.4V7.8" stroke="#17281c" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M20 9.6c-2.6-2.8-5.5-2.9-6.6-1.3-.9 1.3.8 3.6 4.5 3.3Z" fill="#63c778" stroke="#17281c" stroke-width="1.35" stroke-linejoin="round"/>
+    <path d="M20 8.9c2.6-2.9 5.6-3 6.7-1.3.9 1.3-.8 3.6-4.5 3.3Z" fill="#85e08d" stroke="#17281c" stroke-width="1.35" stroke-linejoin="round"/>
+    <path d="M11.2 17.6 9.8 10.2l5.8 3.2c1.4-.4 2.9-.6 4.4-.6s3 .2 4.4.6l5.8-3.2-1.4 7.4c.7 1.3 1.1 2.7 1.1 4.2 0 4.8-4.4 7.5-9.9 7.5s-9.9-2.7-9.9-7.5c0-1.5.4-2.9 1.1-4.2Z" fill="#faf4e6" stroke="#18221b" stroke-width="1.65" stroke-linejoin="round"/>
+    <path d="M18.2 13.2v2.4M20 12.9v2.8M21.8 13.2v2.4" stroke="#d99341" stroke-width="1.3" stroke-linecap="round"/>
+    <path d="M12 12.6l2.5 1.4-1.8 2.2Z" fill="#e59a92"/>
+    <path d="M28 12.6l-2.5 1.4 1.8 2.2Z" fill="#e59a92"/>
+    <path d="M14.1 19.2c.8-1.2 2.2-1.2 3 0M22.9 19.2c.8-1.2 2.2-1.2 3 0" fill="none" stroke="#221e1b" stroke-width="1.55" stroke-linecap="round"/>
+    <ellipse cx="13.2" cy="21.2" rx="1.65" ry="1" fill="#ec9a94" opacity=".8"/>
+    <ellipse cx="26.8" cy="21.2" rx="1.65" ry="1" fill="#ec9a94" opacity=".8"/>
+    <path d="M18.7 20.8c.5.7 1 .8 1.3.2.3.6.8.5 1.3-.2" fill="none" stroke="#221e1b" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M5.4 25.8c0-1.4 1.2-2.4 2.8-2.4h23.6c1.6 0 2.8 1 2.8 2.4 0 1.2-.7 2.1-1.6 2.4l-1.5 5.1c-.5 1.7-2 2.8-3.8 2.8H12.3c-1.8 0-3.3-1.1-3.8-2.8L7 28.2c-.9-.3-1.6-1.2-1.6-2.4Z" fill="#d9a552" stroke="#1b150e" stroke-width="1.6" stroke-linejoin="round"/>
+    <rect x="5.4" y="23.4" width="29.2" height="4.4" rx="2.2" fill="#ebd08c" stroke="#1b150e" stroke-width="1.5"/>
+    <path d="M10.4 23.8l-1.1 3.6M16.5 23.8l-1.1 3.6M23.5 23.8l-1.1 3.6M29.6 23.8l-1.1 3.6" stroke="#9e6d29" stroke-width="1.15" stroke-linecap="round"/>
+    <path d="M10.6 31.8h18.8" stroke="#9e6d29" stroke-width="1.2" stroke-linecap="round" opacity=".75"/>
+    <ellipse cx="13.4" cy="24.8" rx="2.4" ry="1.8" fill="#faf4e6" stroke="#1b150e" stroke-width="1.35"/>
+    <ellipse cx="26.6" cy="24.8" rx="2.4" ry="1.8" fill="#faf4e6" stroke="#1b150e" stroke-width="1.35"/>
+    <path d="M20 30.2l-3.4-1.8v3.6Zm0 0 3.4-1.8v3.6Z" fill="#c93247" stroke="#1b150e" stroke-width="1.15" stroke-linejoin="round"/>
+    <circle cx="20" cy="30.2" r="1.45" fill="#e84a5f" stroke="#1b150e" stroke-width="1.1"/>
   `,
   go: `
     <rect x="3.5" y="3.5" width="33" height="33" rx="5" fill="#c79a58" stroke="#472f14" stroke-width="1.5"/>
@@ -337,16 +349,24 @@ const BADGE_ART = {
     <circle cx="29" cy="29" r="3.4" fill="#f7f1e1" stroke="#6c5838" stroke-width="0.8"/>
   `,
   monopoly: `
-    <rect x="6.6" y="6.6" width="26.8" height="26.8" rx="5" fill="#f7f2e2" stroke="#20231c" stroke-width="2"/>
-    <circle cx="13.4" cy="13.4" r="2.2" fill="#b22e46"/>
-    <circle cx="20" cy="13.4" r="2.2" fill="#b22e46"/>
-    <circle cx="26.6" cy="13.4" r="2.2" fill="#b22e46"/>
-    <circle cx="13.4" cy="20" r="2.2" fill="#b22e46"/>
-    <circle cx="20" cy="20" r="2.2" fill="#b22e46"/>
-    <circle cx="26.6" cy="20" r="2.2" fill="#b22e46"/>
-    <circle cx="13.4" cy="26.6" r="2.2" fill="#b22e46"/>
-    <circle cx="20" cy="26.6" r="2.2" fill="#b22e46"/>
-    <circle cx="26.6" cy="26.6" r="2.2" fill="#b22e46"/>
+    <g transform="rotate(-7 17 19)">
+      <rect x="6.5" y="4.5" width="21.5" height="28" rx="3.2" fill="#faf4e6" stroke="#141e27" stroke-width="1.6"/>
+      <path d="M7.3 7.5a2.3 2.3 0 0 1 2.3-2.3h15.3a2.3 2.3 0 0 1 2.3 2.3v4.3H7.3Z" fill="#c93247"/>
+      <path d="M7.3 11.8h19.9" stroke="#141e27" stroke-width="1.2"/>
+      <path d="M11 8.5h12.5" stroke="#ffefc4" stroke-width="1.4" stroke-linecap="round"/>
+      <path d="M12.2 21.5 17.2 16.5l5 5v5.5h-10Z" fill="#ebd08c" stroke="#141e27" stroke-width="1.3" stroke-linejoin="round"/>
+      <path d="M10.8 21.5 17.2 15.2l6.4 6.3" fill="none" stroke="#c93247" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="15.7" y="23.2" width="3" height="3.8" rx=".6" fill="#233b4e"/>
+    </g>
+    <circle cx="28.5" cy="14" r="6.2" fill="#ebd08c" stroke="#141e27" stroke-width="1.5"/>
+    <circle cx="28.5" cy="14" r="4.1" fill="none" stroke="#a87928" stroke-width=".9"/>
+    <path d="M26.8 11.6 28.5 14l1.7-2.4M26.4 14.3h4.2M26.4 15.8h4.2M28.5 14v3" fill="none" stroke="#613f0d" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+    <g transform="rotate(8 28.5 29)">
+      <rect x="22" y="22.5" width="13" height="13" rx="2.8" fill="#faf4e6" stroke="#141e27" stroke-width="1.6"/>
+      <circle cx="25.5" cy="26" r="1.3" fill="#18191e"/>
+      <circle cx="28.5" cy="29" r="1.5" fill="#c93247"/>
+      <circle cx="31.5" cy="32" r="1.3" fill="#18191e"/>
+    </g>
   `,
   bubble: `
     <circle cx="16" cy="17" r="9.4" fill="none" stroke="#f7f2e2" stroke-width="2.2"/>

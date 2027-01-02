@@ -1332,3 +1332,71 @@ test('inspect solved Sudoku, undo and win again, then start another puzzle', () 
     env.restore();
   }
 });
+
+test('v0.13.18.92 audit fixes: hint-undo accounting, cross-reload win dedup, empty-givens rejection, expert clues, and wrong-cell class', () => {
+  // 1. Expert seed 6 must stay strictly within 24..27 clues
+  const exp6 = generateSudokuPuzzle(6, 'expert');
+  assert.ok(exp6.clues >= 24 && exp6.clues <= 27, `expert seed 6 clues=${exp6.clues} must be in 24..27`);
+
+  // 2. Empty givens (81 blanks) and fake-won undo snapshot must fail validation
+  const fresh = createInitialSudokuState({ difficulty: 'easy', seed: 11 });
+  const emptyGivens = clone(fresh);
+  emptyGivens.givens = new Array(81).fill(0);
+  emptyGivens.board = new Array(81).fill(0);
+  assert.equal(isValidSudokuState(emptyGivens), false, 'all-blank givens must be rejected');
+  const fakeUndo = clone(fresh);
+  fakeUndo.undoStack = [{
+    board: fresh.board.slice(),
+    notes: fresh.notes.map((n) => n.slice()),
+    selectedIndex: null,
+    noteMode: false,
+    status: 'won',
+    hints: 0,
+    mistakes: 0,
+  }];
+  assert.equal(isValidSudokuState(fakeUndo), false, 'unsolved undo snapshot marked won must be rejected');
+
+  // 3. Wrong digit with no peer conflict still receives is-wrong class
+  const firstBlank = fresh.givens.indexOf(0);
+  const wrongDigit = fresh.solution[firstBlank] === 9 ? 1 : fresh.solution[firstBlank] + 1;
+  const placedWrong = dispatchSudokuCommand(
+    dispatchSudokuCommand(fresh, { type: 'SELECT_CELL', index: firstBlank }).state,
+    { type: 'PLACE_DIGIT', digit: wrongDigit },
+  ).state;
+  assert.match(cellClass(placedWrong, firstBlank), /is-wrong/);
+
+  // 4. Hint -> undo -> manual fill cannot claim "0 提示通关", and win -> undo -> reload -> re-win reports only once
+  const env = createFakeDomEnv();
+  try {
+    const events = [];
+    const { state, blank } = almostWonState();
+    let saved = clone(state);
+    const makeMount = () => sudokuGame.mount({
+      container: env.container,
+      storage: {
+        getGameData: () => clone(saved),
+        setGameData: (_, v) => { saved = clone(v); },
+      },
+      scheduler: { schedule() { return 1; }, cancel() {} },
+      sound: { play() {} },
+      toast() {},
+      onGameEvent: (e) => events.push(e),
+    });
+    const inst1 = makeMount();
+    inst1.__test.dispatch({ type: 'SELECT_CELL', index: blank });
+    inst1.__test.dispatch({ type: 'HINT' });
+    assert.equal(events.length, 1);
+    assert.equal(events[0].bestLabel, '1 次提示');
+    inst1.__test.dispatch({ type: 'UNDO' });
+    inst1.unmount();
+
+    const inst2 = makeMount();
+    inst2.__test.dispatch({ type: 'SELECT_CELL', index: blank });
+    inst2.__test.dispatch({ type: 'PLACE_DIGIT', digit: state.solution[blank] });
+    assert.equal(events.length, 1, 're-winning after undo + reload must not double-report');
+    assert.match(inst2.__test.getHtml(), /提示 1 次/, 'win banner must preserve actual hint count across undo');
+    inst2.unmount();
+  } finally {
+    env.restore();
+  }
+});

@@ -34,7 +34,7 @@ export function completeProduction(state, nextT, effects, briefCtx) {
   }
   let maxCommissionDeadline = 0;
   if (state.commissions) {
-    for (const group of [state.commissions.basic, state.commissions.pro, state.commissions.weave]) {
+    for (const group of [state.commissions.basic, state.commissions.bulk, state.commissions.pro, state.commissions.weave]) {
       for (const c of group || []) {
         if (Number.isFinite(c?.deadlineMs) && c.deadlineMs > maxCommissionDeadline) {
           maxCommissionDeadline = c.deadlineMs;
@@ -55,7 +55,11 @@ export function completeProduction(state, nextT, effects, briefCtx) {
       const hatched = hatchPetEggInternal(state, egg, null, nextT);
       const coatName = PET_COATS[hatched.coatId]?.name || hatched.coatId;
       const srcMap = egg.sourceMapId ? EXPEDITION_MAPS[egg.sourceMapId]?.name : null;
-      const srcLabel = srcMap ? `（来自「${srcMap}」探险隐藏蛋）` : '（商店领养）';
+      const srcLabel = srcMap
+        ? `（来自「${srcMap}」探险隐藏蛋）`
+        : egg.uid === 'egg_init'
+          ? '（开局赠送）'
+          : '（商店领养）';
       briefCtx.hatchedPetsCount = (briefCtx.hatchedPetsCount || 0) + 1;
       briefCtx.completedItems.push(`新咪芽「${hatched.name} · ${coatName}」破壳入列${srcLabel}`);
     } else {
@@ -238,8 +242,9 @@ export function completeProduction(state, nextT, effects, briefCtx) {
         if (Object.keys(pet.jobXp).length === 0) delete pet.jobXp;
       }
       pet.jobHours[jobId] = (pet.jobHours[jobId] || 0) + jobHoursGain;
-      const fatigue = Math.round(hours * 0.5 * Math.max(0.4, 1 - effects.jobFatigueReduce - effects.hungerDrainReduce));
-      pet.stamina = Math.max(0, pet.stamina - fatigue);
+      const rawFatigue = hours * 0.5 * Math.max(0.4, 1 - effects.jobFatigueReduce - effects.hungerDrainReduce);
+      const fatigue = Math.round(rawFatigue * 100) / 100;
+      pet.stamina = Math.max(0, Math.round((pet.stamina - fatigue) * 100) / 100);
       pet.status = pet.stamina < 15 ? 'recovering' : 'idle';
       pet.task = null;
       addXp(state, Math.round(hours * 1.5));

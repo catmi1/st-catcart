@@ -482,6 +482,21 @@ export const freecellGame = {
     }
 
     function doSmartTap(location) {
+      if (hint && hint.from && hint.to && location) {
+        const sameZone = hint.from.zone === location.zone && hint.from.index === location.index;
+        const samePos =
+          location.zone !== 'cascade'
+          || location.cardPos === undefined
+          || hint.from.cardPos === undefined
+          || location.cardPos === hint.from.cardPos;
+        if (sameZone && samePos) {
+          const check = validateFreecellDestination(state, getMovableTail(state, hint.from), hint.to);
+          if (check?.ok) {
+            runCommand({ type: 'MOVE', from: hint.from, to: hint.to });
+            return;
+          }
+        }
+      }
       runCommand({ type: 'SMART_TAP', location });
     }
 

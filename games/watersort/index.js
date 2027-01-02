@@ -14,6 +14,7 @@ const {
   getPourInfo,
   isBottleComplete,
   isValidWatersortState,
+  isWatersortStuck,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 const ui = await import(new URL(`./ui.js${query}`, import.meta.url).href);
 
@@ -162,7 +163,7 @@ export const watersortGame = {
       } catch (_) {}
     }
 
-    function handleEvent(ev) {
+    function handleEvent(ev, meta = {}) {
       switch (ev.type) {
         case 'POURED':
           playSound('ws_pour');
@@ -173,7 +174,7 @@ export const watersortGame = {
         case 'WON': {
           playSound('ws_win');
           const key = currentWinKey();
-          if (!reportedWinKeys.has(key)) {
+          if (!meta.wasWinReported && !reportedWinKeys.has(key)) {
             reportedWinKeys.add(key);
             ctx.onGameEvent?.({
               type: 'game_result',
@@ -236,11 +237,14 @@ export const watersortGame = {
 
     function runCommand(command) {
       if (disposed) return null;
+      const wasWinReported = Boolean(state.winReported);
       const result = dispatchWatersortCommand(state, command);
       state = result.state;
 
       let nextInvalid = null;
+      let poured = false;
       for (const ev of result.events) {
+        if (ev.type === 'POURED') poured = true;
         if (
           ev.type === 'POURED' ||
           ev.type === 'UNDONE' ||
@@ -258,7 +262,16 @@ export const watersortGame = {
             nextInvalid = ev.to;
           }
         }
-        handleEvent(ev);
+        handleEvent(ev, { wasWinReported });
+      }
+
+      if (poured && isWatersortStuck(state)) {
+        toast(
+          state.extraBottleUsed
+            ? '当前已无路可倒，可点「撤回」或「重开」'
+            : '当前已无路可倒，可点「撤回」、「加瓶」或「重开」',
+          'warning',
+        );
       }
 
       invalidIndex = nextInvalid;
@@ -285,7 +298,10 @@ export const watersortGame = {
       if (state.status !== 'playing') return;
 
       if (selection === null) {
-        if (state.bottles[index].length === 0) {
+        if (
+          state.bottles[index].length === 0 ||
+          isBottleComplete(state.bottles[index], state.capacity)
+        ) {
           rejectTap(index);
           return;
         }

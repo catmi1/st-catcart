@@ -110,21 +110,28 @@ export function formatHoursShort(hours) {
   return hours > 0 ? formatDurationMinutes(Math.max(1, Math.round(hours * 60))) : '即时';
 }
 
-/** 餐厅实际烹饪速度倍率（基础耗时减半以匹配菜园产出节奏） */
-export const COOK_TIME_FACTOR = 0.5;
-/** 餐厅大锅连做每多 1 锅的增量耗时系数（第 2~4 锅每锅仅增 70% 时间） */
-export const MULTI_BATCH_EXTRA_FACTOR = 0.7;
+/** 餐厅实际烹饪速度倍率（基础耗时压缩至 1/3，20m/40m/1h40m/2h/4h/8h/12h/16h 匹配菜园节奏） */
+export const COOK_TIME_FACTOR = 1 / 3;
+/** 餐厅大锅连做每多 1 锅的增量耗时系数（第 2~8 锅每锅仅增 45% 时间） */
+export const MULTI_BATCH_EXTRA_FACTOR = 0.45;
+/** 餐厅「双倍加料」参数：耗时不变，额外原料按 1.15 倍直卖价折入菜价并提升精品/特级概率（清库存不膨胀） */
+export const DOUBLE_INGREDIENT_VALUE_MULT = 1.15;
+export const DOUBLE_INGREDIENT_FINE_BONUS = 0.12;
+export const DOUBLE_INGREDIENT_PRIME_BONUS = 0.04;
+/** 餐厅橱窗单格与备餐柜容量上限 */
+export const SHOWCASE_SLOT_CAPACITY = 160;
+export const PREP_CABINET_CAPACITY = 64;
 
 export function getRecipeCookHours(recipe, batches = 1) {
-  if (!recipe) return 0.5;
+  if (!recipe) return 1 / 3;
   const b = Math.max(1, Math.floor(Number(batches) || 1));
-  const base = Math.max(0.25, (Number(recipe.hours) || 1) * COOK_TIME_FACTOR);
+  const base = Math.max(1 / 3, (Number(recipe.hours) || 1) * COOK_TIME_FACTOR);
   const mult = b <= 1 ? 1 : (1 + (b - 1) * MULTI_BATCH_EXTRA_FACTOR);
   return Math.round(base * mult * 60) / 60;
 }
 
 export function getMaxCookBatches(masteryTier) {
-  return masteryTier?.batchUnlock ? 4 : 2;
+  return masteryTier?.batchUnlock ? 8 : 4;
 }
 
 /** 餐厅防糊与恒温保温参数（保底 6 小时，超时变 7 折糊菜仍可端出，Lv.3 可买恒温保温永久防糊） */
@@ -642,11 +649,16 @@ export const RECIPES = Object.freeze({
   caramel_egg_tart: Object.freeze({ id: 'caramel_egg_tart', name: '焦糖鲜蛋挞', cuisine: 'bakery', hours: 2, unlockLevel: 3, markup: 8, ingredients: [{ id: 'puff_pastry', qty: 1 }, { id: 'sugar', qty: 1 }, { id: 'egg', qty: 1 }, { id: 'milk', qty: 1 }], feast: false, shardsRequired: [] }),
   salted_egg_pumpkin: Object.freeze({ id: 'salted_egg_pumpkin', name: '咸蛋南瓜', cuisine: 'homestyle', hours: 2, unlockLevel: 3, markup: 8, ingredients: [{ id: 'pumpkin', qty: 1 }, { id: 'salted_duck_egg', qty: 1 }], feast: false, shardsRequired: [] }),
   strawberry_milk_cup: Object.freeze({ id: 'strawberry_milk_cup', name: '草莓鲜奶盏', cuisine: 'bakery', hours: 2, unlockLevel: 3, markup: 8, ingredients: [{ id: 'strawberry', qty: 1 }, { id: 'milk', qty: 1 }], feast: false, shardsRequired: [] }),
+  golden_egg_fried_rice: Object.freeze({ id: 'golden_egg_fried_rice', name: '黄金大锅蛋炒饭', cuisine: 'staple', hours: 2, unlockLevel: 2, markup: 8, ingredients: [{ id: 'rice', qty: 4 }, { id: 'egg', qty: 4 }, { id: 'scallion', qty: 2 }], feast: false, shardsRequired: [] }),
+  tomato_egg_stew_pot: Object.freeze({ id: 'tomato_egg_stew_pot', name: '番茄厚蛋大炖锅', cuisine: 'homestyle', hours: 2, unlockLevel: 2, markup: 8, ingredients: [{ id: 'tomato', qty: 4 }, { id: 'egg', qty: 4 }, { id: 'carrot', qty: 2 }], feast: false, shardsRequired: [] }),
 
-  // 5-6h · 10 道
+  // 5-6h · 13 道
   sweet_sour_carp: Object.freeze({ id: 'sweet_sour_carp', name: '糖醋鲤鱼', cuisine: 'seafood', hours: 5, unlockLevel: 3, markup: 9, ingredients: [{ id: 'carp', qty: 1 }, { id: 'sugar', qty: 1 }], feast: false, shardsRequired: [] }),
+  fresh_fish_shrimp_pot: Object.freeze({ id: 'fresh_fish_shrimp_pot', name: '鲜鱼河虾杂烩煲', cuisine: 'soup', hours: 5, unlockLevel: 3, markup: 9, ingredients: [{ id: 'crucian', qty: 3 }, { id: 'river_shrimp', qty: 3 }, { id: 'carp', qty: 2 }, { id: 'scallion', qty: 2 }], feast: false, shardsRequired: [] }),
+  thick_egg_pudding_tray: Object.freeze({ id: 'thick_egg_pudding_tray', name: '满盘厚蛋布丁', cuisine: 'bakery', hours: 5, unlockLevel: 3, markup: 9, ingredients: [{ id: 'egg', qty: 6 }, { id: 'wheat', qty: 3 }, { id: 'milk', qty: 2 }], feast: false, shardsRequired: [] }),
   mushroom_tofu_pot: Object.freeze({ id: 'mushroom_tofu_pot', name: '菌香豆腐煲', cuisine: 'soup', hours: 5, unlockLevel: 4, markup: 9, ingredients: [{ id: 'mushroom_shrimp_broth', qty: 1 }, { id: 'tofu', qty: 1 }], feast: false, shardsRequired: [] }),
   root_braised_rice: Object.freeze({ id: 'root_braised_rice', name: '双根焖饭', cuisine: 'staple', hours: 5, unlockLevel: 4, markup: 9, ingredients: [{ id: 'potato', qty: 1 }, { id: 'carrot', qty: 1 }, { id: 'rice', qty: 1 }], feast: false, shardsRequired: [] }),
+  grand_farm_harvest_pot: Object.freeze({ id: 'grand_farm_harvest_pot', name: '庄园丰收大杂烩', cuisine: 'homestyle', hours: 6, unlockLevel: 4, markup: 9, ingredients: [{ id: 'cabbage', qty: 3 }, { id: 'potato', qty: 3 }, { id: 'carrot', qty: 3 }, { id: 'tomato', qty: 3 }], feast: false, shardsRequired: [] }),
   ginger_loach: Object.freeze({ id: 'ginger_loach', name: '姜香泥鳅', cuisine: 'seafood', hours: 6, unlockLevel: 4, markup: 9, ingredients: [{ id: 'loach', qty: 1 }, { id: 'ginger', qty: 1 }, { id: 'soy_sauce', qty: 1 }], feast: false, shardsRequired: [] }),
   scallion_snails: Object.freeze({ id: 'scallion_snails', name: '葱爆田螺', cuisine: 'homestyle', hours: 6, unlockLevel: 4, markup: 9, ingredients: [{ id: 'scallion', qty: 1 }, { id: 'river_snail', qty: 2 }], feast: false, shardsRequired: [] }),
   braised_quail_eggs: Object.freeze({ id: 'braised_quail_eggs', name: '卤鹌鹑蛋', cuisine: 'homestyle', hours: 6, unlockLevel: 4, markup: 9, ingredients: [{ id: 'quail_egg', qty: 2 }, { id: 'soy_sauce', qty: 1 }], feast: false, shardsRequired: [] }),
@@ -832,6 +844,11 @@ export function getPetDispatchMinStamina() {
   return 25;
 }
 
+/** 在家、驻场或休眠中的咪芽均可直接切换至学院/打工/探险/新驻场（引擎自动撤离原驻场或结束休眠） */
+export function canPetSwitchToTask(pet) {
+  return Boolean(pet && (pet.status === 'idle' || pet.status === 'station' || pet.status === 'resting'));
+}
+
 /** 驻守名单与实际提速共用，牧渔大师可同时照看两区。 */
 export function getActiveStationPets(state, area) {
   if (!state || !STATION_AREA_BRANCH[area]) return [];
@@ -870,26 +887,26 @@ export function getStationSpeedBonus(state, area) {
   return getStationSpeedBonusPct(state, area) / 100;
 }
 
-/** 12 种咪芽性格（紧贴六大庄园核心玩法的轻量单点偏向 + 探险倾向） */
+/** 12 种咪芽性格（紧贴六大庄园核心玩法的轻量单点偏向 + 探险事件/加成） */
 export const PET_PERSONALITIES = Object.freeze({
-  diligent: Object.freeze({ id: 'diligent', name: '勤快', desc: '驻菜园时作物生长提速 +4%；探险采集收获更丰' }),
-  slow_warm: Object.freeze({ id: 'slow_warm', name: '慢热', desc: '驻菜园时 6h 及以上作物产量 +6%；探险稳稳捡到隐藏好货' }),
-  steady: Object.freeze({ id: 'steady', name: '稳重', desc: '驻牧场时动物饱食续航 +10%；探险减少意外与疲劳' }),
-  clingy: Object.freeze({ id: 'clingy', name: '黏人', desc: '驻牧场时动物产物精选率 +5%；2 只以上组队探险全队疲劳 -15%' }),
-  tidy: Object.freeze({ id: 'tidy', name: '爱净', desc: '驻鱼塘时清水期延长 +12%；探险容易翻出泥土水草下的物件' }),
-  brave: Object.freeze({ id: 'brave', name: '勇敢', desc: '驻鱼塘时巨型鱼概率 +4%、池塘好事件 +6%；探险走险路更稳健' }),
-  independent: Object.freeze({ id: 'independent', name: '独立', desc: '驻加工坊时加工提速 +6%；独自/长途探险更省体力与补给' }),
-  timid: Object.freeze({ id: 'timid', name: '胆小', desc: '驻加工坊时成品精选率 +5%；探险稳妥路线常捡遗落物与残页线索' }),
-  greedy: Object.freeze({ id: 'greedy', name: '贪吃', desc: '驻灶台时做菜提速 +5%；探险更易带回野果食材' }),
-  careful: Object.freeze({ id: 'careful', name: '细心', desc: '驻灶台时成菜精选率 +4%；探险更易发现高价值物件、残页与隐藏蛋' }),
-  warmhearted: Object.freeze({ id: 'warmhearted', name: '热心', desc: '外出打工工资 +10%，驻餐厅时橱窗售速 +6%；探险顺手照料省体力' }),
-  curious: Object.freeze({ id: 'curious', name: '好奇', desc: '学院学习速度 +8%，探险探索度 +8%；更易触发调查事件与岔路线索' }),
+  diligent: Object.freeze({ id: 'diligent', name: '勤快', desc: '驻菜园时作物生长提速 +4%；探险遇特定事件多捡牧草/食材' }),
+  slow_warm: Object.freeze({ id: 'slow_warm', name: '慢热', desc: '驻菜园时 6h 及以上作物产量 +6%；探险遇特定事件多捡当地特产' }),
+  steady: Object.freeze({ id: 'steady', name: '稳重', desc: '驻牧场时动物饱食续航 +10%；探险遇特定事件少扣体力（单次 -4 疲劳）' }),
+  clingy: Object.freeze({ id: 'clingy', name: '黏人', desc: '驻牧场时动物产物精选率 +5%；2 只以上组队探险全队疲劳 -15%，遇事件再省体力' }),
+  tidy: Object.freeze({ id: 'tidy', name: '爱净', desc: '驻鱼塘时清水期延长 +12%；探险遇特定事件多翻出水草/活虫/贝壳' }),
+  brave: Object.freeze({ id: 'brave', name: '勇敢', desc: '驻鱼塘时巨型鱼概率 +4%、池塘好事件 +6%；探险遇特定事件多拿鱼果或省体力' }),
+  independent: Object.freeze({ id: 'independent', name: '独立', desc: '驻加工坊时加工提速 +6%；探险遇特定事件省体力或额外拿草药/莲藕' }),
+  timid: Object.freeze({ id: 'timid', name: '胆小', desc: '驻加工坊时成品精选率 +5%；探险遇特定事件加探索度、省体力或捡小物件' }),
+  greedy: Object.freeze({ id: 'greedy', name: '贪吃', desc: '驻灶台时做菜提速 +5%；探险遇特定事件多带回野果、河虾等食材' }),
+  careful: Object.freeze({ id: 'careful', name: '细心', desc: '驻灶台时成菜精选率 +4%；探险隐藏花色蛋出率 +2%，遇特定事件易得珍珠或残页' }),
+  warmhearted: Object.freeze({ id: 'warmhearted', name: '热心', desc: '外出打工工资 +10%，驻餐厅时橱窗售速 +6%；探险全队返程体力消耗 -6%' }),
+  curious: Object.freeze({ id: 'curious', name: '好奇', desc: '学院学习速度 +8%，探险探索度 +8%；遇特定事件额外加探索度或得旧物与残页' }),
 });
 
 export const PET_TALENT_REROLL_COST = 150;
 export const PET_PERSONALITY_REROLL_COST = 150;
 
-/** 小宠定向修改道具（商店→小宠栏购买，价格高于随机重抽） */
+/** 小宠定向修改道具（在小宠「性格天赋」中直接花金币购买并使用，兼容旧存档存书） */
 export const PET_TRAINING_ITEMS = Object.freeze({
   personality_manual: Object.freeze({
     id: 'personality_manual',
@@ -897,7 +914,7 @@ export const PET_TRAINING_ITEMS = Object.freeze({
     unlockLevel: 1,
     buyPrice: 500,
     sellPrice: 200,
-    desc: '在小宠「改名 · 休眠」中消耗 1 本，直接指定更换性格',
+    desc: '在小宠「改性格 → 定向指定」中直接购买使用（500金），指定更换性格',
   }),
   talent_manual: Object.freeze({
     id: 'talent_manual',
@@ -905,7 +922,7 @@ export const PET_TRAINING_ITEMS = Object.freeze({
     unlockLevel: 1,
     buyPrice: 600,
     sellPrice: 240,
-    desc: '在小宠「改名 · 休眠」中消耗 1 本，直接指定替换 1 项天赋',
+    desc: '在小宠「改天赋 → 定向指定」中直接购买使用（600金），指定替换 1 项天赋',
   }),
 });
 
@@ -927,10 +944,10 @@ export const PET_TALENTS = Object.freeze({
   flavor_knack: Object.freeze({ id: 'flavor_knack', name: '识味高手', branch: 'cooking', desc: '驻灶台时菜谱熟练度 +20%，热卖/推荐菜售价 +5%' }),
   thrifty_cook: Object.freeze({ id: 'thrifty_cook', name: '精打细算', branch: 'cooking', desc: '驻灶台连做 2 锅以上 20% 概率省 1 份原料；驻加工坊 10% 概率省 1 份原料' }),
   // 探索与生活 4
-  born_explorer: Object.freeze({ id: 'born_explorer', name: '天生探险家', branch: 'exploration', desc: '隐藏岔路发现率 +10%' }),
-  frugal_traveler: Object.freeze({ id: 'frugal_traveler', name: '省吃俭用', branch: 'exploration', desc: '探险补给损耗降低 15%' }),
+  born_explorer: Object.freeze({ id: 'born_explorer', name: '天生探险家', branch: 'exploration', desc: '全图探险耗时 -8%、探索度 +10%' }),
+  frugal_traveler: Object.freeze({ id: 'frugal_traveler', name: '省吃俭用', branch: 'exploration', desc: '探险消耗补给时 15% 概率不扣除' }),
   sharp_memory: Object.freeze({ id: 'sharp_memory', name: '过目不忘', branch: 'exploration', desc: '学院学习速度 +10%；满任一大师证后驻守额外提速 +3%' }),
-  treasure_instinct: Object.freeze({ id: 'treasure_instinct', name: '寻宝直觉', branch: 'exploration', desc: '未收集物品发现权重 +12%' }),
+  treasure_instinct: Object.freeze({ id: 'treasure_instinct', name: '寻宝直觉', branch: 'exploration', desc: '探险隐藏花色蛋出率 +4%，遇特定事件额外捡旧物或珍珠' }),
 });
 
 /** 学院 4 系 16 级 */
@@ -1038,14 +1055,14 @@ export const EXPANSION_COSTS = Object.freeze({
   plots: Object.freeze([0, 0, 180, 450, 1200, 2500, 4000, 6000, 8500, 12000, 16000, 22000]),
   // 灶台：开局自带 3 口，4..6 口扩建 (累计 18,200)
   stoves: Object.freeze([0, 0, 0, 2200, 6000, 10000]),
-  // 橱窗（餐桌）与营业能力 1..6 档：开局 3 格 12 份/h，满级 8 格 32 份/h（每格 4 份/h，匹配提速后灶台）
+  // 橱窗（餐桌）与营业能力 1..6 档：开局 3 格 18 份/h，满级 8 格 48 份/h（每格 6 份/h，匹配提速后灶台）
   showcaseTiers: Object.freeze([
-    Object.freeze({ tier: 1, name: '初创小铺', slots: 3, ratePerHour: 12, cost: 0 }),
-    Object.freeze({ tier: 2, name: '街角小店', slots: 4, ratePerHour: 16, cost: 600 }),
-    Object.freeze({ tier: 3, name: '中型餐馆', slots: 5, ratePerHour: 20, cost: 1600 }),
-    Object.freeze({ tier: 4, name: '扩建餐厅', slots: 6, ratePerHour: 24, cost: 3200 }),
-    Object.freeze({ tier: 5, name: '高级食肆', slots: 7, ratePerHour: 28, cost: 4200 }),
-    Object.freeze({ tier: 6, name: '满级庄园餐厅', slots: 8, ratePerHour: 32, cost: 4900 }),
+    Object.freeze({ tier: 1, name: '初创小铺', slots: 3, ratePerHour: 18, cost: 0 }),
+    Object.freeze({ tier: 2, name: '街角小店', slots: 4, ratePerHour: 24, cost: 600 }),
+    Object.freeze({ tier: 3, name: '中型餐馆', slots: 5, ratePerHour: 30, cost: 1600 }),
+    Object.freeze({ tier: 4, name: '扩建餐厅', slots: 6, ratePerHour: 36, cost: 3200 }),
+    Object.freeze({ tier: 5, name: '高级食肆', slots: 7, ratePerHour: 42, cost: 4200 }),
+    Object.freeze({ tier: 6, name: '满级庄园餐厅', slots: 8, ratePerHour: 48, cost: 4900 }),
   ]),
   // 牧场栏位上限 (初始 4 只，最高 16 只)
   ranchCapacitySteps: Object.freeze([
@@ -1335,7 +1352,7 @@ function buildItemsCatalog() {
       unlockLevel: pt.unlockLevel,
       rare: false,
       desc: pt.desc,
-      sourceHint: `商店→小宠购买（${pt.buyPrice}金）`,
+      sourceHint: `在小宠详情「性格天赋」中直接购买使用（${pt.buyPrice}金）`,
     });
   }
   for (const care of Object.values(CLOTH_CARE_ITEMS)) {
@@ -1365,7 +1382,7 @@ export function getItemBaseValue(itemId) {
 }
 
 /** 计算菜谱单份成本与基础售价 */
-export function computeRecipeUnitCost(recipeId) {
+export function computeRecipeUnitCost(recipeId, doubleIngredients = false) {
   const recipe = RECIPES[recipeId];
   if (!recipe) return 0;
   const batchOut = getBatchOutputForHours(recipe.hours);
@@ -1373,7 +1390,8 @@ export function computeRecipeUnitCost(recipeId) {
   for (const ing of recipe.ingredients) {
     potCost += getItemBaseValue(ing.id) * ing.qty;
   }
-  return Math.round((potCost / batchOut) * 100) / 100;
+  const mult = doubleIngredients ? 2 : 1;
+  return Math.round(((potCost * mult) / batchOut) * 100) / 100;
 }
 
 export function getItemSellUnitPrice(itemId, quality = 'normal') {
@@ -1383,12 +1401,17 @@ export function getItemSellUnitPrice(itemId, quality = 'normal') {
   return Math.max(1, Math.round((item.sellPrice || 1) * (QUALITIES[q]?.multiplier || 1.0)));
 }
 
-export function computeRecipePricing(recipeId, masteryXp = 0, quality = 'normal') {
+export function computeRecipePricing(recipeId, masteryXp = 0, quality = 'normal', doubleIngredients = false) {
   const recipe = RECIPES[recipeId];
   if (!recipe) return { unitCost: 0, baseUnitPrice: 0, unitPrice: 0, batchOutput: 1 };
   const batchOut = getBatchOutputForHours(recipe.hours);
-  const unitCost = computeRecipeUnitCost(recipeId);
-  const baseUnitPrice = Math.max(2, Math.round(unitCost + recipe.markup));
+  const singleUnitCost = computeRecipeUnitCost(recipeId, false);
+  const normalBaseUnitPrice = Math.max(2, Math.round(singleUnitCost + recipe.markup));
+  const isDouble = Boolean(doubleIngredients);
+  const unitCost = isDouble ? computeRecipeUnitCost(recipeId, true) : singleUnitCost;
+  const baseUnitPrice = isDouble
+    ? Math.max(normalBaseUnitPrice + 1, Math.round(singleUnitCost + recipe.markup + singleUnitCost * DOUBLE_INGREDIENT_VALUE_MULT))
+    : normalBaseUnitPrice;
   const tier = getMasteryTier(masteryXp);
   const qMul = (QUALITIES[quality] || QUALITIES.normal).multiplier;
   const unitPrice = Math.max(2, Math.round(baseUnitPrice * (1 + tier.priceBonus) * qMul));
@@ -1418,15 +1441,16 @@ export function estimateCookQualityOutcome(recipeId, masteryXp = 0, ingredientWe
   const tier = getMasteryTier(masteryXp);
   const flameSenseBonus = opts.flameSense ? 0.06 : 0;
   const carefulBonus = opts.careful ? 0.04 : 0;
+  const isDouble = Boolean(opts.doubleIngredients);
 
-  const primeProb = Math.min(0.40, 0.01 + avgWeight * 0.08);
-  const rawFine = Math.min(0.65, 0.08 + tier.fineBonus + avgWeight * 0.14 + flameSenseBonus + carefulBonus);
+  const primeProb = Math.min(0.45, 0.01 + avgWeight * 0.08 + (isDouble ? DOUBLE_INGREDIENT_PRIME_BONUS : 0));
+  const rawFine = Math.min(0.75, 0.08 + tier.fineBonus + avgWeight * 0.14 + flameSenseBonus + carefulBonus + (isDouble ? DOUBLE_INGREDIENT_FINE_BONUS : 0));
   const fineProb = Math.max(0, Math.min(1 - primeProb, rawFine));
   const normalProb = Math.max(0, 1 - primeProb - fineProb);
 
-  const pNorm = computeRecipePricing(recipeId, masteryXp, 'normal');
-  const pFine = computeRecipePricing(recipeId, masteryXp, 'fine');
-  const pPrime = computeRecipePricing(recipeId, masteryXp, 'prime');
+  const pNorm = computeRecipePricing(recipeId, masteryXp, 'normal', isDouble);
+  const pFine = computeRecipePricing(recipeId, masteryXp, 'fine', isDouble);
+  const pPrime = computeRecipePricing(recipeId, masteryXp, 'prime', isDouble);
   const expectedUnitPrice = Math.round(
     (pNorm.unitPrice * normalProb + pFine.unitPrice * fineProb + pPrime.unitPrice * primeProb) * 100
   ) / 100;
@@ -1759,6 +1783,14 @@ export function getItemSourceDetail(itemId) {
   if (itemId === 'pond_relic') {
     pushMethod('鱼塘收获事件', '在【牧渔 → 鱼塘】收获水产时触发「塘底旧物」捞得×1', { tab: 'ranch', sub: 'pond', label: '去鱼塘' });
     pushMethod('外出探险', '松林古井、旧梯田、远湾礁岸、寒潭古院探险拾得', { tab: 'pets', sub: 'expedition', label: '去探险' });
+  }
+
+  if (PET_TRAINING_ITEMS[itemId]) {
+    pushMethod(
+      '小宠详情直购',
+      `在【小宠 → 名单】展开「天赋与性格」→ 定向指定，直接花 ${item.buyPrice} 金原地使用（包里存书优先消耗）`,
+      { tab: 'pets', sub: 'list', label: '去小宠页' },
+    );
   }
 
   // 11. 商店直接购买（非种子/鱼苗类，避免与上面重复）

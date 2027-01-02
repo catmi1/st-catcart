@@ -881,7 +881,7 @@ test('registry lists ready Minesweeper right after 2048 and preserves 麻将全�
   assert.equal(freecell.phase, 'Phase 4');
   assert.ok(freecell.module);
 
-  for (const id of ['monopoly', 'bubble', 'breakout']) {
+  for (const id of ['bubble', 'breakout']) {
     const planned = getGameEntry(id);
     assert.equal(planned.status, 'planned');
     assert.equal(planned.phase, '规划中');
@@ -1231,6 +1231,7 @@ function mountMinesweeper(env, initialSave = null) {
       ctrlKey: Boolean(options.ctrlKey),
       metaKey: Boolean(options.metaKey),
       altKey: Boolean(options.altKey),
+      repeat: Boolean(options.repeat),
       preventDefault() {},
     });
   }
@@ -1849,6 +1850,43 @@ test('v0.13.2.2 audit fix: flagging while ready keeps save valid and preserves b
     assert.equal(view.instance.__test.getState().flagCount, 1);
     view.instance.unmount();
   } finally {
+    env.restore();
+  }
+});
+
+test('v0.13.18.92 audit fixes: playing save forbids revealed mines, pause flushes sub-second elapsed, and R ignores repeat', () => {
+  // 1. Playing save with a revealed mine must fail validation
+  const base = createInitialMinesweeperState({ seed: 1, difficulty: 'beginner' });
+  const started = dispatchMinesweeperCommand(base, { type: 'TAP_CELL', index: 40 }).state;
+  const mineIdx = started.mineMask.findIndex((m) => m === 1);
+  const forged = clone(started);
+  forged.cellState[mineIdx] = 1;
+  forged.revealedCount += 1;
+  assert.equal(isValidMinesweeperState(forged), false, 'playing save with a revealed mine must be rejected');
+
+  // 2. Sub-second pause/resume accumulates elapsed time and R repeat does not bypass two-tap reset
+  const env = createFakeDomEnv();
+  const realNow = Date.now;
+  let fakeNow = 10_000;
+  Date.now = () => fakeNow;
+  try {
+    const view = mountMinesweeper(env, started);
+    fakeNow += 900;
+    view.instance.pause();
+    assert.ok(view.instance.__test.getState().elapsedMs >= 900, 'pause must flush sub-second elapsedMs');
+    view.instance.resume();
+    fakeNow += 900;
+    view.instance.pause();
+    assert.ok(view.instance.__test.getState().elapsedMs >= 1800, 'repeated sub-second pauses must accumulate elapsedMs');
+    view.instance.resume();
+
+    view.key('r');
+    assert.equal(view.instance.__test.getState().status, 'playing', 'first R arms reset');
+    view.key('r', { repeat: true });
+    assert.equal(view.instance.__test.getState().status, 'playing', 'repeated R keydown must be ignored');
+    view.instance.unmount();
+  } finally {
+    Date.now = realNow;
     env.restore();
   }
 });

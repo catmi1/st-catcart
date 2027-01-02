@@ -4,7 +4,7 @@ const {
   SAVE_VERSION, QUALITIES, CROPS, FERTILIZERS, ANIMALS, ANIMAL_STAGES, ANIMAL_PERSONALITIES,
   INSECT_BOX_LEVELS, FEED_TROUGH_LEVELS, POND_POOLS, AQUATICS, BAITS, POND_EVENTS, EXPEDITION_SUPPLY_IDS, EXPEDITION_EQUIPMENT,
   FURNITURE, CUISINES, PROCESSED_GOODS, RECIPES, EXPEDITION_MAPS, PET_COATS, PET_STAGES, PET_PERSONALITIES,
-  PET_TALENTS, ACADEMY_COURSES, TOWN_JOBS, EXPANSION_COSTS, CHORES, ITEMS,
+  PET_TALENTS, ACADEMY_COURSES, TOWN_JOBS, EXPANSION_COSTS, CHORES, ITEMS, SHOWCASE_SLOT_CAPACITY, PREP_CABINET_CAPACITY,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const { EXPEDITION_GOALS, EXPEDITION_STRATEGIES } = await import(new URL(`../expedition.js${query}`, import.meta.url).href);
 const { HOUR_MS, STARTING_GOLD, createEmptyPondSlot, freshPondWater, getDayKey, generateDailyTrend, generateDailyCommissions } = await import(new URL(`./helpers.js${query}`, import.meta.url).href);
@@ -92,18 +92,18 @@ export function createInitialCatnestState(opts = {}) {
       warmerUnlocked: false,
       autoCookEnabled: true,
       stoves: [0, 1, 2].map((id) => ({
-        id, status: 'idle', recipeId: null, batches: 1, startedAt: 0, readyAt: 0, burnAt: 0,
+        id, status: 'idle', recipeId: null, batches: 1, doubleIngredients: false, startedAt: 0, readyAt: 0, burnAt: 0,
         reserveShowcase: false, qualityScore: 0, readyQuality: null, readyServings: 0,
         readyUnitPrice: 0, readyUnitCost: 0, readyMasteryXp: 0, autoPlan: null,
       })),
       showcase: {
         salesTier: 1,
         maxSlots: 3,
-        slotCapacity: 64,
+        slotCapacity: SHOWCASE_SLOT_CAPACITY,
         slots: [],
       },
       prepCabinet: {
-        maxItems: 24,
+        maxItems: PREP_CABINET_CAPACITY,
         items: [],
       },
       salesHistory: {
@@ -429,37 +429,43 @@ export function isValidCatnestState(state) {
     if (!isPlainObj(stove) || !isNonNegInt(stove.id, EXPANSION_COSTS.stoves.length)) return false;
     if (!v.is(stoveChoices, stove.status)) return false;
     if (stove.recipeId !== null && !known(RECIPES, stove.recipeId)) return false;
-    if (!isPosInt(stove.batches, 4) || !isTimeMs(stove.startedAt) || !isTimeMs(stove.readyAt) || !isTimeMs(stove.burnAt)) return false;
+    if (!isPosInt(stove.batches, 8) || !isTimeMs(stove.startedAt) || !isTimeMs(stove.readyAt) || !isTimeMs(stove.burnAt)) return false;
+    if (stove.doubleIngredients !== undefined && typeof stove.doubleIngredients !== 'boolean') return false;
     if (typeof stove.reserveShowcase !== 'boolean' || !isFiniteNum(stove.qualityScore, 0, 10)) return false;
     if (stove.status !== 'idle' && !stove.recipeId) return false;
     if (stove.readyServings !== undefined && !isNonNegInt(stove.readyServings)) return false;
     for (const key of ['readyUnitPrice', 'readyUnitCost', 'readyMasteryXp']) {
       if (stove[key] !== undefined && !isFiniteNum(stove[key], 0, 1e9)) return false;
     }
+    if (stove.actualInputCost !== undefined && !isFiniteNum(stove.actualInputCost, 0, 1e9)) return false;
     if (stove.readyQuality != null && !known(QUALITIES, stove.readyQuality)) return false;
     if (stove.autoPlan !== undefined && stove.autoPlan !== null) {
       const sp = stove.autoPlan;
       if (!isPlainObj(sp) || typeof sp.enabled !== 'boolean' || !known(RECIPES, sp.recipeId)) return false;
-      if (!isPosInt(sp.batches, 4)) return false;
+      if (!isPosInt(sp.batches, 8)) return false;
+      if (sp.doubleIngredients !== undefined && typeof sp.doubleIngredients !== 'boolean') return false;
       if (sp.quality !== undefined && !known(QUALITIES, sp.quality)) return false;
       if (sp.reserveShowcase !== undefined && typeof sp.reserveShowcase !== 'boolean') return false;
     }
   }
   if (!isPlainObj(rest.showcase) || !isPosInt(rest.showcase.salesTier, 6) || !isPosInt(rest.showcase.maxSlots, 8)) return false;
-  if (!isPosInt(rest.showcase.slotCapacity, 64) || !Array.isArray(rest.showcase.slots) || rest.showcase.slots.length > 8) return false;
+  if (!isPosInt(rest.showcase.slotCapacity, SHOWCASE_SLOT_CAPACITY) || !Array.isArray(rest.showcase.slots) || rest.showcase.slots.length > 8) return false;
   for (const slot of rest.showcase.slots) {
     if (!isPlainObj(slot) || !known(RECIPES, slot.recipeId) || !known(QUALITIES, slot.quality)) return false;
-    if (!isPosInt(slot.count, 64) || !isFiniteNum(slot.unitPrice, 0, 1e9) || !isFiniteNum(slot.unitCost, 0, 1e9)) return false;
+    if (!isPosInt(slot.count, SHOWCASE_SLOT_CAPACITY) || !isFiniteNum(slot.unitPrice, 0, 1e9) || !isFiniteNum(slot.unitCost, 0, 1e9)) return false;
     if (slot.salesUnits !== undefined && !isNonNegInt(slot.salesUnits)) return false;
     if (slot.burned !== undefined && typeof slot.burned !== 'boolean') return false;
-    if (!isTimeMs(slot.addedAt) || !isFiniteNum(slot.salesProgress, 0, 64)) return false;
+    if (slot.doubleIngredients !== undefined && typeof slot.doubleIngredients !== 'boolean') return false;
+    if (!isTimeMs(slot.addedAt) || !isFiniteNum(slot.salesProgress, 0, SHOWCASE_SLOT_CAPACITY)) return false;
   }
   if (!isPlainObj(rest.prepCabinet) || !isPosInt(rest.prepCabinet.maxItems, 100) || !Array.isArray(rest.prepCabinet.items)) return false;
   let prepTotal = 0;
   for (const item of rest.prepCabinet.items) {
     if (!isPlainObj(item) || !known(RECIPES, item.recipeId) || !known(QUALITIES, item.quality)) return false;
     if (!isPosInt(item.count, rest.prepCabinet.maxItems) || !isFiniteNum(item.unitPrice, 0, 1e9)) return false;
+    if (item.unitCost !== undefined && !isFiniteNum(item.unitCost, 0, 1e9)) return false;
     if (item.burned !== undefined && typeof item.burned !== 'boolean') return false;
+    if (item.doubleIngredients !== undefined && typeof item.doubleIngredients !== 'boolean') return false;
     prepTotal += item.count;
   }
   if (prepTotal > rest.prepCabinet.maxItems) return false;
@@ -546,6 +552,12 @@ export function isValidCatnestState(state) {
     if (act.supplyQualities !== undefined && (!Array.isArray(act.supplyQualities)
         || act.supplyQualities.length !== act.supplies.length || !act.supplyQualities.every((q) => known(QUALITIES, q)))) return false;
     if (!Array.isArray(act.equipmentUids) || !act.equipmentUids.every((u) => typeof u === 'string')) return false;
+    const eqSeen = new Set();
+    for (const eqUid of act.equipmentUids) {
+      if (eqSeen.has(eqUid)) return false;
+      eqSeen.add(eqUid);
+      if (!state.usedEquipment.some((e) => e.uid === eqUid)) return false;
+    }
     if (!isTimeMs(act.startedAt) || !isTimeMs(act.endAt) || !isPosInt(act.runNumber)) return false;
     if (act.tripNo !== undefined && !isPosInt(act.tripNo)) return false;
   }
@@ -602,6 +614,7 @@ export function isValidCatnestState(state) {
     if (!isPlainObj(c) || typeof c.dayKey !== 'string' || !isNonNegInt(c.rerollsLeft)) return false;
     if (c.rerollCount !== undefined && !isNonNegInt(c.rerollCount)) return false;
     if (!Array.isArray(c.basic) || !Array.isArray(c.pro) || !Array.isArray(c.weave)) return false;
+    if (c.bulk !== undefined && !Array.isArray(c.bulk)) return false;
     const isValidCommission = (item, groupKey) => {
       if (!isPlainObj(item) || !isSafeId(item.id)) return false;
       if (typeof item.kind !== 'string' || item.kind.length === 0 || item.kind.length > 40) return false;
@@ -622,6 +635,7 @@ export function isValidCatnestState(state) {
       return isPosInt(item.qty, MAX_RESERVE_KEEP);
     };
     if (!c.basic.every((it) => isValidCommission(it, 'basic'))) return false;
+    if (c.bulk && !c.bulk.every((it) => isValidCommission(it, 'bulk'))) return false;
     if (!c.pro.every((it) => isValidCommission(it, 'pro'))) return false;
     if (!c.weave.every((it) => isValidCommission(it, 'weave'))) return false;
   }
@@ -637,6 +651,7 @@ export function isValidCatnestState(state) {
     if (!isFiniteNum(pb.jobWages, 0, 1e12) || !isFiniteNum(pb.autoBuySpent, 0, 1e12)) return false;
     if (!Array.isArray(pb.completedItems) || !pb.completedItems.every((s) => typeof s === 'string')) return false;
     if (!Array.isArray(pb.hazards) || !pb.hazards.every((s) => typeof s === 'string')) return false;
+    if (pb.hatchedPetsCount !== undefined && !isNonNegInt(pb.hatchedPetsCount)) return false;
     if (pb.expeditionReports !== undefined) {
       if (!Array.isArray(pb.expeditionReports)) return false;
       for (const rep of pb.expeditionReports) {
@@ -651,4 +666,43 @@ export function isValidCatnestState(state) {
   }
 
   return true;
+}
+
+/** 修复历史旧档因浮点毫秒导致的 salesUnits/fedUntilMs 误差，并按活跃探险重建装备占用状态 */
+export function repairCatnestSave(state) {
+  if (!isPlainObj(state)) return false;
+  let repaired = false;
+  if (Array.isArray(state.animals)) {
+    for (const a of state.animals) {
+      if (isPlainObj(a) && typeof a.fedUntilMs === 'number' && Number.isFinite(a.fedUntilMs) && !Number.isInteger(a.fedUntilMs)) {
+        a.fedUntilMs = Math.round(a.fedUntilMs);
+        repaired = true;
+      }
+    }
+  }
+  if (Array.isArray(state.restaurant?.showcase?.slots)) {
+    for (const sl of state.restaurant.showcase.slots) {
+      if (isPlainObj(sl) && typeof sl.salesUnits === 'number' && Number.isFinite(sl.salesUnits) && sl.salesUnits >= 0 && !Number.isInteger(sl.salesUnits)) {
+        sl.salesUnits = Math.round(sl.salesUnits);
+        repaired = true;
+      }
+    }
+  }
+  if (Array.isArray(state.usedEquipment) && Array.isArray(state.expeditions?.active)) {
+    const activeEqUids = new Set();
+    for (const act of state.expeditions.active) {
+      if (Array.isArray(act?.equipmentUids)) {
+        for (const uid of act.equipmentUids) activeEqUids.add(uid);
+      }
+    }
+    for (const eq of state.usedEquipment) {
+      if (!isPlainObj(eq) || typeof eq.uid !== 'string') continue;
+      const shouldUse = activeEqUids.has(eq.uid);
+      if (eq.inUse !== shouldUse) {
+        eq.inUse = shouldUse;
+        repaired = true;
+      }
+    }
+  }
+  return repaired;
 }

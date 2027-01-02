@@ -240,6 +240,7 @@ export function createInitialSpiderState(options = {}) {
     wins,
     gamesPlayed,
     elapsedMs: 0,
+    winReported: false,
     undoStack: [],
   };
 }
@@ -342,7 +343,8 @@ function isValidPlaySnapshot(snapshot, mode) {
   if (!validatePlayfield(snapshot, mode)) return false;
   if (!VALID_STATUS.has(snapshot.status)) return false;
   if (!isNonNegativeInt(snapshot.moves)) return false;
-  if (!isNonNegativeInt(snapshot.deals)) return false;
+  if (!isNonNegativeInt(snapshot.deals) || snapshot.deals > STOCK_ROUNDS) return false;
+  if (snapshot.stock.length !== (STOCK_ROUNDS - snapshot.deals) * STOCK_ROUND_SIZE) return false;
   const complete = snapshot.completedRuns === 8;
   if (complete !== (snapshot.status === 'won')) return false;
   return true;
@@ -360,6 +362,7 @@ export function isValidSpiderState(raw) {
   if (!isNonNegativeInt(raw.wins)) return false;
   if (!isNonNegativeInt(raw.gamesPlayed)) return false;
   if (!isNonNegativeInt(raw.elapsedMs)) return false;
+  if (raw.winReported !== undefined && typeof raw.winReported !== 'boolean') return false;
   if (!Array.isArray(raw.undoStack) || raw.undoStack.length > MAX_UNDO_HISTORY) return false;
 
   for (const snapshot of raw.undoStack) {
@@ -368,6 +371,13 @@ export function isValidSpiderState(raw) {
     if (snapshot.deals > raw.deals) return false;
   }
   return true;
+}
+
+/** True when no cards remain in stock and zero legal cascade moves exist. */
+export function isSpiderStuck(state) {
+  if (!state || state.status !== 'playing') return false;
+  if (state.stock.length > 0) return false;
+  return generateSpiderCandidateMoves(state, true).length === 0;
 }
 
 /* ------------------------------------------------------------------ *
@@ -850,10 +860,13 @@ function collectRunsInPlace(state, events) {
 
 function finishIfWon(state, events) {
   if (state.completedRuns === 8 && state.status !== 'won') {
+    const firstWin = !state.winReported;
     state.status = 'won';
+    state.winReported = true;
     state.wins += 1;
     events.push({
       type: 'WON',
+      firstWin,
       moves: state.moves,
       elapsedMs: state.elapsedMs,
       wins: state.wins,

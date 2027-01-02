@@ -223,6 +223,18 @@ export const minesweeperGame = {
       lastTickAt = 0;
     }
 
+    function flushElapsed({ preserveArms = true, renderNow = false } = {}) {
+      if (disposed || paused || state.status !== 'playing' || !lastTickAt) return;
+      const now = Date.now();
+      const deltaMs = Math.max(0, now - lastTickAt);
+      lastTickAt = now;
+      if (deltaMs <= 0) return;
+      const result = dispatchMinesweeperCommand(state, { type: 'TICK_ELAPSED', deltaMs });
+      state = result.state;
+      if (renderNow) syncElapsedDisplay();
+      if (!preserveArms) clearArms();
+    }
+
     function armTimer() {
       if (disposed || paused || state.status !== 'playing') {
         clearTimer();
@@ -296,11 +308,11 @@ export const minesweeperGame = {
       }
     }
 
-    function render() {
+    function render({ resetScroll = false } = {}) {
       let scrollLeft = 0;
       let scrollTop = 0;
       let viewport = null;
-      if (typeof root.querySelector === 'function') {
+      if (!resetScroll && typeof root.querySelector === 'function') {
         viewport = root.querySelector('[data-role="viewport"]');
         if (viewport) {
           scrollLeft = viewport.scrollLeft || 0;
@@ -311,8 +323,8 @@ export const minesweeperGame = {
       if (typeof root.querySelector === 'function') {
         const nextViewport = root.querySelector('[data-role="viewport"]');
         if (nextViewport) {
-          nextViewport.scrollLeft = scrollLeft;
-          nextViewport.scrollTop = scrollTop;
+          nextViewport.scrollLeft = resetScroll ? 0 : scrollLeft;
+          nextViewport.scrollTop = resetScroll ? 0 : scrollTop;
         }
       }
     }
@@ -325,6 +337,14 @@ export const minesweeperGame = {
     function runCommand(command, options = {}) {
       if (disposed) return null;
       const isTimerTick = command?.type === 'TICK_ELAPSED';
+      const isResetCommand =
+        command?.type === 'NEW_GAME' || command?.type === 'SET_DIFFICULTY';
+      if (!isTimerTick && !isResetCommand && state.status === 'playing') {
+        flushElapsed({ preserveArms: true, renderNow: false });
+      }
+      if (isResetCommand) {
+        clearTimer();
+      }
       const result = dispatchMinesweeperCommand(state, command);
       state = result.state;
       if (state.status === 'playing' || state.status === 'ready') resultHidden = false;
@@ -342,7 +362,7 @@ export const minesweeperGame = {
       } else {
         persist(false);
         lastTimerPersistAt = Date.now();
-        render();
+        render({ resetScroll: isResetCommand });
       }
       armTimer();
       return result;
@@ -584,6 +604,7 @@ export const minesweeperGame = {
         ev.preventDefault?.();
         requestMode(state.mode === 'dig' ? 'flag' : 'dig');
       } else if (lower === 'r') {
+        if (ev.repeat) return;
         ev.preventDefault?.();
         requestReset();
       }
@@ -631,10 +652,12 @@ export const minesweeperGame = {
 
     const instance = {
       flush() {
+        flushElapsed({ preserveArms: true, renderNow: true });
         persist(true);
         lastTimerPersistAt = Date.now();
       },
       pause() {
+        flushElapsed({ preserveArms: true, renderNow: false });
         paused = true;
         clearTimer();
         clearPressTimer();
@@ -651,7 +674,10 @@ export const minesweeperGame = {
       },
       unmount(opts) {
         if (disposed) return;
-        if (!opts?.skipPersist) persist(true);
+        if (!opts?.skipPersist) {
+          flushElapsed({ preserveArms: true, renderNow: false });
+          persist(true);
+        }
         disposed = true;
         lastTimerPersistAt = Date.now();
         paused = true;

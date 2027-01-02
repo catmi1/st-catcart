@@ -107,6 +107,10 @@ export function handleInput(tx, name, value, extraDataset = {}, isLiveTyping = f
     case 'rest-reserve':
       ui.restReserveShowcase = Boolean(value);
       break;
+    case 'rest-double-ing':
+      ui.restCookOrder = null;
+      ui.restDoubleIng = Boolean(value);
+      break;
     case 'pet-rename': {
       const uid = extraDataset.uid || ui.selectedPetUid;
       if (uid) ui.petRenameMap[uid] = String(value ?? '');

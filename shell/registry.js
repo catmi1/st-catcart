@@ -130,6 +130,7 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
     catnestGame,
     goGame,
     gomokuGame,
+    monopolyGame,
     diceProbeGame,
   ] = await Promise.all([
     safeLoadModule(baseUrl, './games/mahjong/index.js', 'mahjongGame', shellQuery),
@@ -146,6 +147,7 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
     safeLoadModule(baseUrl, './games/catnest/index.js', 'catnestGame', shellQuery),
     safeLoadModule(baseUrl, './games/go/index.js', 'goGame', shellQuery),
     safeLoadModule(baseUrl, './games/gomoku/index.js', 'gomokuGame', shellQuery),
+    safeLoadModule(baseUrl, './games/monopoly/index.js', 'monopolyGame', shellQuery),
     safeLoadModule(baseUrl, './games/dice-probe/index.js', 'diceProbeGame', shellQuery),
   ]);
 
@@ -220,8 +222,8 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
       degraded: !spiderGame,
       phase: 'Phase 6',
       stylesheet: './games/spider/styles/spider.css',
-      badgeBg: '#3f1b2e',
-      badgeBorder: '#220b17',
+      badgeBg: '#3b1c36',
+      badgeBorder: '#1d0a1a',
       module: spiderGame || null,
     },
     {
@@ -288,8 +290,8 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
       degraded: !blackjackGame,
       phase: 'Phase 11',
       stylesheet: './games/blackjack/styles/blackjack.css',
-      badgeBg: '#4c2128',
-      badgeBorder: '#280e13',
+      badgeBg: '#4e1d27',
+      badgeBorder: '#260b11',
       module: blackjackGame || null,
     },
     {
@@ -302,8 +304,8 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
       degraded: !catnestGame,
       phase: 'Phase 12',
       stylesheet: './games/catnest/styles/catnest.css',
-      badgeBg: '#2e4a38',
-      badgeBorder: '#16271c',
+      badgeBg: '#2c4d3a',
+      badgeBorder: '#14261c',
       module: catnestGame || null,
     },
     {
@@ -336,12 +338,16 @@ export async function loadGameCatalog(baseUrl, shellQuery = new URL(import.meta.
     },
     {
       id: 'monopoly',
-      name: '大富翁',
-      icon: '🎲',
-      subtitle: '买地盖楼 · 机会命运卡 · 单机3电脑',
-      status: 'planned',
-      phase: '规划中',
-      module: null,
+      name: monopolyGame?.name || '大富翁',
+      icon: 'monopoly',
+      subtitle: monopolyGame?.subtitle || '喵星都市 · 买地盖楼 · 卡片与股市',
+      status: monopolyGame ? 'ready' : 'planned',
+      degraded: !monopolyGame,
+      phase: 'Phase 15',
+      stylesheet: './games/monopoly/styles/monopoly.css',
+      badgeBg: '#4c2620',
+      badgeBorder: '#28110e',
+      module: monopolyGame || null,
     },
     {
       id: 'bubble',

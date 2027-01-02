@@ -822,7 +822,7 @@ test('renderMarkup covers split hands, insurance prompt, and relief state cleanl
 
   const reliefState = createInitialBlackjackState({ bankroll: 0, guideSeen: true });
   const reliefHtml = renderMarkup(reliefState, { guideOpen: false });
-  assert.match(reliefHtml, /免费领救济金 1,000/);
+  assert.match(reliefHtml, /免费补足至 1,000/);
   assert.match(reliefHtml, /role="dialog"[^>]*aria-label="筹码已归零"/);
 
   assert.equal(BLACKJACK_MODES.classic.decks, 6);
@@ -837,7 +837,7 @@ test('#25: sub-MIN_BET bankroll (1-9 chips) allows relief and set_mode protects 
   // 1. Sub-MIN_BET relief in betting and round_over
   const stuckBetting = createInitialBlackjackState({ seed: 101, bankroll: 5, guideSeen: true });
   assert.deepEqual(getLegalActions(stuckBetting), ['claim_relief']);
-  assert.match(renderMarkup(stuckBetting, { guideOpen: false }), /免费领救济金 1,000/);
+  assert.match(renderMarkup(stuckBetting, { guideOpen: false }), /免费补足至 1,000/);
   const relieved = dispatchBlackjackCommand(stuckBetting, { type: 'claim_relief' });
   assert.equal(relieved.state.bankroll, RELIEF_AMOUNT);
   assert.equal(relieved.events[0].type, 'RELIEF_CLAIMED');
@@ -848,8 +848,8 @@ test('#25: sub-MIN_BET bankroll (1-9 chips) allows relief and set_mode protects 
     dealerHoleRevealed: true,
   };
   assert.deepEqual(getLegalActions(stuckRoundOver), ['claim_relief']);
-  assert.match(renderMarkup(stuckRoundOver, { guideOpen: false }), /领救济金 1,000/);
-  assert.match(renderMarkup(stuckRoundOver, { guideOpen: false, resultOpen: true }), /免费领救济金 1,000/);
+  assert.match(renderMarkup(stuckRoundOver, { guideOpen: false }), /补足至 1,000/);
+  assert.match(renderMarkup(stuckRoundOver, { guideOpen: false, resultOpen: true }), /免费补足至 1,000/);
   assert.equal(dispatchBlackjackCommand(stuckRoundOver, { type: 'claim_relief' }).state.bankroll, RELIEF_AMOUNT);
 
   // 2. set_mode refunds pending bet in betting, preserves 0 bankroll, and rejects mid-hand
@@ -1095,4 +1095,54 @@ test('v0.12.0.16 polish: thin card border, 2+3 aligned action grid, mid-hand two
     scheduler.cancelAll();
     env.restore();
   }
+});
+
+
+test('v0.13.18.91 21点体检回归：押25精确半筹码黑杰克/投降/保险保本、软18不可加倍停牌、分牌21点不标黑杰克与坏档校验', () => {
+  // 1) 押 25 黑杰克 3:2 精确净赚 37.5；投降精确退 12.5
+  let s = createInitialBlackjackState({ seed: 1, bankroll: 1000 });
+  s.bet = 25;
+  s.bankroll = 975;
+  // 牌靴末尾 4 张：d2(5), p2(K), d1(6), p1(A) -> 玩家天生黑杰克，庄家 11
+  s.shoe.push(4, 12, 5, 0);
+  const bj = dispatchBlackjackCommand(s, { type: 'deal' }).state;
+  assert.equal(bj.phase, 'round_over');
+  assert.equal(bj.hands[0].net, 37.5, '押 25 黑杰克必须精确净赚 37.5');
+  assert.equal(bj.bankroll, 1037.5);
+  assert.equal(isValidBlackjackState(bj), true, '半筹码存档必须通过校验');
+
+  // 2) 押 25 买保险遇庄家黑杰克精确保本（不亏 1）
+  let sIns = createInitialBlackjackState({ seed: 2, bankroll: 1000 });
+  sIns.bet = 25;
+  sIns.bankroll = 975;
+  // 牌靴末尾：d2(K), p2(9), d1(A), p1(8) -> 庄家天生黑杰克，明牌 A
+  sIns.shoe.push(12, 8, 0, 7);
+  const offered = dispatchBlackjackCommand(sIns, { type: 'deal' }).state;
+  assert.equal(offered.phase, 'insurance');
+  const insDone = dispatchBlackjackCommand(offered, { type: 'insurance_buy' }).state;
+  assert.equal(insDone.phase, 'round_over');
+  assert.equal(insDone.bankroll, 1000, '押 25 买 12.5 保险遇庄家黑杰克应精确保本回 1000');
+
+  // 3) 软 18 对庄家 6 余额不足以加倍时参谋必须建议停牌而非要牌
+  let sSoft = createInitialBlackjackState({ seed: 3, bankroll: 5 });
+  sSoft.phase = 'player_turn';
+  sSoft.dealerHand = [5, 19]; // 6 + 7
+  sSoft.dealerHoleRevealed = false;
+  sSoft.hands = [{ cards: [0, 6], bet: 50, isSplit: false, isDoubled: false, isSurrendered: false, stood: false, outcome: null, payout: 0, net: 0 }];
+  sSoft.activeHandIndex = 0;
+  const adv = getBeginnerAdvice(sSoft);
+  assert.equal(adv.action, 'stand', '软 18 对庄家 6 无法加倍时必须建议停牌');
+
+  // 4) 分牌后的两张 21 点显示「21 点」而非「黑杰克」，且坏档 player_turn + stood 必被拒绝
+  const split21 = {
+    ...sSoft,
+    hands: [
+      { cards: [0, 12], bet: 50, isSplit: true, isDoubled: false, isSurrendered: false, stood: true, outcome: 'win', payout: 100, net: 50 },
+      { cards: [13, 8], bet: 50, isSplit: true, isDoubled: false, isSurrendered: false, stood: false, outcome: null, payout: 0, net: 0 },
+    ],
+    activeHandIndex: 1,
+  };
+  const splitHtml = renderMarkup(split21, { guideOpen: false });
+  assert.doesNotMatch(splitHtml, /黑杰克 21!/, '分牌后的 21 点不得标为黑杰克');
+  assert.equal(isValidBlackjackState({ ...sSoft, hands: [{ ...sSoft.hands[0], stood: true }] }), false, '当前手牌已停牌的 player_turn 坏档必须拒绝');
 });

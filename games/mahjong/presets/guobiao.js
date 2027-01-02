@@ -63,11 +63,11 @@ export const FAN_TABLE = [
   { id: 'yiseshuanglonghui', name: '一色双龙会', fan: 64, group: 64, supersedes: ['qingyise', 'pinghu', 'yibangao', 'laoshaofu', 'queyimen'], description: '同一花色 123、123、789、789 + 5 作将' },
 
   // 48
-  { id: 'yisesitongshun', name: '一色四同顺', fan: 48, group: 48, supersedes: ['yisesantongshun', 'yibangao', 'qingyise', 'siguiyi'], description: '同一花色四副相同顺子' },
+  { id: 'yisesitongshun', name: '一色四同顺', fan: 48, group: 48, supersedes: ['yisesantongshun', 'yibangao', 'siguiyi'], description: '同一花色四副相同顺子' },
   { id: 'yisesijiegao', name: '一色四节高', fan: 48, group: 48, supersedes: ['yisesanjiegao', 'pengpenghu'], description: '同一花色四副依次递增一位的刻子' },
 
   // 32
-  { id: 'yisesibugao', name: '一色四步高', fan: 32, group: 32, supersedes: ['yisesanbugao', 'lianliu', 'qingyise'], description: '同一花色四副依次递增一位或两位的顺子' },
+  { id: 'yisesibugao', name: '一色四步高', fan: 32, group: 32, supersedes: ['yisesanbugao', 'lianliu', 'laoshaofu'], description: '同一花色四副依次递增一位或两位的顺子' },
   { id: 'sanguang', name: '三杠', fan: 32, group: 32, supersedes: ['shuangminggang', 'shuangangang', 'angang', 'minggang'], description: '三副杠牌' },
   { id: 'hunyaojiu', name: '混幺九', fan: 32, group: 32, supersedes: ['pengpenghu', 'yaojiuke'], description: '全部由幺九序数牌和字牌刻子/将牌组成' },
 
@@ -99,7 +99,7 @@ export const FAN_TABLE = [
 
   // 8
   { id: 'hualong', name: '花龙', fan: 8, group: 8, supersedes: ['xixiangfeng'], description: '三种花色分别 123、456、789 各一副顺子' },
-  { id: 'tuibudao', name: '推不倒', fan: 8, group: 8, supersedes: ['queyimen'], description: '全部由牌面上下对称的筒子及白板组成' },
+  { id: 'tuibudao', name: '推不倒', fan: 8, group: 8, supersedes: ['queyimen'], description: '全部由牌面上下对称的牌（1234589筒、245689条及白板）组成' },
   { id: 'sansesantongshun', name: '三色三同顺', fan: 8, group: 8, supersedes: ['xixiangfeng'], description: '三种花色同一序数的三副顺子' },
   { id: 'sansesanjiegao', name: '三色三节高', fan: 8, group: 8, supersedes: [], description: '三种花色依次递增一位的三副刻子' },
   { id: 'wufanhe', name: '无番和', fan: 8, group: 8, supersedes: [], description: '未命中任何其他番种（花牌除外）' },
@@ -111,7 +111,7 @@ export const FAN_TABLE = [
   // 6
   { id: 'pengpenghu', name: '碰碰胡', fan: 6, group: 6, supersedes: [], description: '四副刻子/杠 + 将牌' },
   { id: 'hunyise', name: '混一色', fan: 6, group: 6, supersedes: [], description: '一种花色序数牌 + 字牌' },
-  { id: 'sansesanbugao', name: '三色三步高', fan: 6, group: 6, supersedes: [], description: '三种花色各一副依次递增一位或两位的顺子' },
+  { id: 'sansesanbugao', name: '三色三步高', fan: 6, group: 6, supersedes: [], description: '三种花色各一副依次递增一位的顺子' },
   { id: 'wumenqi', name: '五门齐', fan: 6, group: 6, supersedes: [], description: '万、条、筒、风、箭五门齐' },
   { id: 'quanqiuren', name: '全求人', fan: 6, group: 6, supersedes: ['menqing', 'danqidiao'], description: '四副明副露，单钓点炮胡' },
   { id: 'shuangangang', name: '双暗杠', fan: 6, group: 6, supersedes: ['shuanganke', 'angang'], description: '两副暗杠' },
@@ -166,7 +166,7 @@ export const FAN_GROUP_COUNTS = Object.freeze(
 );
 
 const GREEN_TILES = new Set([10, 11, 12, 14, 16, 32]); // 2,3,4,6,8 T + 发
-const PUSH_DOWN_TILES = new Set([18, 19, 20, 21, 22, 25, 26, 33]); // 1,2,3,4,5,8,9 B + 白
+const PUSH_DOWN_TILES = new Set([10, 12, 13, 14, 16, 17, 18, 19, 20, 21, 22, 25, 26, 33]); // 2,4,5,6,8,9 T + 1,2,3,4,5,8,9 B + 白
 const WIND_NAMES = ['东', '南', '西', '北'];
 
 function add(map, id, n = 1) {
@@ -317,7 +317,7 @@ function hasThreeSuitStepSequences(setList) {
     for (const b of bySuit[1]) {
       for (const c of bySuit[2]) {
         const arr = [a, b, c].sort((x, y) => x - y);
-        if (arr[1] - arr[0] === arr[2] - arr[1] && (arr[1] - arr[0] === 1 || arr[1] - arr[0] === 2)) {
+        if (arr[1] - arr[0] === 1 && arr[2] - arr[1] === 1) {
           return true;
         }
       }
@@ -384,7 +384,7 @@ function buildCandidatePatterns(candidate, ctx) {
   else if (mixedOneSuit) add(matched, 'hunyise');
   if (allTiles.every(isHonorTile)) add(matched, 'ziyise');
   if (!hasHonor) add(matched, 'wuzi');
-  if (numberSuits.size < 3) add(matched, 'queyimen');
+  if (numberSuits.size === 2) add(matched, 'queyimen');
   if (!hasHonor && allTiles.every((id) => isNumberTile(id) && tileRank(id) >= 2 && tileRank(id) <= 8)) {
     add(matched, 'duanyao');
   }
@@ -437,6 +437,7 @@ function buildCandidatePatterns(candidate, ctx) {
     if (pongTiles.has(seatWindTile)) add(matched, 'menfengke');
 
     for (const s of pongs) {
+      if (isDragonTile(s.tile) || s.tile === roundWindTile || s.tile === seatWindTile) continue;
       if (isHonorTile(s.tile) || tileRank(s.tile) === 1 || tileRank(s.tile) === 9) {
         add(matched, 'yaojiuke');
       }
@@ -548,16 +549,29 @@ function buildCandidatePatterns(candidate, ctx) {
     if (siguiyiCount > 0) add(matched, 'siguiyi', siguiyiCount);
 
     // Wait shape patterns, based on this concrete decomposition.
-    if (ctx.winTile !== undefined && candidate.kind !== 'combination_dragon') {
+    // Only concealed groups can supply the winning tile, and the waiting hand
+    // must have a unique wait (1 wait tile); at most one of 单钓将/边张/坎张 applies.
+    if (ctx.winTile !== undefined && ctx.isUniqueWait && candidate.kind !== 'combination_dragon') {
       const wt = ctx.winTile;
-      if (pair === wt) add(matched, 'danqidiao');
-      for (const s of sets) {
-        if (s.kind !== 'chi' || !s.tiles.includes(wt)) continue;
-        const wr = tileRank(wt);
-        if ((s.start === 1 && wr === 3) || (s.start === 7 && wr === 7)) add(matched, 'bianzhang');
-        else if (wr === s.start + 1) add(matched, 'kanzhang');
+      if (pair === wt) {
+        add(matched, 'danqidiao');
+      } else {
+        let waitKind = null;
+        for (const s of sets) {
+          if (!s.concealed || s.kind !== 'chi' || !s.tiles.includes(wt)) continue;
+          const wr = tileRank(wt);
+          if ((s.start === 1 && wr === 3) || (s.start === 7 && wr === 7)) {
+            waitKind = 'bianzhang';
+            break;
+          }
+          if (wr === s.start + 1) {
+            waitKind = 'kanzhang';
+            break;
+          }
+        }
+        if (waitKind) add(matched, waitKind);
       }
-    } else if (ctx.winTile !== undefined && candidate.kind === 'combination_dragon' && pair === ctx.winTile) {
+    } else if (ctx.winTile !== undefined && ctx.isUniqueWait && candidate.kind === 'combination_dragon' && pair === ctx.winTile) {
       add(matched, 'danqidiao');
     }
 
@@ -573,6 +587,15 @@ function buildCandidatePatterns(candidate, ctx) {
     if (anKe >= 4) add(matched, 'sianke');
     else if (anKe === 3) add(matched, 'sananke');
     else if (anKe === 2) add(matched, 'shuanganke');
+  }
+
+  // 四归一 also applies to 七对 (four copies split across two pairs); kong tiles never count.
+  if (candidate.kind === 'seven_pairs') {
+    let siguiyiCount = 0;
+    for (let id = 0; id < TILE_KINDS; id += 1) {
+      if (ctx.allCounts[id] === 4) siguiyiCount += 1;
+    }
+    if (siguiyiCount > 0) add(matched, 'siguiyi', siguiyiCount);
   }
 
   // Closed/self-draw/endgame patterns apply to every winning shape.
@@ -773,12 +796,32 @@ export function scoreWin({
     ? seatWind
     : ((Number(seat) || 0) - (Number(dealer) || 0) + 4) % 4;
 
+  const isUniqueWait = (() => {
+    if (!Number.isInteger(win)) return false;
+    const idx = hand.indexOf(win);
+    if (idx < 0) return false;
+    const rest = hand.slice();
+    rest.splice(idx, 1);
+    const owned = countsFromTiles(rest);
+    for (const m of melds) for (const t of m.tiles) owned[t] += 1;
+    let waitCount = 0;
+    for (let id = 0; id < TILE_KINDS; id += 1) {
+      if (owned[id] >= 4) continue;
+      if (hasWinningShape([...rest, id], melds)) {
+        waitCount += 1;
+        if (waitCount > 1) return false;
+      }
+    }
+    return waitCount === 1;
+  })();
+
   const ctx = {
     handTiles: hand,
     melds,
     allTiles,
     allCounts,
     winTile: win,
+    isUniqueWait,
     ctxFlags: {
       seat: Number(seat) || 0,
       dealer: Number(dealer) || 0,
@@ -859,11 +902,19 @@ export function getTenpaiWaitsGuobiao(handTiles, melds = [], ctx = {}) {
   const owned = countsFromTiles(handTiles);
   for (const m of melds) for (const t of m.tiles) owned[t] += 1;
   const waits = [];
+  const cleanCtx = {
+    ...ctx,
+    isLastDiscard: false,
+    isLastDraw: false,
+    isSeaBottom: false,
+    isGangFlower: false,
+    isRobGang: false,
+  };
   for (let id = 0; id < TILE_KINDS; id += 1) {
     if (owned[id] >= 4) continue;
     const trial = [...handTiles, id];
-    const discardBd = scoreWin({ ...ctx, handTiles: trial, melds, winTile: id, isSelfDraw: false });
-    const selfBd = scoreWin({ ...ctx, handTiles: trial, melds, winTile: id, isSelfDraw: true });
+    const discardBd = scoreWin({ ...cleanCtx, handTiles: trial, melds, winTile: id, isSelfDraw: false });
+    const selfBd = scoreWin({ ...cleanCtx, handTiles: trial, melds, winTile: id, isSelfDraw: true });
     if ((discardBd && discardBd.meetsMinFan) || (selfBd && selfBd.meetsMinFan)) waits.push(id);
   }
   return waits;
@@ -1013,7 +1064,7 @@ export const preset = {
           formula: '混一色 6 + 门清 2 = 8 番',
           body: '选一门数牌（万/条/筒）做到底，再留 1～2 组字牌。全程不吃不碰，等别人点炮或自摸。',
           tiles: tilesFromCodes('1W 2W 3W 4W 5W 6W 7W 8W 9W 东 东 东 南 南'),
-          note: '自摸时也可记作「混一色 6 + 自摸 1 + 缺一门 1 = 8」。缺一门等番种会自动叠加，实际番数只会更高。',
+          note: '自摸时为「混一色 6 + 不求人 4 = 10 番」（门清自摸直接计不求人，混一色不再叠加缺一门）。',
         },
         {
           tag: '② 最无脑碰',
@@ -1056,7 +1107,7 @@ export const preset = {
     extras: [
       '圈风=当前 windRound（东/南）；门风=(座次-庄家+4)%4',
       '和绝张：牌河+明副露已有3张，胡最后1张',
-      '一炮多响：各胡家独立按自身总番收付，分数严格零和',
+      '一炮多响（本卡带自定义规则）：各胡家独立按自身总番收付，分数严格零和',
       '妙手回春=自摸最后一张非花牌；海底捞月=胡最后一张弃牌',
       '补花后胡牌按自摸计，不与杠上开花叠加',
     ],

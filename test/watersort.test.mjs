@@ -23,6 +23,7 @@ import {
   isLevelSolved,
   isSolvableWatersort,
   isValidWatersortState,
+  isWatersortStuck,
   nextRandom,
   normalizeLevel,
   solveWatersort,
@@ -2282,6 +2283,64 @@ test('controller reset button enforces two-step confirmation and safely resets t
     assert.equal(view.writes.at(-1).immediate, true);
 
     view.instance.unmount();
+  } finally {
+    env.restore();
+  }
+});
+
+test('v0.13.18.92 audit fixes: cross-reload win dedup, stuck detection, sealed source lock, and undo snapshot bounds', () => {
+  // 1. Sealed/complete bottle cannot be poured out
+  const sealed = createInitialWatersortState({ seed: 1, level: 1 });
+  sealed.bottles = [[1, 1, 1, 1], [2, 2, 3, 3], [3, 3, 2, 2], [], []];
+  assert.equal(getPourInfo(sealed, 0, 3).ok, false);
+  assert.equal(getPourInfo(sealed, 0, 3).reason, 'source-complete');
+
+  // 2. Undo snapshot with bestLevel < current level must fail validation
+  const badHist = createInitialWatersortState({ seed: 1, level: 2 });
+  badHist.undoStack = [{
+    bottles: badHist.bottles.map((b) => b.slice()),
+    moves: 0,
+    status: 'playing',
+    extraBottleUsed: false,
+    clearedLevels: 0,
+    bestLevel: 0,
+  }];
+  assert.equal(isValidWatersortState(badHist), false);
+
+  // 3. Reproducible Lv.5 seed 6 stuck position is detected
+  let stuck = createInitialWatersortState({ seed: 6, level: 5 });
+  for (const [f, t] of [[4, 7], [3, 7], [3, 4], [7, 8], [6, 7], [1, 7], [1, 8]]) {
+    stuck = dispatchWatersortCommand(stuck, { type: 'POUR', from: f - 1, to: t - 1 }).state;
+  }
+  assert.equal(isWatersortStuck(stuck), true, 'Lv.5 seed 6 sequence must be flagged as stuck');
+
+  // 4. Win -> undo -> reload -> re-win must only emit game_result once
+  const env = createFakeDomEnv();
+  try {
+    const events = [];
+    const oneMove = createInitialWatersortState({ seed: 9, level: 1 });
+    oneMove.bottles = [[1, 1, 1], [1], [2, 2, 2, 2], [3, 3, 3, 3], []];
+    let saved = clone(oneMove);
+    const makeMount = () => watersortGame.mount({
+      container: env.container,
+      storage: {
+        getGameData: () => clone(saved),
+        setGameData: (_, v) => { saved = clone(v); },
+      },
+      sound: { play() {} },
+      toast() {},
+      onGameEvent: (e) => events.push(e),
+    });
+    const inst1 = makeMount();
+    inst1.__test.dispatch({ type: 'POUR', from: 1, to: 0 });
+    assert.equal(events.length, 1);
+    inst1.__test.dispatch({ type: 'UNDO' });
+    inst1.unmount();
+
+    const inst2 = makeMount();
+    inst2.__test.dispatch({ type: 'POUR', from: 1, to: 0 });
+    assert.equal(events.length, 1, 're-winning after undo + reload must not double-report win');
+    inst2.unmount();
   } finally {
     env.restore();
   }

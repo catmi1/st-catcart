@@ -343,3 +343,28 @@ test('Go rejects invalid positions and incomplete undo history while preserving 
     assert.equal(isValidGoState({ ...played, ...patch }), false);
   }
 });
+
+
+test('v0.13.18.91 围棋体检回归：禁止早盘点目刷胜、公共空地不判领地、打劫/终局坏档校验、禁止终局悔棋', () => {
+  let s = createInitialGoState({ size: 9, difficulty: 'easy', playerColor: BLACK });
+  // 黑下 C7 (row=2, col=2)，白下 A9 (row=0, col=0)
+  s = dispatchGoCommand(s, { type: 'place', row: 2, col: 2, color: BLACK }).state;
+  // 早盘且非己方回合不可直接 score_now
+  assert.equal(dispatchGoCommand(s, { type: 'score_now' }).ok, false, '刚下一手且电脑未落子不得点目刷胜');
+  s = dispatchGoCommand(s, { type: 'place', row: 0, col: 0, color: WHITE }).state;
+  assert.equal(dispatchGoCommand(s, { type: 'score_now' }).ok, false, '两手开局不得直接点目');
+  // 双方停一手正式结算：两颗孤子间全是公共空地，应各计 1 子，白凭贴目胜 5 目半
+  s = dispatchGoCommand(s, { type: 'pass', color: BLACK }).state;
+  const endRes = dispatchGoCommand(s, { type: 'pass', color: WHITE });
+  assert.equal(endRes.ok, true);
+  assert.equal(endRes.state.status, 'ended');
+  assert.equal(endRes.state.scoreResult.blackPoints, 1, '孤子不围封闭空地只计 1 子');
+  assert.equal(endRes.state.scoreResult.whitePoints, 1);
+  assert.equal(endRes.state.winner, WHITE, '各 1 子白棋凭贴目胜');
+  // 终局后不允许 undo 保留胜局
+  assert.equal(dispatchGoCommand(endRes.state, { type: 'undo' }).ok, false, '终局后禁止悔棋');
+  // 坏档校验：清空 prevBoardKey 或无胜者终局必须判非法
+  assert.equal(isValidGoState({ ...endRes.state, winner: null }), false);
+  const placed1 = dispatchGoCommand(createInitialGoState({ size: 9 }), { type: 'place', row: 4, col: 4, color: BLACK }).state;
+  assert.equal(isValidGoState({ ...placed1, prevBoardKey: '' }), false, '篡改清空 prevBoardKey 绕过打劫必须拦截');
+});

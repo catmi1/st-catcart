@@ -130,8 +130,11 @@ export const coreActions = {
     ui.briefSnapshot = null;
     ui.choreRewardText = null;
     ui.restartArmed = false;
-    // 若刚才开着其他弹窗期间有探险归来，关掉弹窗后立即补弹「探险归来总结」
-    if (closingModal !== 'brief' && tx.gameState.pendingBrief?.expeditionReports?.length > 0) {
+    // 若刚才开着其他弹窗期间有探险归来或咪芽破壳，关掉弹窗后立即补弹简报
+    if (
+      closingModal !== 'brief'
+      && (tx.gameState.pendingBrief?.expeditionReports?.length > 0 || (tx.gameState.pendingBrief?.hatchedPetsCount || 0) > 0)
+    ) {
       ui.briefExpanded = false;
       ui.briefSnapshot = tx.gameState.pendingBrief;
       ui.modal = 'brief';
@@ -392,6 +395,16 @@ export const coreActions = {
     }
     if (ds.key) {
       ui.retireUid = null;
+      const petPanelMatch = /^pet_(info|traits|manage):(.+)$/.exec(ds.key);
+      if (petPanelMatch) {
+        const [, kind, uid] = petPanelMatch;
+        const willOpen = !ui.expanded[ds.key];
+        for (const other of ['info', 'traits', 'manage']) {
+          if (other !== kind) ui.expanded[`pet_${other}:${uid}`] = false;
+        }
+        ui.expanded[ds.key] = willOpen;
+        return;
+      }
       ui.expanded[ds.key] = !ui.expanded[ds.key];
     }
   },

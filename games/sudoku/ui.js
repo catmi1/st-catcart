@@ -83,6 +83,14 @@ export function cellClass(state, index, options = {}) {
     classes.push('is-same-number');
   }
   if (conflicts.has(index)) classes.push('is-conflict');
+  if (
+    value !== 0 &&
+    state.givens[index] === 0 &&
+    Array.isArray(state.solution) &&
+    value !== state.solution[index]
+  ) {
+    classes.push('is-wrong');
+  }
   return classes.join(' ');
 }
 
@@ -91,7 +99,11 @@ export function cellAriaLabel(state, index) {
   const col = (index % 9) + 1;
   const value = state.board[index];
   const givens = state.givens[index] !== 0;
-  if (value !== 0) return `第 ${row} 行第 ${col} 列，${givens ? '题面' : '已填'} ${value}${givens ? '' : '，可修改'}`;
+  if (value !== 0) {
+    const wrong =
+      !givens && Array.isArray(state.solution) && value !== state.solution[index];
+    return `第 ${row} 行第 ${col} 列，${givens ? '题面' : '已填'} ${value}${givens ? '' : '，可修改'}${wrong ? '，答案有误' : ''}`;
+  }
   const notes = state.notes[index] || [];
   if (notes.length > 0) return `第 ${row} 行第 ${col} 列，空格，笔记 ${notes.join(' ')}`;
   return `第 ${row} 行第 ${col} 列，空格`;
@@ -221,10 +233,11 @@ export function renderBanner(state) {
   if (state.status !== 'won') return '';
   const preset = DIFFICULTIES[state.difficulty] || DIFFICULTIES.easy;
   const best = state.bestTimes?.[state.difficulty];
+  const usedHints = Math.max(Number(state.hintsUsedTotal) || 0, Number(state.hints) || 0);
   return renderResult({
     outcome: 'won',
     title: `${preset.name}难度完成！`,
-    summary: `用时 ${formatElapsed(state.elapsedMs)} · 提示 ${state.hints} 次 · 最佳 ${formatBest(best)}`,
+    summary: `用时 ${formatElapsed(state.elapsedMs)} · 提示 ${usedHints} 次 · 最佳 ${formatBest(best)}`,
     actions: [['overlay-new', '再来一局', 'newGame'], ['view-board', '查看终盘']],
   });
 }

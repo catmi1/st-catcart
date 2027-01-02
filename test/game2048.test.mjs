@@ -730,7 +730,8 @@ test('isValid2048State accepts a full valid save including bounded undo snapshot
   });
   assert.equal(isValid2048State(state), true);
 
-  const lost = customState(boardWith({ 0: 2 }), {
+  const deadBoard = [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 4, 8, 16, 32, 64, 128];
+  const lost = customState(deadBoard, {
     score: 0,
     bestScore: 0,
     status: 'lost',
@@ -1131,7 +1132,7 @@ test('registry lobby: 麻将全集, ready 2048 right after it, planned games mar
   assert.ok(freecell.module);
 
   const phases = {
-    monopoly: ['大富翁', '规划中'],
+    monopoly: ['大富翁', 'Phase 15'],
     bubble: ['泡泡龙', '规划中'],
     breakout: ['打砖块', '规划中'],
     'dice-probe': ['骰子验机', 'Phase 0 验机'],
@@ -1140,7 +1141,7 @@ test('registry lobby: 麻将全集, ready 2048 right after it, planned games mar
     const entry = getGameEntry(id);
     assert.equal(entry.name, name);
     assert.equal(entry.phase, phase);
-    if (id === 'dice-probe') {
+    if (id === 'dice-probe' || id === 'monopoly') {
       assert.equal(entry.status, 'ready');
     } else {
       assert.equal(entry.status, 'planned');
@@ -1582,24 +1583,27 @@ test('controller undo button, win overlay and lost overlay actions work end-to-e
     assert.equal(winView.instance.__test.getState().bestScore, 3000);
     winView.instance.unmount();
 
-    const rescueState = customState(boardWith({ 0: 2 }), {
-      seed: 303,
-      score: 10,
-      bestScore: 50,
-      moves: 4,
-      status: 'lost',
-      undoStack: [
-        {
-          board: boardWith({ 0: 2, 1: 2 }),
-          score: 0,
-          moves: 3,
-          maxTile: 2,
-          won: false,
-          wonAcknowledged: false,
-          status: 'playing',
-        },
-      ],
-    });
+    const rescueState = customState(
+      [2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 4, 8, 16, 32, 64, 128],
+      {
+        seed: 303,
+        score: 10,
+        bestScore: 50,
+        moves: 4,
+        status: 'lost',
+        undoStack: [
+          {
+            board: boardWith({ 0: 2, 1: 2 }),
+            score: 0,
+            moves: 3,
+            maxTile: 2,
+            won: false,
+            wonAcknowledged: false,
+            status: 'playing',
+          },
+        ],
+      },
+    );
     const lostView = mount2048(env, rescueState);
     assert.match(lostView.instance.__test.getHtml(), /游戏结束/);
     assert.match(lostView.instance.__test.getHtml(), /撤回救命/);
@@ -1855,4 +1859,52 @@ test('2048 同一步合成目标并结束只记一次对局', () => {
     assert.equal(events.filter(ev => ev.played !== false).length, 1);
     restored.unmount();
   } finally { env.restore(); }
+});
+
+test('v0.13.18.92 audit fixes: maxTile cap in canMove, corrupt board validation, storage-error render survival, and 2-finger guard', () => {
+  // 1. Two adjacent 131072 tiles cannot merge further -> canMove must be false
+  const maxed = [
+    131072, 131072, 2, 4,
+    8, 16, 32, 64,
+    128, 256, 512, 1024,
+    2048, 4096, 8192, 16384,
+  ];
+  assert.equal(canMove(maxed), false, 'adjacent 131072 tiles exceed MAX_TILE_VALUE and cannot merge');
+
+  // 2. Empty board, forged won without 2048, and lost-while-movable must fail isValid2048State
+  const base = createInitial2048State({ seed: 3 });
+  assert.equal(isValid2048State({ ...base, board: new Array(16).fill(0), maxTile: 0 }), false);
+  assert.equal(isValid2048State({ ...base, won: true }), false);
+  assert.equal(isValid2048State({ ...base, status: 'lost' }), false);
+
+  // 3. Storage write failure must still update DOM, and 2 stationary fingers must not move board
+  const env = createFakeDomEnv();
+  try {
+    const toasts = [];
+    const inst = game2048.mount({
+      container: env.container,
+      storage: {
+        getGameData: () => customState([2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], { seed: 5 }),
+        setGameData() { throw new Error('QuotaExceededError'); },
+      },
+      scheduler: { schedule() { return 1; }, cancel() {} },
+      sound: { play() {} },
+      toast(msg) { toasts.push(msg); },
+      getPrefs: () => ({}),
+    });
+    const root = env.container.children[0];
+    root.dispatch('pointerdown', { pointerId: 1, clientX: 40, clientY: 100, preventDefault() {} });
+    root.dispatch('pointerdown', { pointerId: 2, clientX: 260, clientY: 100, preventDefault() {} });
+    root.dispatch('pointerup', { pointerId: 2, clientX: 260, clientY: 100, preventDefault() {} });
+    root.dispatch('pointerup', { pointerId: 1, clientX: 40, clientY: 100, preventDefault() {} });
+    assert.equal(inst.__test.getState().moves, 0, 'two stationary fingers must not trigger a move');
+
+    inst.__test.dispatch({ type: 'MOVE', direction: 'left' });
+    assert.equal(inst.__test.getState().moves, 1);
+    assert.match(root.innerHTML, />4</, 'DOM must still render updated board when storage throws');
+    assert.ok(toasts.some((m) => m.includes('存档保存失败')), 'storage failure should warn user');
+    inst.unmount();
+  } finally {
+    env.restore();
+  }
 });

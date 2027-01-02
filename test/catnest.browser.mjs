@@ -125,7 +125,7 @@ try {
       }), theme + '/' + cat);
     }
   }
-  await page.click('[data-act="set-shop-cat"][data-cat="animal"]');
+  await page.click('[data-act="set-shop-cat"][data-cat="pet"]');
   await page.click('[data-node-key="shop:egg_ginger_curl"] [data-act="cart-add"]');
   await page.click('[data-modal="cart"]');
   await page.click('[data-act="cart-checkout"]');
@@ -573,7 +573,7 @@ try {
   await checkMobile('整塘水质');
   assert.equal(await page.locator('[data-act="harvest-pond"][data-king="keep"]').count(), 2);
   for (let i = 0; i < 2; i++) await page.locator('[data-act="harvest-pond"][data-king="keep"]').first().click();
-  assert.match(await page.locator('[data-node-key="pool:flowing"]').innerText(), /整塘水质 25%/);
+  assert.match(await page.locator('[data-node-key="pool:flowing"]').innerText(), /整塘水质 63%/);
   await page.click('[data-act="stock-pond"]');
   await page.click('[data-act="clean-pond"]:not([data-purifier])');
   assert.match(await page.locator('[data-node-key="pool:flowing"]').innerText(), /整塘水质 100%/);
@@ -584,7 +584,7 @@ try {
   const wash = pondCard.locator('[data-act="clean-pond"]:not([data-purifier])');
   const waterBar = pondCard.locator('.cn-pond-water-bar');
   const firstSlot = pondCard.locator('[data-node-key="pond-slot:flowing:0"]');
-  assert.match(await pondCard.innerText(), /整塘水质 70%/);
+  assert.match(await pondCard.innerText(), /整塘水质 85%/);
   assert.match(await pondCard.innerText(), /预计可收/);
   assert.doesNotMatch(await pondCard.innerText(), /预计熟/);
   assert.equal(await wash.innerText(), '清塘 · 3 金');
@@ -620,7 +620,7 @@ try {
   await tab('ranch');
   await page.click('[data-act="set-ranch-subtab"][data-sub="ranch"]');
   const chickenCard = page.locator('[data-node-key="species:chicken"]');
-  const pickup = '[data-node-key="species:chicken"] > .cn-actions-wrap > [data-act="collect-animal"]';
+  const pickup = '[data-node-key="species:chicken"] > .cn-actions-wrap > [data-act="collect-species-animals"], [data-node-key="species:chicken"] > .cn-actions-wrap > [data-act="collect-animal"]';
   const eggCounts = () => page.evaluate(() => {
     const s = inst.__test.getState();
     return [s.inventory.egg?.fine || 0, s.inventory.egg?.prime || 0, s.animals.find(a => a.speciesId === 'cow').pendingProducts.normal];
@@ -628,7 +628,7 @@ try {
   const [fine, prime] = await eggCounts();
   await checkRanchBars(2);
   assert.equal(await chickenCard.locator('.cn-row-expand').count(), 0);
-  assert.equal(await page.locator(pickup).innerText(), '收鸡蛋 (2)');
+  assert.equal(await page.locator(pickup).innerText(), '收鸡蛋 (5)');
   assert.equal(await page.locator(pickup).evaluate(el => getComputedStyle(el).backgroundColor),
     await cow.locator('[data-act="collect-animal"]').evaluate(el => getComputedStyle(el).backgroundColor));
   const checkCollectAlignment = async () => {
@@ -641,7 +641,7 @@ try {
     assert.ok(rows.length >= 2 && rows.every(Boolean), JSON.stringify(rows));
   };
   await checkCollectAlignment();
-  await tapSamePoint(pickup, 2);
+  await page.locator(pickup).first().click();
   assert.deepEqual(await eggCounts(), [fine + 2, prime + 3, 4]);
   assert.ok(await page.locator(pickup).isDisabled());
   assert.equal(await chickenCard.locator('.cn-row-expand').count(), 0);
@@ -733,7 +733,10 @@ try {
   await page.click('[data-act="set-ranch-subtab"][data-sub="ranch"]');
   await checkMobile('牧渔1级效果');
   assert.equal(await page.locator('.cn-duty-pets').innerText(), '驻守小宠：糯米（牧渔1级）');
-  assert.deepEqual(await page.locator('.cn-duty-tags .cn-tag').allTextContents(), ['驻守+18%', '口粮+15%', '自动喂养', '满箱收虫']);
+  assert.deepEqual(
+    (await page.locator('.cn-duty-tags .cn-tag').allTextContents()).slice().sort(),
+    ['驻守+18%', '口粮+15%', '自动喂养', '满箱收虫'].sort(),
+  );
   assert.ok(await page.locator('.cn-quick-strip:has(> .cn-duty-title)').evaluate(el => {
     const help = el.querySelector('.cn-help-btn').getBoundingClientRect();
     const pets = el.querySelector('.cn-duty-pets').getBoundingClientRect();

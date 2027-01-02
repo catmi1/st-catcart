@@ -8,6 +8,7 @@
 const query = new URL(import.meta.url).search;
 const {
   CROPS, FERTILIZERS, PROCESSED_GOODS, RECIPES, ITEMS, QUALITIES,
+  SHOWCASE_SLOT_CAPACITY, PREP_CABINET_CAPACITY,
   getMasteryTier, getMaxCookBatches, isRecipeUnlocked, computeRecipePricing,
 } = await import(new URL(`../data.js${query}`, import.meta.url).href);
 const {
@@ -57,7 +58,7 @@ export function getProcessedGoodDepth(goodId, visiting = new Set()) {
 export function getRecipeStaticDependencyChain(recipeId, batches = 1) {
   const recipe = RECIPES[recipeId];
   if (!recipe) return null;
-  const mult = Math.max(1, Math.min(8, Math.floor(Number(batches) || 1)));
+  const mult = Math.max(1, Math.min(16, Math.floor(Number(batches) || 1)));
   const procTotals = new Map();
   const rawTotals = new Map();
 
@@ -360,11 +361,13 @@ export function canAutoCookStoveNow(state, stove) {
   const tier = getMasteryTier(mastery.xp);
   const maxBatches = getMaxCookBatches(tier);
   const batches = Math.max(1, Math.min(maxBatches, Math.floor(Number(plan.batches) || 1)));
+  const doubleIngredients = Boolean(plan.doubleIngredients);
+  const ingMult = doubleIngredients ? 2 : 1;
   const quality = plan.quality === 'prime' || plan.quality === 'fine' ? plan.quality : 'normal';
 
   const missing = [];
   for (const ing of rec.ingredients || []) {
-    const need = ing.qty * batches;
+    const need = ing.qty * batches * ingMult;
     const avail = getAvailableInventory(state, ing.id);
     if (avail < need) {
       missing.push({ id: ing.id, name: ITEMS[ing.id]?.name || ing.id, need: need - avail });
@@ -376,31 +379,53 @@ export function canAutoCookStoveNow(state, stove) {
   }
 
   // 防爆堵与多灶防争抢保护：
-  // 1) 扣除所有其他正在烹制/待端/糊锅灶台的预计占位，避免两口灶同时抢最后一格
-  // 2) 成菜可能随机出精选/特级无法与普通槽合并，因此自动开锅要求至少留有 1 个真实空橱窗格（确保无论出何品质都不会堵死糊锅）
-  const showcase = state.restaurant?.showcase || { maxSlots: 3, slotCapacity: 64, slots: [] };
-  const slotCap = showcase.slotCapacity || 64;
-  let otherActiveSlots = 0;
+  // 1) 同菜同状态若在橱窗已有未满槽可合并堆叠，不强制锁死新空槽（解决多灶做常见菜互相卡死）；
+  // 2) 需要新开槽位时，扣除其他在煮/待端灶台预计需要的新增槽数，并确保随机出精选/特级时仍有空位或备餐柜可接住。
+  const showcase = state.restaurant?.showcase || { maxSlots: 3, slotCapacity: SHOWCASE_SLOT_CAPACITY, slots: [] };
+  const slotCap = showcase.slotCapacity || SHOWCASE_SLOT_CAPACITY;
+  const prep = state.restaurant?.prepCabinet || { maxItems: PREP_CABINET_CAPACITY, items: [] };
+  const prepUsed = (prep.items || []).reduce((sum, it) => sum + (it.count || 0), 0);
+  const prepFree = Math.max(0, (prep.maxItems || PREP_CABINET_CAPACITY) - prepUsed);
+
+  let otherNewSlotsNeeded = 0;
   for (const other of state.restaurant?.stoves || []) {
     if (!other || other.id === stove.id || other.status === 'idle') continue;
     const oRec = other.recipeId ? RECIPES[other.recipeId] : null;
-    const oPricing = oRec ? computeRecipePricing(oRec.id, state.restaurant?.recipeMastery?.[oRec.id]?.xp || 0, 'normal') : null;
+    const oDouble = Boolean(other.doubleIngredients);
+    const oBurned = other.status === 'burned';
+    const oQual = other.readyQuality && QUALITIES[other.readyQuality] ? other.readyQuality : 'normal';
+    const oPricing = oRec ? computeRecipePricing(oRec.id, state.restaurant?.recipeMastery?.[oRec.id]?.xp || 0, oQual, oDouble) : null;
+    const oPrice = other.readyUnitPrice > 0 ? other.readyUnitPrice : (oPricing?.unitPrice ?? null);
     const oServings = other.readyServings > 0
       ? other.readyServings
       : (oPricing ? oPricing.batchOutput * (other.batches || 1) : 1);
-    otherActiveSlots += Math.max(1, Math.ceil(oServings / slotCap));
+    let oExistingSpace = 0;
+    if (oRec) {
+      for (const sl of showcase.slots || []) {
+        if (sl.recipeId === oRec.id && sl.quality === oQual && Boolean(sl.burned) === oBurned && Boolean(sl.doubleIngredients) === oDouble && (oPrice === null || sl.unitPrice === oPrice) && sl.count < slotCap) {
+          oExistingSpace += slotCap - sl.count;
+        }
+      }
+    }
+    const overflow = Math.max(0, oServings - oExistingSpace);
+    if (overflow > 0) {
+      otherNewSlotsNeeded += Math.max(1, Math.ceil(overflow / slotCap));
+    }
   }
-  const pricing = computeRecipePricing(rec.id, mastery.xp, 'normal');
+
+  const pricing = computeRecipePricing(rec.id, mastery.xp, 'normal', doubleIngredients);
   const expectedServings = pricing.batchOutput * batches;
-  const freeNewSlotsAfterOthers = Math.max(0, (showcase.maxSlots || 3) - (showcase.slots || []).length - otherActiveSlots);
-  const sim = simulatePlaceServings(state, rec.id, 'normal', expectedServings, stove, pricing.unitPrice, false);
-  if (!sim.ok || freeNewSlotsAfterOthers < 1) {
+  const freeNewSlotsAfterOthers = Math.max(0, (showcase.maxSlots || 3) - (showcase.slots || []).length - otherNewSlotsNeeded);
+  const sim = simulatePlaceServings(state, rec.id, 'normal', expectedServings, stove, pricing.unitPrice, false, doubleIngredients);
+  const canMergeWithPrepSafety = (sim.existingSpace || 0) >= expectedServings && prepFree >= expectedServings;
+  if (!sim.ok || (freeNewSlotsAfterOthers < 1 && !canMergeWithPrepSafety)) {
     return {
       ok: false,
       blockedByShowcase: true,
       recipeId: rec.id,
       quality: 'normal',
       unitPrice: pricing.unitPrice,
+      doubleIngredients,
       reason: '橱窗空位不足（含在煮灶台占位），待售出腾位后自动开锅',
     };
   }
@@ -409,6 +434,7 @@ export function canAutoCookStoveNow(state, stove) {
     ok: true,
     recipe: rec,
     batches,
+    doubleIngredients,
     quality,
     reserveShowcase: Boolean(plan.reserveShowcase),
   };
@@ -419,20 +445,21 @@ export function tryAutoCookStove(state, stove, pet, nextT, briefCtx = null) {
   if (!pet || (pet.certs?.cooking || 0) < 3) return { ok: false, reason: '需烹饪高级(3级)以上小宠驻场餐厅' };
   const check = canAutoCookStoveNow(state, stove);
   if (!check.ok) return check;
-  const { recipe: rec, batches, quality: prefQ, reserveShowcase } = check;
+  const { recipe: rec, batches, doubleIngredients, quality: prefQ, reserveShowcase } = check;
+  const ingMult = doubleIngredients ? 2 : 1;
 
   const consumedLog = [];
   let totalWeight = 0;
   let totalIngs = 0;
   for (const ing of rec.ingredients || []) {
-    const res = consumeInventory(state, ing.id, ing.qty * batches, prefQ, false);
+    const res = consumeInventory(state, ing.id, ing.qty * batches * ingMult, prefQ, false);
     if (!res.ok) {
       refundConsumedLog(state, consumedLog);
       return { ok: false, reason: `${ITEMS[ing.id]?.name || ing.id} 不足` };
     }
     consumedLog.push({ id: ing.id, consumed: res.consumed, lastQuality: res.lastQuality });
     totalWeight += res.qualityWeightSum;
-    totalIngs += ing.qty * batches;
+    totalIngs += ing.qty * batches * ingMult;
   }
 
   const hasThriftyCook = getStationedKitchenPets(state).some((p) => (p.talents || []).includes('thrifty_cook'));
@@ -447,6 +474,7 @@ export function tryAutoCookStove(state, stove, pet, nextT, briefCtx = null) {
   stove.status = 'cooking';
   stove.recipeId = rec.id;
   stove.batches = batches;
+  stove.doubleIngredients = Boolean(doubleIngredients);
   stove.startedAt = nextT;
   stove.readyAt = nextT + durMs;
   stove.burnAt = 0;
@@ -459,9 +487,9 @@ export function tryAutoCookStove(state, stove, pet, nextT, briefCtx = null) {
   stove.readyMasteryXp = 0;
 
   if (briefCtx) {
-    briefCtx.completedItems.push(`${pet.name} 在 ${stove.id + 1}号灶自动开锅「${rec.name} ×${batches}」`);
+    briefCtx.completedItems.push(`${pet.name} 在 ${stove.id + 1}号灶自动开锅「${rec.name}${doubleIngredients ? '(双倍加料)' : ''} ×${batches}」`);
   }
-  return { ok: true, recipeName: rec.name, batches };
+  return { ok: true, recipeName: rec.name, batches, doubleIngredients };
 }
 
 /** 玩家改完计划或刚派驻小宠后，立即尝试触发一轮同刻可执行的小宠自动播种/备料/开锅 */
@@ -655,10 +683,11 @@ export function getAutomationDiagnostics(state) {
       const rec = RECIPES[stove.recipeId];
       const mXp = state.restaurant?.recipeMastery?.[stove.recipeId]?.xp || 0;
       const q = QUALITIES[stove.readyQuality] ? stove.readyQuality : 'normal';
-      const pr = rec ? computeRecipePricing(rec.id, mXp, q) : null;
+      const isDouble = Boolean(stove.doubleIngredients);
+      const pr = rec ? computeRecipePricing(rec.id, mXp, q, isDouble) : null;
       const serv = stove.readyServings > 0 ? stove.readyServings : (pr ? pr.batchOutput * (stove.batches || 1) : 1);
       const uPrice = stove.readyUnitPrice > 0 ? stove.readyUnitPrice : (pr?.unitPrice || 1);
-      const simReady = simulatePlaceServings(state, stove.recipeId, q, serv, stove, uPrice, false);
+      const simReady = simulatePlaceServings(state, stove.recipeId, q, serv, stove, uPrice, false, isDouble);
       if (!simReady.ok) {
         stoveStatusById.set(stove.id, {
           state: 'blocked',

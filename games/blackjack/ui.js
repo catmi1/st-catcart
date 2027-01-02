@@ -37,19 +37,24 @@ export function escapeHtml(value) {
 }
 
 export function decomposeChips(amount) {
-  let rem = Math.max(0, Math.floor(Number(amount) || 0));
+  let rem = Math.max(0, Math.round((Number(amount) || 0) * 2) / 2);
   const discs = [];
-  const denoms = [100, 50, 25, 10];
+  const denoms = [1000, 500, 100, 50, 25, 10];
   for (const val of denoms) {
-    while (rem >= val && discs.length < 7) {
+    while (rem >= val && discs.length < 6) {
       discs.push(val);
-      rem -= val;
+      rem = Math.round((rem - val) * 2) / 2;
     }
   }
-  if (rem > 0 && discs.length < 7) {
+  if (rem > 0) {
     discs.push(rem);
   }
   return discs;
+}
+
+function formatHandPointLabel(hand, ev) {
+  if (hand?.isSplit && ev.isBlackjack) return '21 点';
+  return ev.label;
 }
 
 export function renderPlayingCard(cardId, { hidden = false, mini = false } = {}) {
@@ -162,10 +167,10 @@ function renderBetGroove(state) {
 
   let subHint = '点击下方筹码下注后点「发牌」';
   if (state.phase === 'betting' && state.bet > 0) {
-    const bjWin = Math.floor((state.bet * 3) / 2);
+    const bjWin = (state.bet * 3) / 2;
     subHint = `普通赢 +${state.bet} · 黑杰克 +${bjWin}`;
   } else if (state.phase === 'insurance') {
-    subHint = `可花 ${Math.floor((state.hands[0]?.bet || 0) / 2)} 买保险（防庄家黑杰克）`;
+    subHint = `可花 ${(state.hands[0]?.bet || 0) / 2} 买保险（防庄家黑杰克）`;
   } else if (state.phase === 'player_turn' || state.phase === 'dealer_turn') {
     subHint = state.insuranceBet > 0
       ? `主注 ${mainBet} · 已买保险 ${state.insuranceBet}`
@@ -268,7 +273,7 @@ function renderPlayerSection(state) {
     const h = state.hands[0];
     const ev = evaluateHand(h.cards);
     const tone = getHandPointTone(ev, h);
-    const label = !h.isSplit && ev.isBlackjack ? ev.label : ev.label;
+    const label = formatHandPointLabel(h, ev);
     headBadgeHtml = `<span class="spa-bj-pts-badge is-${tone}" data-role="player-points">${escapeHtml(label)}</span>`;
   } else if (state.hands.length > 1) {
     headBadgeHtml = `<span class="spa-bj-pts-badge is-neutral" data-role="player-points">分牌 ×${state.hands.length}</span>`;
@@ -287,7 +292,7 @@ function renderPlayerSection(state) {
           const active = isTurn && idx === state.activeHandIndex;
           const tone = getHandPointTone(ev, hand);
           const outcomeText = state.phase === 'round_over' ? outcomeBadgeText(hand) : '';
-          const handLabel = !hand.isSplit && ev.isBlackjack ? '黑杰克 21!' : ev.label;
+          const handLabel = formatHandPointLabel(hand, ev);
           return `
             <div class="spa-bj-hand-col ${active ? 'is-active-hand' : ''}" data-hand-index="${idx}">
               ${isSplit ? `
@@ -453,7 +458,7 @@ function renderRoundOverDock(state) {
       ${relief ? `
         <div class="spa-bj-main-row">
           <button type="button" class="spa-bj-key spa-bj-key-lg" data-act="show-result">查看结算</button>
-          <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="claim_relief">领救济金 1,000</button>
+          <button type="button" class="spa-bj-key spa-bj-key-lg is-on" data-act="claim_relief">补足至 1,000</button>
         </div>
       ` : `
         <div class="spa-bj-roundover-grid">
@@ -484,7 +489,7 @@ function renderSettleDetails(state) {
         <div class="spa-bj-settle-row">
           <span class="spa-bj-settle-who"><span class="spa-bj-dot spa-bj-dot-player" aria-hidden="true"></span>${escapeHtml(who)}</span>
           <span class="spa-bj-settle-cards">${cardsHtml}</span>
-          <span class="spa-bj-settle-pts">${escapeHtml(pEval.label)}</span>
+          <span class="spa-bj-settle-pts">${escapeHtml(formatHandPointLabel(hand, pEval))}</span>
           <strong class="spa-bj-settle-net ${netCls}">${escapeHtml(netText)}</strong>
         </div>
       `;
@@ -542,7 +547,7 @@ function renderRoundResult(state, ui) {
     title = totalNet > 0 ? `本局赢了 +${totalNet}` : totalNet < 0 ? `本局输了 ${totalNet}` : '本局平局';
   }
   const actions = relief
-    ? [['claim_relief', '免费领救济金 1,000']]
+    ? [['claim_relief', '免费补足至 1,000']]
     : [['next_round_rebet', `续押下一局 (${Math.min(state.lastBet || 50, state.bankroll)})`], ['next_round_change', '改注']];
   if (state.phase === 'round_over') actions.push(['view-board', '查看牌桌']);
   resultParts.push(`剩余筹码 ${state.bankroll}`);
@@ -663,8 +668,8 @@ function renderCheatsheetContent() {
         <div class="spa-bj-step-item">
           <span class="spa-bj-step-num" aria-hidden="true">2</span>
           <div class="spa-bj-step-body">
-            <strong>12~16 点看庄家：2~6 停牌等他爆，7~A 果断要</strong>
-            <p>庄家明牌 2~6 最容易补到爆，你停牌看戏就好；庄家明牌 7~A 很强，必须搏一张。</p>
+            <strong>13~16 点遇 2~6 停、7~A 要；硬 12 只对 4~6 停</strong>
+            <p>庄家明牌 2~6 容易爆，13~16 点直接停牌；硬 12 爆牌率较低，只在庄家 4~6 时停牌，遇 2/3/7~A 要牌更划算。</p>
           </div>
         </div>
         <div class="spa-bj-step-item">

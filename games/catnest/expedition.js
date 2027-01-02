@@ -14,6 +14,7 @@ const {
   SHARDS,
   ITEMS,
   getPetDispatchMinStamina,
+  canPetSwitchToTask,
   PET_COATS,
   FURNITURE,
 } = dataMod;
@@ -161,7 +162,7 @@ function buildMapEventTemplates() {
       baseLoot: [{ id: 'creek_mint', qty: 2 }], exploreGain: 3, fatigueCost: 6,
       branches: [
         { condition: { supply: 'herb_trowel' }, consumeSupply: 'herb_trowel', tag: '采药铲', log: '用采药铲连根带土起出完整植株，保留了可繁育种苗。', bonusLoot: [{ id: 'creek_mint', qty: 2 }, { id: 'seed_creek_mint', qty: 1 }], exploreBonus: 2 },
-        { condition: { talent: 'seed_keeper' }, tag: '留种能手', log: '摘下成熟饱满的薄荷果穗作为备用种苗。', bonusLoot: [{ id: 'seed_creek_mint', qty: 1 }] },
+        { condition: { talent: 'seed_keeper' }, tag: '催芽巧手', log: '摘下成熟饱满的薄荷果穗作为备用种苗。', bonusLoot: [{ id: 'seed_creek_mint', qty: 1 }] },
       ],
     },
     {
@@ -853,7 +854,7 @@ function buildMapEventTemplates() {
       baseLoot: [{ id: 'golden_pomelo', qty: 2 }], exploreGain: 4, fatigueCost: 9, discoverNode: '山顶果林',
       branches: [
         { condition: { supply: 'herb_trowel' }, consumeSupply: 'herb_trowel', tag: '采药铲', log: '用采药铲挖取果林边缘一株健壮的金心柚幼苗！', bonusLoot: [{ id: 'golden_pomelo', qty: 1 }, { id: 'seed_golden_pomelo', qty: 1 }], exploreBonus: 2 },
-        { condition: { talent: 'seed_keeper' }, tag: '留种能手', log: '挑取成熟金心柚中饱满的果籽留作种苗。', bonusLoot: [{ id: 'seed_golden_pomelo', qty: 1 }] },
+        { condition: { talent: 'seed_keeper' }, tag: '催芽巧手', log: '挑取成熟金心柚中饱满的果籽留作种苗。', bonusLoot: [{ id: 'seed_golden_pomelo', qty: 1 }] },
       ],
     },
     {
@@ -911,7 +912,7 @@ export const MAP_EVENT_TEMPLATES = buildMapEventTemplates();
 /** 判断咪芽是否可参加该地图探险 */
 export function isPetEligibleForExpedition(pet, mapId, teamHasAdult = false) {
   if (!pet) return false;
-  if (pet.status !== 'idle') return false;
+  if (!canPetSwitchToTask(pet)) return false;
   if (pet.sick) return false;
   if ((pet.stamina ?? 0) < getPetDispatchMinStamina(pet)) return false;
   if (pet.stage === 'sprout' && !teamHasAdult) return false;
@@ -1021,9 +1022,12 @@ export function previewExpeditionSetup(state, config) {
   const rationAvailable = getAvailableForExp(state, 'ration');
   const teamEfficiency = TEAM_EFFICIENCY_BY_SIZE[petCount] || 1.0;
 
+  const selectedPets = (config.petIds || []).map((id) => (state.pets || []).find((p) => p.uid === id)).filter(Boolean);
+  const hasBornExplorer = selectedPets.some((p) => (p.talents || []).includes('born_explorer'));
   const permLootBonus = state.expeditions?.maps?.highland_manor?.exploration >= 100 ? 1 : 0;
   const hasLargePack = (config.equipmentIds || []).includes('large_pack');
   const lootSlots = 6 + permLootBonus + (hasLargePack ? 2 : 0);
+  const durationHours = hasBornExplorer ? map.hours * 0.92 : map.hours;
 
   return {
     ok: rationAvailable >= rationNeeded,
@@ -1032,7 +1036,7 @@ export function previewExpeditionSetup(state, config) {
     rationAvailable,
     teamEfficiency,
     lootSlots,
-    durationHours: map.hours,
+    durationHours,
   };
 }
 
@@ -1271,7 +1275,9 @@ export function resolveExpedition(params) {
     coreGuaranteedThisRun = true;
   }
 
-  // 计算探索度增量（首通 25%，重复基础 15%，survey +5，新地点/有效分支 +5，单次封顶 25）
+  const hasBornExplorer = pets.some((p) => (p.talents || []).includes('born_explorer'));
+
+  // 计算探索度增量（首通 25%，重复基础 15%，survey +5，新地点/有效分支 +5，单次封顶 27%，带天生探险家 +10% 且封顶 28%）
   const exploreBefore = Math.min(100, mapState.exploration || 0);
   let deltaExplore = prevRuns === 0 ? 25 : 15;
   if (goal === 'survey') deltaExplore += 5;
@@ -1279,7 +1285,8 @@ export function resolveExpedition(params) {
   if (newNodes.length > 0 || eventExploreBonus >= 3) deltaExplore += 5;
   if (cloudSurveyBonus > 0 && goal === 'survey') deltaExplore += Math.round(deltaExplore * cloudSurveyBonus);
   if (pets.some((p) => p.personality === 'curious')) deltaExplore += Math.max(1, Math.round(deltaExplore * 0.08));
-  deltaExplore = Math.min(27, deltaExplore);
+  if (hasBornExplorer) deltaExplore += Math.max(1, Math.round(deltaExplore * 0.10));
+  deltaExplore = Math.min(hasBornExplorer ? 28 : 27, deltaExplore);
   const exploreAfter = Math.min(100, exploreBefore + deltaExplore);
 
   // 里程碑判定：25 / 50 / 75 / 100%
@@ -1380,11 +1387,12 @@ export function resolveExpedition(params) {
   const petFatigueById = {};
   const sickPetIds = [];
   const clingyBonus = (pets.length >= 2 && pets.some((p) => p.personality === 'clingy')) ? 0.85 : 1.0;
+  const warmheartedFatigueMul = pets.some((p) => p.personality === 'warmhearted') ? 0.94 : 1.0;
   const creekRegen = furniture.creek_bed?.built ? (furniture.creek_bed.refined ? 0.12 : 0.08) : 0;
   const warmQuiltReduce = furniture.warm_quilt?.built ? (furniture.warm_quilt.refined ? 0.08 : 0.05) : 0;
 
   for (const pet of pets) {
-    const rawLoss = Math.max(2, Math.round(totalFatigue * 0.5 * clingyBonus * (1 - creekRegen)));
+    const rawLoss = Math.max(2, Math.round(totalFatigue * 0.5 * clingyBonus * warmheartedFatigueMul * (1 - creekRegen)));
     petFatigueById[pet.uid] = rawLoss;
     const baseSick = strategy === 'safe' ? 0.02 : 0.04;
     const sickProb = Math.max(0.005, baseSick * (1 - warmQuiltReduce));

@@ -217,7 +217,7 @@ export function renderStock(state, options = {}) {
   }).join('');
   const hintClass = hint && hint.stock ? ' is-hint-stock' : '';
   return `
-    <button type="button" class="spa-sp-stock${hintClass}" data-act="deal" aria-label="库存发牌，剩余 ${activeRounds} 轮，每轮 10 张"${activeRounds === 0 ? ' aria-disabled="true"' : ''}>
+    <button type="button" class="spa-sp-stock${hintClass}" data-act="deal" aria-label="库存发牌，剩余 ${activeRounds} 轮，每轮 10 张"${activeRounds === 0 ? ' disabled aria-disabled="true"' : ''}>
       <span class="spa-sp-stock-visual" aria-hidden="true">${piles}</span>
       <span class="spa-sp-stock-text">
         <span class="spa-sp-stock-title">发牌</span>
@@ -239,7 +239,7 @@ export function renderStatus(state) {
 
 /** Physical eight-slot collection rack plus the three-dimensional deal deck. */
 export function renderShelf(state, options = {}) {
-  const { hint = null } = options;
+  const { hint = null, landscape = false } = options;
   const runs = Array.isArray(state.collectedRuns) ? state.collectedRuns : [];
   const slots = Array.from({ length: 8 }, (_, index) => {
     const run = runs[index];
@@ -254,9 +254,9 @@ export function renderShelf(state, options = {}) {
     <div class="spa-sp-shelf">
       <div class="spa-sp-shelf-runs">
         <div class="spa-sp-shelf-head">
-          <span class="spa-sp-shelf-title">已收花色组 (K→A)</span>
+          <span class="spa-sp-shelf-title">${landscape ? '已收' : '已收花色组 (K→A)'}</span>
           <div class="spa-sp-shelf-right">
-            <button type="button" class="spa-sp-tut-pill" data-act="tutorial" aria-label="查看蜘蛛纸牌玩法教程">玩法教程</button>
+            <button type="button" class="spa-sp-tut-pill" data-act="tutorial" aria-label="查看蜘蛛纸牌玩法教程">${landscape ? '教程' : '玩法教程'}</button>
             <span class="spa-sp-shelf-count" aria-label="已收组数 ${state.completedRuns} / 8"><strong>${state.completedRuns}</strong>/8<span class="spa-sp-shelf-unit">收组</span></span>
           </div>
         </div>
@@ -314,21 +314,38 @@ function renderTutorialModal({ tutorialOpen = false, tutorialIndex = 0 } = {}) {
   `;
 }
 
-export function renderVictory(state) {
-  if (state.status !== 'won') return '';
-  return `
-    <div class="spa-sp-victory-backdrop" role="dialog" aria-modal="true" aria-label="胜利">
-      <section class="spa-sp-victory">
-        <div class="spa-sp-victory-icon">${iconSvg('trophy', { size: 28, strokeWidth: 2 })}</div>
-        <h2 class="spa-sp-victory-title">八组收齐！</h2>
-        <p class="spa-sp-victory-sub">${state.mode} 花色 · ${state.moves} 步 · ${formatElapsed(state.elapsedMs)} · 累计胜局 ${state.wins}</p>
-        <div class="spa-sp-victory-actions">
-          <button type="button" class="spa-btn spa-btn-primary spa-btn-sm" data-act="overlay-new">再来一局</button>
-          <button type="button" class="spa-btn spa-btn-sm" data-act="replay">重玩本局</button>
-        </div>
-      </section>
-    </div>
-  `;
+export function renderVictory(state, options = {}) {
+  if (state.status === 'won') {
+    return `
+      <div class="spa-sp-victory-backdrop" role="dialog" aria-modal="true" aria-label="胜利">
+        <section class="spa-sp-victory">
+          <div class="spa-sp-victory-icon">${iconSvg('trophy', { size: 28, strokeWidth: 2 })}</div>
+          <h2 class="spa-sp-victory-title">八组收齐！</h2>
+          <p class="spa-sp-victory-sub">${state.mode} 花色 · ${state.moves} 步 · ${formatElapsed(state.elapsedMs)} · 累计胜局 ${state.wins}</p>
+          <div class="spa-sp-victory-actions">
+            <button type="button" class="spa-btn spa-btn-primary spa-btn-sm" data-act="overlay-new">再来一局</button>
+            <button type="button" class="spa-btn spa-btn-sm" data-act="replay">重玩本局</button>
+          </div>
+        </section>
+      </div>
+    `;
+  }
+  if (options.stuck) {
+    return `
+      <div class="spa-sp-victory-backdrop" role="dialog" aria-modal="true" aria-label="死局">
+        <section class="spa-sp-victory">
+          <div class="spa-sp-victory-icon">${iconSvg('replay', { size: 26, strokeWidth: 2 })}</div>
+          <h2 class="spa-sp-victory-title">已无合法走法</h2>
+          <p class="spa-sp-victory-sub">库存已发完且当前无牌可移，可撤回几步换思路，或重玩/开新局。</p>
+          <div class="spa-sp-victory-actions">
+            ${state.undoStack.length > 0 ? '<button type="button" class="spa-btn spa-btn-primary spa-btn-sm" data-act="undo">撤回一步</button>' : '<button type="button" class="spa-btn spa-btn-primary spa-btn-sm" data-act="overlay-new">开新局</button>'}
+            <button type="button" class="spa-btn spa-btn-sm" data-act="replay">重玩本局</button>
+          </div>
+        </section>
+      </div>
+    `;
+  }
+  return '';
 }
 
 /**
@@ -337,8 +354,8 @@ export function renderVictory(state) {
  * the rail never swaps text or changes colour while the player is tapping.
  */
 export function renderTip(state) {
-  const text = `${state.interaction === 'smart' ? '智能模式点牌自动择优落位' : '点选模式先点牌，再点目标列'} · H 提示 · Z 撤回 · M 模式 · D 发牌 · N 新局`;
-  return `<div class="spa-sp-tip" data-role="tip" role="status" aria-live="polite">${text}</div>`;
+  const modeText = state.interaction === 'smart' ? '智能模式点牌自动择优落位' : '点选模式先点牌，再点目标列';
+  return `<div class="spa-sp-tip" data-role="tip" role="status" aria-live="polite">${modeText}<span class="spa-sp-tip-keys"> · H 提示 · Z 撤回 · M 模式 · D 发牌 · N 新局</span></div>`;
 }
 
 export function renderMarkup(state, options = {}) {
@@ -352,6 +369,7 @@ export function renderMarkup(state, options = {}) {
     modeArmed = null,
     tutorialOpen = false,
     tutorialIndex = 0,
+    stuck = false,
   } = options;
   const hasHint = Boolean(hint && (hint.from || hint.stock));
   return `
@@ -361,12 +379,12 @@ export function renderMarkup(state, options = {}) {
           ${renderModeSwitch(state, { modeArmed })}
           ${renderStatus(state)}
         </div>
-        ${renderShelf(state, { hint })}
+        ${renderShelf(state, { hint, landscape })}
         ${renderActions(state, { replayArmed, newArmed, landscape, hintBusy })}
       </div>
       ${renderBoard(state, { selection, hint, landscape })}
       ${renderTip(state)}
-      ${renderVictory(state)}
+      ${renderVictory(state, { stuck })}
       ${renderTutorialModal({ tutorialOpen, tutorialIndex })}
     </div>
   `;
