@@ -14,7 +14,7 @@ const { worth, calendar, chairman, value, cost, rent, index, equity, loanLimit, 
 );
 const { hires, available } = await import(new URL(`../engine/roamers.js${query}`, import.meta.url).href);
 const { targets: magicTargets } = await import(new URL(`../engine/magic.js${query}`, import.meta.url).href);
-const { nearby } = await import(new URL(`../engine/road.js${query}`, import.meta.url).href);
+const { nearby, previewClearRoad } = await import(new URL(`../engine/road.js${query}`, import.meta.url).href);
 const { fare, ranking, capitals, maxDice, canRewind } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
 const { arcadePanel } = await import(new URL(`./arcade.js${query}`, import.meta.url).href);
 const { shop, cardLabel } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
@@ -593,6 +593,37 @@ function discardPanel(s) {
 }
 
 function targets(s, ui) {
+  if (ui.card === '机器娃娃') {
+    const me = s.players[0];
+    const t = board(s)[me.pos];
+    const tiles = board(s);
+    return section(
+      '机器娃娃 · 选择清扫方向',
+      `<div class="mp-note">选择要派出的岔路方向，机器娃娃将沿该方向走 9 步并清空沿途陷阱、神明、恶人、恶犬与宝箱。</div>` +
+        '<div class="mp-route-list">' +
+        choices(s, me)
+          .map((i) => {
+            const a = tiles[i];
+            const [x, y] = gridPoint(t),
+              [tx, ty] = gridPoint(a);
+            const arrow = icon('<path d="M2 10H18M11 3l7 7-7 7"/>', (Math.atan2(ty - y, tx - x) * 180) / Math.PI);
+            const swept = previewClearRoad(s, me, i);
+            const summary = swept.cleared.length
+              ? '将清除：' + swept.cleared.slice(0, 4).join('、') + (swept.cleared.length > 4 ? ` 等 ${swept.cleared.length} 项` : '')
+              : '前 9 步沿途无障碍';
+            return key(
+              'fire',
+              `<span class="mp-dir-ico">${arrow}</span><span class="mp-dir-info"><b>往 ${location(s, a)} 方向</b><span class="mp-dir-dest">${summary}</span></span>`,
+              i,
+              'mp-dir-btn'
+            );
+          })
+          .join('') +
+        '</div>',
+      key('open', '返回背包', 'hand') + close,
+      'mp-low mp-route'
+    );
+  }
   if (ui.card === '改建卡')
     return section(
       ui.card,

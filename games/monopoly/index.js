@@ -4,7 +4,7 @@ const { validate } = await import(new URL(`./engine/validate.js${query}`, import
 const { readExchange, updateExchangeField } = await import(new URL(`./ui/exchange.js${query}`, import.meta.url).href);
 const { evaluateExchange } = await import(new URL(`./engine/exchange.js${query}`, import.meta.url).href);
 const { decide, incomingOffer } = await import(new URL(`./ai.js${query}`, import.meta.url).href);
-const { board } = await import(new URL(`./data/maps.js${query}`, import.meta.url).href);
+const { board, choices } = await import(new URL(`./data/maps.js${query}`, import.meta.url).href);
 const { maxDice } = await import(new URL(`./engine/core.js${query}`, import.meta.url).href);
 const { badGod, cards } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
 const { shell, hud, dock, tools } = await import(new URL(`./ui/hud.js${query}`, import.meta.url).href);
@@ -468,6 +468,7 @@ export const monopolyGame = {
             if (game.plots[me.pos]?.level && !game.plots[me.pos].loan) edit({ panel: 'targets', tile: me.pos });
             else ctx.toast?.('脚下没有可改建的建筑', 'warning');
           } else if (ui.card === '送神卡' && badGod(me.god) && me.bombs.length) edit({ panel: 'remove' });
+          else if (ui.card === '机器娃娃' && choices(game, me).length > 1) edit({ panel: 'targets' });
           else if (kind === 'self') fire();
           else if (kind === 'tile') edit({ panel: '', target: 'tile' });
           else edit({ panel: 'targets' });

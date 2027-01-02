@@ -3,13 +3,13 @@ const { board, here, choices, isProperty, fixedLevel } = await import(
   new URL(`./data/maps.js${query}`, import.meta.url).href
 );
 const { badGod, cards, vouchers, research, equipment, unlucky, spells } = await import(new URL(`./data/catalog.js${query}`, import.meta.url).href);
-const { active, allied, openRoad, items, quantity, cheapest } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
+const { active, allied, name, openRoad, items, quantity, cheapest } = await import(new URL(`./engine/base.js${query}`, import.meta.url).href);
 const { shopPrice } = await import(new URL(`./engine/shop.js${query}`, import.meta.url).href);
 const { firm, leads, canSubscribe, availableShares, cardAllowed, companiesAt } = await import(new URL(`./engine/market.js${query}`, import.meta.url).href);
 const { expansionPrice, cost, rent, worth, tradeLimit, closedMarket, value, bankMode, loanLimit, index } = await import(
   new URL(`./engine/economy.js${query}`, import.meta.url).href
 );
-const { nearby, nearest } = await import(new URL(`./engine/road.js${query}`, import.meta.url).href);
+const { nearby, nearest, previewClearRoad } = await import(new URL(`./engine/road.js${query}`, import.meta.url).href);
 const { canBuild, blastZone, threatened } = await import(
   new URL(`./engine/effects.js${query}`, import.meta.url).href
 );
@@ -59,13 +59,72 @@ const HOSTILE_CARDS = new Set([
   '查封卡',
   '购地卡',
 ]);
+const HOSTILE_LOG_RE = /飞弹|核子飞弹|抢走|陷害|冬眠|梦游|乌龟|拆屋|怪兽|查封|恶魔|查税|均贫|换地|换屋|住院|入狱|定时炸弹|踩中地雷/;
+
+function recentlyHitByAi(s, q) {
+  const label = name(q);
+  const recent = (s.log || []).slice(0, 6);
+  return recent.some((line) => {
+    if (!HOSTILE_LOG_RE.test(line)) return false;
+    if (!line.startsWith(label) && line.includes(label)) return true;
+    return line.startsWith(label + '住院') || line.startsWith(label + '入狱')
+      || line.startsWith(label + '踩中地雷') || line.startsWith(label + '带上定时炸弹')
+      || line.startsWith(label + '被');
+  });
+}
+
+function rankRivals(s, p, others) {
+  if (others.length <= 1) return others.slice();
+  const order = (q) => (q.id + s.day + p.id) % s.players.length;
+  const byWorth = others.slice().sort((a, b) => worth(s, b) - worth(s, a) || order(a) - order(b));
+  const leader = byWorth[0];
+  // 只有存活的 AI 轮流承担「盯防领跑者」角色，其余 AI 优先在彼此之间展开争夺，避免三家围殴同一人。
+  const livingAis = s.players.filter((q) => !q.out && q.id > 0);
+  const leaderHunterId = livingAis.length ? livingAis[(s.day + 2) % livingAis.length].id : -1;
+  const isHunter = p.id === 0 || p.id === leaderHunterId;
+  return others.slice().sort((a, b) => {
+    const aRecent = p.id > 0 && recentlyHitByAi(s, a) ? 1 : 0;
+    const bRecent = p.id > 0 && recentlyHitByAi(s, b) ? 1 : 0;
+    if (aRecent !== bRecent) return aRecent - bRecent;
+    const aDown = a.hospital || a.jail || a.sleep ? 1 : 0;
+    const bDown = b.hospital || b.jail || b.sleep ? 1 : 0;
+    if (aDown !== bDown) return aDown - bDown;
+    if (!isHunter && others.length >= 2) {
+      const aLead = a.id === leader.id ? 1 : 0;
+      const bLead = b.id === leader.id ? 1 : 0;
+      if (aLead !== bLead) return aLead - bLead;
+      // 其余 AI 优先互打，并按日轮换目标避免老盯着同一家。
+      const aPeer = (a.id * 3 + s.day + p.id * 5) % 7;
+      const bPeer = (b.id * 3 + s.day + p.id * 5) % 7;
+      return worth(s, b) - worth(s, a) || aPeer - bPeer;
+    }
+    return worth(s, b) - worth(s, a) || order(a) - order(b);
+  });
+}
+
+function dollThreatScore(s, swept) {
+  let pts = 0;
+  for (const tileId of swept.path) {
+    if (s.traps[tileId]) pts += 3;
+    if (s.spirits[tileId] && badGod(s.spirits[tileId])) pts += 3;
+    if (s.spirits[tileId] && !badGod(s.spirits[tileId])) pts -= 2;
+    if (s.roamers.some((r) => r.pos === tileId)) pts += 2;
+  }
+  return pts;
+}
+
 function strategy(s, p) {
   const others = s.players.filter((q) => !q.out && q.id !== p.id && !allied(p, q));
-  // Break equal-worth ties across rounds instead of always dogpiling Player 0.
-  const order = (q) => (q.id + s.day + p.id) % s.players.length;
-  const rival = others.slice().sort((a, b) => worth(s, b) - worth(s, a) || order(a) - order(b))[0];
+  const rivals = rankRivals(s, p, others);
+  const rival = rivals[0];
   if (!s.used) {
-    const enemy = others.slice().sort((a, b) => b.cash - a.cash || order(a) - order(b))[0];
+    const cashRivals = rivals.slice().sort((a, b) => {
+      const aRecent = p.id > 0 && recentlyHitByAi(s, a) ? 1 : 0;
+      const bRecent = p.id > 0 && recentlyHitByAi(s, b) ? 1 : 0;
+      if (aRecent !== bRecent) return aRecent - bRecent;
+      return b.cash - a.cash || rivals.indexOf(a) - rivals.indexOf(b);
+    });
+    const enemy = cashRivals[0];
     const priority = [['购地卡'], ['红卡'], ['抢夺卡', '冬眠卡'], ['飞弹', '定时炸弹', '地雷']][p.role];
     const bag = items(p);
     for (const card of new Set([...(badGod(p.god) ? ['送神卡'] : []), ...priority, ...bag])) {
@@ -93,7 +152,14 @@ function strategy(s, p) {
         })?.id;
         if (target === undefined) continue;
       } else if (['路障', '地雷', '定时炸弹'].includes(card)) {
-        target = choices(s, rival).find((i) => openRoad(s, i) && (card !== '路障' || nearby(s, p, i)));
+        target = undefined;
+        for (const r of rivals) {
+          const spot = choices(s, r).find((i) => openRoad(s, i) && (card !== '路障' || nearby(s, p, i)));
+          if (spot !== undefined) {
+            target = spot;
+            break;
+          }
+        }
         if (target === undefined) continue;
       } else if (card === '改建卡') {
         const home = s.plots[p.pos];
@@ -102,47 +168,92 @@ function strategy(s, p) {
       } else if (card === '机器工人') {
         target = board(s).find((t) => s.plots[t.id]?.owner === p.id && canBuild(p, s.plots[t.id]) && nearby(s, p, t.id))?.id;
         if (target === undefined) continue;
+      } else if (card === '机器娃娃') {
+        const dirs = choices(s, p);
+        let bestDir = null;
+        let bestScore = 0;
+        for (const dir of dirs) {
+          const sc = dollThreatScore(s, previewClearRoad(s, p, dir));
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestDir = dir;
+          }
+        }
+        if (bestDir == null) continue;
+        target = bestDir;
       } else if (card === '核子飞弹') {
-        target = rival.pos;
-        if (rival.hospital || blastZone(s, target).has(p.pos)) continue;
+        const picked = rivals.find((r) => !r.hospital && !blastZone(s, r.pos).has(p.pos));
+        if (!picked) continue;
+        target = picked.pos;
       } else if (card === '飞弹') {
-        const lot = s.plots[rival.pos];
-        if (blastZone(s, rival.pos, 1).has(p.pos) || rival.hospital || (!lot?.level && worth(s, rival) <= worth(s, p)))
-          continue;
-        target = rival.pos;
+        const picked = rivals.find((r) => {
+          const lot = s.plots[r.pos];
+          return !blastZone(s, r.pos, 1).has(p.pos) && !r.hospital && (lot?.level || worth(s, r) > worth(s, p));
+        });
+        if (!picked) continue;
+        target = picked.pos;
       } else if (card === '购地卡' || card === '拍卖卡') {
         const l = s.plots[p.pos];
-        if (l?.owner !== rival.id || l.loan || l.closed ||
+        if (!l || l.owner === p.id || allied(p, s.players[l.owner]) || l.loan || l.closed ||
             (card === '购地卡' && cost(s, p, here(s)) + 2000 > p.cash) ||
             (card === '拍卖卡' && !others.some((a) => !a.hospital && !a.hotel && !a.sleep && !a.jail && !a.sleepwalk))) continue;
         target = p.pos;
       } else if (card === '换地卡' || card === '换屋卡') {
         const foot = s.plots[p.pos];
         if (foot?.owner !== p.id || foot.loan) continue;
-        target = board(s).find((t) => t.kind === here(s).kind && s.plots[t.id]?.owner === rival.id &&
-          !s.plots[t.id].loan && s.plots[t.id].level > foot.level)?.id;
+        target = undefined;
+        for (const r of rivals) {
+          const found = board(s).find((t) => t.kind === here(s).kind && s.plots[t.id]?.owner === r.id &&
+            !s.plots[t.id].loan && s.plots[t.id].level > foot.level)?.id;
+          if (found != null) {
+            target = found;
+            break;
+          }
+        }
         if (target == null) continue;
       } else if (['天使卡', '恶魔卡', '涨价卡'].includes(card)) {
         const evil = card === '恶魔卡';
-        target = board(s).find((t) => {
-          const l = s.plots[t.id];
-          return l?.owner === (evil ? rival.id : p.id) && l.type === 'land' && !l.chain && !l.loan &&
-            (evil ? l.level > 0 : card === '涨价卡' ? !(s.districts[t.district] > 0) : l.level < 5);
-        })?.id;
+        if (evil) {
+          target = undefined;
+          for (const r of rivals) {
+            const found = board(s).find((t) => {
+              const l = s.plots[t.id];
+              return l?.owner === r.id && l.type === 'land' && !l.chain && !l.loan && l.level > 0;
+            })?.id;
+            if (found != null) {
+              target = found;
+              break;
+            }
+          }
+        } else {
+          target = board(s).find((t) => {
+            const l = s.plots[t.id];
+            return l?.owner === p.id && l.type === 'land' && !l.chain && !l.loan &&
+              (card === '涨价卡' ? !(s.districts[t.district] > 0) : l.level < 5);
+          })?.id;
+        }
         if (target == null) continue;
       } else if (['拆屋卡', '怪兽卡', '查封卡'].includes(card)) {
-        target = board(s).find((t) => {
-          const l = s.plots[t.id];
-          return (
-            l?.owner === rival.id &&
-            !l.loan &&
-            !l.closed &&
-            (l.level || (card === '查封卡' && !t.plaza))
-          );
-        })?.id;
+        target = undefined;
+        for (const r of rivals) {
+          const found = board(s).find((t) => {
+            const l = s.plots[t.id];
+            return (
+              l?.owner === r.id &&
+              !l.loan &&
+              !l.closed &&
+              (l.level || (card === '查封卡' && !t.plaza))
+            );
+          })?.id;
+          if (found !== undefined) {
+            target = found;
+            break;
+          }
+        }
         if (target === undefined) continue;
       } else if (cards[card][0] === 'stock') {
-        const holdings = card === '红卡' ? p.shares : rival.shares;
+        const pickedRival = card === '红卡' ? p : rivals.find((r) => r.shares.some((n) => n > 0)) || rival;
+        const holdings = pickedRival.shares;
         const scores = holdings.map((n, i) => {
           const m = s.market[i], direction = card === '红卡' ? 1 : -1;
           if (!cardAllowed(s,m) || m.trend * direction > 0 || (direction < 0 && p.shares[i] >= n)) return 0;
@@ -151,26 +262,40 @@ function strategy(s, p) {
         if (!Math.max(...scores)) continue;
         target = scores.indexOf(Math.max(...scores));
       } else if (card === '均贫卡') {
-        if (enemy.cash <= p.cash + 1500) continue;
-        target = enemy.id;
+        const richCash = cashRivals.find((r) => r.cash > p.cash + 1500);
+        if (!richCash) continue;
+        target = richCash.id;
       } else if (card === '查税卡') {
-        target = enemy.id;
+        const taxTarget = rivals.find((r) => r.cash > 0) || enemy;
+        if (!taxTarget) continue;
+        target = taxTarget.id;
+      } else if (card === '梦游卡') {
+        const picked = rivals.find((r) => !r.sleepwalk);
+        if (!picked) continue;
+        target = picked.id;
       } else if (
-        (card === '梦游卡' && rival.sleepwalk) ||
         (card === '请神卡' && (nearest(s, p) == null || badGod(s.spirits[nearest(s, p)]))) ||
         (card === '送神卡' && !badGod(p.god) && !p.bombs.length) ||
         (card === '机车' && p.dice >= 2) || (card === '汽车' && p.dice === 3) ||
         (card === '工程车' && p.engineer) ||
-        (card === '机器娃娃' && !Object.keys(s.traps).length && !s.roamers.length) ||
         ['转向卡', '均富卡', '停留卡'].includes(card)
       )
         continue;
       if (['飞弹', '核子飞弹', '拆屋卡', '怪兽卡', '恶魔卡', '查封卡'].includes(card) &&
           threatened(s, card, target).some((a) => allied(p, a))) continue;
       if (card === '抢夺卡') {
-        const prices = items(rival).map((c) => equipment.includes(c) && quantity(p, c) >= 9 ? -1 : cards[c][1]);
-        if (Math.max(...prices) < 0) continue;
-        return { type: 'card', card, target, cardIndex: prices.indexOf(Math.max(...prices)) };
+        let stealTarget = null;
+        let bestIdx = -1;
+        for (const r of rivals) {
+          const prices = items(r).map((c) => equipment.includes(c) && quantity(p, c) >= 9 ? -1 : cards[c][1]);
+          if (Math.max(...prices) >= 0) {
+            stealTarget = r;
+            bestIdx = prices.indexOf(Math.max(...prices));
+            break;
+          }
+        }
+        if (!stealTarget) continue;
+        return { type: 'card', card, target: stealTarget.id, cardIndex: bestIdx };
       }
       return { type: 'card', card, target };
     }

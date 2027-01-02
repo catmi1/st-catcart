@@ -596,7 +596,7 @@ export function useCard(s, command, cues = null) {
       detail += '，' + tileLabel(t) + '加盖至 ' + lot.level + ' 级';
       break;
     case '机器娃娃': {
-      const swept = clearRoad(s, p);
+      const swept = clearRoad(s, p, target);
       fxPath = swept.path;
       fxCleared = swept.clearedTiles;
       fxTiles = swept.path;

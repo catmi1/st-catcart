@@ -4295,3 +4295,66 @@ test('二次复查专项端到端：魔法屋连抽续抽弹窗渲染、大穷�
   const blackRes = transition(sBlack, { type: 'card', card: '黑卡', target: 0 });
   assert.equal(blackRes.alert?.hostile, true, '电脑对玩家持股使用黑卡必须标记 hostile');
 });
+
+test('v0.14.1.2 大富翁 AI 绝不三家围殴人类玩家，且机器娃娃在岔路口支持玩家和 AI 选方向清扫', () => {
+  // 1. 即使 0 号人类玩家领跑，同一天 3 个 AI 也不会齐刷刷围殴玩家，且刚挨打后不会立刻被补刀
+  const makeAiTurn = (turn, extraLog = []) => {
+    const s = base({ map: 'gba', count: 4 });
+    s.day = 3;
+    s.turn = turn;
+    s.players[0].cash += 8000;
+    s.players[1].cash += 1000;
+    s.players[2].cash += 1500;
+    s.players[3].cash += 500;
+    for (const q of s.players) q.hand = ['冬眠卡', '免费卡'];
+    s.players[turn].hand = ['冬眠卡'];
+    s.players[turn].tools = {};
+    s.log = extraLog.slice();
+    return s;
+  };
+  const targetsDay3 = [1, 2, 3].map((aiId) => decide(makeAiTurn(aiId)));
+  for (const cmd of targetsDay3) assert.equal(cmd.type, 'card');
+  const hitHumanCount = targetsDay3.filter((cmd) => cmd.target === 0).length;
+  assert.equal(hitHumanCount, 1, '同一天 3 个 AI 中最多 1 家针对领跑玩家，其余 2 家须互相牵制');
+  assert.ok(targetsDay3.some((cmd) => cmd.target > 0), 'AI 之间必须积极互相出卡');
+
+  // 若玩家刚在最近日志中被攻击过，即使是当天的轮值盯防 AI（3 号）也会跳过玩家改打其他 AI
+  const afterHitCmd = decide(makeAiTurn(3, ['橘宝对你使用了冬眠卡']));
+  assert.equal(afterHitCmd.type, 'card');
+  assert.notEqual(afterHitCmd.target, 0, '刚挨过 AI 攻击的玩家短期内不得被下一个 AI 连续补刀');
+
+  // 2. 机器娃娃站在岔路口时，选向面板列出所有分支与清除预览，且按所选方向清扫
+  const sFork = base({ map: 'gba', count: 4 });
+  const forkTile = maps[sFork.map].tiles.find((t) => t.links.length >= 3);
+  assert.ok(forkTile, '地图应存在岔路口');
+  sFork.players[0].pos = forkTile.id;
+  sFork.players[0].prev = forkTile.links[0];
+  const exits = choices(sFork, sFork.players[0]);
+  assert.ok(exits.length >= 2, '岔路口应至少有 2 个前进方向');
+  const [dirA, dirB] = exits;
+  sFork.traps[dirA] = '路障';
+  sFork.traps[dirB] = '地雷';
+  sFork.players[0].tools.机器娃娃 = 1;
+
+  const html = panel(sFork, { panel: 'targets', card: '机器娃娃' });
+  assert.match(html, /机器娃娃 · 选择清扫方向/);
+  assert.match(html, new RegExp(`data-mp="fire" data-value="${dirA}"`));
+  assert.match(html, new RegExp(`data-mp="fire" data-value="${dirB}"`));
+  assert.match(html, /将清除：路障/);
+  assert.match(html, /将清除：地雷/);
+
+  const sweptB = go(sFork, 'card', { card: '机器娃娃', target: dirB });
+  assert.equal(sweptB.traps[dirB], undefined, '所选分支 B 的地雷应被清扫');
+  assert.equal(sweptB.traps[dirA], '路障', '未选分支 A 的路障应保持原样');
+
+  // AI 站在岔路口只有分支 B 有地雷时，使用机器娃娃应主动选分支 B
+  const sAiFork = structuredClone(sFork);
+  delete sAiFork.traps[dirA];
+  sAiFork.turn = 1;
+  sAiFork.players[1].pos = forkTile.id;
+  sAiFork.players[1].prev = forkTile.links[0];
+  sAiFork.players[1].hand = [];
+  sAiFork.players[1].tools = { 机器娃娃: 1 };
+  const aiDollCmd = decide(sAiFork);
+  assert.deepEqual(aiDollCmd, { type: 'card', card: '机器娃娃', target: dirB });
+});

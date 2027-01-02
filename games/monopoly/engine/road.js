@@ -48,14 +48,15 @@ export function clearTile(s, id) {
   delete s.spirits[id];
   if (['chest', 'gift'].includes(board(s)[id].kind)) s.cleared[id] = true;
 }
-export function clearRoad(s, p) {
+export function previewClearRoad(s, p, firstId = null) {
   let cursor = p;
   const path = [];
-  const seen = new Set();
   const cleared = [];
   const clearedTiles = [];
+  const firstChoices = choices(s, p);
+  const startStep = firstId != null && firstChoices.includes(firstId) ? firstId : firstChoices[0];
   for (let i = 0; i < 9; i++) {
-    const pos = choices(s, cursor)[0];
+    const pos = i === 0 ? startStep : choices(s, cursor)[0];
     if (pos == null) break;
     const hit = [];
     if (s.traps[pos]) hit.push(s.traps[pos]);
@@ -67,13 +68,17 @@ export function clearRoad(s, p) {
       cleared.push(...hit);
       clearedTiles.push({ tile: pos, label: hit.join('、') });
     }
-    clearTile(s, pos);
     path.push(pos);
-    seen.add(pos);
     cursor = { pos, prev: cursor.pos };
   }
-  s.roamers = s.roamers.filter((r) => !seen.has(r.pos));
   return { path, cleared, clearedTiles };
+}
+export function clearRoad(s, p, firstId = null) {
+  const swept = previewClearRoad(s, p, firstId);
+  const seen = new Set(swept.path);
+  for (const pos of swept.path) clearTile(s, pos);
+  s.roamers = s.roamers.filter((r) => !seen.has(r.pos));
+  return swept;
 }
 export function injure(s, p, days) {
   p.dice = 1;
