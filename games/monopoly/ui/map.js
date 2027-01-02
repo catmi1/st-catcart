@@ -985,6 +985,13 @@ export function createMap(stage, s) {
       const p = lastState.players[id];
       if (p) focusNode(layout.nodes[p.pos], 0.92, true, { fitPlaza: true, tau: 85 });
     },
+    focusTile(tileId) {
+      overview = false;
+      follow = false;
+      userScale = 0.92;
+      const node = layout.nodes[tileId];
+      if (node) focusNode(node, 0.92, true, { fitPlaza: true, tau: 85 });
+    },
     follow() {
       overview = false;
       follow = true;

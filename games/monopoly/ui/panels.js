@@ -18,7 +18,7 @@ const { nearby } = await import(new URL(`../engine/road.js${query}`, import.meta
 const { fare, ranking, capitals, maxDice } = await import(new URL(`../engine/core.js${query}`, import.meta.url).href);
 const { arcadePanel } = await import(new URL(`./arcade.js${query}`, import.meta.url).href);
 const { shop, cardLabel } = await import(new URL(`./shop.js${query}`, import.meta.url).href);
-const { glyph, portrait } = await import(new URL(`./icons.js${query}`, import.meta.url).href);
+const { ICONS, glyph, portrait } = await import(new URL(`./icons.js${query}`, import.meta.url).href);
 
 const { guide, facilities, effect, mallRange } = await import(new URL(`./guide.js${query}`, import.meta.url).href);
 const { incomingOffer } = await import(new URL(`../ai.js${query}`, import.meta.url).href);
@@ -211,10 +211,40 @@ const TRAP_GUIDE = {
   地雷: cards.地雷[2],
   定时炸弹: cards.定时炸弹[2],
 };
-function roamerRow(s, r, showPlace = false) {
-  const owner = r.owner === -1 ? '步行被咬住院 3 天，载具撞飞恶犬' : name(s.players[r.owner]) + '雇佣';
-  const where = showPlace ? ' · ' + tileLabel(board(s)[r.pos]) : '';
-  return row(r.kind + where, owner + ' · 还剩 ' + r.ttl + ' 天');
+const ROAMER_DESC = {
+  恶犬: '每天随机走 1–2 步。步行遇上会被咬伤住院 3 天；骑机车、开汽车或工程车会直接撞飞它。',
+  小偷: '每天走 1–3 步。遇上对手偷走一半点券，沿途收走陷阱、礼物盒和宝箱交给雇主，得手后继续走。',
+  强盗: '每天走 1–3 步。遇上对手夺走 1 张手牌，经过或停在银行抢走各对手 20% 存款。',
+  流氓: '每天走 1–3 步。遇上对手或经过对手地产，按街区地价收取 20% 保护费。',
+  间谍: '每天走 1–3 步。遇上对手或企业格偷走最高一笔股票盈余，经过对手地产偷上次实收费用。',
+};
+function roamerCard(s, r, showPlace = false) {
+  const isDog = r.owner === -1;
+  const placeName = tileLabel(board(s)[r.pos]);
+  const who = isDog ? '随机游走' : name(s.players[r.owner]) + '雇佣';
+  const sub = showPlace ? (isDog ? '当前在 ' + placeName : who + ' · ' + placeName) : who;
+  const hold = r.sleep ? `冬眠 ${r.sleep} 天 · ` : r.jail ? `关押 ${r.jail} 天 · ` : '';
+  const ttlText = `${hold}${r.ttl} 天后离开`;
+  const desc = ROAMER_DESC[r.kind] || '每天在地图上随机移动。';
+  return (
+    `<div class="mp-roamer-card ${isDog ? 'is-dog' : 'is-villain'}">` +
+    `<div class="mp-roamer-hd">` +
+    `<span class="mp-roamer-ico" aria-hidden="true">${isDog ? ICONS.paw : ICONS.mask}</span>` +
+    `<div class="mp-roamer-meta"><strong>${r.kind}</strong><small>${sub}</small></div>` +
+    `<em class="mp-roamer-ttl">${ttlText}</em>` +
+    `</div>` +
+    `<p class="mp-roamer-desc">${desc}</p>` +
+    (showPlace
+      ? `<button type="button" class="mp-roamer-go" data-mp="focusTile" data-value="${r.pos}"><span>定位到 ${placeName}</span><b>›</b></button>`
+      : '') +
+    `</div>`
+  );
+}
+function roamerPanel(s) {
+  const body = s.roamers.length
+    ? `<div class="mp-roamer-list">${s.roamers.map((r) => roamerCard(s, r, true)).join('')}</div>`
+    : '<div class="mp-empty">当前地图上没有恶犬或恶人出没</div>';
+  return section('场上出没 · 恶犬与恶人', body, close, 'mp-roamer-sheet', '', 'roamers');
 }
 function destination(t, ui) {
   return t.travel.includes(ui.destination) ? ui.destination : t.travel[0];
@@ -417,15 +447,22 @@ function offer(s, t, ui = null) {
       lot?.loan ? row('抵押状态', '已抵押给银行，赎回前停收租') : '',
       s.cleared[t.id] ? row('补给状态', '已清空，下月初补充') : '',
       lot?.lastFee ? row('上次实收', fmt(lot.lastFee)) : '',
-      s.spirits[t.id] ? row('地上神明 · ' + s.spirits[t.id], gods[s.spirits[t.id]]) : '',
-      ...s.roamers.filter((r) => r.pos === t.id).map((r) => roamerRow(s, r)),
-      s.traps[t.id] ? row('地面陷阱 · ' + s.traps[t.id], TRAP_GUIDE[s.traps[t.id]] || s.traps[t.id]) : ''
+      s.spirits[t.id] ? row('地上神明 · ' + s.spirits[t.id], gods[s.spirits[t.id]]) : ''
     );
+    const tileRoamers = s.roamers.filter((r) => r.pos === t.id);
+    const roamerBlock = tileRoamers.length
+      ? `<div class="mp-roamer-list">${tileRoamers.map((r) => roamerCard(s, r, false)).join('')}</div>`
+      : '';
+    const trapBlock = s.traps[t.id]
+      ? kv(row('地面陷阱 · ' + s.traps[t.id], TRAP_GUIDE[s.traps[t.id]] || s.traps[t.id]))
+      : '';
     return section(
       title,
       spotHead +
         (isProperty(t) ? kpi : siteInfo ? `<p class="mp-spot-desc">${siteInfo}</p>` : '') +
         extra +
+        roamerBlock +
+        trapBlock +
         (t.travel.length ? itinerary(s, t, ui) : ''),
       (quantity(p, '路障') && !p.sleepwalk && !s.turn && s.phase === 'ready'
         ? key('block', '放路障', t.id, '', !openRoad(s, t.id) || !nearby(s, p, t.id))
@@ -865,6 +902,8 @@ export function panel(s, ui) {
     }
     case 'gods':
       return godPanel(s);
+    case 'roamers':
+      return roamerPanel(s);
     case 'status':
       return statusPanel(s, ui);
     case 'rules':
@@ -1352,9 +1391,6 @@ function logPanel(s, ui) {
     key('logTab', '重点大事 (' + major.length + ')', 0, !showAll ? 'mp-gold' : ''),
     key('logTab', '全部动态 (' + parsed.length + ')', 1, showAll ? 'mp-gold' : ''),
   ]);
-  const roamers = s.roamers.length
-    ? secHd('地图游荡中', s.roamers.length + ' 处') + kv(...s.roamers.map((r) => roamerRow(s, r, true)))
-    : '';
   const feed = list.length
     ? '<div class="mp-kv mp-news-list">' +
       list
@@ -1365,7 +1401,7 @@ function logPanel(s, ui) {
         .join('') +
       '</div>'
     : '<div class="mp-empty">暂无动态记录</div>';
-  return section('新闻回顾', roamers + feed, close, 'mp-log-sheet', tabs, 'log-' + Number(showAll), 'news');
+  return section('新闻回顾', feed, close, 'mp-log-sheet', tabs, 'log-' + Number(showAll), 'news');
 }
 
 function lotteryPanel(s) {

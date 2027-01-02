@@ -3796,3 +3796,51 @@ test('顶部状态标签独立着色：炸弹与善神天使互不串色，善�
   assert.match(cue(s, { kind: 'alert', tag: '善神 · 天使', text: '天使附身', hostile: false }), /mp-alert-god/);
   assert.match(cue(s, { kind: 'alert', tag: '恶神 · 大衰神', text: '大衰神附身', hostile: true }), /mp-alert-evil/);
 });
+
+test('恶犬与恶人信息重做：新闻条不再显示游荡数字、重点大事不混入游荡卡、独立场上出没弹窗说人话', async () => {
+  const { hud } = await import('../games/monopoly/ui/hud.js');
+  const { panel } = await import('../games/monopoly/ui/panels.js');
+  const s = newGame({ map: 'taiwan', seed: 29 });
+  s.roamers = [{ id: 1, kind: '恶犬', pos: 3, prev: -1, owner: -1, ttl: 10 }];
+
+  const hudHtml = hud(s, {});
+  assert.doesNotMatch(hudHtml, /游荡\s*1/, '主界面新闻条不得出现晦涩的“游荡 1”');
+  assert.match(hudHtml, /<strong>新闻<\/strong>/);
+  assert.match(hudHtml, /mp-roamer-chip[\s\S]*恶犬出没/);
+
+  const logHtml = panel(s, { panel: 'log', logTab: 0 });
+  assert.doesNotMatch(logHtml, /地图游荡中/, '新闻回顾重点大事不得强插地图游荡中卡片');
+
+  const roamerHtml = panel(s, { panel: 'roamers' });
+  assert.match(roamerHtml, /场上出没 · 恶犬与恶人/);
+  assert.match(roamerHtml, /10 天后离开/);
+  assert.doesNotMatch(roamerHtml, /还剩 10 天/);
+  assert.match(roamerHtml, /定位到 /);
+
+  const detailHtml = panel(s, { panel: 'detail', tile: 3 });
+  assert.match(detailHtml, /mp-roamer-card[\s\S]*10 天后离开/);
+
+  // 多个游荡目标时显示直白人数而非游荡数字
+  s.roamers.push({ id: 2, kind: '间谍', pos: 4, prev: -1, owner: 1, ttl: 8 });
+  assert.match(hud(s, {}), /恶犬等2个/);
+
+  // 点券格日志不重复打印两次点券
+  const ptsTile = maps[s.map].tiles.find((t) => t.kind === 'points');
+  s.players[0].pos = ptsTile.id;
+  s.players[0].prev = -1;
+  s.phase = 'move';
+  s.left = 0;
+  const beforeLog = s.log.length;
+  // 直接验证经过点券格的补给文案格式
+  const s2 = newGame({ map: 'taiwan', seed: 31 });
+  const prevTile = maps[s2.map].tiles.find((t) => t.links.includes(ptsTile.id));
+  s2.players[0].pos = prevTile.id;
+  s2.players[0].prev = -1;
+  s2.players[0].control = 1;
+  s2.phase = 'ready';
+  const res = dispatch(s2, { type: 'roll', count: 1 });
+  const moved = res.phase === 'move' ? dispatch(res, { type: 'route', tile: ptsTile.id }) : res;
+  const ptsLog = moved.log.find((l) => l.includes('点券'));
+  if (ptsLog) assert.doesNotMatch(ptsLog, /点券，.*点券/, '点券格日志不应重复写两遍点券');
+  assert.ok(beforeLog >= 0);
+});

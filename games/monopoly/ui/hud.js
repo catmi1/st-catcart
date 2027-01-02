@@ -1,4 +1,5 @@
 const query = new URL(import.meta.url).search;
+const { ICONS } = await import(new URL(`./icons.js${query}`, import.meta.url).href);
 const { maps, sites, buildings, tileLabel, isProperty } = await import(new URL(`../data/maps.js${query}`, import.meta.url).href);
 const { badGod } = await import(new URL(`../data/catalog.js${query}`, import.meta.url).href);
 const { name, owned } = await import(new URL(`../engine/base.js${query}`, import.meta.url).href);
@@ -73,6 +74,18 @@ export function hud(s, ui, hasBid = false) {
     ? `使用${ui.card} · ${ui.target === 'source' ? '点选要移动的物件或建筑' : '点选目标格'}`
     : s.log[0];
   const { month, date } = calendar(s.day);
+  const roamerCount = s.roamers.length;
+  const hasVillain = s.roamers.some((r) => r.owner !== -1);
+  const roamerLabel =
+    roamerCount === 1
+      ? `${s.roamers[0].kind}出没`
+      : roamerCount > 1
+        ? `${s.roamers[0].kind}等${roamerCount}个`
+        : '';
+  const roamerChip =
+    !ui.target && roamerCount
+      ? `<button type="button" class="mp-roamer-chip ${hasVillain ? 'is-villain' : 'is-dog'}" data-mp="open" data-value="roamers" aria-label="查看场上出没的恶犬与恶人">${hasVillain ? ICONS.mask : ICONS.paw}<b>${roamerLabel}</b></button>`
+      : '';
   return `<div class="mp-hud"><strong>第${s.day}天<small>${month}/${date}</small></strong>${[
     ['现金', me.cash],
     ['存款', me.bank],
@@ -83,7 +96,7 @@ export function hud(s, ui, hasBid = false) {
       ''
     )}${key('open', '股市', 'stocks')}${key('open', '规则', 'rules')}${key('open', '更多', 'more')}</div>
     <div class="mp-players">${players}</div>
-    <button type="button" class="mp-news" data-mp="${ui.target ? 'cancel' : 'open'}" data-value="log"><strong>${ui.target ? '取消' : s.roamers.length ? '新闻 · 游荡 ' + s.roamers.length : '新闻'}</strong><span>${news}</span></button>`;
+    <div class="mp-news-bar"><button type="button" class="mp-news" data-mp="${ui.target ? 'cancel' : 'open'}" data-value="log"><strong>${ui.target ? '取消' : '新闻'}</strong><span>${news}</span></button>${roamerChip}</div>`;
 }
 export function dock(s, ui, hasBid = false) {
   const ready = s.turn === 0 && s.phase === 'ready' && !s.players[0].sleepwalk,

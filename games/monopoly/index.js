@@ -281,6 +281,10 @@ export const monopolyGame = {
             edit({ overview: false });
           }
           break;
+        case 'focusTile':
+          map.focusTile(n);
+          edit({ ...clear, panel: '', overview: false });
+          break;
         case 'status':
           edit({ ...clear, panel: 'status', player: n });
           break;

@@ -7,6 +7,7 @@
   --mp-god-good-fg: #052216;
   --mp-god-evil: #c084fc;
   --mp-god-evil-fg: #1b0a2a;
+  --mp-dog-ink: #fbbf24;
   --mp-hairline: color-mix(in srgb, var(--spa-border) 52%, transparent);
   --mp-paper: var(--spa-surface-2);
   min-width: 0;
@@ -31,6 +32,7 @@ body[data-theme='light'] .spa-mp {
   --mp-god-good-fg: #fff;
   --mp-god-evil: #9333ea;
   --mp-god-evil-fg: #fff;
+  --mp-dog-ink: #b45309;
 }
 .spa-mp button {
   appearance: none;
@@ -288,7 +290,15 @@ body[data-theme='light'] .spa-mp {
   color: var(--spa-bad);
   background: color-mix(in srgb, var(--spa-bad) 13%, transparent);
 }
+.spa-mp .mp-news-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
 .spa-mp .mp-news {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -301,6 +311,119 @@ body[data-theme='light'] .spa-mp {
   background: var(--spa-surface);
   padding: 0 8px;
   font-size: 11px;
+}
+.spa-mp .mp-roamer-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--mp-dog-ink) 45%, var(--mp-hairline));
+  background: color-mix(in srgb, var(--mp-dog-ink) 14%, var(--spa-surface));
+  color: var(--mp-dog-ink);
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.spa-mp .mp-roamer-chip.is-villain {
+  border-color: color-mix(in srgb, var(--spa-bad) 48%, var(--mp-hairline));
+  background: color-mix(in srgb, var(--spa-bad) 14%, var(--spa-surface));
+  color: var(--spa-bad);
+}
+.spa-mp .mp-roamer-chip svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+.spa-mp .mp-roamer-list {
+  display: grid;
+  gap: 8px;
+}
+.spa-mp .mp-roamer-card {
+  --mp-rc: var(--mp-dog-ink);
+  border: 1px solid color-mix(in srgb, var(--mp-rc) 42%, var(--mp-hairline));
+  border-radius: 10px;
+  padding: 10px 11px;
+  background: color-mix(in srgb, var(--mp-rc) 8%, var(--spa-surface));
+  display: grid;
+  gap: 7px;
+}
+.spa-mp .mp-roamer-card.is-villain {
+  --mp-rc: var(--spa-bad);
+}
+.spa-mp .mp-roamer-hd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.spa-mp .mp-roamer-ico {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--mp-rc);
+  background: color-mix(in srgb, var(--mp-rc) 16%, transparent);
+}
+.spa-mp .mp-roamer-ico svg {
+  width: 16px;
+  height: 16px;
+}
+.spa-mp .mp-roamer-meta {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 1px;
+}
+.spa-mp .mp-roamer-meta strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--spa-text);
+  line-height: 1.2;
+}
+.spa-mp .mp-roamer-meta small {
+  font-size: 10.5px;
+  color: var(--spa-muted);
+  line-height: 1.25;
+}
+.spa-mp .mp-roamer-ttl {
+  flex-shrink: 0;
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 99px;
+  color: var(--mp-rc);
+  background: color-mix(in srgb, var(--mp-rc) 14%, var(--spa-surface));
+  white-space: nowrap;
+}
+.spa-mp .mp-roamer-desc {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--spa-text);
+  text-align: left;
+}
+.spa-mp .mp-roamer-go {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid color-mix(in srgb, var(--mp-rc) 32%, var(--mp-hairline));
+  background: var(--spa-surface);
+  color: var(--mp-rc);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.spa-mp .mp-roamer-go b {
+  font-size: 14px;
+  line-height: 1;
 }
 .spa-mp .mp-news strong {
   color: var(--spa-gold);

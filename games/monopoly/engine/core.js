@@ -393,9 +393,14 @@ function land(s, cues = null) {
     case 'gift':
     case 'chest': {
       const text = supply(s, p, t);
-      note(s, name(p) + ' · ' + tileLabel(t) + '，' + text);
+      const empty = text === '已清空' || text === '道具已满';
+      const supplyLog = empty
+        ? `${name(p)}经过${tileLabel(t)}，${text}`
+        : t.kind === 'points'
+          ? `${name(p)}领走 ${text}`
+          : `${name(p)}在${tileLabel(t)}获得${/^\d/.test(text) ? ' ' : ''}${text}`;
+      note(s, supplyLog);
       if (cues) {
-        const empty = text === '已清空' || text === '道具已满';
         const popText = empty ? `${name(p)} · ${text}` : `${name(p)}获得${/^\d/.test(text) ? ' ' : ''}${text}`;
         cues.pop = { tile: t.id, text: popText, tone: empty || p.id ? 'gold' : 'good' };
       }

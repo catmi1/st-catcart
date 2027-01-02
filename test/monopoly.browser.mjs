@@ -1662,10 +1662,10 @@ try {
       return badge?.querySelector('svg') && badge.getBoundingClientRect().height > 0 && badge.textContent === r.kind;
     }));
     assert.ok(visible.every(Boolean), 'missing roamer badge ' + theme + ' ' + visible);
-    assert.match(await page.locator('.mp-news').innerText(), /游荡 4/);
+    assert.match(await page.locator('.mp-roamer-chip').innerText(), /恶犬等4个/);
     await tapBoardTile(1);
     await page.locator('.mp-sheet').waitFor();
-    assert.match(await page.locator('.mp-sheet').innerText(), /土地期限.*还剩 40 天.*间谍.*还剩 8 天/s);
+    assert.match(await page.locator('.mp-sheet').innerText(), /土地期限.*还剩 40 天.*间谍.*8 天后离开/s);
     if (theme === 'light') await shot('batch3-detail');
     await tap('close');
   }
