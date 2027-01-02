@@ -1662,25 +1662,25 @@
   flex-shrink: 0;
 }
 
-.spa-upd-foot .spa-btn {
-  border-radius: 8px;
-  font-weight: 700;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 3px 0 #09090b;
+.spa-upd-foot .spa-btn:not(.spa-btn-primary) {
+  background: var(--spa-surface-2);
 }
 
 .spa-root[data-theme="light"] .spa-upd-foot .spa-btn:not(.spa-btn-primary),
 .spa-root.spa-theme-light .spa-upd-foot .spa-btn:not(.spa-btn-primary) {
-  background: color-mix(in srgb, #ffffff 55%, var(--spa-surface));
-  border-color: var(--spa-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 3px 0 var(--spa-border);
+  background: #f6f4ed;
+  border-color: #68665c;
+  color: #3d3f37;
+  box-shadow: 0 2px 0 #68665c;
 }
 
-.spa-upd-foot .spa-btn.spa-btn-primary {
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 3px 0 var(--spa-accent-border);
+.spa-root[data-theme="light"] .spa-upd-foot .spa-btn:not(.spa-btn-primary):hover:not(:disabled),
+.spa-root.spa-theme-light .spa-upd-foot .spa-btn:not(.spa-btn-primary):hover:not(:disabled) {
+  background: #efece3;
 }
 
 .spa-upd-foot .spa-btn:active:not(:disabled) {
-  transform: translateY(2px);
+  transform: translateY(1px);
   box-shadow: none;
 }
 
