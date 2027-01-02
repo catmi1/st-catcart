@@ -75,7 +75,12 @@ export function cue(s, motion) {
         <span>${motion.text}</span></div>`;
     }
     const isEvent = ['新闻头条', '机会奇遇', '命运事件'].includes(motion.tag);
-    return `<div class="mp-arrival ${motion.hostile ? 'mp-alert-danger' : 'mp-alert-card'}${isEvent ? ' mp-event' : ''}" data-mp="skipCue"><i>${motion.tag || '提示'}</i><span>${motion.text}</span></div>`;
+    const spiritTone = /^善神/.test(motion.tag || '')
+      ? ' mp-alert-god'
+      : /^恶神/.test(motion.tag || '')
+        ? ' mp-alert-evil'
+        : '';
+    return `<div class="mp-arrival ${motion.hostile ? 'mp-alert-danger' : 'mp-alert-card'}${spiritTone}${isEvent ? ' mp-event' : ''}" data-mp="skipCue"><i>${motion.tag || '提示'}</i><span>${motion.text}</span></div>`;
   }
   if (motion.kind === 'event') return `<div class="mp-arrival mp-event" data-mp="skipCue">${s.log[0]}</div>`;
   if (motion.kind === 'arrival')

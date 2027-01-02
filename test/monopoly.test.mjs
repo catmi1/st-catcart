@@ -3760,3 +3760,39 @@ test('AI 魔法屋连抽 3 张命运即使未波及玩家也会弹出三张命�
   assert.match(html, /知道了 · 继续/);
   assert.doesNotMatch(html, /点击翻开/, 'AI 命运三张牌不应强迫玩家手动逐张翻开');
 });
+
+test('顶部状态标签独立着色：炸弹与善神天使互不串色，善神/恶神全链路配色一致', async () => {
+  const { hud, statusTags } = await import('../games/monopoly/ui/hud.js');
+  const { panel } = await import('../games/monopoly/ui/panels.js');
+  const { cue } = await import('../games/monopoly/ui/motion.js');
+  const s = newGame({ map: 'taiwan', seed: 19 });
+  s.players[1].bombs = [35];
+  s.players[1].god = '天使';
+  s.players[1].days = 2;
+  s.players[2].god = '大衰神';
+  s.players[2].days = 5;
+  s.players[3].god = '小财神';
+  s.players[3].days = 2;
+  s.players[0].free = true;
+
+  assert.deepEqual(statusTags(s.players[1]), [
+    { label: '炸弹35', tone: 'bad' },
+    { label: '天使2', tone: 'god' },
+  ]);
+  const hudHtml = hud(s, {});
+  assert.match(hudHtml, /<em class="mp-tag-bad">炸弹35<\/em><em class="mp-tag-god">天使2<\/em>/);
+  assert.match(hudHtml, /<em class="mp-tag-evil">大衰神5<\/em>/);
+  assert.match(hudHtml, /<em class="mp-tag-god">小财神2<\/em>/);
+  assert.match(hudHtml, /<em class="mp-tag-good">免租<\/em>/);
+  assert.doesNotMatch(hudHtml, /<b class="mp-red">/, '顶部状态栏不得把多个状态整块染红');
+
+  const statusHtml = panel(s, { panel: 'status', player: 1 });
+  assert.match(statusHtml, /mp-god-card-god[\s\S]*天使/);
+  assert.match(statusHtml, /mp-god-card-bad[\s\S]*定时炸弹/);
+  const godsHtml = panel(s, { panel: 'gods' });
+  assert.match(godsHtml, /mp-god-card-god[\s\S]*天使/);
+  assert.match(godsHtml, /mp-god-card-evil[\s\S]*大衰神/);
+
+  assert.match(cue(s, { kind: 'alert', tag: '善神 · 天使', text: '天使附身', hostile: false }), /mp-alert-god/);
+  assert.match(cue(s, { kind: 'alert', tag: '恶神 · 大衰神', text: '大衰神附身', hostile: true }), /mp-alert-evil/);
+});

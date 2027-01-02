@@ -715,7 +715,7 @@ function statusPanel(s, ui) {
       badge: (evil ? '恶神' : '善神') + ' · 剩 ' + p.days + ' 天',
       desc: gods[p.god],
       hint: evil ? '可用「送神卡」送走，遇恶神也可提前留「嫁祸卡」转嫁。' : '',
-      tone: evil ? 'bad' : 'good',
+      tone: evil ? 'evil' : 'god',
     });
   }
   if (p.bombs?.length) {
@@ -758,7 +758,7 @@ function statusPanel(s, ui) {
   const body = entries.length
     ? entries
         .map(
-          (e) => `<div class="mp-god-card ${e.tone === 'bad' ? 'mp-god-card-bad' : 'mp-god-card-good'}">
+          (e) => `<div class="mp-god-card mp-god-card-${e.tone || 'good'}">
           <div class="mp-god-top"><strong>${e.title}</strong><i>${e.badge}</i></div>
           <p>${e.desc}</p>${e.hint ? `<p class="mp-god-hint">${e.hint}</p>` : ''}</div>`
         )
@@ -784,7 +784,7 @@ function godPanel(s) {
           ? '<p class="mp-god-hint">掷骰前可用送神卡送走。</p>'
           : '<p class="mp-god-hint">停在道具屋可买「送神卡」送走；下次遇恶神也可用嫁祸卡。</p>'
         : '';
-    return `<div class="mp-god-card ${evil ? 'mp-god-card-bad' : 'mp-god-card-good'}">
+    return `<div class="mp-god-card ${evil ? 'mp-god-card-evil' : 'mp-god-card-god'}">
       <div class="mp-god-top"><strong>${name(p)} · ${p.god}</strong><i>${evil ? '恶神' : '善神'} · 剩 ${p.days} 天</i></div>
       <p>${gods[p.god]}</p>${tip}</div>`;
   };

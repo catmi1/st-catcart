@@ -3,6 +3,10 @@
   --spa-seat-1: #f59f6b;
   --spa-seat-2: #80c482;
   --spa-seat-3: #b99ce8;
+  --mp-god-good: #34d399;
+  --mp-god-good-fg: #052216;
+  --mp-god-evil: #c084fc;
+  --mp-god-evil-fg: #1b0a2a;
   --mp-hairline: color-mix(in srgb, var(--spa-border) 52%, transparent);
   --mp-paper: var(--spa-surface-2);
   min-width: 0;
@@ -23,6 +27,10 @@ body[data-theme='light'] .spa-mp {
   --spa-seat-1: #ed8b52;
   --spa-seat-2: #6cb06e;
   --spa-seat-3: #a484db;
+  --mp-god-good: #059669;
+  --mp-god-good-fg: #fff;
+  --mp-god-evil: #9333ea;
+  --mp-god-evil-fg: #fff;
 }
 .spa-mp button {
   appearance: none;
@@ -134,7 +142,6 @@ body[data-theme='light'] .spa-mp {
   color: var(--spa-muted);
 }
 .spa-mp .mp-hud span:first-of-type,
-.spa-mp .mp-pl b,
 .spa-mp .mp-row b {
   color: var(--spa-gold);
 }
@@ -256,13 +263,31 @@ body[data-theme='light'] .spa-mp {
   flex-wrap: wrap;
   gap: 2px 3px;
   max-width: 100%;
+  background: none;
+  padding: 0;
+}
+.spa-mp .mp-pl em {
+  font-style: normal;
   font-size: 9px;
   line-height: 12px;
-  padding: 1px 3px;
-  background: var(--spa-warn-bg);
+  padding: 1px 4px;
   border-radius: 4px;
+  white-space: nowrap;
+  color: var(--spa-gold);
+  background: var(--spa-warn-bg);
 }
-.spa-mp .mp-pl em { font-style: normal; }
+.spa-mp .mp-pl em.mp-tag-god {
+  color: var(--mp-god-good);
+  background: color-mix(in srgb, var(--mp-god-good) 14%, transparent);
+}
+.spa-mp .mp-pl em.mp-tag-evil {
+  color: var(--mp-god-evil);
+  background: color-mix(in srgb, var(--mp-god-evil) 14%, transparent);
+}
+.spa-mp .mp-pl em.mp-tag-bad {
+  color: var(--spa-bad);
+  background: color-mix(in srgb, var(--spa-bad) 13%, transparent);
+}
 .spa-mp .mp-news {
   display: flex;
   align-items: center;
@@ -369,12 +394,19 @@ body[data-theme='light'] .spa-mp {
   font-size: 9px;
   color: var(--spa-muted);
 }
+.spa-mp .mp-god-good {
+  border-color: var(--mp-god-good);
+  background: color-mix(in srgb, var(--mp-god-good) 12%, var(--spa-surface));
+}
+.spa-mp .mp-god-good b {
+  color: var(--mp-god-good);
+}
 .spa-mp .mp-god-bad {
-  border-color: var(--spa-bad);
-  background: color-mix(in srgb, var(--spa-bad) 16%, var(--spa-surface));
+  border-color: var(--mp-god-evil);
+  background: color-mix(in srgb, var(--mp-god-evil) 14%, var(--spa-surface));
 }
 .spa-mp .mp-god-bad b {
-  color: var(--spa-bad);
+  color: var(--mp-god-evil);
 }
 .spa-mp .mp-god-other {
   border-color: var(--spa-border);
@@ -389,6 +421,14 @@ body[data-theme='light'] .spa-mp {
 }
 .spa-mp .mp-god-card-good {
   border-color: var(--spa-gold);
+}
+.spa-mp .mp-god-card-god {
+  border-color: var(--mp-god-good);
+  background: color-mix(in srgb, var(--mp-god-good) 8%, var(--spa-surface));
+}
+.spa-mp .mp-god-card-evil {
+  border-color: var(--mp-god-evil);
+  background: color-mix(in srgb, var(--mp-god-evil) 10%, var(--spa-surface));
 }
 .spa-mp .mp-god-card-bad {
   border-color: var(--spa-bad);
@@ -408,6 +448,12 @@ body[data-theme='light'] .spa-mp {
   border-radius: 99px;
   background: var(--spa-surface-2);
   color: var(--spa-gold);
+}
+.spa-mp .mp-god-card-god .mp-god-top i {
+  color: var(--mp-god-good);
+}
+.spa-mp .mp-god-card-evil .mp-god-top i {
+  color: var(--mp-god-evil);
 }
 .spa-mp .mp-god-card-bad .mp-god-top i {
   color: var(--spa-bad);
@@ -722,6 +768,26 @@ body[data-theme='light'] .spa-mp {
   font-size: 10.5px;
   font-weight: 800;
   flex-shrink: 0;
+}
+.spa-mp .mp-cue .mp-alert-god {
+  border-color: var(--mp-god-good);
+  background: color-mix(in srgb, var(--mp-god-good) 12%, var(--spa-surface));
+  color: var(--spa-text);
+}
+.spa-mp .mp-cue .mp-alert-god i {
+  background: var(--mp-god-good);
+  border-color: transparent;
+  color: var(--mp-god-good-fg);
+}
+.spa-mp .mp-cue .mp-alert-evil {
+  border-color: var(--mp-god-evil);
+  background: color-mix(in srgb, var(--mp-god-evil) 14%, var(--spa-surface));
+  color: var(--spa-text);
+}
+.spa-mp .mp-cue .mp-alert-evil i {
+  background: var(--mp-god-evil);
+  border-color: transparent;
+  color: var(--mp-god-evil-fg);
 }
 .spa-mp .mp-shop-banner {
   display: flex;
@@ -1173,10 +1239,10 @@ body[data-theme='light'] .spa-mp {
   padding: 4px;
 }
 .spa-mp .mp-gods {
-  --mp-ink: var(--spa-gold);
+  --mp-ink: var(--mp-god-good);
 }
 .spa-mp .mp-evil {
-  --mp-ink: var(--spa-bad);
+  --mp-ink: var(--mp-god-evil);
 }
 .spa-mp .mp-gods > div {
   background: linear-gradient(

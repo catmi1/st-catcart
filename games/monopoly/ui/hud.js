@@ -23,25 +23,28 @@ const dice = icon(
   '<rect x="2" y="2" width="16" height="16" rx="3"/><path d="M5 6h2m6 0h2M9 10h2m-6 4h2m6 0h2"/>'
 );
 export const shell = `<div class="mp-head"></div><div class="mp-stage"><div class="mp-view"></div><div class="mp-cue" role="status"></div><div class="mp-tools"></div></div><div class="mp-bottom"></div><div class="mp-panel"></div>`;
-export function status(p) {
+export function statusTags(p) {
   return [
-    ['梦游', p.sleepwalk],
-    ['同盟', p.allyDays],
-    ['住院', p.hospital],
-    ['坐牢', p.jail],
-    ['住宿', p.hotel],
-    ['冬眠', p.sleep],
-    ['炸弹', p.bombs?.length && Math.min(...p.bombs)],
-    ['停留', Number(p.stay)],
-    [p.god, p.days],
-    ['乌龟', p.slow],
-    ['工程', p.engineer],
-    ['免租', p.free],
-    ['免罪', p.pardon],
-    ['复仇', p.revenge],
+    ['梦游', p.sleepwalk, 'bad'],
+    ['同盟', p.allyDays, 'good'],
+    ['住院', p.hospital, 'bad'],
+    ['坐牢', p.jail, 'bad'],
+    ['住宿', p.hotel, 'bad'],
+    ['冬眠', p.sleep, 'bad'],
+    ['炸弹', p.bombs?.length && Math.min(...p.bombs), 'bad'],
+    ['停留', Number(p.stay), 'bad'],
+    [p.god, p.days, p.god ? (badGod(p.god) ? 'evil' : 'god') : 'good'],
+    ['乌龟', p.slow, 'bad'],
+    ['工程', p.engineer, 'good'],
+    ['免租', p.free, 'good'],
+    ['免罪', p.pardon, 'good'],
+    ['复仇', p.revenge, 'good'],
   ]
     .filter(([, n]) => n)
-    .map(([label, n]) => (n === true ? label : label + n));
+    .map(([label, n, tone]) => ({ label: n === true ? label : label + n, tone }));
+}
+export function status(p) {
+  return statusTags(p).map((item) => item.label);
 }
 const RIDE_ICON = {
   汽车: '<svg viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 10V7.5L4.8 3.5h8.4L16.8 7H20v3H2Z" fill="currentColor" fill-opacity=".22"/><circle cx="6.2" cy="10.8" r="1.9" fill="var(--mp-paper)"/><circle cx="15.8" cy="10.8" r="1.9" fill="var(--mp-paper)"/></svg>',
@@ -51,14 +54,13 @@ export function hud(s, ui, hasBid = false) {
   const me = s.players[0];
   const players = s.players
     .map((p) => {
-      const tags = status(p);
+      const tags = statusTags(p);
       const ride = !p.out && p.ride ? (p.dice === 3 ? '汽车' : '机车') : '';
-      const isBad = badGod(p.god) || p.sleepwalk || p.jail || p.hospital || p.bombs?.length || p.slow || p.sleep;
       const rideSlot = ride
         ? `<span class="mp-pl-ride" title="${ride}" aria-label="${ride}">${RIDE_ICON[ride]}</span>`
         : `<span class="mp-pl-ride is-empty" aria-hidden="true"></span>`;
       const tagBtn = tags.length
-        ? `<button type="button" class="mp-pl-tags" data-mp="status" data-value="${p.id}" aria-label="查看${name(p)}状态说明"><b class="${isBad ? 'mp-red' : ''}">${tags.map((label) => '<em>' + label + '</em>').join('')}</b></button>`
+        ? `<button type="button" class="mp-pl-tags" data-mp="status" data-value="${p.id}" aria-label="查看${name(p)}状态说明"><b>${tags.map(({ label, tone }) => `<em class="mp-tag-${tone}">${label}</em>`).join('')}</b></button>`
         : `<div class="mp-pl-tags is-empty" aria-hidden="true"></div>`;
       return `<div class="mp-pl ${s.turn === p.id ? 'mp-turn' : ''}" data-value="${p.id}">
         <button type="button" class="mp-pl-main" data-mp="locate" aria-label="定位${name(p)}" data-value="${p.id}">
