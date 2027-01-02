@@ -517,6 +517,7 @@ export const tetrisGame = {
       const wasArmed = newArmed;
       const previous = state;
       if (command.type === 'NEW_GAME') {
+        stopRepeat();
         actedSinceNewGame = false;
         clearNewArm();
       } else if (command.type === 'PAUSE' || command.type === 'RESUME') {

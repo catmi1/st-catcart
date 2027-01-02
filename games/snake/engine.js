@@ -497,6 +497,11 @@ export function isValidSnakeState(raw) {
     }
 
     if (!isValidFood(raw.food, snakeKeys)) return false;
+    if (raw.status === 'won') {
+      if (raw.snake.length !== CELL_COUNT || raw.food !== null) return false;
+    } else if (raw.food === null) {
+      return false;
+    }
 
     if (!isNonNegativeInt(raw.score)) return false;
     if (!isNonNegativeInt(raw.bestScore)) return false;

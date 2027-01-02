@@ -215,24 +215,38 @@ export const gomokuGame = {
         aiTimer = null;
         if (disposed || paused || state.status !== 'playing') return;
         if (state.turn === state.playerColor) return;
-        const move = chooseGomokuMove(state, { difficulty: state.difficulty, color: state.turn });
+        const wasSettled = Boolean(state.settled);
+        let move = chooseGomokuMove(state, { difficulty: state.difficulty, color: state.turn });
         if (!move) return;
-        const res = dispatchGomokuCommand(state, {
+        let res = dispatchGomokuCommand(state, {
           type: 'place',
           row: move.row,
           col: move.col,
           color: state.turn,
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          // Defensive fallback: scan for any legal empty intersection so AI can never stall
+          outer: for (let r = 0; r < state.size; r += 1) {
+            for (let c = 0; c < state.size; c += 1) {
+              if (state.board[r][c] !== EMPTY) continue;
+              const trial = dispatchGomokuCommand(state, { type: 'place', row: r, col: c, color: state.turn });
+              if (trial.ok) {
+                res = trial;
+                break outer;
+              }
+            }
+          }
+          if (!res.ok) return;
+        }
         state = res.state;
         persist(state.status !== 'playing');
         if (res.event === 'win') {
           playSound('lose');
-          reportRecord('loss');
+          if (!wasSettled) reportRecord('loss');
           ctx.toast?.('AI 连成五子，可点击「查看结算」或「再来一局」', 'info');
         } else if (res.event === 'draw') {
           playSound('click');
-          reportRecord('draw');
+          if (!wasSettled) reportRecord('draw');
           ctx.toast?.('平局收官', 'info');
         } else {
           playSound('tile');
@@ -243,6 +257,7 @@ export const gomokuGame = {
 
     function executePlayerMove(row, col) {
       if (state.status !== 'playing' || state.turn !== state.playerColor) return;
+      const wasSettled = Boolean(state.settled);
       const res = dispatchGomokuCommand(state, {
         type: 'place',
         row,
@@ -262,11 +277,11 @@ export const gomokuGame = {
       persist(state.status !== 'playing');
       if (res.event === 'win') {
         playSound('win');
-        reportRecord('win');
+        if (!wasSettled) reportRecord('win');
         ctx.toast?.('五连得胜！', 'success');
       } else if (res.event === 'draw') {
         playSound('click');
-        reportRecord('draw');
+        if (!wasSettled) reportRecord('draw');
         ctx.toast?.('平局收官', 'info');
       } else {
         playSound('tile');
@@ -468,8 +483,15 @@ export const gomokuGame = {
             draft.rule !== state.rule ||
             draft.difficulty !== state.difficulty ||
             draft.playerColor !== state.playerColor;
+          if (!changed) {
+            ui.modeModalOpen = false;
+            ui.modeArmed = false;
+            playSound('click');
+            render();
+            break;
+          }
           const inProgress = state.status === 'playing' && state.moves.length > 0;
-          if (inProgress && changed && !ui.modeArmed) {
+          if (inProgress && !ui.modeArmed) {
             ui.modeArmed = true;
             armResetTimer();
             playSound('click');

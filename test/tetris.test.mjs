@@ -2291,3 +2291,33 @@ test('scheduled gravity lands on every row deadline, including levels faster tha
     env.restore();
   }
 });
+
+test('v0.13.18.92 audit fixes: ledge stepping consumes lockResets and out-of-bounds piece saves are rejected', () => {
+  // 1. Repeatedly stepping off and back onto a ledge at the same Y must exhaust lockResets and lock
+  let s = createInitialTetrisState({ seed: 42 });
+  // Single block on row 21 col 4: O-piece at x=3, y=19 occupies cols 4..5 (grounded on col 4),
+  // stepping right to x=4 occupies cols 5..6 (airborne), stepping back left to x=3 re-grounds it.
+  s.board[21][4] = 'I';
+  s.current = { type: 'O', rot: 0, x: 3, y: 19 };
+  s.grounded = true;
+  s.lockElapsedMs = 0;
+  s.lockResets = 0;
+  s.lowestY = 19;
+  let locked = false;
+  for (let i = 0; i < 30 && s.status === 'playing'; i += 1) {
+    const t = dispatchTetrisCommand(s, { type: 'TICK', deltaMs: 450 });
+    s = t.state;
+    if (t.events.some((ev) => ev.type === 'LOCK')) {
+      locked = true;
+      break;
+    }
+    s = dispatchTetrisCommand(s, { type: 'MOVE_RIGHT' }).state;
+    s = dispatchTetrisCommand(s, { type: 'MOVE_LEFT' }).state;
+  }
+  assert.equal(locked, true, 'ledge dance must exhaust lockResets and lock the piece');
+
+  // 2. Active piece below the board bottom must fail save validation
+  const oob = createInitialTetrisState({ seed: 7 });
+  oob.current = { ...oob.current, y: 25 };
+  assert.equal(isValidTetrisState(oob), false, 'piece below bottom row must be rejected');
+});

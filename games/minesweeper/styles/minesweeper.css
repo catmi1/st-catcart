@@ -135,8 +135,19 @@
 }
 
 .spa-ms-stat-mines .spa-ms-stat-value { color: var(--spa-warn); }
-.spa-ms-stat-time .spa-ms-stat-value { color: var(--spa-accent); }
+.spa-ms-stat-time .spa-ms-stat-value { color: #ff7e8d; }
 .spa-ms-stat-best .spa-ms-stat-value { color: var(--spa-gold); }
+
+.spa-root[data-theme="light"] .spa-ms-stat-time .spa-ms-stat-value,
+.spa-root.spa-theme-light .spa-ms-stat-time .spa-ms-stat-value {
+  color: var(--spa-accent);
+}
+
+@media (prefers-color-scheme: light) {
+  .spa-root:not([data-theme="dark"]):not(.spa-theme-dark) .spa-ms-stat-time .spa-ms-stat-value {
+    color: var(--spa-accent);
+  }
+}
 
 /* --------------------------------------------------------------- mode/reset */
 /* Lower row: a wide reset key on the left, then one nested segmented frame

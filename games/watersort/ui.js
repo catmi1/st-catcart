@@ -25,6 +25,7 @@ const {
   countCompletedBottles,
   getLevelConfig,
   isBottleComplete,
+  isWatersortStuck,
 } = await import(new URL(`./engine.js${query}`, import.meta.url).href);
 
 function escapeHtml(value) {
@@ -256,7 +257,12 @@ export function renderMarkup(state, options = {}) {
   const columns = columnsForBottleCount(slotCapacity);
   const layout = shelfLayoutForBottleCount(slotCapacity);
 
-  return `<div class="spa-ws-panel${state.assist ? ' is-assist' : ''}" data-ws-level="${state.level}" data-ws-status="${state.status}">
+  const stuck = isWatersortStuck(state);
+  const stuckBanner = stuck
+    ? `<div class="spa-ws-stuck-banner" data-role="stuck-banner" role="status" aria-live="polite">当前已无路可倒：可点「撤回」${state.extraBottleUsed ? '或「重开」' : '、「加瓶 ×1」或「重开」'}</div>`
+    : '';
+
+  return `<div class="spa-ws-panel${state.assist ? ' is-assist' : ''}" data-ws-level="${state.level}" data-ws-status="${state.status}"${stuck ? ' data-ws-stuck="true"' : ''}>
     <div class="spa-ws-head">
       ${renderHud(state)}
       ${renderToolbar(state)}
@@ -267,6 +273,7 @@ export function renderMarkup(state, options = {}) {
       </div>
       ${renderOverlay(state, { confirmReset })}
     </div>
+    ${stuckBanner}
     <div class="spa-ws-tip">点瓶选起，再点同色顶层或空瓶倒入 · 满 4 格自动封口 · 色标开启可看 A–N</div>
   </div>`;
 }

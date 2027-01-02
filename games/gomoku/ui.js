@@ -241,7 +241,7 @@ function renderModeModal(state, ui) {
         <div class="spa-gm-action-dock cols-2">
           <button type="button" class="spa-gm-act-btn" data-act="close-mode">取消</button>
           <button type="button" class="spa-gm-act-btn is-primary" data-act="apply-mode">
-            ${inProgress && changed && ui.modeArmed ? '确认放弃本局并切换' : (inProgress && changed ? '应用并开新局' : '确认开局')}
+            ${inProgress && changed && ui.modeArmed ? '确认放弃本局并切换' : (inProgress && changed ? '应用并开新局' : (inProgress ? '完成' : '确认开局'))}
           </button>
         </div>
       </div>
@@ -260,7 +260,7 @@ function renderResultModal(state, ui) {
       ? '你已主动认输，可返回棋盘复盘或直接重开。'
       : playerWon
         ? `你在第 ${state.moves.length} 手连成五子，漂亮拿下胜利！`
-        : `AI 在第 ${state.moves.length} 手连成五子，可以悔棋复盘研究破局。`;
+        : `AI 在第 ${state.moves.length} 手连成五子，可留盘复盘或直接再来一局。`;
 
   return `
     <div class="spa-gm-modal-overlay" data-act="close-result-backdrop">

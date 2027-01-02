@@ -517,3 +517,39 @@
 
 .spa-gm-result-k { font-size: 10px; color: var(--spa-muted); }
 .spa-gm-result-v { font-size: 14px; font-weight: 900; color: var(--spa-gold); font-variant-numeric: tabular-nums; }
+
+/* ---- Compact landscape phones: board left, controls & advisor right ---- */
+@media (orientation: landscape) and (max-height: 450px) {
+  .spa-gm {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto auto 1fr;
+    gap: 5px 8px;
+    align-items: start;
+  }
+
+  .spa-gm-board-card {
+    grid-column: 1;
+    grid-row: 1 / span 4;
+    width: min(calc(100vh - 76px), 282px);
+    width: min(calc(100dvh - 76px), 282px);
+    padding: 4px;
+  }
+
+  .spa-gm-dock,
+  .spa-gm-players,
+  .spa-gm-advisor,
+  .spa-gm-action-dock {
+    grid-column: 2;
+    min-width: 0;
+  }
+
+  .spa-gm-pills {
+    flex-wrap: wrap;
+  }
+
+  .spa-gm-advisor-reason {
+    height: auto;
+    max-height: 30px;
+  }
+}

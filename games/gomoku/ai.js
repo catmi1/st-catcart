@@ -156,7 +156,23 @@ export function inspectMovePatterns(board, r, c, color, rule = 'standard') {
     }
 
     if (str.includes('011110')) {
-      openFour += 1;
+      // In Renju, Black's 011110 is only a true unstoppable open-four when BOTH
+      // winning endpoints actually form an exact 5 (not blocked by a 6+ overline).
+      let realWinSpots = 2;
+      if (color === BLACK && rule === 'renju') {
+        realWinSpots = 0;
+        for (let k = -4; k <= 4; k += 1) {
+          const nr = r + dr * k;
+          const nc = c + dc * k;
+          if (!inBounds(nr, nc) || work[nr][nc] !== EMPTY) continue;
+          work[nr][nc] = color;
+          const win = findWinLineAt(work, nr, nc, color, rule);
+          work[nr][nc] = EMPTY;
+          if (win && win.some(([rr, cc]) => rr === r && cc === c)) realWinSpots += 1;
+        }
+      }
+      if (realWinSpots >= 2) openFour += 1;
+      else if (realWinSpots === 1) rushFour += 1;
     } else if (
       str.includes('011112') || str.includes('211110') ||
       str.includes('10111') || str.includes('11011') || str.includes('11101')
@@ -252,8 +268,8 @@ export function chooseGomokuMove(state, { difficulty = state.difficulty, color =
   const { board, rule, moves } = state;
   const opp = opponentOf(color);
 
-  // Opening move: center (H8) if empty
-  if (moves.length === 0) {
+  // Opening move: center (H8) only when genuinely empty and legal
+  if (moves.length === 0 && isLegalMove(board, 7, 7, color, rule)) {
     return { row: 7, col: 7 };
   }
   // Second move: classic diagonal or adjacent to first stone

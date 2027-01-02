@@ -1159,6 +1159,49 @@
   }
 }
 
+/* Compact landscape phones: place board+rail on the left and HUD+controls on the
+ * right so the full playfield and all 8 action keys fit inside one screen. */
+@media (orientation: landscape) and (max-height: 450px) {
+  .spa-tt {
+    max-width: 100%;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    gap: 6px 10px;
+    align-items: start;
+  }
+
+  .spa-tt-stage-row {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    grid-template-columns: auto 84px;
+    gap: 6px;
+    align-items: stretch;
+  }
+
+  .spa-tt-board {
+    height: min(calc(100vh - 64px), 296px);
+    height: min(calc(100dvh - 64px), 296px);
+    width: auto;
+  }
+
+  .spa-tt-hud {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .spa-tt-deck {
+    grid-column: 2;
+    grid-row: 2;
+    align-self: end;
+    column-gap: 8px;
+  }
+
+  .spa-tt-tip {
+    display: none;
+  }
+}
+
 /* =============================================================== animation */
 @keyframes spaTtFlash {
   0% {

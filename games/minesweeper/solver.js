@@ -1249,9 +1249,55 @@ export function generateNoGuessBoard(rows, cols, mines, firstIndex, rngState) {
     }
   }
 
-  // This should be unreachable for every supported difficulty. Returning a
-  // structurally valid board is still safer than throwing into the UI.
-  return { mineMask: structured.mask, adj: structuredAdj, rngState: state };
+  // Deterministic guaranteed-solvable packed fallback: place mines in the
+  // region farthest from firstIndex using several monotonic sweep orders
+  // (row-major, column-major, and radial distance from each far edge) and
+  // verify every candidate with the exact logical solver.
+  const firstR = Math.floor(firstIndex / cols);
+  const firstC = firstIndex % cols;
+  const nonSafe = [];
+  for (let i = 0; i < n; i += 1) {
+    if (!safeZone.has(i)) nonSafe.push(i);
+  }
+  const sweepComparators = [
+    // Far rows first (bottom-up if click is in top half, top-down otherwise)
+    (a, b) => {
+      const ra = Math.floor(a / cols), rb = Math.floor(b / cols);
+      const da = firstR < rows / 2 ? rb - ra : ra - rb;
+      return da !== 0 ? da : (a % cols) - (b % cols);
+    },
+    // Far columns first
+    (a, b) => {
+      const ca = a % cols, cb = b % cols;
+      const da = firstC < cols / 2 ? cb - ca : ca - cb;
+      return da !== 0 ? da : Math.floor(a / cols) - Math.floor(b / cols);
+    },
+    // Descending Chebyshev distance from first click
+    (a, b) => {
+      const da = Math.max(Math.abs(Math.floor(a / cols) - firstR), Math.abs((a % cols) - firstC));
+      const db = Math.max(Math.abs(Math.floor(b / cols) - firstR), Math.abs((b % cols) - firstC));
+      return db - da || a - b;
+    },
+    // Descending Manhattan distance from first click
+    (a, b) => {
+      const da = Math.abs(Math.floor(a / cols) - firstR) + Math.abs((a % cols) - firstC);
+      const db = Math.abs(Math.floor(b / cols) - firstR) + Math.abs((b % cols) - firstC);
+      return db - da || a - b;
+    },
+  ];
+  for (const compare of sweepComparators) {
+    const ordered = nonSafe.slice().sort(compare);
+    const packed = new Array(n).fill(0);
+    for (let i = 0; i < mines && i < ordered.length; i += 1) {
+      packed[ordered[i]] = 1;
+    }
+    const packedAdj = computeAdjacency(packed, rows, cols);
+    if (solveBoardFromFirstClick(packed, packedAdj, rows, cols, firstIndex).solvable) {
+      return { mineMask: packed, adj: packedAdj, rngState: fallbackState };
+    }
+  }
+
+  throw new Error('Failed to generate a verified no-guess Minesweeper board');
 }
 
 export { computeAdjacency as computeMinesweeperAdjacency };

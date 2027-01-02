@@ -14,6 +14,7 @@ export const CELL_COUNT = GRID_SIZE * GRID_SIZE;
 export const MAX_UNDO_HISTORY = 30;
 
 const STATE_VERSION = 1;
+const WIN_TILE = 2048;
 const MAX_TILE_VALUE = 131072;
 const VALID_STATUS = new Set(['playing', 'lost']);
 const VALID_DIRECTIONS = new Set(['up', 'down', 'left', 'right']);
@@ -273,6 +274,7 @@ export function canMove(boardOrState) {
   for (let row = 0; row < GRID_SIZE; row += 1) {
     for (let col = 0; col < GRID_SIZE; col += 1) {
       const value = board[row * GRID_SIZE + col];
+      if (value * 2 > MAX_TILE_VALUE) continue;
       if (col + 1 < GRID_SIZE && board[row * GRID_SIZE + col + 1] === value) return true;
       if (row + 1 < GRID_SIZE && board[(row + 1) * GRID_SIZE + col] === value) return true;
     }
@@ -297,9 +299,14 @@ function isValidSnapshot(snapshot) {
   if (!isNonNegativeInt(snapshot.moves)) return false;
   if (!isNonNegativeInt(snapshot.maxTile)) return false;
   if (snapshot.maxTile !== boardMax(snapshot.board)) return false;
+  if (snapshot.maxTile === 0) return false;
   if (typeof snapshot.won !== 'boolean') return false;
   if (typeof snapshot.wonAcknowledged !== 'boolean') return false;
   if (!VALID_STATUS.has(snapshot.status)) return false;
+  if (snapshot.won && snapshot.maxTile < WIN_TILE) return false;
+  if (snapshot.wonAcknowledged && !snapshot.won) return false;
+  if (snapshot.status === 'lost' && canMove(snapshot.board)) return false;
+  if (snapshot.status === 'playing' && !canMove(snapshot.board)) return false;
   // v0.5.2 snapshots predate per-snapshot RNG state. Keep accepting them so
   // existing saves can still be loaded and migrated; only a present value must
   // be a valid uint32.
@@ -321,9 +328,14 @@ export function isValid2048State(raw) {
   if (!isNonNegativeInt(raw.moves)) return false;
   if (!isNonNegativeInt(raw.undoCount)) return false;
   if (raw.maxTile !== boardMax(raw.board)) return false;
+  if (raw.maxTile === 0) return false;
   if (typeof raw.won !== 'boolean') return false;
   if (typeof raw.wonAcknowledged !== 'boolean') return false;
   if (!VALID_STATUS.has(raw.status)) return false;
+  if (raw.won && raw.maxTile < WIN_TILE) return false;
+  if (raw.wonAcknowledged && !raw.won) return false;
+  if (raw.status === 'lost' && canMove(raw.board)) return false;
+  if (raw.status === 'playing' && !canMove(raw.board)) return false;
   if (!isValidRngState(raw.rngState)) return false;
   if (!Array.isArray(raw.undoStack) || raw.undoStack.length > MAX_UNDO_HISTORY) {
     return false;

@@ -586,13 +586,15 @@ function isValidBottleSetForLevel(bottles, colors, extraBottleUsed, capacity = C
   return hasLevelBottleCount(bottles, colors, extraBottleUsed);
 }
 
-function isValidSnapshot(snapshot, levelColors) {
+function isValidSnapshot(snapshot, levelColors, level) {
   if (!isPlainObject(snapshot)) return false;
   if (!isNonNegativeInt(snapshot.moves)) return false;
   if (!VALID_STATUS.has(snapshot.status)) return false;
   if (typeof snapshot.extraBottleUsed !== 'boolean') return false;
   if (!isNonNegativeInt(snapshot.clearedLevels)) return false;
   if (!isNonNegativeInt(snapshot.bestLevel)) return false;
+  if (Number.isInteger(level) && snapshot.bestLevel < level) return false;
+  if (snapshot.clearedLevels > snapshot.bestLevel) return false;
   if (!isValidBottleSetForLevel(
     snapshot.bottles,
     levelColors,
@@ -621,6 +623,7 @@ export function isValidWatersortState(raw) {
   if (raw.clearedLevels > raw.bestLevel) return false;
   if (typeof raw.extraBottleUsed !== 'boolean') return false;
   if (raw.usedUndo !== undefined && typeof raw.usedUndo !== 'boolean') return false;
+  if (raw.winReported !== undefined && typeof raw.winReported !== 'boolean') return false;
   if (!Array.isArray(raw.undoStack) || raw.undoStack.length > MAX_UNDO_HISTORY) {
     return false;
   }
@@ -639,7 +642,7 @@ export function isValidWatersortState(raw) {
   if (raw.status === 'playing' && solved) return false;
 
   for (const snapshot of raw.undoStack) {
-    if (!isValidSnapshot(snapshot, config.colors)) return false;
+    if (!isValidSnapshot(snapshot, config.colors, raw.level)) return false;
     if (snapshot.moves > raw.moves) return false;
     if (snapshot.bestLevel > raw.bestLevel) return false;
     if (snapshot.clearedLevels > raw.clearedLevels) return false;
@@ -682,6 +685,14 @@ export function getPourInfo(state, from, to) {
     return { ok: false, reason: 'empty-source', count: 0, color: 0 };
   }
   const capacity = state.capacity || CAPACITY;
+  if (isBottleComplete(source, capacity)) {
+    return {
+      ok: false,
+      reason: 'source-complete',
+      count: 0,
+      color: source[source.length - 1],
+    };
+  }
   if (target.length >= capacity) {
     return { ok: false, reason: 'target-full', count: 0, color: 0 };
   }
@@ -696,6 +707,23 @@ export function getPourInfo(state, from, to) {
 
 export function canPour(state, from, to) {
   return getPourInfo(state, from, to).ok;
+}
+
+export function hasAnyLegalPour(state) {
+  if (!isPlainObject(state) || state.status !== 'playing' || !Array.isArray(state.bottles)) {
+    return false;
+  }
+  const count = state.bottles.length;
+  for (let from = 0; from < count; from += 1) {
+    for (let to = 0; to < count; to += 1) {
+      if (from !== to && getPourInfo(state, from, to).ok) return true;
+    }
+  }
+  return false;
+}
+
+export function isWatersortStuck(state) {
+  return isPlainObject(state) && state.status === 'playing' && !hasAnyLegalPour(state);
 }
 
 function cloneState(state) {
@@ -760,6 +788,7 @@ function dispatchPour(state, command) {
 
   if (isLevelSolved(next.bottles, next.capacity)) {
     next.status = 'won';
+    next.winReported = true;
     next.clearedLevels = Math.max(next.clearedLevels, next.level);
     next.bestLevel = Math.max(next.bestLevel, next.level + 1);
     events.push({

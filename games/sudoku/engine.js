@@ -429,12 +429,7 @@ function cluesIn(puzzle) {
  * If pair removal gets stuck above the target, deterministic random singles
  * close the gap; the returned puzzle is never accepted without a proof.
  */
-export function generateSudokuPuzzle(seed, difficulty = 'easy') {
-  const preset = getDifficulty(difficulty);
-  const normalizedSeed = normalizeSeed(seed);
-  const rng = createRng(normalizedSeed);
-  const solution = buildSolvedGrid(rng);
-  const target = preset.clues;
+function digPuzzleFromSolution(solution, target, rng) {
   const puzzle = solution.slice();
 
   // One single removal flips the odd clue count to even so mirrored pairs can
@@ -478,14 +473,40 @@ export function generateSudokuPuzzle(seed, difficulty = 'easy') {
   // Remove singles in a seeded random order to still hit the advertised clue
   // count without ever sacrificing uniqueness.
   if (cluesIn(puzzle) > target) {
-    const singleOrder = rng.shuffle(
+    const singleOrder2 = rng.shuffle(
       Array.from({ length: CELL_COUNT }, (_, index) => index).filter((index) => puzzle[index] !== 0),
     );
-    for (const index of singleOrder) {
+    for (const index of singleOrder2) {
       if (cluesIn(puzzle) <= target) break;
       const value = puzzle[index];
       puzzle[index] = 0;
       if (!hasUniqueSolution(puzzle)) puzzle[index] = value;
+    }
+  }
+
+  return puzzle;
+}
+
+export function generateSudokuPuzzle(seed, difficulty = 'easy') {
+  const preset = getDifficulty(difficulty);
+  const normalizedSeed = normalizeSeed(seed);
+  const rng = createRng(normalizedSeed);
+  const solution = buildSolvedGrid(rng);
+  const target = preset.clues;
+  const maxClues = target + 3;
+
+  let bestPuzzle = digPuzzleFromSolution(solution, target, rng);
+  let bestClues = cluesIn(bestPuzzle);
+
+  // Rarely (e.g. ~0.5% of expert seeds), a single digging order gets stuck at
+  // target+4 clues. Retry digging orders from the same RNG stream so expert
+  // puzzles stay strictly within the advertised 24-27 clue band.
+  for (let retry = 0; retry < 8 && bestClues > maxClues; retry += 1) {
+    const candidate = digPuzzleFromSolution(solution, target, rng);
+    const count = cluesIn(candidate);
+    if (count < bestClues) {
+      bestPuzzle = candidate;
+      bestClues = count;
     }
   }
 
@@ -494,8 +515,8 @@ export function generateSudokuPuzzle(seed, difficulty = 'easy') {
     seed: normalizedSeed,
     rngState: rng.state(),
     solution,
-    givens: puzzle,
-    clues: cluesIn(puzzle),
+    givens: bestPuzzle,
+    clues: bestClues,
     unique: true,
   };
 }
@@ -697,28 +718,25 @@ export function isValidSudokuState(raw) {
   if (!isUint32(raw.seed) || !isUint32(raw.rngState)) return false;
   if (!isCompleteSolution(raw.solution)) return false;
   if (!isGivensArray(raw.givens, raw.solution)) return false;
+  if (cluesIn(raw.givens) < 17 || !hasUniqueSolution(raw.givens)) return false;
   if (!isBoardArray(raw.board)) return false;
-  if (raw.status === 'won') {
-    // A won save must be a fully solved board; otherwise the victory banner
-    // and disabled input would hide a corrupt/incomplete grid.
-    for (let index = 0; index < CELL_COUNT; index += 1) {
-      if (raw.board[index] !== raw.solution[index]) return false;
-    }
-  }
+  const boardSolved = raw.board.every((value, index) => value === raw.solution[index]);
+  if (raw.status === 'won' && !boardSolved) return false;
+  if (raw.status === 'playing' && boardSolved) return false;
 
   for (let index = 0; index < CELL_COUNT; index += 1) {
     const given = raw.givens[index];
     if (given !== 0 && raw.board[index] !== given) return false;
-    if (raw.board[index] !== 0 && raw.board[index] !== raw.solution[index]) {
-      // Wrong entries are legal; they are surfaced as conflicts instead of
-      // rejecting the save. Nothing extra to check here.
-    }
   }
   if (!isNotesArray(raw.notes, raw.board, raw.givens)) return false;
   if (raw.selectedIndex !== null && !isCellIndex(raw.selectedIndex)) return false;
   if (typeof raw.noteMode !== 'boolean') return false;
   if (!isNonNegativeInt(raw.elapsedMs) || raw.elapsedMs > MAX_ELAPSED_MS) return false;
   if (!isNonNegativeInt(raw.hints) || !isNonNegativeInt(raw.mistakes)) return false;
+  if (raw.hintsUsedTotal !== undefined && (!isNonNegativeInt(raw.hintsUsedTotal) || raw.hintsUsedTotal < raw.hints)) {
+    return false;
+  }
+  if (raw.winReported !== undefined && typeof raw.winReported !== 'boolean') return false;
   if (raw.hadMistake !== undefined && typeof raw.hadMistake !== 'boolean') return false;
   if (raw.bestTimes === null || typeof raw.bestTimes !== 'object' || Array.isArray(raw.bestTimes)) {
     return false;
@@ -733,6 +751,9 @@ export function isValidSudokuState(raw) {
     if (snapshot.board.some((value, index) => raw.givens[index] !== 0 && value !== raw.givens[index])) {
       return false;
     }
+    const snapSolved = snapshot.board.every((value, index) => value === raw.solution[index]);
+    if (snapshot.status === 'won' && !snapSolved) return false;
+    if (snapshot.status === 'playing' && snapSolved) return false;
     for (let index = 0; index < CELL_COUNT; index += 1) {
       if (snapshot.board[index] !== 0 && snapshot.notes[index].length !== 0) return false;
     }
@@ -766,7 +787,9 @@ function finishIfWon(next, events) {
   for (let index = 0; index < CELL_COUNT; index += 1) {
     if (next.board[index] !== next.solution[index]) return;
   }
+  const firstWin = !next.winReported;
   next.status = 'won';
+  next.winReported = true;
   const seconds = Math.max(0, Math.floor(next.elapsedMs / 1000));
   const previous = next.bestTimes[next.difficulty];
   let newBest = false;
@@ -779,6 +802,7 @@ function finishIfWon(next, events) {
     elapsedMs: next.elapsedMs,
     bestTime: next.bestTimes[next.difficulty],
     newBest,
+    firstWin,
   });
 }
 
@@ -912,7 +936,9 @@ function dispatchHint(state) {
   next.notes[index] = [];
   const clearedNotes = removePeerNotes(next.notes, next.board, index, digit);
   next.selectedIndex = index;
+  const prevTotalHints = Math.max(Number(next.hintsUsedTotal) || 0, Number(state.hints) || 0);
   next.hints += 1;
+  next.hintsUsedTotal = prevTotalHints + 1;
   const events = [{ type: 'HINT_APPLIED', index, digit, clearedNotes, hints: next.hints }];
   finishIfWon(next, events);
   return { state: next, events };

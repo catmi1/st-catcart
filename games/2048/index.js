@@ -134,7 +134,11 @@ export const game2048 = {
     }
 
     function persist(immediate = false) {
-      ctx.storage.setGameData('2048', state, { immediate });
+      try {
+        ctx.storage.setGameData('2048', state, { immediate });
+      } catch (_) {
+        ctx.toast?.('存档保存失败，当前进度仅保留在内存中', 'warning');
+      }
     }
 
     function render() {
@@ -306,8 +310,8 @@ export const game2048 = {
       return { x: pick('X'), y: pick('Y') };
     }
 
-    function beginGesture(x, y) {
-      gesture = { x, y };
+    function beginGesture(x, y, id = null, kind = 'pointer') {
+      gesture = { x, y, id, kind };
     }
 
     function endGesture(x, y) {
@@ -319,9 +323,10 @@ export const game2048 = {
 
     function onPointerDown(ev) {
       if (disposed || paused) return;
+      if (gesture) return;
       if (ev?.pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
       if (!targetStartsBoardGesture(ev?.target)) return;
-      beginGesture(pointFromEvent(ev).x, pointFromEvent(ev).y);
+      beginGesture(pointFromEvent(ev).x, pointFromEvent(ev).y, ev?.pointerId ?? null, 'pointer');
       try {
         if (typeof ev?.target?.setPointerCapture === 'function' && ev.pointerId !== undefined) {
           ev.target.setPointerCapture(ev.pointerId);
@@ -331,35 +336,46 @@ export const game2048 = {
     }
 
     function onPointerMove(ev) {
-      if (!gesture) return;
+      if (!gesture || gesture.kind !== 'pointer') return;
+      if (gesture.id !== null && ev?.pointerId !== undefined && ev.pointerId !== gesture.id) return;
       ev?.preventDefault?.();
     }
 
     function onPointerUp(ev) {
-      if (!gesture) return;
+      if (!gesture || gesture.kind !== 'pointer') return;
+      if (gesture.id !== null && ev?.pointerId !== undefined && ev.pointerId !== gesture.id) return;
       const point = pointFromEvent(ev);
       endGesture(point.x, point.y);
     }
 
-    function onPointerCancel() {
+    function onPointerCancel(ev) {
+      if (!gesture || gesture.kind !== 'pointer') return;
+      if (gesture.id !== null && ev?.pointerId !== undefined && ev.pointerId !== gesture.id) return;
       gesture = null;
     }
 
     function onTouchStart(ev) {
       if (disposed || paused) return;
+      if (gesture) return;
       if (!targetStartsBoardGesture(ev?.target)) return;
-      const point = pointFromEvent(ev, ev?.touches);
-      beginGesture(point.x, point.y);
+      const t = ev?.changedTouches?.[0] || ev?.touches?.[0];
+      const point = pointFromEvent(ev, t ? [t] : ev?.touches);
+      beginGesture(point.x, point.y, t?.identifier ?? null, 'touch');
     }
 
     function onTouchMove(ev) {
-      if (!gesture) return;
+      if (!gesture || gesture.kind !== 'touch') return;
       ev?.preventDefault?.();
     }
 
     function onTouchEnd(ev) {
-      if (!gesture) return;
-      const point = pointFromEvent(ev, ev?.changedTouches);
+      if (!gesture || gesture.kind !== 'touch') return;
+      const list = ev?.changedTouches ? Array.from(ev.changedTouches) : [];
+      const match = gesture.id !== null
+        ? list.find((t) => t?.identifier === gesture.id)
+        : list[0];
+      if (gesture.id !== null && !match) return;
+      const point = pointFromEvent(ev, match ? [match] : ev?.changedTouches);
       endGesture(point.x, point.y);
     }
 
@@ -408,6 +424,7 @@ export const game2048 = {
           requestUndo();
           break;
         case 'r':
+          if (ev.repeat) break;
           ev.preventDefault?.();
           requestReset();
           break;

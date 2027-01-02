@@ -114,6 +114,11 @@
 }
 
 .spa-2048-stat-score .spa-2048-stat-value {
+  color: #ff7e8d;
+}
+
+.spa-root[data-theme="light"] .spa-2048-stat-score .spa-2048-stat-value,
+.spa-root.spa-theme-light .spa-2048-stat-score .spa-2048-stat-value {
   color: var(--spa-accent);
 }
 

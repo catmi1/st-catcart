@@ -555,10 +555,13 @@ export function isValidTetrisState(raw) {
   // already-locked block. Hidden-buffer rows above the board stay exempt.
   if (raw.status === 'playing' || raw.status === 'paused') {
     for (const cell of getPieceCells(raw.current)) {
-      if (cell.y < 0 || cell.y >= BOARD_ROWS) continue;
       if (cell.x < 0 || cell.x >= BOARD_COLS) return false;
+      if (cell.y >= BOARD_ROWS) return false;
+      if (cell.y < 0) continue;
       if (raw.board[cell.y][cell.x] !== null) return false;
     }
+    if (raw.grounded !== isGroundedPiece(raw.board, raw.current)) return false;
+    if (raw.lockElapsedMs > LOCK_DELAY_MS * 2) return false;
   }
   if (!Array.isArray(raw.next) || raw.next.length !== NEXT_COUNT) return false;
   if (!raw.next.every(isPieceType)) return false;
@@ -941,12 +944,23 @@ function refreshGrounding(state, options = {}) {
   state.grounded = grounded;
 
   if (!grounded) {
-    state.lockElapsedMs = 0;
+    // Stepping off a ledge at the same height consumes a lock reset so sliding
+    // on/off a step cannot stall lock delay forever.
+    if (wasGrounded && options.resetLock && state.lockResets < MAX_LOCK_RESETS) {
+      state.lockResets += 1;
+      state.lockElapsedMs = 0;
+    }
     return;
   }
 
   if (!wasGrounded) {
-    state.lockElapsedMs = 0;
+    if (options.resetLock) {
+      if (state.lockResets < MAX_LOCK_RESETS) {
+        state.lockElapsedMs = 0;
+      }
+    } else {
+      state.lockElapsedMs = 0;
+    }
     return;
   }
 

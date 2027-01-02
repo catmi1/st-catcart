@@ -136,6 +136,7 @@ function queuePips(count) {
  */
 export function renderDock(state, options = {}) {
   const armed = options.modeArmed;
+  const restartArmed = Boolean(options.restartArmed);
   const collapsed = Boolean(state.dpadCollapsed);
 
   let primaryAct = 'start';
@@ -153,7 +154,7 @@ export function renderDock(state, options = {}) {
 
   return `
     <div class="spa-sn-dock spa-dock" role="group" aria-label="贪吃蛇工具栏">
-      <button type="button" class="spa-key spa-sn-dock-key" data-act="restart" aria-label="重新开始"><span>重开</span></button>
+      <button type="button" class="spa-key spa-sn-dock-key${restartArmed ? ' is-armed' : ''}" data-act="restart" aria-label="${restartArmed ? '再次点击确认重新开始' : '重新开始'}"><span>${restartArmed ? '确认?' : '重开'}</span></button>
       <div class="spa-sn-mode-seg" role="group" aria-label="边界模式">
         <button type="button" class="spa-sn-mode-opt${state.mode === 'classic' ? ' is-active is-soft' : ''}${armed === 'classic' ? ' is-armed' : ''}" data-mode="classic" aria-pressed="${state.mode === 'classic' ? 'true' : 'false'}" aria-label="撞墙模式">${armed === 'classic' ? '确认?' : '撞墙'}</button>
         <button type="button" class="spa-sn-mode-opt${state.mode === 'wrap' ? ' is-active is-on' : ''}${armed === 'wrap' ? ' is-armed' : ''}" data-mode="wrap" aria-pressed="${state.mode === 'wrap' ? 'true' : 'false'}" aria-label="穿墙模式">${armed === 'wrap' ? '确认?' : '穿墙'}</button>

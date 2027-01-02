@@ -1066,6 +1066,40 @@
     transition: none !important;
   }
 }
+/* Compact landscape phones: board & dock left, D-pad right so all 5 D-pad
+ * buttons stay visible inside the first viewport. */
+@media (orientation: landscape) and (max-height: 450px) {
+  .spa-sn {
+    max-width: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 10px;
+    align-items: center;
+  }
+
+  .spa-sn.is-dpad-collapsed {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .spa-sn-top {
+    gap: 4px;
+  }
+
+  .spa-sn-stage {
+    max-width: min(calc(100vh - 132px), 216px);
+    max-width: min(calc(100dvh - 132px), 216px);
+  }
+
+  .spa-sn-dpad-wrap {
+    padding: 6px 8px;
+    align-self: center;
+  }
+
+  .spa-sn-tip {
+    display: none;
+  }
+}
+
 /* PC desktop: a larger 17x17 LCD and matching control column. */
 @media (min-width: 960px) {
   .spa-sn {

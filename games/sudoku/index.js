@@ -142,6 +142,17 @@ export const sudokuGame = {
       lastTickAt = 0;
     }
 
+    function flushElapsed({ renderNow = false } = {}) {
+      if (disposed || paused || state.status !== 'playing' || !lastTickAt) return;
+      const now = Date.now();
+      const deltaMs = Math.max(0, now - lastTickAt);
+      lastTickAt = now;
+      if (deltaMs <= 0) return;
+      const result = dispatchSudokuCommand(state, { type: 'TICK_ELAPSED', deltaMs });
+      state = result.state;
+      if (renderNow) syncElapsedDisplay();
+    }
+
     function clearArmTimer() {
       if (armTimeout !== null) {
         clearTimeout(armTimeout);
@@ -239,8 +250,12 @@ export const sudokuGame = {
         case 'WON': {
           playSound('sd_win');
           const key = currentWinKey();
-          if (!reportedWinKeys.has(key)) {
+          if (ev.firstWin !== false && !reportedWinKeys.has(key)) {
             reportedWinKeys.add(key);
+            const usedHints = Math.max(
+              Number(state.hintsUsedTotal) || 0,
+              Number(state.hints) || 0,
+            );
             ctx.onGameEvent?.({
               type: 'game_result',
               gameId: 'sudoku',
@@ -248,7 +263,7 @@ export const sudokuGame = {
               won: true,
               perfect: !state.hadMistake && (Number(state.mistakes) || 0) === 0,
               timeSec: Math.max(1, Math.floor((Number(state.elapsedMs) || 0) / 1000)),
-              bestLabel: (Number(state.hints) || 0) === 0 ? '0 提示通关' : `${Number(state.hints)} 次提示`,
+              bestLabel: usedHints === 0 ? '0 提示通关' : `${usedHints} 次提示`,
             });
           }
           break;
@@ -290,6 +305,14 @@ export const sudokuGame = {
     function runCommand(command, options = {}) {
       if (disposed) return null;
       const isTimerTick = command?.type === 'TICK_ELAPSED';
+      const isResetCommand =
+        command?.type === 'NEW_GAME' || command?.type === 'SET_DIFFICULTY';
+      if (!isTimerTick && !isResetCommand && state.status === 'playing') {
+        flushElapsed({ renderNow: false });
+      }
+      if (isResetCommand) {
+        clearTimer();
+      }
       const result = dispatchSudokuCommand(state, command);
       state = result.state;
       if (state.status === 'playing' || state.status === 'ready') resultHidden = false;
@@ -485,6 +508,7 @@ export const sudokuGame = {
           requestUndo();
           break;
         case 'r':
+          if (ev.repeat) return;
           ev.preventDefault?.();
           requestNew();
           break;
@@ -511,10 +535,12 @@ export const sudokuGame = {
 
     const instance = {
       flush() {
+        flushElapsed({ renderNow: true });
         persist(true);
         lastTimerPersistAt = Date.now();
       },
       pause() {
+        flushElapsed({ renderNow: false });
         paused = true;
         clearTimer();
         clearArms();
@@ -528,7 +554,10 @@ export const sudokuGame = {
       },
       unmount(opts) {
         if (disposed) return;
-        if (!opts?.skipPersist) persist(true);
+        if (!opts?.skipPersist) {
+          flushElapsed({ renderNow: false });
+          persist(true);
+        }
         disposed = true;
         paused = true;
         clearTimer();
