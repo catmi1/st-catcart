@@ -80,10 +80,15 @@ export function injure(s, p, days) {
   p.ride = p.engineer = 0;
   detain(s, p, 'hospital', days);
 }
-function attach(s, q, steps) {
+function attach(s, q, steps, cues) {
   const { other } = respond(s, q, '定时炸弹还剩 ' + steps + ' 步', ['嫁祸卡']);
-  (other || q).bombs.push(steps);
-  note(s, name(other || q) + '带上定时炸弹，余 ' + steps + ' 步');
+  const victim = other || q;
+  victim.bombs.push(steps);
+  const text = name(victim) + '带上定时炸弹，余 ' + steps + ' 步';
+  note(s, text);
+  if (cues && !cues.alert) {
+    cues.alert = { actor: victim.id, tag: '定时炸弹', text, hostile: !victim.id, focusTile: victim.pos, fxKind: 'trap' };
+  }
 }
 export function crossRoad(s, p, id, cues, walking) {
   if (walking && p.bombs.length) {
@@ -96,7 +101,7 @@ export function crossRoad(s, p, id, cues, walking) {
         if (other) { other.bombs.push(1); continue; }
         hitBuilding(s, id);
         exploded = true;
-      } else if (peer) attach(s, peer, timer - 1);
+      } else if (peer) attach(s, peer, timer - 1, cues);
       else p.bombs.push(timer - 1);
     }
     if (exploded) {
@@ -110,7 +115,7 @@ export function crossRoad(s, p, id, cues, walking) {
   const trap = s.traps[id];
   if (!trap || (trap === '地雷' && s.left)) return true;
   delete s.traps[id];
-  if (trap === '定时炸弹') attach(s, p, 38);
+  if (trap === '定时炸弹') attach(s, p, 38, cues);
   else {
     s.left = 0;
     const mine = trap === '地雷';

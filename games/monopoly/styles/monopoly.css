@@ -2758,6 +2758,271 @@ body[data-theme='light'] .spa-mp .mpc-step-dot {
 .spa-mp .mp-news-item.is-bad .mp-news-txt b {
   color: var(--spa-bad);
 }
+
+/* Interactive 3-Card Fate Reveal inside 魔法屋 · 连抽 3 张命运 */
+.spa-mp .mp-mask.mp-fate-result {
+  align-items: flex-start;
+  padding-top: 96px;
+}
+.spa-mp .mp-fate-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.spa-mp .mp-fate-card {
+  border-radius: 10px;
+  border: 1.5px solid var(--mp-hairline);
+  background: var(--mp-paper);
+  padding: 9px 11px;
+  text-align: left;
+}
+.spa-mp .mp-fate-card.is-closed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--spa-gold) 62%, var(--mp-hairline));
+  background: color-mix(in srgb, var(--spa-gold) 9%, var(--mp-paper));
+  color: var(--spa-gold);
+  font: inherit;
+}
+.spa-mp .mp-fate-card.is-closed b {
+  font-size: 12.5px;
+  font-weight: 800;
+}
+.spa-mp .mp-fate-card.is-closed small {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--spa-muted);
+}
+.spa-mp .mp-fate-back-ico {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--spa-gold) 16%, transparent);
+  flex-shrink: 0;
+}
+.spa-mp .mp-fate-back-ico svg {
+  width: 14px;
+  height: 14px;
+}
+.spa-mp .mp-fate-card.is-open {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-left-width: 3.5px;
+  animation: mp-fate-flip 220ms ease-out both;
+}
+.spa-mp .mp-fate-card.is-open.is-bad {
+  border-color: color-mix(in srgb, var(--spa-bad) 45%, var(--mp-hairline));
+  border-left-color: var(--spa-bad);
+}
+.spa-mp .mp-fate-card.is-open.is-good {
+  border-color: color-mix(in srgb, var(--spa-good) 45%, var(--mp-hairline));
+  border-left-color: var(--spa-good);
+}
+.spa-mp .mp-fate-card.is-open.is-gold {
+  border-color: color-mix(in srgb, var(--spa-gold) 45%, var(--mp-hairline));
+  border-left-color: var(--spa-gold);
+}
+.spa-mp .mp-fate-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.spa-mp .mp-fate-idx {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--spa-muted);
+}
+.spa-mp .mp-fate-ico {
+  width: 14px;
+  height: 14px;
+  display: inline-flex;
+  color: var(--spa-gold);
+}
+.spa-mp .mp-fate-card.is-bad .mp-fate-ico { color: var(--spa-bad); }
+.spa-mp .mp-fate-card.is-good .mp-fate-ico { color: var(--spa-good); }
+.spa-mp .mp-fate-ico svg {
+  width: 100%;
+  height: 100%;
+}
+.spa-mp .mp-fate-hd em {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--spa-gold);
+  background: color-mix(in srgb, var(--spa-gold) 15%, transparent);
+}
+.spa-mp .mp-fate-card.is-bad .mp-fate-hd em {
+  color: var(--spa-bad);
+  background: color-mix(in srgb, var(--spa-bad) 15%, transparent);
+}
+.spa-mp .mp-fate-card.is-good .mp-fate-hd em {
+  color: var(--spa-good);
+  background: color-mix(in srgb, var(--spa-good) 15%, transparent);
+}
+.spa-mp .mp-fate-main,
+.spa-mp .mp-fate-extra {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--spa-text);
+}
+.spa-mp .mp-fate-extra {
+  font-size: 11px;
+  color: var(--spa-muted);
+}
+.spa-mp .mp-fate-main b,
+.spa-mp .mp-fate-extra b {
+  color: var(--spa-gold);
+  font-weight: 800;
+}
+.spa-mp .mp-fate-card.is-bad .mp-fate-main b {
+  color: var(--spa-bad);
+}
+@keyframes mp-fate-flip {
+  0% { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Ceremonial Monthly 15th Lottery Draw Modal */
+.spa-mp .mp-lotto-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 12px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--spa-gold) 42%, var(--mp-hairline));
+  background: radial-gradient(
+    circle at 50% 24%,
+    color-mix(in srgb, var(--spa-gold) 18%, var(--mp-paper)) 0%,
+    var(--mp-paper) 74%
+  );
+  text-align: center;
+}
+.spa-mp .mp-lotto-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--spa-muted);
+}
+.spa-mp .mp-lotto-ball {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 3px solid var(--spa-gold);
+  background: radial-gradient(
+    circle at 30% 24%,
+    color-mix(in srgb, var(--spa-gold) 18%, var(--mp-paper)) 0%,
+    var(--mp-paper) 58%,
+    color-mix(in srgb, var(--spa-gold) 30%, var(--mp-paper)) 100%
+  );
+  box-shadow:
+    inset 0 2px 6px rgba(255, 255, 255, 0.22),
+    0 5px 14px rgba(0, 0, 0, 0.18);
+  color: var(--spa-text);
+  animation: mp-lotto-pop 280ms cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+.spa-mp .mp-lotto-ball.is-win {
+  border-color: var(--spa-gold);
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--spa-gold) 24%, transparent),
+    inset 0 2px 5px rgba(255, 255, 255, 0.5),
+    0 6px 18px rgba(0, 0, 0, 0.2);
+}
+.spa-mp .mp-lotto-ball b {
+  font-size: 28px;
+  line-height: 1;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: var(--spa-gold);
+}
+.spa-mp .mp-lotto-ball small {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--spa-muted);
+  margin-top: 2px;
+}
+.spa-mp .mp-lotto-outcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.spa-mp .mp-lotto-outcome em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--spa-text);
+}
+.spa-mp .mp-lotto-outcome.is-win em {
+  padding: 2px 9px;
+  border-radius: 999px;
+  color: var(--spa-gold);
+  background: color-mix(in srgb, var(--spa-gold) 18%, transparent);
+}
+.spa-mp .mp-lotto-outcome strong {
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--spa-gold);
+}
+.spa-mp .mp-lotto-outcome small {
+  font-size: 11px;
+  color: var(--spa-muted);
+}
+.spa-mp .mp-lotto-picks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.spa-mp .mp-lotto-num {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid var(--mp-hairline);
+  background: color-mix(in srgb, var(--spa-gold) 10%, var(--mp-paper));
+  color: var(--spa-text);
+}
+.spa-mp .mp-lotto-num.is-hit {
+  border-color: var(--spa-good);
+  background: color-mix(in srgb, var(--spa-good) 18%, var(--mp-paper));
+  color: var(--spa-good);
+}
+.spa-mp .mp-lotto-none {
+  color: var(--spa-muted);
+  font-weight: 600;
+}
+.spa-mp .mp-good-txt {
+  color: var(--spa-good);
+  font-weight: 800;
+}
+.spa-mp .mp-bad-txt {
+  color: var(--spa-bad);
+  font-weight: 800;
+}
+@keyframes mp-lotto-pop {
+  0% { opacity: 0; transform: scale(0.76) rotate(-14deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
 .spa-mp .mp-kv-act {
   padding: 6px 10px;
   display: flex;

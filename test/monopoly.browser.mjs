@@ -646,6 +646,11 @@ try {
         const player = (await save()).players[0];
         assert.equal(player.points, 100);
         assert.equal(player.hand.length, visit.players[0].hand.length + 1);
+        // Magic House spells now display a clear centered result summary card before closing!
+        assert.match(await page.locator('.mp-sheet h3').innerText(), /魔法屋/);
+        assert.ok((await page.locator('.mp-magic-result .mp-news-item').count()) >= 1);
+        if (theme === 'light') await shot('magic-result-light');
+        await tap('close');
       }
       if (stop.travel.length) {
         const id = stop.travel.at(-1);
@@ -978,13 +983,11 @@ try {
   draw.lottery = { pool: 6000, tickets: { [lucky]: 0 } };
   draw.players[0].cash -= 1000;
   await load(draw);
-  await page.waitForFunction(() => {
-    if (!document.querySelector('.mp-alert-card')?.textContent.includes('乐透喜报')) return false;
-    inst.pause();
-    return true;
-  });
+  await page.locator('.mp-lottery-draw').waitFor();
+  assert.match(await page.locator('.mp-lottery-draw').innerText(), /每月 15 日 · 乐透开奖.*恭喜你中头奖.*6,000/s);
   assert.equal((await save()).players[0].cash, 105000);
   await shot('jackpot');
+  await tap('close');
   const rival = structuredClone(fresh);
   rival.players[0].hand = ['抢夺卡', '乌龟卡', '转向卡'];
   rival.players[1].hand = ['请神卡', '冬眠卡'];
@@ -1702,6 +1705,39 @@ try {
   await load(hospitalSkip);
   await page.locator('.mp-alert-danger').waitFor();
   assert.match(await page.locator('.mp-alert-danger').innerText(), /住院中.*本回合跳过/);
+
+  // Verify interactive 3-card Fate Reveal Ceremony in 魔法屋 · 连抽 3 张命运 (zero vertical header jitter!)
+  await page.evaluate(() => (document.body.dataset.theme = 'light'));
+  const fateGame = newGame({ map: 'taiwan' }, 19);
+  fateGame.spirits = {};
+  fateGame.players[0].pos = magicTile.id;
+  fateGame.players[0].prev = -1;
+  fateGame.phase = 'magic';
+  fateGame.magic = '现金最多的人';
+  fateGame.players[0].cash = 200000;
+  fateGame.players[0].hand = [];
+  await load(fateGame);
+  await loc('spell', 'fate').waitFor();
+  await tap('spell', 'fate');
+  await page.locator('.mp-fate-result').waitFor();
+  assert.match(await page.locator('.mp-fate-result h3').innerText(), /连抽 3 张命运/);
+  assert.equal(await page.locator('.mp-fate-card.is-open').count(), 1);
+  assert.equal(await page.locator('.mp-fate-card.is-closed').count(), 2);
+  const fateTop1 = await page.locator('.mp-fate-result .mp-sheet').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  await shot('magic-fate-step1');
+  await tap('revealFate', 2);
+  assert.equal(await page.locator('.mp-fate-card.is-open').count(), 2);
+  assert.equal(await page.locator('.mp-fate-card.is-closed').count(), 1);
+  const fateTop2 = await page.locator('.mp-fate-result .mp-sheet').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  assert.ok(Math.abs(fateTop2 - fateTop1) <= 1, `fate sheet jumped vertically: ${fateTop1} -> ${fateTop2}`);
+  await tap('revealFate', 3);
+  assert.equal(await page.locator('.mp-fate-card.is-open').count(), 3);
+  assert.equal(await page.locator('.mp-fate-card.is-closed').count(), 0);
+  await shot('magic-fate-all');
+  await page.evaluate(() => (document.body.dataset.theme = 'dark'));
+  await shot('magic-fate-all-dark');
+  await tap('close');
+  assert.equal(await page.locator('.mp-fate-result').count(), 0);
   await page.evaluate(() => {
     inst.destroy({ skipPersist: true });
     inst.unmount();

@@ -196,7 +196,7 @@ export const monopolyGame = {
         }
       }
     }
-    const clear = { panel: '', target: '', card: '', source: undefined, actor: undefined, mode: undefined };
+    const clear = { panel: '', target: '', card: '', source: undefined, actor: undefined, mode: undefined, magicReport: null, fateRevealed: 1 };
     function click(e) {
       const node = e.target.closest('[data-mp]');
       if (!node || node.disabled || disposed || paused) return;
@@ -290,6 +290,10 @@ export const monopolyGame = {
         case 'logTab':
         case 'qty':
           edit({ [action]: n });
+          break;
+        case 'revealFate':
+          ctx.sound?.play?.('mj_chi');
+          edit({ fateRevealed: Math.max(ui.fateRevealed || 1, n) });
           break;
         case 'quote':
           edit({ quote: n });

@@ -856,6 +856,106 @@ export function panel(s, ui) {
         'travel',
         t.kind
       );
+    case 'magicResult': {
+      const r = ui.magicReport;
+      if (!r?.items?.length) return '';
+      if (r.kind === 'lottery') {
+        const numText = String(r.number).padStart(2, '0');
+        const meWon = r.won && r.winnerId === 0;
+        const ticketHtml = r.myTickets?.length
+          ? r.myTickets
+              .map(
+                (num) =>
+                  `<span class="mp-lotto-num${num === r.number ? ' is-hit' : ''}">${String(num).padStart(2, '0')} 号</span>`
+              )
+              .join('')
+          : '<span class="mp-lotto-none">本期未购票</span>';
+        const outcomeHtml = r.won
+          ? `<div class="mp-lotto-outcome is-win"><em>${meWon ? '恭喜你中头奖' : '头奖得主 · ' + r.winner}</em><strong>${fmt(r.pool)}</strong><small>奖金已直接存入现金</small></div>`
+          : `<div class="mp-lotto-outcome"><em>本期无人中奖</em><strong>奖池 ${fmt(r.pool)}</strong><small>奖金与号码自动滚存至下月 15 日</small></div>`;
+        const divHtml = r.dividends?.length
+          ? secHd('本月股东分红结算') +
+            kv(
+              ...r.dividends.map((d) =>
+                row(
+                  d.who,
+                  `<span class="${d.amount > 0 ? 'mp-good-txt' : 'mp-bad-txt'}">${d.amount > 0 ? '+' : '-'}${fmt(Math.abs(d.amount))}</span>`
+                )
+              )
+            )
+          : '';
+        return section(
+          r.title,
+          `<div class="mp-lotto-stage">
+            <span class="mp-lotto-kicker">本期开奖号码</span>
+            <div class="mp-lotto-ball${r.won ? ' is-win' : ''}"><b>${numText}</b><small>号</small></div>
+            ${outcomeHtml}
+          </div>` +
+            kv(
+              row('你的选号', `<span class="mp-lotto-picks">${ticketHtml}</span>`),
+              row('本期售出', r.soldCount ? '共 ' + r.soldCount + ' 注' : '本期无人购票')
+            ) +
+            divHtml,
+          key('close', meWon ? '开心领奖 · 继续' : '知道了 · 继续', '', 'mp-primary'),
+          'mp-magic-result mp-lottery-draw',
+          '',
+          'lottery-draw',
+          'lottery'
+        );
+      }
+      if (r.draws?.length) {
+        const revealed = Math.max(1, ui.fateRevealed || 1);
+        const total = r.draws.length;
+        const allOpen = revealed >= total;
+        const cardsHtml = r.draws
+          .map((d, idx) => {
+            const open = idx < revealed;
+            const cardTitle = r.who.includes('、') ? d.who + ' · 第 ' + d.step + ' 张命运' : '第 ' + d.step + ' 张命运';
+            if (!open) {
+              return `<button type="button" class="mp-fate-card is-closed" data-mp="revealFate" data-value="${idx + 1}"><span class="mp-fate-back-ico" aria-hidden="true">${LOG_ICONS.star}</span><b>${cardTitle}</b><small>点击翻开</small></button>`;
+            }
+            const first = classifyLog(d.lines[0] || '');
+            const joined = d.lines.join(' ');
+            const isBad = /-\d|住院|入狱|坐牢|住宿|冬眠|沉睡|梦游|滞留|停留|爆胎|慢\s*\d|死神|衰神|穷神|恶魔|罚款|变卖|拍卖|失火|毁车|吹坏|修缮|迷失|掉头|遗失|扣/.test(joined);
+            const isGood = !isBad && (/\+\d|获赠|获得|理赔|中奖|汇款|福星|财神|福神|天使|土地公/.test(joined) || d.lines.some((l) => classifyLog(l).tone === 'good'));
+            const tone = isBad ? 'bad' : isGood ? 'good' : 'gold';
+            const mood = tone === 'bad' ? '凶' : tone === 'good' ? '吉' : '运';
+            const body = d.lines
+              .map((line, li) => `<p class="${li ? 'mp-fate-extra' : 'mp-fate-main'}">${highlightLogText(line)}</p>`)
+              .join('');
+            return `<div class="mp-fate-card is-open is-${tone}"><div class="mp-fate-hd"><span class="mp-fate-idx"><i class="mp-fate-ico" aria-hidden="true">${LOG_ICONS[first.ico]}</i>${cardTitle}</span><em>${mood}</em></div>${body}</div>`;
+          })
+          .join('');
+        const actions = allOpen
+          ? key('close', '收下命运 · 继续', '', 'mp-primary')
+          : key('revealFate', '翻开一张', revealed + 1, 'mp-primary') +
+            key('revealFate', '全部翻开', total);
+        return section(
+          r.title,
+          `<div class="mp-form-tip">生效对象：${r.who} · 共 ${total} 张命运卡</div><div class="mp-fate-deck">${cardsHtml}</div>`,
+          actions,
+          'mp-magic-result mp-fate-result',
+          '',
+          'magic-result',
+          'magic'
+        );
+      }
+      const rows = r.items
+        .map((msg) => {
+          const item = classifyLog(msg);
+          return `<div class="mp-news-item is-${item.tone}"><span class="mp-news-ico" aria-hidden="true">${LOG_ICONS[item.ico]}</span><span class="mp-news-txt">${highlightLogText(msg)}</span></div>`;
+        })
+        .join('');
+      return section(
+        r.title,
+        `<div class="mp-form-tip">生效对象：${r.who}</div><div class="mp-kv mp-news-list">${rows}</div>`,
+        key('close', '我知道了', '', 'mp-primary'),
+        'mp-magic-result',
+        '',
+        'magic-result',
+        'magic'
+      );
+    }
     case 'magic':
       return section(
         '魔法屋 · 免费',
@@ -950,6 +1050,8 @@ const LOG_ICONS = {
   card: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="m12 8 3 4-3 4-3-4Z"/></svg>',
   bank: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 7.5 3.5 4.5 3.5-4.5M8.5 12h7m-7 3h7m-3.5-3v5.5"/></svg>',
   star: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.6 5.6L21 9.5l-4.5 4.3 1.1 6.2L12 17l-5.6 3 1.1-6.2L3 9.5l6.4-.9Z"/></svg>',
+  skull: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a7.5 7.5 0 0 0-7.5 7.5c0 2.7 1.4 5 3.5 6.2V19a1.5 1.5 0 0 0 1.5 1.5h5A1.5 1.5 0 0 0 16 19v-2.3c2.1-1.2 3.5-3.5 3.5-6.2A7.5 7.5 0 0 0 12 3Z"/><circle cx="9.2" cy="11" r="1.4" fill="currentColor" stroke="none"/><circle cx="14.8" cy="11" r="1.4" fill="currentColor" stroke="none"/><path d="M10 17.5v3M14 17.5v3"/></svg>',
+  cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15h10.5a3.5 3.5 0 0 0 .4-7A5 5 0 0 0 8.2 6.8 3.8 3.8 0 0 0 7 15Z"/><path d="M12.5 15l-2 3.8h3l-1.5 3.2"/></svg>',
   paw: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="7.5" cy="8.5" r="2"/><circle cx="12" cy="6.2" r="2"/><circle cx="16.5" cy="8.5" r="2"/><path d="M12 11.2c-3.3 0-5.6 2.8-5.6 5.1 0 1.7 1.4 2.8 3 2.8 1.1 0 1.9-.5 2.6-.5s1.5.5 2.6.5c1.6 0 3-1.1 3-2.8 0-2.3-2.3-5.1-5.6-5.1Z"/></svg>',
   news: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 8h8M8 12h5M8 16h8"/></svg>',
 };
@@ -957,8 +1059,10 @@ const LOG_ICONS = {
 function classifyLog(msg) {
   if (/掷出\s*\d+/.test(msg)) return { ico: 'dice', tone: 'mute', routine: true };
   if (/到达\s*·/.test(msg)) return { ico: 'pin', tone: 'mute', routine: true };
-  // Match shop buying/selling FIRST so card names inside 「...」 never give inconsistent colors!
+  // Match shop buying/selling & receiving cards/items FIRST so card names inside 「...」 never trigger blast/bomb icons!
   if (/购入|出售|回收|变卖/.test(msg)) return { ico: 'shop', tone: 'gold', routine: false };
+  if (/研发完成/.test(msg)) return { ico: 'star', tone: 'good', routine: false };
+  if (/获得\s*「|获赠/.test(msg)) return { ico: 'star', tone: 'good', routine: false };
   if (/住院|出院/.test(msg)) return { ico: 'hospital', tone: 'bad', routine: false };
   if (/坐牢|入狱|出狱|保释/.test(msg)) return { ico: 'jail', tone: 'bad', routine: false };
   if (/踩中|被炸|引爆|飞弹|核子|爆炸|毁车|拆屋|夷平|破产/.test(msg)) return { ico: 'blast', tone: 'bad', routine: false };
@@ -967,7 +1071,8 @@ function classifyLog(msg) {
   if (/路障/.test(msg)) return { ico: 'cone', tone: 'gold', routine: false };
   if (/机器娃娃/.test(msg)) return { ico: 'robot', tone: 'gold', routine: false };
   if (/恶犬|小偷|强盗|流氓|间谍/.test(msg)) return { ico: 'paw', tone: 'bad', routine: false };
-  if (/死神|衰神|穷神|恶魔/.test(msg)) return { ico: 'star', tone: 'bad', routine: false };
+  if (/死神/.test(msg)) return { ico: 'skull', tone: 'bad', routine: false };
+  if (/衰神|穷神|恶魔/.test(msg)) return { ico: 'cloud', tone: 'bad', routine: false };
   if (/财神|福神|天使|土地公|宝箱|礼物|获赠/.test(msg)) return { ico: 'star', tone: 'good', routine: false };
   if (/买下|加盖|收租|过路费|成交|拍卖|改建|赎回|抵押|连锁|接手/.test(msg)) return { ico: 'house', tone: 'gold', routine: false };
   if (/存入|取出|贷款|还款|买入|卖出|认购|分红|发息|收息|奖池|中奖|彩票|点券|现金|涨|跌|股/.test(msg)) return { ico: 'bank', tone: 'gold', routine: false };

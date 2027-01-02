@@ -57,14 +57,21 @@ export function refillHand(s) {
 }
 export const cheapest = (list) => list.reduce((best, c, i) => cards[c][1] < cards[list[best]][1] ? i : best, 0);
 export function draw(s, p, count = 1) {
-  for (let i = 0; i < count; i++) give(s, p, handCards[random(s, handCards.length)]);
+  const got = [];
+  for (let i = 0; i < count; i++) {
+    const c = handCards[random(s, handCards.length)];
+    give(s, p, c);
+    got.push(c);
+  }
+  return got;
 }
 export function cardReward(s, p, count, points = 0) {
   p.points += points;
-  draw(s, p, count);
+  const got = draw(s, p, count);
+  const cardText = !count ? '' : !p.id && got.length <= 2 ? got.map((c) => '「' + c + '」').join('、') : count + ' 张卡片';
   return {
-    text: [points && points + ' 点券', count && count + ' 张卡片'].filter(Boolean).join('和 '),
-    pop: [points && '+' + points + ' 券', count && '+' + count + ' 卡'].filter(Boolean).join(' '),
+    text: [points && points + ' 点券', cardText].filter(Boolean).join('和 '),
+    pop: [points && '+' + points + ' 券', !count ? '' : !p.id && got.length === 1 ? '+' + got[0] : '+' + count + ' 卡'].filter(Boolean).join(' '),
   };
 }
 
@@ -138,7 +145,9 @@ export function detain(s, p, kind, days = 2, cues = null, magic = false, resolve
     if (card === '免罪卡') return false;
     if (other) p = other;
   }
+  let insured = false;
   if (kind === 'hospital' && p.insured) {
+    insured = true;
     delete p.insured;
     p.bank += 2000;
     s.market[7].profit -= 2000;
@@ -156,7 +165,7 @@ export function detain(s, p, kind, days = 2, cues = null, magic = false, resolve
     cues.alert = {
       actor: p.id,
       tag: restrictionName[kind],
-      text,
+      text: insured ? text + '（住院险赔付 2,000 已存银行）' : text,
       hostile: !p.id,
       fx: true,
       critical: !p.id,

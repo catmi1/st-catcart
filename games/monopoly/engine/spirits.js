@@ -39,12 +39,16 @@ function loseCards(s, p, count) {
   while (count-- && p.hand.length) p.hand.splice(random(s, p.hand.length), 1);
   if (!p.id) refillHand(s);
 }
-export function deathToll(s, p) {
+export function deathToll(s, p, cues = null) {
   loseCards(s, p, 1);
   const tools = Object.keys(p.tools);
   if (tools.length) remove(p, tools[random(s, tools.length)]);
   const paid = pay(s, p, 3000 * index(s));
-  note(s, name(p) + '遭死神索取卡片和道具，另付 ' + paid);
+  const text = name(p) + '遭死神索取卡片和道具，另付 ' + paid;
+  note(s, text);
+  if (cues && !p.id) {
+    cues.alert = { actor: 0, tag: '死神索取', text, hostile: true, fx: true };
+  }
 }
 export function possess(s, p, god, cues = null, magic = false) {
   if (badGod(god)) {

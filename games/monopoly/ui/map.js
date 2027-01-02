@@ -617,6 +617,10 @@ export function createMap(stage, s) {
     build: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>',
     wreck: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 10-12h-7l0-8Z" fill="currentColor" fill-opacity=".28"/></svg>',
     portal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8" stroke-dasharray="4 3"/><circle cx="12" cy="12" r="3.5" fill="currentColor" fill-opacity=".3"/></svg>',
+    skull: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a7.5 7.5 0 0 0-7.5 7.5c0 2.7 1.4 5 3.5 6.2V19a1.5 1.5 0 0 0 1.5 1.5h5A1.5 1.5 0 0 0 16 19v-2.3c2.1-1.2 3.5-3.5 3.5-6.2A7.5 7.5 0 0 0 12 3Z" fill="currentColor" fill-opacity=".22"/><circle cx="9.2" cy="11" r="1.4" fill="currentColor" stroke="none"/><circle cx="14.8" cy="11" r="1.4" fill="currentColor" stroke="none"/><path d="M10 17.5v3M14 17.5v3"/></svg>',
+    cloud: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15h10.5a3.5 3.5 0 0 0 .4-7A5 5 0 0 0 8.2 6.8 3.8 3.8 0 0 0 7 15Z" fill="currentColor" fill-opacity=".24"/><path d="M12.5 15l-2 3.8h3l-1.5 3.2"/></svg>',
+    hospital: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" fill-opacity=".2"/><path d="M12 8v8M8 12h8"/></svg>',
+    jail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="4" y="4" width="16" height="16" rx="2" fill="currentColor" fill-opacity=".18"/><path d="M9 4v16M15 4v16M4 12h16"/></svg>',
     spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l2.3 6.7L21 12l-6.7 2.3L12 21l-2.3-6.7L3 12l6.7-2.3Z" fill="currentColor" fill-opacity=".28"/></svg>',
   };
 
@@ -629,7 +633,12 @@ export function createMap(stage, s) {
     }
     if (tag === '地雷') return { kind: 'trap', icon: 'mine', tone: 'amber', label: '埋下地雷' };
     if (tag === '路障') return { kind: 'trap', icon: 'cone', tone: 'amber', label: meta.fxKind === 'trap' ? '路障拦停' : '设下路障' };
-    if (tag === '定时炸弹') return { kind: 'trap', icon: 'bomb', tone: 'amber', label: '放置炸弹' };
+    if (tag === '定时炸弹') return { kind: 'trap', icon: 'bomb', tone: 'amber', label: meta.fxKind === 'trap' ? '背上炸弹' : '放置炸弹' };
+    if (tag.includes('死神')) return { kind: 'action', icon: 'skull', tone: 'danger', label: tag };
+    if (/衰神|穷神|恶魔/.test(tag)) return { kind: 'action', icon: 'cloud', tone: 'danger', label: tag };
+    if (tag === '住院') return { kind: 'action', icon: 'hospital', tone: 'danger', label: tag };
+    if (tag === '入狱' || tag === '坐牢') return { kind: 'action', icon: 'jail', tone: 'danger', label: tag };
+    if (tag === '工程车') return { kind: 'wreck', icon: 'wreck', tone: meta.hostile ? 'danger' : 'good', label: '工程车拆楼', shake: true };
     if (['机器工人', '天使卡', '涨价卡', '购地卡', '改建卡'].includes(tag)) {
       const labels = { 机器工人: '加盖 +1 级', 天使卡: '全街加盖', 涨价卡: '全街涨价', 购地卡: '买下地产', 改建卡: '改建完成' };
       return { kind: 'build', icon: 'build', tone: 'good', label: labels[tag] || tag };

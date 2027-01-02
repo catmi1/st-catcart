@@ -34,6 +34,8 @@ export function createSession(ctx) {
     speed: 0,
     bag: 0, shelf: 0,
     shopNotice: null,
+    magicReport: null,
+    fateRevealed: 1,
     pop: null,
     motion: null,
     qty: 10,
@@ -92,6 +94,8 @@ export function createSession(ctx) {
         qty: 10,
         bag: 0, shelf: 0,
         shopNotice: null,
+        magicReport: null,
+        fateRevealed: 1,
         pop: null,
         motion: null,
         overview: false,
@@ -105,9 +109,20 @@ export function createSession(ctx) {
   }
   function send(command, patch = {}) {
     const { game, ui } = store.getState();
-    const { game: next, faces, to, alert, pop } = transition(game, command);
+    const { game: next, faces, to, alert, pop, report } = transition(game, command);
     if (next === game) return false;
     const isAI = game.turn !== 0;
+    const incomingReport =
+      report && (report.kind === 'lottery' || !isAI || (report.affectedMe && report.items.length > 1))
+        ? report
+        : null;
+    const pendingReport = incomingReport || ui.magicReport;
+    const blockedByPrompt = !!(next.pending || next.discards || next.auction);
+    const showReport = !!(
+      pendingReport &&
+      !blockedByPrompt &&
+      (incomingReport || ui.panel !== 'magicResult')
+    );
     const fastAI = isAI && ui.speed === 2;
     // Truly relaxing, unhurried 1x pace (plenty of time to read every event/alert calmly);
     // players can tap any alert banner to skip early, or switch to 2x / 极速 anytime.
@@ -182,7 +197,12 @@ export function createSession(ctx) {
         ...ui,
         ...patch,
         destination: null,
-        motion,
+        motion: showReport ? null : motion,
+        ...(showReport
+          ? { panel: 'magicResult', magicReport: pendingReport, fateRevealed: 1 }
+          : incomingReport
+            ? { magicReport: incomingReport, fateRevealed: 1 }
+            : {}),
         pop: pop && !to ? { ...pop, at: Date.now() } : ui.pop,
         ...(motion && !game.turn ? { overview: false } : {}),
         ...(next.phase !== 'shop' ? { shelf: 0, shopNotice: null } : {}),

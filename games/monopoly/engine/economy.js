@@ -393,6 +393,27 @@ export function midMonth(s, cues = {}) {
   const text =
     '乐透开出 ' + n + ' 号，' + (won ? name(winner) + '独得 ' + pool : '无人中奖，' + pool + ' 滚存下期');
   note(s, text);
+  const myTickets = Object.entries(tickets)
+    .filter(([, id]) => id === 0)
+    .map(([num]) => Number(num))
+    .sort((a, b) => a - b);
+  const dividends = totals
+    .map((amount, id) => ({ who: name(s.players[id]), amount, isMe: id === 0 }))
+    .filter((d) => d.amount !== 0);
   if (won) cues.alert = { actor: winner.id, tag: '乐透喜报', text, hostile: false, fx: true };
+  cues.report = {
+    kind: 'lottery',
+    title: '每月 15 日 · 乐透开奖',
+    number: n,
+    pool,
+    won: !!won,
+    winner: won ? name(winner) : '',
+    winnerId: won ? winner.id : -1,
+    myTickets,
+    soldCount: Object.keys(tickets).length,
+    dividends,
+    items: [text],
+    affectedMe: true,
+  };
   if (won) s.lottery = newLottery();
 }

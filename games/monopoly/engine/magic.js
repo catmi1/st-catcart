@@ -31,17 +31,40 @@ export function pickCondition(s) {
   return valid[random(s, valid.length)];
 }
 
-// Save both the remaining seats and the exact draw within a triple.
+function addedSince(log, prev) {
+  for (let k = 0; k <= log.length; k++) {
+    const n = log.length - k;
+    if (n <= prev.length && log.slice(k).every((line, i) => line === prev[i])) {
+      return log.slice(0, k).reverse();
+    }
+  }
+  return log.slice().reverse();
+}
+function compactReport(lines) {
+  // Drop redundant standalone detain lines (e.g. "你住宿 3 天") immediately preceding a fuller fate line that already ends with it.
+  return lines.filter((line, i) => {
+    const next = lines[i + 1];
+    return !next || line === next || !next.endsWith('，' + line);
+  });
+}
+
 export function resolveFates(s, seats, cues) {
   let remaining = s.fateDraws ?? 3;
   delete s.pendingFates;
   delete s.fateDraws;
+  const draws = [];
   for (const [i, id] of seats.entries()) {
-    if (!s.players.some((p) => !p.out && p.id !== id)) return;
+    if (!s.players.some((p) => !p.out && p.id !== id)) break;
     const p = s.players[id];
+    const startDraw = 4 - remaining;
+    let drawNum = startDraw;
     while (remaining && !p.out) {
+      const before = s.log.slice();
       remaining--;
       event(s, p, 'fate', cues, true);
+      const lines = compactReport(addedSince(s.log, before));
+      if (lines.length) draws.push({ step: drawNum, who: name(p), lines });
+      drawNum++;
       if (s.auction) {
         const resume = remaining && !p.out;
         const rest = seats.slice(resume ? i : i + 1);
@@ -51,6 +74,15 @@ export function resolveFates(s, seats, cues) {
       }
     }
     remaining = 3;
+  }
+  if (cues && draws.length) {
+    cues.report = {
+      title: '魔法屋 · 连抽 3 张命运',
+      who: seats.map((id) => name(s.players[id])).join('、'),
+      draws,
+      items: draws.flatMap((d) => d.lines),
+      affectedMe: seats.includes(0),
+    };
   }
 }
 export function auctionTiles(s, tiles) {
@@ -71,8 +103,16 @@ export function cast(s, spell, cues) {
   if (!group.length) return false;
   const text = '魔法屋 · ' + group.map(name).join('、') + '：' + spells[spell];
   note(s, text);
-  cues.alert = { tag: '魔法屋', actor: s.turn, text, fx: true,
-    hostile: spell !== 'draw' && group.some((p) => !p.id) };
+  const prevLog = s.log.slice();
+  if (cues) {
+    cues.alert = {
+      tag: '魔法屋',
+      actor: s.turn,
+      text,
+      fx: true,
+      hostile: spell !== 'draw' && group.some((p) => !p.id),
+    };
+  }
   if (spell === 'auction') auctionTiles(s, [...new Set(group.map((p) => p.pos))]);
   else if (spell === 'fate') resolveFates(s, group.map((p) => p.id), cues);
   else for (const p of group) {
@@ -110,10 +150,22 @@ export function cast(s, spell, cues) {
         if (!damage(s.plots[p.pos])) {
           const message = name(p) + '所在格无可拆房屋，没有损失';
           note(s, message);
-          if (!p.id) cues.alert.text = message;
+          if (!p.id && cues?.alert) cues.alert.text = message;
         } else note(s, name(p) + '所在格房屋拆除一层');
         break;
     }
+  }
+  if (cues && !cues.report && !s.auction && !s.pendingFates) {
+    const rawItems = compactReport(addedSince(s.log, prevLog));
+    const items = rawItems.length
+      ? rawItems
+      : [group.map(name).join('、') + '：' + spells[spell]];
+    cues.report = {
+      title: '魔法屋 · ' + spells[spell],
+      who: group.map(name).join('、'),
+      items,
+      affectedMe: group.some((p) => p.id === 0),
+    };
   }
   delete s.magic;
   s.phase = 'end';

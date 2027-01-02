@@ -199,15 +199,19 @@ function dawn(s, cues) {
   spawn(s);
   settleLoans(s);
 }
-function beginTurn(s, newSeat = false) {
+function beginTurn(s, newSeat = false, cues = null) {
   if (newSeat) {
     const p = active(s);
-    for (const lot of Object.values(s.plots)) {
+    for (const [id, lot] of Object.entries(s.plots)) {
       if (!lot.project || lot.owner !== p.id || --lot.project.remaining) continue;
       const { card } = lot.project;
       delete lot.project;
       const full = !give(s, p, card);
-      note(s, name(p) + '研发完成「' + card + '」' + (full ? '，该道具已满 9 件' : '，已入包'));
+      const text = name(p) + '研发完成「' + card + '」' + (full ? '，该道具已满 9 件' : '，已入包');
+      note(s, text);
+      if (cues && !p.id && !cues.alert) {
+        cues.alert = { actor: 0, tag: '研发完成', text, hostile: false, fx: true, critical: true, focusTile: Number(id) };
+      }
     }
   }
   const p = active(s);
@@ -225,7 +229,7 @@ function next(s, cues) {
       if (s.auction || s.phase === 'over' || result(s)) return;
     }
   } while (active(s).out);
-  beginTurn(s, true);
+  beginTurn(s, true, cues);
 }
 function visit(s, p, t, lot, cues) {
   const owner = s.players[lot.owner];
@@ -267,7 +271,14 @@ function land(s, cues = null) {
   if (isProperty(t)) {
     if (p.engineer && !p.sleepwalk && lot && lot.owner !== p.id && !(p.god === '土地公' && allied(p, s.players[lot.owner])) && damage(lot, lot.type === 'park')) {
       if (allied(p, s.players[lot.owner])) disband(s, p);
-      note(s, '工程车拆掉了' + tileLabel(t) + '一层建筑');
+      const text = name(p) + '的工程车拆掉了' + tileLabel(t) + '一层建筑';
+      note(s, text);
+      if (cues) {
+        cues.pop = { tile: t.id, text: '工程车拆 1 层', tone: p.id ? 'bad' : 'good' };
+        if (!cues.alert && (!p.id || lot.owner === 0)) {
+          cues.alert = { actor: p.id, tag: '工程车', text, hostile: lot.owner === 0, focusTile: t.id, fx: true };
+        }
+      }
     }
     if (p.sleepwalk && (!lot || lot.owner === p.id)) return;
     if (lot && lot.owner !== p.id) visit(s, p, t, lot, cues);
@@ -283,12 +294,17 @@ function land(s, cues = null) {
       if (cues) {
         cues.pop = { tile: t.id, text: '土地公占领', tone: p.id ? 'bad' : 'good' };
         if (cues.alert) cues.alert.text += '。' + text;
+        else cues.alert = { actor: p.id, tag: '土地公', text, hostile: !!p.id, focusTile: t.id, fx: true };
       }
       return;
     }
     if (!lot || lot.owner === p.id) {
       if (unlucky(p) && lot?.type !== 'lab') {
-        note(s, p.god + '作祟，' + name(p) + '不能买地或建设');
+        const text = p.god + '作祟，' + name(p) + '不能买地或建设';
+        note(s, text);
+        if (cues && !p.id && !cues.alert) {
+          cues.alert = { actor: 0, tag: p.god, text, hostile: true, focusTile: t.id };
+        }
         return;
       }
       if (!lot || (!lot.loan && !lot.closed)) {
@@ -595,7 +611,7 @@ function apply(s, c, cues) {
     case 'end':
       if (c.type !== 'next') return false;
       if (p.god === '死神' && !p.out) {
-        deathToll(s, p);
+        deathToll(s, p, cues);
         if (s.auction || result(s)) break;
       }
       if (p.sleepwalk) p.sleepwalk--;

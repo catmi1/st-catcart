@@ -2014,6 +2014,9 @@ test('three fates are bounded and resume other players after a bankruptcy auctio
   s.magic = '现金最多的人';
   active(s).cash++;
   const result = go(structuredClone(s), 'spell', { spell: 'fate' });
+  const fateStep = transition(structuredClone(s), { type: 'spell', spell: 'fate' });
+  assert.ok(fateStep.report?.items?.length >= 3, 'triple fate must return structured report items for popup');
+  assert.equal(fateStep.report.title, '魔法屋 · 连抽 3 张命运');
   assert.equal(active(result).cash, 24651);
   assert.equal(active(result).points, 330);
   s.magic = '步行的人';
@@ -3547,4 +3550,74 @@ test('AI targets active holdings only on tradable days, subscribes at a bank and
   const bought=dispatch(bank,move);
   assert.ok(active(bought).cash>=5000);
   assert.equal(chairman(bought,move.i).id,0);
+});
+
+test('magic house 3-card fate ceremony and previously silent events emit structured reports and alerts', () => {
+  // 1. 连抽 3 张命运 returns 3 structured chronological fate draws (no silent log-only fate)
+  const magicSite = newGame({}, 19);
+  magicSite.spirits = {};
+  magicSite.phase = 'magic';
+  magicSite.magic = '现金最多的人';
+  magicSite.players[0].cash = 200000;
+  magicSite.players[0].hand = [];
+  const fateRes = transition(magicSite, { type: 'spell', spell: 'fate' });
+  assert.ok(fateRes.report, '连抽 3 张命运 must return a structured report');
+  assert.equal(fateRes.report.title, '魔法屋 · 连抽 3 张命运');
+  assert.equal(fateRes.report.who, '你');
+  assert.equal(fateRes.report.draws.length, 3);
+  assert.deepEqual(fateRes.report.draws.map((d) => d.step), [1, 2, 3]);
+  assert.ok(fateRes.report.draws.every((d) => d.lines.length >= 1));
+
+  // 2. 衰神 blocking land purchase emits hostile alert
+  const cursed = newGame({}, 19);
+  cursed.spirits = {};
+  possess(cursed, cursed.players[0], '大衰神');
+  cursed.players[0].control = 1;
+  const rolled = go(cursed, 'roll');
+  const blocked = transition(rolled, { type: 'step', id: 1 });
+  assert.ok(blocked.alert?.hostile && /大衰神作祟/.test(blocked.alert.text));
+
+  // 3. 实验室研发完成 emits alert on human turn start
+  const labDone = newGame({}, 19);
+  labDone.spirits = {};
+  const plazaTile = board(labDone).find((t) => t.plaza);
+  labDone.plots[plazaTile.id] = { owner: 0, type: 'lab', level: 1, loan: 0, closed: 0, project: { card: '机器娃娃', remaining: 1 } };
+  labDone.turn = 3;
+  labDone.phase = 'end';
+  const nextTurn = transition(labDone, { type: 'next' });
+  assert.equal(nextTurn.alert?.tag, '研发完成');
+  assert.match(nextTurn.alert?.text || '', /研发完成「机器娃娃」/);
+
+  // 4. 死神每回合索取 emits hostile alert
+  const reaper = newGame({}, 19);
+  reaper.spirits = {};
+  reaper.players[0].god = '死神';
+  reaper.players[0].days = 5;
+  reaper.phase = 'end';
+  const reaped = transition(reaper, { type: 'next' });
+  assert.equal(reaped.alert?.tag, '死神索取');
+  assert.ok(reaped.alert?.hostile);
+
+  // 5. 踩中定时炸弹 emits alert
+  const bombed = newGame({}, 19);
+  bombed.spirits = {};
+  bombed.traps[1] = '定时炸弹';
+  bombed.players[0].control = 1;
+  const bombRes = transition(go(bombed, 'roll'), { type: 'step', id: 1 });
+  assert.equal(bombRes.alert?.tag, '定时炸弹');
+  assert.match(bombRes.alert?.text || '', /带上定时炸弹/);
+
+  // 6. 每月 15 日开奖（即使无人中奖）也必须弹出正式开奖典礼报告
+  const mid = newGame({}, 19);
+  mid.spirits = {};
+  mid.day = 14;
+  mid.turn = 3;
+  mid.phase = 'end';
+  mid.lottery.tickets[1] = 0;
+  mid.lottery.pool += 1000;
+  const drawn = transition(mid, { type: 'next' });
+  assert.equal(drawn.report?.kind, 'lottery');
+  assert.equal(drawn.report?.title, '每月 15 日 · 乐透开奖');
+  assert.ok(drawn.report?.number >= 1 && drawn.report?.number <= 36);
+  assert.deepEqual(drawn.report?.myTickets, [1]);
 });
