@@ -887,20 +887,20 @@ export function getStationSpeedBonus(state, area) {
   return getStationSpeedBonusPct(state, area) / 100;
 }
 
-/** 12 种咪芽性格（紧贴六大庄园核心玩法的轻量单点偏向 + 探险倾向） */
+/** 12 种咪芽性格（紧贴六大庄园核心玩法的轻量单点偏向 + 探险事件/加成） */
 export const PET_PERSONALITIES = Object.freeze({
-  diligent: Object.freeze({ id: 'diligent', name: '勤快', desc: '驻菜园时作物生长提速 +4%；探险采集收获更丰' }),
-  slow_warm: Object.freeze({ id: 'slow_warm', name: '慢热', desc: '驻菜园时 6h 及以上作物产量 +6%；探险稳稳捡到隐藏好货' }),
-  steady: Object.freeze({ id: 'steady', name: '稳重', desc: '驻牧场时动物饱食续航 +10%；探险减少意外与疲劳' }),
-  clingy: Object.freeze({ id: 'clingy', name: '黏人', desc: '驻牧场时动物产物精选率 +5%；2 只以上组队探险全队疲劳 -15%' }),
-  tidy: Object.freeze({ id: 'tidy', name: '爱净', desc: '驻鱼塘时清水期延长 +12%；探险容易翻出泥土水草下的物件' }),
-  brave: Object.freeze({ id: 'brave', name: '勇敢', desc: '驻鱼塘时巨型鱼概率 +4%、池塘好事件 +6%；探险走险路更稳健' }),
-  independent: Object.freeze({ id: 'independent', name: '独立', desc: '驻加工坊时加工提速 +6%；独自/长途探险更省体力与补给' }),
-  timid: Object.freeze({ id: 'timid', name: '胆小', desc: '驻加工坊时成品精选率 +5%；探险稳妥路线常捡遗落物与残页线索' }),
-  greedy: Object.freeze({ id: 'greedy', name: '贪吃', desc: '驻灶台时做菜提速 +5%；探险更易带回野果食材' }),
-  careful: Object.freeze({ id: 'careful', name: '细心', desc: '驻灶台时成菜精选率 +4%；探险更易发现高价值物件、残页与隐藏蛋' }),
-  warmhearted: Object.freeze({ id: 'warmhearted', name: '热心', desc: '外出打工工资 +10%，驻餐厅时橱窗售速 +6%；探险顺手照料省体力' }),
-  curious: Object.freeze({ id: 'curious', name: '好奇', desc: '学院学习速度 +8%，探险探索度 +8%；更易触发调查事件与岔路线索' }),
+  diligent: Object.freeze({ id: 'diligent', name: '勤快', desc: '驻菜园时作物生长提速 +4%；探险遇特定事件多捡牧草/食材' }),
+  slow_warm: Object.freeze({ id: 'slow_warm', name: '慢热', desc: '驻菜园时 6h 及以上作物产量 +6%；探险遇特定事件多捡当地特产' }),
+  steady: Object.freeze({ id: 'steady', name: '稳重', desc: '驻牧场时动物饱食续航 +10%；探险遇特定事件少扣体力（单次 -4 疲劳）' }),
+  clingy: Object.freeze({ id: 'clingy', name: '黏人', desc: '驻牧场时动物产物精选率 +5%；2 只以上组队探险全队疲劳 -15%，遇事件再省体力' }),
+  tidy: Object.freeze({ id: 'tidy', name: '爱净', desc: '驻鱼塘时清水期延长 +12%；探险遇特定事件多翻出水草/活虫/贝壳' }),
+  brave: Object.freeze({ id: 'brave', name: '勇敢', desc: '驻鱼塘时巨型鱼概率 +4%、池塘好事件 +6%；探险遇特定事件多拿鱼果或省体力' }),
+  independent: Object.freeze({ id: 'independent', name: '独立', desc: '驻加工坊时加工提速 +6%；探险遇特定事件省体力或额外拿草药/莲藕' }),
+  timid: Object.freeze({ id: 'timid', name: '胆小', desc: '驻加工坊时成品精选率 +5%；探险遇特定事件加探索度、省体力或捡小物件' }),
+  greedy: Object.freeze({ id: 'greedy', name: '贪吃', desc: '驻灶台时做菜提速 +5%；探险遇特定事件多带回野果、河虾等食材' }),
+  careful: Object.freeze({ id: 'careful', name: '细心', desc: '驻灶台时成菜精选率 +4%；探险隐藏花色蛋出率 +2%，遇特定事件易得珍珠或残页' }),
+  warmhearted: Object.freeze({ id: 'warmhearted', name: '热心', desc: '外出打工工资 +10%，驻餐厅时橱窗售速 +6%；探险仅在红果旧园/石桥河湾遇特定事件少量省体力或捡贝壳' }),
+  curious: Object.freeze({ id: 'curious', name: '好奇', desc: '学院学习速度 +8%，探险探索度 +8%；遇特定事件额外加探索度或得旧物与残页' }),
 });
 
 export const PET_TALENT_REROLL_COST = 150;
@@ -944,10 +944,10 @@ export const PET_TALENTS = Object.freeze({
   flavor_knack: Object.freeze({ id: 'flavor_knack', name: '识味高手', branch: 'cooking', desc: '驻灶台时菜谱熟练度 +20%，热卖/推荐菜售价 +5%' }),
   thrifty_cook: Object.freeze({ id: 'thrifty_cook', name: '精打细算', branch: 'cooking', desc: '驻灶台连做 2 锅以上 20% 概率省 1 份原料；驻加工坊 10% 概率省 1 份原料' }),
   // 探索与生活 4
-  born_explorer: Object.freeze({ id: 'born_explorer', name: '天生探险家', branch: 'exploration', desc: '隐藏岔路发现率 +10%' }),
-  frugal_traveler: Object.freeze({ id: 'frugal_traveler', name: '省吃俭用', branch: 'exploration', desc: '探险补给损耗降低 15%' }),
+  born_explorer: Object.freeze({ id: 'born_explorer', name: '天生探险家', branch: 'exploration', desc: '探险测绘优先人选；在红果旧园/高岭古宅遇特定事件可额外加探索度或发现新点' }),
+  frugal_traveler: Object.freeze({ id: 'frugal_traveler', name: '省吃俭用', branch: 'exploration', desc: '探险消耗补给时 15% 概率不扣除' }),
   sharp_memory: Object.freeze({ id: 'sharp_memory', name: '过目不忘', branch: 'exploration', desc: '学院学习速度 +10%；满任一大师证后驻守额外提速 +3%' }),
-  treasure_instinct: Object.freeze({ id: 'treasure_instinct', name: '寻宝直觉', branch: 'exploration', desc: '未收集物品发现权重 +12%' }),
+  treasure_instinct: Object.freeze({ id: 'treasure_instinct', name: '寻宝直觉', branch: 'exploration', desc: '探险隐藏花色蛋出率 +4%，遇特定事件额外捡旧物或珍珠' }),
 });
 
 /** 学院 4 系 16 级 */

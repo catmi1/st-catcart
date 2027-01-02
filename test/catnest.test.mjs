@@ -6867,6 +6867,14 @@ test('小宠天赋与性格均支持 150 金随机重置（允许重复）与商
     openHtml.indexOf('data-mode="personality">改性格') < openHtml.indexOf('data-mode="talent">改天赋'),
     '改性格必须在改天赋左边，与上方性格在左、天赋在右的标签顺序一致',
   );
+  // 性格与探索天赋说明必须据实直白，禁止晦涩/虚标文案
+  assert.match(DATA.PET_PERSONALITIES.warmhearted.desc, /红果旧园\/石桥河湾/);
+  assert.match(DATA.PET_PERSONALITIES.careful.desc, /隐藏花色蛋出率 \+2%/);
+  assert.match(DATA.PET_TALENTS.treasure_instinct.desc, /隐藏花色蛋出率 \+4%/);
+  assert.match(DATA.PET_TALENTS.frugal_traveler.desc, /15% 概率不扣除/);
+  assert.doesNotMatch(DATA.PET_PERSONALITIES.warmhearted.desc, /顺手照料省体力/);
+  assert.doesNotMatch(DATA.PET_TALENTS.born_explorer.desc, /隐藏岔路发现率/);
+  assert.doesNotMatch(DATA.PET_TALENTS.treasure_instinct.desc, /发现权重/);
 
   // 多次随机重抽天赋：允许抽到与当前槽位相同的天赋，且永不与另一槽位撞槽
   let sawTalentRepeat = false;
